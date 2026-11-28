@@ -412,6 +412,7 @@ onboarding-step-lists = Your list
 onboarding-step-downloads = Downloads
 onboarding-step-together = Watch together
 onboarding-step-ready = Ready
+onboarding-group-setup = Setup
 onboarding-scan-reading = Reading the folder
 onboarding-scan-found = Found { $count } series. You can continue whenever you like; the rest will fill in automatically.
 onboarding-scan-starter-empty = Your new folder is empty for now. Shows you add to it will appear here automatically.
