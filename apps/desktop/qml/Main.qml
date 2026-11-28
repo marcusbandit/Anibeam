@@ -162,6 +162,87 @@ Window {
     property bool pendingReload: false
     property var reloadState: null
     property string reloadError: ""
+    property int reloadErrorCount: 0
+    readonly property var sadFaces: [
+        "(×_×)", "(╯︵╰,)", "(｡•́︿•̀｡)", "(ಥ﹏ಥ)", // i18n: none
+        "(T_T)", "(;_;)", "(×﹏×)", "(╥﹏╥)", // i18n: none
+        "(>_<)", "(o_O;)", "(•_•;)", "(._.)", // i18n: none
+        "(ó﹏ò)", "(;︵;)" // i18n: none
+    ]
+    property string sadFace: "(×_×)" // i18n: none
+    function pickSadFace() {
+        var next = sadFaces[Math.floor(Math.random() * sadFaces.length)]
+        if (next === sadFace && sadFaces.length > 1)
+            next = sadFaces[(sadFaces.indexOf(sadFace) + 1 + Math.floor(Math.random() * (sadFaces.length - 1))) % sadFaces.length]
+        sadFace = next
+    }
+    function recordReloadError(msg) {
+        window.reloadError = msg
+        window.reloadErrorCount++
+        window.pickSadFace()
+        if (errorShake) errorShake.restart()
+    }
+
+    // Ephemeral session route kept in the OS runtime/temp dir (cleared automatically on
+    // reboot) so live QML reloads and dev restarts land back on the exact page, Settings
+    // sub-tab, series, or Onboarding step you were inspecting.
+    readonly property string sessionFile: {
+        var dir = Fmt.localPath(String(StandardPaths.writableLocation(StandardPaths.RuntimeLocation)
+                || StandardPaths.writableLocation(StandardPaths.TempLocation)))
+        // Scope per --root so sandboxes never stomp on each other's saved route
+        var key = String(Shell.settingsUrl || "default").replace(/[^a-zA-Z0-9]+/g, "_").slice(-40)
+        return "file://" + dir + "/anibeam-route-" + key + ".conf" // i18n: none
+    }
+    Settings {
+        id: sessionRoute
+        location: window.sessionFile
+        category: "route"
+        property string saved: ""
+    }
+
+    function snapshotRoute() {
+        if (!frame.item || !frame.item.nav || !frame.item.nav.current) return null
+        var cur = frame.item.nav.current
+        var props = Object.assign({}, cur.props || {})
+        if (cur.page === "settings" && frame.item.pageItem && typeof frame.item.pageItem.current === "string")
+            props.tab = frame.item.pageItem.current
+        var ob = frame.item.onboardingPanel
+        return {
+            page: cur.page,
+            props: props,
+            label: cur.own ? cur.label : "",
+            scrollY: frame.item.leavingScroll ? frame.item.leavingScroll() : 0,
+            onboarding: !!(ob && ob.visible),
+            onboardingStep: ob ? ob.step : 0
+        }
+    }
+    function persistRoute() {
+        if (window.capturing || window.reloadingQml) return
+        var snap = window.snapshotRoute()
+        if (snap) sessionRoute.saved = JSON.stringify(snap)
+    }
+    function restoreRoute(saved, item) {
+        if (!saved || !item || !item.nav) return false
+        var restored = false
+        if (saved.page && (saved.page !== "home" || (saved.props && Object.keys(saved.props).length > 0))) {
+            item.nav.replace(saved.page, saved.props || {}, saved.label || undefined)
+            if (saved.scrollY > 0) item.nav.pendingScroll = saved.scrollY
+            restored = true
+        }
+        if (saved.onboarding && item.openOnboarding) {
+            item.openOnboarding(saved.onboardingStep || 0)
+            restored = true
+        }
+        return restored
+    }
+    // Keep the temp route file fresh during interactive sessions and on window close
+    Timer {
+        interval: 800
+        repeat: true
+        running: !window.capturing && window.frameReady && !window.reloadingQml && frame.status === Loader.Ready
+        onTriggered: window.persistRoute()
+    }
+    onClosing: window.persistRoute()
 
     onFrameReadyChanged: {
         if (frameReady && !frameInitialized) {
@@ -178,21 +259,18 @@ Window {
             frame.setSource(Qt.resolvedUrl("shell/Frame.qml"), { hostWindow: window })
     }
 
-    // Dev live reload: snapshot the current route, unload Frame so its QML objects can be
-    // collected, clear the engine's component cache on the next tick, and reload from disk.
+    // Dev live reload: snapshot the current route (including Settings sub-tab and
+    // Onboarding step), unload Frame so its QML objects can be collected, clear the
+    // engine's component cache on the next tick, and reload from disk.
     function reloadQml() {
         if (!window.frameReady) return
         if (window.reloadingQml) { window.pendingReload = true; return }
         window.reloadingQml = true
         window.pendingReload = false
-        if (frame.item && frame.item.nav && frame.item.nav.current) {
-            var cur = frame.item.nav.current
-            window.reloadState = {
-                page: cur.page,
-                props: cur.props || {},
-                label: cur.own ? cur.label : "",
-                scrollY: frame.item.leavingScroll ? frame.item.leavingScroll() : 0
-            }
+        var snap = window.snapshotRoute()
+        if (snap) {
+            window.reloadState = snap
+            if (!window.capturing) sessionRoute.saved = JSON.stringify(snap)
         }
         frame.source = ""
         reloadTimer.restart()
@@ -210,7 +288,7 @@ Window {
         Shell.clearQmlCache()
         window.loadFrame()
         if (frame.status === Loader.Error) {
-            window.reloadError = "QML reload failed — check the terminal log, fix the syntax error, and save again." // i18n: none
+            window.recordReloadError("QML reload failed — check the terminal log, fix the syntax error, and save again.") // i18n: none
             window.reloadingQml = false
             if (window.pendingReload) { window.pendingReload = false; Qt.callLater(window.reloadQml) }
         }
@@ -224,7 +302,7 @@ Window {
         // relayout, where waiting for it was most of a launch (#289)
         onStatusChanged: {
             if (status === Loader.Error) {
-                window.reloadError = "QML load failed — check the terminal log, fix the syntax error, and save again." // i18n: none
+                window.recordReloadError("QML load failed — check the terminal log, fix the syntax error, and save again.") // i18n: none
                 window.reloadingQml = false
                 if (window.pendingReload) { window.pendingReload = false; Qt.callLater(window.reloadQml) }
             }
@@ -235,10 +313,7 @@ Window {
                 window.reloadingQml = false
                 var saved = window.reloadState
                 window.reloadState = null
-                if (saved && item.nav) {
-                    item.nav.replace(saved.page, saved.props, saved.label || undefined)
-                    if (saved.scrollY > 0) item.nav.pendingScroll = saved.scrollY
-                }
+                window.restoreRoute(saved, item)
                 if (window.pendingReload) { window.pendingReload = false; Qt.callLater(window.reloadQml) }
                 return
             }
@@ -246,7 +321,8 @@ Window {
             // Home is the default page, so its props ride only when a launch actually
             // handed some over; every other page always replaces.
             var homeWithProps = window.pageName === "home" && Shell.props !== ""
-            if (window.pageName !== "tokens" && (homeWithProps || (window.pageName !== "home" && item.nav))) {
+            var explicitRoute = window.pageName !== "tokens" && (homeWithProps || (window.pageName !== "home" && item.nav))
+            if (explicitRoute) {
                 var props = {}
                 if (Shell.props !== "") { try { props = JSON.parse(Shell.props) } catch (e) { console.warn("--props is not valid JSON:", e.message); props = {} } }
                 // A --shoot of the series page with no id in --props opens the first
@@ -256,6 +332,9 @@ Window {
                     if (!r.error && r.reply.series.length) props = { id: r.reply.series[0].id }
                 }
                 item.nav.replace(window.pageName, props, undefined)
+            } else if (!window.capturing && window.pageAction === "" && sessionRoute.saved !== "") {
+                // Restore the last in-session route from the runtime temp file (cleared on reboot)
+                try { window.restoreRoute(JSON.parse(sessionRoute.saved), item) } catch (e) {}
             }
             // The suffix action runs once the page is up and before the grab, so the
             // drawer's rise has the whole shoot delay to settle at its open height.
@@ -268,14 +347,47 @@ Window {
     }
     // Dev live-reload error fallback: keeps the window usable when a saved edit has a syntax error.
     Rectangle {
-        visible: window.reloadError !== ""
+        id: errorOverlay
+        readonly property bool shown: window.reloadError !== ""
+        visible: opacity > 0.01
+        opacity: shown ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: theme.reducedMotion ? 0 : 180; easing.type: Easing.OutCubic } }
         anchors.fill: parent
         color: window.color
         z: 100
         Column {
+            id: errorColumn
             anchors.centerIn: parent
-            spacing: 12
+            spacing: 14
             width: Math.min(parent.width - 64, 520)
+            property real shakeX: 0
+            transform: Translate { x: errorColumn.shakeX }
+            SequentialAnimation {
+                id: errorShake
+                NumberAnimation { target: errorColumn; property: "shakeX"; to: -8; duration: 55; easing.type: Easing.OutCubic }
+                NumberAnimation { target: errorColumn; property: "shakeX"; to: 7; duration: 70; easing.type: Easing.InOutCubic }
+                NumberAnimation { target: errorColumn; property: "shakeX"; to: -4; duration: 65; easing.type: Easing.InOutCubic }
+                NumberAnimation { target: errorColumn; property: "shakeX"; to: 0; duration: 90; easing.type: Easing.OutCubic }
+            }
+            Text {
+                id: faceText
+                width: parent.width
+                text: window.sadFace
+                color: faceMouse.containsMouse ? theme.text : theme.textDim
+                Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                font.family: theme.fontFamily
+                font.pixelSize: 42
+                horizontalAlignment: Text.AlignHCenter
+                scale: faceMouse.pressed ? 0.94 : 1.0
+                Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                MouseArea {
+                    id: faceMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: window.pickSadFace()
+                }
+            }
             Text {
                 width: parent.width
                 text: "QML reload error" // i18n: none
@@ -295,22 +407,33 @@ Window {
                 horizontalAlignment: Text.AlignHCenter
             }
             Rectangle {
+                id: retryBtn
                 anchors.horizontalCenter: parent.horizontalCenter
-                width: retryLabel.implicitWidth + 28
-                height: retryLabel.implicitHeight + 14
-                radius: theme.radiusSm
-                color: theme.accent
+                width: retryLabel.implicitWidth + 44
+                height: 40
+                radius: height / 2
+                readonly property color restColor: theme.tone(theme.accent, theme.bg, 0.13)
+                readonly property color pressColor: theme.tone(theme.accent, theme.bg, 0.24)
+                color: retryMouse.pressed ? pressColor : retryMouse.containsMouse ? theme.accent : restColor
+                Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                border.width: 1
+                border.color: Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, retryMouse.containsMouse && !retryMouse.pressed ? 0.55 : 0)
+                Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                scale: retryMouse.pressed ? 0.96 : 1.0
+                Behavior on scale { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
                 Text {
                     id: retryLabel
                     anchors.centerIn: parent
-                    text: "Retry" // i18n: none
-                    color: theme.bg
+                    text: window.reloadingQml ? "Retrying..." : "Retry" // i18n: none
+                    color: theme.accentText
                     font.family: theme.fontFamily
                     font.pixelSize: theme.typeNormal
                     font.weight: Font.DemiBold
                 }
                 MouseArea {
+                    id: retryMouse
                     anchors.fill: parent
+                    hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: window.reloadQml()
                 }

@@ -50,12 +50,15 @@ Item {
     Item {
         id: top
         width: parent.width
-        height: Math.max(theme.space(12), Math.max(avatar.height, lineColumn.implicitHeight, slot.height) + theme.space(2) * 2)
+        readonly property bool narrow: width < avatar.width + slot.width + theme.space(32)
+        height: narrow
+            ? Math.max(avatar.height, slot.height) + theme.space(2) + lineColumn.implicitHeight + theme.space(2) * 2
+            : Math.max(theme.space(12), Math.max(avatar.height, lineColumn.implicitHeight, slot.height) + theme.space(2) * 2)
 
         Corner {
             id: avatar
-            anchors.left: parent.left
-            anchors.verticalCenter: parent.verticalCenter
+            x: 0
+            y: top.narrow ? theme.space(2) + Math.round((Math.max(height, slot.height) - height) / 2) : Math.round((top.height - height) / 2)
             width: theme.space(11)
             height: theme.space(11)
             radius: theme.radiusTile
@@ -83,11 +86,9 @@ Item {
         }
         Column {
             id: lineColumn
-            anchors.left: avatar.right
-            anchors.leftMargin: theme.space(3.5)
-            anchors.right: slot.left
-            anchors.rightMargin: theme.space(6)
-            anchors.verticalCenter: parent.verticalCenter
+            x: top.narrow ? 0 : avatar.width + theme.space(3.5)
+            y: top.narrow ? theme.space(2) + Math.max(avatar.height, slot.height) + theme.space(2) : Math.round((top.height - implicitHeight) / 2)
+            width: top.narrow ? top.width : Math.max(0, top.width - avatar.width - slot.width - theme.space(9.5))
             spacing: theme.space(0.5)
             Text {
                 width: lineColumn.width
@@ -109,7 +110,7 @@ Item {
                     role: "ui"
                     font.pointSize: theme.typeSmall
                     color: !root.connected && !root.waiting && root.error !== "" ? theme.red : theme.textDim
-                    wrapMode: Text.Wrap
+                    wrapMode: Text.WordWrap
                 }
             }
         }
@@ -120,8 +121,8 @@ Item {
         // a branch's old width after the branch shrank.
         Item {
             id: slot
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
+            x: top.width - width
+            y: top.narrow ? theme.space(2) + Math.round((Math.max(avatar.height, height) - height) / 2) : Math.round((top.height - height) / 2)
             width: Math.max(waitingSlot.width, disconnectSlot.width, confirmSlot.width, connectSlot.width)
             height: Math.max(waitingSlot.height, disconnectSlot.height, confirmSlot.height, connectSlot.height)
 

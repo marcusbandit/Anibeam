@@ -222,6 +222,9 @@ SettingsTab {
         title: words.t("settings-about-help")
         SettingRow { label: words.t("settings-about-setup")
             Button { objectName: "about-run-setup"; msg: "settings-about-run-setup"; icon: "rotate-ccw"; flat: true; onClicked: frame.openOnboarding(0) } }
+        SettingRow { label: words.t("settings-about-tour")
+            Button { objectName: "about-run-tour"; msg: "settings-about-run-tour"; icon: "sparkles"; flat: true
+                onClicked: { frame.go("home"); Qt.callLater(function() { frame.startTour(true) }) } } }
         SettingRow {
             label: words.t("settings-help-folders")
             line: words.t("settings-help-folders-example")

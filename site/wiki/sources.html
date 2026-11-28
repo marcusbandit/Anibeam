@@ -147,7 +147,7 @@ https://example.com/rss?q={query}</pre>
           <div class="term"><span class="prompt">$</span><code><span class="sh-cmd">openssl</span> genpkey <span class="sh-flag">-algorithm</span> ed25519 <span class="sh-flag">-out</span> list-key.pem</code><button type="button" class="copy" data-copy="openssl genpkey -algorithm ed25519 -out list-key.pem">Copy</button></div>
         </li>
         <li>Write one JSON definition per source with a permanent <code>id</code>, display <code>name</code>, integer <code>version</code>, <code>kind</code>, and a <code>url</code> template containing <code>{query}</code>.</li>
-        <li>Validate and sign the index. You can copy the schema, validation script, and GitHub Actions signing workflow from <a href="https://github.com/marcusbandit/anibeam-endpoints-template">marcusbandit/anibeam-endpoints-template</a>.</li>
+        <li>Base64-encode the index JSON into <code>payload</code> and sign those exact bytes with your <code>ed25519</code> key to produce <code>signature</code>.</li>
         <li>Host the signed <code>repo.json</code> file over HTTPS (such as <code>https://example.com/anibeam/repo.json</code> or a GitHub raw file URL) and share the URL alongside your key's fingerprint.</li>
       </ol>
       <p>Example source definition:</p>
