@@ -442,3 +442,28 @@ fn a_show_with_no_logo_anywhere_asks_again_soon() {
     assert_eq!(count(&core, "SELECT count(*) FROM tvdb_logos"), 2);
     core.shutdown();
 }
+
+/// A show with no logo anywhere that TheTVDB refuses for good (410) waits
+/// the long `KEEP`, not `BARE_KEEP`, before it asks again.
+#[test]
+fn a_refused_show_with_no_logo_waits_the_long_keep() {
+    use anibeam_core::metadata::logos::BARE_KEEP;
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    matched_with(&core, &[]);
+    http.push_for("thetvdb.com/dereferrer", 410, "gone");
+    let job = anibeam_core::metadata::logos::start(core.metadata()).expect("a show owed an ask");
+    common::wait_job(&c, job);
+    let back = BARE_KEEP + 86_400;
+    core.store()
+        .write(move |c| {
+            c.execute(
+                "UPDATE tvdb_logo_asks SET fetched_at = fetched_at - ?1",
+                [back],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(anibeam_core::metadata::logos::start(core.metadata()), None);
+    core.shutdown();
+}

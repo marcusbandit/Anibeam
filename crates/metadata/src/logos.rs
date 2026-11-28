@@ -48,7 +48,9 @@ fn keep(conn: &Connection, ask: &Ask) -> Result<i64, CoreError> {
         return Ok(KEEP);
     }
     let known: bool = conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM tvdb_logos WHERE tvdb_id = ?1)",
+        // A logo the image cache turned away as a card is none.
+        "SELECT EXISTS (SELECT 1 FROM tvdb_logos l WHERE l.tvdb_id = ?1
+            AND NOT EXISTS (SELECT 1 FROM logo_checks v WHERE v.url = l.url AND v.verdict = 0))",
         params![as_i64(ask.tvdb_id)],
         |r| r.get(0),
     )?;
@@ -201,9 +203,14 @@ pub async fn run(metadata: &Metadata, anilist_id: u64) -> Result<bool, CoreError
             } else {
                 // A refusal for this series alone (a 410, a 400) is asked
                 // again only after `KEEP`, and the series' logos stay as
-                // they are.
+                // they are. A show `keep` gives the short wait is stamped
+                // ahead by the difference, so it too waits the long one.
+                let ahead = {
+                    let ask = ask.clone();
+                    KEEP - store.read(move |c| keep(c, &ask))?
+                };
                 store
-                    .tx_async(move |tx| stamp(tx, anilist_id, &ask, now))
+                    .tx_async(move |tx| stamp(tx, anilist_id, &ask, now + ahead))
                     .await?;
             }
             return Ok(false);
@@ -393,7 +400,7 @@ fn start_for(metadata: &Arc<Metadata>, work: Vec<Work>, walk: bool) -> u64 {
                 } else {
                     Level::Info
                 },
-                message: format!("TheTVDB named the logo languages for {named} series"),
+                message: format!("TheTVDB's logos read for {named} series"),
                 body: EventBody::Notice,
             })
         })
