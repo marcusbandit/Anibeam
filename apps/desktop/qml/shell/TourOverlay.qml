@@ -1,8 +1,7 @@
-// Interactive, multi-page Guided Tour: walks through Home, Library, Airing, Downloads,
-// Watch together, and Settings. On navigation steps, the spotlight hole is genuinely
-// clickable (pulsing beacon ring + "Click to open" cue) so clicking the real rail button
-// opens the page and advances the tour automatically. Next works too, and Skip / Escape
-// exits cleanly at any moment.
+// Guided Tour: a crisp 10-stop Next-driven walkthrough across Home, Library, Airing,
+// Downloads, Watch together, and the 4 core Settings tabs (Appearance, Library, Tracking,
+// Plugins). Spotlight and callout glide together in one synchronized OutQuart animation.
+// Always skippable via Skip tour or Escape; saves completion in shell.conf.
 import QtQuick
 import QtCore
 import com.marcusrosado.Anibeam
@@ -17,6 +16,7 @@ Item {
 
     property bool active: false
     property int step: 0
+    property bool includeCalendar: true
 
     Settings {
         id: kept
@@ -25,56 +25,41 @@ Item {
         property bool done: false
     }
 
-    // Stops alternate between interactive rail prompts ("click the real button") and concise
-    // on-page callouts explaining what lives there.
-    readonly property var stops: [
-        { target: "home-hero", fallback: "rail-home", icon: "house", tint: theme.cyan,
-          title: words.t("tour-home-title"), body: words.t("tour-home-body"),
-          interactive: false, expectPage: "", expectRoom: false, goPage: "home" },
-        { target: "home-week", fallback: "rail-home", icon: "calendar", tint: theme.blue,
-          title: words.t("tour-calendar-title"), body: words.t("tour-calendar-body"),
-          interactive: false, expectPage: "", expectRoom: false, goPage: "home" },
-        { target: "rail-library", fallback: "", icon: "layers", tint: theme.green,
-          title: words.t("tour-open-library-title"), body: words.t("tour-open-library-body"),
-          interactive: true, expectPage: "library", expectRoom: false, goPage: "library" },
-        { target: "sort-menu", fallback: "library-search", icon: "sliders-horizontal", tint: theme.green,
-          title: words.t("tour-library-tools-title"), body: words.t("tour-library-tools-body"),
-          interactive: false, expectPage: "", expectRoom: false, goPage: "library" },
-        { target: "rail-airing", fallback: "", icon: "radio", tint: theme.blue,
-          title: words.t("tour-open-airing-title"), body: words.t("tour-open-airing-body"),
-          interactive: true, expectPage: "airing", expectRoom: false, goPage: "airing" },
-        { target: "airing-out-now", fallback: "airing-sort-row", icon: "radio", tint: theme.blue,
-          title: words.t("tour-airing-title"), body: words.t("tour-airing-body"),
-          interactive: false, expectPage: "", expectRoom: false, goPage: "airing" },
-        { target: "rail-downloads", fallback: "", icon: "download", tint: theme.purple,
-          title: words.t("tour-open-downloads-title"), body: words.t("tour-open-downloads-body"),
-          interactive: true, expectPage: "downloads", expectRoom: false, goPage: "downloads" },
-        { target: "source-attach", fallback: "rail-downloads", icon: "download", tint: theme.purple,
-          title: words.t("tour-downloads-title"), body: words.t("tour-downloads-body"),
-          interactive: false, expectPage: "", expectRoom: false, goPage: "downloads" },
-        { target: "rail-room", fallback: "", icon: "users", tint: theme.cyan,
-          title: words.t("tour-together-title"), body: words.t("tour-together-body"),
-          interactive: true, expectPage: "", expectRoom: true, goPage: "" },
-        { target: "rail-settings", fallback: "", icon: "settings", tint: theme.accent,
-          title: words.t("tour-open-settings-title"), body: words.t("tour-open-settings-body"),
-          interactive: true, expectPage: "settings", expectRoom: false, goPage: "settings", settingsTab: "appearance" },
-        { target: "settings-tabs-appearance", fallback: "settings-index", icon: "palette", tint: theme.cyan,
-          title: words.t("tour-settings-appearance-title"), body: words.t("tour-settings-appearance-body"),
-          interactive: false, expectPage: "", expectRoom: false, goPage: "settings", settingsTab: "appearance" },
-        { target: "settings-tabs-library", fallback: "settings-index", icon: "folder-open", tint: theme.green,
-          title: words.t("tour-settings-library-title"), body: words.t("tour-settings-library-body"),
-          interactive: false, expectPage: "", expectRoom: false, goPage: "settings", settingsTab: "library" },
-        { target: "settings-tabs-tracking", fallback: "settings-index", icon: "user-check", tint: theme.blue,
-          title: words.t("tour-settings-tracking-title"), body: words.t("tour-settings-tracking-body"),
-          interactive: false, expectPage: "", expectRoom: false, goPage: "settings", settingsTab: "tracking" },
-        { target: "settings-tabs-plugins", fallback: "settings-index", icon: "sparkles", tint: theme.purple,
-          title: words.t("tour-settings-plugins-title"), body: words.t("tour-settings-plugins-body"),
-          interactive: false, expectPage: "", expectRoom: false, goPage: "settings", settingsTab: "plugins" }
-    ]
-    readonly property var currentStop: stops[Math.max(0, Math.min(step, stops.length - 1))]
+    readonly property var stops: {
+        var list = [
+            { page: "home", tab: "", target: "home-hero", fallback: "rail-home", icon: "house", tint: theme.cyan,
+              title: words.t("tour-home-title"), body: words.t("tour-home-body") }
+        ]
+        if (includeCalendar) {
+            list.push({ page: "home", tab: "", target: "home-week", fallback: "rail-home", icon: "calendar", tint: theme.blue,
+                        title: words.t("tour-calendar-title"), body: words.t("tour-calendar-body") })
+        }
+        list.push(
+            { page: "library", tab: "", target: "sort-menu", fallback: "rail-library", icon: "sliders-horizontal", tint: theme.green,
+              title: words.t("tour-library-tools-title"), body: words.t("tour-library-tools-body") },
+            { page: "airing", tab: "", target: "airing-out-now", fallback: "rail-airing", icon: "radio", tint: theme.blue,
+              title: words.t("tour-airing-title"), body: words.t("tour-airing-body") },
+            { page: "downloads", tab: "", target: "source-attach", fallback: "rail-downloads", icon: "download", tint: theme.purple,
+              title: words.t("tour-downloads-title"), body: words.t("tour-downloads-body") },
+            { page: "downloads", tab: "", target: "rail-room", fallback: "", icon: "users", tint: theme.cyan,
+              title: words.t("tour-together-title"), body: words.t("tour-together-body") },
+            { page: "settings", tab: "appearance", target: "settings-tabs-appearance", fallback: "rail-settings", icon: "palette", tint: theme.cyan,
+              title: words.t("tour-settings-appearance-title"), body: words.t("tour-settings-appearance-body") },
+            { page: "settings", tab: "library", target: "settings-tabs-library", fallback: "rail-settings", icon: "folder-open", tint: theme.green,
+              title: words.t("tour-settings-library-title"), body: words.t("tour-settings-library-body") },
+            { page: "settings", tab: "tracking", target: "settings-tabs-tracking", fallback: "rail-settings", icon: "user-check", tint: theme.blue,
+              title: words.t("tour-settings-tracking-title"), body: words.t("tour-settings-tracking-body") },
+            { page: "settings", tab: "plugins", target: "settings-tabs-plugins", fallback: "rail-settings", icon: "sparkles", tint: theme.purple,
+              title: words.t("tour-settings-plugins-title"), body: words.t("tour-settings-plugins-body") }
+        )
+        return list
+    }
+    function stopAt(idx) {
+        return stops[Math.max(0, Math.min(idx, stops.length - 1))]
+    }
+    readonly property var currentStop: stopAt(step)
 
-    // Current rendered geometry for spotlight + callout card, driven together by ONE
-    // synchronized ParallelAnimation (never nested Behaviors chasing each other!).
+    // Spotlight + callout card geometry driven together by ONE synchronized ParallelAnimation
     property bool hasSpot: false
     property real spotX: 8
     property real spotY: 60
@@ -83,7 +68,6 @@ Item {
     property real cardX: 72
     property real cardY: 60
 
-    // Pre-computed destinations for the single synchronized glide
     property real toSpotX: 8
     property real toSpotY: 60
     property real toSpotW: 48
@@ -93,7 +77,7 @@ Item {
 
     ParallelAnimation {
         id: glide
-        readonly property int dur: theme.reducedMotion ? 0 : 340
+        readonly property int dur: theme.reducedMotion ? 0 : 320
         NumberAnimation { target: root; property: "spotX"; to: root.toSpotX; duration: glide.dur; easing.type: Easing.OutQuart }
         NumberAnimation { target: root; property: "spotY"; to: root.toSpotY; duration: glide.dur; easing.type: Easing.OutQuart }
         NumberAnimation { target: root; property: "spotW"; to: root.toSpotW; duration: glide.dur; easing.type: Easing.OutQuart }
@@ -113,11 +97,16 @@ Item {
         return null
     }
     function computeDestinations(snap) {
-        if (!active || !currentStop) return false
-        var target = findByObjectName(frame, currentStop.target)
-        if (!target && currentStop.fallback) target = findByObjectName(frame, currentStop.fallback)
+        var s = stopAt(step)
+        if (!active || !s) return false
+        var target = findByObjectName(frame, s.target)
+        var usedFallback = false
+        if (!target && s.fallback) {
+            target = findByObjectName(frame, s.fallback)
+            usedFallback = true
+        }
         var cw = card.width
-        var ch = Math.max(card.implicitHeight, card.height, theme.space(40))
+        var ch = Math.max(card.implicitHeight, card.height, theme.space(38))
         if (!target) {
             hasSpot = false
             toCardX = Math.round((root.width - cw) / 2)
@@ -160,44 +149,36 @@ Item {
             glide.stop()
             glide.start()
         }
-        return true
+        return !usedFallback
     }
-    // Single fast fallback tick only when a newly navigated page hasn't laid out its target yet
-    Timer { id: pageSettle; interval: 60; onTriggered: root.computeDestinations(false) }
+    Timer { id: pageSettle; interval: 90; onTriggered: root.computeDestinations(false) }
 
-    // Auto-advance when the user clicks the actual highlighted rail button!
-    Connections {
-        target: frame.nav
-        enabled: root.active
-        function onCurrentChanged() {
-            if (!root.active || !root.currentStop) return
-            if (root.currentStop.expectPage !== "" && frame.nav.current.page === root.currentStop.expectPage) {
-                root.step++
-                pageSettle.restart()
-            } else {
-                pageSettle.restart()
-            }
+    function applyStep(snap) {
+        var s = stopAt(step)
+        if (!active || !s) return
+        if (s.page && frame.nav.current.page !== s.page) {
+            if (s.page === "settings" && s.tab)
+                frame.go("settings", { tab: s.tab })
+            else
+                frame.go(s.page)
+            pageSettle.restart()
+            return
         }
-    }
-    Connections {
-        target: frame.roomSheetPanel
-        enabled: root.active
-        function onVisibleChanged() {
-            if (!root.active || !root.currentStop) return
-            if (root.currentStop.expectRoom && frame.roomSheetPanel.visible)
-                Qt.callLater(function() { root.computeDestinations(false) })
-        }
+        if (s.page === "settings" && s.tab && frame.pageItem && frame.pageItem.open)
+            frame.pageItem.open(s.tab)
+        Qt.callLater(function() {
+            if (!root.computeDestinations(snap)) pageSettle.restart()
+        })
     }
 
     function open(force) {
         if (!force && kept.done) return
         if (Shell.shoot !== "" || Shell.driveOut !== "") return
+        includeCalendar = findByObjectName(frame, "home-week") !== null
         step = 0
         active = true
         frame.escapeStack.push("tour", root)
-        Qt.callLater(function() {
-            if (!root.computeDestinations(true)) pageSettle.restart()
-        })
+        applyStep(true)
         forceActiveFocus()
     }
     function close() {
@@ -206,47 +187,19 @@ Item {
         pageSettle.stop()
         kept.done = true
         active = false
-        if (frame.roomSheetPanel && frame.roomSheetPanel.visible) frame.roomSheetPanel.close()
         frame.escapeStack.pop(root)
         if (frame.nav.current.page !== "home") frame.go("home")
         frame.focusPage(root)
     }
     function next() {
-        if (!currentStop) { close(); return }
-        if (frame.roomSheetPanel && frame.roomSheetPanel.visible) frame.roomSheetPanel.close()
-        if (currentStop.interactive) {
-            if (currentStop.expectRoom) {
-                if (step < stops.length - 1) step++
-                else close()
-                return
-            }
-            if (currentStop.goPage !== "" && frame.nav.current.page !== currentStop.goPage) {
-                frame.go(currentStop.goPage)
-                return
-            }
-        }
         if (step < stops.length - 1) step++
         else close()
     }
     function prev() {
-        if (step > 0) {
-            if (frame.roomSheetPanel && frame.roomSheetPanel.visible) frame.roomSheetPanel.close()
-            step--
-            if (currentStop && currentStop.goPage && !currentStop.interactive && frame.nav.current.page !== currentStop.goPage)
-                frame.go(currentStop.goPage)
-        }
+        if (step > 0) step--
     }
 
-    onStepChanged: {
-        if (!active) return
-        if (currentStop && currentStop.settingsTab && frame.nav.current.page === "settings"
-                && frame.pageItem && frame.pageItem.open) {
-            frame.pageItem.open(currentStop.settingsTab)
-        }
-        Qt.callLater(function() {
-            if (!root.computeDestinations(false)) pageSettle.restart()
-        })
-    }
+    onStepChanged: if (active) applyStep(false)
     onWidthChanged: if (active) Qt.callLater(function() { root.computeDestinations(true) })
     onHeightChanged: if (active) Qt.callLater(function() { root.computeDestinations(true) })
 
@@ -255,50 +208,16 @@ Item {
     Keys.onRightPressed: next()
     Keys.onLeftPressed: prev()
 
-    // Four-rectangle spotlight scrim: leaves the spotlighted hole 100% clickable!
+    // Four-rectangle spotlight scrim
     readonly property color scrimColor: Qt.rgba(0, 0, 0, theme.dark ? 0.56 : 0.42)
-    Rectangle {
-        visible: root.hasSpot
-        x: 0; y: 0; width: root.width; height: Math.max(0, root.spotY); color: root.scrimColor
-        MouseArea { anchors.fill: parent; enabled: root.active }
-    }
-    Rectangle {
-        visible: root.hasSpot
-        x: 0; y: root.spotY + root.spotH; width: root.width; height: Math.max(0, root.height - (root.spotY + root.spotH)); color: root.scrimColor
-        MouseArea { anchors.fill: parent; enabled: root.active }
-    }
-    Rectangle {
-        visible: root.hasSpot
-        x: 0; y: root.spotY; width: Math.max(0, root.spotX); height: root.spotH; color: root.scrimColor
-        MouseArea { anchors.fill: parent; enabled: root.active }
-    }
-    Rectangle {
-        visible: root.hasSpot
-        x: root.spotX + root.spotW; y: root.spotY; width: Math.max(0, root.width - (root.spotX + root.spotW)); height: root.spotH; color: root.scrimColor
-        MouseArea { anchors.fill: parent; enabled: root.active }
-    }
-    // Fallback soft dim when no specific element is spotlighted
-    Rectangle {
-        visible: !root.hasSpot
-        anchors.fill: parent; color: root.scrimColor
-        MouseArea { anchors.fill: parent; enabled: root.active }
-    }
+    Rectangle { visible: root.hasSpot; x: 0; y: 0; width: root.width; height: Math.max(0, root.spotY); color: root.scrimColor }
+    Rectangle { visible: root.hasSpot; x: 0; y: root.spotY + root.spotH; width: root.width; height: Math.max(0, root.height - (root.spotY + root.spotH)); color: root.scrimColor }
+    Rectangle { visible: root.hasSpot; x: 0; y: root.spotY; width: Math.max(0, root.spotX); height: root.spotH; color: root.scrimColor }
+    Rectangle { visible: root.hasSpot; x: root.spotX + root.spotW; y: root.spotY; width: Math.max(0, root.width - (root.spotX + root.spotW)); height: root.spotH; color: root.scrimColor }
+    Rectangle { visible: !root.hasSpot; anchors.fill: parent; color: root.scrimColor }
 
-    // Pulsing outer beacon ring on interactive steps so it's unmistakable you can click it
-    Rectangle {
-        visible: root.hasSpot && root.currentStop && root.currentStop.interactive
-        x: root.spotX - 4; y: root.spotY - 4; width: root.spotW + 8; height: root.spotH + 8
-        radius: theme.radiusTile + 3
-        color: "transparent"
-        border.width: 2
-        border.color: root.currentStop ? root.currentStop.tint : theme.accent
-        SequentialAnimation on opacity {
-            running: root.active && root.hasSpot && root.currentStop && root.currentStop.interactive && !theme.reducedMotion
-            loops: Animation.Infinite
-            NumberAnimation { from: 0.75; to: 0.1; duration: 950; easing.type: Easing.InOutSine }
-            NumberAnimation { from: 0.1; to: 0.75; duration: 950; easing.type: Easing.InOutSine }
-        }
-    }
+    // Block clicks behind the tour cleanly
+    MouseArea { anchors.fill: parent; enabled: root.active }
 
     // Crisp animated spotlight ring around the target
     Rectangle {
@@ -311,7 +230,7 @@ Item {
         Behavior on border.color { ColorAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } }
     }
 
-    // Floating callout card: moves in exact lockstep with the spotlight via root.cardX / cardY
+    // Floating callout card moving in exact lockstep with the spotlight
     Tile {
         id: card
         objectName: "tour-card"
@@ -385,20 +304,6 @@ Item {
                 color: theme.textDim
                 wrapMode: Text.WordWrap
                 lineHeight: 1.25
-            }
-
-            // Clear interactive cue when the highlighted button is directly clickable
-            Row {
-                visible: root.currentStop && root.currentStop.interactive
-                spacing: theme.space(1.5)
-                Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 6; height: 6; radius: 3; color: card.tint }
-                Label {
-                    anchors.verticalCenter: parent.verticalCenter
-                    msg: "tour-click-hint"
-                    font.pointSize: theme.typeSmall
-                    font.weight: Font.DemiBold
-                    color: card.tint
-                }
             }
 
             Item {

@@ -167,7 +167,10 @@ Item {
         target: Door
         enabled: root.visible
         function onSourceChanged(s) { debounce.restart() }
-        function onScanFinished(s, a, c, r) { debounce.restart() }
+        function onScanFinished(s, a, c, r) {
+            if (a === 0 && root.seriesCount === 0) settling.stop()
+            debounce.restart()
+        }
         function onSeriesChanged(c) { debounce.restart() }
     }
     function addFolder(path) {
@@ -297,7 +300,7 @@ Item {
         height: root.stacked ? topBar.implicitHeight + padding * 2 : parent.height - theme.grout * 2
         padding: root.stacked ? theme.space(4) : theme.space(7)
 
-        // Wide layout: 3-phase vertical sidebar — Intro (Welcome), 4 Setup actions with live
+        // Wide layout: 3-phase vertical sidebar: Intro (Welcome), 4 Setup actions with live
         // X/4 progress pill, and Finish (Ready)
         Item {
             visible: !root.stacked
@@ -312,6 +315,12 @@ Item {
                 readonly property bool current: idx === root.step
                 readonly property bool passed: idx < root.step
                 readonly property bool wasSkipped: root.skipped[stepData.key] === true
+                readonly property bool configured: idx === 0 ? true
+                    : idx === 1 ? root.sources.length > 0
+                    : idx === 2 ? root.tracked
+                    : idx === 3 ? root.downloadsReady
+                    : idx === 4 ? (root.roomName !== "" || root.typedName.trim() !== "")
+                    : false
                 readonly property color tint: sideWide.stepTints[idx] || theme.accent
                 width: parent ? parent.width : 0
                 height: side.height < theme.space(150) ? theme.space(10) : theme.space(11.5)
@@ -333,7 +342,7 @@ Item {
                     box: theme.space(7)
                     accentColor: srow.tint
                     on: srow.current
-                    checked: srow.passed && !srow.wasSkipped
+                    checked: srow.passed && !srow.wasSkipped && srow.configured
                     glyph: srow.stepData.icon
                 }
                 Label {
@@ -691,7 +700,7 @@ Item {
     // Skip stands beside Continue only where the step asks for something not yet given
     readonly property bool skippable: (step === 1 && sources.length === 0) || (step === 2 && !tracked) || (step === 4 && roomName === "")
     readonly property bool downloadsReady: torrentMode === "None" || (torrentMode !== "Existing" && endpointCount > 0)
-    readonly property int laterCount: (sources.length === 0 ? 1 : 0) + (tracked ? 0 : 1) + (downloadsReady ? 0 : 1) + (roomName === "" ? 1 : 0)
+    readonly property int laterCount: (sources.length === 0 ? 1 : 0) + (tracked ? 0 : 1) + (downloadsReady ? 0 : 1) + ((roomName === "" && typedName.trim() === "") ? 1 : 0)
     // Leaves the walkthrough for a Settings section, for a thing it cannot finish itself
     function finishAt(tab) {
         kept.done = true
@@ -849,7 +858,7 @@ Item {
                         }
                     }
 
-                    // Hero CTA row: secondary on left, primary on right — consistent across every step
+                    // Hero CTA row: secondary on left, primary on right, consistent across every step
                     Flow {
                         width: parent.width
                         spacing: theme.space(3)
@@ -1358,7 +1367,7 @@ Item {
         }
     }
 
-    // ---- The library: action-first across all 3 states — (1) no folder yet: prominent green
+    // ---- The library: action-first across all 3 states: (1) no folder yet: prominent green
     // Choose folder card over quiet folder-to-shelf diagram; (2) folder with shows: green-accented
     // folder control bar over live poster shelf; (3) empty folder: amber-tinted control bar when
     // scan finishes empty + quiet placeholder card with quick action.
@@ -1367,7 +1376,7 @@ Item {
         Item {
             implicitHeight: root.sources.length === 0 ? emptyLibCol.implicitHeight : libraryRoot.height
 
-            // State 1: No folder chosen yet — prominent green CTA card first, quiet diagram below
+            // State 1: No folder chosen yet: prominent green CTA card first, quiet diagram below
             Column {
                 id: emptyLibCol
                 visible: root.sources.length === 0
@@ -1544,7 +1553,7 @@ Item {
                 }
             }
 
-            // States 2 & 3: Folder(s) chosen — clean action card with folder rows (icon-only
+            // States 2 & 3: Folder(s) chosen: clean action card with folder rows (icon-only
             // remove), dedicated Add another folder row, scan status, and a single-row sample
             // strip of up to 6 unique posters (never a giant wall) or a calm empty placeholder.
             Column {
@@ -1826,7 +1835,7 @@ Item {
                         Label {
                             width: parent.width
                             horizontalAlignment: Text.AlignHCenter
-                            text: root.scanLine
+                            text: libraryRoot.isBusy ? root.scanLine : words.t("onboarding-empty-hint")
                             font.pointSize: theme.typeSmall * 1.05
                             color: theme.textDim
                             wrapMode: Text.WordWrap
@@ -2759,7 +2768,7 @@ Item {
     }
 
     // ---- Ready: calm, celebratory launchpad summarizing your choices in one unified
-    // visual ledger — deduplicated poster showcase on top, 4 crisp clickable rows below
+    // visual ledger: deduplicated poster showcase on top, 4 crisp clickable rows below
     // with right-aligned status pills and zero scattered "Set up now" buttons.
     Component {
         id: readyPane
@@ -2939,16 +2948,19 @@ Item {
                     }
 
                     SummaryRow {
+                        readonly property bool libBusy: root.scanJob !== null || settling.running
                         targetStep: 1
                         iconGlyph: "folder-open"
-                        tint: theme.green
+                        tint: (root.sources.length > 0 && root.seriesCount === 0 && !libBusy && !root.starterOnly) ? theme.orange : theme.green
                         configured: root.sources.length > 0
                         titleText: words.t("onboarding-ready-library")
                         detailText: root.sources.length === 0 ? words.t("onboarding-ready-library-none")
                             : root.seriesCount > 0 ? words.t("onboarding-ready-library-series", { count: root.sources.length, series: root.seriesCount })
-                            : root.starterOnly ? words.t("onboarding-ready-library-empty", { count: root.sources.length })
-                            : words.t("onboarding-ready-library-scanning", { count: root.sources.length })
-                        pillText: root.sources.length > 0 ? (root.seriesCount > 0 ? root.seriesCount + "" : "...") : words.t("onboarding-step-later") // i18n: none
+                            : libBusy ? words.t("onboarding-ready-library-scanning", { count: root.sources.length })
+                            : words.t("onboarding-ready-library-empty", { count: root.sources.length })
+                        pillText: root.sources.length === 0 ? words.t("onboarding-step-later")
+                            : root.seriesCount > 0 ? root.seriesCount + ""
+                            : libBusy ? "..." : "0" // i18n: none
                     }
                     Rectangle { width: parent.width; height: 1; color: theme.line }
                     SummaryRow {
