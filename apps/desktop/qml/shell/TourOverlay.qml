@@ -43,13 +43,13 @@ Item {
         { target: "rail-airing", fallback: "", icon: "radio", tint: theme.blue,
           title: words.t("tour-open-airing-title"), body: words.t("tour-open-airing-body"),
           interactive: true, expectPage: "airing", expectRoom: false, goPage: "airing" },
-        { target: "rail-airing", fallback: "", icon: "radio", tint: theme.blue,
+        { target: "airing-out-now", fallback: "airing-sort-row", icon: "radio", tint: theme.blue,
           title: words.t("tour-airing-title"), body: words.t("tour-airing-body"),
           interactive: false, expectPage: "", expectRoom: false, goPage: "airing" },
         { target: "rail-downloads", fallback: "", icon: "download", tint: theme.purple,
           title: words.t("tour-open-downloads-title"), body: words.t("tour-open-downloads-body"),
           interactive: true, expectPage: "downloads", expectRoom: false, goPage: "downloads" },
-        { target: "rail-downloads", fallback: "", icon: "download", tint: theme.purple,
+        { target: "source-attach", fallback: "rail-downloads", icon: "download", tint: theme.purple,
           title: words.t("tour-downloads-title"), body: words.t("tour-downloads-body"),
           interactive: false, expectPage: "", expectRoom: false, goPage: "downloads" },
         { target: "rail-room", fallback: "", icon: "users", tint: theme.cyan,
@@ -57,10 +57,19 @@ Item {
           interactive: true, expectPage: "", expectRoom: true, goPage: "" },
         { target: "rail-settings", fallback: "", icon: "settings", tint: theme.accent,
           title: words.t("tour-open-settings-title"), body: words.t("tour-open-settings-body"),
-          interactive: true, expectPage: "settings", expectRoom: false, goPage: "settings" },
-        { target: "rail-settings", fallback: "", icon: "settings", tint: theme.accent,
-          title: words.t("tour-settings-title"), body: words.t("tour-settings-body"),
-          interactive: false, expectPage: "", expectRoom: false, goPage: "settings" }
+          interactive: true, expectPage: "settings", expectRoom: false, goPage: "settings", settingsTab: "appearance" },
+        { target: "settings-tabs-appearance", fallback: "settings-index", icon: "palette", tint: theme.cyan,
+          title: words.t("tour-settings-appearance-title"), body: words.t("tour-settings-appearance-body"),
+          interactive: false, expectPage: "", expectRoom: false, goPage: "settings", settingsTab: "appearance" },
+        { target: "settings-tabs-library", fallback: "settings-index", icon: "folder-open", tint: theme.green,
+          title: words.t("tour-settings-library-title"), body: words.t("tour-settings-library-body"),
+          interactive: false, expectPage: "", expectRoom: false, goPage: "settings", settingsTab: "library" },
+        { target: "settings-tabs-tracking", fallback: "settings-index", icon: "user-check", tint: theme.blue,
+          title: words.t("tour-settings-tracking-title"), body: words.t("tour-settings-tracking-body"),
+          interactive: false, expectPage: "", expectRoom: false, goPage: "settings", settingsTab: "tracking" },
+        { target: "settings-tabs-plugins", fallback: "settings-index", icon: "sparkles", tint: theme.purple,
+          title: words.t("tour-settings-plugins-title"), body: words.t("tour-settings-plugins-body"),
+          interactive: false, expectPage: "", expectRoom: false, goPage: "settings", settingsTab: "plugins" }
     ]
     readonly property var currentStop: stops[Math.max(0, Math.min(step, stops.length - 1))]
 
@@ -230,6 +239,10 @@ Item {
 
     onStepChanged: {
         if (!active) return
+        if (currentStop && currentStop.settingsTab && frame.nav.current.page === "settings"
+                && frame.pageItem && frame.pageItem.open) {
+            frame.pageItem.open(currentStop.settingsTab)
+        }
         Qt.callLater(function() {
             if (!root.computeDestinations(false)) pageSettle.restart()
         })
