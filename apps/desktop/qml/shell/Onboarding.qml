@@ -391,21 +391,31 @@ Item {
                             font.weight: Font.DemiBold
                             color: theme.textFaint
                         }
-                        Rectangle {
-                            anchors.right: parent.right; anchors.rightMargin: theme.space(2)
+                        Row {
+                            anchors.right: parent.right; anchors.rightMargin: theme.space(3)
                             anchors.verticalCenter: parent.verticalCenter
-                            height: theme.space(5); width: progLbl.implicitWidth + theme.space(2.5); radius: height / 2
-                            color: sideWide.doneCount === 4 ? Qt.rgba(theme.green.r, theme.green.g, theme.green.b, 0.16) : theme.tileSunken
-                            Behavior on color { ColorAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } }
-                            border.width: 1; border.color: sideWide.doneCount === 4 ? Qt.rgba(theme.green.r, theme.green.g, theme.green.b, 0.45) : theme.line
-                            Behavior on border.color { ColorAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } }
+                            spacing: theme.space(2)
+                            Row {
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: theme.space(1)
+                                Repeater {
+                                    model: 4
+                                    Rectangle {
+                                        required property int index
+                                        readonly property bool filled: index < sideWide.doneCount
+                                        width: theme.space(2.2); height: 3; radius: 1.5
+                                        color: filled ? theme.green : theme.glassOf(0.14)
+                                        Behavior on color { ColorAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } }
+                                    }
+                                }
+                            }
                             Label {
-                                id: progLbl
-                                anchors.centerIn: parent
-                                text: sideWide.doneCount + " / 4" // i18n: none
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: sideWide.doneCount + "/4" // i18n: none
                                 role: "figure"
                                 font.pointSize: theme.typeSmall * 0.92
-                                color: sideWide.doneCount === 4 ? theme.green : theme.textDim
+                                color: sideWide.doneCount === 4 ? theme.green : theme.textFaint
+                                Behavior on color { ColorAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } }
                             }
                         }
                     }
@@ -2799,13 +2809,29 @@ Item {
                             anchors.right: parent.right; anchors.rightMargin: theme.space(2.5)
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: theme.space(2.5)
+                            // Configured/active state: crisp tinted dot + subtle tinted badge;
+                            // Unconfigured ("Later"): clean bare muted text, never a dead dark oval.
                             Rectangle {
-                                visible: sItem.pillText !== ""
+                                visible: sItem.pillText !== "" && (sItem.configured || sItem.targetStep === 3)
                                 anchors.verticalCenter: parent.verticalCenter
-                                height: theme.space(6.5); width: sPillLbl.implicitWidth + theme.space(3.5); radius: height / 2
-                                color: sItem.configured ? Qt.rgba(sItem.pillTint.r, sItem.pillTint.g, sItem.pillTint.b, 0.16) : theme.tileSunken
-                                border.width: 1; border.color: sItem.configured ? Qt.rgba(sItem.pillTint.r, sItem.pillTint.g, sItem.pillTint.b, 0.42) : theme.line
-                                Label { id: sPillLbl; anchors.centerIn: parent; text: sItem.pillText; font.pointSize: theme.typeSmall; font.weight: sItem.configured ? Font.DemiBold : Font.Normal; color: sItem.configured ? sItem.pillTint : theme.textDim }
+                                height: theme.space(6.5); width: sPillRow.implicitWidth + theme.space(4); radius: theme.radiusSm
+                                color: Qt.rgba(sItem.pillTint.r, sItem.pillTint.g, sItem.pillTint.b, theme.dark ? 0.14 : 0.10)
+                                Row {
+                                    id: sPillRow
+                                    anchors.centerIn: parent
+                                    spacing: theme.space(1.5)
+                                    Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 6; height: 6; radius: 3; color: sItem.pillTint }
+                                    Label { anchors.verticalCenter: parent.verticalCenter; text: sItem.pillText; font.pointSize: theme.typeSmall; font.weight: Font.DemiBold; color: sItem.pillTint }
+                                }
+                            }
+                            Label {
+                                visible: sItem.pillText !== "" && !sItem.configured && sItem.targetStep !== 3
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: sItem.pillText
+                                role: "ui"
+                                font.pointSize: theme.typeSmall
+                                color: sMouse.containsMouse ? theme.textDim : theme.textFaint
+                                Behavior on color { ColorAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } }
                             }
                             Icon {
                                 anchors.verticalCenter: parent.verticalCenter
