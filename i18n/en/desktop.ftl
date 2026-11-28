@@ -535,7 +535,11 @@ onboarding-together-code = Room code
 onboarding-together-episode = Your show · Episode 3
 onboarding-together-friend-1 = Sam
 onboarding-together-friend-2 = Robin
-onboarding-together-name = Your name in rooms
+onboarding-together-name = What should we call you?
+onboarding-together-name-sub = How you appear to friends in Watch Together rooms.
+onboarding-together-hint-local = Share your file with a friend and watch in sync together.
+onboarding-together-hint-app = Watch anything in sync with anyone who has Anibeam.
+onboarding-together-in-sync = In sync
 onboarding-ready-set-up = Set up now
 
 ## Rail.qml
