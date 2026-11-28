@@ -102,7 +102,8 @@
  "Privacy": "Prywatność",
  "Terms": "Warunki",
  "About the art": "O grafikach",
- "Yes, these are AI": "Tak, to AI",
- "Nobody here can draw, so we made these posters look like AI on purpose instead of hiding it or pretending they're human art. Want to help fix that? Draw a poster for a made-up anime and it will replace one of these, with your name on it.": "Nikt tu nie umie rysować, więc specjalnie zrobiliśmy te plakaty w stylu AI, zamiast to ukrywać albo udawać, że narysował je człowiek. Chcesz pomóc to naprawić? Narysuj plakat do wymyślonego anime, a zastąpi jeden z nich, z Twoim podpisem.",
- "Replace an AI poster": "Podmień plakat AI"
+ "Creative Commons art": "Grafiki na licencji Creative Commons",
+ "Every poster is a Creative Commons work, credited to its artist on the poster: hover the name for the work and its license. The app screenshots in the tour still show placeholder AI art.": "Każdy plakat to dzieło na licencji Creative Commons, podpisane na samym plakacie nazwiskiem autora: najedź na nie kursorem, by zobaczyć tytuł pracy i licencję. Zrzuty ekranu aplikacji w prezentacji wciąż pokazują tymczasowe grafiki AI.",
+ "All credits": "Wszystkie autorstwa",
+ "Add your own poster": "Dodaj własny plakat"
 }

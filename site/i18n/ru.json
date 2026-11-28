@@ -102,7 +102,8 @@
  "Privacy": "Конфиденциальность",
  "Terms": "Условия",
  "About the art": "О картинках",
- "Yes, these are AI": "Да, это ИИ",
- "Nobody here can draw, so we made these posters look like AI on purpose instead of hiding it or pretending they're human art. Want to help fix that? Draw a poster for a made-up anime and it will replace one of these, with your name on it.": "У нас никто не умеет рисовать, поэтому эти постеры нарочно выглядят как ИИ: мы этого не скрываем и не выдаём их за работу человека. Хотите помочь это исправить? Нарисуйте постер для выдуманного аниме, и он заменит один из этих, с вашим именем.",
- "Replace an AI poster": "Заменить ИИ-постер"
+ "Creative Commons art": "Работы под Creative Commons",
+ "Every poster is a Creative Commons work, credited to its artist on the poster: hover the name for the work and its license. The app screenshots in the tour still show placeholder AI art.": "Каждый постер это работа под лицензией Creative Commons, и имя автора стоит прямо на постере: наведите на него курсор, чтобы увидеть название работы и лицензию. На скриншотах приложения в туре пока остались временные ИИ-картинки.",
+ "All credits": "Все авторы",
+ "Add your own poster": "Предложить свой постер"
 }

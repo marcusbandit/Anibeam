@@ -102,7 +102,8 @@
  "Privacy": "Privatliv",
  "Terms": "Vilkår",
  "About the art": "Om kunsten",
- "Yes, these are AI": "Ja, det er AI",
- "Nobody here can draw, so we made these posters look like AI on purpose instead of hiding it or pretending they're human art. Want to help fix that? Draw a poster for a made-up anime and it will replace one of these, with your name on it.": "Ingen her kan tegne, så vi har med vilje ladet plakaterne ligne AI i stedet for at skjule det eller lade som om et menneske har tegnet dem. Vil du hjælpe med at rette op på det? Tegn en plakat til en opdigtet anime, så erstatter den en af disse med dit navn på.",
- "Replace an AI poster": "Erstat en AI-plakat"
+ "Creative Commons art": "Creative Commons-kunst",
+ "Every poster is a Creative Commons work, credited to its artist on the poster: hover the name for the work and its license. The app screenshots in the tour still show placeholder AI art.": "Hver plakat er et Creative Commons-værk, krediteret til kunstneren på selve plakaten: hold musen over navnet for at se værket og licensen. Skærmbillederne af appen i rundturen viser stadig midlertidig AI-kunst.",
+ "All credits": "Alle krediteringer",
+ "Add your own poster": "Tilføj din egen plakat"
 }

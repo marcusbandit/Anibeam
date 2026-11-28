@@ -40,6 +40,8 @@ out/
 !site/i18n/*.json
 # What a poster in the home page's wall shows when clicked (site/tools/shows.py)
 !site/shows.json
+# Who made each website poster, read by site/redesign.js
+!site/img/posters/credits.json
 apps/desktop/captures/
 apps/desktop/.qmlls.ini
 

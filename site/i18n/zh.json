@@ -102,7 +102,8 @@
  "Privacy": "隐私",
  "Terms": "条款",
  "About the art": "关于海报",
- "Yes, these are AI": "没错，是 AI 画的",
- "Nobody here can draw, so we made these posters look like AI on purpose instead of hiding it or pretending they're human art. Want to help fix that? Draw a poster for a made-up anime and it will replace one of these, with your name on it.": "项目里没人会画画，所以我们故意让这些海报一看就像 AI，既不藏着掖着，也不装作是人画的。想帮忙补救一下吗？给一部虚构的番剧画张海报，它就会替换掉其中一张，并署上你的名字。",
- "Replace an AI poster": "替换一张 AI 海报"
+ "Creative Commons art": "知识共享授权的作品",
+ "Every poster is a Creative Commons work, credited to its artist on the poster: hover the name for the work and its license. The app screenshots in the tour still show placeholder AI art.": "每张海报都是知识共享（Creative Commons）授权的作品，作者名就标在海报上：把鼠标移到名字上，可以看到作品名和许可协议。导览里的应用截图暂时还是 AI 生成的占位图。",
+ "All credits": "全部署名",
+ "Add your own poster": "投稿你自己的海报"
 }

@@ -102,7 +102,8 @@
  "Privacy": "Confidentialité",
  "Terms": "Conditions",
  "About the art": "À propos des images",
- "Yes, these are AI": "Oui, c'est de l'IA",
- "Nobody here can draw, so we made these posters look like AI on purpose instead of hiding it or pretending they're human art. Want to help fix that? Draw a poster for a made-up anime and it will replace one of these, with your name on it.": "Personne ici ne sait dessiner, alors ces affiches ont un look IA exprès, sans le cacher ni faire croire qu'elles sont dessinées à la main. Envie d'aider à arranger ça ? Dessinez une affiche pour un anime inventé et elle remplacera l'une d'elles, avec votre nom dessus.",
- "Replace an AI poster": "Remplacer une affiche IA"
+ "Creative Commons art": "Des œuvres Creative Commons",
+ "Every poster is a Creative Commons work, credited to its artist on the poster: hover the name for the work and its license. The app screenshots in the tour still show placeholder AI art.": "Chaque affiche est une œuvre Creative Commons, créditée à son auteur sur l'affiche même : survolez le nom pour voir l'œuvre et sa licence. Les captures de l'app dans la visite montrent encore des images provisoires faites par IA.",
+ "All credits": "Tous les crédits",
+ "Add your own poster": "Proposer votre affiche"
 }

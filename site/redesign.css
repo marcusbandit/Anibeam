@@ -649,7 +649,7 @@ body.rd { --solid-0: #0a0b0d; --solid-1: #0f1013; --solid-2: #15161a; --solid-3:
 }
 
 
-/* The art marks: every poster is AI-made unless img/posters/credits.json names its artist. */
+/* The art marks: each poster's artist from img/posters/credits.json, "AI" where it names none. */
 .art-mark {
   position: absolute; left: 6px; bottom: 6px; z-index: 1; max-width: calc(100% - 12px);
   padding: 2px 6px; border-radius: 6px; background: rgba(8, 9, 12, 0.62); backdrop-filter: blur(6px);
@@ -657,6 +657,10 @@ body.rd { --solid-0: #0a0b0d; --solid-1: #0f1013; --solid-2: #15161a; --solid-3:
   overflow: hidden; white-space: nowrap; text-overflow: ellipsis; pointer-events: none;
 }
 .art-mark.by { letter-spacing: 0; text-transform: none; }
+a.art-mark { pointer-events: auto; text-decoration: none; }
+a.art-mark:hover { color: #fff; text-decoration: underline; }
+/* The lanes turn each poster upright, so its mark turns with it about the poster's centre. */
+.lanes .poster .art-mark { rotate: 30deg; transform-origin: calc(var(--s) / 2 - 6px) calc(100% + 6px - var(--s) * 0.75); }
 .poster, .sp-art, .bl-art { position: relative; display: block; }
 .bl-stop .bl-art { margin: 0; }
 .art-note-wrap { position: absolute; right: max(16px, calc((100% - var(--wide, 1200px)) / 2)); bottom: 28px; z-index: 5; }
@@ -681,5 +685,6 @@ body.rd { --solid-0: #0a0b0d; --solid-1: #0f1013; --solid-2: #15161a; --solid-3:
 .art-note b { display: block; font-size: 15px; margin-bottom: 6px; }
 .art-note p { margin: 0 0 12px; color: rgba(255, 255, 255, 0.75); font-size: 14px; line-height: 1.5; }
 .art-note a { color: var(--accent, #fdc901); font-weight: 600; font-size: 14px; }
+.art-note a + a { margin-left: 16px; }
 .tw-screen { position: relative; }
 .art-mark.tour-mark { left: auto; right: 10px; bottom: 10px; font-size: 10px; }

@@ -93,7 +93,7 @@
   document.fonts && document.fonts.ready.then(aim);
 })();
 
-// Art marks: a poster is AI-made until img/posters/credits.json names the person who drew it.
+// Art marks: each poster carries its artist's credit from img/posters/credits.json, or "AI" without one.
 (() => {
   const posters = [...document.querySelectorAll(".lanes .poster img, .sp img, .bl-stop img, .pickup-poster")];
   const slug = (img) => (img.getAttribute("src").match(/posters\/([a-z0-9-]+)\.webp/) || [])[1];
@@ -112,7 +112,7 @@
     box.append(m);
     return [slug(img), m];
   });
-  // The tour's screenshots are of a library of the same AI posters, so the window carries one mark too.
+  // The tour's screenshots still show a library of the old AI posters, so the window carries an AI mark.
   const screen = document.querySelector(".tw-screen");
   if (screen) {
     const m = document.createElement("i");
@@ -122,7 +122,17 @@
   }
   fetch(AB.ROOT + "img/posters/credits.json").then((r) => (r.ok ? r.json() : null)).then((c) => {
     const by = (c && c.artists) || {};
-    for (const [s, m] of marks) if (by[s] && by[s].by) { m.textContent = by[s].by; m.classList.add("by"); }
+    // A credited mark names the artist and links to the work; it sits in aria-hidden art, so it takes no focus.
+    for (const [s, m] of marks) {
+      const a = by[s];
+      if (!a || !a.by) continue;
+      const l = document.createElement(a.url ? "a" : "i");
+      l.className = "art-mark by";
+      l.textContent = a.by;
+      l.title = (a.work ? `${a.work} by ` : "By ") + a.by + (a.license ? `, ${a.license}` : "");
+      if (a.url) { l.href = a.url; l.target = "_blank"; l.rel = "noopener"; l.tabIndex = -1; }
+      m.replaceWith(l);
+    }
   }).catch(() => {});
 
   // The note about the art opens above its button: on hover with a mouse, and a click keeps it open.

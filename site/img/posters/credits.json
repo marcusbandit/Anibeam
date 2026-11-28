@@ -1,0 +1,268 @@
+{
+  "artists": {
+    "bathhouse-at-dusk": {
+      "by": "David Revoy",
+      "work": "Shichimi (Pepper&Carrot)",
+      "license": "CC BY 4.0",
+      "url": "https://www.peppercarrot.com/en/viewer/artworks__2019-10-19_Shichimi_by-David-Revoy.html"
+    },
+    "beach-episode": {
+      "by": "David Revoy",
+      "work": "A Dreamer's Lake (Pepper&Carrot)",
+      "license": "CC BY 4.0",
+      "url": "https://www.peppercarrot.com/en/viewer/artworks__2025-03-21_A-Dreamer-s-Lake_by-David-Revoy.html"
+    },
+    "brass-alchemy": {
+      "by": "David Revoy",
+      "work": "Saffron, steampunk clothes (Pepper&Carrot)",
+      "license": "CC BY 4.0",
+      "url": "https://www.peppercarrot.com/en/viewer/artworks__2020-05-09_Saffron-steampunk-clothes_by-David-Revoy.html"
+    },
+    "chrome-heart": {
+      "by": "Anastasia Majzhegisheva",
+      "work": "Marya Morevna (Morevna Project)",
+      "license": "CC BY 4.0",
+      "url": "https://morevnaproject.org/fanart/fanart-by-anastasia-majzhegisheva-19/"
+    },
+    "crescent-guard": {
+      "by": "David Revoy",
+      "work": "Queen of Chaos (Pepper&Carrot)",
+      "license": "CC BY 4.0",
+      "url": "https://www.peppercarrot.com/en/viewer/artworks__2023-05-12_Queen-of-Chaos_by-David-Revoy.html"
+    },
+    "crown-of-orders": {
+      "by": "David Revoy",
+      "work": "Coriander the Queen (Pepper&Carrot)",
+      "license": "CC BY 4.0",
+      "url": "https://www.peppercarrot.com/en/viewer/artworks__2019-09-17_coriander-the-queen_by-David-Revoy.html"
+    },
+    "drill-sky": {
+      "by": "David Revoy",
+      "work": "Flight of Spring (Pepper&Carrot)",
+      "license": "CC BY 4.0",
+      "url": "https://www.peppercarrot.com/en/viewer/artworks__2019-02-27_Flight-of-Spring_extended-version_by-David-Revoy.html"
+    },
+    "emberline-s1": {
+      "by": "David Revoy / Blender Foundation",
+      "work": "Sintel, character portrait (concept art)",
+      "license": "CC BY 3.0",
+      "url": "https://commons.wikimedia.org/wiki/File:Character_Sintel-portrait-old.png"
+    },
+    "emberline-s2": {
+      "by": "David Revoy / Blender Foundation",
+      "work": "Sintel, Ishtar door (concept art)",
+      "license": "CC BY 3.0",
+      "url": "https://commons.wikimedia.org/wiki/File:Environments-17-Ishtar-door.png"
+    },
+    "emberline-s3": {
+      "by": "David Revoy / Blender Foundation",
+      "work": "Sintel, bridge in a medieval fantasy city (concept art)",
+      "license": "CC BY 3.0",
+      "url": "https://commons.wikimedia.org/wiki/File:Bridge-medieval-fantasy-city.png"
+    },
+    "emberline-s4": {
+      "by": "David Revoy / Blender Foundation",
+      "work": "Sintel, ziggurat view (concept art)",
+      "license": "CC BY 3.0",
+      "url": "https://commons.wikimedia.org/wiki/File:Environments-16-ziggurat-view.png"
+    },
+    "emberline-s5": {
+      "by": "David Revoy / Blender Foundation",
+      "work": "Sintel, the shaman (concept art)",
+      "license": "CC BY 3.0",
+      "url": "https://commons.wikimedia.org/wiki/File:Character_Shaman-portrait.png"
+    },
+    "emberline-s6": {
+      "by": "David Revoy / Blender Foundation",
+      "work": "Sintel, hyena creature (concept art)",
+      "license": "CC BY 3.0",
+      "url": "https://commons.wikimedia.org/wiki/File:Creature_hyena.png"
+    },
+    "emberline-s7": {
+      "by": "David Revoy / Blender Foundation",
+      "work": "Sintel, dragon wallpaper (concept art)",
+      "license": "CC BY 3.0",
+      "url": "https://commons.wikimedia.org/wiki/File:Durian_-_Sintel-wallpaper-dragon.jpg"
+    },
+    "flashback-episode": {
+      "by": "David Revoy",
+      "work": "Pepper, first artwork (Pepper&Carrot)",
+      "license": "CC BY 4.0",
+      "url": "https://www.peppercarrot.com/en/viewer/artworks__2014-06-14_pepper_first-artwork_by-David-Revoy.html"
+    },
+    "forest-of-the-white-wolf": {
+      "by": "David Revoy",
+      "work": "Winter Fairies (Pepper&Carrot)",
+      "license": "CC BY 4.0",
+      "url": "https://www.peppercarrot.com/en/viewer/artworks__2020-12-21_Winter-Fairies_by-David-Revoy.html"
+    },
+    "gate-climber": {
+      "by": "David Revoy",
+      "work": "The Market (Pepper&Carrot)",
+      "license": "CC BY 4.0",
+      "url": "https://www.peppercarrot.com/en/viewer/artworks__2022-02-21_The-market_by-David-Revoy.html"
+    },
+    "inkbound": {
+      "by": "David Revoy",
+      "work": "Enchanted Pages (Pepper&Carrot)",
+      "license": "CC BY 4.0",
+      "url": "https://www.peppercarrot.com/en/viewer/artworks__2025-03-26_Enchanted-Pages_by-David-Revoy.html"
+    },
+    "lantern-blade": {
+      "by": "David Revoy",
+      "work": "Light in the Darkness (Pepper&Carrot)",
+      "license": "CC BY 4.0",
+      "url": "https://www.peppercarrot.com/en/viewer/artworks__2024-11-11_Light-in-the-Darkness_by-David-Revoy.html"
+    },
+    "late-for-school": {
+      "by": "David Revoy",
+      "work": "Run (Pepper&Carrot)",
+      "license": "CC BY 4.0",
+      "url": "https://www.peppercarrot.com/en/viewer/artworks__2017-10-11_run_by-David-Revoy.html"
+    },
+    "ledger-of-crows": {
+      "by": "David Revoy",
+      "work": "Mysterious (Pepper&Carrot)",
+      "license": "CC BY 4.0",
+      "url": "https://www.peppercarrot.com/en/viewer/artworks__2020-04-19_mysterious_by-David-Revoy.html"
+    },
+    "letters-for-tomorrow": {
+      "by": "David Revoy",
+      "work": "In Bloom (Pepper&Carrot)",
+      "license": "CC BY 4.0",
+      "url": "https://www.peppercarrot.com/en/viewer/artworks__2022-03-02_In-Bloom_by-David-Revoy.html"
+    },
+    "microwave-time": {
+      "by": "David Revoy",
+      "work": "Cozy (Pepper&Carrot)",
+      "license": "CC BY 4.0",
+      "url": "https://www.peppercarrot.com/en/viewer/artworks__2023-11-22_Cozy_by-David-Revoy.html"
+    },
+    "mirror-idol": {
+      "by": "Anastasia Majzhegisheva",
+      "work": "Lubov (Love) (Morevna Project)",
+      "license": "CC BY 4.0",
+      "url": "https://morevnaproject.org/2017/08/30/new-artwork-lubov-love/"
+    },
+    "north-oar": {
+      "by": "David Revoy",
+      "work": "Point of View (Pepper&Carrot)",
+      "license": "CC BY 4.0",
+      "url": "https://www.peppercarrot.com/en/viewer/artworks__2022-12-18_Point-of-View_by-David-Revoy.html"
+    },
+    "obviously-a-dragon": {
+      "by": "David Revoy",
+      "work": "Asleep (Pepper&Carrot)",
+      "license": "CC BY 4.0",
+      "url": "https://www.peppercarrot.com/en/viewer/artworks__2022-06-30_Asleep_by-David-Revoy.html"
+    },
+    "one-percent": {
+      "by": "David Revoy",
+      "work": "The Treasure (Pepper&Carrot)",
+      "license": "CC BY 4.0",
+      "url": "https://www.peppercarrot.com/en/viewer/artworks__2021-08-28_The-Treasure_by-David-Revoy.html"
+    },
+    "pilot-zero": {
+      "by": "Anastasia Mayzhegisheva",
+      "work": "Morevna Acid (Morevna Project)",
+      "license": "CC BY 4.0",
+      "url": "https://morevnaproject.org/artwork/morevna-acid/"
+    },
+    "power-of-friendship": {
+      "by": "David Revoy",
+      "work": "Landscape cover for the website (Pepper&Carrot)",
+      "license": "CC BY 4.0",
+      "url": "https://www.peppercarrot.com/en/viewer/artworks__2015-12-29_landscape-cover-for-the-website_by-David-Revoy.html"
+    },
+    "quiet-psychic": {
+      "by": "David Revoy",
+      "work": "Rain (Pepper&Carrot)",
+      "license": "CC BY 4.0",
+      "url": "https://www.peppercarrot.com/en/viewer/artworks__2025-03-17_rain_by-David-Revoy.html"
+    },
+    "reincarnated-as-a-spreadsheet": {
+      "by": "David Revoy",
+      "work": "Cover for the book project (Pepper&Carrot)",
+      "license": "CC BY 4.0",
+      "url": "https://www.peppercarrot.com/en/viewer/artworks__2020-01-25_cover_book-project_by-David-Revoy.html"
+    },
+    "ronin-radio": {
+      "by": "David Revoy",
+      "work": "Dawn (Pepper&Carrot)",
+      "license": "CC BY 4.0",
+      "url": "https://www.peppercarrot.com/en/viewer/artworks__2020-03-04_Dawn_by-David-Revoy.html"
+    },
+    "saltwind-crew": {
+      "by": "David Revoy",
+      "work": "First cover (Pepper&Carrot)",
+      "license": "CC BY 4.0",
+      "url": "https://www.peppercarrot.com/en/viewer/artworks__2015-01-20_first_cover-_by-David-Revoy.html"
+    },
+    "senpai-noticed": {
+      "by": "David Revoy",
+      "work": "Shichimi and Torreya (Pepper&Carrot)",
+      "license": "CC BY 4.0",
+      "url": "https://www.peppercarrot.com/en/viewer/artworks__2025-02-24_Shichimi-and-Torreya_by-David-Revoy.html"
+    },
+    "shell-city": {
+      "by": "David Revoy",
+      "work": "Rain City (Pepper&Carrot)",
+      "license": "CC BY 4.0",
+      "url": "https://www.peppercarrot.com/en/viewer/artworks__2022-12-06_Rain-City_by-David-Revoy.html"
+    },
+    "stage-light-twins": {
+      "by": "Anastasia Mayzhegisheva",
+      "work": "Morevna Evening (Morevna Project)",
+      "license": "CC BY 4.0",
+      "url": "https://morevnaproject.org/2019/01/16/morevna-evening/"
+    },
+    "starlight-freight": {
+      "by": "David Revoy",
+      "work": "Vertical cover, book four (Pepper&Carrot)",
+      "license": "CC BY 4.0",
+      "url": "https://www.peppercarrot.com/en/viewer/artworks__2021-01-25_vertical-cover-book-four_by-David-Revoy.html"
+    },
+    "static-rabbit": {
+      "by": "David Revoy",
+      "work": "Down in a Rabbit Hole (Pepper&Carrot)",
+      "license": "CC BY 4.0",
+      "url": "https://www.peppercarrot.com/en/viewer/artworks__2024-02-07_Down-in-a-Rabbit-Hole_by-David-Revoy.html"
+    },
+    "the-cover-family": {
+      "by": "David Revoy",
+      "work": "Pepper and Carrot in traditional clothing of Bergen (Pepper&Carrot)",
+      "license": "CC BY 4.0",
+      "url": "https://www.peppercarrot.com/en/viewer/artworks__2024-09-01_Pepper-and-Carrot_in-traditional-clothing-of-Bergen_by-David-Revoy.html"
+    },
+    "the-hollow-deep": {
+      "by": "David Revoy",
+      "work": "Spooky Cute House (Pepper&Carrot)",
+      "license": "CC BY 4.0",
+      "url": "https://www.peppercarrot.com/en/viewer/artworks__2021-05-19_Spooky-Cute-House_by-David-Revoy.html"
+    },
+    "the-long-afterward": {
+      "by": "Anastasia Majzhegisheva",
+      "work": "Inner Light (Morevna Project)",
+      "license": "CC BY 4.0",
+      "url": "https://morevnaproject.org/2018/01/25/inner-light/"
+    },
+    "tournament-arc": {
+      "by": "David Revoy",
+      "work": "Powerful (Pepper&Carrot)",
+      "license": "CC BY 4.0",
+      "url": "https://www.peppercarrot.com/en/viewer/artworks__2019-10-25_powerful_by-David-Revoy.html"
+    },
+    "training-arc": {
+      "by": "David Revoy",
+      "work": "Pepper (Pepper&Carrot)",
+      "license": "CC BY 4.0",
+      "url": "https://www.peppercarrot.com/en/viewer/artworks__2021-10-10_Pepper_by-David-Revoy.html"
+    },
+    "two-skies": {
+      "by": "David Revoy / Blender Foundation",
+      "work": "Spring and Autumn (Spring concept art)",
+      "license": "CC BY 4.0",
+      "url": "https://commons.wikimedia.org/wiki/File:Spring-concept_art-Spring_and_Autumn_02.png"
+    }
+  }
+}
