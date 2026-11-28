@@ -2216,6 +2216,7 @@ settings-about-ratings = 评分
 settings-about-ratings-helper = Information courtesy of IMDb (https://www.imdb.com). Used with permission.
 settings-about-series = 番剧和剧集
 settings-about-series-helper = AniList 和 TVmaze。剧集详情和图片来自 ani.zip，数据源自 AniDB 和 TheTVDB。跳过时间来自 AniSkip。
+settings-about-logos-credit = 透明 Logo 由 fanart.tv 提供
 
 ## SettingsPlaybackTab
 
@@ -2440,6 +2441,10 @@ settings-appearance-logo-language = Logo 语言
 settings-appearance-logo-language-titles = 跟随标题
 settings-appearance-logo-language-english = 英语
 settings-appearance-logo-language-japanese = 日语
+settings-appearance-fanart-key = fanart.tv 密钥
+settings-appearance-fanart-key-placeholder = 个人密钥
+settings-appearance-fanart-key-saved = 密钥已保存
+settings-appearance-fanart-key-removed = 密钥已移除
 settings-appearance-title-language-english = 英语
 settings-appearance-language-system = 跟随系统（{ $language }）
 settings-appearance-text-smaller = 较小

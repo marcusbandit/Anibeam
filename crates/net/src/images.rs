@@ -80,7 +80,7 @@ const REFERENCED_SQL: &str =
            WHERE z.still_url IS NOT NULL
      UNION SELECT b.logo_url FROM fallback_shows b JOIN series s ON s.anilist_id = b.anilist_id
            WHERE b.logo_url IS NOT NULL
-     UNION SELECT url FROM tvdb_logo_wanted
+     UNION SELECT url FROM logo_wanted
      UNION SELECT e.still_url FROM fallback_episodes e JOIN series s ON s.anilist_id = e.anilist_id
            WHERE e.still_url IS NOT NULL
              AND NOT EXISTS (SELECT 1 FROM anizip_episodes ze2 WHERE ze2.anilist_id = e.anilist_id AND ze2.number IS NOT NULL)";
@@ -155,7 +155,7 @@ const PINNED_SQL: &str = concat!("SELECT m.cover_url AS url FROM anilist_media m
              AND NOT EXISTS (SELECT 1 FROM anizip_images i WHERE i.anilist_id = b.anilist_id AND i.kind = 'Clearlogo'
                                AND NOT EXISTS (SELECT 1 FROM logo_checks v WHERE v.url = i.url AND v.verdict = 0))
              AND NOT EXISTS (SELECT 1 FROM logo_checks v WHERE v.url = b.logo_url AND v.verdict = 0)
-     UNION SELECT url FROM tvdb_logo_wanted");
+     UNION SELECT url FROM logo_wanted");
 
 /// What a fill goes and gets: everything an owned series draws, the covers
 /// of what it recommends, the covers behind the watching list, and the
@@ -165,7 +165,8 @@ const PINNED_SQL: &str = concat!("SELECT m.cover_url AS url FROM anilist_media m
 /// (#1036), an owned series' first clear logo in English, in Japanese and in
 /// anything else, the first background of a series Continue may show
 /// (#1475), and the stills of the episodes it has a file of; the rest of its
-/// artwork waits until something asks.
+/// artwork waits until something asks. fanart.tv's and TheTVDB's logos come
+/// the same way, three a source (`logo_wanted`, #1576).
 const MISSING_SQL: &str = concat!("WITH RECURSIVE franchise(id) AS (
         SELECT anilist_id FROM series WHERE anilist_id IS NOT NULL
         UNION SELECT r.to_id FROM relations r JOIN franchise f ON r.from_id = f.id
@@ -212,7 +213,7 @@ const MISSING_SQL: &str = concat!("WITH RECURSIVE franchise(id) AS (
              AND NOT EXISTS (SELECT 1 FROM anizip_images i WHERE i.anilist_id = b.anilist_id AND i.kind = 'Clearlogo'
                                AND NOT EXISTS (SELECT 1 FROM logo_checks v WHERE v.url = i.url AND v.verdict = 0))
              AND NOT EXISTS (SELECT 1 FROM logo_checks v WHERE v.url = b.logo_url AND v.verdict = 0)
-        UNION SELECT url FROM tvdb_logo_wanted
+        UNION SELECT url FROM logo_wanted
         UNION SELECT fe.still_url FROM fallback_episodes fe
                      JOIN series s ON s.anilist_id = fe.anilist_id AND s.provider = 'anilist'
                      JOIN files f ON f.series_id = s.id AND f.kind != 'extra' AND f.number = fe.number
@@ -699,7 +700,7 @@ fn series_for_urls(conn: &Connection, urls: &[String]) -> Result<Vec<u64>, CoreE
          SELECT s.id FROM series s JOIN fallback_episodes e ON e.anilist_id = s.anilist_id
          WHERE e.still_url IN ({list})
          UNION
-         SELECT s.id FROM series s JOIN tvdb_logo_wanted w ON w.anilist_id = s.anilist_id
+         SELECT s.id FROM series s JOIN logo_wanted w ON w.anilist_id = s.anilist_id
          WHERE w.url IN ({list})"
     );
     let mut stmt = conn.prepare(&sql)?;
@@ -860,6 +861,24 @@ impl ImageCache {
     }
 }
 
+/// Whether `url` is a clear logo, which the cache judges as it lands:
+/// TheTVDB's art under `/clearlogo/`, or one fanart.tv lists (#1576), whose
+/// paths do not say what they are.
+fn is_logo(store: &Store, url: &str) -> bool {
+    crate::anizip::is_clear_logo(url) || {
+        let url = url.to_string();
+        store
+            .read(move |c| {
+                Ok(c.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM show_logos WHERE url = ?1)",
+                    [url],
+                    |r| r.get(0),
+                )?)
+            })
+            .unwrap_or(false)
+    }
+}
+
 /// One url: get it, write it beside its final name, rename it into place,
 /// then record the row. The rename is what makes a half-written file
 /// impossible to read as a cached image, since only a complete file ever
@@ -882,7 +901,7 @@ async fn fetch_one(
         ));
     }
     let mut relative = relative_path(url, extension(url, response.header("content-type")));
-    let (body, verdict) = if crate::anizip::is_clear_logo(url) {
+    let (body, verdict) = if is_logo(store, url) {
         let Some(judged) = judge_logo(response.body).await else {
             return Err(CoreError::internal(format!(
                 "judging the logo {url} failed"

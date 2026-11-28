@@ -2278,6 +2278,7 @@ settings-about-ratings = 評価
 settings-about-ratings-helper = 情報提供: IMDb（https://www.imdb.com）。許可を得て使用しています。
 settings-about-series = 作品とエピソード
 settings-about-series-helper = AniListとTVmaze。エピソード詳細と画像はAniDBとTheTVDBのデータを使うani.zipから。スキップ時間はAniSkipから。
+settings-about-logos-credit = 透過ロゴの提供: fanart.tv
 
 ## SettingsPlaybackTab
 
@@ -2511,6 +2512,10 @@ settings-appearance-logo-language = ロゴの言語
 settings-appearance-logo-language-titles = タイトルと同じ
 settings-appearance-logo-language-english = 英語
 settings-appearance-logo-language-japanese = 日本語
+settings-appearance-fanart-key = fanart.tvのキー
+settings-appearance-fanart-key-placeholder = 個人キー
+settings-appearance-fanart-key-saved = キーを保存しました
+settings-appearance-fanart-key-removed = キーを削除しました
 settings-appearance-title-language-english = 英語
 # $language is the system's language in its own name ("Dansk")
 settings-appearance-language-system = システムと同じ（{ $language }）

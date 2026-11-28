@@ -9,10 +9,11 @@
 /// Query parameters that hold a secret, with the label a person reads for each. A source
 /// added by hand has these lifted out of its address, a listed address has them masked, and
 /// the tailnet snapshot leaves them out. Names match case-insensitively.
-pub const SECRET_PARAMS: [(&str, &str); 15] = [
+pub const SECRET_PARAMS: [(&str, &str); 16] = [
     ("apikey", "API key"),
     ("api_key", "API key"),
     ("jackett_apikey", "API key"),
+    ("client_key", "Key"),
     ("token", "Token"),
     ("passkey", "Passkey"),
     ("torrent_pass", "Passkey"),

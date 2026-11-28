@@ -21,7 +21,7 @@ use crate::launch;
 use crate::library::scan;
 use crate::library::watcher::Watcher;
 use crate::library::{Library, delete, fixes, reads, report, schedule};
-use crate::metadata::{Metadata, airing, apply, automatch};
+use crate::metadata::{Metadata, airing, apply, automatch, logos};
 use crate::net::{Http, Net, ReqwestHttp};
 use crate::paths::CorePaths;
 use crate::phone;
@@ -763,6 +763,8 @@ impl Core {
 
             // Net: the image cache
             Call::GetStorage => images::storage_call(&self.net),
+            Call::GetFanartKey => logos::key_call(&self.services),
+            Call::SetFanartKey { key } => logos::set_key_call(&self.services, &key),
             Call::ClearImages => Ok(started(images::start_clear(&self.net))),
 
             // Metadata: matching, airing, Airing now, Recommended, franchises

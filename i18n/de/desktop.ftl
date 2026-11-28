@@ -2726,6 +2726,7 @@ settings-about-ratings = Bewertungen
 settings-about-ratings-helper = Information courtesy of IMDb (https://www.imdb.com). Used with permission.
 settings-about-series = Serien und Folgen
 settings-about-series-helper = AniList und TVmaze. Episodendetails und Bilder von ani.zip mit Daten von AniDB und TheTVDB. Skip-Zeiten von AniSkip.
+settings-about-logos-credit = Transparente Logos bereitgestellt von fanart.tv
 
 ## SettingsPlaybackTab
 
@@ -3006,6 +3007,10 @@ settings-appearance-logo-language = Logosprache
 settings-appearance-logo-language-titles = Wie Titel
 settings-appearance-logo-language-english = Englisch
 settings-appearance-logo-language-japanese = Japanisch
+settings-appearance-fanart-key = fanart.tv-Schlüssel
+settings-appearance-fanart-key-placeholder = Persönlicher Schlüssel
+settings-appearance-fanart-key-saved = Schlüssel gespeichert
+settings-appearance-fanart-key-removed = Schlüssel entfernt
 settings-appearance-title-language-english = Englisch
 settings-appearance-language-system = Wie das System ({ $language })
 settings-appearance-text-smaller = Kleiner
