@@ -38,7 +38,7 @@
   {"click": "onboarding-continue"},
   {"wait": 800},
   {"eval": "frame.item.onboardingPanel.visible", "expect": false},
-  {"eval": "frame.item.nav.current.page", "expect": "library"},
+  {"eval": "frame.item.nav.current.page", "expect": "home"},
   {"shot": "ob-11-after"},
   {"page": "settings", "props": {"tab": "about"}},
   {"wait": 600},

@@ -122,9 +122,14 @@ Item {
         kept.done = true
         frame.escapeStack.pop(root)
         visible = false
-        if (torrentMode === "Existing") frame.go("settings", { tab: "downloads" })
-        else if (sources.length > 0 && !starterOnly) frame.go("library")
-        frame.focusPage(root)
+        if (torrentMode === "Existing") {
+            frame.go("settings", { tab: "downloads" })
+            frame.focusPage(root)
+        } else {
+            frame.go("home")
+            frame.focusPage(root)
+            if (frame.startTour) Qt.callLater(function() { frame.startTour(false) })
+        }
     }
     function next() {
         // The name typed on the watch together step is kept as Continue leaves it
