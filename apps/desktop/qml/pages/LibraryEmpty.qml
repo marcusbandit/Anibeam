@@ -128,6 +128,13 @@ Column {
             onClicked: folderDialog.open()
         }
         Button {
+            objectName: "library-empty-airing"
+            visible: root.mode === "nothing" || root.mode === "none"
+            flat: true
+            msg: "library-empty-airing"; icon: "radio"
+            onClicked: frame.go("airing")
+        }
+        Button {
             objectName: "library-empty-scan"
             visible: root.mode === "nothing"
             flat: true

@@ -540,8 +540,18 @@ FocusScope {
         id: onboarding
         z: 550
     }
-    function openOnboarding(step) { whatsNew.close(); onboarding.open(step) }
+    function openOnboarding(step) { whatsNew.close(); if (tourLoader.item) tourLoader.item.close(); onboarding.open(step) }
     readonly property alias onboardingPanel: onboarding
+
+    // Post-onboarding quick spotlight tour on Home (skippable, runs once unless re-triggered)
+    Loader {
+        id: tourLoader
+        anchors.fill: parent
+        z: 560
+        source: Qt.resolvedUrl("TourOverlay.qml")
+    }
+    readonly property Item tourPanel: tourLoader.item
+    function startTour(force) { if (tourLoader.item) tourLoader.item.open(force === true) }
 
     // Watch together (#846): the room outlives the player, so the frame keeps it. The player
     // opens its own panel from its chrome; anywhere else Ctrl+J and the rail open this one.
