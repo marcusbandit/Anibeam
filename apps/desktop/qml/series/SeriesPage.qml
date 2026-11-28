@@ -53,7 +53,7 @@ Item {
     property var optimisticFile: -1
     property bool optimisticWatched: false
     readonly property bool isMovie: card.kind === "Movie"
-    readonly property bool hasTracker: !!(card.match_info && (card.match_info.anilist_id || card.match_info.mal_id))
+    readonly property bool hasTracker: trackerSites !== ""
     // The connected trackers this series' writes reach, as a person names them
     readonly property string trackerSites: {
         var m = card.match_info, out = []

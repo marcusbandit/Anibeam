@@ -92,8 +92,8 @@ Corner {
         var base = episode.cube || (episode.watched ? "l" : "d")
         if (watched === !!episode.watched) return base
         if (watched) return hasTracker ? "w" : "l"
-        // An untrack leaves a watch made here standing
-        return absent || upcoming || base === "l" ? base : "d"
+        // An untrack on a tracker leaves a watch made here standing; local unmark clears it
+        return absent || upcoming || (hasTracker && base === "l") ? base : "d"
     }
     readonly property var cubeState: theme.cubeState(cube)
     Component.onDestruction: frame.hoverEpisode(root, false)
