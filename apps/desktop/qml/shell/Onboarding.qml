@@ -2418,8 +2418,9 @@ Item {
         }
     }
 
-    // ---- Watch together (#846): synced room preview (adapts copy to local-only vs downloads)
-    // plus the display name input. Skipping leaves it empty; the room panel asks the first time.
+    // ---- Watch together (#846): primary focus on the display-name input card at the top
+    // (cyan atmospheric hero + prominent auto-focused field), with a calmer live room preview
+    // underneath that updates in real time as you type.
     Component {
         id: togetherPane
         Column {
@@ -2427,30 +2428,101 @@ Item {
             spacing: theme.grout
             readonly property string shown: root.typedName.trim() !== "" ? root.typedName.trim() : words.t("onboarding-together-you")
             readonly property bool hasName: root.typedName.trim() !== ""
+            Component.onCompleted: Qt.callLater(nameField.focusInput)
 
+            // Primary action: prominent "What should we call you?" hero input card
+            Tile {
+                id: nameTile
+                objectName: "onboarding-room-name"
+                width: parent.width
+                readonly property bool stackName: width < theme.space(115)
+                padding: root.narrow ? theme.space(5) : theme.space(6.5)
+                height: (stackName ? nameWords.implicitHeight : Math.max(nameMarkWrap.height, nameWords.implicitHeight)) + padding * 2
+                clip: true
+                raised: true
+                borderColor: Qt.rgba(theme.cyan.r, theme.cyan.g, theme.cyan.b, together.hasName ? 0.68 : 0.45)
+                borderWidth: 1.5
+                Behavior on borderColor { ColorAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } }
+                Rectangle {
+                    anchors.fill: parent; anchors.margins: -nameTile.padding + 1
+                    radius: Math.max(0, nameTile.radius - 1)
+                    gradient: Gradient {
+                        GradientStop { position: 0.0; color: Qt.rgba(theme.cyan.r, theme.cyan.g, theme.cyan.b, theme.dark ? 0.16 : 0.10) }
+                        GradientStop { position: 0.72; color: "transparent" }
+                    }
+                }
+                Item {
+                    id: nameMarkWrap
+                    visible: !nameTile.stackName
+                    anchors.verticalCenter: nameWords.verticalCenter
+                    width: nameMark.width; height: nameMark.height
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: nameMark.width + theme.space(3.5); height: width; radius: width / 2
+                        color: Qt.rgba(theme.cyan.r, theme.cyan.g, theme.cyan.b, 0.18)
+                        scale: together.hasName ? 1.05 : 0.92
+                        Behavior on scale { NumberAnimation { duration: theme.reducedMotion ? 0 : 220; easing.type: Easing.OutBack } }
+                    }
+                    Badge {
+                        id: nameMark
+                        box: theme.space(12)
+                        glyph: "user-check"
+                        accentColor: theme.cyan
+                        on: true
+                    }
+                }
+                Column {
+                    id: nameWords
+                    anchors.left: nameTile.stackName ? parent.left : nameMarkWrap.right
+                    anchors.leftMargin: nameTile.stackName ? 0 : theme.space(5)
+                    anchors.right: parent.right
+                    spacing: theme.space(3)
+                    Column {
+                        width: parent.width
+                        spacing: theme.space(0.75)
+                        Label {
+                            width: parent.width
+                            msg: "onboarding-together-name"
+                            role: "title"
+                            font.pointSize: theme.typeLarge * (root.narrow ? 1.15 : 1.25)
+                            wrapMode: Text.WordWrap
+                        }
+                        Label {
+                            width: parent.width
+                            msg: "onboarding-together-name-sub"
+                            font.pointSize: theme.typeSmall * 1.05
+                            color: theme.textDim
+                            wrapMode: Text.WordWrap
+                        }
+                    }
+                    Field {
+                        id: nameField
+                        objectName: "onboarding-room-name-field"
+                        width: parent.width
+                        text: root.typedName
+                        placeholder: words.t("room-panel-name-placeholder")
+                        accessibleName: words.t("onboarding-together-name")
+                        onTextChanged: root.typedName = text
+                        Keys.onReturnPressed: { root.typedName = text; root.next() }
+                        Keys.onEnterPressed: { root.typedName = text; root.next() }
+                    }
+                }
+            }
+
+            // Secondary quiet live preview: reflects your typed name & downloads mode in real time
             Tile {
                 id: roomPreview
                 objectName: "onboarding-room-preview"
                 width: parent.width
-                padding: root.narrow ? theme.space(4.5) : theme.space(6)
+                padding: root.narrow ? theme.space(4) : theme.space(5)
                 height: previewCol.implicitHeight + padding * 2
                 clip: true
-                borderColor: Qt.rgba(theme.cyan.r, theme.cyan.g, theme.cyan.b, 0.35)
-                Rectangle {
-                    anchors.fill: parent; anchors.margins: -roomPreview.padding + 1
-                    radius: Math.max(0, roomPreview.radius - 1)
-                    gradient: Gradient {
-                        GradientStop { position: 0.0; color: Qt.rgba(theme.cyan.r, theme.cyan.g, theme.cyan.b, theme.dark ? 0.14 : 0.09) }
-                        GradientStop { position: 0.72; color: "transparent" }
-                    }
-                }
 
                 Column {
                     id: previewCol
                     width: parent.width
-                    spacing: theme.space(3.5)
+                    spacing: theme.space(3)
 
-                    // Top bar: episode + adaptive context tagline + live "In sync" pill
                     Item {
                         width: parent.width
                         height: Math.max(epHead.implicitHeight, syncPill.height)
@@ -2458,12 +2530,12 @@ Item {
                             id: epHead
                             anchors.left: parent.left; anchors.right: syncPill.left; anchors.rightMargin: theme.space(3)
                             anchors.verticalCenter: parent.verticalCenter
-                            spacing: theme.space(0.75)
-                            Label { width: parent.width; msg: "onboarding-together-episode"; role: "title"; font.pointSize: theme.typeLarge * 1.05; elide: Text.ElideRight }
+                            spacing: theme.space(0.5)
+                            Label { width: parent.width; msg: "onboarding-together-episode"; role: "title"; font.pointSize: theme.typeNormal * 1.05; elide: Text.ElideRight }
                             Label {
                                 width: parent.width
                                 text: root.torrentMode === "None" ? words.t("onboarding-together-hint-local") : words.t("onboarding-together-hint-app")
-                                font.pointSize: theme.typeSmall * 1.05
+                                font.pointSize: theme.typeSmall
                                 color: theme.textDim
                                 wrapMode: Text.WordWrap
                             }
@@ -2471,16 +2543,16 @@ Item {
                         Rectangle {
                             id: syncPill
                             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                            height: theme.space(7); width: syncPillRow.implicitWidth + theme.space(4); radius: height / 2
-                            color: Qt.rgba(theme.cyan.r, theme.cyan.g, theme.cyan.b, 0.16)
-                            border.width: 1; border.color: Qt.rgba(theme.cyan.r, theme.cyan.g, theme.cyan.b, 0.45)
+                            height: theme.space(6.5); width: syncPillRow.implicitWidth + theme.space(3.5); radius: height / 2
+                            color: Qt.rgba(theme.cyan.r, theme.cyan.g, theme.cyan.b, 0.12)
+                            border.width: 1; border.color: Qt.rgba(theme.cyan.r, theme.cyan.g, theme.cyan.b, 0.35)
                             Row {
                                 id: syncPillRow
                                 anchors.centerIn: parent
                                 spacing: theme.space(1.5)
                                 Rectangle {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    width: theme.space(1.75); height: width; radius: width / 2
+                                    width: theme.space(1.6); height: width; radius: width / 2
                                     color: theme.cyan
                                     SequentialAnimation on opacity {
                                         running: !theme.reducedMotion
@@ -2489,27 +2561,25 @@ Item {
                                         NumberAnimation { from: 0.35; to: 1.0; duration: 950; easing.type: Easing.InOutSine }
                                     }
                                 }
-                                Label { anchors.verticalCenter: parent.verticalCenter; msg: "onboarding-together-in-sync"; font.pointSize: theme.typeSmall; font.weight: Font.DemiBold; color: theme.cyan }
+                                Label { anchors.verticalCenter: parent.verticalCenter; msg: "onboarding-together-in-sync"; font.pointSize: theme.typeSmall; color: theme.cyan }
                             }
                         }
                     }
 
-                    // Live synced playback timeline strip
                     Row {
                         width: parent.width
                         spacing: theme.space(2.5)
-                        Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "play"; size: theme.space(3.5); color: theme.cyan }
+                        Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "play"; size: theme.space(3.2); color: theme.cyan }
                         Item {
                             anchors.verticalCenter: parent.verticalCenter
                             width: Math.max(0, parent.width - theme.space(22))
                             height: theme.space(2)
-                            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 4; radius: 2; color: theme.glassOf(0.14) }
-                            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width * 0.52; height: 4; radius: 2; color: theme.cyan }
+                            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 3; radius: 1.5; color: theme.glassOf(0.14) }
+                            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width * 0.52; height: 3; radius: 1.5; color: theme.cyan }
                         }
                         Label { anchors.verticalCenter: parent.verticalCenter; text: "12:04"; role: "figure"; font.pointSize: theme.typeSmall; color: theme.textDim } // i18n: none
                     }
 
-                    // Friends watching together (live updates with your name)
                     Column {
                         width: parent.width
                         spacing: theme.space(1.5)
@@ -2523,11 +2593,11 @@ Item {
                                 id: person
                                 required property var modelData
                                 width: parent.width
-                                height: theme.space(11)
+                                height: theme.space(10)
                                 radius: theme.radiusMd
-                                color: person.modelData.me ? Qt.rgba(theme.cyan.r, theme.cyan.g, theme.cyan.b, theme.dark ? 0.10 : 0.07) : theme.tileSunken
+                                color: person.modelData.me ? Qt.rgba(theme.cyan.r, theme.cyan.g, theme.cyan.b, theme.dark ? 0.09 : 0.06) : theme.tileSunken
                                 border.width: 1
-                                border.color: person.modelData.me ? Qt.rgba(theme.cyan.r, theme.cyan.g, theme.cyan.b, 0.35) : theme.line
+                                border.color: person.modelData.me ? Qt.rgba(theme.cyan.r, theme.cyan.g, theme.cyan.b, 0.32) : theme.line
                                 Row {
                                     anchors.left: parent.left; anchors.leftMargin: theme.space(3)
                                     anchors.right: statusChip.left; anchors.rightMargin: theme.space(2)
@@ -2536,13 +2606,13 @@ Item {
                                     clip: true
                                     Rectangle {
                                         anchors.verticalCenter: parent.verticalCenter
-                                        width: theme.space(6.5); height: width; radius: width / 2
-                                        color: person.modelData.me ? Qt.rgba(theme.cyan.r, theme.cyan.g, theme.cyan.b, 0.22) : theme.glassOf(0.08)
-                                        border.width: 1; border.color: person.modelData.me ? Qt.rgba(theme.cyan.r, theme.cyan.g, theme.cyan.b, 0.5) : theme.line
+                                        width: theme.space(6); height: width; radius: width / 2
+                                        color: person.modelData.me ? Qt.rgba(theme.cyan.r, theme.cyan.g, theme.cyan.b, 0.20) : theme.glassOf(0.08)
+                                        border.width: 1; border.color: person.modelData.me ? Qt.rgba(theme.cyan.r, theme.cyan.g, theme.cyan.b, 0.45) : theme.line
                                         Label {
                                             anchors.centerIn: parent
                                             text: person.modelData.name.slice(0, 1).toUpperCase()
-                                            font.pointSize: theme.typeSmall
+                                            font.pointSize: theme.typeSmall * 0.92
                                             font.weight: Font.DemiBold
                                             color: person.modelData.me ? theme.cyan : theme.textDim
                                         }
@@ -2569,74 +2639,6 @@ Item {
                                 }
                             }
                         }
-                    }
-                }
-            }
-
-            // The ask: what should we call you?
-            Tile {
-                id: nameTile
-                objectName: "onboarding-room-name"
-                width: parent.width
-                readonly property bool stackName: width < theme.space(115)
-                padding: root.narrow ? theme.space(4.5) : theme.space(6)
-                height: (stackName ? nameWords.implicitHeight : Math.max(nameMarkWrap.height, nameWords.implicitHeight)) + padding * 2
-                borderColor: together.hasName ? Qt.rgba(theme.cyan.r, theme.cyan.g, theme.cyan.b, 0.5) : theme.line
-                Behavior on borderColor { ColorAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } }
-                Item {
-                    id: nameMarkWrap
-                    visible: !nameTile.stackName
-                    anchors.verticalCenter: nameWords.verticalCenter
-                    width: nameMark.width; height: nameMark.height
-                    Rectangle {
-                        anchors.centerIn: parent
-                        width: nameMark.width + theme.space(3); height: width; radius: width / 2
-                        color: Qt.rgba(theme.cyan.r, theme.cyan.g, theme.cyan.b, 0.16)
-                        opacity: together.hasName ? 1 : 0
-                        scale: together.hasName ? 1 : 0.7
-                        Behavior on opacity { NumberAnimation { duration: theme.motionNormal; easing.type: Easing.OutCubic } }
-                        Behavior on scale { NumberAnimation { duration: theme.reducedMotion ? 0 : 220; easing.type: Easing.OutBack } }
-                    }
-                    Badge {
-                        id: nameMark
-                        glyph: "user-check"
-                        accentColor: theme.cyan
-                        on: together.hasName
-                    }
-                }
-                Column {
-                    id: nameWords
-                    anchors.left: nameTile.stackName ? parent.left : nameMarkWrap.right
-                    anchors.leftMargin: nameTile.stackName ? 0 : theme.space(5)
-                    anchors.right: parent.right
-                    spacing: theme.space(2)
-                    Column {
-                        width: parent.width
-                        spacing: theme.space(0.5)
-                        Label {
-                            width: parent.width
-                            msg: "onboarding-together-name"
-                            role: "title"
-                            font.pointSize: theme.typeLarge * (root.narrow ? 1.1 : 1.15)
-                            wrapMode: Text.WordWrap
-                        }
-                        Label {
-                            width: parent.width
-                            msg: "onboarding-together-name-sub"
-                            font.pointSize: theme.typeSmall
-                            color: theme.textDim
-                            wrapMode: Text.WordWrap
-                        }
-                    }
-                    Field {
-                        objectName: "onboarding-room-name-field"
-                        width: parent.width
-                        text: root.typedName
-                        placeholder: words.t("room-panel-name-placeholder")
-                        accessibleName: words.t("onboarding-together-name")
-                        onTextChanged: root.typedName = text
-                        Keys.onReturnPressed: { root.typedName = text; root.next() }
-                        Keys.onEnterPressed: { root.typedName = text; root.next() }
                     }
                 }
             }
