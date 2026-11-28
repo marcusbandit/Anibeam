@@ -271,11 +271,15 @@ fn matched_with(core: &Core, logos: &[(&str, &str)]) -> u64 {
         .enumerate()
         .map(|(rank, (url, lang))| format!("({SHOW}, 'Clearlogo', '{url}', '{lang}', {rank})"))
         .collect();
-    let sql = format!(
-        "INSERT INTO anizip_shows (anilist_id, found, tvdb_id, fetched_at) VALUES ({SHOW}, 1, {TVDB}, {now});
-         INSERT INTO anizip_images (anilist_id, kind, url, lang, rank) VALUES {};",
-        rows.join(", ")
+    let mut sql = format!(
+        "INSERT INTO anizip_shows (anilist_id, found, tvdb_id, fetched_at) VALUES ({SHOW}, 1, {TVDB}, {now});"
     );
+    if !rows.is_empty() {
+        sql += &format!(
+            "INSERT INTO anizip_images (anilist_id, kind, url, lang, rank) VALUES {};",
+            rows.join(", ")
+        );
+    }
     core.store()
         .write(move |c| {
             c.execute_batch(&sql)?;
@@ -357,5 +361,84 @@ fn a_refusal_is_not_asked_again_and_a_bot_check_pauses_the_asks() {
     let job = anibeam_core::metadata::logos::start(core.metadata()).expect("still owed");
     common::wait_job(&c, job);
     assert_eq!(http.requests().len(), asked);
+    core.shutdown();
+}
+
+/// ani.zip lists no logo for a new season, and TheTVDB has two (#1571): the
+/// show asks all the same and draws TheTVDB's, by the page's order where the
+/// page names no language, and by the logo language setting where it does.
+#[test]
+fn a_show_ani_zip_has_no_logo_for_draws_tvdbs() {
+    for named in [false, true] {
+        let http = FakeHttp::new();
+        let (_dir, core, c) = common::open_core_with_http(http.clone());
+        let series = matched_with(&core, &[]);
+        http.push_for("thetvdb.com/dereferrer/series/9000020", 200, series_page());
+        if named {
+            http.push_for("thetvdb.com/artwork/7001", 200, artwork_page("Japanese"));
+            http.push_for("thetvdb.com/artwork/7002", 200, artwork_page("English"));
+        } else {
+            http.push_for("thetvdb.com/artwork/7001", 404, "gone");
+            http.push_for("thetvdb.com/artwork/7002", 404, "gone");
+        }
+        http.push_for(LOGO_JA, 200, b"image".to_vec());
+        http.push_for(LOGO_EN, 200, b"image".to_vec());
+        set_logo_language(&core, LogoLanguage::English);
+
+        let job =
+            anibeam_core::metadata::logos::start(core.metadata()).expect("a show owed an ask");
+        common::wait_job(&c, job);
+        assert_eq!(count(&core, "SELECT count(*) FROM tvdb_logos"), 2);
+        // Named: the English one the setting wants. Unnamed: the page's first.
+        assert!(logo_is(
+            &core,
+            series,
+            if named { LOGO_EN } else { LOGO_JA }
+        ));
+        // Answered: no walk starts again.
+        assert_eq!(anibeam_core::metadata::logos::start(core.metadata()), None);
+        core.shutdown();
+    }
+}
+
+/// Neither ani.zip nor TheTVDB has a logo yet: the show asks again after
+/// `BARE_KEEP`, not the long `KEEP`, so a logo uploaded weeks in still comes.
+#[test]
+fn a_show_with_no_logo_anywhere_asks_again_soon() {
+    use anibeam_core::metadata::logos::{BARE_KEEP, KEEP};
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    matched_with(&core, &[]);
+    http.push_for(
+        "thetvdb.com/dereferrer/series/9000020",
+        200,
+        r#"<div id="artwork-clearlogo"></div>"#,
+    );
+    let job = anibeam_core::metadata::logos::start(core.metadata()).expect("a show owed an ask");
+    common::wait_job(&c, job);
+    assert_eq!(count(&core, "SELECT count(*) FROM tvdb_logo_asks"), 1);
+    assert_eq!(count(&core, "SELECT count(*) FROM tvdb_logos"), 0);
+    assert_eq!(anibeam_core::metadata::logos::start(core.metadata()), None);
+
+    // Past `BARE_KEEP` and well inside `KEEP`: owed again.
+    let back = BARE_KEEP + 86_400;
+    assert!(back < KEEP);
+    core.store()
+        .write(move |c| {
+            c.execute(
+                "UPDATE tvdb_logo_asks SET fetched_at = fetched_at - ?1",
+                [back],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    http.push_for("thetvdb.com/dereferrer/series/9000020", 200, series_page());
+    http.push_for("thetvdb.com/artwork/7001", 404, "gone");
+    http.push_for("thetvdb.com/artwork/7002", 404, "gone");
+    http.push_for(LOGO_JA, 200, b"image".to_vec());
+    http.push_for(LOGO_EN, 200, b"image".to_vec());
+    let job = anibeam_core::metadata::logos::start(core.metadata()).expect("owed again");
+    common::wait_job(&c, job);
+    assert_eq!(count(&core, "SELECT count(*) FROM tvdb_logos"), 2);
     core.shutdown();
 }

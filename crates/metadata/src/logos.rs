@@ -8,6 +8,12 @@
 //! ani.zip's logos for it changed, which is TheTVDB having a new one, or
 //! after `KEEP`. Two seasons of one TheTVDB series share one answer.
 //!
+//! A show ani.zip lists no logo for asks too (#1571): ani.zip mirrors
+//! TheTVDB late, so a new season often has logos on TheTVDB and none in
+//! ani.zip, and TheTVDB's are then the only ones it has. While TheTVDB has
+//! none either, it asks again after `BARE_KEEP`, so a logo uploaded later
+//! still comes.
+//!
 //! It asks when a match fetches the show's artwork, when the airing refresh
 //! asks ani.zip again, and once at launch for the shows matched before it
 //! existed, never on a timer. A failure writes nothing, so the show keeps
@@ -31,6 +37,24 @@ use anibeam_net::tvdb::TvdbLogo;
 /// How long one answer is trusted when ani.zip's logos stay the same.
 pub const KEEP: i64 = 180 * 86_400;
 
+/// How long an answer is trusted when neither ani.zip nor TheTVDB had a
+/// logo for the show: new seasons get theirs a few weeks in.
+pub const BARE_KEEP: i64 = 14 * 86_400;
+
+/// How long `ask`'s answer is trusted: `BARE_KEEP` while the show has no
+/// logo from ani.zip or TheTVDB, else `KEEP`.
+fn keep(conn: &Connection, ask: &Ask) -> Result<i64, CoreError> {
+    if !ask.logo_set.is_empty() {
+        return Ok(KEEP);
+    }
+    let known: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM tvdb_logos WHERE tvdb_id = ?1)",
+        params![as_i64(ask.tvdb_id)],
+        |r| r.get(0),
+    )?;
+    Ok(if known { KEEP } else { BARE_KEEP })
+}
+
 /// ani.zip's clear logos for `anilist_id`, sorted and joined: what an answer
 /// is kept against, so a set that changed asks again.
 fn logo_set(conn: &Connection, anilist_id: u64) -> Result<String, CoreError> {
@@ -49,8 +73,8 @@ pub struct Ask {
 }
 
 /// The ask `anilist_id` is owed, if any: ani.zip mapped it to a TheTVDB
-/// series and gave it a clear logo, and it never asked, or asked about
-/// another series or another set of logos, or asked longer than `KEEP` ago.
+/// series, and it never asked, or asked about another series or another
+/// set of logos, or asked longer than `keep` ago.
 pub fn owed(conn: &Connection, anilist_id: u64, now: i64) -> Result<Option<Ask>, CoreError> {
     let id = as_i64(anilist_id);
     let tvdb_id: Option<i64> = conn
@@ -65,9 +89,6 @@ pub fn owed(conn: &Connection, anilist_id: u64, now: i64) -> Result<Option<Ask>,
         return Ok(None);
     };
     let set = logo_set(conn, anilist_id)?;
-    if set.is_empty() {
-        return Ok(None);
-    }
     let asked: Option<(i64, String, i64)> = conn
         .query_row(
             "SELECT tvdb_id, logo_set, fetched_at FROM tvdb_logo_asks WHERE anilist_id = ?1",
@@ -75,12 +96,15 @@ pub fn owed(conn: &Connection, anilist_id: u64, now: i64) -> Result<Option<Ask>,
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .optional()?;
-    let fresh =
-        asked.is_some_and(|(t, s, at)| t == tvdb_id && s == set && now.saturating_sub(at) < KEEP);
-    Ok((!fresh).then_some(Ask {
+    let ask = Ask {
         tvdb_id: tvdb_id as u64,
         logo_set: set,
-    }))
+    };
+    let keep = keep(conn, &ask)?;
+    let fresh = asked.is_some_and(|(t, s, at)| {
+        t == tvdb_id && s == ask.logo_set && now.saturating_sub(at) < keep
+    });
+    Ok((!fresh).then_some(ask))
 }
 
 /// When another entry asked about the same series with the same logos,
@@ -91,6 +115,7 @@ fn shared(
     ask: &Ask,
     now: i64,
 ) -> Result<Option<i64>, CoreError> {
+    let keep = keep(conn, ask)?;
     Ok(conn
         .query_row(
             "SELECT max(fetched_at) FROM tvdb_logo_asks
@@ -99,7 +124,7 @@ fn shared(
                 as_i64(anilist_id),
                 as_i64(ask.tvdb_id),
                 ask.logo_set,
-                now - KEEP
+                now - keep
             ],
             |r| r.get::<_, Option<i64>>(0),
         )
@@ -185,9 +210,9 @@ pub async fn run(metadata: &Metadata, anilist_id: u64) -> Result<bool, CoreError
         }
     };
     if logos.is_empty() {
-        // ani.zip lists logos for the show, so a page that lists none did
-        // not read (TheTVDB changed its pages): the ask waits for `KEEP`,
-        // and the logos other seasons read before stay.
+        // A page that lists none either did not read (TheTVDB changed its
+        // pages) or the show has no logo yet: the ask waits for `keep`, and
+        // the logos other seasons read before stay.
         store
             .tx_async(move |tx| stamp(tx, anilist_id, &ask, now))
             .await?;
@@ -248,7 +273,6 @@ fn owed_ids(conn: &Connection, now: i64) -> Result<Vec<Work>, CoreError> {
     let mut stmt = conn.prepare(
         "SELECT s.anilist_id, s.id, s.folder_name FROM series s
          WHERE s.provider = 'anilist' AND s.anilist_id IS NOT NULL
-           AND EXISTS (SELECT 1 FROM anizip_images z WHERE z.anilist_id = s.anilist_id AND z.kind = 'Clearlogo')
          ORDER BY s.anilist_id, s.id",
     )?;
     let rows = stmt.query_map([], |r| {

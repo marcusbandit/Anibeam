@@ -93,9 +93,15 @@ fn day_start(day: &str) -> Option<i64> {
 /// The file of the TheTVDB logo `anilist_id` draws, by the logo language
 /// setting, among those the image cache holds and did not turn away. A logo
 /// TheTVDB's page names no language for takes the one ani.zip gives the
-/// same file. `None` when neither names the language of any of them, so
-/// ani.zip's own order decides, or when none is on disk yet.
-fn tvdb_logo(conn: &Connection, anilist_id: u64) -> Result<Option<String>, CoreError> {
+/// same file. `None` when neither names the language of any of them and
+/// ani.zip has logos of its own, so ani.zip's own order decides, or when
+/// none is on disk yet. Without any of ani.zip's (#1571), TheTVDB's page
+/// order decides among those named in no language.
+fn tvdb_logo(
+    conn: &Connection,
+    anilist_id: u64,
+    own_logo: bool,
+) -> Result<Option<String>, CoreError> {
     let mut stmt = conn.prepare(
         "SELECT coalesce(l.lang, (SELECT lower(a.lang) FROM anizip_images a
                                   WHERE a.anilist_id = k.anilist_id AND a.kind = 'Clearlogo' AND a.url = l.url)),
@@ -111,7 +117,7 @@ fn tvdb_logo(conn: &Connection, anilist_id: u64) -> Result<Option<String>, CoreE
         Ok((r.get::<_, Option<String>>(0)?, r.get::<_, String>(1)?))
     })?;
     let logos = rows.collect::<Result<Vec<_>, _>>()?;
-    if logos.iter().all(|(lang, _)| lang.is_none()) {
+    if own_logo && logos.iter().all(|(lang, _)| lang.is_none()) {
         return Ok(None);
     }
     let prefs = anibeam_foundation::prefs::load_preferences(conn).unwrap_or_default();
@@ -589,7 +595,7 @@ impl Snapshot {
         // TheTVDB's logos, where it named their languages (#1470), win over
         // ani.zip's order: the one in the language wanted, then the other of
         // English and Japanese, then any, of those on disk.
-        if let Some(path) = tvdb_logo(conn, anilist_id)? {
+        if let Some(path) = tvdb_logo(conn, anilist_id, own_logo)? {
             view.logo = local(Some(path));
             return Ok(view);
         }
