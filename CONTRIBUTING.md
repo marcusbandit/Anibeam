@@ -104,20 +104,25 @@ Every user-visible string lives in the Fluent catalog under `i18n/`: `i18n/<lang
 
 CI runs `scripts/ci/strings-check.py` to reject raw user-facing UI strings and missing English IDs. Add `// i18n: none` to non-text literals (format strings, etc.). If your PR removes legacy strings listed in `scripts/ci/strings-baseline.txt`, update the baseline with `scripts/ci/strings-check.py --update`.
 
-## Sources
+## Sources and content policy
 
-Anibeam ships no download sources and accepts no PR or issue that names or links a download site or source list. CI enforces this across file contents and filenames via `scripts/ci/no-site-names.sh`.
+Anibeam is a general-purpose local media library, player, and tracker. It hosts no media, ships no download sources, and does not facilitate or encourage copyright infringement.
 
-- The core implements generic endpoint kinds (RSS, Torznab, JSON feeds) named for their input shape, never for a site. PRs adding a new generic kind are welcome (open an issue first).
-- Actual sources live in user-attached signed endpoint repos; see [anibeam-endpoints-template](https://github.com/marcusbandit/anibeam-endpoints-template) for the schema and signing workflow.
-- Anibeam never bundles, starts, or special-cases third-party proxy services for a specific site.
+- **No download sites or source lists.** We accept no PR, issue, doc, wiki page, or community link that names, recommends, curates, or links to a download site, indexer, or third-party source list. CI enforces this across file contents and filenames via `scripts/ci/no-site-names.sh`.
+- **Generic protocols only.** The core implements generic endpoint kinds (RSS, Torznab, JSON feeds) named for their input shape, never for a site, and never bundles, starts, or special-cases third-party proxy services for a specific site. PRs adding a new generic kind are welcome (open an issue first).
+- **Neutral framing.** UI copy, onboarding, website pages, screenshots, and documentation must describe features neutrally (for example, user-configured feeds and torrent clients) and must never encourage unauthorized downloads or use piracy-themed jokes or allusions.
+- **User-supplied endpoints.** Actual sources live only in user-attached signed endpoint lists; see the [Sources wiki page](https://anibeam.app/wiki/sources/) for the generic schema and signing format.
+
+## Copyrighted material
+
+Anibeam never ships copyrighted anime titles, character names, artwork, stills, or media anywhere in the app UI, onboarding, sample previews, placeholders, website copy, `i18n/` catalogs, or bundled assets. Use generic placeholders (such as "Your show" or "Episode 3") and abstract UI motifs; real titles and artwork come only from the user's own library at runtime.
 
 ## Before you open a PR
 
 - `scripts/local-ci.sh` passes (fmt, changelog heading, strings, no-site-names, spelling, repo structure, clippy, tests, and tester build).
 - Visible UI changes include a capture taken against a `--root` sandbox.
 - New domain concepts are defined in [CONTEXT.md](CONTEXT.md).
-- No download site names appear anywhere in the diff.
+- No download site names or copyrighted show titles/artwork appear anywhere in the diff.
 - New user-facing text lives in `i18n/en/`.
 
 ## Checks on GitHub

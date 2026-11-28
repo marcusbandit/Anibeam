@@ -272,7 +272,7 @@ Anibeam ships no download sources and links to no list of them. Instead, downloa
 
 There are two ways to help:
 
-- **Publish a source list.** Start from [anibeam-endpoints-template](https://github.com/marcusbandit/anibeam-endpoints-template). Click **Use this template**, replace the examples with your own definitions, add your own signing key, and share the URL anywhere. The template's README explains the format. On Linux and Android, an `anibeam://add-repo?url=<your list's URL>` link lets people add your list in one click.
+- **Publish a source list.** See the [Sources wiki page](https://anibeam.app/wiki/sources/) for the generic JSON format and `ed25519` signing steps. On Linux and Android, an `anibeam://add-repo?url=<your list's URL>` link lets people add a list in one click.
 - **Ask for a new kind of input.** Anibeam reads RSS feeds, torznab APIs, and JSON feeds. If a feed uses another format, [open an issue](https://github.com/marcusbandit/Anibeam/issues/new) describing its structure.
 
 Please don't name or link a site, or a list of sites, in an issue or pull request here. Which sources exist is up to the people who publish lists, not this project.

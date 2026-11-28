@@ -423,7 +423,8 @@ onboarding-scan-posters = Fetching posters
 onboarding-scan-posters-tally = Fetching posters, { $posters } of { $count } found
 onboarding-scan-seasons = Finding related seasons
 onboarding-scan-seasons-tally = Finding related seasons, { $posters } of { $count } found
-onboarding-choose-folder = Choose your anime folder
+onboarding-scan-background = This can take a while — feel free to continue and it will finish in the background.
+onboarding-choose-folder = Choose a folder
 onboarding-about = Takes a minute. Your library will finish scanning in the background.
 onboarding-step-later = Later
 onboarding-skip-setup = Skip setup
@@ -440,7 +441,7 @@ onboarding-title-later = { $count ->
    *[other] Ready, { $count } things left for later
 }
 onboarding-body-welcome = Anibeam keeps your anime in one place. It finds the shows on your disk, plays them right here, and keeps AniList or MyAnimeList up to date as you watch.
-onboarding-body-library = Pick the folder where you keep your shows. Each subfolder becomes a series with its poster, episodes, and watch progress. Anibeam only reads your folder and never moves or renames files.
+onboarding-body-library = Anibeam only reads your folder and never moves or renames files.
 onboarding-body-lists = Sign in once and every episode you finish will be marked on your list automatically. Sign-in happens in your browser, so Anibeam never sees your password.
 onboarding-body-downloads = Follow a show on the Downloads page and new episodes will download into your library as they air. Two things make this work: a source to search and a torrent client to download with.
 onboarding-body-together = Start a room from the player and share its code. Everyone plays their own copy of the episode while play, pause, and seek stay in sync.
@@ -468,18 +469,33 @@ onboarding-preview-finished = Episode 3 finished here
 onboarding-preview-on-list = On your list: 3 watched
 onboarding-preview-set-by = Updated automatically when you finish an episode
 onboarding-lists-connected = Connected. What you watch here now counts on your list.
-onboarding-lists-no-account = No account yet? Both are free, and you only need one. You can disconnect anytime in Settings > Accounts.
+onboarding-lists-no-account = No account yet? Both are free, and you only need one. You can disconnect anytime in Settings > Tracking.
 onboarding-search-title = Download sources
+onboarding-search-optional = Optional, or set up later in Settings > Downloads
+onboarding-search-tab-rss = RSS search feed
+onboarding-search-tab-list = Source list
+onboarding-search-rss-added = Added { $name } as a search feed.
+onboarding-search-legal = Anibeam includes no sources. You choose what to add.
+onboarding-search-terms = Terms
 onboarding-search-ready = { $count ->
     [one] { $count } source ready to search.
    *[other] { $count } sources ready to search.
 }
+onboarding-pipe-source = Source feed
+onboarding-pipe-source-sub = Finds new episodes
+onboarding-pipe-client-auto = Built-in client
+onboarding-pipe-client-existing = Your qBittorrent
+onboarding-pipe-client-none = Local library only
+onboarding-pipe-library = Your library
+onboarding-pipe-library-sub = Ready to watch
 onboarding-fetch-title = Torrent client
 onboarding-fetch-auto = Let Anibeam handle it
 onboarding-fetch-recommended = Recommended
-onboarding-fetch-auto-line = Anibeam includes a built-in qBittorrent and runs it quietly in the background. No extra setup required.
+onboarding-fetch-auto-line = Built-in qBittorrent, zero setup.
 onboarding-fetch-existing = I already use qBittorrent
-onboarding-fetch-existing-line = Anibeam connects to the qBittorrent you already run. You will enter its address and login in Settings after setup.
+onboarding-fetch-existing-line = Connect your own in Settings.
+onboarding-fetch-none = I have my own files
+onboarding-fetch-none-line = Local library only. Turn on anytime.
 onboarding-ready-library = Library
 onboarding-ready-library-none = No folder yet. You can add one anytime in Settings > Library.
 onboarding-ready-library-series = { $count ->
@@ -496,8 +512,9 @@ onboarding-ready-library-scanning = { $count ->
 }, scanning
 onboarding-ready-lists = Your list
 onboarding-ready-lists-as = { $tracker }, as { $user }
-onboarding-ready-lists-none = Not connected yet. You can connect anytime in Settings > Accounts.
+onboarding-ready-lists-none = Not connected yet. You can connect anytime in Settings > Tracking.
 onboarding-ready-downloads = Downloads
+onboarding-ready-downloads-none = Using your own files. Set up downloads anytime in Settings > Downloads.
 onboarding-ready-downloads-state = { $sources ->
     [0] No sources yet
     [one] { $sources } source
@@ -515,7 +532,7 @@ onboarding-ready-together-as = You will appear as { $name }.
 onboarding-ready-together-none = No name yet. You will be asked the first time you join or start a room.
 onboarding-together-you = You
 onboarding-together-code = Room code
-onboarding-together-episode = Frieren · Episode 3
+onboarding-together-episode = Your show · Episode 3
 onboarding-together-friend-1 = Sam
 onboarding-together-friend-2 = Robin
 onboarding-together-name = Your name in rooms

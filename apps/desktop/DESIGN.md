@@ -32,6 +32,11 @@ below where they disagree:
   app is mostly used for.
 - **A slim sidebar.** Home and Library are the two places; Feed, Watching, Show info and
   Settings are quiet round glyphs at the foot.
+- **No copyrighted material.** Never use real copyrighted anime titles, character names,
+  posters, stills, or media in the app UI, onboarding, sample previews, placeholders, i18n
+  catalogs, or bundled assets. Sample states use generic placeholders (such as "Your show" or
+  "Episode 3") and abstract geometric or gradient motifs; real titles and posters come only
+  from the user's own library at runtime.
 - **A width cap.** Pages sit in a centred column no wider than `theme.contentMax`, so an
   ultrawide window shows a readable page instead of an endless wall.
 - **The series' own colour.** The home band takes the tone of its poster (`PosterTone.qml`,
