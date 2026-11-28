@@ -3885,3 +3885,16 @@ settings-find-privacy =
     .words = privacy streamer mode blur hide personal info email name tailscale devices ip mac address path record
 downloads-chip-client-private = Connected
 
+
+frame-about-episode = About episode
+frame-about-file = About file
+frame-about-film = About film
+about-episode-title = Title
+about-episode-file-name = File name
+about-episode-folder = Folder
+about-episode-size = Size
+about-episode-season = Season
+about-episode-no-season = None
+about-episode-episode = Episode
+about-episode-extra = Extra
+about-episode-torrent = Torrent
