@@ -1354,49 +1354,102 @@ Item {
         }
     }
 
-    // ---- The library: the folder, then what the scan found, posters and all
+    // ---- The library: action-first across all 3 states — (1) no folder yet: prominent green
+    // Choose folder card over quiet folder-to-shelf diagram; (2) folder with shows: green-accented
+    // folder control bar over live poster shelf; (3) empty folder: amber-tinted control bar when
+    // scan finishes empty + quiet placeholder card with quick action.
     Component {
         id: libraryPane
         Item {
-            implicitHeight: root.sources.length === 0 ? chooseTile.height : libraryRoot.height
-            // Nothing chosen yet: visual Folder -> Poster Shelf transformation diagram + one
-            // unmistakable Choose folder CTA (shows what picking a folder does with zero prose)
-            Tile {
-                id: chooseTile
-                objectName: "onboarding-choose"
+            implicitHeight: root.sources.length === 0 ? emptyLibCol.implicitHeight : libraryRoot.height
+
+            // State 1: No folder chosen yet — prominent green CTA card first, quiet diagram below
+            Column {
+                id: emptyLibCol
                 visible: root.sources.length === 0
-                dashed: 1
-                borderColor: theme.lineStrong
                 width: parent.width
-                padding: root.narrow ? theme.space(5) : theme.space(8)
-                height: Math.max(chooseCol.implicitHeight + padding * 2, Math.min(theme.space(104), Math.max(0, stage.height - head.height - block.spacing)))
-                clip: true
-                Rectangle {
-                    anchors.fill: parent; anchors.margins: -chooseTile.padding + 1
-                    radius: Math.max(0, chooseTile.radius - 1)
-                    gradient: Gradient {
-                        GradientStop { position: 0.0; color: Qt.rgba(theme.cyan.r, theme.cyan.g, theme.cyan.b, theme.dark ? 0.11 : 0.07) }
-                        GradientStop { position: 0.72; color: "transparent" }
+                spacing: theme.grout
+
+                Tile {
+                    id: chooseTile
+                    objectName: "onboarding-choose"
+                    width: parent.width
+                    padding: root.narrow ? theme.space(5) : theme.space(6.5)
+                    height: chooseActionRow.implicitHeight + padding * 2
+                    clip: true
+                    raised: true
+                    borderColor: Qt.rgba(theme.green.r, theme.green.g, theme.green.b, 0.5)
+                    borderWidth: 1.5
+                    Rectangle {
+                        anchors.fill: parent; anchors.margins: -chooseTile.padding + 1
+                        radius: Math.max(0, chooseTile.radius - 1)
+                        gradient: Gradient {
+                            GradientStop { position: 0.0; color: Qt.rgba(theme.green.r, theme.green.g, theme.green.b, theme.dark ? 0.16 : 0.10) }
+                            GradientStop { position: 0.72; color: "transparent" }
+                        }
+                    }
+                    Item {
+                        id: chooseActionRow
+                        width: parent.width
+                        readonly property bool stackCta: width < theme.space(125)
+                        implicitHeight: stackCta
+                            ? chooseLeft.implicitHeight + theme.space(4) + chooseBtn.height
+                            : Math.max(chooseLeft.implicitHeight, chooseBtn.height)
+                        height: implicitHeight
+                        Row {
+                            id: chooseLeft
+                            x: 0
+                            y: chooseActionRow.stackCta ? 0 : Math.round((chooseActionRow.height - implicitHeight) / 2)
+                            width: chooseActionRow.stackCta ? chooseActionRow.width : Math.max(0, chooseActionRow.width - chooseBtn.width - theme.space(4))
+                            spacing: theme.space(4)
+                            Item {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: chooseBadge.width; height: chooseBadge.height
+                                Rectangle {
+                                    anchors.centerIn: parent
+                                    width: chooseBadge.width + theme.space(3.5); height: width; radius: width / 2
+                                    color: Qt.rgba(theme.green.r, theme.green.g, theme.green.b, 0.18)
+                                }
+                                Badge { id: chooseBadge; box: theme.space(12); glyph: "folder-open"; accentColor: theme.green; on: true }
+                            }
+                            Column {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Math.max(0, parent.width - chooseBadge.width - parent.spacing)
+                                spacing: theme.space(0.75)
+                                Label { width: parent.width; msg: "onboarding-choose-folder"; role: "title"; font.pointSize: theme.typeLarge * (root.narrow ? 1.1 : 1.2); wrapMode: Text.WordWrap }
+                                Label { width: parent.width; msg: "onboarding-ready-library-none"; font.pointSize: theme.typeSmall * 1.05; color: theme.textDim; wrapMode: Text.WordWrap }
+                            }
+                        }
+                        Button {
+                            id: chooseBtn
+                            objectName: "onboarding-add-folder"
+                            x: chooseActionRow.stackCta ? 0 : chooseActionRow.width - width
+                            y: chooseActionRow.stackCta ? chooseLeft.implicitHeight + theme.space(4) : Math.round((chooseActionRow.height - height) / 2)
+                            msg: "onboarding-choose-folder-button"
+                            icon: "folder-open"
+                            primary: true
+                            large: !root.narrow
+                            onClicked: folderDialog.open()
+                        }
                     }
                 }
-                Column {
-                    id: chooseCol
-                    width: parent.width
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: root.tight ? theme.space(5) : theme.space(7)
 
-                    // Visual transformation: local folder tree -> rich anime poster shelf
+                // Secondary quiet preview: local folder tree -> rich anime poster shelf
+                Tile {
+                    width: parent.width
+                    padding: root.narrow ? theme.space(5) : theme.space(7)
+                    height: transformDiagram.implicitHeight + padding * 2
+                    clip: true
                     Row {
                         id: transformDiagram
                         anchors.horizontalCenter: parent.horizontalCenter
                         spacing: root.narrow ? theme.space(3) : theme.space(6)
-                        readonly property bool compactDiagram: chooseCol.width < theme.space(135)
+                        readonly property bool compactDiagram: parent.width < theme.space(135)
 
-                        // Left: mini folder tree card
                         Corner {
                             visible: !transformDiagram.compactDiagram
                             anchors.verticalCenter: parent.verticalCenter
-                            width: theme.space(58)
+                            width: theme.space(56)
                             height: folderTreeCol.implicitHeight + theme.space(8)
                             radius: theme.radiusMd
                             color: theme.tileSunken
@@ -1407,7 +1460,7 @@ Item {
                                 spacing: theme.space(2.5)
                                 Row {
                                     spacing: theme.space(2)
-                                    Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "folder-open"; size: theme.space(4.5); color: theme.cyan }
+                                    Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "folder-open"; size: theme.space(4.5); color: theme.green }
                                     Rectangle { anchors.verticalCenter: parent.verticalCenter; width: theme.space(18); height: theme.space(2.2); radius: 2; color: Qt.rgba(1, 1, 1, 0.78) }
                                 }
                                 Repeater {
@@ -1429,16 +1482,14 @@ Item {
                             }
                         }
 
-                        // Center arrow
                         Icon {
                             visible: !transformDiagram.compactDiagram
                             anchors.verticalCenter: parent.verticalCenter
                             glyph: "arrow-right"
-                            size: theme.space(6)
-                            color: theme.cyan
+                            size: theme.space(5.5)
+                            color: theme.green
                         }
 
-                        // Right: true 1:1.45 anime poster cards with EpisodeCubes
                         Row {
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: theme.space(3)
@@ -1449,7 +1500,7 @@ Item {
                                 ]
                                 Corner {
                                     required property var modelData
-                                    width: root.narrow ? theme.space(26) : theme.space(32)
+                                    width: root.narrow ? theme.space(24) : theme.space(28)
                                     height: Math.round(width * 1.45)
                                     y: modelData.lift ? 0 : theme.space(2)
                                     radius: theme.radiusMd
@@ -1480,36 +1531,47 @@ Item {
                                         anchors.margins: theme.space(2.5)
                                         spacing: theme.space(1.5)
                                         Rectangle { width: parent.width * 0.74; height: theme.space(1.8); radius: 2; color: Qt.rgba(1, 1, 1, 0.8) }
-                                        EpisodeCubes { width: parent.width; height: theme.space(5); codes: modelData.cubes; cubeSize: theme.space(1.7); maxRows: 2 }
+                                        EpisodeCubes { width: parent.width; height: theme.space(5); codes: modelData.cubes; cubeSize: theme.space(1.6); maxRows: 2 }
                                     }
                                 }
                             }
                         }
                     }
-
-                    Button {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        objectName: "onboarding-add-folder"
-                        msg: "onboarding-choose-folder-button"
-                        icon: "folder-open"
-                        primary: true
-                        large: !root.narrow
-                        onClicked: folderDialog.open()
-                    }
                 }
             }
-            // Chosen: the folders, the scan as it runs, and the posters it found
+
+            // States 2 & 3: Folder(s) chosen — prominent action/status tile on top (green when
+            // scanning/populated, warm amber when scan finished with 0 shows), shelf or empty state below
             Column {
                 id: libraryRoot
                 visible: root.sources.length > 0
                 width: parent.width
                 height: parent.height
                 spacing: theme.grout
+                readonly property bool isEmptyDone: shelf.n === 0 && !spin.busy
+                readonly property color stateTint: isEmptyDone ? theme.orange : theme.green
                 Tile {
                     id: folderTile
                     width: parent.width
                     padding: root.narrow ? theme.space(4) : theme.space(5)
                     height: folders.implicitHeight + padding * 2
+                    clip: true
+                    raised: true
+                    borderColor: Qt.rgba(libraryRoot.stateTint.r, libraryRoot.stateTint.g, libraryRoot.stateTint.b, 0.5)
+                    borderWidth: 1.5
+                    Behavior on borderColor { ColorAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } }
+                    Rectangle {
+                        anchors.fill: parent; anchors.margins: -folderTile.padding + 1
+                        radius: Math.max(0, folderTile.radius - 1)
+                        gradient: Gradient {
+                            GradientStop {
+                                position: 0.0
+                                color: Qt.rgba(libraryRoot.stateTint.r, libraryRoot.stateTint.g, libraryRoot.stateTint.b, theme.dark ? 0.13 : 0.08)
+                                Behavior on color { ColorAnimation { duration: theme.motionNormal; easing.type: Easing.OutCubic } }
+                            }
+                            GradientStop { position: 0.72; color: "transparent" }
+                        }
+                    }
                     Column {
                         id: folders
                         width: parent.width
@@ -1527,8 +1589,8 @@ Item {
                                     anchors.rightMargin: theme.space(3)
                                     anchors.verticalCenter: parent.verticalCenter
                                     spacing: theme.space(3)
-                                    Icon { id: fIcon; glyph: "folder"; color: theme.textDim; anchors.verticalCenter: parent.verticalCenter }
-                                    Label { width: Math.max(0, parent.width - fIcon.width - parent.spacing); text: modelData.path; elide: Text.ElideMiddle; anchors.verticalCenter: parent.verticalCenter }
+                                    Icon { id: fIcon; glyph: "folder"; color: libraryRoot.stateTint; anchors.verticalCenter: parent.verticalCenter }
+                                    Label { width: Math.max(0, parent.width - fIcon.width - parent.spacing); text: modelData.path; font.weight: Font.Medium; elide: Text.ElideMiddle; anchors.verticalCenter: parent.verticalCenter }
                                 }
                                 Button {
                                     id: removeFolderBtn
@@ -1557,8 +1619,8 @@ Item {
                                 Icon {
                                     id: spin
                                     readonly property bool busy: root.scanJob !== null || settling.running
-                                    glyph: busy ? "loader-circle" : "circle-check"
-                                    color: busy ? theme.textDim : theme.green
+                                    glyph: busy ? "loader-circle" : libraryRoot.isEmptyDone ? "folder-open" : "circle-check"
+                                    color: busy ? theme.textDim : libraryRoot.stateTint
                                     anchors.verticalCenter: parent.verticalCenter
                                     RotationAnimator on rotation { running: spin.busy; from: 0; to: 360; duration: 1000; loops: Animation.Infinite }
                                 }
@@ -1567,7 +1629,7 @@ Item {
                                     width: Math.max(0, parent.width - spin.width - parent.spacing)
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: root.scanLine
-                                    color: theme.textDim
+                                    color: libraryRoot.isEmptyDone ? theme.orange : theme.textDim
                                     wrapMode: scanBar.stackAction ? Text.WordWrap : Text.NoWrap
                                     elide: scanBar.stackAction ? Text.ElideNone : Text.ElideRight
                                 }
@@ -1577,6 +1639,7 @@ Item {
                                 x: scanBar.stackAction ? 0 : scanBar.width - width
                                 y: scanBar.stackAction ? scanStatus.implicitHeight + theme.space(2.5) : Math.round((scanBar.height - height) / 2)
                                 msg: "onboarding-add-another"; icon: "folder-plus"; small: true
+                                primary: libraryRoot.isEmptyDone
                                 onClicked: folderDialog.open()
                             }
                         }
@@ -1611,16 +1674,10 @@ Item {
                     width: parent.width
                     height: Math.max(0, libraryRoot.height - folderTile.height - theme.grout)
                     readonly property int n: root.shelfCards.length
-                    // The biggest tile that fits every series in whole rows, between a floor a
-                    // title still reads at and a ceiling past which a poster is a hero, not a
-                    // shelf. A library too big for the floor fills the rows it can and counts
-                    // the rest on its last tile.
                     readonly property var fit: {
                         var g = theme.grout, minW = theme.space(30), maxW = theme.space(64), best = null
                         for (var r = 1; r <= 8 && n > 0; r++) {
                             var c = Math.ceil(n / r)
-                            // As wide as the row allows and as tall as the rows allow, so a
-                            // short library grows into the stage instead of one thin row
                             var w = Math.min(maxW, (width - g * (c - 1)) / c, ((height - (r - 1) * g) / r - 1) / 1.45)
                             if (w < minW) continue
                             if (!best || w > best.w) best = { c: c, w: w, shown: n }
@@ -1637,21 +1694,13 @@ Item {
                     readonly property int shown: fit.shown
                     readonly property int rest: n - shown
                     clip: true
-                    // Empty folder / starter folder placeholder so the stage never looks like a blank void
+                    // State 3 quiet placeholder when chosen folder has 0 series
                     Tile {
                         visible: shelf.n === 0
                         width: parent.width
-                        height: Math.min(parent.height, theme.space(84))
+                        height: Math.min(parent.height, theme.space(76))
                         padding: root.narrow ? theme.space(5) : theme.space(7)
                         clip: true
-                        Rectangle {
-                            anchors.fill: parent; anchors.margins: -parent.padding + 1
-                            radius: Math.max(0, parent.radius - 1)
-                            gradient: Gradient {
-                                GradientStop { position: 0.0; color: Qt.rgba(theme.green.r, theme.green.g, theme.green.b, theme.dark ? 0.08 : 0.05) }
-                                GradientStop { position: 0.75; color: "transparent" }
-                            }
-                        }
                         Column {
                             anchors.centerIn: parent
                             width: Math.min(parent.width, theme.space(120))
@@ -1659,7 +1708,7 @@ Item {
                             Row {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 spacing: theme.space(3)
-                                opacity: 0.45
+                                opacity: 0.4
                                 Repeater {
                                     model: [
                                         { c: "#1e3048", cubes: "wwwwwwwwdddd" },
@@ -1668,8 +1717,8 @@ Item {
                                     ]
                                     Corner {
                                         required property var modelData
-                                        width: root.narrow ? theme.space(18) : theme.space(24)
-                                        height: Math.round(width * 1.38)
+                                        width: root.narrow ? theme.space(18) : theme.space(22)
+                                        height: Math.round(width * 1.45)
                                         radius: theme.radiusMd
                                         color: modelData.c
                                         borderColor: theme.lineStrong; borderWidth: 1
@@ -1685,6 +1734,7 @@ Item {
                                 width: parent.width
                                 horizontalAlignment: Text.AlignHCenter
                                 text: root.scanLine
+                                font.pointSize: theme.typeSmall * 1.05
                                 color: theme.textDim
                                 wrapMode: Text.WordWrap
                             }
