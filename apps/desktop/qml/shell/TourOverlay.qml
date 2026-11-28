@@ -64,16 +64,34 @@ Item {
     ]
     readonly property var currentStop: stops[Math.max(0, Math.min(step, stops.length - 1))]
 
-    // Spotlight geometry (smoothly glides between targets with Easing.OutCubic)
+    // Current rendered geometry for spotlight + callout card, driven together by ONE
+    // synchronized ParallelAnimation (never nested Behaviors chasing each other!).
     property bool hasSpot: false
     property real spotX: 8
     property real spotY: 60
     property real spotW: 48
     property real spotH: 48
-    Behavior on spotX { NumberAnimation { duration: theme.reducedMotion ? 0 : 260; easing.type: Easing.OutCubic } }
-    Behavior on spotY { NumberAnimation { duration: theme.reducedMotion ? 0 : 260; easing.type: Easing.OutCubic } }
-    Behavior on spotW { NumberAnimation { duration: theme.reducedMotion ? 0 : 260; easing.type: Easing.OutCubic } }
-    Behavior on spotH { NumberAnimation { duration: theme.reducedMotion ? 0 : 260; easing.type: Easing.OutCubic } }
+    property real cardX: 72
+    property real cardY: 60
+
+    // Pre-computed destinations for the single synchronized glide
+    property real toSpotX: 8
+    property real toSpotY: 60
+    property real toSpotW: 48
+    property real toSpotH: 48
+    property real toCardX: 72
+    property real toCardY: 60
+
+    ParallelAnimation {
+        id: glide
+        readonly property int dur: theme.reducedMotion ? 0 : 340
+        NumberAnimation { target: root; property: "spotX"; to: root.toSpotX; duration: glide.dur; easing.type: Easing.OutQuart }
+        NumberAnimation { target: root; property: "spotY"; to: root.toSpotY; duration: glide.dur; easing.type: Easing.OutQuart }
+        NumberAnimation { target: root; property: "spotW"; to: root.toSpotW; duration: glide.dur; easing.type: Easing.OutQuart }
+        NumberAnimation { target: root; property: "spotH"; to: root.toSpotH; duration: glide.dur; easing.type: Easing.OutQuart }
+        NumberAnimation { target: root; property: "cardX"; to: root.toCardX; duration: glide.dur; easing.type: Easing.OutQuart }
+        NumberAnimation { target: root; property: "cardY"; to: root.toCardY; duration: glide.dur; easing.type: Easing.OutQuart }
+    }
 
     function findByObjectName(item, name) {
         if (!item || !name) return null
@@ -85,31 +103,58 @@ Item {
         }
         return null
     }
-    function measureSpot() {
-        if (!active || !currentStop) return
+    function computeDestinations(snap) {
+        if (!active || !currentStop) return false
         var target = findByObjectName(frame, currentStop.target)
         if (!target && currentStop.fallback) target = findByObjectName(frame, currentStop.fallback)
+        var cw = card.width
+        var ch = Math.max(card.implicitHeight, card.height, theme.space(40))
         if (!target) {
             hasSpot = false
-            return
+            toCardX = Math.round((root.width - cw) / 2)
+            toCardY = Math.round((root.height - ch) / 2)
+            if (snap) { cardX = toCardX; cardY = toCardY }
+            else { glide.stop(); glide.start() }
+            return false
         }
         var pt = target.mapToItem(root, 0, 0)
-        // Clamp huge full-section spotlights so they stay visible inside the window
         var x0 = Math.max(0, pt.x - 6)
         var y0 = Math.max(0, pt.y - 6)
         var w0 = Math.min(root.width - x0, target.width + 12)
         var h0 = Math.min(root.height - y0, target.height + 12)
         if (w0 < 8 || h0 < 8 || y0 >= root.height - 8) {
             hasSpot = false
-            return
+            toCardX = Math.round((root.width - cw) / 2)
+            toCardY = Math.round((root.height - ch) / 2)
+            if (snap) { cardX = toCardX; cardY = toCardY }
+            else { glide.stop(); glide.start() }
+            return false
         }
+        var wide = w0 > root.width * 0.35
+        var cx = wide
+            ? Math.max(theme.space(4), Math.min(root.width - cw - theme.space(4), x0 + w0 - cw - theme.space(4)))
+            : Math.min(root.width - cw - theme.space(4), x0 + w0 + theme.space(4))
+        var cy = wide
+            ? (y0 + h0 + ch + theme.space(6) < root.height
+                ? y0 + h0 + theme.space(4)
+                : Math.max(theme.space(4), y0 - ch - theme.space(4)))
+            : Math.max(theme.space(4), Math.min(root.height - ch - theme.space(4), y0 + (h0 - ch) / 2))
+
         hasSpot = true
-        spotX = x0
-        spotY = y0
-        spotW = w0
-        spotH = h0
+        toSpotX = x0; toSpotY = y0; toSpotW = w0; toSpotH = h0
+        toCardX = cx; toCardY = cy
+        if (snap) {
+            glide.stop()
+            spotX = x0; spotY = y0; spotW = w0; spotH = h0
+            cardX = cx; cardY = cy
+        } else {
+            glide.stop()
+            glide.start()
+        }
+        return true
     }
-    Timer { id: remeasure; interval: 180; onTriggered: root.measureSpot() }
+    // Single fast fallback tick only when a newly navigated page hasn't laid out its target yet
+    Timer { id: pageSettle; interval: 60; onTriggered: root.computeDestinations(false) }
 
     // Auto-advance when the user clicks the actual highlighted rail button!
     Connections {
@@ -119,9 +164,9 @@ Item {
             if (!root.active || !root.currentStop) return
             if (root.currentStop.expectPage !== "" && frame.nav.current.page === root.currentStop.expectPage) {
                 root.step++
-                remeasure.restart()
+                pageSettle.restart()
             } else {
-                remeasure.restart()
+                pageSettle.restart()
             }
         }
     }
@@ -130,10 +175,8 @@ Item {
         enabled: root.active
         function onVisibleChanged() {
             if (!root.active || !root.currentStop) return
-            if (root.currentStop.expectRoom && frame.roomSheetPanel.visible) {
-                // Let the user see the room sheet briefly, then move to Settings on next click or after closing
-                remeasure.restart()
-            }
+            if (root.currentStop.expectRoom && frame.roomSheetPanel.visible)
+                Qt.callLater(function() { root.computeDestinations(false) })
         }
     }
 
@@ -143,11 +186,15 @@ Item {
         step = 0
         active = true
         frame.escapeStack.push("tour", root)
-        remeasure.restart()
+        Qt.callLater(function() {
+            if (!root.computeDestinations(true)) pageSettle.restart()
+        })
         forceActiveFocus()
     }
     function close() {
         if (!active) return
+        glide.stop()
+        pageSettle.stop()
         kept.done = true
         active = false
         if (frame.roomSheetPanel && frame.roomSheetPanel.visible) frame.roomSheetPanel.close()
@@ -158,10 +205,9 @@ Item {
     function next() {
         if (!currentStop) { close(); return }
         if (frame.roomSheetPanel && frame.roomSheetPanel.visible) frame.roomSheetPanel.close()
-        // If Next is clicked on an interactive navigation stop, perform that navigation too
         if (currentStop.interactive) {
             if (currentStop.expectRoom) {
-                if (step < stops.length - 1) { step++; remeasure.restart() }
+                if (step < stops.length - 1) step++
                 else close()
                 return
             }
@@ -170,12 +216,8 @@ Item {
                 return
             }
         }
-        if (step < stops.length - 1) {
-            step++
-            remeasure.restart()
-        } else {
-            close()
-        }
+        if (step < stops.length - 1) step++
+        else close()
     }
     function prev() {
         if (step > 0) {
@@ -183,13 +225,17 @@ Item {
             step--
             if (currentStop && currentStop.goPage && !currentStop.interactive && frame.nav.current.page !== currentStop.goPage)
                 frame.go(currentStop.goPage)
-            remeasure.restart()
         }
     }
 
-    onStepChanged: remeasure.restart()
-    onWidthChanged: if (active) Qt.callLater(measureSpot)
-    onHeightChanged: if (active) Qt.callLater(measureSpot)
+    onStepChanged: {
+        if (!active) return
+        Qt.callLater(function() {
+            if (!root.computeDestinations(false)) pageSettle.restart()
+        })
+    }
+    onWidthChanged: if (active) Qt.callLater(function() { root.computeDestinations(true) })
+    onHeightChanged: if (active) Qt.callLater(function() { root.computeDestinations(true) })
 
     Keys.onReturnPressed: next()
     Keys.onEnterPressed: next()
@@ -252,28 +298,12 @@ Item {
         Behavior on border.color { ColorAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } }
     }
 
-    // Floating callout card: automatically positions beside rail icons, below/above page targets,
-    // or centered cleanly if no target rect is active.
+    // Floating callout card: moves in exact lockstep with the spotlight via root.cardX / cardY
     Tile {
         id: card
         objectName: "tour-card"
-        readonly property bool targetIsWide: root.hasSpot && root.spotW > root.width * 0.35
-        readonly property real targetX: !root.hasSpot
-            ? Math.round((root.width - width) / 2)
-            : targetIsWide
-                ? Math.max(theme.space(4), Math.min(root.width - width - theme.space(4), root.spotX + root.spotW - width - theme.space(4)))
-                : Math.min(root.width - width - theme.space(4), root.spotX + root.spotW + theme.space(4))
-        readonly property real targetY: !root.hasSpot
-            ? Math.round((root.height - height) / 2)
-            : targetIsWide
-                ? (root.spotY + root.spotH + height + theme.space(6) < root.height
-                    ? root.spotY + root.spotH + theme.space(4)
-                    : Math.max(theme.space(4), root.spotY - height - theme.space(4)))
-                : Math.max(theme.space(4), Math.min(root.height - height - theme.space(4), root.spotY + (root.spotH - height) / 2))
-        x: targetX
-        y: targetY
-        Behavior on x { NumberAnimation { duration: theme.reducedMotion ? 0 : 260; easing.type: Easing.OutCubic } }
-        Behavior on y { NumberAnimation { duration: theme.reducedMotion ? 0 : 260; easing.type: Easing.OutCubic } }
+        x: root.cardX
+        y: root.cardY
         width: Math.min(theme.space(96), Math.max(theme.space(68), root.width - theme.space(16)))
         padding: theme.space(5)
         height: cardCol.implicitHeight + padding * 2
