@@ -1740,8 +1740,8 @@ Item {
         }
     }
 
-    // ---- The list: first what it does, with a show from their own folder when there is
-    // one, then the Accounts tab's own rows, so the flow and its states are the frame's
+    // ---- The list: action first (AniList & MyAnimeList connect rows prominently on top),
+    // with the calmer live sync preview underneath.
     Component {
         id: listsPane
         Column {
@@ -1751,22 +1751,51 @@ Item {
                 for (var i = 0; i < cards.length; i++) if (cards[i].poster !== "") return cards[i]
                 return cards.length ? cards[0] : null
             }
+            // Primary action: prominent AniList & MyAnimeList link card
+            Tile {
+                id: trackersTile
+                width: parent.width
+                padding: root.narrow || root.tight ? theme.space(4) : theme.space(5)
+                height: rows.implicitHeight + padding * 2
+                clip: true
+                raised: true
+                borderColor: root.tracked
+                    ? Qt.rgba(theme.green.r, theme.green.g, theme.green.b, 0.55)
+                    : Qt.rgba(theme.blue.r, theme.blue.g, theme.blue.b, 0.45)
+                borderWidth: 1.5
+                Behavior on borderColor { ColorAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } }
+                Rectangle {
+                    anchors.fill: parent; anchors.margins: -trackersTile.padding + 1
+                    radius: Math.max(0, trackersTile.radius - 1)
+                    gradient: Gradient {
+                        GradientStop {
+                            position: 0.0
+                            color: root.tracked
+                                ? Qt.rgba(theme.green.r, theme.green.g, theme.green.b, theme.dark ? 0.14 : 0.09)
+                                : Qt.rgba(theme.blue.r, theme.blue.g, theme.blue.b, theme.dark ? 0.13 : 0.08)
+                            Behavior on color { ColorAnimation { duration: theme.motionNormal; easing.type: Easing.OutCubic } }
+                        }
+                        GradientStop { position: 0.72; color: "transparent" }
+                    }
+                }
+                Column {
+                    id: rows
+                    width: parent.width
+                    spacing: theme.space(2)
+                    TrackerRow { tracker: "Anilist"; account: root.anilist }
+                    Rectangle { width: parent.width; height: 1; color: theme.line }
+                    TrackerRow { tracker: "Mal"; account: root.mal }
+                }
+            }
+            // Secondary quiet preview: shows automatic episode sync payoff
             Tile {
                 id: listPreview
                 objectName: "onboarding-list-preview"
                 width: parent.width
                 readonly property bool stackPreview: width < theme.space(135)
-                padding: root.narrow ? theme.space(4) : (root.tight ? theme.space(4.5) : theme.space(5.5))
-                height: stackPreview ? previewStacked.implicitHeight + padding * 2 : (root.tight ? theme.space(28) : theme.space(34))
+                padding: root.narrow ? theme.space(4) : (root.tight ? theme.space(4) : theme.space(5))
+                height: stackPreview ? previewStacked.implicitHeight + padding * 2 : (root.tight ? theme.space(26) : theme.space(30))
                 clip: true
-                Rectangle {
-                    anchors.fill: parent; anchors.margins: -listPreview.padding + 1
-                    radius: Math.max(0, listPreview.radius - 1)
-                    gradient: Gradient {
-                        GradientStop { position: 0.0; color: Qt.rgba(theme.green.r, theme.green.g, theme.green.b, theme.dark ? 0.10 : 0.07) }
-                        GradientStop { position: 0.75; color: "transparent" }
-                    }
-                }
 
                 // Wide preview: poster, watched episode, arrow, synced status + EpisodeCubes
                 Item {
@@ -1896,19 +1925,6 @@ Item {
                     }
                 }
             }
-            Tile {
-                width: parent.width
-                padding: root.narrow || root.tight ? theme.space(3.5) : theme.space(4.5)
-                height: rows.implicitHeight + padding * 2
-                Column {
-                    id: rows
-                    width: parent.width
-                    spacing: theme.space(2)
-                    TrackerRow { tracker: "Anilist"; account: root.anilist }
-                    Rectangle { width: parent.width; height: 1; color: theme.line }
-                    TrackerRow { tracker: "Mal"; account: root.mal }
-                }
-            }
             Label {
                 width: parent.width
                 text: root.tracked ? words.t("onboarding-lists-connected")
@@ -1968,162 +1984,6 @@ Item {
                     return
                 }
                 rssPending[t] = name
-            }
-
-            // Live 3-stage flow card: reacts smoothly to the selected mode
-            Tile {
-                id: dlPipe
-                width: parent.width
-                readonly property bool stackPipe: width < theme.space(135)
-                padding: root.narrow ? theme.space(4) : theme.space(5)
-                height: (stackPipe ? pipeStacked.implicitHeight : pipeRow.implicitHeight) + padding * 2
-                clip: true
-                Rectangle {
-                    anchors.fill: parent; anchors.margins: -dlPipe.padding + 1
-                    radius: Math.max(0, dlPipe.radius - 1)
-                    gradient: Gradient {
-                        GradientStop {
-                            position: 0.0
-                            color: Qt.rgba(dlCol.modeTint.r, dlCol.modeTint.g, dlCol.modeTint.b, theme.dark ? 0.14 : 0.09)
-                            Behavior on color { ColorAnimation { duration: theme.motionNormal; easing.type: Easing.OutCubic } }
-                        }
-                        GradientStop { position: 0.78; color: "transparent" }
-                    }
-                }
-
-                // Wide 3-node horizontal flow
-                Row {
-                    id: pipeRow
-                    visible: !dlPipe.stackPipe
-                    width: parent.width
-                    spacing: theme.space(3)
-                    readonly property real nodeW: Math.floor((width - theme.space(3) * 4 - theme.space(4) * 2) / 3)
-
-                    // Node 1: Source feed
-                    Rectangle {
-                        width: pipeRow.nodeW; height: n1.implicitHeight + theme.space(4)
-                        radius: theme.radiusMd
-                        color: theme.tileSunken
-                        border.width: 1
-                        border.color: root.endpointCount > 0 && dlCol.wantsDownloads ? Qt.rgba(theme.green.r, theme.green.g, theme.green.b, 0.45) : theme.line
-                        opacity: dlCol.wantsDownloads ? 1.0 : 0.42
-                        Behavior on opacity { NumberAnimation { duration: theme.motionNormal; easing.type: Easing.OutCubic } }
-                        Behavior on border.color { ColorAnimation { duration: theme.motionNormal; easing.type: Easing.OutCubic } }
-                        Row {
-                            id: n1
-                            anchors.verticalCenter: parent.verticalCenter
-                            anchors.left: parent.left; anchors.right: parent.right; anchors.margins: theme.space(3)
-                            spacing: theme.space(2.5)
-                            Badge { anchors.verticalCenter: parent.verticalCenter; box: theme.space(8); glyph: "rss"; accentColor: dlCol.modeTint; checked: root.endpointCount > 0 && dlCol.wantsDownloads; on: dlCol.wantsDownloads }
-                            Column {
-                                width: Math.max(0, parent.width - theme.space(10.5))
-                                anchors.verticalCenter: parent.verticalCenter
-                                spacing: theme.space(0.5)
-                                Label { width: parent.width; msg: "onboarding-pipe-source"; role: "title"; font.pointSize: theme.typeNormal; elide: Text.ElideRight }
-                                Label { width: parent.width; text: root.endpointCount > 0 ? words.t("onboarding-search-ready", { count: root.endpointCount }) : words.t("onboarding-pipe-source-sub"); font.pointSize: theme.typeSmall; color: theme.textDim; elide: Text.ElideRight }
-                            }
-                        }
-                    }
-
-                    Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "arrow-right"; size: theme.space(4); color: dlCol.wantsDownloads ? dlCol.modeTint : theme.textFaint; opacity: dlCol.wantsDownloads ? 1 : 0.4; Behavior on opacity { NumberAnimation { duration: theme.motionNormal; easing.type: Easing.OutCubic } } }
-
-                    // Node 2: Torrent client (live mode + animated cubes)
-                    Rectangle {
-                        width: pipeRow.nodeW; height: n2.implicitHeight + theme.space(4)
-                        radius: theme.radiusMd
-                        color: theme.tileSunken
-                        border.width: 1
-                        border.color: Qt.rgba(dlCol.modeTint.r, dlCol.modeTint.g, dlCol.modeTint.b, 0.55)
-                        Behavior on border.color { ColorAnimation { duration: theme.motionNormal; easing.type: Easing.OutCubic } }
-                        Row {
-                            id: n2
-                            anchors.verticalCenter: parent.verticalCenter
-                            anchors.left: parent.left; anchors.right: parent.right; anchors.margins: theme.space(3)
-                            spacing: theme.space(2.5)
-                            Badge {
-                                anchors.verticalCenter: parent.verticalCenter
-                                box: theme.space(8)
-                                glyph: root.torrentMode === "None" ? "folder-open" : root.torrentMode === "Existing" ? "hard-drive" : "sparkles"
-                                accentColor: dlCol.modeTint
-                                on: true
-                            }
-                            Column {
-                                width: Math.max(0, parent.width - theme.space(10.5))
-                                anchors.verticalCenter: parent.verticalCenter
-                                spacing: theme.space(1)
-                                Label {
-                                    width: parent.width
-                                    text: root.torrentMode === "None" ? words.t("onboarding-pipe-client-none")
-                                        : root.torrentMode === "Existing" ? words.t("onboarding-pipe-client-existing")
-                                        : words.t("onboarding-pipe-client-auto")
-                                    role: "title"; font.pointSize: theme.typeNormal; elide: Text.ElideRight
-                                }
-                                EpisodeCubes {
-                                    width: parent.width; height: theme.space(3)
-                                    codes: dlCol.wantsDownloads ? "wwwttggg" : "wwwwgggg"
-                                    cubeSize: theme.space(2.2); maxRows: 1
-                                    SequentialAnimation on opacity {
-                                        running: dlCol.wantsDownloads && !theme.reducedMotion
-                                        loops: Animation.Infinite
-                                        NumberAnimation { from: 1.0; to: 0.6; duration: 1100; easing.type: Easing.InOutSine }
-                                        NumberAnimation { from: 0.6; to: 1.0; duration: 1100; easing.type: Easing.InOutSine }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "arrow-right"; size: theme.space(4); color: theme.green }
-
-                    // Node 3: Your library
-                    Rectangle {
-                        width: pipeRow.nodeW; height: n3.implicitHeight + theme.space(4)
-                        radius: theme.radiusMd
-                        color: theme.tileSunken
-                        border.width: 1; border.color: Qt.rgba(theme.green.r, theme.green.g, theme.green.b, 0.38)
-                        Row {
-                            id: n3
-                            anchors.verticalCenter: parent.verticalCenter
-                            anchors.left: parent.left; anchors.right: parent.right; anchors.margins: theme.space(3)
-                            spacing: theme.space(2.5)
-                            Badge { anchors.verticalCenter: parent.verticalCenter; box: theme.space(8); glyph: "film"; checked: true }
-                            Column {
-                                width: Math.max(0, parent.width - theme.space(10.5))
-                                anchors.verticalCenter: parent.verticalCenter
-                                spacing: theme.space(0.5)
-                                Label { width: parent.width; msg: "onboarding-pipe-library"; role: "title"; font.pointSize: theme.typeNormal; elide: Text.ElideRight }
-                                Label { width: parent.width; msg: "onboarding-pipe-library-sub"; font.pointSize: theme.typeSmall; color: theme.textDim; elide: Text.ElideRight }
-                            }
-                        }
-                    }
-                }
-
-                // Compact narrow summary
-                Row {
-                    id: pipeStacked
-                    visible: dlPipe.stackPipe
-                    width: parent.width
-                    spacing: theme.space(3)
-                    Badge {
-                        anchors.verticalCenter: parent.verticalCenter
-                        box: theme.space(8)
-                        glyph: root.torrentMode === "None" ? "folder-open" : root.torrentMode === "Existing" ? "hard-drive" : "sparkles"
-                        on: true
-                    }
-                    Column {
-                        width: Math.max(0, parent.width - theme.space(11))
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: theme.space(1)
-                        Label {
-                            width: parent.width
-                            text: root.torrentMode === "None" ? words.t("onboarding-pipe-client-none")
-                                : root.torrentMode === "Existing" ? words.t("onboarding-pipe-client-existing")
-                                : words.t("onboarding-pipe-client-auto")
-                            role: "title"; font.pointSize: theme.typeNormal; elide: Text.ElideRight
-                        }
-                        EpisodeCubes { width: parent.width; height: theme.space(3); codes: dlCol.wantsDownloads ? "wwwttggg" : "wwwwgggg"; cubeSize: theme.space(2.2); maxRows: 1 }
-                    }
-                }
             }
 
             // 3 clear, honest options (including "I have my own files")
@@ -2385,6 +2245,162 @@ Item {
                             onAttached: root.reload()
                             onSettingsAsked: root.finishAt("downloads")
                         }
+                    }
+                }
+            }
+
+            // Live 3-stage flow card: reacts smoothly to the selected mode
+            Tile {
+                id: dlPipe
+                width: parent.width
+                readonly property bool stackPipe: width < theme.space(135)
+                padding: root.narrow ? theme.space(4) : theme.space(5)
+                height: (stackPipe ? pipeStacked.implicitHeight : pipeRow.implicitHeight) + padding * 2
+                clip: true
+                Rectangle {
+                    anchors.fill: parent; anchors.margins: -dlPipe.padding + 1
+                    radius: Math.max(0, dlPipe.radius - 1)
+                    gradient: Gradient {
+                        GradientStop {
+                            position: 0.0
+                            color: Qt.rgba(dlCol.modeTint.r, dlCol.modeTint.g, dlCol.modeTint.b, theme.dark ? 0.14 : 0.09)
+                            Behavior on color { ColorAnimation { duration: theme.motionNormal; easing.type: Easing.OutCubic } }
+                        }
+                        GradientStop { position: 0.78; color: "transparent" }
+                    }
+                }
+
+                // Wide 3-node horizontal flow
+                Row {
+                    id: pipeRow
+                    visible: !dlPipe.stackPipe
+                    width: parent.width
+                    spacing: theme.space(3)
+                    readonly property real nodeW: Math.floor((width - theme.space(3) * 4 - theme.space(4) * 2) / 3)
+
+                    // Node 1: Source feed
+                    Rectangle {
+                        width: pipeRow.nodeW; height: n1.implicitHeight + theme.space(4)
+                        radius: theme.radiusMd
+                        color: theme.tileSunken
+                        border.width: 1
+                        border.color: root.endpointCount > 0 && dlCol.wantsDownloads ? Qt.rgba(theme.green.r, theme.green.g, theme.green.b, 0.45) : theme.line
+                        opacity: dlCol.wantsDownloads ? 1.0 : 0.42
+                        Behavior on opacity { NumberAnimation { duration: theme.motionNormal; easing.type: Easing.OutCubic } }
+                        Behavior on border.color { ColorAnimation { duration: theme.motionNormal; easing.type: Easing.OutCubic } }
+                        Row {
+                            id: n1
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.left: parent.left; anchors.right: parent.right; anchors.margins: theme.space(3)
+                            spacing: theme.space(2.5)
+                            Badge { anchors.verticalCenter: parent.verticalCenter; box: theme.space(8); glyph: "rss"; accentColor: dlCol.modeTint; checked: root.endpointCount > 0 && dlCol.wantsDownloads; on: dlCol.wantsDownloads }
+                            Column {
+                                width: Math.max(0, parent.width - theme.space(10.5))
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: theme.space(0.5)
+                                Label { width: parent.width; msg: "onboarding-pipe-source"; role: "title"; font.pointSize: theme.typeNormal; elide: Text.ElideRight }
+                                Label { width: parent.width; text: root.endpointCount > 0 ? words.t("onboarding-search-ready", { count: root.endpointCount }) : words.t("onboarding-pipe-source-sub"); font.pointSize: theme.typeSmall; color: theme.textDim; elide: Text.ElideRight }
+                            }
+                        }
+                    }
+
+                    Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "arrow-right"; size: theme.space(4); color: dlCol.wantsDownloads ? dlCol.modeTint : theme.textFaint; opacity: dlCol.wantsDownloads ? 1 : 0.4; Behavior on opacity { NumberAnimation { duration: theme.motionNormal; easing.type: Easing.OutCubic } } }
+
+                    // Node 2: Torrent client (live mode + animated cubes)
+                    Rectangle {
+                        width: pipeRow.nodeW; height: n2.implicitHeight + theme.space(4)
+                        radius: theme.radiusMd
+                        color: theme.tileSunken
+                        border.width: 1
+                        border.color: Qt.rgba(dlCol.modeTint.r, dlCol.modeTint.g, dlCol.modeTint.b, 0.55)
+                        Behavior on border.color { ColorAnimation { duration: theme.motionNormal; easing.type: Easing.OutCubic } }
+                        Row {
+                            id: n2
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.left: parent.left; anchors.right: parent.right; anchors.margins: theme.space(3)
+                            spacing: theme.space(2.5)
+                            Badge {
+                                anchors.verticalCenter: parent.verticalCenter
+                                box: theme.space(8)
+                                glyph: root.torrentMode === "None" ? "folder-open" : root.torrentMode === "Existing" ? "hard-drive" : "sparkles"
+                                accentColor: dlCol.modeTint
+                                on: true
+                            }
+                            Column {
+                                width: Math.max(0, parent.width - theme.space(10.5))
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: theme.space(1)
+                                Label {
+                                    width: parent.width
+                                    text: root.torrentMode === "None" ? words.t("onboarding-pipe-client-none")
+                                        : root.torrentMode === "Existing" ? words.t("onboarding-pipe-client-existing")
+                                        : words.t("onboarding-pipe-client-auto")
+                                    role: "title"; font.pointSize: theme.typeNormal; elide: Text.ElideRight
+                                }
+                                EpisodeCubes {
+                                    width: parent.width; height: theme.space(3)
+                                    codes: dlCol.wantsDownloads ? "wwwttggg" : "wwwwgggg"
+                                    cubeSize: theme.space(2.2); maxRows: 1
+                                    SequentialAnimation on opacity {
+                                        running: dlCol.wantsDownloads && !theme.reducedMotion
+                                        loops: Animation.Infinite
+                                        NumberAnimation { from: 1.0; to: 0.6; duration: 1100; easing.type: Easing.InOutSine }
+                                        NumberAnimation { from: 0.6; to: 1.0; duration: 1100; easing.type: Easing.InOutSine }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "arrow-right"; size: theme.space(4); color: theme.green }
+
+                    // Node 3: Your library
+                    Rectangle {
+                        width: pipeRow.nodeW; height: n3.implicitHeight + theme.space(4)
+                        radius: theme.radiusMd
+                        color: theme.tileSunken
+                        border.width: 1; border.color: Qt.rgba(theme.green.r, theme.green.g, theme.green.b, 0.38)
+                        Row {
+                            id: n3
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.left: parent.left; anchors.right: parent.right; anchors.margins: theme.space(3)
+                            spacing: theme.space(2.5)
+                            Badge { anchors.verticalCenter: parent.verticalCenter; box: theme.space(8); glyph: "film"; checked: true }
+                            Column {
+                                width: Math.max(0, parent.width - theme.space(10.5))
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: theme.space(0.5)
+                                Label { width: parent.width; msg: "onboarding-pipe-library"; role: "title"; font.pointSize: theme.typeNormal; elide: Text.ElideRight }
+                                Label { width: parent.width; msg: "onboarding-pipe-library-sub"; font.pointSize: theme.typeSmall; color: theme.textDim; elide: Text.ElideRight }
+                            }
+                        }
+                    }
+                }
+
+                // Compact narrow summary
+                Row {
+                    id: pipeStacked
+                    visible: dlPipe.stackPipe
+                    width: parent.width
+                    spacing: theme.space(3)
+                    Badge {
+                        anchors.verticalCenter: parent.verticalCenter
+                        box: theme.space(8)
+                        glyph: root.torrentMode === "None" ? "folder-open" : root.torrentMode === "Existing" ? "hard-drive" : "sparkles"
+                        on: true
+                    }
+                    Column {
+                        width: Math.max(0, parent.width - theme.space(11))
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: theme.space(1)
+                        Label {
+                            width: parent.width
+                            text: root.torrentMode === "None" ? words.t("onboarding-pipe-client-none")
+                                : root.torrentMode === "Existing" ? words.t("onboarding-pipe-client-existing")
+                                : words.t("onboarding-pipe-client-auto")
+                            role: "title"; font.pointSize: theme.typeNormal; elide: Text.ElideRight
+                        }
+                        EpisodeCubes { width: parent.width; height: theme.space(3); codes: dlCol.wantsDownloads ? "wwwttggg" : "wwwwgggg"; cubeSize: theme.space(2.2); maxRows: 1 }
                     }
                 }
             }
