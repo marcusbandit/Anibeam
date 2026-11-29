@@ -215,12 +215,15 @@ FocusScope {
         inRoom: roomState.inRoom
         roomOpen: roomSheet.open
         onRoomClicked: frame.toggleRoom()
+        supportOpen: frame.menuTag === "support"
         onSupportClicked: function(anchor) {
+            // A second click on the heart closes its menu
+            if (menu.justPressClosed("support")) return
             var p = anchor.mapToItem(frame, anchor.width + rail.pad + theme.space(2), anchor.height / 2)
             frame.openMenu(p.x, p.y, [
-                { text: words.t("rail-support-github-sponsors"), icon: "heart-filled", iconColor: "#DB61A2", action: function() { frame.openLink("https://github.com/sponsors/marcusbandit") } },
-                { text: words.t("rail-support-kofi"), icon: "coffee", iconColor: "#29ABE0", action: function() { frame.openLink("https://ko-fi.com/marcusbandit") } }
-            ], false, true)
+                { text: words.t("rail-support-github-sponsors"), icon: "githubsponsors", iconColor: "#EA4AAA", action: function() { frame.openLink("https://github.com/sponsors/marcusbandit") } },
+                { text: words.t("rail-support-kofi"), icon: "kofi", iconColor: "#FF6433", action: function() { frame.openLink("https://ko-fi.com/marcusbandit") } }
+            ], { centred: true, popover: true, tag: "support" })
         }
     }
 
@@ -994,7 +997,9 @@ FocusScope {
         openContextMenu(p, frame.episodeRowOf(f))
     }
     // `above`: (x, y) is the menu's bottom right corner, for an opener at the window's foot.
-    function openMenu(x, y, items, above, centred) { menu.openAt(x, y, items, above, centred) }
+    // `opts` is Menu.openAt's ({ above, centred, popover, tag }); a bare true still means above
+    function openMenu(x, y, items, opts) { menu.openAt(x, y, items, opts === true ? { above: true } : opts) }
+    readonly property string menuTag: menu.open ? menu.tag : ""
     function closeMenu() { menu.close() }
     // A tip belongs to the area the pointer is over (`area`, the anchor item itself unless a
     // caller anchors the tip on part of a bigger hover area, the way Card anchors on its

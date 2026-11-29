@@ -26,6 +26,8 @@ Item {
     property bool inRoom: false
     property bool roomOpen: false
     signal roomClicked()
+    // The Support menu is up: the heart stays lit as if hovered
+    property bool supportOpen: false
     signal supportClicked(var anchor)
 
     // `key` names the --drive target (rail-<key>) and the page it opens, `msg` the words
@@ -179,9 +181,10 @@ Item {
             x: (root.itemWidth - width) / 2
             width: root.roundSize; height: width
             radius: width / 2
-            // The one warm thing on the rail: a red heart, filled and on a red wash under the pointer
+            // The one warm thing on the rail: a rose heart, filled on a rose wash while hovered or open
             readonly property color love: "#E0707F"
-            color: supm.containsMouse ? Qt.rgba(love.r, love.g, love.b, 0.12) : "transparent"
+            readonly property bool lit: supm.containsMouse || root.supportOpen
+            color: lit ? Qt.rgba(love.r, love.g, love.b, 0.12) : "transparent"
             border.color: supportEntry.activeFocus ? theme.focusRing : "transparent"
             border.width: 1
             scale: theme.reducedMotion ? 1 : (supm.pressed ? 0.95 : 1)
@@ -190,10 +193,10 @@ Item {
             Keys.onSpacePressed: root.supportClicked(supportEntry)
             Icon {
                 anchors.centerIn: parent
-                glyph: supm.containsMouse ? "heart-filled" : "heart"
+                glyph: supportEntry.lit ? "heart-filled" : "heart"
                 size: theme.space(5)
                 color: supportEntry.love
-                scale: theme.reducedMotion || !supm.containsMouse ? 1 : 1.1
+                scale: theme.reducedMotion || !supportEntry.lit ? 1 : 1.1
                 Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutBack } }
             }
             MouseArea { id: supm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.supportClicked(supportEntry) }
