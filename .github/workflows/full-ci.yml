@@ -87,7 +87,9 @@ jobs:
 
       # How much of the Rust tests the desktop builds run, from how the head's tree differs
       # from the base's (#1594): a pull request that changes only QML runs none, one that
-      # also changes the themes runs the shell's, anything else all of them.
+      # also changes the themes runs the shell's, anything else all of them. The two trees are
+      # compared, not the merge base: the base is what passed its tests, so a branch behind a
+      # Rust change on main runs every test.
       - name: Files say which tests
         id: tests
         if: steps.files.outputs.build == 'true'

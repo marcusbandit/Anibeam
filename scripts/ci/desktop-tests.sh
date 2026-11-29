@@ -51,8 +51,8 @@ none|apps/desktop/qml/Main.qml
 none|apps/desktop/qml/pages/HomePage.qml apps/desktop/mpv.conf
 none|apps/desktop/qml/ui/Card.qml docs/releasing.md site/index.html README.md
 none|apps/desktop/qml/README.md apps/desktop/qml/shell/Rail.qml
-shell|apps/desktop/themes/rose.toml
-shell|apps/desktop/qml/Main.qml apps/desktop/themes/anibeam-dark.toml
+shell|apps/desktop/themes/rose-pine.yaml
+shell|apps/desktop/qml/Main.qml apps/desktop/themes/anibeam-dark.yaml
 all|apps/desktop/qml/Main.qml apps/desktop/build.rs
 all|apps/desktop/qml/Main.qml apps/desktop/src/main.rs
 all|apps/desktop/qml/Main.qml i18n/en/desktop.ftl
@@ -60,7 +60,7 @@ all|apps/desktop/qml/Main.qml apps/desktop/CHANGELOG.md
 all|apps/desktop/qml/Main.qml apps/phone/Cargo.toml
 all|apps/desktop/qml/Main.qml .github/workflows/linux.yml
 all|apps/desktop/qml/Main.qml Cargo.lock
-all|apps/desktop/themes/rose.toml crates/core/src/lib.rs
+all|apps/desktop/themes/rose-pine.yaml crates/core/src/lib.rs
 all|apps/desktop/assets/icons/play.svg
 all|docs/releasing.md
 all|
@@ -72,10 +72,10 @@ CASES
 case "${1:-}" in
   --self-test) self_test ;;
   --files) shift; printf '%s\n' "$@" | level ;;
-  "" | -*) sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p}' "$0" >&2; exit 2 ;;
+  -*) sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p}' "$0" >&2; exit 2 ;;
   *)
-    base="$1" head="${2:-HEAD}"
-    if ! git cat-file -e "$base^{commit}" 2>/dev/null || ! git cat-file -e "$head^{commit}" 2>/dev/null; then
+    base="${1:-}" head="${2:-HEAD}"
+    if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null || ! git cat-file -e "$head^{commit}" 2>/dev/null; then
       echo all
       exit 0
     fi
