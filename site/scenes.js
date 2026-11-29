@@ -461,20 +461,18 @@ const SPINE_AT = 0.75;
   tick();
 })();
 
-// The spine: one beam that runs from scene to scene down the page, curving from each demo to the
-// next, around the promises and into the end card's logo. It is drawn from the live positions of
-// those pieces every frame, so it moves exactly as the page does and slows when a scene holds the
-// screen. Everything above a line a little under the middle of the window (SPINE_AT) is lit, and
-// stays lit; when the lit part lands in the logo, the end card bursts.
+// The spine: one faint beam that runs from scene to scene down the page, curving from each demo to
+// the next and ending at the last one. It is drawn from the live positions of those pieces every
+// frame, so it moves exactly as the page does and slows when a scene holds the screen. Everything
+// above a line at SPINE_AT of the window is lit, and stays lit; the end card bursts when its logo
+// reaches the same line.
 (() => {
   const main = document.querySelector("main");
-  const endMark = document.querySelector(".end-mark");
   const wide = matchMedia("(min-width: 761px)");
-  if (!main || !endMark || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  if (!main || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   const stops = [
     ...[...document.querySelectorAll(".rows-lead .row-vis, .tour-window, #features .row-vis")],
   ];
-  const promises = document.querySelector(".promises ul");
   const NS = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(NS, "svg");
   svg.classList.add("spine");
@@ -505,12 +503,6 @@ const SPINE_AT = 0.75;
     svg.setAttribute("viewBox", `0 0 ${innerWidth} ${H}`);
     const centre = (el) => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
     const pts = stops.map(centre);
-    // Down the left of the promises, clear of their words, then into the logo.
-    if (promises) {
-      const r = promises.getBoundingClientRect(), x = Math.max(24, r.left - 40);
-      pts.push([x, r.top - 60], [x, r.bottom + 40]);
-    }
-    pts.push(centre(endMark));
     const curves = pts.slice(1).map((p, i) => bend(pts[i], p));
     // How far the lit part reaches: the place where the beam crosses the line, never going back.
     const line = H * SPINE_AT;
