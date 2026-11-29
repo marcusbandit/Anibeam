@@ -437,7 +437,7 @@ h3 { font-size: 19px; line-height: 1.3; letter-spacing: -0.015em; }
    app's logo in the lower quarter, and a filled cast icon naming the device on the computer. */
 .cast-scene { position: relative; aspect-ratio: 5 / 4; }
 .tv { position: absolute; right: 0; top: 4%; z-index: 2; width: 84%; }
-.tv-screen { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border: 10px solid #141518; border-radius: 18px; background: #000; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 40px 90px -30px rgba(0, 0, 0, 0.9); }
+.tv-screen { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border: 10px solid var(--bezel, #2a2d34); border-radius: 18px; background: #000; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 40px 90px -30px rgba(0, 0, 0, 0.9); }
 .tv-screen > img { width: 100%; height: 100%; object-fit: cover; }
 .rx { position: absolute; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 12px; row-gap: 8px; align-items: center; padding: 34px 18px 14px; background: linear-gradient(transparent, rgba(0, 0, 0, 0.78)); }
 .rx-logo { grid-row: 1; width: 26px; height: 26px; border-radius: 6px; }
@@ -447,7 +447,7 @@ h3 { font-size: 19px; line-height: 1.3; letter-spacing: -0.015em; }
 .rx-time { display: none; }
 .rx-bar { grid-column: 1 / -1; position: relative; height: 3px; border-radius: 999px; background: rgba(255, 255, 255, 0.25); }
 .rx-bar i { position: absolute; inset: 0; width: 35%; border-radius: inherit; background: #fff; }
-.tv-stand { display: block; width: 26%; height: 10px; margin: 0 auto; border-radius: 0 0 8px 8px; background: #141518; }
+.tv-stand { display: block; width: 26%; height: 10px; margin: 0 auto; border-radius: 0 0 8px 8px; background: var(--bezel, #2a2d34); }
 @keyframes flow { to { stroke-dashoffset: -12; } }
 
 /* Your files stay yours: a band of its own, titles only */
