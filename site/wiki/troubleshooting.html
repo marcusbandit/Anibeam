@@ -21,7 +21,7 @@
     </div>
     <div>
       <dt>Linux AppImage won't open or complains about FUSE</dt>
-      <dd>Make sure the file is executable (<code>chmod +x ./Anibeam-*.AppImage</code>). If FUSE is missing on your system, install <code>libfuse2</code> (or <code>libfuse2t64</code> on Ubuntu 24.04+) or launch the file with <code>--appimage-extract-and-run</code>.</dd>
+      <dd>Make sure the file is executable (<code>chmod +x ./Anibeam-*.AppImage</code>). If FUSE is missing on your system, install <code>fuse3</code> or launch the file with <code>--appimage-extract-and-run</code>.</dd>
     </div>
   </dl>
 </section>
@@ -29,7 +29,7 @@
 <section>
   <h2 id="library-empty">My library stays empty</h2>
   <ul>
-    <li><b>Wrong folder level picked:</b> Make sure you added the <em>parent</em> folder holding your shows (such as <code>Videos/Anime</code>), not a single show's folder (<code>Videos/Anime/Shell City</code>). Check what is listed under <span class="where"><b>Settings</b><b>Library</b></span>.</li>
+    <li><b>Wrong folder level picked:</b> Make sure you added the <em>parent</em> folder holding your shows (such as <code>Videos/Anime</code>), not a single show's folder (<code>Videos/Anime/Rain City</code>). Check what is listed under <span class="where"><b>Settings</b><b>Library</b></span>.</li>
     <li><b>Files sitting loose without show folders:</b> Each series needs its own subfolder with video files inside it (standalone films go in a <code>Movies</code> folder). See <a href="../library/#naming">Name folders and files</a> for an example layout.</li>
     <li><b>External drive disconnected:</b> A folder marked <em>Unavailable</em> means Anibeam can't reach that drive right now. Plug in or mount the drive, then click <b class="ui">Rescan</b> next to the folder.</li>
   </ul>

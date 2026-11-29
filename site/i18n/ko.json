@@ -13,8 +13,8 @@
  "Home": "홈",
  "Library": "라이브러리",
  "A show": "작품",
- "Episode 4": "4화",
- "EP 4": "4화",
+ "Episode 6": "6화",
+ "EP 6": "6화",
  "Audio": "오디오",
  "Japanese": "일본어",
  "Subtitles": "자막",
@@ -87,7 +87,7 @@
  "Open a room": "방 열기",
  "Connected": "연결됨",
  "Copy link": "링크 복사",
- "Starlight Freight · Episode 5": "Starlight Freight · 5화",
+ "Vertical cover, book four · Episode 5": "Vertical cover, book four · 5화",
  "Host": "호스트",
  "Ready": "준비됨",
  "You": "나",
@@ -102,7 +102,8 @@
  "Privacy": "개인정보",
  "Terms": "약관",
  "About the art": "그림에 대해",
- "Yes, these are AI": "네, AI로 만들었어요",
- "Nobody here can draw, so we made these posters look like AI on purpose instead of hiding it or pretending they're human art. Want to help fix that? Draw a poster for a made-up anime and it will replace one of these, with your name on it.": "여기엔 그림 그릴 줄 아는 사람이 없어서, 숨기거나 사람이 그린 척하는 대신 일부러 AI 티가 나게 만들었어요. 이거 같이 고쳐 볼래요? 가상의 애니 포스터를 그려 주시면 이 중 하나를 바꿔 넣고 이름도 올려 드려요.",
- "Replace an AI poster": "AI 포스터 바꾸기"
+ "Creative Commons art": "크리에이티브 커먼즈 작품이에요",
+ "Every poster is a Creative Commons work, credited to its artist on the poster: hover the name for the work and its license.": "모든 포스터는 크리에이티브 커먼즈 작품이고, 포스터 위에 작가 이름을 표시했어요. 이름에 마우스를 올리면 작품명과 라이선스가 보여요.",
+ "All credits": "전체 크레딧",
+ "Add your own poster": "직접 그린 포스터 보내기"
 }
