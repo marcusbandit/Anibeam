@@ -13,11 +13,11 @@ The desktop app reads its words from Fluent files (`.ftl`). The 13 shipped langu
 
 ```bash
 anibeam-cli i18n new sv --name Svenska   # copies the English files into i18n/sv/
-anibeam-cli i18n check sv                # missing IDs, unknown IDs, files that do not parse
+anibeam-cli i18n check sv                # missing, still English, unknown, files that do not parse
 anibeam-cli i18n list                    # every language, shipped and from disk
 ```
 
-`new` writes a `language.ftl` beside the copies with three messages the app reads as plain text:
+`new` writes a `language.ftl` beside the copies with three messages the app reads as plain text. Set the last two by hand:
 
 ```ftl
 language-name = Svenska
@@ -25,7 +25,9 @@ language-decimal-mark = ,
 language-locale = sv_SE
 ```
 
-`language-name` is what the picker shows. `language-decimal-mark` is the mark before a fraction ("1,5 GB"). `language-locale` is the locale month and weekday names come from; an unknown one falls back to British English.
+`language-name` is what the picker shows. `language-decimal-mark` is the mark before a fraction ("1,5 GB"). `language-locale` is the locale month and weekday names come from, with its region; until it is set they read in British English.
+
+`new` with a shipped code (`anibeam-cli i18n new da`) writes one `overrides.ftl` holding the shipped words turned off with `# `. Turn on only the messages to change: the rest keep the shipped words, so later fixes to them still arrive.
 
 ## Editing live
 

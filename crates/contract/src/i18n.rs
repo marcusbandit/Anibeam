@@ -284,7 +284,8 @@ fn info(lang: Lang) -> Info {
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 
 /// Read the words from these folders as well as the built-in ones, later folders winning,
-/// and read them now. A folder that does not exist yet is kept, and read once it does.
+/// and read them now. A folder that does not exist yet is kept, and read by the first
+/// [`reload`] after it appears.
 pub fn set_dirs(dirs: Vec<PathBuf>) {
     registry().write().unwrap_or_else(|e| e.into_inner()).dirs = dirs;
     reload();
@@ -300,13 +301,23 @@ pub fn dirs() -> Vec<PathBuf> {
 /// files as they are now. Words already on screen stay until the shell asks again, which
 /// it knows to do from [`generation`].
 pub fn reload() {
-    let mut reg = registry().write().unwrap_or_else(|e| e.into_inner());
+    // The folders are read and parsed without the lock, so a shell asking for words while
+    // a save is read never waits on the disk
+    let (dirs, known) = {
+        let reg = registry().read().unwrap_or_else(|e| e.into_inner());
+        let known: Vec<&'static str> = reg.langs.iter().map(|l| l.code).collect();
+        (reg.dirs.clone(), known)
+    };
     let mut problems = Vec::new();
-    for code in codes_in(&reg.dirs) {
-        if reg.langs.iter().any(|l| l.code == code) {
+    // Each disk language's own description, read on every reload so an edit to its name
+    // or decimal mark shows at once
+    let mut found = Vec::new();
+    for code in codes_in(&dirs) {
+        let builtin = Lang::ALL.iter().any(|l| CATALOG[l.index()].0 == code);
+        if builtin {
             continue;
         }
-        let texts = disk_files(&reg.dirs, &code, &mut problems);
+        let texts = disk_files(&dirs, &code, &mut Vec::new());
         let plain = |id: &str| texts.iter().find_map(|(_, text)| plain_message(text, id));
         let name = plain(NAME_ID).unwrap_or_else(|| code.clone());
         let decimal = plain(DECIMAL_ID)
@@ -316,22 +327,44 @@ pub fn reload() {
             .or_else(|| Some(code.replace('-', "_")))
             .and_then(|l| chrono::Locale::try_from(l.as_str()).ok())
             .unwrap_or(chrono::Locale::en_GB);
-        reg.langs.push(Info {
-            code: Box::leak(code.into_boxed_str()),
-            name: Box::leak(name.into_boxed_str()),
-            decimal,
-            locale,
-        });
+        found.push((code, name, decimal, locale));
     }
     // Every file parses here once, so a mistake is reported on the reload that brought it
-    for lang in &reg.langs {
-        disk_files(&reg.dirs, lang.code, &mut problems);
+    let mut codes: Vec<&str> = known.clone();
+    codes.extend(
+        found
+            .iter()
+            .map(|(c, ..)| c.as_str())
+            .filter(|c| !known.contains(c)),
+    );
+    for code in codes {
+        disk_files(&dirs, code, &mut problems);
+    }
+
+    let mut reg = registry().write().unwrap_or_else(|e| e.into_inner());
+    for (code, name, decimal, locale) in found {
+        match reg.langs.iter_mut().find(|l| l.code == code) {
+            Some(info) => {
+                if info.name != name {
+                    info.name = Box::leak(name.into_boxed_str());
+                }
+                info.decimal = decimal;
+                info.locale = locale;
+            }
+            None => reg.langs.push(Info {
+                code: Box::leak(code.into_boxed_str()),
+                name: Box::leak(name.into_boxed_str()),
+                decimal,
+                locale,
+            }),
+        }
     }
     reg.bundles = reg.langs.iter().map(|_| OnceLock::new()).collect();
     reg.problems = problems;
     for p in &reg.problems {
         tracing::warn!("i18n: {p}");
     }
+    drop(reg);
     GENERATION.fetch_add(1, Ordering::Relaxed);
 }
 
@@ -589,6 +622,11 @@ pub fn ids(lang: Lang) -> std::collections::BTreeSet<String> {
     out
 }
 
+/// Whether chrono names months in `locale` (`sv_SE`), the shape `language-locale` takes.
+pub fn locale_known(locale: &str) -> bool {
+    chrono::Locale::try_from(locale).is_ok()
+}
+
 /// Whether `code` can name a language folder: a BCP 47 tag such as `sv` or `en-GB`.
 pub fn valid_code(code: &str) -> bool {
     !code.is_empty() && code.parse::<LanguageIdentifier>().is_ok()
@@ -601,6 +639,23 @@ pub fn builtin_files(lang: Lang) -> &'static [(&'static str, &'static str)] {
         .get(lang.index())
         .map(|(_, f)| f.as_slice())
         .unwrap_or(&[])
+}
+
+/// The IDs `lang` has whose words still read exactly as the English: a copy not yet
+/// translated, or a word that is the same in both.
+pub fn same_as_english(lang: Lang) -> Vec<String> {
+    let (own, english) = (bundle(lang), bundle(Lang::En));
+    let raw = |b: &Bundle, id: &str| {
+        let pattern = lookup(b, id)?;
+        Some(
+            b.format_pattern(pattern, None, &mut Vec::new())
+                .into_owned(),
+        )
+    };
+    ids(lang)
+        .into_iter()
+        .filter(|id| raw(&own, id).is_some_and(|t| raw(&english, id) == Some(t)))
+        .collect()
 }
 
 /// The pattern behind `id`: the message's value, or the attribute after a dot.

@@ -96,7 +96,7 @@ enum I18nCommand {
     /// Every language, shipped and from disk: code and name.
     List,
     /// Start a translation: copy the English files into <dir>/<code>/ to translate. A shipped
-    /// language's code copies its own files instead, to change some of its words.
+    /// language's code gets an empty overrides file instead, for the words to change.
     New {
         code: String,
         /// The language's name in itself, as the language picker shows it.
@@ -483,6 +483,34 @@ fn i18n_dir(root: Option<&std::path::Path>) -> Result<PathBuf, String> {
     Ok(PathBuf::from(paths.config_dir).join("i18n"))
 }
 
+/// A new language's folder: a `language.ftl` describing it, then the English files to
+/// translate.
+fn new_language(into: &std::path::Path, code: &str, name: Option<&str>) -> std::io::Result<()> {
+    use anibeam_core::i18n::{self, Lang};
+    let locale = code.replace('-', "_");
+    let known = anibeam_core::i18n::locale_known(&locale);
+    let about = format!(
+        "# What the language picker shows, the mark before a fraction (\".\" or \",\"), and the\n\
+         # locale months and weekdays are named in, with its region (sv_SE, pt_PT).\n\
+         {} = {}\n{} = .\n{}{} = {}\n",
+        i18n::NAME_ID,
+        name.unwrap_or(code),
+        i18n::DECIMAL_ID,
+        if known { "" } else { "# " },
+        i18n::LOCALE_ID,
+        if known {
+            locale
+        } else {
+            format!("{locale}_XX")
+        },
+    );
+    std::fs::write(into.join("language.ftl"), about)?;
+    for (file, text) in i18n::builtin_files(Lang::En) {
+        std::fs::write(into.join(file), text)?;
+    }
+    Ok(())
+}
+
 fn run_i18n(root: Option<&std::path::Path>, action: I18nCommand) -> i32 {
     use anibeam_core::i18n::{self, Lang};
     let dir = match i18n_dir(root) {
@@ -512,32 +540,34 @@ fn run_i18n(root: Option<&std::path::Path>, action: I18nCommand) -> i32 {
                 return 1;
             }
             let shipped = Lang::from_code(&code).filter(|l| l.is_builtin());
-            let from = shipped.unwrap_or(Lang::En);
             if let Err(e) = std::fs::create_dir_all(&into) {
                 eprintln!("{}: {e}", into.display());
                 return 1;
             }
-            if shipped.is_none() {
-                let name = name.unwrap_or_else(|| code.clone());
-                let about = format!(
-                    "# What the language picker shows, the mark before a fraction, and the\n\
-                     # locale months and weekdays are named in.\n\
-                     {} = {name}\n{} = .\n{} = {}\n",
-                    i18n::NAME_ID,
-                    i18n::DECIMAL_ID,
-                    i18n::LOCALE_ID,
-                    code.replace('-', "_"),
-                );
-                if let Err(e) = std::fs::write(into.join("language.ftl"), about) {
-                    eprintln!("{e}");
-                    return 1;
+            let written = match shipped {
+                // Only the IDs put here replace the shipped words, so later fixes to the
+                // rest still reach this language
+                Some(lang) => {
+                    let mut text = format!(
+                        "# Words of {} to change. Every line below is the shipped words, turned\n\
+                         # off with \"# \". Remove the \"# \" from a message (all its lines) and edit\n\
+                         # it; every message left off keeps the shipped words, fixes included.\n",
+                        lang.native_name()
+                    );
+                    for (_, shipped) in i18n::builtin_files(lang) {
+                        for line in shipped.lines() {
+                            text.push_str("# ");
+                            text.push_str(line);
+                            text.push('\n');
+                        }
+                    }
+                    std::fs::write(into.join("overrides.ftl"), text)
                 }
-            }
-            for (file, text) in i18n::builtin_files(from) {
-                if let Err(e) = std::fs::write(into.join(file), text) {
-                    eprintln!("{e}");
-                    return 1;
-                }
+                None => new_language(&into, &code, name.as_deref()),
+            };
+            if let Err(e) = written {
+                eprintln!("{e}");
+                return 1;
             }
             println!("{}", into.display());
         }
@@ -562,14 +592,26 @@ fn run_i18n(root: Option<&std::path::Path>, action: I18nCommand) -> i32 {
             for id in &unknown {
                 println!("unknown\t{id}");
             }
-            let problems = i18n::problems();
+            let own_dir = dir.join(&code);
+            let problems: Vec<_> = (i18n::problems().into_iter())
+                .filter(|p| std::path::Path::new(p).starts_with(&own_dir))
+                .collect();
+            let untouched = if lang == Lang::En {
+                Vec::new()
+            } else {
+                i18n::same_as_english(lang)
+            };
+            for id in &untouched {
+                println!("english\t{id}");
+            }
             for p in &problems {
                 println!("problem\t{p}");
             }
             eprintln!(
-                "{code}: {} of {} translated, {} unknown, {} problems",
+                "{code}: {} of {} present, {} still read as English, {} unknown, {} problems",
                 english.len() - missing.len(),
                 english.len(),
+                untouched.len(),
                 unknown.len(),
                 problems.len()
             );

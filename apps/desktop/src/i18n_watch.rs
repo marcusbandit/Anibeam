@@ -78,7 +78,15 @@ pub fn start(shell: cxx_qt::CxxQtThread<crate::bridge::shell::qobject::Shell>) {
     if args.shoot.is_some() || args.drive.is_some() {
         return;
     }
-    let dirs: Vec<PathBuf> = i18n::dirs().into_iter().filter(|d| d.is_dir()).collect();
+    // Only folders there now are watched; one made later is read on the next restart
+    let (dirs, missing): (Vec<PathBuf>, Vec<PathBuf>) =
+        i18n::dirs().into_iter().partition(|d| d.is_dir());
+    for d in missing {
+        eprintln!(
+            "anibeam: translation folder {} does not exist, not watched",
+            d.display()
+        );
+    }
     if dirs.is_empty() {
         return;
     }
