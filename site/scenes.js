@@ -369,9 +369,15 @@
   // ---- The end card: the beams burst from the logo as it comes up to just under the middle ----
   scene("end", (el) => {
     const pin = el.querySelector(".end-pin"), fin = el.querySelector(".finale"), mark = el.querySelector(".end-mark");
+    // The burst starts as the logo comes up to just under the middle and builds over a stretch of
+    // scroll (about six wheel notches in a 1400 px window), not over how far the logo moves, since
+    // the logo slows down once the card holds the screen. Before the hold the logo moves with the
+    // page, so the scroll position where it passes the start line is worked out from there.
+    let start = null;
     return () => {
-      const r = mark.getBoundingClientRect();
-      el.style.setProperty("--glow", seg(0.7 - (r.top + r.height / 2) / innerHeight, 0, 0.13).toFixed(3));
+      const r = mark.getBoundingClientRect(), my = r.top + r.height / 2;
+      if (start === null || el.getBoundingClientRect().top > 0) start = scrollY + my - 0.68 * innerHeight;
+      el.style.setProperty("--glow", seg(scrollY - start, 0, 0.45 * innerHeight).toFixed(3));
       // The beams burst from the logo, wherever the drift has put it.
       const [x, y] = at(pin, mark);
       fin.style.setProperty("--cx", `${x.toFixed(1)}px`);
