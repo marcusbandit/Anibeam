@@ -495,7 +495,7 @@ html[data-os="windows"] .endcard .get-term { display: none; }
   .js .feat-room .room-live { transition: opacity 0.4s ease 0.3s; }
 }
 
-/* Sequels: on phones, two shelves with the beam between them — what you have sits above it and the
+/* Sequels: on phones, two shelves with the beam between them: what you have sits above it and the
    seasons it found sit below, dark until the light runs along the beam and wakes them. Wider
    screens spread all seven seasons across one timeline row. */
 .bl-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-bottom: 22px; }
