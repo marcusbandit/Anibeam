@@ -12,10 +12,13 @@
 body.rd {
   --wide: 1320px;
   --space: 88px;
-  --solid-0: #0a0b0d;
-  --solid-1: #0f1013;
-  --solid-2: #15161a;
-  --solid-3: #1c1d22;
+  /* Dark slate, not black: every page sits a step above pure black */
+  --bg: #0e1015;
+  --solid-0: #121419;
+  --solid-1: #16181e;
+  --solid-2: #1c1e24;
+  --solid-3: #24262d;
+  background: var(--bg);
 }
 
 /* Solid surfaces: every panel and card is a solid dark fill, one step darker than the one it

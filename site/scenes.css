@@ -326,8 +326,7 @@
 /* Sequels you do not have stay darker than the ones you do, even once found */
 .scenes .bl-stop.missing.lit img { filter: brightness(0.4) saturate(0.45); }
 
-/* A lifted background: the page is dark slate, not black, and each scene stands in a soft pool of light */
-body.rd { --bg: #0e1015; --solid-0: #121419; --solid-1: #16181e; --solid-2: #1c1e24; --solid-3: #24262d; background: var(--bg); }
+/* Each scene stands in a soft pool of light (the slate background itself is in redesign.css) */
 @media (prefers-reduced-motion: no-preference) {
   .scenes .scene-pin::before {
     content: "";
