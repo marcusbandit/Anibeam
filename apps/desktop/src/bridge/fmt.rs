@@ -23,7 +23,8 @@ pub mod qobject {
         fn countdown(self: &Fmt, secs: f64) -> QString;
         #[qinvokable]
         fn countdown_seconds(self: &Fmt, secs: f64) -> QString;
-        /// A card's short countdown: "2d 5h", "4h 12m", "12m" (at least 1 minute).
+        /// A card's short countdown: "2d 5h", "4h 12m", "12m" (at least 1 minute). The C++
+        /// CardFace reaches the same formatter through `card_short_countdown` in helpers.rs.
         #[qinvokable]
         fn short_countdown(self: &Fmt, secs: f64) -> QString;
         #[qinvokable]

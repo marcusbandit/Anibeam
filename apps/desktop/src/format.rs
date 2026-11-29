@@ -480,15 +480,6 @@ mod tests {
         assert_eq!(card_files_in(Lang::Ru, true, 0, 3), "3 файла");
         assert_eq!(card_files_in(Lang::Ru, true, 0, 5), "5 файлов");
 
-        assert_eq!(card_short_countdown_in(Lang::En, 30.0), "1m");
-        assert_eq!(
-            card_short_countdown_in(Lang::En, 4.0 * 3600.0 + 12.0 * 60.0),
-            "4h 12m"
-        );
-        assert_eq!(
-            card_short_countdown_in(Lang::En, 2.0 * 86400.0 + 5.0 * 3600.0),
-            "2d 5h"
-        );
         assert_eq!(
             card_airing_time_in(Lang::En, 3600.0, true),
             "predicted 1h 0m"
@@ -525,12 +516,15 @@ mod tests {
         let en = |s: f64| card_short_countdown_in(Lang::En, s);
         assert_eq!(en(-600.0), "1m");
         assert_eq!(en(0.0), "1m");
+        assert_eq!(en(30.0), "1m");
         assert_eq!(en(119.9), "1m");
         assert_eq!(en(120.0), "2m");
         assert_eq!(en(3599.0), "59m");
         assert_eq!(en(3600.0), "1h 0m");
+        assert_eq!(en(4.0 * 3600.0 + 12.0 * 60.0), "4h 12m");
         assert_eq!(en(86399.0), "23h 59m");
         assert_eq!(en(86400.0), "1d 0h");
+        assert_eq!(en(2.0 * 86400.0 + 5.0 * 3600.0), "2d 5h");
         assert_eq!(en(4.0 * 86400.0 + 18.0 * 3600.0 + 59.0 * 60.0), "4d 18h");
         assert_eq!(en(f64::NAN), "1m");
         assert_eq!(
