@@ -53,7 +53,7 @@ Item {
     property var optimisticFile: -1
     property bool optimisticWatched: false
     readonly property bool isMovie: card.kind === "Movie"
-    readonly property bool hasTracker: !!(card.match_info && (card.match_info.anilist_id || card.match_info.mal_id))
+    readonly property bool hasTracker: trackerSites !== ""
     // The connected trackers this series' writes reach, as a person names them
     readonly property string trackerSites: {
         var m = card.match_info, out = []
@@ -525,7 +525,7 @@ Item {
         return words.t(p.estimate ? "series-watched-of-estimate" : "series-watched-of", { watched: watchedCount, total: p.total })
     }
     readonly property real progressFraction: tracked && detail.progress.total ? Math.min(1, watchedCount / detail.progress.total) : 0
-    readonly property bool airsAhead: !!card.next_airing && card.next_airing.at * 1000 > nowMs
+    readonly property bool airsAhead: Door.preferences.track_show_airing_time !== false && !!card.next_airing && card.next_airing.at * 1000 > nowMs
     // The core's pick (#1475): the wider of the show's background and its banner
     readonly property bool hasBackdrop: !!(detail && detail.backdrop)
     // Without one the poster, blurred, fills the head the same way
@@ -1367,7 +1367,9 @@ Item {
                                         model: group
                                         EpisodeRow {
                                             required property var modelData
-                                            episode: ({ code: modelData.code, title: modelData.label, resume: modelData.resume, watched: false, next_up: false })
+                                            // The file's own facts ride along for the right-click menu and About (#1562)
+                                            episode: ({ code: modelData.code, title: modelData.label, resume: modelData.resume, watched: false, next_up: false,
+                                                        file: modelData.file, path: modelData.path, size: modelData.size, torrent: modelData.torrent, kind: modelData.kind, index: modelData.index })
                                             title: modelData.label
                                             versions: page.deleting ? [] : (modelData.versions || [])
                                             onPlay: page.openFile(modelData.file)

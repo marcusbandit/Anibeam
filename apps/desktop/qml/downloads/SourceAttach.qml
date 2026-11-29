@@ -136,7 +136,7 @@ Column {
         Field {
             id: field
             objectName: "source-attach-url"
-            width: ask.beside >= theme.space(70) ? Math.min(theme.space(110), ask.beside) : Math.max(theme.space(30), ask.width - add.width - ask.spacing)
+            width: ask.beside >= theme.space(55) ? ask.beside : Math.max(theme.space(30), ask.width - add.width - ask.spacing)
             mono: text !== ""
             placeholder: words.t("source-attach-placeholder")
             accessibleName: words.t("source-attach-placeholder")

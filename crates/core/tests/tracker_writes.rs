@@ -322,16 +322,74 @@ fn no_connected_tracker_names_the_main_one() {
     })
     .unwrap();
     assert_eq!(
-        core.call(Call::SetProgress {
+        core.call(Call::MarkEpisode {
             series,
-            progress: 1,
-            season: None,
+            episode: 1.0
         })
         .err()
         .unwrap(),
         CoreError::NotConnected {
             tracker: Tracker::Mal
         }
+    );
+    assert!(http.requests().is_empty());
+}
+
+/// On a matched show with no tracker connected, `SetProgress` falls back to
+/// local completion on this device (the same way `SetScore` and `SetListStatus`
+/// do, #1569), so episodes can still be marked and unmarked offline.
+#[test]
+fn set_progress_marks_locally_when_no_tracker_is_connected() {
+    let http = FakeHttp::new();
+    let (_dir, core, _c) = common::open_core_with_http(http.clone());
+    let series = library(&core);
+    for ep in 2..=3 {
+        fixtures::insert_episode_file(
+            &core,
+            series,
+            &format!("/lib/Bebop/{ep:02}.mkv"),
+            f64::from(ep),
+            1_700_000_000 + i64::from(ep),
+        );
+    }
+
+    assert_eq!(
+        core.call(Call::SetProgress {
+            series,
+            progress: 2,
+            season: None,
+        })
+        .unwrap(),
+        Reply::Ok
+    );
+    let Reply::SeriesDetail { detail } = core.call(Call::GetSeries { series }).unwrap() else {
+        panic!("expected series detail");
+    };
+    let watched: Vec<bool> = detail.episodes.iter().map(|e| e.watched).collect();
+    assert_eq!(watched, vec![true, true, false]);
+    assert!(
+        detail.card.cubes.starts_with("lld"),
+        "expected lld prefix, got {}",
+        detail.card.cubes
+    );
+
+    assert_eq!(
+        core.call(Call::SetProgress {
+            series,
+            progress: 0,
+            season: None,
+        })
+        .unwrap(),
+        Reply::Ok
+    );
+    let Reply::SeriesDetail { detail } = core.call(Call::GetSeries { series }).unwrap() else {
+        panic!("expected series detail");
+    };
+    assert!(detail.episodes.iter().all(|e| !e.watched));
+    assert!(
+        detail.card.cubes.starts_with("ddd"),
+        "expected ddd prefix, got {}",
+        detail.card.cubes
     );
     assert!(http.requests().is_empty());
 }

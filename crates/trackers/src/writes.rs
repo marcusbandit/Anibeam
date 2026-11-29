@@ -470,10 +470,11 @@ fn cached_id(target: &Targets, main: Tracker) -> Option<(Tracker, u64)> {
 /// corrective path: `mark` only ever moves progress up, and this is how an
 /// over-counted episode is undone.
 ///
-/// A series no tracker knows (a TVmaze show, an unmatched folder) keeps its
-/// watched episodes here instead: the episodes of `season` up to `progress`
-/// are marked completed on this device and the ones after it are not, at
-/// once, with no job. None then, where a tracker write answers with its job.
+/// A series no connected tracker carries (an unmatched folder, a TVmaze show,
+/// or a matched show with no tracker connected) keeps its watched episodes here
+/// instead (#1569): the episodes of `season` up to `progress` are marked
+/// completed on this device and the ones after it are not, at once, with no
+/// job. None then, where a tracker write answers with its job.
 pub fn set_progress(
     trackers: &Arc<Trackers>,
     series: u64,
@@ -481,11 +482,10 @@ pub fn set_progress(
     season: Option<u32>,
 ) -> Result<Option<u64>, CoreError> {
     let target = trackers.services.store.read(|c| targets(c, series))?;
-    if !target.matched() {
+    if kept_here(&trackers.services, &target, true)? {
         mark_here(&trackers.services, series, progress, season.unwrap_or(1))?;
         return Ok(None);
     }
-    guard(&trackers.services, &target)?;
     start(
         trackers,
         JobKind::SetProgress,
