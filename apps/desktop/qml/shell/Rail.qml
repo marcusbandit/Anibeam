@@ -179,7 +179,9 @@ Item {
             x: (root.itemWidth - width) / 2
             width: root.roundSize; height: width
             radius: width / 2
-            color: supm.containsMouse ? theme.raised : "transparent"
+            // The one warm thing on the rail: a red heart, filled and on a red wash under the pointer
+            readonly property color love: "#FF4D6D"
+            color: supm.containsMouse ? Qt.rgba(love.r, love.g, love.b, 0.16) : "transparent"
             border.color: supportEntry.activeFocus ? theme.focusRing : "transparent"
             border.width: 1
             scale: theme.reducedMotion ? 1 : (supm.pressed ? 0.95 : 1)
@@ -188,9 +190,11 @@ Item {
             Keys.onSpacePressed: root.supportClicked(supportEntry)
             Icon {
                 anchors.centerIn: parent
-                glyph: "heart"
+                glyph: supm.containsMouse ? "heart-filled" : "heart"
                 size: theme.space(5)
-                color: supm.containsMouse ? theme.text : theme.textDim
+                color: supportEntry.love
+                scale: theme.reducedMotion || !supm.containsMouse ? 1 : 1.1
+                Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutBack } }
             }
             MouseArea { id: supm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.supportClicked(supportEntry) }
             Tooltip { text: words.t("rail-support") }

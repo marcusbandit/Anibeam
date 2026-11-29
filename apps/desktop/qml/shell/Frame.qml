@@ -218,8 +218,8 @@ FocusScope {
         onSupportClicked: function(anchor) {
             var p = anchor.mapToItem(frame, anchor.width + rail.pad + theme.space(2), 0)
             frame.openMenu(p.x, p.y, [
-                { text: words.t("rail-support-github-sponsors"), icon: "heart", action: function() { frame.openLink("https://github.com/sponsors/marcusbandit") } },
-                { text: words.t("rail-support-kofi"), icon: "external-link", action: function() { frame.openLink("https://ko-fi.com/marcusbandit") } }
+                { text: words.t("rail-support-github-sponsors"), icon: "heart-filled", iconColor: "#DB61A2", action: function() { frame.openLink("https://github.com/sponsors/marcusbandit") } },
+                { text: words.t("rail-support-kofi"), icon: "coffee", iconColor: "#29ABE0", action: function() { frame.openLink("https://ko-fi.com/marcusbandit") } }
             ])
         }
     }
