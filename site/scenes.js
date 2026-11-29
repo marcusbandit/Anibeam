@@ -373,11 +373,13 @@
     // scroll (about six wheel notches in a 1400 px window), not over how far the logo moves, since
     // the logo slows down once the card holds the screen. Before the hold the logo moves with the
     // page, so the scroll position where it passes the start line is worked out from there.
-    let start = null;
+    let start = null, shown = 0;
     return () => {
       const r = mark.getBoundingClientRect(), my = r.top + r.height / 2;
       if (start === null || el.getBoundingClientRect().top > 0) start = scrollY + my - 0.68 * innerHeight;
-      el.style.setProperty("--glow", seg(scrollY - start, 0, 0.45 * innerHeight).toFixed(3));
+      // Once out, the burst stays out: scrolling back up does not take it back.
+      shown = Math.max(shown, seg(scrollY - start, 0, 0.45 * innerHeight));
+      el.style.setProperty("--glow", shown.toFixed(3));
       // The beams burst from the logo, wherever the drift has put it.
       const [x, y] = at(pin, mark);
       fin.style.setProperty("--cx", `${x.toFixed(1)}px`);
@@ -426,4 +428,74 @@
   addEventListener("resize", () => { all = true; ask(); });
   wide.addEventListener("change", () => { scenes.forEach((s) => (s.last = -1)); ask(); });
   tick();
+})();
+
+// Experiment: one beam through the whole page, behind everything, from the first scene down to the
+// end card's logo. Its faint track shows the way; the lit part fills in as the page scrolls, so it
+// doubles as a progress bar, with a bright head kept a little under the middle of the window.
+(() => {
+  const main = document.querySelector("main");
+  const first = document.querySelector(".rows-lead");
+  const end = document.querySelector('[data-scene="end"]');
+  if (!main || !first || !end || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.classList.add("journey");
+  svg.setAttribute("aria-hidden", "true");
+  svg.innerHTML = '<defs><radialGradient id="journey-head"><stop offset="0" stop-color="#fff6d0"/><stop offset="0.35" stop-color="#fdc901" stop-opacity="0.8"/><stop offset="1" stop-color="#fdc901" stop-opacity="0"/></radialGradient></defs>'
+    + '<path class="j-track"/><path class="j-glow"/><path class="j-line"/><circle class="j-head" r="26" fill="url(#journey-head)"/>';
+  main.prepend(svg);
+  const [track, glow, line] = svg.querySelectorAll("path");
+  const head = svg.querySelector("circle");
+  let top = 0, total = 0, table = [];
+
+  // The beam swings from side to side about once a window, in smooth S-bends, and comes to rest
+  // under the end card's logo.
+  function build() {
+    const m = main.getBoundingClientRect();
+    top = first.getBoundingClientRect().top - m.top;
+    const bottom = end.getBoundingClientRect().top - m.top + innerHeight * 0.36;
+    const W = main.clientWidth, H = Math.max(1, bottom - top);
+    svg.style.top = `${top}px`;
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    svg.style.height = `${H}px`;
+    const n = Math.max(2, Math.round(H / (innerHeight * 1.1)));
+    const pts = [];
+    for (let i = 0; i <= n; i++) pts.push([i === n ? W / 2 : i % 2 ? W * 0.88 : W * 0.12, (H * i) / n]);
+    pts[0][0] = W / 2;
+    let d = `M${pts[0][0].toFixed(1)} 0`;
+    for (let i = 1; i < pts.length; i++) {
+      const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], h = (y1 - y0) / 2;
+      d += ` C${x0.toFixed(1)} ${(y0 + h).toFixed(1)}, ${x1.toFixed(1)} ${(y1 - h).toFixed(1)}, ${x1.toFixed(1)} ${y1.toFixed(1)}`;
+    }
+    for (const p of [track, glow, line]) p.setAttribute("d", d);
+    total = line.getTotalLength();
+    // How far along the beam each height is, for finding the head from the scroll position.
+    table = [];
+    for (let i = 0; i <= 600; i++) { const l = (total * i) / 600; table.push([l, line.getPointAtLength(l).y]); }
+    for (const p of [glow, line]) p.style.strokeDasharray = `${total} ${total}`;
+    draw();
+  }
+  function draw() {
+    if (!total) return;
+    const y = scrollY + innerHeight * 0.58 - (main.getBoundingClientRect().top + scrollY) - top;
+    let l = 0;
+    if (y >= table[table.length - 1][1]) l = total;
+    else if (y > 0) {
+      let i = table.findIndex(([, ty]) => ty >= y);
+      const [l0, y0] = table[i - 1], [l1, y1] = table[i];
+      l = l0 + (l1 - l0) * ((y - y0) / Math.max(1e-6, y1 - y0));
+    }
+    for (const p of [glow, line]) p.style.strokeDashoffset = (total - l).toFixed(1);
+    const pt = line.getPointAtLength(l);
+    head.setAttribute("cx", pt.x.toFixed(1));
+    head.setAttribute("cy", pt.y.toFixed(1));
+    head.style.opacity = l > 0 && l < total ? 1 : 0;
+  }
+  let frame = 0;
+  addEventListener("scroll", () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; draw(); }); }, { passive: true });
+  addEventListener("resize", build);
+  addEventListener("load", build);
+  document.fonts && document.fonts.ready.then(build);
+  build();
 })();
