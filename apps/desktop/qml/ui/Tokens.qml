@@ -134,6 +134,9 @@ Item {
     // The player's islands: glass over video, dark in both modes so the picture never
     // washes the controls out
     readonly property color glassVideo: Qt.rgba(0.03, 0.035, 0.045, 0.55)
+    // A list that opens over video (the track picker): the same dark glass, dense enough
+    // that rows of text stay readable on a bright frame
+    readonly property color glassVideoPanel: Qt.rgba(16 / 255, 17 / 255, 20 / 255, 0.84)
     // The poster scrim, the one gradient in the shell: near-black at the poster's foot,
     // clear by `scrimReach` of its height
     readonly property color posterScrim: Qt.rgba(8 / 255, 9 / 255, 11 / 255, 0.92)

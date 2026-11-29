@@ -187,148 +187,26 @@ fn main() {
         "cpp/keyboard.h",
         "cpp/keyboard.cpp",
     ])
-    // qrc:/qt/qml/com/marcusrosado/Anibeam/assets/...; a name left out of this list is a
-    // blank icon at runtime, not a build error, so it is generated:
-    // ls apps/desktop/assets/icons/*.svg | sed 's|apps/desktop/||;s|.*|        "&",|'
-    .qrc_resources([
-        "shaders/poster.vert.qsb",
-        "shaders/poster.frag.qsb",
-        // The Default icon this kind of build shows, and Dark.
-        icon.as_str(),
-        "assets/icon-dark.png",
-        "assets/fonts/Archivo-Variable-Regular.ttf",
-        "assets/fonts/Archivo-Variable-SemiBold.ttf",
-        "assets/fonts/Archivo-Variable-ExtraBold.ttf",
-        "assets/fonts/B612-Regular.ttf",
-        "assets/fonts/B612-Bold.ttf",
-        "assets/icons/activity.svg",
-        "assets/icons/anilist.svg",
-        "assets/icons/anilist-brand.svg",
-        "assets/icons/archive.svg",
-        "assets/icons/arrow-down.svg",
-        "assets/icons/arrow-down-wide-narrow.svg",
-        "assets/icons/arrow-left.svg",
-        "assets/icons/arrow-right.svg",
-        "assets/icons/arrow-up-right.svg",
-        "assets/icons/arrow-up.svg",
-        "assets/icons/arrow-up-narrow-wide.svg",
-        "assets/icons/audio-lines.svg",
-        "assets/icons/badge-check.svg",
-        "assets/icons/ban.svg",
-        "assets/icons/bell.svg",
-        "assets/icons/book-open.svg",
-        "assets/icons/bookmark.svg",
-        "assets/icons/bug.svg",
-        "assets/icons/calendar.svg",
-        "assets/icons/calendar-clock.svg",
-        "assets/icons/captions.svg",
-        "assets/icons/cast.svg",
-        "assets/icons/case-sensitive.svg",
-        "assets/icons/chart-pie.svg",
-        "assets/icons/check-check.svg",
-        "assets/icons/check.svg",
-        "assets/icons/chevron-down.svg",
-        "assets/icons/chevron-left.svg",
-        "assets/icons/chevron-right.svg",
-        "assets/icons/chevron-up.svg",
-        "assets/icons/chevrons-right.svg",
-        "assets/icons/circle-alert.svg",
-        "assets/icons/circle-check.svg",
-        "assets/icons/circle-play.svg",
-        "assets/icons/circle-question-mark.svg",
-        "assets/icons/circle-x.svg",
-        "assets/icons/clapperboard.svg",
-        "assets/icons/clock.svg",
-        "assets/icons/copy.svg",
-        "assets/icons/crown.svg",
-        "assets/icons/database.svg",
-        "assets/icons/discord.svg",
-        "assets/icons/download.svg",
-        "assets/icons/ellipsis.svg",
-        "assets/icons/external-link.svg",
-        "assets/icons/eye-off.svg",
-        "assets/icons/eye.svg",
-        "assets/icons/file-down.svg",
-        "assets/icons/file-up.svg",
-        "assets/icons/film.svg",
-        "assets/icons/folder-open.svg",
-        "assets/icons/folder-plus.svg",
-        "assets/icons/folder-search.svg",
-        "assets/icons/folder-x.svg",
-        "assets/icons/folder.svg",
-        "assets/icons/gauge.svg",
-        "assets/icons/git-branch.svg",
-        "assets/icons/github.svg",
-        "assets/icons/globe.svg",
-        "assets/icons/hard-drive.svg",
-        "assets/icons/heart.svg",
-        "assets/icons/house.svg",
-        "assets/icons/image.svg",
-        "assets/icons/info.svg",
-        "assets/icons/keyboard.svg",
-        "assets/icons/kofi.svg",
-        "assets/icons/languages.svg",
-        "assets/icons/layers.svg",
-        "assets/icons/link.svg",
-        "assets/icons/lock.svg",
-        "assets/icons/layout-grid.svg",
-        "assets/icons/list-filter.svg",
-        "assets/icons/list-video.svg",
-        "assets/icons/list.svg",
-        "assets/icons/loader-circle.svg",
-        "assets/icons/log-in.svg",
-        "assets/icons/log-out.svg",
-        "assets/icons/maximize.svg",
-        "assets/icons/memory-stick.svg",
-        "assets/icons/minimize.svg",
-        "assets/icons/minus.svg",
-        "assets/icons/monitor.svg",
-        "assets/icons/moon.svg",
-        "assets/icons/myanimelist.svg",
-        "assets/icons/palette.svg",
-        "assets/icons/patreon.svg",
-        "assets/icons/pause.svg",
-        "assets/icons/pencil.svg",
-        "assets/icons/play.svg",
-        "assets/icons/plus.svg",
-        "assets/icons/radio.svg",
-        "assets/icons/recycle.svg",
-        "assets/icons/refresh-cw.svg",
-        "assets/icons/rotate-ccw.svg",
-        "assets/icons/rotate-cw.svg",
-        "assets/icons/rss.svg",
-        "assets/icons/scan-search.svg",
-        "assets/icons/scan.svg",
-        "assets/icons/search.svg",
-        "assets/icons/send.svg",
-        "assets/icons/settings.svg",
-        "assets/icons/shapes.svg",
-        "assets/icons/skip-back.svg",
-        "assets/icons/skip-forward.svg",
-        "assets/icons/sliders-horizontal.svg",
-        "assets/icons/sparkles.svg",
-        "assets/icons/square-check.svg",
-        "assets/icons/square.svg",
-        "assets/icons/star.svg",
-        "assets/icons/step-back.svg",
-        "assets/icons/step-forward.svg",
-        "assets/icons/sun.svg",
-        "assets/icons/thumbs-up.svg",
-        "assets/icons/timer.svg",
-        "assets/icons/toggle-right.svg",
-        "assets/icons/trash-2.svg",
-        "assets/icons/trash.svg",
-        "assets/icons/triangle-alert.svg",
-        "assets/icons/tv.svg",
-        "assets/icons/type.svg",
-        "assets/icons/upload.svg",
-        "assets/icons/user-check.svg",
-        "assets/icons/users.svg",
-        "assets/icons/volume-2.svg",
-        "assets/icons/volume-x.svg",
-        "assets/icons/wrench.svg",
-        "assets/icons/x.svg",
-    ]);
+    // qrc:/qt/qml/com/marcusrosado/Anibeam/assets/...: the fixed files below, then every SVG in
+    // assets/icons, read from the folder so an icon added there always ships (Icon.qml finds
+    // it on disk in a dev build before any rebuild, and a hand-kept list could leave it out).
+    .qrc_resources(
+        [
+            "shaders/poster.vert.qsb",
+            "shaders/poster.frag.qsb",
+            // The Default icon this kind of build shows, and Dark.
+            icon.as_str(),
+            "assets/icon-dark.png",
+            "assets/fonts/Archivo-Variable-Regular.ttf",
+            "assets/fonts/Archivo-Variable-SemiBold.ttf",
+            "assets/fonts/Archivo-Variable-ExtraBold.ttf",
+            "assets/fonts/B612-Regular.ttf",
+            "assets/fonts/B612-Bold.ttf",
+        ]
+        .into_iter()
+        .map(String::from)
+        .chain(icon_resources()),
+    );
     // The Mac's Now Playing and media keys are Objective-C++ (cpp/nowplaying.mm), a library
     // of its own because ARC is a flag for a whole build: on cxx-qt's it would reach every
     // .cpp too. clang takes the language from the extension; the C++ side is set as
@@ -413,4 +291,18 @@ fn app_icon() -> String {
     // The channel itself, which the Mac bundle step reads back out of the binary.
     println!("cargo:rustc-env=ANIBEAM_ICON_KIND={icon}");
     file
+}
+
+/// Every SVG in assets/icons as a resource path, sorted so the generated qrc is stable.
+fn icon_resources() -> Vec<String> {
+    println!("cargo:rerun-if-changed=assets/icons");
+    let mut icons: Vec<String> = std::fs::read_dir("assets/icons")
+        .expect("assets/icons is readable")
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.ends_with(".svg"))
+        .map(|n| format!("assets/icons/{n}"))
+        .collect();
+    icons.sort();
+    icons
 }

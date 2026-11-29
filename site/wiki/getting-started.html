@@ -1,7 +1,7 @@
 <section>
   <h2 id="install">Download and install</h2>
   <p>Grab Anibeam for your device from the <a href="../../download/">download page</a>. Desktop builds are available for Linux, Windows, and Apple silicon Macs, and there is a standalone phone app for Android and iPhone.</p>
-  <p>If you use Linux or macOS and prefer the terminal, this one-line installer picks the right package for your system automatically:</p>
+  <p>If you use Linux or macOS and prefer the terminal, this one-line command installs the AppImage on Linux and the app on macOS:</p>
   <div class="term"><span class="prompt">$</span><code><span class="sh-cmd">curl</span> <span class="sh-flag">-fsSL</span> <span class="sh-url">https://anibeam.app/install.sh</span> <span class="sh-op">|</span> <span class="sh-cmd">sh</span></code><button type="button" class="copy" data-copy="curl -fsSL https://anibeam.app/install.sh | sh">Copy</button></div>
 
   <details class="wiki-fold">
@@ -28,10 +28,10 @@
   <details class="wiki-fold">
     <summary>Linux: package managers and AppImage notes</summary>
     <div class="wiki-fold-body">
-      <p>The <a href="../../download/#terminal">download page</a> has ready-to-copy commands for <b>Arch</b> (AUR), <b>Ubuntu and Debian</b> (apt), and <b>Fedora</b> (dnf). Those installs update through your normal system updates.</p>
+      <p>The <a href="../../download/#terminal">download page</a> has ready-to-copy commands for <b>Arch</b> (AUR), <b>Ubuntu and Debian</b> (apt), and <b>Fedora</b> (dnf), and the install script uses those packages with <code>ANIBEAM_PACKAGE=1</code>. They update through your normal system updates.</p>
       <p>If you downloaded the <b>AppImage</b> instead, mark it executable and launch it:</p>
       <div class="term"><span class="prompt">$</span><code><span class="sh-cmd">chmod</span> <span class="sh-flag">+x</span> ./Anibeam-*.AppImage <span class="sh-op">&amp;&amp;</span> ./Anibeam-*.AppImage</code><button type="button" class="copy" data-copy="chmod +x ./Anibeam-*.AppImage &amp;&amp; ./Anibeam-*.AppImage">Copy</button></div>
-      <p>If your distro says FUSE is missing, install <code>libfuse2</code> (or <code>libfuse2t64</code> on Ubuntu 24.04+) or run the AppImage with <code>--appimage-extract-and-run</code>.</p>
+      <p>If your distro says FUSE is missing, install <code>fuse3</code> or run the AppImage with <code>--appimage-extract-and-run</code>.</p>
     </div>
   </details>
 
