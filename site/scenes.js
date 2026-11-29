@@ -4,6 +4,10 @@
 // the frame. Every frame is a pure function of p, so scrolling back plays the scene backwards.
 // Nothing here takes over scrolling itself: the page scrolls natively, the scenes only follow.
 // With reduced motion the blocks are as tall as their content and show their last frame.
+// Where the page-long spine's lit part ends, as a share of the window height; the end card bursts
+// when its logo reaches this line.
+const SPINE_AT = 0.58;
+
 (() => {
   if (!document.querySelector("[data-scene]")) return;
   document.documentElement.classList.add("scenes");
@@ -59,7 +63,7 @@
     const el = document.querySelector(`[data-scene="${name}"]`);
     if (!el) return;
     const render = setup(el);
-    if (render) scenes.push({ el, render, last: -1, ease, live });
+    if (render) scenes.push({ el, render, last: -1, peak: 0, ease, live });
   };
   // Each feature's stage beams sweep in (redesign.css) the first time its scene is reached.
   const stage = (el, p) => { if (p > 0) el.querySelector(".feat")?.classList.add("in"); };
@@ -369,14 +373,14 @@
   // ---- The end card: the beams burst from the logo as it comes up to just under the middle ----
   scene("end", (el) => {
     const pin = el.querySelector(".end-pin"), fin = el.querySelector(".finale"), mark = el.querySelector(".end-mark");
-    // The burst starts as the logo comes up to just under the middle and builds over a stretch of
+    // The burst starts as the logo reaches the spine's lit end (SPINE_AT) and builds over a stretch of
     // scroll (about six wheel notches in a 1400 px window), not over how far the logo moves, since
     // the logo slows down once the card holds the screen. Before the hold the logo moves with the
     // page, so the scroll position where it passes the start line is worked out from there.
     let start = null, shown = 0;
     return () => {
       const r = mark.getBoundingClientRect(), my = r.top + r.height / 2;
-      if (start === null || el.getBoundingClientRect().top > 0) start = scrollY + my - 0.68 * innerHeight;
+      if (start === null || el.getBoundingClientRect().top > 0) start = scrollY + my - SPINE_AT * innerHeight;
       // Once out, the burst stays out: scrolling back up does not take it back.
       shown = Math.max(shown, seg(scrollY - start, 0, 0.45 * innerHeight));
       el.style.setProperty("--glow", shown.toFixed(3));
@@ -418,8 +422,11 @@
       s.el.style.setProperty("--p", p.toFixed(4));
       // The pinned content is zoomed by dz in a big window, so its offset is given in its own pixels.
       s.el.style.setProperty("--shift", `${(shift(p * L, L, s.ease) / dz).toFixed(1)}px`);
-      s.render(p);
-      stage(s.el, p);
+      // A scene plays once: scrolling back up leaves it where it got to, finished or not, and
+      // scrolling down again carries on from there.
+      s.peak = Math.max(s.peak, p);
+      s.render(s.peak);
+      stage(s.el, s.peak);
     }
     all = false;
   }
@@ -430,72 +437,44 @@
   tick();
 })();
 
-// Experiment: one beam through the whole page, behind everything, from the first scene down to the
-// end card's logo. Its faint track shows the way; the lit part fills in as the page scrolls, so it
-// doubles as a progress bar, with a bright head kept a little under the middle of the window.
+// The spine: one beam straight down the middle of the page, from the first scene to the end card's
+// logo. Both of its ends sit on the page's own content, so it moves exactly as the page does and
+// slows when a scene holds the screen. The part above a point a little under the middle of the
+// window is lit, so it fills in as the page scrolls; when the lit part lands in the logo, the end
+// card bursts (the "end" scene starts at the same line, SPINE_AT).
 (() => {
   const main = document.querySelector("main");
-  const first = document.querySelector(".rows-lead");
-  const end = document.querySelector('[data-scene="end"]');
-  if (!main || !first || !end || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  const NS = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(NS, "svg");
-  svg.classList.add("journey");
-  svg.setAttribute("aria-hidden", "true");
-  svg.innerHTML = '<defs><radialGradient id="journey-head"><stop offset="0" stop-color="#fff6d0"/><stop offset="0.35" stop-color="#fdc901" stop-opacity="0.8"/><stop offset="1" stop-color="#fdc901" stop-opacity="0"/></radialGradient></defs>'
-    + '<path class="j-track"/><path class="j-glow"/><path class="j-line"/><circle class="j-head" r="26" fill="url(#journey-head)"/>';
-  main.prepend(svg);
-  const [track, glow, line] = svg.querySelectorAll("path");
-  const head = svg.querySelector("circle");
-  let top = 0, total = 0, table = [];
-
-  // The beam swings from side to side about once a window, in smooth S-bends, and comes to rest
-  // under the end card's logo.
-  function build() {
-    const m = main.getBoundingClientRect();
-    top = first.getBoundingClientRect().top - m.top;
-    const bottom = end.getBoundingClientRect().top - m.top + innerHeight * 0.36;
-    const W = main.clientWidth, H = Math.max(1, bottom - top);
-    svg.style.top = `${top}px`;
-    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
-    svg.style.height = `${H}px`;
-    const n = Math.max(2, Math.round(H / (innerHeight * 1.1)));
-    const pts = [];
-    for (let i = 0; i <= n; i++) pts.push([i === n ? W / 2 : i % 2 ? W * 0.88 : W * 0.12, (H * i) / n]);
-    pts[0][0] = W / 2;
-    let d = `M${pts[0][0].toFixed(1)} 0`;
-    for (let i = 1; i < pts.length; i++) {
-      const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], h = (y1 - y0) / 2;
-      d += ` C${x0.toFixed(1)} ${(y0 + h).toFixed(1)}, ${x1.toFixed(1)} ${(y1 - h).toFixed(1)}, ${x1.toFixed(1)} ${y1.toFixed(1)}`;
-    }
-    for (const p of [track, glow, line]) p.setAttribute("d", d);
-    total = line.getTotalLength();
-    // How far along the beam each height is, for finding the head from the scroll position.
-    table = [];
-    for (let i = 0; i <= 600; i++) { const l = (total * i) / 600; table.push([l, line.getPointAtLength(l).y]); }
-    for (const p of [glow, line]) p.style.strokeDasharray = `${total} ${total}`;
-    draw();
-  }
+  const from = document.querySelector('[data-scene="scan"] .feat');
+  const to = document.querySelector(".end-mark");
+  if (!main || !from || !to || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const clamp01 = (v) => Math.min(1, Math.max(0, v));
+  const spine = document.createElement("div");
+  spine.className = "spine";
+  spine.setAttribute("aria-hidden", "true");
+  spine.innerHTML = '<i class="sp-track"></i><i class="sp-lit"></i><i class="sp-head"></i>';
+  main.prepend(spine);
+  const [track, lit, head] = spine.children;
+  // The lit part only grows: scrolling back up leaves it as far as it has reached.
+  let frame = 0, reach = 0;
   function draw() {
-    if (!total) return;
-    const y = scrollY + innerHeight * 0.58 - (main.getBoundingClientRect().top + scrollY) - top;
-    let l = 0;
-    if (y >= table[table.length - 1][1]) l = total;
-    else if (y > 0) {
-      let i = table.findIndex(([, ty]) => ty >= y);
-      const [l0, y0] = table[i - 1], [l1, y1] = table[i];
-      l = l0 + (l1 - l0) * ((y - y0) / Math.max(1e-6, y1 - y0));
-    }
-    for (const p of [glow, line]) p.style.strokeDashoffset = (total - l).toFixed(1);
-    const pt = line.getPointAtLength(l);
-    head.setAttribute("cx", pt.x.toFixed(1));
-    head.setAttribute("cy", pt.y.toFixed(1));
-    head.style.opacity = l > 0 && l < total ? 1 : 0;
+    frame = 0;
+    const a = from.getBoundingClientRect().top, b = to.getBoundingClientRect();
+    const end = b.top + b.height / 2, at = innerHeight * SPINE_AT;
+    reach = Math.max(reach, clamp01((at - a) / Math.max(1, end - a)));
+    const top = Math.max(-10, a), bottom = Math.min(innerHeight + 10, end);
+    const show = bottom > top;
+    spine.style.opacity = show ? 1 : 0;
+    if (!show) return;
+    track.style.translate = `0 ${top.toFixed(1)}px`;
+    track.style.height = `${(bottom - top).toFixed(1)}px`;
+    const fill = Math.min(bottom, a + reach * (end - a));
+    lit.style.translate = `0 ${top.toFixed(1)}px`;
+    lit.style.height = `${Math.max(0, fill - top).toFixed(1)}px`;
+    head.style.translate = `0 ${fill.toFixed(1)}px`;
+    head.style.opacity = fill > top && reach < 1 && fill < innerHeight ? 1 : 0;
   }
-  let frame = 0;
-  addEventListener("scroll", () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; draw(); }); }, { passive: true });
-  addEventListener("resize", build);
-  addEventListener("load", build);
-  document.fonts && document.fonts.ready.then(build);
-  build();
+  const ask = () => { if (!frame) frame = requestAnimationFrame(draw); };
+  addEventListener("scroll", ask, { passive: true });
+  addEventListener("resize", ask);
+  draw();
 })();

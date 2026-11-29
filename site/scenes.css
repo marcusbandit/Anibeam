@@ -356,12 +356,11 @@ body.rd { --bg: #0e1015; --solid-0: #121419; --solid-1: #16181e; --solid-2: #1c1
   .tn-hub { width: 52px; height: 52px; }
 }
 
-/* Experiment: the one beam through the page (scenes.js). It sits behind every section; the faint
-   track shows the way and the lit part follows the scroll. */
+/* The spine (scenes.js): one beam down the middle of the page, behind every section. Its lit part
+   fills in with the scroll and ends in a bright head; it ends in the end card's logo. */
 main { position: relative; isolation: isolate; }
-.journey { position: absolute; left: 0; z-index: -1; width: 100%; overflow: visible; pointer-events: none; }
-.journey path { fill: none; stroke-linecap: round; }
-.j-track { stroke: rgba(253, 201, 1, 0.07); stroke-width: 2; }
-.j-glow { stroke: rgba(253, 201, 1, 0.16); stroke-width: 14; }
-.j-line { stroke: #fdc901; stroke-width: 2.5; }
-.j-head { transition: opacity 0.3s ease; }
+.spine { position: fixed; left: 50%; top: 0; z-index: -1; width: 0; height: 0; pointer-events: none; transition: opacity 0.3s ease; }
+.spine i { position: absolute; left: 0; top: 0; display: block; }
+.sp-track { width: 2px; margin-left: -1px; background: linear-gradient(rgba(253, 201, 1, 0), rgba(253, 201, 1, 0.12) 6%, rgba(253, 201, 1, 0.12)); }
+.sp-lit { width: 2px; margin-left: -1px; border-radius: 999px; background: linear-gradient(rgba(253, 201, 1, 0), #fdc901 8%, #ffe58a); box-shadow: 0 0 10px 1px rgba(253, 201, 1, 0.55), 0 0 30px 4px rgba(253, 201, 1, 0.18); }
+.sp-head { width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; background: radial-gradient(closest-side, #fff6d0, rgba(253, 201, 1, 0.75) 35%, rgba(253, 201, 1, 0)); transition: opacity 0.3s ease; }
