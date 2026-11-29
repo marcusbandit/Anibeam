@@ -210,6 +210,11 @@ FocusScope {
         // A rail page opens as it was left; the icon of the page already open takes it back
         // to its top
         onPicked: function(p) {
+            // The badge counts complete subscriptions, which the Following lens lists
+            if (p === "downloads" && frame.downloadsAttention > 0) {
+                frame.downloadsLens = "following"
+                if (nav.current.page === p && page.item && page.item.lens !== undefined) page.item.lens = "following"
+            }
             // From a page the place holds (Stats under Library) it is a sideways move, as the
             // place's own tabs make, so Back still leaves the place
             if (rail.holders[nav.current.page] === p) nav.sideways(p, frame.leavingScroll())
