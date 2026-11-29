@@ -23,6 +23,9 @@ FocusScope {
     readonly property alias tipShown: tip.visible
     readonly property Item pageItem: page.item
     readonly property bool fullWindow: page.item ? (page.item.fullWindow === true) : false
+    // Where the Support menu and the Supporters tab send a donation, in one place
+    readonly property string kofiUrl: "https://ko-fi.com/marcusbandit" // i18n: none
+    readonly property string sponsorsUrl: "https://github.com/sponsors/marcusbandit" // i18n: none
     readonly property string windowTitle: words.t("frame-window-title", { page: page.item && page.item.title ? page.item.title : nav.current.label })
 
     Nav { id: nav }
@@ -221,8 +224,8 @@ FocusScope {
             if (frame.menuTag === "support") { menu.close(); return }
             var p = anchor.mapToItem(frame, anchor.width + rail.pad + theme.space(2), anchor.height / 2)
             frame.openMenu(p.x, p.y, [
-                { text: words.t("rail-support-github-sponsors"), icon: "githubsponsors", iconColor: "#EA4AAA", action: function() { frame.openLink("https://github.com/sponsors/marcusbandit") } },
-                { text: words.t("rail-support-kofi"), icon: "kofi", iconColor: "#FF6433", action: function() { frame.openLink("https://ko-fi.com/marcusbandit") } }
+                { text: words.t("rail-support-github-sponsors"), icon: "githubsponsors", iconColor: "#EA4AAA", action: function() { frame.openLink(frame.sponsorsUrl) } },
+                { text: words.t("rail-support-kofi"), icon: "kofi", iconColor: "#FF6433", action: function() { frame.openLink(frame.kofiUrl) } }
             ], { centred: true, popover: true, tag: "support", opener: anchor })
         }
     }

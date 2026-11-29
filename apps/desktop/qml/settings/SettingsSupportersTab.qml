@@ -8,7 +8,6 @@ SettingsTab {
     title: words.t("settings-supporters-title")
 
     // Set once Patreon and the community Discord invite are live
-    readonly property string kofiUrl: "https://ko-fi.com/marcusbandit" // i18n: none
     readonly property string patreonUrl: "" // i18n: none
     readonly property string discordUrl: "" // i18n: none
 
@@ -31,7 +30,7 @@ SettingsTab {
             line: words.t("settings-supporters-kofi-line")
             clickable: true
             trailingIcon: "external-link"
-            onClicked: frame.openLink(tab.kofiUrl)
+            onClicked: frame.openLink(frame.kofiUrl)
         }
     }
     Panel {
