@@ -8,6 +8,10 @@ repository.workspace = true
 description = "Anibeam's network team: one client per provider behind the shared limiter, and the image cache"
 build = "build.rs"
 
+# build.rs reads the bundled credentials with the trackers' reader (fanart.tv's key).
+[package.metadata.ci]
+reads = ["../trackers/env_local.rs"]
+
 [lib]
 name = "anibeam_net"
 crate-type = ["lib"]
