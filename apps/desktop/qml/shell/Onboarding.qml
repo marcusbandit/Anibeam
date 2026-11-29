@@ -780,7 +780,7 @@ Item {
                             }
                             Image {
                                 anchors.fill: parent
-                                source: "qrc:/qt/qml/com/marcusrosado/Anibeam/assets/" + (Theme.appIcon === "dark" ? "icon-dark.png" : Shell.defaultIcon)
+                                source: Qt.resolvedUrl("../../assets/" + (Theme.appIcon === "dark" ? "icon-dark.png" : Shell.defaultIcon))
                                 sourceSize: Qt.size(256, 256)
                                 asynchronous: true
                                 smooth: true
@@ -1144,7 +1144,7 @@ Item {
                                                     Image {
                                                         visible: modelData.tracker === "Anilist"
                                                         anchors.centerIn: parent
-                                                        source: "qrc:/qt/qml/com/marcusrosado/Anibeam/assets/icons/anilist-brand.svg"
+                                                        source: Qt.resolvedUrl("../../assets/icons/anilist-brand.svg")
                                                         width: theme.space(3.5); height: theme.space(3.5)
                                                         sourceSize: Qt.size(32, 32)
                                                         fillMode: Image.PreserveAspectFit
