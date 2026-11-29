@@ -118,9 +118,7 @@ Item {
         scroll.contentY = Math.max(0, Math.min(keep, Math.max(0, scroll.contentHeight - scroll.height)))
     }
     function persist() {
-        var p = JSON.parse(JSON.stringify(Door.preferences))
-        p.feed_sort = page.sort
-        Door.setPreferences(p)
+        frame.setPrefs({ feed_sort: page.sort }, false)
     }
     // Play: the series' next episode, read only now; nothing next opens the series
     function playSeries(s) {

@@ -132,10 +132,7 @@ SettingsTab {
     // The calendar feed (#217): the core keeps the file current while the switch is on
     readonly property string calendarPath: Door.about && Door.about.data_dir ? Door.about.data_dir + "/anibeam.ics" : ""
     function setCalendar(on) {
-        var p = JSON.parse(JSON.stringify(Door.preferences))
-        p.calendar_feed = on
-        var r = Door.setPreferences(p)
-        if (r.error) frame.fail(r.error, function() { tab.setCalendar(on) })
+        frame.setPrefs({ calendar_feed: on }, true)
     }
     Panel {
         objectName: "settings-calendar"
@@ -157,10 +154,7 @@ SettingsTab {
     }
     // Episode out (#212): a desktop notification when a followed show's episode airs
     function setEpisodeNotifications(on) {
-        var p = JSON.parse(JSON.stringify(Door.preferences))
-        p.episode_notifications = on
-        var r = Door.setPreferences(p)
-        if (r.error) frame.fail(r.error, function() { tab.setEpisodeNotifications(on) })
+        frame.setPrefs({ episode_notifications: on }, true)
     }
     Panel {
         objectName: "settings-notifications"

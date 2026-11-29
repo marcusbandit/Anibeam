@@ -19,10 +19,7 @@ SettingsTab {
     function usageFile() { return tab.downloadsDir + "/anibeam-usage-" + new Date().toISOString().slice(0, 10) + ".json" } // i18n: none
     function loadUsage() { var r = Door.call("GetUsage", {}); if (!r.error) usage = r.reply.usage; return r }
     function setUsageLog(on) {
-        var p = JSON.parse(JSON.stringify(Door.preferences))
-        p.usage_log = on
-        var r = Door.setPreferences(p)
-        if (r && r.error) frame.fail(r.error, function() { tab.setUsageLog(on) })
+        frame.setPrefs({ usage_log: on }, function() { tab.setUsageLog(on) })
         tab.loadUsage()
     }
     function saveUsage(path, text) {

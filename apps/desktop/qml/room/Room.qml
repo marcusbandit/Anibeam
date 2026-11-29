@@ -58,9 +58,7 @@ QtObject {
     function setName(n) {
         n = String(n || "").trim()
         if (n === "") { error = words.t("room-name-empty"); return false }
-        var p = JSON.parse(JSON.stringify(Door.preferences))
-        p.room_name = n
-        var r = Door.setPreferences(p)
+        var r = frame.setPrefs({ room_name: n }, false)
         if (r.error) { error = r.error.kind === "Invalid" ? words.t("room-name-bad") : errorText(r.error); return false }
         error = ""
         savedName = n
@@ -72,11 +70,7 @@ QtObject {
         return true
     }
     function setRelay(url) {
-        var p = JSON.parse(JSON.stringify(Door.preferences))
-        p.room_relay = String(url || "").trim()
-        var r = Door.setPreferences(p)
-        if (r.error) { frame.fail(r.error); return false }
-        return true
+        return !frame.setPrefs({ room_relay: String(url || "").trim() }).error
     }
 
     // ---- The calls that wait on the relay, off the Qt thread

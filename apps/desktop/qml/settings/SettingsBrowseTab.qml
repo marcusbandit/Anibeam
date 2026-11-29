@@ -17,10 +17,7 @@ SettingsTab {
     property int notInterestedCount: 0
     function reloadNotInterested() { var r = Door.listNotInterested(); if (!r.error) notInterestedCount = r.reply.shows.length }
     function setShowRecommended(on) {
-        var p = JSON.parse(JSON.stringify(Door.preferences))
-        p.browse_show_recommended = on
-        var r = Door.setPreferences(p)
-        if (r.error) frame.fail(r.error, function() { tab.setShowRecommended(on) })
+        frame.setPrefs({ browse_show_recommended: on }, true)
     }
     Component.onCompleted: reloadNotInterested()
 

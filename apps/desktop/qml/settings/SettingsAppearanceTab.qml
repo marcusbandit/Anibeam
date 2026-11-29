@@ -27,18 +27,12 @@ SettingsTab {
     // Romaji and 日本語 name themselves in every language; English is a word
     readonly property var titleLanguageNames: ["Romaji", words.t("settings-appearance-title-language-english"), "日本語"] // i18n: none
     function setTitleLanguage(v) {
-        var p = JSON.parse(JSON.stringify(Door.preferences))
-        p.title_language = v
-        var r = Door.setPreferences(p)
-        if (r && r.error) frame.fail(r.error, function() { tab.setTitleLanguage(v) })
+        frame.setPrefs({ title_language: v }, true)
     }
     // Logo or title (#1463): what a series page's head draws where the show has a logo; a
     // show's own choice in its More menu wins over this
     function setSeriesLogos(on) {
-        var p = JSON.parse(JSON.stringify(Door.preferences))
-        p.series_logos = on
-        var r = Door.setPreferences(p)
-        if (r && r.error) frame.fail(r.error, function() { tab.setSeriesLogos(on) })
+        frame.setPrefs({ series_logos: on }, true)
     }
     // Which language a logo is drawn in where the show has it in more than one (#1470), as
     // the core names the choice; a stored value it does not know reads as Titles, the default
@@ -46,10 +40,7 @@ SettingsTab {
     readonly property var logoLanguageNames: [words.t("settings-appearance-logo-language-titles"), words.t("settings-appearance-logo-language-english"),
                                               words.t("settings-appearance-logo-language-japanese")]
     function setLogoLanguage(v) {
-        var p = JSON.parse(JSON.stringify(Door.preferences))
-        p.logo_language = v
-        var r = Door.setPreferences(p)
-        if (r && r.error) frame.fail(r.error, function() { tab.setLogoLanguage(v) })
+        frame.setPrefs({ logo_language: v }, true)
     }
 
     // A personal fanart.tv key (#1576), sent beside the project's with every logo ask. The

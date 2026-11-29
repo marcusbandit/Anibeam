@@ -433,6 +433,17 @@ FocusScope {
         var said = e.plain ? e.plain + (e.next ? " " + e.next : "") : errorText(e), raw = String(e.message || "")
         frame.toast(said, 8, label, act, raw !== "" && raw !== said ? raw : "")
     }
+    // Saves `changes` (preference keys to their new values) over a copy of the current
+    // preferences and hands back the reply. A failure goes to fail() with `retry` as its
+    // Try again: a function, true to try this same save again, or nothing for no Try again.
+    // A caller that handles the error itself, or ignores it, passes false.
+    function setPrefs(changes, retry) {
+        var p = JSON.parse(JSON.stringify(Door.preferences))
+        for (var k in changes) p[k] = changes[k]
+        var r = Door.setPreferences(p)
+        if (r.error && retry !== false) fail(r.error, retry === true ? function() { frame.setPrefs(changes, true) } : retry)
+        return r
+    }
     // Starts the flow; the browser opens when the core says the listener is up. True when
     // a job started, false with the reason in connectErrors when the call was refused or
     // the other tracker's sign-in is still out.

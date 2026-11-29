@@ -156,10 +156,7 @@ Item {
     function loadRecommended() { page.recToken = Door.callAsync("ListRecommended", { scope: page.recScope }) }
     Timer { id: recDebounce; interval: 500; onTriggered: page.loadRecommended() }
     function setRecScope(scope) {
-        var p = JSON.parse(JSON.stringify(Door.preferences))
-        p.home_recommended = scope
-        var r = Door.setPreferences(p)
-        if (r && r.error) frame.fail(r.error)
+        frame.setPrefs({ home_recommended: scope })
     }
     onRecScopeChanged: loadRecommended()
     // A show the library has opens its series; any other opens its own page
@@ -357,9 +354,7 @@ Item {
     // preferences so it holds across launches
     readonly property bool hideEmptyDays: Door.preferences.home_hide_empty_days === true
     function setHideEmptyDays(on) {
-        var p = JSON.parse(JSON.stringify(Door.preferences))
-        p.home_hide_empty_days = on
-        Door.setPreferences(p)
+        frame.setPrefs({ home_hide_empty_days: on }, false)
     }
     // "1 day 20 h 36 m" as parts, for the countdown's large figures
     function countdownParts(secs) {

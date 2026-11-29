@@ -15,10 +15,7 @@ SettingsTab {
     property bool discordConnected: false
     property var discordBlocked: []
     function setDiscord(on) {
-        var p = JSON.parse(JSON.stringify(Door.preferences))
-        p.discord_presence = on
-        var r = Door.setPreferences(p)
-        if (r.error) frame.fail(r.error, function() { tab.setDiscord(on) })
+        frame.setPrefs({ discord_presence: on }, true)
     }
     function readPresence() {
         var presence = Door.call("GetPresence", {})
@@ -45,15 +42,10 @@ SettingsTab {
     readonly property bool sharing: !!Door.preferences.share_over_tailscale
     function reloadHost() { var r = Door.getHost(); if (r.error) frame.fail(r.error, tab.reloadHost); else host = r.reply.status }
     function setSharing(on) {
-        var p = JSON.parse(JSON.stringify(Door.preferences))
-        p.share_over_tailscale = on
-        var r = Door.setPreferences(p)
-        if (r.error) frame.fail(r.error, function() { tab.setSharing(on) })
+        frame.setPrefs({ share_over_tailscale: on }, true)
     }
     function setStreaming(on) {
-        var p = JSON.parse(JSON.stringify(Door.preferences))
-        p.stream_over_tailscale = on
-        var r = Door.setPreferences(p)
+        var r = frame.setPrefs({ stream_over_tailscale: on }, false)
         if (r.error) frame.toast(r.error.message)
     }
 
