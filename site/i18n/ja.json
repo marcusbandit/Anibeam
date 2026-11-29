@@ -1,12 +1,12 @@
 {
  "_name": "日本語",
  "_locale": "ja-JP",
- "Anibeam turns the folder your anime lives in into a library. It matches every show on AniList, plays episodes in the window and syncs your progress to AniList. Free for Linux, Windows, Mac and Android.": "Anibeam は、アニメを保存したフォルダをライブラリにします。作品を AniList と照合し、アプリ内で再生して、進み具合を AniList に同期。Linux、Windows、Mac、Android で無料です。",
+ "Anibeam turns the folder your anime lives in into a library. It matches every show on AniList, plays episodes in the window and syncs your progress to AniList. Free for Linux, Windows, Mac and Android.": "アニビームは、アニメを保存したフォルダをライブラリにします。作品を AniList と照合し、アプリ内で再生して、進み具合を AniList に同期。Linux、Windows、Mac、Android で無料です。",
  "Matches every show on AniList, plays in the window and syncs your progress. Free for Linux, Windows, Mac and Android.": "作品を AniList と照合し、アプリ内で再生して、進み具合を同期。Linux、Windows、Mac、Android で無料です。",
- "Anibeam home": "Anibeam ホーム",
+ "Anibeam home": "アニビームのホーム",
  "Main": "メイン",
  "Screens of the app": "アプリの画面",
- "Anibeam's Home: the show to pick up and the shows to continue": "Anibeam のホーム：続きから見る作品と視聴中の作品",
+ "Anibeam's Home: the show to pick up and the shows to continue": "アニビームのホーム：続きから見る作品と視聴中の作品",
  "Download": "ダウンロード",
  "Download Anibeam": "ダウンロード",
  "Other platforms": "その他の環境",
@@ -34,12 +34,12 @@
  "But you can connect to AniList": "AniList とは連携できます",
  "No telemetry": "データ収集なし",
  "Open source": "オープンソース",
- "Get Anibeam.": "Anibeam を入手。",
+ "Get Anibeam.": "アニビームを入手。",
  "Copy": "コピー",
  "What's new": "更新内容",
  "Watch together": "一緒に見る",
  "Report a problem": "不具合を報告",
- "Download Anibeam for Linux, Mac, Windows and Android. Free and open source.": "Linux、Mac、Windows、Android 向けの Anibeam をダウンロード。無料のオープンソース。",
+ "Download Anibeam for Linux, Mac, Windows and Android. Free and open source.": "Linux、Mac、Windows、Android 向けのアニビームをダウンロード。無料のオープンソース。",
  "Release channel": "チャンネル",
  "Stable": "安定版",
  "Nightly": "Nightly",
@@ -107,5 +107,6 @@
  "Creative Commons art": "クリエイティブ・コモンズの作品です",
  "Every poster is a Creative Commons work, credited to its artist on the poster: hover the name for the work and its license.": "ポスターはすべてクリエイティブ・コモンズの作品で、作者名を各ポスターに表示しています。名前にマウスを重ねると作品名とライセンスが見られます。",
  "All credits": "クレジット一覧",
- "Add your own poster": "自作のポスターを提供する"
+ "Add your own poster": "自作のポスターを提供する",
+ "Anibeam": "アニビーム"
 }

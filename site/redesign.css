@@ -505,7 +505,7 @@ html[data-os="windows"] .endcard .get-term { display: none; }
   }
   .rd .nav-links a { display: block; }
   .rd .nav-links .nav-wiki { display: inline-flex; }
-  .rd .nav-gh { display: grid; place-items: center; width: 38px; height: 38px; padding: 0 !important; }
+  .rd .nav-links .nav-gh { display: grid; place-items: center; width: 38px; height: 38px; padding: 0 !important; }
   .rd .nav-gh svg { width: 18px; height: 18px; fill: currentColor; }
 
   /* Hero: copy centred on the left, all five beams crossing the right */
