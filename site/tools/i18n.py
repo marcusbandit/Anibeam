@@ -33,12 +33,12 @@ SKIP = {"Anibeam", "GitHub", "Ko-fi", "Linux", "Mac", "Windows", "AUR", ".deb", 
         "$", "|", "English", "AppImage", "anibeam-bin", ".dmg", "brew", "Android", "APK", "IPA", "install.sh",
         "Arch", "Debian, Ubuntu", "Fedora", "AniList", "Wiki", "AltStore", "SideStore", "LiveContainer", "marcusbandit/Anibeam", "GPL 3.0", "Anibeam, GPL 3.0",
         # show titles in the mock app screens are names, not text
-        "Sky Cat", "Platform Days", "The Long Afterward", "Emberline", "Season 2", "Season 3", "Season 4",
-        "Season 5", "Season 6", "Season 7", "Starlight Freight", "Shell City", "Microwave Time", "Inkbound",
-        "Brass Alchemy", "Forest of the White Wolf",
+        "Sky Cat", "Platform Days", "Inner Light", "Sintel", "Season 2", "Season 3", "Season 4",
+        "Season 5", "Season 6", "Season 7", "Vertical cover, book four", "Rain City", "Cozy", "Enchanted Pages",
+        "Saffron, steampunk clothes", "Winter Fairies",
         # the files the scan demo reads, the room code and the people in the room
-        "Starlight Freight - 05.mkv", "Shell City (2031).mkv", "microwave_time_12.mkv", "Inkbound.mkv",
-        "Brass Alchemy 03.mkv", "Forest of the White Wolf.mkv",
+        "Vertical Cover Book Four - 05.mkv", "Rain City.mkv", "cozy_12.mkv", "Enchanted Pages.mkv",
+        "Saffron Steampunk Clothes 03.mkv", "Winter Fairies.mkv",
         "K7QM2X", "Alex", "Sam", "Kai", "Linux, Windows, Mac, Android"}
 PROTECT = re.compile(r"<(script|style|code|svg)\b.*?</\1>", re.S | re.I)
 TEXT = re.compile(r"(>|\x00\d+\x00)([^<>\x00]+)(?=<|\x00)")
