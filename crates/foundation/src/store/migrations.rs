@@ -55,17 +55,17 @@ pub(crate) const WATCH_LOG: usize = 20;
 #[cfg(test)]
 pub(crate) const PROFILES: usize = 21;
 
-/// Refuses a database written by a newer build, then applies what is pending
-/// inside rusqlite_migration's own transaction.
-pub fn apply(conn: &mut Connection) -> Result<(), CoreError> {
+/// Applies what is pending inside rusqlite_migration's own transaction. A database written by
+/// a newer build, after a switch from a nightly back to a release, is opened as it is: newer
+/// migrations only add to the schema or drop caches, so an older build runs on it, and
+/// refusing would lock the person out of their own library. Nothing is migrated down and the
+/// version stays, so going forward again applies nothing twice. Returns the newer version
+/// found, for the caller to back the file up and say so.
+pub fn apply(conn: &mut Connection) -> Result<Option<i64>, CoreError> {
     let found: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if found as usize > SCHEMA_VERSION {
-        return Err(CoreError::Storage {
-            message: format!(
-                "database schema version {found} is newer than this build's {SCHEMA_VERSION}; refusing to open it"
-            ),
-        });
+        return Ok(Some(found));
     }
     MIGRATIONS.to_latest(conn)?;
-    Ok(())
+    Ok(None)
 }
