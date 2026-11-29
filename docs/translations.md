@@ -12,12 +12,12 @@ The desktop app reads its words from Fluent files (`.ftl`). The 13 shipped langu
 ## Starting a language
 
 ```bash
-anibeam-cli i18n new sv --name Svenska   # copies the English files into i18n/sv/
+anibeam-cli i18n new sv --name Svenska   # the English files, turned off, in i18n/sv/
 anibeam-cli i18n check sv                # missing, still English, unknown, files that do not parse
 anibeam-cli i18n list                    # every language, shipped and from disk
 ```
 
-`new` writes a `language.ftl` beside the copies with three messages the app reads as plain text. Set the last two by hand:
+Every line of the English files `new` writes starts with `# `, which turns it off. Translate a message by removing the `# ` from all its lines; a message left off keeps showing the live English, so a fix to the English reaches it with the next update. `new` also writes a `language.ftl` with three messages the app reads as plain text. Set the last two by hand:
 
 ```ftl
 language-name = Svenska

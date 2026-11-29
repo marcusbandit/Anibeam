@@ -95,8 +95,8 @@ enum I18nCommand {
     Dir,
     /// Every language, shipped and from disk: code and name.
     List,
-    /// Start a translation: copy the English files into <dir>/<code>/ to translate. A shipped
-    /// language's code gets an empty overrides file instead, for the words to change.
+    /// Start a translation in <dir>/<code>/: the English (or a shipped language's own) words,
+    /// turned off, so only the messages turned on and edited replace the live ones.
     New {
         code: String,
         /// The language's name in itself, as the language picker shows it.
@@ -505,10 +505,25 @@ fn new_language(into: &std::path::Path, code: &str, name: Option<&str>) -> std::
         },
     );
     std::fs::write(into.join("language.ftl"), about)?;
+    // The English stays turned off, so every message not yet translated reads the live
+    // English, fixes included, instead of a copy frozen today
     for (file, text) in i18n::builtin_files(Lang::En) {
-        std::fs::write(into.join(file), text)?;
+        let head = "# The English words, turned off with \"# \". Remove the \"# \" from a message\n\
+                    # (all its lines) and translate it; a message left off shows in English.\n";
+        std::fs::write(into.join(file), turned_off(head, text))?;
     }
     Ok(())
+}
+
+/// `text` with every line turned off by `# `, after `head`.
+fn turned_off(head: &str, text: &str) -> String {
+    let mut out = String::from(head);
+    for line in text.lines() {
+        out.push_str("# ");
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
 }
 
 fn run_i18n(root: Option<&std::path::Path>, action: I18nCommand) -> i32 {
@@ -548,20 +563,16 @@ fn run_i18n(root: Option<&std::path::Path>, action: I18nCommand) -> i32 {
                 // Only the IDs put here replace the shipped words, so later fixes to the
                 // rest still reach this language
                 Some(lang) => {
-                    let mut text = format!(
+                    let head = format!(
                         "# Words of {} to change. Every line below is the shipped words, turned\n\
                          # off with \"# \". Remove the \"# \" from a message (all its lines) and edit\n\
                          # it; every message left off keeps the shipped words, fixes included.\n",
                         lang.native_name()
                     );
-                    for (_, shipped) in i18n::builtin_files(lang) {
-                        for line in shipped.lines() {
-                            text.push_str("# ");
-                            text.push_str(line);
-                            text.push('\n');
-                        }
-                    }
-                    std::fs::write(into.join("overrides.ftl"), text)
+                    let shipped: String = (i18n::builtin_files(lang).iter())
+                        .map(|(_, t)| format!("{t}\n"))
+                        .collect();
+                    std::fs::write(into.join("overrides.ftl"), turned_off(&head, &shipped))
                 }
                 None => new_language(&into, &code, name.as_deref()),
             };
