@@ -309,9 +309,6 @@ home-week-coming = { $count ->
    *[other] { $count } Folgen in den nächsten sieben Tagen
 }
 home-week-next = Als Nächstes: { $title } in { $time }
-home-countdown-days = { $days } T. { $hours } Std.
-home-countdown-hours = { $hours } Std. { $minutes } Min.
-home-countdown-minutes = { $minutes } Min.
 home-out-not-downloaded = Noch nicht geladen
 home-out-downloading = Lädt
 home-out-when = { $day } { $time }
@@ -565,9 +562,6 @@ match-no-results = Keine Titel bei { $provider } gefunden.
 ## WatchingPage.qml
 
 watching-episode-code = F { $number }
-watching-countdown-days = { $days } T. { $hours } Std.
-watching-countdown-hours = { $hours } Std. { $minutes } Min.
-watching-countdown-minutes = { $minutes } Min.
 watching-on-disk = Auf der Platte
 watching-on-anilist = Auf AniList
 watching-ready-to-start = Bereit zum Start
@@ -799,9 +793,6 @@ metadata-walk-left =
         [one] Noch 1 unter Nicht erkannt
        *[other] Noch { $count } unter Nicht erkannt
     }
-metadata-countdown-days = { $days } T. { $hours } Std.
-metadata-countdown-hours = { $hours } Std. { $minutes } Min.
-metadata-countdown-minutes = { $minutes } Min.
 metadata-next-in = Nächste in { $wait }
 metadata-files-of = { $have } von { $expected }
 metadata-files-on-disk = Dateien auf der Platte
@@ -3111,9 +3102,6 @@ look-pane-sample-status =
 feed-title = Feed
 feed-aired = { $episode } gelaufen { $when }
 feed-downloaded = Datei geladen { $when }
-feed-countdown-days = { $days } T. { $hours } Std.
-feed-countdown-hours = { $hours } Std. { $minutes } Min.
-feed-countdown-minutes = { $minutes } Min.
 feed-section-this-week = Diese Woche
 feed-new-episodes =
     { $count ->
@@ -3517,9 +3505,6 @@ library-view-no-genre = Nicht zugeordnet
 library-view-state-caught-up = Aufgeholt
 library-view-state-not-started = Nicht angefangen
 library-view-next-episode = Nächste Folge in { $span }
-library-view-countdown-days = { $d } T. { $h } Std.
-library-view-countdown-hours = { $h } Std. { $m } Min.
-library-view-countdown-minutes = { $m } Min.
 library-view-in-progress = { $count } angefangen
 library-view-not-started = { $count } nicht angefangen
 library-view-all-watched = Alle geschaut

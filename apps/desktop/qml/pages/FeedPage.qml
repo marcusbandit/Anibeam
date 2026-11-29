@@ -48,12 +48,6 @@ Item {
         var sched = scheduledIn(card)
         return { id: s.id, item: s, meta: sched ? "" : reasonText(card.reason), countdown: sched, at: sched ? sched.at : reasonAt(card.reason) }
     }
-    function shortCountdown(secs) {
-        var t = Math.max(0, Math.floor(secs))
-        var d = Math.floor(t / 86400), h = Math.floor(t % 86400 / 3600), m = Math.floor(t % 3600 / 60)
-        return d > 0 ? words.t("feed-countdown-days", { days: d, hours: h }) : h > 0 ? words.t("feed-countdown-hours", { hours: h, minutes: m })
-            : words.t("feed-countdown-minutes", { minutes: Math.max(1, m) })
-    }
 
     // The sections, cut once per reload. Recent: this week's over the earlier ones.
     // Upcoming: the scheduled ones (soonest first, in the accent) over everything else.
@@ -96,7 +90,7 @@ Item {
                 if (sc && sc.at > now && (!next || sc.at < next.at)) next = { at: sc.at, title: cards[i].series ? cards[i].series.title : "" }
             }
             if (!next) return words.t("feed-nothing-scheduled")
-            return words.t("feed-next", { title: next.title, countdown: shortCountdown(next.at - now) })
+            return words.t("feed-next", { title: next.title, countdown: words.shortCountdown(next.at - now) })
         }
         var fresh = 0
         for (var j = 0; j < cards.length; j++) {
@@ -121,14 +115,6 @@ Item {
         var p = JSON.parse(JSON.stringify(Door.preferences))
         p.feed_sort = page.sort
         Door.setPreferences(p)
-    }
-    // Play: the series' next episode, read only now; nothing next opens the series
-    function playSeries(s) {
-        var r = Door.getSeries(s.id)
-        var d = !r.error ? r.reply.detail : null
-        var file = d ? (d.next_up ? d.next_up : (s.kind === "Movie" && d.episodes && d.episodes.length && (d.episodes[0].downloading === undefined || d.episodes[0].downloading === null) ? d.episodes[0].file : null)) : null
-        if (file) frame.go("player", { file: file }, s.title)
-        else frame.go("series", { id: s.id }, s.title)
     }
     function openSeries(s) { frame.go("series", { id: s.id }, s.title) }
     Timer { id: debounce; interval: 250; onTriggered: page.reload() }
@@ -239,7 +225,7 @@ Item {
                                 posterWidth: page.cardWidth
                                 nowMs: page.nowMs
                                 onOpened: page.openSeries(tile.modelData.item)
-                                onPlayed: page.playSeries(tile.modelData.item)
+                                onPlayed: frame.playNext(tile.modelData.item.id, tile.modelData.item.title)
                             }
                         }
                     }

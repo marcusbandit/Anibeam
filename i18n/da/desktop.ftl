@@ -309,9 +309,6 @@ home-week-coming = { $count ->
    *[other] { $count } afsnit de næste syv dage
 }
 home-week-next = Næste: { $title } om { $time }
-home-countdown-days = { $days } d { $hours } t
-home-countdown-hours = { $hours } t { $minutes } m
-home-countdown-minutes = { $minutes } m
 home-out-not-downloaded = Ikke downloadet endnu
 home-out-downloading = Downloader
 home-out-when = { $day } { $time }
@@ -565,9 +562,6 @@ match-no-results = Ingen titler fundet på { $provider }.
 ## WatchingPage.qml
 
 watching-episode-code = Afs. { $number }
-watching-countdown-days = { $days } d { $hours } t
-watching-countdown-hours = { $hours } t { $minutes } m
-watching-countdown-minutes = { $minutes } m
 watching-on-disk = På disken
 watching-on-anilist = På AniList
 watching-ready-to-start = Klar til start
@@ -799,9 +793,6 @@ metadata-walk-left =
         [one] 1 tilbage under Ikke genkendt
        *[other] { $count } tilbage under Ikke genkendt
     }
-metadata-countdown-days = { $days } d { $hours } t
-metadata-countdown-hours = { $hours } t { $minutes } m
-metadata-countdown-minutes = { $minutes } m
 metadata-next-in = Næste om { $wait }
 metadata-files-of = { $have } af { $expected }
 metadata-files-on-disk = Filer på disken
@@ -3111,9 +3102,6 @@ look-pane-sample-status =
 feed-title = Feed
 feed-aired = { $episode } sendt { $when }
 feed-downloaded = Fil downloadet { $when }
-feed-countdown-days = { $days } d { $hours } t
-feed-countdown-hours = { $hours } t { $minutes } m
-feed-countdown-minutes = { $minutes } m
 feed-section-this-week = Denne uge
 feed-new-episodes =
     { $count ->
@@ -3517,9 +3505,6 @@ library-view-no-genre = Umatchet
 library-view-state-caught-up = Helt med
 library-view-state-not-started = Ikke startet
 library-view-next-episode = Næste afsnit om { $span }
-library-view-countdown-days = { $d } d { $h } t
-library-view-countdown-hours = { $h } t { $m } m
-library-view-countdown-minutes = { $m } m
 library-view-in-progress = { $count } i gang
 library-view-not-started = { $count } ikke startet
 library-view-all-watched = Alt set

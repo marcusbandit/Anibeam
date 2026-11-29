@@ -130,27 +130,6 @@ fn release_of(c: &Value) -> Option<String> {
     }
 }
 
-fn short_countdown(secs: f64) -> String {
-    let t = secs.floor().max(0.0) as i64;
-    let (d, h, m) = (t / 86400, t % 86400 / 3600, t % 3600 / 60);
-    if d > 0 {
-        tr(
-            "library-view-countdown-days",
-            &[("d", Arg::from(d)), ("h", Arg::from(h))],
-        )
-    } else if h > 0 {
-        tr(
-            "library-view-countdown-hours",
-            &[("h", Arg::from(h)), ("m", Arg::from(m))],
-        )
-    } else {
-        tr(
-            "library-view-countdown-minutes",
-            &[("m", Arg::from(m.max(1)))],
-        )
-    }
-}
-
 /// A section's one fact: what its name and count do not already say
 fn fact_of(list: &[&Value], now: f64) -> String {
     let (mut going, mut fresh, mut done, mut files) = (0, 0, 0, 0u64);
@@ -177,7 +156,10 @@ fn fact_of(list: &[&Value], now: f64) -> String {
     if let Some(at) = soon {
         return tr(
             "library-view-next-episode",
-            &[("span", Arg::from(short_countdown(at - now)))],
+            &[(
+                "span",
+                Arg::from(crate::format::card_short_countdown(at - now)),
+            )],
         );
     }
     if going > 0 && going < n {

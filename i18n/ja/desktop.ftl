@@ -246,9 +246,6 @@ home-week-late = { $count }話が遅れています
 home-week-waiting = 視聴できるエピソードが{ $count }話あります
 home-week-coming = 今後7日間に{ $count }話
 home-week-next = 次: { $title }まであと{ $time }
-home-countdown-days = { $days }日{ $hours }時間
-home-countdown-hours = { $hours }時間{ $minutes }分
-home-countdown-minutes = { $minutes }分
 home-out-not-downloaded = 未ダウンロード
 home-out-downloading = ダウンロード中
 home-out-when = { $day } { $time }
@@ -479,9 +476,6 @@ match-no-results = { $provider }に該当する作品はありません。
 
 # A card's progress code, the number padded to two digits: "Ep 03"
 watching-episode-code = 第{ $number }話
-watching-countdown-days = { $days }日{ $hours }時間
-watching-countdown-hours = { $hours }時間{ $minutes }分
-watching-countdown-minutes = { $minutes }分
 watching-on-disk = ディスク上
 watching-on-anilist = AniList上
 watching-ready-to-start = 視聴開始できます
@@ -660,9 +654,6 @@ metadata-detail-missing = { $expected }話中{ $have }話がディスク上に�
 metadata-walk-position = { $at } / { $total }
 metadata-walk-done = これが最後でした
 metadata-walk-left = 「未認識」に残り{ $count }件
-metadata-countdown-days = { $days }日{ $hours }時間
-metadata-countdown-hours = { $hours }時間{ $minutes }分
-metadata-countdown-minutes = { $minutes }分
 # $wait is a short countdown such as "2d 4h"
 metadata-next-in = 次まで{ $wait }
 metadata-files-of = { $have } / { $expected }
@@ -2604,9 +2595,6 @@ look-pane-sample-status = { $title }の新着{ $count }話
 feed-title = フィード
 feed-aired = { $episode }、{ $when }に放送
 feed-downloaded = { $when }にファイルをダウンロード
-feed-countdown-days = { $days }日{ $hours }時間
-feed-countdown-hours = { $hours }時間{ $minutes }分
-feed-countdown-minutes = { $minutes }分
 feed-section-this-week = 今週
 feed-new-episodes = 新エピソード{ $count }話
 feed-section-earlier = それ以前
@@ -2974,11 +2962,8 @@ library-view-type-unknown = 不明
 library-view-no-genre = 未照合
 library-view-state-caught-up = 追いついた
 library-view-state-not-started = 未視聴
-# $span is a short countdown: library-view-countdown-*.
+# $span is a short countdown: card-countdown-*.
 library-view-next-episode = 次のエピソードまで{ $span }
-library-view-countdown-days = { $d }日{ $h }時間
-library-view-countdown-hours = { $h }時間{ $m }分
-library-view-countdown-minutes = { $m }分
 library-view-in-progress = 視聴中{ $count }件
 library-view-not-started = 未視聴{ $count }件
 library-view-all-watched = すべて視聴済み

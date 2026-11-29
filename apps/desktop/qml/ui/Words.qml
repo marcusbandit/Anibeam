@@ -55,6 +55,7 @@ QtObject {
     function relative(ts, now) { return lang, generation, Fmt.relative(ts, now) }
     function countdown(secs) { return lang, generation, Fmt.countdown(secs) }
     function countdownSeconds(secs) { return lang, generation, Fmt.countdownSeconds(secs) }
+    function shortCountdown(secs) { return lang, generation, Fmt.shortCountdown(secs) }
     function runtime(minutes) { return lang, generation, Fmt.runtime(minutes) }
     function episodeName(title, number) { return lang, generation, Fmt.episodeName(title, number) }
     function episodeSpan(first, through) { return lang, generation, Fmt.episodeSpan(first, through) }

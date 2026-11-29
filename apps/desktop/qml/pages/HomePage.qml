@@ -189,15 +189,7 @@ Item {
     }
 
     function playFile(file, title) { if (file) frame.go("player", { file: file }, title) }
-    function wholeFirst(d) { return d && d.episodes && d.episodes.length && (d.episodes[0].downloading === undefined || d.episodes[0].downloading === null) ? d.episodes[0].file : null }
     function openSeries(c) { frame.go("series", { id: c.id }, c.title) }
-    function playSeries(c) {
-        var r = Door.getSeries(c.id)
-        var d = !r.error ? r.reply.detail : null
-        var file = d ? (d.next_up ? d.next_up : (c.kind === "Movie" ? page.wholeFirst(d) : null)) : null
-        if (file) playFile(file, c.title)
-        else openSeries(c)
-    }
 
     // ---- The lists. A series in Continue shows in the hero and Continue, nowhere else.
     readonly property var airingIds: {
@@ -392,7 +384,7 @@ Item {
             var n = airingRows[i].next_airing
             if (n && n.at > now && (!next || n.at < next.n.at)) next = { n: n, c: airingRows[i] }
         }
-        return next ? words.t("home-week-next", { title: next.c.title, time: shortCountdown(next.n.at - now) }) : ""
+        return next ? words.t("home-week-next", { title: next.c.title, time: words.shortCountdown(next.n.at - now) }) : ""
     }
     // Episodes waiting: behind on the tracker, or watched recently and not caught up
     readonly property var catchUpList: {
@@ -440,14 +432,6 @@ Item {
         }
         var out = Object.keys(counts).map(function(name) { return { name: name, count: counts[name] } })
         return out.sort(function(a, b) { return b.count - a.count || (a.name < b.name ? -1 : 1) })
-    }
-
-    // "4d 18h", "3h 12m", "9m"
-    function shortCountdown(secs) {
-        var t = Math.max(0, Math.floor(secs))
-        var d = Math.floor(t / 86400), h = Math.floor(t % 86400 / 3600), m = Math.floor(t % 3600 / 60)
-        return d > 0 ? words.t("home-countdown-days", { days: d, hours: h }) : h > 0 ? words.t("home-countdown-hours", { hours: h, minutes: m })
-            : words.t("home-countdown-minutes", { minutes: Math.max(1, m) })
     }
 
     // ---- A section heading: the name in the display cut, its one fact beside it, and an
@@ -530,7 +514,7 @@ Item {
         activeFocusOnTab: true
         Keys.onReturnPressed: page.openSeries(card)
         Keys.onEnterPressed: page.openSeries(card)
-        Keys.onSpacePressed: page.playSeries(card)
+        Keys.onSpacePressed: frame.playNext(card.id, card.title)
         scale: theme.reducedMotion ? 1 : (nm.pressed ? 0.99 : 1)
         PosterTone { id: nextTone; source: nextTile.card.poster ? Fmt.fileUrl(nextTile.card.poster) : "" }
         // Like the series page band: the poster fills the right side top to bottom, the show's
@@ -683,7 +667,7 @@ Item {
         activeFocusOnTab: true
         Keys.onReturnPressed: page.openSeries(card)
         Keys.onEnterPressed: page.openSeries(card)
-        Keys.onSpacePressed: page.playSeries(card)
+        Keys.onSpacePressed: frame.playNext(card.id, card.title)
         Corner {
             id: thumb
             x: theme.space(2)
@@ -889,7 +873,7 @@ Item {
                     posterWidth: shelfBox.cardWidth
                     nowMs: page.nowMs
                     onOpened: page.openSeries(modelData)
-                    onPlayed: page.playSeries(modelData)
+                    onPlayed: frame.playNext(modelData.id, modelData.title)
                 }
             }
         }
@@ -1790,8 +1774,8 @@ Item {
                             posterWidth: weekBox.cardW
                             nowMs: page.nowMs
                             metaOverride: page.outLine(modelData)
-                            onOpened: modelData.state === "late" ? page.openSeries(modelData.card) : page.playSeries(modelData.card)
-                            onPlayed: page.playSeries(modelData.card)
+                            onOpened: modelData.state === "late" ? page.openSeries(modelData.card) : frame.playNext(modelData.card.id, modelData.card.title)
+                            onPlayed: frame.playNext(modelData.card.id, modelData.card.title)
                         }
                     }
                 }

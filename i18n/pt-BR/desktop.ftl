@@ -309,9 +309,6 @@ home-week-coming = { $count ->
    *[other] { $count } episódios nos próximos sete dias
 }
 home-week-next = A seguir: { $title } em { $time }
-home-countdown-days = { $days } d { $hours } h
-home-countdown-hours = { $hours } h { $minutes } min
-home-countdown-minutes = { $minutes } min
 home-out-not-downloaded = Ainda não baixado
 home-out-downloading = Baixando
 home-out-when = { $day } { $time }
@@ -565,9 +562,6 @@ match-no-results = Nenhum título encontrado no { $provider }.
 ## WatchingPage.qml
 
 watching-episode-code = Ep { $number }
-watching-countdown-days = { $days } d { $hours } h
-watching-countdown-hours = { $hours } h { $minutes } min
-watching-countdown-minutes = { $minutes } min
 watching-on-disk = No disco
 watching-on-anilist = No AniList
 watching-ready-to-start = Pronto para começar
@@ -800,9 +794,6 @@ metadata-walk-left =
         [one] Falta 1 em Não reconhecidas
        *[other] Faltam { $count } em Não reconhecidas
     }
-metadata-countdown-days = { $days } d { $hours } h
-metadata-countdown-hours = { $hours } h { $minutes } min
-metadata-countdown-minutes = { $minutes } min
 metadata-next-in = Próximo em { $wait }
 metadata-files-of = { $have } de { $expected }
 metadata-files-on-disk = Arquivos no disco
@@ -3119,10 +3110,6 @@ look-pane-sample-status =
 feed-title = Feed
 feed-aired = { $episode } foi ao ar { $when }
 feed-downloaded = Arquivo baixado { $when }
-feed-countdown-days = { $days } d { $hours } h
-feed-countdown-hours = { $hours } h { $minutes } min
-
-feed-countdown-minutes = { $minutes } min
 feed-section-this-week = Esta semana
 feed-new-episodes =
     { $count ->
@@ -3529,9 +3516,6 @@ library-view-no-genre = Sem vínculo
 library-view-state-caught-up = Em dia
 library-view-state-not-started = Não iniciadas
 library-view-next-episode = Próximo episódio em { $span }
-library-view-countdown-days = { $d } d { $h } h
-library-view-countdown-hours = { $h } h { $m } min
-library-view-countdown-minutes = { $m } min
 library-view-in-progress = { $count } em andamento
 library-view-not-started = { $count } não iniciadas
 library-view-all-watched = Tudo assistido

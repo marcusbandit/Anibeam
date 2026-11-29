@@ -355,9 +355,6 @@ home-week-coming = { $count ->
    *[other] { $count } серии в ближайшие семь дней
 }
 home-week-next = Далее: «{ $title }» через { $time }
-home-countdown-days = { $days } д { $hours } ч
-home-countdown-hours = { $hours } ч { $minutes } мин
-home-countdown-minutes = { $minutes } мин
 home-out-not-downloaded = Ещё не скачано
 home-out-downloading = Скачивается
 home-out-when = { $day } { $time }
@@ -637,9 +634,6 @@ match-no-results = В { $provider } ничего не найдено.
 
 # A card's progress code, the number padded to two digits: "Ep 03"
 watching-episode-code = Сер. { $number }
-watching-countdown-days = { $days } д { $hours } ч
-watching-countdown-hours = { $hours } ч { $minutes } мин
-watching-countdown-minutes = { $minutes } мин
 watching-on-disk = На диске
 watching-on-anilist = На AniList
 watching-ready-to-start = Можно начинать
@@ -894,9 +888,6 @@ metadata-walk-left =
         [many] В «Не распознано» осталось { $count }
        *[other] В «Не распознано» осталось { $count }
     }
-metadata-countdown-days = { $days } д { $hours } ч
-metadata-countdown-hours = { $hours } ч { $minutes } мин
-metadata-countdown-minutes = { $minutes } мин
 # $wait is a short countdown such as "2d 4h"
 metadata-next-in = Следующая через { $wait }
 metadata-files-of = { $have } из { $expected }
@@ -3429,9 +3420,6 @@ look-pane-sample-status =
 feed-title = Лента
 feed-aired = { $episode } вышла { $when }
 feed-downloaded = Файл скачан { $when }
-feed-countdown-days = { $days } д { $hours } ч
-feed-countdown-hours = { $hours } ч { $minutes } мин
-feed-countdown-minutes = { $minutes } мин
 feed-section-this-week = Эта неделя
 feed-new-episodes =
     { $count ->
@@ -3855,11 +3843,8 @@ library-view-type-unknown = Неизвестно
 library-view-no-genre = Без привязки
 library-view-state-caught-up = Всё просмотрено
 library-view-state-not-started = Не начато
-# $span is a short countdown: library-view-countdown-*.
+# $span is a short countdown: card-countdown-*.
 library-view-next-episode = Следующая серия через { $span }
-library-view-countdown-days = { $d } д { $h } ч
-library-view-countdown-hours = { $h } ч { $m } мин
-library-view-countdown-minutes = { $m } мин
 library-view-in-progress = В процессе: { $count }
 library-view-not-started = Не начато: { $count }
 library-view-all-watched = Всё просмотрено

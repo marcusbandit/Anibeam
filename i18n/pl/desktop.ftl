@@ -359,9 +359,6 @@ home-week-coming = { $count ->
    *[other] { $count } odcinka w ciągu 7 dni
 }
 home-week-next = Następny: { $title } za { $time }
-home-countdown-days = { $days } d { $hours } h
-home-countdown-hours = { $hours } h { $minutes } min
-home-countdown-minutes = { $minutes } min
 home-out-not-downloaded = Jeszcze nie pobrano
 home-out-downloading = Pobieranie
 home-out-when = { $day } { $time }
@@ -638,9 +635,6 @@ match-no-results = Brak tytułów w { $provider }.
 
 # A card's progress code, the number padded to two digits: "Ep 03"
 watching-episode-code = Odc. { $number }
-watching-countdown-days = { $days } d { $hours } h
-watching-countdown-hours = { $hours } h { $minutes } min
-watching-countdown-minutes = { $minutes } min
 watching-on-disk = Na dysku
 watching-on-anilist = Na AniList
 watching-ready-to-start = Gotowe do startu
@@ -909,9 +903,6 @@ metadata-walk-left =
         [many] Pozostało { $count } w sekcji Nierozpoznane
        *[other] Pozostało { $count } w sekcji Nierozpoznane
     }
-metadata-countdown-days = { $days } d { $hours } h
-metadata-countdown-hours = { $hours } h { $minutes } min
-metadata-countdown-minutes = { $minutes } min
 # $wait is a short countdown such as "2d 4h"
 metadata-next-in = Następny za { $wait }
 metadata-files-of = { $have } z { $expected }
@@ -3481,9 +3472,6 @@ look-pane-sample-status =
 feed-title = Aktualności
 feed-aired = { $episode } wyemitowany { $when }
 feed-downloaded = Plik pobrany { $when }
-feed-countdown-days = { $days } d { $hours } h
-feed-countdown-hours = { $hours } h { $minutes } min
-feed-countdown-minutes = { $minutes } min
 feed-section-this-week = Ten tydzień
 feed-new-episodes =
     { $count ->
@@ -3913,11 +3901,8 @@ library-view-type-unknown = Nieznane
 library-view-no-genre = Niedopasowane
 library-view-state-caught-up = Na bieżąco
 library-view-state-not-started = Nierozpoczęte
-# $span is a short countdown: library-view-countdown-*.
+# $span is a short countdown: card-countdown-*.
 library-view-next-episode = Następny odcinek za { $span }
-library-view-countdown-days = { $d } d { $h } h
-library-view-countdown-hours = { $h } h { $m } min
-library-view-countdown-minutes = { $m } min
 library-view-in-progress = W trakcie: { $count }
 library-view-not-started = Nierozpoczęte: { $count }
 library-view-all-watched = Wszystko obejrzane

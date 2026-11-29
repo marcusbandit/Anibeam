@@ -200,13 +200,6 @@ Item {
         p.library_show_watched = on
         Door.setPreferences(p)
     }
-    function playSeries(c) {
-        var r = Door.getSeries(c.id)
-        var d = !r.error ? r.reply.detail : null
-        var file = d ? (d.next_up ? d.next_up : (c.kind === "Movie" && d.episodes && d.episodes.length && (d.episodes[0].downloading === undefined || d.episodes[0].downloading === null) ? d.episodes[0].file : null)) : null
-        if (file) frame.go("player", { file: file }, c.title)
-        else frame.go("series", { id: c.id }, c.title)
-    }
     readonly property bool showHidden: Door.revealHidden && hiddenExist
     readonly property var tabNames: tabs.concat(watchedExist ? ["Watched"] : []).concat(showHidden ? ["Hidden"] : [])
     // How many each tab holds, from the last read
@@ -556,7 +549,7 @@ Item {
                                         onSelectToggled: page.togglePick(series.id)
                                         onSelectRange: page.pickRange(series.id)
                                         onOpened: frame.go("series", { id: series.id }, series.title)
-                                        onPlayed: page.playSeries(series)
+                                        onPlayed: frame.playNext(series.id, series.title)
                                     }
                                 }
                             }

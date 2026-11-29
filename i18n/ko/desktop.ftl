@@ -264,9 +264,6 @@ home-week-coming = { $count ->
    *[other] 7일 안에 에피소드 { $count }개
 }
 home-week-next = 다음: { $time } 후 { $title }
-home-countdown-days = { $days }일 { $hours }시간
-home-countdown-hours = { $hours }시간 { $minutes }분
-home-countdown-minutes = { $minutes }분
 home-out-not-downloaded = 아직 다운로드 안 됨
 home-out-downloading = 다운로드 중
 home-out-when = { $day } { $time }
@@ -511,9 +508,6 @@ match-no-results = { $provider }에서 찾은 제목이 없어요.
 ## WatchingPage.qml
 
 watching-episode-code = { $number }화
-watching-countdown-days = { $days }일 { $hours }시간
-watching-countdown-hours = { $hours }시간 { $minutes }분
-watching-countdown-minutes = { $minutes }분
 watching-on-disk = 디스크에 있음
 watching-on-anilist = AniList에 있음
 watching-ready-to-start = 시작할 준비 완료
@@ -727,9 +721,6 @@ metadata-walk-left =
     { $count ->
        *[other] 인식 안 됨에 { $count }개 남음
     }
-metadata-countdown-days = { $days }일 { $hours }시간
-metadata-countdown-hours = { $hours }시간 { $minutes }분
-metadata-countdown-minutes = { $minutes }분
 metadata-next-in = 다음: { $wait } 후
 metadata-files-of = { $expected }개 중 { $have }개
 metadata-files-on-disk = 디스크의 파일
@@ -2879,9 +2870,6 @@ look-pane-sample-status =
 feed-title = 피드
 feed-aired = { $episode } { $when } 방영
 feed-downloaded = { $when } 파일 다운로드
-feed-countdown-days = { $days }일 { $hours }시간
-feed-countdown-hours = { $hours }시간 { $minutes }분
-feed-countdown-minutes = { $minutes }분
 feed-section-this-week = 이번 주
 feed-new-episodes =
     { $count ->
@@ -3267,9 +3255,6 @@ library-view-no-genre = 매칭 안 됨
 library-view-state-caught-up = 모두 따라잡음
 library-view-state-not-started = 시작 안 함
 library-view-next-episode = 다음 에피소드: { $span } 후
-library-view-countdown-days = { $d }일 { $h }시간
-library-view-countdown-hours = { $h }시간 { $m }분
-library-view-countdown-minutes = { $m }분
 library-view-in-progress = 보는 중 { $count }개
 library-view-not-started = 시작 안 함 { $count }개
 library-view-all-watched = 모두 시청함
