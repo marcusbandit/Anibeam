@@ -7,7 +7,14 @@
   .tour h2 br { display: none; }
 }
 
+/* Big windows: the sections below the hero keep their proportions and grow with the window, the
+   way a video fills its screen. scenes.js sets --dz from the window against a 1440 x 900 design. */
+.tour .scene-pin > *, .feat.row, .promises > *, .endcard > :not(.beams) { zoom: var(--dz, 1); }
+.rows, .promises { max-width: calc((var(--wide) + 2 * var(--gutter)) * var(--dz, 1)); }
+
 @media (prefers-reduced-motion: no-preference) {
+  /* While a scene holds the screen its content still drifts up a little, so the page never feels stuck */
+  .scenes .scene-pin > * { translate: 0 calc((0.5 - var(--p, 0.5)) * 7svh); }
   .scenes .scroll-scene { height: var(--len, 260svh); }
   .scenes [data-scene="tour"] { --len: 340svh; }
   .scenes [data-scene="scan"] { --len: 300svh; }

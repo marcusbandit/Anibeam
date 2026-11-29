@@ -12,6 +12,14 @@
   // 0 to 1 across [a, b], eased in and out
   const seg = (p, a, b) => { const t = clamp((p - a) / (b - a)); return t * t * (3 - 2 * t); };
   const lerp = (a, b, t) => a + (b - a) * t;
+  // How much the sections grow in a big window (scenes.css): the window against 1440 x 900.
+  let dz = 1;
+  const zoom = () => {
+    dz = clamp(Math.min(innerWidth / 1440, innerHeight / 900), 1, 1.6);
+    document.documentElement.style.setProperty("--dz", dz.toFixed(3));
+  };
+  zoom();
+  addEventListener("resize", zoom);
   // The point inside `box` at the centre of `el` (or at fx, fy of it), in box pixels divided by k.
   const at = (box, el, fx = 0.5, fy = 0.5, k = 1) => {
     const b = box.getBoundingClientRect(), r = el.getBoundingClientRect();
@@ -85,8 +93,8 @@
       pick.classList.toggle("down", pressed);
       if (!wide.matches || reduced) { cur.classList.remove("on"); return; }
       const W = win.clientWidth, H = win.clientHeight;
-      const lib = at(win, libIcon), tile = at(win, pick, 0.5, 0.45);
-      const go = at(win, shots[2], 0.305, 0.463);
+      const lib = at(win, libIcon, 0.5, 0.5, dz), tile = at(win, pick, 0.5, 0.45, dz);
+      const go = at(win, shots[2], 0.305, 0.463, dz);
       place(cur, path([[0.04, W * 0.78, H * 0.92], [0.27, ...lib], [starts.library + 0.04, ...lib], [0.53, ...tile], [starts.series + 0.03, ...tile], [0.86, ...go]], p),
         p > 0.03 && p < 0.97, (p >= 0.28 && p < starts.library) || pressed);
     }
@@ -114,7 +122,8 @@
     const mAudio = stage.querySelector(".t-audio"), mSubs = stage.querySelector(".t-subs");
     const [jp, en] = mAudio.querySelectorAll(".tr");
     const subs = [...mSubs.querySelectorAll(".tr")];
-    const k = () => player.clientWidth / 960;
+    // Page pixels per stage pixel: the player's own scale times the big-window zoom.
+    const k = () => player.getBoundingClientRect().width / 960;
     // Each menu opens right above its own button.
     const anchor = () => [[mAudio, bAudio], [mSubs, bSubs]].forEach(([m, b]) => {
       const [x] = at(stage, b, 1, 0, k());
@@ -165,6 +174,7 @@
       const p = clamp(-r.top / Math.max(1, s.el.offsetHeight - innerHeight));
       if (Math.abs(p - s.last) < 0.0005) continue;
       s.last = p;
+      s.el.style.setProperty("--p", p.toFixed(4));
       s.render(p);
     }
   }

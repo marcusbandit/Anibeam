@@ -194,7 +194,7 @@ body.rd {
 /* The tour: on phones the tabs sit in one row over a cropped screenshot; wider screens add the
    rail, the lamp dot and the cone of light projecting from the active tab. */
 .tour { position: relative; padding: var(--space) var(--gutter) 0; }
-.tour > h2 { max-width: var(--wide); margin: 0 auto; }
+.tour h2 { max-width: var(--wide); margin: 0 auto; }
 .tour-stage {
   position: relative;
   display: grid;
@@ -521,7 +521,7 @@ html[data-os="windows"] .endcard .get-term { display: none; }
   .rd .nav-gh svg { width: 18px; height: 18px; fill: currentColor; }
 
   /* Hero: copy centred on the left, all five beams crossing the right */
-  .bhero { align-items: center; min-height: max(720px, min(100svh, 1040px)); padding-bottom: 80px; }
+  .bhero { align-items: center; min-height: max(720px, 100svh); padding-bottom: 80px; }
   .bhero h1 { font-size: clamp(64px, 10.5vw, 176px); }
   .bh-tag { font-size: 0.36em; }
   .bhero .hero-actions, .endcard .hero-actions { flex-direction: row; align-items: center; width: auto; gap: 14px; }
