@@ -38,9 +38,90 @@ const AB = (() => {
     : navigator.userAgentData.getHighEntropyValues(["architecture"]).then((v) => v.architecture !== "x86").catch(() => null);
 
   // The release links, written when the site deploys (tools/releases.py). When the file is missing
-  // the links stay on the releases page.
+  // the links stay on the releases page. A deploy can fail or lag behind a release, so the page
+  // also asks GitHub which releases are newest and takes any it has that the file does not (#1612).
   let releases;
-  const loadReleases = () => (releases ??= fetch(ROOT + "releases.json").then((r) => (r.ok ? r.json() : null)).catch(() => null));
+  const loadReleases = () => (releases ??= Promise.all([
+    fetch(ROOT + "releases.json").then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    liveReleases(),
+  ]).then(([baked, live]) => merge(baked, live)));
+
+  const MATCH = {
+    appimage: (n) => n.endsWith(".AppImage"),
+    deb: (n) => n.endsWith("_amd64.deb"),
+    rpm: (n) => n.endsWith(".x86_64.rpm"),
+    dmg: (n) => n.endsWith(".dmg"),
+    setup: (n) => n.endsWith("-setup.exe"),
+    zip: (n) => /windows.*\.zip$/.test(n),
+    apk: (n) => n.endsWith(".apk"),
+    ipa: (n) => n.endsWith(".ipa"),
+  };
+  const DESKTOP = ["appimage", "deb", "rpm", "dmg", "setup", "zip"];
+  const PHONE = ["apk", "ipa"];
+
+  // The same picks as releases.py, from GitHub's list. One call per visitor every ten minutes at
+  // most, kept in sessionStorage; GitHub allows 60 an hour per address without a token.
+  async function liveReleases() {
+    const KEY = "ab-releases";
+    try {
+      const kept = JSON.parse(sessionStorage.getItem(KEY) || "null");
+      if (kept && Date.now() - kept.at < 600000) return kept.data;
+    } catch {}
+    let list;
+    try {
+      const ctl = new AbortController();
+      const stop = setTimeout(() => ctl.abort(), 4000);
+      const r = await fetch("https://api.github.com/repos/marcusbandit/Anibeam/releases?per_page=50", {
+        headers: { Accept: "application/vnd.github+json" },
+        signal: ctl.signal,
+      });
+      clearTimeout(stop);
+      if (!r.ok) return null;
+      list = (await r.json()).filter((x) => !x.draft);
+    } catch {
+      return null;
+    }
+    const shape = (x, keys) => {
+      if (!x) return null;
+      const assets = {}, sizes = {};
+      for (const k of keys) {
+        const a = x.assets.find((a) => MATCH[k](a.name));
+        if (a) { assets[k] = a.browser_download_url; sizes[k] = a.size; }
+      }
+      return { tag: x.tag_name, version: x.tag_name.replace(/^(android-)?v/, ""), published: x.published_at, url: x.html_url, assets, sizes };
+    };
+    const semver = (tag) => (tag.match(/\d+/g) || []).slice(0, 3).map(Number);
+    const newestBy = (xs, cmp) => xs.reduce((a, b) => (a && cmp(a, b) >= 0 ? a : b), null);
+    const bySemver = (a, b) => { const x = semver(a.tag_name), y = semver(b.tag_name); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0; };
+    const byDate = (a, b) => a.published_at.localeCompare(b.published_at);
+    const pick = (stableRe, nightlyRe, keys, needFinal) => {
+      const stable = newestBy(list.filter((x) => stableRe.test(x.tag_name) && (!needFinal || !x.prerelease)), bySemver);
+      let nightly = newestBy(list.filter((x) => nightlyRe.test(x.tag_name)), byDate);
+      if (nightly && stable && nightly.published_at <= stable.published_at) nightly = null;
+      return [shape(stable, keys), shape(nightly, keys)];
+    };
+    const [stable, nightly] = pick(/^v\d+\.\d+\.\d+$/, /^v[\d.]+-nightly\./, DESKTOP, true);
+    const [phone, phone_nightly] = pick(/^android-v\d+\.\d+\.\d+$/, /^android-v[\d.]+-nightly\./, PHONE, false);
+    const data = { stable, nightly, phone, phone_nightly, tags: list.map((x) => x.tag_name) };
+    try { sessionStorage.setItem(KEY, JSON.stringify({ at: Date.now(), data })); } catch {}
+    return data;
+  }
+
+  // GitHub's answer wins where it names a different release. One the deploy never saw has no notes
+  // page yet, so it points at What's new, or Coming next for a nightly when the file did.
+  function merge(baked, live) {
+    if (!live) return baked;
+    if (!baked) return live;
+    const out = { ...baked, tags: [...new Set([...(baked.tags || []), ...live.tags])].sort() };
+    for (const k of ["stable", "nightly", "phone", "phone_nightly"]) {
+      // A list of 50 can miss an old stable release; never drop one the file has.
+      if (!live[k] && k in { stable: 1, phone: 1 }) continue;
+      if ((live[k] && live[k].tag) === (baked[k] && baked[k].tag)) continue;
+      const next = baked[k] && baked[k].notes === "whats-new/#next" && k.endsWith("nightly");
+      out[k] = live[k] && { ...live[k], notes: next ? "whats-new/#next" : "whats-new/" };
+    }
+    return out;
+  }
 
   // The iPhone has no store to install from: its IPA is opened in a sideloading app through the
   // install page (install/index.html), which passes on only an IPA of this project's releases.

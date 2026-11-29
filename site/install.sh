@@ -42,25 +42,26 @@ read_releases() {
   releases="$(curl -fsSL --max-time 20 "$base/releases.json" 2> /dev/null)" || releases=""
 }
 
-# The newest file of one kind (appimage, dmg) on the channel's release, from those links. When
-# they cannot be had, GitHub's newest release, or its newest nightly.
+# The newest file of one kind (appimage, dmg) on the channel's release, asked of GitHub first so a
+# site deploy that failed after a release never hands out the one before it (#1612). When GitHub
+# cannot be reached, the links the site keeps.
 asset() {
-  read_releases
-  if [ "$channel" = nightly ]; then range='/"nightly":/,/"phone":/p'; else range='/"stable":/,/"nightly":/p'; fi
-  url="$(printf '%s\n' "$releases" | sed -n "$range" \
-    | grep -o "\"$1\": *\"[^\"]*\"" | head -n 1 | sed 's/.*"\(https[^"]*\)"/\1/')" || url=""
-  [ -n "$url" ] && return
   if [ "$channel" = nightly ]; then
     # GitHub lists the newest release first. A stable release newer than every nightly is the
     # newest build there is, the same rule releases.py keeps, so it counts too; test builds
     # (-pr.) do not.
-    url="$(curl -fsSL "https://api.github.com/repos/$repo/releases?per_page=30" \
+    url="$(curl -fsSL --max-time 20 "https://api.github.com/repos/$repo/releases?per_page=30" 2> /dev/null \
       | grep -oiE "\"browser_download_url\": *\"[^\"]*/Anibeam-[0-9.]+(-nightly\.[0-9.]+)?-$2\"" | head -n 1 \
       | sed 's/.*"\(https[^"]*\)"/\1/')" || url=""
-    return
+  else
+    url="$(curl -fsSL --max-time 20 "https://api.github.com/repos/$repo/releases/latest" 2> /dev/null \
+      | grep -o "\"browser_download_url\": *\"[^\"]*$2\"" | head -n 1 | sed 's/.*"\(https[^"]*\)"/\1/')" || url=""
   fi
-  url="$(curl -fsSL "https://api.github.com/repos/$repo/releases/latest" \
-    | grep -o "\"browser_download_url\": *\"[^\"]*$2\"" | head -n 1 | sed 's/.*"\(https[^"]*\)"/\1/')" || url=""
+  [ -n "$url" ] && return
+  read_releases
+  if [ "$channel" = nightly ]; then range='/"nightly":/,/"phone":/p'; else range='/"stable":/,/"nightly":/p'; fi
+  url="$(printf '%s\n' "$releases" | sed -n "$range" \
+    | grep -o "\"$1\": *\"[^\"]*\"" | head -n 1 | sed 's/.*"\(https[^"]*\)"/\1/')" || url=""
 }
 
 # Nightly asked for, but the site says no nightly is newer than the stable release: the stable
