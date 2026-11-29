@@ -57,6 +57,7 @@ fn main() {
             .qml_file("qml/shell/WhatsNew.qml")
             .qml_file("qml/shell/ScanSummary.qml")
             .qml_file("qml/shell/Onboarding.qml")
+            .qml_file("qml/shell/TourOverlay.qml")
             .qml_file("qml/shell/UpdateNotice.qml")
             .qml_file("qml/shell/DiscordAsk.qml")
             .qml_file("qml/ui/EmptyState.qml")
@@ -81,6 +82,7 @@ fn main() {
             .qml_file("qml/series/MatchPanel.qml")
             .qml_file("qml/series/ScheduleSheet.qml")
             .qml_file("qml/series/NotesSheet.qml")
+            .qml_file("qml/series/AboutEpisodeSheet.qml")
             .qml_file("qml/series/FixSheet.qml")
             .qml_file("qml/series/EpisodesPane.qml")
             .qml_file("qml/ui/ConnectSheet.qml")
@@ -129,10 +131,17 @@ fn main() {
             .qml_file("qml/settings/LookPreview.qml")
             .qml_file("qml/settings/SettingsAppearanceTab.qml")
             .qml_file("qml/settings/SubtitlePreview.qml")
-            .qml_file("qml/settings/SettingsPlaybackTab.qml")
-            .qml_file("qml/settings/SettingsAccountsTab.qml")
+            .qml_file("qml/settings/SettingsPlayerTab.qml")
+            .qml_file("qml/settings/SettingsTrackingTab.qml")
+            .qml_file("qml/settings/SettingsConnectionsTab.qml")
+            .qml_file("qml/settings/SettingsPluginsTab.qml")
+            .qml_file("qml/settings/SettingsBrowseTab.qml")
+            .qml_file("qml/settings/SettingsStorageTab.qml")
+            .qml_file("qml/settings/SettingsSecurityTab.qml")
+            .qml_file("qml/settings/SettingsAdvancedTab.qml")
             .qml_file("qml/settings/SettingsKeysTab.qml")
             .qml_file("qml/settings/SettingsAboutTab.qml")
+            .qml_file("qml/settings/SettingsSupportersTab.qml")
             .qml_file("qml/settings/UsagePreview.qml")
             .qml_file("qml/settings/SettingsDownloadsTab.qml")
             .qml_file("qml/downloads/EndpointReposPanel.qml")
@@ -150,6 +159,7 @@ fn main() {
             .qml_file("qml/downloads/RollControls.qml")
             .qml_file("qml/dev/DevRecorder.qml")
             .qml_file("qml/dev/DevHud.qml")
+            .qml_file("qml/dev/HitboxOverlay.qml")
             .qml_file("qml/settings/SettingsDeveloperTab.qml")
             .qml_file("qml/ui/LazyTile.qml"),
     )
@@ -193,6 +203,7 @@ fn main() {
         "assets/fonts/B612-Bold.ttf",
         "assets/icons/activity.svg",
         "assets/icons/anilist.svg",
+        "assets/icons/anilist-brand.svg",
         "assets/icons/archive.svg",
         "assets/icons/arrow-down.svg",
         "assets/icons/arrow-down-wide-narrow.svg",
@@ -231,6 +242,7 @@ fn main() {
         "assets/icons/copy.svg",
         "assets/icons/crown.svg",
         "assets/icons/database.svg",
+        "assets/icons/discord.svg",
         "assets/icons/download.svg",
         "assets/icons/ellipsis.svg",
         "assets/icons/external-link.svg",
@@ -246,6 +258,7 @@ fn main() {
         "assets/icons/folder.svg",
         "assets/icons/gauge.svg",
         "assets/icons/git-branch.svg",
+        "assets/icons/github.svg",
         "assets/icons/globe.svg",
         "assets/icons/hard-drive.svg",
         "assets/icons/heart.svg",
@@ -253,6 +266,7 @@ fn main() {
         "assets/icons/image.svg",
         "assets/icons/info.svg",
         "assets/icons/keyboard.svg",
+        "assets/icons/kofi.svg",
         "assets/icons/languages.svg",
         "assets/icons/layers.svg",
         "assets/icons/link.svg",
@@ -272,6 +286,7 @@ fn main() {
         "assets/icons/moon.svg",
         "assets/icons/myanimelist.svg",
         "assets/icons/palette.svg",
+        "assets/icons/patreon.svg",
         "assets/icons/pause.svg",
         "assets/icons/pencil.svg",
         "assets/icons/play.svg",

@@ -150,6 +150,7 @@ FocusScope {
         property bool enabled: false
         property bool images: true
         property bool hud: true
+        property bool hitboxes: false
         property bool readCache: true
         property bool posterPool: true
     }
@@ -192,7 +193,7 @@ FocusScope {
     // reclaimFrameOwned() keeps their entries, in this same handler, so Escape still
     // reaches them; a second Connections on nav.changed would race this one with no
     // ordering guarantee between them.
-    Connections { target: nav; function onChanged() { frame.loadPage(); frame.hideTip(); frame.closeMenu(); removeSheet.close(); whatsNew.close(); scanSummary.close(); frame.reclaimFrameOwned() } }
+    Connections { target: nav; function onChanged() { frame.loadPage(); frame.hideTip(); frame.closeMenu(); removeSheet.close(); aboutSheet.close(); whatsNew.close(); scanSummary.close(); frame.reclaimFrameOwned() } }
 
     Rail {
         id: rail
@@ -294,7 +295,7 @@ FocusScope {
             readonly property string doing: job ? (frame.devOn ? (job.label || wordsOf(job.kind)) : (job.doing || wordsOf(job.kind))) : ""
             message: job ? (job.total > 0 ? words.t("frame-strip-progress", { doing: doing, done: job.done, total: job.total }) : doing)
                          : (line ? (frame.devOn ? line.message : plainOf(line)) || words.t("frame-strip-idle") : words.t("frame-strip-idle"))
-            time: job || !line || !line.at ? "" : Qt.formatTime(new Date(line.at * 1000), words.t("frame-strip-time-format"))
+            time: job || !line || !line.at ? "" : frame.formatTime(new Date(line.at * 1000))
             running: job !== null
             fraction: job && job.total > 0 ? job.done / job.total : 0
             unseenErrors: Door.unseenErrors
@@ -308,6 +309,14 @@ FocusScope {
         anchors.right: content.right; anchors.rightMargin: theme.space(4)
         anchors.bottom: content.bottom; anchors.bottomMargin: strip.height + theme.space(2)
         z: 450
+    }
+    Loader {
+        id: hitboxLoader
+        anchors.fill: parent
+        z: 9999
+        active: devKept.hitboxes
+        source: "../dev/HitboxOverlay.qml"
+        onLoaded: item.targetRoot = frame
     }
     ActivityDrawer {
         id: drawer
@@ -547,8 +556,18 @@ FocusScope {
         id: onboarding
         z: 550
     }
-    function openOnboarding(step) { whatsNew.close(); onboarding.open(step) }
+    function openOnboarding(step) { whatsNew.close(); if (tourLoader.item) tourLoader.item.close(); onboarding.open(step) }
     readonly property alias onboardingPanel: onboarding
+
+    // Post-onboarding quick spotlight tour on Home (skippable, runs once unless re-triggered)
+    Loader {
+        id: tourLoader
+        anchors.fill: parent
+        z: 560
+        source: Qt.resolvedUrl("TourOverlay.qml")
+    }
+    readonly property Item tourPanel: tourLoader.item
+    function startTour(force) { if (tourLoader.item) tourLoader.item.open(force === true) }
 
     // Watch together (#846): the room outlives the player, so the frame keeps it. The player
     // opens its own panel from its chrome; anywhere else Ctrl+J and the rail open this one.
@@ -643,6 +662,7 @@ FocusScope {
         RoomPanel { id: roomSheet }
         RemoveSheet { id: removeSheet }
         MoveListsSheet { id: moveListsSheet }
+        AboutEpisodeSheet { id: aboutSheet }
         WhatsNew { id: whatsNew }
         ScanSummary { id: scanSummary }
         DiscordAsk {
@@ -653,6 +673,7 @@ FocusScope {
         UpdateNotice {
             id: updateNotice
             covered: frame.fullWindow || whatsNew.visible || removeSheet.visible || connectSheet.visible || onboarding.visible || scanSummary.visible
+                     || aboutSheet.visible || moveListsSheet.visible
             anchors.right: parent.right; anchors.rightMargin: theme.space(4)
             anchors.bottom: parent.bottom; anchors.bottomMargin: rail.footHeight + theme.space(4)
         }
@@ -905,11 +926,30 @@ FocusScope {
         // The auto-next pill names the next episode; off, it says only its number
         property bool nextNamesEpisode: true
         // The Settings section open last, by id; an older number reads as no section
-        property string settingsTab: "library"
+        property string settingsTab: "appearance"
         // Downloads comes back with its last search
         property bool keepDownloadsQuery: true
         // Privacy mode: blurs accounts, emails, tailnet devices, addresses, and local paths
         property bool privacyMode: false
+        // Date and time display format: "system", "24h", "12h" and "system", "ymd", "dmy", "mdy"
+        property string timeFormat: "system"
+        property string dateFormat: "system"
+    }
+    function formatTime(d) {
+        if (shellPrefs.timeFormat === "24h") return Qt.formatTime(d, "HH:mm") // i18n: none
+        if (shellPrefs.timeFormat === "12h") return Qt.formatTime(d, "h:mm AP") // i18n: none
+        return Qt.formatTime(d, words.t("frame-strip-time-format"))
+    }
+    function formatDate(d) {
+        if (shellPrefs.dateFormat === "ymd") return Qt.formatDate(d, "yyyy-MM-dd") // i18n: none
+        if (shellPrefs.dateFormat === "dmy") return Qt.formatDate(d, "dd/MM/yyyy") // i18n: none
+        if (shellPrefs.dateFormat === "mdy") return Qt.formatDate(d, "MM/dd/yyyy") // i18n: none
+        return Qt.formatDate(d, Qt.DefaultLocaleShortDate)
+    }
+    function formatDateTime(d) {
+        if (shellPrefs.dateFormat === "system" && shellPrefs.timeFormat === "system")
+            return Qt.formatDateTime(d, words.t("activity-drawer-stamp-format"))
+        return formatDate(d) + " " + formatTime(d)
     }
     function askPrivacyReveal(item, confirmFn) { privacyPopover.open(item, confirmFn) }
     function closePrivacyReveal(item) { if (!item || privacyPopover.target === item) privacyPopover.close() }
@@ -926,8 +966,11 @@ FocusScope {
     readonly property real islandReach: updateNotice.visible ? updateNotice.width + updateNotice.anchors.rightMargin : 0
 
     // The right-click menu at a point: Back and Forward, then what is under the pointer (an
-    // episode, a card), the page's own rows, and deleting a card's files last
-    function openContextMenu(p) {
+    // episode, a card), the page's own rows, deleting a card's files, and About episode last.
+    // `row` is the episode row the menu is for, when the keys opened it; else the one under
+    // the pointer.
+    function openContextMenu(p, row) {
+        if (!row) row = hoverEpisodeRow
         var items = [{ split: [{ text: words.t("action-back"), icon: "arrow-left", action: frame.back, enabled: nav.canBack },
                                { text: words.t("frame-forward"), icon: "arrow-right", action: frame.forward, enabled: nav.canForward, trailing: true }] }]
         // Each kind of row is its own group, with a line between groups
@@ -937,17 +980,18 @@ FocusScope {
             items = items.concat(list)
         }
         group(frame.releaseItems())
-        group(frame.episodeItems())
+        group(frame.episodeItems(row))
         group(frame.seriesCardItems())
         if (page.item && page.item.contextItems) group(page.item.contextItems())
         group(frame.seriesDeleteItems())
+        group(frame.aboutEpisodeItems(row))
         frame.openMenu(p.x, p.y, items)
     }
     // From the keys: at the focused item, or the middle of the page when nothing has focus
     function openContextMenuAtFocus() {
         var f = frame.hostWindow ? frame.hostWindow.activeFocusItem : null
         var p = f && f !== frame ? f.mapToItem(frame, theme.space(4), Math.min(f.height, theme.space(10))) : Qt.point(frame.width / 2, frame.height / 3)
-        openContextMenu(p)
+        openContextMenu(p, frame.episodeRowOf(f))
     }
     // `above`: (x, y) is the menu's bottom right corner, for an opener at the window's foot.
     function openMenu(x, y, items, above) { menu.openAt(x, y, items, above) }
@@ -1078,8 +1122,12 @@ FocusScope {
         if (r.page) out.push({ text: words.t("frame-open-release-page"), icon: "external-link", action: function() { frame.openLink(r.page) } })
         return out
     }
-    function episodeItems() {
-        var row = hoverEpisodeRow
+    // The episode row that holds `item` (the row itself or anything in it), or null
+    function episodeRowOf(item) {
+        for (var a = item; a; a = a.parent) if (a.isEpisodeRow === true) return a
+        return null
+    }
+    function episodeItems(row) {
         if (!row || !row.episode || !row.episode.path) return []
         var path = row.episode.path
         var out = []
@@ -1088,6 +1136,14 @@ FocusScope {
         out.push({ text: words.t("frame-copy-path"), icon: "copy", action: function() { frame.copyText(path, words.t("frame-path-copied")) } })
         if (row.trackable && !row.picking) out.push({ text: row.watched ? words.t("frame-mark-unwatched") : words.t("frame-mark-watched"), icon: "check-check", action: function() { row.marker() } })
         return out
+    }
+    // About episode (#1562), the menu's last row: the file behind the row under the pointer
+    function aboutEpisodeItems(row) {
+        if (!row || !row.episode || !row.episode.path) return []
+        var ep = row.episode, title = row.title, isExtra = ep.kind !== undefined
+        var isFilm = !isExtra && !!page.item && page.item.isMovie === true
+        return [{ text: words.t(isExtra ? "frame-about-file" : isFilm ? "frame-about-film" : "frame-about-episode"), icon: "info",
+                  action: function() { aboutSheet.openFor(ep, title, isExtra, isFilm) } }]
     }
     // A card's own rows, above the delete ones: open it, its folder, its title, its page
     function seriesCardItems() {
@@ -1526,4 +1582,5 @@ FocusScope {
     // ? anywhere outside the player, which keeps its own list
     Shortcut { sequence: "?"; enabled: !frame.fullWindow; onActivated: frameKeys.open ? frameKeys.close() : frameKeys.show() }
     Shortcut { sequence: "F11"; onActivated: frame.hostWindow.visibility = frame.hostWindow.visibility === Window.FullScreen ? Window.Windowed : Window.FullScreen }
+    Shortcut { sequence: "F3, G"; onActivated: devKept.hitboxes = !devKept.hitboxes } // i18n: none
 }

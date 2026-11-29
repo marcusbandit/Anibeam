@@ -93,9 +93,15 @@ fn day_start(day: &str) -> Option<i64> {
 /// The file of the TheTVDB logo `anilist_id` draws, by the logo language
 /// setting, among those the image cache holds and did not turn away. A logo
 /// TheTVDB's page names no language for takes the one ani.zip gives the
-/// same file. `None` when neither names the language of any of them, so
-/// ani.zip's own order decides, or when none is on disk yet.
-fn tvdb_logo(conn: &Connection, anilist_id: u64) -> Result<Option<String>, CoreError> {
+/// same file. `None` when neither names the language of any of them and
+/// ani.zip has logos of its own, so ani.zip's own order decides, or when
+/// none is on disk yet. Without any of ani.zip's (#1571), TheTVDB's page
+/// order decides among those named in no language.
+fn tvdb_logo(
+    conn: &Connection,
+    anilist_id: u64,
+    own_logo: bool,
+) -> Result<Option<String>, CoreError> {
     let mut stmt = conn.prepare(
         "SELECT coalesce(l.lang, (SELECT lower(a.lang) FROM anizip_images a
                                   WHERE a.anilist_id = k.anilist_id AND a.kind = 'Clearlogo' AND a.url = l.url)),
@@ -111,7 +117,7 @@ fn tvdb_logo(conn: &Connection, anilist_id: u64) -> Result<Option<String>, CoreE
         Ok((r.get::<_, Option<String>>(0)?, r.get::<_, String>(1)?))
     })?;
     let logos = rows.collect::<Result<Vec<_>, _>>()?;
-    if logos.iter().all(|(lang, _)| lang.is_none()) {
+    if own_logo && logos.iter().all(|(lang, _)| lang.is_none()) {
         return Ok(None);
     }
     let prefs = anibeam_foundation::prefs::load_preferences(conn).unwrap_or_default();
@@ -122,6 +128,18 @@ fn tvdb_logo(conn: &Connection, anilist_id: u64) -> Result<Option<String>, CoreE
         .map(|(l, _)| l.as_deref().and_then(|l| l.split(['-', '_']).next()))
         .collect();
     Ok(crate::logo::pick(&langs, want).map(|at| logos[at].1.clone()))
+}
+
+/// The torrent each of these files came from, by name, keyed by path: the
+/// current origins the downloads team records once the torrent client lists
+/// a file (`file_origins`, #241). A file it never listed, or one replaced
+/// since, is absent.
+fn torrents_of(conn: &Connection, files: &[FileRow]) -> Result<HashMap<String, String>, CoreError> {
+    let paths: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
+    Ok(anibeam_foundation::store::origins::of(conn, &paths)?
+        .into_iter()
+        .map(|(path, origin)| (path, origin.name))
+        .collect())
 }
 
 impl Snapshot {
@@ -184,6 +202,13 @@ impl Snapshot {
             .unwrap_or_default();
         let versions = episode_versions(&episodes);
         let zip = self.anizip_of(conn, row)?;
+        // The torrent's name is a nicety: a read that fails leaves it out
+        // rather than failing the page.
+        let torrents = torrents_of(conn, files).unwrap_or_else(|e| {
+            tracing::debug!("series {id}: file origins not read: {e}");
+            HashMap::new()
+        });
+        let torrent = |f: &FileRow| torrents.get(&f.path).cloned();
         let episode = |f: &FileRow| {
             let air = self.episode_airing(row, f);
             let detail = zip.episode(f.number);
@@ -228,6 +253,8 @@ impl Snapshot {
                 still: detail.and_then(|d| d.still.clone()),
                 frame: None,
                 synopsis: detail.and_then(|d| d.synopsis.clone()),
+                size: f.size,
+                torrent: torrent(f),
             }
         };
 
@@ -392,6 +419,8 @@ impl Snapshot {
                             .get(&extra_version_key(f))
                             .cloned()
                             .unwrap_or_default(),
+                        size: f.size,
+                        torrent: torrent(f),
                     }
                 })
                 .collect(),
@@ -566,7 +595,7 @@ impl Snapshot {
         // TheTVDB's logos, where it named their languages (#1470), win over
         // ani.zip's order: the one in the language wanted, then the other of
         // English and Japanese, then any, of those on disk.
-        if let Some(path) = tvdb_logo(conn, anilist_id)? {
+        if let Some(path) = tvdb_logo(conn, anilist_id, own_logo)? {
             view.logo = local(Some(path));
             return Ok(view);
         }
@@ -699,11 +728,11 @@ impl Snapshot {
         };
         let mut stmt = conn.prepare(
             "SELECT r.recommended_id, m.title_romaji, m.title_english, i.path,
-                    (SELECT s.id FROM series s WHERE s.anilist_id = m.id ORDER BY s.id LIMIT 1),
+                    (SELECT s.id FROM series s WHERE s.anilist_id = m.id AND s.missing_since IS NULL ORDER BY EXISTS (SELECT 1 FROM files f WHERE f.series_id = s.id) DESC, s.id LIMIT 1),
                     (SELECT ta.status FROM tracker_entries ta WHERE ta.tracker = 'anilist' AND ta.media_id = m.id AND ta.profile_id = ?2),
                     (SELECT tm.status FROM tracker_entries tm WHERE tm.tracker = 'mal' AND tm.media_id = m.mal_id AND tm.profile_id = ?2),
                     m.title_native,
-                    (SELECT l.status FROM local_entries l JOIN series ls ON ls.id = l.series_id WHERE ls.anilist_id = m.id ORDER BY ls.id LIMIT 1)
+                    (SELECT l.status FROM local_entries l JOIN series ls ON ls.id = l.series_id WHERE ls.anilist_id = m.id AND l.status IS NOT NULL ORDER BY ls.missing_since IS NOT NULL, EXISTS (SELECT 1 FROM files f WHERE f.series_id = ls.id) DESC, ls.id LIMIT 1)
              FROM recommendations r
              JOIN anilist_media m ON m.id = r.recommended_id
              LEFT JOIN images i ON i.url = m.cover_url
@@ -1409,5 +1438,129 @@ mod tests {
              INSERT INTO local_entries (series_id, status, updated_at) VALUES (2, 'planning', 0);");
         assert_eq!(status(owner, Tracker::Anilist), Some(ListStatus::Planning));
         assert_eq!(status(2, Tracker::Anilist), None);
+    }
+
+    #[test]
+    fn an_episode_carries_its_size_and_the_torrent_it_came_from() {
+        // About episode (#1562) reads both off the page's own record. Episode 1
+        // was written after its origin was recorded, so that origin is not its.
+        let dir = tempfile::tempdir().unwrap();
+        let store = anibeam_foundation::store::Store::open(&dir.path().join("anibeam.db")).unwrap();
+        store
+            .write(|c| {
+                c.execute_batch(
+                    "INSERT INTO sources (id, path, added_at) VALUES (1, '/tv', 0);
+                     INSERT INTO series (id, source_id, kind, path, folder_name, added_at) VALUES (1, 1, 'show', '/tv/Show', 'Show', 0);
+                     INSERT INTO files (id, series_id, path, size, mtime, kind, number, label, episode_key, seen_at) VALUES
+                         (1, 1, '/tv/Show/Show - 01.mkv', 1234, 0, 'episode', 1, 'Show - 01', '1', 0),
+                         (2, 1, '/tv/Show/Show - 02.mkv', 5678, 0, 'episode', 2, 'Show - 02', '2', 0),
+                         (3, 1, '/tv/Show/NCOP.mkv', 99, 0, 'extra', NULL, 'NCOP', 'NCOP.mkv', 0);
+                     UPDATE files SET extra_kind = 'op' WHERE id = 3;
+                     INSERT INTO file_origins (path, info_hash, torrent_name, recorded_at) VALUES
+                         ('/tv/Show/Show - 01.mkv', 'old', '[Other] Show - 01', -1),
+                         ('/tv/Show/Show - 02.mkv', 'abc', '[Group] Show - 02 [1080p]', 0),
+                         ('/tv/Show/NCOP.mkv', 'def', '[Group] Show Batch', 0);",
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        let detail = store
+            .read(|c| {
+                let snap = Snapshot::load_for(
+                    c,
+                    anibeam_foundation::trust::OWNER,
+                    Path::new("/images"),
+                    std::time::SystemTime::now(),
+                    Some(&[1]),
+                )?;
+                Ok(snap.detail(c, 1)?.unwrap())
+            })
+            .unwrap();
+        let eps: Vec<(u64, Option<&str>)> = detail
+            .episodes
+            .iter()
+            .map(|e| (e.size, e.torrent.as_deref()))
+            .collect();
+        assert_eq!(
+            eps,
+            [(1234, None), (5678, Some("[Group] Show - 02 [1080p]"))]
+        );
+        assert_eq!(detail.extras[0].size, 99);
+        assert_eq!(
+            detail.extras[0].torrent.as_deref(),
+            Some("[Group] Show Batch")
+        );
+    }
+
+    #[test]
+    fn recommendations_skip_missing_series_tombstones() {
+        // A removed or renamed folder leaves a missing row behind; a
+        // recommendation must link to the live folder instead (#1566), and a
+        // score-only live entry must not hide a tombstone's real status.
+        let dir = tempfile::tempdir().unwrap();
+        let store = anibeam_foundation::store::Store::open(&dir.path().join("anibeam.db")).unwrap();
+        store
+            .write(|c| {
+                c.execute_batch(
+                    "INSERT INTO sources (id, path, added_at) VALUES (1, '/tv', 0);
+                     INSERT INTO anilist_media (id, title_romaji) VALUES
+                         (10, 'Current'),
+                         (20, 'Gone'),
+                         (30, 'Renamed'),
+                         (40, 'TwoLive'),
+                         (50, 'ScoreOnlyLive');
+                     INSERT INTO recommendations (anilist_id, recommended_id, rank) VALUES
+                         (10, 20, 1),
+                         (10, 30, 2),
+                         (10, 40, 3),
+                         (10, 50, 4);
+                     INSERT INTO series (id, source_id, kind, path, folder_name, missing_since, added_at, anilist_id) VALUES
+                         (1, 1, 'show', '/tv/Current', 'Current', NULL, 0, 10),
+                         (2, 1, 'show', '/tv/Gone', 'Gone', 1000, 0, 20),
+                         (3, 1, 'show', '/tv/Renamed-old', 'Renamed-old', 1000, 0, 30),
+                         (4, 1, 'show', '/tv/Renamed-new', 'Renamed-new', NULL, 0, 30),
+                         (5, 1, 'show', '/tv/TwoLive-empty', 'TwoLive-empty', NULL, 0, 40),
+                         (6, 1, 'show', '/tv/TwoLive-full', 'TwoLive-full', NULL, 0, 40),
+                         (7, 1, 'show', '/tv/Scored-old', 'Scored-old', 1000, 0, 50),
+                         (8, 1, 'show', '/tv/Scored-new', 'Scored-new', NULL, 0, 50);
+                     INSERT INTO files (id, series_id, path, size, mtime, kind, number, label, episode_key, seen_at) VALUES
+                         (1, 6, '/tv/TwoLive-full/ep01.mkv', 100, 0, 'episode', 1, 'ep01', '1', 0);
+                     INSERT INTO local_entries (series_id, status, score, updated_at) VALUES
+                         (2, 'completed', NULL, 0),
+                         (3, 'dropped', NULL, 0),
+                         (4, 'watching', NULL, 0),
+                         (5, 'dropped', NULL, 0),
+                         (6, 'watching', NULL, 0),
+                         (7, 'completed', NULL, 0),
+                         (8, NULL, 8.0, 0);",
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        let recs = store
+            .read(|c| {
+                let snap = Snapshot::load_for(
+                    c,
+                    anibeam_foundation::trust::OWNER,
+                    Path::new("/images"),
+                    std::time::SystemTime::now(),
+                    Some(&[1]),
+                )?;
+                Ok(snap.detail(c, 1)?.unwrap().recommendations)
+            })
+            .unwrap();
+        let summary: Vec<(u64, Option<u64>, Option<ListStatus>)> = recs
+            .iter()
+            .map(|r| (r.anilist_id, r.owned, r.list_status))
+            .collect();
+        assert_eq!(
+            summary,
+            [
+                (20, None, Some(ListStatus::Completed)),
+                (30, Some(4), Some(ListStatus::Watching)),
+                (40, Some(6), Some(ListStatus::Watching)),
+                (50, Some(8), Some(ListStatus::Completed)),
+            ]
+        );
     }
 }

@@ -35,9 +35,9 @@
   const cone = document.getElementById("cone");
   const railIcons = [...stage.querySelectorAll(".tw-rail i[data-for]")];
   const alts = {
-    home: "Anibeam's Home: shows to continue and shows not started yet, as poster cards",
+    home: "Anibeam's Home: the show to pick up and the shows to continue",
     library: "The Library grid with every show as a poster",
-    series: "A show's page with its banner, episodes and characters",
+    series: "A show's page with its banner, details and episodes",
   };
   const wide = matchMedia("(min-width: 900px)").matches;
   const src = (k) => `${AB.ROOT}img/tour/${k}${wide ? "" : "-1134"}.webp`;
@@ -91,4 +91,71 @@
   addEventListener("resize", aim);
   if ("ResizeObserver" in window) new ResizeObserver(aim).observe(stage);
   document.fonts && document.fonts.ready.then(aim);
+})();
+
+// Art marks: each poster carries its artist's credit from img/posters/credits.json, or "AI" without one.
+(() => {
+  const posters = [...document.querySelectorAll(".lanes .poster img, .sp img, .bl-stop img, .pickup-poster")];
+  const slug = (img) => (img.getAttribute("src").match(/posters\/([a-z0-9-]+)\.webp/) || [])[1];
+  const marks = posters.filter(slug).map((img) => {
+    let box = img.parentElement;
+    if (!box.matches(".poster")) {
+      box = document.createElement("span");
+      box.className = img.closest(".bl-stop") ? "bl-art" : "sp-art";
+      if (img.classList.contains("pickup-poster")) { box.className = "pk-art"; box.style.position = "relative"; box.style.alignSelf = "start"; }
+      img.before(box);
+      box.append(img);
+    }
+    const m = document.createElement("i");
+    m.className = "art-mark";
+    m.textContent = "AI";
+    box.append(m);
+    return [slug(img), m];
+  });
+  // A credited mark names the artist and links to the work; it sits in aria-hidden art, so it takes no focus.
+  const credit = (m, a) => {
+    if (!a || !a.by) return;
+    const l = document.createElement(a.url ? "a" : "i");
+    l.className = m.className + " by";
+    l.textContent = a.by;
+    l.title = (a.work ? `${a.work} by ` : "By ") + a.by + (a.license ? `, ${a.license}` : "");
+    if (a.url) { l.href = a.url; l.target = "_blank"; l.rel = "noopener"; l.tabIndex = -1; }
+    m.replaceWith(l);
+  };
+  const artists = (dir) => fetch(AB.ROOT + `img/${dir}/credits.json`).then((r) => (r.ok ? r.json() : null)).then((c) => (c && c.artists) || {});
+  artists("posters").then((by) => { for (const [s, m] of marks) credit(m, by[s]); }).catch(() => {});
+  // The player and TV demos and the pickup banner take their stills from open films (img/art/credits.json).
+  const scenes = [[".player", "player"], [".tv-screen", "tv"], [".pickup", "pickup"]].map(([sel, stem]) => {
+    const box = document.querySelector(sel);
+    if (!box) return null;
+    const m = document.createElement("i");
+    m.className = "art-mark scene";
+    m.textContent = "AI";
+    box.append(m);
+    return [stem, m];
+  }).filter(Boolean);
+  artists("art").then((by) => { for (const [s, m] of scenes) credit(m, by[s]); }).catch(() => {});
+
+  // The note about the art opens above its button: on hover with a mouse, and a click keeps it open.
+  const btn = document.querySelector(".art-note-btn");
+  const note = document.getElementById("art-note");
+  if (btn && note) {
+    let pinned = false, timer = 0;
+    const show = (on) => { clearTimeout(timer); note.hidden = !on; btn.setAttribute("aria-expanded", String(on)); if (!on) pinned = false; };
+    btn.addEventListener("click", () => { pinned = !(pinned && !note.hidden); show(pinned); });
+    if (matchMedia("(hover: hover)").matches) {
+      const leave = () => { timer = setTimeout(() => { if (!pinned) show(false); }, 250); };
+      for (const el of [btn, note]) {
+        el.addEventListener("pointerenter", () => show(true));
+        el.addEventListener("pointerleave", leave);
+      }
+    }
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape" || note.hidden) return;
+      const inside = btn === document.activeElement || note.contains(document.activeElement);
+      show(false);
+      if (inside) btn.focus();
+    });
+    document.addEventListener("click", (e) => { if (!note.hidden && !e.target.closest(".art-note-wrap")) show(false); });
+  }
 })();
