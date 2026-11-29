@@ -89,7 +89,7 @@ Item {
         width: theme.space(70); height: Math.min(root.maxHeight, column.implicitHeight + root.panelPadding * 2)
         radius: theme.space(3)
         // Translucent dark glass over video: always dark so the picture never washes the rows out
-        color: Qt.rgba(16 / 255, 17 / 255, 20 / 255, 0.84)
+        color: theme.glassVideoPanel
         borderColor: Qt.rgba(1, 1, 1, 0.10); borderWidth: 1
         highlight: Qt.rgba(1, 1, 1, 0.08)
         // The list's length can change while open (tracks arrive late); keep the foot put
@@ -131,12 +131,14 @@ Item {
                         radius: theme.space(2)
                         color: active
                              ? (m.pressed ? Qt.rgba(1, 1, 1, 0.18) : lit ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.10))
-                             : (m.pressed ? Qt.rgba(1, 1, 1, 0.10) : lit ? Qt.rgba(1, 1, 1, 0.06) : "transparent")
-                        borderColor: index === root.cursor ? theme.focusRing : "transparent"; borderWidth: index === root.cursor ? 1 : 0
+                             : (m.pressed ? Qt.rgba(1, 1, 1, 0.08) : lit ? Qt.rgba(1, 1, 1, 0.06) : "transparent")
+                        // The panel is dark in every theme, so the ring and the dot take the
+                        // accent lifted for dark ground, never a light theme's near-black accent
+                        borderColor: index === root.cursor ? theme.accentOnPoster : "transparent"; borderWidth: index === root.cursor ? 1 : 0
                         Text {
                             anchors.left: parent.left
                             anchors.leftMargin: theme.space(2.25)
-                            anchors.right: dot.visible ? dot.left : parent.right
+                            anchors.right: row.active ? dot.left : parent.right
                             anchors.rightMargin: theme.space(2.25)
                             anchors.verticalCenter: parent.verticalCenter
                             text: row.modelData.label
@@ -152,13 +154,13 @@ Item {
                             anchors.right: parent.right
                             anchors.rightMargin: theme.space(2.5)
                             anchors.verticalCenter: parent.verticalCenter
-                            width: 7; height: 7; radius: 3.5
-                            color: theme.accent
+                            width: theme.space(1.75); height: width; radius: width / 2
+                            color: theme.accentOnPoster
                             antialiasing: true
                         }
                         MouseArea { id: m; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { root.picked(row.modelData.id); root.close() }
-                            Accessible.role: Accessible.Button; Accessible.name: theme.nameNear(parent) }
-                        Accessible.onPressAction: { root.picked(row.modelData.id); root.close() }
+                            Accessible.role: Accessible.Button; Accessible.name: theme.nameNear(parent)
+                            Accessible.onPressAction: { root.picked(row.modelData.id); root.close() } }
                     }
                 }
             }
