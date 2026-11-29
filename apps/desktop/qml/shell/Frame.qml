@@ -216,11 +216,11 @@ FocusScope {
         roomOpen: roomSheet.open
         onRoomClicked: frame.toggleRoom()
         onSupportClicked: function(anchor) {
-            var p = anchor.mapToItem(frame, anchor.width + rail.pad + theme.space(2), 0)
+            var p = anchor.mapToItem(frame, anchor.width + rail.pad + theme.space(2), anchor.height / 2)
             frame.openMenu(p.x, p.y, [
                 { text: words.t("rail-support-github-sponsors"), icon: "heart-filled", iconColor: "#DB61A2", action: function() { frame.openLink("https://github.com/sponsors/marcusbandit") } },
                 { text: words.t("rail-support-kofi"), icon: "coffee", iconColor: "#29ABE0", action: function() { frame.openLink("https://ko-fi.com/marcusbandit") } }
-            ])
+            ], false, true)
         }
     }
 
@@ -994,7 +994,7 @@ FocusScope {
         openContextMenu(p, frame.episodeRowOf(f))
     }
     // `above`: (x, y) is the menu's bottom right corner, for an opener at the window's foot.
-    function openMenu(x, y, items, above) { menu.openAt(x, y, items, above) }
+    function openMenu(x, y, items, above, centred) { menu.openAt(x, y, items, above, centred) }
     function closeMenu() { menu.close() }
     // A tip belongs to the area the pointer is over (`area`, the anchor item itself unless a
     // caller anchors the tip on part of a bigger hover area, the way Card anchors on its

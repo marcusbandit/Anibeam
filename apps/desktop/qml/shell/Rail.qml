@@ -180,8 +180,8 @@ Item {
             width: root.roundSize; height: width
             radius: width / 2
             // The one warm thing on the rail: a red heart, filled and on a red wash under the pointer
-            readonly property color love: "#FF4D6D"
-            color: supm.containsMouse ? Qt.rgba(love.r, love.g, love.b, 0.16) : "transparent"
+            readonly property color love: "#E0707F"
+            color: supm.containsMouse ? Qt.rgba(love.r, love.g, love.b, 0.12) : "transparent"
             border.color: supportEntry.activeFocus ? theme.focusRing : "transparent"
             border.width: 1
             scale: theme.reducedMotion ? 1 : (supm.pressed ? 0.95 : 1)

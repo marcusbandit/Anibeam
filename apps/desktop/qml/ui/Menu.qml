@@ -6,7 +6,11 @@
 //
 // `above`, for an opener at the foot of the window (the player's More button): the point is
 // the menu's bottom right corner rather than its top left, so it sits over the opener,
-// right edges in line, from its own measured size.
+// right edges in line, from its own measured size. `centred`, for an opener beside it (the
+// rail's Support heart): the point is the middle of the menu's left edge, so it grows out
+// sideways from the opener's centre.
+//
+// It opens with a short fade and a scale up from the corner or edge it is anchored to.
 //
 // A row may be split in two, `{ split: [left, right] }`, each half a row of its own with its
 // own `enabled`: Back and Forward share the top row this way. Left and Right move between
@@ -23,6 +27,10 @@ Item {
     property real originX: 0
     property real originY: 0
     property bool above: false
+    property bool centred: false
+    // 0 to 1 as the menu opens, for the fade and scale; straight to 1 with reduced motion
+    property real shown: 0
+    NumberAnimation { id: showAnim; target: root; property: "shown"; to: 1; duration: 160; easing.type: Easing.OutCubic }
     // The keyboard highlight; -1 until Up or Down, and the hovered row follows the pointer
     property int hi: -1
     // Which half of a split row the keys are on
@@ -32,9 +40,15 @@ Item {
     z: 1000
 
     property Item prevFocus: null
-    function openAt(x, y, list, opensAbove) {
+    function openAt(x, y, list, opensAbove, opensCentred) {
+        var fresh = !open
         if (!open) prevFocus = frame.hostWindow ? frame.hostWindow.activeFocusItem : null
-        items = list; originX = x; originY = y; above = !!opensAbove; hi = -1; side = 0; open = true
+        items = list; originX = x; originY = y; above = !!opensAbove; centred = !!opensCentred; hi = -1; side = 0; open = true
+        if (fresh) {
+            showAnim.stop()
+            if (theme.reducedMotion) shown = 1
+            else { shown = 0; showAnim.start() }
+        }
         frame.escapeStack.push("popover", root)
         root.forceActiveFocus()
     }
@@ -82,7 +96,10 @@ Item {
         // Clamped both ways, so a window narrower or shorter than the menu never pushes it
         // off the top or left edge
         x: Math.max(margin, Math.min(root.above ? root.originX - width : root.originX, root.width - width - margin))
-        y: Math.max(margin, Math.min(root.above ? root.originY - height : root.originY, root.height - height - margin))
+        y: Math.max(margin, Math.min(root.above ? root.originY - height : root.centred ? root.originY - height / 2 : root.originY, root.height - height - margin))
+        opacity: root.shown
+        scale: 0.92 + 0.08 * root.shown
+        transformOrigin: root.above ? Item.BottomRight : root.centred ? Item.Left : Item.TopLeft
         width: root.rowWidth + root.pad * 2
         height: column.implicitHeight + root.pad * 2
         radius: theme.radiusTile
