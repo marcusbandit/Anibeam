@@ -21,7 +21,7 @@ This guide is a map for people and AI agents checking whether Anibeam is safe to
 
 | Area | Where to look | What to verify |
 | --- | --- | --- |
-| Linux / macOS quick installer | `site/install.sh` | Entire script runs via `main "$@"` at the bottom (truncated downloads execute nothing); `sudo` is requested only for `apt`/`dnf`; macOS clears `com.apple.quarantine` on the unnotarized `.app`. |
+| Linux / macOS quick installer | `site/install.sh` | Entire script runs via `main "$@"` at the bottom (truncated downloads execute nothing); `sudo` is requested only for `apt`/`dnf`, when `ANIBEAM_PACKAGE=1` asks for the package or a packaged copy is being updated (the default AppImage route needs none); macOS clears `com.apple.quarantine` on the unnotarized `.app`. |
 | Windows installer | `apps/desktop/packaging/windows/anibeam.iss` | Inno Setup with `PrivilegesRequired=lowest` (per-user install, no UAC prompt); `[UninstallRun]` runs PowerShell only to stop a bundled `qbittorrent-nox` whose path is inside `{app}\*`. |
 | Homebrew cask & AUR | `Casks/anibeam.rb`, `apps/desktop/packaging/aur/anibeam/PKGBUILD`, `apps/desktop/packaging/aur/anibeam-bin/PKGBUILD` | Exact GitHub release download URLs and SHA-256 hashes (or source build). |
 | Linux apt & dnf repos | `apps/desktop/packaging/linux/publish-repos.sh`, `apps/desktop/packaging/linux/keys/anibeam-packages.asc` | Repo metadata is GPG-signed from stable GitHub release `.deb`/`.rpm` assets. |
