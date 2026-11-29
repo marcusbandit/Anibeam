@@ -38,8 +38,8 @@
   /* A pinned column would shrink its children to fit their content; they keep the full width */
   .scenes .scene-pin:not(.end-pin) > * { width: 100%; }
   /* The end card is the page's last screen: it fills the window and rests there */
-  .scenes .endcard { display: block; margin-top: 0; padding: 0; overflow: clip; }
-  .scenes .end-pin { align-items: center; overflow: hidden; padding: 76px var(--gutter) 24px; }
+  .scenes .endcard { display: block; margin-top: 0; padding: 0; overflow-x: clip; overflow-y: visible; }
+  .scenes .end-pin { align-items: center; overflow: visible; padding: 76px var(--gutter) 24px; }
   .scenes .tour-stage { margin-top: 32px; }
   .scenes .rows { gap: 0; }
 }
@@ -202,7 +202,18 @@
 /* The end card: the beams and the logo's glow come up with the scroll */
 /* The finale: beams of light burst out of the logo along the logo's own -30 degrees, one after
    another, and a bloom opens behind it. --glow runs 0 to 1 as the end card scrolls in. */
-.finale { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; --cx: 50%; --cy: 30%; }
+.finale {
+  position: absolute;
+  inset: -30svh 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  --cx: 50%;
+  --cy: 50%;
+  /* The light runs past the card above and below and fades out there, rather than stopping at its edge */
+  -webkit-mask-image: linear-gradient(transparent 12%, #000 42%, #000 72%, transparent);
+  mask-image: linear-gradient(transparent 12%, #000 42%, #000 72%, transparent);
+}
 .finale .bloom {
   position: absolute;
   left: var(--cx);
@@ -362,10 +373,10 @@ main { position: relative; isolation: isolate; }
 .spine { display: none; position: fixed; inset: 0; z-index: -1; width: 100%; height: 100%; pointer-events: none; }
 @media (min-width: 761px) { .spine { display: block; } }
 .spine path { fill: none; stroke-linecap: round; }
-.sp-track { stroke: rgba(253, 201, 1, 0.1); stroke-width: 2; }
-.sp-glow { stroke: rgba(253, 201, 1, 0.14); stroke-width: 12; }
-.sp-lit { stroke: #fdc901; stroke-width: 2.5; }
-.sp-head { transition: opacity 0.3s ease; }
+.sp-track { stroke: rgba(253, 201, 1, 0.04); stroke-width: 1.5; }
+.sp-glow { stroke: rgba(253, 201, 1, 0.05); stroke-width: 10; }
+.sp-lit { stroke: rgba(253, 201, 1, 0.32); stroke-width: 1.5; }
+.sp-head { transition: opacity 0.3s ease; opacity: 0.45; }
 
 /* A scene that has played and been scrolled past lets go of the page (scenes.js): it is as tall as
    its content, holds nothing, and no longer overlaps its neighbours. scenes.js keeps the page still
@@ -378,3 +389,16 @@ main { position: relative; isolation: isolate; }
 .scenes .scroll-scene.played + .scroll-scene, .scenes .scroll-scene + .scroll-scene.played,
 .scenes .rows-lead:has(.played) + .tour, .scenes .rows-lead + .tour.played,
 .scenes .tour.played + .rows, .scenes .tour + .rows:has(> .scroll-scene:first-child.played) { margin-top: 0; }
+
+/* The hero fades into the page at its foot instead of stopping on a line */
+.bhero::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  height: 26%;
+  background: linear-gradient(transparent, var(--bg));
+  pointer-events: none;
+}

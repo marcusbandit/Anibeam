@@ -372,7 +372,7 @@ const SPINE_AT = 0.75;
 
   // ---- The end card: the beams burst from the logo as it comes up to just under the middle ----
   scene("end", (el) => {
-    const pin = el.querySelector(".end-pin"), fin = el.querySelector(".finale"), mark = el.querySelector(".end-mark");
+    const fin = el.querySelector(".finale"), mark = el.querySelector(".end-mark");
     // The burst starts as the logo reaches the spine's lit end (SPINE_AT) and builds over a stretch of
     // scroll (about six wheel notches in a 1400 px window), not over how far the logo moves, since
     // the logo slows down once the card holds the screen. Before the hold the logo moves with the
@@ -385,7 +385,7 @@ const SPINE_AT = 0.75;
       shown = Math.max(shown, seg(scrollY - start, 0, 0.45 * innerHeight));
       el.style.setProperty("--glow", shown.toFixed(3));
       // The beams burst from the logo, wherever the drift has put it.
-      const [x, y] = at(pin, mark);
+      const [x, y] = at(fin, mark);
       fin.style.setProperty("--cx", `${x.toFixed(1)}px`);
       fin.style.setProperty("--cy", `${y.toFixed(1)}px`);
     };
@@ -480,7 +480,7 @@ const SPINE_AT = 0.75;
   svg.classList.add("spine");
   svg.setAttribute("aria-hidden", "true");
   svg.innerHTML = '<defs><radialGradient id="spine-head"><stop offset="0" stop-color="#fff6d0"/><stop offset="0.35" stop-color="#fdc901" stop-opacity="0.75"/><stop offset="1" stop-color="#fdc901" stop-opacity="0"/></radialGradient></defs>'
-    + '<path class="sp-track"/><path class="sp-glow"/><path class="sp-lit"/><circle class="sp-head" r="24" fill="url(#spine-head)"/>';
+    + '<path class="sp-track"/><path class="sp-glow"/><path class="sp-lit"/><circle class="sp-head" r="16" fill="url(#spine-head)"/>';
   main.prepend(svg);
   const [track, glow, lit] = svg.querySelectorAll("path");
   const head = svg.querySelector("circle");
@@ -532,7 +532,7 @@ const SPINE_AT = 0.75;
     const tip = whole < curves.length ? at(curves[whole], part) : pts[pts.length - 1];
     head.setAttribute("cx", f(tip[0]));
     head.setAttribute("cy", f(tip[1]));
-    head.style.opacity = reach > 0 && reach < curves.length && tip[1] > 0 && tip[1] < H ? 1 : 0;
+    head.style.visibility = reach > 0 && reach < curves.length && tip[1] > 0 && tip[1] < H ? "visible" : "hidden";
   }
   const ask = () => { if (!frame) frame = requestAnimationFrame(draw); };
   addEventListener("scroll", ask, { passive: true });
