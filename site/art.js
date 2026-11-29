@@ -5,7 +5,12 @@
     fetch(AB.ROOT + grid.dataset.src)
       .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
       .then(({ artists = {} }) => {
-        const items = Object.entries(artists).sort(([, a], [, b]) => (a.by || "").localeCompare(b.by || "") || (a.work || "").localeCompare(b.work || ""));
+        // The community grid takes the posters artists sent in, newest first; the poster grid the rest.
+        const sent = grid.dataset.submitted !== undefined;
+        const items = Object.entries(artists)
+          .filter(([, a]) => (grid.dataset.src.includes("posters") ? !!a.submitted === sent : true))
+          .sort(([, a], [, b]) => (sent ? (b.submitted || "").localeCompare(a.submitted || "") : 0) || (a.by || "").localeCompare(b.by || "") || (a.work || "").localeCompare(b.work || ""));
+        if (sent) grid.closest(".art-sec").hidden = !items.length;
         for (const [slug, a] of items) {
           const card = document.createElement("figure");
           card.className = "art-card";

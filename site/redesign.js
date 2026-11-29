@@ -108,7 +108,26 @@
     m.replaceWith(l);
   };
   const artists = (dir) => fetch(AB.ROOT + `img/${dir}/credits.json`).then((r) => (r.ok ? r.json() : null)).then((c) => (c && c.artists) || {});
-  artists("posters").then((by) => { for (const [s, m] of marks) credit(m, by[s]); }).catch(() => {});
+  // Posters artists sent in themselves (credits.json "submitted") come first: they take the hero's
+  // most visible places, the nearest lane first, newest first, and the found art fills the rest.
+  // Every copy of a poster in its lane's loop changes with it, so the lanes stay seamless.
+  const promote = (by) => {
+    const sent = Object.keys(by).filter((k) => by[k].submitted).sort((a, b) => by[b].submitted.localeCompare(by[a].submitted));
+    if (!sent.length) return;
+    const lanes = [...document.querySelectorAll(".lanes .lane:not(.ghost)")]
+      .filter((l) => getComputedStyle(l).display !== "none")
+      .sort((a, b) => parseFloat(b.style.getPropertyValue("--depth")) - parseFloat(a.style.getPropertyValue("--depth")));
+    const slots = [];
+    for (const lane of lanes) for (const img of lane.querySelectorAll(".poster img")) { const k = slug(img); if (k && !slots.includes(k) && !by[k]?.submitted) slots.push(k); }
+    const swap = new Map(sent.slice(0, slots.length).map((k, i) => [slots[i], k]));
+    for (const entry of marks) {
+      const [k, m] = entry, img = m.parentElement.querySelector("img");
+      if (!swap.has(k) || !img.closest(".lanes")) continue;
+      img.src = img.getAttribute("src").replace(`posters/${k}.webp`, `posters/${swap.get(k)}.webp`);
+      entry[0] = swap.get(k);
+    }
+  };
+  artists("posters").then((by) => { promote(by); for (const [s, m] of marks) credit(m, by[s]); }).catch(() => {});
   // The player and TV demos and the pickup banner take their stills from open films (img/art/credits.json).
   const scenes = [[".player", "player"], [".tv-screen", "tv"], [".pickup", "pickup"]].map(([sel, stem]) => {
     const box = document.querySelector(sel);
