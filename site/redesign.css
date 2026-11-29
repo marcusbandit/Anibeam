@@ -235,7 +235,7 @@ body.rd {
 }
 .tour-tabs button svg { flex: none; width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .tour-tabs button:hover { color: var(--fg-2); }
-.tour-tabs button[aria-selected="true"] { color: var(--fg); background: rgba(255, 255, 255, 0.1); }
+.tour-tabs button[aria-current] { color: var(--fg); background: rgba(255, 255, 255, 0.1); }
 .cone-wrap { display: none; position: absolute; inset: -40px; z-index: 0; pointer-events: none; filter: blur(14px); }
 .cone {
   position: absolute;
@@ -395,14 +395,6 @@ html[data-os="windows"] .endcard .get-term { display: none; }
 .sp { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .sp img { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 8px; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1); }
 .sp b { overflow: hidden; color: var(--fg); font-size: 12px; font-weight: 600; line-height: 1.25; white-space: nowrap; text-overflow: ellipsis; }
-@media (prefers-reduced-motion: no-preference) {
-  .js .feat-scan .sp { transition: opacity 0.45s var(--ease) calc(0.3s + var(--n) * 0.28s), transform 0.45s var(--ease) calc(0.3s + var(--n) * 0.28s); }
-  .js .feat-scan:not(.in) .sp { opacity: 0; transform: translateX(-16px) scale(0.94); }
-  .js .feat-scan .sf { transition: background-color 0.3s ease calc(0.2s + var(--n) * 0.28s), color 0.3s ease calc(0.2s + var(--n) * 0.28s); }
-  .js .feat-scan:not(.in) .sf { background: rgba(253, 201, 1, 0.08); color: var(--fg); }
-  .js .feat-scan .sf-ok { transition: opacity 0.3s ease calc(0.45s + var(--n) * 0.28s); }
-  .js .feat-scan:not(.in) .sf-ok { opacity: 0; }
-}
 
 /* An episode played to its end, and both lists moving up one. */
 .mark { display: grid; gap: 18px; padding: 26px; }
@@ -421,13 +413,6 @@ html[data-os="windows"] .endcard .get-term { display: none; }
 .mk-al { width: 22px; height: 22px; fill: var(--anilist); }
 .mark .al-num .n { font-size: 26px; }
 .mark .al-num { font-size: 14px; }
-@media (prefers-reduced-motion: no-preference) {
-  .js .feat-sync .mk-seek i { transition: width 1s linear 0.2s; }
-  .js .feat-sync:not(.in) .mk-seek i { width: 93%; }
-  .js .feat-sync .mk-watched { transition: opacity 0.35s ease 1.1s, transform 0.35s var(--ease) 1.1s; }
-  .js .feat-sync:not(.in) .mk-watched { opacity: 0; transform: scale(0.9); }
-  .js .feat-sync .al-num .old, .js .feat-sync .al-num .new { transition-delay: 1.5s; }
-}
 
 /* The Home card says what the app's own does. */
 .pickup-kicker { color: var(--brand); font-size: 13px; font-weight: 640; }
@@ -565,7 +550,7 @@ html[data-os="windows"] .endcard .get-term { display: none; }
   .tour-tabs { display: flex; flex-direction: row; flex-wrap: wrap; gap: 4px 20px; padding: 0; border-radius: 0; background: none; box-shadow: none; }
   .tour-tabs button { justify-content: flex-start; gap: 16px; padding: 8px 0; border-radius: 0; font-size: 24px; letter-spacing: -0.035em; font-variation-settings: "wdth" 112; }
   .tour-tabs button svg { width: 0.8em; height: 0.8em; }
-  .tour-tabs button[aria-selected="true"] { background: none; }
+  .tour-tabs button[aria-current] { background: none; }
   .tour-tabs button::after {
     content: "";
     position: absolute;
@@ -580,7 +565,7 @@ html[data-os="windows"] .endcard .get-term { display: none; }
     opacity: 0;
     transition: opacity 0.3s ease;
   }
-  .tour-tabs button[aria-selected="true"]::after { opacity: 1; }
+  .tour-tabs button[aria-current]::after { opacity: 1; }
   .tour-window { grid-template-columns: 7% 1fr; }
   .tw-rail { display: flex; }
   .tw-screen { aspect-ratio: 1512 / 1000; }
