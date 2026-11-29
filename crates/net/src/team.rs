@@ -8,6 +8,7 @@ use crate::Upstream;
 use crate::anilist::AnilistClient;
 use crate::aniskip::AniSkipClient;
 use crate::anizip::AniZipClient;
+use crate::fanart::FanartClient;
 use crate::images::{CardsFor, ImageCache};
 use crate::jikan::JikanClient;
 use crate::limiter::ProviderClient;
@@ -32,6 +33,8 @@ const ANIZIP_GAP: Duration = Duration::from_millis(1000);
 /// TheTVDB's site publishes no limit for its pages. A series costs its page
 /// and one per logo, so these are spaced wider than any API's.
 const TVDB_SITE_GAP: Duration = Duration::from_millis(1500);
+/// fanart.tv publishes no limit. One request a series, spaced like ani.zip's.
+const FANART_GAP: Duration = Duration::from_millis(1000);
 
 pub struct Net {
     pub(crate) services: Arc<Services>,
@@ -44,6 +47,7 @@ pub struct Net {
     pub tvmaze: Arc<TvmazeClient>,
     pub anizip: Arc<AniZipClient>,
     pub tvdb: Arc<TvdbSiteClient>,
+    pub fanart: Arc<FanartClient>,
     /// The poster, banner and portrait files under `<cache_dir>/images`,
     /// and the row per file that says what is there. Reads consult it,
     /// jobs fill it, and the sweep keeps it from growing without end.
@@ -110,6 +114,12 @@ impl Net {
                 .with_attempt_timeout(crate::tvdb::TVDB_TIMEOUT)
                 .with_max_attempts(0),
         ));
+        // The same for fanart.tv.
+        let fanart = Arc::new(FanartClient::new(
+            ProviderClient::new(Upstream::Fanart, http.clone(), FANART_GAP)
+                .with_attempt_timeout(crate::fanart::FANART_TIMEOUT)
+                .with_max_attempts(0),
+        ));
         Net {
             services,
             anilist,
@@ -119,6 +129,7 @@ impl Net {
             tvmaze,
             anizip,
             tvdb,
+            fanart,
             images,
             cards_for,
         }

@@ -2725,6 +2725,7 @@ settings-about-ratings = Beoordelingen
 settings-about-ratings-helper = Information courtesy of IMDb (https://www.imdb.com). Used with permission.
 settings-about-series = Series en afleveringen
 settings-about-series-helper = AniList en TVmaze. Afleveringsdetails en afbeeldingen van ani.zip, met gegevens van AniDB en TheTVDB. Overslaantijden van AniSkip.
+settings-about-logos-credit = Transparante logo's met dank aan fanart.tv
 
 ## SettingsPlaybackTab
 
@@ -3005,6 +3006,10 @@ settings-appearance-logo-language = Logotaal
 settings-appearance-logo-language-titles = Zoals titels
 settings-appearance-logo-language-english = Engels
 settings-appearance-logo-language-japanese = Japans
+settings-appearance-fanart-key = fanart.tv-sleutel
+settings-appearance-fanart-key-placeholder = Persoonlijke sleutel
+settings-appearance-fanart-key-saved = Sleutel opgeslagen
+settings-appearance-fanart-key-removed = Sleutel weggehaald
 settings-appearance-title-language-english = Engels
 settings-appearance-language-system = Zoals het systeem ({ $language })
 settings-appearance-text-smaller = Kleiner

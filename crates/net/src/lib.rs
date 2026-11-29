@@ -16,6 +16,7 @@ pub mod aniskip;
 pub mod anizip;
 pub mod dimensions;
 pub mod doh;
+pub mod fanart;
 pub mod front;
 pub mod gzip;
 pub mod images;
@@ -173,6 +174,8 @@ pub enum Upstream {
     AniZip,
     /// TheTVDB's own site, for its clear logos' languages (#1470).
     TvdbSite,
+    /// fanart.tv, for a show's clear logos (#1576).
+    Fanart,
 }
 
 impl Upstream {
@@ -187,7 +190,7 @@ impl Upstream {
             Upstream::AniZip => Provider::Anilist,
             // TheTVDB's site answers for ani.zip's artwork of an AniList
             // entry, and is no match provider of its own.
-            Upstream::TvdbSite => Provider::Anilist,
+            Upstream::TvdbSite | Upstream::Fanart => Provider::Anilist,
         }
     }
 
@@ -200,6 +203,7 @@ impl Upstream {
             Upstream::Tvmaze => "TVmaze",
             Upstream::AniZip => "ani.zip",
             Upstream::TvdbSite => "TheTVDB",
+            Upstream::Fanart => "fanart.tv",
         }
     }
 }

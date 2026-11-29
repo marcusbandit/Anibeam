@@ -359,7 +359,8 @@ async fn refresh_anilist(
             .await
             .unwrap_or(false);
     let changed = changed || fell_back;
-    // A fresh ani.zip answer may carry a logo TheTVDB has not named yet (#1470).
+    // A fresh ani.zip answer may map the show to a TheTVDB series whose logos
+    // fanart.tv or TheTVDB have not been asked about (#1470, #1576).
     if anizip_due {
         crate::logos::follow_up(metadata, anilist_id);
     }

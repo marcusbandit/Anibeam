@@ -2525,6 +2525,7 @@ settings-about-ratings = 평점
 settings-about-ratings-helper = 정보 제공: IMDb (https://www.imdb.com). 허가를 받아 사용해요.
 settings-about-series = 작품과 에피소드
 settings-about-series-helper = AniList와 TVmaze. 에피소드 정보와 이미지는 AniDB와 TheTVDB 데이터를 사용하는 ani.zip 제공. 스킵 구간은 AniSkip 제공.
+settings-about-logos-credit = 투명 로고 제공: fanart.tv
 
 ## SettingsPlaybackTab
 
@@ -2779,6 +2780,10 @@ settings-appearance-logo-language = 로고 언어
 settings-appearance-logo-language-titles = 제목과 동일
 settings-appearance-logo-language-english = 영어
 settings-appearance-logo-language-japanese = 일본어
+settings-appearance-fanart-key = fanart.tv 키
+settings-appearance-fanart-key-placeholder = 개인 키
+settings-appearance-fanart-key-saved = 키 저장됨
+settings-appearance-fanart-key-removed = 키 삭제됨
 settings-appearance-title-language-english = 영어
 settings-appearance-language-system = 시스템과 동일({ $language })
 settings-appearance-text-smaller = 작게

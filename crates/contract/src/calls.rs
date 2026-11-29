@@ -167,6 +167,14 @@ pub enum Call {
     },
     GetStorage,
     ClearImages,
+    /// Whether the person gave their own fanart.tv key, and whether this
+    /// build asks fanart.tv at all. Replies `FanartKey`.
+    GetFanartKey,
+    /// Saves the person's own fanart.tv key, sent beside the project's with
+    /// every logo ask (#1576); an empty one removes it. Replies `FanartKey`.
+    SetFanartKey {
+        key: String,
+    },
     // Trackers
     GetTrackers,
     /// `client_secret`: absent keeps the stored secret, empty removes it,
@@ -984,6 +992,8 @@ impl Call {
             Call::RefreshAiring { .. } => "RefreshAiring",
             Call::GetStorage => "GetStorage",
             Call::ClearImages => "ClearImages",
+            Call::GetFanartKey => "GetFanartKey",
+            Call::SetFanartKey { .. } => "SetFanartKey",
             Call::GetTrackers => "GetTrackers",
             Call::SetTrackerCredentials { .. } => "SetTrackerCredentials",
             Call::ConnectTracker { .. } => "ConnectTracker",
@@ -1266,6 +1276,12 @@ pub enum Reply {
     },
     DiscordBlocked {
         people: Vec<DiscordPerson>,
+    },
+    FanartKey {
+        saved: bool,
+        /// Whether this build asks fanart.tv at all: one without the
+        /// project's key never does, so a key of the person's does nothing.
+        enabled: bool,
     },
     DiscordJoin {
         code: Option<String>,

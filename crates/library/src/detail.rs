@@ -90,44 +90,26 @@ fn day_start(day: &str) -> Option<i64> {
     Some(date.midnight().assume_utc().unix_timestamp())
 }
 
-/// The file of the TheTVDB logo `anilist_id` draws, by the logo language
-/// setting, among those the image cache holds and did not turn away. A logo
-/// TheTVDB's page names no language for takes the one ani.zip gives the
-/// same file. `None` when neither names the language of any of them and
-/// ani.zip has logos of its own, so ani.zip's own order decides, or when
-/// none is on disk yet. Without any of ani.zip's (#1571), TheTVDB's page
-/// order decides among those named in no language.
-fn tvdb_logo(
+/// `anilist_id`'s logos from `source` (#1470, #1576), fanart.tv's or
+/// TheTVDB's, kept per TheTVDB series: (language, file) of those the image
+/// cache holds and did not turn away, in the source's order.
+fn show_logos(
     conn: &Connection,
     anilist_id: u64,
-    own_logo: bool,
-) -> Result<Option<String>, CoreError> {
+    source: &str,
+) -> Result<Vec<(Option<String>, String)>, CoreError> {
     let mut stmt = conn.prepare(
-        "SELECT coalesce(l.lang, (SELECT lower(a.lang) FROM anizip_images a
-                                  WHERE a.anilist_id = k.anilist_id AND a.kind = 'Clearlogo' AND a.url = l.url)),
-                i.path
-         FROM tvdb_logo_asks k
-         JOIN anizip_shows z ON z.anilist_id = k.anilist_id AND z.tvdb_id = k.tvdb_id
-         JOIN tvdb_logos l ON l.tvdb_id = k.tvdb_id
+        "SELECT l.lang, i.path FROM anizip_shows z
+         JOIN show_logos l ON l.tvdb_id = z.tvdb_id AND l.source = ?2
          JOIN images i ON i.url = l.url
-         WHERE NOT EXISTS (SELECT 1 FROM logo_checks v WHERE v.url = l.url AND v.verdict = 0)
-           AND k.anilist_id = ?1 ORDER BY l.rank",
+         WHERE z.anilist_id = ?1 AND z.found = 1
+           AND NOT EXISTS (SELECT 1 FROM logo_checks v WHERE v.url = l.url AND v.verdict = 0)
+         ORDER BY l.rank",
     )?;
-    let rows = stmt.query_map([anilist_id as i64], |r| {
+    let rows = stmt.query_map(rusqlite::params![anilist_id as i64, source], |r| {
         Ok((r.get::<_, Option<String>>(0)?, r.get::<_, String>(1)?))
     })?;
-    let logos = rows.collect::<Result<Vec<_>, _>>()?;
-    if own_logo && logos.iter().all(|(lang, _)| lang.is_none()) {
-        return Ok(None);
-    }
-    let prefs = anibeam_foundation::prefs::load_preferences(conn).unwrap_or_default();
-    let want = crate::logo::wanted(prefs.logo_language, prefs.title_language);
-    // ani.zip's `en-US` and TheTVDB's `en` are one language here.
-    let langs: Vec<Option<&str>> = logos
-        .iter()
-        .map(|(l, _)| l.as_deref().and_then(|l| l.split(['-', '_']).next()))
-        .collect();
-    Ok(crate::logo::pick(&langs, want).map(|at| logos[at].1.clone()))
+    Ok(rows.collect::<Result<Vec<_>, _>>()?)
 }
 
 /// The torrent each of these files came from, by name, keyed by path: the
@@ -573,33 +555,30 @@ impl Snapshot {
             }
             view.artwork.push(Artwork { kind, url, path });
         }
-        // A logo on disk wins over a better one that is not, so a page
-        // never goes without while a usable file is there.
-        // No logo of its own at all: the nearest franchise season's
-        // (#1461). One of its own that is not on disk yet is waited for,
-        // the same rule the image cache fetches and pins by.
-        // Among those on disk, the logo language setting picks by ani.zip's
-        // own languages (#1475 review), the way it picks TheTVDB's below:
-        // the wanted one, then the other of English and Japanese, then any.
-        // The image cache fetches the first of each of those three.
-        let own_logo = !logos.is_empty();
-        let on_disk: Vec<&(Option<String>, Option<String>)> =
-            logos.iter().filter(|(_, path)| path.is_some()).collect();
-        let langs: Vec<Option<&str>> = on_disk
-            .iter()
-            .map(|(l, _)| l.as_deref().and_then(|l| l.split(['-', '_']).next()))
-            .collect();
+        // The logo language setting picks across every source (#1576): the
+        // wanted language, then the other of English and Japanese, then any.
+        // Between two that fit as well, fanart.tv's come first, then
+        // TheTVDB's, whose pages name their languages (#1470), then
+        // ani.zip's, whose tags are its own, cut to their base (`en-US` is
+        // `en`). A logo on disk wins over a better one that is not, so a
+        // page never goes without while a usable file is there. No logo of
+        // its own at all: the nearest franchise season's (#1461). One of its
+        // own that is not on disk yet is waited for, the same rule the image
+        // cache fetches and pins by.
         let prefs = anibeam_foundation::prefs::load_preferences(conn).unwrap_or_default();
         let want = crate::logo::wanted(prefs.logo_language, prefs.title_language);
-        view.logo = crate::logo::pick(&langs, want).and_then(|at| on_disk[at].1.clone());
-        // TheTVDB's logos, where it named their languages (#1470), win over
-        // ani.zip's order: the one in the language wanted, then the other of
-        // English and Japanese, then any, of those on disk.
-        if let Some(path) = tvdb_logo(conn, anilist_id, own_logo)? {
-            view.logo = local(Some(path));
-            return Ok(view);
+        let mut every: Vec<(Option<String>, String)> = Vec::new();
+        for source in ["fanart", "tvdb"] {
+            let found = show_logos(conn, anilist_id, source)?.into_iter();
+            every.extend(found.filter_map(|(lang, path)| Some((lang, local(Some(path))?))));
         }
-        if !own_logo {
+        every.extend(logos.iter().filter_map(|(lang, path)| {
+            let lang = lang.as_deref().and_then(|l| l.split(['-', '_']).next());
+            Some((lang.map(str::to_string), path.clone()?))
+        }));
+        let langs: Vec<Option<&str>> = every.iter().map(|(l, _)| l.as_deref()).collect();
+        view.logo = crate::logo::pick(&langs, want).map(|at| every[at].1.clone());
+        if view.logo.is_none() && logos.is_empty() {
             let borrowed: Option<String> = conn
                 .query_row(
                     "SELECT i.path FROM fallback_shows b JOIN images i ON i.url = b.logo_url

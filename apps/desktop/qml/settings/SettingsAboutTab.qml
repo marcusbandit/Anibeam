@@ -86,6 +86,9 @@ SettingsTab {
         title: words.t("settings-about-credits")
         SettingRow { label: words.t("settings-about-ratings"); line: words.t("settings-about-ratings-helper") }
         SettingRow { label: words.t("settings-about-series"); line: words.t("settings-about-series-helper") }
+        // fanart.tv's terms ask for this credit (#1576): the row opens its site
+        SettingRow { objectName: "about-fanart"; label: words.t("settings-about-logos-credit"); clickable: true; trailingIcon: "external-link"
+                     onClicked: frame.openLink("https://fanart.tv") } // i18n: none
     }
     Panel {
         bare: true

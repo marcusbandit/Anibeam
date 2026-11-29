@@ -1,6 +1,6 @@
 //! Which of a show's logos the series page draws, by language (#1470).
-//! TheTVDB names each logo's language (`anibeam_metadata::logos`), and the
-//! person picks one in Appearance, or lets it follow the title language.
+//! fanart.tv and TheTVDB name each logo's language (`anibeam_metadata::logos`),
+//! and the person picks one in Appearance, or lets it follow the title language.
 
 use anibeam_contract::{LogoLanguage, TitleLanguage};
 
