@@ -336,11 +336,22 @@ body.rd {
 }
 a.pr-pill { text-decoration: underline; text-decoration-color: rgba(255, 255, 255, 0.2); text-underline-offset: 0.25em; }
 .pr-pill svg { display: block; width: 15px; height: 15px; margin: 0; fill: currentColor; }
-.pr-pill .ts-logo { width: 18px; height: 18px; }
-.pr-pill .ts-logo path { fill: #fff; }
-.pr-pill .ts-logo g { fill: #000; }
-.pr-pill:has(svg path[d^="M24 17.53"]) svg { fill: var(--anilist); }
-.pr-pill:has(svg path[d^="M4 3h16"]) svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+/* Tailscale's mark: a faint tile so its dots carry it */
+.pr-pill .ts-logo { width: 22px; height: 22px; }
+.pr-pill .ts-logo path { fill: rgba(255, 255, 255, 0.12); }
+.pr-pill .ts-logo g { fill: #fff; }
+.pr-pill svg.pr-stroke { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* A note's tooltip opens above it on hover or focus */
+.has-tip { position: relative; }
+.pr-tip {
+  position: absolute; left: 50%; bottom: calc(100% + 10px); z-index: 2;
+  width: max-content; max-width: 240px; padding: 8px 12px; border-radius: 10px;
+  background: #1a1c21; box-shadow: inset 0 0 0 1px var(--hair-2), 0 12px 30px -10px #000;
+  color: var(--fg); font-size: 13px; font-weight: 500; line-height: 1.4; text-align: center; white-space: normal; text-wrap: balance;
+  opacity: 0; translate: -50% 4px; pointer-events: none; transition: opacity 0.15s ease, translate 0.15s ease;
+}
+@media (hover: none) { .pr-tip { display: none; } }
+.has-tip:hover .pr-tip, .has-tip:focus-visible .pr-tip { opacity: 1; translate: -50% 0; transition-delay: 0.15s; }
 
 /* The end card: the logo lit from behind by the beams, and the way to get it. */
 .endcard { position: relative; isolation: isolate; display: flex; flex-direction: column; align-items: center; margin-top: var(--space); padding: 88px var(--gutter) 88px; text-align: center; overflow: hidden; }
@@ -635,7 +646,7 @@ html[data-os="windows"] .endcard .get-term { display: none; }
   .pr-word { font-size: 26px; letter-spacing: -0.03em; }
   .pr-pill { display: block; max-width: 220px; color: var(--fg-2); font-size: 14px; line-height: 1.4; white-space: normal; text-wrap: balance; }
   .pr-pill svg { display: inline; width: 14px; height: 14px; margin-right: 7px; vertical-align: -2px; }
-  .pr-pill .ts-logo { width: 16px; height: 16px; vertical-align: -3px; }
+  .pr-pill .ts-logo { width: 20px; height: 20px; margin-right: 6px; vertical-align: -5px; }
   a.pr-pill { text-decoration: none; }
   a.pr-pill:hover, a.pr-pill:focus-visible { color: var(--fg); }
 
