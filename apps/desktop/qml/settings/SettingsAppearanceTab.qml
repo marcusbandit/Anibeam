@@ -53,9 +53,14 @@ SettingsTab {
     }
 
     // A personal fanart.tv key (#1576), sent beside the project's with every logo ask. The
-    // key itself never comes back from the core, only whether one is saved
+    // key itself never comes back from the core, only whether one is saved. A build without
+    // the project's key never asks fanart.tv, so the row is not shown there
     property bool fanartKeySaved: false
-    function readFanartKey() { var r = Door.call("GetFanartKey", {}); if (!r.error) fanartKeySaved = r.reply.saved }
+    property bool fanartEnabled: false
+    function readFanartKey() {
+        var r = Door.call("GetFanartKey", {})
+        if (!r.error) { fanartKeySaved = r.reply.saved; fanartEnabled = r.reply.enabled }
+    }
     function setFanartKey(key) {
         var r = Door.call("SetFanartKey", { key: key })
         if (r.error) { frame.fail(r.error, function() { tab.setFanartKey(key) }); return }
@@ -87,8 +92,7 @@ SettingsTab {
         SettingRow { label: words.t("settings-appearance-logo-language")
             Seg { objectName: "logo-language"; options: tab.logoLanguageNames; index: Math.max(0, tab.logoLanguages.indexOf(Door.preferences.logo_language))
                   onPicked: function(i) { tab.setLogoLanguage(tab.logoLanguages[i]) } } }
-        SettingRow { label: words.t("settings-appearance-fanart-key")
-            status: tab.fanartKeySaved ? words.t("settings-appearance-fanart-key-saved") : ""
+        SettingRow { label: words.t("settings-appearance-fanart-key"); visible: tab.fanartEnabled
             Row { spacing: theme.space(2)
                 Field { id: fanartKey; objectName: "fanart-key"; visible: !tab.fanartKeySaved; width: theme.space(40)
                         placeholder: words.t("settings-appearance-fanart-key-placeholder"); mono: true; secret: true }

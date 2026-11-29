@@ -73,6 +73,19 @@ pub fn parse(body: &[u8]) -> Result<Vec<FanartLogo>, CoreError> {
     Ok(out)
 }
 
+/// `key` safe in a query string: a pasted key with a stray `&`, `#` or
+/// space must not break the address or add a parameter.
+fn encode(key: &str) -> String {
+    key.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
 pub struct FanartClient {
     client: ProviderClient,
     /// The project key, the one compiled in unless a test set another.
@@ -113,9 +126,9 @@ impl FanartClient {
         let Some(key) = recover(&self.key).clone() else {
             return Ok(Vec::new());
         };
-        let mut url = format!("{FANART_API}/tv/{tvdb_id}?api_key={key}");
+        let mut url = format!("{FANART_API}/tv/{tvdb_id}?api_key={}", encode(&key));
         if let Some(client) = client_key {
-            url += &format!("&client_key={client}");
+            url += &format!("&client_key={}", encode(client));
         }
         let response = self
             .client
@@ -188,13 +201,13 @@ mod tests {
         http.push(503, "down");
         let c = client(http.clone());
         assert_eq!(c.logos(9_000_001, None).await.unwrap().len(), 4);
-        c.logos(9_000_001, Some("mine")).await.unwrap();
+        c.logos(9_000_001, Some("mi ne&x")).await.unwrap();
         let urls: Vec<String> = http.requests().iter().map(|r| r.url.clone()).collect();
         assert_eq!(
             urls,
             [
                 "https://webservice.fanart.tv/v3/tv/9000001?api_key=project",
-                "https://webservice.fanart.tv/v3/tv/9000001?api_key=project&client_key=mine",
+                "https://webservice.fanart.tv/v3/tv/9000001?api_key=project&client_key=mi%20ne%26x",
             ]
         );
         assert!(c.logos(1, None).await.unwrap().is_empty());

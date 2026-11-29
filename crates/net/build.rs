@@ -1,5 +1,6 @@
-use std::path::Path;
 use std::process::Command;
+
+include!("../trackers/env_local.rs");
 
 /// `phone_os`, as in library/build.rs, and the build's version for `VERSION` in
 /// `lib.rs`. The version is worked out here, the lowest crate that names it, because every
@@ -14,6 +15,8 @@ fn main() {
     if phone {
         println!("cargo::rustc-cfg=phone_os");
     }
+    // fanart.tv's project key (fanart.rs), read the way trackers/build.rs reads the tracker apps.
+    bundle(&["ANIBEAM_FANART_KEY"]);
     watch_git();
     rerun_when_head_moves();
     let fallback = std::env::var("CARGO_PKG_VERSION").unwrap_or_default();

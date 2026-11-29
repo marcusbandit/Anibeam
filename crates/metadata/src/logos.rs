@@ -1,9 +1,10 @@
 //! A show's clear logos (#1470, #1576), from the sources that say which
 //! language each one is in, kept per TheTVDB series in `show_logos`, so two
 //! seasons of one series share them. fanart.tv is asked first, when this
-//! build has its key; TheTVDB's own pages (`anibeam_net::tvdb`) only for a
-//! show neither fanart.tv nor ani.zip has a logo for (#1571). The series
-//! page draws fanart.tv's, then ani.zip's, then TheTVDB's.
+//! build has its key and fanart.tv is not down; TheTVDB's own pages
+//! (`anibeam_net::tvdb`) for a show fanart.tv has no logo for (#1571). The
+//! series page picks among all of them and ani.zip's by language first,
+//! then fanart.tv's, TheTVDB's and ani.zip's in that order.
 //!
 //! `logo_asks` says when each source was last asked about a series. An
 //! answer with a logo is trusted for `KEEP`; one without for `BARE_KEEP`,
@@ -96,9 +97,9 @@ fn stale(conn: &Connection, ask: Ask, now: i64) -> Result<bool, CoreError> {
 }
 
 /// The ask `anilist_id` is owed, if any: ani.zip mapped it to a TheTVDB
-/// series, and fanart.tv, when `fanart` says this build can ask it, has a
-/// stale answer for it; else, for a show with no logo from fanart.tv or
-/// ani.zip, TheTVDB has. TheTVDB waits for fanart.tv's answer.
+/// series, and fanart.tv, when `fanart` says it can be asked, has a stale
+/// answer for it; else, for a show with no logo from fanart.tv, TheTVDB
+/// has. TheTVDB waits for fanart.tv's answer while fanart.tv can be asked.
 pub fn owed(
     conn: &Connection,
     anilist_id: u64,
@@ -120,13 +121,7 @@ pub fn owed(
     if fanart && stale(conn, ask(Source::Fanart), now)? {
         return Ok(Some(ask(Source::Fanart)));
     }
-    let anizip_logo: bool = conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM anizip_images a WHERE a.anilist_id = ?1 AND a.kind = 'Clearlogo'
-            AND NOT EXISTS (SELECT 1 FROM logo_checks v WHERE v.url = a.url AND v.verdict = 0))",
-        params![as_i64(anilist_id)],
-        |r| r.get(0),
-    )?;
-    let bare = !anizip_logo && !has_logo(conn, ask(Source::Fanart))?;
+    let bare = !has_logo(conn, ask(Source::Fanart))?;
     Ok((bare && stale(conn, ask(Source::Tvdb), now)?).then_some(ask(Source::Tvdb)))
 }
 
@@ -174,6 +169,12 @@ impl Metadata {
     fn down(&self, source: Source) -> bool {
         recover(self.outage(source)).is_some_and(|at| at.elapsed() < crate::OUTAGE_WINDOW)
     }
+
+    /// Whether fanart.tv may be asked now: this build has its key and it is
+    /// not down. While it may not, TheTVDB is asked in its place.
+    fn fanart_on(&self) -> bool {
+        self.net.fanart.enabled() && !self.down(Source::Fanart)
+    }
 }
 
 /// The person's own fanart.tv key, off the runtime: the keyring may block.
@@ -206,14 +207,14 @@ async fn fetch(metadata: &Metadata, ask: Ask) -> Result<Vec<(String, Option<Stri
 }
 
 /// Asks about `anilist_id`'s logos while it is owed an ask: fanart.tv,
-/// then TheTVDB when fanart.tv had none for it. True when it wrote logos
-/// the page may draw.
+/// then TheTVDB when fanart.tv had none for it or turned this client away.
+/// True when it wrote logos the page may draw.
 pub async fn run(metadata: &Metadata, anilist_id: u64) -> Result<bool, CoreError> {
     let store = &metadata.services.store;
-    let fanart = metadata.net.fanart.enabled();
     let mut wrote = false;
     for _ in 0..2 {
         let now = anibeam_foundation::time::now_secs();
+        let fanart = metadata.fanart_on();
         let Some(ask) = store.read(move |c| owed(c, anilist_id, now, fanart))? else {
             break;
         };
@@ -239,8 +240,12 @@ pub async fn run(metadata: &Metadata, anilist_id: u64) -> Result<bool, CoreError
                 );
                 if turned_away(&e) {
                     // Down, or turning this client away (a bot check, a bad
-                    // key): nothing is asked of it for a while.
+                    // key): nothing is asked of it for a while, and a
+                    // fanart.tv that is hands the show to TheTVDB.
                     *recover(metadata.outage(ask.source)) = Some(Instant::now());
+                    if ask.source == Source::Fanart {
+                        continue;
+                    }
                     break;
                 }
                 // A refusal for this series alone (a 410, a 400) is asked
@@ -269,23 +274,27 @@ fn turned_away(e: &CoreError) -> bool {
         )
 }
 
-/// Whether the person gave their own fanart.tv key. Replies `FanartKey`.
-pub fn key_call(services: &Services) -> Result<Reply, CoreError> {
+/// Whether the person gave their own fanart.tv key, and whether this build
+/// asks fanart.tv at all, without which a key of theirs does nothing.
+/// Replies `FanartKey`.
+pub fn key_call(metadata: &Metadata) -> Result<Reply, CoreError> {
     Ok(Reply::FanartKey {
-        saved: services.secrets().has(FANART_KEY),
+        saved: metadata.services.secrets().has(FANART_KEY),
+        enabled: metadata.net.fanart.enabled(),
     })
 }
 
 /// Saves the person's own fanart.tv key, or removes it when `key` is empty.
 /// Replies `FanartKey`.
-pub fn set_key_call(services: &Services, key: &str) -> Result<Reply, CoreError> {
+pub fn set_key_call(metadata: &Metadata, key: &str) -> Result<Reply, CoreError> {
+    let secrets = metadata.services.secrets();
     match key.trim() {
-        "" => services.secrets().delete(FANART_KEY)?,
+        "" => secrets.delete(FANART_KEY)?,
         key => {
-            services.secrets().set(FANART_KEY, key)?;
+            secrets.set(FANART_KEY, key)?;
         }
     }
-    key_call(services)
+    key_call(metadata)
 }
 
 /// Fetches the images `anilist_id` wants now. A logo that turns out to be
@@ -381,7 +390,7 @@ fn work_of(conn: &Connection, anilist_id: u64) -> Result<Work, CoreError> {
 /// in a job of its own when it is owed an ask, so nothing waits on them.
 pub fn follow_up(metadata: &Metadata, anilist_id: u64) -> Option<u64> {
     let now = anibeam_foundation::time::now_secs();
-    let fanart = metadata.net.fanart.enabled();
+    let fanart = metadata.fanart_on();
     let owed_now = metadata
         .services
         .store
@@ -406,7 +415,7 @@ pub fn follow_up(metadata: &Metadata, anilist_id: u64) -> Option<u64> {
 /// shows ani.zip's own walk answers meanwhile get their turn too.
 pub fn start(metadata: &Arc<Metadata>) -> Option<u64> {
     let now = anibeam_foundation::time::now_secs();
-    let fanart = metadata.net.fanart.enabled();
+    let fanart = metadata.fanart_on();
     let work = metadata
         .services
         .store
@@ -498,7 +507,7 @@ async fn ask_all(
             return Ok(named);
         }
         let now = anibeam_foundation::time::now_secs();
-        let fanart = metadata.net.fanart.enabled();
+        let fanart = metadata.fanart_on();
         work = metadata
             .services
             .store

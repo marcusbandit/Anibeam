@@ -1,7 +1,7 @@
 -- fanart.tv logos (#1576) --------------------------------------------------------------------
 -- A show's clear logo comes from fanart.tv first, by TheTVDB id, with the language each one is
--- in; then from ani.zip; then from TheTVDB's own pages, which are asked only for a show neither
--- has one for. Both kinds are kept per TheTVDB series, so two seasons of one series share them,
+-- in; TheTVDB's own pages are asked for a show fanart.tv has none for, and ani.zip's are the
+-- last word. Both kinds are kept per TheTVDB series, so two seasons of one series share them,
 -- and so is each ask: ani.zip's logos no longer decide when TheTVDB is asked again, and the
 -- language ani.zip gives a TheTVDB logo is no longer borrowed.
 
@@ -13,6 +13,9 @@ CREATE TABLE show_logos (
     rank     INTEGER NOT NULL,           -- the source's own order, best first
     PRIMARY KEY (tvdb_id, source, url)
 );
+
+-- The image cache asks whether a url it fetches is one of these logos.
+CREATE INDEX show_logos_url ON show_logos(url);
 
 CREATE TABLE logo_asks (
     tvdb_id     INTEGER NOT NULL,
@@ -33,7 +36,7 @@ DROP TABLE tvdb_logo_asks;
 -- The fanart.tv and TheTVDB logos a series in the library may draw: of each source, the first
 -- in English, the first in Japanese and the first in anything else, so whichever the logo
 -- language setting picks is on disk. TheTVDB's only while the show has no usable logo from
--- fanart.tv or ani.zip, the only time the series page draws one.
+-- fanart.tv, the only time they are asked for.
 CREATE VIEW logo_wanted AS
 SELECT anilist_id, url FROM (
     SELECT z.anilist_id, l.url, row_number() OVER (
@@ -46,9 +49,7 @@ SELECT anilist_id, url FROM (
     WHERE z.found = 1
       AND z.anilist_id IN (SELECT anilist_id FROM series WHERE provider = 'anilist')
       AND NOT EXISTS (SELECT 1 FROM logo_checks v WHERE v.url = l.url AND v.verdict = 0)
-      AND (l.source = 'fanart' OR (
+      AND (l.source = 'fanart' OR
           NOT EXISTS (SELECT 1 FROM show_logos f WHERE f.tvdb_id = l.tvdb_id AND f.source = 'fanart'
-                        AND NOT EXISTS (SELECT 1 FROM logo_checks v WHERE v.url = f.url AND v.verdict = 0))
-          AND NOT EXISTS (SELECT 1 FROM anizip_images a WHERE a.anilist_id = z.anilist_id AND a.kind = 'Clearlogo'
-                        AND NOT EXISTS (SELECT 1 FROM logo_checks v WHERE v.url = a.url AND v.verdict = 0))))
+                        AND NOT EXISTS (SELECT 1 FROM logo_checks v WHERE v.url = f.url AND v.verdict = 0)))
 ) WHERE pick = 1;

@@ -1,7 +1,8 @@
-//! A show's clear logo (#1470, #1576): fanart.tv's first, then ani.zip's,
-//! then TheTVDB's pages', each source naming its logos' languages, and the
-//! series page draws the one the logo language setting wants, following the
-//! title language unless the person picked one. Every id, title, page, key
+//! A show's clear logo (#1470, #1576): fanart.tv's, TheTVDB's pages' and
+//! ani.zip's, each naming its logos' languages, and the series page draws
+//! the one the logo language setting wants, following the title language
+//! unless the person picked one; between two that fit as well, fanart.tv's,
+//! then TheTVDB's, then ani.zip's. Every id, title, page, key
 //! and address here is invented.
 
 mod common;
@@ -166,10 +167,11 @@ fn fanart_tv_comes_first_and_the_setting_picks_its_language() {
     core.shutdown();
 }
 
-/// fanart.tv has nothing for the show: ani.zip's logo is drawn and TheTVDB is
-/// left alone; without ani.zip's either, TheTVDB's pages are asked.
+/// fanart.tv has nothing for the show: TheTVDB's pages are asked, whether
+/// ani.zip has a logo or not, and the setting picks across both: TheTVDB's
+/// Japanese logo over ani.zip's English one when Japanese is wanted (#1470).
 #[test]
-fn without_fanart_tv_the_logo_falls_back_to_ani_zip_then_tvdb() {
+fn without_fanart_tv_tvdb_is_asked_and_the_setting_picks_across_sources() {
     for anizip in [true, false] {
         let http = FakeHttp::new();
         let (_dir, core, c) = common::open_core_with_http(http.clone());
@@ -189,50 +191,59 @@ fn without_fanart_tv_the_logo_falls_back_to_ani_zip_then_tvdb() {
             anibeam_core::metadata::logos::start(core.metadata()).expect("a show owed an ask");
         common::wait_job(&c, job);
         assert_eq!(fanart_asks(&http).len(), 1);
-        let tvdb = http
-            .requests()
-            .iter()
-            .any(|r| r.url.starts_with("https://thetvdb.com/"));
         assert_eq!(
-            tvdb, !anizip,
-            "TheTVDB is asked only without ani.zip's logo"
+            count(
+                &core,
+                "SELECT count(*) FROM show_logos WHERE source = 'tvdb'"
+            ),
+            2
         );
-        if anizip {
-            assert_eq!(count(&core, "SELECT count(*) FROM show_logos"), 0);
-            core.store()
-                .write(move |c| {
-                    let now = time::now_secs();
-                    c.execute(
-                        "INSERT OR IGNORE INTO images (url, path, bytes, fetched_at, used_at) VALUES (?1, 'aa/en.png', 5, ?2, ?2)",
-                        rusqlite::params![LOGO_EN, now],
-                    )?;
-                    Ok(())
-                })
-                .unwrap();
-            assert!(logo_is(&core, series, LOGO_EN));
-        } else {
-            assert_eq!(
-                count(
-                    &core,
-                    "SELECT count(*) FROM show_logos WHERE source = 'tvdb'"
-                ),
-                2
-            );
-            assert!(logo_is(&core, series, LOGO_JA));
-        }
+        assert!(logo_is(&core, series, LOGO_JA));
         // Both answered: no walk starts again.
         assert_eq!(anibeam_core::metadata::logos::start(core.metadata()), None);
         core.shutdown();
     }
 }
 
+/// The wanted language wins over the source order: fanart.tv has only an
+/// English logo, ani.zip a Japanese one, and Japanese is wanted.
+#[test]
+fn the_wanted_language_wins_over_fanart_tvs_place() {
+    let http = FakeHttp::new();
+    let (_dir, core, _c) = common::open_core_with_http(http);
+    let series = matched_with(&core, &[(LOGO_JA, "ja")]);
+    let now = time::now_secs();
+    core.store()
+        .write(move |c| {
+            c.execute_batch(&format!(
+                "INSERT INTO show_logos (tvdb_id, source, url, lang, rank) VALUES
+                    ({TVDB}, 'fanart', '{FANART_EN}', 'en', 0);
+                 INSERT INTO images (url, path, bytes, fetched_at, used_at) VALUES
+                    ('{LOGO_JA}', 'aa/ja.png', 5, {now}, {now}),
+                    ('{FANART_EN}', 'bb/en.png', 5, {now}, {now});"
+            ))?;
+            Ok(())
+        })
+        .unwrap();
+    set_logo_language(&core, LogoLanguage::Japanese);
+    assert!(logo_is(&core, series, LOGO_JA));
+    set_logo_language(&core, LogoLanguage::English);
+    assert!(logo_is(&core, series, FANART_EN));
+    core.shutdown();
+}
+
 /// A build without fanart.tv's project key never asks it: the show goes
-/// straight to TheTVDB when ani.zip has no logo, and asks nothing otherwise.
+/// straight to TheTVDB.
 #[test]
 fn without_a_project_key_fanart_tv_is_never_asked() {
     let http = FakeHttp::new();
     let (_dir, core, c) = common::open_core_with_http(http.clone());
     fanart_key(&core, None);
+    // Settings hides the personal key there: it would do nothing.
+    assert!(matches!(
+        core.call(Call::GetFanartKey).unwrap(),
+        Reply::FanartKey { enabled: false, .. }
+    ));
     core.call(Call::SetFanartKey {
         key: "personal".into(),
     })
@@ -270,7 +281,10 @@ fn a_personal_key_is_sent_as_client_key() {
     let (_dir, core, c) = common::open_core_with_http(http.clone());
     fanart_key(&core, Some("project"));
     let saved = |reply: Reply| match reply {
-        Reply::FanartKey { saved } => saved,
+        Reply::FanartKey { saved, enabled } => {
+            assert!(enabled);
+            saved
+        }
         other => panic!("{other:?}"),
     };
     assert!(!saved(core.call(Call::GetFanartKey).unwrap()));
@@ -298,43 +312,45 @@ fn a_personal_key_is_sent_as_client_key() {
     core.shutdown();
 }
 
-/// fanart.tv down writes nothing, leaves the ani.zip pick in place, and
-/// TheTVDB waits for fanart.tv's answer.
+/// fanart.tv down, or turning this client away (a revoked key), writes
+/// nothing for fanart.tv and hands the show to TheTVDB, whose logo is drawn.
 #[test]
-fn a_fanart_tv_that_does_not_answer_leaves_the_ani_zip_pick() {
-    let http = FakeHttp::new();
-    let (_dir, core, c) = common::open_core_with_http(http.clone());
-    fanart_key(&core, Some("project"));
-    let series = matched_with(&core, &[(LOGO_EN, "en")]);
-    http.push_for("webservice.fanart.tv", 503, "down");
-    let now = time::now_secs();
-    core.store()
-        .write(move |c| {
-            c.execute(
-                "INSERT INTO images (url, path, bytes, fetched_at, used_at) VALUES (?1, 'aa/en.png', 5, ?2, ?2)",
-                rusqlite::params![LOGO_EN, now],
-            )?;
-            Ok(())
-        })
-        .unwrap();
-    set_logo_language(&core, LogoLanguage::Japanese);
+fn a_fanart_tv_that_turns_us_away_hands_the_show_to_tvdb() {
+    for status in [503, 401] {
+        let http = FakeHttp::new();
+        let (_dir, core, c) = common::open_core_with_http(http.clone());
+        fanart_key(&core, Some("project"));
+        let series = matched_with(&core, &[(LOGO_EN, "en")]);
+        http.push_for("webservice.fanart.tv", status, "no");
+        http.push_for("thetvdb.com/dereferrer/series/9000020", 200, series_page());
+        http.push_for("thetvdb.com/artwork/7001", 200, artwork_page("Japanese"));
+        http.push_for("thetvdb.com/artwork/7002", 200, artwork_page("English"));
+        for url in [LOGO_JA, LOGO_EN] {
+            http.push_for(url, 200, b"image".to_vec());
+        }
+        set_logo_language(&core, LogoLanguage::Japanese);
 
-    let job = anibeam_core::metadata::logos::start(core.metadata()).expect("a show owed an ask");
-    common::wait_job(&c, job);
-    assert_eq!(
-        count(&core, "SELECT count(*) FROM logo_asks"),
-        0,
-        "an outage writes nothing"
-    );
-    assert!(
-        !http
-            .requests()
-            .iter()
-            .any(|r| r.url.starts_with("https://thetvdb.com/"))
-    );
-    // ani.zip's English logo, on disk, is what the page draws.
-    assert!(logo_is(&core, series, LOGO_EN));
-    core.shutdown();
+        let job =
+            anibeam_core::metadata::logos::start(core.metadata()).expect("a show owed an ask");
+        common::wait_job(&c, job);
+        assert_eq!(
+            count(
+                &core,
+                "SELECT count(*) FROM logo_asks WHERE source = 'fanart'"
+            ),
+            0,
+            "an outage writes nothing for fanart.tv"
+        );
+        assert_eq!(
+            count(
+                &core,
+                "SELECT count(*) FROM show_logos WHERE source = 'tvdb'"
+            ),
+            2
+        );
+        assert!(logo_is(&core, series, LOGO_JA));
+        core.shutdown();
+    }
 }
 
 /// With no answer from TheTVDB at all, the setting still picks, by ani.zip's

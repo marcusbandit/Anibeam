@@ -763,8 +763,8 @@ impl Core {
 
             // Net: the image cache
             Call::GetStorage => images::storage_call(&self.net),
-            Call::GetFanartKey => logos::key_call(&self.services),
-            Call::SetFanartKey { key } => logos::set_key_call(&self.services, &key),
+            Call::GetFanartKey => logos::key_call(&self.metadata),
+            Call::SetFanartKey { key } => logos::set_key_call(&self.metadata, &key),
             Call::ClearImages => Ok(started(images::start_clear(&self.net))),
 
             // Metadata: matching, airing, Airing now, Recommended, franchises

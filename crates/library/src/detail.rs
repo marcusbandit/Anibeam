@@ -90,16 +90,14 @@ fn day_start(day: &str) -> Option<i64> {
     Some(date.midnight().assume_utc().unix_timestamp())
 }
 
-/// The file of the logo `anilist_id` draws from `source`'s (#1470, #1576),
-/// fanart.tv's or TheTVDB's, kept per TheTVDB series: the one `want` picks
-/// by language among those the image cache holds and did not turn away.
-/// `None` when none is on disk.
-fn show_logo(
+/// `anilist_id`'s logos from `source` (#1470, #1576), fanart.tv's or
+/// TheTVDB's, kept per TheTVDB series: (language, file) of those the image
+/// cache holds and did not turn away, in the source's order.
+fn show_logos(
     conn: &Connection,
     anilist_id: u64,
     source: &str,
-    want: &str,
-) -> Result<Option<String>, CoreError> {
+) -> Result<Vec<(Option<String>, String)>, CoreError> {
     let mut stmt = conn.prepare(
         "SELECT l.lang, i.path FROM anizip_shows z
          JOIN show_logos l ON l.tvdb_id = z.tvdb_id AND l.source = ?2
@@ -111,9 +109,7 @@ fn show_logo(
     let rows = stmt.query_map(rusqlite::params![anilist_id as i64, source], |r| {
         Ok((r.get::<_, Option<String>>(0)?, r.get::<_, String>(1)?))
     })?;
-    let logos = rows.collect::<Result<Vec<_>, _>>()?;
-    let langs: Vec<Option<&str>> = logos.iter().map(|(l, _)| l.as_deref()).collect();
-    Ok(crate::logo::pick(&langs, want).map(|at| logos[at].1.clone()))
+    Ok(rows.collect::<Result<Vec<_>, _>>()?)
 }
 
 /// The torrent each of these files came from, by name, keyed by path: the
@@ -559,27 +555,29 @@ impl Snapshot {
             }
             view.artwork.push(Artwork { kind, url, path });
         }
-        // fanart.tv's logos come first, then ani.zip's, then TheTVDB's
-        // (#1576), each picked by the logo language setting: the wanted
-        // one, then the other of English and Japanese, then any. A logo on
-        // disk wins over a better one that is not, so a page never goes
-        // without while a usable file is there. ani.zip's languages are its
-        // own, cut to their base (`en-US` is `en`). No logo of its own at
-        // all: the nearest franchise season's (#1461). One of its own that
-        // is not on disk yet is waited for, the same rule the image cache
-        // fetches and pins by.
+        // The logo language setting picks across every source (#1576): the
+        // wanted language, then the other of English and Japanese, then any.
+        // Between two that fit as well, fanart.tv's come first, then
+        // TheTVDB's, whose pages name their languages (#1470), then
+        // ani.zip's, whose tags are its own, cut to their base (`en-US` is
+        // `en`). A logo on disk wins over a better one that is not, so a
+        // page never goes without while a usable file is there. No logo of
+        // its own at all: the nearest franchise season's (#1461). One of its
+        // own that is not on disk yet is waited for, the same rule the image
+        // cache fetches and pins by.
         let prefs = anibeam_foundation::prefs::load_preferences(conn).unwrap_or_default();
         let want = crate::logo::wanted(prefs.logo_language, prefs.title_language);
-        let on_disk: Vec<&(Option<String>, Option<String>)> =
-            logos.iter().filter(|(_, path)| path.is_some()).collect();
-        let langs: Vec<Option<&str>> = on_disk
-            .iter()
-            .map(|(l, _)| l.as_deref().and_then(|l| l.split(['-', '_']).next()))
-            .collect();
-        let anizip = crate::logo::pick(&langs, want).and_then(|at| on_disk[at].1.clone());
-        let fanart = local(show_logo(conn, anilist_id, "fanart", want)?);
-        let tvdb = local(show_logo(conn, anilist_id, "tvdb", want)?);
-        view.logo = fanart.or(anizip).or(tvdb);
+        let mut every: Vec<(Option<String>, String)> = Vec::new();
+        for source in ["fanart", "tvdb"] {
+            let found = show_logos(conn, anilist_id, source)?.into_iter();
+            every.extend(found.filter_map(|(lang, path)| Some((lang, local(Some(path))?))));
+        }
+        every.extend(logos.iter().filter_map(|(lang, path)| {
+            let lang = lang.as_deref().and_then(|l| l.split(['-', '_']).next());
+            Some((lang.map(str::to_string), path.clone()?))
+        }));
+        let langs: Vec<Option<&str>> = every.iter().map(|(l, _)| l.as_deref()).collect();
+        view.logo = crate::logo::pick(&langs, want).map(|at| every[at].1.clone());
         if view.logo.is_none() && logos.is_empty() {
             let borrowed: Option<String> = conn
                 .query_row(

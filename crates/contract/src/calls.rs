@@ -167,7 +167,8 @@ pub enum Call {
     },
     GetStorage,
     ClearImages,
-    /// Whether the person gave their own fanart.tv key. Replies `FanartKey`.
+    /// Whether the person gave their own fanart.tv key, and whether this
+    /// build asks fanart.tv at all. Replies `FanartKey`.
     GetFanartKey,
     /// Saves the person's own fanart.tv key, sent beside the project's with
     /// every logo ask (#1576); an empty one removes it. Replies `FanartKey`.
@@ -1278,6 +1279,9 @@ pub enum Reply {
     },
     FanartKey {
         saved: bool,
+        /// Whether this build asks fanart.tv at all: one without the
+        /// project's key never does, so a key of the person's does nothing.
+        enabled: bool,
     },
     DiscordJoin {
         code: Option<String>,
