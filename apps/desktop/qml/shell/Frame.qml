@@ -217,13 +217,13 @@ FocusScope {
         onRoomClicked: frame.toggleRoom()
         supportOpen: frame.menuTag === "support"
         onSupportClicked: function(anchor) {
-            // A second click on the heart closes its menu
-            if (menu.justPressClosed("support")) return
+            // Every click toggles, whether or not the menu is still animating in or out
+            if (frame.menuTag === "support") { menu.close(); return }
             var p = anchor.mapToItem(frame, anchor.width + rail.pad + theme.space(2), anchor.height / 2)
             frame.openMenu(p.x, p.y, [
                 { text: words.t("rail-support-github-sponsors"), icon: "githubsponsors", iconColor: "#EA4AAA", action: function() { frame.openLink("https://github.com/sponsors/marcusbandit") } },
                 { text: words.t("rail-support-kofi"), icon: "kofi", iconColor: "#FF6433", action: function() { frame.openLink("https://ko-fi.com/marcusbandit") } }
-            ], { centred: true, popover: true, tag: "support" })
+            ], { centred: true, popover: true, tag: "support", opener: anchor })
         }
     }
 

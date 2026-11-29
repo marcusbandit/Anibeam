@@ -36,11 +36,8 @@ Item {
     property bool centred: false
     property bool popover: false
     property string tag: ""
-    // Which tagged menu an outside press just closed, and when: the press goes on to the
-    // opener too, and its click must close the menu rather than open it again
-    property string pressClosedTag: ""
-    property real pressClosedAt: 0
-    function justPressClosed(t) { return pressClosedTag === t && Date.now() - pressClosedAt < 600 }
+    // A popover's opener: a press on it is left to the opener, which toggles the menu itself
+    property Item opener: null
     // 0 to 1 as the menu opens, for the fade and scale; straight to 1 with reduced motion
     property real shown: 0
     NumberAnimation { id: showAnim; target: root; property: "shown"; to: 1; duration: 160; easing.type: Easing.OutCubic }
@@ -54,13 +51,13 @@ Item {
     z: 1000
 
     property Item prevFocus: null
-    // `opts`: { above, centred, popover, tag }, each false or empty when left out
+    // `opts`: { above, centred, popover, tag, opener }, each false or empty when left out
     function openAt(x, y, list, opts) {
         var o = opts || {}
         var fresh = !open
         if (!open) prevFocus = frame.hostWindow ? frame.hostWindow.activeFocusItem : null
         items = list; originX = x; originY = y; above = !!o.above; centred = !!o.centred
-        popover = !!o.popover; tag = o.tag || ""; hi = -1; side = 0; open = true
+        popover = !!o.popover; tag = o.tag || ""; opener = o.opener || null; hi = -1; side = 0; open = true
         if (fresh) {
             hideAnim.stop(); showAnim.stop()
             // Reopened while still fading out: it grows back from where it is
@@ -73,7 +70,7 @@ Item {
     // Closed at once for input, focus and the escape stack; only the picture fades out
     function close() {
         if (!open) return
-        open = false; tag = ""
+        open = false; tag = ""; opener = null
         frame.escapeStack.pop(root); frame.focusPage(root, prevFocus); prevFocus = null
         showAnim.stop()
         if (theme.reducedMotion) shown = 0
@@ -121,7 +118,15 @@ Item {
         anchors.fill: parent
         visible: root.open && root.popover
         acceptedButtons: Qt.AllButtons
-        onPressed: function(m) { root.pressClosedTag = root.tag; root.pressClosedAt = Date.now(); root.close(); m.accepted = false }
+        onPressed: function(m) {
+            m.accepted = false
+            var o = root.opener
+            if (o) {
+                var p = o.mapFromItem(this, m.x, m.y)
+                if (o.contains(p)) return
+            }
+            root.close()
+        }
     }
     Frost {
         id: panel
