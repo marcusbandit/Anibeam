@@ -60,9 +60,12 @@ Item {
     function toEntry(e) { return { at: e.at, time: stampOf(e.at), stage: e.stage, level: e.level, msg: e.message, plain: sayOf(e.plain_words, e.plain), plainWords: e.plain_words || null, said: e.plain || "", seq: e.seq } }
     Connections {
         target: words
-        function onLangChanged() {
-            root.entries = root.entries.map(function(x) { return Object.assign({}, x, { time: root.stampOf(x.at), plain: root.sayOf(x.plainWords, x.said) }) })
-        }
+        function onLangChanged() { root.reword() }
+        // A translation file saved on disk (#1583)
+        function onGenerationChanged() { root.reword() }
+    }
+    function reword() {
+        root.entries = root.entries.map(function(x) { return Object.assign({}, x, { time: root.stampOf(x.at), plain: root.sayOf(x.plainWords, x.said) }) })
     }
     Connections {
         target: Door

@@ -43,7 +43,7 @@ QtObject {
         return { page: page, props: props || {}, label: labelOf(page, label), own: !!label, scrollY: scrollY || 0 }
     }
     function keep(e, scrollY) { return entry(e.page, e.props, e.own ? e.label : "", scrollY) }
-    readonly property string lang: words.lang
+    readonly property string lang: words.lang + "/" + words.generation
     onLangChanged: {
         function again(e) { return e.own ? e : Object.assign({}, e, { label: labelOf(e.page, "") }) }
         trail = trail.map(again)

@@ -9,6 +9,7 @@ mod dbus;
 mod devstats;
 mod discord_link;
 mod format;
+mod i18n_watch;
 mod inhibit;
 #[cfg(target_os = "macos")]
 mod iokit;
@@ -113,6 +114,10 @@ fn main() {
     devstats::startup_mark("main");
     runtime::install_paths(paths);
     runtime::install_args(args);
+    // The translation folders on disk, then the language again: either may name one only
+    // a folder there adds (#1583)
+    i18n_watch::install(&runtime::paths().config_dir());
+    bridge::tr::language_from_env();
     // The saved language before the engine loads, so the first frame is already in it
     bridge::tr::language_from_settings(&runtime::paths().config_dir().join("shell.conf"));
     if serving {
