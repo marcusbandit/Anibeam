@@ -75,6 +75,18 @@ body.rd {
 .bhero-copy { position: relative; z-index: 3; width: min(100%, var(--wide)); margin: 0 auto; pointer-events: none; }
 /* Only the buttons take the pointer, so the credits behind the heading can still be reached. */
 .bhero-copy .hero-actions > * { pointer-events: auto; }
+/* A nod to Nightly over the heading: the newest build, in its own yellow. */
+.bh-nightly {
+  display: inline-flex; align-items: center; gap: 9px; margin-bottom: 22px;
+  padding: 6px 14px 6px 7px; border-radius: 999px;
+  background: rgba(243, 224, 115, 0.08); box-shadow: 0 0 0 1px rgba(243, 224, 115, 0.3);
+  color: #f3e073; font-size: 14px; font-weight: 600; text-decoration: none;
+  pointer-events: auto; transition: background 0.2s, box-shadow 0.2s, color 0.2s;
+}
+.bh-nightly img { width: 20px; height: 20px; flex: none; }
+.bh-nightly::after { content: "\2192"; opacity: 0.7; transition: transform 0.2s var(--ease); }
+.bh-nightly:hover { color: #fff3b0; background: rgba(243, 224, 115, 0.14); box-shadow: 0 0 0 1px rgba(243, 224, 115, 0.5); }
+.bh-nightly:hover::after { transform: translateX(3px); }
 .bhero h1 {
   max-width: none;
   font-size: clamp(52px, 16.5vw, 96px);
