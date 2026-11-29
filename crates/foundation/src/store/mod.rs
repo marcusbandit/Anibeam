@@ -78,7 +78,19 @@ impl Store {
         }
         let mut conn = Connection::open(db_path)?;
         apply_pragmas(&conn)?;
-        migrations::apply(&mut conn)?;
+        if let Some(found) = migrations::apply(&mut conn)? {
+            // Kept once per newer version, so the file as the newer build left it survives
+            // whatever this build writes into it.
+            let backup = db_path.with_extension(format!("db.schema-{found}.bak"));
+            if !backup.exists() {
+                let _ = conn.execute("VACUUM INTO ?1", [backup.to_string_lossy()]);
+            }
+            eprintln!(
+                "store: database schema {found} is newer than this build's {}; opened as is, backup at {}",
+                migrations::SCHEMA_VERSION,
+                backup.display()
+            );
+        }
 
         // Same flags and pragmas as `reader()`, kept open for the life of
         // the store behind a mutex so `read` never opens a fresh file
@@ -496,24 +508,26 @@ mod tests {
     }
 
     #[test]
-    fn a_newer_database_is_refused_naming_both_versions() {
+    fn a_newer_database_opens_as_is_and_is_backed_up_once() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("anibeam.db");
+        Store::open(&path).unwrap();
         {
             let c = rusqlite::Connection::open(&path).unwrap();
             c.pragma_update(None, "user_version", 99).unwrap();
         }
-        let err = Store::open(&path).err().unwrap();
-        match err {
-            CoreError::Storage { message } => {
-                assert!(message.contains("99"), "{message}");
-                assert!(
-                    message.contains(&migrations::SCHEMA_VERSION.to_string()),
-                    "{message}"
-                );
-            }
-            other => panic!("{other:?}"),
-        }
+        let store = Store::open(&path).unwrap();
+        let version: i64 = store
+            .read(|c| Ok(c.query_row("PRAGMA user_version", [], |r| r.get(0))?))
+            .unwrap();
+        assert_eq!(version, 99);
+        let backup = dir.path().join("anibeam.db.schema-99.bak");
+        assert!(backup.is_file());
+        let c = rusqlite::Connection::open(&backup).unwrap();
+        let v: i64 = c
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(v, 99);
     }
 
     #[test]

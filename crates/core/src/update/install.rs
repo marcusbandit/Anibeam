@@ -656,16 +656,24 @@ if [ "$4" = reopen ]; then app="$2"; shift 4; exec open "$app" --args "$@"; fi"#
                 })
             }
             Prepared::WindowsSetup { setup, exe } => {
+                // A silent run that fails (a file held for a moment by antivirus, say) runs
+                // again with its window, so the person gets Inno's Retry instead of a half
+                // replaced folder. That run offers to open the app itself, so this script
+                // opens it only after a silent run that finished.
                 let mut script = format!(
-                    "Wait-Process -Id {pid} -ErrorAction SilentlyContinue\n\
-                     Start-Process -FilePath {} -ArgumentList '/SILENT','/SUPPRESSMSGBOXES','/NORESTART','/CLOSEAPPLICATIONS' -Wait\n\
-                     Remove-Item -LiteralPath {} -Force -ErrorAction SilentlyContinue",
-                    ps(setup),
-                    ps(setup),
+                    "{wait}\n\
+                     $p = Start-Process -FilePath {setup} -ArgumentList '/SILENT','/SUPPRESSMSGBOXES','/NORESTART','/CLOSEAPPLICATIONS' -Wait -PassThru\n\
+                     $ok = $p.ExitCode -eq 0\n\
+                     if (-not $ok) {{ Start-Process -FilePath {setup} -ArgumentList '/NORESTART','/CLOSEAPPLICATIONS' -Wait }}\n\
+                     Remove-Item -LiteralPath {setup} -Force -ErrorAction SilentlyContinue\n\
+                     if ($ok) {{",
+                    wait = wait_ps(&pid),
+                    setup = ps(setup),
                 );
                 if reopen {
                     script += &start(exe, args);
                 }
+                script += "\n}";
                 Some(powershell(script))
             }
             Prepared::WindowsPortable { zip, exe, work } => {
@@ -676,15 +684,16 @@ if [ "$4" = reopen ]; then app="$2"; shift 4; exec open "$app" --args "$@"; fi"#
                 // puts them back. The new version, or the old one, opens either way.
                 let mut script = format!(
                     "$ErrorActionPreference = 'Stop'\n\
-                     Wait-Process -Id {pid} -ErrorAction SilentlyContinue\n\
+                     $ProgressPreference = 'SilentlyContinue'\n\
+                     {wait}\n\
                      try {{\n\
-                     Get-Process qbittorrent-nox -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -like ({dir} + '\\*') }} | Stop-Process -Force\n\
+                     {free}\n\
                      Remove-Item -LiteralPath {unpacked} -Recurse -Force -ErrorAction SilentlyContinue\n\
                      Expand-Archive -LiteralPath {zip} -DestinationPath {unpacked} -Force\n\
                      $old = Join-Path {work} 'old'\n\
                      New-Item -ItemType Directory -Path $old -Force | Out-Null\n\
-                     foreach ($d in 'qml','anirss') {{ $p = Join-Path {dir} $d; if (Test-Path -LiteralPath $p) {{ Move-Item -LiteralPath $p -Destination $old }} }}\n\
                      try {{\n\
+                     foreach ($d in 'qml','anirss') {{ $p = Join-Path {dir} $d; if (Test-Path -LiteralPath $p) {{ Move-Item -LiteralPath $p -Destination $old }} }}\n\
                      Get-ChildItem -LiteralPath (Join-Path {unpacked} 'Anibeam') | Copy-Item -Destination {dir} -Recurse -Force\n\
                      }} catch {{\n\
                      foreach ($d in 'qml','anirss') {{ $o = Join-Path $old $d; if (Test-Path -LiteralPath $o) {{ Remove-Item -LiteralPath (Join-Path {dir} $d) -Recurse -Force -ErrorAction SilentlyContinue; Move-Item -LiteralPath $o -Destination {dir} }} }}\n\
@@ -696,6 +705,8 @@ if [ "$4" = reopen ]; then app="$2"; shift 4; exec open "$app" --args "$@"; fi"#
                     unpacked = ps(&unpacked),
                     zip = ps(zip),
                     work = ps(work),
+                    wait = wait_ps(&pid),
+                    free = free_ps(dir),
                 );
                 if reopen {
                     script += &start(exe, args);
@@ -725,6 +736,30 @@ fn ps(path: &Path) -> String {
     format!("'{}'", path.to_string_lossy().replace('\'', "''"))
 }
 
+/// Waits for the old app to end, at most a minute, then ends it: a shutdown that hangs never
+/// holds the update back.
+fn wait_ps(pid: &str) -> String {
+    format!(
+        "Wait-Process -Id {pid} -Timeout 60 -ErrorAction SilentlyContinue\n\
+         Stop-Process -Id {pid} -Force -ErrorAction SilentlyContinue"
+    )
+}
+
+/// Stops everything still running from `dir` and waits for it to go: the managed qBittorrent,
+/// which outlives the app on purpose, and an anirss left behind by a crash. Matched on the
+/// full path, so a qbittorrent-nox of the user's own keeps running and brackets in the folder
+/// name are not read as a pattern.
+fn free_ps(dir: &Path) -> String {
+    format!(
+        "$root = [IO.Path]::GetFullPath({dir}).TrimEnd('\\') + '\\'\n\
+         $mine = {{ Get-CimInstance Win32_Process | Where-Object {{ $_.ExecutablePath -and $_.ExecutablePath.StartsWith($root, [StringComparison]::OrdinalIgnoreCase) }} }}\n\
+         foreach ($q in & $mine) {{ Stop-Process -Id $q.ProcessId -Force -ErrorAction SilentlyContinue }}\n\
+         $until = (Get-Date).AddSeconds(15)\n\
+         while ((& $mine) -and (Get-Date) -lt $until) {{ Start-Sleep -Milliseconds 250 }}",
+        dir = ps(dir)
+    )
+}
+
 /// The line that opens `exe` with `args`.
 fn start(exe: &Path, args: &[OsString]) -> String {
     let mut line = format!("\nStart-Process -FilePath {}", ps(exe));
@@ -741,7 +776,11 @@ fn start(exe: &Path, args: &[OsString]) -> String {
 
 fn powershell(script: String) -> Helper {
     Helper {
-        program: "powershell.exe".into(),
+        // By full path: Windows' own search for a bare name does not reach the
+        // WindowsPowerShell folder, and PATH may not hold it.
+        program: std::env::var_os("SystemRoot")
+            .map(|r| PathBuf::from(r).join(r"System32\WindowsPowerShell\v1.0\powershell.exe"))
+            .unwrap_or_else(|| "powershell.exe".into()),
         args: [
             "-NoProfile",
             "-NonInteractive",
@@ -960,9 +999,11 @@ mod tests {
         let restart = script(true, &[]);
         assert!(restart.starts_with("Wait-Process -Id 9 "));
         assert!(restart.contains("'/SILENT'"));
-        assert!(restart.ends_with(r"Start-Process -FilePath 'C:\a\anibeam.exe'"));
+        assert!(restart.contains("-Timeout 60"));
+        assert!(restart.contains("if (-not $ok)"));
+        assert!(restart.ends_with("if ($ok) {\nStart-Process -FilePath 'C:\\a\\anibeam.exe'\n}"));
         let rooted = script(true, &["--root".into(), r"C:\my root".into()]);
-        assert!(rooted.ends_with(r#"-ArgumentList '"--root"','"C:\my root"'"#));
+        assert!(rooted.ends_with("-ArgumentList '\"--root\"','\"C:\\my root\"'\n}"));
         let quiet = script(false, &[]);
         assert!(!quiet.contains("anibeam.exe"));
     }
