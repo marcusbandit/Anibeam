@@ -13,8 +13,8 @@
 #include <QtCore/QPoint>
 #include <QtGui/QCursor>
 #include <QtCore/QProcess>
-#ifdef Q_OS_WIN
 #include <QtCore/QDir>
+#ifdef Q_OS_WIN
 #include <QtGui/QDesktopServices>
 #endif
 #include <QtCore/QUrl>
@@ -246,12 +246,25 @@ QPointer<QQmlEngine> g_qml_engine;
 
 // The module's QML files sit at qrc:/qt/qml/com/marcusrosado/Anibeam/qml/<name>.qml; the
 // same name under the dev directory replaces one that exists there.
+//
+// QML loaded from disk resolves assets relative to itself (Qt.resolvedUrl("../../assets/..")),
+// so they land on <dir>/../assets. A dev install that only carries qml/ has no assets folder
+// there; a missing asset falls back to its compiled copy instead of drawing nothing.
 class QmlDirInterceptor : public QQmlAbstractUrlInterceptor
 {
 public:
-    explicit QmlDirInterceptor(QString dir) : m_dir(std::move(dir)) {}
+    explicit QmlDirInterceptor(QString dir)
+        : m_dir(std::move(dir)), m_assets(QDir::cleanPath(m_dir + QStringLiteral("/../assets")) + QLatin1Char('/'))
+    {
+    }
     QUrl intercept(const QUrl &url, DataType type) override
     {
+        if (type == UrlString && url.isLocalFile()) {
+            const QString local = url.toLocalFile();
+            if (local.startsWith(m_assets) && !QFileInfo::exists(local))
+                return QUrl(QStringLiteral("qrc:/qt/qml/com/marcusrosado/Anibeam/assets/") + local.mid(m_assets.size()));
+            return url;
+        }
         static const QString prefix = QStringLiteral("/qt/qml/com/marcusrosado/Anibeam/qml/");
         if ((type != QmlFile && type != JavaScriptFile) || url.scheme() != QLatin1String("qrc") || !url.path().startsWith(prefix))
             return url;
@@ -271,6 +284,7 @@ public:
 
 private:
     QString m_dir;
+    QString m_assets;
     QMutex m_mutex;
     QSet<QString> m_warned;
 };
