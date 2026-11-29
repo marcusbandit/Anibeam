@@ -311,6 +311,13 @@ pub struct Episode {
     /// fallback's (#1461); None without one.
     #[serde(default)]
     pub synopsis: Option<String>,
+    /// The file's size in bytes, as the last scan found it.
+    #[serde(default)]
+    pub size: u64,
+    /// The name of the torrent the file came from, once the torrent client
+    /// has listed it (`file_origins`, #241); None for a file it never did.
+    #[serde(default)]
+    pub torrent: Option<String>,
 }
 
 /// One file of an episode that is on disk more than once: two releases of it.
@@ -394,6 +401,12 @@ pub struct Extra {
     /// two releases of it (`SP01` and `SP01v2`, #468); empty for a lone file.
     #[serde(default)]
     pub versions: Vec<EpisodeVersion>,
+    /// As `Episode::size`.
+    #[serde(default)]
+    pub size: u64,
+    /// As `Episode::torrent`.
+    #[serde(default)]
+    pub torrent: Option<String>,
 }
 
 /// What a file is, as the user says it (#170): an episode with its number and
@@ -1295,6 +1308,22 @@ pub struct Preferences {
     /// there until it is cleared. Per machine: an export never carries it.
     #[serde(default = "default_true")]
     pub usage_log: bool,
+    /// Whether crossing the mark threshold reports the watched episode to connected trackers.
+    /// Default on. `serde(default)` because older blobs predate it.
+    #[serde(default = "default_true")]
+    pub track_update_after_watching: bool,
+    /// Whether adding a show to the library offers the tracking menu.
+    /// Default on. `serde(default)` because older blobs predate it.
+    #[serde(default = "default_true")]
+    pub track_open_menu_on_add: bool,
+    /// Whether series and episode views display the next episode airing countdown.
+    /// Default on. `serde(default)` because older blobs predate it.
+    #[serde(default = "default_true")]
+    pub track_show_airing_time: bool,
+    /// Whether Home displays the Recommended for you row.
+    /// Default on. `serde(default)` because older blobs predate it.
+    #[serde(default = "default_true")]
+    pub browse_show_recommended: bool,
 }
 
 /// The default for `Preferences::on_hold_days`: two months untouched.
@@ -1489,6 +1518,10 @@ impl Default for Preferences {
             series_logos: true,
             logo_language: LogoLanguage::Titles,
             usage_log: true,
+            track_update_after_watching: true,
+            track_open_menu_on_add: true,
+            track_show_airing_time: true,
+            browse_show_recommended: true,
         }
     }
 }

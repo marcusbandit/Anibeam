@@ -400,10 +400,12 @@ onboarding-step-lists = Your list
 onboarding-step-downloads = Downloads
 onboarding-step-together = Watch together
 onboarding-step-ready = Ready
+onboarding-group-setup = Setup
 onboarding-scan-reading = Reading the folder
 onboarding-scan-found = Found { $count } series. You can continue whenever you like; the rest will fill in automatically.
 onboarding-scan-starter-empty = Your new folder is empty for now. Shows you add to it will appear here automatically.
 onboarding-scan-no-video = No video files found. Make sure you picked the right folder.
+onboarding-empty-hint = Shows from your folder will appear here as posters once you add videos.
 onboarding-scan-your-shows = your shows
 onboarding-scan-looking-up = Looking up { $what }
 onboarding-scan-looking-up-tally = Looking up { $what }, { $posters } of { $count } found
@@ -411,7 +413,8 @@ onboarding-scan-posters = Fetching posters
 onboarding-scan-posters-tally = Fetching posters, { $posters } of { $count } found
 onboarding-scan-seasons = Finding related seasons
 onboarding-scan-seasons-tally = Finding related seasons, { $posters } of { $count } found
-onboarding-choose-folder = Choose your anime folder
+onboarding-scan-background = This can take a while, feel free to continue and it will finish in the background.
+onboarding-choose-folder = Choose a folder
 onboarding-about = Takes a minute. Your library will finish scanning in the background.
 onboarding-step-later = Later
 onboarding-skip-setup = Skip setup
@@ -428,11 +431,11 @@ onboarding-title-later = { $count ->
    *[other] Ready, { $count } things left for later
 }
 onboarding-body-welcome = Anibeam keeps your anime in one place. It finds the shows on your disk, plays them right here, and keeps AniList or MyAnimeList up to date as you watch.
-onboarding-body-library = Pick the folder where you keep your shows. Each subfolder becomes a series with its poster, episodes, and watch progress. Anibeam only reads your folder and never moves or renames files.
+onboarding-body-library = Anibeam only reads your folder and never moves or renames files.
 onboarding-body-lists = Sign in once and every episode you finish will be marked on your list automatically. Sign-in happens in your browser, so Anibeam never sees your password.
 onboarding-body-downloads = Follow a show on the Downloads page and new episodes will download into your library as they air. Two things make this work: a source to search and a torrent client to download with.
 onboarding-body-together = Start a room from the player and share its code. Everyone plays their own copy of the episode while play, pause, and seek stay in sync.
-onboarding-body-ready = You can change any of this later in Settings, or run this setup again from Settings > About.
+onboarding-body-ready = You can change any of this later in Settings, or run this setup again from Settings > Advanced.
 onboarding-skip-step = Skip for now
 onboarding-get-started = Get started
 onboarding-open-app = Open Anibeam
@@ -456,18 +459,33 @@ onboarding-preview-finished = Episode 3 finished here
 onboarding-preview-on-list = On your list: 3 watched
 onboarding-preview-set-by = Updated automatically when you finish an episode
 onboarding-lists-connected = Connected. What you watch here now counts on your list.
-onboarding-lists-no-account = No account yet? Both are free, and you only need one. You can disconnect anytime in Settings > Accounts.
+onboarding-lists-no-account = No account yet? Both are free, and you only need one. You can disconnect anytime in Settings > Tracking.
 onboarding-search-title = Download sources
+onboarding-search-optional = Optional, or set up later in Settings > Downloads
+onboarding-search-tab-rss = RSS search feed
+onboarding-search-tab-list = Source list
+onboarding-search-rss-added = Added { $name } as a search feed.
+onboarding-search-legal = Anibeam includes no sources. You choose what to add.
+onboarding-search-terms = Terms
 onboarding-search-ready = { $count ->
     [one] { $count } source ready to search.
    *[other] { $count } sources ready to search.
 }
+onboarding-pipe-source = Source feed
+onboarding-pipe-source-sub = Finds new episodes
+onboarding-pipe-client-auto = Built-in client
+onboarding-pipe-client-existing = Your qBittorrent
+onboarding-pipe-client-none = Local library only
+onboarding-pipe-library = Your library
+onboarding-pipe-library-sub = Ready to watch
 onboarding-fetch-title = Torrent client
 onboarding-fetch-auto = Let Anibeam handle it
 onboarding-fetch-recommended = Recommended
-onboarding-fetch-auto-line = Anibeam includes a built-in qBittorrent and runs it quietly in the background. No extra setup required.
+onboarding-fetch-auto-line = Built-in qBittorrent, zero setup.
 onboarding-fetch-existing = I already use qBittorrent
-onboarding-fetch-existing-line = Anibeam connects to the qBittorrent you already run. You will enter its address and login in Settings after setup.
+onboarding-fetch-existing-line = Connect your own in Settings.
+onboarding-fetch-none = I have my own files
+onboarding-fetch-none-line = Local library only. Turn on anytime.
 onboarding-ready-library = Library
 onboarding-ready-library-none = No folder yet. You can add one anytime in Settings > Library.
 onboarding-ready-library-series = { $count ->
@@ -484,8 +502,9 @@ onboarding-ready-library-scanning = { $count ->
 }, scanning
 onboarding-ready-lists = Your list
 onboarding-ready-lists-as = { $tracker }, as { $user }
-onboarding-ready-lists-none = Not connected yet. You can connect anytime in Settings > Accounts.
+onboarding-ready-lists-none = Not connected yet. You can connect anytime in Settings > Tracking.
 onboarding-ready-downloads = Downloads
+onboarding-ready-downloads-none = Using your own files. Set up downloads anytime in Settings > Downloads.
 onboarding-ready-downloads-state = { $sources ->
     [0] No sources yet
     [one] { $sources } source
@@ -501,12 +520,50 @@ onboarding-ready-downloads-state = { $sources ->
 onboarding-ready-together = Watch together
 onboarding-ready-together-as = You will appear as { $name }.
 onboarding-ready-together-none = No name yet. You will be asked the first time you join or start a room.
+tour-home-title = Home
+tour-home-body = Your main launchpad. Pick up where you left off and see your library at a glance.
+tour-calendar-title = Weekly calendar
+tour-calendar-body = See which episodes are airing this week and jump straight into new releases.
+tour-open-library-title = Open your Library
+tour-open-library-body = Click Library on the left rail to explore everything in your folders.
+tour-library-tools-title = Filter and sort
+tour-library-tools-body = Search your library, filter by watch status, or sort by title, rating, and recent activity.
+tour-open-airing-title = Check Airing now
+tour-open-airing-body = Click Airing on the left rail to see this season's schedule.
+tour-airing-title = Airing this season
+tour-airing-body = Browse airing shows, upcoming episodes, and pick series to follow.
+tour-open-downloads-title = Open Downloads
+tour-open-downloads-body = Click Downloads on the left rail to manage searches and subscriptions.
+tour-downloads-title = Downloads
+tour-downloads-body = Search your sources, follow airing shows for automatic downloads, and check active transfers.
+tour-together-title = Watch together
+tour-together-body = Start or join a synced Watch together room with friends anytime.
+tour-open-settings-title = Open Settings
+tour-open-settings-body = Click Settings at the bottom of the rail to make Anibeam yours.
+tour-settings-appearance-title = Appearance
+tour-settings-appearance-body = Pick your theme, dark or light mode, layout density, and language.
+tour-settings-library-title = Library folders
+tour-settings-library-body = Add or remove anime folders and manage how your library scans.
+tour-settings-tracking-title = Tracking
+tour-settings-tracking-body = Connect AniList or MyAnimeList so watched episodes sync automatically.
+tour-settings-plugins-title = Plugins
+tour-settings-plugins-body = Extend Anibeam with optional plugins anytime. You are all set to explore.
+tour-click-hint = Click the highlighted button (or press Next)
+tour-skip = Skip tour
+tour-next = Next
+tour-done = Got it
+settings-about-tour = Guided tour
+settings-about-run-tour = Take the tour
 onboarding-together-you = You
 onboarding-together-code = Room code
-onboarding-together-episode = Frieren · Episode 3
+onboarding-together-episode = Your show · Episode 3
 onboarding-together-friend-1 = Sam
 onboarding-together-friend-2 = Robin
-onboarding-together-name = Your name in rooms
+onboarding-together-name = What should we call you?
+onboarding-together-name-sub = How you appear to friends in Watch Together rooms.
+onboarding-together-hint-local = Share your file with a friend and watch in sync together.
+onboarding-together-hint-app = Watch anything in sync with anyone who has Anibeam.
+onboarding-together-in-sync = In sync
 onboarding-ready-set-up = Set up now
 
 ## Rail.qml
@@ -740,6 +797,7 @@ library-empty-more-folders = { $count ->
 }
 library-empty-add-folder = Add a folder
 library-empty-get = Get something to watch
+library-empty-airing = Browse airing
 library-empty-scan-again = Scan again
 library-empty-settings = Library settings
 library-empty-pick-folder = Pick a folder for your library
@@ -2484,14 +2542,23 @@ connect-step-connect-body = Your browser will open so you can sign in to { $name
 settings-title = Settings
 settings-search-placeholder = Search settings
 settings-needs-attention = Needs attention
-settings-section-library = Library
-settings-section-accounts = Accounts
 settings-section-appearance = Appearance
-settings-section-playback = Playback
+settings-section-library = Library
+settings-section-player = Player
 settings-section-keys = Keyboard
 settings-section-downloads = Downloads
+settings-section-tracking = Tracking
+settings-section-connections = Connections
+settings-section-plugins = Plugins
+settings-section-browse = Browse
+settings-section-storage = Data and storage
+settings-section-security = Security and privacy
+settings-section-advanced = Advanced
 settings-section-about = About
+settings-section-supporters = Supporters
 settings-section-developer = Developer
+settings-section-accounts = Accounts
+settings-section-playback = Playback
 settings-results =
     { $count ->
         [one] { $count } setting matches
@@ -2635,6 +2702,26 @@ settings-find-developer-options =
     .words = debug timing
 settings-find-ratings =
     .words = imdb credit
+settings-find-usage =
+    .words = usage log telemetry analytics stats send export
+settings-find-licenses =
+    .words = open source licenses gpl legal
+settings-find-privacy-policy =
+    .words = privacy policy legal
+settings-find-supporters =
+    .words = support donate patreon ko-fi kofi sponsor discord
+settings-find-time-format =
+    .words = clock time 12h 24h hour format am pm
+settings-find-date-format =
+    .words = date calendar yyyy mm dd format
+settings-find-update-after-watching =
+    .words = auto mark update progress tracker watched
+settings-find-open-menu-on-add =
+    .words = track menu add library prompt
+settings-find-show-airing-time =
+    .words = next episode airing countdown schedule time
+settings-find-show-recommended =
+    .words = recommended for you discovery home hide show
 
 ## SettingsDownloadsTab
 
@@ -2722,6 +2809,7 @@ settings-developer-seconds = { $seconds } s
 settings-developer-switches = Switches
 settings-developer-load-images = Load images
 settings-developer-overlay = Page load overlay
+settings-developer-hitboxes = Hitbox overlay (F3+G)
 settings-developer-read-cache = Keep library reads
 settings-developer-poster-pool = Warm posters in the background
 settings-developer-options = Developer options
@@ -2903,6 +2991,52 @@ settings-about-ratings = Ratings
 settings-about-ratings-helper = Information courtesy of IMDb (https://www.imdb.com). Used with permission.
 settings-about-series = Series and episodes
 settings-about-series-helper = AniList and TVmaze. Episode details and artwork from ani.zip, with data from AniDB and TheTVDB. Skip times from AniSkip.
+settings-about-contribute = Contribute
+settings-about-help-contribute = Help contribute
+settings-about-help-translate = Help translate
+settings-about-legal = Legal and credits
+settings-about-licenses = Open source licenses
+settings-about-privacy-policy = Privacy policy
+settings-about-link-website = Website
+settings-about-link-discord = Discord
+settings-about-link-github = GitHub
+
+## SettingsPlayerTab / SettingsTrackingTab / SettingsConnectionsTab / SettingsBrowseTab / SettingsStorageTab / SettingsSecurityTab / SettingsAdvancedTab / SettingsSupportersTab
+
+settings-player-title = Player
+settings-tracking-title = Tracking
+settings-tracking-behavior = Behavior
+settings-tracking-update-after-watching = Update progress after watching
+settings-tracking-open-menu-on-add = Open track menu on adding to library
+settings-tracking-show-airing-time = Show next episode airing time
+settings-connections-title = Connections
+settings-connections-tailnet-details = Tailnet addresses and devices
+settings-connections-open-advanced = Open in Advanced
+settings-plugins-title = Plugins
+settings-plugins-empty = No plugins installed
+settings-plugins-empty-line = Plugin settings will appear here once plugins are available.
+settings-browse-title = Browse
+settings-browse-discovery = Discovery
+settings-browse-show-recommended = Show Recommended for you
+settings-browse-airing = Airing now
+settings-appearance-datetime = Date and time
+settings-appearance-time-format = Time format
+settings-appearance-date-format = Date format
+settings-appearance-format-system = System
+settings-appearance-time-24h = 24-hour
+settings-appearance-time-12h = 12-hour
+settings-storage-title = Data and storage
+settings-security-title = Security and privacy
+settings-advanced-title = Advanced
+settings-advanced-tailnet = Tailnet
+settings-supporters-title = Supporters
+settings-supporters-ways = Support Anibeam
+settings-supporters-patreon-line = Monthly support on Patreon
+settings-supporters-kofi-line = Buy me a coffee on Ko-fi
+settings-supporters-coming-soon = Coming soon
+settings-supporters-contact = Community
+settings-supporters-discord-line = For other types of support or to get in touch, join the Discord.
+settings-supporters-join-discord = Join Discord
 
 ## SettingsPlaybackTab
 
@@ -3412,22 +3546,23 @@ stats-recap-save-failed = Could not save the recap
 
 ## TrackerRow
 
-tracker-row-connected = Connected as { $user }, synced { $when }
+tracker-row-connected = Linked as { $user }, synced { $when }
 tracker-row-unknown-user = ?
 tracker-row-never = never
 tracker-row-waiting = Waiting for you to approve in the browser
-tracker-row-not-connected = Not connected
+tracker-row-not-connected = Not linked
+tracker-row-link = Link
 tracker-row-open-again = Open again
 tracker-row-open-again-tip = Open the sign-in page again
-tracker-row-disconnect = Disconnect
-tracker-row-disconnect-question = Disconnect { $name }? Your sign-in will be removed.
+tracker-row-disconnect = Unlink
+tracker-row-disconnect-question = Unlink { $name }? Your sign-in will be removed.
 tracker-row-secret-saved = A client secret is saved for this app.
 tracker-row-remove-secret = Remove it
 tracker-row-secret-removed = Client secret removed
 tracker-row-add-secret = Add client secret
 tracker-row-secret-where = It is the long string under "Client Secret" on the app's page at myanimelist.net/apiconfig.
 tracker-row-secret-placeholder = Client secret
-tracker-row-save-connect = Save and connect
+tracker-row-save-connect = Save and link
 
 ## RemoveSheet
 
@@ -3751,3 +3886,16 @@ settings-find-privacy =
     .words = privacy streamer mode blur hide personal info email name tailscale devices ip mac address path record
 downloads-chip-client-private = Connected
 
+
+frame-about-episode = About episode
+frame-about-file = About file
+frame-about-film = About film
+about-episode-title = Title
+about-episode-file-name = File name
+about-episode-folder = Folder
+about-episode-size = Size
+about-episode-season = Season
+about-episode-no-season = None
+about-episode-episode = Episode
+about-episode-extra = Extra
+about-episode-torrent = Torrent
