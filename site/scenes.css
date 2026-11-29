@@ -30,6 +30,8 @@
     padding: 76px 0 24px;
   }
   .scenes .tour { padding-top: 0; padding-bottom: 0; }
+  /* A pinned column would shrink its children to fit their content; they keep the full width */
+  .scenes .scene-pin > * { width: 100%; }
   .scenes .tour-stage { margin-top: 32px; }
   .scenes .rows { gap: 0; }
 }
