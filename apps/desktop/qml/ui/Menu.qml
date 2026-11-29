@@ -6,7 +6,17 @@
 //
 // `above`, for an opener at the foot of the window (the player's More button): the point is
 // the menu's bottom right corner rather than its top left, so it sits over the opener,
-// right edges in line, from its own measured size.
+// right edges in line, from its own measured size. `centred`, for an opener beside it (the
+// rail's Support heart): the point is the middle of the menu's left edge, so it grows out
+// sideways from the opener's centre.
+//
+// It opens with a short fade and a scale up from the corner or edge it is anchored to, and
+// closes the same way back.
+//
+// `popover`, for a menu that should not take over the window (the Support menu): no shield.
+// A press outside closes it and still reaches what it landed on, and hover, the wheel and
+// the opener's highlight carry on under it. `tag` names who opened it, so an opener can
+// stay lit while its menu is up.
 //
 // A row may be split in two, `{ split: [left, right] }`, each half a row of its own with its
 // own `enabled`: Back and Forward share the top row this way. Left and Right move between
@@ -23,22 +33,49 @@ Item {
     property real originX: 0
     property real originY: 0
     property bool above: false
+    property bool centred: false
+    property bool popover: false
+    property string tag: ""
+    // A popover's opener: a press on it is left to the opener, which toggles the menu itself
+    property Item opener: null
+    // 0 to 1 as the menu opens, for the fade and scale; straight to 1 with reduced motion
+    property real shown: 0
+    NumberAnimation { id: showAnim; target: root; property: "shown"; to: 1; duration: 160; easing.type: Easing.OutCubic }
+    NumberAnimation { id: hideAnim; target: root; property: "shown"; to: 0; duration: 120; easing.type: Easing.InCubic }
     // The keyboard highlight; -1 until Up or Down, and the hovered row follows the pointer
     property int hi: -1
     // Which half of a split row the keys are on
     property int side: 0
-    visible: open
+    visible: open || shown > 0
     anchors.fill: parent
     z: 1000
 
     property Item prevFocus: null
-    function openAt(x, y, list, opensAbove) {
+    // `opts`: { above, centred, popover, tag, opener }, each false or empty when left out
+    function openAt(x, y, list, opts) {
+        var o = opts || {}
+        var fresh = !open
         if (!open) prevFocus = frame.hostWindow ? frame.hostWindow.activeFocusItem : null
-        items = list; originX = x; originY = y; above = !!opensAbove; hi = -1; side = 0; open = true
+        items = list; originX = x; originY = y; above = !!o.above; centred = !!o.centred
+        popover = !!o.popover; tag = o.tag || ""; opener = o.opener || null; hi = -1; side = 0; open = true
+        if (fresh) {
+            hideAnim.stop(); showAnim.stop()
+            // Reopened while still fading out: it grows back from where it is
+            if (theme.reducedMotion) shown = 1
+            else showAnim.start()
+        }
         frame.escapeStack.push("popover", root)
         root.forceActiveFocus()
     }
-    function close() { if (!open) return; open = false; frame.escapeStack.pop(root); frame.focusPage(root, prevFocus); prevFocus = null }
+    // Closed at once for input, focus and the escape stack; only the picture fades out
+    function close() {
+        if (!open) return
+        open = false; tag = ""; opener = null
+        frame.escapeStack.pop(root); frame.focusPage(root, prevFocus); prevFocus = null
+        showAnim.stop()
+        if (theme.reducedMotion) shown = 0
+        else hideAnim.start()
+    }
     // The mouse and the keyboard share one path: close first, so an action that navigates
     // or opens another layer starts from a closed menu.
     function pick(i, half) {
@@ -74,7 +111,23 @@ Item {
 
     // The shield: a press of any button outside the panel closes the menu, and neither it
     // nor a wheel or a hover reaches the page under the menu.
-    Blocker { anchors.fill: parent; scrim: false; dismissOnPress: true; onDismissed: root.close() }
+    Blocker { anchors.fill: parent; visible: root.open && !root.popover; scrim: false; dismissOnPress: true; onDismissed: root.close() }
+    // A popover's outside press: close, and leave the press unaccepted so it goes on to
+    // whatever is under the pointer. No hover, so nothing below loses its own.
+    MouseArea {
+        anchors.fill: parent
+        visible: root.open && root.popover
+        acceptedButtons: Qt.AllButtons
+        onPressed: function(m) {
+            m.accepted = false
+            var o = root.opener
+            if (o) {
+                var p = o.mapFromItem(this, m.x, m.y)
+                if (o.contains(p)) return
+            }
+            root.close()
+        }
+    }
     Frost {
         id: panel
         objectName: "frame-menu-panel"
@@ -82,7 +135,10 @@ Item {
         // Clamped both ways, so a window narrower or shorter than the menu never pushes it
         // off the top or left edge
         x: Math.max(margin, Math.min(root.above ? root.originX - width : root.originX, root.width - width - margin))
-        y: Math.max(margin, Math.min(root.above ? root.originY - height : root.originY, root.height - height - margin))
+        y: Math.max(margin, Math.min(root.above ? root.originY - height : root.centred ? root.originY - height / 2 : root.originY, root.height - height - margin))
+        opacity: root.shown
+        scale: 0.92 + 0.08 * root.shown
+        transformOrigin: root.above ? Item.BottomRight : root.centred ? Item.Left : Item.TopLeft
         width: root.rowWidth + root.pad * 2
         height: column.implicitHeight + root.pad * 2
         radius: theme.radiusTile
@@ -99,6 +155,8 @@ Item {
         // Takes presses on the padding and the gaps between rows, which would otherwise
         // reach the shield and close the menu; the rows are declared after it, on top.
         MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
+        // Fading out it takes no input: what is under it is already live again
+        enabled: root.open
         Column {
             id: column
             x: root.pad; y: root.pad
@@ -183,7 +241,7 @@ Item {
             spacing: theme.space(2)
             layoutDirection: mr.entry.trailing ? Qt.RightToLeft : Qt.LeftToRight
             opacity: mr.usable ? 1 : 0.4
-            Icon { visible: !!mr.entry.icon; glyph: mr.entry.icon || ""; anchors.verticalCenter: parent.verticalCenter; size: theme.space(4); color: mr.highlighted ? theme.text : theme.textDim }
+            Icon { visible: !!mr.entry.icon; glyph: mr.entry.icon || ""; anchors.verticalCenter: parent.verticalCenter; size: theme.space(4); color: mr.entry.iconColor ? mr.entry.iconColor : mr.highlighted ? theme.text : theme.textDim }
             Label { text: mr.entry.text || ""; role: "ui"; anchors.verticalCenter: parent.verticalCenter }
         }
         MouseArea { id: m; anchors.fill: parent; hoverEnabled: true; cursorShape: mr.usable ? Qt.PointingHandCursor : Qt.ArrowCursor
