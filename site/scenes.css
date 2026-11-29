@@ -307,19 +307,15 @@
 
 /* Beams between devices (scenes.js): faded at both ends, drawn in, and a light runs along them */
 .beam-line { fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-dasharray: 1 1; stroke-dashoffset: 1; animation: none; filter: drop-shadow(0 0 5px rgba(253, 201, 1, 0.55)); }
-.beam-run { fill: none; stroke-width: 3.5; stroke-linecap: round; stroke-dasharray: 0.1 1.4; stroke-dashoffset: 0.1; opacity: 0; animation: none; filter: drop-shadow(0 0 6px rgba(255, 236, 160, 0.9)); transition: opacity 0.3s ease; }
+.beam-run { fill: none; stroke-width: 4; stroke-linecap: round; opacity: 0; animation: none; filter: drop-shadow(0 0 6px rgba(255, 236, 160, 0.7)); transition: opacity 0.3s ease; }
 .beam-run.live { opacity: 1; }
-@media (prefers-reduced-motion: no-preference) { .beam-run.live { animation: beam-run 2.4s linear infinite; } }
-@keyframes beam-run { from { stroke-dashoffset: 0.1; } to { stroke-dashoffset: -1; } }
 @media (prefers-reduced-motion: no-preference) {
   .scenes [data-scene="tail"] { --len: 260svh; }
 }
 
 /* The cast beams override the old dotted lines */
 .cast-lines path.beam-line { stroke-width: 2.5; stroke-dasharray: 1 1; animation: none; vector-effect: none; filter: drop-shadow(0 0 5px rgba(253, 201, 1, 0.55)); }
-.cast-lines path.beam-run { stroke-width: 3.5; stroke-dasharray: 0.1 1.4; vector-effect: none; filter: drop-shadow(0 0 6px rgba(255, 236, 160, 0.9)); }
-.cast-lines path.beam-run:not(.live) { animation: none; }
-@media (prefers-reduced-motion: no-preference) { .cast-lines path.beam-run.live { animation: beam-run 2.4s linear infinite; } }
+.cast-lines path.beam-run { stroke-width: 4; stroke-dasharray: none; animation: none; vector-effect: none; filter: drop-shadow(0 0 6px rgba(255, 236, 160, 0.7)); }
 
 /* Where you stopped: the art settles and the watched episodes fill in with the scroll */
 .scenes .feat-resume .pickup-art { transform: scale(var(--zoom, 1)); transition: none; }

@@ -273,10 +273,18 @@ const SPINE_AT = 0.75;
       svg.append(path);
       return { path, g };
     };
-    return Array.from({ length: n }, () => ({
-      line: make("beam-line", [[0, 0], [0.18, 0.75], [0.5, 1], [0.82, 0.75], [1, 0]]),
-      run: make("beam-run", [[0, 0], [0.2, 1], [0.8, 1], [1, 0]]),
-    }));
+    // The running light is a soft band in its own gradient, slid along the beam: bright in the
+    // middle and fading to nothing on both sides, so it has no hard ends.
+    return Array.from({ length: n }, (_, i) => {
+      const run = make("beam-run", [[0, 0], [0.38, 0], [0.47, 0.55], [0.5, 1], [0.53, 0.55], [0.62, 0], [1, 0]]);
+      const slide = document.createElementNS(NS, "animateTransform");
+      slide.setAttribute("attributeName", "gradientTransform");
+      slide.setAttribute("type", "translate");
+      slide.setAttribute("dur", `${(2.4 + (i % 3) * 0.35).toFixed(2)}s`);
+      slide.setAttribute("repeatCount", "indefinite");
+      run.g.append(slide);
+      return { line: make("beam-line", [[0, 0], [0.18, 0.75], [0.5, 1], [0.82, 0.75], [1, 0]]), run, slide };
+    });
   };
   const aimBeam = (b, A, B, curve) => {
     for (const { path, g } of [b.line, b.run]) {
@@ -284,6 +292,10 @@ const SPINE_AT = 0.75;
       g.setAttribute("x1", A[0].toFixed(1)); g.setAttribute("y1", A[1].toFixed(1));
       g.setAttribute("x2", B[0].toFixed(1)); g.setAttribute("y2", B[1].toFixed(1));
     }
+    // The band slides from just before the start to just past the end of the beam.
+    const dx = (B[0] - A[0]) * 0.62, dy = (B[1] - A[1]) * 0.62;
+    const values = `${(-dx).toFixed(1)} ${(-dy).toFixed(1)}; ${dx.toFixed(1)} ${dy.toFixed(1)}`;
+    if (b.slide.getAttribute("values") !== values) b.slide.setAttribute("values", values);
   };
   const drawBeam = (b, k) => {
     b.line.path.style.strokeDashoffset = (1 - k).toFixed(4);
