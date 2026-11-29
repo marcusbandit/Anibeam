@@ -3,7 +3,8 @@
 // so a binding on it survives. An option is a string, or a record { text, icon, delegate }:
 // `icon` names a Lucide glyph drawn before the text, `name` the cell's objectName suffix, `delegate` is a Component drawn before
 // it instead, which reads the option's colour and record off its parent Loader as `tint`
-// and `option`; `count`, when set, is a dim number after the text.
+// and `option`; `count`, when set, is a dim number after the text; `dot`, a colour, draws a
+// small dot after it that asks for attention.
 //
 // A Tab stop: Left and Right pick the cell before or after, Home and End the first and last,
 // up to `keyLast`.
@@ -146,6 +147,12 @@ Corner {
                         color: cell.on ? theme.textDim : theme.textFaint
                         role: "ledger"
                         font.pointSize: theme.typeSmall
+                    }
+                    Rectangle {
+                        visible: cell.record && !!cell.modelData.dot
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: theme.space(2); height: width; radius: width / 2
+                        color: visible ? cell.modelData.dot : "transparent"
                     }
                 }
                 MouseArea {
