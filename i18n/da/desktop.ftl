@@ -2727,6 +2727,22 @@ settings-about-ratings-helper = Oplysninger stillet til rådighed af IMDb (https
 settings-about-series = Serier og afsnit
 settings-about-series-helper = AniList og TVmaze. Episodedetaljer og billeder fra ani.zip med data fra AniDB og TheTVDB. Springtider fra AniSkip.
 
+## SettingsPluginsTab
+
+settings-plugins-languages = Sprog
+settings-plugins-language-progress = { $done } af { $total } oversat
+settings-plugins-language-changes =
+    { $count ->
+        [one] 1 ord ændret
+       *[other] { $count } ord ændret
+    }
+settings-plugins-language-problems =
+    { $count ->
+        [one] 1 fejl i filerne
+       *[other] { $count } fejl i filerne
+    }
+settings-plugins-open-folder = Åbn sprogmappen
+
 ## SettingsPlaybackTab
 
 settings-playback-title = Afspilning

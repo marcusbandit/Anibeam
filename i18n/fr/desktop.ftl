@@ -2727,6 +2727,26 @@ settings-about-ratings-helper = Information courtesy of IMDb (https://www.imdb.c
 settings-about-series = Séries et épisodes
 settings-about-series-helper = AniList et TVmaze. Détails des épisodes et visuels depuis ani.zip, avec des données d'AniDB et de TheTVDB. Horaires de saut depuis AniSkip.
 
+## SettingsPluginsTab
+
+settings-plugins-languages = Langues
+settings-plugins-language-progress =
+    { $done ->
+        [one] { $done } sur { $total } traduit
+       *[other] { $done } sur { $total } traduits
+    }
+settings-plugins-language-changes =
+    { $count ->
+        [one] { $count } mot modifié
+       *[other] { $count } mots modifiés
+    }
+settings-plugins-language-problems =
+    { $count ->
+        [one] { $count } erreur dans les fichiers
+       *[other] { $count } erreurs dans les fichiers
+    }
+settings-plugins-open-folder = Ouvrir le dossier des langues
+
 ## SettingsPlaybackTab
 
 settings-playback-title = Lecture

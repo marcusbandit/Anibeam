@@ -2279,6 +2279,20 @@ settings-about-ratings-helper = 情報提供: IMDb（https://www.imdb.com）。�
 settings-about-series = 作品とエピソード
 settings-about-series-helper = AniListとTVmaze。エピソード詳細と画像はAniDBとTheTVDBのデータを使うani.zipから。スキップ時間はAniSkipから。
 
+## SettingsPluginsTab
+
+settings-plugins-languages = 言語
+settings-plugins-language-progress = { $total }件中{ $done }件を翻訳済み
+settings-plugins-language-changes =
+    { $count ->
+       *[other] { $count }件の言葉を変更
+    }
+settings-plugins-language-problems =
+    { $count ->
+       *[other] ファイルに誤りが{ $count }件
+    }
+settings-plugins-open-folder = 言語フォルダを開く
+
 ## SettingsPlaybackTab
 
 settings-playback-title = 再生

@@ -637,6 +637,41 @@ pub fn valid_code(code: &str) -> bool {
         .is_ok_and(|id| (2..=3).contains(&id.language.as_str().len()))
 }
 
+/// The language folders directly in `dir`, by code, sorted: what a person added there.
+pub fn language_folders(dir: &Path) -> Vec<String> {
+    codes_in(&[dir.to_path_buf()])
+}
+
+/// The message and attribute IDs the `.ftl` files directly in `folder` define, and how many
+/// mistakes in them kept part of a file from loading.
+pub fn folder_ids(folder: &Path) -> (std::collections::BTreeSet<String>, usize) {
+    let mut ids = std::collections::BTreeSet::new();
+    let mut mistakes = 0;
+    for path in ftl_files(folder) {
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            mistakes += 1;
+            continue;
+        };
+        let resource = match fluent_syntax::parser::parse(text.as_str()) {
+            Ok(r) => r,
+            Err((r, errors)) => {
+                mistakes += errors.len();
+                r
+            }
+        };
+        for entry in &resource.body {
+            let Entry::Message(m) = entry else { continue };
+            if m.value.is_some() {
+                ids.insert(m.id.name.to_string());
+            }
+            for a in &m.attributes {
+                ids.insert(format!("{}.{}", m.id.name, a.id.name));
+            }
+        }
+    }
+    (ids, mistakes)
+}
+
 /// The files the app ships for `lang`, as (file name, text); empty for one from disk. A new
 /// translation starts as a copy of these.
 pub fn builtin_files(lang: Lang) -> &'static [(&'static str, &'static str)] {
@@ -1039,6 +1074,12 @@ mod tests {
         );
         assert_eq!(tr_in(tlh, "count-episodes", &n), "3 episodes");
         assert!(ids(tlh).contains("episode-number"));
+        assert_eq!(
+            language_folders(&root),
+            vec!["da".to_string(), "tlh".to_string()]
+        );
+        let (found, mistakes) = folder_ids(&root.join("tlh"));
+        assert!(found.contains("episode-number") && mistakes == 0);
 
         std::fs::write(
             root.join("da/mine.ftl"),

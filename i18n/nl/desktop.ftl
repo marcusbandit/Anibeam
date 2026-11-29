@@ -2726,6 +2726,22 @@ settings-about-ratings-helper = Information courtesy of IMDb (https://www.imdb.c
 settings-about-series = Series en afleveringen
 settings-about-series-helper = AniList en TVmaze. Afleveringsdetails en afbeeldingen van ani.zip, met gegevens van AniDB en TheTVDB. Overslaantijden van AniSkip.
 
+## SettingsPluginsTab
+
+settings-plugins-languages = Talen
+settings-plugins-language-progress = { $done } van { $total } vertaald
+settings-plugins-language-changes =
+    { $count ->
+        [one] 1 woord gewijzigd
+       *[other] { $count } woorden gewijzigd
+    }
+settings-plugins-language-problems =
+    { $count ->
+        [one] 1 fout in de bestanden
+       *[other] { $count } fouten in de bestanden
+    }
+settings-plugins-open-folder = Talenmap openen
+
 ## SettingsPlaybackTab
 
 settings-playback-title = Afspelen

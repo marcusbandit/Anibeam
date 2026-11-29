@@ -3014,7 +3014,19 @@ settings-connections-tailnet-details = Tailnet addresses and devices
 settings-connections-open-advanced = Open in Advanced
 settings-plugins-title = Plugins
 settings-plugins-empty = No plugins installed
-settings-plugins-empty-line = Plugin settings will appear here once plugins are available.
+settings-plugins-languages = Languages
+settings-plugins-language-progress = { $done } of { $total } translated
+settings-plugins-language-changes =
+    { $count ->
+        [one] 1 word changed
+       *[other] { $count } words changed
+    }
+settings-plugins-language-problems =
+    { $count ->
+        [one] 1 mistake in the files
+       *[other] { $count } mistakes in the files
+    }
+settings-plugins-open-folder = Open the languages folder
 settings-browse-title = Browse
 settings-browse-discovery = Discovery
 settings-browse-show-recommended = Show Recommended for you
