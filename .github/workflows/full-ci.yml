@@ -36,6 +36,7 @@ jobs:
     outputs:
       build: ${{ steps.files.outputs.build || steps.label.outputs.build }}
       no_app: ${{ steps.files.outputs.no_app || 'false' }}
+      tests: ${{ steps.tests.outputs.tests || 'all' }}
     steps:
       - name: Label says build
         id: label
@@ -84,6 +85,23 @@ jobs:
           echo "no_app=$no_app" >> "$GITHUB_OUTPUT"
           echo "build=$build no_app=$no_app"
 
+      # How much of the Rust tests the desktop builds run, from how the head's tree differs
+      # from the base's (#1594): a pull request that changes only QML runs none, one that
+      # also changes the themes runs the shell's, anything else all of them. The two trees are
+      # compared, not the merge base: the base is what passed its tests, so a branch behind a
+      # Rust change on main runs every test.
+      - name: Files say which tests
+        id: tests
+        if: steps.files.outputs.build == 'true'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          scripts/ci/desktop-tests.sh --self-test
+          tests="$(scripts/ci/desktop-tests.sh "$BASE" "$HEAD")"
+          echo "tests=$tests" >> "$GITHUB_OUTPUT"
+          echo "tests=$tests"
+
   # Stands in for the builds when the pull request changes no app, so scripts/ci/ios-automerge.sh
   # sees a run that did more than its gate and counts this head as checked.
   no-app:
@@ -100,6 +118,7 @@ jobs:
     secrets: inherit
     with:
       ref: ${{ github.event.pull_request.head.sha }}
+      tests: ${{ needs.gate.outputs.tests }}
 
   windows:
     needs: gate
@@ -108,6 +127,7 @@ jobs:
     secrets: inherit
     with:
       ref: ${{ github.event.pull_request.head.sha }}
+      tests: ${{ needs.gate.outputs.tests }}
 
   macos:
     needs: gate
@@ -116,6 +136,7 @@ jobs:
     secrets: inherit
     with:
       ref: ${{ github.event.pull_request.head.sha }}
+      tests: ${{ needs.gate.outputs.tests }}
 
   arch:
     needs: gate

@@ -26,6 +26,8 @@ Builds outside CI (local checkouts, AUR source builds) derive their display vers
 
 Every merge to `main` builds whichever apps changed since their last nightly and retains the artifacts on the workflow run. Running `nightly.yml` from the Actions tab publishes the newest build as a pre-release (or builds `main` first if none exists yet or `force` is ticked), keeping the 10 newest nightlies.
 
+A desktop build runs the Rust tests only for what changed since the newest build of `main` that succeeded (`scripts/ci/desktop-tests.sh`, #1594). When only `apps/desktop/qml/` and `apps/desktop/mpv.conf` changed it runs none: the build still compiles the QML into the shell and the smoke tests open it on every platform. When the themes changed as well it runs the shell's tests, which parse them. Anything else, a forced build, a release and a `test build` run them all. A `full ci` pull request applies the same rule to how its head differs from its base.
+
 Phone APK and IPA artifacts publish as `android-v*-nightly.*` pre-releases when phone or core files changed. Publishing uses the `NIGHTLY_TOKEN` secret (a fine-grained token with Contents and Workflows write permissions) so tags succeed even after workflow edits.
 
 ## PR test builds
