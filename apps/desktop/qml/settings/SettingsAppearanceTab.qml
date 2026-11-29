@@ -124,7 +124,7 @@ SettingsTab {
                             Image {
                                 anchors.fill: parent
                                 anchors.margins: theme.space(1.5)
-                                source: "qrc:/qt/qml/com/marcusrosado/Anibeam/assets/" + pick.modelData.file
+                                source: Qt.resolvedUrl("../../assets/" + pick.modelData.file)
                                 sourceSize: Qt.size(128, 128)
                                 smooth: true
                             }
