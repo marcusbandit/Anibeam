@@ -112,14 +112,6 @@
     box.append(m);
     return [slug(img), m];
   });
-  // The tour's screenshots still show a library of the old AI posters, so the window carries an AI mark.
-  const screen = document.querySelector(".tw-screen");
-  if (screen) {
-    const m = document.createElement("i");
-    m.className = "art-mark tour-mark";
-    m.textContent = "AI";
-    screen.append(m);
-  }
   // A credited mark names the artist and links to the work; it sits in aria-hidden art, so it takes no focus.
   const credit = (m, a) => {
     if (!a || !a.by) return;
