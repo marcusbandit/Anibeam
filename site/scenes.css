@@ -346,6 +346,8 @@ body.rd { --bg: #0e1015; --solid-0: #121419; --solid-1: #16181e; --solid-2: #1c1
   .scenes .rows { padding-top: 0; }
   .scenes .scene-pin { pointer-events: none; }
   .scenes .scene-pin > * { pointer-events: auto; }
+  /* The end card's light spills over the footer; it must never catch a click */
+  .scenes .scene-pin > .finale { pointer-events: none; }
 }
 
 /* Sequels on wider screens: each dot sits exactly on the line, its year clear below it */
