@@ -15,7 +15,7 @@
   if (hero && lanes && !reduced && matchMedia("(pointer: fine)").matches) {
     let frame = 0;
     hero.addEventListener("pointermove", (e) => {
-      if (frame) return;
+      if (frame || lanes.classList.contains("inspecting")) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
         const r = hero.getBoundingClientRect();
@@ -24,6 +24,40 @@
       });
     });
     hero.addEventListener("pointerleave", () => { lanes.style.setProperty("--px", "0px"); lanes.style.setProperty("--py", "0px"); });
+  }
+
+  // Hovering a poster changes nothing. Resting the pointer on its credit for a moment stops that
+  // lane and the lean, so the name can be read and followed. The credit drifts while the pointer
+  // rests, so the rest counts until the pointer itself moves away; once stopped, leaving the
+  // credit lets everything go again.
+  if (lanes && matchMedia("(hover: hover)").matches) {
+    let timer = 0, armed = null, held = null;
+    const disarm = () => { clearTimeout(timer); armed = null; };
+    const release = () => {
+      disarm();
+      if (held) held.classList.remove("inspect");
+      lanes.classList.remove("inspecting");
+      held = null;
+    };
+    lanes.addEventListener("pointerover", (e) => {
+      const mark = e.target.closest("a.art-mark");
+      if (!mark || held || armed) return;
+      armed = { x: e.clientX, y: e.clientY };
+      timer = setTimeout(() => {
+        armed = null;
+        held = mark.closest(".lane");
+        held.classList.add("inspect");
+        lanes.classList.add("inspecting");
+      }, 700);
+    });
+    hero.addEventListener("pointermove", (e) => {
+      if (armed && Math.hypot(e.clientX - armed.x, e.clientY - armed.y) > 16 && !e.target.closest("a.art-mark")) disarm();
+    });
+    lanes.addEventListener("pointerout", (e) => {
+      const mark = e.target.closest("a.art-mark");
+      if (held && mark && !mark.contains(e.relatedTarget)) release();
+    });
+    hero.addEventListener("pointerleave", release);
   }
 
   // The tour: a tab shows its screen, and the cone of light runs from that tab to the window.

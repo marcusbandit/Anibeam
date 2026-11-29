@@ -70,7 +70,7 @@ body.rd {
     radial-gradient(24% 30% at 92% 12%, rgba(255, 226, 120, 0.07), transparent 70%);
 }
 .bhero-copy { position: relative; z-index: 3; width: min(100%, var(--wide)); margin: 0 auto; pointer-events: none; }
-/* Only the buttons take the pointer, so the posters behind the heading still pause on hover. */
+/* Only the buttons take the pointer, so the credits behind the heading can still be reached. */
 .bhero-copy .hero-actions > * { pointer-events: auto; }
 .bhero h1 {
   max-width: none;
@@ -173,17 +173,17 @@ body.rd {
   animation-play-state: var(--motion, running);
 }
 @keyframes lane { from { transform: translateX(calc(-100% / 6)); } to { transform: translateX(calc(100% / 6)); } }
+/* The hero takes no hover of its own: style.css pauses a hovered marquee, the lanes keep running.
+   Only resting on a poster's credit stops that lane (redesign.js). */
 .lanes.marquee:hover .marquee-track { animation-play-state: var(--motion, running); }
-.lanes .marquee-track:has(.poster:hover) { animation-play-state: paused; }
+.lanes.marquee .lane.inspect .marquee-track { animation-play-state: paused; }
 .lanes .poster { width: calc(var(--s) * 0.72); }
 .lanes .poster img {
   rotate: 30deg;
   border-radius: calc(var(--s) * 0.07);
   filter: saturate(0.95) brightness(0.9);
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 24px 50px -20px #000, 0 0 40px -10px rgba(253, 201, 1, 0.25);
-  transition: filter 0.3s ease, box-shadow 0.3s ease, scale 0.3s var(--ease);
 }
-.lanes .poster:hover img { filter: none; scale: 1.06; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.4), 0 24px 50px -20px #000, 0 0 60px -6px rgba(253, 201, 1, 0.5); }
 @media (prefers-reduced-motion: no-preference) {
   .lane { animation: lane-in 1.4s var(--ease) calc(0.15s + var(--i) * 0.12s) both; }
   .lane::after { animation: glint calc(5s + var(--i) * 1.3s) linear calc(1.6s + var(--i) * 0.7s) infinite; animation-play-state: var(--motion, running); }
@@ -289,8 +289,8 @@ body.rd {
   .js .feat-room:not(.in) .room-live { opacity: 0; }
 }
 
-/* Promises: five big lines. On phones every promise puts its note on the line under it; wider
-   screens sit the pill beside the word. Light crosses a line on hover. */
+/* Promises: five big lines on phones, each with its note on the line under it and light crossing
+   it on hover. Wider screens set them side by side, each under its icon. */
 .promises { max-width: calc(var(--wide) + 2 * var(--gutter)); margin: 0 auto; padding: var(--space) var(--gutter) 0; }
 .promises ul { margin: 56px 0 0; padding: 0; list-style: none; }
 .promises li {
@@ -306,6 +306,7 @@ body.rd {
   overflow: hidden;
 }
 .promises li:last-child { border-bottom: 1px solid var(--hair); }
+.pr-icon { display: none; }
 .pr-word { color: var(--fg); font-size: clamp(36px, 11vw, 48px); font-weight: 720; line-height: 1; letter-spacing: -0.05em; font-variation-settings: "wdth" 118; transition: color 0.3s ease; }
 .promises li::after {
   content: "";
@@ -623,21 +624,20 @@ html[data-os="windows"] .endcard .get-term { display: none; }
   .bl-stop.missing::before { background: #fff3c4; box-shadow: 0 0 0 3px #0c0d10, 0 0 14px 3px rgba(253, 201, 1, 0.8); }
   .bl-stop::after { position: absolute; left: 50%; bottom: -44px; margin-top: 0; translate: -50% 0; font-size: 12px; }
 
-  /* Promises: word on the left, solid pill on the right */
-  .promises li { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 22px 0; }
-  .pr-word { font-size: clamp(40px, 6vw, 88px); }
-  .pr-pill {
-    height: 40px;
-    padding: 0 16px;
-    border-radius: 999px;
-    background: var(--solid-2);
-    box-shadow: inset 0 0 0 1px var(--hair-2);
-    color: var(--fg);
-    font-weight: 560;
-  }
+  /* Promises: side by side, each under its icon with its note below the word */
+  .promises > h2 { text-align: center; }
+  .promises ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 56px; margin-top: 80px; }
+  .promises li, .promises li:last-child { align-items: center; gap: 14px; padding: 8px 24px; border: 0; border-left: 1px solid var(--hair); overflow: visible; text-align: center; }
+  .promises li:nth-child(odd) { border-left: 0; }
+  .promises li:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .promises li::after { display: none; }
+  .pr-icon { display: block; width: 34px; height: 34px; margin-bottom: 4px; fill: none; stroke: var(--brand); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .pr-word { font-size: 26px; letter-spacing: -0.03em; }
+  .pr-pill { display: block; max-width: 220px; color: var(--fg-2); font-size: 14px; line-height: 1.4; white-space: normal; text-wrap: balance; }
+  .pr-pill svg { display: inline; width: 14px; height: 14px; margin-right: 7px; vertical-align: -2px; }
+  .pr-pill .ts-logo { width: 16px; height: 16px; vertical-align: -3px; }
   a.pr-pill { text-decoration: none; }
-  a.pr-pill:hover { background: var(--solid-3); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22); color: #fff; }
-  .pr-pill svg { width: 17px; height: 17px; }
+  a.pr-pill:hover, a.pr-pill:focus-visible { color: var(--fg); }
 
   /* End card and credits */
   .endcard { padding: 120px var(--gutter) 120px; }
@@ -656,6 +656,12 @@ html[data-os="windows"] .endcard .get-term { display: none; }
 
 /* ---- Desktop (>= 1001px) ---- */
 @media (min-width: 1001px) {
+  /* Promises: all five in one row */
+  .promises ul { grid-template-columns: repeat(5, minmax(0, 1fr)); margin-top: 96px; }
+  .promises li:nth-child(odd) { border-left: 1px solid var(--hair); }
+  .promises li:first-child { border-left: 0; }
+  .promises li:last-child:nth-child(odd) { grid-column: auto; }
+
   /* Tour: vertical tabs on the left projecting a cone of light to the window */
   .tour-stage { grid-template-columns: minmax(0, 0.32fr) minmax(0, 1fr); gap: clamp(40px, 7vw, 120px); margin-top: 72px; }
   .tour-tabs { flex-direction: column; flex-wrap: nowrap; gap: 6px; }
