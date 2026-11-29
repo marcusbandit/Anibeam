@@ -52,7 +52,10 @@ pub fn install(config_dir: &Path) {
     let _ = std::fs::create_dir_all(&user);
     let dirs: Vec<PathBuf> = dev_dir().into_iter().chain([user]).collect();
     i18n::set_dirs(dirs);
-    report();
+    // `anibeam ctl` runs this binary once per command; only the window says what is wrong
+    if crate::runtime::args().ctl.is_none() {
+        report();
+    }
 }
 
 fn report() {

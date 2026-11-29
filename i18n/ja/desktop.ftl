@@ -1885,6 +1885,7 @@ settings-section-appearance = 外観
 settings-section-playback = 再生
 settings-section-keys = キーボード
 settings-section-downloads = ダウンロード
+settings-section-plugins = プラグイン
 settings-section-about = 情報
 settings-section-developer = 開発者
 settings-results = 一致する設定{ $count }件
@@ -2279,6 +2280,22 @@ settings-about-ratings-helper = 情報提供: IMDb（https://www.imdb.com）。�
 settings-about-series = 作品とエピソード
 settings-about-series-helper = AniListとTVmaze。エピソード詳細と画像はAniDBとTheTVDBのデータを使うani.zipから。スキップ時間はAniSkipから。
 settings-about-logos-credit = 透過ロゴの提供: fanart.tv
+
+## SettingsPluginsTab
+
+settings-plugins-title = プラグイン
+settings-plugins-empty = プラグインはインストールされていません
+settings-plugins-languages = 言語
+settings-plugins-language-progress = { $total }件中{ $done }件を翻訳済み
+settings-plugins-language-changes =
+    { $count ->
+       *[other] { $count }件の言葉を変更
+    }
+settings-plugins-language-problems =
+    { $count ->
+       *[other] ファイルに誤りが{ $count }件
+    }
+settings-plugins-open-folder = 言語フォルダを開く
 
 ## SettingsPlaybackTab
 

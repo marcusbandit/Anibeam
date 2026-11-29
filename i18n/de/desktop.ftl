@@ -2327,6 +2327,7 @@ settings-section-appearance = Darstellung
 settings-section-playback = Wiedergabe
 settings-section-keys = Tastatur
 settings-section-downloads = Downloads
+settings-section-plugins = Plugins
 settings-section-about = Info
 settings-section-developer = Entwickler
 settings-results =
@@ -2727,6 +2728,24 @@ settings-about-ratings-helper = Information courtesy of IMDb (https://www.imdb.c
 settings-about-series = Serien und Folgen
 settings-about-series-helper = AniList und TVmaze. Episodendetails und Bilder von ani.zip mit Daten von AniDB und TheTVDB. Skip-Zeiten von AniSkip.
 settings-about-logos-credit = Transparente Logos bereitgestellt von fanart.tv
+
+## SettingsPluginsTab
+
+settings-plugins-title = Plugins
+settings-plugins-empty = Keine Plugins installiert
+settings-plugins-languages = Sprachen
+settings-plugins-language-progress = { $done } von { $total } übersetzt
+settings-plugins-language-changes =
+    { $count ->
+        [one] 1 Wort geändert
+       *[other] { $count } Wörter geändert
+    }
+settings-plugins-language-problems =
+    { $count ->
+        [one] 1 Fehler in den Dateien
+       *[other] { $count } Fehler in den Dateien
+    }
+settings-plugins-open-folder = Sprachenordner öffnen
 
 ## SettingsPlaybackTab
 

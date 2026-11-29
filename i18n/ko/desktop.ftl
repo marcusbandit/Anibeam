@@ -2133,6 +2133,7 @@ settings-section-appearance = 모양
 settings-section-playback = 재생
 settings-section-keys = 키보드
 settings-section-downloads = 다운로드
+settings-section-plugins = 플러그인
 settings-section-about = 정보
 settings-section-developer = 개발자
 settings-results =
@@ -2526,6 +2527,22 @@ settings-about-ratings-helper = 정보 제공: IMDb (https://www.imdb.com). 허�
 settings-about-series = 작품과 에피소드
 settings-about-series-helper = AniList와 TVmaze. 에피소드 정보와 이미지는 AniDB와 TheTVDB 데이터를 사용하는 ani.zip 제공. 스킵 구간은 AniSkip 제공.
 settings-about-logos-credit = 투명 로고 제공: fanart.tv
+
+## SettingsPluginsTab
+
+settings-plugins-title = 플러그인
+settings-plugins-empty = 설치된 플러그인 없음
+settings-plugins-languages = 언어
+settings-plugins-language-progress = { $total }개 중 { $done }개 번역됨
+settings-plugins-language-changes =
+    { $count ->
+       *[other] 단어 { $count }개 변경됨
+    }
+settings-plugins-language-problems =
+    { $count ->
+       *[other] 파일에 오류 { $count }개
+    }
+settings-plugins-open-folder = 언어 폴더 열기
 
 ## SettingsPlaybackTab
 

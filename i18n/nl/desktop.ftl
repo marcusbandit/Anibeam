@@ -2327,6 +2327,7 @@ settings-section-appearance = Weergave
 settings-section-playback = Afspelen
 settings-section-keys = Toetsenbord
 settings-section-downloads = Downloads
+settings-section-plugins = Plug-ins
 settings-section-about = Over
 settings-section-developer = Ontwikkelaar
 settings-results =
@@ -2726,6 +2727,24 @@ settings-about-ratings-helper = Information courtesy of IMDb (https://www.imdb.c
 settings-about-series = Series en afleveringen
 settings-about-series-helper = AniList en TVmaze. Afleveringsdetails en afbeeldingen van ani.zip, met gegevens van AniDB en TheTVDB. Overslaantijden van AniSkip.
 settings-about-logos-credit = Transparante logo's met dank aan fanart.tv
+
+## SettingsPluginsTab
+
+settings-plugins-title = Plug-ins
+settings-plugins-empty = Geen plug-ins geïnstalleerd
+settings-plugins-languages = Talen
+settings-plugins-language-progress = { $done } van { $total } vertaald
+settings-plugins-language-changes =
+    { $count ->
+        [one] 1 woord gewijzigd
+       *[other] { $count } woorden gewijzigd
+    }
+settings-plugins-language-problems =
+    { $count ->
+        [one] 1 fout in de bestanden
+       *[other] { $count } fouten in de bestanden
+    }
+settings-plugins-open-folder = Talenmap openen
 
 ## SettingsPlaybackTab
 

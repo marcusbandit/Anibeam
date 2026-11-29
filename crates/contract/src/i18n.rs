@@ -637,6 +637,70 @@ pub fn valid_code(code: &str) -> bool {
         .is_ok_and(|id| (2..=3).contains(&id.language.as_str().len()))
 }
 
+/// Every message and attribute ID the shipped English has, read once: the set a language
+/// someone adds is measured against, whatever an `en/` folder on disk adds.
+pub fn shipped_english_ids() -> &'static std::collections::BTreeSet<String> {
+    static IDS: OnceLock<std::collections::BTreeSet<String>> = OnceLock::new();
+    IDS.get_or_init(|| {
+        let mut out = std::collections::BTreeSet::new();
+        for (_, text) in builtin_files(Lang::En) {
+            out.extend(ids_in(text));
+        }
+        out
+    })
+}
+
+/// The message and attribute IDs one Fluent text defines.
+fn ids_in(text: &str) -> std::collections::BTreeSet<String> {
+    let resource = fluent_syntax::parser::parse(text).unwrap_or_else(|(r, _)| r);
+    let mut out = std::collections::BTreeSet::new();
+    for entry in &resource.body {
+        let Entry::Message(m) = entry else { continue };
+        if m.value.is_some() {
+            out.insert(m.id.name.to_string());
+        }
+        for a in &m.attributes {
+            out.insert(format!("{}.{}", m.id.name, a.id.name));
+        }
+    }
+    out
+}
+
+/// The language folders directly in `dir`, by code, sorted: what a person added there.
+pub fn language_folders(dir: &Path) -> Vec<String> {
+    codes_in(&[dir.to_path_buf()])
+}
+
+/// The message and attribute IDs the `.ftl` files directly in `folder` define, and how many
+/// mistakes in them kept part of a file from loading.
+pub fn folder_ids(folder: &Path) -> (std::collections::BTreeSet<String>, usize) {
+    let mut ids = std::collections::BTreeSet::new();
+    let mut mistakes = 0;
+    for path in ftl_files(folder) {
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            mistakes += 1;
+            continue;
+        };
+        let resource = match fluent_syntax::parser::parse(text.as_str()) {
+            Ok(r) => r,
+            Err((r, errors)) => {
+                mistakes += errors.len();
+                r
+            }
+        };
+        for entry in &resource.body {
+            let Entry::Message(m) = entry else { continue };
+            if m.value.is_some() {
+                ids.insert(m.id.name.to_string());
+            }
+            for a in &m.attributes {
+                ids.insert(format!("{}.{}", m.id.name, a.id.name));
+            }
+        }
+    }
+    (ids, mistakes)
+}
+
 /// The files the app ships for `lang`, as (file name, text); empty for one from disk. A new
 /// translation starts as a copy of these.
 pub fn builtin_files(lang: Lang) -> &'static [(&'static str, &'static str)] {
@@ -1039,6 +1103,14 @@ mod tests {
         );
         assert_eq!(tr_in(tlh, "count-episodes", &n), "3 episodes");
         assert!(ids(tlh).contains("episode-number"));
+        assert_eq!(
+            language_folders(&root),
+            vec!["da".to_string(), "tlh".to_string()]
+        );
+        let (found, mistakes) = folder_ids(&root.join("tlh"));
+        assert!(found.contains("episode-number") && mistakes == 0);
+        assert!(shipped_english_ids().contains("episode-number"));
+        assert!(!shipped_english_ids().contains("language-name"));
 
         std::fs::write(
             root.join("da/mine.ftl"),
@@ -1051,6 +1123,10 @@ mod tests {
         )
         .unwrap();
         reload();
+        assert!(
+            folder_ids(&root.join("tlh")).1 > 0,
+            "a broken file counts as a mistake"
+        );
         assert_eq!(tr_in(Lang::Da, "core-agent-none", &n), "3 ting");
         assert_eq!(
             tr_in(tlh, "episode-number", &[("number", 2.into())]),
