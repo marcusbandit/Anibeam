@@ -586,6 +586,7 @@ rail-in-room = In a room
 rail-support = Support Anibeam
 rail-support-github-sponsors = GitHub Sponsors
 rail-support-kofi = Ko-fi
+rail-support-patreon = Patreon
 
 ## FixSheet.qml
 
