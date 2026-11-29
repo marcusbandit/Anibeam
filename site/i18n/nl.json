@@ -142,5 +142,10 @@
  "Tick both boxes to send": "Vink beide vakjes aan om te versturen",
  "Too many uploads from here. Try again in a few minutes": "Te veel inzendingen vanaf hier. Probeer het over een paar minuten opnieuw",
  "Could not reach the server. Try again": "Kan de server niet bereiken. Probeer het opnieuw",
- "From the community": "Uit de community"
+ "From the community": "Uit de community",
+ "We are not strict. We love submissions.": "We zijn niet streng. We zijn dol op inzendingen.",
+ "We have more posters than we can look at right now. Try again in a few days": "We hebben op dit moment meer posters dan we kunnen bekijken. Probeer het over een paar dagen opnieuw",
+ "The note is too long": "De notitie is te lang",
+ "The show title is too long": "De serietitel is te lang",
+ "Something went wrong on our side. Try again later": "Er ging iets mis aan onze kant. Probeer het later opnieuw"
 }

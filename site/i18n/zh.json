@@ -142,5 +142,10 @@
  "Tick both boxes to send": "请勾选两项确认后再提交",
  "Too many uploads from here. Try again in a few minutes": "提交过于频繁，请几分钟后再试",
  "Could not reach the server. Try again": "无法连接服务器，请重试",
- "From the community": "来自社区"
+ "From the community": "来自社区",
+ "We are not strict. We love submissions.": "我们并不严格，很喜欢收到投稿。",
+ "We have more posters than we can look at right now. Try again in a few days": "现在待看的海报太多了，请过几天再试",
+ "The note is too long": "备注太长了",
+ "The show title is too long": "作品标题太长了",
+ "Something went wrong on our side. Try again later": "我们这边出了点问题，请稍后再试"
 }

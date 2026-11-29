@@ -142,5 +142,10 @@
  "Tick both boxes to send": "Marque as duas caixas para enviar",
  "Too many uploads from here. Try again in a few minutes": "Muitos envios daqui. Tente de novo em alguns minutos",
  "Could not reach the server. Try again": "Não foi possível falar com o servidor. Tente de novo",
- "From the community": "Da comunidade"
+ "From the community": "Da comunidade",
+ "We are not strict. We love submissions.": "Não somos rígidos. Adoramos receber envios.",
+ "We have more posters than we can look at right now. Try again in a few days": "Estamos com mais pôsteres do que conseguimos analisar agora. Tente de novo em alguns dias",
+ "The note is too long": "A nota está muito longa",
+ "The show title is too long": "O título do anime está muito longo",
+ "Something went wrong on our side. Try again later": "Algo deu errado do nosso lado. Tente de novo mais tarde"
 }

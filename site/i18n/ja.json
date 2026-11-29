@@ -143,5 +143,10 @@
  "Tick both boxes to send": "送信するには2つのチェックを入れてください",
  "Too many uploads from here. Try again in a few minutes": "送信回数が多すぎます。数分後にもう一度お試しください",
  "Could not reach the server. Try again": "サーバーに接続できませんでした。もう一度お試しください",
- "From the community": "コミュニティから"
+ "From the community": "コミュニティから",
+ "We are not strict. We love submissions.": "基準は厳しくありません。投稿は大歓迎です。",
+ "We have more posters than we can look at right now. Try again in a few days": "ただいま確認待ちのポスターがいっぱいです。数日後にもう一度お試しください",
+ "The note is too long": "メモが長すぎます",
+ "The show title is too long": "作品タイトルが長すぎます",
+ "Something went wrong on our side. Try again later": "こちら側で問題が起きました。しばらくしてからもう一度お試しください"
 }

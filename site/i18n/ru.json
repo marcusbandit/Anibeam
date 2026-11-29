@@ -142,5 +142,10 @@
  "Tick both boxes to send": "Отметьте оба пункта, чтобы отправить",
  "Too many uploads from here. Try again in a few minutes": "Слишком много отправок. Попробуйте снова через пару минут",
  "Could not reach the server. Try again": "Не удалось связаться с сервером. Попробуйте ещё раз",
- "From the community": "От сообщества"
+ "From the community": "От сообщества",
+ "We are not strict. We love submissions.": "Мы не строгие. Мы очень любим новые работы.",
+ "We have more posters than we can look at right now. Try again in a few days": "Сейчас у нас больше постеров, чем мы успеваем посмотреть. Попробуйте снова через пару дней",
+ "The note is too long": "Комментарий слишком длинный",
+ "The show title is too long": "Название сериала слишком длинное",
+ "Something went wrong on our side. Try again later": "На нашей стороне что-то пошло не так. Попробуйте позже"
 }

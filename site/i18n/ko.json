@@ -142,5 +142,10 @@
  "Tick both boxes to send": "보내려면 두 항목에 모두 체크해 주세요",
  "Too many uploads from here. Try again in a few minutes": "너무 자주 보냈어요. 몇 분 뒤에 다시 시도해 주세요",
  "Could not reach the server. Try again": "서버에 연결하지 못했어요. 다시 시도해 주세요",
- "From the community": "커뮤니티에서 보낸 포스터"
+ "From the community": "커뮤니티에서 보낸 포스터",
+ "We are not strict. We love submissions.": "기준이 까다롭지 않아요. 작품 제출을 정말 환영해요.",
+ "We have more posters than we can look at right now. Try again in a few days": "지금 살펴볼 수 있는 것보다 포스터가 더 많이 쌓여 있어요. 며칠 뒤에 다시 시도해 주세요",
+ "The note is too long": "메모가 너무 길어요",
+ "The show title is too long": "작품 제목이 너무 길어요",
+ "Something went wrong on our side. Try again later": "저희 쪽에서 문제가 생겼어요. 나중에 다시 시도해 주세요"
 }

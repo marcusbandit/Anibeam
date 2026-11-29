@@ -142,5 +142,10 @@
  "Tick both boxes to send": "Spunta entrambe le caselle per inviare",
  "Too many uploads from here. Try again in a few minutes": "Troppi invii da qui. Riprova tra qualche minuto",
  "Could not reach the server. Try again": "Impossibile raggiungere il server. Riprova",
- "From the community": "Dalla community"
+ "From the community": "Dalla community",
+ "We are not strict. We love submissions.": "Non siamo severi. Adoriamo ricevere proposte.",
+ "We have more posters than we can look at right now. Try again in a few days": "Al momento abbiamo più poster di quanti riusciamo a vedere. Riprova tra qualche giorno",
+ "The note is too long": "La nota è troppo lunga",
+ "The show title is too long": "Il titolo della serie è troppo lungo",
+ "Something went wrong on our side. Try again later": "Qualcosa è andato storto da parte nostra. Riprova più tardi"
 }
