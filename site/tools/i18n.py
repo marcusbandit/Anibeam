@@ -33,7 +33,7 @@ SKIP = {"Anibeam", "GitHub", "Ko-fi", "Linux", "Mac", "Windows", "AUR", ".deb", 
         "$", "|", "English", "AppImage", "anibeam-bin", ".dmg", "brew", "Android", "APK", "IPA", "install.sh",
         "Arch", "Debian, Ubuntu", "Fedora", "AniList", "Wiki", "AltStore", "SideStore", "LiveContainer", "marcusbandit/Anibeam", "GPL 3.0", "Anibeam, GPL 3.0",
         # show titles in the mock app screens are names, not text
-        "Sky Cat", "Platform Days", "Inner Light", "Sintel", "Season 2", "Season 3", "Season 4",
+        "The Potion Contest", "Inner Light", "Sintel", "Season 2", "Season 3", "Season 4",
         "Season 5", "Season 6", "Season 7", "Vertical cover, book four", "Rain City", "Cozy", "Enchanted Pages",
         "Saffron, steampunk clothes", "Winter Fairies",
         # the files the scan demo reads, the room code and the people in the room
