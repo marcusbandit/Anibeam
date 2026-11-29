@@ -26,13 +26,23 @@
     hero.addEventListener("pointerleave", () => { lanes.style.setProperty("--px", "0px"); lanes.style.setProperty("--py", "0px"); });
   }
 
-  // Hovering a poster changes nothing. Resting the pointer on its credit for a moment stops that
-  // lane and the lean, so the name can be read and followed. The credit drifts while the pointer
-  // rests, so the rest counts until the pointer itself moves away; once stopped, leaving the
-  // credit lets everything go again.
+  // Hovering a poster changes nothing. Stopping the pointer on its credit stops that lane and the
+  // lean, so the name can be read and followed; a pointer that only passes over a credit changes
+  // nothing. Once stopped, leaving the credit lets everything go again.
   if (lanes && matchMedia("(hover: hover)").matches) {
+    const REST = 180; // ms the pointer must stay still on a credit
     let timer = 0, armed = null, held = null;
     const disarm = () => { clearTimeout(timer); armed = null; };
+    const arm = (mark, x, y) => {
+      clearTimeout(timer);
+      armed = { x, y };
+      timer = setTimeout(() => {
+        armed = null;
+        held = mark.closest(".lane");
+        held.classList.add("inspect");
+        lanes.classList.add("inspecting");
+      }, REST);
+    };
     const release = () => {
       disarm();
       if (held) held.classList.remove("inspect");
@@ -41,17 +51,13 @@
     };
     lanes.addEventListener("pointerover", (e) => {
       const mark = e.target.closest("a.art-mark");
-      if (!mark || held || armed) return;
-      armed = { x: e.clientX, y: e.clientY };
-      timer = setTimeout(() => {
-        armed = null;
-        held = mark.closest(".lane");
-        held.classList.add("inspect");
-        lanes.classList.add("inspecting");
-      }, 700);
+      if (mark && !held && !armed) arm(mark, e.clientX, e.clientY);
     });
+    // Any real movement restarts the wait on a credit and ends it off one.
     hero.addEventListener("pointermove", (e) => {
-      if (armed && Math.hypot(e.clientX - armed.x, e.clientY - armed.y) > 16 && !e.target.closest("a.art-mark")) disarm();
+      if (!armed || Math.hypot(e.clientX - armed.x, e.clientY - armed.y) < 4) return;
+      const mark = e.target.closest("a.art-mark");
+      if (mark) arm(mark, e.clientX, e.clientY); else disarm();
     });
     lanes.addEventListener("pointerout", (e) => {
       const mark = e.target.closest("a.art-mark");
