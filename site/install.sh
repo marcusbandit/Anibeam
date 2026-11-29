@@ -18,7 +18,9 @@
 # https://anibeam.app/install.sh
 # Everything runs from main at the very end, so a download cut off half way runs nothing.
 #   ANIBEAM_BASE      where the repos live (default https://anibeam.app), for testing
-#   ANIBEAM_PACKAGE   set to 1 to install the system's own package (AUR, apt, dnf) on Linux
+#   ANIBEAM_PACKAGE   set to 1 to install the system's own package (AUR, apt, dnf) on Linux.
+#                     A copy already installed from the system's packages is updated that way
+#                     without it, so running this again never leaves two copies side by side
 #   ANIBEAM_CHANNEL   stable (the default) or nightly
 set -eu
 
@@ -77,6 +79,21 @@ pick_channel() {
 }
 nightly_route=""
 
+# ANIBEAM_PACKAGE, read the way people write it: 1, yes, true or on asks for the package; empty,
+# 0, no, false or off does not. Anything else is a typo, and guessing would install the wrong one.
+package=""
+pick_package() {
+  value="$(printf '%s' "${ANIBEAM_PACKAGE:-}" | tr '[:upper:]' '[:lower:]')"
+  case "$value" in
+    "" | 0 | no | false | off) package="" ;;
+    1 | yes | true | on) package=1 ;;
+    *) fail "ANIBEAM_PACKAGE is 1 or unset, not $ANIBEAM_PACKAGE" ;;
+  esac
+  if [ -n "${ANIBEAM_APPIMAGE:-}" ]; then
+    say "ANIBEAM_APPIMAGE is no longer needed: the AppImage is what goes in unless ANIBEAM_PACKAGE=1"
+  fi
+}
+
 # The dmg's app, not notarized: macOS would stop its first launch, so the quarantine flag that
 # a browser or Homebrew sets on it is taken off, as the README tells people to do by hand.
 unquarantine() {
@@ -116,7 +133,11 @@ mac() {
 sudo=""
 need_root() {
   [ "$(id -u)" -eq 0 ] && return
-  have sudo || fail "sudo is needed to install with the system's package manager. Leave ANIBEAM_PACKAGE unset to install the AppImage in your home folder instead"
+  if [ -n "$package" ]; then
+    have sudo || fail "sudo is needed to install with the system's package manager. Leave ANIBEAM_PACKAGE unset to install the AppImage in your home folder instead"
+  else
+    have sudo || fail "sudo is needed to update the copy from the system's packages. Remove that package and run this again to install the AppImage in your home folder instead"
+  fi
   sudo=sudo
 }
 
@@ -142,9 +163,12 @@ arch() {
       return
     fi
   done
-  # anibeam-bin needs anirss, an AUR package too, which makepkg alone cannot fetch.
-  say "No AUR helper (yay or paru) here, so Anibeam goes in as the AppImage"
-  appimage
+  # anibeam-bin needs anirss, an AUR package too, which makepkg alone cannot fetch. The package
+  # was asked for, or is already here: installing the AppImage instead is not what was wanted.
+  if [ -n "$package" ]; then
+    fail "anibeam-bin comes from the AUR, which needs yay or paru. Install one, or leave ANIBEAM_PACKAGE unset to install the AppImage"
+  fi
+  fail "Anibeam came from the AUR, and no yay or paru is here to update it. Update anibeam-bin the way you installed it, or remove it and run this again to install the AppImage"
 }
 
 debian() {
@@ -161,11 +185,50 @@ fedora() {
   need_root
   say "Adding the Anibeam dnf repo"
   put "$base/rpm/anibeam.repo" /etc/yum.repos.d/anibeam.repo
-  say "Installing Anibeam"
-  $sudo dnf install -y anibeam < /dev/null
+  # dnf install leaves a copy that is already there as it is; dnf upgrade moves it on
+  if [ -x /usr/bin/anibeam ]; then
+    say "Updating Anibeam"
+    $sudo dnf upgrade -y anibeam < /dev/null
+  else
+    say "Installing Anibeam"
+    $sudo dnf install -y anibeam < /dev/null
+  fi
+}
+
+# The AppImage mounts itself with FUSE, which needs /dev/fuse and a fusermount on PATH (fuse3 has
+# fusermount3). Without them it still starts when told to unpack itself first, which is slower.
+# The libraries are the ones the bundle leaves to the host, the same the deb and rpm depend on.
+appimage_checks() {
+  extract=""
+  if [ ! -e /dev/fuse ] || ! { have fusermount3 || have fusermount; }; then
+    extract="APPIMAGE_EXTRACT_AND_RUN=1 "
+    say "FUSE is missing, so the menu entry has Anibeam unpack itself on every start. Install fuse3 and run this again for a faster start"
+  fi
+  ldconfig=""
+  for c in ldconfig /sbin/ldconfig /usr/sbin/ldconfig; do
+    if have "$c"; then ldconfig="$c"; break; fi
+  done
+  [ -n "$ldconfig" ] || return 0
+  libs="$("$ldconfig" -p 2> /dev/null)" || return 0
+  missing=""
+  for lib in libEGL.so.1 libGL.so.1 libxkbcommon-x11.so.0 libxcb-cursor.so.0 libasound.so.2; do
+    case "$libs" in *"$lib "*) ;; *) missing="$missing $lib" ;; esac
+  done
+  [ -n "$missing" ] || return 0
+  hint=""
+  if family debian; then
+    hint="sudo apt install libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0 libasound2t64"
+  elif family fedora || [ "$id" = fedora ]; then
+    hint="sudo dnf install mesa-libEGL mesa-libGL libxkbcommon-x11 xcb-util-cursor alsa-lib"
+  elif family arch; then
+    hint="sudo pacman -S --needed libglvnd libxkbcommon-x11 xcb-util-cursor alsa-lib"
+  fi
+  say "Anibeam needs libraries this system lacks:$missing"
+  [ -z "$hint" ] || say "Install them with: $hint"
 }
 
 appimage() {
+  appimage_checks
   say "Finding the newest $channel AppImage"
   asset appimage 'x86_64\.AppImage'
   [ -n "$url" ] || fail "Could not find the AppImage on the newest $channel release: https://github.com/$repo/releases"
@@ -183,7 +246,7 @@ appimage() {
 Type=Application
 Name=Anibeam
 Comment=Your anime folder, as a library you can watch and track
-Exec=env APPIMAGELAUNCHER_DISABLE=1 "$bin/anibeam" %u
+Exec=env APPIMAGELAUNCHER_DISABLE=1 ${extract}"$bin/anibeam" %u
 Icon=com.marcusrosado.Anibeam
 Categories=AudioVideo;Video;Player;
 Terminal=false
@@ -199,6 +262,7 @@ main() {
   have curl || fail "curl is needed"
   read_releases
   pick_channel
+  pick_package
   if [ "$(uname -s)" = Darwin ]; then
     mac
     say "Anibeam is installed. Open it from Launchpad or Applications"
@@ -212,24 +276,40 @@ main() {
     id="${ID:-}"
     like="${ID_LIKE:-}"
   fi
-  if [ "${ANIBEAM_PACKAGE:-}" != 1 ] || [ -n "$nightly_route" ]; then
-    if [ -n "$nightly_route" ] && [ "${ANIBEAM_PACKAGE:-}" = 1 ]; then
-      say "Nightly comes as the AppImage: the AUR and the apt and dnf repos carry stable releases only"
+  route=""
+  if family arch && have pacman; then
+    route=arch
+  elif family debian && have apt-get; then
+    route=debian
+  elif { family fedora || [ "$id" = fedora ]; } && have dnf; then
+    route=fedora
+  fi
+  if [ -n "$nightly_route" ]; then
+    # Nightly asked for: the AppImage, on its own track, even when pick_channel had to start it
+    # on the stable release, since only the AppImage can move onto Nightly later
+    if [ -n "$package" ] && [ -n "$route" ]; then
+      if [ "$channel" = nightly ]; then
+        say "Nightly comes as the AppImage: the AUR and the apt and dnf repos carry stable releases only"
+      else
+        say "Only the AppImage can move onto Nightly later, so it goes in instead of the package"
+      fi
     fi
     # A copy from the system's packages stays as it is: the menu entry this writes opens the
     # AppImage, but anibeam typed in a shell may still find the packaged one first
     if [ -x /usr/bin/anibeam ]; then
-      say "Anibeam from the system's packages stays in /usr/bin; the menu opens the AppImage. Remove the package to keep one copy"
+      say "Anibeam from the system's packages stays in /usr/bin; the menu opens the nightly AppImage. Remove the package to keep one copy"
     fi
     appimage
-  elif family arch && have pacman; then
-    arch
-  elif family debian && have apt-get; then
-    debian
-  elif { family fedora || [ "$id" = fedora ]; } && have dnf; then
-    fedora
+  elif [ -n "$package" ] || [ -x /usr/bin/anibeam ]; then
+    if [ -z "$route" ]; then
+      [ -n "$package" ] && fail "There is no package of Anibeam for this system. Leave ANIBEAM_PACKAGE unset to install the AppImage"
+      fail "Anibeam is in /usr/bin already. Update it the way you installed it, or remove it and run this again to install the AppImage"
+    fi
+    if [ -z "$package" ]; then
+      say "Anibeam is installed from the system's packages, so this updates that copy. Remove the package and run this again to switch to the AppImage"
+    fi
+    "$route"
   else
-    say "No package for this system, so Anibeam goes in as the AppImage"
     appimage
   fi
   say "Anibeam is installed. Open it from your app menu, or run anibeam"
