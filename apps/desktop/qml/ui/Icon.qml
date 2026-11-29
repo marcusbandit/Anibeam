@@ -7,7 +7,8 @@
 //
 // The path is relative to this file, so it finds assets/icons beside qml/ wherever the QML
 // came from: the compiled resources, or the checkout when a dev build loads QML from disk,
-// where a new SVG shows on the next live reload with no rebuild.
+// where a new SVG shows once a QML file is saved and the page reloads, with no rebuild.
+// Adding an SVG alone starts no reload, and an edited one can keep its cached image.
 import QtQuick
 import QtQuick.Controls.impl
 import com.marcusrosado.Anibeam
