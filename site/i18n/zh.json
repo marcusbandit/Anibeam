@@ -13,8 +13,8 @@
  "Home": "首页",
  "Library": "媒体库",
  "A show": "番剧",
- "Episode 4": "第 4 集",
- "EP 4": "EP 4",
+ "Episode 6": "第 6 集",
+ "EP 6": "EP 6",
  "Audio": "音频",
  "Japanese": "日语",
  "Subtitles": "字幕",
@@ -87,7 +87,7 @@
  "Open a room": "开个房间",
  "Connected": "已连接",
  "Copy link": "复制链接",
- "Starlight Freight · Episode 5": "Starlight Freight · 第 5 集",
+ "Vertical cover, book four · Episode 5": "Vertical cover, book four · 第 5 集",
  "Host": "房主",
  "Ready": "已就绪",
  "You": "你",
@@ -102,7 +102,8 @@
  "Privacy": "隐私",
  "Terms": "条款",
  "About the art": "关于海报",
- "Yes, these are AI": "没错，是 AI 画的",
- "Nobody here can draw, so we made these posters look like AI on purpose instead of hiding it or pretending they're human art. Want to help fix that? Draw a poster for a made-up anime and it will replace one of these, with your name on it.": "项目里没人会画画，所以我们故意让这些海报一看就像 AI，既不藏着掖着，也不装作是人画的。想帮忙补救一下吗？给一部虚构的番剧画张海报，它就会替换掉其中一张，并署上你的名字。",
- "Replace an AI poster": "替换一张 AI 海报"
+ "Creative Commons art": "知识共享授权的作品",
+ "Every poster is a Creative Commons work, credited to its artist on the poster: hover the name for the work and its license.": "每张海报都是知识共享（Creative Commons）授权的作品，作者名就标在海报上：把鼠标移到名字上，可以看到作品名和许可协议。",
+ "All credits": "全部署名",
+ "Add your own poster": "投稿你自己的海报"
 }

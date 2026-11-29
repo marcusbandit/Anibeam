@@ -93,7 +93,7 @@
   document.fonts && document.fonts.ready.then(aim);
 })();
 
-// Art marks: a poster is AI-made until img/posters/credits.json names the person who drew it.
+// Art marks: each poster carries its artist's credit from img/posters/credits.json, or "AI" without one.
 (() => {
   const posters = [...document.querySelectorAll(".lanes .poster img, .sp img, .bl-stop img, .pickup-poster")];
   const slug = (img) => (img.getAttribute("src").match(/posters\/([a-z0-9-]+)\.webp/) || [])[1];
@@ -112,18 +112,29 @@
     box.append(m);
     return [slug(img), m];
   });
-  // The tour's screenshots are of a library of the same AI posters, so the window carries one mark too.
-  const screen = document.querySelector(".tw-screen");
-  if (screen) {
+  // A credited mark names the artist and links to the work; it sits in aria-hidden art, so it takes no focus.
+  const credit = (m, a) => {
+    if (!a || !a.by) return;
+    const l = document.createElement(a.url ? "a" : "i");
+    l.className = m.className + " by";
+    l.textContent = a.by;
+    l.title = (a.work ? `${a.work} by ` : "By ") + a.by + (a.license ? `, ${a.license}` : "");
+    if (a.url) { l.href = a.url; l.target = "_blank"; l.rel = "noopener"; l.tabIndex = -1; }
+    m.replaceWith(l);
+  };
+  const artists = (dir) => fetch(AB.ROOT + `img/${dir}/credits.json`).then((r) => (r.ok ? r.json() : null)).then((c) => (c && c.artists) || {});
+  artists("posters").then((by) => { for (const [s, m] of marks) credit(m, by[s]); }).catch(() => {});
+  // The player and TV demos and the pickup banner take their stills from open films (img/art/credits.json).
+  const scenes = [[".player", "player"], [".tv-screen", "tv"], [".pickup", "pickup"]].map(([sel, stem]) => {
+    const box = document.querySelector(sel);
+    if (!box) return null;
     const m = document.createElement("i");
-    m.className = "art-mark tour-mark";
+    m.className = "art-mark scene";
     m.textContent = "AI";
-    screen.append(m);
-  }
-  fetch(AB.ROOT + "img/posters/credits.json").then((r) => (r.ok ? r.json() : null)).then((c) => {
-    const by = (c && c.artists) || {};
-    for (const [s, m] of marks) if (by[s] && by[s].by) { m.textContent = by[s].by; m.classList.add("by"); }
-  }).catch(() => {});
+    box.append(m);
+    return [stem, m];
+  }).filter(Boolean);
+  artists("art").then((by) => { for (const [s, m] of scenes) credit(m, by[s]); }).catch(() => {});
 
   // The note about the art opens above its button: on hover with a mouse, and a click keeps it open.
   const btn = document.querySelector(".art-note-btn");

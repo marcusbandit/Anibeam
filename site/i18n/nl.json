@@ -13,8 +13,8 @@
  "Home": "Start",
  "Library": "Bibliotheek",
  "A show": "Een serie",
- "Episode 4": "Aflevering 4",
- "EP 4": "Afl. 4",
+ "Episode 6": "Aflevering 6",
+ "EP 6": "Afl. 6",
  "Audio": "Audio",
  "Japanese": "Japans",
  "Subtitles": "Ondertitels",
@@ -87,7 +87,7 @@
  "Open a room": "Open een kamer",
  "Connected": "Verbonden",
  "Copy link": "Link kopiëren",
- "Starlight Freight · Episode 5": "Starlight Freight · Aflevering 5",
+ "Vertical cover, book four · Episode 5": "Vertical cover, book four · Aflevering 5",
  "Host": "Host",
  "Ready": "Klaar",
  "You": "Jij",
@@ -102,7 +102,8 @@
  "Privacy": "Privacy",
  "Terms": "Voorwaarden",
  "About the art": "Over de beelden",
- "Yes, these are AI": "Ja, dit is AI",
- "Nobody here can draw, so we made these posters look like AI on purpose instead of hiding it or pretending they're human art. Want to help fix that? Draw a poster for a made-up anime and it will replace one of these, with your name on it.": "Niemand hier kan tekenen, dus we hebben deze posters expres een AI-look gegeven, zonder het te verbergen of te doen alsof een mens ze heeft getekend. Zin om dat op te lossen? Teken een poster voor een verzonnen anime en die vervangt er een, met jouw naam erop.",
- "Replace an AI poster": "Vervang een AI-poster"
+ "Creative Commons art": "Creative Commons-kunst",
+ "Every poster is a Creative Commons work, credited to its artist on the poster: hover the name for the work and its license.": "Elke poster is een Creative Commons-werk, met de naam van de maker op de poster zelf: ga met de muis over de naam voor het werk en de licentie.",
+ "All credits": "Alle bronvermeldingen",
+ "Add your own poster": "Draag je eigen poster bij"
 }

@@ -13,8 +13,8 @@
  "Home": "Início",
  "Library": "Biblioteca",
  "A show": "Um anime",
- "Episode 4": "Episódio 4",
- "EP 4": "EP 4",
+ "Episode 6": "Episódio 6",
+ "EP 6": "EP 6",
  "Audio": "Áudio",
  "Japanese": "Japonês",
  "Subtitles": "Legendas",
@@ -87,7 +87,7 @@
  "Open a room": "Abrir uma sala",
  "Connected": "Conectado",
  "Copy link": "Copiar link",
- "Starlight Freight · Episode 5": "Starlight Freight · Episódio 5",
+ "Vertical cover, book four · Episode 5": "Vertical cover, book four · Episódio 5",
  "Host": "Anfitrião",
  "Ready": "Pronto",
  "You": "Você",
@@ -102,7 +102,8 @@
  "Privacy": "Privacidade",
  "Terms": "Termos",
  "About the art": "Sobre as artes",
- "Yes, these are AI": "Sim, são de IA",
- "Nobody here can draw, so we made these posters look like AI on purpose instead of hiding it or pretending they're human art. Want to help fix that? Draw a poster for a made-up anime and it will replace one of these, with your name on it.": "Ninguém aqui sabe desenhar, então deixamos esses pôsteres com cara de IA de propósito, sem esconder nem fingir que foram feitos por um humano. Quer ajudar a consertar isso? Desenhe um pôster para um anime inventado e ele vai substituir um desses, com o seu nome.",
- "Replace an AI poster": "Substituir um pôster de IA"
+ "Creative Commons art": "Artes Creative Commons",
+ "Every poster is a Creative Commons work, credited to its artist on the poster: hover the name for the work and its license.": "Cada pôster é uma obra Creative Commons, com o nome do artista no próprio pôster: passe o mouse sobre o nome para ver a obra e a licença.",
+ "All credits": "Todos os créditos",
+ "Add your own poster": "Envie seu próprio pôster"
 }

@@ -11,8 +11,8 @@
  "Home": "Start",
  "Library": "Biblioteka",
  "A show": "Serial",
- "Episode 4": "Odcinek 4",
- "EP 4": "Odc. 4",
+ "Episode 6": "Odcinek 6",
+ "EP 6": "Odc. 6",
  "Audio": "Dźwięk",
  "Japanese": "Japoński",
  "Subtitles": "Napisy",
@@ -87,7 +87,7 @@
  "Open a room": "Otwórz pokój",
  "Connected": "Połączono",
  "Copy link": "Kopiuj link",
- "Starlight Freight · Episode 5": "Starlight Freight · Odcinek 5",
+ "Vertical cover, book four · Episode 5": "Vertical cover, book four · Odcinek 5",
  "Host": "Gospodarz",
  "Ready": "Gotowe",
  "You": "Ty",
@@ -102,7 +102,8 @@
  "Privacy": "Prywatność",
  "Terms": "Warunki",
  "About the art": "O grafikach",
- "Yes, these are AI": "Tak, to AI",
- "Nobody here can draw, so we made these posters look like AI on purpose instead of hiding it or pretending they're human art. Want to help fix that? Draw a poster for a made-up anime and it will replace one of these, with your name on it.": "Nikt tu nie umie rysować, więc specjalnie zrobiliśmy te plakaty w stylu AI, zamiast to ukrywać albo udawać, że narysował je człowiek. Chcesz pomóc to naprawić? Narysuj plakat do wymyślonego anime, a zastąpi jeden z nich, z Twoim podpisem.",
- "Replace an AI poster": "Podmień plakat AI"
+ "Creative Commons art": "Grafiki na licencji Creative Commons",
+ "Every poster is a Creative Commons work, credited to its artist on the poster: hover the name for the work and its license.": "Każdy plakat to dzieło na licencji Creative Commons, podpisane na samym plakacie nazwiskiem autora: najedź na nie kursorem, by zobaczyć tytuł pracy i licencję.",
+ "All credits": "Wszystkie autorstwa",
+ "Add your own poster": "Dodaj własny plakat"
 }

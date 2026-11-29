@@ -13,8 +13,8 @@
  "Home": "Hjem",
  "Library": "Bibliotek",
  "A show": "En serie",
- "Episode 4": "Afsnit 4",
- "EP 4": "Afs. 4",
+ "Episode 6": "Afsnit 6",
+ "EP 6": "Afs. 6",
  "Audio": "Lyd",
  "Japanese": "Japansk",
  "Subtitles": "Undertekster",
@@ -87,7 +87,7 @@
  "Open a room": "Åbn et rum",
  "Connected": "Forbundet",
  "Copy link": "Kopiér link",
- "Starlight Freight · Episode 5": "Starlight Freight · Afsnit 5",
+ "Vertical cover, book four · Episode 5": "Vertical cover, book four · Afsnit 5",
  "Host": "Vært",
  "Ready": "Klar",
  "You": "Dig",
@@ -102,7 +102,8 @@
  "Privacy": "Privatliv",
  "Terms": "Vilkår",
  "About the art": "Om kunsten",
- "Yes, these are AI": "Ja, det er AI",
- "Nobody here can draw, so we made these posters look like AI on purpose instead of hiding it or pretending they're human art. Want to help fix that? Draw a poster for a made-up anime and it will replace one of these, with your name on it.": "Ingen her kan tegne, så vi har med vilje ladet plakaterne ligne AI i stedet for at skjule det eller lade som om et menneske har tegnet dem. Vil du hjælpe med at rette op på det? Tegn en plakat til en opdigtet anime, så erstatter den en af disse med dit navn på.",
- "Replace an AI poster": "Erstat en AI-plakat"
+ "Creative Commons art": "Creative Commons-kunst",
+ "Every poster is a Creative Commons work, credited to its artist on the poster: hover the name for the work and its license.": "Hver plakat er et Creative Commons-værk, krediteret til kunstneren på selve plakaten: hold musen over navnet for at se værket og licensen.",
+ "All credits": "Alle krediteringer",
+ "Add your own poster": "Tilføj din egen plakat"
 }

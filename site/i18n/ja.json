@@ -13,8 +13,8 @@
  "Home": "ホーム",
  "Library": "一覧",
  "A show": "作品",
- "Episode 4": "第4話",
- "EP 4": "4話",
+ "Episode 6": "第6話",
+ "EP 6": "6話",
  "Audio": "音声",
  "Japanese": "日本語",
  "Subtitles": "字幕",
@@ -87,7 +87,7 @@
  "Open a room": "ルームを開く",
  "Connected": "接続済み",
  "Copy link": "リンクをコピー",
- "Starlight Freight · Episode 5": "Starlight Freight · 第5話",
+ "Vertical cover, book four · Episode 5": "Vertical cover, book four · 第5話",
  "Host": "ホスト",
  "Ready": "準備完了",
  "You": "あなた",
@@ -102,7 +102,8 @@
  "Privacy": "プライバシー",
  "Terms": "利用規約",
  "About the art": "イラストについて",
- "Yes, these are AI": "はい、AI製です",
- "Nobody here can draw, so we made these posters look like AI on purpose instead of hiding it or pretending they're human art. Want to help fix that? Draw a poster for a made-up anime and it will replace one of these, with your name on it.": "このプロジェクトに絵を描ける人がいないので、隠したり人間が描いたふりをしたりせず、あえてAIっぽいポスターにしています。この状況、直してみませんか？架空のアニメのポスターを描いてくれたら、あなたの名前入りで1枚差し替えます。",
- "Replace an AI poster": "AIポスターを差し替える"
+ "Creative Commons art": "クリエイティブ・コモンズの作品です",
+ "Every poster is a Creative Commons work, credited to its artist on the poster: hover the name for the work and its license.": "ポスターはすべてクリエイティブ・コモンズの作品で、作者名を各ポスターに表示しています。名前にマウスを重ねると作品名とライセンスが見られます。",
+ "All credits": "クレジット一覧",
+ "Add your own poster": "自作のポスターを提供する"
 }

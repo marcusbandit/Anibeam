@@ -11,8 +11,8 @@
  "Home": "Inicio",
  "Library": "Biblioteca",
  "A show": "Una serie",
- "Episode 4": "Episodio 4",
- "EP 4": "EP 4",
+ "Episode 6": "Episodio 6",
+ "EP 6": "EP 6",
  "Audio": "Audio",
  "Japanese": "Japonés",
  "Subtitles": "Subtítulos",
@@ -87,7 +87,7 @@
  "Open a room": "Abrir una sala",
  "Connected": "Conectado",
  "Copy link": "Copiar enlace",
- "Starlight Freight · Episode 5": "Starlight Freight · Episodio 5",
+ "Vertical cover, book four · Episode 5": "Vertical cover, book four · Episodio 5",
  "Host": "Anfitrión",
  "Ready": "Listo",
  "You": "Tú",
@@ -102,7 +102,8 @@
  "Privacy": "Privacidad",
  "Terms": "Condiciones",
  "About the art": "Sobre el arte",
- "Yes, these are AI": "Sí, son de IA",
- "Nobody here can draw, so we made these posters look like AI on purpose instead of hiding it or pretending they're human art. Want to help fix that? Draw a poster for a made-up anime and it will replace one of these, with your name on it.": "Aquí nadie sabe dibujar, así que hicimos estos carteles con aspecto de IA a propósito, sin ocultarlo ni fingir que los dibujó una persona. ¿Quieres ayudar a arreglar esto? Dibuja un cartel para un anime inventado y reemplazará a uno de estos, con tu nombre.",
- "Replace an AI poster": "Reemplazar un cartel de IA"
+ "Creative Commons art": "Arte Creative Commons",
+ "Every poster is a Creative Commons work, credited to its artist on the poster: hover the name for the work and its license.": "Cada cartel es una obra Creative Commons, con el nombre de su artista sobre el propio cartel: pasa el ratón por el nombre para ver la obra y su licencia.",
+ "All credits": "Todos los créditos",
+ "Add your own poster": "Aporta tu propio cartel"
 }
