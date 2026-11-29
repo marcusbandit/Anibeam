@@ -104,7 +104,7 @@ pick_package() {
 packaged() {
   [ -x /usr/bin/anibeam ] || return 1
   case "$1" in
-    arch) pacman -Qq anibeam-bin > /dev/null 2>&1 ;;
+    arch) pacman -Qqo /usr/bin/anibeam > /dev/null 2>&1 ;;
     debian) dpkg-query -W -f='${Status}' anibeam 2> /dev/null | grep -q 'install ok installed' ;;
     fedora) rpm -q anibeam > /dev/null 2>&1 ;;
     *) return 1 ;;
@@ -153,7 +153,7 @@ need_root() {
   if [ -n "$package" ]; then
     have sudo || fail "sudo is needed to install with the system's package manager. Leave ANIBEAM_PACKAGE unset to install the AppImage in your home folder instead"
   else
-    have sudo || fail "sudo is needed to update the copy from the system's packages. Remove that package and run this again to install the AppImage in your home folder instead"
+    have sudo || fail "sudo is needed to update the copy from the system's packages. Run this again with ANIBEAM_APPIMAGE=1 to install the AppImage in your home folder instead"
   fi
   sudo=sudo
 }
@@ -173,10 +173,12 @@ family() { case " $id $like " in *" $1 "*) return 0 ;; esac; return 1; }
 # `curl | sh` hands the script to sh on stdin, so nothing here may stop and read an answer
 # from it, nor eat the rest of it: every package manager runs non-interactive with stdin closed.
 arch() {
+  # The AUR has anibeam-bin and anibeam, built from source; a copy from either updates as itself
+  aur="$(pacman -Qqo /usr/bin/anibeam 2> /dev/null)" || aur=anibeam-bin
   for helper in paru yay; do
     if have "$helper"; then
-      say "Installing anibeam-bin from the AUR with $helper"
-      "$helper" -S --needed --noconfirm anibeam-bin < /dev/null
+      say "Installing $aur from the AUR with $helper"
+      "$helper" -S --needed --noconfirm "$aur" < /dev/null
       return
     fi
   done
@@ -185,7 +187,7 @@ arch() {
   if [ -n "$package" ]; then
     fail "anibeam-bin comes from the AUR, which needs yay or paru. Install one, or leave ANIBEAM_PACKAGE unset to install the AppImage"
   fi
-  fail "Anibeam came from the AUR, and no yay or paru is here to update it. Update anibeam-bin the way you installed it, or run this again with ANIBEAM_APPIMAGE=1 to install the AppImage"
+  fail "Anibeam came from the AUR, and no yay or paru is here to update it. Update $aur the way you installed it, or run this again with ANIBEAM_APPIMAGE=1 to install the AppImage"
 }
 
 debian() {
@@ -264,7 +266,7 @@ missing_libs() {
   missing="" pkgs=""
   for lib in libEGL.so.1 libGL.so.1 libgbm.so.1 libdrm.so.2 libxkbcommon-x11.so.0 libxcb-cursor.so.0 \
     libfontconfig.so.1 libfreetype.so.6 libharfbuzz.so.0 libfribidi.so.0 libasound.so.2; do
-    case "$libs" in *"$lib "*) continue ;; esac
+    case "$libs" in *"$lib (libc6,x86-64)"*) continue ;; esac
     missing="$missing $lib"
     pkg="$(lib_package "$lib")"
     case " $pkgs " in *" $pkg "*) ;; *) pkgs="$pkgs $pkg" ;; esac
@@ -310,6 +312,7 @@ EOF
   # Room links (anibeam://room/<code>) and magnet links open in Anibeam
   update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
   case ":$PATH:" in *":$bin:"*) ;; *) say "Add $bin to your PATH to start it as anibeam" ;; esac
+  [ -z "$extract" ] || say "Without FUSE, start it from a shell with: APPIMAGE_EXTRACT_AND_RUN=1 anibeam"
   say "The AppImage updates itself from Settings > About"
 }
 
@@ -317,14 +320,17 @@ main() {
   have curl || fail "curl is needed"
   read_releases
   pick_channel
+  pick_package
   if [ "$(uname -s)" = Darwin ]; then
+    if [ -n "$package" ] || [ -n "$appimage_asked" ]; then
+      say "ANIBEAM_PACKAGE and ANIBEAM_APPIMAGE are for Linux; on a Mac, Homebrew or the dmg goes in as always"
+    fi
     mac
     say "Anibeam is installed. Open it from Launchpad or Applications"
     return
   fi
   [ "$(uname -s)" = Linux ] || fail "This installer is for Linux and Mac. Windows: $base/download/"
   [ "$(uname -m)" = x86_64 ] || fail "Anibeam is built for x86_64 Linux only for now."
-  pick_package
   if [ -r /etc/os-release ]; then
     # shellcheck disable=SC1091
     . /etc/os-release
