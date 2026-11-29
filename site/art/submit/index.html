@@ -52,8 +52,7 @@
         <li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M14.5 9a3.5 3.5 0 1 0 0 6"/></svg><span>Shared under CC BY 4.0, so you keep the credit</span></li>
         <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg><span>The name you want on the poster</span></li>
       </ul>
-      <h2 class="titles-h">Titles waiting for art</h2>
-      <div class="t-chips"><button type="button" class="chip t-chip">Starlight Freight</button><button type="button" class="chip t-chip">Shell City</button><button type="button" class="chip t-chip">Inkbound</button><button type="button" class="chip t-chip">Brass Alchemy</button><button type="button" class="chip t-chip">Microwave Time</button><button type="button" class="chip t-chip">Forest of the White Wolf</button><button type="button" class="chip t-chip">The Long Afterward</button><button type="button" class="chip t-chip">Emberline</button><button type="button" class="chip t-chip">Training Arc: The Series</button><button type="button" class="chip t-chip">The Transfer Student Is Obviously a Dragon</button><button type="button" class="chip t-chip">Beach Episode</button><button type="button" class="chip t-chip">Reincarnated as My Own Spreadsheet</button></div>
+      <p class="sub-relaxed">We are not strict. We love submissions.</p>
     </div>
     <form class="sub-form" id="sub-form" novalidate>
       <div class="drop" id="drop">
@@ -70,9 +69,9 @@
       </div>
       <div class="fields">
         <label class="field"><span>Name for the credit</span><input name="name" maxlength="80" autocomplete="nickname" required></label>
-        <label class="field"><span>Link to your page <em>Optional</em></span><input name="link" type="url" maxlength="300" placeholder="https://"></label>
-        <label class="field"><span>Show title <em>Optional</em></span><input name="title" maxlength="80"></label>
-        <label class="field"><span>Note <em>Optional</em></span><textarea name="note" maxlength="500" rows="3"></textarea></label>
+        <label class="field"><span>Link to your page</span><input name="link" type="url" maxlength="300" placeholder="https://"></label>
+        <label class="field"><span>Show title</span><input name="title" maxlength="80"></label>
+        <label class="field"><span>Note</span><textarea name="note" maxlength="500" rows="3"></textarea></label>
         <label class="tick"><input type="checkbox" name="original" value="yes"><span>This is my own original art for a made-up show</span></label>
         <label class="tick"><input type="checkbox" name="license" value="CC BY 4.0"><span>I share it under CC BY 4.0</span></label>
         <p class="sub-error" id="sub-error" role="alert" hidden></p>
@@ -80,7 +79,6 @@
       </div>
       <div class="sub-done" id="sub-done" hidden>
         <h2>Thank you</h2>
-        <p>Your poster is in, and if we use it on the site, your name goes on it.</p>
         <button class="btn btn-ghost" type="button" id="sub-again">Send another</button>
       </div>
     </form>

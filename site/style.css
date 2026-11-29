@@ -1430,7 +1430,7 @@ html[data-os="ios"] .dl-page:has(#dl-iphone:not([hidden])) .dl-platforms { displ
 }
 
 @media (min-width: 561px) {
-  .term code { white-space: nowrap; overflow-wrap: normal; }
+  .term:not(.term-lines) code { white-space: nowrap; overflow-wrap: normal; }
 }
 
 @media (min-width: 701px) {

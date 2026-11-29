@@ -23,10 +23,14 @@
     consent: "Tick both boxes to send",
     rate: "Too many uploads from here. Try again in a few minutes",
     net: "Could not reach the server. Try again",
+    full: "We have more posters than we can look at right now. Try again in a few days",
+    note: "The note is too long",
+    title: "The show title is too long",
+    server: "Something went wrong on our side. Try again later",
   };
   let file = null, url = null;
 
-  const fail = (code) => { error.textContent = t(MESSAGES[code] || MESSAGES.net); error.hidden = false; };
+  const fail = (code) => { error.textContent = t(MESSAGES[code] || MESSAGES.server); error.hidden = false; };
   const clear = () => { error.hidden = true; };
 
   // An image is taken only if it fits: its type, its size, and a 2:3 portrait of at least 640 x 960.
@@ -59,7 +63,6 @@
   const credit = () => { mark.textContent = name.value.trim(); mark.hidden = !name.value.trim(); };
   name.addEventListener("input", credit);
   credit();
-  for (const chip of document.querySelectorAll(".t-chip")) chip.addEventListener("click", () => { form.elements.title.value = chip.textContent; });
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -85,7 +88,8 @@
       if (r.status === 413) return fail("size");
       if (r.status === 429) return fail("rate");
       const j = await r.json().catch(() => ({}));
-      fail(j.error || "net");
+      // A refusal the page has no words for still says it came from the server, not the network.
+      fail(MESSAGES[j.error] ? j.error : "server");
     } catch {
       fail("net");
     } finally {

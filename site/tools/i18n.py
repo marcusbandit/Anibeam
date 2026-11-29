@@ -31,6 +31,8 @@ JS_STRINGS = ["Download for {os}", "Get the Android app", "Copy", "Copied", "Wha
               "Sending", "Choose an image first", "Use a PNG, JPEG or WebP image", "The image is over 8 MB",
               "The poster needs to be portrait 2:3, at least 640 x 960 px", "Add a name for the credit",
               "Enter a full https link", "Tick both boxes to send",
+              "We have more posters than we can look at right now. Try again in a few days", "The note is too long",
+              "The show title is too long", "Something went wrong on our side. Try again later",
               "Too many uploads from here. Try again in a few minutes", "Could not reach the server. Try again"]
 # A folder name is the short code; hreflang and lang take the full tag where the script matters.
 TAG = {"zh": "zh-Hans"}

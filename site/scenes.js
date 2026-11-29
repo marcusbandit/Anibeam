@@ -557,6 +557,8 @@ const SPINE_AT = 0.75;
   const fin = document.querySelector(".finale");
   const end = document.querySelector('[data-scene="end"]');
   if (!fin || !end || new URLSearchParams(location.search).get("finale") === "css") return;
+  // Reduced motion keeps the still CSS beams; the shader's light runs along them all the time.
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   const canvas = document.createElement("canvas");
   canvas.className = "finale-gl";
   canvas.dataset.js = "";
