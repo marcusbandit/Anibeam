@@ -1,6 +1,6 @@
 // Interactive hitbox debug overlay: outlines every live MouseArea, text input, and scroll
 // container in the window without intercepting any pointer or keyboard events. Toggle with
-// Ctrl+Shift+H anywhere (including over Onboarding) or from Settings > Developer.
+// F3+G anywhere (including over Onboarding) or from Settings > Developer.
 import QtQuick
 import com.marcusrosado.Anibeam
 
@@ -179,7 +179,7 @@ Item {
                 role: "figure"
                 font.pointSize: theme.typeSmall * 0.9
                 color: "#e2f2ff"
-                text: "HITBOXES · " + overlay.interactiveCount + " · Ctrl+Shift+H" // i18n: none
+                text: "HITBOXES · " + overlay.interactiveCount + " · F3+G" // i18n: none
             }
         }
     }

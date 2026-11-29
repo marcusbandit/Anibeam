@@ -1528,5 +1528,5 @@ FocusScope {
     // ? anywhere outside the player, which keeps its own list
     Shortcut { sequence: "?"; enabled: !frame.fullWindow; onActivated: frameKeys.open ? frameKeys.close() : frameKeys.show() }
     Shortcut { sequence: "F11"; onActivated: frame.hostWindow.visibility = frame.hostWindow.visibility === Window.FullScreen ? Window.Windowed : Window.FullScreen }
-    Shortcut { sequence: "Ctrl+Shift+H"; onActivated: devKept.hitboxes = !devKept.hitboxes }
+    Shortcut { sequence: "F3, G"; onActivated: devKept.hitboxes = !devKept.hitboxes } // i18n: none
 }
