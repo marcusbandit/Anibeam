@@ -132,14 +132,20 @@ for name, svg in (
 for size in (16, 24, 32, 48, 64, 128, 256, 512):
     png(default, linux / f"assets/hicolor/default/{size}.png", size)
     png(dark, linux / f"assets/hicolor/dark/{size}.png", size)
-with tempfile.TemporaryDirectory() as tmp:
-    sizes = (256, 128, 64, 48, 32, 16)
-    parts = []
-    for size in sizes:
-        p = Path(tmp) / f"{size}.png"
-        png(default, p, size)
-        parts.append(str(p))
-    subprocess.run(["magick", *parts, str(linux / "packaging/windows/anibeam.ico")], check=True)
+# Windows: one .ico per channel. bundle.sh picks the one the binary was built as, so a
+# nightly's setup, shortcuts and uninstaller show the nightly mark.
+for name, svg in (
+    ("anibeam", default),
+    ("anibeam-nightly", (here / "logo-nightly.svg").read_text()),
+    ("anibeam-dev", (here / "logo-dev.svg").read_text()),
+):
+    with tempfile.TemporaryDirectory() as tmp:
+        parts = []
+        for size in (256, 128, 64, 48, 32, 16):
+            p = Path(tmp) / f"{size}.png"
+            png(svg, p, size)
+            parts.append(str(p))
+        subprocess.run(["magick", *parts, str(linux / f"packaging/windows/{name}.ico")], check=True)
 # The website's favicon.ico, which Google and browsers ask for at the site's root: the
 # hicolor 48, 32 and 16 written above (site/build.sh copies it in).
 subprocess.run(

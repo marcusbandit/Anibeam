@@ -34,7 +34,24 @@ mkdir -p "$app"
 cp "$bin" "$app/anibeam.exe"
 cp "$deps/bin/qbittorrent-nox.exe" "$app/"
 cp "$deps"/bin/*.dll "$app/"
-cp "$here/anibeam.ico" "$app/anibeam.ico"
+# The icon is the channel the binary was built as, by the rule apps/desktop/build.rs uses on
+# the same two variables: ANIBEAM_ICON when set, else a nightly version the nightly mark, a PR
+# or local build the dev mark, a release the release mark.
+release="${ANIBEAM_RELEASE_VERSION:-}"
+case "${ANIBEAM_ICON:-}" in
+  release | nightly | dev) kind="$ANIBEAM_ICON" ;;
+  "") case "$release" in
+      "" | *-pr.*) kind=dev ;;
+      *-nightly*) kind=nightly ;;
+      *) kind=release ;;
+    esac ;;
+  *) echo "ANIBEAM_ICON is $ANIBEAM_ICON; it takes release, nightly or dev" >&2; exit 1 ;;
+esac
+case "$kind" in
+  release) ico=anibeam.ico ;;
+  *) ico="anibeam-$kind.ico" ;;
+esac
+cp "$here/$ico" "$app/anibeam.ico"
 cp -R "$shell/themes" "$app/themes"
 cp "$shell/mpv.conf" "$app/mpv.conf"
 

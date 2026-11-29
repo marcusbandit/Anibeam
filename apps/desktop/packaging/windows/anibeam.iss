@@ -60,3 +60,21 @@ Filename: "{app}\anibeam.exe"; Description: "{cm:LaunchProgram,Anibeam}"; Flags:
 ; The managed qBittorrent outlives the app on purpose; it has to stop before its files go.
 ; Only the copy in this folder: a qbittorrent-nox of the user's own is left running.
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -NonInteractive -Command ""Get-Process qbittorrent-nox -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -like '{app}\*' }} | Stop-Process -Force"""; Flags: runhidden; RunOnceId: "StopQbittorrent"
+
+[Code]
+// The managed qBittorrent outlives the app on purpose and loads the DLLs in this folder, and
+// anirss runs from anirss\. Neither has a window, so Restart Manager cannot close them and an
+// update stops at "DeleteFile failed; code 5" on msvcp140.dll. Stop this folder's copies
+// before any file is replaced; anibeam.exe itself is left to CloseApplications, and a
+// qbittorrent-nox of the user's own, outside this folder, keeps running.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Code: Integer;
+begin
+  Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    '-NoProfile -NonInteractive -Command "Get-Process -ErrorAction SilentlyContinue | ' +
+    'Where-Object { $_.Name -ne ''anibeam'' -and $_.Path -like ''' + ExpandConstant('{app}') + '\*'' } | ' +
+    'Stop-Process -Force"',
+    '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Result := '';
+end;
