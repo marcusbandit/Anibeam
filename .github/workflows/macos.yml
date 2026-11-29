@@ -9,6 +9,12 @@ name: macOS
 # Run it from the Actions tab (Run workflow) for a build without a release.
 on:
   workflow_dispatch:
+    inputs:
+      tests:
+        description: The Rust tests to run, as nightly.yml picks them (scripts/ci/desktop-tests.sh)
+        type: choice
+        options: [all, shell, none]
+        default: all
   workflow_call:
     # nightly.yml, release.yml and pr-build.yml say which commit to build and what version it
     # ships as; a run from the Actions tab builds the branch it starts on.
@@ -19,6 +25,11 @@ on:
       version:
         type: string
         default: ''
+      # How much of the Rust tests to run (#1594): all, shell (the shell's own) or none.
+      # nightly.yml and full-ci.yml work it out with scripts/ci/desktop-tests.sh.
+      tests:
+        type: string
+        default: all
 
 # A new push to a PR cancels that PR's older run of this build, so a burst of pushes keeps
 # one build per PR instead of queueing behind the runners. Nightly and release runs have no
@@ -131,8 +142,15 @@ jobs:
           print("bundled client IDs: anilist, mal")
           PY
 
+      # A change to the QML alone runs no Rust tests, and one to the themes as well runs only
+      # the shell's (#1594).
       - name: Test the core and the shell
+        if: inputs.tests != 'shell' && inputs.tests != 'none'
         run: cargo test --locked -p anibeam-contract -p anibeam-foundation -p anibeam-net -p anibeam-library -p anibeam-releases -p anibeam-metadata -p anibeam-trackers -p anibeam-downloads -p anibeam-playback -p anibeam-host -p anibeam-core -p anibeam
+
+      - name: Test the shell
+        if: inputs.tests == 'shell'
+        run: cargo test --locked -p anibeam
 
       - name: Bundle
         run: apps/desktop/packaging/macos/bundle.sh dist

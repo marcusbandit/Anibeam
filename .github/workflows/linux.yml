@@ -10,6 +10,12 @@ name: Linux
 # release.
 on:
   workflow_dispatch:
+    inputs:
+      tests:
+        description: The Rust tests to run, as nightly.yml picks them (scripts/ci/desktop-tests.sh)
+        type: choice
+        options: [all, shell, none]
+        default: all
   workflow_call:
     # nightly.yml, release.yml and pr-build.yml say which commit to build and what version it
     # ships as; a pull request's own run builds its head and describes itself from git.
@@ -20,6 +26,11 @@ on:
       version:
         type: string
         default: ''
+      # How much of the Rust tests to run (#1594): all, shell (the shell's own) or none.
+      # nightly.yml and full-ci.yml work it out with scripts/ci/desktop-tests.sh.
+      tests:
+        type: string
+        default: all
 
 # A new push to a PR cancels that PR's older run of this build, so a burst of pushes keeps
 # one build per PR instead of queueing behind the runners. The group starts with the calling
@@ -157,13 +168,17 @@ jobs:
           print("bundled client IDs: anilist, mal")
           PY
 
-      - name: Test the core and the shell
-        # The core's tests run the runner's own ffmpeg to make sample episodes, and that
-        # ffmpeg needs Ubuntu's libavcodec with its encoders. Only the shell links the lean
-        # FFmpeg in DEPS_PREFIX, so only the shell's tests get it on the library path.
-        run: |
-          cargo test --locked -p anibeam-contract -p anibeam-foundation -p anibeam-net -p anibeam-library -p anibeam-releases -p anibeam-metadata -p anibeam-trackers -p anibeam-downloads -p anibeam-playback -p anibeam-host -p anibeam-core
-          LD_LIBRARY_PATH="$DEPS_PREFIX/lib:$LD_LIBRARY_PATH" cargo test --locked -p anibeam
+      # The core's tests run the runner's own ffmpeg to make sample episodes, and that ffmpeg
+      # needs Ubuntu's libavcodec with its encoders. Only the shell links the lean FFmpeg in
+      # DEPS_PREFIX, so only the shell's tests get it on the library path. A change to the QML
+      # alone runs neither, and one to the themes as well runs only the shell's (#1594).
+      - name: Test the core
+        if: inputs.tests != 'shell' && inputs.tests != 'none'
+        run: cargo test --locked -p anibeam-contract -p anibeam-foundation -p anibeam-net -p anibeam-library -p anibeam-releases -p anibeam-metadata -p anibeam-trackers -p anibeam-downloads -p anibeam-playback -p anibeam-host -p anibeam-core
+
+      - name: Test the shell
+        if: inputs.tests != 'none'
+        run: LD_LIBRARY_PATH="$DEPS_PREFIX/lib:$LD_LIBRARY_PATH" cargo test --locked -p anibeam
 
       - name: AppImage
         run: apps/desktop/packaging/linux/appimage.sh dist
@@ -310,7 +325,8 @@ jobs:
       # lint never stops the AppImage and its smoke tests, and only in a pull request's own
       # run of this workflow, which has no version input, so it never holds back a nightly,
       # a release or a `test build`. The tests' debug build is reused for the dependencies;
-      # the shell's own build script runs again under clippy-driver.
+      # the shell's own build script runs again under clippy-driver. A pull request whose Rust
+      # matches its base, so that runs fewer tests, has nothing new to lint (#1594).
       - name: Clippy for the shell
-        if: github.event_name == 'pull_request' && inputs.version == ''
+        if: github.event_name == 'pull_request' && inputs.version == '' && inputs.tests != 'shell' && inputs.tests != 'none'
         run: cargo clippy --locked -p anibeam --all-targets -- -D warnings
