@@ -82,6 +82,30 @@ enum Command {
         #[command(subcommand)]
         action: UsageCommand,
     },
+    /// Translations on disk: the folder, a new language, a check of one.
+    I18n {
+        #[command(subcommand)]
+        action: I18nCommand,
+    },
+}
+
+#[derive(Subcommand)]
+enum I18nCommand {
+    /// Print the folder the app reads translations from.
+    Dir,
+    /// Every language, shipped and from disk: code and name.
+    List,
+    /// Start a translation: copy the English files into <dir>/<code>/ to translate. A shipped
+    /// language's code copies its own files instead, to change some of its words.
+    New {
+        code: String,
+        /// The language's name in itself, as the language picker shows it.
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// What a language lacks next to English, what it has that English does not, and any
+    /// file that does not read.
+    Check { code: String },
 }
 
 #[derive(Subcommand)]
@@ -398,6 +422,9 @@ fn run_usage(core: &Core, action: UsageCommand) -> i32 {
 
 fn main() {
     let cli = Cli::parse();
+    if let Command::I18n { action } = cli.command {
+        std::process::exit(run_i18n(cli.root.as_deref(), action));
+    }
     let core = open(cli.root);
     let code = match cli.command {
         Command::Call { name, json, wait } => run_call(&core, &name, json.as_deref(), wait),
@@ -441,9 +468,115 @@ fn main() {
             wait,
         ),
         Command::Usage { action } => run_usage(&core, action),
+        Command::I18n { .. } => unreachable!("i18n runs before the core opens"),
     };
     core.shutdown();
     std::process::exit(code);
+}
+
+/// The translation folder under the config folder, the same one the desktop reads.
+fn i18n_dir(root: Option<&std::path::Path>) -> Result<PathBuf, String> {
+    let paths = match root {
+        Some(r) => CorePaths::under(r),
+        None => CorePaths::xdg().map_err(|e| e.to_string())?,
+    };
+    Ok(PathBuf::from(paths.config_dir).join("i18n"))
+}
+
+fn run_i18n(root: Option<&std::path::Path>, action: I18nCommand) -> i32 {
+    use anibeam_core::i18n::{self, Lang};
+    let dir = match i18n_dir(root) {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("{e}");
+            return 1;
+        }
+    };
+    i18n::set_dirs(vec![dir.clone()]);
+    match action {
+        I18nCommand::Dir => println!("{}", dir.display()),
+        I18nCommand::List => {
+            for lang in i18n::languages() {
+                let from = if lang.is_builtin() { "shipped" } else { "disk" };
+                println!("{}\t{}\t{from}", lang.code(), lang.native_name());
+            }
+        }
+        I18nCommand::New { code, name } => {
+            if !i18n::valid_code(&code) {
+                eprintln!("{code} is not a language tag, such as sv or en-GB");
+                return 2;
+            }
+            let into = dir.join(&code);
+            if into.is_dir() && std::fs::read_dir(&into).is_ok_and(|mut d| d.next().is_some()) {
+                eprintln!("{} already holds files", into.display());
+                return 1;
+            }
+            let shipped = Lang::from_code(&code).filter(|l| l.is_builtin());
+            let from = shipped.unwrap_or(Lang::En);
+            if let Err(e) = std::fs::create_dir_all(&into) {
+                eprintln!("{}: {e}", into.display());
+                return 1;
+            }
+            if shipped.is_none() {
+                let name = name.unwrap_or_else(|| code.clone());
+                let about = format!(
+                    "# What the language picker shows, the mark before a fraction, and the\n\
+                     # locale months and weekdays are named in.\n\
+                     {} = {name}\n{} = .\n{} = {}\n",
+                    i18n::NAME_ID,
+                    i18n::DECIMAL_ID,
+                    i18n::LOCALE_ID,
+                    code.replace('-', "_"),
+                );
+                if let Err(e) = std::fs::write(into.join("language.ftl"), about) {
+                    eprintln!("{e}");
+                    return 1;
+                }
+            }
+            for (file, text) in i18n::builtin_files(from) {
+                if let Err(e) = std::fs::write(into.join(file), text) {
+                    eprintln!("{e}");
+                    return 1;
+                }
+            }
+            println!("{}", into.display());
+        }
+        I18nCommand::Check { code } => {
+            let Some(lang) = Lang::from_code(&code) else {
+                eprintln!(
+                    "no language {code}: neither shipped nor in {}",
+                    dir.display()
+                );
+                return 1;
+            };
+            let english = i18n::ids(Lang::En);
+            let own = i18n::ids(lang);
+            let about = [i18n::NAME_ID, i18n::DECIMAL_ID, i18n::LOCALE_ID];
+            let missing: Vec<_> = english.difference(&own).collect();
+            let unknown: Vec<_> = (own.difference(&english))
+                .filter(|id| !about.contains(&id.as_str()))
+                .collect();
+            for id in &missing {
+                println!("missing\t{id}");
+            }
+            for id in &unknown {
+                println!("unknown\t{id}");
+            }
+            let problems = i18n::problems();
+            for p in &problems {
+                println!("problem\t{p}");
+            }
+            eprintln!(
+                "{code}: {} of {} translated, {} unknown, {} problems",
+                english.len() - missing.len(),
+                english.len(),
+                unknown.len(),
+                problems.len()
+            );
+            return i32::from(!unknown.is_empty() || !problems.is_empty());
+        }
+    }
+    0
 }
 
 #[cfg(test)]

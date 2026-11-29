@@ -100,6 +100,7 @@ Every user-visible string lives in the Fluent catalog under `i18n/`: `i18n/<lang
 - Use stable, descriptive message IDs (`player-skip-intro`, `downloads-empty`), prefixed by the file or feature name, with Fluent plurals and arguments rather than concatenating strings in code.
 - Look up messages via `anibeam_core::i18n::tr(...)` in Rust, `words.t(...)` or component `msg:` props in QML (never name a QML element `id: words`), and `Tr` in Slint.
 - Add new English IDs in the same PR; translations may land in the same PR or follow later.
+- The desktop reloads `.ftl` files from disk as they change, so copy edits need no rebuild; see [docs/translations.md](docs/translations.md).
 - Check layout overflow across languages after copy or layout changes with `apps/desktop/scripts/layout-check.py --root <sandbox>`.
 
 CI runs `scripts/ci/strings-check.py` to reject raw user-facing UI strings and missing English IDs. Add `// i18n: none` to non-text literals (format strings, etc.). If your PR removes legacy strings listed in `scripts/ci/strings-baseline.txt`, update the baseline with `scripts/ci/strings-check.py --update`.

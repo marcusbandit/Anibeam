@@ -38,7 +38,8 @@ pub mod qobject {
         /// Speak the language with this code (`da`, `pt-BR`); an unknown code is ignored.
         #[qinvokable]
         fn set_language(self: Pin<&mut Tr>, code: &QString);
-        /// Every language, `{ code, name }` with the name in the language itself.
+        /// Every language, `{ code, name }` with the name in the language itself: the ones
+        /// the app ships, then the ones a translation folder adds (#1583).
         #[qinvokable]
         fn languages(self: &Tr) -> QJsonArray;
         /// The language the system asks for, as a code: Danish for `da_DK`, English for
@@ -149,7 +150,7 @@ impl qobject::Tr {
 
     pub fn languages(&self) -> QJsonArray {
         let mut out = QJsonArray::default();
-        for lang in Lang::ALL {
+        for lang in i18n::languages() {
             let mut entry = QJsonObject::default();
             entry.insert(
                 &QString::from("code"),

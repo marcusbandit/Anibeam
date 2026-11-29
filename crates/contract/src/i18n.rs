@@ -6,38 +6,51 @@
 //! goes into one bundle, so an ID or a `-term` in one file is seen from the others.
 //! English is the source; any other language may lack an ID, and then the English is shown.
 //!
-//! The files are built into the binary, so no shell needs them on disk. A shell sets the
-//! language once with [`set_lang`] and asks for words with [`tr`], from any thread.
+//! The 13 languages the app ships are built into the binary, so no shell needs files on
+//! disk. On top of them the catalog reads folders a shell hands it with [`set_dirs`] (#1583):
+//! `<dir>/<code>/*.ftl`, later folders winning. A file there overrides single IDs of a
+//! language the app ships, and a folder with a code the app does not ship is a language of
+//! its own, named by its `language-name` message. [`reload`] reads the folders again, so a
+//! shell that watches them shows an edit without a restart; [`generation`] counts reloads.
+//!
+//! A shell sets the language with [`set_lang`] and asks for words with [`tr`], from any
+//! thread.
 
 use std::borrow::Cow;
-use std::sync::OnceLock;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock, RwLock};
 
 use fluent_bundle::concurrent::FluentBundle;
 use fluent_bundle::{FluentArgs, FluentResource, FluentValue};
-use fluent_syntax::ast::Pattern;
+use fluent_syntax::ast::{Entry, Pattern, PatternElement};
 use unic_langid::LanguageIdentifier;
 
-/// A language the app speaks: the same 13 as the website.
+/// A language the app speaks: one of the 13 it ships, or one a folder on disk added.
+///
+/// The shipped ones are constants (`Lang::Da`), so code that names a language reads as
+/// before; one from disk is only ever found by its code.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Lang {
-    En,
-    Da,
-    De,
-    Es,
-    Fr,
-    PtBr,
-    It,
-    Nl,
-    Pl,
-    Ru,
-    Ja,
-    Ko,
-    ZhCn,
-}
+pub struct Lang(u16);
 
+#[allow(non_upper_case_globals)]
 impl Lang {
-    /// Every language, English first, in the order a picker lists them.
+    pub const En: Lang = Lang(0);
+    pub const Da: Lang = Lang(1);
+    pub const De: Lang = Lang(2);
+    pub const Es: Lang = Lang(3);
+    pub const Fr: Lang = Lang(4);
+    pub const PtBr: Lang = Lang(5);
+    pub const It: Lang = Lang(6);
+    pub const Nl: Lang = Lang(7);
+    pub const Pl: Lang = Lang(8);
+    pub const Ru: Lang = Lang(9);
+    pub const Ja: Lang = Lang(10);
+    pub const Ko: Lang = Lang(11);
+    pub const ZhCn: Lang = Lang(12);
+
+    /// Every language the app ships, English first, in the order a picker lists them.
+    /// [`languages`] adds the ones found on disk.
     pub const ALL: [Lang; 13] = [
         Lang::En,
         Lang::Da,
@@ -56,89 +69,63 @@ impl Lang {
 
     /// The BCP 47 tag, which is also the language's folder under `i18n/`.
     pub fn code(self) -> &'static str {
-        match self {
-            Lang::En => "en",
-            Lang::Da => "da",
-            Lang::De => "de",
-            Lang::Es => "es",
-            Lang::Fr => "fr",
-            Lang::PtBr => "pt-BR",
-            Lang::It => "it",
-            Lang::Nl => "nl",
-            Lang::Pl => "pl",
-            Lang::Ru => "ru",
-            Lang::Ja => "ja",
-            Lang::Ko => "ko",
-            Lang::ZhCn => "zh-CN",
-        }
+        info(self).code
     }
 
     /// The language's name in itself, as a picker shows it: "Dansk", "日本語".
     pub fn native_name(self) -> &'static str {
-        match self {
-            Lang::En => "English",
-            Lang::Da => "Dansk",
-            Lang::De => "Deutsch",
-            Lang::Es => "Español",
-            Lang::Fr => "Français",
-            Lang::PtBr => "Português (Brasil)",
-            Lang::It => "Italiano",
-            Lang::Nl => "Nederlands",
-            Lang::Pl => "Polski",
-            Lang::Ru => "Русский",
-            Lang::Ja => "日本語",
-            Lang::Ko => "한국어",
-            Lang::ZhCn => "简体中文",
-        }
+        info(self).name
+    }
+
+    /// Whether the app ships this language, rather than a folder on disk adding it.
+    pub fn is_builtin(self) -> bool {
+        (self.0 as usize) < BUILTIN.len()
     }
 
     /// The language a locale string asks for, in any of the shapes systems hand out:
-    /// `da_DK.UTF-8`, `pt-BR`, `zh-Hans-CN`, `en_US@euro`. Only the language subtag
-    /// decides: every Portuguese gets Brazilian, every Chinese gets Simplified. A language
-    /// the app does not speak, and `C` or `POSIX`, give English.
+    /// `da_DK.UTF-8`, `pt-BR`, `zh-Hans-CN`, `en_US@euro`. A language from disk whose code
+    /// is the whole tag wins; otherwise only the language subtag decides: every Portuguese
+    /// gets Brazilian, every Chinese gets Simplified. A language the app does not speak,
+    /// and `C` or `POSIX`, give English.
     pub fn from_locale(locale: &str) -> Lang {
-        let lang = locale
-            .split(['.', '@'])
-            .next()
-            .unwrap_or_default()
+        let tag = locale.split(['.', '@']).next().unwrap_or_default();
+        if let Some(own) = Lang::from_code(&tag.replace('_', "-"))
+            && !own.is_builtin()
+        {
+            return own;
+        }
+        let lang = tag
             .split(['_', '-'])
             .next()
             .unwrap_or_default()
             .to_ascii_lowercase();
         match lang.as_str() {
-            "da" => Lang::Da,
-            "de" => Lang::De,
-            "es" => Lang::Es,
-            "fr" => Lang::Fr,
             "pt" => Lang::PtBr,
-            "it" => Lang::It,
-            "nl" => Lang::Nl,
-            "pl" => Lang::Pl,
-            "ru" => Lang::Ru,
-            "ja" => Lang::Ja,
-            "ko" => Lang::Ko,
             "zh" => Lang::ZhCn,
-            _ => Lang::En,
+            "en" | "" => Lang::En,
+            other => Lang::ALL
+                .into_iter()
+                .find(|l| l.code() == other)
+                .or_else(|| Lang::from_code(other))
+                .unwrap_or(Lang::En),
         }
     }
 
     /// The language with this exact code from [`Lang::code`], as a saved setting holds it.
     pub fn from_code(code: &str) -> Option<Lang> {
-        Lang::ALL.into_iter().find(|l| l.code() == code)
+        let reg = registry().read().unwrap_or_else(|e| e.into_inner());
+        (reg.langs.iter().position(|l| l.code == code)).map(|i| Lang(i as u16))
     }
 
     /// The mark between a number's whole part and its fraction: "1,5 GB" in Danish, German
     /// and most of Europe, "1.5 GB" in English and the three East Asian languages.
     pub fn decimal_mark(self) -> char {
-        match self {
-            Lang::En | Lang::Ja | Lang::Ko | Lang::ZhCn => '.',
-            _ => ',',
-        }
+        info(self).decimal
     }
 
-    /// The language's place in [`Lang::ALL`], which lists them in declaration order.
+    /// The language's place in the catalog: [`Lang::ALL`]'s order, then the ones from disk.
     fn index(self) -> usize {
-        self as usize
+        self.0 as usize
     }
 }
 
@@ -201,8 +188,8 @@ macro_rules! files {
     };
 }
 
-/// Every file of every language, in [`Lang::ALL`]'s order; a test holds each code to its
-/// place.
+/// Every file of every language the app ships, in [`Lang::ALL`]'s order; a test holds each
+/// code to its place.
 const CATALOG: [(&str, [(&str, &str); 3]); 13] = [
     files!("en"),
     files!("da"),
@@ -219,54 +206,290 @@ const CATALOG: [(&str, [(&str, &str); 3]); 13] = [
     files!("zh-CN"),
 ];
 
+/// What the catalog knows of each shipped language besides its words: its name in itself,
+/// its decimal mark and the locale chrono names months in. English reads the British way.
+const BUILTIN: [(&str, char, chrono::Locale); 13] = {
+    use chrono::Locale as L;
+    [
+        ("English", '.', L::en_GB),
+        ("Dansk", ',', L::da_DK),
+        ("Deutsch", ',', L::de_DE),
+        ("Español", ',', L::es_ES),
+        ("Français", ',', L::fr_FR),
+        ("Português (Brasil)", ',', L::pt_BR),
+        ("Italiano", ',', L::it_IT),
+        ("Nederlands", ',', L::nl_NL),
+        ("Polski", ',', L::pl_PL),
+        ("Русский", ',', L::ru_RU),
+        ("日本語", '.', L::ja_JP),
+        ("한국어", '.', L::ko_KR),
+        ("简体中文", '.', L::zh_CN),
+    ]
+};
+
+/// The messages a language from disk describes itself with. They are read as plain text,
+/// so they hold no arguments.
+pub const NAME_ID: &str = "language-name";
+pub const DECIMAL_ID: &str = "language-decimal-mark";
+pub const LOCALE_ID: &str = "language-locale";
+
 type Bundle = FluentBundle<FluentResource>;
 
-/// One language's bundle, built the first time it is asked for. A message that fails to
-/// parse is dropped and the rest of its file still loads; the catalog tests catch it.
-fn bundle(lang: Lang) -> &'static Bundle {
-    static BUNDLES: [OnceLock<Bundle>; 13] = [const { OnceLock::new() }; 13];
-    BUNDLES[lang.index()].get_or_init(|| {
-        let id: LanguageIdentifier = lang.code().parse().unwrap_or_default();
-        let mut bundle = FluentBundle::new_concurrent(vec![id]);
-        // Qt and Slint draw the isolation marks Fluent puts around arguments as boxes,
-        // and every language here runs left to right.
-        bundle.set_use_isolating(false);
-        // A number argument with a fraction takes the language's decimal mark ("12,5")
-        if lang.decimal_mark() == ',' {
-            bundle.set_formatter(Some(decimal_comma));
+/// One language as the catalog holds it. Codes and names live for the whole run, since a
+/// language is never removed, only added; a folder that goes away leaves its language
+/// speaking English.
+#[derive(Clone, Copy)]
+struct Info {
+    code: &'static str,
+    name: &'static str,
+    decimal: char,
+    locale: chrono::Locale,
+}
+
+struct Registry {
+    langs: Vec<Info>,
+    /// Each language's bundle, built the first time it is asked for and dropped on a reload
+    bundles: Vec<OnceLock<Arc<Bundle>>>,
+    dirs: Vec<PathBuf>,
+    /// What went wrong reading the folders the last time: one line per file
+    problems: Vec<String>,
+}
+
+fn registry() -> &'static RwLock<Registry> {
+    static REGISTRY: OnceLock<RwLock<Registry>> = OnceLock::new();
+    REGISTRY.get_or_init(|| {
+        let langs = (CATALOG.iter().zip(BUILTIN))
+            .map(|((code, _), (name, decimal, locale))| Info {
+                code,
+                name,
+                decimal,
+                locale,
+            })
+            .collect::<Vec<_>>();
+        RwLock::new(Registry {
+            bundles: langs.iter().map(|_| OnceLock::new()).collect(),
+            langs,
+            dirs: Vec::new(),
+            problems: Vec::new(),
+        })
+    })
+}
+
+fn info(lang: Lang) -> Info {
+    let reg = registry().read().unwrap_or_else(|e| e.into_inner());
+    let i = reg.langs.get(lang.index()).unwrap_or(&reg.langs[0]);
+    *i
+}
+
+static GENERATION: AtomicU64 = AtomicU64::new(0);
+
+/// Read the words from these folders as well as the built-in ones, later folders winning,
+/// and read them now. A folder that does not exist yet is kept, and read once it does.
+pub fn set_dirs(dirs: Vec<PathBuf>) {
+    registry().write().unwrap_or_else(|e| e.into_inner()).dirs = dirs;
+    reload();
+}
+
+/// The folders [`set_dirs`] gave, in the order they are read.
+pub fn dirs() -> Vec<PathBuf> {
+    let reg = registry().read().unwrap_or_else(|e| e.into_inner());
+    reg.dirs.clone()
+}
+
+/// Read the folders again: find languages added since, and rebuild every bundle from the
+/// files as they are now. Words already on screen stay until the shell asks again, which
+/// it knows to do from [`generation`].
+pub fn reload() {
+    let mut reg = registry().write().unwrap_or_else(|e| e.into_inner());
+    let mut problems = Vec::new();
+    for code in codes_in(&reg.dirs) {
+        if reg.langs.iter().any(|l| l.code == code) {
+            continue;
         }
-        for (name, text) in CATALOG[lang.index()].1 {
+        let texts = disk_files(&reg.dirs, &code, &mut problems);
+        let plain = |id: &str| texts.iter().find_map(|(_, text)| plain_message(text, id));
+        let name = plain(NAME_ID).unwrap_or_else(|| code.clone());
+        let decimal = plain(DECIMAL_ID)
+            .and_then(|m| m.chars().next())
+            .unwrap_or('.');
+        let locale = plain(LOCALE_ID)
+            .or_else(|| Some(code.replace('-', "_")))
+            .and_then(|l| chrono::Locale::try_from(l.as_str()).ok())
+            .unwrap_or(chrono::Locale::en_GB);
+        reg.langs.push(Info {
+            code: Box::leak(code.into_boxed_str()),
+            name: Box::leak(name.into_boxed_str()),
+            decimal,
+            locale,
+        });
+    }
+    // Every file parses here once, so a mistake is reported on the reload that brought it
+    for lang in &reg.langs {
+        disk_files(&reg.dirs, lang.code, &mut problems);
+    }
+    reg.bundles = reg.langs.iter().map(|_| OnceLock::new()).collect();
+    reg.problems = problems;
+    for p in &reg.problems {
+        tracing::warn!("i18n: {p}");
+    }
+    GENERATION.fetch_add(1, Ordering::Relaxed);
+}
+
+/// How many times the words have been read again. A shell re-asks for every word on screen
+/// when it changes.
+pub fn generation() -> u64 {
+    GENERATION.load(Ordering::Relaxed)
+}
+
+/// What went wrong reading the folders the last time: a file that does not parse, an ID
+/// that does not, one line each. Empty when all is well.
+pub fn problems() -> Vec<String> {
+    let reg = registry().read().unwrap_or_else(|e| e.into_inner());
+    reg.problems.clone()
+}
+
+/// Every language: the shipped ones in [`Lang::ALL`]'s order, then the ones from disk.
+pub fn languages() -> Vec<Lang> {
+    let reg = registry().read().unwrap_or_else(|e| e.into_inner());
+    (0..reg.langs.len()).map(|i| Lang(i as u16)).collect()
+}
+
+/// The codes of the language folders under `dirs`, sorted: every folder that holds at
+/// least one `.ftl` file.
+fn codes_in(dirs: &[PathBuf]) -> Vec<String> {
+    let mut codes = std::collections::BTreeSet::new();
+    for dir in dirs {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Some(code) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if code.starts_with('.') || !path.is_dir() || ftl_files(&path).is_empty() {
+                continue;
+            }
+            codes.insert(code.to_string());
+        }
+    }
+    codes.into_iter().collect()
+}
+
+/// The `.ftl` files directly in `dir`, sorted by name.
+fn ftl_files(dir: &Path) -> Vec<PathBuf> {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.extension().is_some_and(|e| e == "ftl")
+                && !p
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with('.'))
+        })
+        .collect();
+    files.sort();
+    files
+}
+
+/// Every file on disk for language `code`, folder by folder, as (path, text). A file that
+/// cannot be read or has parse errors is noted in `problems`.
+fn disk_files(dirs: &[PathBuf], code: &str, problems: &mut Vec<String>) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for dir in dirs {
+        for path in ftl_files(&dir.join(code)) {
+            let shown = path.display().to_string();
+            match std::fs::read_to_string(&path) {
+                Ok(text) => {
+                    if let Err((_, errors)) = FluentResource::try_new(text.clone()) {
+                        for e in errors {
+                            let line = text[..e.pos.start.min(text.len())].lines().count().max(1);
+                            problems.push(format!("{shown}:{line}: {}", e.kind));
+                        }
+                    }
+                    out.push((shown, text));
+                }
+                Err(e) => problems.push(format!("{shown}: {e}")),
+            }
+        }
+    }
+    out
+}
+
+/// The plain text of message `id` in `text`, when it has no placeables.
+fn plain_message(text: &str, id: &str) -> Option<String> {
+    let resource = fluent_syntax::parser::parse(text).unwrap_or_else(|(r, _)| r);
+    resource.body.iter().find_map(|entry| match entry {
+        Entry::Message(m) if m.id.name == id => {
+            let value = m.value.as_ref()?;
+            let mut out = String::new();
+            for el in &value.elements {
+                match el {
+                    PatternElement::TextElement { value } => out.push_str(value),
+                    PatternElement::Placeable { .. } => return None,
+                }
+            }
+            let out = out.trim().to_string();
+            (!out.is_empty()).then_some(out)
+        }
+        _ => None,
+    })
+}
+
+/// One language's bundle, built the first time it is asked for after a (re)load: the
+/// built-in files, then each folder's, each ID from a later file replacing the earlier one.
+/// A message that fails to parse is dropped and the rest of its file still loads; the
+/// catalog tests catch it in the shipped files, and [`problems`] names it in the others.
+fn bundle(lang: Lang) -> Arc<Bundle> {
+    let reg = registry().read().unwrap_or_else(|e| e.into_inner());
+    let i = if lang.index() < reg.langs.len() {
+        lang.index()
+    } else {
+        0
+    };
+    reg.bundles[i]
+        .get_or_init(|| {
+            let info = &reg.langs[i];
+            build_bundle(info, i, &reg.dirs)
+        })
+        .clone()
+}
+
+fn build_bundle(info: &Info, index: usize, dirs: &[PathBuf]) -> Arc<Bundle> {
+    let id: LanguageIdentifier = info.code.parse().unwrap_or_default();
+    let mut bundle = FluentBundle::new_concurrent(vec![id]);
+    // Qt and Slint draw the isolation marks Fluent puts around arguments as boxes,
+    // and every language here runs left to right.
+    bundle.set_use_isolating(false);
+    // A number argument with a fraction takes the language's decimal mark ("12,5")
+    if info.decimal == ',' {
+        bundle.set_formatter(Some(decimal_comma));
+    }
+    if let Some((_, files)) = CATALOG.get(index) {
+        for (name, text) in files {
             let resource = FluentResource::try_new(text.to_string()).unwrap_or_else(|(r, e)| {
-                tracing::warn!("i18n/{}/{name}: {} parse errors", lang.code(), e.len());
+                tracing::warn!("i18n/{}/{name}: {} parse errors", info.code, e.len());
                 r
             });
             if let Err(e) = bundle.add_resource(resource) {
-                tracing::warn!("i18n/{}/{name}: {} clashing IDs", lang.code(), e.len());
+                tracing::warn!("i18n/{}/{name}: {} clashing IDs", info.code, e.len());
             }
         }
-        bundle
-    })
+    }
+    for (_, text) in disk_files(dirs, info.code, &mut Vec::new()) {
+        let resource = FluentResource::try_new(text).unwrap_or_else(|(r, _)| r);
+        bundle.add_resource_overriding(resource);
+    }
+    Arc::new(bundle)
 }
 
 /// The locale chrono names months and weekdays in, for a date pattern from the catalog
 /// formatted with `format_localized`. English reads the British way: 17 Oct, 24-hour.
 pub fn chrono_locale(lang: Lang) -> chrono::Locale {
-    use chrono::Locale as L;
-    match lang {
-        Lang::En => L::en_GB,
-        Lang::Da => L::da_DK,
-        Lang::De => L::de_DE,
-        Lang::Es => L::es_ES,
-        Lang::Fr => L::fr_FR,
-        Lang::PtBr => L::pt_BR,
-        Lang::It => L::it_IT,
-        Lang::Nl => L::nl_NL,
-        Lang::Pl => L::pl_PL,
-        Lang::Ru => L::ru_RU,
-        Lang::Ja => L::ja_JP,
-        Lang::Ko => L::ko_KR,
-        Lang::ZhCn => L::zh_CN,
-    }
+    info(lang).locale
 }
 
 /// Fluent's formatter for a language that writes "12,5": every number with a fraction.
@@ -299,7 +522,7 @@ pub fn set_lang(lang: Lang) {
 
 /// The language [`tr`] speaks now, English until a shell sets one.
 pub fn lang() -> Lang {
-    Lang::ALL[CURRENT.load(Ordering::Relaxed)]
+    Lang(CURRENT.load(Ordering::Relaxed) as u16)
 }
 
 /// The words for message `id` in the current language, with `args` filled in.
@@ -316,7 +539,7 @@ pub fn tr(id: &str, args: &[(&str, Arg)]) -> String {
 /// English rather than showing `{$cout}`.
 pub fn tr_in(lang: Lang, id: &str, args: &[(&str, Arg)]) -> String {
     let own = (lang != Lang::En).then(|| bundle(lang));
-    words_from(own, bundle(Lang::En), id, args)
+    words_from(own.as_deref(), &bundle(Lang::En), id, args)
 }
 
 /// The words for `id` from `own`, a language's bundle, or else from `english`, or else the
@@ -336,7 +559,48 @@ fn words_from(own: Option<&Bundle>, english: &Bundle, id: &str, args: &[(&str, A
 /// Whether English has message `id` (or `id.attr`). The catalog check and the tests use
 /// it to prove every ID the code asks for exists.
 pub fn exists(id: &str) -> bool {
-    lookup(bundle(Lang::En), id).is_some()
+    lookup(&bundle(Lang::En), id).is_some()
+}
+
+/// Every message and attribute ID one language has, built-in files and folders together.
+pub fn ids(lang: Lang) -> std::collections::BTreeSet<String> {
+    let mut texts: Vec<String> = CATALOG
+        .get(lang.index())
+        .map(|(_, files)| files.iter().map(|(_, t)| t.to_string()).collect())
+        .unwrap_or_default();
+    texts.extend(
+        disk_files(&dirs(), lang.code(), &mut Vec::new())
+            .into_iter()
+            .map(|(_, t)| t),
+    );
+    let mut out = std::collections::BTreeSet::new();
+    for text in texts {
+        let resource = fluent_syntax::parser::parse(text.as_str()).unwrap_or_else(|(r, _)| r);
+        for entry in &resource.body {
+            let Entry::Message(m) = entry else { continue };
+            if m.value.is_some() {
+                out.insert(m.id.name.to_string());
+            }
+            for a in &m.attributes {
+                out.insert(format!("{}.{}", m.id.name, a.id.name));
+            }
+        }
+    }
+    out
+}
+
+/// Whether `code` can name a language folder: a BCP 47 tag such as `sv` or `en-GB`.
+pub fn valid_code(code: &str) -> bool {
+    !code.is_empty() && code.parse::<LanguageIdentifier>().is_ok()
+}
+
+/// The files the app ships for `lang`, as (file name, text); empty for one from disk. A new
+/// translation starts as a copy of these.
+pub fn builtin_files(lang: Lang) -> &'static [(&'static str, &'static str)] {
+    CATALOG
+        .get(lang.index())
+        .map(|(_, f)| f.as_slice())
+        .unwrap_or(&[])
 }
 
 /// The pattern behind `id`: the message's value, or the attribute after a dot.
@@ -656,7 +920,7 @@ mod tests {
         // Any message one language lacks reads as the English, while translations are partial
         for lang in Lang::ALL {
             let missing = (patterns_of(Lang::En).into_iter())
-                .find(|id| !id.contains('.') && lookup(bundle(lang), id).is_none());
+                .find(|id| !id.contains('.') && lookup(&bundle(lang), id).is_none());
             if let Some(id) = missing {
                 assert_eq!(tr_in(lang, &id, &[]), tr_in(Lang::En, &id, &[]), "{id}");
             }
@@ -666,5 +930,69 @@ mod tests {
         assert_eq!(attr, "count-episodes.tip");
         assert!(exists("count-episodes"));
         assert!(!exists("no-such-message"));
+    }
+
+    /// The folders are global, so one test covers the whole disk round: load, override,
+    /// add a language, edit, reload, report a broken file.
+    #[test]
+    fn words_on_disk_override_and_add_languages_and_reload() {
+        let root = std::env::temp_dir().join(format!("anibeam-i18n-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("da")).unwrap();
+        std::fs::create_dir_all(root.join("tlh")).unwrap();
+        std::fs::write(
+            root.join("da/mine.ftl"),
+            "core-agent-none = { $count } stykker\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("tlh/words.ftl"),
+            "language-name = tlhIngan Hol\nlanguage-decimal-mark = ,\nepisode-number = Qagh { $number }\n",
+        )
+        .unwrap();
+        let before = generation();
+        set_dirs(vec![root.clone(), root.join("missing")]);
+        assert!(generation() > before);
+
+        let n = [("count", Arg::from(3))];
+        assert_eq!(tr_in(Lang::Da, "core-agent-none", &n), "3 stykker");
+        // An ID the file does not name still comes from the built-in Danish
+        assert_eq!(tr_in(Lang::Da, "count-episodes", &n), "3 afsnit");
+        assert!(tr_in(Lang::Da, "episode-number", &[("number", 2.into())]).contains('2'));
+
+        let tlh = Lang::from_code("tlh").expect("a folder is a language");
+        assert!(!tlh.is_builtin());
+        assert_eq!(tlh.native_name(), "tlhIngan Hol");
+        assert_eq!(tlh.decimal_mark(), ',');
+        assert!(languages().contains(&tlh));
+        assert_eq!(Lang::from_locale("tlh"), tlh);
+        assert_eq!(
+            tr_in(tlh, "episode-number", &[("number", 1.5.into())]),
+            "Qagh 1,5"
+        );
+        assert_eq!(tr_in(tlh, "count-episodes", &n), "3 episodes");
+        assert!(ids(tlh).contains("episode-number"));
+
+        std::fs::write(
+            root.join("da/mine.ftl"),
+            "core-agent-none = { $count } ting\n",
+        )
+        .unwrap();
+        std::fs::write(root.join("tlh/broken.ftl"), "this is not fluent\n").unwrap();
+        reload();
+        assert_eq!(tr_in(Lang::Da, "core-agent-none", &n), "3 ting");
+        assert_eq!(
+            tr_in(tlh, "episode-number", &[("number", 2.into())]),
+            "Qagh 2"
+        );
+        assert!(
+            problems().iter().any(|p| p.contains("broken.ftl:1")),
+            "{:?}",
+            problems()
+        );
+
+        set_dirs(Vec::new());
+        assert!(!tr_in(Lang::Da, "core-agent-none", &n).contains("ting"));
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

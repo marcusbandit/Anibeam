@@ -49,6 +49,9 @@ pub mod qobject {
         #[qproperty(QString, drive)]
         #[qproperty(QString, drive_out)]
         #[qproperty(QString, settings_url)]
+        /// Counts reloads of the translation folders (#1583); words.t() reads it, so every
+        /// word on screen is asked for again when a file there changes.
+        #[qproperty(i32, words_generation)]
         /// The watch together room code this run was started with, from an
         /// `anibeam://room/<code>` link; empty when there was none (#846).
         #[qproperty(QString, room_link)]
@@ -268,6 +271,7 @@ pub struct ShellRust {
     repo_link_url: QString,
     repo_link_host: QString,
     repo_link_refused: QString,
+    words_generation: i32,
 }
 
 impl Default for ShellRust {
@@ -322,6 +326,7 @@ impl Default for ShellRust {
             repo_link_url: QString::from(repo.0),
             repo_link_host: QString::from(repo.1),
             repo_link_refused: QString::from(repo.2),
+            words_generation: 0,
         }
     }
 }
@@ -707,6 +712,7 @@ impl cxx_qt::Initialize for qobject::Shell {
         #[cfg(unix)]
         crate::control::start(&crate::runtime::paths().control_socket(), self.qt_thread());
         crate::qml_watch::start(self.qt_thread());
+        crate::i18n_watch::start(self.qt_thread());
         let shell = self.qt_thread();
         #[cfg(not(target_os = "macos"))]
         crate::runtime::runtime().spawn(async move {
