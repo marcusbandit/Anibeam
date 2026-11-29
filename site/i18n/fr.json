@@ -141,5 +141,6 @@
  "Enter a full https link": "Indiquez un lien https complet",
  "Tick both boxes to send": "Cochez les deux cases pour envoyer",
  "Too many uploads from here. Try again in a few minutes": "Trop d'envois depuis ici. Réessayez dans quelques minutes",
- "Could not reach the server. Try again": "Impossible de joindre le serveur. Réessayez"
+ "Could not reach the server. Try again": "Impossible de joindre le serveur. Réessayez",
+ "From the community": "De la communauté"
 }

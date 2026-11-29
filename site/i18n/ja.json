@@ -142,5 +142,6 @@
  "Enter a full https link": "https から始まる完全なリンクを入力してください",
  "Tick both boxes to send": "送信するには2つのチェックを入れてください",
  "Too many uploads from here. Try again in a few minutes": "送信回数が多すぎます。数分後にもう一度お試しください",
- "Could not reach the server. Try again": "サーバーに接続できませんでした。もう一度お試しください"
+ "Could not reach the server. Try again": "サーバーに接続できませんでした。もう一度お試しください",
+ "From the community": "コミュニティから"
 }

@@ -141,5 +141,6 @@
  "Enter a full https link": "Укажите полную ссылку https",
  "Tick both boxes to send": "Отметьте оба пункта, чтобы отправить",
  "Too many uploads from here. Try again in a few minutes": "Слишком много отправок. Попробуйте снова через пару минут",
- "Could not reach the server. Try again": "Не удалось связаться с сервером. Попробуйте ещё раз"
+ "Could not reach the server. Try again": "Не удалось связаться с сервером. Попробуйте ещё раз",
+ "From the community": "От сообщества"
 }
