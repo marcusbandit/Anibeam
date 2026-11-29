@@ -2637,6 +2637,7 @@ settings-section-appearance = Wygląd
 settings-section-playback = Odtwarzanie
 settings-section-keys = Klawiatura
 settings-section-downloads = Pobieranie
+settings-section-plugins = Wtyczki
 settings-section-about = Informacje
 settings-section-developer = Deweloper
 settings-results =
@@ -3049,6 +3050,8 @@ settings-about-series-helper = AniList i TVmaze. Szczegóły odcinków i grafiki
 
 ## SettingsPluginsTab
 
+settings-plugins-title = Wtyczki
+settings-plugins-empty = Brak zainstalowanych wtyczek
 settings-plugins-languages = Języki
 settings-plugins-language-progress = Przetłumaczono { $done } z { $total }
 settings-plugins-language-changes =

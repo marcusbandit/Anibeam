@@ -176,7 +176,8 @@ impl qobject::Tr {
 
     pub fn plugins(&self) -> QJsonArray {
         let dir = user_dir();
-        let english = i18n::ids(Lang::En);
+        // The shipped English, never what an `en/` folder adds, and parsed once
+        let english = i18n::shipped_english_ids();
         let mut out = QJsonArray::default();
         for code in i18n::language_folders(&dir) {
             let folder = dir.join(&code);
@@ -184,7 +185,8 @@ impl qobject::Tr {
             let lang = Lang::from_code(&code);
             let shipped = lang.is_some_and(Lang::is_builtin);
             let name = lang.map_or(code.clone(), |l| l.native_name().to_string());
-            let done = ids.intersection(&english).count();
+            // Only IDs the app has count, so a typo or a stale ID changes nothing
+            let done = ids.intersection(english).count();
             let mut entry = QJsonObject::default();
             let mut put = |key: &str, value: QJsonValue| entry.insert(&QString::from(key), &value);
             put("code", QJsonValue::from(&QString::from(&code)));
@@ -192,7 +194,7 @@ impl qobject::Tr {
             put("shipped", QJsonValue::from(shipped));
             put("done", QJsonValue::from(done as f64));
             put("total", QJsonValue::from(english.len() as f64));
-            put("changes", QJsonValue::from(ids.len() as f64));
+            put("changes", QJsonValue::from(done as f64));
             put("mistakes", QJsonValue::from(mistakes as f64));
             put(
                 "folder",

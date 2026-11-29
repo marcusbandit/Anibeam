@@ -2327,6 +2327,7 @@ settings-section-appearance = Aspetto
 settings-section-playback = Riproduzione
 settings-section-keys = Tastiera
 settings-section-downloads = Download
+settings-section-plugins = Plugin
 settings-section-about = Info
 settings-section-developer = Sviluppatore
 settings-results =
@@ -2729,6 +2730,8 @@ settings-about-series-helper = AniList e TVmaze. Dettagli degli episodi e immagi
 
 ## SettingsPluginsTab
 
+settings-plugins-title = Plugin
+settings-plugins-empty = Nessun plugin installato
 settings-plugins-languages = Lingue
 settings-plugins-language-progress =
     { $done ->

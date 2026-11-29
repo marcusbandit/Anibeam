@@ -2133,6 +2133,7 @@ settings-section-appearance = 모양
 settings-section-playback = 재생
 settings-section-keys = 키보드
 settings-section-downloads = 다운로드
+settings-section-plugins = 플러그인
 settings-section-about = 정보
 settings-section-developer = 개발자
 settings-results =
@@ -2528,6 +2529,8 @@ settings-about-series-helper = AniList와 TVmaze. 에피소드 정보와 이미�
 
 ## SettingsPluginsTab
 
+settings-plugins-title = 플러그인
+settings-plugins-empty = 설치된 플러그인 없음
 settings-plugins-languages = 언어
 settings-plugins-language-progress = { $total }개 중 { $done }개 번역됨
 settings-plugins-language-changes =

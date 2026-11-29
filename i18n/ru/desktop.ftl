@@ -2589,6 +2589,7 @@ settings-section-appearance = Оформление
 settings-section-playback = Воспроизведение
 settings-section-keys = Клавиатура
 settings-section-downloads = Загрузки
+settings-section-plugins = Плагины
 settings-section-about = О программе
 settings-section-developer = Разработчику
 settings-results =
@@ -3001,6 +3002,8 @@ settings-about-series-helper = AniList и TVmaze. Сведения о серия
 
 ## SettingsPluginsTab
 
+settings-plugins-title = Плагины
+settings-plugins-empty = Нет установленных плагинов
 settings-plugins-languages = Языки
 settings-plugins-language-progress = Переведено { $done } из { $total }
 settings-plugins-language-changes =

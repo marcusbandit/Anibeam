@@ -1885,6 +1885,7 @@ settings-section-appearance = 外観
 settings-section-playback = 再生
 settings-section-keys = キーボード
 settings-section-downloads = ダウンロード
+settings-section-plugins = プラグイン
 settings-section-about = 情報
 settings-section-developer = 開発者
 settings-results = 一致する設定{ $count }件
@@ -2281,6 +2282,8 @@ settings-about-series-helper = AniListとTVmaze。エピソード詳細と画像
 
 ## SettingsPluginsTab
 
+settings-plugins-title = プラグイン
+settings-plugins-empty = プラグインはインストールされていません
 settings-plugins-languages = 言語
 settings-plugins-language-progress = { $total }件中{ $done }件を翻訳済み
 settings-plugins-language-changes =

@@ -2327,6 +2327,7 @@ settings-section-appearance = Weergave
 settings-section-playback = Afspelen
 settings-section-keys = Toetsenbord
 settings-section-downloads = Downloads
+settings-section-plugins = Plug-ins
 settings-section-about = Over
 settings-section-developer = Ontwikkelaar
 settings-results =
@@ -2728,6 +2729,8 @@ settings-about-series-helper = AniList en TVmaze. Afleveringsdetails en afbeeldi
 
 ## SettingsPluginsTab
 
+settings-plugins-title = Plug-ins
+settings-plugins-empty = Geen plug-ins geïnstalleerd
 settings-plugins-languages = Talen
 settings-plugins-language-progress = { $done } van { $total } vertaald
 settings-plugins-language-changes =

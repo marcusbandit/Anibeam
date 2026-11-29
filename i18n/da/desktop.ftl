@@ -2327,6 +2327,7 @@ settings-section-appearance = Udseende
 settings-section-playback = Afspilning
 settings-section-keys = Tastatur
 settings-section-downloads = Downloads
+settings-section-plugins = Plugins
 settings-section-about = Om
 settings-section-developer = Udvikler
 settings-results =
@@ -2729,6 +2730,8 @@ settings-about-series-helper = AniList og TVmaze. Episodedetaljer og billeder fr
 
 ## SettingsPluginsTab
 
+settings-plugins-title = Plugins
+settings-plugins-empty = Ingen plugins installeret
 settings-plugins-languages = Sprog
 settings-plugins-language-progress = { $done } af { $total } oversat
 settings-plugins-language-changes =
