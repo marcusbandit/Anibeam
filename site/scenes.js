@@ -6,7 +6,7 @@
 // With reduced motion the blocks are as tall as their content and show their last frame.
 // Where the page-long spine's lit part ends, as a share of the window height; the end card bursts
 // when its logo reaches this line.
-const SPINE_AT = 0.58;
+const SPINE_AT = 0.75;
 
 (() => {
   if (!document.querySelector("[data-scene]")) return;
@@ -408,11 +408,35 @@ const SPINE_AT = 0.58;
     return total / 2 - d;
   };
 
-  let frame = 0, all = true;
+  // The page is held still by the scene under the middle of the window (not by something pinned
+  // inside it, which stays put while the page around it moves), or by `ref` when one is given.
+  const settle = (s, ref) => {
+    if (!ref) { const hit = document.elementFromPoint(innerWidth / 2, innerHeight / 2); ref = hit?.closest(".scroll-scene") || hit || document.body; }
+    const before = ref.getBoundingClientRect().top;
+    s.played = true;
+    s.el.classList.add("played");
+    s.el.style.removeProperty("--shift");
+    const moved = ref.getBoundingClientRect().top - before;
+    if (Math.abs(moved) > 0.5) scrollBy({ top: moved, behavior: "instant" });
+    if (s.live) s.render(1);
+  };
+
+  let frame = 0, all = true, lastY = scrollY;
   function tick() {
     frame = 0;
+    const up = scrollY < lastY;
+    lastY = scrollY;
     for (const s of scenes) {
+      if (s.played) continue;
       const r = s.el.getBoundingClientRect();
+      // A scene that has played to the end and is off the screen lets go of the page for good:
+      // it becomes as tall as its content and no longer holds or slows the scroll. The page is
+      // kept still around it, so nothing on screen moves when it shrinks.
+      if (r.bottom < 0) s.peak = 1;
+      if (s.peak >= 1 && (r.bottom < 0 || r.top > innerHeight)) { s.render(1); settle(s); continue; }
+      // The end card is the last thing on the page, so it can't be scrolled past; it lets go the
+      // first time the page is scrolled back up after it has played, with its logo held in place.
+      if (s.live && s.peak >= 1 && up) { settle(s, s.el.querySelector(".end-mark")); continue; }
       if (!all && (r.bottom < -innerHeight || r.top > innerHeight * 2)) continue;
       const L = Math.max(1, s.el.offsetHeight - innerHeight);
       const p = clamp(-r.top / L);
@@ -437,44 +461,82 @@ const SPINE_AT = 0.58;
   tick();
 })();
 
-// The spine: one beam straight down the middle of the page, from the first scene to the end card's
-// logo. Both of its ends sit on the page's own content, so it moves exactly as the page does and
-// slows when a scene holds the screen. The part above a point a little under the middle of the
-// window is lit, so it fills in as the page scrolls; when the lit part lands in the logo, the end
-// card bursts (the "end" scene starts at the same line, SPINE_AT).
+// The spine: one beam that runs from scene to scene down the page, curving from each demo to the
+// next, around the promises and into the end card's logo. It is drawn from the live positions of
+// those pieces every frame, so it moves exactly as the page does and slows when a scene holds the
+// screen. Everything above a line a little under the middle of the window (SPINE_AT) is lit, and
+// stays lit; when the lit part lands in the logo, the end card bursts.
 (() => {
   const main = document.querySelector("main");
-  const from = document.querySelector('[data-scene="scan"] .feat');
-  const to = document.querySelector(".end-mark");
-  if (!main || !from || !to || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  const clamp01 = (v) => Math.min(1, Math.max(0, v));
-  const spine = document.createElement("div");
-  spine.className = "spine";
-  spine.setAttribute("aria-hidden", "true");
-  spine.innerHTML = '<i class="sp-track"></i><i class="sp-lit"></i><i class="sp-head"></i>';
-  main.prepend(spine);
-  const [track, lit, head] = spine.children;
-  // The lit part only grows: scrolling back up leaves it as far as it has reached.
+  const endMark = document.querySelector(".end-mark");
+  const wide = matchMedia("(min-width: 761px)");
+  if (!main || !endMark || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const stops = [
+    ...[...document.querySelectorAll(".rows-lead .row-vis, .tour-window, #features .row-vis")],
+  ];
+  const promises = document.querySelector(".promises ul");
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.classList.add("spine");
+  svg.setAttribute("aria-hidden", "true");
+  svg.innerHTML = '<defs><radialGradient id="spine-head"><stop offset="0" stop-color="#fff6d0"/><stop offset="0.35" stop-color="#fdc901" stop-opacity="0.75"/><stop offset="1" stop-color="#fdc901" stop-opacity="0"/></radialGradient></defs>'
+    + '<path class="sp-track"/><path class="sp-glow"/><path class="sp-lit"/><circle class="sp-head" r="24" fill="url(#spine-head)"/>';
+  main.prepend(svg);
+  const [track, glow, lit] = svg.querySelectorAll("path");
+  const head = svg.querySelector("circle");
+  const lerp2 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  // The bend between two points: it leaves the first going straight down and arrives at the
+  // second going straight down.
+  const bend = (a, b) => { const h = (b[1] - a[1]) / 2; return [a, [a[0], a[1] + h], [b[0], b[1] - h], b]; };
+  const at = (c, t) => { const a = lerp2(c[0], c[1], t), b = lerp2(c[1], c[2], t), d = lerp2(c[2], c[3], t); return lerp2(lerp2(a, b, t), lerp2(b, d, t), t); };
+  const split = (c, t) => {
+    const a = lerp2(c[0], c[1], t), b = lerp2(c[1], c[2], t), d = lerp2(c[2], c[3], t);
+    const e = lerp2(a, b, t), f = lerp2(b, d, t);
+    return [c[0], a, e, lerp2(e, f, t)];
+  };
+  const tAtY = (c, y) => { let lo = 0, hi = 1; for (let i = 0; i < 24; i++) { const m = (lo + hi) / 2; if (at(c, m)[1] < y) lo = m; else hi = m; } return (lo + hi) / 2; };
+  const f = (v) => v.toFixed(1);
+  const d = (c) => `M${f(c[0][0])} ${f(c[0][1])} C${f(c[1][0])} ${f(c[1][1])}, ${f(c[2][0])} ${f(c[2][1])}, ${f(c[3][0])} ${f(c[3][1])}`;
   let frame = 0, reach = 0;
   function draw() {
     frame = 0;
-    const a = from.getBoundingClientRect().top, b = to.getBoundingClientRect();
-    const end = b.top + b.height / 2, at = innerHeight * SPINE_AT;
-    reach = Math.max(reach, clamp01((at - a) / Math.max(1, end - a)));
-    const top = Math.max(-10, a), bottom = Math.min(innerHeight + 10, end);
-    const show = bottom > top;
-    spine.style.opacity = show ? 1 : 0;
-    if (!show) return;
-    track.style.translate = `0 ${top.toFixed(1)}px`;
-    track.style.height = `${(bottom - top).toFixed(1)}px`;
-    const fill = Math.min(bottom, a + reach * (end - a));
-    lit.style.translate = `0 ${top.toFixed(1)}px`;
-    lit.style.height = `${Math.max(0, fill - top).toFixed(1)}px`;
-    head.style.translate = `0 ${fill.toFixed(1)}px`;
-    head.style.opacity = fill > top && reach < 1 && fill < innerHeight ? 1 : 0;
+    if (!wide.matches) return;
+    const H = innerHeight;
+    svg.setAttribute("viewBox", `0 0 ${innerWidth} ${H}`);
+    const centre = (el) => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+    const pts = stops.map(centre);
+    // Down the left of the promises, clear of their words, then into the logo.
+    if (promises) {
+      const r = promises.getBoundingClientRect(), x = Math.max(24, r.left - 40);
+      pts.push([x, r.top - 60], [x, r.bottom + 40]);
+    }
+    pts.push(centre(endMark));
+    const curves = pts.slice(1).map((p, i) => bend(pts[i], p));
+    // How far the lit part reaches: the place where the beam crosses the line, never going back.
+    const line = H * SPINE_AT;
+    let u = 0;
+    if (line >= pts[pts.length - 1][1]) u = curves.length;
+    else {
+      const i = curves.findIndex((c) => c[0][1] <= line && line < c[3][1]);
+      if (i >= 0) u = i + tAtY(curves[i], line);
+      else if (line >= pts[0][1]) u = 0;
+    }
+    reach = Math.max(reach, u);
+    const near = (c) => Math.max(c[0][1], c[3][1]) > -H && Math.min(c[0][1], c[3][1]) < 2 * H;
+    track.setAttribute("d", curves.filter(near).map(d).join(" "));
+    const whole = Math.floor(reach), part = reach - whole;
+    const litPath = curves.slice(0, whole).filter(near).map(d);
+    if (whole < curves.length && part > 0) litPath.push(d(split(curves[whole], part)));
+    lit.setAttribute("d", litPath.join(" "));
+    glow.setAttribute("d", litPath.join(" "));
+    const tip = whole < curves.length ? at(curves[whole], part) : pts[pts.length - 1];
+    head.setAttribute("cx", f(tip[0]));
+    head.setAttribute("cy", f(tip[1]));
+    head.style.opacity = reach > 0 && reach < curves.length && tip[1] > 0 && tip[1] < H ? 1 : 0;
   }
   const ask = () => { if (!frame) frame = requestAnimationFrame(draw); };
   addEventListener("scroll", ask, { passive: true });
   addEventListener("resize", ask);
+  wide.addEventListener("change", ask);
   draw();
 })();
