@@ -31,7 +31,7 @@ JS_STRINGS = ["Download for {os}", "Get the Android app", "Copy", "Copied", "Wha
 TAG = {"zh": "zh-Hans"}
 SKIP = {"Anibeam", "GitHub", "Ko-fi", "Linux", "Mac", "Windows", "AUR", ".deb", ".rpm", "Homebrew",
         "$", "|", "English", "AppImage", "anibeam-bin", ".dmg", "brew", "Android", "APK", "IPA", "install.sh",
-        "Arch", "Debian, Ubuntu", "Fedora", "AniList", "Wiki", "AltStore", "SideStore", "LiveContainer", "marcusbandit/Anibeam", "GPL 3.0", "Anibeam, GPL 3.0",
+        "Arch", "Debian, Ubuntu", "Fedora", "AniList", "MyAnimeList", "EP 7", "Wiki", "AltStore", "SideStore", "LiveContainer", "marcusbandit/Anibeam", "GPL 3.0", "Anibeam, GPL 3.0",
         # show titles in the mock app screens are names, not text
         "The Potion Contest", "Inner Light", "Sintel", "Season 2", "Season 3", "Season 4",
         "Season 5", "Season 6", "Season 7", "Vertical cover, book four", "Rain City", "Cozy", "Enchanted Pages",

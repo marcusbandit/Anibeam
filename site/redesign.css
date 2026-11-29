@@ -284,10 +284,6 @@ body.rd {
 .room-code { color: var(--fg); font: 500 20px/1 var(--mono); letter-spacing: 0.08em; }
 .room-live { display: inline-flex; align-items: center; gap: 8px; color: var(--done); font-size: 14px; font-weight: 600; }
 .room-live i { width: 8px; height: 8px; border-radius: 50%; background: var(--done); box-shadow: 0 0 0 4px color-mix(in srgb, var(--done) 25%, transparent); }
-@media (prefers-reduced-motion: no-preference) {
-  .js .feat-room .room-live { transition: opacity 0.4s ease 1.2s; }
-  .js .feat-room:not(.in) .room-live { opacity: 0; }
-}
 
 /* Promises: five big lines on phones, each with its note on the line under it and light crossing
    it on hover. Wider screens set them side by side, each under its icon. */
@@ -474,11 +470,6 @@ html[data-os="windows"] .endcard .get-term { display: none; }
 .r2-wait { color: var(--fg-3); }
 .late .r2-ok { opacity: 1; }
 .late .r2-wait { opacity: 0; }
-@media (prefers-reduced-motion: no-preference) {
-  .js .feat-room:not(.in) .late .r2-ok { opacity: 0; }
-  .js .feat-room:not(.in) .late .r2-wait { opacity: 1; }
-  .js .feat-room .room-live { transition: opacity 0.4s ease 0.3s; }
-}
 
 /* Sequels: on phones, two shelves with the beam between them: what you have sits above it and the
    seasons it found sit below, dark until the light runs along the beam and wakes them. Wider
@@ -497,13 +488,6 @@ html[data-os="windows"] .endcard .get-term { display: none; }
 .bl-stop::after { content: attr(data-year); margin-top: 3px; color: var(--fg-3); font: 500 11px/1 var(--mono); text-align: left; }
 .bl-stop.missing span { color: var(--fg-2); }
 .bl-stop.missing img { filter: brightness(0.55) saturate(0.6); box-shadow: 0 0 0 1px rgba(253, 201, 1, 0.5), 0 0 24px -4px rgba(253, 201, 1, 0.45); }
-@media (prefers-reduced-motion: no-preference) {
-  .js .feat-chain .bl-stop.missing img { transition: filter 0.5s ease, box-shadow 0.5s ease; transition-delay: calc(0.6s + var(--n) * 0.3s); }
-  .js .feat-chain:not(.in) .bl-stop.missing img { filter: brightness(0.25) saturate(0.3); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06); }
-  .js .feat-chain.in .bl-glint { animation: bl-run-phone 2.6s var(--ease) 0.3s both; }
-}
-@keyframes bl-run { 0% { left: -10%; opacity: 1; } 90% { opacity: 1; } 100% { left: 100%; opacity: 0; } }
-@keyframes bl-run-phone { 0% { transform: translateX(-100%); opacity: 1; } 90% { opacity: 1; } 100% { transform: translateX(420%); opacity: 0; } }
 
 /* ---- Tablet and wider (>= 761px) ---- */
 @media (min-width: 761px) {
@@ -614,7 +598,6 @@ html[data-os="windows"] .endcard .get-term { display: none; }
   .bl-stop:not(.missing), .bl-stop.missing { grid-row: auto; }
   .bl::after { position: absolute; grid-row: auto; grid-column: auto; left: -6%; right: -6%; bottom: 24px; margin: 0; }
   .bl-glint { position: absolute; grid-row: auto; grid-column: auto; left: 0; bottom: 19px; width: 120px; }
-  .js .feat-chain.in .bl-glint { animation-name: bl-run; }
   .bl-stop span { font-size: 13px; }
   .bl-stop::before { content: ""; position: absolute; left: 50%; bottom: -29px; z-index: 1; width: 9px; height: 9px; margin-left: -4.5px; border-radius: 50%; background: var(--done); box-shadow: 0 0 0 3px #0c0d10; }
   .bl-stop.missing::before { background: #fff3c4; box-shadow: 0 0 0 3px #0c0d10, 0 0 14px 3px rgba(253, 201, 1, 0.8); }
