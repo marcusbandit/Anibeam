@@ -17,6 +17,7 @@
   if (lanes) lanes.querySelectorAll(".lane").forEach((lane, k) => {
     const line = lane.cloneNode(false);
     line.classList.add("ghost");
+    line.dataset.js = "";
     line.dataset.k = k;
     line.append(lane.querySelector(".lane-beam"));
     lanes.append(line);

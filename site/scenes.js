@@ -378,8 +378,11 @@ const SPINE_AT = 0.75;
     // the logo slows down once the card holds the screen. Before the hold the logo moves with the
     // page, so the scroll position where it passes the start line is worked out from there.
     let start = null, shown = 0;
-    return () => {
+    return (p) => {
       const r = mark.getBoundingClientRect(), my = r.top + r.height / 2;
+      // Arriving already past the start (a jump to the end, a reload further down), it is simply out.
+      if (start === null && (my < SPINE_AT * innerHeight || el.getBoundingClientRect().top <= 0)) shown = 1;
+      if (p >= 1) shown = 1;
       if (start === null || el.getBoundingClientRect().top > 0) start = scrollY + my - SPINE_AT * innerHeight;
       // Once out, the burst stays out: scrolling back up does not take it back.
       shown = Math.max(shown, seg(scrollY - start, 0, 0.45 * innerHeight));
@@ -477,9 +480,10 @@ const SPINE_AT = 0.75;
   const svg = document.createElementNS(NS, "svg");
   svg.classList.add("spine");
   svg.setAttribute("aria-hidden", "true");
+  svg.dataset.js = "";
   svg.innerHTML = '<defs><radialGradient id="spine-head"><stop offset="0" stop-color="#fff6d0"/><stop offset="0.35" stop-color="#fdc901" stop-opacity="0.75"/><stop offset="1" stop-color="#fdc901" stop-opacity="0"/></radialGradient></defs>'
     + '<path class="sp-track"/><path class="sp-glow"/><path class="sp-lit"/><circle class="sp-head" r="16" fill="url(#spine-head)"/>';
-  main.prepend(svg);
+  document.body.append(svg);
   const [track, glow, lit] = svg.querySelectorAll("path");
   const head = svg.querySelector("circle");
   const lerp2 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
@@ -531,4 +535,102 @@ const SPINE_AT = 0.75;
   addEventListener("resize", ask);
   wide.addEventListener("change", ask);
   draw();
+})();
+
+// Prototype: the end card's light drawn by a shader instead of CSS. One canvas fills the finale and
+// draws its beams as real light: each a soft core with a wide halo, added together where they
+// cross, with light running along them, a bloom behind the logo and the fade at the top and bottom,
+// all on the GPU. The CSS beams stay underneath as the fallback, and ?finale=css forces them.
+(() => {
+  const fin = document.querySelector(".finale");
+  const end = document.querySelector('[data-scene="end"]');
+  if (!fin || !end || new URLSearchParams(location.search).get("finale") === "css") return;
+  const canvas = document.createElement("canvas");
+  canvas.className = "finale-gl";
+  canvas.dataset.js = "";
+  const gl = canvas.getContext("webgl", { premultipliedAlpha: true, alpha: true, antialias: false });
+  if (!gl) return;
+  const vs = "attribute vec2 a; void main() { gl_Position = vec4(a, 0.0, 1.0); }";
+  // Beams: offset across the beam (px), core width (px), brightness. The same seven as the CSS ones.
+  const beams = [[0, 2.2, 1], [-46, 1.4, 0.7], [52, 1.7, 0.8], [-110, 9, 0.35], [120, 12, 0.3], [-190, 1.4, 0.5], [210, 1.7, 0.45]];
+  const fs = `precision highp float;
+uniform vec2 res; uniform vec2 c; uniform float glow; uniform float t; uniform float dpr;
+const vec2 D = vec2(0.8660254, -0.5);
+const vec2 N = vec2(0.5, 0.8660254);
+float beam(vec2 p, float off, float w, float a, float i, float L) {
+  float k = clamp(glow * 1.8 - i * 0.12, 0.0, 1.0);
+  if (k <= 0.0) return 0.0;
+  float along = dot(p, D), across = dot(p, N) - off;
+  float reach = k * L;
+  float ends = 1.0 - smoothstep(reach * 0.35, reach, abs(along));
+  float core = exp(-across * across / (w * w));
+  float halo = exp(-abs(across) / (w * 3.0 + 3.0)) * 0.1;
+  float g = fract(t / (4.0 + i * 0.9) + i * 0.137);
+  float gp = (g * 2.4 - 1.2) * reach;
+  float glint = exp(-pow((along - gp) / 90.0, 2.0)) * (core * 2.2 + halo * 1.5);
+  return (core + halo + glint) * a * k * ends;
+}
+void main() {
+  vec2 px = vec2(gl_FragCoord.x, res.y - gl_FragCoord.y) / dpr;
+  vec2 size = res / dpr;
+  vec2 p = px - c;
+  float L = length(size);
+  float s = 0.0;
+${beams.map(([o, w, a], i) => `  s += beam(p, ${o.toFixed(1)}, ${w.toFixed(1)}, ${a.toFixed(2)}, ${i}.0, L);`).join("\n")}
+  float R = 0.3 * min(size.x, size.y);
+  float bloom = exp(-dot(p, p) / (R * R)) * 0.16 * glow;
+  vec3 gold = vec3(1.0, 0.76, 0.02);
+  vec3 col = gold * (s * 0.9 + bloom) + vec3(1.0, 0.95, 0.8) * max(s - 0.8, 0.0) * 0.6;
+  col = 1.0 - exp(-col * 1.4);
+  float y = px.y / size.y;
+  float fade = smoothstep(0.12, 0.42, y) * (1.0 - smoothstep(0.72, 1.0, y));
+  col *= fade;
+  float a = clamp(max(col.r, max(col.g, col.b)), 0.0, 1.0);
+  gl_FragColor = vec4(col, a);
+}`;
+  const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return gl.getShaderParameter(s, gl.COMPILE_STATUS) ? s : null; };
+  const v = sh(gl.VERTEX_SHADER, vs), f = sh(gl.FRAGMENT_SHADER, fs);
+  if (!v || !f) return;
+  const prog = gl.createProgram();
+  gl.attachShader(prog, v); gl.attachShader(prog, f); gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return;
+  gl.useProgram(prog);
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(prog, "a");
+  gl.enableVertexAttribArray(loc);
+  gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  const U = (n) => gl.getUniformLocation(prog, n);
+  const uRes = U("res"), uC = U("c"), uGlow = U("glow"), uT = U("t"), uDpr = U("dpr");
+  fin.prepend(canvas);
+  fin.classList.add("gl");
+  let dpr = 1;
+  const fit = () => {
+    dpr = Math.min(devicePixelRatio || 1, 1.5);
+    const w = Math.round(fin.clientWidth * dpr), h = Math.round(fin.clientHeight * dpr);
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; gl.viewport(0, 0, w, h); }
+  };
+  // It draws only while the finale is on screen and lit; off screen it sleeps.
+  let on = false, frame = 0;
+  const t0 = performance.now();
+  function draw(now) {
+    frame = 0;
+    if (!on) return;
+    fit();
+    const glow = parseFloat(end.style.getPropertyValue("--glow")) || 0;
+    const cx = parseFloat(fin.style.getPropertyValue("--cx")) || fin.clientWidth / 2;
+    const cy = parseFloat(fin.style.getPropertyValue("--cy")) || fin.clientHeight / 2;
+    gl.uniform2f(uRes, canvas.width, canvas.height);
+    gl.uniform2f(uC, cx, cy);
+    gl.uniform1f(uGlow, glow);
+    gl.uniform1f(uT, (now - t0) / 1000);
+    gl.uniform1f(uDpr, dpr);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if (glow > 0) frame = requestAnimationFrame(draw);
+  }
+  const wake = () => { if (on && !frame) frame = requestAnimationFrame(draw); };
+  new IntersectionObserver(([e]) => { on = e.isIntersecting; wake(); }).observe(fin);
+  addEventListener("scroll", wake, { passive: true });
+  addEventListener("resize", wake);
 })();

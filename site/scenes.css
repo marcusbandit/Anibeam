@@ -404,3 +404,8 @@ main { position: relative; isolation: isolate; }
   background: linear-gradient(transparent, var(--bg));
   pointer-events: none;
 }
+
+/* Prototype: the shader finale (scenes.js). With it running, the CSS beams and their mask step aside. */
+.finale-gl { position: absolute; inset: 0; width: 100%; height: 100%; }
+.finale.gl { -webkit-mask-image: none; mask-image: none; }
+.finale.gl > i, .finale.gl > .bloom { display: none; }
