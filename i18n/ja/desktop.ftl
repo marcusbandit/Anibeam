@@ -272,15 +272,12 @@ home-continue-fact = 視聴中の作品が{ $count }件
 home-on-hold = 保留
 home-on-hold-fact = 再開待ちの作品が{ $count }件
 home-hero-open = { $title }を開く
-home-hero-pick-up = 前回の続きから
-home-hero-up-next = 次に視聴
-home-hero-downloading = { $count }話をダウンロード中
 home-hero-min-left = 残り{ $count }分
-home-hero-watched = { $total }話中{ $watched }話視聴
-home-hero-resume = 第{ $number }話を続きから再生
-home-hero-play = 第{ $number }話を再生
-home-hero-resume-unnumbered = 続きから再生
-home-hero-play-unnumbered = エピソードを再生
+home-hero-previous = 前の作品
+home-hero-next = 次の作品
+home-card-episode = 第{ $number }話
+home-card-episode-season = シーズン{ $season } 第{ $number }話
+home-card-episode-titled = { $episode } · { $title }
 home-downloaded = 最近ダウンロード
 home-downloaded-fact = 過去2週間に新しいファイルがある作品が{ $count }件
 home-week = 今週
@@ -1007,17 +1004,17 @@ series-page-imdb-votes = { $votes }票
 series-add-to-list = リストに追加
 series-page-rewatched = { $count }回再視聴
 series-your-notes = メモ
+series-studio = スタジオ
+series-open-anilist = AniListで開く
+series-open-mal = MyAnimeListで開く
 series-add-notes = メモを追加
 # $sites is AniList, MyAnimeList, or both
-series-notes-tip = リストのエントリーに付けるメモ。{ $sites }に保存されます
 series-unhide = 再表示
+series-show-title-text = タイトルをテキストで表示
+series-show-logo = ロゴを表示
 series-hide = 非表示
 series-hidden-toast = { $title }をここで非表示にしました。AniListとMyAnimeListへの同期も止めます
 series-unhidden-toast = { $title }を再表示しました。同期も再開します
-series-hide-tip-tracked = ここのすべてのページから隠し、AniListとMyAnimeListへの同期も止めます
-series-hide-tip = すべてのリストから隠します
-series-fixes = 修正
-series-fixes-tip = ファイル、話数、照合の修正、または再スキャン
 series-quick-fix = クイック修正
 series-film = 映画
 series-episodes = エピソード
@@ -1040,8 +1037,17 @@ series-naming-title = 照合できる名前
 series-naming-body = フォルダ名はAniListの表記どおりの作品タイトルにし、1期以外はその後にシーズンを付けます。各ファイル名には話数を入れます。
 series-fix-how-files-read = ファイルの読み取り方を修正
 series-characters = キャラクター
-series-related = 関連作品
 series-related-filling = AniListから取得中です。
+series-stills-hide = サムネイルを非表示
+series-stills-show = サムネイルを表示
+series-tab-seasons = シーズンと関連作品
+series-tab-art = アートワークと音楽
+series-seasons = シーズン
+series-relations = 関連作品
+series-seasons-here = 表示中
+series-relations-joins = { $title }に関連
+series-seasons-none = AniListにシーズンや関連作品はありません
+series-art-soon = アートワークと音楽は準備中です
 series-tags = タグ
 series-hide-spoilers = ネタバレを隠す
 series-spoilers = ネタバレ
@@ -1457,7 +1463,6 @@ downloads-check-busy = 確認中
 downloads-back-to-grid = グリッドに戻る
     .tip = { $title }と各プロバイダーの検索結果に戻ります。Escキーでも戻れます。
 downloads-releases-on = { $name }に{ $count }件のリリース
-downloads-found-on = 検索結果
 downloads-found-searching = 検索中
 downloads-found-failed = 失敗
 downloads-found-cancelled = キャンセル
@@ -1739,6 +1744,9 @@ endpoint-repos-panel-link-ask = リンクからこのソースリストを追加
 endpoint-repos-panel-link-no-url = このリンクにはソースリストのアドレスがありません。
 endpoint-repos-panel-link-not-a-url = このリンクのソースリストのアドレスを読み取れませんでした。
 endpoint-repos-panel-link-not-https = このリンクのソースリストのアドレスは https ではないため、何も追加されませんでした。
+endpoint-repos-panel-config-head = 自分の設定ファイルのソース
+endpoint-repos-panel-config-why = { $path }で設定されているため、そのファイルでのみ変更できます。
+endpoint-repos-panel-config-locked = 読み取り専用
 
 ## SourceAttach.qml
 
@@ -1870,6 +1878,7 @@ connect-step-connect-body = ブラウザが開くので、{ $name }にログイ�
 
 settings-title = 設定
 settings-search-placeholder = 設定を検索
+settings-needs-attention = 要確認
 settings-section-library = ライブラリ
 settings-section-accounts = アカウント
 settings-section-appearance = 外観
@@ -2084,10 +2093,6 @@ settings-downloads-magnet-anibeam = Anibeamで開きます
 settings-downloads-magnet-other = 別のアプリで開きます
 settings-downloads-magnet-none = 開くアプリがありません
 settings-downloads-magnet-use = Anibeamで開く
-settings-downloads-sources-title = 検索ソース
-settings-downloads-sources-empty = ソースはまだ設定されていません
-settings-downloads-sources-connect = 一覧を表示するには検索ヘルパーに接続してください
-settings-downloads-config-file = 検索ヘルパーの設定ファイル
 settings-downloads-unsaved = 未保存の変更
 settings-downloads-discard = 破棄
 
@@ -2253,10 +2258,26 @@ settings-about-nightly = Nightly
 settings-about-check-now = 今すぐ確認
 settings-about-developer = 開発者向けオプション
 settings-about-credits = クレジット
+settings-about-usage = 利用ログ
+settings-usage-keep = ローカルに利用ログを記録する
+settings-usage-summary = { $days }日分、{ $events }件
+settings-usage-empty = 記録はまだありません
+settings-usage-download = ダウンロード
+settings-usage-filter = 利用ログ (*.json)
+settings-usage-send = ダウンロードして送信
+settings-usage-clear = クリア
+settings-usage-clear-confirm = 利用ログをクリアしますか?
+settings-usage-preview-title = 送信される内容
+settings-usage-preview-send = 一度だけ送信
+settings-usage-saved = { $path }に保存しました
+settings-usage-sent = 利用ログを送信しました。ありがとうございます。
+settings-usage-send-failed = 利用ログを送信できませんでした: { $error }
+settings-usage-send-not-started = 送信を開始できませんでした。ファイルは{ $path }に保存されています
+settings-usage-cleared = 利用ログをクリアしました
 settings-about-ratings = 評価
 settings-about-ratings-helper = 情報提供: IMDb（https://www.imdb.com）。許可を得て使用しています。
 settings-about-series = 作品とエピソード
-settings-about-series-helper = AniListとTVmaze。スキップ時間はAniSkipから。
+settings-about-series-helper = AniListとTVmaze。エピソード詳細と画像はAniDBとTheTVDBのデータを使うani.zipから。スキップ時間はAniSkipから。
 
 ## SettingsPlaybackTab
 
@@ -2485,6 +2506,11 @@ settings-library-folder-added = フォルダを追加しました。スキャン
 
 settings-appearance-language = 言語
 settings-appearance-title-language = タイトルの表示
+settings-appearance-series-logos = タイトルの代わりにロゴを表示
+settings-appearance-logo-language = ロゴの言語
+settings-appearance-logo-language-titles = タイトルと同じ
+settings-appearance-logo-language-english = 英語
+settings-appearance-logo-language-japanese = 日本語
 settings-appearance-title-language-english = 英語
 # $language is the system's language in its own name ("Dansk")
 settings-appearance-language-system = システムと同じ（{ $language }）
@@ -2811,7 +2837,7 @@ error-line-details = 詳細
 error-line-details-tip = 問題の内容をそのまま表示してコピー
 error-line-copied = コピーしました。
 
-## Readouts (apps/linux/src/format.rs): times, countdowns and lengths
+## Readouts (apps/desktop/src/format.rs): times, countdowns and lengths
 
 fmt-just-now = たった今
 fmt-now = 今
@@ -2842,7 +2868,7 @@ fmt-size-gb = { $size } GB
 fmt-size-tb = { $size } TB
 fmt-episode-span = 第{ $first }〜{ $through }話
 
-## apps/linux/src/problem.rs: every call error in a person's words, what happened and what to do
+## apps/desktop/src/problem.rs: every call error in a person's words, what happened and what to do
 
 problem-report = もう一度お試しください。繰り返し起きる場合は、動作履歴から報告してください。
 problem-try-later = あとでもう一度お試しください。
@@ -2912,7 +2938,7 @@ problem-refused-unmatched = そのファイルはエピソードと結び付い�
 problem-refused-unmatched-next = 作品ページの「修正」から直してください。
 problem-refused-on-disk = そのファイルはこのパソコンにしかありません。
 
-## apps/linux/src/library_view.rs: the library page's section titles and the one fact under each
+## apps/desktop/src/library_view.rs: the library page's section titles and the one fact under each
 ## (Dropped, On hold and Watching reuse status-* from core.ftl)
 
 library-view-airing = 放送中
@@ -2937,7 +2963,7 @@ library-view-all-watched = すべて視聴済み
 library-view-on-disk = ディスク上に{ $count }話
 library-view-dropped-on-disk = ディスクに残っているファイル{ $count }個
 
-## apps/linux/src/dbus/notify.rs: the desktop notification for a new episode
+## apps/desktop/src/dbus/notify.rs: the desktop notification for a new episode
 ## (its Open button reuses action-open from core.ftl)
 
 # $episode is the episode's number, $title the show's.
@@ -2946,16 +2972,16 @@ notify-click-open = クリックで{ -app-name }で開きます
 notify-click-get = クリックで{ -app-name }でエピソードを入手します
 notify-get-episodes = エピソードを入手
 
-## apps/linux/src/nowplaying.rs: the second line a media widget shows while an episode plays
+## apps/desktop/src/nowplaying.rs: the second line a media widget shows while an episode plays
 
 # $episode is episode-number from core.ftl ("Episode 12").
 now-playing-show-episode = { $show }、{ $episode }
 
-## apps/linux/src/dbus/inhibit.rs: why the screen stays on, as the desktop's power panel shows it
+## apps/desktop/src/dbus/inhibit.rs: why the screen stays on, as the desktop's power panel shows it
 
 inhibit-reason = エピソードを再生中
 
-## apps/linux/src/bridge/door.rs: why a value a page sent cannot be used (an error's detail line)
+## apps/desktop/src/bridge/door.rs: why a value a page sent cannot be used (an error's detail line)
 
 door-not-a-choice = { $value }は有効な選択肢ではありません
 door-tokens-op-empty = tokens操作にはtokensが必要です
@@ -2963,7 +2989,7 @@ door-not-a-refine-op = { $value }は絞り込み操作ではありません
 door-limit-too-low = 1以上にしてください。指定値は{ $limit }です
 door-not-a-torrent-action = { $value }はトレント操作ではありません
 
-## apps/linux/src/bridge/shell.rs: the first-run starter folder and the update notice
+## apps/desktop/src/bridge/shell.rs: the first-run starter folder and the update notice
 
 # $folder is a path, $error the system's own reason.
 shell-starter-folder-failed = { $folder }を作成できませんでした: { $error }
@@ -2979,7 +3005,7 @@ onboarding-ready-together-as = { $name }と表示されます。
 onboarding-ready-together-none = 名前はまだありません。初めてルームに参加するか作るときに聞かれます。
 onboarding-together-you = あなた
 onboarding-together-code = ルームコード
-onboarding-together-episode = Frieren · 第3話
+onboarding-together-episode = あなたの作品 · 第3話
 onboarding-together-friend-1 = Sam
 onboarding-together-friend-2 = Robin
 onboarding-together-name = ルームでの名前

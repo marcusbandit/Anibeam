@@ -266,15 +266,12 @@ home-continue-fact = { $count } 部番剧正在观看
 home-on-hold = 搁置
 home-on-hold-fact = { $count } 部番剧等你回来
 home-hero-open = 打开《{ $title }》
-home-hero-pick-up = 从停下处继续
-home-hero-up-next = 下一集
-home-hero-downloading = 正在下载 { $count } 集
 home-hero-min-left = 剩余 { $count } 分钟
-home-hero-watched = 已看 { $watched } / { $total }
-home-hero-resume = 继续第 { $number } 集
-home-hero-play = 播放第 { $number } 集
-home-hero-resume-unnumbered = 继续播放
-home-hero-play-unnumbered = 播放
+home-hero-previous = 上一部作品
+home-hero-next = 下一部作品
+home-card-episode = 第{ $number }集
+home-card-episode-season = 第{ $season }季 第{ $number }集
+home-card-episode-titled = { $episode } · { $title }
 home-downloaded = 最近下载
 home-downloaded-fact = 最近两周有 { $count } 部番剧有新文件
 home-week = 本周
@@ -973,16 +970,16 @@ series-page-imdb-votes = { $votes } 票
 series-add-to-list = 加入列表
 series-page-rewatched = 重看过 { $count } 次
 series-your-notes = 你的笔记
+series-studio = 制作公司
+series-open-anilist = 在 AniList 上打开
+series-open-mal = 在 MyAnimeList 上打开
 series-add-notes = 添加笔记
-series-notes-tip = 列表条目上的笔记，保存在 { $sites }
 series-unhide = 取消隐藏
+series-show-title-text = 以文本显示标题
+series-show-logo = 显示 Logo
 series-hide = 隐藏
 series-hidden-toast = 《{ $title }》已在这里隐藏，Anibeam 不再把它同步到 AniList 和 MyAnimeList
 series-unhidden-toast = 《{ $title }》已恢复显示，并重新同步
-series-hide-tip-tracked = 在这里的所有页面中隐藏，Anibeam 不再把它同步到 AniList 和 MyAnimeList
-series-hide-tip = 在所有列表中隐藏
-series-fixes = 修正
-series-fixes-tip = 修正文件、集数、匹配，或重新扫描
 series-quick-fix = 快速修正
 series-film = 剧场版
 series-episodes = 剧集
@@ -1004,8 +1001,17 @@ series-naming-title = 能匹配的命名
 series-naming-body = 文件夹名是番剧标题，按 AniList 的写法，不是第一季时在后面加上季数。每个文件名包含集数。
 series-fix-how-files-read = 修正文件识别
 series-characters = 角色
-series-related = 相关作品
 series-related-filling = 仍在从 AniList 补全。
+series-stills-hide = 隐藏缩略图
+series-stills-show = 显示缩略图
+series-tab-seasons = 分季与关联作品
+series-tab-art = 图集与音乐
+series-seasons = 分季
+series-relations = 关联作品
+series-seasons-here = 当前所在
+series-relations-joins = 关联至 { $title }
+series-seasons-none = AniList 上没有分季或关联作品
+series-art-soon = 图集与音乐正在准备中
 series-tags = 标签
 series-hide-spoilers = 隐藏剧透
 series-spoilers = 剧透
@@ -1411,7 +1417,6 @@ downloads-check-busy = 检查中
 downloads-back-to-grid = 返回网格
     .tip = 回到《{ $title }》及各来源找到的内容。按 Esc 也可以。
 downloads-releases-on = { $name } 上有 { $count } 个资源
-downloads-found-on = 找到于
 downloads-found-searching = 搜索中
 downloads-found-failed = 失败
 downloads-found-cancelled = 已取消
@@ -1689,6 +1694,9 @@ endpoint-repos-panel-link-ask = 要从链接添加此来源列表吗？
 endpoint-repos-panel-link-no-url = 此链接中没有来源列表地址。
 endpoint-repos-panel-link-not-a-url = 无法读取此链接中的来源列表地址。
 endpoint-repos-panel-link-not-https = 此链接中的来源列表地址未使用 https，因此没有添加任何内容。
+endpoint-repos-panel-config-head = 你设置文件中的来源
+endpoint-repos-panel-config-why = 这些来源是你在 { $path } 中设置的，所以只能在那里更改。
+endpoint-repos-panel-config-locked = 只读
 
 ## SourceAttach.qml
 
@@ -1812,6 +1820,7 @@ connect-step-connect-body = 浏览器会打开，你可以登录 { $name } 并�
 
 settings-title = 设置
 settings-search-placeholder = 搜索设置
+settings-needs-attention = 需要注意
 settings-section-library = 媒体库
 settings-section-accounts = 账号
 settings-section-appearance = 外观
@@ -2023,10 +2032,6 @@ settings-downloads-magnet-anibeam = 由 Anibeam 打开
 settings-downloads-magnet-other = 由其他应用打开
 settings-downloads-magnet-none = 没有应用打开
 settings-downloads-magnet-use = 用 Anibeam 打开
-settings-downloads-sources-title = 搜索来源
-settings-downloads-sources-empty = 还没有设置来源
-settings-downloads-sources-connect = 连接搜索助手后即可列出
-settings-downloads-config-file = 搜索助手的设置文件
 settings-downloads-unsaved = 有未保存的更改
 settings-downloads-discard = 放弃
 
@@ -2191,10 +2196,26 @@ settings-about-nightly = Nightly
 settings-about-check-now = 立即检查
 settings-about-developer = 开发者选项
 settings-about-credits = 致谢
+settings-about-usage = 使用日志
+settings-usage-keep = 保留本地使用日志
+settings-usage-summary = { $days } 天，{ $events } 条记录
+settings-usage-empty = 还没有记录
+settings-usage-download = 下载
+settings-usage-filter = 使用日志 (*.json)
+settings-usage-send = 下载并发送
+settings-usage-clear = 清除
+settings-usage-clear-confirm = 要清除使用日志吗？
+settings-usage-preview-title = 将要发送的内容
+settings-usage-preview-send = 发送一次
+settings-usage-saved = 已保存到 { $path }
+settings-usage-sent = 使用日志已发送，谢谢。
+settings-usage-send-failed = 无法发送使用日志：{ $error }
+settings-usage-send-not-started = 无法开始发送。文件已保存到 { $path }
+settings-usage-cleared = 使用日志已清除
 settings-about-ratings = 评分
 settings-about-ratings-helper = Information courtesy of IMDb (https://www.imdb.com). Used with permission.
 settings-about-series = 番剧和剧集
-settings-about-series-helper = AniList 和 TVmaze。跳过时间来自 AniSkip。
+settings-about-series-helper = AniList 和 TVmaze。剧集详情和图片来自 ani.zip，数据源自 AniDB 和 TheTVDB。跳过时间来自 AniSkip。
 
 ## SettingsPlaybackTab
 
@@ -2414,6 +2435,11 @@ settings-library-folder-added = 已添加文件夹，正在扫描
 
 settings-appearance-language = 语言
 settings-appearance-title-language = 标题显示为
+settings-appearance-series-logos = 用 Logo 代替标题
+settings-appearance-logo-language = Logo 语言
+settings-appearance-logo-language-titles = 跟随标题
+settings-appearance-logo-language-english = 英语
+settings-appearance-logo-language-japanese = 日语
 settings-appearance-title-language-english = 英语
 settings-appearance-language-system = 跟随系统（{ $language }）
 settings-appearance-text-smaller = 较小
@@ -2734,7 +2760,7 @@ error-line-details = 详情
 error-line-details-tip = 逐字显示出错内容，并可复制
 error-line-copied = 已复制。
 
-## Readouts (apps/linux/src/format.rs): times, countdowns and lengths
+## Readouts (apps/desktop/src/format.rs): times, countdowns and lengths
 
 fmt-just-now = 刚刚
 fmt-now = 现在
@@ -2763,7 +2789,7 @@ fmt-size-gb = { $size } GB
 fmt-size-tb = { $size } TB
 fmt-episode-span = 第 { $first } 至 { $through } 集
 
-## apps/linux/src/problem.rs: every call error in a person's words, what happened and what to do
+## apps/desktop/src/problem.rs: every call error in a person's words, what happened and what to do
 
 problem-report = 请重试。如果一直出现，请从活动日志中反馈。
 problem-try-later = 请稍后再试。
@@ -2831,7 +2857,7 @@ problem-refused-unmatched = 这个文件没有对应到任何剧集。
 problem-refused-unmatched-next = 请在番剧页面的“修正”中处理。
 problem-refused-on-disk = 这个文件只在这台电脑上。
 
-## apps/linux/src/library_view.rs: the library page's section titles and the one fact under each
+## apps/desktop/src/library_view.rs: the library page's section titles and the one fact under each
 
 library-view-airing = 播出中
 library-view-no-date = 无日期
@@ -2853,22 +2879,22 @@ library-view-all-watched = 全部已看
 library-view-on-disk = 磁盘上有 { $count } 集
 library-view-dropped-on-disk = 磁盘上还有 { $count } 个文件
 
-## apps/linux/src/dbus/notify.rs: the desktop notification for a new episode
+## apps/desktop/src/dbus/notify.rs: the desktop notification for a new episode
 
 notify-episode-out = 《{ $title }》第 { $episode } 集已播出
 notify-click-open = 点击在 { -app-name } 中打开
 notify-click-get = 点击在 { -app-name } 中获取剧集
 notify-get-episodes = 获取剧集
 
-## apps/linux/src/nowplaying.rs: the second line a media widget shows while an episode plays
+## apps/desktop/src/nowplaying.rs: the second line a media widget shows while an episode plays
 
 now-playing-show-episode = { $show }，{ $episode }
 
-## apps/linux/src/dbus/inhibit.rs: why the screen stays on, as the desktop's power panel shows it
+## apps/desktop/src/dbus/inhibit.rs: why the screen stays on, as the desktop's power panel shows it
 
 inhibit-reason = 正在播放剧集
 
-## apps/linux/src/bridge/door.rs: why a value a page sent cannot be used (an error's detail line)
+## apps/desktop/src/bridge/door.rs: why a value a page sent cannot be used (an error's detail line)
 
 door-not-a-choice = { $value } 不是有效的选项
 door-tokens-op-empty = tokens 操作需要 tokens
@@ -2876,7 +2902,7 @@ door-not-a-refine-op = { $value } 不是有效的筛选操作
 door-limit-too-low = 必须至少为 1，收到的是 { $limit }
 door-not-a-torrent-action = { $value } 不是有效的种子操作
 
-## apps/linux/src/bridge/shell.rs: the first-run starter folder and the update notice
+## apps/desktop/src/bridge/shell.rs: the first-run starter folder and the update notice
 
 shell-starter-folder-failed = 无法创建 { $folder }：{ $error }
 shell-update-gone = { -app-name } { $version } 已不再提供
@@ -2891,7 +2917,7 @@ onboarding-ready-together-as = 你会显示为 { $name }。
 onboarding-ready-together-none = 还没有名字。第一次加入或创建房间时会询问你。
 onboarding-together-you = 你
 onboarding-together-code = 房间代码
-onboarding-together-episode = Frieren · 第 3 集
+onboarding-together-episode = 你的番剧 · 第 3 集
 onboarding-together-friend-1 = Sam
 onboarding-together-friend-2 = Robin
 onboarding-together-name = 你在房间中的名字

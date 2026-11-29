@@ -1,6 +1,6 @@
 //! The watch together relay (#846) as a Cloudflare Worker on the free plan.
 //!
-//! The same routes as the native relay in `apps/relay`:
+//! The same routes as the native relay in `relay/server`:
 //!
 //! - `POST /rooms` with `{"episode": EpisodeRef}`, or `{}` for a room with
 //!   nothing picked yet (#922), makes a room: `201` with
@@ -280,7 +280,7 @@ impl Stored {
     }
 
     fn connected(&self) -> usize {
-        self.room.targets(&To::All).len()
+        self.room.connected()
     }
 }
 
@@ -581,7 +581,7 @@ impl RoomObject {
             let Some(stored) = cache.stored.as_mut() else {
                 return Ok(());
             };
-            if !stored.room.targets(&To::All).contains(&conn) {
+            if !stored.room.is_member(conn) {
                 // Never said hello, said bye, or was replaced: nothing to tell.
                 false
             } else {

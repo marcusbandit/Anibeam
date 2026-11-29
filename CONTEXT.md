@@ -126,6 +126,14 @@ _Avoid_: show, title, entry, anime, media
 The link from a series to one provider record: AniList (carrying the MAL id when known), MAL alone, or TVmaze, which holds the series AniList has no entry for, western animation and live-action television. A TMDB match only arrives through an import and carries its ids with nothing behind them. A series has at most one match. The auto-match tries the providers in the user's provider order, AniList then TVmaze by default, and keeps the first that matches. A match the user applied or imported is confirmed, and the auto-match sweep never replaces it. A match the user cleared keeps the auto-match off the series until they pick one, whatever matcher version comes later. A TVmaze match carries no tracker ids, so it is never marked or synced.
 _Avoid_: mapping, source mapping, metadata link
 
+**Episode details**:
+What ani.zip adds to an AniList match, asked by AniList id beside the match: each episode's title, synopsis, still, runtime and air date, the show's artwork, and the MAL id when AniList has none. Its title wins over AniList's streaming title, which wins over Jikan's; a placeholder such as "Episode 5" never wins. A still is the episode's picture, a clear logo the show's name drawn as a transparent image. A season ani.zip has not mapped yet takes them from TVmaze instead, found through the TheTVDB id ani.zip gives a nearby season of the franchise, and borrows the nearest season's logo; ani.zip still wins once it answers. An outage costs nothing: the last answer's rows stay.
+_Avoid_: episode metadata, thumbnails
+
+**Backdrop**:
+The wide picture behind the Home hero and the series head: of the show's background from ani.zip (TheTVDB's fanart, usually 1920x1080) and its AniList banner, whichever are on disk, the one with more pixels across; a tie goes to the background. Only with neither do the shells draw the poster blurred in its place. The backgrounds of the series Continue may show are fetched up front and kept; any other series' is fetched when its page opens.
+_Avoid_: hero image, wallpaper
+
 **Provider order**:
 The order the auto-match tries the match providers in, and the one the match panel offers first. Every match provider appears in it exactly once; it reorders them and never switches one off.
 _Avoid_: provider priority, fallback list
@@ -145,6 +153,14 @@ _Avoid_: backup, dump, migration file
 **Private data**:
 What the full export adds: tracker accounts and their tokens, API keys, history, preferences.
 _Avoid_: secrets, credentials, settings
+
+**Usage log**:
+Counts of what this Anibeam was used for, per UTC day: each call by name, each page by its id, each error by its kind. Kept on the machine in `usage.json` for 90 days, nothing personal in it, and sent only when the owner presses send, once, with a fresh random id.
+_Avoid_: telemetry, analytics, tracking
+
+**Dev endpoint**:
+The project's own Worker at `dev.anibeam.app` (`relay/dev/`), endpoints only. Apps post usage log sends to it; every other route is for the owner and needs the read token.
+_Avoid_: telemetry server, analytics backend, collector
 
 **Import**:
 The job that merges an export into the library. The file wins for matches, flags, accounts and preferences; the newer timestamp wins for history; nothing is deleted.
@@ -181,6 +197,10 @@ _Avoid_: spoiler tag (in the interface), secret tag
 **Show page**:
 The page for one AniList show the library does not have: what the core holds for it, the user's list entry, and Get episodes. Once files for the show land in the library it becomes that series' page.
 _Avoid_: external series page, ghost page, AniList page
+
+**Main line**:
+A franchise's run of sequels the series being read is in, in watch order: its seasons. The series page draws them in one row on their banners, and every other entry of the franchise, a side story, a film, a spin-off, the manga it came from, as a relation that hangs off the nearest season.
+_Avoid_: timeline, spine, watch order list
 
 **Episode out**:
 The moment an episode of a show on the Watching list airs, said once by the core from the schedule it keeps, with no polling. The desktop shows it as a notification unless Settings turned that off.

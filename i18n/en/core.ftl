@@ -70,6 +70,9 @@ anilist-format-special = Special
 anilist-format-ova = OVA
 anilist-format-ona = ONA
 anilist-format-music = Music
+anilist-format-manga = Manga
+anilist-format-novel = Light novel
+anilist-format-one-shot = One shot
 anilist-status-finished = Finished
 anilist-status-airing = Airing
 anilist-status-not-yet-aired = Not yet aired
@@ -322,6 +325,8 @@ core-jobs-test-torrent-client = Testing the download app
     .stopped = Testing the download app stopped with a problem.
 core-jobs-remove-show = Removing a show
     .stopped = Removing a show stopped with a problem.
+core-jobs-keep-subscription = Keeping one subscription
+    .stopped = Keeping one subscription stopped with a problem.
 core-jobs-repair-subscription = Repairing a subscription
     .stopped = Repairing a subscription stopped with a problem.
 core-jobs-check-endpoints = Checking your download sources
@@ -617,6 +622,7 @@ core-presence-extra = Extra
 core-presence-room = Watching together
 core-presence-in-room = In a room
 core-presence-no-room = That Discord invite has no room yet. Ask them to start one.
+core-presence-button-site = Get Anibeam
 
 # The core's words for the library group: trackers, metadata, library, franchise,
 # images and transfer (#798).
@@ -678,17 +684,26 @@ core-trackers-oauth-port-busy = port { $port } on this computer is in use by ano
 core-trackers-oauth-provider-error = { $site } returned an error: { $error }
 # The browser tab the sign-in leaves. $app is Anibeam's name, in the brand colour in the
 # page's body; keep it as a variable.
-core-trackers-page-connected = { $site } is connected to { $app }
-core-trackers-page-close-tab = You can close this tab.
+core-trackers-page-connected = { $site } and { $app } are linked up
+core-trackers-page-signed-in = Signed in as { $username }
+core-trackers-page-close-tab = All set. This tab closes shortly, or you can close it now.
 core-trackers-page-failed-title = { $app }, sign-in failed
-core-trackers-page-failed = Sign-in did not finish
-core-trackers-page-go-back = Go back to { $app } and try again.
-core-trackers-page-finishing-title = { $app }, still finishing
-core-trackers-page-finishing = Still finishing
-core-trackers-page-finishing-body = { $site } responded and Anibeam is finishing sign-in. Return to { $app } to continue.
+core-trackers-page-failed = Sign-in hit a snag
+core-trackers-page-go-back = Head back to { $app } and try again.
+core-trackers-page-finishing-title = { $app }, almost there
+core-trackers-page-finishing = Still wrapping things up
+core-trackers-page-finishing-body = { $site } answered, and sign-in is still finishing. Head back to { $app } to see the result.
 core-trackers-page-cancelled-title = { $app }, sign-in canceled
 core-trackers-page-cancelled = Sign-in was canceled
-core-trackers-page-cancelled-body = You can close this tab. Start again from { $app } if you still want to sign in.
+core-trackers-page-cancelled-body = You can close this tab. Start again from { $app } whenever you are ready.
+core-trackers-page-status-connected = Connected
+core-trackers-page-status-failed = Not connected
+core-trackers-page-status-finishing = Almost there
+core-trackers-page-status-cancelled = Canceled
+core-trackers-page-status-connecting = Connecting
+core-trackers-page-connecting-title = { $app }, connecting
+core-trackers-page-connecting = Handing you over from { $site }
+core-trackers-page-no-token = This address had no sign-in token. Head back to { $app } and try again.
 
 ## trackers/src/on_hold.rs
 
@@ -1294,6 +1309,7 @@ core-downloads-nothing-to-remove = nothing to remove
 # $title is the show's title
 core-downloads-removed-show = Removed { $title } from your downloads.
 core-downloads-removed-the-show = Removed the show from your downloads.
+core-downloads-kept-subscription = { $title } keeps one subscription.
 core-downloads-deleted-still-listed = Deleted files are still listed in the download app.
 core-downloads-feed-url = feed URL must start with http:// or https://
 core-downloads-rule-needs-name = rule name cannot be empty
@@ -1348,6 +1364,9 @@ core-downloads-name-not-folder = { $name } is not a folder name
 # $title is the show's title
 core-downloads-pruned = Unsubscribed from { $title } (finished airing).
 core-downloads-prune-failed = Could not unsubscribe from { $title }. Check Downloads in Settings.
+core-downloads-unfollowed = Stopped following { $title }.
+core-downloads-unfollow-failed = Could not stop following { $title }. Check Downloads in Settings.
+core-downloads-not-stopped = Could not stop the download of { $title }. Check Downloads in Settings.
 
 ## library/src/trash.rs
 
@@ -1488,3 +1507,9 @@ core-releases-episodes-phrase =
     }
 # A run of episode numbers
 core-releases-episode-range = { $from } to { $to }
+
+## foundation/src/usage.rs, core/src/usage.rs
+core-usage-bad-page = a page id is a short lowercase name
+core-usage-unreachable = could not reach the collection point: { $error }
+core-usage-refused = the collection point did not take the log (HTTP { $status })
+core-usage-not-a-log = this is not a usage log: { $error }

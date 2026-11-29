@@ -290,15 +290,12 @@ home-continue-fact = 보는 중인 작품 { $count }개
 home-on-hold = 보류
 home-on-hold-fact = 다시 볼 작품 { $count }개
 home-hero-open = { $title } 열기
-home-hero-pick-up = 멈춘 곳부터 이어 보기
-home-hero-up-next = 다음 에피소드
-home-hero-downloading = 에피소드 { $count }개 다운로드 중
 home-hero-min-left = { $count }분 남음
-home-hero-watched = { $total }화 중 { $watched }화 시청
-home-hero-resume = { $number }화 이어 보기
-home-hero-play = { $number }화 재생
-home-hero-resume-unnumbered = 에피소드 이어 보기
-home-hero-play-unnumbered = 에피소드 재생
+home-hero-previous = 이전 작품
+home-hero-next = 다음 작품
+home-card-episode = { $number }화
+home-card-episode-season = 시즌{ $season } { $number }화
+home-card-episode-titled = { $episode } · { $title }
 home-downloaded = 최근 다운로드
 home-downloaded-fact = 최근 2주 동안 새 파일이 생긴 작품 { $count }개
 home-week = 이번 주
@@ -1139,16 +1136,16 @@ series-page-rewatched =
        *[other] { $count }회 다시 봄
     }
 series-your-notes = 내 메모
+series-studio = 스튜디오
+series-open-anilist = AniList에서 열기
+series-open-mal = MyAnimeList에서 열기
 series-add-notes = 메모 추가
-series-notes-tip = 목록 항목에 붙는 메모, { $sites }에 저장돼요
 series-unhide = 숨김 해제
+series-show-title-text = 제목을 텍스트로 표시
+series-show-logo = 로고 표시
 series-hide = 숨기기
 series-hidden-toast = { $title }을(를) 여기서 숨겼고, Anibeam이 AniList와 MyAnimeList 동기화를 멈춰요
 series-unhidden-toast = { $title }이(가) 다시 보이고, 동기화도 재개돼요
-series-hide-tip-tracked = 여기 모든 페이지에서 숨기고, Anibeam이 AniList와 MyAnimeList 동기화를 멈춰요
-series-hide-tip = 모든 목록에서 숨겨요
-series-fixes = 수정
-series-fixes-tip = 파일, 에피소드 수, 매칭을 수정하거나 다시 스캔
 series-quick-fix = 빠른 수정
 series-film = 영화
 series-episodes = 에피소드
@@ -1173,8 +1170,17 @@ series-naming-title = 매칭되는 이름
 series-naming-body = 폴더 이름은 AniList 표기대로 작품 제목이고, 첫 시즌이 아니면 뒤에 시즌을 붙여요. 파일마다 에피소드 번호가 들어가요.
 series-fix-how-files-read = 파일 읽는 방식 수정
 series-characters = 캐릭터
-series-related = 관련 작품
 series-related-filling = AniList에서 아직 채우는 중이에요.
+series-stills-hide = 썸네일 숨기기
+series-stills-show = 썸네일 표시
+series-tab-seasons = 시즌 및 관련 작품
+series-tab-art = 아트워크 및 음악
+series-seasons = 시즌
+series-relations = 관련 작품
+series-seasons-here = 현재 위치
+series-relations-joins = { $title }에 연결됨
+series-seasons-none = AniList에 시즌이나 관련 작품이 없습니다
+series-art-soon = 아트워크와 음악은 준비 중입니다
 series-tags = 태그
 series-hide-spoilers = 스포일러 숨기기
 series-spoilers = 스포일러
@@ -1691,7 +1697,6 @@ downloads-releases-on =
     { $count ->
        *[other] { $name }의 릴리스 { $count }개
     }
-downloads-found-on = 찾은 곳
 downloads-found-searching = 검색 중
 downloads-found-failed = 실패
 downloads-found-cancelled = 취소됨
@@ -1993,6 +1998,9 @@ endpoint-repos-panel-link-ask = 링크에서 이 소스 목록을 추가할까�
 endpoint-repos-panel-link-no-url = 이 링크에는 소스 목록 주소가 없어요.
 endpoint-repos-panel-link-not-a-url = 이 링크의 소스 목록 주소를 읽지 못했어요.
 endpoint-repos-panel-link-not-https = 이 링크의 소스 목록 주소는 https를 사용하지 않아 아무것도 추가하지 않았어요.
+endpoint-repos-panel-config-head = 내 설정 파일의 소스
+endpoint-repos-panel-config-why = { $path }에 직접 설정해서 그 파일에서만 바꿀 수 있어요.
+endpoint-repos-panel-config-locked = 읽기 전용
 
 ## SourceAttach.qml
 
@@ -2118,6 +2126,7 @@ connect-step-connect-body = 브라우저가 열리면 { $name }에 로그인하�
 
 settings-title = 설정
 settings-search-placeholder = 설정 검색
+settings-needs-attention = 확인 필요
 settings-section-library = 라이브러리
 settings-section-accounts = 계정
 settings-section-appearance = 모양
@@ -2332,10 +2341,6 @@ settings-downloads-magnet-anibeam = Anibeam이 열어요
 settings-downloads-magnet-other = 다른 앱이 열어요
 settings-downloads-magnet-none = 여는 앱이 없어요
 settings-downloads-magnet-use = Anibeam에서 열기
-settings-downloads-sources-title = 검색 소스
-settings-downloads-sources-empty = 아직 설정된 소스가 없어요
-settings-downloads-sources-connect = 목록을 보려면 검색 도우미를 연결하세요
-settings-downloads-config-file = 검색 도우미 설정 파일
 settings-downloads-unsaved = 저장 안 된 변경 사항
 settings-downloads-discard = 취소
 
@@ -2500,10 +2505,26 @@ settings-about-nightly = Nightly
 settings-about-check-now = 지금 확인
 settings-about-developer = 개발자 옵션
 settings-about-credits = 크레딧
+settings-about-usage = 사용 기록
+settings-usage-keep = 로컬 사용 기록 남기기
+settings-usage-summary = { $days }일, { $events }건
+settings-usage-empty = 아직 기록이 없어요
+settings-usage-download = 다운로드
+settings-usage-filter = 사용 기록 (*.json)
+settings-usage-send = 다운로드하고 보내기
+settings-usage-clear = 지우기
+settings-usage-clear-confirm = 사용 기록을 지울까요?
+settings-usage-preview-title = 전송될 내용
+settings-usage-preview-send = 한 번 보내기
+settings-usage-saved = { $path }에 저장했어요
+settings-usage-sent = 사용 기록을 보냈어요. 고마워요.
+settings-usage-send-failed = 사용 기록을 보내지 못했어요: { $error }
+settings-usage-send-not-started = 보내기를 시작하지 못했어요. 파일은 { $path }에 저장되어 있어요
+settings-usage-cleared = 사용 기록을 지웠어요
 settings-about-ratings = 평점
 settings-about-ratings-helper = 정보 제공: IMDb (https://www.imdb.com). 허가를 받아 사용해요.
 settings-about-series = 작품과 에피소드
-settings-about-series-helper = AniList와 TVmaze. 스킵 구간은 AniSkip 제공.
+settings-about-series-helper = AniList와 TVmaze. 에피소드 정보와 이미지는 AniDB와 TheTVDB 데이터를 사용하는 ani.zip 제공. 스킵 구간은 AniSkip 제공.
 
 ## SettingsPlaybackTab
 
@@ -2753,6 +2774,11 @@ settings-library-folder-added = 폴더 추가됨, 스캔 중
 
 settings-appearance-language = 언어
 settings-appearance-title-language = 제목 표시 언어
+settings-appearance-series-logos = 제목 대신 로고 표시
+settings-appearance-logo-language = 로고 언어
+settings-appearance-logo-language-titles = 제목과 동일
+settings-appearance-logo-language-english = 영어
+settings-appearance-logo-language-japanese = 일본어
 settings-appearance-title-language-english = 영어
 settings-appearance-language-system = 시스템과 동일({ $language })
 settings-appearance-text-smaller = 작게
@@ -3109,7 +3135,7 @@ error-line-details = 세부 정보
 error-line-details-tip = 무엇이 잘못됐는지 그대로 보여 주고 복사해요
 error-line-copied = 복사했어요.
 
-## Readouts (apps/linux/src/format.rs): times, countdowns and lengths
+## Readouts (apps/desktop/src/format.rs): times, countdowns and lengths
 
 fmt-just-now = 방금
 fmt-now = 지금
@@ -3138,7 +3164,7 @@ fmt-size-gb = { $size } GB
 fmt-size-tb = { $size } TB
 fmt-episode-span = { $first }~{ $through }화
 
-## apps/linux/src/problem.rs: every call error in a person's words, what happened and what to do
+## apps/desktop/src/problem.rs: every call error in a person's words, what happened and what to do
 
 problem-report = 다시 시도하세요. 계속 일어나면 활동 로그에서 신고하세요.
 problem-try-later = 나중에 다시 시도하세요.
@@ -3206,7 +3232,7 @@ problem-refused-unmatched = 이 파일은 에피소드와 연결되지 않았어
 problem-refused-unmatched-next = 작품 페이지의 수정에서 고치세요.
 problem-refused-on-disk = 이 컴퓨터에만 있는 파일이에요.
 
-## apps/linux/src/library_view.rs: the library page's section titles and the one fact under each
+## apps/desktop/src/library_view.rs: the library page's section titles and the one fact under each
 
 library-view-airing = 방영 중
 library-view-no-date = 날짜 없음
@@ -3234,22 +3260,22 @@ library-view-dropped-on-disk =
        *[other] 파일 { $count }개
     }
 
-## apps/linux/src/dbus/notify.rs: the desktop notification for a new episode
+## apps/desktop/src/dbus/notify.rs: the desktop notification for a new episode
 
 notify-episode-out = { $title } { $episode }화가 공개됐어요
 notify-click-open = 클릭하면 { -app-name }에서 열려요
 notify-click-get = 클릭하면 { -app-name }에서 에피소드를 받아요
 notify-get-episodes = 에피소드 받기
 
-## apps/linux/src/nowplaying.rs: the second line a media widget shows while an episode plays
+## apps/desktop/src/nowplaying.rs: the second line a media widget shows while an episode plays
 
 now-playing-show-episode = { $show }, { $episode }
 
-## apps/linux/src/dbus/inhibit.rs: why the screen stays on, as the desktop's power panel shows it
+## apps/desktop/src/dbus/inhibit.rs: why the screen stays on, as the desktop's power panel shows it
 
 inhibit-reason = 에피소드 재생 중
 
-## apps/linux/src/bridge/door.rs: why a value a page sent cannot be used (an error's detail line)
+## apps/desktop/src/bridge/door.rs: why a value a page sent cannot be used (an error's detail line)
 
 door-not-a-choice = { $value }은(는) 올바른 선택이 아니에요
 door-tokens-op-empty = tokens op에는 tokens가 필요해요
@@ -3257,7 +3283,7 @@ door-not-a-refine-op = { $value }은(는) refine op가 아니에요
 door-limit-too-low = 1 이상이어야 해요. 받은 값: { $limit }
 door-not-a-torrent-action = { $value }은(는) 토렌트 동작이 아니에요
 
-## apps/linux/src/bridge/shell.rs: the first-run starter folder and the update notice
+## apps/desktop/src/bridge/shell.rs: the first-run starter folder and the update notice
 
 shell-starter-folder-failed = { $folder }을(를) 만들지 못했어요: { $error }
 shell-update-gone = { -app-name } { $version }은(는) 더 이상 제공되지 않아요
@@ -3272,7 +3298,7 @@ onboarding-ready-together-as = { $name }(으)로 표시돼요.
 onboarding-ready-together-none = 아직 이름이 없어요. 처음 방에 참여하거나 방을 만들 때 물어봐요.
 onboarding-together-you = 나
 onboarding-together-code = 방 코드
-onboarding-together-episode = Frieren · 3화
+onboarding-together-episode = 내 작품 · 3화
 onboarding-together-friend-1 = Sam
 onboarding-together-friend-2 = Robin
 onboarding-together-name = 방에서 쓸 이름

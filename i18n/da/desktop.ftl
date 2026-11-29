@@ -335,18 +335,12 @@ home-continue-fact = { $count } serier i gang
 home-on-hold = På pause
 home-on-hold-fact = { $count } serier at vende tilbage til
 home-hero-open = Åbn { $title }
-home-hero-pick-up = Fortsæt, hvor du stoppede
-home-hero-up-next = Næste
-home-hero-downloading = Downloader { $count ->
-    [one] { $count } afsnit
-   *[other] { $count } afsnit
-}
 home-hero-min-left = { $count } min. tilbage
-home-hero-watched = { $watched } af { $total } set
-home-hero-resume = Fortsæt afsnit { $number }
-home-hero-play = Afspil afsnit { $number }
-home-hero-resume-unnumbered = Fortsæt afsnit
-home-hero-play-unnumbered = Afspil afsnit
+home-hero-previous = Forrige serie
+home-hero-next = Næste serie
+home-card-episode = Afs. { $number }
+home-card-episode-season = S{ $season } afs. { $number }
+home-card-episode-titled = { $episode } · { $title }
 home-downloaded = Downloadet for nylig
 home-downloaded-fact = { $count } serier med nye filer de sidste 2 uger
 home-week = Denne uge
@@ -1286,16 +1280,16 @@ series-page-rewatched =
        *[other] Genset { $count } gange
     }
 series-your-notes = Dine noter
+series-studio = Studie
+series-open-anilist = Åbn på AniList
+series-open-mal = Åbn på MyAnimeList
 series-add-notes = Tilføj noter
-series-notes-tip = Noter på din listepost, gemt på { $sites }
 series-unhide = Vis igen
+series-show-title-text = Vis titlen som tekst
+series-show-logo = Vis logoet
 series-hide = Skjul
 series-hidden-toast = { $title } er skjult her, og Anibeam stopper med at synkronisere den med AniList og MyAnimeList
 series-unhidden-toast = { $title } er tilbage og synkroniseres igen
-series-hide-tip-tracked = Skjult på alle sider her, og Anibeam stopper med at synkronisere den med AniList og MyAnimeList
-series-hide-tip = Skjult på alle lister
-series-fixes = Rettelser
-series-fixes-tip = Ret filer, antal afsnit, matchet, eller genscan
 series-quick-fix = Hurtig rettelse
 series-film = Film
 series-episodes = Afsnit
@@ -1321,8 +1315,17 @@ series-naming-title = Navne, der matcher
 series-naming-body = Mappen er seriens titel, som AniList skriver den, med sæsonen efter, når det ikke er den første. Hver fil har afsnitsnummeret.
 series-fix-how-files-read = Ret, hvordan filer læses
 series-characters = Figurer
-series-related = Relateret
 series-related-filling = Hentes stadig fra AniList.
+series-stills-hide = Skjul miniaturer
+series-stills-show = Vis miniaturer
+series-tab-seasons = Sæsoner & relateret
+series-tab-art = Billeder & musik
+series-seasons = Sæsoner
+series-relations = Relateret
+series-seasons-here = Du er her
+series-relations-joins = Knyttet til { $title }
+series-seasons-none = Ingen sæsoner eller relaterede titler på AniList
+series-art-soon = Billeder og musik er på vej
 series-tags = Tags
 series-hide-spoilers = Skjul spoilere
 series-spoilers = Spoilere
@@ -1876,7 +1879,6 @@ downloads-releases-on =
         [one] { $count } udgivelse på { $name }
        *[other] { $count } udgivelser på { $name }
     }
-downloads-found-on = Fundet på
 downloads-found-searching = søger
 downloads-found-failed = mislykkedes
 downloads-found-cancelled = annulleret
@@ -2186,6 +2188,9 @@ endpoint-repos-panel-link-ask = Tilføj denne kildeliste fra linket?
 endpoint-repos-panel-link-no-url = Dette link har ingen adresse på en kildeliste.
 endpoint-repos-panel-link-not-a-url = Kildelistens adresse i dette link kunne ikke læses.
 endpoint-repos-panel-link-not-https = Kildelistens adresse i dette link bruger ikke https, så intet blev tilføjet.
+endpoint-repos-panel-config-head = Kilder fra din indstillingsfil
+endpoint-repos-panel-config-why = Du har sat dem op i { $path }, så de kun kan ændres der.
+endpoint-repos-panel-config-locked = Skrivebeskyttet
 
 ## SourceAttach.qml
 
@@ -2315,6 +2320,7 @@ connect-step-connect-body = Din browser åbner, så du kan logge ind på { $name
 
 settings-title = Indstillinger
 settings-search-placeholder = Søg i indstillinger
+settings-needs-attention = Kræver opmærksomhed
 settings-section-library = Bibliotek
 settings-section-accounts = Konti
 settings-section-appearance = Udseende
@@ -2530,10 +2536,6 @@ settings-downloads-magnet-anibeam = Anibeam åbner dem
 settings-downloads-magnet-other = Et andet program åbner dem
 settings-downloads-magnet-none = Intet åbner dem
 settings-downloads-magnet-use = Åbn dem i Anibeam
-settings-downloads-sources-title = Søgekilder
-settings-downloads-sources-empty = Ingen kilder sat op endnu
-settings-downloads-sources-connect = Forbind søgehjælperen for at vise dem
-settings-downloads-config-file = Søgehjælperens indstillingsfil
 settings-downloads-unsaved = Ændringer ikke gemt
 settings-downloads-discard = Kassér
 
@@ -2698,10 +2700,32 @@ settings-about-nightly = Nightly
 settings-about-check-now = Tjek nu
 settings-about-developer = Udviklerindstillinger
 settings-about-credits = Kreditering
+settings-about-usage = Brugslog
+settings-usage-keep = Gem en lokal brugslog
+settings-usage-summary = { $days ->
+    [one] { $days } dag
+   *[other] { $days } dage
+}, { $events ->
+    [one] { $events } registrering
+   *[other] { $events } registreringer
+}
+settings-usage-empty = Intet logget endnu
+settings-usage-download = Download
+settings-usage-filter = Brugslog (*.json)
+settings-usage-send = Download og send
+settings-usage-clear = Ryd
+settings-usage-clear-confirm = Ryd brugsloggen?
+settings-usage-preview-title = Hvad der sendes
+settings-usage-preview-send = Send én gang
+settings-usage-saved = Gemt i { $path }
+settings-usage-sent = Brugslog sendt. Tak.
+settings-usage-send-failed = Kunne ikke sende brugsloggen: { $error }
+settings-usage-send-not-started = Kunne ikke begynde at sende. Filen er gemt i { $path }
+settings-usage-cleared = Brugslog ryddet
 settings-about-ratings = Bedømmelser
 settings-about-ratings-helper = Oplysninger stillet til rådighed af IMDb (https://www.imdb.com). Brugt med tilladelse.
 settings-about-series = Serier og afsnit
-settings-about-series-helper = AniList og TVmaze. Springtider fra AniSkip.
+settings-about-series-helper = AniList og TVmaze. Episodedetaljer og billeder fra ani.zip med data fra AniDB og TheTVDB. Springtider fra AniSkip.
 
 ## SettingsPlaybackTab
 
@@ -2977,6 +3001,11 @@ settings-library-folder-added = Mappe tilføjet, scanner
 
 settings-appearance-language = Sprog
 settings-appearance-title-language = Vis titler på
+settings-appearance-series-logos = Vis logoer i stedet for titler
+settings-appearance-logo-language = Logosprog
+settings-appearance-logo-language-titles = Samme som titler
+settings-appearance-logo-language-english = Engelsk
+settings-appearance-logo-language-japanese = Japansk
 settings-appearance-title-language-english = Engelsk
 settings-appearance-language-system = Samme som systemet ({ $language })
 settings-appearance-text-smaller = Mindre
@@ -3353,7 +3382,7 @@ error-line-details = Detaljer
 error-line-details-tip = Vis præcis, hvad der gik galt, og kopier det
 error-line-copied = Kopieret.
 
-## Readouts (apps/linux/src/format.rs): times, countdowns and lengths
+## Readouts (apps/desktop/src/format.rs): times, countdowns and lengths
 
 fmt-just-now = lige nu
 fmt-now = nu
@@ -3382,7 +3411,7 @@ fmt-size-gb = { $size } GB
 fmt-size-tb = { $size } TB
 fmt-episode-span = Afsnit { $first } til { $through }
 
-## apps/linux/src/problem.rs: every call error in a person's words, what happened and what to do
+## apps/desktop/src/problem.rs: every call error in a person's words, what happened and what to do
 
 problem-report = Prøv igen. Hvis det bliver ved, så meld det fra aktivitetsloggen.
 problem-try-later = Prøv igen senere.
@@ -3450,7 +3479,7 @@ problem-refused-unmatched = Den fil er ikke knyttet til et afsnit.
 problem-refused-unmatched-next = Ret det fra seriens side under Rettelser.
 problem-refused-on-disk = Den fil findes kun på denne computer.
 
-## apps/linux/src/library_view.rs: the library page's section titles and the one fact under each
+## apps/desktop/src/library_view.rs: the library page's section titles and the one fact under each
 ## (Dropped, On hold and Watching reuse status-* from core.ftl)
 
 library-view-airing = Sendes
@@ -3481,7 +3510,7 @@ library-view-dropped-on-disk =
        *[other] { $count } filer
     } stadig på disken
 
-## apps/linux/src/dbus/notify.rs: the desktop notification for a new episode
+## apps/desktop/src/dbus/notify.rs: the desktop notification for a new episode
 ## (its Open button reuses action-open from core.ftl)
 
 notify-episode-out = Afsnit { $episode } af { $title } er udkommet
@@ -3489,15 +3518,15 @@ notify-click-open = Klik for at åbne det i { -app-name }
 notify-click-get = Klik for at hente afsnittene i { -app-name }
 notify-get-episodes = Hent afsnit
 
-## apps/linux/src/nowplaying.rs: the second line a media widget shows while an episode plays
+## apps/desktop/src/nowplaying.rs: the second line a media widget shows while an episode plays
 
 now-playing-show-episode = { $show }, { $episode }
 
-## apps/linux/src/dbus/inhibit.rs: why the screen stays on, as the desktop's power panel shows it
+## apps/desktop/src/dbus/inhibit.rs: why the screen stays on, as the desktop's power panel shows it
 
 inhibit-reason = Afspiller et afsnit
 
-## apps/linux/src/bridge/door.rs: why a value a page sent cannot be used (an error's detail line)
+## apps/desktop/src/bridge/door.rs: why a value a page sent cannot be used (an error's detail line)
 
 door-not-a-choice = { $value } er ikke et gyldigt valg
 door-tokens-op-empty = en tokens-op skal have tokens
@@ -3505,7 +3534,7 @@ door-not-a-refine-op = { $value } er ikke en indsnævringsoperation
 door-limit-too-low = skal være mindst 1, fik { $limit }
 door-not-a-torrent-action = { $value } er ikke en torrenthandling
 
-## apps/linux/src/bridge/shell.rs: the first-run starter folder and the update notice
+## apps/desktop/src/bridge/shell.rs: the first-run starter folder and the update notice
 
 shell-starter-folder-failed = Kunne ikke oprette { $folder }: { $error }
 shell-update-gone = { -app-name } { $version } er ikke længere tilgængelig
@@ -3520,7 +3549,7 @@ onboarding-ready-together-as = Du vises som { $name }.
 onboarding-ready-together-none = Intet navn endnu. Du bliver spurgt, første gang du går ind i eller starter et rum.
 onboarding-together-you = Dig
 onboarding-together-code = Rumkode
-onboarding-together-episode = Frieren · Afsnit 3
+onboarding-together-episode = Din serie · Afsnit 3
 onboarding-together-friend-1 = Sam
 onboarding-together-friend-2 = Robin
 onboarding-together-name = Dit navn i rum

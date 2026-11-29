@@ -335,18 +335,12 @@ home-continue-fact = { $count } Serien angefangen
 home-on-hold = Pausiert
 home-on-hold-fact = { $count } Serien zum Wiederaufnehmen
 home-hero-open = { $title } öffnen
-home-hero-pick-up = Da weiter, wo du warst
-home-hero-up-next = Als Nächstes
-home-hero-downloading = Lade { $count ->
-    [one] { $count } Folge
-   *[other] { $count } Folgen
-}
 home-hero-min-left = noch { $count } Min.
-home-hero-watched = { $watched } von { $total } geschaut
-home-hero-resume = Weiter ab Folge { $number }
-home-hero-play = Folge { $number } abspielen
-home-hero-resume-unnumbered = Folge fortsetzen
-home-hero-play-unnumbered = Folge abspielen
+home-hero-previous = Vorherige Serie
+home-hero-next = Nächste Serie
+home-card-episode = Folge { $number }
+home-card-episode-season = S{ $season } Folge { $number }
+home-card-episode-titled = { $episode } · { $title }
 home-downloaded = Zuletzt geladen
 home-downloaded-fact = { $count } Serien mit neuen Dateien in den letzten 2 Wochen
 home-week = Diese Woche
@@ -1286,16 +1280,16 @@ series-page-rewatched =
        *[other] { $count }-mal erneut geschaut
     }
 series-your-notes = Deine Notizen
+series-studio = Studio
+series-open-anilist = Auf AniList öffnen
+series-open-mal = Auf MyAnimeList öffnen
 series-add-notes = Notiz anlegen
-series-notes-tip = Notizen zu deinem Listeneintrag, gespeichert bei { $sites }
 series-unhide = Einblenden
+series-show-title-text = Titel als Text anzeigen
+series-show-logo = Logo anzeigen
 series-hide = Ausblenden
 series-hidden-toast = { $title } ist hier ausgeblendet, und Anibeam synct es nicht mehr mit AniList und MyAnimeList
 series-unhidden-toast = { $title } ist wieder da und wird gesynct
-series-hide-tip-tracked = Auf jeder Seite hier ausgeblendet, und Anibeam synct es nicht mehr mit AniList und MyAnimeList
-series-hide-tip = Aus jeder Liste ausgeblendet
-series-fixes = Korrektur
-series-fixes-tip = Dateien, Folgenzahl oder Zuordnung korrigieren, oder neu scannen
 series-quick-fix = Schnellkorrektur
 series-film = Film
 series-episodes = Folgen
@@ -1321,8 +1315,17 @@ series-naming-title = Namen, die passen
 series-naming-body = Der Ordner ist der Titel der Serie, so wie AniList ihn schreibt, mit der Staffel dahinter, wenn es nicht die erste ist. Jede Datei trägt die Folgennummer.
 series-fix-how-files-read = Lesart der Dateien korrigieren
 series-characters = Charaktere
-series-related = Verwandt
 series-related-filling = Wird noch von AniList nachgeladen.
+series-stills-hide = Vorschaubilder ausblenden
+series-stills-show = Vorschaubilder einblenden
+series-tab-seasons = Staffeln & Verwandtes
+series-tab-art = Artwork & Musik
+series-seasons = Staffeln
+series-relations = Verwandtes
+series-seasons-here = Du bist hier
+series-relations-joins = Verknüpft mit { $title }
+series-seasons-none = Keine Staffeln oder verwandten Einträge auf AniList
+series-art-soon = Artwork und Musik sind unterwegs
 series-tags = Tags
 series-hide-spoilers = Spoiler ausblenden
 series-spoilers = Spoiler
@@ -1876,7 +1879,6 @@ downloads-releases-on =
         [one] { $count } Release bei { $name }
        *[other] { $count } Releases bei { $name }
     }
-downloads-found-on = Gefunden bei
 downloads-found-searching = sucht
 downloads-found-failed = fehlgeschlagen
 downloads-found-cancelled = abgebrochen
@@ -2186,6 +2188,9 @@ endpoint-repos-panel-link-ask = Diese Quellenliste aus dem Link hinzufügen?
 endpoint-repos-panel-link-no-url = Dieser Link enthält keine Adresse einer Quellenliste.
 endpoint-repos-panel-link-not-a-url = Die Adresse der Quellenliste in diesem Link konnte nicht gelesen werden.
 endpoint-repos-panel-link-not-https = Die Adresse der Quellenliste in diesem Link nutzt kein https, daher wurde nichts hinzugefügt.
+endpoint-repos-panel-config-head = Quellen aus deiner Einstellungsdatei
+endpoint-repos-panel-config-why = Du hast sie in { $path } eingerichtet, daher lassen sie sich nur dort ändern.
+endpoint-repos-panel-config-locked = Schreibgeschützt
 
 ## SourceAttach.qml
 
@@ -2315,6 +2320,7 @@ connect-step-connect-body = Dein Browser öffnet sich, damit du dich bei { $name
 
 settings-title = Einstellungen
 settings-search-placeholder = Einstellungen suchen
+settings-needs-attention = Braucht Aufmerksamkeit
 settings-section-library = Bibliothek
 settings-section-accounts = Konten
 settings-section-appearance = Darstellung
@@ -2530,10 +2536,6 @@ settings-downloads-magnet-anibeam = Anibeam öffnet sie
 settings-downloads-magnet-other = Eine andere App öffnet sie
 settings-downloads-magnet-none = Nichts öffnet sie
 settings-downloads-magnet-use = In Anibeam öffnen
-settings-downloads-sources-title = Suchquellen
-settings-downloads-sources-empty = Noch keine Quellen eingerichtet
-settings-downloads-sources-connect = Verbinde den Suchhelfer, um sie aufzulisten
-settings-downloads-config-file = Einstellungsdatei des Suchhelfers
 settings-downloads-unsaved = Ungespeicherte Änderungen
 settings-downloads-discard = Verwerfen
 
@@ -2698,10 +2700,32 @@ settings-about-nightly = Nightly
 settings-about-check-now = Jetzt prüfen
 settings-about-developer = Entwickleroptionen
 settings-about-credits = Credits
+settings-about-usage = Nutzungsprotokoll
+settings-usage-keep = Lokales Nutzungsprotokoll führen
+settings-usage-summary = { $days ->
+    [one] { $days } Tag
+   *[other] { $days } Tage
+}, { $events ->
+    [one] { $events } Eintrag
+   *[other] { $events } Einträge
+}
+settings-usage-empty = Noch nichts protokolliert
+settings-usage-download = Herunterladen
+settings-usage-filter = Nutzungsprotokoll (*.json)
+settings-usage-send = Herunterladen und senden
+settings-usage-clear = Leeren
+settings-usage-clear-confirm = Nutzungsprotokoll leeren?
+settings-usage-preview-title = Was gesendet wird
+settings-usage-preview-send = Einmalig senden
+settings-usage-saved = Gespeichert in { $path }
+settings-usage-sent = Nutzungsprotokoll gesendet. Danke.
+settings-usage-send-failed = Das Nutzungsprotokoll konnte nicht gesendet werden: { $error }
+settings-usage-send-not-started = Das Senden konnte nicht starten. Die Datei ist gespeichert in { $path }
+settings-usage-cleared = Nutzungsprotokoll geleert
 settings-about-ratings = Bewertungen
 settings-about-ratings-helper = Information courtesy of IMDb (https://www.imdb.com). Used with permission.
 settings-about-series = Serien und Folgen
-settings-about-series-helper = AniList und TVmaze. Skip-Zeiten von AniSkip.
+settings-about-series-helper = AniList und TVmaze. Episodendetails und Bilder von ani.zip mit Daten von AniDB und TheTVDB. Skip-Zeiten von AniSkip.
 
 ## SettingsPlaybackTab
 
@@ -2977,6 +3001,11 @@ settings-library-folder-added = Ordner hinzugefügt, scanne
 
 settings-appearance-language = Sprache
 settings-appearance-title-language = Titel anzeigen auf
+settings-appearance-series-logos = Logos statt Titeln anzeigen
+settings-appearance-logo-language = Logosprache
+settings-appearance-logo-language-titles = Wie Titel
+settings-appearance-logo-language-english = Englisch
+settings-appearance-logo-language-japanese = Japanisch
 settings-appearance-title-language-english = Englisch
 settings-appearance-language-system = Wie das System ({ $language })
 settings-appearance-text-smaller = Kleiner
@@ -3353,7 +3382,7 @@ error-line-details = Details
 error-line-details-tip = Zeigt wörtlich, was schiefging, zum Kopieren
 error-line-copied = Kopiert.
 
-## Readouts (apps/linux/src/format.rs): Zeiten, Countdowns und Längen
+## Readouts (apps/desktop/src/format.rs): Zeiten, Countdowns und Längen
 
 fmt-just-now = gerade eben
 fmt-now = jetzt
@@ -3382,7 +3411,7 @@ fmt-size-gb = { $size } GB
 fmt-size-tb = { $size } TB
 fmt-episode-span = Folgen { $first } bis { $through }
 
-## apps/linux/src/problem.rs: jeder Fehler in Worten, was passiert ist und was zu tun ist
+## apps/desktop/src/problem.rs: jeder Fehler in Worten, was passiert ist und was zu tun ist
 
 problem-report = Versuch es nochmal. Wenn es wieder passiert, melde es aus dem Aktivitätsprotokoll.
 problem-try-later = Versuch es später nochmal.
@@ -3450,7 +3479,7 @@ problem-refused-unmatched = Diese Datei ist keiner Folge zugeordnet.
 problem-refused-unmatched-next = Korrigiere es auf der Seite der Serie unter Korrektur.
 problem-refused-on-disk = Diese Datei liegt nur auf diesem Computer.
 
-## apps/linux/src/library_view.rs: die Abschnittstitel der Bibliothek und der Fakt darunter
+## apps/desktop/src/library_view.rs: die Abschnittstitel der Bibliothek und der Fakt darunter
 ## (Abgebrochen, Pausiert und Schaue ich nutzen status-* aus core.ftl)
 
 library-view-airing = Läuft
@@ -3481,7 +3510,7 @@ library-view-dropped-on-disk =
        *[other] { $count } Dateien
     } noch auf der Platte
 
-## apps/linux/src/dbus/notify.rs: die Desktop-Benachrichtigung für eine neue Folge
+## apps/desktop/src/dbus/notify.rs: die Desktop-Benachrichtigung für eine neue Folge
 ## (ihr Knopf Öffnen nutzt action-open aus core.ftl)
 
 notify-episode-out = Folge { $episode } von { $title } ist da
@@ -3489,15 +3518,15 @@ notify-click-open = Klicken, um sie in { -app-name } zu öffnen
 notify-click-get = Klicken, um die Folgen in { -app-name } zu laden
 notify-get-episodes = Folgen laden
 
-## apps/linux/src/nowplaying.rs: die zweite Zeile eines Medien-Widgets, während eine Folge läuft
+## apps/desktop/src/nowplaying.rs: die zweite Zeile eines Medien-Widgets, während eine Folge läuft
 
 now-playing-show-episode = { $show }, { $episode }
 
-## apps/linux/src/dbus/inhibit.rs: warum der Bildschirm an bleibt
+## apps/desktop/src/dbus/inhibit.rs: warum der Bildschirm an bleibt
 
 inhibit-reason = Spielt eine Folge ab
 
-## apps/linux/src/bridge/door.rs: warum ein Wert, den eine Seite sendet, nicht nutzbar ist
+## apps/desktop/src/bridge/door.rs: warum ein Wert, den eine Seite sendet, nicht nutzbar ist
 
 door-not-a-choice = { $value } ist keine gültige Wahl
 door-tokens-op-empty = eine tokens-Operation braucht Tokens
@@ -3505,7 +3534,7 @@ door-not-a-refine-op = { $value } ist keine Eingrenzungs-Operation
 door-limit-too-low = muss mindestens 1 sein, bekommen: { $limit }
 door-not-a-torrent-action = { $value } ist keine Torrent-Aktion
 
-## apps/linux/src/bridge/shell.rs: der Startordner beim ersten Start und der Update-Hinweis
+## apps/desktop/src/bridge/shell.rs: der Startordner beim ersten Start und der Update-Hinweis
 
 shell-starter-folder-failed = { $folder } konnte nicht angelegt werden: { $error }
 shell-update-gone = { -app-name } { $version } ist nicht mehr verfügbar
@@ -3520,7 +3549,7 @@ onboarding-ready-together-as = Du erscheinst als { $name }.
 onboarding-ready-together-none = Noch kein Name. Du wirst gefragt, wenn du zum ersten Mal einem Raum beitrittst oder einen startest.
 onboarding-together-you = Du
 onboarding-together-code = Raumcode
-onboarding-together-episode = Frieren · Folge 3
+onboarding-together-episode = Deine Serie · Folge 3
 onboarding-together-friend-1 = Sam
 onboarding-together-friend-2 = Robin
 onboarding-together-name = Dein Name in Räumen

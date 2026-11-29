@@ -381,20 +381,12 @@ home-continue-fact = В процессе: { $count }
 home-on-hold = Отложено
 home-on-hold-fact = Ждут возвращения: { $count }
 home-hero-open = Открыть «{ $title }»
-home-hero-pick-up = Продолжить с того же места
-home-hero-up-next = Далее
-home-hero-downloading = Скачивается { $count ->
-    [one] { $count } серия
-    [few] { $count } серии
-    [many] { $count } серий
-   *[other] { $count } серии
-}
 home-hero-min-left = Осталось { $count } мин
-home-hero-watched = Просмотрено { $watched } из { $total }
-home-hero-resume = Продолжить серию { $number }
-home-hero-play = Смотреть серию { $number }
-home-hero-resume-unnumbered = Продолжить серию
-home-hero-play-unnumbered = Смотреть серию
+home-hero-previous = Предыдущий сериал
+home-hero-next = Следующий сериал
+home-card-episode = Серия { $number }
+home-card-episode-season = С{ $season } серия { $number }
+home-card-episode-titled = { $episode } · { $title }
 home-downloaded = Недавно скачано
 home-downloaded-fact = С новыми файлами за последние 2 недели: { $count }
 home-week = Эта неделя
@@ -1457,17 +1449,17 @@ series-page-rewatched =
        *[other] Пересмотрено { $count } раза
     }
 series-your-notes = Ваши заметки
+series-studio = Студия
+series-open-anilist = Открыть на AniList
+series-open-mal = Открыть на MyAnimeList
 series-add-notes = Заметки
 # $sites is AniList, MyAnimeList, or both
-series-notes-tip = Заметки к записи в вашем списке, хранятся на { $sites }
 series-unhide = Показать
+series-show-title-text = Показать название текстом
+series-show-logo = Показать логотип
 series-hide = Скрыть
 series-hidden-toast = «{ $title }» скрыт здесь, и Anibeam перестаёт синхронизировать его с AniList и MyAnimeList
 series-unhidden-toast = «{ $title }» снова виден и синхронизируется
-series-hide-tip-tracked = Скрыть со всех страниц здесь; Anibeam перестанет синхронизировать его с AniList и MyAnimeList
-series-hide-tip = Скрыть из всех списков
-series-fixes = Правки
-series-fixes-tip = Исправить файлы, число серий, привязку или пересканировать
 series-quick-fix = Быстрая правка
 series-film = Фильм
 series-episodes = Серии
@@ -1494,8 +1486,17 @@ series-naming-title = Имена, которые распознаются
 series-naming-body = Папка называется как сериал, так, как его пишет AniList, а после названия идёт сезон, если он не первый. В каждом файле есть номер серии.
 series-fix-how-files-read = Исправить чтение файлов
 series-characters = Персонажи
-series-related = Связанное
 series-related-filling = Данные ещё подгружаются с AniList.
+series-stills-hide = Скрыть миниатюры
+series-stills-show = Показать миниатюры
+series-tab-seasons = Сезоны и связанное
+series-tab-art = Арты и музыка
+series-seasons = Сезоны
+series-relations = Связанное
+series-seasons-here = Вы здесь
+series-relations-joins = Связано с сезоном «{ $title }»
+series-seasons-none = На AniList нет сезонов и связанного
+series-art-soon = Арты и музыка скоро появятся
 series-tags = Теги
 series-hide-spoilers = Скрыть спойлеры
 series-spoilers = Спойлеры
@@ -2109,7 +2110,6 @@ downloads-releases-on =
         [many] { $count } релизов на { $name }
        *[other] { $count } релиза на { $name }
     }
-downloads-found-on = Найдено на
 downloads-found-searching = поиск
 downloads-found-failed = ошибка
 downloads-found-cancelled = отменено
@@ -2439,6 +2439,9 @@ endpoint-repos-panel-link-ask = Добавить этот список исто�
 endpoint-repos-panel-link-no-url = В этой ссылке нет адреса списка источников.
 endpoint-repos-panel-link-not-a-url = Не удалось прочитать адрес списка источников в этой ссылке.
 endpoint-repos-panel-link-not-https = Адрес списка источников в этой ссылке не использует https, поэтому ничего не добавлено.
+endpoint-repos-panel-config-head = Источники из вашего файла настроек
+endpoint-repos-panel-config-why = Вы настроили их в { $path }, поэтому изменить их можно только там.
+endpoint-repos-panel-config-locked = Только чтение
 
 ## SourceAttach.qml
 
@@ -2579,6 +2582,7 @@ connect-step-connect-body = Откроется браузер, где можно
 
 settings-title = Настройки
 settings-search-placeholder = Поиск
+settings-needs-attention = Требует внимания
 settings-section-library = Библиотека
 settings-section-accounts = Аккаунты
 settings-section-appearance = Оформление
@@ -2799,10 +2803,6 @@ settings-downloads-magnet-anibeam = Их открывает Anibeam
 settings-downloads-magnet-other = Их открывает другое приложение
 settings-downloads-magnet-none = Их ничто не открывает
 settings-downloads-magnet-use = Открывать в Anibeam
-settings-downloads-sources-title = Источники поиска
-settings-downloads-sources-empty = Источники пока не настроены
-settings-downloads-sources-connect = Подключите помощника поиска, чтобы увидеть их
-settings-downloads-config-file = Файл настроек помощника поиска
 settings-downloads-unsaved = Несохранённые изменения
 settings-downloads-discard = Отменить
 
@@ -2968,10 +2968,36 @@ settings-about-nightly = Nightly
 settings-about-check-now = Проверить
 settings-about-developer = Параметры разработчика
 settings-about-credits = Благодарности
+settings-about-usage = Журнал использования
+settings-usage-keep = Вести локальный журнал использования
+settings-usage-summary = { $days ->
+    [one] { $days } день
+    [few] { $days } дня
+    [many] { $days } дней
+   *[other] { $days } дня
+}, { $events ->
+    [one] { $events } запись
+    [few] { $events } записи
+    [many] { $events } записей
+   *[other] { $events } записи
+}
+settings-usage-empty = Записей пока нет
+settings-usage-download = Скачать
+settings-usage-filter = Журнал использования (*.json)
+settings-usage-send = Скачать и отправить
+settings-usage-clear = Очистить
+settings-usage-clear-confirm = Очистить журнал использования?
+settings-usage-preview-title = Что будет отправлено
+settings-usage-preview-send = Отправить один раз
+settings-usage-saved = Сохранено в { $path }
+settings-usage-sent = Журнал использования отправлен. Спасибо.
+settings-usage-send-failed = Не удалось отправить журнал использования: { $error }
+settings-usage-send-not-started = Не удалось начать отправку. Файл сохранён в { $path }
+settings-usage-cleared = Журнал использования очищен
 settings-about-ratings = Рейтинги
 settings-about-ratings-helper = Данные предоставлены IMDb (https://www.imdb.com) с разрешения.
 settings-about-series = Сериалы и серии
-settings-about-series-helper = AniList и TVmaze. Время пропуска от AniSkip.
+settings-about-series-helper = AniList и TVmaze. Сведения о сериях и изображения от ani.zip на основе данных AniDB и TheTVDB. Время пропуска от AniSkip.
 
 ## SettingsPlaybackTab
 
@@ -3281,6 +3307,11 @@ settings-library-folder-added = Папка добавлена, сканиров�
 
 settings-appearance-language = Язык
 settings-appearance-title-language = Показывать названия на
+settings-appearance-series-logos = Показывать логотипы вместо названий
+settings-appearance-logo-language = Язык логотипов
+settings-appearance-logo-language-titles = Как у названий
+settings-appearance-logo-language-english = Английский
+settings-appearance-logo-language-japanese = Японский
 settings-appearance-title-language-english = Английский
 # $language is the system's language in its own name ("Dansk")
 settings-appearance-language-system = Как в системе ({ $language })
@@ -3681,7 +3712,7 @@ error-line-details = Подробности
 error-line-details-tip = Показать, что пошло не так, дословно, и скопировать
 error-line-copied = Скопировано.
 
-## Readouts (apps/linux/src/format.rs): times, countdowns and lengths
+## Readouts (apps/desktop/src/format.rs): times, countdowns and lengths
 
 fmt-just-now = только что
 fmt-now = сейчас
@@ -3712,7 +3743,7 @@ fmt-size-gb = { $size } ГБ
 fmt-size-tb = { $size } ТБ
 fmt-episode-span = Серии с { $first } по { $through }
 
-## apps/linux/src/problem.rs: every call error in a person's words, what happened and what to do
+## apps/desktop/src/problem.rs: every call error in a person's words, what happened and what to do
 
 problem-report = Попробуйте снова. Если повторяется, сообщите об этом из журнала.
 problem-try-later = Попробуйте позже.
@@ -3782,7 +3813,7 @@ problem-refused-unmatched = Этот файл не привязан к сери�
 problem-refused-unmatched-next = Исправьте это на странице сериала, в разделе «Правки».
 problem-refused-on-disk = Этот файл есть только на этом компьютере.
 
-## apps/linux/src/library_view.rs: the library page's section titles and the one fact under each
+## apps/desktop/src/library_view.rs: the library page's section titles and the one fact under each
 ## (Dropped, On hold and Watching reuse status-* from core.ftl)
 
 library-view-airing = В эфире
@@ -3819,7 +3850,7 @@ library-view-dropped-on-disk =
        *[other] { $count } файла ещё на диске
     }
 
-## apps/linux/src/dbus/notify.rs: the desktop notification for a new episode
+## apps/desktop/src/dbus/notify.rs: the desktop notification for a new episode
 ## (its Open button reuses action-open from core.ftl)
 
 # $episode is the episode's number, $title the show's.
@@ -3828,16 +3859,16 @@ notify-click-open = Нажмите, чтобы открыть в { -app-name }
 notify-click-get = Нажмите, чтобы скачать серии в { -app-name }
 notify-get-episodes = Скачать серии
 
-## apps/linux/src/nowplaying.rs: the second line a media widget shows while an episode plays
+## apps/desktop/src/nowplaying.rs: the second line a media widget shows while an episode plays
 
 # $episode is episode-number from core.ftl ("Episode 12").
 now-playing-show-episode = { $show }, { $episode }
 
-## apps/linux/src/dbus/inhibit.rs: why the screen stays on, as the desktop's power panel shows it
+## apps/desktop/src/dbus/inhibit.rs: why the screen stays on, as the desktop's power panel shows it
 
 inhibit-reason = Воспроизведение серии
 
-## apps/linux/src/bridge/door.rs: why a value a page sent cannot be used (an error's detail line)
+## apps/desktop/src/bridge/door.rs: why a value a page sent cannot be used (an error's detail line)
 
 door-not-a-choice = { $value } не является допустимым вариантом
 door-tokens-op-empty = операции tokens нужны токены
@@ -3845,7 +3876,7 @@ door-not-a-refine-op = { $value } не является операцией ут�
 door-limit-too-low = должно быть не меньше 1, получено { $limit }
 door-not-a-torrent-action = { $value } не является действием с торрентом
 
-## apps/linux/src/bridge/shell.rs: the first-run starter folder and the update notice
+## apps/desktop/src/bridge/shell.rs: the first-run starter folder and the update notice
 
 # $folder is a path, $error the system's own reason.
 shell-starter-folder-failed = Не удалось создать { $folder }: { $error }
@@ -3861,7 +3892,7 @@ onboarding-ready-together-as = Вас будут видеть как { $name }.
 onboarding-ready-together-none = Имени пока нет. Его спросят, когда вы впервые войдёте в комнату или создадите её.
 onboarding-together-you = Вы
 onboarding-together-code = Код комнаты
-onboarding-together-episode = Frieren · Серия 3
+onboarding-together-episode = Ваш сериал · Серия 3
 onboarding-together-friend-1 = Sam
 onboarding-together-friend-2 = Robin
 onboarding-together-name = Ваше имя в комнатах

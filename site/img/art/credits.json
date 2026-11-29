@@ -1,0 +1,22 @@
+{
+  "artists": {
+    "player": {
+      "by": "Morevna Project",
+      "work": "Pepper&Carrot, The Potion Contest (motion comic, with Gregoire Lourme and David Revoy)",
+      "license": "CC BY 4.0",
+      "url": "https://commons.wikimedia.org/wiki/File:Morevna_Project_-_Pepper%26Carrot_(animated_comic)_-_Episode_6_-_The_Potion_Contest.webm"
+    },
+    "tv": {
+      "by": "Blender Foundation",
+      "work": "Sintel",
+      "license": "CC BY 3.0",
+      "url": "https://studio.blender.org/films/sintel/"
+    },
+    "pickup": {
+      "by": "Morevna Project",
+      "work": "Pepper&Carrot, The Potion Contest (motion comic, with Gregoire Lourme and David Revoy)",
+      "license": "CC BY 4.0",
+      "url": "https://commons.wikimedia.org/wiki/File:Morevna_Project_-_Pepper%26Carrot_(animated_comic)_-_Episode_6_-_The_Potion_Contest.webm"
+    }
+  }
+}

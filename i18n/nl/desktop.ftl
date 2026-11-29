@@ -335,18 +335,12 @@ home-continue-fact = { $count } series bezig
 home-on-hold = In de wacht
 home-on-hold-fact = { $count } series om naar terug te keren
 home-hero-open = { $title } openen
-home-hero-pick-up = Ga verder waar je stopte
-home-hero-up-next = Hierna
-home-hero-downloading = { $count ->
-    [one] { $count } aflevering
-   *[other] { $count } afleveringen
-} downloaden
 home-hero-min-left = nog { $count } min
-home-hero-watched = { $watched } van { $total } gekeken
-home-hero-resume = Hervat aflevering { $number }
-home-hero-play = Speel aflevering { $number }
-home-hero-resume-unnumbered = Aflevering hervatten
-home-hero-play-unnumbered = Aflevering afspelen
+home-hero-previous = Vorige serie
+home-hero-next = Volgende serie
+home-card-episode = Afl. { $number }
+home-card-episode-season = S{ $season } afl. { $number }
+home-card-episode-titled = { $episode } · { $title }
 home-downloaded = Recent gedownload
 home-downloaded-fact = { $count } series met nieuwe bestanden in de afgelopen 2 weken
 home-week = Deze week
@@ -1286,16 +1280,16 @@ series-page-rewatched =
        *[other] { $count } keer herkeken
     }
 series-your-notes = Je notities
+series-studio = Studio
+series-open-anilist = Openen op AniList
+series-open-mal = Openen op MyAnimeList
 series-add-notes = Notitie maken
-series-notes-tip = Notities bij je lijstitem, bewaard op { $sites }
 series-unhide = Tonen
+series-show-title-text = Toon de titel als tekst
+series-show-logo = Toon het logo
 series-hide = Verbergen
 series-hidden-toast = { $title } is hier verborgen, en Anibeam synct hem niet meer met AniList en MyAnimeList
 series-unhidden-toast = { $title } is terug, en synct weer
-series-hide-tip-tracked = Verborgen op elke pagina hier, en Anibeam synct hem niet meer met AniList en MyAnimeList
-series-hide-tip = Verborgen in elke lijst
-series-fixes = Correcties
-series-fixes-tip = Corrigeer bestanden, het aantal afleveringen, de koppeling, of scan opnieuw
 series-quick-fix = Snel corrigeren
 series-film = Film
 series-episodes = Afleveringen
@@ -1321,8 +1315,17 @@ series-naming-title = Namen die passen
 series-naming-body = De map is de titel van de serie, zoals AniList hem schrijft, met het seizoen erachter als het niet het eerste is. Elk bestand bevat het afleveringsnummer.
 series-fix-how-files-read = Corrigeer hoe bestanden worden gelezen
 series-characters = Personages
-series-related = Verwant
 series-related-filling = Wordt nog aangevuld vanuit AniList.
+series-stills-hide = Miniaturen verbergen
+series-stills-show = Miniaturen tonen
+series-tab-seasons = Seizoenen & gerelateerd
+series-tab-art = Artwork & muziek
+series-seasons = Seizoenen
+series-relations = Gerelateerd
+series-seasons-here = Je bent hier
+series-relations-joins = Gekoppeld aan { $title }
+series-seasons-none = Geen seizoenen of gerelateerde titels op AniList
+series-art-soon = Artwork en muziek zijn onderweg
 series-tags = Tags
 series-hide-spoilers = Spoilers verbergen
 series-spoilers = Spoilers
@@ -1876,7 +1879,6 @@ downloads-releases-on =
         [one] { $count } release op { $name }
        *[other] { $count } releases op { $name }
     }
-downloads-found-on = Gevonden op
 downloads-found-searching = zoeken
 downloads-found-failed = mislukt
 downloads-found-cancelled = geannuleerd
@@ -2186,6 +2188,9 @@ endpoint-repos-panel-link-ask = Deze bronlijst uit de link toevoegen?
 endpoint-repos-panel-link-no-url = Deze link bevat geen adres van een bronlijst.
 endpoint-repos-panel-link-not-a-url = Het adres van de bronlijst in deze link kon niet worden gelezen.
 endpoint-repos-panel-link-not-https = Het adres van de bronlijst in deze link gebruikt geen https, dus er is niets toegevoegd.
+endpoint-repos-panel-config-head = Bronnen uit je instellingenbestand
+endpoint-repos-panel-config-why = Je hebt ze ingesteld in { $path }, dus je kunt ze alleen daar wijzigen.
+endpoint-repos-panel-config-locked = Alleen-lezen
 
 ## SourceAttach.qml
 
@@ -2315,6 +2320,7 @@ connect-step-connect-body = Je browser opent zodat je kunt inloggen bij { $name 
 
 settings-title = Instellingen
 settings-search-placeholder = Instellingen zoeken
+settings-needs-attention = Vraagt aandacht
 settings-section-library = Bibliotheek
 settings-section-accounts = Accounts
 settings-section-appearance = Weergave
@@ -2529,10 +2535,6 @@ settings-downloads-magnet-anibeam = Anibeam opent ze
 settings-downloads-magnet-other = Een andere app opent ze
 settings-downloads-magnet-none = Niets opent ze
 settings-downloads-magnet-use = Open ze in Anibeam
-settings-downloads-sources-title = Zoekbronnen
-settings-downloads-sources-empty = Nog geen bronnen ingesteld
-settings-downloads-sources-connect = Koppel de zoekhulp om ze te tonen
-settings-downloads-config-file = Instellingenbestand van de zoekhulp
 settings-downloads-unsaved = Niet-opgeslagen wijzigingen
 settings-downloads-discard = Weggooien
 
@@ -2697,10 +2699,32 @@ settings-about-nightly = Nightly
 settings-about-check-now = Nu controleren
 settings-about-developer = Ontwikkelaarsopties
 settings-about-credits = Credits
+settings-about-usage = Gebruikslog
+settings-usage-keep = Lokaal gebruikslog bijhouden
+settings-usage-summary = { $days ->
+    [one] { $days } dag
+   *[other] { $days } dagen
+}, { $events ->
+    [one] { $events } vermelding
+   *[other] { $events } vermeldingen
+}
+settings-usage-empty = Nog niets vastgelegd
+settings-usage-download = Downloaden
+settings-usage-filter = Gebruikslog (*.json)
+settings-usage-send = Downloaden en versturen
+settings-usage-clear = Leegmaken
+settings-usage-clear-confirm = Gebruikslog leegmaken?
+settings-usage-preview-title = Wat er wordt verstuurd
+settings-usage-preview-send = Eenmalig versturen
+settings-usage-saved = Opgeslagen in { $path }
+settings-usage-sent = Gebruikslog verstuurd. Bedankt.
+settings-usage-send-failed = Kon het gebruikslog niet versturen: { $error }
+settings-usage-send-not-started = Kon het versturen niet starten. Het bestand staat in { $path }
+settings-usage-cleared = Gebruikslog leeggemaakt
 settings-about-ratings = Beoordelingen
 settings-about-ratings-helper = Information courtesy of IMDb (https://www.imdb.com). Used with permission.
 settings-about-series = Series en afleveringen
-settings-about-series-helper = AniList en TVmaze. Overslaantijden van AniSkip.
+settings-about-series-helper = AniList en TVmaze. Afleveringsdetails en afbeeldingen van ani.zip, met gegevens van AniDB en TheTVDB. Overslaantijden van AniSkip.
 
 ## SettingsPlaybackTab
 
@@ -2976,6 +3000,11 @@ settings-library-folder-added = Map toegevoegd, scannen
 
 settings-appearance-language = Taal
 settings-appearance-title-language = Titels tonen in
+settings-appearance-series-logos = Toon logo's in plaats van titels
+settings-appearance-logo-language = Logotaal
+settings-appearance-logo-language-titles = Zoals titels
+settings-appearance-logo-language-english = Engels
+settings-appearance-logo-language-japanese = Japans
 settings-appearance-title-language-english = Engels
 settings-appearance-language-system = Zoals het systeem ({ $language })
 settings-appearance-text-smaller = Kleiner
@@ -3352,7 +3381,7 @@ error-line-details = Details
 error-line-details-tip = Toon letterlijk wat er misging, en kopieer het
 error-line-copied = Gekopieerd.
 
-## Weergaven (apps/linux/src/format.rs): tijden, aftellingen en duur
+## Weergaven (apps/desktop/src/format.rs): tijden, aftellingen en duur
 
 fmt-just-now = zojuist
 fmt-now = nu
@@ -3381,7 +3410,7 @@ fmt-size-gb = { $size } GB
 fmt-size-tb = { $size } TB
 fmt-episode-span = Afleveringen { $first } t/m { $through }
 
-## apps/linux/src/problem.rs: elke fout in gewone woorden, wat er gebeurde en wat je kunt doen
+## apps/desktop/src/problem.rs: elke fout in gewone woorden, wat er gebeurde en wat je kunt doen
 
 problem-report = Probeer het opnieuw. Blijft het gebeuren, meld het dan vanuit het activiteitenlog.
 problem-try-later = Probeer het later opnieuw.
@@ -3449,7 +3478,7 @@ problem-refused-unmatched = Dat bestand hoort niet bij een aflevering.
 problem-refused-unmatched-next = Corrigeer het vanaf de pagina van de serie, onder Correcties.
 problem-refused-on-disk = Dat bestand staat alleen op deze computer.
 
-## apps/linux/src/library_view.rs: de sectietitels van de bibliotheek en het feit onder elke titel
+## apps/desktop/src/library_view.rs: de sectietitels van de bibliotheek en het feit onder elke titel
 
 library-view-airing = Loopt
 library-view-no-date = Geen datum
@@ -3479,22 +3508,22 @@ library-view-dropped-on-disk =
        *[other] { $count } bestanden
     } nog op schijf
 
-## apps/linux/src/dbus/notify.rs: de bureaubladmelding voor een nieuwe aflevering
+## apps/desktop/src/dbus/notify.rs: de bureaubladmelding voor een nieuwe aflevering
 
 notify-episode-out = Aflevering { $episode } van { $title } is uit
 notify-click-open = Klik om het te openen in { -app-name }
 notify-click-get = Klik om de afleveringen op te halen in { -app-name }
 notify-get-episodes = Afleveringen ophalen
 
-## apps/linux/src/nowplaying.rs: de tweede regel van een mediawidget tijdens het afspelen
+## apps/desktop/src/nowplaying.rs: de tweede regel van een mediawidget tijdens het afspelen
 
 now-playing-show-episode = { $show }, { $episode }
 
-## apps/linux/src/dbus/inhibit.rs: waarom het scherm aan blijft
+## apps/desktop/src/dbus/inhibit.rs: waarom het scherm aan blijft
 
 inhibit-reason = Een aflevering afspelen
 
-## apps/linux/src/bridge/door.rs: waarom een waarde van een pagina niet bruikbaar is
+## apps/desktop/src/bridge/door.rs: waarom een waarde van een pagina niet bruikbaar is
 
 door-not-a-choice = { $value } is geen geldige keuze
 door-tokens-op-empty = een tokens-op heeft tokens nodig
@@ -3502,7 +3531,7 @@ door-not-a-refine-op = { $value } is geen verfijn-op
 door-limit-too-low = moet minstens 1 zijn, kreeg { $limit }
 door-not-a-torrent-action = { $value } is geen torrentactie
 
-## apps/linux/src/bridge/shell.rs: de startmap bij de eerste start en de updatemelding
+## apps/desktop/src/bridge/shell.rs: de startmap bij de eerste start en de updatemelding
 
 shell-starter-folder-failed = Kon { $folder } niet aanmaken: { $error }
 shell-update-gone = { -app-name } { $version } is niet meer beschikbaar
@@ -3517,7 +3546,7 @@ onboarding-ready-together-as = Anderen zien je als { $name }.
 onboarding-ready-together-none = Nog geen naam. Daar wordt naar gevraagd als je voor het eerst een kamer start of binnengaat.
 onboarding-together-you = Jij
 onboarding-together-code = Kamercode
-onboarding-together-episode = Frieren · Aflevering 3
+onboarding-together-episode = Je serie · Aflevering 3
 onboarding-together-friend-1 = Sam
 onboarding-together-friend-2 = Robin
 onboarding-together-name = Je naam in kamers
