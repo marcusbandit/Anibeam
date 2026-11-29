@@ -263,20 +263,38 @@ def cmd_posters_list(args):
               f"{size(p['bytes']):>7}  {p['id']}  {p['name']}{title}")
 
 
+def pulled_details(index):
+    """The details a previous pull saved, by id; empty when there is no posters.json yet."""
+    if not index.exists():
+        return {}
+    try:
+        rows = json.loads(index.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as err:
+        raise Failure(f"{index} could not be read ({err}); move it aside and pull again")
+    if not isinstance(rows, list) or not all(isinstance(r, dict) and "id" in r for r in rows):
+        raise Failure(f"{index} is not a list of submissions; move it aside and pull again")
+    return {r["id"]: r for r in rows}
+
+
 def cmd_posters_pull(args):
     folder = posters_dir(args.dir)
     folder.mkdir(parents=True, exist_ok=True)
-    details, saved = [], 0
+    index = folder / "posters.json"
+    # Merged by id, so a pull of one status keeps the rest of what earlier pulls saved
+    details, saved = pulled_details(index), 0
     for p in posters(args, args.status):
-        details.append(p)
+        details[p["id"]] = p
         image = folder / f"{p['id']}.{EXT.get(p['type'], 'bin')}"
         if image.exists():
             continue
         image.write_bytes(request(args, "GET", f"/posters/{p['id']}/image", raw=True))
         saved += 1
-    index = folder / "posters.json"
-    index.write_text(json.dumps(details, indent=2, sort_keys=True, ensure_ascii=False) + "\n")
-    n = len(details)
+    rows = sorted(details.values(), key=lambda r: (r.get("at", 0), r["id"]), reverse=True)
+    staged = index.with_suffix(".json.tmp")
+    staged.write_text(json.dumps(rows, indent=2, sort_keys=True, ensure_ascii=False) + "\n",
+                      encoding="utf-8")
+    staged.replace(index)
+    n = len(rows)
     print(f"{saved} new image{'' if saved == 1 else 's'} saved, details of {n} "
           f"submission{'' if n == 1 else 's'} in {index}")
 
@@ -328,15 +346,23 @@ def crop_box(width, height):
     return 0, (height - h) // 2, width, h
 
 
-def to_webp(source, target, width, height):
-    """Crop to 2:3 around the centre and scale to 640x960 WebP, with cwebp or ImageMagick."""
+def to_webp(source, target, width, height, jpeg=False):
+    """Crop to 2:3 around the centre and scale to 640x960 WebP, with cwebp or ImageMagick.
+
+    `width` and `height` are the size the Worker stored, which for a JPEG is the size its Exif
+    orientation shows. cwebp ignores the orientation, so a JPEG goes through magick, which turns
+    it upright first.
+    """
     x, y, w, h = crop_box(width, height)
-    if shutil.which("cwebp"):
+    if jpeg and not shutil.which("magick"):
+        raise Failure("a JPEG needs magick (ImageMagick) to turn it by its Exif orientation; "
+                      "install it")
+    if shutil.which("cwebp") and not jpeg:
         cmd = ["cwebp", "-quiet", "-q", "90", "-m", "6", "-metadata", "none",
                "-crop", str(x), str(y), str(w), str(h), "-resize", str(POSTER_W), str(POSTER_H),
                str(source), "-o", str(target)]
     elif shutil.which("magick"):
-        cmd = ["magick", str(source), "-crop", f"{w}x{h}+{x}+{y}", "+repage",
+        cmd = ["magick", str(source), "-auto-orient", "-crop", f"{w}x{h}+{x}+{y}", "+repage",
                "-resize", f"{POSTER_W}x{POSTER_H}!", "-strip", "-quality", "90",
                "-define", "webp:method=6", f"webp:{target}"]
     else:
@@ -376,11 +402,17 @@ def cmd_posters_add(args):
         source = Path(tmp) / f"source.{EXT.get(p['type'], 'bin')}"
         source.write_bytes(image)
         made = Path(tmp) / "poster.webp"
-        to_webp(source, made, p["width"], p["height"])
+        to_webp(source, made, p["width"], p["height"], jpeg=p["type"] == "image/jpeg")
         shutil.copyfile(made, target)
 
-    entry = {"by": p["name"], "work": p.get("title") or " ".join(w.capitalize() for w in slug.split("-")),
-             "license": "CC BY 4.0"}
+    if p.get("title"):
+        work = p["title"]
+    elif args.slug:
+        work = " ".join(w.capitalize() for w in slug.split("-"))
+    else:
+        # The name as sent and the id as it is in the slug, never capitalised
+        work = f"{p['name']} {pid[:6]}"
+    entry = {"by": p["name"], "work": work, "license": "CC BY 4.0"}
     if p.get("link"):
         entry["url"] = p["link"]
     entry["submitted"] = datetime.fromtimestamp(p["at"] / 1000, timezone.utc).strftime("%Y-%m-%d")
@@ -478,8 +510,9 @@ def parser():
     p.set_defaults(func=cmd_posters_list)
     p = ps.add_parser("pull", help="save the images and a JSON of their details",
                       description="Save every submission's image into DIR as <id>.<ext> (ones "
-                                  "already there are skipped) and all their details into "
-                                  "DIR/posters.json. DIR is never inside the repo.")
+                                  "already there are skipped) and merge their details into "
+                                  "DIR/posters.json by id, newest first. DIR is never inside "
+                                  "the repo.")
     p.add_argument("dir", nargs="?",
                    help="where to save (default $XDG_DATA_HOME/anibeam/poster-submissions)")
     p.add_argument("--status", choices=statuses, help="only submissions with this status")

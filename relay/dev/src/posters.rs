@@ -4,7 +4,8 @@
 //! `POST /posters` is public: a `multipart/form-data` body with the image, the credit name,
 //! an optional link, title and note, and two consent fields (`original=yes`,
 //! `license=CC BY 4.0`). Every field is checked here, and the image by its own bytes: its type
-//! from the magic number, its width and height from the PNG, JPEG or WebP header. The image
+//! from the magic number, its width and height from the PNG, JPEG or WebP header (a JPEG's as
+//! its Exif orientation shows it). A body must declare its length. The image
 //! goes to the `POSTERS` R2 bucket under `submissions/<id>.<ext>` and its details to one row in
 //! `PosterObject`, a SQLite-backed Durable Object.
 //!
@@ -128,21 +129,30 @@ pub fn sniff(b: &[u8]) -> Option<Kind> {
     }
 }
 
+/// `n` bytes at `at`, `None` past the end. An offset read from the file never overflows.
+fn bytes_at(b: &[u8], at: usize, n: usize) -> Option<&[u8]> {
+    b.get(at..at.checked_add(n)?)
+}
+
 fn be16(b: &[u8], at: usize) -> Option<u32> {
-    Some(u16::from_be_bytes(b.get(at..at + 2)?.try_into().ok()?) as u32)
+    Some(u16::from_be_bytes(bytes_at(b, at, 2)?.try_into().ok()?) as u32)
 }
 
 fn be32(b: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_be_bytes(b.get(at..at + 4)?.try_into().ok()?))
+    Some(u32::from_be_bytes(bytes_at(b, at, 4)?.try_into().ok()?))
 }
 
 fn le16(b: &[u8], at: usize) -> Option<u32> {
-    Some(u16::from_le_bytes(b.get(at..at + 2)?.try_into().ok()?) as u32)
+    Some(u16::from_le_bytes(bytes_at(b, at, 2)?.try_into().ok()?) as u32)
 }
 
 fn le24(b: &[u8], at: usize) -> Option<u32> {
-    let s = b.get(at..at + 3)?;
+    let s = bytes_at(b, at, 3)?;
     Some(s[0] as u32 | (s[1] as u32) << 8 | (s[2] as u32) << 16)
+}
+
+fn le32(b: &[u8], at: usize) -> Option<u32> {
+    Some(u32::from_le_bytes(bytes_at(b, at, 4)?.try_into().ok()?))
 }
 
 /// PNG: the first chunk is IHDR, width and height big endian.
@@ -153,9 +163,52 @@ fn png_size(b: &[u8]) -> Option<(u32, u32)> {
     Some((be32(b, 16)?, be32(b, 20)?))
 }
 
-/// JPEG: walk the segments to the first start of frame, which holds height then width.
+/// The orientation tag (0x0112) in IFD0 of an APP1 Exif segment's data, `None` when the
+/// segment is not Exif, has no such tag, or is cut short. Either TIFF byte order.
+fn exif_orientation(segment: &[u8]) -> Option<u32> {
+    let tiff = segment.strip_prefix(b"Exif\0\0")?;
+    let little = match tiff.get(0..4)? {
+        b"II*\0" => true,
+        b"MM\0*" => false,
+        _ => return None,
+    };
+    let u16_at = |at: usize| {
+        if little {
+            le16(tiff, at)
+        } else {
+            be16(tiff, at)
+        }
+    };
+    let u32_at = |at: usize| {
+        if little {
+            le32(tiff, at)
+        } else {
+            be32(tiff, at)
+        }
+    };
+    let ifd = usize::try_from(u32_at(4)?).ok()?;
+    let count = u16_at(ifd)? as usize;
+    for i in 0..count {
+        // Each entry: tag, type, count, then the value or its offset, 12 bytes in all
+        let entry = ifd.checked_add(2)?.checked_add(i * 12)?;
+        if u16_at(entry)? != 0x0112 {
+            continue;
+        }
+        // A SHORT, which sits in the first two bytes of the value field
+        if u16_at(entry + 2)? != 3 {
+            return None;
+        }
+        return u16_at(entry + 8);
+    }
+    None
+}
+
+/// JPEG: walk the segments to the first start of frame, which holds height then width, and
+/// read the Exif orientation on the way. Orientations 5 to 8 turn the image a quarter, so the
+/// size shown is the frame's size with width and height swapped, as a browser shows it.
 fn jpeg_size(b: &[u8]) -> Option<(u32, u32)> {
     let mut at = 2;
+    let mut orientation = None;
     loop {
         if *b.get(at)? != 0xFF {
             return None;
@@ -175,12 +228,19 @@ fn jpeg_size(b: &[u8]) -> Option<(u32, u32)> {
             0xC0..=0xCF if !matches!(marker, 0xC4 | 0xC8 | 0xCC) => {
                 let height = be16(b, at + 3)?;
                 let width = be16(b, at + 5)?;
-                return Some((width, height));
+                return Some(match orientation {
+                    Some(5..=8) => (height, width),
+                    _ => (width, height),
+                });
             }
             _ => {
                 let len = be16(b, at)? as usize;
                 if len < 2 {
                     return None;
+                }
+                if marker == 0xE1 && orientation.is_none() {
+                    // The first orientation found counts; a broken segment leaves the frame's size
+                    orientation = b.get(at + 2..at + len).and_then(exif_orientation);
                 }
                 at += len;
             }
@@ -256,8 +316,15 @@ pub struct Details {
     pub note: Option<String>,
 }
 
-/// A text field trimmed, `None` when empty, or `Err` when it is too long or holds control
-/// characters. A note may hold line breaks and tabs.
+/// Every line break as `\n`. A form post sends each textarea line break as `\r\n`, while the
+/// browser's `maxlength` counts it as one character.
+fn plain_breaks(value: &str) -> String {
+    value.replace("\r\n", "\n").replace('\r', "\n")
+}
+
+/// A text field with its line breaks made plain and trimmed, `None` when empty, or `Err` when
+/// it is over `max` characters or holds control characters. A note may hold line breaks and
+/// tabs.
 fn field(
     value: Option<String>,
     max: usize,
@@ -266,11 +333,12 @@ fn field(
     let Some(value) = value else {
         return Ok(None);
     };
+    let value = plain_breaks(&value);
     let value = value.trim();
     if value.is_empty() {
         return Ok(None);
     }
-    let allowed = |c: char| !c.is_control() || (lines && matches!(c, '\n' | '\r' | '\t'));
+    let allowed = |c: char| !c.is_control() || (lines && matches!(c, '\n' | '\t'));
     if value.chars().count() > max || !value.chars().all(allowed) {
         return Err(());
     }
@@ -477,7 +545,12 @@ async fn submit(req: &mut Request, env: &Env, origin: Option<&str>) -> Result<Re
         .ok()
         .flatten()
         .and_then(|len| len.parse::<usize>().ok());
-    if declared.is_some_and(|len| len > MAX_BODY) {
+    // A body without a length (chunked) would be read whole before any limit applies. A
+    // browser always sends the length of a form.
+    let Some(declared) = declared else {
+        return error(411, "length");
+    };
+    if declared > MAX_BODY {
         return error(413, "size");
     }
     let Ok(form) = req.form_data().await else {
@@ -1100,6 +1173,140 @@ mod tests {
         assert!(check("note", "line one\r\nline two\tend").is_ok());
         assert_eq!(check("note", &"n".repeat(501)), Err("note"));
         assert_eq!(check("note", "bell\u{7}"), Err("note"));
+    }
+
+    #[test]
+    fn a_line_break_counts_once_whatever_the_form_sent() {
+        let note = |v: &str| {
+            check_details(form(&with(&[("name", "Alex"), ("note", v)])))
+                .map(|d| d.note.unwrap_or_default())
+        };
+        // 485 letters and 10 breaks: 495 in the browser, 505 as the form sends them
+        let lines = format!("{}\r\n", "n".repeat(48)).repeat(10) + &"n".repeat(5);
+        let typed = lines.replace("\r\n", "\n");
+        assert_eq!(lines.chars().count(), 505);
+        assert_eq!(typed.chars().count(), 495);
+        assert_eq!(note(&lines), Ok(typed.clone()));
+        // Stored with plain breaks, a lone CR too
+        assert_eq!(
+            note("one\r\ntwo\rthree\nfour"),
+            Ok("one\ntwo\nthree\nfour".into())
+        );
+        // 500 after the breaks are made plain is the limit
+        let at_limit = format!("{}\r\n", "n".repeat(48)).repeat(10) + &"n".repeat(10);
+        assert_eq!(at_limit.replace("\r\n", "\n").chars().count(), 500);
+        assert!(note(&at_limit).is_ok());
+        assert_eq!(note(&(at_limit + "n")), Err("note"));
+        // A name still holds no break, however it is sent
+        let name = |v: &str| check_details(form(&with(&[("name", v)]))).unwrap_err();
+        assert_eq!(name("Alex\r\nExample"), "name");
+        assert_eq!(name("Alex\rExample"), "name");
+    }
+
+    /// A JPEG whose APP1 Exif segment holds `tiff`, then a baseline frame of `w` by `h`.
+    fn jpeg_exif(w: u32, h: u32, tiff: &[u8]) -> Vec<u8> {
+        let mut b = vec![0xFF, 0xD8, 0xFF, 0xE1];
+        b.extend(((2 + 6 + tiff.len()) as u16).to_be_bytes());
+        b.extend(b"Exif\0\0");
+        b.extend(tiff);
+        b.extend(&jpeg(w, h, 0xC0)[2..]);
+        b
+    }
+
+    /// A TIFF header and IFD0 with one other tag, then the orientation tag.
+    fn tiff(little: bool, orientation: u16) -> Vec<u8> {
+        let u16b = |v: u16| {
+            if little {
+                v.to_le_bytes()
+            } else {
+                v.to_be_bytes()
+            }
+        };
+        let u32b = |v: u32| {
+            if little {
+                v.to_le_bytes()
+            } else {
+                v.to_be_bytes()
+            }
+        };
+        let mut t = if little {
+            b"II*\0".to_vec()
+        } else {
+            b"MM\0*".to_vec()
+        };
+        t.extend(u32b(8));
+        t.extend(u16b(2));
+        // ImageWidth, LONG, 1, 1500: not the orientation
+        t.extend(u16b(0x0100));
+        t.extend(u16b(4));
+        t.extend(u32b(1));
+        t.extend(u32b(1500));
+        // Orientation, SHORT, 1
+        t.extend(u16b(0x0112));
+        t.extend(u16b(3));
+        t.extend(u32b(1));
+        t.extend(u16b(orientation));
+        t.extend([0, 0]);
+        t.extend(u32b(0));
+        t
+    }
+
+    #[test]
+    fn a_jpeg_turned_by_exif_has_its_shown_size() {
+        for little in [true, false] {
+            // Stored landscape, shown portrait
+            for o in [5, 6, 7, 8] {
+                let b = jpeg_exif(1500, 1000, &tiff(little, o));
+                assert_eq!(
+                    dimensions(Kind::Jpeg, &b),
+                    Some((1000, 1500)),
+                    "{o} {little}"
+                );
+            }
+            for o in [1, 2, 3, 4, 9] {
+                let b = jpeg_exif(1000, 1500, &tiff(little, o));
+                assert_eq!(
+                    dimensions(Kind::Jpeg, &b),
+                    Some((1000, 1500)),
+                    "{o} {little}"
+                );
+            }
+        }
+        let turned = jpeg_exif(1500, 1000, &tiff(false, 6));
+        assert_eq!(check_image(&turned), Ok((Kind::Jpeg, 1000, 1500)));
+        // A portrait frame turned a quarter is landscape and refused
+        let sideways = jpeg_exif(1000, 1500, &tiff(true, 8));
+        assert_eq!(check_image(&sideways), Err("dimensions"));
+    }
+
+    #[test]
+    fn a_broken_exif_leaves_the_frame_size() {
+        let full = tiff(true, 6);
+        // Cut inside the IFD, and inside the header
+        for cut in [full.len() - 8, 12, 9, 3, 0] {
+            let b = jpeg_exif(1500, 1000, &full[..cut]);
+            assert_eq!(dimensions(Kind::Jpeg, &b), Some((1500, 1000)), "{cut}");
+        }
+        // An IFD offset far past the end, entries counted past the end with no orientation
+        // among them, a wrong type, no TIFF header
+        let mut far = full.clone();
+        far[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
+        let mut many = full.clone();
+        many[8..10].copy_from_slice(&u16::MAX.to_le_bytes());
+        many[22..24].copy_from_slice(&0x0101u16.to_le_bytes());
+        let mut long = full.clone();
+        long[24..26].copy_from_slice(&4u16.to_le_bytes());
+        let mut not_tiff = full.clone();
+        not_tiff[0..4].copy_from_slice(b"XX*\0");
+        for b in [far, many, long, not_tiff] {
+            let b = jpeg_exif(1500, 1000, &b);
+            assert_eq!(dimensions(Kind::Jpeg, &b), Some((1500, 1000)));
+        }
+        // An APP1 that is not Exif, such as XMP
+        let mut xmp = vec![0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x0A];
+        xmp.extend(b"http:/\0\0");
+        xmp.extend(&jpeg(1500, 1000, 0xC0)[2..]);
+        assert_eq!(dimensions(Kind::Jpeg, &xmp), Some((1500, 1000)));
     }
 
     #[test]

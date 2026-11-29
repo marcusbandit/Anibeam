@@ -125,9 +125,12 @@ start, as long as only one submission matches.
 
 ### posters pull
 
-Saves each submission's image as `<id>.<ext>` (ones already there are skipped) and every
-submission's details into `posters.json`, in `${XDG_DATA_HOME:-~/.local/share}/anibeam/poster-submissions/`
-or the folder given. Look at them there before deciding.
+Saves each submission's image as `<id>.<ext>` (ones already there are skipped) and merges the
+details into `posters.json`, in `${XDG_DATA_HOME:-~/.local/share}/anibeam/poster-submissions/`
+or the folder given. The file holds every submission any pull has saved, one entry per id,
+newest first: a pull adds the new ones and updates the ones it read again, so `--status kept`
+leaves the rest as the last pull saw them, and a submission deleted on the Worker stays. Look at
+them there before deciding.
 
     $ dev-endpoint posters pull
     2 new images saved, details of 2 submissions in ~/.local/share/anibeam/poster-submissions/posters.json
@@ -141,7 +144,8 @@ submissions while 500 wait as `new`.
 ### posters add
 
 Puts a submission on the site: downloads it, crops it to 2:3 around the centre, saves it as a
-640x960 WebP at `site/img/posters/<slug>.webp` (with `cwebp`, else `magick`), adds its credit to
+640x960 WebP at `site/img/posters/<slug>.webp` (with `cwebp`, else `magick`; a JPEG always goes
+through `magick -auto-orient`, so it comes out the way its Exif orientation shows it), adds its credit to
 the end of `site/img/posters/credits.json` under `artists`, then marks it kept. The slug is the
 show title in kebab case, else the credit name and the first 6 characters of the id; `--slug`
 picks another. It never overwrites a poster or a credit, and refuses a rejected submission. The

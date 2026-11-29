@@ -11,7 +11,7 @@ never needs it.
 | `POST /usage` `{"send_id", "usage"}` | anyone | `201` stored, `200` that send id is already stored, `400` not a usage log, `413` over 256 KiB, `429` over 5 a minute per address |
 | `GET /usage` `?since=<unix ms>&after=<id>` | owner | `200 {"sends": [{"id", "at", "send_id", "usage"}], "next"}`, oldest first, 100 a page |
 | `DELETE /usage?before=<unix ms>` | owner | `200 {"deleted": n}`, `400` without `before` |
-| `POST /posters` multipart form | anyone | `201 {"id"}` stored, `400 {"error": code}`, `403 {"error": "origin"}`, `413 {"error": "size"}`, `429 {"error": "rate"}`, `503 {"error": "unavailable"}` no bucket or `{"error": "full"}` |
+| `POST /posters` multipart form | anyone | `201 {"id"}` stored, `400 {"error": code}`, `403 {"error": "origin"}`, `411 {"error": "length"}` no `Content-Length`, `413 {"error": "size"}`, `429 {"error": "rate"}`, `503 {"error": "unavailable"}` no bucket or `{"error": "full"}` |
 | `OPTIONS /posters` | anyone | `204` preflight for an allowed origin, `403` for any other |
 | `GET /posters` `?status=new\|kept\|rejected&after=<n>` | owner | `200 {"posters": [{"id", "at", "name", "link", "title", "note", "type", "width", "height", "bytes", "status"}], "next"}`, newest first, 50 a page |
 | `GET /posters/<id>` | owner | `200` one poster's details, `404` |
@@ -40,14 +40,16 @@ so nobody needs GitHub to offer one. The form posts `multipart/form-data`:
 
 | Field | Rule | Error code |
 |---|---|---|
-| `image` | a file, WebP, PNG or JPEG by its magic bytes (the declared type is ignored), at most 8 MiB, portrait, at least 640x960, within 3% of 2:3, read from the file's header | `image`, `type`, `size` (413), `dimensions` |
+| `image` | a file, WebP, PNG or JPEG by its magic bytes (the declared type is ignored), at most 8 MiB, portrait, at least 640x960, within 3% of 2:3, read from the file's header (a JPEG's turned by its Exif orientation, as a browser shows it) | `image`, `type`, `size` (413), `dimensions` |
 | `name` | 1 to 80 characters, no control characters | `name` |
 | `link` | optional, `https://` to a host, at most 300 characters | `link` |
 | `title` | optional, at most 80 characters | `title` |
-| `note` | optional, at most 500 characters, line breaks allowed | `note` |
+| `note` | optional, at most 500 characters, line breaks allowed and counted once (a form's `\r\n` is stored as `\n`) | `note` |
 | `original`, `license` | exactly `yes` and `CC BY 4.0` | `consent` |
 
-A body that is not a form is `400 {"error": "form"}`. Fields arrive trimmed and
+A body that is not a form is `400 {"error": "form"}`, and one with no
+`Content-Length` (sent chunked) is `411` before it is read; a browser always
+sends the length of a form. Fields arrive trimmed and
 empty optional ones are stored as null. The answer carries
 `Access-Control-Allow-Origin` only for an origin in `ALLOWED_ORIGINS` in
 `src/posters.rs` (today just `https://anibeam.app`), with no credentials. A post
@@ -97,11 +99,12 @@ Every command, and how to add an endpoint, is in
 
 `cargo test` runs the unit tests on the host: the send check, the token check,
 the public routes, the query numbers, and for posters every field check, the
-PNG, JPEG and WebP header parsers, the shape rule, the origin rule, the owner
+PNG, JPEG and WebP header parsers, the Exif orientation, the shape rule, the origin rule, the owner
 paths and the ten minute window. `smoke.sh` starts `wrangler dev` in local mode
 (R2 and the Durable Objects are wrangler's local stand-ins) with a token made
 for the run and drives it: the send rules, the token gate, 404s, `since`,
-`DELETE`, the limit, every poster refusal, both poster limits, the owner's
+`DELETE`, the limit, every poster refusal (the 411 for a chunked body among
+them), a CRLF note and an Exif-turned JPEG, both poster limits, the owner's
 poster routes, and then `scripts/dev-endpoint` itself (usage list, pull,
 summary, prune; posters list, pull, keep, reject, delete, and `add` into a copy
 of the site's credits through `ANIBEAM_SITE_DIR`). Nothing leaves the machine

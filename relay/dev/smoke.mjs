@@ -10,7 +10,8 @@
 // exactly one send behind (calls.Scan 4) for smoke.sh's script checks.
 //
 // Then poster submissions: the CORS preflight and origin rule, every field and
-// image check, the type taken from the bytes, the 413 over 8 MiB, both limits
+// image check, the type taken from the bytes, the 411 for a body with no length,
+// the 413 over 8 MiB, a note sent with CRLF breaks, a JPEG turned by Exif, both limits
 // (attempts a minute, stored per ten minutes), and the owner's list, read,
 // image, status and delete. Each check posts from its own documentation
 // address, so the per-address limits never mix. It leaves three submissions
@@ -156,6 +157,23 @@ function jpeg(w, h) {
   return b;
 }
 
+// The same JPEG header with an APP1 Exif segment first: big endian TIFF, IFD0 holding only
+// the orientation tag.
+function jpegTurned(w, h, orientation) {
+  const tiff = Buffer.alloc(26);
+  tiff.write("MM\0*", 0, "latin1");
+  tiff.writeUInt32BE(8, 4);
+  tiff.writeUInt16BE(1, 8);
+  tiff.writeUInt16BE(0x0112, 10);
+  tiff.writeUInt16BE(3, 12);
+  tiff.writeUInt32BE(1, 14);
+  tiff.writeUInt16BE(orientation, 18);
+  const app1 = Buffer.concat([Buffer.from([0xff, 0xe1, 0, 0]), Buffer.from("Exif\0\0", "latin1"), tiff]);
+  app1.writeUInt16BE(app1.length - 2, 2);
+  const frame = jpeg(w, h);
+  return Buffer.concat([frame.subarray(0, 2), app1, frame.subarray(2)]);
+}
+
 const good = { name: "Alex Example", original: "yes", license: "CC BY 4.0" };
 
 function poster(image, fields = good, { type = "image/png", file = "poster.png" } = {}) {
@@ -225,6 +243,18 @@ for (const [what, body, status, code] of refusals) {
 {
   const r = await submit(freshIp(), JSON.stringify(good), { headers: { "content-type": "application/json" } });
   check(r.status === 400 && r.json?.error === "form", `a body that is not a form is 400 form (${r.status})`);
+}
+{
+  // A streamed body goes chunked, with no Content-Length
+  const form = new Response(poster(png(640, 960)));
+  const res = await fetch(`${base}/posters`, {
+    method: "POST",
+    headers: { origin: SITE, "cf-connecting-ip": freshIp(), "content-type": form.headers.get("content-type") },
+    body: form.body,
+    duplex: "half",
+  });
+  const json = await res.json().catch(() => null);
+  check(res.status === 411 && json?.error === "length" && res.headers.get("access-control-allow-origin") === SITE, `a body with no length is 411 length (${res.status} ${json?.error})`);
 }
 
 // Attempts: five a minute per address, counted whatever the body
@@ -300,6 +330,23 @@ if (gone) {
   check((await call("GET", `/posters/${gone.id}`, { auth: token })).status === 404, "its details are gone");
   check((await call("GET", `/posters/${gone.id}/image`, { auth: token })).status === 404, "and its image");
   check((await call("DELETE", `/posters/${gone.id}`, { auth: token })).status === 404, "a second DELETE is 404");
+}
+
+// A note typed with line breaks, as a browser sends it (CRLF), and a JPEG stored landscape
+// that its Exif orientation turns portrait. Removed again, so smoke.sh sees the three above.
+{
+  const typed = `${"n".repeat(48)}\n`.repeat(10) + "n".repeat(5);
+  const sentNote = typed.replaceAll("\n", "\r\n");
+  const r = await submit("203.0.113.9", poster(jpegTurned(1500, 1000, 6), { ...good, name: "Kai Lines", note: sentNote }, { type: "image/jpeg", file: "turned.jpg" }));
+  check(r.status === 201, `a 495 character note sent with CRLF breaks is stored (${r.status} ${r.json?.error ?? ""})`);
+  if (r.status === 201) {
+    const got = await call("GET", `/posters/${r.json.id}`, { auth: token });
+    check(got.json?.note === typed, "with plain line breaks");
+    check(got.json?.width === 1000 && got.json?.height === 1500, `a JPEG turned by Exif is stored at its shown size (${got.json?.width}x${got.json?.height})`);
+    check((await call("DELETE", `/posters/${r.json.id}`, { auth: token })).status === 200, "and removed again");
+  }
+  const sideways = await submit("203.0.113.10", poster(jpegTurned(1000, 1500, 8), good, { type: "image/jpeg", file: "sideways.jpg" }));
+  check(sideways.status === 400 && sideways.json?.error === "dimensions", `a portrait frame its Exif turns landscape is refused (${sideways.status} ${sideways.json?.error})`);
 }
 
 if (failures) {

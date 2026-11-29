@@ -97,6 +97,16 @@ check "posters keep takes the start of an id ($kept)" '[[ "$kept" == "$jo is now
 rejected="$("$script" posters reject "$rin")"
 check "posters reject marks one ($rejected)" '[[ "$rejected" == *"is now rejected" ]]'
 check "list --status kept shows the two kept" '[[ "$("$script" posters list --status kept | wc -l)" == 2 ]]'
+"$script" posters pull --status kept >/dev/null
+check "pull --status merges into posters.json by id, newest first" 'python3 - "$pdir/posters.json" "$jo" "$rin" <<"PY"
+import json, sys
+d = json.load(open(sys.argv[1]))
+by = {r["id"]: r for r in d}
+assert len(d) == 3 and len(by) == 3, len(d)
+assert by[sys.argv[2]]["status"] == "kept", by[sys.argv[2]]
+assert by[sys.argv[3]]["status"] == "new", "a status not pulled stays as the last pull saw it"
+assert all(d[i - 1]["at"] >= d[i]["at"] for i in range(1, len(d)))
+PY'
 check "a short or unknown id is a clear refusal" '! "$script" posters keep ab 2>&1 | grep -q Traceback && ! "$script" posters keep ffffffff 2>/dev/null'
 check "posters add refuses a rejected one" '! "$script" posters add "$rin" 2>/dev/null'
 deleted="$("$script" posters delete "$rin")"
