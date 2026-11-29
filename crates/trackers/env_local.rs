@@ -1,6 +1,6 @@
 // The bundled credentials' reader, shared by the build scripts of the crates that compile
-// one in: this crate's (the tracker apps) and the playback's (Discord). Each `include!`s it, so
-// `.env.local` is read one way. It is not a module of the crate; only build scripts use it.
+// one in: this crate's (the tracker apps), the playback's (Discord) and the net's (fanart.tv).
+// Each `include!`s it, so `.env.local` is read one way. It is not a module of the crate; only build scripts use it.
 
 use std::path::Path;
 
@@ -12,8 +12,8 @@ fn bundle(names: &[&str]) {
     let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.env.local");
     // Watched only when it exists: Cargo reads a missing file as changed, which would rerun
     // this script and rebuild the crate on every build of a clone without one. The cost is
-    // that a newly created .env.local goes unnoticed until both scripts that read it are
-    // touched: `touch crates/trackers/build.rs crates/playback/build.rs`.
+    // that a newly created .env.local goes unnoticed until the scripts that read it are
+    // touched: `touch crates/trackers/build.rs crates/playback/build.rs crates/net/build.rs`.
     if file.exists() {
         println!("cargo:rerun-if-changed={}", file.display());
     }

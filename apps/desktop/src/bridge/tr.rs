@@ -38,9 +38,19 @@ pub mod qobject {
         /// Speak the language with this code (`da`, `pt-BR`); an unknown code is ignored.
         #[qinvokable]
         fn set_language(self: Pin<&mut Tr>, code: &QString);
-        /// Every language, `{ code, name }` with the name in the language itself.
+        /// Every language, `{ code, name }` with the name in the language itself: the ones
+        /// the app ships, then the ones a translation folder adds (#1583).
         #[qinvokable]
         fn languages(self: &Tr) -> QJsonArray;
+        /// Every language folder the person added to their translation folder (#1590):
+        /// `{ code, name, shipped, done, total, changes, mistakes, folder }`. A shipped
+        /// language's folder counts the words it changes; a new one, how many of the English
+        /// messages it translates.
+        #[qinvokable]
+        fn plugins(self: &Tr) -> QJsonArray;
+        /// The person's translation folder, where a language is added.
+        #[qinvokable]
+        fn languages_folder(self: &Tr) -> QString;
         /// The language the system asks for, as a code: Danish for `da_DK`, English for
         /// one the app does not speak.
         #[qinvokable]
@@ -149,7 +159,7 @@ impl qobject::Tr {
 
     pub fn languages(&self) -> QJsonArray {
         let mut out = QJsonArray::default();
-        for lang in Lang::ALL {
+        for lang in i18n::languages() {
             let mut entry = QJsonObject::default();
             entry.insert(
                 &QString::from("code"),
@@ -164,9 +174,49 @@ impl qobject::Tr {
         out
     }
 
+    pub fn plugins(&self) -> QJsonArray {
+        let dir = user_dir();
+        // The shipped English, never what an `en/` folder adds, and parsed once
+        let english = i18n::shipped_english_ids();
+        let mut out = QJsonArray::default();
+        for code in i18n::language_folders(&dir) {
+            let folder = dir.join(&code);
+            let (ids, mistakes) = i18n::folder_ids(&folder);
+            let lang = Lang::from_code(&code);
+            let shipped = lang.is_some_and(Lang::is_builtin);
+            let name = lang.map_or(code.clone(), |l| l.native_name().to_string());
+            // Only IDs the app has count, so a typo or a stale ID changes nothing
+            let done = ids.intersection(english).count();
+            let mut entry = QJsonObject::default();
+            let mut put = |key: &str, value: QJsonValue| entry.insert(&QString::from(key), &value);
+            put("code", QJsonValue::from(&QString::from(&code)));
+            put("name", QJsonValue::from(&QString::from(&name)));
+            put("shipped", QJsonValue::from(shipped));
+            put("done", QJsonValue::from(done as f64));
+            put("total", QJsonValue::from(english.len() as f64));
+            put("changes", QJsonValue::from(done as f64));
+            put("mistakes", QJsonValue::from(mistakes as f64));
+            put(
+                "folder",
+                QJsonValue::from(&QString::from(&*folder.to_string_lossy())),
+            );
+            out.append(&QJsonValue::from(&entry));
+        }
+        out
+    }
+
+    pub fn languages_folder(&self) -> QString {
+        QString::from(&*user_dir().to_string_lossy())
+    }
+
     pub fn system_code(&self) -> QString {
         QString::from(system_lang().code())
     }
+}
+
+/// The person's translation folder, under this run's config folder.
+fn user_dir() -> std::path::PathBuf {
+    crate::i18n_watch::user_dir(&crate::runtime::paths().config_dir())
 }
 
 /// A JS number stays a number, so it can pick a plural; anything else is its text.

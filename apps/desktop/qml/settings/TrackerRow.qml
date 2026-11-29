@@ -69,7 +69,7 @@ Item {
             Image {
                 visible: root.tracker === "Anilist"
                 anchors.centerIn: parent
-                source: "qrc:/qt/qml/com/marcusrosado/Anibeam/assets/icons/anilist-brand.svg"
+                source: Qt.resolvedUrl("../../assets/icons/anilist-brand.svg")
                 width: theme.space(7)
                 height: theme.space(7)
                 sourceSize: Qt.size(64, 64)

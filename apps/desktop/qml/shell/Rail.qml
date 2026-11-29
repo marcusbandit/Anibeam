@@ -1,6 +1,6 @@
-// The sidebar (#1012): one flat column a step up from the ground, holding four places and two
+// The sidebar (#1012): one flat column a step up from the ground, holding four places and three
 // round buttons, glyphs only, each named by its tip. The brand at the top, then Home, Library,
-// Airing and Downloads as square tiles, and at the foot Join room and Settings. The column is
+// Airing and Downloads as square tiles, and at the foot Join room, Support and Settings. The column is
 // one tile wide plus the same gap on each side as between the tiles, so a lit tile sits with
 // an even margin all round. The pages that used to have glyphs of their own live inside a
 // place: the feed opens from Home's week, and Watching, Stats and Show info are tabs of
@@ -26,6 +26,9 @@ Item {
     property bool inRoom: false
     property bool roomOpen: false
     signal roomClicked()
+    // The Support menu is up: the heart stays lit as if hovered
+    property bool supportOpen: false
+    signal supportClicked(var anchor)
 
     // `key` names the --drive target (rail-<key>) and the page it opens, `msg` the words
     readonly property var places: [
@@ -48,10 +51,10 @@ Item {
     readonly property real roundSize: itemWidth
     // A short window shrinks the place tiles before they run under the round buttons at the
     // foot; a tall one leaves them square. Upper: the brand, a gap and four tiles, a gap between
-    // each; lower: two round buttons over the bottom gap.
+    // each; lower: three round buttons over the bottom gap.
     readonly property real tileSize: {
         var brand = itemWidth - theme.space(2)
-        var free = height - (pad + theme.space(1)) - brand - pad * 6 - pad - (roundSize * 2 + pad * 2)
+        var free = height - (pad + theme.space(1)) - brand - pad * 6 - pad - (roundSize * 3 + pad * 3)
         return Math.max(theme.space(8), Math.min(itemWidth, Math.floor(free / 4)))
     }
 
@@ -68,7 +71,7 @@ Item {
         Image {
             x: (root.itemWidth - width) / 2
             width: root.itemWidth - theme.space(2); height: width
-            source: "qrc:/qt/qml/com/marcusrosado/Anibeam/assets/" + (Theme.appIcon === "dark" ? "icon-dark.png" : Shell.defaultIcon)
+            source: Qt.resolvedUrl("../../assets/" + (Theme.appIcon === "dark" ? "icon-dark.png" : Shell.defaultIcon))
             sourceSize: Qt.size(96, 96)
             // Decoded off the Qt thread, not inside the frame's first build
             asynchronous: true
@@ -132,7 +135,7 @@ Item {
         }
     }
 
-    // The foot: Join room and Settings, round and named by their tips
+    // The foot: Join room, Support and Settings, round and named by their tips
     Column {
         id: lower
         x: root.pad
@@ -166,6 +169,38 @@ Item {
             }
             MouseArea { id: rm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.roomClicked() }
             Tooltip { text: root.inRoom ? words.t("rail-room-in") : words.t("rail-room") }
+        }
+
+        // Support Anibeam (#1028): opens a popover menu with GitHub Sponsors and Ko-fi
+        Rectangle {
+            id: supportEntry
+            objectName: "rail-support"
+            Accessible.role: Accessible.Button
+            Accessible.name: words.t("rail-support")
+            Accessible.onPressAction: root.supportClicked(supportEntry)
+            x: (root.itemWidth - width) / 2
+            width: root.roundSize; height: width
+            radius: width / 2
+            // The one warm thing on the rail: a rose heart, filled on a rose wash while hovered or open
+            readonly property color love: "#E0707F"
+            readonly property bool lit: supm.containsMouse || root.supportOpen
+            color: lit ? Qt.rgba(love.r, love.g, love.b, 0.12) : "transparent"
+            border.color: supportEntry.activeFocus ? theme.focusRing : "transparent"
+            border.width: 1
+            scale: theme.reducedMotion ? 1 : (supm.pressed ? 0.95 : 1)
+            activeFocusOnTab: true
+            Keys.onReturnPressed: root.supportClicked(supportEntry)
+            Keys.onSpacePressed: root.supportClicked(supportEntry)
+            Icon {
+                anchors.centerIn: parent
+                glyph: supportEntry.lit ? "heart-filled" : "heart"
+                size: theme.space(5)
+                color: supportEntry.love
+                scale: theme.reducedMotion || !supportEntry.lit ? 1 : 1.1
+                Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutBack } }
+            }
+            MouseArea { id: supm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.supportClicked(supportEntry) }
+            Tooltip { text: words.t("rail-support") }
         }
 
         Rectangle {

@@ -25,6 +25,7 @@ _anibeam-cli() {
         'import:read an anibeam-export document into this library'
         'export:write this library out as an anibeam-export document'
         'usage:the usage log kept on this machine'
+        'i18n:translations on disk'
         'help:print help'
       )
       _describe command cmds
@@ -47,6 +48,8 @@ _anibeam-cli() {
           _arguments '--private[also carry the private data]' '--wait[print the events on the way]' '1:file:_files' ;;
         usage)
           _anibeam-cli_usage ;;
+        i18n)
+          _anibeam-cli_i18n ;;
       esac
       ;;
   esac
@@ -70,6 +73,32 @@ _anibeam-cli_usage() {
       case $line[1] in
         export) _arguments '1:file:_files' ;;
         send) _arguments '--yes[the owner read the log and agreed to send it]' ;;
+      esac
+      ;;
+  esac
+}
+
+_anibeam-cli_i18n() {
+  local curcontext=$curcontext state line
+  local -a codes
+  codes=(${(f)"$(anibeam-cli i18n list 2>/dev/null | cut -f1)"})
+  (( $#codes )) || codes=(en da de es fr pt-BR it nl pl ru ja ko zh-CN)
+  _arguments -C '1:i18n command:->command' '*::arg:->args'
+  case $state in
+    command)
+      local -a cmds
+      cmds=(
+        'dir:print the folder translations are read from'
+        'list:every language, shipped and from disk'
+        'new:start a translation from the English files'
+        'check:what a language lacks next to English'
+      )
+      _describe 'i18n command' cmds
+      ;;
+    args)
+      case $line[1] in
+        new) _arguments '--name[the language'"'"'s name in itself]:name:' '1:language code:' ;;
+        check) _arguments '1:language code:($codes)' ;;
       esac
       ;;
   esac

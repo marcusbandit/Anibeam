@@ -2637,6 +2637,7 @@ settings-section-appearance = Wygląd
 settings-section-playback = Odtwarzanie
 settings-section-keys = Klawiatura
 settings-section-downloads = Pobieranie
+settings-section-plugins = Wtyczki
 settings-section-about = Informacje
 settings-section-developer = Deweloper
 settings-results =
@@ -3046,6 +3047,29 @@ settings-about-ratings = Oceny
 settings-about-ratings-helper = Information courtesy of IMDb (https://www.imdb.com). Used with permission.
 settings-about-series = Seriale i odcinki
 settings-about-series-helper = AniList i TVmaze. Szczegóły odcinków i grafiki z ani.zip na podstawie danych z AniDB i TheTVDB. Czasy pomijania z AniSkip.
+settings-about-logos-credit = Przezroczyste logo dzięki uprzejmości fanart.tv
+
+## SettingsPluginsTab
+
+settings-plugins-title = Wtyczki
+settings-plugins-empty = Brak zainstalowanych wtyczek
+settings-plugins-languages = Języki
+settings-plugins-language-progress = Przetłumaczono { $done } z { $total }
+settings-plugins-language-changes =
+    { $count ->
+        [one] 1 zmienione słowo
+        [few] { $count } zmienione słowa
+        [many] { $count } zmienionych słów
+       *[other] { $count } zmienionego słowa
+    }
+settings-plugins-language-problems =
+    { $count ->
+        [one] 1 błąd w plikach
+        [few] { $count } błędy w plikach
+        [many] { $count } błędów w plikach
+       *[other] { $count } błędu w plikach
+    }
+settings-plugins-open-folder = Otwórz folder języków
 
 ## SettingsPlaybackTab
 
@@ -3364,6 +3388,10 @@ settings-appearance-logo-language = Język logo
 settings-appearance-logo-language-titles = Jak tytuły
 settings-appearance-logo-language-english = Angielski
 settings-appearance-logo-language-japanese = Japoński
+settings-appearance-fanart-key = Klucz fanart.tv
+settings-appearance-fanart-key-placeholder = Klucz osobisty
+settings-appearance-fanart-key-saved = Klucz zapisany
+settings-appearance-fanart-key-removed = Klucz usunięty
 settings-appearance-title-language-english = Angielski
 # $language is the system's language in its own name ("Dansk")
 settings-appearance-language-system = Jak w systemie ({ $language })

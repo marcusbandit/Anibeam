@@ -1827,6 +1827,7 @@ settings-section-appearance = 外观
 settings-section-playback = 播放
 settings-section-keys = 键盘
 settings-section-downloads = 下载
+settings-section-plugins = 插件
 settings-section-about = 关于
 settings-section-developer = 开发者
 settings-results = { $count } 项设置匹配
@@ -2216,6 +2217,23 @@ settings-about-ratings = 评分
 settings-about-ratings-helper = Information courtesy of IMDb (https://www.imdb.com). Used with permission.
 settings-about-series = 番剧和剧集
 settings-about-series-helper = AniList 和 TVmaze。剧集详情和图片来自 ani.zip，数据源自 AniDB 和 TheTVDB。跳过时间来自 AniSkip。
+settings-about-logos-credit = 透明 Logo 由 fanart.tv 提供
+
+## SettingsPluginsTab
+
+settings-plugins-title = 插件
+settings-plugins-empty = 未安装插件
+settings-plugins-languages = 语言
+settings-plugins-language-progress = { $total } 项中已翻译 { $done } 项
+settings-plugins-language-changes =
+    { $count ->
+       *[other] 已修改 { $count } 个词语
+    }
+settings-plugins-language-problems =
+    { $count ->
+       *[other] 文件中有 { $count } 处错误
+    }
+settings-plugins-open-folder = 打开语言文件夹
 
 ## SettingsPlaybackTab
 
@@ -2440,6 +2458,10 @@ settings-appearance-logo-language = Logo 语言
 settings-appearance-logo-language-titles = 跟随标题
 settings-appearance-logo-language-english = 英语
 settings-appearance-logo-language-japanese = 日语
+settings-appearance-fanart-key = fanart.tv 密钥
+settings-appearance-fanart-key-placeholder = 个人密钥
+settings-appearance-fanart-key-saved = 密钥已保存
+settings-appearance-fanart-key-removed = 密钥已移除
 settings-appearance-title-language-english = 英语
 settings-appearance-language-system = 跟随系统（{ $language }）
 settings-appearance-text-smaller = 较小

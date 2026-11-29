@@ -2589,6 +2589,7 @@ settings-section-appearance = Оформление
 settings-section-playback = Воспроизведение
 settings-section-keys = Клавиатура
 settings-section-downloads = Загрузки
+settings-section-plugins = Плагины
 settings-section-about = О программе
 settings-section-developer = Разработчику
 settings-results =
@@ -2998,6 +2999,29 @@ settings-about-ratings = Рейтинги
 settings-about-ratings-helper = Данные предоставлены IMDb (https://www.imdb.com) с разрешения.
 settings-about-series = Сериалы и серии
 settings-about-series-helper = AniList и TVmaze. Сведения о сериях и изображения от ani.zip на основе данных AniDB и TheTVDB. Время пропуска от AniSkip.
+settings-about-logos-credit = Прозрачные логотипы предоставлены fanart.tv
+
+## SettingsPluginsTab
+
+settings-plugins-title = Плагины
+settings-plugins-empty = Нет установленных плагинов
+settings-plugins-languages = Языки
+settings-plugins-language-progress = Переведено { $done } из { $total }
+settings-plugins-language-changes =
+    { $count ->
+        [one] { $count } слово изменено
+        [few] { $count } слова изменены
+        [many] { $count } слов изменено
+       *[other] { $count } слова изменено
+    }
+settings-plugins-language-problems =
+    { $count ->
+        [one] { $count } ошибка в файлах
+        [few] { $count } ошибки в файлах
+        [many] { $count } ошибок в файлах
+       *[other] { $count } ошибки в файлах
+    }
+settings-plugins-open-folder = Открыть папку с языками
 
 ## SettingsPlaybackTab
 
@@ -3312,6 +3336,10 @@ settings-appearance-logo-language = Язык логотипов
 settings-appearance-logo-language-titles = Как у названий
 settings-appearance-logo-language-english = Английский
 settings-appearance-logo-language-japanese = Японский
+settings-appearance-fanart-key = Ключ fanart.tv
+settings-appearance-fanart-key-placeholder = Личный ключ
+settings-appearance-fanart-key-saved = Ключ сохранён
+settings-appearance-fanart-key-removed = Ключ удалён
 settings-appearance-title-language-english = Английский
 # $language is the system's language in its own name ("Dansk")
 settings-appearance-language-system = Как в системе ({ $language })

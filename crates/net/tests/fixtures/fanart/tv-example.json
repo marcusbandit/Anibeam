@@ -1,0 +1,23 @@
+{
+  "name": "The Lighthouse Keeper",
+  "thetvdb_id": "9000001",
+  "clearlogo": [
+    {"id": "5101", "url": "https://images.example.com/fanart/keeper-old-ja.png", "lang": "ja", "likes": "4"}
+  ],
+  "clearlogo_count": 1,
+  "hdtvlogo": [
+    {"id": "5001", "url": "https://images.example.com/fanart/keeper-en.png", "lang": "en", "likes": "1"},
+    {"id": "5002", "url": "https://images.example.com/fanart/keeper-ja.png", "lang": "ja", "likes": "3"},
+    {"id": "5003", "url": "https://images.example.com/fanart/keeper-plain.png", "lang": "00", "likes": "3"},
+    {"id": "5004", "url": "", "lang": "en", "likes": "9"}
+  ],
+  "hdtvlogo_count": 4,
+  "showbackground": [
+    {"id": "5201", "url": "https://images.example.com/fanart/keeper-background.jpg", "lang": "", "likes": "7"}
+  ],
+  "showbackground_count": 1,
+  "tvposter": [
+    {"id": "5301", "url": "https://images.example.com/fanart/keeper-poster.jpg", "lang": "en", "likes": "2"}
+  ],
+  "tvposter_count": 1
+}

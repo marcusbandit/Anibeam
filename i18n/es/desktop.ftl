@@ -2327,6 +2327,7 @@ settings-section-appearance = Apariencia
 settings-section-playback = Reproducción
 settings-section-keys = Teclado
 settings-section-downloads = Descargas
+settings-section-plugins = Complementos
 settings-section-about = Acerca de
 settings-section-developer = Desarrollador
 settings-results =
@@ -2726,6 +2727,29 @@ settings-about-ratings = Valoraciones
 settings-about-ratings-helper = Información por cortesía de IMDb (https://www.imdb.com). Usada con permiso.
 settings-about-series = Series y episodios
 settings-about-series-helper = AniList y TVmaze. Detalles de episodios e imágenes de ani.zip, con datos de AniDB y TheTVDB. Tiempos de salto de AniSkip.
+settings-about-logos-credit = Logos transparentes por cortesía de fanart.tv
+
+## SettingsPluginsTab
+
+settings-plugins-title = Complementos
+settings-plugins-empty = No hay complementos instalados
+settings-plugins-languages = Idiomas
+settings-plugins-language-progress =
+    { $done ->
+        [one] { $done } de { $total } traducido
+       *[other] { $done } de { $total } traducidos
+    }
+settings-plugins-language-changes =
+    { $count ->
+        [one] 1 palabra cambiada
+       *[other] { $count } palabras cambiadas
+    }
+settings-plugins-language-problems =
+    { $count ->
+        [one] 1 error en los archivos
+       *[other] { $count } errores en los archivos
+    }
+settings-plugins-open-folder = Abrir la carpeta de idiomas
 
 ## SettingsPlaybackTab
 
@@ -3006,6 +3030,10 @@ settings-appearance-logo-language = Idioma de los logos
 settings-appearance-logo-language-titles = Como los títulos
 settings-appearance-logo-language-english = Inglés
 settings-appearance-logo-language-japanese = Japonés
+settings-appearance-fanart-key = Clave de fanart.tv
+settings-appearance-fanart-key-placeholder = Clave personal
+settings-appearance-fanart-key-saved = Clave guardada
+settings-appearance-fanart-key-removed = Clave quitada
 settings-appearance-title-language-english = Inglés
 settings-appearance-language-system = Igual que el sistema ({ $language })
 settings-appearance-text-smaller = Menor

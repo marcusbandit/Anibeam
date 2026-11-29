@@ -23,6 +23,10 @@ FocusScope {
     readonly property alias tipShown: tip.visible
     readonly property Item pageItem: page.item
     readonly property bool fullWindow: page.item ? (page.item.fullWindow === true) : false
+    // Where the Support menu and the Supporters tab send a donation, in one place
+    readonly property string kofiUrl: "https://ko-fi.com/marcusbandit" // i18n: none
+    readonly property string sponsorsUrl: "https://github.com/sponsors/marcusbandit" // i18n: none
+    readonly property string patreonUrl: "https://www.patreon.com/marcusbandit" // i18n: none
     readonly property string windowTitle: words.t("frame-window-title", { page: page.item && page.item.title ? page.item.title : nav.current.label })
 
     Nav { id: nav }
@@ -215,6 +219,18 @@ FocusScope {
         inRoom: roomState.inRoom
         roomOpen: roomSheet.open
         onRoomClicked: frame.toggleRoom()
+        supportOpen: frame.menuTag === "support"
+        onSupportClicked: function(anchor) {
+            // Every click toggles, whether or not the menu is still animating in or out
+            if (frame.menuTag === "support") { menu.close(); return }
+            var p = anchor.mapToItem(frame, anchor.width + rail.pad + theme.space(2), anchor.height / 2)
+            frame.openMenu(p.x, p.y, [
+                { text: words.t("rail-support-github-sponsors"), icon: "githubsponsors", iconColor: "#EA4AAA", action: function() { frame.openLink(frame.sponsorsUrl) } },
+                // Patreon's brand colour is black; its logo goes white on a dark surface
+                { text: words.t("rail-support-patreon"), icon: "patreon", iconColor: "#FFFFFF", action: function() { frame.openLink(frame.patreonUrl) } },
+                { text: words.t("rail-support-kofi"), icon: "kofi", iconColor: "#FF6433", action: function() { frame.openLink(frame.kofiUrl) } }
+            ], { centred: true, popover: true, tag: "support", opener: anchor })
+        }
     }
 
     Item {
@@ -987,7 +1003,9 @@ FocusScope {
         openContextMenu(p, frame.episodeRowOf(f))
     }
     // `above`: (x, y) is the menu's bottom right corner, for an opener at the window's foot.
-    function openMenu(x, y, items, above) { menu.openAt(x, y, items, above) }
+    // `opts` is Menu.openAt's ({ above, centred, popover, tag }); a bare true still means above
+    function openMenu(x, y, items, opts) { menu.openAt(x, y, items, opts === true ? { above: true } : opts) }
+    readonly property string menuTag: menu.open ? menu.tag : ""
     function closeMenu() { menu.close() }
     // A tip belongs to the area the pointer is over (`area`, the anchor item itself unless a
     // caller anchors the tip on part of a bigger hover area, the way Card anchors on its

@@ -139,7 +139,7 @@ pub async fn fetch_and_write(
         })
         .await?;
 
-    // And which language each of its logos is in (#1470), the same way.
+    // And its logos from fanart.tv or TheTVDB (#1470, #1576), the same way.
     crate::logos::follow_up(metadata, anilist_id);
 
     // Waited for rather than fired off: a card that reports a match and

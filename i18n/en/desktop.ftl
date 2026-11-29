@@ -583,6 +583,10 @@ rail-room = Watch together (Ctrl+J)
 rail-room-in = In a watch together room (Ctrl+J)
 rail-join-room = Join room
 rail-in-room = In a room
+rail-support = Support Anibeam
+rail-support-github-sponsors = GitHub Sponsors
+rail-support-kofi = Ko-fi
+rail-support-patreon = Patreon
 
 ## FixSheet.qml
 
@@ -2991,6 +2995,7 @@ settings-about-ratings = Ratings
 settings-about-ratings-helper = Information courtesy of IMDb (https://www.imdb.com). Used with permission.
 settings-about-series = Series and episodes
 settings-about-series-helper = AniList and TVmaze. Episode details and artwork from ani.zip, with data from AniDB and TheTVDB. Skip times from AniSkip.
+settings-about-logos-credit = Clear logos courtesy of fanart.tv
 settings-about-contribute = Contribute
 settings-about-help-contribute = Help contribute
 settings-about-help-translate = Help translate
@@ -3014,7 +3019,19 @@ settings-connections-tailnet-details = Tailnet addresses and devices
 settings-connections-open-advanced = Open in Advanced
 settings-plugins-title = Plugins
 settings-plugins-empty = No plugins installed
-settings-plugins-empty-line = Plugin settings will appear here once plugins are available.
+settings-plugins-languages = Languages
+settings-plugins-language-progress = { $done } of { $total } translated
+settings-plugins-language-changes =
+    { $count ->
+        [one] 1 word changed
+       *[other] { $count } words changed
+    }
+settings-plugins-language-problems =
+    { $count ->
+        [one] 1 mistake in the files
+       *[other] { $count } mistakes in the files
+    }
+settings-plugins-open-folder = Open the languages folder
 settings-browse-title = Browse
 settings-browse-discovery = Discovery
 settings-browse-show-recommended = Show Recommended for you
@@ -3330,6 +3347,10 @@ settings-appearance-logo-language = Logo language
 settings-appearance-logo-language-titles = Same as titles
 settings-appearance-logo-language-english = English
 settings-appearance-logo-language-japanese = Japanese
+settings-appearance-fanart-key = fanart.tv key
+settings-appearance-fanart-key-placeholder = Personal key
+settings-appearance-fanart-key-saved = Key saved
+settings-appearance-fanart-key-removed = Key removed
 settings-appearance-title-language-english = English
 # $language is the system's language in its own name ("Dansk")
 settings-appearance-language-system = Same as the system ({ $language })

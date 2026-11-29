@@ -2327,6 +2327,7 @@ settings-section-appearance = Apparence
 settings-section-playback = Lecture
 settings-section-keys = Clavier
 settings-section-downloads = Téléchargements
+settings-section-plugins = Plugins
 settings-section-about = À propos
 settings-section-developer = Développeur
 settings-results =
@@ -2726,6 +2727,29 @@ settings-about-ratings = Notes
 settings-about-ratings-helper = Information courtesy of IMDb (https://www.imdb.com). Used with permission.
 settings-about-series = Séries et épisodes
 settings-about-series-helper = AniList et TVmaze. Détails des épisodes et visuels depuis ani.zip, avec des données d'AniDB et de TheTVDB. Horaires de saut depuis AniSkip.
+settings-about-logos-credit = Logos transparents fournis par fanart.tv
+
+## SettingsPluginsTab
+
+settings-plugins-title = Plugins
+settings-plugins-empty = Aucun plugin installé
+settings-plugins-languages = Langues
+settings-plugins-language-progress =
+    { $done ->
+        [one] { $done } sur { $total } traduit
+       *[other] { $done } sur { $total } traduits
+    }
+settings-plugins-language-changes =
+    { $count ->
+        [one] { $count } mot modifié
+       *[other] { $count } mots modifiés
+    }
+settings-plugins-language-problems =
+    { $count ->
+        [one] { $count } erreur dans les fichiers
+       *[other] { $count } erreurs dans les fichiers
+    }
+settings-plugins-open-folder = Ouvrir le dossier des langues
 
 ## SettingsPlaybackTab
 
@@ -3006,6 +3030,10 @@ settings-appearance-logo-language = Langue des logos
 settings-appearance-logo-language-titles = Comme les titres
 settings-appearance-logo-language-english = Anglais
 settings-appearance-logo-language-japanese = Japonais
+settings-appearance-fanart-key = Clé fanart.tv
+settings-appearance-fanart-key-placeholder = Clé personnelle
+settings-appearance-fanart-key-saved = Clé enregistrée
+settings-appearance-fanart-key-removed = Clé retirée
 settings-appearance-title-language-english = Anglais
 settings-appearance-language-system = Comme le système ({ $language })
 settings-appearance-text-smaller = Petit

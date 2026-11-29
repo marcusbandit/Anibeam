@@ -2,8 +2,9 @@
 // i18n/ holds the words in every language. Main.qml makes the one instance, `words`, which
 // every component reaches the way it reaches `theme`.
 //
-// t() reads Tr.lang before it looks the words up, so a binding that calls it is re-run when
-// the language changes, and the screen switches without a restart.
+// t() reads Tr.lang and Shell.wordsGeneration before it looks the words up, so a binding that
+// calls it is re-run when the language changes or a translation file on disk is edited
+// (#1583), and the screen switches without a restart.
 import QtQuick
 import QtCore
 import com.marcusrosado.Anibeam
@@ -11,6 +12,7 @@ import com.marcusrosado.Anibeam
 QtObject {
     id: root
     readonly property string lang: Tr.lang
+    readonly property int generation: Shell.wordsGeneration
 
     // The language picked in Settings or onboarding, by code; "" follows the system's.
     // ANIBEAM_LANG pins a run to one language (captures), and then the pick waits.
@@ -29,7 +31,7 @@ QtObject {
     }
     Component.onCompleted: if (!Tr.pinned) Tr.setLanguage(kept.code || systemCode)
     // Every language as a picker lists them: { code, name } in the language itself
-    readonly property var languages: Tr.languages()
+    readonly property var languages: (generation, Tr.languages())
     // A language picker's choices: the system's first, then each one by its own name, and
     // the code each stands for ("" follows the system)
     readonly property var pickCodes: [""].concat(languages.map(function(l) { return l.code }))
@@ -45,19 +47,19 @@ QtObject {
     // The words for message `id`, with `args` ({ count: 3, title: "..." }) filled in. A
     // number in args also picks the plural.
     function t(id, args) {
-        return lang, Tr.lookup(id, args || ({}))
+        return lang, generation, Tr.lookup(id, args || ({}))
     }
 
     // Fmt's readouts that hold words, through the same language read, so they follow a
     // switch too. QML calls these, never Fmt's own.
-    function relative(ts, now) { return lang, Fmt.relative(ts, now) }
-    function countdown(secs) { return lang, Fmt.countdown(secs) }
-    function countdownSeconds(secs) { return lang, Fmt.countdownSeconds(secs) }
-    function runtime(minutes) { return lang, Fmt.runtime(minutes) }
-    function episodeName(title, number) { return lang, Fmt.episodeName(title, number) }
-    function episodeSpan(first, through) { return lang, Fmt.episodeSpan(first, through) }
-    function bytes(n) { return lang, Fmt.bytes(n) }
-    function score(x) { return lang, Fmt.score(x) }
+    function relative(ts, now) { return lang, generation, Fmt.relative(ts, now) }
+    function countdown(secs) { return lang, generation, Fmt.countdown(secs) }
+    function countdownSeconds(secs) { return lang, generation, Fmt.countdownSeconds(secs) }
+    function runtime(minutes) { return lang, generation, Fmt.runtime(minutes) }
+    function episodeName(title, number) { return lang, generation, Fmt.episodeName(title, number) }
+    function episodeSpan(first, through) { return lang, generation, Fmt.episodeSpan(first, through) }
+    function bytes(n) { return lang, generation, Fmt.bytes(n) }
+    function score(x) { return lang, generation, Fmt.score(x) }
     // AniList's words for a show, by its code, "" for a code with no words yet. The status
     // takes AniList's own codes (RELEASING) and the core's (Releasing) alike.
     function formatLabel(code) {

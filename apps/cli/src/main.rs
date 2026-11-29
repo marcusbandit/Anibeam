@@ -82,6 +82,30 @@ enum Command {
         #[command(subcommand)]
         action: UsageCommand,
     },
+    /// Translations on disk: the folder, a new language, a check of one.
+    I18n {
+        #[command(subcommand)]
+        action: I18nCommand,
+    },
+}
+
+#[derive(Subcommand)]
+enum I18nCommand {
+    /// Print the folder the app reads translations from.
+    Dir,
+    /// Every language, shipped and from disk: code and name.
+    List,
+    /// Start a translation in <dir>/<code>/: the English (or a shipped language's own) words,
+    /// turned off, so only the messages turned on and edited replace the live ones.
+    New {
+        code: String,
+        /// The language's name in itself, as the language picker shows it.
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// What a language lacks next to English, what it has that English does not, and any
+    /// file that does not read.
+    Check { code: String },
 }
 
 #[derive(Subcommand)]
@@ -398,6 +422,9 @@ fn run_usage(core: &Core, action: UsageCommand) -> i32 {
 
 fn main() {
     let cli = Cli::parse();
+    if let Command::I18n { action } = cli.command {
+        std::process::exit(run_i18n(cli.root.as_deref(), action));
+    }
     let core = open(cli.root);
     let code = match cli.command {
         Command::Call { name, json, wait } => run_call(&core, &name, json.as_deref(), wait),
@@ -441,9 +468,168 @@ fn main() {
             wait,
         ),
         Command::Usage { action } => run_usage(&core, action),
+        Command::I18n { .. } => unreachable!("i18n runs before the core opens"),
     };
     core.shutdown();
     std::process::exit(code);
+}
+
+/// The translation folder under the config folder, the same one the desktop reads.
+fn i18n_dir(root: Option<&std::path::Path>) -> Result<PathBuf, String> {
+    let paths = match root {
+        Some(r) => CorePaths::under(r),
+        None => CorePaths::xdg().map_err(|e| e.to_string())?,
+    };
+    Ok(PathBuf::from(paths.config_dir).join("i18n"))
+}
+
+/// A new language's folder: a `language.ftl` describing it, then the English files to
+/// translate.
+fn new_language(into: &std::path::Path, code: &str, name: Option<&str>) -> std::io::Result<()> {
+    use anibeam_core::i18n::{self, Lang};
+    let locale = code.replace('-', "_");
+    let known = anibeam_core::i18n::locale_known(&locale);
+    let about = format!(
+        "# What the language picker shows, the mark before a fraction (\".\" or \",\"), and the\n\
+         # locale months and weekdays are named in, with its region (sv_SE, pt_PT).\n\
+         {} = {}\n{} = .\n{}{} = {}\n",
+        i18n::NAME_ID,
+        name.unwrap_or(code),
+        i18n::DECIMAL_ID,
+        if known { "" } else { "# " },
+        i18n::LOCALE_ID,
+        if known {
+            locale
+        } else {
+            format!("{locale}_XX")
+        },
+    );
+    std::fs::write(into.join("language.ftl"), about)?;
+    // The English stays turned off, so every message not yet translated reads the live
+    // English, fixes included, instead of a copy frozen today
+    for (file, text) in i18n::builtin_files(Lang::En) {
+        let head = "# The English words, turned off with \"# \". Remove the \"# \" from a message\n\
+                    # (all its lines) and translate it; a message left off shows in English.\n";
+        std::fs::write(into.join(file), turned_off(head, text))?;
+    }
+    Ok(())
+}
+
+/// `text` with every line turned off by `# `, after `head`.
+fn turned_off(head: &str, text: &str) -> String {
+    let mut out = String::from(head);
+    for line in text.lines() {
+        out.push_str("# ");
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
+}
+
+fn run_i18n(root: Option<&std::path::Path>, action: I18nCommand) -> i32 {
+    use anibeam_core::i18n::{self, Lang};
+    let dir = match i18n_dir(root) {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("{e}");
+            return 1;
+        }
+    };
+    i18n::set_dirs(vec![dir.clone()]);
+    match action {
+        I18nCommand::Dir => println!("{}", dir.display()),
+        I18nCommand::List => {
+            for lang in i18n::languages() {
+                let from = if lang.is_builtin() { "shipped" } else { "disk" };
+                println!("{}\t{}\t{from}", lang.code(), lang.native_name());
+            }
+        }
+        I18nCommand::New { code, name } => {
+            if !i18n::valid_code(&code) {
+                eprintln!("{code} is not a language tag, such as sv or en-GB");
+                return 2;
+            }
+            let into = dir.join(&code);
+            if into.is_dir() && std::fs::read_dir(&into).is_ok_and(|mut d| d.next().is_some()) {
+                eprintln!("{} already holds files", into.display());
+                return 1;
+            }
+            let shipped = Lang::from_code(&code).filter(|l| l.is_builtin());
+            if let Err(e) = std::fs::create_dir_all(&into) {
+                eprintln!("{}: {e}", into.display());
+                return 1;
+            }
+            let written = match shipped {
+                // Only the IDs put here replace the shipped words, so later fixes to the
+                // rest still reach this language
+                Some(lang) => {
+                    let head = format!(
+                        "# Words of {} to change. Every line below is the shipped words, turned\n\
+                         # off with \"# \". Remove the \"# \" from a message (all its lines) and edit\n\
+                         # it; every message left off keeps the shipped words, fixes included.\n",
+                        lang.native_name()
+                    );
+                    let shipped: String = (i18n::builtin_files(lang).iter())
+                        .map(|(_, t)| format!("{t}\n"))
+                        .collect();
+                    std::fs::write(into.join("overrides.ftl"), turned_off(&head, &shipped))
+                }
+                None => new_language(&into, &code, name.as_deref()),
+            };
+            if let Err(e) = written {
+                eprintln!("{e}");
+                return 1;
+            }
+            println!("{}", into.display());
+        }
+        I18nCommand::Check { code } => {
+            let Some(lang) = Lang::from_code(&code) else {
+                eprintln!(
+                    "no language {code}: neither shipped nor in {}",
+                    dir.display()
+                );
+                return 1;
+            };
+            let english = i18n::ids(Lang::En);
+            let own = i18n::ids(lang);
+            let about = [i18n::NAME_ID, i18n::DECIMAL_ID, i18n::LOCALE_ID];
+            let missing: Vec<_> = english.difference(&own).collect();
+            let unknown: Vec<_> = (own.difference(&english))
+                .filter(|id| !about.contains(&id.as_str()))
+                .collect();
+            for id in &missing {
+                println!("missing\t{id}");
+            }
+            for id in &unknown {
+                println!("unknown\t{id}");
+            }
+            let own_dir = dir.join(&code);
+            let problems: Vec<_> = (i18n::problems().into_iter())
+                .filter(|p| std::path::Path::new(p).starts_with(&own_dir))
+                .collect();
+            let untouched = if lang == Lang::En {
+                Vec::new()
+            } else {
+                i18n::same_as_english(lang)
+            };
+            for id in &untouched {
+                println!("english\t{id}");
+            }
+            for p in &problems {
+                println!("problem\t{p}");
+            }
+            eprintln!(
+                "{code}: {} of {} present, {} still read as English, {} unknown, {} problems",
+                english.len() - missing.len(),
+                english.len(),
+                untouched.len(),
+                unknown.len(),
+                problems.len()
+            );
+            return i32::from(!unknown.is_empty() || !problems.is_empty());
+        }
+    }
+    0
 }
 
 #[cfg(test)]

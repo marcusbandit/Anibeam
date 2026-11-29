@@ -19,7 +19,7 @@ _anibeam_cli() {
     return
   fi
   case $cmd in
-    "") COMPREPLY=( $(compgen -W "call events sources scan list show jobs import export usage help --root --help --version" -- "$cur") ) ;;
+    "") COMPREPLY=( $(compgen -W "call events sources scan list show jobs import export usage i18n help --root --help --version" -- "$cur") ) ;;
     call) COMPREPLY=( $(compgen -W "--json --wait" -- "$cur") ) ;;
     events)
       if [[ $prev == --level ]]; then COMPREPLY=( $(compgen -W "debug info warn error" -- "$cur") )
@@ -35,6 +35,12 @@ _anibeam_cli() {
         "") COMPREPLY=( $(compgen -W "show export send clear" -- "$cur") ) ;;
         export) COMPREPLY=( $(compgen -f -- "$cur") ) ;;
         send) COMPREPLY=( $(compgen -W "--yes" -- "$cur") ) ;;
+      esac ;;
+    i18n)
+      case $sub in
+        "") COMPREPLY=( $(compgen -W "dir list new check" -- "$cur") ) ;;
+        new) COMPREPLY=( $(compgen -W "--name" -- "$cur") ) ;;
+        check) COMPREPLY=( $(compgen -W "$(anibeam-cli i18n list 2>/dev/null | cut -f1)" -- "$cur") ) ;;
       esac ;;
   esac
 }

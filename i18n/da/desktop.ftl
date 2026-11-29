@@ -2327,6 +2327,7 @@ settings-section-appearance = Udseende
 settings-section-playback = Afspilning
 settings-section-keys = Tastatur
 settings-section-downloads = Downloads
+settings-section-plugins = Plugins
 settings-section-about = Om
 settings-section-developer = Udvikler
 settings-results =
@@ -2726,6 +2727,25 @@ settings-about-ratings = Bedømmelser
 settings-about-ratings-helper = Oplysninger stillet til rådighed af IMDb (https://www.imdb.com). Brugt med tilladelse.
 settings-about-series = Serier og afsnit
 settings-about-series-helper = AniList og TVmaze. Episodedetaljer og billeder fra ani.zip med data fra AniDB og TheTVDB. Springtider fra AniSkip.
+settings-about-logos-credit = Gennemsigtige logoer stillet til rådighed af fanart.tv
+
+## SettingsPluginsTab
+
+settings-plugins-title = Plugins
+settings-plugins-empty = Ingen plugins installeret
+settings-plugins-languages = Sprog
+settings-plugins-language-progress = { $done } af { $total } oversat
+settings-plugins-language-changes =
+    { $count ->
+        [one] 1 ord ændret
+       *[other] { $count } ord ændret
+    }
+settings-plugins-language-problems =
+    { $count ->
+        [one] 1 fejl i filerne
+       *[other] { $count } fejl i filerne
+    }
+settings-plugins-open-folder = Åbn sprogmappen
 
 ## SettingsPlaybackTab
 
@@ -3006,6 +3026,10 @@ settings-appearance-logo-language = Logosprog
 settings-appearance-logo-language-titles = Samme som titler
 settings-appearance-logo-language-english = Engelsk
 settings-appearance-logo-language-japanese = Japansk
+settings-appearance-fanart-key = fanart.tv-nøgle
+settings-appearance-fanart-key-placeholder = Personlig nøgle
+settings-appearance-fanart-key-saved = Nøgle gemt
+settings-appearance-fanart-key-removed = Nøgle fjernet
 settings-appearance-title-language-english = Engelsk
 settings-appearance-language-system = Samme som systemet ({ $language })
 settings-appearance-text-smaller = Mindre

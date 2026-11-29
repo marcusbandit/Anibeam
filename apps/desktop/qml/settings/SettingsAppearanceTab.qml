@@ -52,6 +52,23 @@ SettingsTab {
         if (r && r.error) frame.fail(r.error, function() { tab.setLogoLanguage(v) })
     }
 
+    // A personal fanart.tv key (#1576), sent beside the project's with every logo ask. The
+    // key itself never comes back from the core, only whether one is saved. A build without
+    // the project's key never asks fanart.tv, so the row is not shown there
+    property bool fanartKeySaved: false
+    property bool fanartEnabled: false
+    function readFanartKey() {
+        var r = Door.call("GetFanartKey", {})
+        if (!r.error) { fanartKeySaved = r.reply.saved; fanartEnabled = r.reply.enabled }
+    }
+    function setFanartKey(key) {
+        var r = Door.call("SetFanartKey", { key: key })
+        if (r.error) { frame.fail(r.error, function() { tab.setFanartKey(key) }); return }
+        fanartKeySaved = r.reply.saved
+        frame.toast(words.t(fanartKeySaved ? "settings-appearance-fanart-key-saved" : "settings-appearance-fanart-key-removed"))
+    }
+    Component.onCompleted: readFanartKey()
+
     // The preview's sample cards carry relative labels (last-viewed, countdowns); this
     // tick keeps them fresh. It only runs while this section exists.
     property real nowMs: Date.now()
@@ -75,6 +92,15 @@ SettingsTab {
         SettingRow { label: words.t("settings-appearance-logo-language")
             Seg { objectName: "logo-language"; options: tab.logoLanguageNames; index: Math.max(0, tab.logoLanguages.indexOf(Door.preferences.logo_language))
                   onPicked: function(i) { tab.setLogoLanguage(tab.logoLanguages[i]) } } }
+        SettingRow { label: words.t("settings-appearance-fanart-key"); visible: tab.fanartEnabled
+            Row { spacing: theme.space(2)
+                Field { id: fanartKey; objectName: "fanart-key"; visible: !tab.fanartKeySaved; width: theme.space(40)
+                        placeholder: words.t("settings-appearance-fanart-key-placeholder"); mono: true; secret: true }
+                Button { objectName: "fanart-key-save"; visible: !tab.fanartKeySaved; msg: "action-save"; small: true
+                         enabled: fanartKey.text.trim() !== ""; opacity: enabled ? 1 : theme.disabledOpacity
+                         onClicked: { tab.setFanartKey(fanartKey.text.trim()); fanartKey.text = "" } }
+                Button { objectName: "fanart-key-remove"; visible: tab.fanartKeySaved; msg: "action-remove"; icon: "trash-2"; flat: true; small: true
+                         onClicked: tab.setFanartKey("") } } }
     }
     Panel {
         title: words.t("settings-appearance-colours")
@@ -124,7 +150,7 @@ SettingsTab {
                             Image {
                                 anchors.fill: parent
                                 anchors.margins: theme.space(1.5)
-                                source: "qrc:/qt/qml/com/marcusrosado/Anibeam/assets/" + pick.modelData.file
+                                source: Qt.resolvedUrl("../../assets/" + pick.modelData.file)
                                 sourceSize: Qt.size(128, 128)
                                 smooth: true
                             }

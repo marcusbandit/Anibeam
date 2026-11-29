@@ -30,6 +30,8 @@ env:
   # The project's AniList and MAL registrations, so the phone signs in with one tap.
   ANIBEAM_ANILIST_CLIENT_ID: ${{ secrets.ANIBEAM_ANILIST_CLIENT_ID }}
   ANIBEAM_MAL_CLIENT_ID: ${{ secrets.ANIBEAM_MAL_CLIENT_ID }}
+  # The project's fanart.tv key, for clear logos. Empty skips fanart.tv.
+  ANIBEAM_FANART_KEY: ${{ secrets.FANART_PROJECT_KEY }}
 
 jobs:
   ipa:

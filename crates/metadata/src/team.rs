@@ -67,9 +67,11 @@ pub struct Metadata {
     /// When TheTVDB's site last failed (#1470): inside `OUTAGE_WINDOW` it is
     /// not asked.
     pub(crate) tvdb_outage: Mutex<Option<Instant>>,
-    /// Whether the launch's walk over the logo languages is running
+    /// The same for fanart.tv (#1576).
+    pub(crate) fanart_outage: Mutex<Option<Instant>>,
+    /// Whether the launch's walk over the shows owed a logo ask is running
     /// (`logos::start`).
-    pub(crate) tvdb_walking: AtomicBool,
+    pub(crate) logo_walking: AtomicBool,
     /// This team, for the reply that ends an outage to start that walk
     /// from. Set once, by `listen`.
     this: OnceLock<Weak<Metadata>>,
@@ -99,7 +101,8 @@ impl Metadata {
             anizip_window_ms: AtomicU64::new(OUTAGE_WINDOW.as_millis() as u64),
             anizip_walking: AtomicBool::new(false),
             tvdb_outage: Mutex::new(None),
-            tvdb_walking: AtomicBool::new(false),
+            fanart_outage: Mutex::new(None),
+            logo_walking: AtomicBool::new(false),
             this: OnceLock::new(),
             crawl_recent: Mutex::new(HashMap::new()),
         }
