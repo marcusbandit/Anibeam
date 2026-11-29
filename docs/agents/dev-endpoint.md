@@ -1,12 +1,13 @@
 # Dev endpoints (dev.anibeam.app)
 
 `dev.anibeam.app` is the project's own Cloudflare Worker for developer endpoints, built from
-`relay/dev/` (Worker name `anibeam-dev`). It has no pages. Today it has one endpoint, `/usage`,
-where an app's usage log arrives when its owner presses send (#1532). More endpoints will join it
-at `/<thing>`.
+`relay/dev/` (Worker name `anibeam-dev`). It has no pages. It has two endpoints: `/usage`, where
+an app's usage log arrives when its owner presses send (#1532), and `/posters`, where artists send
+poster art for invented shows from `https://anibeam.app/art/submit/`. More endpoints will join
+them at `/<thing>`.
 
-Only `POST /usage` is public. Every other route needs `Authorization: Bearer <token>`, where the
-token is the Worker's `DEV_READ_TOKEN` secret. Unknown paths answer 404. The route table and
+Only `POST /usage`, `POST /posters` and its `OPTIONS` preflight are public. Every other route needs
+`Authorization: Bearer <token>`, where the token is the Worker's `DEV_READ_TOKEN` secret. Unknown paths answer 404. The route table and
 status codes are in [relay/dev/README.md](../../relay/dev/README.md).
 
 ## The rule for agents
@@ -20,6 +21,10 @@ status codes are in [relay/dev/README.md](../../relay/dev/README.md).
 - Never print the token into a chat, an issue, a PR or a log. `token show` is for piping only.
 - Prune only when the owner asks for it. Pull first, so nothing is lost.
 - Never commit pulled sends to the repo. They live under `~/.local/share/anibeam/usage-sends/`.
+- List and pull poster submissions freely. `keep`, `reject`, `add` and `delete` are the owner's
+  review: run them only when the owner says which submission. Pulled submissions live under
+  `~/.local/share/anibeam/poster-submissions/` and never go in the repo; `posters pull` refuses a
+  folder inside it. Only `posters add` writes to the repo, and only the one poster and its credit.
 
 ## The token
 
@@ -41,6 +46,10 @@ Installed, it is `dev-endpoint` on `PATH` with tab completion (see "Installing" 
     dev-endpoint usage pull [DIR]
     dev-endpoint usage summary [DIR] [--top N]
     dev-endpoint usage prune --before DATE
+    dev-endpoint posters list [--status new|kept|rejected]
+    dev-endpoint posters pull [DIR] [--status S]
+    dev-endpoint posters keep|reject|delete ID
+    dev-endpoint posters add ID [--slug SLUG]
     dev-endpoint token new [--force] | set | show
 
 Global flags go before the group: `--endpoint URL` (or `ANIBEAM_DEV_ENDPOINT`) talks to another
@@ -104,6 +113,56 @@ keeps only the newest 2000 sends on its own.
     $ dev-endpoint usage prune --before 2026-11-01
     14 sends received before 2026-11-01 00:00:00Z deleted
 
+### posters list
+
+One line per submission, newest first: when it arrived (UTC), status, pixels, type, file size,
+id, credit name and title. An ID anywhere below may be the full 32 characters or at least 4 of its
+start, as long as only one submission matches.
+
+    $ dev-endpoint posters list
+    2026-11-28 21:04:12Z  new      1000x1500 webp  812 KB  3f9a0c1e5b7d42c8a6e1f09b3d5c7a21  Alex Example  "Lanterns Over Kesa"
+    2026-11-27 08:30:55Z  kept       640x960 png    1.2 MB  7d21b6c4e8f0a3955b1c2d4e6f8a0b13  Sam Sample
+
+### posters pull
+
+Saves each submission's image as `<id>.<ext>` (ones already there are skipped) and every
+submission's details into `posters.json`, in `${XDG_DATA_HOME:-~/.local/share}/anibeam/poster-submissions/`
+or the folder given. Look at them there before deciding.
+
+    $ dev-endpoint posters pull
+    2 new images saved, details of 2 submissions in ~/.local/share/anibeam/poster-submissions/posters.json
+
+### posters keep, reject, delete
+
+`keep` and `reject` set the status and change nothing else. `delete` removes the details and the
+image from the Worker; pulled files stay. Keeping or rejecting makes room: the Worker refuses new
+submissions while 500 wait as `new`.
+
+### posters add
+
+Puts a submission on the site: downloads it, crops it to 2:3 around the centre, saves it as a
+640x960 WebP at `site/img/posters/<slug>.webp` (with `cwebp`, else `magick`), adds its credit to
+the end of `site/img/posters/credits.json` under `artists`, then marks it kept. The slug is the
+show title in kebab case, else the credit name and the first 6 characters of the id; `--slug`
+picks another. It never overwrites a poster or a credit, and refuses a rejected submission. The
+repo root comes from `git rev-parse --show-toplevel`; `ANIBEAM_SITE_DIR` points it at another site
+folder, which is how the smoke test runs it.
+
+    $ dev-endpoint posters add 3f9a0c1e
+    site/img/posters/lanterns-over-kesa.webp and its credit added; 3f9a0c1e5b7d42c8a6e1f09b3d5c7a21 is now kept
+
+The credit it writes, `url` only when the artist gave a link:
+
+    "lanterns-over-kesa": {
+      "by": "Alex Example",
+      "work": "Lanterns Over Kesa",
+      "license": "CC BY 4.0",
+      "url": "https://alex.example.com/art",
+      "submitted": "2026-11-28"
+    }
+
+Commit the two files on a branch and open a PR as usual.
+
 ## Installing
 
 Link the script and its completions from the checkout you keep (the main one, not a worktree that
@@ -123,10 +182,13 @@ In `relay/dev/`:
    that matches on the method and answers 405 for the rest. Storage is a SQLite-backed Durable
    Object, as `UsageObject` in `src/usage.rs`.
 2. In `src/lib.rs`: `mod <thing>;`, add `"/<thing>"` to `OWNER`, and an arm in `owner_route`.
-   That is all it takes to put it behind the token. Never check the token in the module itself.
+   Paths with an id in them get a check in `known()`, as `posters::target` does. That is all it
+   takes to put it behind the token. Never check the token in the module itself.
 3. Only if strangers must call it (as apps post `/usage`), widen `public()` for that one method
-   and path, give it a rate limiter in `wrangler.toml` (a new `namespace_id`), and check size and
-   shape before touching storage.
+   and path, give it a rate limiter in `wrangler.toml` (a new `namespace_id`; 8461 to 8464 are the
+   rooms Worker's, 8471 is usage, 8472 is posters), and check size and shape before touching
+   storage. A limiter's period is 10 or 60 seconds only; a longer window has to be counted
+   elsewhere, as `PosterObject` does in memory.
 4. A new Durable Object class gets a binding and a new `[[migrations]]` tag in `wrangler.toml`.
    Never edit an old tag.
 5. Unit tests in the module for anything pure, a phase in `smoke.mjs`, and a subcommand in

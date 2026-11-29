@@ -18,11 +18,33 @@ class_name = "UsageObject"
 tag = "v1"
 new_sqlite_classes = ["UsageObject"]
 
+# Poster submissions: one object, one row of details per submission.
+[[durable_objects.bindings]]
+name = "POSTER_ROWS"
+class_name = "PosterObject"
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["PosterObject"]
+
+# The submitted images, under submissions/<id>.<ext>. Create the bucket once with
+# `wrangler r2 bucket create anibeam-posters` before the first deploy that has this.
+[[r2_buckets]]
+binding = "POSTERS"
+bucket_name = "anibeam-posters"
+
 # Per address, per Cloudflare location, approximate. The namespace id only has
 # to be unique within the account; the rooms Worker uses 8461 to 8464.
 [[ratelimits]]
 name = "USAGE_LIMIT"
 namespace_id = "8471"
+simple = { limit = 5, period = 60 }
+
+# Poster attempts per address, counted before the body is read. The period can only be
+# 10 or 60 seconds; PosterObject adds the 3 stored per 10 minutes on top.
+[[ratelimits]]
+name = "POSTER_LIMIT"
+namespace_id = "8472"
 simple = { limit = 5, period = 60 }
 
 # The owner's routes need the DEV_READ_TOKEN secret, set with

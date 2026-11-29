@@ -20,11 +20,12 @@ _dev_endpoint() {
 
     case "$prev" in
     --endpoint) COMPREPLY=($(compgen -W "https://dev.anibeam.app http://127.0.0.1:8796" -- "$cur")); return ;;
-    --since|--before|--top) return ;;
+    --since|--before|--top|--slug) return ;;
+    --status) COMPREPLY=($(compgen -W "new kept rejected" -- "$cur")); return ;;
     esac
 
     if [[ -z "$group" ]]; then
-        COMPREPLY=($(compgen -W "usage token --endpoint --no-keyring --help" -- "$cur"))
+        COMPREPLY=($(compgen -W "usage posters token --endpoint --no-keyring --help" -- "$cur"))
         return
     fi
     case "$group" in
@@ -35,6 +36,22 @@ _dev_endpoint() {
         pull) [[ "$cur" == -* ]] && COMPREPLY=($(compgen -W "--help" -- "$cur")) || _filedir -d ;;
         summary) [[ "$cur" == -* ]] && COMPREPLY=($(compgen -W "--top --help" -- "$cur")) || _filedir -d ;;
         prune) COMPREPLY=($(compgen -W "--before --help" -- "$cur")) ;;
+        esac
+        ;;
+    posters)
+        case "$cmd" in
+        "") COMPREPLY=($(compgen -W "list pull keep reject add delete --help" -- "$cur")) ;;
+        list) COMPREPLY=($(compgen -W "--status --help" -- "$cur")) ;;
+        pull) [[ "$cur" == -* ]] && COMPREPLY=($(compgen -W "--status --help" -- "$cur")) || _filedir -d ;;
+        keep|reject|delete|add)
+            # Poster ids from the last `posters pull`
+            local dir="${XDG_DATA_HOME:-$HOME/.local/share}/anibeam/poster-submissions" f ids=""
+            for f in "$dir"/*.png "$dir"/*.webp "$dir"/*.jpg; do
+                [[ -e "$f" ]] && f="${f##*/}" && ids+=" ${f%.*}"
+            done
+            [[ "$cmd" == add ]] && ids+=" --slug"
+            COMPREPLY=($(compgen -W "$ids --help" -- "$cur"))
+            ;;
         esac
         ;;
     token)

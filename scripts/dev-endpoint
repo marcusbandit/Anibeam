@@ -5,6 +5,11 @@
     dev-endpoint usage pull [dir]            save new sends, one JSON file each
     dev-endpoint usage summary [dir]         sum calls and pages over pulled sends
     dev-endpoint usage prune --before DATE   drop sends received before DATE
+    dev-endpoint posters list [--status S]   one line per poster submission
+    dev-endpoint posters pull [dir]          save the images and their details
+    dev-endpoint posters keep|reject ID      mark a submission
+    dev-endpoint posters delete ID           remove a submission and its image
+    dev-endpoint posters add ID [--slug S]   put a submission on the site, mark it kept
     dev-endpoint token new|set|show          the read token in the keyring
 
 The token comes from ANIBEAM_DEV_TOKEN, or else the keyring entry
@@ -16,10 +21,13 @@ See docs/agents/dev-endpoint.md.
 import argparse
 import json
 import os
+import re
 import secrets
 import shutil
 import subprocess
 import sys
+import tempfile
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -30,6 +38,12 @@ from pathlib import Path
 DEFAULT_ENDPOINT = "https://dev.anibeam.app"
 KEYRING = ["service", "anibeam-dev", "account", "read-token"]
 LAST_PULL = ".last-pull"
+POSTER_ID = re.compile(r"[0-9a-f]{32}")
+EXT = {"image/webp": "webp", "image/png": "png", "image/jpeg": "jpg"}
+REPO = Path(__file__).resolve().parent.parent
+SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+# Every poster on the site is this size, 2:3.
+POSTER_W, POSTER_H = 640, 960
 
 
 class Failure(Exception):
@@ -59,17 +73,24 @@ def token(args):
     return value
 
 
-def request(args, method, path, query=None):
+def request(args, method, path, query=None, body=None, raw=False):
+    """The JSON answer, or with `raw` the bytes. `body` goes as JSON."""
     url = f"{endpoint(args)}{path}"
     if query:
         url += "?" + urllib.parse.urlencode(query)
-    req = urllib.request.Request(url, method=method, headers={
+    headers = {
         "Authorization": f"Bearer {token(args)}",
         "User-Agent": "anibeam-dev-endpoint",
-    })
+    }
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode()
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, method=method, headers=headers, data=data)
     try:
-        with urllib.request.urlopen(req, timeout=30) as res:
-            return json.loads(res.read() or b"null")
+        with urllib.request.urlopen(req, timeout=60) as res:
+            out = res.read()
+            return out if raw else json.loads(out or b"null")
     except urllib.error.HTTPError as err:
         body = err.read().decode(errors="replace").strip()
         hint = {401: " (wrong token?)", 503: " (the Worker has no DEV_READ_TOKEN secret yet)"}
@@ -191,6 +212,188 @@ def cmd_prune(args):
     print(f"{n} send{'' if n == 1 else 's'} received before {when(before)} deleted")
 
 
+def posters(args, status=None):
+    """Every poster submission, newest first, all pages."""
+    after = 0
+    while True:
+        query = {"after": after}
+        if status:
+            query["status"] = status
+        page = request(args, "GET", "/posters", query)
+        yield from page["posters"]
+        if page.get("next") is None:
+            return
+        after = page["next"]
+
+
+def posters_dir(given):
+    if given:
+        folder = Path(given).expanduser().resolve()
+        if folder == REPO or REPO in folder.parents:
+            raise Failure(f"{folder} is inside the repo; submissions never go in it. Pick a folder outside.")
+        return folder
+    data = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local/share")
+    return Path(data) / "anibeam" / "poster-submissions"
+
+
+def poster_id(args, given):
+    """A full id, or the one submission whose id starts with `given`."""
+    given = given.lower()
+    if POSTER_ID.fullmatch(given):
+        return given
+    if len(given) < 4 or not re.fullmatch(r"[0-9a-f]+", given):
+        raise Failure(f"not a poster id: {given} (32 hex characters, or at least 4 of the start)")
+    hits = [p["id"] for p in posters(args) if p["id"].startswith(given)]
+    if len(hits) != 1:
+        raise Failure(f"{len(hits)} posters start with {given}; give more of the id")
+    return hits[0]
+
+
+def size(n):
+    if n < 1024:
+        return f"{n} B"
+    return f"{n / (1024 * 1024):.1f} MB" if n >= 1024 * 1024 else f"{n // 1024} KB"
+
+
+def cmd_posters_list(args):
+    for p in posters(args, args.status):
+        shape = f"{p['width']}x{p['height']}"
+        title = f"  \"{p['title']}\"" if p.get("title") else ""
+        print(f"{when(p['at'])}  {p['status']:<8} {shape:>9} {EXT.get(p['type'], '?'):<4} "
+              f"{size(p['bytes']):>7}  {p['id']}  {p['name']}{title}")
+
+
+def cmd_posters_pull(args):
+    folder = posters_dir(args.dir)
+    folder.mkdir(parents=True, exist_ok=True)
+    details, saved = [], 0
+    for p in posters(args, args.status):
+        details.append(p)
+        image = folder / f"{p['id']}.{EXT.get(p['type'], 'bin')}"
+        if image.exists():
+            continue
+        image.write_bytes(request(args, "GET", f"/posters/{p['id']}/image", raw=True))
+        saved += 1
+    index = folder / "posters.json"
+    index.write_text(json.dumps(details, indent=2, sort_keys=True, ensure_ascii=False) + "\n")
+    n = len(details)
+    print(f"{saved} new image{'' if saved == 1 else 's'} saved, details of {n} "
+          f"submission{'' if n == 1 else 's'} in {index}")
+
+
+def set_status(args, status):
+    pid = poster_id(args, args.id)
+    out = request(args, "PATCH", f"/posters/{pid}", body={"status": status})
+    print(f"{out['id']} is now {out['status']}")
+
+
+def cmd_posters_keep(args):
+    set_status(args, "kept")
+
+
+def cmd_posters_reject(args):
+    set_status(args, "rejected")
+
+
+def cmd_posters_delete(args):
+    pid = poster_id(args, args.id)
+    request(args, "DELETE", f"/posters/{pid}")
+    print(f"{pid} and its image deleted from the Worker; pulled files are kept")
+
+
+def kebab(text):
+    """`Lanterns Over Kesa!` as `lanterns-over-kesa`; accents dropped, other scripts gone."""
+    plain = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", "-", plain.lower()).strip("-")
+
+
+def site_dir():
+    """ANIBEAM_SITE_DIR, or the repo's site/ folder."""
+    given = os.environ.get("ANIBEAM_SITE_DIR")
+    if given:
+        return Path(given).expanduser()
+    out = subprocess.run(["git", "-C", str(REPO), "rev-parse", "--show-toplevel"],
+                         capture_output=True, text=True)
+    if out.returncode != 0:
+        raise Failure("not in a git checkout; set ANIBEAM_SITE_DIR to the site folder")
+    return Path(out.stdout.strip()) / "site"
+
+
+def crop_box(width, height):
+    """The centred 2:3 box of a width by height image, as (x, y, w, h)."""
+    if width * POSTER_H > height * POSTER_W:
+        w = height * POSTER_W // POSTER_H
+        return (width - w) // 2, 0, w, height
+    h = width * POSTER_H // POSTER_W
+    return 0, (height - h) // 2, width, h
+
+
+def to_webp(source, target, width, height):
+    """Crop to 2:3 around the centre and scale to 640x960 WebP, with cwebp or ImageMagick."""
+    x, y, w, h = crop_box(width, height)
+    if shutil.which("cwebp"):
+        cmd = ["cwebp", "-quiet", "-q", "90", "-m", "6", "-metadata", "none",
+               "-crop", str(x), str(y), str(w), str(h), "-resize", str(POSTER_W), str(POSTER_H),
+               str(source), "-o", str(target)]
+    elif shutil.which("magick"):
+        cmd = ["magick", str(source), "-crop", f"{w}x{h}+{x}+{y}", "+repage",
+               "-resize", f"{POSTER_W}x{POSTER_H}!", "-strip", "-quality", "90",
+               "-define", "webp:method=6", f"webp:{target}"]
+    else:
+        raise Failure("neither cwebp (libwebp) nor magick (ImageMagick) is installed; install one")
+    out = subprocess.run(cmd, capture_output=True, text=True)
+    if out.returncode != 0 or not target.exists() or target.stat().st_size == 0:
+        raise Failure(f"{cmd[0]} could not make the WebP: {out.stderr.strip() or out.returncode}")
+
+
+def cmd_posters_add(args):
+    pid = poster_id(args, args.id)
+    p = request(args, "GET", f"/posters/{pid}")
+    if p["status"] == "rejected":
+        raise Failure(f"{pid} is rejected; `dev-endpoint posters keep {pid[:8]}` first if you mean it")
+    if args.slug:
+        slug = args.slug
+        if not SLUG.fullmatch(slug):
+            raise Failure(f"not a slug: {slug} (lowercase letters, digits and single hyphens)")
+    else:
+        slug = kebab(p.get("title") or "")
+        if not slug:
+            slug = "-".join(part for part in (kebab(p["name"]), pid[:6]) if part)
+    folder = site_dir() / "img" / "posters"
+    credits_path = folder / "credits.json"
+    target = folder / f"{slug}.webp"
+    if not credits_path.is_file():
+        raise Failure(f"no {credits_path}; is ANIBEAM_SITE_DIR the site folder?")
+    credits = json.loads(credits_path.read_text(encoding="utf-8"))
+    artists = credits.setdefault("artists", {})
+    if target.exists():
+        raise Failure(f"{target} already exists; pick another --slug")
+    if slug in artists:
+        raise Failure(f"credits.json already has {slug}; pick another --slug")
+
+    image = request(args, "GET", f"/posters/{pid}/image", raw=True)
+    with tempfile.TemporaryDirectory(prefix="anibeam-poster-") as tmp:
+        source = Path(tmp) / f"source.{EXT.get(p['type'], 'bin')}"
+        source.write_bytes(image)
+        made = Path(tmp) / "poster.webp"
+        to_webp(source, made, p["width"], p["height"])
+        shutil.copyfile(made, target)
+
+    entry = {"by": p["name"], "work": p.get("title") or " ".join(w.capitalize() for w in slug.split("-")),
+             "license": "CC BY 4.0"}
+    if p.get("link"):
+        entry["url"] = p["link"]
+    entry["submitted"] = datetime.fromtimestamp(p["at"] / 1000, timezone.utc).strftime("%Y-%m-%d")
+    artists[slug] = entry
+    # Same layout as the file already has: two spaces, keys in order, newline at the end
+    staged = credits_path.with_suffix(".json.tmp")
+    staged.write_text(json.dumps(credits, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    staged.replace(credits_path)
+
+    request(args, "PATCH", f"/posters/{pid}", body={"status": "kept"})
+    print(f"{target} and its credit added; {pid} is now kept")
+
+
 def store(value):
     out = subprocess.run(
         ["secret-tool", "store", "--label", "Anibeam dev endpoint read token", *KEYRING],
@@ -236,7 +439,7 @@ def parser():
     top.add_argument("--endpoint", metavar="URL",
                      help=f"the Worker to talk to (default ANIBEAM_DEV_ENDPOINT or {DEFAULT_ENDPOINT})")
     top.add_argument("--no-keyring", action="store_true", help="never read the token from the keyring")
-    groups = top.add_subparsers(dest="group", metavar="{usage,token}", required=True)
+    groups = top.add_subparsers(dest="group", metavar="{usage,posters,token}", required=True)
 
     usage = groups.add_parser("usage", help="the usage log sends (#1532)",
                               description="The usage log sends apps posted to POST /usage.")
@@ -262,6 +465,45 @@ def parser():
                                  "Pulled files are kept.")
     p.add_argument("--before", required=True, metavar="DATE", help="2026-11-01, 2026-11-01T12:00 or unix ms (UTC)")
     p.set_defaults(func=cmd_prune)
+
+    post = groups.add_parser("posters", help="the poster submissions from anibeam.app/art/submit",
+                             description="Poster art artists sent to POST /posters, for review.")
+    ps = post.add_subparsers(dest="cmd", metavar="{list,pull,keep,reject,add,delete}", required=True)
+    statuses = ["new", "kept", "rejected"]
+    p = ps.add_parser("list", help="one line per submission, newest first",
+                      description="One line per submission on the Worker, newest first: when it "
+                                  "arrived (UTC), status, size in pixels, type, file size, id, "
+                                  "credit name and title.")
+    p.add_argument("--status", choices=statuses, help="only submissions with this status")
+    p.set_defaults(func=cmd_posters_list)
+    p = ps.add_parser("pull", help="save the images and a JSON of their details",
+                      description="Save every submission's image into DIR as <id>.<ext> (ones "
+                                  "already there are skipped) and all their details into "
+                                  "DIR/posters.json. DIR is never inside the repo.")
+    p.add_argument("dir", nargs="?",
+                   help="where to save (default $XDG_DATA_HOME/anibeam/poster-submissions)")
+    p.add_argument("--status", choices=statuses, help="only submissions with this status")
+    p.set_defaults(func=cmd_posters_pull)
+    for name, func, what in (("keep", cmd_posters_keep, "mark a submission kept"),
+                             ("reject", cmd_posters_reject, "mark a submission rejected")):
+        p = ps.add_parser(name, help=what, description=f"{what[0].upper()}{what[1:]} on the Worker.")
+        p.add_argument("id", help="the submission id, or at least 4 characters of its start")
+        p.set_defaults(func=func)
+    p = ps.add_parser("add", help="put a submission on the site and mark it kept",
+                      description="Download a submission, crop it to 2:3 and save it as a 640x960 "
+                                  "WebP in site/img/posters/<slug>.webp, add its credit to "
+                                  "site/img/posters/credits.json, then mark it kept. Never "
+                                  "overwrites a poster. ANIBEAM_SITE_DIR points it at another "
+                                  "site folder.")
+    p.add_argument("id", help="the submission id, or at least 4 characters of its start")
+    p.add_argument("--slug", help="the file and credit name (default: the show title in "
+                                  "kebab case, else the credit name and a short id)")
+    p.set_defaults(func=cmd_posters_add)
+    p = ps.add_parser("delete", help="remove a submission and its image",
+                      description="Delete a submission's details and image from the Worker. "
+                                  "Pulled files are kept.")
+    p.add_argument("id", help="the submission id, or at least 4 characters of its start")
+    p.set_defaults(func=cmd_posters_delete)
 
     tok = groups.add_parser("token", help="the read token in the keyring",
                             description="The read token (DEV_READ_TOKEN) in the keyring.")
