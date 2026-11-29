@@ -209,11 +209,55 @@
     };
   });
 
+  // Draws the line `path` from a to b, in the box's own pixels, as a curve or a straight line.
+  const wire = (path, [x1, y1], [x2, y2], curve) => {
+    const f = (v) => v.toFixed(1), my = (y1 + y2) / 2;
+    path.setAttribute("d", curve ? `M${f(x1)} ${f(y1)} C${f(x1)} ${f(my)}, ${f(x2)} ${f(my)}, ${f(x2)} ${f(y2)}` : `M${f(x1)} ${f(y1)} L${f(x2)} ${f(y2)}`);
+  };
+  const fit = (svg, box) => svg.setAttribute("viewBox", `0 0 ${box.clientWidth} ${box.clientHeight}`);
+
+  // ---- Tailscale: the computer with the library joins the laptop, tablet and phone into one network ----
+  scene("tail", (el) => {
+    const box = el.querySelector(".tailnet");
+    const svg = box.querySelector(".tn-wires");
+    const devs = [...box.querySelectorAll(".tn-dev")];
+    const [host, laptop, tablet, phone] = devs;
+    const hub = box.querySelector(".tn-hub");
+    // The host reaches every device first, then the others reach each other.
+    const links = [[host, laptop], [host, tablet], [host, phone], [laptop, phone], [phone, tablet], [laptop, tablet]];
+    const base = [...svg.querySelectorAll("path")];
+    const flow = base.map((b) => { const f = b.cloneNode(); f.classList.add("flow"); svg.append(f); return f; });
+    [...base, ...flow].forEach((p) => p.setAttribute("pathLength", "1"));
+    const centre = (d) => at(box, d.querySelector(".tn-screen"), 0.5, 0.5, dz);
+    return (p) => {
+      fit(svg, box);
+      links.forEach(([a, b], i) => { const A = centre(a), B = centre(b); wire(base[i], A, B); wire(flow[i], A, B); });
+      turn(devs, p, 0.03, 0.05);
+      hub.classList.toggle("in", p >= 0.24);
+      links.forEach((l, i) => {
+        const k = seg(p, 0.28 + i * 0.06, 0.38 + i * 0.06);
+        base[i].style.strokeDashoffset = (1 - k).toFixed(4);
+        flow[i].classList.toggle("live", k >= 1);
+      });
+      host.classList.add("lit");
+      [laptop, tablet, phone].forEach((d, i) => d.classList.toggle("lit", p >= 0.38 + i * 0.06));
+    };
+  });
+
   // ---- Casting: the devices come up, the lines reach the TV, and the TV plays ----
   scene("cast", (el) => {
     const devs = [...el.querySelectorAll(".dev")];
     const box = el.querySelector(".cast-scene");
+    const svg = box.querySelector(".cast-lines");
+    const paths = [...svg.querySelectorAll("path")];
+    const tv = box.querySelector(".tv");
     return (p) => {
+      fit(svg, box);
+      const [tx, ty] = at(box, tv, 0.5, 1, dz);
+      devs.forEach((d, i) => {
+        const [x, y] = at(box, d.querySelector(".lp-screen"), 0.5, 0, dz);
+        wire(paths[i], [x, y - 6], [tx + (x - tx) * 0.2, ty + 4], true);
+      });
       turn(devs, p, 0.04, 0.07);
       box.style.setProperty("--lines", seg(p, 0.24, 0.36).toFixed(3));
       box.style.setProperty("--tv", seg(p, 0.34, 0.5).toFixed(3));
@@ -235,27 +279,54 @@
   });
 
   // ---- The end card: the beams light up behind the logo, then it rests ----
-  scene("end", (el) => (p) => el.style.setProperty("--glow", seg(p, 0, 0.45).toFixed(3)));
+  scene("end", (el) => {
+    const pin = el.querySelector(".end-pin"), fin = el.querySelector(".finale"), mark = el.querySelector(".end-mark");
+    return (p) => {
+      el.style.setProperty("--glow", seg(p, 0.02, 0.5).toFixed(3));
+      // The beams burst from the logo, wherever the drift has put it.
+      const [x, y] = at(pin, mark);
+      fin.style.setProperty("--cx", `${x.toFixed(1)}px`);
+      fin.style.setProperty("--cy", `${y.toFixed(1)}px`);
+    };
+  });
 
   if (!scenes.length) return;
   if (reduced) { scenes.forEach((s) => s.render(1)); return; }
 
-  let frame = 0;
+  // Easing into and out of a held screen. While a scene holds the screen its content's speed falls
+  // from the page's own (1 px per px scrolled) to a slow drift, over the first `E` pixels of the
+  // hold, and climbs back over the last `E`. The content is offset by how far it has travelled
+  // against the middle of the hold, so it sits at the same place on entry and exit as it would
+  // without easing, and nothing jumps when the hold starts or ends.
+  const DRIFT = 0.06;
+  const shift = (s, L) => {
+    const E = Math.min(innerHeight * 0.45, L / 2);
+    const ramp = (x) => { const u = x / E; return x - (1 - DRIFT) * E * (u ** 3 - u ** 4 / 2); };
+    const dE = (E * (1 + DRIFT)) / 2, total = 2 * dE + DRIFT * (L - 2 * E);
+    const d = s <= E ? ramp(s) : s >= L - E ? total - ramp(L - s) : dE + DRIFT * (s - E);
+    return total / 2 - d;
+  };
+
+  let frame = 0, all = true;
   function tick() {
     frame = 0;
     for (const s of scenes) {
       const r = s.el.getBoundingClientRect();
-      if (r.bottom < -innerHeight || r.top > innerHeight * 2) continue;
-      const p = clamp(-r.top / Math.max(1, s.el.offsetHeight - innerHeight));
-      if (Math.abs(p - s.last) < 0.0005) continue;
+      if (!all && (r.bottom < -innerHeight || r.top > innerHeight * 2)) continue;
+      const L = Math.max(1, s.el.offsetHeight - innerHeight);
+      const p = clamp(-r.top / L);
+      if (!all && Math.abs(p - s.last) < 0.0005) continue;
       s.last = p;
       s.el.style.setProperty("--p", p.toFixed(4));
+      // The pinned content is zoomed by dz in a big window, so its offset is given in its own pixels.
+      s.el.style.setProperty("--shift", `${(shift(p * L, L) / dz).toFixed(1)}px`);
       s.render(p);
     }
+    all = false;
   }
   const ask = () => { if (!frame) frame = requestAnimationFrame(tick); };
   addEventListener("scroll", ask, { passive: true });
-  addEventListener("resize", () => { scenes.forEach((s) => (s.last = -1)); ask(); });
+  addEventListener("resize", () => { all = true; ask(); });
   wide.addEventListener("change", () => { scenes.forEach((s) => (s.last = -1)); ask(); });
   tick();
 })();

@@ -12,6 +12,16 @@
   // The beams lean toward the pointer, the near ones more than the far ones.
   const hero = document.querySelector(".bhero");
   const lanes = document.getElementById("lanes");
+  // Each lane is drawn twice: its line in a copy at the back, its posters in front. A lane is its
+  // own layer, so this is the only way no line crosses another lane's posters.
+  if (lanes) lanes.querySelectorAll(".lane").forEach((lane, k) => {
+    const line = lane.cloneNode(false);
+    line.classList.add("ghost");
+    line.dataset.k = k;
+    line.append(lane.querySelector(".lane-beam"));
+    lanes.append(line);
+    lane.classList.add("cards");
+  });
   if (hero && lanes && !reduced && matchMedia("(pointer: fine)").matches) {
     let frame = 0;
     hero.addEventListener("pointermove", (e) => {

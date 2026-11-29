@@ -9,12 +9,13 @@
 
 /* Big windows: the sections below the hero keep their proportions and grow with the window, the
    way a video fills its screen. scenes.js sets --dz from the window against a 1440 x 900 design. */
-.tour .scene-pin > *, .feat.row, .promises > *, .end-pin > :not(.beams) { zoom: var(--dz, 1); }
+.tour .scene-pin > *, .feat.row, .promises > *, .end-pin > :not(.finale) { zoom: var(--dz, 1); }
 .rows, .promises { max-width: calc((var(--wide) + 2 * var(--gutter)) * var(--dz, 1)); }
 
 @media (prefers-reduced-motion: no-preference) {
-  /* While a scene holds the screen its content still drifts up a little, so the page never feels stuck */
-  .scenes .scene-pin > :not(.beams) { translate: 0 calc((0.5 - var(--p, 0.5)) * 7svh); will-change: translate; }
+  /* A scene eases in and out of holding the screen: its content arrives at the page's own speed,
+     slows to a slow drift while the scene plays, and speeds back up to leave (scenes.js, --shift) */
+  .scenes .scene-pin > :not(.finale) { translate: 0 var(--shift, 0px); will-change: translate; }
   .scenes .scroll-scene { height: var(--len, 260svh); }
   .scenes [data-scene="tour"] { --len: 340svh; }
   .scenes [data-scene="scan"] { --len: 300svh; }
@@ -200,6 +201,96 @@
 .scenes .late:not(.ready) .r2-wait { opacity: 1; }
 
 /* The end card: the beams and the logo's glow come up with the scroll */
-.scenes .end-beams { opacity: var(--glow, 1); }
-.scenes .end-mark { scale: calc(0.92 + 0.08 * var(--glow, 1)); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12), 0 0 calc(80px * var(--glow, 1)) calc(10px * var(--glow, 1)) rgba(253, 201, 1, 0.35), 0 30px 60px -20px #000; }
+/* The finale: beams of light burst out of the logo along the logo's own -30 degrees, one after
+   another, and a bloom opens behind it. --glow runs 0 to 1 as the end card scrolls in. */
+.finale { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; --cx: 50%; --cy: 30%; }
+.finale .bloom {
+  position: absolute;
+  left: var(--cx);
+  top: var(--cy);
+  width: 110vmin;
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(253, 201, 1, 0.34), rgba(253, 201, 1, 0.1) 45%, transparent);
+  opacity: var(--glow, 1);
+  scale: calc(0.4 + 0.6 * var(--glow, 1));
+}
+.finale i {
+  --k: clamp(0, calc(var(--glow, 1) * 1.8 - var(--i) * 0.12), 1);
+  position: absolute;
+  left: var(--cx);
+  top: var(--cy);
+  width: 170vmax;
+  height: var(--h);
+  margin: calc(var(--h) / -2) 0 0 -85vmax;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent 4%, rgba(253, 201, 1, var(--a)) 30%, rgba(255, 244, 200, var(--a)) 50%, rgba(253, 201, 1, var(--a)) 70%, transparent 96%);
+  filter: blur(var(--b));
+  opacity: var(--k);
+  transform: rotate(-30deg) translateY(var(--o)) scaleX(var(--k));
+}
+.finale i::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent 0 44%, rgba(255, 250, 225, 1) 50%, transparent 56% 100%);
+  background-size: 300% 100%;
+  background-position: 120% 0;
+  opacity: 0;
+  filter: drop-shadow(0 0 8px rgba(253, 201, 1, 0.9));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .finale i::after { animation: glint calc(4s + var(--i) * 0.9s) linear calc(var(--i) * 0.6s) infinite; }
+}
+.scenes .end-mark { scale: calc(0.86 + 0.14 * var(--glow, 1)); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12), 0 0 calc(120px * var(--glow, 1)) calc(18px * var(--glow, 1)) rgba(253, 201, 1, 0.45), 0 30px 60px -20px #000; }
 .mk-row > b { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+/* Casting, laid out like the room it plays in: the TV up top, and below it a phone, a laptop and a
+   tablet at their real sizes against each other, each showing the show it is casting. The lines
+   run from each device's top to the TV (scenes.js draws them). */
+.feat-cast .cast-scene { position: relative; display: block; width: 100%; aspect-ratio: 4 / 3; gap: 0; }
+.feat-cast .tv { position: absolute; left: 50%; top: 0; z-index: 2; width: 64%; translate: -50% 0; }
+.feat-cast .senders { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; display: flex; align-items: flex-end; justify-content: space-between; padding: 0 1%; }
+.feat-cast .cast-lines { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; margin: 0; }
+.feat-cast .cast-lines path { stroke-dasharray: 3 8; }
+.feat-cast .dev-phone { width: 10%; }
+.feat-cast .dev-laptop { width: 44%; }
+.feat-cast .dev-tablet { width: 27%; }
+.feat-cast .dev-tablet .lp-screen { aspect-ratio: 4 / 3; border-width: 9px; border-radius: 20px; }
+.lp-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0.32; }
+.lp-tile { z-index: 1; }
+.lp-bar { z-index: 1; }
+
+/* Tailscale: the computer with the library, and a laptop, a tablet and a phone joined to it in one
+   private network. Each device lights up with the library once its line reaches it. */
+.tailnet { position: relative; width: 100%; aspect-ratio: 16 / 10; }
+.tn-wires { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; overflow: visible; }
+.tn-wires path { fill: none; stroke: rgba(253, 201, 1, 0.5); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 1 1; stroke-dashoffset: 1; filter: drop-shadow(0 0 4px rgba(253, 201, 1, 0.5)); }
+.tn-wires path.flow { stroke: rgba(255, 244, 200, 0.95); stroke-width: 3; stroke-dasharray: 0.015 0.11; stroke-dashoffset: 0; opacity: 0; transition: opacity 0.3s ease; }
+.tn-wires path.flow.live { opacity: 1; }
+@media (prefers-reduced-motion: no-preference) { .tn-wires path.flow.live { animation: tn-flow 2.6s linear infinite; } }
+@keyframes tn-flow { to { stroke-dashoffset: -0.125; } }
+.tn-dev { position: absolute; z-index: 2; transition: opacity 0.35s ease, translate 0.35s var(--ease); }
+.scenes .tn-dev:not(.in) { opacity: 0; translate: 0 12px; }
+.tn-screen { position: relative; overflow: hidden; background: #000; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12), 0 30px 60px -20px #000; }
+.tn-screen img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: left top; transition: opacity 0.5s ease, filter 0.5s ease; }
+.scenes .tn-dev:not(.lit) .tn-screen img { opacity: 0.12; filter: grayscale(1); }
+.tn-host { left: 31%; top: 2%; width: 38%; }
+.tn-host .tn-screen { aspect-ratio: 16 / 10; border: 8px solid #141518; border-radius: 12px; }
+.tn-neck { display: block; width: 8%; aspect-ratio: 1 / 1.4; margin: 0 auto; background: linear-gradient(#2a2c31, #16171a); }
+.tn-foot { display: block; width: 36%; height: 8px; margin: 0 auto; border-radius: 6px 6px 2px 2px; background: #1c1d21; }
+.tn-laptop { left: 1%; top: 50%; width: 30%; }
+.tn-laptop .tn-screen { aspect-ratio: 16 / 10; border: 6px solid #141518; border-radius: 10px 10px 3px 3px; }
+.tn-base { display: block; width: 116%; height: 8px; margin-left: -8%; border-radius: 0 0 10px 10px; background: linear-gradient(#26282d, #141518); }
+.tn-tablet { right: 2%; top: 47%; width: 22%; }
+.tn-tablet .tn-screen { aspect-ratio: 4 / 3; border: 8px solid #141518; border-radius: 16px; }
+.tn-phone { left: 46%; top: 64%; width: 8%; }
+.tn-phone .tn-screen { aspect-ratio: 9 / 19.5; border: 4px solid #141518; border-radius: 14px; }
+.tn-phone .tn-screen img { object-position: center; }
+.tn-hub { position: absolute; left: 51%; top: 56%; z-index: 3; width: 56px; height: 56px; translate: -50% -50%; filter: drop-shadow(0 0 22px rgba(253, 201, 1, 0.45)); transition: scale 0.35s var(--ease), opacity 0.35s ease; }
+.tn-hub svg { display: block; width: 100%; height: 100%; }
+.scenes .tn-hub:not(.in) { opacity: 0; scale: 0.6; }
+@media (prefers-reduced-motion: no-preference) {
+  .scenes [data-scene="tail"] { --len: 260svh; }
+}
