@@ -20,18 +20,25 @@ import sys
 from pathlib import Path
 
 I18N = Path(__file__).resolve().parent.parent / "i18n"  # site/i18n
-PAGES = ["index.html", "download/index.html"]
+PAGES = ["index.html", "download/index.html", "art/index.html", "art/submit/index.html"]
 # Strings the scripts put on the page (app.js, download.js), so the page carries them translated.
 JS_STRINGS = ["Download for {os}", "Get the Android app", "Copy", "Copied", "What's new", "Download Anibeam",
               "Coming to iPhone soon", "No nightly newer than {version} yet.", "Selected. Press Ctrl+C to copy.",
               # the tour's screenshots, swapped by app.js
               "Anibeam's Home: the show to pick up and the shows to continue",
-              "The Library grid with every show as a poster", "A show's page with its banner, details and episodes"]
+              "The Library grid with every show as a poster", "A show's page with its banner, details and episodes",
+              # the poster form's messages (submit.js)
+              "Sending", "Choose an image first", "Use a PNG, JPEG or WebP image", "The image is over 8 MB",
+              "The poster needs to be portrait 2:3, at least 640 x 960 px", "Add a name for the credit",
+              "Enter a full https link", "Tick both boxes to send",
+              "We have more posters than we can look at right now. Try again in a few days", "The note is too long",
+              "The show title is too long", "Something went wrong on our side. Try again later",
+              "Too many uploads from here. Try again in a few minutes", "Could not reach the server. Try again"]
 # A folder name is the short code; hreflang and lang take the full tag where the script matters.
 TAG = {"zh": "zh-Hans"}
 SKIP = {"Anibeam", "GitHub", "Ko-fi", "Linux", "Mac", "Windows", "AUR", ".deb", ".rpm", "Homebrew",
         "$", "|", "English", "AppImage", "anibeam-bin", ".dmg", "brew", "Android", "APK", "IPA", "install.sh",
-        "Arch", "Debian, Ubuntu", "Fedora", "AniList", "Wiki", "AltStore", "SideStore", "LiveContainer", "marcusbandit/Anibeam", "GPL 3.0", "Anibeam, GPL 3.0",
+        "Arch", "Debian, Ubuntu", "Fedora", "AniList", "MyAnimeList", "EP 7", "Wiki", "AltStore", "SideStore", "LiveContainer", "marcusbandit/Anibeam", "GPL 3.0", "Anibeam, GPL 3.0",
         # show titles in the mock app screens are names, not text
         "The Potion Contest", "Inner Light", "Sintel", "Season 2", "Season 3", "Season 4",
         "Season 5", "Season 6", "Season 7", "Vertical cover, book four", "Rain City", "Cozy", "Enchanted Pages",

@@ -2,7 +2,9 @@
 # Runs the dev Worker locally under `wrangler dev` (local mode, no Cloudflare
 # login) with a read token made for the run, and drives it twice: smoke.mjs
 # checks the routes, then scripts/dev-endpoint reads, pulls, sums and prunes
-# what smoke.mjs left behind. Nothing leaves the machine.
+# the usage sends, and lists, pulls, marks and deletes the poster submissions
+# smoke.mjs left behind. R2 is wrangler's local stand-in. Nothing leaves the
+# machine.
 #
 #   ./smoke.sh
 #
@@ -75,6 +77,86 @@ check "no token is a clear refusal" '! ANIBEAM_DEV_TOKEN= XDG_DATA_HOME= "$scrip
 pruned="$("$script" usage prune --before 2999-01-01)"
 check "usage prune drops it ($pruned)" '[[ "$pruned" == *"1 send"* ]]'
 check "and then the list is empty" '[[ -z "$("$script" usage list)" ]]'
+
+posters="$("$script" posters list)"
+echo "$posters" | sed 's/^/     /'
+check "posters list shows the three smoke.mjs kept" '[[ "$(wc -l <<<"$posters")" == 3 ]]'
+pdir="$work/data/anibeam/poster-submissions"
+pulled="$("$script" posters pull)"
+check "posters pull saves three images ($pulled)" '[[ "$(ls "$pdir" | grep -cE "^[0-9a-f]{32}\.(png|webp|jpg)$")" == 3 ]]'
+check "and their details" 'python3 -c "import json,sys; d=json.load(open(sys.argv[1])); sys.exit(len(d) != 3 or d[0][\"status\"] not in (\"new\", \"kept\"))" "$pdir/posters.json"'
+check "the pulled PNG is the one sent" 'python3 -c "import sys; sys.exit(open(sys.argv[1], \"rb\").read(8) != bytes([0x89,0x50,0x4e,0x47,13,10,26,10]))" "$(ls "$pdir"/*.png | head -1)"'
+again="$("$script" posters pull)"
+check "a second pull saves no new image ($again)" '[[ "$again" == "0 new images"* ]]'
+check "a pull into the repo is refused" '! "$script" posters pull "$repo/relay/dev/pulled" 2>/dev/null && [[ ! -e "$repo/relay/dev/pulled" ]]'
+jo="$(grep "Jo Elsewhere" <<<"$posters" | grep -oE "[0-9a-f]{32}")"
+alex="$(grep "Alex Example" <<<"$posters" | grep -oE "[0-9a-f]{32}")"
+rin="$(grep "Rin Placeholder" <<<"$posters" | grep -oE "[0-9a-f]{32}")"
+kept="$("$script" posters keep "${jo:0:8}")"
+check "posters keep takes the start of an id ($kept)" '[[ "$kept" == "$jo is now kept" ]]'
+rejected="$("$script" posters reject "$rin")"
+check "posters reject marks one ($rejected)" '[[ "$rejected" == *"is now rejected" ]]'
+check "list --status kept shows the two kept" '[[ "$("$script" posters list --status kept | wc -l)" == 2 ]]'
+"$script" posters pull --status kept >/dev/null
+check "pull --status merges into posters.json by id, newest first" 'python3 - "$pdir/posters.json" "$jo" "$rin" <<"PY"
+import json, sys
+d = json.load(open(sys.argv[1]))
+by = {r["id"]: r for r in d}
+assert len(d) == 3 and len(by) == 3, len(d)
+assert by[sys.argv[2]]["status"] == "kept", by[sys.argv[2]]
+assert by[sys.argv[3]]["status"] == "new", "a status not pulled stays as the last pull saw it"
+assert all(d[i - 1]["at"] >= d[i]["at"] for i in range(1, len(d)))
+PY'
+check "a short or unknown id is a clear refusal" '! "$script" posters keep ab 2>&1 | grep -q Traceback && ! "$script" posters keep ffffffff 2>/dev/null'
+check "posters add refuses a rejected one" '! "$script" posters add "$rin" 2>/dev/null'
+deleted="$("$script" posters delete "$rin")"
+check "posters delete removes one ($deleted)" '[[ "$("$script" posters list | wc -l)" == 2 ]]'
+
+# posters add, into a copy of the site's credits, never the real site/
+if command -v cwebp >/dev/null || command -v magick >/dev/null; then
+    export ANIBEAM_SITE_DIR="$work/site"
+    mkdir -p "$ANIBEAM_SITE_DIR/img/posters"
+    cp "$repo/site/img/posters/credits.json" "$ANIBEAM_SITE_DIR/img/posters/credits.json"
+    cp "$repo/site/img/posters/credits.json" "$work/credits.before.json"
+    sposters="$ANIBEAM_SITE_DIR/img/posters"
+    added="$("$script" posters add "${alex:0:8}")"
+    check "posters add makes a poster from the title ($added)" '[[ -s "$sposters/lanterns-over-kesa.webp" ]]'
+    check "a 640x960 WebP" 'python3 - "$sposters/lanterns-over-kesa.webp" <<"PY"
+import sys
+b = open(sys.argv[1], "rb").read()
+assert b[:4] == b"RIFF" and b[8:12] == b"WEBP", "not a WebP"
+c = b[12:16]
+if c == b"VP8 ":
+    w, h = int.from_bytes(b[26:28], "little") & 0x3FFF, int.from_bytes(b[28:30], "little") & 0x3FFF
+elif c == b"VP8L":
+    bits = int.from_bytes(b[21:25], "little")
+    w, h = (bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1
+else:
+    w, h = int.from_bytes(b[24:27], "little") + 1, int.from_bytes(b[27:30], "little") + 1
+assert (w, h) == (640, 960), (w, h)
+PY'
+    check "its credit is added last and the rest of the file is as it was" 'python3 - "$work/credits.before.json" "$sposters/credits.json" "$alex" <<"PY"
+import json, sys
+before_raw, after_raw = open(sys.argv[1]).read(), open(sys.argv[2]).read()
+before, after = json.loads(before_raw), json.loads(after_raw)
+keys = list(after["artists"])
+assert keys[:-1] == list(before["artists"]) and keys[-1] == "lanterns-over-kesa", keys[-3:]
+entry = after["artists"].pop("lanterns-over-kesa")
+assert entry == {"by": "Alex Example", "work": "Lanterns Over Kesa", "license": "CC BY 4.0",
+                 "url": "https://alex.example.com/art", "submitted": entry["submitted"]}, entry
+assert len(entry["submitted"]) == 10 and entry["submitted"][4] == "-", entry
+assert after == before
+assert after_raw.endswith("}\n") and "\n  \"artists\": {\n    \"" in after_raw
+PY'
+    noname="$("$script" posters add "$jo")"
+    check "without a title the slug is the name and a short id ($noname)" '[[ -s "$sposters/jo-elsewhere-${jo:0:6}.webp" ]] && python3 -c "import json,sys; e=json.load(open(sys.argv[1]))[\"artists\"][sys.argv[2]]; sys.exit(e[\"work\"] != sys.argv[3] or \"url\" in e)" "$sposters/credits.json" "jo-elsewhere-${jo:0:6}" "Jo Elsewhere ${jo:0:6}"'
+    check "posters add never overwrites" '! "$script" posters add "$alex" 2>/dev/null'
+    check "a bad --slug is refused" '! "$script" posters add "$alex" --slug "Not A Slug" 2>/dev/null'
+    check "and marks it kept" '[[ "$added" == *"$alex is now kept" && "$noname" == *"$jo is now kept" ]]'
+    check "the real site/ was not touched" 'cmp -s "$repo/site/img/posters/credits.json" "$work/credits.before.json" && [[ ! -e "$repo/site/img/posters/lanterns-over-kesa.webp" && ! -e "$repo/site/img/posters/jo-elsewhere-${jo:0:6}.webp" ]]'
+else
+    echo "skip posters add: neither cwebp nor magick is installed"
+fi
 
 if [[ "$fail" != 0 ]]; then
     echo "smoke: the script checks failed" >&2
