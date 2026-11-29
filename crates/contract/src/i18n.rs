@@ -387,8 +387,8 @@ pub fn languages() -> Vec<Lang> {
     (0..reg.langs.len()).map(|i| Lang(i as u16)).collect()
 }
 
-/// The codes of the language folders under `dirs`, sorted: every folder that holds at
-/// least one `.ftl` file.
+/// The codes of the language folders under `dirs`, sorted: every folder named by a
+/// language tag that holds at least one `.ftl` file.
 fn codes_in(dirs: &[PathBuf]) -> Vec<String> {
     let mut codes = std::collections::BTreeSet::new();
     for dir in dirs {
@@ -400,7 +400,8 @@ fn codes_in(dirs: &[PathBuf]) -> Vec<String> {
             let Some(code) = path.file_name().and_then(|n| n.to_str()) else {
                 continue;
             };
-            if code.starts_with('.') || !path.is_dir() || ftl_files(&path).is_empty() {
+            // A folder named like `da.bak` or `notes` is not a language
+            if !valid_code(code) || !path.is_dir() || ftl_files(&path).is_empty() {
                 continue;
             }
             codes.insert(code.to_string());
@@ -439,7 +440,8 @@ fn disk_files(dirs: &[PathBuf], code: &str, problems: &mut Vec<String>) -> Vec<(
                 Ok(text) => {
                     if let Err((_, errors)) = FluentResource::try_new(text.clone()) {
                         for e in errors {
-                            let line = text[..e.pos.start.min(text.len())].lines().count().max(1);
+                            let line =
+                                text[..e.pos.start.min(text.len())].matches('\n').count() + 1;
                             problems.push(format!("{shown}:{line}: {}", e.kind));
                         }
                     }
@@ -629,7 +631,10 @@ pub fn locale_known(locale: &str) -> bool {
 
 /// Whether `code` can name a language folder: a BCP 47 tag such as `sv` or `en-GB`.
 pub fn valid_code(code: &str) -> bool {
-    !code.is_empty() && code.parse::<LanguageIdentifier>().is_ok()
+    // BCP 47 allows a 5 to 8 letter language subtag, so `notes` would parse; every real
+    // language here has a 2 or 3 letter one
+    code.parse::<LanguageIdentifier>()
+        .is_ok_and(|id| (2..=3).contains(&id.language.as_str().len()))
 }
 
 /// The files the app ships for `lang`, as (file name, text); empty for one from disk. A new
@@ -995,6 +1000,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("da")).unwrap();
         std::fs::create_dir_all(root.join("tlh")).unwrap();
+        for junk in ["da.bak", "notes"] {
+            std::fs::create_dir_all(root.join(junk)).unwrap();
+            std::fs::write(root.join(junk).join("old.ftl"), "x = y\n").unwrap();
+        }
         std::fs::write(
             root.join("da/mine.ftl"),
             "core-agent-none = { $count } stykker\n",
@@ -1020,6 +1029,9 @@ mod tests {
         assert_eq!(tlh.native_name(), "tlhIngan Hol");
         assert_eq!(tlh.decimal_mark(), ',');
         assert!(languages().contains(&tlh));
+        assert_eq!(Lang::from_code("da.bak"), None);
+        assert!(valid_code("en-pirate") && valid_code("pt-BR") && valid_code("tlh"));
+        assert!(!valid_code("notes") && !valid_code("") && !valid_code("x-pirate"));
         assert_eq!(Lang::from_locale("tlh"), tlh);
         assert_eq!(
             tr_in(tlh, "episode-number", &[("number", 1.5.into())]),
@@ -1033,18 +1045,35 @@ mod tests {
             "core-agent-none = { $count } ting\n",
         )
         .unwrap();
-        std::fs::write(root.join("tlh/broken.ftl"), "this is not fluent\n").unwrap();
+        std::fs::write(
+            root.join("tlh/broken.ftl"),
+            "fine = ok\nthis is not fluent\n",
+        )
+        .unwrap();
         reload();
         assert_eq!(tr_in(Lang::Da, "core-agent-none", &n), "3 ting");
         assert_eq!(
             tr_in(tlh, "episode-number", &[("number", 2.into())]),
             "Qagh 2"
         );
-        assert!(
-            problems().iter().any(|p| p.contains("broken.ftl:1")),
+        assert_eq!(
+            problems()
+                .iter()
+                .filter(|p| p.contains("broken.ftl:2"))
+                .count(),
+            1,
             "{:?}",
             problems()
         );
+        // A disk language's own description follows an edit too
+        std::fs::write(
+            root.join("tlh/words.ftl"),
+            "language-name = Klingon\nepisode-number = Qagh { $number }\n",
+        )
+        .unwrap();
+        reload();
+        assert_eq!(tlh.native_name(), "Klingon");
+        assert_eq!(tlh.decimal_mark(), '.');
 
         set_dirs(Vec::new());
         assert!(!tr_in(Lang::Da, "core-agent-none", &n).contains("ting"));
