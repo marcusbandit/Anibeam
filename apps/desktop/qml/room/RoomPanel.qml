@@ -63,7 +63,6 @@ Item {
         open = false
         room.cancelWaiting()
         editingName = false
-        choosing = ""
         frame.escapeStack.pop(root)
         if (inPlayer) { player.openMenus--; player.showChrome() }
         else frame.focusPage(root, null)
@@ -71,32 +70,26 @@ Item {
     Component.onDestruction: root.close()
 
     // Get media on a series asks first how much of the show to fetch (#922, #1619), and a
-    // member who has the episode can ask for more later: "get", "more", or "" for neither
-    property string choosing: ""
-    function getMedia(more) { choosing = ""; room.getMedia(more) }
-    function getMore(more) { choosing = ""; room.getMore(more) }
-    Connections {
-        target: root.room
-        function onInfoChanged() {
-            if (!root.info
-                || (root.choosing === "get" && !root.info.can_fetch)
-                || (root.choosing === "more" && !root.info.can_get_more)) root.choosing = ""
-        }
+    // member who has the episode can ask for more later: the frame's menu, under the row
+    function getMedia(more) { room.getMedia(more) }
+    function getMore(more) { room.getMore(more) }
+    function openChoices(row, later) {
+        var p = row.mapToItem(frame, 0, row.height)
+        var pick = function(more) { return function() { if (later) root.getMore(more); else root.getMedia(more) } }
+        var rows = later ? [
+            { text: words.t("room-panel-next-one-later"), icon: "skip-forward", action: pick({ k: "next", count: 1 }) },
+            { text: words.t("room-panel-next-three-later"), icon: "chevrons-right", action: pick({ k: "next", count: 3 }) },
+            { text: words.t("room-panel-after-this-later"), icon: "arrow-right", action: pick({ k: "after" }) },
+            { text: words.t("room-panel-whole-show"), icon: "layers", action: pick({ k: "whole" }) }
+        ] : [
+            { text: words.t("room-panel-this-episode"), icon: "download", action: pick({ k: "none" }) },
+            { text: words.t("room-panel-next-one"), icon: "skip-forward", action: pick({ k: "next", count: 1 }), gapBefore: true },
+            { text: words.t("room-panel-next-three"), icon: "chevrons-right", action: pick({ k: "next", count: 3 }) },
+            { text: words.t("room-panel-after-this"), icon: "arrow-right", action: pick({ k: "after" }) },
+            { text: words.t("room-panel-whole-show"), icon: "layers", action: pick({ k: "whole" }) }
+        ]
+        frame.openMenu(p.x, p.y + theme.space(1), rows, { tag: "room-choices" })
     }
-    // The picker's choices, for Get media and for more later
-    readonly property var getChoices: [
-        { msg: "room-panel-this-episode", icon: "download", primary: true, more: { k: "none" } },
-        { msg: "room-panel-next-one", icon: "skip-forward", more: { k: "next", count: 1 } },
-        { msg: "room-panel-next-three", icon: "chevrons-right", more: { k: "next", count: 3 } },
-        { msg: "room-panel-after-this", icon: "arrow-right", more: { k: "after" } },
-        { msg: "room-panel-whole-show", icon: "layers", more: { k: "whole" } }
-    ]
-    readonly property var moreChoices: [
-        { msg: "room-panel-next-one-later", icon: "skip-forward", primary: true, more: { k: "next", count: 1 } },
-        { msg: "room-panel-next-three-later", icon: "chevrons-right", more: { k: "next", count: 3 } },
-        { msg: "room-panel-after-this-later", icon: "arrow-right", more: { k: "after" } },
-        { msg: "room-panel-whole-show", icon: "layers", more: { k: "whole" } }
-    ]
     // The name: asked when an action waits on it, or when the person asks to change it
     property bool editingName: false
     readonly property bool asking: !room.inRoom && (editingName || room.waiting !== null)
@@ -408,9 +401,6 @@ Item {
                                     readonly property bool offer: me && root.info.can_fetch === true
                                     // Has the episode: can ask for more of the show
                                     readonly property bool later: me && root.info.can_get_more === true
-                                    // Get media or More episodes pressed: how much of the show
-                                    readonly property bool choice: (offer && root.choosing === "get")
-                                                                   || (later && root.choosing === "more")
                                     readonly property real percent: downloading ? Math.max(0, Math.min(100, Number(m.progress || 0))) : 0
                                     // Your own fetch says more than the relay's echo of it
                                     readonly property string shown: me && (fetch === "Asking" || fetch === "Searching") ? fetch
@@ -419,7 +409,7 @@ Item {
                                     readonly property var look: root.stateLook[shown] || root.stateLook.Loading
                                     objectName: "room-panel-member-" + m.id
                                     width: people.width
-                                    height: theme.space(10) + (downloading ? theme.space(4) : 0) + (choice ? choiceRow.height + theme.space(2) : 0)
+                                    height: theme.space(10) + (downloading ? theme.space(4) : 0)
 
                                     Rectangle {
                                         id: avatar
@@ -440,7 +430,7 @@ Item {
                                         anchors.left: avatar.right; anchors.leftMargin: theme.space(3)
                                         anchors.verticalCenter: avatar.verticalCenter
                                         spacing: theme.space(1.5)
-                                        readonly property real budget: (member.offer && !member.choice ? getButton.x : moreButton.visible ? moreButton.x : status.visible ? status.x : member.width) - x - theme.space(3)
+                                        readonly property real budget: (member.offer ? getButton.x : moreButton.visible ? moreButton.x : status.visible ? status.x : member.width) - x - theme.space(3)
                                         Label {
                                             id: nameText
                                             anchors.verticalCenter: parent.verticalCenter
@@ -482,8 +472,11 @@ Item {
                                                 onRunningChanged: if (!running) statusIcon.rotation = 0
                                             }
                                         }
+                                        // Your own row with More episodes beside it keeps the icon: you
+                                        // can see you have it, and the button needs the room
                                         Label {
                                             anchors.verticalCenter: parent.verticalCenter
+                                            visible: !moreButton.visible
                                             text: member.downloading ? words.t("room-panel-percent", { percent: Math.floor(member.percent) }) : words.t(member.look.msg)
                                             role: member.downloading ? "ledger" : "ui"
                                             color: member.look.color
@@ -495,12 +488,12 @@ Item {
                                         objectName: "room-panel-get-media"
                                         anchors.right: parent.right
                                         anchors.verticalCenter: avatar.verticalCenter
-                                        visible: member.offer && !member.choice
+                                        visible: member.offer
                                         primary: true; small: true
                                         icon: member.fetch === "Failed" ? "rotate-cw" : "download"
                                         msg: member.fetch === "Failed" ? "action-try-again" : "room-panel-get-media"
                                         takesFocus: false
-                                        onClicked: if (room.asksMore) root.choosing = "get"; else root.getMedia(null)
+                                        onClicked: if (room.asksMore) root.openChoices(member, false); else root.getMedia(null)
                                     }
                                     // Beside the ready state, which stays: the episode is here
                                     Button {
@@ -509,36 +502,12 @@ Item {
                                         anchors.right: status.visible ? status.left : parent.right
                                         anchors.rightMargin: status.visible ? theme.space(3) : 0
                                         anchors.verticalCenter: avatar.verticalCenter
-                                        visible: member.later && !member.offer && !member.choice && !member.downloading
-                                        small: true
+                                        visible: member.later && !member.offer && !member.downloading
+                                        small: true; flat: true
                                         icon: "plus"
                                         msg: "room-panel-more-episodes"
                                         takesFocus: false
-                                        onClicked: root.choosing = "more"
-                                    }
-                                    // How much of the show, under the name, wrapping onto more lines
-                                    // when the buttons do not fit
-                                    Flow {
-                                        id: choiceRow
-                                        objectName: "room-panel-get-choice"
-                                        visible: member.choice
-                                        anchors.left: nameRow.left; anchors.right: parent.right
-                                        anchors.top: avatar.bottom; anchors.topMargin: theme.space(2)
-                                        spacing: theme.space(2)
-                                        Repeater {
-                                            model: root.choosing === "more" ? root.moreChoices : root.getChoices
-                                            Button {
-                                                required property var modelData
-                                                objectName: "room-panel-choice-" + modelData.msg
-                                                primary: modelData.primary === true
-                                                small: true
-                                                icon: modelData.icon
-                                                msg: modelData.msg
-                                                takesFocus: false
-                                                onClicked: if (root.choosing === "more") root.getMore(modelData.more)
-                                                           else root.getMedia(modelData.more)
-                                            }
-                                        }
+                                        onClicked: root.openChoices(member, true)
                                     }
                                     // The download: a thin line from the name to the edge, the time left at its end
                                     Item {
