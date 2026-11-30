@@ -1,19 +1,12 @@
-// The build's version, for a binary's build script: desktop, CLI and phone each include it
-// in a module (`mod version { include!("../../crates/net/build_version.rs"); }`) and call
-// `version::emit()`, then name the build with `anibeam_core::name_build!()` first thing in
-// main. It sets ANIBEAM_VERSION, the describe string or the shipped version, and
-// ANIBEAM_RELEASE, the shipped version or the workspace's, for `version()` and `release()`
-// in anibeam-net.
-//
-// It lives in the binaries, not in anibeam-net's own build script, so a new version or a new
-// commit rebuilds only the binary. With the version compiled into net, every crate above it
-// was rebuilt for each nightly, and a nightly that changed only the QML could not reuse the
-// last build's compiled core (#1633).
+// The build's version: ANIBEAM_VERSION, the shipped version or the git describe string, and
+// ANIBEAM_RELEASE, the shipped version or the workspace's. With the version compiled into
+// anibeam-net, every crate above it was rebuilt for each nightly, and a nightly that changed
+// only the QML could not reuse the last build's compiled core (#1633).
 
 use std::path::Path;
 use std::process::Command;
 
-pub fn emit() {
+fn main() {
     let phone = std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "android" || os == "ios");
     watch_git();
     rerun_when_head_moves();

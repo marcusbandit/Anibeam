@@ -52,10 +52,19 @@ runs:
         CORE: ${{ runner.temp }}/core/core.tar.gz
       run: |
         set -euo pipefail
+        # The cache restored before this may have put an older release target here: the core
+        # replaces it whole, and leaves the debug target the tests build in alone.
+        rm -rf target/release
         mkdir -p target
         # GNU tar, Git Bash's on Windows, reads D:\ as a remote host without --force-local.
         local_=(); [ "$RUNNER_OS" = Windows ] && local_=(--force-local)
-        tar "${local_[@]}" -xzf "$CORE" -C target
+        # An unreadable core is no reason to fail the build: it builds everything instead.
+        if ! tar "${local_[@]}" -xzf "$CORE" -C target; then
+          echo "The core from run ${{ inputs.run }} would not unpack; building it all."
+          rm -rf target/release "$CORE"
+          echo "reused=false" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
         rm -f "$CORE"
         built="$(cat target/release/.core-sha 2>/dev/null || true)"
         if [ -z "$built" ] || ! git cat-file -e "$built^{commit}" 2>/dev/null; then
@@ -67,7 +76,8 @@ runs:
         # Every tracked file far back, and the folders that hold them. Files the job made
         # itself keep their time: anything new reads as changed, which only costs a rebuild.
         git ls-files -z | xargs -0 touch -h -t 200001010000
-        git ls-files | sed -n 's|/[^/]*$||p' | sort -u | tr '\n' '\0' | xargs -0 touch -h -t 200001010000
+        git ls-files -z | while IFS= read -r -d '' f; do if [[ $f == */* ]]; then printf '%s\0' "${f%/*}"; fi; done \
+          | sort -zu | xargs -0 touch -h -t 200001010000
         touch -h -t 200001010000 .
         # Then what changed since the target's commit back to now, with the folders above it,
         # since a build script can watch a folder (the shell's assets/icons).
@@ -79,7 +89,7 @@ runs:
             [ -e "$p" ] && touch -h "$p"
             p="$(dirname "$p")"
           done
-        done < <(git diff -z --name-only "$built" HEAD)
+        done < <(git diff -z --no-renames --name-only "$built" HEAD)
         echo "Reusing the core built from $built in run ${{ inputs.run }}; $changed files changed since."
         echo "reused=true" >> "$GITHUB_OUTPUT"
 

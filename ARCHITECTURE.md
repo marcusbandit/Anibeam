@@ -12,7 +12,7 @@ anibeam/
 │   ├── desktop/             #   Desktop app: Qt 6 + QML (Linux, macOS, Windows)
 │   ├── phone/               #   Mobile app: Slint (Android & iOS) + companion crate
 │   └── cli/                 #   Terminal CLI over anibeam-core
-├── crates/                  # 14 layered Rust core crates (listed below)
+├── crates/                  # 15 layered Rust core crates (listed below)
 ├── relay/                   # Watch Together relays and the dev Worker
 │   ├── server/              #   Self-hosted native Rust relay (anibeam-relay)
 │   ├── worker/              #   Cloudflare Worker WASM relay (rooms.anibeam.app)
@@ -52,6 +52,7 @@ The Rust workspace is split into focused crates arranged in strict dependency la
 
 | Crate | Package | Responsibility |
 | --- | --- | --- |
+| `crates/build-info/` | `anibeam-build-info` | The build's version, worked out at build time from CI's `ANIBEAM_RELEASE_VERSION` or `git describe`. Only the binaries depend on it and name the build at startup, so a new version rebuilds nothing else. |
 | `crates/contract/` | `anibeam-contract` | Public shell/core boundary: `Call`, `Reply`, `Event`, `Error`, records, and the `i18n/` Fluent catalog loader. |
 | `crates/host-api/` | `anibeam-host-api` | Wire records and Ed25519 request-proof auth for Tailscale host and phone communication. |
 | `crates/room/` | `anibeam-room` | Pure, I/O-free Watch Together room protocol, state machine, rate limits, and join HTML page. Shared by desktop, phone, native relay, and Cloudflare Worker. |

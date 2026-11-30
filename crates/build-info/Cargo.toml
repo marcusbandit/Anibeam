@@ -1,0 +1,8 @@
+[package]
+name = "anibeam-build-info"
+description = "What this build calls itself: the shipped version or the git describe string, worked out at build time. Only the binaries depend on it, so a new commit or nightly number rebuilds this and relinks them, and nothing else."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+build = "build.rs"

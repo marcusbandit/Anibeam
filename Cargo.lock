@@ -70,6 +70,7 @@ dependencies = [
 name = "anibeam"
 version = "2.6.0"
 dependencies = [
+ "anibeam-build-info",
  "anibeam-core",
  "base64 0.23.1",
  "cxx",
@@ -96,9 +97,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "anibeam-build-info"
+version = "2.6.0"
+
+[[package]]
 name = "anibeam-cli"
 version = "2.6.0"
 dependencies = [
+ "anibeam-build-info",
  "anibeam-core",
  "clap",
  "serde_json",

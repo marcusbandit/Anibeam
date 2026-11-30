@@ -11,7 +11,7 @@ use anibeam_core::{
 use clap::{Parser, Subcommand};
 
 #[derive(Parser)]
-#[command(name = "anibeam-cli", version = env!("ANIBEAM_VERSION"), about = "Anibeam's core from the terminal")]
+#[command(name = "anibeam-cli", version = anibeam_build_info::VERSION, about = "Anibeam's core from the terminal")]
 struct Cli {
     /// Put every directory under this root instead of the XDG paths.
     #[arg(long, global = true)]
@@ -421,7 +421,7 @@ fn run_usage(core: &Core, action: UsageCommand) -> i32 {
 }
 
 fn main() {
-    anibeam_core::name_build!();
+    anibeam_core::name_build(anibeam_build_info::VERSION, anibeam_build_info::RELEASE);
     let cli = Cli::parse();
     if let Command::I18n { action } = cli.command {
         std::process::exit(run_i18n(cli.root.as_deref(), action));

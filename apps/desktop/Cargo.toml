@@ -17,6 +17,7 @@ path = "src/main.rs"
 dev-qml = []
 
 [dependencies]
+anibeam-build-info.workspace = true
 anibeam-core = { workspace = true, features = ["cast"] }
 cxx = "1"
 cxx-qt = "=0.10.0"

@@ -141,6 +141,7 @@ dependencies = [
 name = "anibeam-android"
 version = "2.6.0"
 dependencies = [
+ "anibeam-build-info",
  "anibeam-companion",
  "anibeam-core",
  "block2 0.6.2",
@@ -163,6 +164,10 @@ dependencies = [
  "slint-build",
  "url",
 ]
+
+[[package]]
+name = "anibeam-build-info"
+version = "2.6.0"
 
 [[package]]
 name = "anibeam-companion"

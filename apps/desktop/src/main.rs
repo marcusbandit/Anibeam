@@ -65,7 +65,7 @@ fn install_dev_qml_dir(
 
 fn main() {
     // Before anything reads the version: the core's clients send it in their user agents.
-    anibeam_core::name_build!();
+    anibeam_core::name_build(anibeam_build_info::VERSION, anibeam_build_info::RELEASE);
     // Before anything formats a word: the core, the bridges and QML all read it.
     bridge::tr::language_from_env();
     let argv: Vec<String> = std::env::args().collect();

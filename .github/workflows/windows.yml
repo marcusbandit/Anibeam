@@ -188,6 +188,16 @@ jobs:
           rustup component add rustc cargo rust-std
           rustc --version
 
+      - uses: Swatinem/rust-cache@v2
+        with:
+          # Only main saves (#986): a PR restores main's cache and saves none, so PR caches no
+          # longer push the repo past its 10 GB and evict the ones every PR needs.
+          # A run that skipped tests has no debug build to save (#1594).
+          save-if: ${{ github.ref == 'refs/heads/main' && inputs.tests != 'shell' && inputs.tests != 'none' }}
+          cache-on-failure: true
+
+      # After the cache, which keeps the debug target the tests build in and the registry:
+      # the restore swaps in only target/release (#1633).
       - name: Restore the last build's core
         id: core
         uses: ./.github/actions/core-target
@@ -196,16 +206,6 @@ jobs:
           platform: windows
           run: ${{ inputs.core_run }}
           token: ${{ github.token }}
-
-      # A restored core is the whole target: the cache would write an older one over it.
-      - uses: Swatinem/rust-cache@v2
-        if: steps.core.outputs.reused != 'true'
-        with:
-          # Only main saves (#986): a PR restores main's cache and saves none, so PR caches no
-          # longer push the repo past its 10 GB and evict the ones every PR needs.
-          # A run that skipped tests has no debug build to save (#1594).
-          save-if: ${{ github.ref == 'refs/heads/main' && inputs.tests != 'shell' && inputs.tests != 'none' }}
-          cache-on-failure: true
 
       # aws-lc-sys (rustls' crypto) assembles with NASM; its prebuilt copy saves installing it.
       # PowerShell, because Git Bash puts its own link.exe ahead of MSVC's.

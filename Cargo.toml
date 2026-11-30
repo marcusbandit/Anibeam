@@ -12,6 +12,7 @@ members = [
     "crates/playback",
     "crates/host",
     "crates/core",
+    "crates/build-info",
     "crates/recs",
     "crates/host-api",
     "crates/room",
@@ -28,6 +29,7 @@ license = "GPL-3.0-or-later"
 repository = "https://github.com/marcusbandit/Anibeam"
 
 [workspace.dependencies]
+anibeam-build-info = { path = "crates/build-info" }
 anibeam-contract = { path = "crates/contract" }
 anibeam-core = { path = "crates/core" }
 anibeam-downloads = { path = "crates/downloads" }

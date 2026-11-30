@@ -35,7 +35,7 @@ pub use anibeam_foundation::http::{
 };
 pub use team::Net;
 
-/// What this build calls itself, as the app's binary named it with [`name_build!`]:
+/// What this build calls itself, as the app's binary named it with [`name_build`]:
 /// the version CI shipped it as, or the git describe string (`2.0.0.r14.g1a2b3c4`) at a
 /// commit. Every client here sends it in its user agent, and the shell and the CLI print it
 /// as `anibeam_core::version()`. Unnamed, a test say, it is the workspace version.
@@ -61,20 +61,10 @@ struct Build {
 
 static BUILD: std::sync::OnceLock<Build> = std::sync::OnceLock::new();
 
-/// Names the build once, first thing in a binary; a second call changes nothing. The
-/// binary's build script works the two strings out with `crates/net/build_version.rs`, and
-/// [`name_build!`] passes them in.
+/// Names the build once, first thing in a binary, from `anibeam-build-info`'s `VERSION` and
+/// `RELEASE`; a second call changes nothing.
 pub fn name_build(version: &'static str, release: &'static str) {
     let _ = BUILD.set(Build { version, release });
-}
-
-/// Names the build from the calling crate's own `ANIBEAM_VERSION` and `ANIBEAM_RELEASE`,
-/// which `crates/net/build_version.rs` sets in that crate's build script.
-#[macro_export]
-macro_rules! name_build {
-    () => {
-        $crate::name_build(env!("ANIBEAM_VERSION"), env!("ANIBEAM_RELEASE"))
-    };
 }
 
 /// How long one tracker request may take. Per request, never per call: the

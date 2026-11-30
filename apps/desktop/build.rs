@@ -6,13 +6,7 @@
 // into its own prefix and takes mpv from Homebrew) MPVQT_PREFIX and MPV_PREFIX say where.
 use cxx_qt_build::{CxxQtBuilder, QmlModule};
 
-// The build's version, named at run time by main.rs (#1633).
-mod version {
-    include!("../../crates/net/build_version.rs");
-}
-
 fn main() {
-    version::emit();
     let app_icon_file = app_icon();
     let icon = format!("assets/{app_icon_file}");
     println!("cargo:rerun-if-env-changed=MPVQT_PREFIX");
