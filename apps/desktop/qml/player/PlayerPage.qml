@@ -55,7 +55,8 @@ FocusScope {
     onOpenMenusChanged: if (openMenus === 0) forceActiveFocus()
     // A menu or a held scrub holds the chrome: the timer runs again rather than falling
     // through, so the chrome hides 2.5 s after either ends instead of staying up until the next move.
-    Timer { id: hideTimer; interval: 2500; onTriggered: { if (page.openMenus > 0 || chrome.scrubbing) restart(); else page.chromeVisible = false } }
+    // The pointer resting on a tile holds it too: hiding under it would only bring it back.
+    Timer { id: hideTimer; interval: 2500; onTriggered: { if (page.openMenus > 0 || chrome.scrubbing || chrome.pointerOn()) restart(); else page.chromeVisible = false } }
     function showChrome() { chromeVisible = true; hideTimer.restart() }
     // The pointer goes with the chrome, as an application override (see helpers.h)
     onChromeVisibleChanged: Shell.setCursorHidden(!chromeVisible)
@@ -73,6 +74,9 @@ FocusScope {
         readSeries()
         frame.room.playerOpened(page)
         if (video.isReady) start()
+        // A look around the network up front, so the cast button only shows with a device to
+        // cast to. Quiet: a build without casting just never shows it.
+        lookForDevices(true)
         showChrome()
         forceActiveFocus()
     }
@@ -83,9 +87,13 @@ FocusScope {
     property bool trackerKnown: false
     property var seriesTitles: ({})
     property real episodeNumber: -1
+    // A movie has no episodes: its file can still carry a number (an absolute 265), and the
+    // player never shows it.
+    property bool isMovie: false
     // The header's second line: the episode's title, else "Episode N" through the shared
     // helper, else (an extra or an unmatched file, which have no number) the file's name.
     readonly property string episodeLine: !session ? ""
+        : isMovie && !session.is_extra ? words.t("series-film")
         : session.episode_title ? session.episode_title
         : !session.is_extra && episodeNumber >= 0 ? words.episodeName("", episodeNumber)
         : Fmt.baseName(session.path)
@@ -94,6 +102,7 @@ FocusScope {
         var d = Door.getSeries(session.series)
         if (d.error) { page.sayError(d.error, page.readSeries); return }
         var card = d.reply.detail.card
+        isMovie = card.kind === "Movie"
         trackerKnown = !!(card.match_info && (card.match_info.anilist_id || card.match_info.mal_id))
         seriesTitles = card.titles || {}
         var ep = d.reply.detail.episodes.find(function(e) { return e.file === session.file })
@@ -780,7 +789,7 @@ FocusScope {
     // ---- MPRIS: the two now-playing lines out, one command signal in. The show name is the
     // untranslated romaji first, because that is how the library and the trackers name a
     // series; the language switch is a shell preference and says nothing about D-Bus.
-    function episodeNumberOf() { return session.is_extra || episodeNumber < 0 ? -1 : Math.round(episodeNumber) }
+    function episodeNumberOf() { return session.is_extra || isMovie || episodeNumber < 0 ? -1 : Math.round(episodeNumber) }
     function publishNowPlaying() {
         if (!session) return
         var show = seriesTitles.romaji || seriesTitles.english || seriesTitles.folder || session.series_title
@@ -869,8 +878,8 @@ FocusScope {
     }
     function castFailed(e) { notice.show(errorLine(e)) }
     // Asking starts a look around the network; what turns up arrives as CastDevicesChanged
-    function lookForDevices() {
-        castCall("CastDevices", {}, function(r) { if (r.reply && r.reply.devices) page.castDevices = page.asArray(r.reply.devices) })
+    function lookForDevices(quiet) {
+        castCall("CastDevices", {}, function(r) { if (r.reply && r.reply.devices) page.castDevices = page.asArray(r.reply.devices) }, quiet)
     }
     function castKind(d) { return d.kind === "Chromecast" ? (d.model || "Chromecast") : words.t("player-cast-tv") }
     // The picker's rows: Stop casting first while a cast is on, then the devices, by index

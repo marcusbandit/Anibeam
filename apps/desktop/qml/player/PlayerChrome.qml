@@ -24,6 +24,9 @@ Item {
     readonly property real controlsTop: controls.y
     // A held scrub keeps the chrome up, even with the pointer still.
     readonly property bool scrubbing: seek.scrubbing
+    // Whether the pointer rests on one of the chrome's tiles, read off the frame's own
+    // pointer watch so a button's hover on top of a tile cannot hide it.
+    function pointerOn() { return [header, roomTile, helpTile, controls].some(t => t.visible && frame.pointerInside(t)) }
 
     // ---- Header: Back, then the series, the episode and its code, in one small tile.
     Tile {
@@ -57,7 +60,7 @@ Item {
                 width: Math.min(cap, Math.max(seriesLine.implicitWidth, episodeLine.implicitWidth, codeLine.implicitWidth))
                 Label { id: seriesLine; width: parent.width; elide: Text.ElideRight; role: "title"; font.pointSize: theme.typeNormal; text: page.session ? page.session.series_title : "" }
                 Label { id: episodeLine; width: parent.width; elide: Text.ElideRight; role: "ui"; text: page.episodeLine }
-                Label { id: codeLine; width: parent.width; elide: Text.ElideRight; role: "ledger"; color: theme.textDim; text: page.session ? page.session.code : "" }
+                Label { id: codeLine; width: parent.width; elide: Text.ElideRight; role: "ledger"; color: theme.textDim; visible: !page.isMovie; text: page.session ? page.session.code : "" }
             }
         }
     }
@@ -71,7 +74,7 @@ Item {
         raised: true
         color: theme.glassVideo; borderColor: Qt.rgba(1, 1, 1, 0.1)
         padding: theme.space(1.5)
-        anchors.right: parent.right; anchors.top: parent.top
+        anchors.right: helpTile.left; anchors.top: parent.top
         anchors.rightMargin: theme.grout; anchors.topMargin: theme.grout
         width: roomButton.implicitWidth + padding * 2; height: roomButton.implicitHeight + padding * 2
         opacity: page.chromeVisible ? 1 : 0
@@ -91,6 +94,23 @@ Item {
         }
     }
 
+    // ---- The keyboard shortcuts, a question mark beside Watch together in a tile as tall.
+    Tile {
+        id: helpTile
+        objectName: "player-help-tile"
+        raised: true
+        color: theme.glassVideo; borderColor: Qt.rgba(1, 1, 1, 0.1)
+        padding: theme.space(1.5)
+        anchors.right: parent.right; anchors.top: parent.top
+        anchors.rightMargin: theme.grout; anchors.topMargin: theme.grout
+        width: height; height: roomTile.height
+        opacity: page.chromeVisible ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: theme.motionNormal } }
+        MouseArea { enabled: page.chromeVisible; anchors.fill: parent; anchors.margins: -helpTile.padding; hoverEnabled: true; onPositionChanged: page.showChrome() }
+        PlayerButton { objectName: "player-help"; anchors.centerIn: parent; width: roomButton.implicitHeight; glyph: "circle-question-mark"; tip: words.t("player-chrome-shortcuts"); onClicked: page.showHelp() }
+    }
+
     // ---- The seek preview: a second mpv core, nothing audible, moved by time-pos. It is
     // its own core rather than a thumbnail file, so it costs nothing on disk and answers
     // any position; it is declared above the video and below the island so it can never
@@ -107,9 +127,16 @@ Item {
         width: theme.space(60); height: (width - padding * 2) * 9 / 16 + padding * 2 + theme.space(6)
         y: controls.y - height - theme.grout
         property bool loaded: false
+        // The named chapter the position falls in, as the file names it; "" when it has none.
+        function chapterAt(secs) {
+            var name = ""
+            for (var i = 0; i < page.chapters.length && page.chapters[i].start <= secs; i++) name = page.chapters[i].title
+            return name
+        }
         function show(secs, centerX) {
             x = Math.max(theme.grout, Math.min(centerX - width / 2, page.width - width - theme.grout))
-            stamp.text = Fmt.clock(secs)
+            var name = chapterAt(secs)
+            stamp.text = name ? Fmt.clock(secs) + "  \u00b7  " + name : Fmt.clock(secs)
             shown = true
             if (loaded) previewVideo.setPropertyAsync("time-pos", secs)
         }
@@ -125,7 +152,7 @@ Item {
             }
             onLoaded: preview.loaded = true
         }
-        Label { id: stamp; anchors.bottom: parent.bottom; anchors.horizontalCenter: parent.horizontalCenter; height: theme.space(6); verticalAlignment: Text.AlignVCenter; role: "ledger" }
+        Label { id: stamp; anchors.bottom: parent.bottom; anchors.horizontalCenter: parent.horizontalCenter; width: Math.min(implicitWidth, parent.width); elide: Text.ElideRight; height: theme.space(6); verticalAlignment: Text.AlignVCenter; role: "ledger" }
     }
 
     // Whether the volume shows in the controls; a narrow window hides it (PlayerPage's
@@ -152,11 +179,9 @@ Item {
         { name: "player-subs", glyph: () => "captions", tip: () => page.sid >= 0 ? words.t("player-chrome-subtitles") : words.t("player-chrome-subtitles-off"), shown: () => page.subTracks.length > 0,
           active: () => page.sid >= 0, run: anchor => page.openSubPicker(anchor) },
         { name: "player-cast", glyph: () => "cast", tip: () => page.casting ? words.t("player-chrome-casting-to", { device: page.castDevice.name }) : words.t("player-chrome-cast"), label: () => page.casting ? words.t("player-chrome-casting-to", { device: page.castDevice.name }) : words.t("player-chrome-cast"),
-          shown: () => true, active: () => page.casting, run: anchor => page.openCastPicker(anchor) },
+          shown: () => page.casting || page.castDevices.length > 0, active: () => page.casting, run: anchor => page.openCastPicker(anchor) },
         { name: "player-mark", glyph: () => "check-check", tip: () => words.t("player-chrome-mark-watched"), shown: () => page.canMark,
           active: () => false, run: () => page.markWatched() },
-        { name: "player-help", glyph: () => "keyboard", tip: () => words.t("player-chrome-shortcuts"), shown: () => true,
-          active: () => false, run: () => page.showHelp() },
         { name: "player-fullscreen", glyph: () => root.fullscreen ? "minimize" : "maximize", tip: () => words.t("player-chrome-fullscreen"),
           label: () => root.fullscreen ? words.t("player-chrome-exit-fullscreen") : words.t("player-chrome-fullscreen"), shown: () => true,
           active: () => false, run: () => page.toggleFullscreen() }
