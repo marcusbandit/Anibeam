@@ -153,7 +153,7 @@ enum Pasted {
 /// and needs no request; a MyAnimeList link goes through AniList's
 /// `Media(idMal:)`, because a MAL id alone is not something a series page
 /// can be drawn from, and an IMDb link goes through TVmaze's lookup, then
-/// through TMDB's when TVmaze has no show behind it (#1625). A TMDB link is
+/// through TMDB's when TVmaze answers it has no show behind it (#1625). A TMDB link is
 /// a target as it stands, in a build that asks TMDB at all.
 pub fn resolve_link(metadata: &Arc<Metadata>, url: &str) -> Result<u64, CoreError> {
     let tmdb = metadata.net.tmdb.enabled();
@@ -209,29 +209,31 @@ pub fn resolve_link(metadata: &Arc<Metadata>, url: &str) -> Result<u64, CoreErro
 }
 
 /// The target behind an IMDb title: TVmaze's show when it has one, else, in
-/// a build that asks TMDB, TMDB's film or series. TVmaze not answering at
-/// all is no reason to leave TMDB unasked; its failure is only the answer
-/// when TMDB has nothing either.
+/// a build that asks TMDB, TMDB's film or series. Only TVmaze's "not found"
+/// hands the title on: a rate limit or an outage is its answer, so a show
+/// TVmaze carries never lands on TMDB because TVmaze was busy.
 async fn imdb_target(
     metadata: &Metadata,
     imdb: &str,
     tmdb: bool,
 ) -> Result<MatchTarget, CoreError> {
-    let tvmaze = metadata.net.tvmaze.lookup_imdb(imdb).await;
-    if let Ok(Some(id)) = tvmaze {
+    if let Some(id) = metadata.net.tvmaze.lookup_imdb(imdb).await? {
         return Ok(MatchTarget::Tvmaze { id });
     }
     if !tmdb {
-        return Err(tvmaze.err().unwrap_or_else(|| {
-            CoreError::provider(Provider::Tvmaze, Some(404), tr(NO_IMDB_SHOW, &[]))
-        }));
+        return Err(CoreError::provider(
+            Provider::Tvmaze,
+            Some(404),
+            tr(NO_IMDB_SHOW, &[]),
+        ));
     }
-    match metadata.net.tmdb.find_imdb(imdb).await {
-        Ok(Some((kind, id))) => Ok(MatchTarget::Tmdb { kind, id }),
-        Ok(None) => Err(tvmaze.err().unwrap_or_else(|| {
-            CoreError::provider(Provider::Tmdb, Some(404), tr(NO_IMDB_TITLE, &[]))
-        })),
-        Err(e) => Err(e),
+    match metadata.net.tmdb.find_imdb(imdb).await? {
+        Some((kind, id)) => Ok(MatchTarget::Tmdb { kind, id }),
+        None => Err(CoreError::provider(
+            Provider::Tmdb,
+            Some(404),
+            tr(NO_IMDB_TITLE, &[]),
+        )),
     }
 }
 

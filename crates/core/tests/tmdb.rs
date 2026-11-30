@@ -358,6 +358,42 @@ fn an_imdb_title_neither_provider_has_says_so() {
     core.shutdown();
 }
 
+/// TVmaze failing an IMDb lookup is its answer, not a "not found": a show
+/// TVmaze carries never lands on TMDB because TVmaze was down, so TMDB is
+/// never asked.
+#[test]
+fn a_tvmaze_error_on_an_imdb_link_is_not_handed_to_tmdb() {
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    tmdb_key(&core, Some("test-key"));
+    http.push_for("lookup/shows?imdb=tt0944947", 503, "busy");
+    http.push_for("find/tt0944947", 200, FIND_FILM);
+    let job = started(
+        &core,
+        Call::ResolveLink {
+            url: "https://www.imdb.com/title/tt0944947/".into(),
+        },
+    );
+    let done = common::wait_job(&c, job);
+    assert!(
+        matches!(
+            &done.body,
+            EventBody::JobFailed {
+                error: CoreError::Provider {
+                    provider: Provider::Tvmaze,
+                    status: Some(503),
+                    ..
+                }
+            }
+        ),
+        "{done:?}"
+    );
+    let urls: Vec<String> = http.requests().into_iter().map(|r| r.url).collect();
+    assert_eq!(urls.len(), 1, "{urls:?}");
+    assert!(urls[0].contains("api.tvmaze.com/lookup/shows?imdb=tt0944947"));
+    core.shutdown();
+}
+
 /// A build without the key lists no TMDB, searches none, reads a
 /// themoviedb.org link as unreadable, asks TVmaze alone for an IMDb title,
 /// and leaves a TMDB match it already has alone on a refresh.
