@@ -94,6 +94,8 @@ pub struct Rooms {
     next: AtomicU64,
     /// `CORRECTION_GAP` in ms; a test shortens it.
     gap_ms: AtomicU64,
+    /// One ask at a time decides the host's seed (`share`).
+    pub(crate) seeding: tokio::sync::Mutex<()>,
 }
 
 impl Rooms {
@@ -113,6 +115,7 @@ impl Rooms {
             active: Mutex::new(None),
             next: AtomicU64::new(0),
             gap_ms: AtomicU64::new(CORRECTION_GAP.as_millis() as u64),
+            seeding: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -341,12 +344,12 @@ impl Active {
     }
 
     /// Whether this member can get more of the room's show (#1619): it has the
-    /// episode open or in its library, the episode is a show's with a number,
-    /// and no Get media runs. The host needs none: it has the show already.
+    /// episode open, the episode is a show's with a number, and no Get media
+    /// runs. The host needs none: it has the show already.
     fn can_get_more(&self) -> bool {
         self.connected
             && !self.is_host()
-            && self.ready != Ready::Missing
+            && self.session.is_some()
             && matches!(self.fetch, RoomFetch::Idle | RoomFetch::Failed)
             && self
                 .episode
@@ -1463,7 +1466,7 @@ fn on_message(rooms: &Rooms, serial: u64, msg: ServerMsg) -> bool {
                 // A member who left is seeded to no more; the seed goes with the last
                 let here: Vec<MemberId> = a.members.iter().map(|m| m.id).collect();
                 if let Some(s) = a.seed.as_mut() {
-                    s.members.retain(|id| here.contains(id));
+                    s.members.retain(|id, _| here.contains(id));
                     if s.members.is_empty() {
                         a.seed = None;
                     }

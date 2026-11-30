@@ -18,10 +18,11 @@
 //! members already on it reconnect there. It lasts until the host moves to
 //! another episode or every member it seeds to has left.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use anibeam_downloads::{self as downloads, seed};
@@ -31,18 +32,20 @@ use anibeam_room::proto::MemberId;
 use super::Rooms;
 use super::media::Offer;
 
-/// The room's seed: which torrent, for which episode, who it lets in, and the
-/// members it seeds to.
+/// The room's seed: which torrent, for which episode, the addresses it was
+/// started to let in, and each member it seeds to with that member's own. A
+/// member who leaves goes from `members` at once; their addresses leave the
+/// allowlist at the next start.
 pub struct Shared {
     pub seed: seed::Seed,
     pub hash: String,
     pub episode_key: String,
     pub allow: Vec<IpAddr>,
-    pub members: HashSet<MemberId>,
+    pub members: HashMap<MemberId, Vec<IpAddr>>,
 }
 
-/// One ask at a time decides the seed, so two at once cannot start two.
-static SEEDING: LazyLock<tokio::sync::Mutex<()>> = LazyLock::new(Default::default);
+/// Numbers each seed's folder, so one stopping never clears the next one's.
+static NEXT_DIR: AtomicU64 = AtomicU64::new(0);
 
 /// `a` with what `b` adds to it, in order.
 pub fn union(a: &[IpAddr], b: &[IpAddr]) -> Vec<IpAddr> {
@@ -216,7 +219,6 @@ pub async fn seed_for(
         tracing::info!("room: no address of the member's to seed to");
         return Vec::new();
     }
-    let _turn = SEEDING.lock().await;
     let fits = |a: &super::Active| {
         a.serial == serial
             && a.is_host()
@@ -224,32 +226,14 @@ pub async fn seed_for(
                 .as_ref()
                 .is_some_and(|e| e.episode_key == offer.episode_key)
     };
-    // The room's seed of this episode, when one runs: a member it lets in
-    // already is told where it is, and anyone else joins it
-    let running = {
-        let mut slot = rooms.lock();
-        let Some(a) = slot.as_mut().filter(|a| fits(a)) else {
-            return Vec::new();
-        };
-        let mine = a
-            .seed
-            .as_ref()
-            .is_some_and(|s| s.hash == hash && s.episode_key == offer.episode_key);
-        if !mine {
-            a.seed = None;
-        }
-        if let Some(s) = a
-            .seed
-            .as_mut()
-            .filter(|s| allow.iter().all(|ip| s.allow.contains(ip)))
-        {
-            s.members.insert(to);
-            let port = s.seed.port();
-            return reach(a.seen, port);
-        }
-        a.seed.take()
-    };
-    if running.is_none() && swarm_alive(rooms, offer).await {
+    let ours = |s: &Shared| s.hash == hash && s.episode_key == offer.episode_key;
+    // The scrape runs outside the room's turn: only a first seed needs it, and
+    // other asks should not wait on a tracker
+    let running = rooms
+        .lock()
+        .as_ref()
+        .is_some_and(|a| a.seed.as_ref().is_some_and(ours));
+    if !running && swarm_alive(rooms, offer).await {
         tracing::info!("room: the host's torrent still has seeders; no seed of its own");
         return Vec::new();
     }
@@ -270,41 +254,91 @@ pub async fn seed_for(
         .flatten()
         .filter(|i| files.get(*i).is_some_and(|f| f.is_some()))
         .collect();
-    let dir = PathBuf::from(&rooms.services.paths.cache_dir)
-        .join("room-seeds")
-        .join(format!("{serial}-{hash}"));
-    // A seed that takes over keeps the port and lets in everyone it did
-    let (port, allow, mut members) = match running {
-        Some(old) => {
-            let kept = (old.seed.port(), union(&old.allow, &allow), old.members);
-            old.seed.stop().await;
-            kept
-        }
-        None => (0, allow, HashSet::new()),
-    };
-    members.insert(to);
-    let plan = |port: u16| seed::Plan {
+    let plan = |allow: Vec<IpAddr>, port: u16| seed::Plan {
         torrent: torrent.clone(),
         files: files.clone(),
         only: Some(only.clone()),
         need: Some(mine),
         within: CHECK_WAIT,
-        allow: allow.clone(),
+        allow,
         peers: Vec::new(),
-        dir: dir.clone(),
+        dir: PathBuf::from(&rooms.services.paths.cache_dir)
+            .join("room-seeds")
+            .join(format!(
+                "{serial}-{}",
+                NEXT_DIR.fetch_add(1, Ordering::Relaxed)
+            )),
         port,
     };
-    let mut started = seed::start(plan(port)).await;
-    if started.is_err() && port != 0 {
-        // Someone else took the port meanwhile: the members follow the offer's
-        started = seed::start(plan(0)).await;
-    }
-    let seed = match started {
-        Ok(s) => s,
-        Err(e) => {
-            tracing::warn!("room: the room's seed did not start: {e}");
+
+    // One ask at a time decides the room's seed, so two at once cannot start two
+    let _turn = rooms.seeding.lock().await;
+    let old = {
+        let mut slot = rooms.lock();
+        let Some(a) = slot.as_mut().filter(|a| fits(a)) else {
             return Vec::new();
+        };
+        if !a.seed.as_ref().is_some_and(ours) {
+            a.seed = None;
         }
+        // Let in already: told where the seed is
+        if let Some(s) = a
+            .seed
+            .as_mut()
+            .filter(|s| allow.iter().all(|ip| s.allow.contains(ip)))
+        {
+            s.members.insert(to, allow.clone());
+            return reach(a.seen, s.seed.port());
+        }
+        a.seed.take()
+    };
+    let started = match old {
+        // Not let in yet: the seed starts again on its port, so the members on it
+        // find it where it was, with everyone still here and this member
+        Some(mut old) => {
+            let port = old.seed.port();
+            let before = old.allow.clone();
+            let mut members = std::mem::take(&mut old.members);
+            members.insert(to, allow.clone());
+            let wanted = members
+                .values()
+                .fold(Vec::new(), |acc, ips| union(&acc, ips));
+            old.seed.stop().await;
+            match seed::start(plan(wanted.clone(), port)).await {
+                Ok(seed) => Some((seed, wanted, members)),
+                Err(e) => {
+                    // The members on it keep their seed; this one is not let in
+                    tracing::warn!("room: the room's seed did not take a new member: {e}");
+                    members.remove(&to);
+                    match seed::start(plan(before.clone(), port)).await {
+                        Ok(seed) => {
+                            let mut slot = rooms.lock();
+                            if let Some(a) = slot.as_mut().filter(|a| fits(a)) {
+                                a.seed = Some(Shared {
+                                    seed,
+                                    hash: hash.clone(),
+                                    episode_key: offer.episode_key.clone(),
+                                    allow: before,
+                                    members,
+                                });
+                            }
+                        }
+                        Err(e) => tracing::warn!("room: the room's seed did not start again: {e}"),
+                    }
+                    return Vec::new();
+                }
+            }
+        }
+        None => match seed::start(plan(allow.clone(), 0)).await {
+            Ok(seed) => Some((seed, allow.clone(), HashMap::from([(to, allow.clone())]))),
+            Err(e) => {
+                tracing::warn!("room: the room's seed did not start: {e}");
+                None
+            }
+        },
+    };
+    let Some((seed, allow, members)) = started else {
+        return Vec::new();
     };
     let port = seed.port();
     let mut slot = rooms.lock();

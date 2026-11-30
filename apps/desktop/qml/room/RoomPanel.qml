@@ -73,7 +73,21 @@ Item {
     // member who has the episode can ask for more later: the frame's menu, under the row
     function getMedia(more) { room.getMedia(more) }
     function getMore(more) { room.getMore(more) }
+    // The menu answers for the episode it opened on: a room that moves on, or a
+    // member who can no longer ask, closes it
+    property string choiceEpisode: ""
+    Connections {
+        target: root.room
+        function onInfoChanged() {
+            var m = frame.menuPanel
+            if (!m.open || m.tag !== "room-choices") return
+            var i = root.info
+            if (!i || !i.episode || i.episode.episode_key !== root.choiceEpisode
+                || (!i.can_fetch && !i.can_get_more)) m.close()
+        }
+    }
     function openChoices(row, later) {
+        choiceEpisode = root.info && root.info.episode ? String(root.info.episode.episode_key) : ""
         var p = row.mapToItem(frame, 0, row.height)
         var pick = function(more) { return function() { if (later) root.getMore(more); else root.getMedia(more) } }
         var rows = later ? [

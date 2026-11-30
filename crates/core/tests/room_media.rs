@@ -716,6 +716,19 @@ fn a_member_with_the_episode_gets_the_next_two_later() {
     .unwrap();
     assert!(!made.can_get_more, "the host has the show already");
     room(ben.core.call(Call::RoomJoin { code: made.code })).unwrap();
+    // Ben's episode opens, which is what makes more of the show his to ask for
+    common::wait_for(
+        &ben.c,
+        |e| matches!(&e.body, EventBody::RoomEpisode { file: Some(_), .. }),
+        WAIT,
+    );
+    let gotten = ben.core.call(Call::RoomStatus);
+    assert!(
+        !room(gotten).is_some_and(|r| r.can_get_more),
+        "not before it is open"
+    );
+    let ben_s = open(&ben, ben.files[0]);
+    room(ben.core.call(Call::RoomAttach { session: ben_s })).unwrap();
     let ready = common::wait_for(
         &ben.c,
         |e| matches!(&e.body, EventBody::RoomChanged { room: Some(r) } if r.can_get_more),

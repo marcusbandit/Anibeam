@@ -674,7 +674,7 @@ async fn download(
         since,
         offer,
         e,
-        whole_show,
+        more,
         &seeds,
         from_magnet,
     )
@@ -696,7 +696,7 @@ async fn follow(
     since: i64,
     offer: &Offer,
     e: &proto::EpisodeRef,
-    whole: bool,
+    more: RoomMore,
     seeds: &[std::net::SocketAddr],
     from_magnet: bool,
 ) -> Result<String, Why> {
@@ -753,10 +753,20 @@ async fn follow(
         {
             let one = episode_file(files, offer, e);
             if let Some(i) = one {
-                // Whole show keeps the batch's other episodes, behind the room's
-                if whole {
+                // Whole show keeps the batch's other episodes, behind the room's;
+                // every episode after it keeps only the ones after it
+                if matches!(more, RoomMore::After | RoomMore::Whole) {
                     if let Err(err) = qbt.set_file_priority(&t.hash, &[i], FIRST).await {
                         tracing::warn!("room: the episode's file was not put first: {err}");
+                    }
+                    let before = before_in_batch(files, e);
+                    if more == RoomMore::After
+                        && !before.is_empty()
+                        && let Err(err) = qbt.set_file_priority(&t.hash, &before, 0).await
+                    {
+                        tracing::warn!(
+                            "room: the batch's earlier episodes were not skipped: {err}"
+                        );
                     }
                 } else {
                     let others: Vec<usize> = (0..files.len()).filter(|j| *j != i).collect();
@@ -801,6 +811,22 @@ fn waits_for_metadata(t: &Torrent) -> bool {
     ["metaDL", "forcedMetaDL"]
         .iter()
         .any(|s| t.state.eq_ignore_ascii_case(s))
+}
+
+/// The files of a batch whose names carry an episode before the room's.
+fn before_in_batch(files: &[TorrentFile], e: &proto::EpisodeRef) -> Vec<usize> {
+    let Some(w) = e.number else {
+        return Vec::new();
+    };
+    files
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| {
+            let facts = facts::read_name(&f.name);
+            !facts.batch && facts.episode.is_some_and(|n| n < w - 0.01)
+        })
+        .map(|(i, _)| i)
+        .collect()
 }
 
 /// What of a torrent Get media follows.
@@ -1474,9 +1500,35 @@ pub fn rest(
     have: &[f64],
     more: RoomMore,
 ) -> Vec<Release> {
-    let show = offer_show(offer);
-    let season = facts::read_name(&offer.name).season;
+    // The show by the host's release, else the room's title; with neither, no
+    // result can be told to be this show
+    let show = match offer_show(offer) {
+        s if s.is_empty() => e.series_title.trim().to_string(),
+        s => s,
+    };
+    if show.is_empty() {
+        return Vec::new();
+    }
+    let season = facts::read_name(&offer.name)
+        .season
+        .or_else(|| episode::season_of(&e.episode_key).and_then(|s| u32::try_from(s).ok()));
     let near = |a: f64, b: f64| (a - b).abs() < 0.01;
+    // The next few are the first episodes after this one that are not here,
+    // whole numbers only, so a .5 special or one held already counts for none
+    let next: Vec<f64> = match (more, e.number) {
+        (RoomMore::Next { count }, Some(w)) => {
+            let mut out = Vec::new();
+            let mut k = w.floor() + 1.0;
+            while out.len() < count as usize && k <= w + 2000.0 {
+                if !have.iter().any(|h| near(*h, k)) {
+                    out.push(k);
+                }
+                k += 1.0;
+            }
+            out
+        }
+        _ => Vec::new(),
+    };
     let mut best: std::collections::BTreeMap<i64, &Release> = std::collections::BTreeMap::new();
     for r in items {
         let f = facts::read(r);
@@ -1490,13 +1542,13 @@ pub fn rest(
             (RoomMore::None, _) => false,
             (RoomMore::Whole, _) => true,
             (RoomMore::After, Some(w)) => n > w + 0.01,
-            (RoomMore::Next { count }, Some(w)) => n > w + 0.01 && n <= w + f64::from(count) + 0.01,
+            (RoomMore::Next { .. }, Some(_)) => next.iter().any(|k| near(*k, n)),
             (_, None) => false,
         };
         if !wanted {
             continue;
         }
-        if !show.is_empty() && !titles::show_name(&r.title).eq_ignore_ascii_case(&show) {
+        if !titles::show_name(&r.title).eq_ignore_ascii_case(&show) {
             continue;
         }
         if let (Some(a), Some(b)) = (season, f.season)
@@ -1932,6 +1984,24 @@ mod tests {
     }
 
     #[test]
+    fn every_episode_after_this_skips_the_batch_s_earlier_ones() {
+        let file = |name: &str| TorrentFile {
+            name: name.into(),
+            size: 1,
+            progress: 0.0,
+            priority: 1,
+            episode: None,
+        };
+        let files = vec![
+            file("Bebop (01-26)/[Lantern] Cowboy Bebop - 03 (1080p).mkv"),
+            file("Bebop (01-26)/[Lantern] Cowboy Bebop - 04 (1080p).mkv"),
+            file("Bebop (01-26)/[Lantern] Cowboy Bebop - 05 (1080p).mkv"),
+            file("Bebop (01-26)/[Lantern] Cowboy Bebop - 06 (1080p).mkv"),
+        ];
+        assert_eq!(before_in_batch(&files, &ep(5.0)), vec![0, 1]);
+    }
+
+    #[test]
     fn more_of_the_show_prefers_the_host_s_release_and_skips_what_is_here() {
         let host = offer("[Lantern] Cowboy Bebop - 05 (1080p)");
         let items = vec![
@@ -1971,6 +2041,23 @@ mod tests {
         assert_eq!(got(RoomMore::After), vec![magnet(6), magnet(7), magnet(10)]);
         assert_eq!(got(RoomMore::Next { count: 2 }), vec![magnet(6), magnet(7)]);
         assert_eq!(got(RoomMore::Next { count: 1 }), vec![magnet(6)]);
+        // The next one is the next one not here: with 6 held, it is 7
+        let next_of = |have: &[f64]| -> Vec<String> {
+            rest(&items, &host, &ep(5.0), have, RoomMore::Next { count: 1 })
+                .into_iter()
+                .map(|r| r.link)
+                .collect()
+        };
+        assert_eq!(next_of(&[6.0]), vec![magnet(7)]);
+        // No show to tell results by: nothing, rather than anything numbered
+        let unnamed = Offer {
+            name: String::new(),
+            file: String::new(),
+            ..host.clone()
+        };
+        let mut no_title = ep(5.0);
+        no_title.series_title = String::new();
+        assert!(rest(&items, &unnamed, &no_title, &[], RoomMore::Whole).is_empty());
         assert!(got(RoomMore::None).is_empty());
         assert_eq!(
             show_queries(&host, &ep(5.0)),
