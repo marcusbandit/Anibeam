@@ -145,7 +145,9 @@ Window {
         anchors.centerIn: parent
         width: 96; height: 96
         visible: opacity > 0.01
-        opacity: Theme.ready && frame.status !== Loader.Ready ? 1 : 0
+        // Only until the frame's first build: a live QML reload empties the frame for a
+        // moment and the logo stays away then
+        opacity: Theme.ready && !window.frameBuilt ? 1 : 0
         // Fades out over the built frame; never in, so it is whole on the first frame
         Behavior on opacity { enabled: window.logoShown; NumberAnimation { duration: theme.reducedMotion ? 0 : 160; easing.type: Easing.OutCubic } }
         source: Theme.ready ? Qt.resolvedUrl("../assets/" + (Theme.appIcon === "dark" ? "icon-dark.png" : Shell.defaultIcon)) : ""
@@ -265,6 +267,7 @@ Window {
     // one event-loop beat later, while that frame renders. A window that never gets a frame
     // (opened on a hidden workspace, offscreen) builds it anyway after a short wait.
     property bool logoShown: false
+    property bool frameBuilt: false
     Connections {
         target: window
         enabled: !window.logoShown
@@ -347,6 +350,7 @@ Window {
                 if (window.pendingReload) { window.pendingReload = false; Qt.callLater(window.reloadQml) }
                 return
             }
+            window.frameBuilt = true
             Dev.mark("frame built") // i18n: none
             // Home is the default page, so its props ride only when a launch actually
             // handed some over; every other page always replaces.

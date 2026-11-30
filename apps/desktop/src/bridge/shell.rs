@@ -726,9 +726,11 @@ impl cxx_qt::Initialize for qobject::Shell {
         // meanwhile is said at once (#594). Windows and macOS have their own wake signals.
         #[cfg(not(any(target_os = "macos", windows)))]
         crate::runtime::runtime().spawn(crate::dbus::wake::start(|| {
-            if let Err(e) = crate::runtime::core().call(anibeam_core::Call::Resumed) {
-                eprintln!("anibeam: after a suspend: {e}");
-            }
+            crate::runtime::when_core(|opened| {
+                if opened && let Err(e) = crate::runtime::core().call(anibeam_core::Call::Resumed) {
+                    eprintln!("anibeam: after a suspend: {e}");
+                }
+            });
         }));
     }
 }

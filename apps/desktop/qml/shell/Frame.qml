@@ -584,19 +584,24 @@ FocusScope {
         anchors.fill: parent
         z: 550
         active: false
-        asynchronous: true
+        // A capture drives it straight after asking, so there it builds at once
+        asynchronous: Shell.shoot === "" && Shell.driveOut === ""
         sourceComponent: Component { Onboarding {} }
+        // Callers waiting for it; a walkthrough that fails to build hands them null, so
+        // what comes after it in a launch still runs
         property var waiting: []
-        onLoaded: { var w = waiting; waiting = []; w.forEach(function(f) { f(item) }) }
+        function flush() { var w = waiting; waiting = []; w.forEach(function(f) { f(item) }) }
+        onLoaded: flush()
+        onStatusChanged: if (status === Loader.Error) flush()
     }
     readonly property Item onboarding: onboardingLoader.item
     readonly property bool onboardingShown: !!(onboarding && onboarding.visible)
     function withOnboarding(f) {
-        if (onboardingLoader.item) { f(onboardingLoader.item); return }
+        if (onboardingLoader.item || onboardingLoader.status === Loader.Error) { f(onboardingLoader.item); return }
         onboardingLoader.waiting.push(f)
         onboardingLoader.active = true
     }
-    function openOnboarding(step) { whatsNew.close(); if (tourLoader.item) tourLoader.item.close(); frame.withOnboarding(function(o) { o.open(step) }) }
+    function openOnboarding(step) { whatsNew.close(); if (tourLoader.item) tourLoader.item.close(); frame.withOnboarding(function(o) { if (o) o.open(step) }) }
     readonly property Item onboardingPanel: onboarding
 
     // Post-onboarding quick spotlight tour on Home (skippable, runs once unless re-triggered)
@@ -886,7 +891,7 @@ FocusScope {
         // gets the first run instead, an older one only has it marked done. The walkthrough
         // builds in the background (#1623), so the rest waits for it, in the same order.
         frame.withOnboarding(function(o) {
-            o.start()
+            if (o) o.start()
             frame.noteSources()
             roomState.refresh()
             // Started from a room link: join it once the first page is up

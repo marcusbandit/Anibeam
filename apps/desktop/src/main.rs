@@ -214,7 +214,13 @@ fn main() {
         service.is_some() || serve::status(&runtime::paths().service_socket()).is_some();
     let opening = std::thread::Builder::new()
         .name("anibeam-core-open".into())
-        .spawn(move || open_core(hold_host))
+        .spawn(move || {
+            // A panic here would otherwise leave the window on its logo for good
+            if std::panic::catch_unwind(|| open_core(hold_host)).is_err() {
+                eprintln!("anibeam: the core panicked while opening");
+                runtime::fail_core();
+            }
+        })
         .expect("the core's opening thread starts");
 
     let mut app = QGuiApplication::new();
@@ -238,9 +244,11 @@ fn main() {
     };
     drop(engine);
     // A window closed before the core finished opening still waits for it, so the store is
-    // closed properly
+    // closed properly; a core that never opened has nothing to close
     let _ = opening.join();
-    runtime::core().shutdown();
+    if let Some(core) = runtime::opened_core() {
+        core.shutdown();
+    }
     // Held until here on purpose: the lock is released by closing the file, so this is the
     // line that says the process is done being the one instance.
     drop(lock);
@@ -252,14 +260,15 @@ fn main() {
 }
 
 /// Opens the core and everything that has to read it before the Door starts it, then hands
-/// it over. Runs on its own thread; a core that cannot open ends the process as it did when
-/// this ran before the engine.
+/// it over. Runs on its own thread. A core that cannot open says why here, and the Door ends
+/// the app with code 2 from the Qt thread, so Qt is never torn down under its own threads.
 fn open_core(hold_host: bool) {
     let core = match runtime::open_core() {
         Ok(c) => c,
         Err(e) => {
             eprintln!("anibeam: {e}");
-            std::process::exit(2);
+            runtime::fail_core();
+            return;
         }
     };
     // While `anibeam serve` exists on this machine, other devices expect the host whether

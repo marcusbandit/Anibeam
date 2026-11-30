@@ -219,7 +219,11 @@ impl AppInterface {
     fn open(&self, uris: Vec<String>, platform_data: HashMap<String, OwnedValue>) {
         // Discord launching the app for a join it is about to hand over (#966)
         if uris.iter().any(|u| crate::args::is_discord_link(u)) {
-            let _ = crate::runtime::core().call(anibeam_core::Call::DiscordListen);
+            crate::runtime::when_core(|opened| {
+                if opened {
+                    let _ = crate::runtime::core().call(anibeam_core::Call::DiscordListen);
+                }
+            });
         }
         if let Some(code) = uris.iter().find_map(|u| crate::args::room_code(u)) {
             self.shell
@@ -256,8 +260,17 @@ impl AppInterface {
         platform_data: HashMap<String, OwnedValue>,
     ) {
         match action_name.as_str() {
-            crate::serve::HOLD_HOST => crate::runtime::core().hold_host(true),
-            crate::serve::RELEASE_HOST => crate::runtime::core().hold_host(false),
+            // Either can come while the core is still opening (#1623)
+            crate::serve::HOLD_HOST => crate::runtime::when_core(|opened| {
+                if opened {
+                    crate::runtime::core().hold_host(true);
+                }
+            }),
+            crate::serve::RELEASE_HOST => crate::runtime::when_core(|opened| {
+                if opened {
+                    crate::runtime::core().hold_host(false);
+                }
+            }),
             _ => {
                 eprintln!("anibeam: no action named {action_name}");
                 self.raise(&platform_data);
