@@ -207,9 +207,14 @@ fn main() {
     scheme::ensure();
     discord_link::ensure();
 
-    // The core opens on its own thread while Qt starts and the window shows its logo
-    // (#1623); the Door attaches to it once it is there. Every setenv is above, so the
-    // thread is no risk to them.
+    let mut app = QGuiApplication::new();
+    devstats::startup_mark("application");
+    bridge::helpers::ffi::set_desktop_file_name(&QString::from(APP_ID));
+
+    // The core opens on its own thread while the engine loads and the window shows its logo
+    // (#1623); the Door attaches to it once it is there. It starts after QGuiApplication,
+    // whose platform plugin unsets the activation variables, so no getenv on that thread
+    // races them; Qt's own start is a few ms.
     let hold_host =
         service.is_some() || serve::status(&runtime::paths().service_socket()).is_some();
     let opening = std::thread::Builder::new()
@@ -222,10 +227,6 @@ fn main() {
             }
         })
         .expect("the core's opening thread starts");
-
-    let mut app = QGuiApplication::new();
-    devstats::startup_mark("application");
-    bridge::helpers::ffi::set_desktop_file_name(&QString::from(APP_ID));
 
     bridge::helpers::ffi::dev_enable_qml_profiling();
     let mut engine = QQmlApplicationEngine::new();

@@ -584,8 +584,9 @@ FocusScope {
         anchors.fill: parent
         z: 550
         active: false
-        // A capture drives it straight after asking, so there it builds at once
-        asynchronous: Shell.shoot === "" && Shell.driveOut === ""
+        // A first run shows it before the main screen, and a capture drives it straight
+        // after asking, so those build it at once
+        asynchronous: onboardingKept.done && Shell.shoot === "" && Shell.driveOut === ""
         sourceComponent: Component { Onboarding {} }
         // Callers waiting for it; a walkthrough that fails to build hands them null, so
         // what comes after it in a launch still runs
@@ -593,6 +594,13 @@ FocusScope {
         function flush() { var w = waiting; waiting = []; w.forEach(function(f) { f(item) }) }
         onLoaded: flush()
         onStatusChanged: if (status === Loader.Error) flush()
+    }
+    // The walkthrough's own record, read here to know whether this launch is a first run
+    Settings {
+        id: onboardingKept
+        location: Shell.settingsUrl
+        category: "onboarding"
+        property bool done: false
     }
     readonly property Item onboarding: onboardingLoader.item
     readonly property bool onboardingShown: !!(onboarding && onboarding.visible)
@@ -889,18 +897,18 @@ FocusScope {
         notesStarted = true
         // Before What's new, which keeps a fresh install's version as read: a fresh install
         // gets the first run instead, an older one only has it marked done. The walkthrough
-        // builds in the background (#1623), so the rest waits for it, in the same order.
+        // builds in the background on a later launch (#1623), so What's new waits for it.
         frame.withOnboarding(function(o) {
             if (o) o.start()
-            frame.noteSources()
-            roomState.refresh()
-            // Started from a room link: join it once the first page is up
-            if (Shell.roomLink !== "") Qt.callLater(function() { frame.joinRoomLink(Shell.roomLink) })
-            if (Shell.magnetLink !== "") Qt.callLater(function() { frame.openMagnet(Shell.magnetLink) })
-            if (Shell.repoLinkUrl !== "" || Shell.repoLinkRefused !== "") Qt.callLater(function() { frame.openRepoLink(Shell.repoLinkUrl, Shell.repoLinkHost, Shell.repoLinkRefused) })
-            Qt.callLater(frame.takeDiscordJoin)
             if (Shell.shoot === "" && Shell.driveOut === "") { whatsNew.start(); updateNotice.check() }
         })
+        frame.noteSources()
+        roomState.refresh()
+        // Started from a room link: join it once the first page is up
+        if (Shell.roomLink !== "") Qt.callLater(function() { frame.joinRoomLink(Shell.roomLink) })
+        if (Shell.magnetLink !== "") Qt.callLater(function() { frame.openMagnet(Shell.magnetLink) })
+        if (Shell.repoLinkUrl !== "" || Shell.repoLinkRefused !== "") Qt.callLater(function() { frame.openRepoLink(Shell.repoLinkUrl, Shell.repoLinkHost, Shell.repoLinkRefused) })
+        Qt.callLater(frame.takeDiscordJoin)
     }
     function openWhatsNew() { whatsNew.open() }
 
