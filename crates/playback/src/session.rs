@@ -280,11 +280,29 @@ struct SeriesRow {
     title_english: Option<String>,
     title_native: Option<String>,
     total: Option<u32>,
-    /// Still putting out episodes, by AniList's or TVmaze's own status.
+    /// Still putting out episodes, by AniList's, TVmaze's or TMDB's own status.
     airing: bool,
     poster: Option<String>,
     /// The poster's remote URL, for Discord, which cannot read the cache.
     poster_url: Option<String>,
+}
+
+/// Whether a stored status, in whichever provider's words, says the series
+/// is still putting out episodes or has yet to start. Each provider's own
+/// reading is the one its card uses, so the two never disagree.
+fn still_airing(status: Option<&str>) -> bool {
+    status
+        .and_then(|s| {
+            AiringStatus::from_provider(s)
+                .or_else(|| anibeam_net::tvmaze::airing_status(s))
+                .or_else(|| anibeam_net::tmdb::airing_status(s))
+        })
+        .is_some_and(|s| {
+            matches!(
+                s,
+                AiringStatus::Releasing | AiringStatus::NotYetReleased | AiringStatus::Hiatus
+            )
+        })
 }
 
 fn file_row(conn: &Connection, file: u64) -> Result<FileRow, CoreError> {
@@ -353,20 +371,7 @@ fn series_row(conn: &Connection, series: u64, images_dir: &Path) -> Result<Serie
                         .get::<_, Option<i64>>(7)?
                         .map(|v| v as u32)
                         .filter(|t| *t > 0),
-                    airing: matches!(
-                        r.get::<_, Option<String>>(10)?.as_deref(),
-                        Some(
-                            "RELEASING"
-                                | "NOT_YET_RELEASED"
-                                | "HIATUS"
-                                | "Running"
-                                | "To Be Determined"
-                                | "In Development"
-                                | "Returning Series"
-                                | "In Production"
-                                | "Planned"
-                        )
-                    ),
+                    airing: still_airing(r.get::<_, Option<String>>(10)?.as_deref()),
                     poster: r
                         .get::<_, Option<String>>(8)?
                         .map(|p| images_dir.join(p).to_string_lossy().into_owned()),
@@ -1084,6 +1089,33 @@ pub fn set_track_choice(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every provider's word for a series still to come or still running
+    /// reads as airing, TMDB's not-yet-released ones included; ended,
+    /// released, cancelled and unknown words do not.
+    #[test]
+    fn still_airing_reads_every_providers_status() {
+        for s in [
+            "RELEASING",
+            "NOT_YET_RELEASED",
+            "HIATUS",
+            "Running",
+            "To Be Determined",
+            "In Development",
+            "Returning Series",
+            "In Production",
+            "Planned",
+            "Pilot",
+            "Post Production",
+            "Rumored",
+        ] {
+            assert!(still_airing(Some(s)), "{s}");
+        }
+        for s in ["FINISHED", "CANCELLED", "Ended", "Released", "Canceled", "Who knows"] {
+            assert!(!still_airing(Some(s)), "{s}");
+        }
+        assert!(!still_airing(None));
+    }
 
     fn session(is_extra: bool, duration: Option<f64>) -> Session {
         Session {
