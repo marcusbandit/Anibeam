@@ -3,7 +3,7 @@
 //! starts. `main` installs each once; the bridge objects, which the QML engine constructs,
 //! find them here.
 
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use anibeam_core::Core;
 
@@ -15,6 +15,11 @@ static CORE: OnceLock<Arc<Core>> = OnceLock::new();
 static ARGS: OnceLock<Args> = OnceLock::new();
 static PATHS: OnceLock<ShellPaths> = OnceLock::new();
 static EARLIER: OnceLock<Earlier> = OnceLock::new();
+/// What waits for the core: the Door, built by the engine while the core is still opening
+/// on its own thread (#1623). The lock also orders a waiter against the install, so none is
+/// left behind.
+type Waiter = Box<dyn FnOnce() + Send>;
+static WAITERS: Mutex<Vec<Waiter>> = Mutex::new(Vec::new());
 
 pub fn runtime() -> &'static tokio::runtime::Runtime {
     RUNTIME.get_or_init(|| {
@@ -45,12 +50,34 @@ pub fn open_core() -> Result<Arc<Core>, anibeam_core::CoreError> {
 }
 
 pub fn install_core(core: Arc<Core>) {
-    CORE.set(core).ok();
+    let waiters = {
+        let mut w = WAITERS.lock().unwrap_or_else(|e| e.into_inner());
+        CORE.set(core).ok();
+        std::mem::take(&mut *w)
+    };
+    for f in waiters {
+        f();
+    }
 }
 
+/// The core, once it is open. It opens on its own thread while Qt starts, so a caller that
+/// comes before that waits for it; the window's own first steps never call this, they wait
+/// through `when_core`.
 pub fn core() -> &'static Arc<Core> {
-    CORE.get()
-        .expect("the core is installed before the QML engine loads")
+    CORE.wait()
+}
+
+/// Runs `f` once the core is open: now, on this thread, when it already is, and otherwise
+/// on the thread that opened it, right after.
+pub fn when_core(f: impl FnOnce() + Send + 'static) {
+    {
+        let mut w = WAITERS.lock().unwrap_or_else(|e| e.into_inner());
+        if CORE.get().is_none() {
+            w.push(Box::new(f));
+            return;
+        }
+    }
+    f();
 }
 
 pub fn install_paths(paths: ShellPaths) {

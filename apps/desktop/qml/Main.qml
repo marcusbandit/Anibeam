@@ -1,7 +1,8 @@
-// The window. The frame and the first page are built as soon as the engine and the core
-// are up, while the render thread sets up the GPU. Hyprland answers the first configure with
-// 0x0 and sends the tile's size only after the window has mapped; that arrives as one
-// resize and one relayout. `settled` still gates the --shoot and --drive captures.
+// The window. It opens on the theme's ground and the logo, and the frame and the first page
+// are built into it once that frame is on its way to the screen (#1623), while the core opens
+// on its own thread. Hyprland answers the first configure with 0x0 and sends the tile's size
+// only after the window has mapped; that arrives as one resize and one relayout. `settled`
+// still gates the --shoot and --drive captures.
 import QtQuick
 import QtQuick.Window
 import QtCore
@@ -26,10 +27,7 @@ Window {
         property bool maximized: false
     }
     Component.onCompleted: {
-        if (window.frameReady && !window.frameInitialized) {
-            window.frameInitialized = true
-            window.loadFrame()
-        }
+        window.maybeLoadFrame()
         if (capturing) return
         if (placement.x >= 0 && placement.y >= 0) { window.x = placement.x; window.y = placement.y }
         if (placement.maximized) window.visibility = Window.Maximized
@@ -139,6 +137,23 @@ Window {
     // painted items, so without this the offscreen capture below comes back transparent.
     Rectangle { anchors.fill: parent; color: window.color }
 
+    // The logo the window opens with (#1623), shown until the frame and its first page are
+    // built over it. It waits for the theme, so the ground and the icon are the user's own
+    // from the first frame they appear in.
+    Image {
+        id: bootLogo
+        anchors.centerIn: parent
+        width: 96; height: 96
+        visible: opacity > 0.01
+        opacity: Theme.ready && frame.status !== Loader.Ready ? 1 : 0
+        // Fades out over the built frame; never in, so it is whole on the first frame
+        Behavior on opacity { enabled: window.logoShown; NumberAnimation { duration: theme.reducedMotion ? 0 : 160; easing.type: Easing.OutCubic } }
+        source: Theme.ready ? Qt.resolvedUrl("../assets/" + (Theme.appIcon === "dark" ? "icon-dark.png" : Shell.defaultIcon)) : ""
+        sourceSize: Qt.size(192, 192)
+        smooth: true
+        z: 50
+    }
+
     property bool firstFrame: false
     property bool settled: false
     onAfterAnimating: if (!firstFrame) { firstFrame = true; Dev.mark("first frame (empty window)"); settle.start() } // i18n: none
@@ -244,11 +259,26 @@ Window {
     }
     onClosing: window.persistRoute()
 
-    onFrameReadyChanged: {
-        if (frameReady && !frameInitialized) {
-            frameInitialized = true
-            window.loadFrame()
-        }
+    // The frame is built once the logo is on screen (#1623): building it takes the Qt thread
+    // for a few hundred ms, and a window that waits for that shows nothing at all. The logo
+    // is in the scene the render thread syncs right after afterAnimating, so the build starts
+    // one event-loop beat later, while that frame renders. A window that never gets a frame
+    // (opened on a hidden workspace, offscreen) builds it anyway after a short wait.
+    property bool logoShown: false
+    Connections {
+        target: window
+        enabled: !window.logoShown
+        function onAfterAnimating() { if (Theme.ready && bootLogo.status !== Image.Loading) { window.logoShown = true; logoBeat.start() } }
+    }
+    Timer { id: logoBeat; interval: 1; onTriggered: { Dev.mark("logo up, frame starts"); window.maybeLoadFrame() } } // i18n: none
+    onFrameReadyChanged: window.maybeLoadFrame()
+    Connections { target: Theme; function onReadyChanged() { Dev.mark("theme ready") } } // i18n: none
+    Timer { id: logoWait; interval: 250; running: window.frameReady && !window.frameInitialized; onTriggered: window.maybeLoadFrame(true) }
+    function maybeLoadFrame(anyway) {
+        if (!frameReady || frameInitialized) return
+        if (!(logoShown && !logoBeat.running) && !capturing && !anyway) return
+        frameInitialized = true
+        window.loadFrame()
     }
 
     function loadFrame() {
@@ -297,9 +327,9 @@ Window {
     Loader {
         id: frame
         anchors.fill: parent
-        // Built as soon as the engine and the core are up, not after the first empty frame:
-        // the render thread sets up the GPU meanwhile, and a compositor's late size is one
-        // relayout, where waiting for it was most of a launch (#289)
+        // Built once the logo's frame is synced (maybeLoadFrame), not after the window
+        // settles: a compositor's late size is one relayout, where waiting for it was most
+        // of a launch (#289)
         onStatusChanged: {
             if (status === Loader.Error) {
                 window.recordReloadError("QML load failed — check the terminal log, fix the syntax error, and save again.") // i18n: none
