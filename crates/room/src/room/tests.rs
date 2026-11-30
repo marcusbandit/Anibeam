@@ -1033,6 +1033,10 @@ fn download_progress_shows_for_everyone_until_ready() {
     let progress = Progress {
         percent: 40.0,
         eta: Some(75),
+        route: Some(crate::proto::Route::Seed),
+        speed: Some(800_000),
+        peers: Some(3),
+        seeds: Some(1),
     };
     let status = |ready, progress| ClientMsg::Status { ready, progress };
     let outs = r.handle(ConnId(2), status(Ready::Missing, Some(progress)), 10);
@@ -1045,6 +1049,7 @@ fn download_progress_shows_for_everyone_until_ready() {
     let silly = Progress {
         percent: 400.0,
         eta: None,
+        ..Default::default()
     };
     r.handle(ConnId(2), status(Ready::Missing, Some(silly)), 20);
     assert_eq!(r.members()[1].progress, None);
@@ -1063,6 +1068,7 @@ fn a_new_episode_clears_download_progress() {
         progress: Some(Progress {
             percent: 10.0,
             eta: None,
+            ..Default::default()
         }),
     };
     r.handle(ConnId(2), fetching, 10);

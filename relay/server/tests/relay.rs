@@ -386,6 +386,38 @@ async fn status_reaches_everyone() {
 }
 
 #[tokio::test]
+async fn a_download_s_route_speed_and_peers_reach_everyone() {
+    use anibeam_room::proto::{Progress, Route};
+    let addr = start().await;
+    let room = create(&addr).await;
+    let (mut ann, _) = join(&addr, &room.code, "Ann", None).await;
+    let (mut bea, bea_id) = join(&addr, &room.code, "Bea", None).await;
+    let progress = Progress {
+        percent: 25.0,
+        eta: Some(120),
+        route: Some(Route::Seed),
+        speed: Some(3_000_000),
+        peers: Some(2),
+        seeds: Some(1),
+    };
+    send(
+        &mut bea,
+        &ClientMsg::Status {
+            ready: Ready::Missing,
+            progress: Some(progress),
+        },
+    )
+    .await;
+    let carried = |m: &ServerMsg| match m {
+        ServerMsg::Members { members } => members
+            .iter()
+            .any(|m| m.id == bea_id && m.progress == Some(progress)),
+        _ => false,
+    };
+    recv_until(&mut ann, carried).await;
+}
+
+#[tokio::test]
 async fn the_eleventh_member_gets_full_and_is_closed() {
     let addr = start().await;
     let room = create(&addr).await;
