@@ -33,7 +33,7 @@ CREATE TABLE tmdb_episodes (                     -- a series' numbered episodes;
     season          INTEGER NOT NULL,
     number          INTEGER NOT NULL,
     name            TEXT,
-    airstamp        INTEGER,                     -- Unix seconds of the air date's midnight in UTC
+    airstamp        INTEGER,                     -- Unix seconds of the air date's noon in UTC
     runtime         INTEGER,
     PRIMARY KEY (title_id, season, number),
     FOREIGN KEY (kind, title_id) REFERENCES tmdb_titles(kind, id) ON DELETE CASCADE

@@ -107,7 +107,9 @@ pub struct TmdbEpisode {
     pub season: u32,
     pub number: u32,
     pub name: Option<String>,
-    /// The air date's midnight in UTC: TMDB dates an episode, never times it.
+    /// The air date's noon in UTC: TMDB dates an episode, never times it,
+    /// and noon keeps the same calendar day from UTC-11 to UTC+11, the
+    /// store's convention for a date with no time.
     pub airstamp: Option<i64>,
     pub runtime: Option<u32>,
     pub summary: Option<String>,
@@ -255,8 +257,8 @@ fn image(path: Option<&str>, size: &str) -> Option<String> {
         .then(|| format!("{TMDB_IMAGES}/{size}{path}"))
 }
 
-/// A `YYYY-MM-DD` as the Unix seconds of its midnight in UTC.
-fn midnight(date: &str) -> Option<i64> {
+/// A `YYYY-MM-DD` as the Unix seconds of its noon in UTC.
+fn midday(date: &str) -> Option<i64> {
     let mut parts = date.trim().splitn(3, '-');
     let year: i32 = parts.next()?.parse().ok()?;
     let month: u8 = parts.next()?.parse().ok()?;
@@ -264,7 +266,8 @@ fn midnight(date: &str) -> Option<i64> {
     let month = time::Month::try_from(month).ok()?;
     time::Date::from_calendar_date(year, month, day)
         .ok()
-        .map(|d| d.midnight().assume_utc().unix_timestamp())
+        .and_then(|d| d.with_hms(12, 0, 0).ok())
+        .map(|d| d.assume_utc().unix_timestamp())
 }
 
 fn episodes_of(seasons: &[RawSeason]) -> Vec<TmdbEpisode> {
@@ -278,7 +281,7 @@ fn episodes_of(seasons: &[RawSeason]) -> Vec<TmdbEpisode> {
                 season,
                 number,
                 name: clean(e.name.clone()),
-                airstamp: e.air_date.as_deref().and_then(midnight),
+                airstamp: e.air_date.as_deref().and_then(midday),
                 runtime: e.runtime.filter(|r| *r > 0),
                 summary: clean(e.overview.clone()),
                 image: image(e.still_path.as_deref(), "original"),
@@ -650,8 +653,8 @@ mod tests {
             (2, 9)
         );
         assert!(series.episodes.iter().all(|e| e.name.is_some()));
-        // 2021-11-06, midnight UTC.
-        assert_eq!(series.episodes[0].airstamp, Some(1_636_156_800));
+        // 2021-11-06, noon UTC.
+        assert_eq!(series.episodes[0].airstamp, Some(1_636_200_000));
         assert!(series.runtime.is_some());
     }
 
