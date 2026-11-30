@@ -753,6 +753,7 @@ impl cxx_qt::Initialize for qobject::Door {
 
 impl qobject::Door {
     fn attach(mut self: Pin<&mut Self>) {
+        crate::devstats::startup_mark("door attaching");
         let core = crate::runtime::core();
         // Subscribed before start, so the Ready line and a fast job's first events are seen.
         let sub = core.subscribe(Arc::new(Forwarder {
@@ -768,6 +769,7 @@ impl qobject::Door {
         }
         self.as_mut().refresh_shared();
         self.as_mut().set_ready(true);
+        crate::devstats::startup_mark("door ready");
     }
 }
 
