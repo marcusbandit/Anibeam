@@ -15,7 +15,7 @@ names=(
   log-out maximize memory-stick minimize minus monitor moon palette pause pencil play plus radio recycle refresh-cw
   rotate-ccw rotate-cw rss scan scan-search search settings shapes skip-back skip-forward sliders-horizontal sparkles
   square square-check star step-back step-forward sun thumbs-up timer toggle-right trash trash-2 triangle-alert tv type
-  upload user-check users volume-2 volume-x wrench x
+  upload user-check user-x users volume-2 volume-x wrench x
 )
 # Fetched to a temporary file and moved into place only on success: a 404 or a dropped
 # connection must not leave a zero-byte SVG behind, because a blank icon is not a build error.
