@@ -5,7 +5,7 @@
 import { Theme } from "../core/theme.slint";
 import { AppData } from "../core/data.slint";
 import { Button, ListRow, ProgressLine, TextButton } from "../core/widgets.slint";
-import { Sheet } from "../core/sheet.slint";
+import { Sheet, SheetTitle } from "../core/sheet.slint";
 import { Tr } from "../core/tr.slint";
 
 // One notification as the shade draws it, in the app's glass.
@@ -109,13 +109,7 @@ export component NotifyRow inherits ListRow {
 // will look, then Android's dialog if they want it. The download starts either way.
 export component NotifyQuestion inherits Sheet {
     dismissed => { AppData.notify-ask = false; }
-    Text {
-        text: Tr.t("notify-question-title");
-        color: Theme.text;
-        font-size: Theme.section;
-        font-family: Theme.display-face;
-        wrap: word-wrap;
-    }
+    SheetTitle { text: Tr.t("notify-question-title"); }
     Text {
         text: Tr.t("notify-question-body");
         color: Theme.dim;

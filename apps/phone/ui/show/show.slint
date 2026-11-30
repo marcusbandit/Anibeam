@@ -5,7 +5,7 @@
 import { Theme } from "../core/theme.slint";
 import { Tr } from "../core/tr.slint";
 import { Button, Chip } from "../core/widgets.slint";
-import { Fold } from "../core/fold.slint";
+import { Sheet, SheetTitle } from "../core/sheet.slint";
 import { Tile } from "../core/data.slint";
 
 // A related show or one tapped in a sheet: the AniList id, the library series that holds it
@@ -107,51 +107,25 @@ export global ShowData {
 
 // The foot sheet every show sheet shares: dimmed page, glass panel, title, then its
 // content. A tall one scrolls inside rather than push off the screen.
-export component ShowSheet inherits Rectangle {
-    in property <length> inset-bottom;
+export component ShowSheet inherits Sheet {
     in property <string> title;
     in property <string> line;
     // How tall the content may grow, as a share of the window.
     in property <float> reach: 0.62;
-    callback dismissed();
-    background: #000000b0;
-    TouchArea { clicked => { root.dismissed(); } }
-    panel := Rectangle {
-        x: Fold.sheet-x + Theme.grout;
-        width: Fold.sheet-width - 2 * Theme.grout;
-        y: parent.height - self.height - root.inset-bottom - Theme.grout;
-        height: body.preferred-height;
-        background: Theme.float;
-        border-radius: Theme.radius + 6px;
-        border-width: 1px;
-        border-color: Theme.line-strong;
-        TouchArea { }
-        body := VerticalLayout {
-            padding: Theme.pad;
-            padding-top: Theme.pad + Theme.unit;
+    SheetTitle { text: root.title; }
+    if root.line != "": Text {
+        text: root.line;
+        color: Theme.dim;
+        font-size: Theme.small + 1px;
+        wrap: word-wrap;
+    }
+    Flickable {
+        height: Math.min(inner.preferred-height, root.height * root.reach);
+        content-height: inner.preferred-height;
+        interactive: inner.preferred-height > self.height;
+        inner := VerticalLayout {
             spacing: Theme.unit * 3;
-            Text {
-                text: root.title;
-                color: Theme.text;
-                font-size: Theme.section;
-                font-family: Theme.display-face;
-                wrap: word-wrap;
-            }
-            if root.line != "": Text {
-                text: root.line;
-                color: Theme.dim;
-                font-size: Theme.small + 1px;
-                wrap: word-wrap;
-            }
-            Flickable {
-                height: Math.min(inner.preferred-height, root.height * root.reach);
-                content-height: inner.preferred-height;
-                interactive: inner.preferred-height > self.height;
-                inner := VerticalLayout {
-                    spacing: Theme.unit * 3;
-                    @children
-                }
-            }
+            @children
         }
     }
 }
