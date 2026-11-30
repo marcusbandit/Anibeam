@@ -1111,7 +1111,14 @@ mod tests {
         ] {
             assert!(still_airing(Some(s)), "{s}");
         }
-        for s in ["FINISHED", "CANCELLED", "Ended", "Released", "Canceled", "Who knows"] {
+        for s in [
+            "FINISHED",
+            "CANCELLED",
+            "Ended",
+            "Released",
+            "Canceled",
+            "Who knows",
+        ] {
             assert!(!still_airing(Some(s)), "{s}");
         }
         assert!(!still_airing(None));

@@ -476,7 +476,10 @@ fn schedule_notes_follow_a_tmdb_match() {
         1
     );
     assert_eq!(notes("UPDATE series SET tmdb_id = 2 WHERE id = ?1"), 1);
-    assert_eq!(notes("UPDATE series SET tmdb_kind = 'movie' WHERE id = ?1"), 1);
+    assert_eq!(
+        notes("UPDATE series SET tmdb_kind = 'movie' WHERE id = ?1"),
+        1
+    );
     assert_eq!(
         notes("UPDATE series SET provider = NULL, tmdb_id = NULL, tmdb_kind = NULL WHERE id = ?1"),
         1
@@ -497,7 +500,11 @@ fn the_airing_refresh_covers_a_running_tmdb_series() {
     let running = SERIES.replace(r#""status": "Ended""#, r#""status": "Returning Series""#);
     assert_ne!(running, SERIES);
     let push_running = |seasons: &str| {
-        http.push_for("tv/94605?append_to_response=external_ids", 200, running.clone());
+        http.push_for(
+            "tv/94605?append_to_response=external_ids",
+            200,
+            running.clone(),
+        );
         http.push_for(
             "tv/94605?append_to_response=season/1,season/2",
             200,
@@ -517,7 +524,10 @@ fn the_airing_refresh_covers_a_running_tmdb_series() {
         },
     );
     common::wait_job(&c, job);
-    assert_eq!(detail(&core, series).card.status, Some(AiringStatus::Releasing));
+    assert_eq!(
+        detail(&core, series).card.status,
+        Some(AiringStatus::Releasing)
+    );
     let matched_at = |core: &Core| -> i64 {
         core.store()
             .read(move |c| {
