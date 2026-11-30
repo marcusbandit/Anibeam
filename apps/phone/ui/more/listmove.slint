@@ -5,7 +5,7 @@
 
 import { Theme } from "../core/theme.slint";
 import { Button, ListGroup, ListRow } from "../core/widgets.slint";
-import { Sheet } from "../core/sheet.slint";
+import { Sheet, SheetTitle } from "../core/sheet.slint";
 import { Tr } from "../core/tr.slint";
 
 export struct MoveLine {
@@ -60,13 +60,7 @@ export component MoveWaiting inherits VerticalLayout {
 
 export component MoveSheet inherits Sheet {
     dismissed => { MoveData.later(); }
-    Text {
-        text: Tr.s("move-title", "site", MoveData.site);
-        color: Theme.text;
-        font-size: Theme.section;
-        font-family: Theme.display-face;
-        wrap: word-wrap;
-    }
+    SheetTitle { text: Tr.s("move-title", "site", MoveData.site); }
     Text {
         text: MoveData.lead;
         color: Theme.dim;

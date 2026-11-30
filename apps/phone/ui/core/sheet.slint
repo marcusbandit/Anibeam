@@ -5,8 +5,22 @@
 import { Theme } from "theme.slint";
 import { Fold } from "fold.slint";
 
+// A sheet's title, the first row inside it.
+export component SheetTitle inherits Text {
+    color: Theme.text;
+    font-size: Theme.section;
+    font-family: Theme.display-face;
+    wrap: word-wrap;
+}
+
 export component Sheet inherits Rectangle {
     in property <length> inset-bottom;
+    // The panel fits its rows. A sheet whose list scrolls inside, such as the season
+    // picker, sets a height instead. gap is the space between rows, pad-top the space
+    // above the first.
+    in property <length> panel-height: body.preferred-height;
+    in property <length> gap: Theme.unit * 3;
+    in property <length> pad-top: Theme.pad + Theme.unit;
     callback dismissed();
     background: #000000b0;
     TouchArea { clicked => { root.dismissed(); } }
@@ -14,16 +28,18 @@ export component Sheet inherits Rectangle {
         x: Fold.sheet-x + Theme.grout;
         width: Fold.sheet-width - 2 * Theme.grout;
         y: parent.height - self.height - root.inset-bottom - Theme.grout;
-        height: body.preferred-height;
+        height: root.panel-height;
         background: Theme.float;
         border-radius: Theme.radius + 6px;
         border-width: 1px;
         border-color: Theme.line-strong;
+        // A list taller than a set height stays inside the glass.
+        clip: true;
         TouchArea { }
         body := VerticalLayout {
             padding: Theme.pad;
-            padding-top: Theme.pad + Theme.unit;
-            spacing: Theme.unit * 3;
+            padding-top: root.pad-top;
+            spacing: root.gap;
             @children
         }
     }

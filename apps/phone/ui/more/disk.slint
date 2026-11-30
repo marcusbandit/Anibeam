@@ -4,7 +4,7 @@
 
 import { Theme } from "../core/theme.slint";
 import { Button, ListGroup, ListRow, SectionHead } from "../core/widgets.slint";
-import { Sheet } from "../core/sheet.slint";
+import { Sheet, SheetTitle } from "../core/sheet.slint";
 import { Tr } from "../core/tr.slint";
 
 export struct HiddenRow {
@@ -185,13 +185,7 @@ export component DiskBlock inherits VerticalLayout {
 // Delete watched: the two choices, then the confirmation with what goes.
 export component DiskSheet inherits Sheet {
     dismissed => { DiskData.sheet = 0; }
-    Text {
-        text: DiskData.sheet == 1 ? Tr.t("disk-delete-watched") : DiskData.sheet-title;
-        color: Theme.text;
-        font-size: Theme.section;
-        font-family: Theme.display-face;
-        wrap: word-wrap;
-    }
+    SheetTitle { text: DiskData.sheet == 1 ? Tr.t("disk-delete-watched") : DiskData.sheet-title; }
     if DiskData.sheet == 1: Text {
         text: Tr.t("disk-delete-note");
         color: Theme.dim;
