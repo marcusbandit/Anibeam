@@ -250,6 +250,13 @@ fn clean(s: Option<String>) -> Option<String> {
     s.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
 
+/// TMDB's name for an episode it has no title for, "Episode 3": a
+/// placeholder, not a title, the way TVmaze's "TBA" is one.
+fn placeholder_name(name: &str) -> bool {
+    name.strip_prefix("Episode ")
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// A picture's address at `size`, from the path TMDB names it by.
 fn image(path: Option<&str>, size: &str) -> Option<String> {
     let path = path?.trim();
@@ -280,7 +287,7 @@ fn episodes_of(seasons: &[RawSeason]) -> Vec<TmdbEpisode> {
             Some(TmdbEpisode {
                 season,
                 number,
-                name: clean(e.name.clone()),
+                name: clean(e.name.clone()).filter(|n| !placeholder_name(n)),
                 airstamp: e.air_date.as_deref().and_then(midday),
                 runtime: e.runtime.filter(|r| *r > 0),
                 summary: clean(e.overview.clone()),
@@ -712,6 +719,33 @@ mod tests {
         assert!(!c.enabled());
         assert!(c.search("arcane").await.is_err());
         assert!(http.requests().is_empty());
+    }
+
+    /// An episode TMDB has no title for is named "Episode N", which is
+    /// stored as no title; a real title that starts the same way is kept.
+    #[test]
+    fn placeholder_episode_names_are_no_title() {
+        let raw: Vec<RawSeason> = serde_json::from_str(
+            r#"[{"episodes": [
+                {"season_number": 1, "episode_number": 1, "name": "Episode 1"},
+                {"season_number": 1, "episode_number": 2, "name": " Episode 2 "},
+                {"season_number": 1, "episode_number": 3, "name": "Episode 3: The Return"},
+                {"season_number": 1, "episode_number": 4, "name": "Episode"},
+                {"season_number": 1, "episode_number": 5, "name": "Real Title"}
+            ]}]"#,
+        )
+        .unwrap();
+        let names: Vec<Option<String>> = episodes_of(&raw).into_iter().map(|e| e.name).collect();
+        assert_eq!(
+            names,
+            vec![
+                None,
+                None,
+                Some("Episode 3: The Return".to_string()),
+                Some("Episode".to_string()),
+                Some("Real Title".to_string()),
+            ]
+        );
     }
 
     #[test]
