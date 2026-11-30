@@ -3976,6 +3976,17 @@ room-panel-searching = Поиск
 room-panel-failed = Не удалось
 room-panel-percent = { $percent } %
 room-panel-left = осталось { $time }
+room-panel-route-swarm = Торрент ведущего
+room-panel-route-sources = Свои источники
+room-panel-route-seed = Раздача ведущего
+room-panel-speed = { $speed }/с
+room-panel-peers =
+    { $count ->
+        [one] { $count } пир, сидов: { $seeds }
+        [few] { $count } пира, сидов: { $seeds }
+        [many] { $count } пиров, сидов: { $seeds }
+       *[other] { $count } пира, сидов: { $seeds }
+    }
 room-panel-nothing-picked = Пока ничего не выбрано
 room-panel-this-episode = Эта серия
 room-panel-whole-show = Весь сериал

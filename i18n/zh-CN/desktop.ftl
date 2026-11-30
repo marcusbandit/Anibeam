@@ -2989,6 +2989,14 @@ room-panel-searching = 搜索中
 room-panel-failed = 未能获取
 room-panel-percent = { $percent }%
 room-panel-left = 剩余 { $time }
+room-panel-route-swarm = 房主的种子
+room-panel-route-sources = 自己的来源
+room-panel-route-seed = 房主做种
+room-panel-speed = { $speed }/s
+room-panel-peers =
+    { $count ->
+       *[other] { $count } 个节点，{ $seeds } 个做种
+    }
 room-panel-nothing-picked = 还没有选择
 room-panel-this-episode = 这一集
 room-panel-whole-show = 整部剧

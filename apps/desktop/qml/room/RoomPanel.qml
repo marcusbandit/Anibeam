@@ -133,6 +133,13 @@ Item {
         Searching: { icon: "loader-circle", color: theme.textDim, msg: "room-panel-searching", spin: true },
         Failed: { icon: "circle-x", color: theme.yellow, msg: "room-panel-failed", spin: false }
     })
+    // How a member gets the episode (#1637): the host's torrent from its swarm, their
+    // own sources, or the host's own seed
+    readonly property var routeLook: ({
+        Swarm: { icon: "users", msg: "room-panel-route-swarm" },
+        Sources: { icon: "search", msg: "room-panel-route-sources" },
+        Seed: { icon: "hard-drive", msg: "room-panel-route-seed" }
+    })
     // The first letter of a name, for its round avatar
     function initial(name) {
         var s = String(name || "").trim()
@@ -397,8 +404,8 @@ Item {
                         Label { msg: "room-panel-people"; msgArgs: ({ count: root.info ? root.info.members.length : 0 }); role: "ui"; color: theme.textDim; font.pointSize: theme.typeSmall }
                         // Who is here: a round initial, the name with the host's crown, and
                         // where each one is on the right. Someone fetching the episode gets a
-                        // thin line under their name with the time left; your own row carries
-                        // Get media while you lack it.
+                        // thin line under their name with the time left, and under that the
+                        // route, speed and peers; your own row carries Get media while you lack it.
                         Column {
                             objectName: "room-panel-members"
                             width: parent.width
@@ -421,9 +428,19 @@ Item {
                                                                   : me && fetch === "Failed" && !offer ? "Failed"
                                                                   : String(m.ready)
                                     readonly property var look: root.stateLook[shown] || root.stateLook.Loading
+                                    readonly property var route: downloading ? root.routeLook[String(m.route)] || null : null
+                                    // How fast, and from how many peers
+                                    readonly property string rate: {
+                                        if (!downloading) return ""
+                                        var parts = []
+                                        if ((m.speed || 0) > 0) parts.push(words.t("room-panel-speed", { speed: words.bytes(m.speed) }))
+                                        if (m.peers !== null && m.peers !== undefined) parts.push(words.t("room-panel-peers", { count: m.peers, seeds: m.seeds || 0 }))
+                                        return parts.join(", ")
+                                    }
+                                    readonly property bool routeShown: route !== null || rate !== ""
                                     objectName: "room-panel-member-" + m.id
                                     width: people.width
-                                    height: theme.space(10) + (downloading ? theme.space(4) : 0)
+                                    height: theme.space(10) + (downloading ? theme.space(4) : 0) + (routeShown ? theme.space(4) : 0)
 
                                     Rectangle {
                                         id: avatar
@@ -524,7 +541,42 @@ Item {
                                         onClicked: root.openChoices(member, true)
                                     }
                                     // The download: a thin line from the name to the edge, the time left at its end
+                                    // Under it, how the download comes: the route on the left, speed and peers on the right
                                     Item {
+                                        objectName: "room-panel-route"
+                                        visible: member.routeShown
+                                        anchors.left: nameRow.left; anchors.right: parent.right
+                                        anchors.top: progressLine.bottom
+                                        height: theme.space(4)
+                                        Row {
+                                            id: routeRow
+                                            anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+                                            spacing: theme.space(1.5)
+                                            visible: member.route !== null
+                                            Icon {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                glyph: member.route ? member.route.icon : ""
+                                                size: theme.space(3.5); color: theme.textDim
+                                            }
+                                            Label {
+                                                objectName: "room-panel-route-name"
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                width: Math.min(implicitWidth, Math.max(theme.space(10), parent.parent.width - rateText.implicitWidth - theme.space(9)))
+                                                text: member.route ? words.t(member.route.msg) : ""
+                                                role: "ui"; color: theme.textDim; font.pointSize: theme.typeSmall
+                                                elide: Text.ElideRight
+                                            }
+                                        }
+                                        Label {
+                                            id: rateText
+                                            objectName: "room-panel-rate"
+                                            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                                            text: member.rate
+                                            role: "ledger"; color: theme.textDim; font.pointSize: theme.typeSmall
+                                        }
+                                    }
+                                    Item {
+                                        id: progressLine
                                         objectName: "room-panel-progress"
                                         visible: member.downloading
                                         anchors.left: nameRow.left; anchors.right: parent.right
