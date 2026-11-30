@@ -373,12 +373,7 @@ pub async fn fetch_and_write_tmdb(
     confirmed: bool,
     now: i64,
 ) -> Result<(), CoreError> {
-    let title = metadata
-        .net
-        .tmdb
-        .title(kind, id)
-        .await?
-        .ok_or_else(|| no_such_title(id))?;
+    let title = fetch_tmdb_title(metadata, kind, id).await?;
     let urls = title.image_urls();
     metadata
         .services
@@ -391,6 +386,21 @@ pub async fn fetch_and_write_tmdb(
     metadata.net.images.ensure(&urls).await;
     reread_after_record(metadata, series).await;
     Ok(())
+}
+
+/// A TMDB film or series with every season, or the provider error saying
+/// there is no such title. The fetch the match and the airing refresh share.
+pub async fn fetch_tmdb_title(
+    metadata: &Metadata,
+    kind: TmdbKind,
+    id: u64,
+) -> Result<Title, CoreError> {
+    metadata
+        .net
+        .tmdb
+        .title(kind, id)
+        .await?
+        .ok_or_else(|| no_such_title(id))
 }
 
 /// The title row and a series' episodes, replaced whole, for the same

@@ -28,7 +28,8 @@
 //! A TVmaze match takes the same window and the same rules, but there is
 //! no cheaper TVmaze request than the whole show: its refresh is the full
 //! fetch, one call with the episodes embedded, and `fetched_at` is its
-//! clock.
+//! clock. A TMDB series is the same again (#1625): its title fetch
+//! carries every season, and the title's `fetched_at` is the clock.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -46,7 +47,7 @@ use anibeam_foundation::jobs::{Finished, JobCtx};
 use anibeam_foundation::services::Services;
 use anibeam_foundation::time;
 use anibeam_net::jikan::JikanEpisodes;
-use anibeam_net::tvmaze;
+use anibeam_net::{tmdb, tvmaze};
 
 /// How long a series' schedule is taken to be current. Electron's
 /// `AIRING_REFRESH_TTL_MS`: a broadcast slot does not move by the hour,
@@ -77,22 +78,32 @@ pub enum Behind {
     Tvmaze {
         show_id: u64,
     },
+    Tmdb {
+        kind: TmdbKind,
+        id: u64,
+    },
 }
 
-/// The join a candidate is decided from. The `anilist_media` and the
-/// `tvmaze_shows` joins are what make an unmatched series and a MAL-only
-/// match disappear from it: a NULL id matches no row. The TVmaze half
-/// reads the show's last fetch as its refresh stamp.
+/// The join a candidate is decided from. The `anilist_media`, the
+/// `tvmaze_shows` and the `tmdb_titles` joins are what make an unmatched
+/// series and a MAL-only match disappear from it: a NULL id matches no
+/// row. The TVmaze and the TMDB halves read the record's last fetch as
+/// its refresh stamp.
 const ELIGIBILITY_SQL: &str = "SELECT * FROM (
     SELECT s.id AS id, s.anilist_id,
            coalesce(s.mal_id, (SELECT z.mal_id FROM anizip_shows z WHERE z.anilist_id = s.anilist_id)) AS mal_id,
            NULL AS show_id, s.folder_name, m.status, m.airing_refreshed_at,
-           EXISTS (SELECT 1 FROM files f WHERE f.series_id = s.id) AS has_files
+           EXISTS (SELECT 1 FROM files f WHERE f.series_id = s.id) AS has_files,
+           NULL AS tmdb_kind, NULL AS tmdb_id
     FROM series s JOIN anilist_media m ON m.id = s.anilist_id
     UNION ALL
     SELECT s.id, NULL, NULL, t.id, s.folder_name, t.status, t.fetched_at,
-           EXISTS (SELECT 1 FROM files f WHERE f.series_id = s.id)
+           EXISTS (SELECT 1 FROM files f WHERE f.series_id = s.id), NULL, NULL
     FROM series s JOIN tvmaze_shows t ON t.id = s.tvmaze_id AND s.provider = 'tvmaze'
+    UNION ALL
+    SELECT s.id, NULL, NULL, NULL, s.folder_name, d.status, d.fetched_at,
+           EXISTS (SELECT 1 FROM files f WHERE f.series_id = s.id), d.kind, d.id
+    FROM series s JOIN tmdb_titles d ON d.kind = s.tmdb_kind AND d.id = s.tmdb_id AND s.provider = 'tmdb'
 )";
 
 /// One row of that query, before the tests below have been applied. A
@@ -109,10 +120,25 @@ struct Row {
 
 fn read_row(r: &rusqlite::Row) -> rusqlite::Result<Row> {
     let status: Option<String> = r.get(5)?;
-    let (behind, status) = match r.get::<_, Option<i64>>(3)? {
+    let tmdb_kind = r
+        .get::<_, Option<String>>(8)?
+        .as_deref()
+        .and_then(TmdbKind::from_column);
+    let (behind, status) = match (r.get::<_, Option<i64>>(3)?, tmdb_kind) {
+        // TMDB's status in AniList's words, the way TVmaze's is below.
+        (_, Some(kind)) => (
+            Behind::Tmdb {
+                kind,
+                id: r.get::<_, i64>(9)? as u64,
+            },
+            status
+                .as_deref()
+                .and_then(tmdb::airing_status)
+                .map(|s| s.anilist_word().to_string()),
+        ),
         // TVmaze's status in AniList's words, which is what `eligible`
         // and every other reader speak.
-        Some(show_id) => (
+        (Some(show_id), None) => (
             Behind::Tvmaze {
                 show_id: show_id as u64,
             },
@@ -121,7 +147,7 @@ fn read_row(r: &rusqlite::Row) -> rusqlite::Result<Row> {
                 .and_then(tvmaze::airing_status)
                 .map(|s| s.anilist_word().to_string()),
         ),
-        None => (
+        (None, None) => (
             Behind::Anilist {
                 anilist_id: r.get::<_, i64>(1)? as u64,
                 mal_id: r.get::<_, Option<i64>>(2)?.map(|v| v as u64),
@@ -163,11 +189,20 @@ fn ttl_secs() -> i64 {
 
 impl Behind {
     /// The record itself, without the MAL id a row may or may not carry:
-    /// two rows with the same key are one show.
-    fn key(&self) -> (bool, u64) {
+    /// two rows with the same key are one show. The first half says which
+    /// provider's id the second is, and for TMDB of which kind.
+    fn key(&self) -> (u8, u64) {
         match *self {
-            Behind::Anilist { anilist_id, .. } => (false, anilist_id),
-            Behind::Tvmaze { show_id } => (true, show_id),
+            Behind::Anilist { anilist_id, .. } => (0, anilist_id),
+            Behind::Tvmaze { show_id } => (1, show_id),
+            Behind::Tmdb {
+                kind: TmdbKind::Tv,
+                id,
+            } => (2, id),
+            Behind::Tmdb {
+                kind: TmdbKind::Movie,
+                id,
+            } => (3, id),
         }
     }
 }
@@ -183,7 +218,7 @@ fn fold(rows: Vec<Row>) -> Option<Candidate> {
     {
         *mal_id = rows.iter().find_map(|r| match r.behind {
             Behind::Anilist { mal_id, .. } => mal_id,
-            Behind::Tvmaze { .. } => None,
+            Behind::Tvmaze { .. } | Behind::Tmdb { .. } => None,
         });
     }
     Some(Candidate {
@@ -195,14 +230,15 @@ fn fold(rows: Vec<Row>) -> Option<Candidate> {
 
 /// Every row matched to the same show as `behind`, in id order.
 fn rows_of(conn: &Connection, behind: &Behind) -> Result<Vec<Row>, CoreError> {
-    let (column, id) = match *behind {
-        Behind::Anilist { anilist_id, .. } => ("anilist_id", anilist_id),
-        Behind::Tvmaze { show_id } => ("show_id", show_id),
+    let (column, id, kind) = match *behind {
+        Behind::Anilist { anilist_id, .. } => ("anilist_id", anilist_id, None),
+        Behind::Tvmaze { show_id } => ("show_id", show_id, None),
+        Behind::Tmdb { kind, id } => ("tmdb_id", id, Some(kind.as_str())),
     };
-    let sql = format!("{ELIGIBILITY_SQL} WHERE {column} = ?1 ORDER BY id");
+    let sql = format!("{ELIGIBILITY_SQL} WHERE {column} = ?1 AND tmdb_kind IS ?2 ORDER BY id");
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt
-        .query_map(params![id as i64], read_row)?
+        .query_map(params![id as i64, kind], read_row)?
         .collect::<Result<Vec<_>, _>>()?;
     Ok(rows)
 }
@@ -242,7 +278,7 @@ pub fn candidates(conn: &Connection, now: i64) -> Result<Vec<Candidate>, CoreErr
         .collect::<Result<Vec<_>, _>>()?;
     // Groups in the order of their first row, which is the lowest id.
     let mut shows: Vec<Vec<Row>> = Vec::new();
-    let mut at: HashMap<(bool, u64), usize> = HashMap::new();
+    let mut at: HashMap<(u8, u64), usize> = HashMap::new();
     for row in rows {
         match at.get(&row.behind.key()) {
             Some(&i) => shows[i].push(row),
@@ -277,6 +313,7 @@ pub async fn refresh_one(
             refresh_anilist(metadata, anilist_id, mal_id, now).await
         }
         Behind::Tvmaze { show_id } => refresh_tvmaze(metadata, show_id, now).await,
+        Behind::Tmdb { kind, id } => refresh_tmdb(metadata, kind, id, now).await,
     }
 }
 
@@ -426,6 +463,48 @@ async fn refresh_tvmaze(metadata: &Metadata, show_id: u64, now: i64) -> Result<b
     Ok(changed)
 }
 
+/// A TMDB title's turn, the TVmaze show's again: the whole title fetched
+/// and written, the match left as it is, compared either side.
+async fn refresh_tmdb(
+    metadata: &Metadata,
+    kind: TmdbKind,
+    id: u64,
+    now: i64,
+) -> Result<bool, CoreError> {
+    let title = fetch::fetch_tmdb_title(metadata, kind, id).await?;
+    let urls = title.image_urls();
+    let changed = metadata
+        .services
+        .store
+        .tx_async(move |tx| {
+            let before = stored_title(tx, kind, id)?;
+            fetch::write_title(tx, &title, now)?;
+            Ok(before != stored_title(tx, kind, id)?)
+        })
+        .await?;
+    metadata.net.images.ensure(&urls).await;
+    Ok(changed)
+}
+
+/// A title's status and its episodes, the part of it a card draws from.
+fn stored_title(tx: &Transaction, kind: TmdbKind, id: u64) -> Result<StoredShow, CoreError> {
+    let status: Option<String> = tx
+        .query_row(
+            "SELECT status FROM tmdb_titles WHERE kind = ?1 AND id = ?2",
+            params![kind.as_str(), id as i64],
+            |r| r.get(0),
+        )
+        .optional()?
+        .flatten();
+    let mut stmt = tx.prepare(
+        "SELECT season, number, name, airstamp FROM tmdb_episodes WHERE title_id = ?1 AND kind = ?2 ORDER BY season, number",
+    )?;
+    let rows = stmt.query_map(params![id as i64, kind.as_str()], |r| {
+        Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+    })?;
+    Ok((status, rows.collect::<Result<Vec<_>, _>>()?))
+}
+
 /// A show's status and its episodes, the part of it a card draws from.
 type StoredShow = (Option<String>, Vec<(i64, i64, Option<String>, Option<i64>)>);
 
@@ -513,6 +592,13 @@ async fn stamp_async(services: &Services, behind: Behind, now: i64) -> Result<()
                 tx.execute(
                     "UPDATE tvmaze_shows SET fetched_at = ?2 WHERE id = ?1",
                     params![show_id as i64, now],
+                )?;
+                Ok(())
+            }
+            Behind::Tmdb { kind, id } => {
+                tx.execute(
+                    "UPDATE tmdb_titles SET fetched_at = ?3 WHERE kind = ?1 AND id = ?2",
+                    params![kind.as_str(), id as i64, now],
                 )?;
                 Ok(())
             }

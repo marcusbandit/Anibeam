@@ -480,3 +480,132 @@ fn schedule_notes_follow_a_tmdb_match() {
     assert_eq!(notes("UPDATE series SET confirmed = 1 WHERE id = ?1"), 2);
     core.shutdown();
 }
+
+/// The airing refresh covers a running TMDB series past its window, with
+/// the title and its seasons asked once and the match left alone, and an
+/// ended one never.
+#[test]
+fn the_airing_refresh_covers_a_running_tmdb_series() {
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    tmdb_key(&core, Some("test-key"));
+    let series = series(&core);
+    let running = SERIES.replace(r#""status": "Ended""#, r#""status": "Returning Series""#);
+    assert_ne!(running, SERIES);
+    let push_running = |seasons: &str| {
+        http.push_for("tv/94605?append_to_response=external_ids", 200, running.clone());
+        http.push_for(
+            "tv/94605?append_to_response=season/1,season/2",
+            200,
+            seasons.to_string(),
+        );
+        push_images(&http, SERIES_POSTER, SERIES_BACKDROP);
+    };
+    push_running(SEASONS);
+    let job = started(
+        &core,
+        Call::ApplyMatch {
+            series,
+            target: MatchTarget::Tmdb {
+                kind: TmdbKind::Tv,
+                id: 94605,
+            },
+        },
+    );
+    common::wait_job(&c, job);
+    assert_eq!(detail(&core, series).card.status, Some(AiringStatus::Releasing));
+    let matched_at = |core: &Core| -> i64 {
+        core.store()
+            .read(move |c| {
+                Ok(c.query_row(
+                    "SELECT matched_at FROM series WHERE id = ?1",
+                    params![series as i64],
+                    |r| r.get(0),
+                )?)
+            })
+            .unwrap()
+    };
+    let matched = matched_at(&core);
+
+    // Just fetched, so inside the window: nothing to ask.
+    let job = started(&core, Call::RefreshAiring { series });
+    assert_eq!(
+        common::wait_job(&c, job).body,
+        EventBody::AiringRefreshed {
+            series,
+            updated: false
+        }
+    );
+    let before = http.requests().len();
+
+    // Seven hours on, with an episode renamed upstream: the title and its
+    // seasons asked once, and the change reported.
+    core.store()
+        .write(move |c| {
+            c.execute(
+                "UPDATE tmdb_titles SET fetched_at = fetched_at - 7 * 3600",
+                [],
+            )?;
+            c.execute(
+                "UPDATE series SET matched_at = matched_at - 7 * 3600 WHERE id = ?1",
+                params![series as i64],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    push_running(&SEASONS.replace(
+        r#""name": "Welcome to the Playground""#,
+        r#""name": "Welcome to the Playground, Renamed""#,
+    ));
+    let job = started(&core, Call::RefreshAiring { series });
+    assert_eq!(
+        common::wait_job(&c, job).body,
+        EventBody::AiringRefreshed {
+            series,
+            updated: true
+        }
+    );
+    assert_eq!(
+        http.requests()
+            .iter()
+            .skip(before)
+            .filter(|r| r.url.contains("api.themoviedb.org"))
+            .count(),
+        2
+    );
+    let renamed: String = core
+        .store()
+        .read(|c| {
+            Ok(c.query_row(
+                "SELECT name FROM tmdb_episodes WHERE title_id = 94605 AND season = 1 AND number = 1",
+                [],
+                |r| r.get(0),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(renamed, "Welcome to the Playground, Renamed");
+    // The refresh wrote the title, not the match.
+    assert_eq!(matched_at(&core), matched - 7 * 3600);
+    assert_eq!(
+        match_row(&core, series),
+        (Some("tmdb".into()), Some(94605), Some("tv".into()), 1)
+    );
+
+    // Ended, it is no candidate at all.
+    core.store()
+        .write(|c| {
+            c.execute(
+                "UPDATE tmdb_titles SET status = 'Ended', fetched_at = 0",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    let now = time::now_secs();
+    let work = core
+        .store()
+        .read(|conn| anibeam_core::metadata::airing::candidates(conn, now))
+        .unwrap();
+    assert!(work.is_empty(), "{work:?}");
+    core.shutdown();
+}
