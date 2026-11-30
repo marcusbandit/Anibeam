@@ -23,6 +23,9 @@ pub mod ffi {
         /// QGuiApplication::setWindowIcon from a qrc path: every window's icon, and the
         /// Dock's on a Mac.
         fn set_window_icon(path: &QString);
+        /// QCoreApplication::exit(code), from the Qt thread: the app's event loop ends and
+        /// `main` runs its shutdown.
+        fn quit_app(code: i32);
         /// The two environment variables the spikes settled, before QGuiApplication reads them.
         fn set_render_loop_env();
         /// Shows, raises and activates a window, with the launcher's xdg-activation token

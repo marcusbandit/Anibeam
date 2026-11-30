@@ -733,7 +733,27 @@ impl EventListener for Forwarder {
 }
 
 impl cxx_qt::Initialize for qobject::Door {
-    fn initialize(mut self: Pin<&mut Self>) {
+    /// The core may still be opening on its own thread (#1623), so the Door attaches once it
+    /// is there and says so with `ready`; until then the window shows its logo.
+    fn initialize(self: Pin<&mut Self>) {
+        let qt = self.qt_thread();
+        crate::runtime::when_core(move |opened| {
+            qt.queue(move |door: Pin<&mut qobject::Door>| {
+                if opened {
+                    door.attach();
+                } else {
+                    // `main` said why on stderr; the window has nothing to show
+                    crate::bridge::helpers::ffi::quit_app(2);
+                }
+            })
+            .ok();
+        });
+    }
+}
+
+impl qobject::Door {
+    fn attach(mut self: Pin<&mut Self>) {
+        crate::devstats::startup_mark("door attaching");
         let core = crate::runtime::core();
         // Subscribed before start, so the Ready line and a fast job's first events are seen.
         let sub = core.subscribe(Arc::new(Forwarder {
@@ -749,6 +769,7 @@ impl cxx_qt::Initialize for qobject::Door {
         }
         self.as_mut().refresh_shared();
         self.as_mut().set_ready(true);
+        crate::devstats::startup_mark("door ready");
     }
 }
 

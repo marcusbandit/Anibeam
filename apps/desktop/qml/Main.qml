@@ -1,7 +1,8 @@
-// The window. The frame and the first page are built as soon as the engine and the core
-// are up, while the render thread sets up the GPU. Hyprland answers the first configure with
-// 0x0 and sends the tile's size only after the window has mapped; that arrives as one
-// resize and one relayout. `settled` still gates the --shoot and --drive captures.
+// The window. It opens on the theme's ground and the logo, and the frame and the first page
+// are built into it once that frame is on its way to the screen (#1623), while the core opens
+// on its own thread. Hyprland answers the first configure with 0x0 and sends the tile's size
+// only after the window has mapped; that arrives as one resize and one relayout. `settled`
+// still gates the --shoot and --drive captures.
 import QtQuick
 import QtQuick.Window
 import QtCore
@@ -26,11 +27,8 @@ Window {
         property bool maximized: false
     }
     Component.onCompleted: {
-        if (window.frameReady && !window.frameInitialized) {
-            window.frameInitialized = true
-            window.loadFrame()
-        }
-        if (capturing) return
+        // A capture has no logo to wait for
+        if (capturing) { window.logoShown = true; return }
         if (placement.x >= 0 && placement.y >= 0) { window.x = placement.x; window.y = placement.y }
         if (placement.maximized) window.visibility = Window.Maximized
     }
@@ -115,11 +113,11 @@ Window {
         target: frame.item && frame.item.devOn !== undefined ? frame.item : null
         function onDevOnChanged() { posterPool.paths = []; poolDebounce.restart() }
     }
-    Connections { target: Door; function onSeriesChanged(cards) { poolDebounce.restart() } }
+    Connections { target: window.logoShown ? Door : null; function onSeriesChanged(cards) { poolDebounce.restart() } }
     // The first fill waits a beat after the library is ready, so the first page's own
     // posters reach the single pixmap reader thread ahead of the pool's.
     Timer { id: poolStart; interval: 1500; onTriggered: window.fillPool() }
-    Connections { target: Door; function onReadyChanged() { if (Door.ready) poolStart.start() } }
+    Connections { target: window.logoShown ? Door : null; function onReadyChanged() { if (Door.ready) poolStart.start() } }
 
     // Touching the Player singleton here is what constructs it, and constructing it is what
     // registers the Qt thread an MPRIS command is queued on. Without this the first media
@@ -139,6 +137,26 @@ Window {
     // painted items, so without this the offscreen capture below comes back transparent.
     Rectangle { anchors.fill: parent; color: window.color }
 
+    // The logo the window opens with (#1623). It waits for the theme, so the ground and the
+    // icon are the user's own from the first frame they appear in, and stays until the frame
+    // and its first page are built; then the two cross-fade, so nothing blinks in between.
+    Image {
+        id: bootLogo
+        anchors.centerIn: parent
+        width: 96; height: 96
+        visible: opacity > 0.01
+        // Gone for good once revealed: a live QML reload empties the frame for a moment and
+        // the logo stays away then
+        opacity: Theme.ready && !window.revealed ? 1 : 0
+        // Fades out with the frame's fade in; never in, so it is whole on the first frame
+        // An animator runs on the render thread, so the fade stays smooth while the Qt
+        // thread is still busy with the rest of the launch
+        Behavior on opacity { enabled: window.logoShown; OpacityAnimator { duration: window.revealMs; easing.type: Easing.OutCubic } }
+        source: Theme.ready ? Qt.resolvedUrl("../assets/" + (Theme.appIcon === "dark" ? "icon-dark.png" : Shell.defaultIcon)) : ""
+        sourceSize: Qt.size(192, 192)
+        smooth: true
+    }
+
     property bool firstFrame: false
     property bool settled: false
     onAfterAnimating: if (!firstFrame) { firstFrame = true; Dev.mark("first frame (empty window)"); settle.start() } // i18n: none
@@ -156,7 +174,9 @@ Window {
     readonly property string pageName: Shell.page.indexOf(":") >= 0 ? Shell.page.slice(0, Shell.page.indexOf(":")) : Shell.page
     readonly property string pageAction: Shell.page.indexOf(":") >= 0 ? Shell.page.slice(Shell.page.indexOf(":") + 1) : ""
 
-    readonly property bool frameReady: Theme.ready && Door.ready
+    // Nothing names the Door before the logo is up: naming it starts the core, whose
+    // catch-up scan would otherwise slow the GPU's first frame (#1623)
+    readonly property bool frameReady: window.logoShown && Theme.ready && Door.ready
     property bool frameInitialized: false
     property bool reloadingQml: false
     property bool pendingReload: false
@@ -244,11 +264,39 @@ Window {
     }
     onClosing: window.persistRoute()
 
-    onFrameReadyChanged: {
-        if (frameReady && !frameInitialized) {
-            frameInitialized = true
-            window.loadFrame()
-        }
+    // The frame is built once the logo is on screen (#1623): building it takes the Qt thread
+    // for a few hundred ms, and a window that waits for that shows nothing at all. The logo
+    // is in the scene the render thread syncs right after afterAnimating, so the build starts
+    // one event-loop beat later, while that frame renders. A window that never gets a frame
+    // (opened on a hidden workspace, offscreen) builds it anyway after a short wait.
+    property bool logoShown: false
+    // The frame stays hidden until its first page is built, then fades in over the logo
+    property bool revealed: false
+    readonly property int revealMs: theme.reducedMotion ? 0 : 140
+    Connections {
+        target: frame.item
+        enabled: !window.revealed
+        ignoreUnknownSignals: true
+        function onFirstPageMarkedChanged() { if (frame.item.firstPageMarked) window.reveal() }
+    }
+    // A frame without a first page to wait for (the tokens page), or one whose page is slow,
+    // shows anyway
+    Timer { id: revealWait; interval: 1500; onTriggered: window.reveal() }
+    function reveal() { if (!window.revealed) { window.revealed = true; Dev.mark("revealed") } } // i18n: none
+    Connections {
+        target: window
+        enabled: !window.logoShown
+        function onAfterAnimating() { if (Theme.ready && bootLogo.status !== Image.Loading) { window.logoShown = true; logoBeat.start() } }
+    }
+
+    Timer { id: logoBeat; interval: 1; onTriggered: { Dev.mark("logo up, frame starts"); window.maybeLoadFrame() } } // i18n: none
+    onFrameReadyChanged: window.maybeLoadFrame()
+    Connections { target: Theme; function onReadyChanged() { Dev.mark("theme ready") } } // i18n: none
+    Timer { id: logoWait; interval: 250; running: !window.logoShown; onTriggered: { window.logoShown = true; window.maybeLoadFrame() } }
+    function maybeLoadFrame() {
+        if (!frameReady || frameInitialized || logoBeat.running) return
+        frameInitialized = true
+        window.loadFrame()
     }
 
     function loadFrame() {
@@ -297,9 +345,11 @@ Window {
     Loader {
         id: frame
         anchors.fill: parent
-        // Built as soon as the engine and the core are up, not after the first empty frame:
-        // the render thread sets up the GPU meanwhile, and a compositor's late size is one
-        // relayout, where waiting for it was most of a launch (#289)
+        opacity: window.revealed || window.capturing ? 1 : 0
+        Behavior on opacity { enabled: !window.capturing; OpacityAnimator { duration: window.revealMs; easing.type: Easing.OutCubic } }
+        // Built once the logo's frame is synced (maybeLoadFrame), not after the window
+        // settles: a compositor's late size is one relayout, where waiting for it was most
+        // of a launch (#289)
         onStatusChanged: {
             if (status === Loader.Error) {
                 window.recordReloadError("QML load failed — check the terminal log, fix the syntax error, and save again.") // i18n: none
@@ -317,6 +367,8 @@ Window {
                 if (window.pendingReload) { window.pendingReload = false; Qt.callLater(window.reloadQml) }
                 return
             }
+            if (item.firstPageMarked === undefined || item.firstPageMarked) window.reveal()
+            else revealWait.start()
             Dev.mark("frame built") // i18n: none
             // Home is the default page, so its props ride only when a launch actually
             // handed some over; every other page always replaces.

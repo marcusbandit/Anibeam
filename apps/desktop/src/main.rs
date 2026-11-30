@@ -207,18 +207,74 @@ fn main() {
     scheme::ensure();
     discord_link::ensure();
 
-    // The core is open before the engine, so the Door singleton the first QML file names
-    // finds it already there.
+    let mut app = QGuiApplication::new();
+    devstats::startup_mark("application");
+    bridge::helpers::ffi::set_desktop_file_name(&QString::from(APP_ID));
+
+    // The core opens on its own thread while the engine loads and the window shows its logo
+    // (#1623); the Door attaches to it once it is there. It starts after QGuiApplication,
+    // whose platform plugin unsets the activation variables, so no getenv on that thread
+    // races them; Qt's own start is a few ms.
+    let hold_host =
+        service.is_some() || serve::status(&runtime::paths().service_socket()).is_some();
+    let opening = std::thread::Builder::new()
+        .name("anibeam-core-open".into())
+        .spawn(move || {
+            // A panic here would otherwise leave the window on its logo for good
+            if std::panic::catch_unwind(|| open_core(hold_host)).is_err() {
+                eprintln!("anibeam: the core panicked while opening");
+                runtime::fail_core();
+            }
+        })
+        .expect("the core's opening thread starts");
+
+    bridge::helpers::ffi::dev_enable_qml_profiling();
+    let mut engine = QQmlApplicationEngine::new();
+    if let Some(mut engine) = engine.as_mut() {
+        bridge::helpers::ffi::install_dev_tools(engine.as_mut());
+        #[cfg(any(debug_assertions, feature = "dev-qml"))]
+        let engine = install_dev_qml_dir(engine);
+        engine.load(&QUrl::from(MAIN_QML));
+        devstats::startup_mark("Main.qml loaded");
+    }
+    // The engine goes first: dropping it destroys the Door, which drops the event
+    // subscription, so nothing is still listening when the core closes its store.
+    let code = match app.as_mut() {
+        Some(app) => app.exec(),
+        None => 1,
+    };
+    drop(engine);
+    // A window closed before the core finished opening still waits for it, so the store is
+    // closed properly; a core that never opened has nothing to close
+    let _ = opening.join();
+    if let Some(core) = runtime::opened_core() {
+        core.shutdown();
+    }
+    // Held until here on purpose: the lock is released by closing the file, so this is the
+    // line that says the process is done being the one instance.
+    drop(lock);
+    drop(service);
+    // An update readied in this run finishes once this process is gone, by a helper that
+    // waits for it; started last, so the new version finds the lock free.
+    bridge::shell::finish_update();
+    std::process::exit(code);
+}
+
+/// Opens the core and everything that has to read it before the Door starts it, then hands
+/// it over. Runs on its own thread. A core that cannot open says why here, and the Door ends
+/// the app with code 2 from the Qt thread, so Qt is never torn down under its own threads.
+fn open_core(hold_host: bool) {
     let core = match runtime::open_core() {
         Ok(c) => c,
         Err(e) => {
             eprintln!("anibeam: {e}");
-            std::process::exit(2);
+            runtime::fail_core();
+            return;
         }
     };
     // While `anibeam serve` exists on this machine, other devices expect the host whether
     // or not the window is open, so the window keeps it on in the service's place.
-    if service.is_some() || serve::status(&runtime::paths().service_socket()).is_some() {
+    if hold_host {
         core.hold_host(true);
     }
     // What's new: whether the app started here before and the version it last logged, read
@@ -243,34 +299,4 @@ fn main() {
     }
     devstats::startup_mark("core open");
     runtime::install_core(core);
-
-    let mut app = QGuiApplication::new();
-    devstats::startup_mark("application");
-    bridge::helpers::ffi::set_desktop_file_name(&QString::from(APP_ID));
-
-    bridge::helpers::ffi::dev_enable_qml_profiling();
-    let mut engine = QQmlApplicationEngine::new();
-    if let Some(mut engine) = engine.as_mut() {
-        bridge::helpers::ffi::install_dev_tools(engine.as_mut());
-        #[cfg(any(debug_assertions, feature = "dev-qml"))]
-        let engine = install_dev_qml_dir(engine);
-        engine.load(&QUrl::from(MAIN_QML));
-        devstats::startup_mark("Main.qml loaded");
-    }
-    // The engine goes first: dropping it destroys the Door, which drops the event
-    // subscription, so nothing is still listening when the core closes its store.
-    let code = match app.as_mut() {
-        Some(app) => app.exec(),
-        None => 1,
-    };
-    drop(engine);
-    runtime::core().shutdown();
-    // Held until here on purpose: the lock is released by closing the file, so this is the
-    // line that says the process is done being the one instance.
-    drop(lock);
-    drop(service);
-    // An update readied in this run finishes once this process is gone, by a helper that
-    // waits for it; started last, so the new version finds the lock free.
-    bridge::shell::finish_update();
-    std::process::exit(code);
 }

@@ -315,3 +315,8 @@ QString system_locale_name()
     // Linux), not the locale numbers and dates are formatted in
     return QLocale::system().uiLanguages().join(QLatin1Char(','));
 }
+
+void quit_app(int code)
+{
+    QCoreApplication::exit(code);
+}

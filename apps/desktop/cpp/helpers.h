@@ -49,6 +49,7 @@ void set_cursor_hidden(bool hidden);
 // Hyprland the token never came, so every link in the shell did nothing. A Mac runs
 // open(1) instead. Returns false when the opener could not be started.
 bool open_url(const QString &url);
+void quit_app(int code);
 // The app's language (#792): QLocale's default, which Qt.formatDate and Qt.locale() name
 // months, days and numbers in. A BCP 47 tag such as "da" or "pt-BR".
 void set_default_locale(const QString &tag);

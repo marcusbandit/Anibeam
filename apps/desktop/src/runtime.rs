@@ -3,7 +3,8 @@
 //! starts. `main` installs each once; the bridge objects, which the QML engine constructs,
 //! find them here.
 
-use std::sync::{Arc, OnceLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
 use anibeam_core::Core;
 
@@ -15,6 +16,16 @@ static CORE: OnceLock<Arc<Core>> = OnceLock::new();
 static ARGS: OnceLock<Args> = OnceLock::new();
 static PATHS: OnceLock<ShellPaths> = OnceLock::new();
 static EARLIER: OnceLock<Earlier> = OnceLock::new();
+/// What waits for the core: the Door, built by the engine while the core is still opening
+/// on its own thread (#1623), and the bus calls that can arrive meanwhile. Each is told
+/// whether the core opened. The lock also orders a waiter against the outcome, so none is
+/// left behind.
+type Waiter = Box<dyn FnOnce(bool) + Send>;
+static WAITERS: Mutex<Vec<Waiter>> = Mutex::new(Vec::new());
+/// Set when the core could not open; the Door then quits the app with an error.
+static FAILED: AtomicBool = AtomicBool::new(false);
+/// Wakes a `core()` caller that came before the core opened.
+static SETTLED: Condvar = Condvar::new();
 
 pub fn runtime() -> &'static tokio::runtime::Runtime {
     RUNTIME.get_or_init(|| {
@@ -45,12 +56,66 @@ pub fn open_core() -> Result<Arc<Core>, anibeam_core::CoreError> {
 }
 
 pub fn install_core(core: Arc<Core>) {
-    CORE.set(core).ok();
+    settle(|| {
+        CORE.set(core).ok();
+    });
 }
 
+/// The core could not open: everything waiting for it hears so, and `when_core` answers
+/// false from here on.
+pub fn fail_core() {
+    settle(|| FAILED.store(true, Ordering::SeqCst));
+}
+
+fn settle(outcome: impl FnOnce()) {
+    let waiters = {
+        let mut w = WAITERS.lock().unwrap_or_else(|e| e.into_inner());
+        outcome();
+        SETTLED.notify_all();
+        std::mem::take(&mut *w)
+    };
+    let opened = CORE.get().is_some();
+    for f in waiters {
+        f(opened);
+    }
+}
+
+/// The core, once it is open. It opens on its own thread while Qt starts (#1623), so a
+/// caller that comes before that waits for it. The window's own first steps and the bus
+/// calls that can arrive early never wait here; they go through `when_core`.
 pub fn core() -> &'static Arc<Core> {
+    if let Some(core) = CORE.get() {
+        return core;
+    }
+    let mut w = WAITERS.lock().unwrap_or_else(|e| e.into_inner());
+    loop {
+        if let Some(core) = CORE.get() {
+            return core;
+        }
+        assert!(
+            !FAILED.load(Ordering::SeqCst),
+            "the core did not open, so there is none to call"
+        );
+        w = SETTLED.wait(w).unwrap_or_else(|e| e.into_inner());
+    }
+}
+
+/// The core if it opened, for the shutdown at the end of `main`.
+pub fn opened_core() -> Option<&'static Arc<Core>> {
     CORE.get()
-        .expect("the core is installed before the QML engine loads")
+}
+
+/// Runs `f` once the core has opened or failed to, with whether it opened: now, on this
+/// thread, when that is already known, and otherwise on the thread that opened it.
+pub fn when_core(f: impl FnOnce(bool) + Send + 'static) {
+    {
+        let mut w = WAITERS.lock().unwrap_or_else(|e| e.into_inner());
+        if CORE.get().is_none() && !FAILED.load(Ordering::SeqCst) {
+            w.push(Box::new(f));
+            return;
+        }
+    }
+    f(CORE.get().is_some());
 }
 
 pub fn install_paths(paths: ShellPaths) {

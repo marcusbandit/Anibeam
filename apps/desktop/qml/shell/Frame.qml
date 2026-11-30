@@ -577,18 +577,47 @@ FocusScope {
 
     // The first run (#193): over the whole frame, the rail included, and under the overlay,
     // so the connect sheet, toasts and tips still draw over it.
-    Onboarding {
-        id: onboarding
+    // Built in the background once the first page is up, not with the frame (#1623): it is
+    // the largest thing the frame holds and most launches never show it.
+    Loader {
+        id: onboardingLoader
+        anchors.fill: parent
         z: 550
+        active: false
+        // A first run shows it before the main screen, and a capture drives it straight
+        // after asking, so those build it at once
+        asynchronous: onboardingKept.done && Shell.shoot === "" && Shell.driveOut === ""
+        sourceComponent: Component { Onboarding {} }
+        // Callers waiting for it; a walkthrough that fails to build hands them null, so
+        // what comes after it in a launch still runs
+        property var waiting: []
+        function flush() { var w = waiting; waiting = []; w.forEach(function(f) { f(item) }) }
+        onLoaded: flush()
+        onStatusChanged: if (status === Loader.Error) flush()
     }
-    function openOnboarding(step) { whatsNew.close(); if (tourLoader.item) tourLoader.item.close(); onboarding.open(step) }
-    readonly property alias onboardingPanel: onboarding
+    // The walkthrough's own record, read here to know whether this launch is a first run
+    Settings {
+        id: onboardingKept
+        location: Shell.settingsUrl
+        category: "onboarding"
+        property bool done: false
+    }
+    readonly property Item onboarding: onboardingLoader.item
+    readonly property bool onboardingShown: !!(onboarding && onboarding.visible)
+    function withOnboarding(f) {
+        if (onboardingLoader.item || onboardingLoader.status === Loader.Error) { f(onboardingLoader.item); return }
+        onboardingLoader.waiting.push(f)
+        onboardingLoader.active = true
+    }
+    function openOnboarding(step) { whatsNew.close(); if (tourLoader.item) tourLoader.item.close(); frame.withOnboarding(function(o) { if (o) o.open(step) }) }
+    readonly property Item onboardingPanel: onboarding
 
     // Post-onboarding quick spotlight tour on Home (skippable, runs once unless re-triggered)
     Loader {
         id: tourLoader
         anchors.fill: parent
         z: 560
+        asynchronous: true
         source: Qt.resolvedUrl("TourOverlay.qml")
     }
     readonly property Item tourPanel: tourLoader.item
@@ -639,7 +668,7 @@ FocusScope {
     function openRepoLink(url, host, refused) {
         if (!url && !refused) return
         frame.repoLink = { url: url, host: host, refused: refused }
-        if (!onboarding.visible) frame.showRepoLink()
+        if (!frame.onboardingShown) frame.showRepoLink()
     }
     function showRepoLink() {
         if (!frame.repoLink) return
@@ -649,7 +678,7 @@ FocusScope {
     }
     Connections { target: Shell; function onRepoLinkOpened(url, host, refused) { frame.openRepoLink(url, host, refused) } }
     // Later, so the walkthrough's own last page (Library, or Settings) is gone first
-    Connections { target: onboarding; function onVisibleChanged() { if (!onboarding.visible && frame.repoLink) Qt.callLater(frame.showRepoLink) } }
+    Connections { target: onboarding; function onVisibleChanged() { if (!frame.onboardingShown && frame.repoLink) Qt.callLater(frame.showRepoLink) } }
     // Discord (#966): an Ask to Join comes up as an island, and a Join or an accepted invite
     // takes the same road as a room link
     Connections {
@@ -697,7 +726,7 @@ FocusScope {
         }
         UpdateNotice {
             id: updateNotice
-            covered: frame.fullWindow || whatsNew.visible || removeSheet.visible || connectSheet.visible || onboarding.visible || scanSummary.visible
+            covered: frame.fullWindow || whatsNew.visible || removeSheet.visible || connectSheet.visible || frame.onboardingShown || scanSummary.visible
                      || aboutSheet.visible || moveListsSheet.visible
             anchors.right: parent.right; anchors.rightMargin: theme.space(4)
             anchors.bottom: parent.bottom; anchors.bottomMargin: rail.footHeight + theme.space(4)
@@ -867,8 +896,12 @@ FocusScope {
         if (notesStarted) return
         notesStarted = true
         // Before What's new, which keeps a fresh install's version as read: a fresh install
-        // gets the first run instead, an older one only has it marked done
-        onboarding.start()
+        // gets the first run instead, an older one only has it marked done. The walkthrough
+        // builds in the background on a later launch (#1623), so What's new waits for it.
+        frame.withOnboarding(function(o) {
+            if (o) o.start()
+            if (Shell.shoot === "" && Shell.driveOut === "") { whatsNew.start(); updateNotice.check() }
+        })
         frame.noteSources()
         roomState.refresh()
         // Started from a room link: join it once the first page is up
@@ -876,7 +909,6 @@ FocusScope {
         if (Shell.magnetLink !== "") Qt.callLater(function() { frame.openMagnet(Shell.magnetLink) })
         if (Shell.repoLinkUrl !== "" || Shell.repoLinkRefused !== "") Qt.callLater(function() { frame.openRepoLink(Shell.repoLinkUrl, Shell.repoLinkHost, Shell.repoLinkRefused) })
         Qt.callLater(frame.takeDiscordJoin)
-        if (Shell.shoot === "" && Shell.driveOut === "") { whatsNew.start(); updateNotice.check() }
     }
     function openWhatsNew() { whatsNew.open() }
 
@@ -1595,7 +1627,7 @@ FocusScope {
     Shortcut { sequence: "Ctrl+,"; onActivated: if (nav.current.page !== "settings") frame.go("settings") }
     Shortcut { sequence: "Ctrl+L"; enabled: !frame.fullWindow; onActivated: frame.toggleDrawer() }
     // Watch together: the room panel, the player's own while it is up
-    Shortcut { sequence: "Ctrl+J"; enabled: !onboarding.visible; onActivated: frame.toggleRoom() }
+    Shortcut { sequence: "Ctrl+J"; enabled: !frame.onboardingShown; onActivated: frame.toggleRoom() }
     Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
     // The mouse's own back and forward buttons, anywhere in the window. No other area takes
     // these two buttons, so a press reaches this one from under whatever it lands on.
