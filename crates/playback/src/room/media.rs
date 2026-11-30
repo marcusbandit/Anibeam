@@ -579,7 +579,66 @@ async fn fetch(
             download(rooms, serial, id, offer, e, more, series, found, false).await?
         }
     };
-    settle_in(rooms, e, offer, &content).await
+    let here = settle_in(rooms, e, offer, &content).await?;
+    whole(rooms, e, &content, here.as_ref());
+    Ok(here)
+}
+
+/// The client said the download is done, so the file the room opens is not
+/// refused by Play as still downloading on the word of a torrent read from
+/// before it finished (#1640). A file of another download that a torrent is
+/// still writing cannot open yet, which is said, since the member would
+/// otherwise sit at Loading with nothing to show why.
+fn whole(rooms: &Arc<Rooms>, e: &proto::EpisodeRef, content: &str, here: Option<&episode::Local>) {
+    let file = match here {
+        Some(local) => local.file,
+        None => {
+            rooms
+                .services
+                .store
+                .read(|c| episode::find_local(c, e))
+                .unwrap_or_default()
+                .file
+        }
+    };
+    let Some(file) = file else {
+        return;
+    };
+    let path: Option<String> = rooms
+        .services
+        .store
+        .read(move |c| {
+            Ok(
+                c.query_row("SELECT path FROM files WHERE id = ?1", [file as i64], |r| {
+                    r.get(0)
+                })
+                .optional()?,
+            )
+        })
+        .ok()
+        .flatten();
+    let Some(path) = path else {
+        return;
+    };
+    if downloads::written(&rooms.downloads, content, &path)
+        || !downloads::is_writing(&rooms.downloads, &path)
+    {
+        return;
+    }
+    let Some(code) = rooms.lock().as_ref().map(|a| a.code.clone()) else {
+        return;
+    };
+    emit(
+        &rooms.services,
+        vec![Say {
+            level: Level::Warn,
+            words: None,
+            message: format!(
+                "Room {code}: file {file} is in the library, but a torrent is still writing it, so it cannot open yet"
+            ),
+            body: EventBody::Notice,
+        }],
+    );
 }
 
 /// Hands `release` to the downloads engine and follows it until the episode's

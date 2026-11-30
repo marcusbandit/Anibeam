@@ -3587,6 +3587,25 @@ pub fn is_writing(downloads: &Downloads, path: &str) -> bool {
     !st.writing.is_empty() && st.writing.contains(&path_key(path))
 }
 
+/// The torrent client has just said the download at `content` is done, and
+/// `path` is a file of it: Play takes that file at once instead of after the
+/// next torrent read. A torrent no series links to yet, such as one saved into
+/// a folder for a show the library does not have, gets no read of its own, so
+/// the last read before it finished would refuse the file until something else
+/// read the torrents again (#1640). A fresh read follows, so what the library
+/// shows as downloading catches up too. A file outside `content` is left as
+/// the last read had it, since another torrent may still be writing it.
+pub fn written(downloads: &Arc<Downloads>, content: &str, path: &str) -> bool {
+    let file = path_key(path);
+    if !file.starts_with(path_key(content)) {
+        return false;
+    }
+    if downloads.state().writing.remove(&file) {
+        let _ = list_torrents(downloads);
+    }
+    true
+}
+
 /// What the library below asks of the downloads (#854).
 impl anibeam_library::Incoming for Downloads {
     fn overlay(self: Arc<Self>, cards: &mut [SeriesCard]) {

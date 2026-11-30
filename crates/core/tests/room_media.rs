@@ -388,6 +388,69 @@ fn a_member_downloads_the_host_s_torrent() {
     ben_gets_it(&ann, &ben, ben_id, HASH, true);
 }
 
+/// #1640: the last torrent read was made while the download still ran, and no
+/// read came after it. The episode still opens once the client says it is done:
+/// Play does not refuse it as still downloading, so the member's player opens
+/// and the member is ready.
+#[test]
+fn a_finished_download_opens_though_the_last_torrent_read_had_it_unfinished() {
+    let relay = relay();
+    let ann = person(&relay, "Ann", &[5.0]);
+    let ben = person(&relay, "Ben", &[4.0]);
+    let path = file_path(5.0);
+    ann.core
+        .store()
+        .write(move |c| {
+            c.execute(
+                "INSERT INTO file_origins (path, info_hash, torrent_name, recorded_at) VALUES (?1, ?2, ?3, ?4)",
+                params![path, HASH, NAME, anibeam_core::time::now_secs()],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    ann.http.push_for(
+        &format!("torrents/info?hashes={HASH}"),
+        200,
+        torrent(HASH, NAME, 1.0, 0),
+    );
+
+    // Ben's app reads the torrents once, with the episode at 40 percent, as the
+    // shell does after a scan; nothing reads them again before it finishes
+    ben.http
+        .push_for("torrents/info", 200, torrent(HASH, NAME, 0.4, 120));
+    ben.http.push_for(
+        "transfer/info",
+        200,
+        json!({ "dl_info_speed": 0, "up_info_speed": 0, "connection_status": "connected" })
+            .to_string(),
+    );
+    ben.core.call(Call::ListTorrents).unwrap();
+    common::wait_for(
+        &ben.c,
+        |e| matches!(&e.body, EventBody::TorrentsRead { torrents, .. } if !torrents.is_empty()),
+        WAIT,
+    );
+
+    ben.http
+        .push_for(&format!("torrents/info?hashes={HASH}"), 200, "[]");
+    ben.http.push_for("torrents/add", 200, "Ok.");
+    for _ in 0..3 {
+        ben.http.push_for(
+            &format!("torrents/info?hashes={HASH}"),
+            200,
+            torrent(HASH, NAME, 0.4, 120),
+        );
+    }
+    let ben_id = room_with_ben_missing(&ann, &ben);
+    room(ben.core.call(Call::RoomGetMedia {
+        more: RoomMore::None,
+    }))
+    .unwrap();
+    ann_sees_progress(&ann, ben_id);
+
+    ben_gets_it(&ann, &ben, ben_id, HASH, false);
+}
+
 #[test]
 fn a_member_finds_the_host_s_release_by_its_name() {
     let relay = relay();
