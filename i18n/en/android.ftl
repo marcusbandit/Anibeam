@@ -384,6 +384,7 @@ more-words-whats-new = changelog patch notes changes update
 more-words-onboarding = onboarding first run start over
 more-words-updates = version build about stable nightly channel check
 more-words-ratings = imdb credit scores ratings
+more-words-tmdb = tmdb themoviedb credit films movies
 more-words-stats = hours episodes genres studios seasons year watched recap busiest month history
 more-words-backup = backup export file save copy move computer json private sign-ins
 more-words-restore = restore import file load library merge
@@ -1776,6 +1777,9 @@ series-rewatched =
 
 about-ratings = Ratings
 about-ratings-credit = Information courtesy of IMDb (https://www.imdb.com). Used with permission.
+about-tmdb = TMDB
+# TMDB's required attribution notice. Keep "TMDB" as is.
+about-tmdb-credit = This product uses the TMDB API but is not endorsed or certified by TMDB.
 
 ## Marking episodes on the series page
 

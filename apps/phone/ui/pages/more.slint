@@ -1138,6 +1138,15 @@ export component MorePage inherits Rectangle {
                 ListRow {
                     label: AppData.ratings-label;
                     helper: AppData.ratings-credit;
+                }
+            }
+            // TMDB's terms ask for this notice (#1625).
+            Lit {
+                on: Settings.lit == Tr.t("about-tmdb");
+                reveal(y) => { about.reveal(y); }
+                ListRow {
+                    label: Tr.t("about-tmdb");
+                    helper: Tr.t("about-tmdb-credit");
                     last: true;
                 }
             }
