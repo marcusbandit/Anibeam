@@ -1,0 +1,32 @@
+{
+  "movie_results": [],
+  "person_results": [],
+  "tv_results": [
+    {
+      "adult": false,
+      "backdrop_path": "/5cvnxEHT3e39DvT6ARw4GNCFrB0.jpg",
+      "genre_ids": [
+        16,
+        10759,
+        10765
+      ],
+      "id": 94605,
+      "origin_country": [
+        "US"
+      ],
+      "original_language": "en",
+      "original_name": "Arcane",
+      "overview": "Amid the stark discord of twin cities Piltover and Zaun, two sisters fight on rival sides of a war between magic technologies and clashing convictions.",
+      "popularity": 53.1668,
+      "poster_path": "/87C0wecB8bHb1PsrKBI4kJiEkgV.jpg",
+      "first_air_date": "2021-11-06",
+      "softcore": false,
+      "name": "Arcane",
+      "vote_average": 8.747,
+      "vote_count": 6356,
+      "media_type": "tv"
+    }
+  ],
+  "tv_episode_results": [],
+  "tv_season_results": []
+}
