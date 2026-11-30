@@ -64,6 +64,8 @@ base64 = "0.23"
 ed25519-dalek = "2"
 flate2 = "1"
 anibeam-host-api = { workspace = true, features = ["proof"] }
+# A member's client in the room seed test (#1615): makes the torrent and downloads from the seed.
+librqbit = { version = "9", default-features = false, features = ["rust-tls"] }
 
 [[example]]
 name = "cast_hls"

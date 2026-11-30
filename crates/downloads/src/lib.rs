@@ -40,6 +40,7 @@ pub mod query;
 pub mod replace;
 pub mod rewire;
 pub mod rolling;
+pub mod seed;
 pub mod settings;
 #[cfg(test)]
 pub(crate) mod testing;

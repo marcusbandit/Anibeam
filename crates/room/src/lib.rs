@@ -14,4 +14,4 @@ pub mod proto;
 pub mod room;
 mod siphash;
 
-pub use room::{ConnId, Out, Room, To};
+pub use room::{ConnId, Out, Room, To, stamp_seen};

@@ -28,6 +28,7 @@
 pub mod episode;
 pub mod media;
 pub mod seal;
+pub mod share;
 mod socket;
 pub mod sync;
 
@@ -226,6 +227,11 @@ struct Active {
     started: bool,
     /// Why the last Get media stopped short, until the next one starts.
     fetch_error: Option<Words>,
+    /// The address the relay saw this member connect from, and the host's
+    /// seeds of the room's episode, one for each member it seeds to (#1615).
+    /// A seed stops when it leaves this map.
+    seen: Option<std::net::IpAddr>,
+    seeds: HashMap<MemberId, Arc<anibeam_downloads::seed::Seed>>,
     tx: mpsc::UnboundedSender<ClientMsg>,
     cancel: CancellationToken,
     kick: Arc<Notify>,
@@ -271,6 +277,7 @@ impl Active {
 
     /// A new episode: it has not played, and nothing waits to start it.
     fn fresh_episode(&mut self) {
+        self.seeds.clear();
         self.gate = RoomGate::Off;
         self.started = false;
         if let Some(rest) = self.rest.take() {
@@ -738,6 +745,8 @@ fn start(rooms: &Arc<Rooms>, b: Begin) -> Result<RoomInfo, CoreError> {
         gate_at: 0.0,
         started: false,
         fetch_error: None,
+        seen: None,
+        seeds: HashMap::new(),
         tx,
         cancel: cancel.clone(),
         kick: kick.clone(),
@@ -1217,7 +1226,14 @@ fn opening_known(rooms: &Rooms, session: u64, start: f64) {
 
 /// The relay welcomed this member, first or again. False when the room is no
 /// longer this core's.
-fn on_welcome(rooms: &Rooms, serial: u64, you: MemberId, room: RoomView, server_ms: u64) -> bool {
+fn on_welcome(
+    rooms: &Rooms,
+    serial: u64,
+    you: MemberId,
+    room: RoomView,
+    server_ms: u64,
+    seen: Option<String>,
+) -> bool {
     let mut out = Vec::new();
     let to_match;
     {
@@ -1228,6 +1244,9 @@ fn on_welcome(rooms: &Rooms, serial: u64, you: MemberId, room: RoomView, server_
         let first = a.you.is_none();
         let was_down = !first && !a.connected;
         a.you = Some(you);
+        if let Some(seen) = seen.and_then(|s| s.parse().ok()) {
+            a.seen = Some(seen);
+        }
         a.clock.rough(server_ms, local_ms());
         a.members = room.members;
         a.connected = true;
@@ -1420,6 +1439,9 @@ fn on_message(rooms: &Rooms, serial: u64, msg: ServerMsg) -> bool {
             ServerMsg::State { state, by } => out.extend(take_state(a, state, by)),
             ServerMsg::Members { members } => {
                 let before = std::mem::replace(&mut a.members, members);
+                // A member who left takes the seed for them with them
+                let here: Vec<MemberId> = a.members.iter().map(|m| m.id).collect();
+                a.seeds.retain(|id, _| here.contains(id));
                 // The gate ends with the host role. Waiting for everyone opens it
                 // once everyone is ready; asking still waits for the host's choice.
                 if a.gate != RoomGate::Off {
@@ -1608,6 +1630,8 @@ mod tests {
             gate_at: 0.0,
             started: false,
             fetch_error: None,
+            seen: None,
+            seeds: HashMap::new(),
             tx,
             cancel: CancellationToken::new(),
             kick: Arc::new(Notify::new()),

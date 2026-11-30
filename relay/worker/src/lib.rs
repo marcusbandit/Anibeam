@@ -32,7 +32,7 @@ use std::net::IpAddr;
 use anibeam_room::limit::{self, HELLO_MS, Verdict, Window};
 use anibeam_room::proto::{CreateRoom, CreatedRoom, EpisodeRef, RoomView};
 use anibeam_room::room::{EMPTY_MS, GRACE_MS};
-use anibeam_room::{ConnId, Out, Room, To, code, page};
+use anibeam_room::{ConnId, Out, Room, To, code, page, stamp_seen};
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 use worker::{
@@ -368,7 +368,10 @@ impl DurableObject for RoomObject {
                 return Ok(());
             }
             let before = stored.connected();
-            let outs = stored.room.handle_text(conn, &text, now);
+            let mut outs = stored.room.handle_text(conn, &text, now);
+            if let Some(seen) = seen_of(&self.state, &ws) {
+                stamp_seen(&mut outs, conn, seen);
+            }
             if before > 0 && stored.connected() == 0 {
                 stored.add_deadline(now + EMPTY_MS);
             }
@@ -556,8 +559,19 @@ impl RoomObject {
         let now = now_ms();
         let tag = tag(ConnId(conn));
         let opened = format!("{OPENED}{now}");
-        self.state
-            .accept_websocket_with_tags(&pair.server, &[tag.as_str(), opened.as_str()]);
+        // The caller's address, said back in its welcome (#1615)
+        let seen = req
+            .headers()
+            .get("CF-Connecting-IP")
+            .ok()
+            .flatten()
+            .and_then(|ip| ip.parse::<IpAddr>().ok())
+            .map(|ip| format!("{SEEN}{ip}"));
+        let mut tags = vec![tag.as_str(), opened.as_str()];
+        if let Some(seen) = &seen {
+            tags.push(seen.as_str());
+        }
+        self.state.accept_websocket_with_tags(&pair.server, &tags);
         // The alarm closes the socket if it never says hello.
         if let Some(stored) = self.cache.borrow_mut().stored.as_mut() {
             stored.add_deadline(now + HELLO_MS);
@@ -642,6 +656,17 @@ fn tag(conn: ConnId) -> String {
 
 /// The prefix of the tag that says when a socket opened, in ms.
 const OPENED: &str = "o";
+
+/// The tag prefix of the address a socket came from.
+const SEEN: &str = "ip";
+
+/// The address `ws` came from, as its tag says.
+fn seen_of(state: &State, ws: &WebSocket) -> Option<IpAddr> {
+    state
+        .get_tags(ws)
+        .iter()
+        .find_map(|t| t.strip_prefix(SEEN).and_then(|ip| ip.parse().ok()))
+}
 
 /// Whether `ws` has been open past the hello deadline at `now`. A socket with
 /// no open tag (from before the tag existed) counts as overdue.

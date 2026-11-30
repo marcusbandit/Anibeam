@@ -46,6 +46,15 @@ pub fn known_private(paths: &CorePaths, hash: &str) -> bool {
     path(paths, hash).is_some_and(|p| p.with_extension("private").exists())
 }
 
+/// Marks `hash` private, so a room never offers it by its hash either.
+pub fn mark_private(paths: &CorePaths, hash: &str) {
+    if let Some(p) = path(paths, hash) {
+        let marker = p.with_extension("private");
+        let _ =
+            std::fs::create_dir_all(paths.torrents_dir()).and_then(|_| std::fs::write(marker, b""));
+    }
+}
+
 /// The kept `.torrent` of `hash`, when there is one and it is still that torrent.
 pub fn read(services: &Services, hash: &str) -> Option<Vec<u8>> {
     let bytes = std::fs::read(path(&services.paths, hash)?).ok()?;
@@ -97,9 +106,7 @@ pub async fn keep(services: &Services, client: &QbtClient, hash: &str) -> bool {
     let same = stats::info_hash(&bytes).is_ok_and(|h| hex(&h) == hash);
     if !same || is_private(&bytes) {
         if same {
-            let marker = to.with_extension("private");
-            let _ = std::fs::create_dir_all(services.paths.torrents_dir())
-                .and_then(|_| std::fs::write(marker, b""));
+            mark_private(&services.paths, &hash);
         }
         recover(&REFUSED).insert(hash);
         return false;

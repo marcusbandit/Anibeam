@@ -175,8 +175,11 @@ fn welcome_carries_the_room_and_the_others_hear_of_the_joiner() {
                     rejoin_key,
                     room,
                     server_ms,
+                    seen,
                 },
         } => {
+            // The room never knows addresses; each relay stamps its own welcomes
+            assert_eq!(*seen, None);
             assert_eq!(*you, MemberId(2));
             assert_ne!(rejoin_key, &ann_key);
             assert_eq!(*server_ms, 200);
@@ -1163,4 +1166,39 @@ fn a_name_is_trimmed_and_holds_1_to_32_plain_characters() {
     assert_eq!(clean_name("a\u{7}b"), None);
     assert_eq!(clean_name(&"x".repeat(32)), Some("x".repeat(32)));
     assert_eq!(clean_name(&"x".repeat(33)), None);
+}
+
+#[test]
+fn a_relay_stamps_the_address_into_its_own_welcome_only() {
+    let mut outs = vec![
+        Out {
+            to: To::One(ConnId(1)),
+            msg: ServerMsg::Welcome {
+                you: MemberId(1),
+                rejoin_key: "k".into(),
+                room: Room::new("K7QM2X", KEY, None, 0, [1; 16]).view(),
+                server_ms: 0,
+                seen: None,
+            },
+        },
+        Out {
+            to: To::One(ConnId(2)),
+            msg: ServerMsg::Welcome {
+                you: MemberId(2),
+                rejoin_key: "k".into(),
+                room: Room::new("K7QM2X", KEY, None, 0, [1; 16]).view(),
+                server_ms: 0,
+                seen: None,
+            },
+        },
+    ];
+    crate::stamp_seen(&mut outs, ConnId(1), "198.51.100.7".parse().unwrap());
+    let seen: Vec<Option<String>> = outs
+        .iter()
+        .map(|o| match &o.msg {
+            ServerMsg::Welcome { seen, .. } => seen.clone(),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(seen, vec![Some("198.51.100.7".into()), None]);
 }

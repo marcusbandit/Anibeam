@@ -49,7 +49,8 @@ use anibeam_library::scan::ScanScope;
 use anibeam_releases::{facts, titles};
 
 /// How long the host's app has to answer before Get media stops waiting.
-const ASK_WAIT: Duration = Duration::from_secs(30);
+/// A host that seeds its file to the member scrapes and reads the file first.
+const ASK_WAIT: Duration = Duration::from_secs(60);
 
 /// How often the member reads its download's progress from the torrent client.
 const POLL: Duration = Duration::from_secs(2);
@@ -57,6 +58,9 @@ const POLL: Duration = Duration::from_secs(2);
 /// How long a magnet may wait for its metadata before Get media searches for the
 /// release by its name instead: a hash no peer answers for (#1615).
 const META_WAIT: Duration = Duration::from_secs(3 * 60);
+
+/// How often a download with nothing coming is pointed at the host's seed again.
+const TELL_AGAIN: Duration = Duration::from_secs(30);
 
 /// How long the torrent client may go without listing a download that was just
 /// handed to it, before it counts as lost.
@@ -83,8 +87,13 @@ const FIRST: i64 = 7;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "k", rename_all = "snake_case")]
 pub enum Secret {
-    /// A member without the episode asks the host's app for it.
-    Ask { episode_key: String },
+    /// A member without the episode asks the host's app for it, with the
+    /// addresses it can be reached at, for a seed of the host's own (#1615).
+    Ask {
+        episode_key: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        at: Vec<String>,
+    },
     /// What the host has of it.
     Offer(Offer),
     /// The host has no copy to point at.
@@ -120,6 +129,10 @@ pub struct Offer {
     pub mal_id: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tvmaze_id: Option<i64>,
+    /// Where the host seeds the torrent to this member alone, when its swarm
+    /// is gone (`share`): the member's client is told to connect there.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub seed: Vec<String>,
 }
 
 /// Why a Get media stopped short.
@@ -174,6 +187,10 @@ pub(super) fn get(rooms: &Rooms, whole_show: bool) -> Result<Option<RoomInfo>, C
         let e = a.episode.clone().ok_or_else(not_in_room)?;
         let ask = Secret::Ask {
             episode_key: e.episode_key.clone(),
+            at: super::share::addresses(a.seen)
+                .iter()
+                .map(ToString::to_string)
+                .collect(),
         };
         let plain = serde_json::to_vec(&ask).map_err(|e| CoreError::internal(e.to_string()))?;
         let data = a
@@ -246,7 +263,7 @@ fn owned(rooms: &Rooms, serial: u64) -> Option<Arc<Rooms>> {
 /// A sealed payload opened: what it asks of this member.
 pub(super) fn on_secret(rooms: &Rooms, serial: u64, from: MemberId, secret: Secret) {
     match secret {
-        Secret::Ask { episode_key } => {
+        Secret::Ask { episode_key, at } => {
             // Only the host's app answers: a member asks the host, never another
             // member, whose torrents are its own
             let hosting = rooms
@@ -263,7 +280,7 @@ pub(super) fn on_secret(rooms: &Rooms, serial: u64, from: MemberId, secret: Secr
             rooms
                 .services
                 .handle
-                .spawn(async move { answer(owner, serial, from, episode_key).await });
+                .spawn(async move { answer(owner, serial, from, episode_key, at).await });
         }
         Secret::Offer(offer) => take_offer(rooms, serial, from, offer),
         Secret::Nothing { episode_key } => {
@@ -306,6 +323,11 @@ fn take_offer(rooms: &Rooms, serial: u64, from: MemberId, mut offer: Offer) {
         .hash
         .take()
         .filter(|h| anibeam_foundation::magnet::is_hash(h));
+    // Only addresses, never names a client would look up
+    offer.seed = super::share::peers_of(&offer.seed)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
     let started = {
         let mut slot = rooms.lock();
         let Some(a) = slot.as_mut().filter(|a| a.serial == serial) else {
@@ -460,7 +482,7 @@ async fn fetch(
     let content = match &offer.magnet {
         Some(magnet) => {
             let first = release(&offer.name, magnet);
-            match download(rooms, serial, id, offer, e, whole_show, series, first).await {
+            match download(rooms, serial, id, offer, e, whole_show, series, first, true).await {
                 // The host's torrent found no peer to give its metadata: the
                 // release's name is searched for after all
                 Err(Why::NoMetadata(hash)) => {
@@ -481,7 +503,10 @@ async fn fetch(
                         a.fetch = RoomFetch::Downloading;
                         true
                     });
-                    download(rooms, serial, id, offer, e, whole_show, series, found).await?
+                    download(
+                        rooms, serial, id, offer, e, whole_show, series, found, false,
+                    )
+                    .await?
                 }
                 r => r?,
             }
@@ -492,7 +517,10 @@ async fn fetch(
                 a.fetch = RoomFetch::Downloading;
                 true
             });
-            download(rooms, serial, id, offer, e, whole_show, series, found).await?
+            download(
+                rooms, serial, id, offer, e, whole_show, series, found, false,
+            )
+            .await?
         }
     };
     settle_in(rooms, e, offer, &content).await
@@ -510,6 +538,7 @@ async fn download(
     whole_show: bool,
     series: Option<u64>,
     release: Release,
+    from_magnet: bool,
 ) -> Result<String, Why> {
     let known = anibeam_foundation::magnet::hash(&release.link);
     let title = release.title.clone();
@@ -570,6 +599,13 @@ async fn download(
             }
         });
     }
+    // The host's own seed, when it runs one for this member: the client is told
+    // to connect there, and told again while nothing comes
+    let seeds = if from_magnet {
+        super::share::peers_of(&offer.seed)
+    } else {
+        Vec::new()
+    };
     follow(
         rooms,
         serial,
@@ -580,6 +616,7 @@ async fn download(
         offer,
         e,
         whole_show,
+        &seeds,
     )
     .await
 }
@@ -600,8 +637,10 @@ async fn follow(
     offer: &Offer,
     e: &proto::EpisodeRef,
     whole: bool,
+    seeds: &[std::net::SocketAddr],
 ) -> Result<String, Why> {
     let mut last_seen = Instant::now();
+    let mut told: Option<Instant> = None;
     let mut stall = Stall::new(Instant::now());
     let began = Instant::now();
     // None until the client lists the torrent's files; then the one file
@@ -629,6 +668,16 @@ async fn follow(
             continue;
         };
         last_seen = Instant::now();
+        if !seeds.is_empty()
+            && t.progress < 1.0
+            && t.dlspeed == 0
+            && told.is_none_or(|at| at.elapsed() >= TELL_AGAIN)
+        {
+            told = Some(Instant::now());
+            if let Err(err) = qbt.add_peers(&t.hash, seeds).await {
+                tracing::debug!("room: the client was not told of the host's seed: {err}");
+            }
+        }
         if waits_for_metadata(&t) && began.elapsed() >= META_WAIT {
             return Err(Why::NoMetadata(Some(t.hash.to_ascii_lowercase())));
         }
@@ -964,7 +1013,7 @@ fn target(offer: &Offer, e: &proto::EpisodeRef) -> Option<MatchTarget> {
 }
 
 /// A release from a name and a link, the rest unknown.
-fn release(title: &str, link: &str) -> Release {
+pub(super) fn release(title: &str, link: &str) -> Release {
     Release {
         title: title.to_string(),
         link: link.to_string(),
@@ -1372,7 +1421,13 @@ pub fn rest(items: &[Release], offer: &Offer, e: &proto::EpisodeRef, have: &[f64
 // ---------------------------------------------------------------------------
 
 /// The host's app answers a member's ask with what it has of the episode.
-async fn answer(rooms: Arc<Rooms>, serial: u64, to: MemberId, episode_key: String) {
+async fn answer(
+    rooms: Arc<Rooms>,
+    serial: u64,
+    to: MemberId,
+    episode_key: String,
+    at: Vec<String>,
+) {
     let asked = {
         let slot = rooms.lock();
         let Some(a) = slot.as_ref().filter(|a| a.serial == serial && a.is_host()) else {
@@ -1407,6 +1462,17 @@ async fn answer(rooms: Arc<Rooms>, serial: u64, to: MemberId, episode_key: Strin
     };
     let offer = match file {
         Some(f) => offer_for(&rooms, f, &e).await,
+        None => None,
+    };
+    // The swarm gone, the host seeds its file to this member alone
+    let offer = match offer {
+        Some((mut offer, path, held)) => {
+            let at = super::share::ips_of(&at);
+            if !held {
+                offer.seed = super::share::seed_for(&rooms, serial, to, &path, &offer, &at).await;
+            }
+            Some(offer)
+        }
         None => None,
     };
     // Whether the torrent went is read off what was sealed: a magnet too long for the
@@ -1493,43 +1559,47 @@ fn seal_offer(
     }
 }
 
-/// The magnet of the torrent the host's file came from (#1615): the client's
-/// own while it holds the torrent, kept for later on the way; else the one built
-/// from the kept `.torrent`; else the hash and name alone, which a member's
-/// client looks up over DHT. Never a private torrent's: the client says private,
-/// and a private one is never kept. Public trackers only, always.
-async fn own_magnet(rooms: &Arc<Rooms>, o: &origins::Origin) -> Option<String> {
+/// The magnet of the torrent the host's file came from (#1615), and whether
+/// the host's client holds that torrent: the client's own magnet while it
+/// holds it, kept for later on the way; else one built from the kept
+/// `.torrent`; else the hash and name alone, which a member's client looks up
+/// over DHT. Never a private torrent's: the client says private, and a private
+/// one is never kept. Public trackers only, always.
+async fn own_magnet(rooms: &Arc<Rooms>, o: &origins::Origin) -> (Option<String>, bool) {
+    use downloads::qbt::Held;
     let services = &rooms.services;
     match downloads::qbt_client(&rooms.downloads).await {
-        Ok(qbt) => match qbt.torrents_named(std::slice::from_ref(&o.hash)).await {
-            Ok(held) if !held.is_empty() => {
-                if held.iter().any(|t| t.progress >= 1.0) {
-                    downloads::kept::keep(services, &qbt, &o.hash).await;
-                }
-                return qbt
-                    .magnet(&o.hash)
-                    .await
-                    .ok()
-                    .flatten()
-                    .and_then(|m| anibeam_foundation::magnet::public_only(&m));
+        Ok(qbt) => match qbt.held(&o.hash).await {
+            Ok(Held::Public(m)) => {
+                downloads::kept::keep(services, &qbt, &o.hash).await;
+                return (anibeam_foundation::magnet::public_only(&m), true);
             }
-            Ok(_) => {}
+            Ok(Held::Private) => {
+                downloads::kept::mark_private(&services.paths, &o.hash);
+                return (None, true);
+            }
+            Ok(Held::Absent) => {}
             Err(err) => tracing::debug!("room: the torrent client did not list: {err}"),
         },
         Err(err) => tracing::debug!("room: the torrent client was not reached: {err}"),
     }
     if downloads::kept::known_private(&services.paths, &o.hash) {
-        return None;
+        return (None, false);
     }
-    match downloads::kept::read(services, &o.hash) {
+    let magnet = match downloads::kept::read(services, &o.hash) {
         Some(bytes) => downloads::kept::magnet(&bytes, &o.hash, &o.name),
         None => anibeam_foundation::magnet::from_parts(&o.hash, &o.name, &[]),
-    }
+    };
+    (magnet, false)
 }
 
 /// What the host can offer for its file `file`: the torrent it came from when
 /// its hash is known (`own_magnet`), and the release's name always.
-async fn offer_for(rooms: &Arc<Rooms>, file: u64, e: &proto::EpisodeRef) -> Option<Offer> {
+async fn offer_for(
+    rooms: &Arc<Rooms>,
+    file: u64,
+    e: &proto::EpisodeRef,
+) -> Option<(Offer, String, bool)> {
     let path: String = rooms
         .services
         .store
@@ -1562,9 +1632,9 @@ async fn offer_for(rooms: &Arc<Rooms>, file: u64, e: &proto::EpisodeRef) -> Opti
         );
         origin = read(rooms, &path);
     }
-    let magnet = match &origin {
+    let (magnet, held) = match &origin {
         Some(o) => own_magnet(rooms, o).await,
-        None => None,
+        None => (None, false),
     };
     let file_name = path
         .rsplit(['/', '\\'])
@@ -1577,7 +1647,7 @@ async fn offer_for(rooms: &Arc<Rooms>, file: u64, e: &proto::EpisodeRef) -> Opti
         .unwrap_or_else(|| file_name.clone());
     let (of_name, of_file) = (facts::read_name(&name), facts::read_name(&file_name));
     let or = |a: String, b: String| if a.is_empty() { b } else { a };
-    Some(Offer {
+    let offer = Offer {
         episode_key: e.episode_key.clone(),
         magnet,
         hash: origin.map(|o| o.hash),
@@ -1588,7 +1658,9 @@ async fn offer_for(rooms: &Arc<Rooms>, file: u64, e: &proto::EpisodeRef) -> Opti
         anilist_id: e.anilist_id,
         mal_id: e.mal_id,
         tvmaze_id: e.tvmaze_id,
-    })
+        seed: Vec::new(),
+    };
+    Some((offer, path, held))
 }
 
 #[cfg(test)]
@@ -1641,9 +1713,17 @@ mod tests {
         assert_eq!(serde_json::from_str::<Secret>(&json).unwrap(), o);
         let ask = serde_json::to_string(&Secret::Ask {
             episode_key: "5".into(),
+            at: Vec::new(),
         })
         .unwrap();
         assert_eq!(ask, r#"{"k":"ask","episode_key":"5"}"#);
+        // An app from before #1615 sends no addresses, and reads the ones sent
+        let with_at = Secret::Ask {
+            episode_key: "5".into(),
+            at: vec!["198.51.100.7".into()],
+        };
+        let json = serde_json::to_string(&with_at).unwrap();
+        assert_eq!(serde_json::from_str::<Secret>(&json).unwrap(), with_at);
     }
 
     #[test]

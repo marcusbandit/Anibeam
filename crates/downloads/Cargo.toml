@@ -36,14 +36,15 @@ rand = "0.10"
 tracing = "0.1"
 toml = "1"
 roxmltree = "0.20"
-# The phone's torrent engine; only the Android app turns it on.
-librqbit = { version = "9", default-features = false, features = ["rust-tls"], optional = true }
+# The phone's torrent engine, and the seed a room's host hands a member an
+# episode from (seed.rs, #1615).
+librqbit = { version = "9", default-features = false, features = ["rust-tls"] }
 # The error type librqbit's storage trait answers in.
-anyhow = { version = "1", optional = true }
+anyhow = "1"
 
 [features]
 # The phone's own torrent engine (phone/). The core's `phone` turns it on.
-phone = ["dep:librqbit", "dep:anyhow"]
+phone = []
 
 [dev-dependencies]
 tempfile = "3"
