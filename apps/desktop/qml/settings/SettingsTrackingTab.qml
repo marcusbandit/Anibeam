@@ -12,23 +12,11 @@ SettingsTab {
     readonly property bool mal: !!(Door.trackers.mal && Door.trackers.mal.connected)
     readonly property bool tracked: anilist || mal
     function setOnHold(on) {
-        var p = JSON.parse(JSON.stringify(Door.preferences))
-        p.on_hold_auto = on
-        var r = Door.setPreferences(p)
-        if (r.error) frame.fail(r.error, function() { tab.setOnHold(on) })
-    }
-    function setPref(key, on) {
-        var p = JSON.parse(JSON.stringify(Door.preferences))
-        p[key] = on
-        var r = Door.setPreferences(p)
-        if (r.error) frame.fail(r.error, function() { tab.setPref(key, on) })
+        frame.setPrefs({ on_hold_auto: on }, true)
     }
     property int pendingDays: 60
     function saveDays() {
-        var p = JSON.parse(JSON.stringify(Door.preferences))
-        p.on_hold_days = tab.pendingDays
-        var r = Door.setPreferences(p)
-        if (r.error) frame.fail(r.error, tab.saveDays)
+        frame.setPrefs({ on_hold_days: tab.pendingDays }, tab.saveDays)
     }
     function disconnect(t) { var r = Door.disconnectTracker(t); if (r.error) frame.fail(r.error, function() { tab.disconnect(t) }) }
     function setMain(t) { var r = Door.setMainTracker(t); if (r.error) frame.fail(r.error, function() { tab.setMain(t) }) }
@@ -68,11 +56,11 @@ SettingsTab {
         objectName: "settings-tracking-behavior"
         title: words.t("settings-tracking-behavior")
         SettingRow { label: words.t("settings-tracking-update-after-watching")
-            Switch { objectName: "settings-track-update"; checked: Door.preferences.track_update_after_watching !== false; onToggled: function(on) { tab.setPref("track_update_after_watching", on) } } }
+            Switch { objectName: "settings-track-update"; checked: Door.preferences.track_update_after_watching !== false; onToggled: function(on) { frame.setPrefs({ track_update_after_watching: on }, true) } } }
         SettingRow { label: words.t("settings-tracking-open-menu-on-add")
-            Switch { objectName: "settings-track-open-menu"; checked: Door.preferences.track_open_menu_on_add !== false; onToggled: function(on) { tab.setPref("track_open_menu_on_add", on) } } }
+            Switch { objectName: "settings-track-open-menu"; checked: Door.preferences.track_open_menu_on_add !== false; onToggled: function(on) { frame.setPrefs({ track_open_menu_on_add: on }, true) } } }
         SettingRow { label: words.t("settings-tracking-show-airing-time")
-            Switch { objectName: "settings-track-airing-time"; checked: Door.preferences.track_show_airing_time !== false; onToggled: function(on) { tab.setPref("track_show_airing_time", on) } } }
+            Switch { objectName: "settings-track-airing-time"; checked: Door.preferences.track_show_airing_time !== false; onToggled: function(on) { frame.setPrefs({ track_show_airing_time: on }, true) } } }
     }
     Panel {
         visible: tab.tracked

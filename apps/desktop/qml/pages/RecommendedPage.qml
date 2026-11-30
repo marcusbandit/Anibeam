@@ -25,10 +25,7 @@ Item {
     function load() { page.token = Door.callAsync("ListRecommended", { scope: page.scope }) }
     Timer { id: debounce; interval: 500; onTriggered: page.load() }
     function setScope(s) {
-        var p = JSON.parse(JSON.stringify(Door.preferences))
-        p.home_recommended = s
-        var r = Door.setPreferences(p)
-        if (r && r.error) frame.fail(r.error)
+        frame.setPrefs({ home_recommended: s })
     }
     function refresh() {
         var r = Door.call("RefreshRecommended", { force: true })

@@ -112,9 +112,7 @@ Item {
         scroll.contentY = Math.max(0, Math.min(keep, Math.max(0, scroll.contentHeight - scroll.height)))
     }
     function persist() {
-        var p = JSON.parse(JSON.stringify(Door.preferences))
-        p.feed_sort = page.sort
-        Door.setPreferences(p)
+        frame.setPrefs({ feed_sort: page.sort }, false)
     }
     function openSeries(s) { frame.go("series", { id: s.id }, s.title) }
     Timer { id: debounce; interval: 250; onTriggered: page.reload() }

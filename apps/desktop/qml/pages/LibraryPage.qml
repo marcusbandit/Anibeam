@@ -177,28 +177,22 @@ Item {
 
     function clearGenre() { genre = ""; frame.nav.current.props = { q: page.query }; frame.nav.relabel(""); reload() }
     function persist() {
-        var p = JSON.parse(JSON.stringify(Door.preferences))
-        p.library_tab = tab === "Hidden" ? p.library_tab : tab
-        p.library_sort = sort; p.library_direction = direction
-        p.library_arrange = arrange
-        Door.setPreferences(p)
+        var c = { library_sort: sort, library_direction: direction, library_arrange: arrange }
+        if (tab !== "Hidden") c.library_tab = tab
+        frame.setPrefs(c, false)
     }
     function pickArrange(key) { arrange = key; persist() }
     // Everything in one list, A to Z: no airing, franchise or dropped sections. No button
     // since #325 (Sort Title, Group Nothing says it); the drive scripts call it.
     function plain() { sort = "Alpha"; direction = "Asc"; arrange = "None"; persist(); reload() }
     function pickGroupFranchises(on) {
-        var p = JSON.parse(JSON.stringify(Door.preferences))
-        p.library_group_franchises = on
-        Door.setPreferences(p)
+        frame.setPrefs({ library_group_franchises: on }, false)
     }
     function pickTab(i) { tab = tabNames[i]; clearPicks(); persist(); reload() }
     function pickSort(key) { sort = key; direction = key === "Alpha" ? "Asc" : "Desc"; persist(); reload() }
     function flipDirection() { direction = direction === "Asc" ? "Desc" : "Asc"; persist(); reload() }
     function pickShowWatched(on) {
-        var p = JSON.parse(JSON.stringify(Door.preferences))
-        p.library_show_watched = on
-        Door.setPreferences(p)
+        frame.setPrefs({ library_show_watched: on }, false)
     }
     readonly property bool showHidden: Door.revealHidden && hiddenExist
     readonly property var tabNames: tabs.concat(watchedExist ? ["Watched"] : []).concat(showHidden ? ["Hidden"] : [])
