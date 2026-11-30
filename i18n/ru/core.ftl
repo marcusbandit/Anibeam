@@ -1569,6 +1569,7 @@ core-room-needs-episode = Этому серверу нужна серия, чт�
 core-room-unreachable = Не удалось связаться с сервером комнат: { $message }
 core-room-refused = Сервер комнат отклонил запрос: { $message }
 core-room-not-in = Вы не в комнате.
+core-room-host-only = Только ведущий может выбирать, кто управляет воспроизведением.
 core-room-no-name = введите имя, которое увидят другие в комнате
 core-room-bad-code = код комнаты состоит из 6 букв или цифр
 core-room-created = Создана комната совместного просмотра. Код: { $code }.

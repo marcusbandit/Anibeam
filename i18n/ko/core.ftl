@@ -1213,6 +1213,7 @@ core-room-needs-episode = 그 서버는 방을 만들기 전에 에피소드가 
 core-room-unreachable = 방 서버에 연결하지 못했어요: { $message }
 core-room-refused = 방 서버가 요청을 거부했어요: { $message }
 core-room-not-in = 방에 있지 않아요.
+core-room-host-only = 재생을 제어할 사람은 호스트만 정할 수 있어요.
 core-room-no-name = 방에서 다른 사람에게 보일 이름을 입력하세요
 core-room-bad-code = 방 코드는 영문자나 숫자 6자여야 해요
 core-room-created = 함께 보기 방을 만들었어요. 코드: { $code }.

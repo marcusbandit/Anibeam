@@ -364,6 +364,21 @@ Item {
                             onPicked: function(i) { frame.room.setDiscordOpen(i === 1) }
                         }
                     }
+                    // Who plays, pauses and seeks for everyone (#1639): the host's choice
+                    Column {
+                        objectName: "room-panel-control"
+                        visible: room.host
+                        spacing: theme.space(1)
+                        Label { msg: "room-panel-control"; role: "ui"; color: theme.textDim; font.pointSize: theme.typeSmall }
+                        Seg {
+                            objectName: "room-panel-control-seg"
+                            small: true
+                            accessibleName: words.t("room-panel-control")
+                            options: [words.t("room-panel-control-everyone"), words.t("room-panel-control-host")]
+                            index: room.hostOnly ? 1 : 0
+                            onPicked: function(i) { room.setControl(i === 1 ? "Host" : "Everyone") }
+                        }
+                    }
                 }
                 // Who is here, the offset, and Leave
                 Item {

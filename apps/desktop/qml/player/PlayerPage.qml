@@ -461,7 +461,7 @@ FocusScope {
         if (paused) endStepping()
         video.setProperty("pause", !paused)
         // The observation has not landed yet, so `paused` is still the state being left
-        if (roomed) frame.room.command(paused ? "Play" : "Pause", timePos)
+        if (roomed) roomMove(paused ? "Play" : "Pause", timePos)
         showChrome()
     }
     // Every seek announces itself: MPRIS's Seeked is what tells a widget the position moved
@@ -473,7 +473,7 @@ FocusScope {
         // more of it, so the page moves its own now
         if (castDevice) { castCall("CastSeek", { to: t }); timePos = t }
         else video.command(["seek", String(t), "absolute"])
-        if (roomed && !castDevice) frame.room.command("Seek", t)
+        if (roomed && !castDevice) roomMove("Seek", t)
         Player.mprisSeeked(t)
         showChrome()
     }
@@ -750,7 +750,7 @@ FocusScope {
     function readFrame() { frameNumber = Number(video.getProperty("estimated-frame-number") || 0) }
     function step(dir) {
         if (castDevice) { hud.flash(words.t("player-not-while-casting")); return }
-        if (!paused) { video.setProperty("pause", true); if (roomed) frame.room.command("Pause", timePos) }
+        if (!paused) { video.setProperty("pause", true); if (roomed) roomMove("Pause", timePos) }
         stepping = true
         stepGuard.restart()
         readFrame()
@@ -979,6 +979,22 @@ FocusScope {
             if (page.session && session === page.session.session) page.applyRoom(playing, seek, to, speedNow)
         }
     }
+    // Detach (#1639): while detached, this player's own moves stay here and the room's place
+    // shows on the seek bar as a ghost. A member's move in a room only the host controls
+    // detaches it, and says why once.
+    readonly property bool roomDetached: roomed && frame.room.detached
+    function roomMove(action, position) {
+        var detaches = frame.room.hostOnly && !frame.room.host && !frame.room.detached
+        frame.room.command(action, position)
+        if (detaches && frame.room.detached) hud.flash(words.t("player-room-host-controls"))
+    }
+    function toggleDetached() { if (roomDetached) frame.room.resync(); else frame.room.detach() }
+    // A correction may have left the player at 1.05 or 0.95; on its own it plays at 1
+    onRoomDetachedChanged: { if (roomDetached && loaded) video.setProperty("speed", 1); placeGhost() }
+    property real roomGhost: -1
+    function placeGhost() { roomGhost = roomDetached ? frame.room.roomPosition() : -1 }
+    Timer { interval: 250; repeat: true; running: page.roomDetached && frame.room.info.playing && page.chromeVisible; onTriggered: page.placeGhost() }
+    Connections { target: frame.room; function onInfoChanged() { page.placeGhost() } }
     function openRoomPanel() { roomPanel.openAt(chrome.roomAnchor) }
     function toggleRoomPanel() { if (roomPanel.open) roomPanel.close(); else openRoomPanel() }
     RoomPanel { id: roomPanel; player: page }

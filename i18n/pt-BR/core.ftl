@@ -1326,6 +1326,7 @@ core-room-needs-episode = Esse servidor exige um episódio antes de criar uma sa
 core-room-unreachable = Não foi possível acessar o servidor de salas: { $message }
 core-room-refused = O servidor de salas recusou o pedido: { $message }
 core-room-not-in = Você não está em uma sala.
+core-room-host-only = Só o anfitrião pode escolher quem controla a reprodução.
 core-room-no-name = digite o nome de exibição que os outros na sala vão ver
 core-room-bad-code = códigos de sala precisam ter 6 letras ou dígitos
 core-room-created = Sala do Assistir juntos criada. Código: { $code }.

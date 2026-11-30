@@ -1309,6 +1309,7 @@ core-room-needs-episode = Die server vereist een aflevering voordat er een kamer
 core-room-unreachable = Kon de kamerserver niet bereiken: { $message }
 core-room-refused = De kamerserver weigerde het verzoek: { $message }
 core-room-not-in = Je zit niet in een kamer.
+core-room-host-only = Alleen de host kan kiezen wie het afspelen bedient.
 core-room-no-name = vul de naam in die anderen in de kamer zien
 core-room-bad-code = een kamercode bestaat uit 6 letters of cijfers
 core-room-created = Een kamer voor Samen kijken gestart. Code: { $code }.
