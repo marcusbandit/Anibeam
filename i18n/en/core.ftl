@@ -956,6 +956,8 @@ core-metadata-no-imdb-show = TVmaze has no show for that IMDb title.
 core-metadata-no-imdb-title = Neither TVmaze nor TMDB has that IMDb title.
 # Shown before "is not supported yet". $provider is the provider's code: anilist, mal, tmdb.
 core-metadata-search-on = search on { $provider }
+# Ends "... is not supported yet." (core-error-unsupported). Applying a TMDB match in a build without the TMDB key.
+core-metadata-apply-tmdb = a TMDB match in this build
 core-metadata-query-too-short = Type at least two characters to search.
 core-metadata-not-a-link = not a link
 core-metadata-refresh-unsupported = refresh of a MAL-only or TMDB match

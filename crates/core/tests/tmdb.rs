@@ -413,7 +413,11 @@ fn without_the_key_tmdb_is_neither_listed_nor_asked() {
         })
         .err()
         .unwrap();
-    assert!(matches!(&err, CoreError::Unsupported { .. }), "{err:?}");
+    // A TMDB target kept from before says it cannot be applied, not searched.
+    assert!(
+        matches!(&err, CoreError::Unsupported { what } if what == "a TMDB match in this build"),
+        "{err:?}"
+    );
 
     // A TMDB match carried in by an import, as every build before #1625 kept it.
     core.store()

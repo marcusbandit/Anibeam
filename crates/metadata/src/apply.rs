@@ -250,10 +250,7 @@ pub fn apply_match(
     let folder = folder_name(&metadata.services, series)?;
     if matches!(target, MatchTarget::Tmdb { .. }) && !metadata.net.tmdb.enabled() {
         return Err(CoreError::Unsupported {
-            what: tr(
-                "core-metadata-search-on",
-                &[("provider", Provider::Tmdb.as_str().into())],
-            ),
+            what: tr("core-metadata-apply-tmdb", &[]),
         });
     }
     let owner = metadata.clone();
