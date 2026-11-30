@@ -3,8 +3,9 @@
 // it is never clipped by the island.
 //
 // One MouseArea owns both the hover and the click: a Tooltip MouseArea stacked on top of it
-// took the hover, so the fill never showed. The tip runs off the same hover with its own
-// 600 ms intent, and a click cancels it.
+// took the hover, so the fill never showed. The tip runs off the same hover once the pointer
+// has rested a full second, every time: over the picture a tip that comes at once is in the
+// way. A click cancels it.
 //
 // `interactive`, not the root's own `enabled`: a disabled MouseArea loses its hover too, and
 // the button could never say why it is dim. Only the click is gated.
@@ -43,8 +44,8 @@ Corner {
         cursorShape: root.interactive ? Qt.PointingHandCursor : Qt.ArrowCursor
         onClicked: { root.dropTip(); if (root.interactive) root.clicked() }
     }
-    Timer { id: tipIntent; interval: 600; onTriggered: root.showTip() }
-    onHoveredChanged: { if (hovered && tip !== "") { tipIntent.interval = frame.tipWarm() ? 1 : 600; tipIntent.restart() } else { tipIntent.stop(); if (tipShown) frame.releaseTip(root); tipShown = false } }
+    Timer { id: tipIntent; interval: 1000; onTriggered: root.showTip() }
+    onHoveredChanged: { if (hovered && tip !== "") tipIntent.restart(); else { tipIntent.stop(); if (tipShown) frame.releaseTip(root); tipShown = false } }
     // A tip whose text changes under the pointer (Play becoming Pause) follows it.
     onTipChanged: if (tipShown) { if (tip === "") dropTip(); else showTip() }
     // Hidden with the chrome while the pointer rests on it: no exit would ever arrive.
