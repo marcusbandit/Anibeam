@@ -729,7 +729,10 @@ mod tests {
             percent: 30.0,
             ..Default::default()
         };
-        assert_eq!(serde_json::to_value(bare).unwrap(), json!({"percent": 30.0}));
+        assert_eq!(
+            serde_json::to_value(bare).unwrap(),
+            json!({"percent": 30.0})
+        );
         // Every route has its plain name
         for (route, name) in [
             (Route::Swarm, "swarm"),

@@ -14,8 +14,10 @@
 //! engine (`downloads::download_telling`), saved into the member's copy of the
 //! show when the library has it, else into a folder named for the show.
 //!
-//! While it downloads, the member's status carries its progress and time left,
-//! which is all the relay and the others see. Once done, the playback waits for the
+//! While it downloads, the member's status carries its progress, time left, speed,
+//! peers and route (`proto::Route`, #1637): the host's torrent from its swarm, a
+//! search of the member's sources, or the host's own seed.
+//! That is all the relay and the others see. Once done, the playback waits for the
 //! library to take the file in, points the show at the room's match unless the
 //! user matched that show themselves, and says `RoomEpisode` with the
 //! file, so the shell opens it and the member is ready.
@@ -405,23 +407,30 @@ fn take_offer(rooms: &Rooms, serial: u64, from: MemberId, mut offer: Offer) {
         };
         let more = a.more;
         a.offer = Some(offer.clone());
-        let (fetch, words, what) = match offer.magnet {
-            Some(_) => (
+        let route = route_of(&offer);
+        let (fetch, words) = match route {
+            proto::Route::Swarm => (
                 RoomFetch::Downloading,
                 anibeam_contract::words!("core-room-media-torrent"),
-                "downloading the host's torrent",
             ),
-            None => (
+            proto::Route::Seed => (
+                RoomFetch::Downloading,
+                anibeam_contract::words!("core-room-media-seed"),
+            ),
+            proto::Route::Sources => (
                 RoomFetch::Searching,
                 anibeam_contract::words!("core-room-media-searching"),
-                "searching the sources for the host's release",
             ),
         };
         a.fetch = fetch;
         let say = Say::said(
             Level::Info,
             words,
-            format!("Room {}: {what}", a.code),
+            format!(
+                "Room {}: getting the episode by {}",
+                a.code,
+                route_words(route)
+            ),
             a.changed(),
         );
         Some((id, token, e, say, more))
@@ -544,11 +553,11 @@ async fn fetch(
     let content = match &offer.magnet {
         Some(magnet) => {
             let first = release(&offer.name, magnet);
-            match download(rooms, serial, id, offer, e, more, series, first, true).await {
+            let route = route_of(offer);
+            match download(rooms, serial, id, offer, e, more, series, first, route).await {
                 // The host's torrent found no peer to give its metadata: the
                 // release's name is searched for after all
                 Err(Why::NoMetadata(hash)) => {
-                    tracing::info!("room: the host's torrent never fetched its metadata");
                     if let (Some(hash), Ok(qbt)) =
                         (hash, downloads::qbt_client(&rooms.downloads).await)
                         && let Err(err) = qbt.delete(&[hash], true).await
@@ -560,12 +569,33 @@ async fn fetch(
                         a.progress = None;
                         true
                     });
+                    say_info(
+                        rooms,
+                        serial,
+                        id,
+                        anibeam_contract::words!("core-room-media-searching"),
+                        format!(
+                            "no peer gave the host's torrent its metadata; now by {}",
+                            route_words(proto::Route::Sources)
+                        ),
+                    );
                     let found = search(rooms, offer, e).await?;
                     update(rooms, serial, id, |a| {
                         a.fetch = RoomFetch::Downloading;
                         true
                     });
-                    download(rooms, serial, id, offer, e, more, series, found, false).await?
+                    download(
+                        rooms,
+                        serial,
+                        id,
+                        offer,
+                        e,
+                        more,
+                        series,
+                        found,
+                        proto::Route::Sources,
+                    )
+                    .await?
                 }
                 r => r?,
             }
@@ -576,7 +606,18 @@ async fn fetch(
                 a.fetch = RoomFetch::Downloading;
                 true
             });
-            download(rooms, serial, id, offer, e, more, series, found, false).await?
+            download(
+                rooms,
+                serial,
+                id,
+                offer,
+                e,
+                more,
+                series,
+                found,
+                proto::Route::Sources,
+            )
+            .await?
         }
     };
     settle_in(rooms, e, offer, &content).await
@@ -594,7 +635,7 @@ async fn download(
     more: RoomMore,
     series: Option<u64>,
     release: Release,
-    from_magnet: bool,
+    route: proto::Route,
 ) -> Result<String, Why> {
     let known = anibeam_foundation::magnet::hash(&release.link);
     let title = release.title.clone();
@@ -607,7 +648,8 @@ async fn download(
     update(rooms, serial, id, |a| {
         a.progress = Some(Progress {
             percent: 0.0,
-            eta: None,
+            route: Some(route),
+            ..Default::default()
         });
         true
     });
@@ -649,6 +691,16 @@ async fn download(
         // then found by its name among those added since
         known.or_else(|| added.hashes.first().map(|h| h.to_ascii_lowercase()))
     };
+    let how = if held { "following" } else { "added" };
+    say_dev(
+        rooms,
+        serial,
+        id,
+        format!(
+            "{how} {title:?} in the torrent client, by {}",
+            route_words(route)
+        ),
+    );
     if rest && let Some(token) = start_rest(rooms, serial, id) {
         let (owner, offer, e) = (rooms.clone(), offer.clone(), e.clone());
         rooms.services.handle.spawn(async move {
@@ -660,7 +712,7 @@ async fn download(
     }
     // The host's own seed, when it runs one for this member: the client is told
     // to connect there, and told again while nothing comes
-    let seeds = if from_magnet {
+    let seeds = if route == proto::Route::Seed {
         super::share::peers_of(&offer.seed)
     } else {
         Vec::new()
@@ -676,7 +728,7 @@ async fn download(
         e,
         more,
         &seeds,
-        from_magnet,
+        route,
     )
     .await
 }
@@ -698,8 +750,9 @@ async fn follow(
     e: &proto::EpisodeRef,
     more: RoomMore,
     seeds: &[std::net::SocketAddr],
-    from_magnet: bool,
+    route: proto::Route,
 ) -> Result<String, Why> {
+    let from_magnet = route != proto::Route::Sources;
     let mut last_seen = Instant::now();
     let mut told: Option<Instant> = None;
     let mut stall = Stall::new(Instant::now());
@@ -790,7 +843,7 @@ async fn follow(
             _ => None,
         };
         let (fraction, path) = followed.unwrap_or((t.progress, Some(t.content_path.clone())));
-        let progress = progress_at(fraction, t.eta);
+        let progress = progress_at(fraction, &t, Some(route));
         update(rooms, serial, id, |a| {
             let changed = a.progress != progress;
             a.progress = progress;
@@ -893,18 +946,91 @@ impl Stall {
 }
 
 /// A torrent's progress as the status carries it: a tenth of a percent at most,
-/// and no time left when the client has none (qBittorrent says 8640000).
+/// and no time left when the client has none (qBittorrent says 8640000). Its
+/// speed and the peers the client is connected to come with it (#1637).
 pub fn progress_of(t: &Torrent) -> Option<Progress> {
-    progress_at(t.progress, t.eta)
+    progress_at(t.progress, t, None)
 }
 
-/// `progress_of` for a fraction done and the client's seconds left.
-fn progress_at(fraction: f64, eta: i64) -> Option<Progress> {
+/// `progress_of` for a fraction done of torrent `t`, got by `route`.
+fn progress_at(fraction: f64, t: &Torrent, route: Option<proto::Route>) -> Option<Progress> {
+    let count = |n: u64| u32::try_from(n).ok();
     Progress {
         percent: (fraction * 1000.0).floor() / 10.0,
-        eta: u64::try_from(eta).ok(),
+        eta: u64::try_from(t.eta).ok(),
+        route,
+        speed: Some(t.dlspeed),
+        peers: count(t.num_seeds.saturating_add(t.num_leechs)),
+        seeds: count(t.num_seeds),
     }
     .clean()
+}
+
+/// The route a member takes for the host's offer (#1637): the host's own seed when
+/// the offer names one, else its torrent from the public swarm, else a search of
+/// this library's sources for the same release.
+pub fn route_of(offer: &Offer) -> proto::Route {
+    match (&offer.magnet, offer.seed.is_empty()) {
+        (Some(_), false) => proto::Route::Seed,
+        (Some(_), true) => proto::Route::Swarm,
+        (None, _) => proto::Route::Sources,
+    }
+}
+
+/// The route the host's answer offers (#1637): none for no copy at all (`had` is
+/// None), else by what was sealed: the torrent with a seed of the host's own, the
+/// torrent alone, or the release's name, also when the magnet was too long to seal.
+fn offered_route(had: Option<bool>, torrent: bool, seeding: bool) -> Option<proto::Route> {
+    had?;
+    Some(match (torrent, seeding) {
+        (true, true) => proto::Route::Seed,
+        (true, false) => proto::Route::Swarm,
+        (false, _) => proto::Route::Sources,
+    })
+}
+
+/// How the developer's log names a route.
+fn route_words(route: proto::Route) -> &'static str {
+    match route {
+        proto::Route::Swarm => "the host's torrent, from its public swarm",
+        proto::Route::Seed => "the host's own seed",
+        proto::Route::Sources => "a search of this library's sources for the host's release",
+    }
+}
+
+/// A line in the activity log for the fetch `id`, if it still runs: `words` for
+/// the person, `message` for the developer.
+fn say_info(rooms: &Rooms, serial: u64, id: u64, words: Words, message: String) {
+    let say = {
+        let slot = rooms.lock();
+        let Some(a) = slot.as_ref().filter(|a| a.is_fetch(serial, id)) else {
+            return;
+        };
+        Say::said(
+            Level::Info,
+            words,
+            format!("Room {}: {message}", a.code),
+            a.changed(),
+        )
+    };
+    emit(&rooms.services, vec![say]);
+}
+
+/// A line for the developer's log alone, at info, for the fetch `id`.
+fn say_dev(rooms: &Rooms, serial: u64, id: u64, message: String) {
+    let say = {
+        let slot = rooms.lock();
+        let Some(a) = slot.as_ref().filter(|a| a.is_fetch(serial, id)) else {
+            return;
+        };
+        Say {
+            level: Level::Info,
+            words: None,
+            message: format!("Room {}: {message}", a.code),
+            body: a.changed(),
+        }
+    };
+    emit(&rooms.services, vec![say]);
 }
 
 /// Waits for the library to take the download in, and points the show it came
@@ -1621,21 +1747,41 @@ async fn answer(
         Some(f) => offer_for(&rooms, f, &e).await,
         None => None,
     };
-    // The swarm gone, the host seeds its file to this member alone
+    // The swarm gone, the host seeds its file to this member alone. Why the
+    // other routes were passed over goes in the log beside the one offered (#1637)
+    let mut why = String::from("no copy of the episode here");
     let offer = match offer {
-        Some((mut offer, path, held)) => {
+        Some(Found {
+            mut offer,
+            path,
+            held,
+            no_torrent,
+        }) => {
             let at = super::share::ips_of(&at);
             let seen = seen.and_then(|s| s.parse().ok());
-            if !held {
-                offer.seed =
-                    super::share::seed_for(&rooms, serial, to, &path, &offer, &at, seen).await;
-            }
+            why = match no_torrent {
+                Some(reason) => reason.to_string(),
+                None if held => "the torrent client holds it, so it seeds the swarm".into(),
+                None => {
+                    match super::share::seed_for(&rooms, serial, to, &path, &offer, &at, seen).await
+                    {
+                        Ok(seed) => {
+                            offer.seed = seed;
+                            "the torrent client no longer holds it and the swarm has no seeders"
+                                .into()
+                        }
+                        Err(no) => format!("the torrent client no longer holds it; {no}"),
+                    }
+                }
+            };
             Some(offer)
         }
         None => None,
     };
     // Whether the torrent went is read off what was sealed: a magnet too long for the
     // relay is dropped there, and only the name goes.
+    let seeding = offer.as_ref().is_some_and(|o| !o.seed.is_empty());
+    let had = offer.as_ref().map(|o| o.magnet.is_some());
     let sealed = match offer {
         Some(offer) => seal_offer(&keys, &code, &theirs, offer),
         None => {
@@ -1649,21 +1795,33 @@ async fn answer(
         tracing::warn!("Room {code}: the answer to {name} could not be sealed");
         return;
     };
+    let route = offered_route(had, torrent, seeding);
+    if had == Some(true) && !torrent {
+        why = "the magnet was too long for the relay".into();
+    }
     let said = {
         let slot = rooms.lock();
         let Some(a) = slot.as_ref().filter(|a| a.serial == serial) else {
             return;
         };
         a.send(ClientMsg::Seal { to, data });
+        let words = match route {
+            Some(proto::Route::Seed) => {
+                anibeam_contract::words!("core-room-media-sent-seed", name = name.as_str())
+            }
+            Some(proto::Route::Swarm) => {
+                anibeam_contract::words!("core-room-media-sent", name = name.as_str())
+            }
+            Some(proto::Route::Sources) | None => {
+                anibeam_contract::words!("core-room-media-sent-name", name = name.as_str())
+            }
+        };
+        let offered = route.map_or("nothing", route_words);
         Say::said(
             Level::Info,
-            if torrent {
-                anibeam_contract::words!("core-room-media-sent", name = name.as_str())
-            } else {
-                anibeam_contract::words!("core-room-media-sent-name", name = name.as_str())
-            },
+            words,
             format!(
-                "Room {code}: answered {name}'s ask for {} {}",
+                "Room {code}: answered {name}'s ask for {} {} with {offered}: {why}",
                 e.series_title, e.episode_key
             ),
             EventBody::RoomChanged { room: a.info() },
@@ -1750,13 +1908,19 @@ async fn own_magnet(rooms: &Arc<Rooms>, o: &origins::Origin) -> (Option<String>,
     (magnet, false)
 }
 
+/// What the host found of its file for an offer: the offer, the file's path,
+/// whether the torrent client holds its torrent, and why no torrent goes with
+/// the offer when none does (#1637).
+struct Found {
+    offer: Offer,
+    path: String,
+    held: bool,
+    no_torrent: Option<&'static str>,
+}
+
 /// What the host can offer for its file `file`: the torrent it came from when
 /// its hash is known (`own_magnet`), and the release's name always.
-async fn offer_for(
-    rooms: &Arc<Rooms>,
-    file: u64,
-    e: &proto::EpisodeRef,
-) -> Option<(Offer, String, bool)> {
+async fn offer_for(rooms: &Arc<Rooms>, file: u64, e: &proto::EpisodeRef) -> Option<Found> {
     let path: String = rooms
         .services
         .store
@@ -1793,6 +1957,15 @@ async fn offer_for(
         Some(o) => own_magnet(rooms, o).await,
         None => (None, false),
     };
+    let private =
+        |o: &origins::Origin| downloads::kept::known_private(&rooms.services.paths, &o.hash);
+    let no_torrent = match (&origin, &magnet) {
+        (_, Some(_)) => None,
+        (None, None) => Some("no torrent is known for the file"),
+        (Some(_), None) if held => Some("the torrent is private"),
+        (Some(o), None) if private(o) => Some("the torrent is private"),
+        (Some(_), None) => Some("the torrent client no longer holds it and no copy of it was kept"),
+    };
     let file_name = path
         .rsplit(['/', '\\'])
         .next()
@@ -1820,7 +1993,12 @@ async fn offer_for(
         tvmaze_id: e.tvmaze_id,
         seed: Vec::new(),
     };
-    Some((offer, path, held))
+    Some(Found {
+        offer,
+        path,
+        held,
+        no_torrent,
+    })
 }
 
 #[cfg(test)]
@@ -1855,6 +2033,42 @@ mod tests {
             anilist_id: Some(1),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn the_host_offers_the_route_its_sealed_answer_carries() {
+        use proto::Route;
+        assert_eq!(offered_route(None, false, false), None);
+        assert_eq!(offered_route(Some(true), true, true), Some(Route::Seed));
+        assert_eq!(offered_route(Some(true), true, false), Some(Route::Swarm));
+        // A magnet too long for the relay leaves the name: a search
+        assert_eq!(offered_route(Some(true), false, true), Some(Route::Sources));
+        assert_eq!(
+            offered_route(Some(false), false, false),
+            Some(Route::Sources)
+        );
+    }
+
+    #[test]
+    fn the_route_follows_what_the_host_offered() {
+        let name = offer("[Group] Show - 05 [1080p]");
+        assert_eq!(route_of(&name), proto::Route::Sources);
+        let swarm = Offer {
+            magnet: Some(magnet(1)),
+            ..name.clone()
+        };
+        assert_eq!(route_of(&swarm), proto::Route::Swarm);
+        let seed = Offer {
+            seed: vec!["198.51.100.7:6881".into()],
+            ..swarm.clone()
+        };
+        assert_eq!(route_of(&seed), proto::Route::Seed);
+        // A seed with no torrent to point at is no route of its own
+        let stray = Offer {
+            magnet: None,
+            ..seed
+        };
+        assert_eq!(route_of(&stray), proto::Route::Sources);
     }
 
     fn magnet(n: u32) -> String {
@@ -2350,13 +2564,22 @@ mod tests {
         let mut t = anibeam_downloads::qbt::tests_torrent();
         t.progress = 0.4237;
         t.eta = 95;
+        t.dlspeed = 2_000_000;
+        t.num_seeds = 2;
+        t.num_leechs = 3;
         assert_eq!(
             progress_of(&t),
             Some(Progress {
                 percent: 42.3,
-                eta: Some(95)
+                eta: Some(95),
+                route: None,
+                speed: Some(2_000_000),
+                peers: Some(5),
+                seeds: Some(2),
             })
         );
+        let by_seed = progress_at(0.5, &t, Some(proto::Route::Seed)).unwrap();
+        assert_eq!(by_seed.route, Some(proto::Route::Seed));
         t.eta = 8_640_000;
         assert_eq!(progress_of(&t).unwrap().eta, None);
         t.eta = -1;
