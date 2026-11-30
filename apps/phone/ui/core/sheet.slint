@@ -16,7 +16,8 @@ export component SheetTitle inherits Text {
 export component Sheet inherits Rectangle {
     in property <length> inset-bottom;
     // The panel fits its rows. A sheet whose list scrolls inside, such as the season
-    // picker, sets a height instead, and then its rows sit closer.
+    // picker, sets a height instead. gap is the space between rows, pad-top the space
+    // above the first.
     in property <length> panel-height: body.preferred-height;
     in property <length> gap: Theme.unit * 3;
     in property <length> pad-top: Theme.pad + Theme.unit;

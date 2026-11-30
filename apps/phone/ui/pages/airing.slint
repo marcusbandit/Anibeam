@@ -233,7 +233,10 @@ export component SeasonSheet inherits Sheet {
     gap: Theme.unit * 2;
     property <length> row-h: 12 * Theme.unit;
     property <[string]> names: [Tr.t("season-winter"), Tr.t("season-spring"), Tr.t("season-summer"), Tr.t("season-fall")];
-    SheetTitle { text: Tr.t("season-pick"); }
+    SheetTitle {
+        text: Tr.t("season-pick");
+        wrap: no-wrap;
+    }
     Flickable {
         content-height: years-column.preferred-height;
         init => {
