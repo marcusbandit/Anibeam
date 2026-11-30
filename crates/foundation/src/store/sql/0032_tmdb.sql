@@ -40,3 +40,18 @@ CREATE TABLE tmdb_episodes (                     -- a series' numbered episodes;
 );
 
 CREATE INDEX series_tmdb ON series(tmdb_id);
+
+-- A TMDB match keeps anilist_id, mal_id and tvmaze_id NULL, so schedule notes
+-- follow tmdb_id and tmdb_kind too: clearing a TMDB match or moving to another
+-- title drops the notes written against the old one.
+DROP TRIGGER schedule_notes_follow_match;
+CREATE TRIGGER schedule_notes_follow_match
+AFTER UPDATE OF anilist_id, mal_id, tvmaze_id, tmdb_id, tmdb_kind ON series
+WHEN OLD.anilist_id IS NOT NEW.anilist_id
+  OR OLD.mal_id IS NOT NEW.mal_id
+  OR OLD.tvmaze_id IS NOT NEW.tvmaze_id
+  OR OLD.tmdb_id IS NOT NEW.tmdb_id
+  OR OLD.tmdb_kind IS NOT NEW.tmdb_kind
+BEGIN
+    DELETE FROM schedule_notes WHERE series_id = NEW.id;
+END;

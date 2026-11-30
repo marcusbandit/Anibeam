@@ -436,3 +436,47 @@ fn without_the_key_tmdb_is_neither_listed_nor_asked() {
     );
     core.shutdown();
 }
+
+/// Schedule notes belong to the TMDB title they were written against: a
+/// move to another title, or to the other kind, and a cleared match drop them.
+#[test]
+fn schedule_notes_follow_a_tmdb_match() {
+    let (_dir, core, _c) = common::open_core_with_http(FakeHttp::new());
+    let series = series(&core);
+    let notes = |sql: &'static str| {
+        core.store()
+            .write(move |c| {
+                c.execute(sql, params![series as i64])?;
+                c.execute(
+                    "INSERT INTO schedule_notes (series_id, season, first, last, set_at)
+                     VALUES (?1, 1, 4, 4, 0)",
+                    params![series as i64],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        core.store()
+            .read(move |c| {
+                Ok(c.query_row(
+                    "SELECT count(*) FROM schedule_notes WHERE series_id = ?1",
+                    params![series as i64],
+                    |r| r.get::<_, i64>(0),
+                )?)
+            })
+            .unwrap()
+    };
+    // Each step runs its change, then writes one note: a note that survives
+    // the change shows up as a second one.
+    assert_eq!(
+        notes("UPDATE series SET provider = 'tmdb', tmdb_id = 1, tmdb_kind = 'tv' WHERE id = ?1"),
+        1
+    );
+    assert_eq!(notes("UPDATE series SET tmdb_id = 2 WHERE id = ?1"), 1);
+    assert_eq!(notes("UPDATE series SET tmdb_kind = 'movie' WHERE id = ?1"), 1);
+    assert_eq!(
+        notes("UPDATE series SET provider = NULL, tmdb_id = NULL, tmdb_kind = NULL WHERE id = ?1"),
+        1
+    );
+    assert_eq!(notes("UPDATE series SET confirmed = 1 WHERE id = ?1"), 2);
+    core.shutdown();
+}
