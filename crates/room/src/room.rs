@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::code::hex;
 use crate::limit::{self, Verdict, Window};
 use crate::proto::{
-    Action, ClientMsg, EpisodeRef, ErrorCode, MAX_KEY, MAX_MEMBERS, MAX_POSITION, MAX_SEALED,
+    Action, ClientMsg, Control, EpisodeRef, ErrorCode, MAX_KEY, MAX_MEMBERS, MAX_POSITION, MAX_SEALED,
     Member, MemberId, PROTO, PlayState, Progress, Ready, RoomView, SEAL_NOBODY, ServerMsg,
 };
 use crate::siphash::siphash24;
@@ -118,6 +118,10 @@ pub struct Room {
     /// Since when nobody is connected.
     empty_ms: Option<u64>,
     closed: bool,
+    /// Who controls play, pause and seek (#1639). A room stored before reads
+    /// as everyone.
+    #[serde(default)]
+    control: Control,
 }
 
 impl Room {
@@ -146,6 +150,7 @@ impl Room {
             handover_ms: Some(now_ms + GRACE_MS),
             empty_ms: Some(now_ms),
             closed: false,
+            control: Control::Everyone,
         }
     }
 
@@ -160,6 +165,11 @@ impl Room {
 
     pub fn state(&self) -> PlayState {
         self.state
+    }
+
+    /// Who controls play, pause and seek.
+    pub fn control(&self) -> Control {
+        self.control
     }
 
     /// The host, while they are connected.
@@ -204,6 +214,7 @@ impl Room {
             episode: self.episode.clone(),
             state: self.state,
             max: self.max,
+            control: self.control,
         }
     }
 
@@ -267,6 +278,13 @@ impl Room {
                         "the position must be from 0 to 86400 seconds",
                     )];
                 }
+                if self.control == Control::Host && self.host != Some(id) {
+                    return vec![error(
+                        conn,
+                        ErrorCode::NotAllowed,
+                        "only the host controls playback in this room",
+                    )];
+                }
                 match action {
                     Action::Play => self.state.playing = true,
                     Action::Pause => self.state.playing = false,
@@ -302,6 +320,17 @@ impl Room {
                     }),
                     all(self.members_msg()),
                 ]
+            }
+            ClientMsg::Control { control } => {
+                if self.host != Some(id) {
+                    return vec![error(
+                        conn,
+                        ErrorCode::NotAllowed,
+                        "only the host chooses who controls playback",
+                    )];
+                }
+                self.control = control;
+                vec![all(ServerMsg::Control { control, by: id })]
             }
             ClientMsg::Status { ready, progress } => {
                 let slot = &mut self.slots[i];

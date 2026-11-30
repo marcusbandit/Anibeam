@@ -325,6 +325,7 @@ mod tests {
                 rev: 0,
             },
             max: MAX_MEMBERS,
+            control: Default::default(),
         }
     }
 

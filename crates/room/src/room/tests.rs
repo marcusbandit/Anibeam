@@ -412,6 +412,81 @@ fn positions_must_be_finite_and_within_a_day() {
     assert_eq!(r.state().position, 86_400.0);
 }
 
+// Control (#1639)
+
+fn control(control: Control) -> ClientMsg {
+    ClientMsg::Control { control }
+}
+
+#[test]
+fn only_the_host_chooses_who_controls_and_everyone_hears() {
+    let mut r = room();
+    let (ann, _) = join(&mut r, 1, "Ann", Some(KEY), 0);
+    join(&mut r, 2, "Bea", None, 0);
+    assert_eq!(r.control(), Control::Everyone);
+
+    let outs = r.handle(ConnId(2), control(Control::Host), 10);
+    assert_eq!(error_code(&outs), Some(ErrorCode::NotAllowed));
+    assert_eq!(outs[0].to, To::One(ConnId(2)));
+    assert_eq!(r.control(), Control::Everyone);
+
+    let outs = r.handle(ConnId(1), control(Control::Host), 20);
+    assert_eq!(
+        outs,
+        vec![Out {
+            to: To::All,
+            msg: ServerMsg::Control {
+                control: Control::Host,
+                by: ann
+            }
+        }]
+    );
+    assert_eq!(r.view().control, Control::Host);
+    // A joiner learns it from the welcome
+    let outs = r.handle(ConnId(3), hello("Cy", None, None), 30);
+    let Some(ServerMsg::Welcome { room, .. }) = outs.iter().map(|o| &o.msg).next() else {
+        panic!("{outs:?}")
+    };
+    assert_eq!(room.control, Control::Host);
+
+    // And back to everyone
+    r.handle(ConnId(1), control(Control::Everyone), 40);
+    assert_eq!(r.control(), Control::Everyone);
+}
+
+#[test]
+fn under_host_control_a_members_command_is_refused() {
+    let mut r = room();
+    let (ann, _) = join(&mut r, 1, "Ann", Some(KEY), 0);
+    join(&mut r, 2, "Bea", None, 0);
+    r.handle(ConnId(1), control(Control::Host), 10);
+    for action in [Action::Play, Action::Pause, Action::Seek] {
+        let outs = r.handle(ConnId(2), cmd(action, 50.0), 20);
+        assert_eq!(outs.len(), 1);
+        assert_eq!(outs[0].to, To::One(ConnId(2)));
+        assert_eq!(error_code(&outs), Some(ErrorCode::NotAllowed), "{action:?}");
+    }
+    assert_eq!(r.state().rev, 0, "nothing moved");
+
+    // The host still controls it
+    let outs = r.handle(ConnId(1), cmd(Action::Play, 50.0), 30);
+    assert!(matches!(outs[0].msg, ServerMsg::State { by, .. } if by == ann));
+    assert!(r.state().playing);
+
+    // Everyone again: the member's command goes through
+    r.handle(ConnId(1), control(Control::Everyone), 40);
+    let outs = r.handle(ConnId(2), cmd(Action::Pause, 60.0), 50);
+    assert_eq!(error_code(&outs), None);
+    assert!(!r.state().playing);
+}
+
+#[test]
+fn a_room_stored_before_control_reads_as_everyone() {
+    let back: Room = serde_json::from_str(STORED_BEFORE).unwrap();
+    assert_eq!(back.control(), Control::Everyone);
+    assert_eq!(back.view().control, Control::Everyone);
+}
+
 // Episode
 
 #[test]
