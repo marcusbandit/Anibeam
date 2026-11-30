@@ -57,10 +57,10 @@ Item {
                 // As wide as the longest line, capped so a long romaji title elides rather
                 // than pushing the tile across the picture.
                 readonly property real cap: Math.max(theme.space(40), root.width * 0.4)
-                width: Math.min(cap, Math.max(seriesLine.implicitWidth, episodeLine.implicitWidth, codeLine.implicitWidth))
+                width: Math.min(cap, Math.max(seriesLine.implicitWidth, episodeLine.implicitWidth, codeLine.visible ? codeLine.implicitWidth : 0))
                 Label { id: seriesLine; width: parent.width; elide: Text.ElideRight; role: "title"; font.pointSize: theme.typeNormal; text: page.session ? page.session.series_title : "" }
                 Label { id: episodeLine; width: parent.width; elide: Text.ElideRight; role: "ui"; text: page.episodeLine }
-                Label { id: codeLine; width: parent.width; elide: Text.ElideRight; role: "ledger"; color: theme.textDim; visible: !page.isMovie; text: page.session ? page.session.code : "" }
+                Label { id: codeLine; width: parent.width; elide: Text.ElideRight; role: "ledger"; color: theme.textDim; visible: !page.singleMovie; text: page.session ? page.session.code : "" }
             }
         }
     }
@@ -179,7 +179,7 @@ Item {
         { name: "player-subs", glyph: () => "captions", tip: () => page.sid >= 0 ? words.t("player-chrome-subtitles") : words.t("player-chrome-subtitles-off"), shown: () => page.subTracks.length > 0,
           active: () => page.sid >= 0, run: anchor => page.openSubPicker(anchor) },
         { name: "player-cast", glyph: () => "cast", tip: () => page.casting ? words.t("player-chrome-casting-to", { device: page.castDevice.name }) : words.t("player-chrome-cast"), label: () => page.casting ? words.t("player-chrome-casting-to", { device: page.castDevice.name }) : words.t("player-chrome-cast"),
-          shown: () => page.casting || page.castDevices.length > 0, active: () => page.casting, run: anchor => page.openCastPicker(anchor) },
+          shown: () => page.casting || page.castSeen, active: () => page.casting, run: anchor => page.openCastPicker(anchor) },
         { name: "player-mark", glyph: () => "check-check", tip: () => words.t("player-chrome-mark-watched"), shown: () => page.canMark,
           active: () => false, run: () => page.markWatched() },
         { name: "player-fullscreen", glyph: () => root.fullscreen ? "minimize" : "maximize", tip: () => words.t("player-chrome-fullscreen"),
