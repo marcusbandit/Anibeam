@@ -994,7 +994,7 @@ fn route_words(route: proto::Route) -> &'static str {
     match route {
         proto::Route::Swarm => "the host's torrent, from its public swarm",
         proto::Route::Seed => "the host's own seed",
-        proto::Route::Sources => "a search of this library's sources for the host's release",
+        proto::Route::Sources => "a search of the member's own sources for the host's release",
     }
 }
 
@@ -1765,6 +1765,10 @@ async fn answer(
                 None => {
                     match super::share::seed_for(&rooms, serial, to, &path, &offer, &at, seen).await
                     {
+                        Ok(seed) if seed.is_empty() => {
+                            "the swarm has no seeders, but this machine has no address to seed from"
+                                .into()
+                        }
                         Ok(seed) => {
                             offer.seed = seed;
                             "the torrent client no longer holds it and the swarm has no seeders"
