@@ -93,6 +93,10 @@ pub enum Secret {
         episode_key: String,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         at: Vec<String>,
+        /// The address the relay saw this member at, which tells the host
+        /// whether the two share a network.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seen: Option<String>,
     },
     /// What the host has of it.
     Offer(Offer),
@@ -191,6 +195,7 @@ pub(super) fn get(rooms: &Rooms, whole_show: bool) -> Result<Option<RoomInfo>, C
                 .iter()
                 .map(ToString::to_string)
                 .collect(),
+            seen: a.seen.map(|ip| ip.to_string()),
         };
         let plain = serde_json::to_vec(&ask).map_err(|e| CoreError::internal(e.to_string()))?;
         let data = a
@@ -263,7 +268,11 @@ fn owned(rooms: &Rooms, serial: u64) -> Option<Arc<Rooms>> {
 /// A sealed payload opened: what it asks of this member.
 pub(super) fn on_secret(rooms: &Rooms, serial: u64, from: MemberId, secret: Secret) {
     match secret {
-        Secret::Ask { episode_key, at } => {
+        Secret::Ask {
+            episode_key,
+            at,
+            seen,
+        } => {
             // Only the host's app answers: a member asks the host, never another
             // member, whose torrents are its own
             let hosting = rooms
@@ -280,7 +289,7 @@ pub(super) fn on_secret(rooms: &Rooms, serial: u64, from: MemberId, secret: Secr
             rooms
                 .services
                 .handle
-                .spawn(async move { answer(owner, serial, from, episode_key, at).await });
+                .spawn(async move { answer(owner, serial, from, episode_key, at, seen).await });
         }
         Secret::Offer(offer) => take_offer(rooms, serial, from, offer),
         Secret::Nothing { episode_key } => {
@@ -617,6 +626,7 @@ async fn download(
         e,
         whole_show,
         &seeds,
+        from_magnet,
     )
     .await
 }
@@ -638,6 +648,7 @@ async fn follow(
     e: &proto::EpisodeRef,
     whole: bool,
     seeds: &[std::net::SocketAddr],
+    from_magnet: bool,
 ) -> Result<String, Why> {
     let mut last_seen = Instant::now();
     let mut told: Option<Instant> = None;
@@ -678,7 +689,9 @@ async fn follow(
                 tracing::debug!("room: the client was not told of the host's seed: {err}");
             }
         }
-        if waits_for_metadata(&t) && began.elapsed() >= META_WAIT {
+        // Only the host's own magnet falls back to a search; a release found by
+        // search has the whole stall to find its peers
+        if from_magnet && waits_for_metadata(&t) && began.elapsed() >= META_WAIT {
             return Err(Why::NoMetadata(Some(t.hash.to_ascii_lowercase())));
         }
         let files = match unit {
@@ -1427,6 +1440,7 @@ async fn answer(
     to: MemberId,
     episode_key: String,
     at: Vec<String>,
+    seen: Option<String>,
 ) {
     let asked = {
         let slot = rooms.lock();
@@ -1468,8 +1482,10 @@ async fn answer(
     let offer = match offer {
         Some((mut offer, path, held)) => {
             let at = super::share::ips_of(&at);
+            let seen = seen.and_then(|s| s.parse().ok());
             if !held {
-                offer.seed = super::share::seed_for(&rooms, serial, to, &path, &offer, &at).await;
+                offer.seed =
+                    super::share::seed_for(&rooms, serial, to, &path, &offer, &at, seen).await;
             }
             Some(offer)
         }
@@ -1562,9 +1578,9 @@ fn seal_offer(
 /// The magnet of the torrent the host's file came from (#1615), and whether
 /// the host's client holds that torrent: the client's own magnet while it
 /// holds it, kept for later on the way; else one built from the kept
-/// `.torrent`; else the hash and name alone, which a member's client looks up
-/// over DHT. Never a private torrent's: the client says private, and a private
-/// one is never kept. Public trackers only, always.
+/// `.torrent`. None for a torrent neither the client nor the kept copy shows
+/// to be public: it may be a private one, which is never handed on. Public
+/// trackers only, always.
 async fn own_magnet(rooms: &Arc<Rooms>, o: &origins::Origin) -> (Option<String>, bool) {
     use downloads::qbt::Held;
     let services = &rooms.services;
@@ -1586,10 +1602,8 @@ async fn own_magnet(rooms: &Arc<Rooms>, o: &origins::Origin) -> (Option<String>,
     if downloads::kept::known_private(&services.paths, &o.hash) {
         return (None, false);
     }
-    let magnet = match downloads::kept::read(services, &o.hash) {
-        Some(bytes) => downloads::kept::magnet(&bytes, &o.hash, &o.name),
-        None => anibeam_foundation::magnet::from_parts(&o.hash, &o.name, &[]),
-    };
+    let magnet = downloads::kept::read(services, &o.hash)
+        .and_then(|bytes| downloads::kept::magnet(&bytes, &o.hash, &o.name));
     (magnet, false)
 }
 
@@ -1650,7 +1664,10 @@ async fn offer_for(
     let offer = Offer {
         episode_key: e.episode_key.clone(),
         magnet,
-        hash: origin.map(|o| o.hash),
+        // A private torrent's hash goes nowhere either
+        hash: origin
+            .map(|o| o.hash)
+            .filter(|h| !downloads::kept::known_private(&rooms.services.paths, h)),
         name,
         file: file_name,
         group: or(of_name.group, of_file.group),
@@ -1714,6 +1731,7 @@ mod tests {
         let ask = serde_json::to_string(&Secret::Ask {
             episode_key: "5".into(),
             at: Vec::new(),
+            seen: None,
         })
         .unwrap();
         assert_eq!(ask, r#"{"k":"ask","episode_key":"5"}"#);
@@ -1721,6 +1739,7 @@ mod tests {
         let with_at = Secret::Ask {
             episode_key: "5".into(),
             at: vec!["198.51.100.7".into()],
+            seen: Some("198.51.100.7".into()),
         };
         let json = serde_json::to_string(&with_at).unwrap();
         assert_eq!(serde_json::from_str::<Secret>(&json).unwrap(), with_at);

@@ -31,6 +31,10 @@ pub const MAX_ADDRESSES: usize = 8;
 /// How long the trackers have to say whether anyone still seeds.
 const SCRAPE_WAIT: Duration = Duration::from_secs(8);
 
+/// How long the seed may take to read the episode through. With the scrape it
+/// stays well inside the member's wait for an answer (`media::ASK_WAIT`).
+const CHECK_WAIT: Duration = Duration::from_secs(30);
+
 /// Whether another machine could reach this address: never loopback, link
 /// local, multicast or unspecified.
 fn reachable(ip: &IpAddr) -> bool {
@@ -60,12 +64,13 @@ pub fn addresses(seen: Option<IpAddr>) -> Vec<IpAddr> {
     out
 }
 
-/// The addresses another member sent, as addresses: anything else goes.
+/// The addresses another member sent, as addresses another machine could
+/// reach: anything else goes.
 pub fn ips_of(list: &[String]) -> Vec<IpAddr> {
     let mut out: Vec<IpAddr> = Vec::new();
     for ip in list.iter().filter_map(|s| s.trim().parse::<IpAddr>().ok()) {
         let ip = ip.to_canonical();
-        if !ip.is_unspecified() && !ip.is_multicast() && !out.contains(&ip) {
+        if reachable(&ip) && !out.contains(&ip) {
             out.push(ip);
         }
     }
@@ -89,6 +94,30 @@ pub fn peers_of(list: &[String]) -> Vec<SocketAddr> {
     }
     out.truncate(MAX_ADDRESSES);
     out
+}
+
+/// Whether an address is one of a private network: a LAN's, a carrier's shared
+/// range, or an IPv6 unique local one. The same one names another machine on
+/// every other network.
+fn private(ip: &IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            v4.is_private() || (v4.octets()[0] == 100 && (v4.octets()[1] & 0xc0) == 64)
+        }
+        IpAddr::V6(v6) => (v6.segments()[0] & 0xfe00) == 0xfc00,
+    }
+}
+
+/// Who the seed lets in, of the addresses the member sent. A public address
+/// always; a private one only when the relay saw the member at the address
+/// it saw the host at, so the two share a network and the address means that
+/// machine there.
+pub fn admit(at: &[IpAddr], host_seen: Option<IpAddr>, member_seen: Option<IpAddr>) -> Vec<IpAddr> {
+    let together = host_seen.is_some() && host_seen == member_seen;
+    at.iter()
+        .copied()
+        .filter(|ip| together || !private(ip))
+        .collect()
 }
 
 /// Whether a tracker of the offered torrent still counts a seeder. A torrent
@@ -137,6 +166,7 @@ pub async fn seed_for(
     path: &str,
     offer: &Offer,
     at: &[IpAddr],
+    member_seen: Option<IpAddr>,
 ) -> Vec<String> {
     let Some(hash) = offer.hash.clone() else {
         return Vec::new();
@@ -174,11 +204,19 @@ pub async fn seed_for(
     let dir = PathBuf::from(&rooms.services.paths.cache_dir)
         .join("room-seeds")
         .join(format!("{serial}-{}", to.0));
+    let host_seen = rooms.lock().as_ref().and_then(|a| a.seen);
+    let allow = admit(at, host_seen, member_seen);
+    if allow.is_empty() {
+        tracing::info!("room: no address of the member's to seed to");
+        return Vec::new();
+    }
     let started = seed::start(seed::Plan {
         torrent,
         files,
         only: Some(only),
-        allow: at.to_vec(),
+        need: Some(mine),
+        within: CHECK_WAIT,
+        allow,
         peers: Vec::new(),
         dir,
     })
@@ -193,7 +231,15 @@ pub async fn seed_for(
     let port = seed.port();
     let seen = {
         let mut slot = rooms.lock();
-        let Some(a) = slot.as_mut().filter(|a| a.serial == serial && a.is_host()) else {
+        // The room moved on while the seed started: nobody waits for it now
+        let same = |a: &&mut super::Active| {
+            a.serial == serial
+                && a.is_host()
+                && a.episode
+                    .as_ref()
+                    .is_some_and(|e| e.episode_key == offer.episode_key)
+        };
+        let Some(a) = slot.as_mut().filter(same) else {
             return Vec::new();
         };
         a.seeds.insert(to, seed);
@@ -221,12 +267,36 @@ mod tests {
     }
 
     #[test]
+    fn a_private_address_is_let_in_only_from_the_host_s_own_network() {
+        let ip = |s: &str| s.parse::<IpAddr>().unwrap();
+        let at = vec![
+            ip("198.51.100.7"),
+            ip("fd00::6"),
+            ip("fd00::5"),
+            ip("fdab:1::7"),
+        ];
+        // Seen elsewhere: the member's public address alone
+        assert_eq!(
+            admit(&at, Some(ip("203.0.113.9")), Some(ip("198.51.100.7"))),
+            vec![ip("198.51.100.7")]
+        );
+        assert_eq!(admit(&at, None, None), vec![ip("198.51.100.7")]);
+        // Behind the same public address: its LAN addresses too
+        assert_eq!(
+            admit(&at, Some(ip("198.51.100.7")), Some(ip("198.51.100.7"))),
+            at
+        );
+    }
+
+    #[test]
     fn what_a_member_sends_is_read_as_addresses_or_dropped() {
         let ips = ips_of(&[
             "198.51.100.7".into(),
             "::ffff:198.51.100.7".into(),
             "not an address".into(),
             "0.0.0.0".into(),
+            "127.0.0.1".into(),
+            "fe80::1".into(),
         ]);
         assert_eq!(ips, vec!["198.51.100.7".parse::<IpAddr>().unwrap()]);
         let peers = peers_of(&[

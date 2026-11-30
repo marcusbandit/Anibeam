@@ -25,9 +25,6 @@ use librqbit::{
     SessionOptions, TorrentMetadata,
 };
 
-/// How long the seed may take to read its files through once before it counts as failed.
-const CHECK_WAIT: Duration = Duration::from_secs(10 * 60);
-
 /// How `CoreError::Service` names a seed's failures.
 const SERVICE: &str = "Seed";
 
@@ -41,6 +38,7 @@ pub struct Seed {
     session: Arc<Session>,
     port: u16,
     runtime: tokio::runtime::Handle,
+    dir: PathBuf,
 }
 
 impl Seed {
@@ -52,8 +50,11 @@ impl Seed {
 
 impl Drop for Seed {
     fn drop(&mut self) {
-        let session = self.session.clone();
-        self.runtime.spawn(async move { session.stop().await });
+        let (session, dir) = (self.session.clone(), self.dir.clone());
+        self.runtime.spawn(async move {
+            session.stop().await;
+            let _ = std::fs::remove_dir_all(dir);
+        });
     }
 }
 
@@ -66,6 +67,11 @@ pub struct Plan {
     /// The files to seed, None for every one the library has. A file the
     /// library does not have is never seeded.
     pub only: Option<Vec<usize>>,
+    /// The file that has to be whole for the seed to be worth anything: every
+    /// piece of it, the ones it shares with the files beside it included.
+    pub need: Option<usize>,
+    /// How long reading the files through may take before the seed gives up.
+    pub within: Duration,
     pub allow: Vec<IpAddr>,
     pub peers: Vec<SocketAddr>,
     /// A folder of the seed's own for its allowlist; nothing else goes there.
@@ -117,41 +123,61 @@ pub async fn start(plan: Plan) -> Result<Seed, CoreError> {
         .listen_addr()
         .map(|a| a.port())
         .ok_or_else(|| failed("the seed listens nowhere"))?;
+    let need = plan.need;
+    let within = plan.within;
     let storage = Library {
         files: Arc::new(plan.files),
         open: Arc::default(),
     };
-    let added = session
-        .add_torrent(
-            AddTorrent::from_bytes(plan.torrent),
-            Some(AddTorrentOptions {
-                only_files: Some(only),
-                disable_trackers: true,
-                trackers: Some(Vec::new()),
-                initial_peers: Some(plan.peers),
-                storage_factory: Some(Box::new(storage)),
-                overwrite: true,
-                ..Default::default()
-            }),
-        )
-        .await
-        .map_err(failed)?;
-    let torrent = added
-        .into_handle()
-        .ok_or_else(|| failed("the torrent was not added"))?;
-    tokio::time::timeout(CHECK_WAIT, torrent.wait_until_initialized())
-        .await
-        .map_err(|_| failed("the files took too long to read"))?
-        .map_err(failed)?;
-    let stats = torrent.stats();
-    if stats.progress_bytes == 0 {
+    let checked = async {
+        let added = session
+            .add_torrent(
+                AddTorrent::from_bytes(plan.torrent),
+                Some(AddTorrentOptions {
+                    only_files: Some(only),
+                    disable_trackers: true,
+                    trackers: Some(Vec::new()),
+                    initial_peers: Some(plan.peers),
+                    storage_factory: Some(Box::new(storage)),
+                    overwrite: true,
+                    ..Default::default()
+                }),
+            )
+            .await
+            .map_err(failed)?;
+        let torrent = added
+            .into_handle()
+            .ok_or_else(|| failed("the torrent was not added"))?;
+        tokio::time::timeout(within, torrent.wait_until_initialized())
+            .await
+            .map_err(|_| failed("the files took too long to read"))?
+            .map_err(failed)?;
+        let stats = torrent.stats();
+        if stats.progress_bytes == 0 {
+            return Err(failed("the library's files are not this torrent"));
+        }
+        if let Some(need) = need {
+            let whole = torrent
+                .with_metadata(|m| m.file_infos.get(need).map(|f| f.len))
+                .ok()
+                .flatten();
+            if whole.is_none() || stats.file_progress.get(need).copied() != whole {
+                return Err(failed("the episode's file is not all there to seed"));
+            }
+        }
+        Ok(())
+    };
+    // Whatever went wrong after the session opened, it closes again
+    if let Err(e) = checked.await {
         session.stop().await;
-        return Err(failed("the library's files are not this torrent"));
+        let _ = std::fs::remove_dir_all(&plan.dir);
+        return Err(e);
     }
     Ok(Seed {
         session,
         port,
         runtime: tokio::runtime::Handle::current(),
+        dir: plan.dir,
     })
 }
 
@@ -180,13 +206,9 @@ fn allowlist(allow: &[IpAddr]) -> String {
 
 fn url_of(path: &Path) -> Result<String, CoreError> {
     let absolute = std::path::absolute(path).map_err(failed)?;
-    let mut url = String::from("file://");
-    let text = absolute.to_string_lossy().replace('\\', "/");
-    if !text.starts_with('/') {
-        url.push('/');
-    }
-    url.push_str(&text);
-    Ok(url)
+    reqwest::Url::from_file_path(&absolute)
+        .map(|u| u.to_string())
+        .map_err(|_| failed("the allowlist has no file address"))
 }
 
 /// Where each file of a torrent is among `have`, the library files that came
@@ -467,6 +489,8 @@ mod tests {
             torrent: torrent.clone(),
             files,
             only: None,
+            need: None,
+            within: Duration::from_secs(60),
             allow: vec!["127.0.0.1".parse().unwrap()],
             peers: Vec::new(),
             dir: dir.path().join("seed"),
@@ -500,6 +524,8 @@ mod tests {
             torrent: torrent.clone(),
             files,
             only: None,
+            need: None,
+            within: Duration::from_secs(60),
             allow: vec!["192.0.2.1".parse().unwrap()],
             peers: Vec::new(),
             dir: dir.path().join("seed"),
@@ -524,6 +550,8 @@ mod tests {
             torrent: torrent.clone(),
             files: vec![None, None, None],
             only: None,
+            need: None,
+            within: Duration::from_secs(60),
             allow: vec!["127.0.0.1".parse().unwrap()],
             peers: Vec::new(),
             dir: dir.path().join("seed"),
@@ -533,10 +561,47 @@ mod tests {
             torrent: torrent.clone(),
             files: files_of(&torrent, &have).unwrap(),
             only: None,
+            need: None,
+            within: Duration::from_secs(60),
             allow: Vec::new(),
             peers: Vec::new(),
             dir: dir.path().join("seed"),
         }));
         assert!(nobody.is_err());
+    }
+
+    /// An episode that shares a piece with a file the library lost cannot be
+    /// handed over whole, so no seed starts for it; one whose neighbours are
+    /// there does.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_episode_missing_a_shared_piece_is_not_seeded() {
+        let dir = tempfile::tempdir().unwrap();
+        let (torrent, have) = library(dir.path()).await;
+        let files = files_of(&torrent, &have).unwrap();
+        let at = |p: &PathBuf| files.iter().position(|f| f.as_ref() == Some(p)).unwrap();
+        let gone = files.iter().position(Option::is_none).unwrap();
+        // The episode beside the lost one, and the one beside the episode that stays
+        let (beside, whole) = if at(&have[0]).abs_diff(gone) == 1 {
+            (at(&have[0]), at(&have[1]))
+        } else {
+            (at(&have[1]), at(&have[0]))
+        };
+        let plan = |need: usize, sub: &str| Plan {
+            torrent: torrent.clone(),
+            files: files.clone(),
+            only: None,
+            need: Some(need),
+            within: Duration::from_secs(60),
+            allow: vec!["127.0.0.1".parse().unwrap()],
+            peers: Vec::new(),
+            dir: dir.path().join(sub),
+        };
+        assert!(start(plan(beside, "a")).await.is_err());
+        assert!(
+            !dir.path().join("a").exists(),
+            "a failed seed leaves no folder"
+        );
+        let seed = start(plan(whole, "b")).await.unwrap();
+        assert!(seed.port() > 0);
     }
 }

@@ -583,8 +583,6 @@ impl QbtClient {
     }
 }
 
-/// Tags trimmed, blanks dropped and repeats dropped in order. qBittorrent
-/// splits tags on commas itself, so a comma inside one becomes two here.
 /// What the client holds of one torrent (`QbtClient::held`).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Held {
@@ -595,6 +593,8 @@ pub enum Held {
     Public(String),
 }
 
+/// Tags trimmed, blanks dropped and repeats dropped in order. qBittorrent
+/// splits tags on commas itself, so a comma inside one becomes two here.
 pub fn clean_tags(tags: &[String]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for tag in tags {
