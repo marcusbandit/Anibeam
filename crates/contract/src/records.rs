@@ -1134,6 +1134,22 @@ pub struct RoomInfo {
     /// Why Get media stopped short, while `fetch` is `Failed`: the words to show.
     #[serde(default)]
     pub fetch_error: Option<Words>,
+    /// Who may play, pause and seek for the room (#1639).
+    #[serde(default)]
+    pub control: RoomControl,
+    /// This member moves its player on its own (#1639): its play, pause and seek reach
+    /// nobody else, and the room does not correct it. `RoomResync` brings it back.
+    #[serde(default)]
+    pub detached: bool,
+    /// Whether the room plays, and where it is on this member's own file in seconds as
+    /// of `position_at_ms` on this machine's clock: while it plays, it is that far on
+    /// since. What a detached player shows as the room's place.
+    #[serde(default)]
+    pub playing: bool,
+    #[serde(default)]
+    pub position: f64,
+    #[serde(default)]
+    pub position_at_ms: u64,
 }
 
 /// One person in a room.

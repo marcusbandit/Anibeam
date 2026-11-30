@@ -587,6 +587,7 @@ core-room-needs-episode = That server requires an episode before starting a room
 core-room-unreachable = Could not reach the room server: { $message }
 core-room-refused = The room server rejected the request: { $message }
 core-room-not-in = You are not in a room.
+core-room-host-only = Only the host can choose who controls playback.
 core-room-no-name = enter the display name others in the room will see
 core-room-bad-code = room codes must be 6 letters or digits
 core-room-created = Started a Watch together room. Code: { $code }.

@@ -14,8 +14,9 @@ use serde::{Deserialize, Serialize};
 use crate::code::hex;
 use crate::limit::{self, Verdict, Window};
 use crate::proto::{
-    Action, ClientMsg, Control, EpisodeRef, ErrorCode, MAX_KEY, MAX_MEMBERS, MAX_POSITION, MAX_SEALED,
-    Member, MemberId, PROTO, PlayState, Progress, Ready, RoomView, SEAL_NOBODY, ServerMsg,
+    Action, ClientMsg, Control, EpisodeRef, ErrorCode, MAX_KEY, MAX_MEMBERS, MAX_POSITION,
+    MAX_SEALED, Member, MemberId, PROTO, PlayState, Progress, Ready, RoomView, SEAL_NOBODY,
+    ServerMsg,
 };
 use crate::siphash::siphash24;
 

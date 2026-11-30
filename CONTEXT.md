@@ -412,6 +412,14 @@ _Avoid_: room server, sync server, backend
 How far one person's file is from the host's, in seconds, so the same moment plays at the same time: local position is the room's position plus the offset. Kept per file, and suggested from the openings when both are known.
 _Avoid_: delay, drift, sync offset
 
+**Control**:
+Who may play, pause and seek for the whole room: everyone, or only the host. The host chooses, a room starts with everyone, and the relay refuses anyone else's command while only the host controls it.
+_Avoid_: permissions, lock, host mode
+
+**Detach**:
+A member's player leaving the room's play state for a while: its own play, pause and seek move only it, the room no longer corrects it, and the seek bar shows the room's place as a ghost. Re-sync takes it back to where the room is. A member who pauses or seeks while only the host controls the room detaches on its own.
+_Avoid_: desync, free mode, solo, unsync
+
 **Get media**:
 What a room member without the episode presses to get it from the host. The host's app answers with the torrent its copy came from while its torrent client still holds it, else the release's name, and the member downloads it through Downloads: the torrent itself, or the same release found on the member's own sources. The answer is sealed between the two apps, so a relay that only passes it on cannot read it; one that swapped the members' keys could (#982). Everyone in the room sees the download's progress and time left.
 _Avoid_: share, send file, sync download

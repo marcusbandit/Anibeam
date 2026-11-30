@@ -71,6 +71,10 @@ mod tests {
             Call::GetUsage,
             Call::SendUsage { text: None },
             Call::RoomStart { wait: true },
+            Call::RoomResync,
+            Call::RoomSetControl {
+                control: RoomControl::Host,
+            },
         ];
         for call in calls {
             let tag = match serde_json::to_value(&call).unwrap() {

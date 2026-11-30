@@ -1114,6 +1114,9 @@ impl Core {
             | Call::RoomAttach { .. }
             | Call::RoomCommand { .. }
             | Call::RoomSetOffset { .. }
+            | Call::RoomDetach
+            | Call::RoomResync
+            | Call::RoomSetControl { .. }
             | Call::RoomLeave
             | Call::RoomStatus
             | Call::RoomGetMedia { .. }
