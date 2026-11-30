@@ -182,17 +182,11 @@ Item {
         if (isMatched(card)) episodesPane.openFor(card.id, detailOf(d))
         else matchPanel.openFor(card.id, card.title, card.match_info)
     }
-    function shortCountdown(secs) {
-        var t = Math.max(0, Math.floor(secs))
-        var d = Math.floor(t / 86400), h = Math.floor(t % 86400 / 3600), m = Math.floor(t % 3600 / 60)
-        return d > 0 ? words.t("metadata-countdown-days", { days: d, hours: h }) : h > 0 ? words.t("metadata-countdown-hours", { hours: h, minutes: m })
-            : words.t("metadata-countdown-minutes", { minutes: Math.max(1, m) })
-    }
     // The tile's dim line: the countdown on an airing series, else the season or the year
     function noteOf(d) {
         var card = d.series || {}
         var n = nextOf(card)
-        if (n) return words.t("metadata-next-in", { wait: shortCountdown(n.at - page.nowMs / 1000) })
+        if (n) return words.t("metadata-next-in", { wait: words.shortCountdown(n.at - page.nowMs / 1000) })
         return card.season ? String(card.season) : (card.year !== null && card.year !== undefined ? String(card.year) : "")
     }
     // When a record aired, as one number that sorts: the year four times plus the season's

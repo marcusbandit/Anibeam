@@ -327,9 +327,6 @@ home-week-coming = { $count ->
    *[other] { $count } episodes in the next seven days
 }
 home-week-next = Next up: { $title } in { $time }
-home-countdown-days = { $days }d { $hours }h
-home-countdown-hours = { $hours }h { $minutes }m
-home-countdown-minutes = { $minutes }m
 home-out-not-downloaded = Not downloaded yet
 home-out-downloading = Downloading
 home-out-when = { $day } { $time }
@@ -666,9 +663,6 @@ match-no-results = No titles found on { $provider }.
 
 # A card's progress code, the number padded to two digits: "Ep 03"
 watching-episode-code = Ep { $number }
-watching-countdown-days = { $days }d { $hours }h
-watching-countdown-hours = { $hours }h { $minutes }m
-watching-countdown-minutes = { $minutes }m
 watching-on-disk = On disk
 watching-on-anilist = On AniList
 watching-ready-to-start = Ready to start
@@ -908,9 +902,6 @@ metadata-walk-left =
         [one] 1 left under Not recognized
        *[other] { $count } left under Not recognized
     }
-metadata-countdown-days = { $days }d { $hours }h
-metadata-countdown-hours = { $hours }h { $minutes }m
-metadata-countdown-minutes = { $minutes }m
 # $wait is a short countdown such as "2d 4h"
 metadata-next-in = Next in { $wait }
 metadata-files-of = { $have } of { $expected }
@@ -3434,9 +3425,6 @@ look-pane-sample-status =
 feed-title = Feed
 feed-aired = { $episode } aired { $when }
 feed-downloaded = File downloaded { $when }
-feed-countdown-days = { $days }d { $hours }h
-feed-countdown-hours = { $hours }h { $minutes }m
-feed-countdown-minutes = { $minutes }m
 feed-section-this-week = This week
 feed-new-episodes =
     { $count ->
@@ -3845,11 +3833,8 @@ library-view-type-unknown = Unknown
 library-view-no-genre = Unmatched
 library-view-state-caught-up = Caught up
 library-view-state-not-started = Not started
-# $span is a short countdown: library-view-countdown-*.
+# $span is a short countdown: card-countdown-*.
 library-view-next-episode = Next episode in { $span }
-library-view-countdown-days = { $d }d { $h }h
-library-view-countdown-hours = { $h }h { $m }m
-library-view-countdown-minutes = { $m }m
 library-view-in-progress = { $count } in progress
 library-view-not-started = { $count } not started
 library-view-all-watched = All watched

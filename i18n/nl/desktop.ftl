@@ -309,9 +309,6 @@ home-week-coming = { $count ->
    *[other] { $count } afleveringen in de komende zeven dagen
 }
 home-week-next = Hierna: { $title } over { $time }
-home-countdown-days = { $days }d { $hours }u
-home-countdown-hours = { $hours }u { $minutes }m
-home-countdown-minutes = { $minutes }m
 home-out-not-downloaded = Nog niet gedownload
 home-out-downloading = Downloaden
 home-out-when = { $day } { $time }
@@ -565,9 +562,6 @@ match-no-results = Geen titels gevonden op { $provider }.
 ## WatchingPage.qml
 
 watching-episode-code = Afl. { $number }
-watching-countdown-days = { $days }d { $hours }u
-watching-countdown-hours = { $hours }u { $minutes }m
-watching-countdown-minutes = { $minutes }m
 watching-on-disk = Op schijf
 watching-on-anilist = Op AniList
 watching-ready-to-start = Klaar om te beginnen
@@ -799,9 +793,6 @@ metadata-walk-left =
         [one] Nog 1 onder Niet herkend
        *[other] Nog { $count } onder Niet herkend
     }
-metadata-countdown-days = { $days }d { $hours }u
-metadata-countdown-hours = { $hours }u { $minutes }m
-metadata-countdown-minutes = { $minutes }m
 metadata-next-in = Volgende over { $wait }
 metadata-files-of = { $have } van { $expected }
 metadata-files-on-disk = Bestanden op schijf
@@ -3110,9 +3101,6 @@ look-pane-sample-status =
 feed-title = Feed
 feed-aired = { $episode } uitgezonden { $when }
 feed-downloaded = Bestand gedownload { $when }
-feed-countdown-days = { $days }d { $hours }u
-feed-countdown-hours = { $hours }u { $minutes }m
-feed-countdown-minutes = { $minutes }m
 feed-section-this-week = Deze week
 feed-new-episodes =
     { $count ->
@@ -3515,9 +3503,6 @@ library-view-no-genre = Ongekoppeld
 library-view-state-caught-up = Bij
 library-view-state-not-started = Niet begonnen
 library-view-next-episode = Volgende aflevering over { $span }
-library-view-countdown-days = { $d }d { $h }u
-library-view-countdown-hours = { $h }u { $m }m
-library-view-countdown-minutes = { $m }m
 library-view-in-progress = { $count } bezig
 library-view-not-started = { $count } niet begonnen
 library-view-all-watched = Alles gekeken

@@ -66,12 +66,6 @@ Item {
         }
     }
     function owned(e) { return e.owned !== null && e.owned !== undefined }
-    function shortCountdown(secs) {
-        var t = Math.max(0, Math.floor(secs))
-        var d = Math.floor(t / 86400), h = Math.floor(t % 86400 / 3600), m = Math.floor(t % 3600 / 60)
-        return d > 0 ? words.t("watching-countdown-days", { days: d, hours: h }) : h > 0 ? words.t("watching-countdown-hours", { hours: h, minutes: m })
-            : words.t("watching-countdown-minutes", { minutes: Math.max(1, m) })
-    }
 
     // The cards, cut once per reload against that moment's clock. Owned entries go by
     // state: a next episode scheduled is Airing, a finished run with episodes left is
@@ -113,7 +107,7 @@ Item {
         var out = []
         var next = airing.length ? airing[0] : null
         if (airing.length) out.push({ key: "airing", title: words.t("watching-airing"), cards: airing, accent: true,
-                                      fact: next ? words.t("watching-next-in", { title: next.item.title, wait: shortCountdown(next.item.next_airing.at - now) }) : "" })
+                                      fact: next ? words.t("watching-next-in", { title: next.item.title, wait: words.shortCountdown(next.item.next_airing.at - now) }) : "" })
         if (waiting.length) out.push({ key: "episodes-waiting", title: words.t("watching-episodes-waiting"), cards: waiting, accent: false,
                                        fact: words.t("watching-series-behind", { count: waiting.length }) })
         if (done.length) out.push({ key: "up-to-date", title: words.t("watching-up-to-date"), cards: done, accent: false, fact: "" })
@@ -139,7 +133,7 @@ Item {
             else if (owned(e) && !(e.total && e.progress >= e.total)) waiting++
         }
         if (waiting > 0) return words.t("watching-summary-waiting", { count: waiting })
-        if (next) return words.t("watching-next-in", { title: next.title, wait: shortCountdown(next.at - now) })
+        if (next) return words.t("watching-next-in", { title: next.title, wait: words.shortCountdown(next.at - now) })
         return words.t("watching-caught-up")
     }
 
@@ -210,6 +204,8 @@ Item {
         if (r.error) { page.loadFailed = page.entries.length === 0; frame.fail(r.error, function() { page.refresh(force) }); return }
         if (r.reply && r.reply.job !== undefined) page.refreshing = true
     }
+    // Unlike frame.playNext, a movie with nothing next up opens its page here instead of
+    // playing again from the start
     function playSeries(id, title) {
         var r = Door.getSeries(id)
         var d = !r.error ? r.reply.detail : null
