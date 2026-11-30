@@ -1597,3 +1597,12 @@ core-room-media-stalled = Pobieranie stoi od dziesięciu minut. Spróbuj ponowni
 core-room-media-not-in-library = Odcinek się pobrał, ale nie pojawił się w Twojej bibliotece. Sprawdź, czy pobrane pliki trafiają do folderu biblioteki.
 core-room-media-here = Odcinek jest już w Twojej bibliotece.
 core-room-media-rest-missing = Nie udało się pobrać reszty serii. Pobiera się tylko ten odcinek.
+core-room-more-asked = Szukanie kolejnych odcinków serialu.
+core-room-more-found =
+    { $count ->
+        [one] Pobiera się jeszcze jeden odcinek.
+        [few] Pobierają się jeszcze { $count } odcinki.
+        [many] Pobiera się jeszcze { $count } odcinków.
+       *[other] Pobiera się jeszcze { $count } odcinka.
+    }
+core-room-more-missing = Nie udało się znaleźć kolejnych odcinków serialu.

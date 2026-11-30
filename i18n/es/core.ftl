@@ -1357,3 +1357,10 @@ core-room-media-stalled = La descarga lleva diez minutos detenida. Inténtalo de
 core-room-media-not-in-library = El episodio terminó de descargarse, pero no apareció en tu biblioteca. Comprueba que las descargas se guarden en una carpeta de la biblioteca.
 core-room-media-here = El episodio ya está en tu biblioteca.
 core-room-media-rest-missing = No se pudo conseguir el resto de la serie. Solo se descarga este episodio.
+core-room-more-asked = Buscando más episodios de la serie.
+core-room-more-found =
+    { $count ->
+        [one] Se está descargando un episodio más.
+       *[other] Se están descargando { $count } episodios más.
+    }
+core-room-more-missing = No se encontraron más episodios de la serie.

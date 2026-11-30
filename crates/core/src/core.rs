@@ -1117,6 +1117,7 @@ impl Core {
             | Call::RoomLeave
             | Call::RoomStatus
             | Call::RoomGetMedia { .. }
+            | Call::RoomGetMore { .. }
             | Call::RoomStart { .. }) => room::call(&self.rooms, c),
         }
     }

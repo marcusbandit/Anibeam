@@ -94,6 +94,8 @@ pub struct Rooms {
     next: AtomicU64,
     /// `CORRECTION_GAP` in ms; a test shortens it.
     gap_ms: AtomicU64,
+    /// One ask at a time decides the host's seed (`share`).
+    pub(crate) seeding: tokio::sync::Mutex<()>,
 }
 
 impl Rooms {
@@ -113,6 +115,7 @@ impl Rooms {
             active: Mutex::new(None),
             next: AtomicU64::new(0),
             gap_ms: AtomicU64::new(CORRECTION_GAP.as_millis() as u64),
+            seeding: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -210,15 +213,18 @@ struct Active {
     /// half, which the hello carries (#889).
     keys: Arc<seal::Keys>,
     /// Where Get media is, the download's progress the status carries, and the
-    /// fetch running now: its number, and the token that stops it. `whole_show`
-    /// when the member asked for the rest of the show with it (#922), and `rest`
+    /// fetch running now: its number, and the token that stops it. `more` is what
+    /// else of the show the member asked for with it (#922, #1619), and `rest`
     /// once the search for that rest has started for the room's episode: it runs
     /// once an episode, and stops with the room or when the host moves on.
     fetch: RoomFetch,
     progress: Option<proto::Progress>,
     fetching: Option<(u64, CancellationToken)>,
-    whole_show: bool,
+    more: RoomMore,
     rest: Option<CancellationToken>,
+    /// The host's last offer for the room's episode, so more episodes later
+    /// prefer the host's release (#1619).
+    offer: Option<media::Offer>,
     /// The host's ready gate (#922), and the position on the room's timeline the
     /// host pressed play at. `started` once the episode has played: the gate asks
     /// only before that, so a pause later never brings it back.
@@ -228,10 +234,10 @@ struct Active {
     /// Why the last Get media stopped short, until the next one starts.
     fetch_error: Option<Words>,
     /// The address the relay saw this member connect from, and the host's
-    /// seeds of the room's episode, one for each member it seeds to (#1615).
-    /// A seed stops when it leaves this map.
+    /// seed of the room's episode, one for everyone who asked (#1615, #1621).
+    /// It stops when it goes.
     seen: Option<std::net::IpAddr>,
-    seeds: HashMap<MemberId, Arc<anibeam_downloads::seed::Seed>>,
+    seed: Option<share::Shared>,
     tx: mpsc::UnboundedSender<ClientMsg>,
     cancel: CancellationToken,
     kick: Arc<Notify>,
@@ -258,6 +264,7 @@ impl Active {
             connected: self.connected,
             fetch: self.fetch,
             can_fetch: self.can_fetch(),
+            can_get_more: self.can_get_more(),
             gate: self.gate,
             fetch_error: self.fetch_error.clone(),
         })
@@ -277,7 +284,8 @@ impl Active {
 
     /// A new episode: it has not played, and nothing waits to start it.
     fn fresh_episode(&mut self) {
-        self.seeds.clear();
+        self.seed = None;
+        self.offer = None;
         self.gate = RoomGate::Off;
         self.started = false;
         if let Some(rest) = self.rest.take() {
@@ -333,6 +341,20 @@ impl Active {
             && self.ready == Ready::Missing
             && matches!(self.fetch, RoomFetch::Idle | RoomFetch::Failed)
             && self.host_key().is_some()
+    }
+
+    /// Whether this member can get more of the room's show (#1619): it has the
+    /// episode open, the episode is a show's with a number, and no Get media
+    /// runs. The host needs none: it has the show already.
+    fn can_get_more(&self) -> bool {
+        self.connected
+            && !self.is_host()
+            && self.session.is_some()
+            && matches!(self.fetch, RoomFetch::Idle | RoomFetch::Failed)
+            && self
+                .episode
+                .as_ref()
+                .is_some_and(|e| !e.film && e.number.is_some())
     }
 
     /// Stops following a Get media. The download itself stays with the
@@ -573,7 +595,8 @@ pub fn call(rooms: &Arc<Rooms>, call: Call) -> Result<Reply, CoreError> {
             None
         }
         Call::RoomStatus => rooms.lock().as_ref().and_then(Active::info),
-        Call::RoomGetMedia { whole_show } => media::get(rooms, whole_show)?,
+        Call::RoomGetMedia { more } => media::get(rooms, more)?,
+        Call::RoomGetMore { more } => media::get_more(rooms, more)?,
         other => {
             return Err(CoreError::internal(format!(
                 "{} is not a room call",
@@ -739,14 +762,15 @@ fn start(rooms: &Arc<Rooms>, b: Begin) -> Result<RoomInfo, CoreError> {
         fetch: RoomFetch::Idle,
         progress: None,
         fetching: None,
-        whole_show: false,
+        more: RoomMore::None,
+        offer: None,
         rest: None,
         gate: RoomGate::Off,
         gate_at: 0.0,
         started: false,
         fetch_error: None,
         seen: None,
-        seeds: HashMap::new(),
+        seed: None,
         tx,
         cancel: cancel.clone(),
         kick: kick.clone(),
@@ -1439,9 +1463,14 @@ fn on_message(rooms: &Rooms, serial: u64, msg: ServerMsg) -> bool {
             ServerMsg::State { state, by } => out.extend(take_state(a, state, by)),
             ServerMsg::Members { members } => {
                 let before = std::mem::replace(&mut a.members, members);
-                // A member who left takes the seed for them with them
+                // A member who left is seeded to no more; the seed goes with the last
                 let here: Vec<MemberId> = a.members.iter().map(|m| m.id).collect();
-                a.seeds.retain(|id, _| here.contains(id));
+                if let Some(s) = a.seed.as_mut() {
+                    s.members.retain(|id, _| here.contains(id));
+                    if s.members.is_empty() {
+                        a.seed = None;
+                    }
+                }
                 // The gate ends with the host role. Waiting for everyone opens it
                 // once everyone is ready; asking still waits for the host's choice.
                 if a.gate != RoomGate::Off {
@@ -1624,14 +1653,15 @@ mod tests {
             fetch: RoomFetch::Idle,
             progress: None,
             fetching: None,
-            whole_show: false,
+            more: RoomMore::None,
+            offer: None,
             rest: None,
             gate: RoomGate::Off,
             gate_at: 0.0,
             started: false,
             fetch_error: None,
             seen: None,
-            seeds: HashMap::new(),
+            seed: None,
             tx,
             cancel: CancellationToken::new(),
             kick: Arc::new(Notify::new()),

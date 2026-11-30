@@ -179,7 +179,7 @@ impl Why {
 // ---------------------------------------------------------------------------
 
 /// `RoomGetMedia`: seals an ask to the host's app and waits for its answer.
-pub(super) fn get(rooms: &Rooms, whole_show: bool) -> Result<Option<RoomInfo>, CoreError> {
+pub(super) fn get(rooms: &Rooms, more: RoomMore) -> Result<Option<RoomInfo>, CoreError> {
     let mut out = Vec::new();
     let info = {
         let mut slot = rooms.lock();
@@ -204,7 +204,7 @@ pub(super) fn get(rooms: &Rooms, whole_show: bool) -> Result<Option<RoomInfo>, C
             .ok_or_else(cannot_fetch)?;
         a.send(ClientMsg::Seal { to: host, data });
         let id = begin(a, RoomFetch::Asking);
-        a.whole_show = whole_show && !e.film;
+        a.more = if e.film { RoomMore::None } else { more };
         // An app from before Get media, or one gone quiet, never answers
         let (owner, serial) = (a.rooms.clone(), a.serial);
         rooms.services.handle.spawn(async move {
@@ -226,6 +226,58 @@ pub(super) fn get(rooms: &Rooms, whole_show: bool) -> Result<Option<RoomInfo>, C
         a.info()
     };
     emit(&rooms.services, out);
+    Ok(info)
+}
+
+/// `RoomGetMore` (#1619): more episodes of the room's show for a member who
+/// has its episode, from the member's own sources. The host's release from
+/// the last offer goes first where the sources have it; without one, the room's
+/// title alone names the show.
+pub(super) fn get_more(rooms: &Rooms, more: RoomMore) -> Result<Option<RoomInfo>, CoreError> {
+    let (owner, serial, offer, e, token, info) = {
+        let mut slot = rooms.lock();
+        let a = slot.as_mut().ok_or_else(not_in_room)?;
+        if !a.can_get_more() || more == RoomMore::None {
+            return Err(cannot_fetch());
+        }
+        let e = a.episode.clone().ok_or_else(not_in_room)?;
+        let offer = a.offer.clone().unwrap_or_else(|| Offer {
+            episode_key: e.episode_key.clone(),
+            name: e.series_title.clone(),
+            ..Default::default()
+        });
+        // A newer ask stands in for one still searching
+        if let Some(old) = a.rest.take() {
+            old.cancel();
+        }
+        let token = a.cancel.child_token();
+        a.rest = Some(token.clone());
+        (a.rooms.clone(), a.serial, offer, e, token, a.info())
+    };
+    let Some(owner) = owner.upgrade() else {
+        return Ok(info);
+    };
+    let series = rooms
+        .services
+        .store
+        .read(|c| episode::find_local(c, &e))
+        .unwrap_or_default()
+        .series;
+    rooms.services.handle.spawn(async move {
+        tokio::select! {
+            _ = token.cancelled() => {}
+            _ = rest_of_show(&owner, serial, &offer, &e, series, more, true) => {}
+        }
+    });
+    emit(
+        &rooms.services,
+        vec![Say::said(
+            Level::Info,
+            anibeam_contract::words!("core-room-more-asked"),
+            "Room: searching for more of the show".to_string(),
+            EventBody::RoomChanged { room: info.clone() },
+        )],
+    );
     Ok(info)
 }
 
@@ -351,7 +403,8 @@ fn take_offer(rooms: &Rooms, serial: u64, from: MemberId, mut offer: Offer) {
         let Some((id, token)) = a.fetching.clone() else {
             return;
         };
-        let whole_show = a.whole_show;
+        let more = a.more;
+        a.offer = Some(offer.clone());
         let (fetch, words, what) = match offer.magnet {
             Some(_) => (
                 RoomFetch::Downloading,
@@ -371,14 +424,14 @@ fn take_offer(rooms: &Rooms, serial: u64, from: MemberId, mut offer: Offer) {
             format!("Room {}: {what}", a.code),
             a.changed(),
         );
-        Some((id, token, e, say, whole_show))
+        Some((id, token, e, say, more))
     };
-    let Some((id, token, e, say, whole_show)) = started else {
+    let Some((id, token, e, say, more)) = started else {
         return;
     };
     emit(&rooms.services, vec![say]);
     rooms.services.handle.spawn(async move {
-        let run = fetch(&owner, serial, id, &offer, &e, whole_show);
+        let run = fetch(&owner, serial, id, &offer, &e, more);
         let result = tokio::select! {
             _ = token.cancelled() => return,
             r = run => r,
@@ -480,7 +533,7 @@ async fn fetch(
     id: u64,
     offer: &Offer,
     e: &proto::EpisodeRef,
-    whole_show: bool,
+    more: RoomMore,
 ) -> Result<Option<episode::Local>, Why> {
     let series = rooms
         .services
@@ -491,7 +544,7 @@ async fn fetch(
     let content = match &offer.magnet {
         Some(magnet) => {
             let first = release(&offer.name, magnet);
-            match download(rooms, serial, id, offer, e, whole_show, series, first, true).await {
+            match download(rooms, serial, id, offer, e, more, series, first, true).await {
                 // The host's torrent found no peer to give its metadata: the
                 // release's name is searched for after all
                 Err(Why::NoMetadata(hash)) => {
@@ -512,10 +565,7 @@ async fn fetch(
                         a.fetch = RoomFetch::Downloading;
                         true
                     });
-                    download(
-                        rooms, serial, id, offer, e, whole_show, series, found, false,
-                    )
-                    .await?
+                    download(rooms, serial, id, offer, e, more, series, found, false).await?
                 }
                 r => r?,
             }
@@ -526,10 +576,7 @@ async fn fetch(
                 a.fetch = RoomFetch::Downloading;
                 true
             });
-            download(
-                rooms, serial, id, offer, e, whole_show, series, found, false,
-            )
-            .await?
+            download(rooms, serial, id, offer, e, more, series, found, false).await?
         }
     };
     settle_in(rooms, e, offer, &content).await
@@ -544,15 +591,18 @@ async fn download(
     id: u64,
     offer: &Offer,
     e: &proto::EpisodeRef,
-    whole_show: bool,
+    more: RoomMore,
     series: Option<u64>,
     release: Release,
     from_magnet: bool,
 ) -> Result<String, Why> {
     let known = anibeam_foundation::magnet::hash(&release.link);
     let title = release.title.clone();
-    // A batch brings the rest of the show with it
-    let rest = whole_show && !facts::read(&release).batch;
+    // A batch brings the rest of the show with it: every episode after this one
+    // and the whole show stay in the batch, and the next few come one by one
+    let batch = facts::read(&release).batch;
+    let whole_show = matches!(more, RoomMore::After | RoomMore::Whole);
+    let rest = more != RoomMore::None && !(batch && whole_show);
     let since = anibeam_foundation::time::now_secs();
     update(rooms, serial, id, |a| {
         a.progress = Some(Progress {
@@ -604,7 +654,7 @@ async fn download(
         rooms.services.handle.spawn(async move {
             tokio::select! {
                 _ = token.cancelled() => {}
-                _ = rest_of_show(&owner, serial, &offer, &e, series) => {}
+                _ = rest_of_show(&owner, serial, &offer, &e, series, more, false) => {}
             }
         });
     }
@@ -624,7 +674,7 @@ async fn download(
         since,
         offer,
         e,
-        whole_show,
+        more,
         &seeds,
         from_magnet,
     )
@@ -646,7 +696,7 @@ async fn follow(
     since: i64,
     offer: &Offer,
     e: &proto::EpisodeRef,
-    whole: bool,
+    more: RoomMore,
     seeds: &[std::net::SocketAddr],
     from_magnet: bool,
 ) -> Result<String, Why> {
@@ -703,10 +753,20 @@ async fn follow(
         {
             let one = episode_file(files, offer, e);
             if let Some(i) = one {
-                // Whole show keeps the batch's other episodes, behind the room's
-                if whole {
+                // Whole show keeps the batch's other episodes, behind the room's;
+                // every episode after it keeps only the ones after it
+                if matches!(more, RoomMore::After | RoomMore::Whole) {
                     if let Err(err) = qbt.set_file_priority(&t.hash, &[i], FIRST).await {
                         tracing::warn!("room: the episode's file was not put first: {err}");
+                    }
+                    let before = before_in_batch(files, e);
+                    if more == RoomMore::After
+                        && !before.is_empty()
+                        && let Err(err) = qbt.set_file_priority(&t.hash, &before, 0).await
+                    {
+                        tracing::warn!(
+                            "room: the batch's earlier episodes were not skipped: {err}"
+                        );
                     }
                 } else {
                     let others: Vec<usize> = (0..files.len()).filter(|j| *j != i).collect();
@@ -751,6 +811,22 @@ fn waits_for_metadata(t: &Torrent) -> bool {
     ["metaDL", "forcedMetaDL"]
         .iter()
         .any(|s| t.state.eq_ignore_ascii_case(s))
+}
+
+/// The files of a batch whose names carry an episode before the room's.
+fn before_in_batch(files: &[TorrentFile], e: &proto::EpisodeRef) -> Vec<usize> {
+    let Some(w) = e.number else {
+        return Vec::new();
+    };
+    files
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| {
+            let facts = facts::read_name(&f.name);
+            !facts.batch && facts.episode.is_some_and(|n| n < w - 0.01)
+        })
+        .map(|(i, _)| i)
+        .collect()
 }
 
 /// What of a torrent Get media follows.
@@ -1251,6 +1327,8 @@ async fn rest_of_show(
     offer: &Offer,
     e: &proto::EpisodeRef,
     series: Option<u64>,
+    more: RoomMore,
+    later: bool,
 ) {
     let have = series
         .and_then(|s| {
@@ -1261,7 +1339,7 @@ async fn rest_of_show(
     let backend = match DownloadsBackend::open(&rooms.downloads).await {
         Ok(b) => b,
         Err(err) => {
-            no_rest(rooms, serial, &format!("no sources: {err}"));
+            no_rest(rooms, serial, &format!("no sources: {err}"), later);
             return;
         }
     };
@@ -1269,7 +1347,7 @@ async fn rest_of_show(
     for query in show_queries(offer, e) {
         match backend.search(&query, None, true).await {
             Ok(raw) => {
-                found = rest(&raw.items, offer, e, &have);
+                found = rest(&raw.items, offer, e, &have, more);
                 if !found.is_empty() {
                     tracing::info!("room: the rest of the show with {query:?}");
                     break;
@@ -1279,11 +1357,7 @@ async fn rest_of_show(
         }
     }
     if found.is_empty() {
-        no_rest(
-            rooms,
-            serial,
-            "no more of the host's release in the sources",
-        );
+        no_rest(rooms, serial, "no more of the show in the sources", later);
         return;
     }
     let count = found.len();
@@ -1299,14 +1373,36 @@ async fn rest_of_show(
         options,
         None,
     ) {
-        Ok(_) => tracing::info!("room: {count} more episodes of the show handed on"),
-        Err(err) => no_rest(rooms, serial, &format!("did not start: {err}")),
+        Ok(_) => more_found(rooms, serial, count),
+        Err(err) => no_rest(rooms, serial, &format!("did not start: {err}"), later),
     }
 }
 
+/// Tells the member how many more episodes are on their way, while the room
+/// is still the one they were asked in.
+fn more_found(rooms: &Rooms, serial: u64, count: usize) {
+    let say = {
+        let slot = rooms.lock();
+        let Some(a) = slot.as_ref().filter(|a| a.serial == serial) else {
+            return;
+        };
+        Say::said(
+            Level::Info,
+            anibeam_contract::words!("core-room-more-found", count = count as i64),
+            format!(
+                "Room {}: {count} more episodes of the show handed on",
+                a.code
+            ),
+            a.changed(),
+        )
+    };
+    emit(&rooms.services, vec![say]);
+}
+
 /// Tells the member the rest of the show is not coming, while the room is
-/// still the one it was asked in.
-fn no_rest(rooms: &Rooms, serial: u64, why: &str) {
+/// still the one it was asked in. `later` when it was asked for on its own,
+/// with no episode downloading beside it.
+fn no_rest(rooms: &Rooms, serial: u64, why: &str, later: bool) {
     let say = {
         let slot = rooms.lock();
         let Some(a) = slot.as_ref().filter(|a| a.serial == serial) else {
@@ -1314,7 +1410,11 @@ fn no_rest(rooms: &Rooms, serial: u64, why: &str) {
         };
         Say::said(
             Level::Warn,
-            anibeam_contract::words!("core-room-media-rest-missing"),
+            if later {
+                anibeam_contract::words!("core-room-more-missing")
+            } else {
+                anibeam_contract::words!("core-room-media-rest-missing")
+            },
             format!("Room {}: the rest of the show: {why}", a.code),
             a.changed(),
         )
@@ -1387,14 +1487,48 @@ pub fn show_queries(offer: &Offer, e: &proto::EpisodeRef) -> Vec<String> {
     distinct(out)
 }
 
-/// The other episodes of the host's release among search results: single
-/// episodes of the same show, group and resolution (each where the host's
-/// release names one), the room's episode and those already `have` left out,
-/// one release per episode, the best seeded, in episode order.
-pub fn rest(items: &[Release], offer: &Offer, e: &proto::EpisodeRef, have: &[f64]) -> Vec<Release> {
-    let show = offer_show(offer);
-    let season = facts::read_name(&offer.name).season;
+/// The other episodes `more` asks for among search results: single episodes
+/// of the same show and season, the room's episode and those already `have`
+/// left out, one release per episode, in episode order. Each is the host's
+/// group and resolution where a result has them (#922), else the best release
+/// of the show there is (#1619): the same show is what matters. Seeders break
+/// a tie.
+pub fn rest(
+    items: &[Release],
+    offer: &Offer,
+    e: &proto::EpisodeRef,
+    have: &[f64],
+    more: RoomMore,
+) -> Vec<Release> {
+    // The show by the host's release, else the room's title; with neither, no
+    // result can be told to be this show
+    let show = match offer_show(offer) {
+        s if s.is_empty() => e.series_title.trim().to_string(),
+        s => s,
+    };
+    if show.is_empty() {
+        return Vec::new();
+    }
+    let season = facts::read_name(&offer.name)
+        .season
+        .or_else(|| episode::season_of(&e.episode_key).and_then(|s| u32::try_from(s).ok()));
     let near = |a: f64, b: f64| (a - b).abs() < 0.01;
+    // The next few are the first episodes after this one that are not here,
+    // whole numbers only, so a .5 special or one held already counts for none
+    let next: Vec<f64> = match (more, e.number) {
+        (RoomMore::Next { count }, Some(w)) => {
+            let mut out = Vec::new();
+            let mut k = w.floor() + 1.0;
+            while out.len() < count as usize && k <= w + 2000.0 {
+                if !have.iter().any(|h| near(*h, k)) {
+                    out.push(k);
+                }
+                k += 1.0;
+            }
+            out
+        }
+        _ => Vec::new(),
+    };
     let mut best: std::collections::BTreeMap<i64, &Release> = std::collections::BTreeMap::new();
     for r in items {
         let f = facts::read(r);
@@ -1404,13 +1538,17 @@ pub fn rest(items: &[Release], offer: &Offer, e: &proto::EpisodeRef, have: &[f64
         if e.number.is_some_and(|w| near(w, n)) || have.iter().any(|h| near(*h, n)) {
             continue;
         }
-        if !offer.group.is_empty() && !f.group.eq_ignore_ascii_case(&offer.group) {
+        let wanted = match (more, e.number) {
+            (RoomMore::None, _) => false,
+            (RoomMore::Whole, _) => true,
+            (RoomMore::After, Some(w)) => n > w + 0.01,
+            (RoomMore::Next { .. }, Some(_)) => next.iter().any(|k| near(*k, n)),
+            (_, None) => false,
+        };
+        if !wanted {
             continue;
         }
-        if !offer.resolution.is_empty() && !f.resolution.eq_ignore_ascii_case(&offer.resolution) {
-            continue;
-        }
-        if !show.is_empty() && !titles::show_name(&r.title).eq_ignore_ascii_case(&show) {
+        if !titles::show_name(&r.title).eq_ignore_ascii_case(&show) {
             continue;
         }
         if let (Some(a), Some(b)) = (season, f.season)
@@ -1419,9 +1557,14 @@ pub fn rest(items: &[Release], offer: &Offer, e: &proto::EpisodeRef, have: &[f64
             continue;
         }
         let key = (n * 100.0).round() as i64;
-        let better = best
-            .get(&key)
-            .is_none_or(|old| r.seeders.unwrap_or(0) > old.seeders.unwrap_or(0));
+        let fit = |r: &Release| {
+            let f = facts::read(r);
+            let group = !offer.group.is_empty() && f.group.eq_ignore_ascii_case(&offer.group);
+            let res = !offer.resolution.is_empty()
+                && f.resolution.eq_ignore_ascii_case(&offer.resolution);
+            (u8::from(group) * 2 + u8::from(res), r.seeders.unwrap_or(0))
+        };
+        let better = best.get(&key).is_none_or(|old| fit(r) > fit(old));
         if better {
             best.insert(key, r);
         }
@@ -1841,7 +1984,25 @@ mod tests {
     }
 
     #[test]
-    fn the_rest_of_the_show_is_the_host_s_release_without_what_is_here() {
+    fn every_episode_after_this_skips_the_batch_s_earlier_ones() {
+        let file = |name: &str| TorrentFile {
+            name: name.into(),
+            size: 1,
+            progress: 0.0,
+            priority: 1,
+            episode: None,
+        };
+        let files = vec![
+            file("Bebop (01-26)/[Lantern] Cowboy Bebop - 03 (1080p).mkv"),
+            file("Bebop (01-26)/[Lantern] Cowboy Bebop - 04 (1080p).mkv"),
+            file("Bebop (01-26)/[Lantern] Cowboy Bebop - 05 (1080p).mkv"),
+            file("Bebop (01-26)/[Lantern] Cowboy Bebop - 06 (1080p).mkv"),
+        ];
+        assert_eq!(before_in_batch(&files, &ep(5.0)), vec![0, 1]);
+    }
+
+    #[test]
+    fn more_of_the_show_prefers_the_host_s_release_and_skips_what_is_here() {
         let host = offer("[Lantern] Cowboy Bebop - 05 (1080p)");
         let items = vec![
             release("[Lantern] Cowboy Bebop - 01 (1080p)", &magnet(1)),
@@ -1860,12 +2021,44 @@ mod tests {
             release("[Lantern] Cowboy Bebop (01-26) (1080p) [Batch]", &magnet(8)),
             release("[Lantern] Trigun - 08 (1080p)", &magnet(9)),
             release("[Lantern] Cowboy Bebop - 09 (1080p)", &magnet(10)),
+            // Better seeded, but not the host's release: the host's goes first
+            Release {
+                seeders: Some(500),
+                ..release("[Other] Cowboy Bebop - 09 (1080p)", &magnet(11))
+            },
         ];
-        let got: Vec<String> = rest(&items, &host, &ep(5.0), &[3.0])
-            .into_iter()
-            .map(|r| r.link)
-            .collect();
-        assert_eq!(got, vec![magnet(1), magnet(2), magnet(10)]);
+        let got = |more: RoomMore| -> Vec<String> {
+            rest(&items, &host, &ep(5.0), &[3.0], more)
+                .into_iter()
+                .map(|r| r.link)
+                .collect()
+        };
+        // An episode the host's release lacks comes from another release of the show
+        assert_eq!(
+            got(RoomMore::Whole),
+            vec![magnet(1), magnet(2), magnet(6), magnet(7), magnet(10)]
+        );
+        assert_eq!(got(RoomMore::After), vec![magnet(6), magnet(7), magnet(10)]);
+        assert_eq!(got(RoomMore::Next { count: 2 }), vec![magnet(6), magnet(7)]);
+        assert_eq!(got(RoomMore::Next { count: 1 }), vec![magnet(6)]);
+        // The next one is the next one not here: with 6 held, it is 7
+        let next_of = |have: &[f64]| -> Vec<String> {
+            rest(&items, &host, &ep(5.0), have, RoomMore::Next { count: 1 })
+                .into_iter()
+                .map(|r| r.link)
+                .collect()
+        };
+        assert_eq!(next_of(&[6.0]), vec![magnet(7)]);
+        // No show to tell results by: nothing, rather than anything numbered
+        let unnamed = Offer {
+            name: String::new(),
+            file: String::new(),
+            ..host.clone()
+        };
+        let mut no_title = ep(5.0);
+        no_title.series_title = String::new();
+        assert!(rest(&items, &unnamed, &no_title, &[], RoomMore::Whole).is_empty());
+        assert!(got(RoomMore::None).is_empty());
         assert_eq!(
             show_queries(&host, &ep(5.0)),
             vec!["Lantern Cowboy Bebop", "Cowboy Bebop"]

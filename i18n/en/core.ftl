@@ -614,6 +614,13 @@ core-room-media-stalled = The download has been stalled for ten minutes. Try aga
 core-room-media-not-in-library = The episode finished downloading, but it did not appear in your library. Check that downloads save into a library folder.
 core-room-media-here = The episode is in your library now.
 core-room-media-rest-missing = Could not get the rest of the show. Only this episode is downloading.
+core-room-more-asked = Looking for more episodes of the show.
+core-room-more-found =
+    { $count ->
+        [one] One more episode is downloading.
+       *[other] { $count } more episodes are downloading.
+    }
+core-room-more-missing = Couldn't find more episodes of the show.
 
 ## playback/src/presence/mod.rs
 

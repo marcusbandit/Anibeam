@@ -1335,3 +1335,10 @@ core-room-media-stalled = Der Download hängt seit zehn Minuten fest. Versuch es
 core-room-media-not-in-library = Die Folge ist fertig geladen, aber nicht in deiner Bibliothek aufgetaucht. Prüfe, ob Downloads in einem Bibliotheksordner landen.
 core-room-media-here = Die Folge ist jetzt in deiner Bibliothek.
 core-room-media-rest-missing = Der Rest der Serie war nicht zu bekommen. Nur diese Folge wird geladen.
+core-room-more-asked = Suche nach weiteren Folgen der Serie.
+core-room-more-found =
+    { $count ->
+        [one] Eine weitere Folge wird geladen.
+       *[other] { $count } weitere Folgen werden geladen.
+    }
+core-room-more-missing = Keine weiteren Folgen der Serie gefunden.

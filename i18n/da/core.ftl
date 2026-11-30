@@ -1335,3 +1335,10 @@ core-room-media-stalled = Hentningen har stået stille i ti minutter. Prøv igen
 core-room-media-not-in-library = Afsnittet er hentet, men det dukkede ikke op i dit bibliotek. Tjek, at hentninger gemmes i en biblioteksmappe.
 core-room-media-here = Afsnittet er i dit bibliotek nu.
 core-room-media-rest-missing = Kunne ikke hente resten af serien. Kun dette afsnit hentes.
+core-room-more-asked = Leder efter flere afsnit af serien.
+core-room-more-found =
+    { $count ->
+        [one] Et afsnit mere hentes.
+       *[other] { $count } afsnit mere hentes.
+    }
+core-room-more-missing = Kunne ikke finde flere afsnit af serien.

@@ -331,7 +331,10 @@ fn a_member_downloads_the_host_s_torrent() {
     }
 
     let ben_id = room_with_ben_missing(&ann, &ben);
-    let asked = room(ben.core.call(Call::RoomGetMedia { whole_show: false })).unwrap();
+    let asked = room(ben.core.call(Call::RoomGetMedia {
+        more: RoomMore::None,
+    }))
+    .unwrap();
     assert_eq!(asked.fetch, RoomFetch::Asking);
     assert!(!asked.can_fetch);
 
@@ -428,7 +431,10 @@ fn a_member_finds_the_host_s_release_by_its_name() {
     }
 
     let ben_id = room_with_ben_missing(&ann, &ben);
-    room(ben.core.call(Call::RoomGetMedia { whole_show: false })).unwrap();
+    room(ben.core.call(Call::RoomGetMedia {
+        more: RoomMore::None,
+    }))
+    .unwrap();
     common::wait_for(
         &ann.c,
         |e| {
@@ -473,7 +479,10 @@ fn nothing_found_fails_and_get_media_can_be_tried_again() {
         ben.http.push_for("feed.example", 200, empty);
     }
     room_with_ben_missing(&ann, &ben);
-    room(ben.core.call(Call::RoomGetMedia { whole_show: false })).unwrap();
+    room(ben.core.call(Call::RoomGetMedia {
+        more: RoomMore::None,
+    }))
+    .unwrap();
     common::wait_for(
         &ben.c,
         |e| {
@@ -511,7 +520,10 @@ fn every_source_off_says_so_rather_than_that_none_has_it() {
             .unwrap();
     }
     room_with_ben_missing(&ann, &ben);
-    room(ben.core.call(Call::RoomGetMedia { whole_show: false })).unwrap();
+    room(ben.core.call(Call::RoomGetMedia {
+        more: RoomMore::None,
+    }))
+    .unwrap();
     common::wait_for(
         &ben.c,
         |e| {
@@ -549,7 +561,9 @@ fn the_host_cannot_ask_itself_and_a_member_with_the_file_cannot_ask() {
         WAIT,
     );
     for p in [&ann, &ben] {
-        match p.core.call(Call::RoomGetMedia { whole_show: false }) {
+        match p.core.call(Call::RoomGetMedia {
+            more: RoomMore::None,
+        }) {
             Err(CoreError::Service { code, .. }) => assert_eq!(code, "cannot_fetch"),
             other => panic!("{other:?}"),
         }
@@ -619,11 +633,14 @@ fn a_member_gets_the_whole_show_of_the_host_s_release() {
     }
 
     let ben_id = room_with_ben_missing(&ann, &ben);
-    room(ben.core.call(Call::RoomGetMedia { whole_show: true })).unwrap();
+    room(ben.core.call(Call::RoomGetMedia {
+        more: RoomMore::Whole,
+    }))
+    .unwrap();
     ann_sees_progress(&ann, ben_id);
-    // The room's episode first, from Ann's torrent; then the rest of her release
-    // that Ben lacks: 1, 2 and 8, not 4, which he has, nor another group's or
-    // another resolution's, nor a batch.
+    // The room's episode first, from Ann's torrent; then the rest of the show Ben
+    // lacks: 1, 2 and 8 of Ann's release, 6 and 7 from other releases of the same
+    // show since hers has none (#1619), not 4, which he has, nor a batch.
     let lines = || -> Vec<String> {
         added_urls(&ben)
             .iter()
@@ -646,7 +663,7 @@ fn a_member_gets_the_whole_show_of_the_host_s_release() {
         "{urls:?}"
     );
     let rest = urls[1..].to_vec();
-    let want: Vec<String> = [1, 2, 8]
+    let want: Vec<String> = [1, 2, 6, 7, 8]
         .iter()
         .map(|n| format!("magnet:?xt=urn:btih:{}", hash(*n)))
         .collect();
@@ -663,6 +680,106 @@ fn a_member_gets_the_whole_show_of_the_host_s_release() {
         !searched.contains("05"),
         "the whole show is searched: {searched}"
     );
+}
+
+/// A member who has the room's episode gets the next two later (#1619), from its
+/// own sources, without asking the host, and the host cannot ask at all.
+#[test]
+fn a_member_with_the_episode_gets_the_next_two_later() {
+    let relay = relay();
+    let ann = person(&relay, "Ann", &[5.0]);
+    let ben = person(&relay, "Ben", &[5.0]);
+    let item = |title: &str, n: u32| {
+        format!("<item><title>{title}</title><link>magnet:?xt=urn:btih:{n:040x}</link></item>")
+    };
+    let feed = format!(
+        "<?xml version=\"1.0\"?><rss version=\"2.0\"><channel><title>f</title>{}</channel></rss>",
+        [
+            item("[Lantern] Cowboy Bebop - 04 (1080p)", 4),
+            item("[Lantern] Cowboy Bebop - 06 (1080p)", 6),
+            item("[Other] Cowboy Bebop - 07 (720p)", 7),
+            item("[Lantern] Cowboy Bebop - 08 (1080p)", 8),
+        ]
+        .concat()
+    );
+    for _ in 0..4 {
+        ben.http.push_for("feed.example", 200, feed.clone());
+    }
+    for _ in 0..2 {
+        ben.http.push_for("torrents/add", 200, "Ok.");
+    }
+
+    let ann_s = open(&ann, ann.files[0]);
+    let made = room(ann.core.call(Call::RoomCreate {
+        session: Some(ann_s),
+    }))
+    .unwrap();
+    assert!(!made.can_get_more, "the host has the show already");
+    room(ben.core.call(Call::RoomJoin { code: made.code })).unwrap();
+    // Ben's episode opens, which is what makes more of the show his to ask for
+    common::wait_for(
+        &ben.c,
+        |e| matches!(&e.body, EventBody::RoomEpisode { file: Some(_), .. }),
+        WAIT,
+    );
+    let gotten = ben.core.call(Call::RoomStatus);
+    assert!(
+        !room(gotten).is_some_and(|r| r.can_get_more),
+        "not before it is open"
+    );
+    let ben_s = open(&ben, ben.files[0]);
+    room(ben.core.call(Call::RoomAttach { session: ben_s })).unwrap();
+    let ready = common::wait_for(
+        &ben.c,
+        |e| matches!(&e.body, EventBody::RoomChanged { room: Some(r) } if r.can_get_more),
+        WAIT,
+    );
+    assert!(matches!(ready.body, EventBody::RoomChanged { room: Some(r) } if !r.can_fetch));
+    room(ben.core.call(Call::RoomGetMore {
+        more: RoomMore::Next { count: 2 },
+    }))
+    .unwrap();
+    common::wait_for(
+        &ben.c,
+        |e| {
+            e.plain_words
+                .as_ref()
+                .is_some_and(|w| w.id == "core-room-more-found")
+        },
+        WAIT,
+    );
+    // The downloads engine hands them to the client a moment after it starts
+    let lines = || -> Vec<String> {
+        added_urls(&ben)
+            .iter()
+            .flat_map(|u| u.lines().map(str::to_string).collect::<Vec<_>>())
+            .collect()
+    };
+    assert!(
+        ben.c.wait_for(|_| lines().len() >= 2, WAIT),
+        "{:?}",
+        lines()
+    );
+    assert_eq!(
+        lines(),
+        vec![
+            format!("magnet:?xt=urn:btih:{:040x}", 6),
+            format!("magnet:?xt=urn:btih:{:040x}", 7)
+        ]
+    );
+    // Ann's app was never asked
+    assert!(
+        !ann.http
+            .requests()
+            .iter()
+            .any(|r| r.url.contains("torrents/info"))
+    );
+    match ann.core.call(Call::RoomGetMore {
+        more: RoomMore::Whole,
+    }) {
+        Err(CoreError::Service { code, .. }) => assert_eq!(code, "cannot_fetch"),
+        other => panic!("{other:?}"),
+    }
 }
 
 #[test]
@@ -695,7 +812,10 @@ fn a_private_torrent_is_never_offered() {
         ben.http.push_for("feed.example", 200, empty);
     }
     room_with_ben_missing(&ann, &ben);
-    room(ben.core.call(Call::RoomGetMedia { whole_show: false })).unwrap();
+    room(ben.core.call(Call::RoomGetMedia {
+        more: RoomMore::None,
+    }))
+    .unwrap();
     // Ann's app offers the release's name alone, and Ben searches for it
     common::wait_for(
         &ann.c,
@@ -727,71 +847,13 @@ fn a_member_gets_the_episode_from_the_host_s_own_seed() {
     let relay = relay();
     let ann = person(&relay, "Ann", &[5.0]);
     let ben = person(&relay, "Ben", &[4.0]);
-    // Ann's episode is a real file now, and her torrent client let its torrent go:
-    // only the kept .torrent is left, with no tracker to find anyone on
-    let lib = ann._dir.path().join("lib").join("Bebop");
-    std::fs::create_dir_all(&lib).unwrap();
-    let real = lib.join("[Lantern] Cowboy Bebop - 05 (1080p).mkv");
-    let bytes: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
-    std::fs::write(&real, &bytes).unwrap();
-    let rt = tokio::runtime::Runtime::new().unwrap();
-    let made = rt
-        .block_on(async {
-            librqbit::create_torrent(
-                &real,
-                librqbit::CreateTorrentOptions {
-                    name: None,
-                    trackers: Vec::new(),
-                    piece_length: Some(16_384),
-                },
-                &librqbit::spawn_utils::BlockingSpawner::new(1),
-            )
-            .await
-        })
-        .unwrap();
-    let torrent = made.as_bytes().unwrap().to_vec();
-    let hash = made.info_hash().as_string();
-    let kept = ann._dir.path().join("data").join("torrents");
-    std::fs::create_dir_all(&kept).unwrap();
-    std::fs::write(kept.join(format!("{hash}.torrent")), &torrent).unwrap();
-    let (file, real_path) = (ann.files[0], real.to_string_lossy().into_owned());
-    let h = hash.clone();
-    ann.core
-        .store()
-        .write(move |c| {
-            c.execute(
-                "UPDATE files SET path = ?1 WHERE id = ?2",
-                params![real_path, file as i64],
-            )?;
-            c.execute(
-                "INSERT INTO file_origins (path, info_hash, torrent_name, recorded_at) VALUES (?1, ?2, ?3, ?4)",
-                params![real_path, h, NAME, anibeam_core::time::now_secs()],
-            )?;
-            Ok(())
-        })
-        .unwrap();
-    ann.http
-        .push_for(&format!("torrents/info?hashes={hash}"), 200, "[]");
-    // Ben's client takes the magnet and finds nothing on its own
-    ben.http
-        .push_for(&format!("torrents/info?hashes={hash}"), 200, "[]");
-    ben.http.push_for("torrents/add", 200, "Ok.");
-    let mut waiting: serde_json::Value =
-        serde_json::from_str(&torrent_of(&hash, 0.0, 8_640_000)).unwrap();
-    waiting[0]["state"] = json!("metaDL");
-    for _ in 0..20 {
-        ben.http.push_for(
-            &format!("torrents/info?hashes={hash}"),
-            200,
-            waiting.to_string(),
-        );
-    }
-    for _ in 0..3 {
-        ben.http.push_for("torrents/addPeers", 200, "");
-    }
-
+    let (rt, hash, bytes, real) = seeding_host(&ann);
+    waiting_member(&ben, &hash);
     room_with_ben_missing(&ann, &ben);
-    room(ben.core.call(Call::RoomGetMedia { whole_show: false })).unwrap();
+    room(ben.core.call(Call::RoomGetMedia {
+        more: RoomMore::None,
+    }))
+    .unwrap();
     common::wait_for(
         &ann.c,
         |e| {
@@ -802,26 +864,7 @@ fn a_member_gets_the_episode_from_the_host_s_own_seed() {
         WAIT,
     );
     // Ben's client is pointed at Ann's seed
-    let deadline = std::time::Instant::now() + WAIT;
-    let peers = loop {
-        let told = ben
-            .http
-            .requests()
-            .iter()
-            .filter(|r| r.url.ends_with("api/v2/torrents/addPeers"))
-            .flat_map(form)
-            .find(|(k, _)| k == "peers")
-            .map(|(_, v)| v);
-        if let Some(told) = told {
-            break told;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "Ben's client was never told"
-        );
-        std::thread::park_timeout(Duration::from_millis(100));
-    };
-    let peers: Vec<std::net::SocketAddr> = peers.split('|').map(|p| p.parse().unwrap()).collect();
+    let peers = told_peers(&ben);
     assert!(!peers.is_empty());
     // The magnet is Ann's own torrent, from what her core kept
     assert_eq!(
@@ -882,4 +925,150 @@ fn encoded(name: &str) -> String {
             other => format!("%{other:02X}"),
         })
         .collect()
+}
+
+/// Ann's episode as a real file whose torrent her client let go: only the kept
+/// .torrent is left, with no tracker to find anyone on. The runtime the
+/// torrent was made on, its hash, the file's bytes and its path.
+fn seeding_host(ann: &Person) -> (tokio::runtime::Runtime, String, Vec<u8>, std::path::PathBuf) {
+    // Ann's episode is a real file now, and her torrent client let its torrent go:
+    // only the kept .torrent is left, with no tracker to find anyone on
+    let lib = ann._dir.path().join("lib").join("Bebop");
+    std::fs::create_dir_all(&lib).unwrap();
+    let real = lib.join("[Lantern] Cowboy Bebop - 05 (1080p).mkv");
+    let bytes: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
+    std::fs::write(&real, &bytes).unwrap();
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let made = rt
+        .block_on(async {
+            librqbit::create_torrent(
+                &real,
+                librqbit::CreateTorrentOptions {
+                    name: None,
+                    trackers: Vec::new(),
+                    piece_length: Some(16_384),
+                },
+                &librqbit::spawn_utils::BlockingSpawner::new(1),
+            )
+            .await
+        })
+        .unwrap();
+    let torrent = made.as_bytes().unwrap().to_vec();
+    let hash = made.info_hash().as_string();
+    let kept = ann._dir.path().join("data").join("torrents");
+    std::fs::create_dir_all(&kept).unwrap();
+    std::fs::write(kept.join(format!("{hash}.torrent")), &torrent).unwrap();
+    let (file, real_path) = (ann.files[0], real.to_string_lossy().into_owned());
+    let h = hash.clone();
+    ann.core
+        .store()
+        .write(move |c| {
+            c.execute(
+                "UPDATE files SET path = ?1 WHERE id = ?2",
+                params![real_path, file as i64],
+            )?;
+            c.execute(
+                "INSERT INTO file_origins (path, info_hash, torrent_name, recorded_at) VALUES (?1, ?2, ?3, ?4)",
+                params![real_path, h, NAME, anibeam_core::time::now_secs()],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    ann.http
+        .push_for(&format!("torrents/info?hashes={hash}"), 200, "[]");
+    (rt, hash, bytes, real)
+}
+
+/// A member's client that takes the magnet and finds nothing on its own.
+fn waiting_member(ben: &Person, hash: &str) {
+    // Ben's client takes the magnet and finds nothing on its own
+    ben.http
+        .push_for(&format!("torrents/info?hashes={hash}"), 200, "[]");
+    ben.http.push_for("torrents/add", 200, "Ok.");
+    let mut waiting: serde_json::Value =
+        serde_json::from_str(&torrent_of(hash, 0.0, 8_640_000)).unwrap();
+    waiting[0]["state"] = json!("metaDL");
+    for _ in 0..20 {
+        ben.http.push_for(
+            &format!("torrents/info?hashes={hash}"),
+            200,
+            waiting.to_string(),
+        );
+    }
+    for _ in 0..3 {
+        ben.http.push_for("torrents/addPeers", 200, "");
+    }
+}
+
+/// The peers a member's client was told to connect to, once it is.
+fn told_peers(ben: &Person) -> Vec<std::net::SocketAddr> {
+    let deadline = std::time::Instant::now() + WAIT;
+    let peers = loop {
+        let told = ben
+            .http
+            .requests()
+            .iter()
+            .filter(|r| r.url.ends_with("api/v2/torrents/addPeers"))
+            .flat_map(form)
+            .find(|(k, _)| k == "peers")
+            .map(|(_, v)| v);
+        if let Some(told) = told {
+            break told;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "Ben's client was never told"
+        );
+        std::thread::park_timeout(Duration::from_millis(100));
+    };
+    let peers: Vec<std::net::SocketAddr> = peers.split('|').map(|p| p.parse().unwrap()).collect();
+    peers
+}
+
+/// Two members who lack the episode share one seed of Ann's (#1621): the
+/// second is told the port the first was.
+#[test]
+fn two_members_share_one_seed() {
+    let relay = relay();
+    let ann = person(&relay, "Ann", &[5.0]);
+    let ben = person(&relay, "Ben", &[4.0]);
+    let cleo = person(&relay, "Cleo", &[4.0]);
+    let (_rt, hash, _bytes, _real) = seeding_host(&ann);
+    waiting_member(&ben, &hash);
+    waiting_member(&cleo, &hash);
+    ann.http
+        .push_for(&format!("torrents/info?hashes={hash}"), 200, "[]");
+    let ann_s = open(&ann, ann.files[0]);
+    let made = room(ann.core.call(Call::RoomCreate {
+        session: Some(ann_s),
+    }))
+    .unwrap();
+    for p in [&ben, &cleo] {
+        room(p.core.call(Call::RoomJoin {
+            code: made.code.clone(),
+        }))
+        .unwrap();
+        common::wait_for(
+            &p.c,
+            |e| matches!(&e.body, EventBody::RoomChanged { room: Some(r) } if r.can_fetch),
+            WAIT,
+        );
+    }
+    room(ben.core.call(Call::RoomGetMedia {
+        more: RoomMore::None,
+    }))
+    .unwrap();
+    let ben_peers = told_peers(&ben);
+    room(cleo.core.call(Call::RoomGetMedia {
+        more: RoomMore::None,
+    }))
+    .unwrap();
+    let cleo_peers = told_peers(&cleo);
+    let ports = |p: &[std::net::SocketAddr]| p.iter().map(|a| a.port()).collect::<Vec<_>>();
+    assert_eq!(ports(&ben_peers)[0], ports(&cleo_peers)[0]);
+    assert!(
+        ports(&cleo_peers)
+            .iter()
+            .all(|p| *p == ports(&ben_peers)[0])
+    );
 }

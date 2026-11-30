@@ -1152,3 +1152,9 @@ core-room-media-stalled = 下载已停滞十分钟。请稍后再试。
 core-room-media-not-in-library = 这一集已下载完成，但没有出现在你的媒体库中。请检查下载是否保存到媒体库文件夹。
 core-room-media-here = 这一集已在你的媒体库中。
 core-room-media-rest-missing = 无法获取这部剧的其余剧集。只在下载这一集。
+core-room-more-asked = 正在查找这部剧的更多剧集。
+core-room-more-found =
+    { $count ->
+       *[other] 正在下载另外 { $count } 集。
+    }
+core-room-more-missing = 没有找到这部剧的更多剧集。
