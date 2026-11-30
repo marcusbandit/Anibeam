@@ -3639,6 +3639,13 @@ room-panel-left = faltam { $time }
 room-panel-nothing-picked = Nada selecionado ainda
 room-panel-this-episode = Este episódio
 room-panel-whole-show = A série inteira
+room-panel-next-one = E o próximo
+room-panel-next-three = E os próximos três
+room-panel-after-this = E todos depois deste
+room-panel-more-episodes = Mais episódios
+room-panel-next-one-later = Próximo episódio
+room-panel-next-three-later = Próximos três
+room-panel-after-this-later = Todos depois deste
 # The host's ready gate (#922): how many in the room have the episode open
 room-gate-ready = { $ready } de { $total } prontos · { $percent }%
 room-gate-start = Começar mesmo assim

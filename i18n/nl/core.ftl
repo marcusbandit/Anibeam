@@ -1336,3 +1336,10 @@ core-room-media-stalled = De download staat al tien minuten stil. Probeer het la
 core-room-media-not-in-library = De aflevering is gedownload, maar verscheen niet in je bibliotheek. Controleer of downloads in een bibliotheekmap terechtkomen.
 core-room-media-here = De aflevering staat nu in je bibliotheek.
 core-room-media-rest-missing = De rest van de serie kon niet worden opgehaald. Alleen deze aflevering wordt gedownload.
+core-room-more-asked = Zoeken naar meer afleveringen van de serie.
+core-room-more-found =
+    { $count ->
+        [one] Er wordt nog één aflevering gedownload.
+       *[other] Er worden nog { $count } afleveringen gedownload.
+    }
+core-room-more-missing = Geen verdere afleveringen van de serie gevonden.

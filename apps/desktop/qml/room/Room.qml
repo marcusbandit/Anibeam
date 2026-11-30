@@ -148,17 +148,25 @@ QtObject {
     function nudgeOffset(d) { if (inRoom) setOffset(info.offset + d) }
     // Get media (#889): the host's app passes this member its torrent or its release, and the
     // core downloads it; the episode opens once it is in the library (RoomEpisode)
-    // With wholeShow the rest of the host's release follows the episode (#922)
-    function getMedia(wholeShow) {
+    // With more, other episodes of the show follow it (#922, #1619): { k: "next", count },
+    // { k: "after" } or { k: "whole" }
+    function getMedia(more) {
         error = ""
-        var r = Door.call("RoomGetMedia", { whole_show: wholeShow === true })
+        var r = Door.call("RoomGetMedia", { more: more || { k: "none" } })
         if (r.error) { error = errorText(r.error); return }
         if (r.reply && r.reply.room) info = r.reply.room
     }
-    // Whether Get media asks this episode or the whole show first: a series' numbered
-    // episode does, a film or an extra does not
-    readonly property bool asksWholeShow: picked && !info.episode.film
-                                          && info.episode.number !== null && info.episode.number !== undefined
+    // More of the show for a member who has the episode, from its own sources (#1619)
+    function getMore(more) {
+        error = ""
+        var r = Door.call("RoomGetMore", { more: more })
+        if (r.error) { error = errorText(r.error); return }
+        if (r.reply && r.reply.room) info = r.reply.room
+    }
+    // Whether Get media asks how much of the show first: a series' numbered episode
+    // does, a film or an extra does not
+    readonly property bool asksMore: picked && !info.episode.film
+                                     && info.episode.number !== null && info.episode.number !== undefined
     // The ready gate's two answers
     function startAnyway() { gateAnswer(false) }
     function waitForEveryone() { gateAnswer(true) }

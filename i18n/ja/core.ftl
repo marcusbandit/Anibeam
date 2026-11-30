@@ -1302,3 +1302,9 @@ core-room-media-stalled = ダウンロードが10分間止まっています。�
 core-room-media-not-in-library = エピソードのダウンロードは完了しましたが、ライブラリに表示されませんでした。ダウンロードの保存先がライブラリのフォルダか確認してください。
 core-room-media-here = エピソードがライブラリに入りました。
 core-room-media-rest-missing = シリーズの残りを取得できませんでした。このエピソードだけをダウンロードしています。
+core-room-more-asked = シリーズの他のエピソードを探しています。
+core-room-more-found =
+    { $count ->
+       *[other] さらに{ $count }話をダウンロードしています。
+    }
+core-room-more-missing = シリーズの他のエピソードが見つかりませんでした。

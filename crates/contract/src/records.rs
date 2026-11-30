@@ -1124,6 +1124,9 @@ pub struct RoomInfo {
     /// can be asked for it.
     #[serde(default)]
     pub can_fetch: bool,
+    /// Whether `RoomGetMore` can start: a member who has the room's episode, of a show.
+    #[serde(default)]
+    pub can_get_more: bool,
     /// The host's ready gate (#922): the host pressed play while not everyone had the
     /// episode open. Always `Off` for everyone else.
     #[serde(default)]

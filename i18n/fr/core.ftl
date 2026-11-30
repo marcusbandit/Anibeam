@@ -1347,3 +1347,10 @@ core-room-media-stalled = Le téléchargement est bloqué depuis dix minutes. R�
 core-room-media-not-in-library = L'épisode a fini de se télécharger, mais il n'est pas apparu dans votre bibliothèque. Vérifiez que les téléchargements vont dans un dossier de la bibliothèque.
 core-room-media-here = L'épisode est maintenant dans votre bibliothèque.
 core-room-media-rest-missing = Impossible d'obtenir le reste de la série. Seul cet épisode se télécharge.
+core-room-more-asked = Recherche d'autres épisodes de la série.
+core-room-more-found =
+    { $count ->
+        [one] Un épisode de plus se télécharge.
+       *[other] { $count } épisodes de plus se téléchargent.
+    }
+core-room-more-missing = Impossible de trouver d'autres épisodes de la série.

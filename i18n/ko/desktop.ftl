@@ -3373,6 +3373,13 @@ room-panel-left = { $time } 남음
 room-panel-nothing-picked = 아직 선택한 것이 없어요
 room-panel-this-episode = 이 에피소드
 room-panel-whole-show = 시리즈 전체
+room-panel-next-one = 다음 1개도
+room-panel-next-three = 다음 3개도
+room-panel-after-this = 이후도 모두
+room-panel-more-episodes = 더 많은 에피소드
+room-panel-next-one-later = 다음 에피소드
+room-panel-next-three-later = 다음 3개
+room-panel-after-this-later = 이후 모두
 # The host's ready gate (#922): how many in the room have the episode open
 room-gate-ready = { $total }명 중 { $ready }명 준비됨 · { $percent }%
 room-gate-start = 그래도 시작

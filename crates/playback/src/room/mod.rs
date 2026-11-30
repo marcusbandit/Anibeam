@@ -210,15 +210,18 @@ struct Active {
     /// half, which the hello carries (#889).
     keys: Arc<seal::Keys>,
     /// Where Get media is, the download's progress the status carries, and the
-    /// fetch running now: its number, and the token that stops it. `whole_show`
-    /// when the member asked for the rest of the show with it (#922), and `rest`
+    /// fetch running now: its number, and the token that stops it. `more` is what
+    /// else of the show the member asked for with it (#922, #1619), and `rest`
     /// once the search for that rest has started for the room's episode: it runs
     /// once an episode, and stops with the room or when the host moves on.
     fetch: RoomFetch,
     progress: Option<proto::Progress>,
     fetching: Option<(u64, CancellationToken)>,
-    whole_show: bool,
+    more: RoomMore,
     rest: Option<CancellationToken>,
+    /// The host's last offer for the room's episode, so more episodes later
+    /// prefer the host's release (#1619).
+    offer: Option<media::Offer>,
     /// The host's ready gate (#922), and the position on the room's timeline the
     /// host pressed play at. `started` once the episode has played: the gate asks
     /// only before that, so a pause later never brings it back.
@@ -258,6 +261,7 @@ impl Active {
             connected: self.connected,
             fetch: self.fetch,
             can_fetch: self.can_fetch(),
+            can_get_more: self.can_get_more(),
             gate: self.gate,
             fetch_error: self.fetch_error.clone(),
         })
@@ -278,6 +282,7 @@ impl Active {
     /// A new episode: it has not played, and nothing waits to start it.
     fn fresh_episode(&mut self) {
         self.seeds.clear();
+        self.offer = None;
         self.gate = RoomGate::Off;
         self.started = false;
         if let Some(rest) = self.rest.take() {
@@ -333,6 +338,20 @@ impl Active {
             && self.ready == Ready::Missing
             && matches!(self.fetch, RoomFetch::Idle | RoomFetch::Failed)
             && self.host_key().is_some()
+    }
+
+    /// Whether this member can get more of the room's show (#1619): it has the
+    /// episode open or in its library, the episode is a show's with a number,
+    /// and no Get media runs. The host needs none: it has the show already.
+    fn can_get_more(&self) -> bool {
+        self.connected
+            && !self.is_host()
+            && self.ready != Ready::Missing
+            && matches!(self.fetch, RoomFetch::Idle | RoomFetch::Failed)
+            && self
+                .episode
+                .as_ref()
+                .is_some_and(|e| !e.film && e.number.is_some())
     }
 
     /// Stops following a Get media. The download itself stays with the
@@ -573,7 +592,8 @@ pub fn call(rooms: &Arc<Rooms>, call: Call) -> Result<Reply, CoreError> {
             None
         }
         Call::RoomStatus => rooms.lock().as_ref().and_then(Active::info),
-        Call::RoomGetMedia { whole_show } => media::get(rooms, whole_show)?,
+        Call::RoomGetMedia { more } => media::get(rooms, more)?,
+        Call::RoomGetMore { more } => media::get_more(rooms, more)?,
         other => {
             return Err(CoreError::internal(format!(
                 "{} is not a room call",
@@ -739,7 +759,8 @@ fn start(rooms: &Arc<Rooms>, b: Begin) -> Result<RoomInfo, CoreError> {
         fetch: RoomFetch::Idle,
         progress: None,
         fetching: None,
-        whole_show: false,
+        more: RoomMore::None,
+        offer: None,
         rest: None,
         gate: RoomGate::Off,
         gate_at: 0.0,
@@ -1624,7 +1645,8 @@ mod tests {
             fetch: RoomFetch::Idle,
             progress: None,
             fetching: None,
-            whole_show: false,
+            more: RoomMore::None,
+            offer: None,
             rest: None,
             gate: RoomGate::Off,
             gate_at: 0.0,

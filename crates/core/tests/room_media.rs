@@ -331,7 +331,10 @@ fn a_member_downloads_the_host_s_torrent() {
     }
 
     let ben_id = room_with_ben_missing(&ann, &ben);
-    let asked = room(ben.core.call(Call::RoomGetMedia { whole_show: false })).unwrap();
+    let asked = room(ben.core.call(Call::RoomGetMedia {
+        more: RoomMore::None,
+    }))
+    .unwrap();
     assert_eq!(asked.fetch, RoomFetch::Asking);
     assert!(!asked.can_fetch);
 
@@ -428,7 +431,10 @@ fn a_member_finds_the_host_s_release_by_its_name() {
     }
 
     let ben_id = room_with_ben_missing(&ann, &ben);
-    room(ben.core.call(Call::RoomGetMedia { whole_show: false })).unwrap();
+    room(ben.core.call(Call::RoomGetMedia {
+        more: RoomMore::None,
+    }))
+    .unwrap();
     common::wait_for(
         &ann.c,
         |e| {
@@ -473,7 +479,10 @@ fn nothing_found_fails_and_get_media_can_be_tried_again() {
         ben.http.push_for("feed.example", 200, empty);
     }
     room_with_ben_missing(&ann, &ben);
-    room(ben.core.call(Call::RoomGetMedia { whole_show: false })).unwrap();
+    room(ben.core.call(Call::RoomGetMedia {
+        more: RoomMore::None,
+    }))
+    .unwrap();
     common::wait_for(
         &ben.c,
         |e| {
@@ -511,7 +520,10 @@ fn every_source_off_says_so_rather_than_that_none_has_it() {
             .unwrap();
     }
     room_with_ben_missing(&ann, &ben);
-    room(ben.core.call(Call::RoomGetMedia { whole_show: false })).unwrap();
+    room(ben.core.call(Call::RoomGetMedia {
+        more: RoomMore::None,
+    }))
+    .unwrap();
     common::wait_for(
         &ben.c,
         |e| {
@@ -549,7 +561,9 @@ fn the_host_cannot_ask_itself_and_a_member_with_the_file_cannot_ask() {
         WAIT,
     );
     for p in [&ann, &ben] {
-        match p.core.call(Call::RoomGetMedia { whole_show: false }) {
+        match p.core.call(Call::RoomGetMedia {
+            more: RoomMore::None,
+        }) {
             Err(CoreError::Service { code, .. }) => assert_eq!(code, "cannot_fetch"),
             other => panic!("{other:?}"),
         }
@@ -619,11 +633,14 @@ fn a_member_gets_the_whole_show_of_the_host_s_release() {
     }
 
     let ben_id = room_with_ben_missing(&ann, &ben);
-    room(ben.core.call(Call::RoomGetMedia { whole_show: true })).unwrap();
+    room(ben.core.call(Call::RoomGetMedia {
+        more: RoomMore::Whole,
+    }))
+    .unwrap();
     ann_sees_progress(&ann, ben_id);
-    // The room's episode first, from Ann's torrent; then the rest of her release
-    // that Ben lacks: 1, 2 and 8, not 4, which he has, nor another group's or
-    // another resolution's, nor a batch.
+    // The room's episode first, from Ann's torrent; then the rest of the show Ben
+    // lacks: 1, 2 and 8 of Ann's release, 6 and 7 from other releases of the same
+    // show since hers has none (#1619), not 4, which he has, nor a batch.
     let lines = || -> Vec<String> {
         added_urls(&ben)
             .iter()
@@ -646,7 +663,7 @@ fn a_member_gets_the_whole_show_of_the_host_s_release() {
         "{urls:?}"
     );
     let rest = urls[1..].to_vec();
-    let want: Vec<String> = [1, 2, 8]
+    let want: Vec<String> = [1, 2, 6, 7, 8]
         .iter()
         .map(|n| format!("magnet:?xt=urn:btih:{}", hash(*n)))
         .collect();
@@ -663,6 +680,93 @@ fn a_member_gets_the_whole_show_of_the_host_s_release() {
         !searched.contains("05"),
         "the whole show is searched: {searched}"
     );
+}
+
+/// A member who has the room's episode gets the next two later (#1619), from its
+/// own sources, without asking the host, and the host cannot ask at all.
+#[test]
+fn a_member_with_the_episode_gets_the_next_two_later() {
+    let relay = relay();
+    let ann = person(&relay, "Ann", &[5.0]);
+    let ben = person(&relay, "Ben", &[5.0]);
+    let item = |title: &str, n: u32| {
+        format!("<item><title>{title}</title><link>magnet:?xt=urn:btih:{n:040x}</link></item>")
+    };
+    let feed = format!(
+        "<?xml version=\"1.0\"?><rss version=\"2.0\"><channel><title>f</title>{}</channel></rss>",
+        [
+            item("[Lantern] Cowboy Bebop - 04 (1080p)", 4),
+            item("[Lantern] Cowboy Bebop - 06 (1080p)", 6),
+            item("[Other] Cowboy Bebop - 07 (720p)", 7),
+            item("[Lantern] Cowboy Bebop - 08 (1080p)", 8),
+        ]
+        .concat()
+    );
+    for _ in 0..4 {
+        ben.http.push_for("feed.example", 200, feed.clone());
+    }
+    for _ in 0..2 {
+        ben.http.push_for("torrents/add", 200, "Ok.");
+    }
+
+    let ann_s = open(&ann, ann.files[0]);
+    let made = room(ann.core.call(Call::RoomCreate {
+        session: Some(ann_s),
+    }))
+    .unwrap();
+    assert!(!made.can_get_more, "the host has the show already");
+    room(ben.core.call(Call::RoomJoin { code: made.code })).unwrap();
+    let ready = common::wait_for(
+        &ben.c,
+        |e| matches!(&e.body, EventBody::RoomChanged { room: Some(r) } if r.can_get_more),
+        WAIT,
+    );
+    assert!(matches!(ready.body, EventBody::RoomChanged { room: Some(r) } if !r.can_fetch));
+    room(ben.core.call(Call::RoomGetMore {
+        more: RoomMore::Next { count: 2 },
+    }))
+    .unwrap();
+    common::wait_for(
+        &ben.c,
+        |e| {
+            e.plain_words
+                .as_ref()
+                .is_some_and(|w| w.id == "core-room-more-found")
+        },
+        WAIT,
+    );
+    // The downloads engine hands them to the client a moment after it starts
+    let lines = || -> Vec<String> {
+        added_urls(&ben)
+            .iter()
+            .flat_map(|u| u.lines().map(str::to_string).collect::<Vec<_>>())
+            .collect()
+    };
+    assert!(
+        ben.c.wait_for(|_| lines().len() >= 2, WAIT),
+        "{:?}",
+        lines()
+    );
+    assert_eq!(
+        lines(),
+        vec![
+            format!("magnet:?xt=urn:btih:{:040x}", 6),
+            format!("magnet:?xt=urn:btih:{:040x}", 7)
+        ]
+    );
+    // Ann's app was never asked
+    assert!(
+        !ann.http
+            .requests()
+            .iter()
+            .any(|r| r.url.contains("torrents/info"))
+    );
+    match ann.core.call(Call::RoomGetMore {
+        more: RoomMore::Whole,
+    }) {
+        Err(CoreError::Service { code, .. }) => assert_eq!(code, "cannot_fetch"),
+        other => panic!("{other:?}"),
+    }
 }
 
 #[test]
@@ -695,7 +799,10 @@ fn a_private_torrent_is_never_offered() {
         ben.http.push_for("feed.example", 200, empty);
     }
     room_with_ben_missing(&ann, &ben);
-    room(ben.core.call(Call::RoomGetMedia { whole_show: false })).unwrap();
+    room(ben.core.call(Call::RoomGetMedia {
+        more: RoomMore::None,
+    }))
+    .unwrap();
     // Ann's app offers the release's name alone, and Ben searches for it
     common::wait_for(
         &ann.c,
@@ -791,7 +898,10 @@ fn a_member_gets_the_episode_from_the_host_s_own_seed() {
     }
 
     room_with_ben_missing(&ann, &ben);
-    room(ben.core.call(Call::RoomGetMedia { whole_show: false })).unwrap();
+    room(ben.core.call(Call::RoomGetMedia {
+        more: RoomMore::None,
+    }))
+    .unwrap();
     common::wait_for(
         &ann.c,
         |e| {

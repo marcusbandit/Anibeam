@@ -3979,6 +3979,13 @@ room-panel-left = осталось { $time }
 room-panel-nothing-picked = Пока ничего не выбрано
 room-panel-this-episode = Эта серия
 room-panel-whole-show = Весь сериал
+room-panel-next-one = И следующая
+room-panel-next-three = И следующие три
+room-panel-after-this = И все после этой
+room-panel-more-episodes = Ещё серии
+room-panel-next-one-later = Следующая серия
+room-panel-next-three-later = Следующие три
+room-panel-after-this-later = Все после этой
 # The host's ready gate (#922): how many in the room have the episode open
 room-gate-ready = Готовы { $ready } из { $total } · { $percent } %
 room-gate-start = Начать всё равно

@@ -3080,6 +3080,13 @@ room-panel-left = 残り { $time }
 room-panel-nothing-picked = まだ何も選択されていません
 room-panel-this-episode = このエピソード
 room-panel-whole-show = シリーズ全体
+room-panel-next-one = 次の1話も
+room-panel-next-three = 次の3話も
+room-panel-after-this = これ以降すべて
+room-panel-more-episodes = 他のエピソード
+room-panel-next-one-later = 次のエピソード
+room-panel-next-three-later = 次の3話
+room-panel-after-this-later = この後すべて
 # The host's ready gate (#922): how many in the room have the episode open
 room-gate-ready = { $total } 人中 { $ready } 人が準備完了 · { $percent }%
 room-gate-start = このまま始める

@@ -918,11 +918,18 @@ pub enum Call {
     /// host's app answers, sealed so a relay that only passes it on cannot read it, with
     /// the torrent it came from or the release's name, and this core downloads it through
     /// the downloads engine. `RoomChanged` follows it: `fetch`, then everyone's view of
-    /// the progress. With `whole_show`, the rest of the show follows the episode (#922):
-    /// the same release group and resolution as the host's, through the downloads engine.
+    /// the progress. With `more`, other episodes of the show follow it (#922, #1619):
+    /// the host's release group and resolution where the sources have them, else the
+    /// best release of the same show, through the downloads engine.
     RoomGetMedia {
         #[serde(default)]
-        whole_show: bool,
+        more: RoomMore,
+    },
+    /// More episodes of the room's show for a member who has the room's episode
+    /// (#1619), from this member's own sources, without asking the host. `can_get_more`
+    /// says when it can start.
+    RoomGetMore {
+        more: RoomMore,
     },
     /// The host's answer to the ready gate (#922): start for everyone now, or with
     /// `wait`, start on its own once everyone has the episode open.
@@ -1130,6 +1137,7 @@ impl Call {
             Call::RoomLeave => "RoomLeave",
             Call::RoomStatus => "RoomStatus",
             Call::RoomGetMedia { .. } => "RoomGetMedia",
+            Call::RoomGetMore { .. } => "RoomGetMore",
             Call::RoomStart { .. } => "RoomStart",
             Call::NoteUsage { .. } => "NoteUsage",
             Call::GetUsage => "GetUsage",

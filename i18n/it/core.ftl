@@ -1342,3 +1342,10 @@ core-room-media-stalled = Il download è fermo da dieci minuti. Riprova più tar
 core-room-media-not-in-library = L'episodio ha finito di scaricarsi, ma non è comparso nella tua libreria. Controlla che i download vengano salvati in una cartella della libreria.
 core-room-media-here = L'episodio ora è nella tua libreria.
 core-room-media-rest-missing = Impossibile ottenere il resto della serie. Si scarica solo questo episodio.
+core-room-more-asked = Ricerca di altri episodi della serie.
+core-room-more-found =
+    { $count ->
+        [one] Un altro episodio è in download.
+       *[other] Altri { $count } episodi sono in download.
+    }
+core-room-more-missing = Impossibile trovare altri episodi della serie.

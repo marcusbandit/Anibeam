@@ -63,17 +63,40 @@ Item {
         open = false
         room.cancelWaiting()
         editingName = false
-        choosing = false
+        choosing = ""
         frame.escapeStack.pop(root)
         if (inPlayer) { player.openMenus--; player.showChrome() }
         else frame.focusPage(root, null)
     }
     Component.onDestruction: root.close()
 
-    // Get media on a series asks first: this episode, or the whole show (#922)
-    property bool choosing: false
-    function getMedia(wholeShow) { choosing = false; room.getMedia(wholeShow) }
-    Connections { target: root.room; function onInfoChanged() { if (!root.info || !root.info.can_fetch) root.choosing = false } }
+    // Get media on a series asks first how much of the show to fetch (#922, #1619), and a
+    // member who has the episode can ask for more later: "get", "more", or "" for neither
+    property string choosing: ""
+    function getMedia(more) { choosing = ""; room.getMedia(more) }
+    function getMore(more) { choosing = ""; room.getMore(more) }
+    Connections {
+        target: root.room
+        function onInfoChanged() {
+            if (!root.info
+                || (root.choosing === "get" && !root.info.can_fetch)
+                || (root.choosing === "more" && !root.info.can_get_more)) root.choosing = ""
+        }
+    }
+    // The picker's choices, for Get media and for more later
+    readonly property var getChoices: [
+        { msg: "room-panel-this-episode", icon: "download", primary: true, more: { k: "none" } },
+        { msg: "room-panel-next-one", icon: "skip-forward", more: { k: "next", count: 1 } },
+        { msg: "room-panel-next-three", icon: "chevrons-right", more: { k: "next", count: 3 } },
+        { msg: "room-panel-after-this", icon: "arrow-right", more: { k: "after" } },
+        { msg: "room-panel-whole-show", icon: "layers", more: { k: "whole" } }
+    ]
+    readonly property var moreChoices: [
+        { msg: "room-panel-next-one-later", icon: "skip-forward", primary: true, more: { k: "next", count: 1 } },
+        { msg: "room-panel-next-three-later", icon: "chevrons-right", more: { k: "next", count: 3 } },
+        { msg: "room-panel-after-this-later", icon: "arrow-right", more: { k: "after" } },
+        { msg: "room-panel-whole-show", icon: "layers", more: { k: "whole" } }
+    ]
     // The name: asked when an action waits on it, or when the person asks to change it
     property bool editingName: false
     readonly property bool asking: !room.inRoom && (editingName || room.waiting !== null)
@@ -383,8 +406,11 @@ Item {
                                     readonly property string fetch: me && root.info ? String(root.info.fetch || "Idle") : "Idle"
                                     readonly property bool downloading: m.ready === "Downloading"
                                     readonly property bool offer: me && root.info.can_fetch === true
-                                    // Get media pressed on a series: this episode or the whole show
-                                    readonly property bool choice: offer && root.choosing
+                                    // Has the episode: can ask for more of the show
+                                    readonly property bool later: me && root.info.can_get_more === true
+                                    // Get media or More episodes pressed: how much of the show
+                                    readonly property bool choice: (offer && root.choosing === "get")
+                                                                   || (later && root.choosing === "more")
                                     readonly property real percent: downloading ? Math.max(0, Math.min(100, Number(m.progress || 0))) : 0
                                     // Your own fetch says more than the relay's echo of it
                                     readonly property string shown: me && (fetch === "Asking" || fetch === "Searching") ? fetch
@@ -414,7 +440,7 @@ Item {
                                         anchors.left: avatar.right; anchors.leftMargin: theme.space(3)
                                         anchors.verticalCenter: avatar.verticalCenter
                                         spacing: theme.space(1.5)
-                                        readonly property real budget: (member.offer && !member.choice ? getButton.x : status.visible ? status.x : member.width) - x - theme.space(3)
+                                        readonly property real budget: (member.offer && !member.choice ? getButton.x : moreButton.visible ? moreButton.x : status.visible ? status.x : member.width) - x - theme.space(3)
                                         Label {
                                             id: nameText
                                             anchors.verticalCenter: parent.verticalCenter
@@ -474,10 +500,24 @@ Item {
                                         icon: member.fetch === "Failed" ? "rotate-cw" : "download"
                                         msg: member.fetch === "Failed" ? "action-try-again" : "room-panel-get-media"
                                         takesFocus: false
-                                        onClicked: if (room.asksWholeShow) root.choosing = true; else root.getMedia(false)
+                                        onClicked: if (room.asksMore) root.choosing = "get"; else root.getMedia(null)
                                     }
-                                    // This episode, or the whole show of the host's release
-                                    // under the name, the second button under the first when both do not fit
+                                    // Beside the ready state, which stays: the episode is here
+                                    Button {
+                                        id: moreButton
+                                        objectName: "room-panel-more-episodes"
+                                        anchors.right: status.visible ? status.left : parent.right
+                                        anchors.rightMargin: status.visible ? theme.space(3) : 0
+                                        anchors.verticalCenter: avatar.verticalCenter
+                                        visible: member.later && !member.offer && !member.choice && !member.downloading
+                                        small: true
+                                        icon: "plus"
+                                        msg: "room-panel-more-episodes"
+                                        takesFocus: false
+                                        onClicked: root.choosing = "more"
+                                    }
+                                    // How much of the show, under the name, wrapping onto more lines
+                                    // when the buttons do not fit
                                     Flow {
                                         id: choiceRow
                                         objectName: "room-panel-get-choice"
@@ -485,19 +525,19 @@ Item {
                                         anchors.left: nameRow.left; anchors.right: parent.right
                                         anchors.top: avatar.bottom; anchors.topMargin: theme.space(2)
                                         spacing: theme.space(2)
-                                        Button {
-                                            objectName: "room-panel-get-episode"
-                                            small: true; icon: "download"
-                                            msg: "room-panel-this-episode"
-                                            takesFocus: false
-                                            onClicked: root.getMedia(false)
-                                        }
-                                        Button {
-                                            objectName: "room-panel-get-show"
-                                            primary: true; small: true; icon: "layers"
-                                            msg: "room-panel-whole-show"
-                                            takesFocus: false
-                                            onClicked: root.getMedia(true)
+                                        Repeater {
+                                            model: root.choosing === "more" ? root.moreChoices : root.getChoices
+                                            Button {
+                                                required property var modelData
+                                                objectName: "room-panel-choice-" + modelData.msg
+                                                primary: modelData.primary === true
+                                                small: true
+                                                icon: modelData.icon
+                                                msg: modelData.msg
+                                                takesFocus: false
+                                                onClicked: if (root.choosing === "more") root.getMore(modelData.more)
+                                                           else root.getMedia(modelData.more)
+                                            }
                                         }
                                     }
                                     // The download: a thin line from the name to the edge, the time left at its end

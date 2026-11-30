@@ -408,6 +408,22 @@ pub enum RoomFetch {
     Failed,
 }
 
+/// How much of a show Get media fetches beside the room's episode (#1619): none,
+/// the next few, every episode after it, or every one this library lacks.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, uniffi::Enum,
+)]
+#[serde(tag = "k", rename_all = "snake_case")]
+pub enum RoomMore {
+    #[default]
+    None,
+    Next {
+        count: u32,
+    },
+    After,
+    Whole,
+}
+
 /// The host's ready gate (#922). `Asking` once the host pressed play while someone in
 /// the room lacks the episode or is still opening it: the room stays paused until the
 /// host chooses (`RoomStart`), even once everyone is ready. `Waiting` after choosing to

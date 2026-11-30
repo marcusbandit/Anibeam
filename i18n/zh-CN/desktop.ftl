@@ -2992,6 +2992,13 @@ room-panel-left = 剩余 { $time }
 room-panel-nothing-picked = 还没有选择
 room-panel-this-episode = 这一集
 room-panel-whole-show = 整部剧
+room-panel-next-one = 和下一集
+room-panel-next-three = 和后三集
+room-panel-after-this = 和之后全部
+room-panel-more-episodes = 更多剧集
+room-panel-next-one-later = 下一集
+room-panel-next-three-later = 后三集
+room-panel-after-this-later = 之后全部
 # The host's ready gate (#922): how many in the room have the episode open
 room-gate-ready = { $total } 人中 { $ready } 人就绪 · { $percent }%
 room-gate-start = 仍然开始
