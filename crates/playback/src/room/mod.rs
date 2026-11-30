@@ -231,10 +231,10 @@ struct Active {
     /// Why the last Get media stopped short, until the next one starts.
     fetch_error: Option<Words>,
     /// The address the relay saw this member connect from, and the host's
-    /// seeds of the room's episode, one for each member it seeds to (#1615).
-    /// A seed stops when it leaves this map.
+    /// seed of the room's episode, one for everyone who asked (#1615, #1621).
+    /// It stops when it goes.
     seen: Option<std::net::IpAddr>,
-    seeds: HashMap<MemberId, Arc<anibeam_downloads::seed::Seed>>,
+    seed: Option<share::Shared>,
     tx: mpsc::UnboundedSender<ClientMsg>,
     cancel: CancellationToken,
     kick: Arc<Notify>,
@@ -281,7 +281,7 @@ impl Active {
 
     /// A new episode: it has not played, and nothing waits to start it.
     fn fresh_episode(&mut self) {
-        self.seeds.clear();
+        self.seed = None;
         self.offer = None;
         self.gate = RoomGate::Off;
         self.started = false;
@@ -767,7 +767,7 @@ fn start(rooms: &Arc<Rooms>, b: Begin) -> Result<RoomInfo, CoreError> {
         started: false,
         fetch_error: None,
         seen: None,
-        seeds: HashMap::new(),
+        seed: None,
         tx,
         cancel: cancel.clone(),
         kick: kick.clone(),
@@ -1460,9 +1460,14 @@ fn on_message(rooms: &Rooms, serial: u64, msg: ServerMsg) -> bool {
             ServerMsg::State { state, by } => out.extend(take_state(a, state, by)),
             ServerMsg::Members { members } => {
                 let before = std::mem::replace(&mut a.members, members);
-                // A member who left takes the seed for them with them
+                // A member who left is seeded to no more; the seed goes with the last
                 let here: Vec<MemberId> = a.members.iter().map(|m| m.id).collect();
-                a.seeds.retain(|id, _| here.contains(id));
+                if let Some(s) = a.seed.as_mut() {
+                    s.members.retain(|id| here.contains(id));
+                    if s.members.is_empty() {
+                        a.seed = None;
+                    }
+                }
                 // The gate ends with the host role. Waiting for everyone opens it
                 // once everyone is ready; asking still waits for the host's choice.
                 if a.gate != RoomGate::Off {
@@ -1653,7 +1658,7 @@ mod tests {
             started: false,
             fetch_error: None,
             seen: None,
-            seeds: HashMap::new(),
+            seed: None,
             tx,
             cancel: CancellationToken::new(),
             kick: Arc::new(Notify::new()),

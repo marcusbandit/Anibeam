@@ -35,7 +35,8 @@ fn failed(message: impl std::fmt::Display) -> CoreError {
 /// A running seed. Dropping it stops the session, on the runtime it started
 /// on: the room that holds it may let go of it on any thread.
 pub struct Seed {
-    session: Arc<Session>,
+    /// None once `stop` has stopped it.
+    session: Option<Arc<Session>>,
     port: u16,
     runtime: tokio::runtime::Handle,
     dir: PathBuf,
@@ -46,11 +47,23 @@ impl Seed {
     pub fn port(&self) -> u16 {
         self.port
     }
+
+    /// Stops the seed and waits until it has, so its port is free again for a
+    /// seed that takes over from it.
+    pub async fn stop(mut self) {
+        if let Some(session) = self.session.take() {
+            session.stop().await;
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
 }
 
 impl Drop for Seed {
     fn drop(&mut self) {
-        let (session, dir) = (self.session.clone(), self.dir.clone());
+        let Some(session) = self.session.take() else {
+            return;
+        };
+        let dir = self.dir.clone();
         self.runtime.spawn(async move {
             session.stop().await;
             let _ = std::fs::remove_dir_all(dir);
@@ -76,6 +89,9 @@ pub struct Plan {
     pub peers: Vec<SocketAddr>,
     /// A folder of the seed's own for its allowlist; nothing else goes there.
     pub dir: PathBuf,
+    /// The port to listen on, 0 for any: a seed that takes over from another
+    /// keeps its port, so the members it seeds to find it where it was.
+    pub port: u16,
 }
 
 /// Starts a seed and waits until it has read its files through. Fails when no
@@ -109,7 +125,7 @@ pub async fn start(plan: Plan) -> Result<Seed, CoreError> {
             allowlist_url: Some(list_url),
             listen: Some(ListenerOptions {
                 mode: ListenerMode::TcpAndUtp,
-                listen_addr: (Ipv6Addr::UNSPECIFIED, 0).into(),
+                listen_addr: (Ipv6Addr::UNSPECIFIED, plan.port).into(),
                 enable_upnp_port_forwarding: true,
                 ..Default::default()
             }),
@@ -174,7 +190,7 @@ pub async fn start(plan: Plan) -> Result<Seed, CoreError> {
         return Err(e);
     }
     Ok(Seed {
-        session,
+        session: Some(session),
         port,
         runtime: tokio::runtime::Handle::current(),
         dir: plan.dir,
@@ -494,6 +510,7 @@ mod tests {
             allow: vec!["127.0.0.1".parse().unwrap()],
             peers: Vec::new(),
             dir: dir.path().join("seed"),
+            port: 0,
         })
         .await
         .unwrap();
@@ -529,6 +546,7 @@ mod tests {
             allow: vec!["192.0.2.1".parse().unwrap()],
             peers: Vec::new(),
             dir: dir.path().join("seed"),
+            port: 0,
         })
         .await
         .unwrap();
@@ -555,6 +573,7 @@ mod tests {
             allow: vec!["127.0.0.1".parse().unwrap()],
             peers: Vec::new(),
             dir: dir.path().join("seed"),
+            port: 0,
         }));
         assert!(none.is_err());
         let nobody = rt.block_on(start(Plan {
@@ -566,6 +585,7 @@ mod tests {
             allow: Vec::new(),
             peers: Vec::new(),
             dir: dir.path().join("seed"),
+            port: 0,
         }));
         assert!(nobody.is_err());
     }
@@ -595,6 +615,7 @@ mod tests {
             allow: vec!["127.0.0.1".parse().unwrap()],
             peers: Vec::new(),
             dir: dir.path().join(sub),
+            port: 0,
         };
         assert!(start(plan(beside, "a")).await.is_err());
         assert!(
@@ -603,5 +624,29 @@ mod tests {
         );
         let seed = start(plan(whole, "b")).await.unwrap();
         assert!(seed.port() > 0);
+    }
+
+    /// A seed that takes over from another listens where it did, once the first
+    /// has stopped.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_seed_that_takes_over_keeps_the_port() {
+        let dir = tempfile::tempdir().unwrap();
+        let (torrent, have) = library(dir.path()).await;
+        let plan = |port: u16| Plan {
+            torrent: torrent.clone(),
+            files: files_of(&torrent, &have).unwrap(),
+            only: None,
+            need: None,
+            within: Duration::from_secs(60),
+            allow: vec!["127.0.0.1".parse().unwrap()],
+            peers: Vec::new(),
+            dir: dir.path().join("seed"),
+            port,
+        };
+        let first = start(plan(0)).await.unwrap();
+        let port = first.port();
+        first.stop().await;
+        let second = start(plan(port)).await.unwrap();
+        assert_eq!(second.port(), port);
     }
 }

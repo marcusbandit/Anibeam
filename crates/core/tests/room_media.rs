@@ -834,69 +834,8 @@ fn a_member_gets_the_episode_from_the_host_s_own_seed() {
     let relay = relay();
     let ann = person(&relay, "Ann", &[5.0]);
     let ben = person(&relay, "Ben", &[4.0]);
-    // Ann's episode is a real file now, and her torrent client let its torrent go:
-    // only the kept .torrent is left, with no tracker to find anyone on
-    let lib = ann._dir.path().join("lib").join("Bebop");
-    std::fs::create_dir_all(&lib).unwrap();
-    let real = lib.join("[Lantern] Cowboy Bebop - 05 (1080p).mkv");
-    let bytes: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
-    std::fs::write(&real, &bytes).unwrap();
-    let rt = tokio::runtime::Runtime::new().unwrap();
-    let made = rt
-        .block_on(async {
-            librqbit::create_torrent(
-                &real,
-                librqbit::CreateTorrentOptions {
-                    name: None,
-                    trackers: Vec::new(),
-                    piece_length: Some(16_384),
-                },
-                &librqbit::spawn_utils::BlockingSpawner::new(1),
-            )
-            .await
-        })
-        .unwrap();
-    let torrent = made.as_bytes().unwrap().to_vec();
-    let hash = made.info_hash().as_string();
-    let kept = ann._dir.path().join("data").join("torrents");
-    std::fs::create_dir_all(&kept).unwrap();
-    std::fs::write(kept.join(format!("{hash}.torrent")), &torrent).unwrap();
-    let (file, real_path) = (ann.files[0], real.to_string_lossy().into_owned());
-    let h = hash.clone();
-    ann.core
-        .store()
-        .write(move |c| {
-            c.execute(
-                "UPDATE files SET path = ?1 WHERE id = ?2",
-                params![real_path, file as i64],
-            )?;
-            c.execute(
-                "INSERT INTO file_origins (path, info_hash, torrent_name, recorded_at) VALUES (?1, ?2, ?3, ?4)",
-                params![real_path, h, NAME, anibeam_core::time::now_secs()],
-            )?;
-            Ok(())
-        })
-        .unwrap();
-    ann.http
-        .push_for(&format!("torrents/info?hashes={hash}"), 200, "[]");
-    // Ben's client takes the magnet and finds nothing on its own
-    ben.http
-        .push_for(&format!("torrents/info?hashes={hash}"), 200, "[]");
-    ben.http.push_for("torrents/add", 200, "Ok.");
-    let mut waiting: serde_json::Value =
-        serde_json::from_str(&torrent_of(&hash, 0.0, 8_640_000)).unwrap();
-    waiting[0]["state"] = json!("metaDL");
-    for _ in 0..20 {
-        ben.http.push_for(
-            &format!("torrents/info?hashes={hash}"),
-            200,
-            waiting.to_string(),
-        );
-    }
-    for _ in 0..3 {
-        ben.http.push_for("torrents/addPeers", 200, "");
-    }
-
+    let (rt, hash, bytes, real) = seeding_host(&ann);
+    waiting_member(&ben, &hash);
     room_with_ben_missing(&ann, &ben);
     room(ben.core.call(Call::RoomGetMedia {
         more: RoomMore::None,
@@ -912,26 +851,7 @@ fn a_member_gets_the_episode_from_the_host_s_own_seed() {
         WAIT,
     );
     // Ben's client is pointed at Ann's seed
-    let deadline = std::time::Instant::now() + WAIT;
-    let peers = loop {
-        let told = ben
-            .http
-            .requests()
-            .iter()
-            .filter(|r| r.url.ends_with("api/v2/torrents/addPeers"))
-            .flat_map(form)
-            .find(|(k, _)| k == "peers")
-            .map(|(_, v)| v);
-        if let Some(told) = told {
-            break told;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "Ben's client was never told"
-        );
-        std::thread::park_timeout(Duration::from_millis(100));
-    };
-    let peers: Vec<std::net::SocketAddr> = peers.split('|').map(|p| p.parse().unwrap()).collect();
+    let peers = told_peers(&ben);
     assert!(!peers.is_empty());
     // The magnet is Ann's own torrent, from what her core kept
     assert_eq!(
@@ -992,4 +912,150 @@ fn encoded(name: &str) -> String {
             other => format!("%{other:02X}"),
         })
         .collect()
+}
+
+/// Ann's episode as a real file whose torrent her client let go: only the kept
+/// .torrent is left, with no tracker to find anyone on. The runtime the
+/// torrent was made on, its hash, the file's bytes and its path.
+fn seeding_host(ann: &Person) -> (tokio::runtime::Runtime, String, Vec<u8>, std::path::PathBuf) {
+    // Ann's episode is a real file now, and her torrent client let its torrent go:
+    // only the kept .torrent is left, with no tracker to find anyone on
+    let lib = ann._dir.path().join("lib").join("Bebop");
+    std::fs::create_dir_all(&lib).unwrap();
+    let real = lib.join("[Lantern] Cowboy Bebop - 05 (1080p).mkv");
+    let bytes: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
+    std::fs::write(&real, &bytes).unwrap();
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let made = rt
+        .block_on(async {
+            librqbit::create_torrent(
+                &real,
+                librqbit::CreateTorrentOptions {
+                    name: None,
+                    trackers: Vec::new(),
+                    piece_length: Some(16_384),
+                },
+                &librqbit::spawn_utils::BlockingSpawner::new(1),
+            )
+            .await
+        })
+        .unwrap();
+    let torrent = made.as_bytes().unwrap().to_vec();
+    let hash = made.info_hash().as_string();
+    let kept = ann._dir.path().join("data").join("torrents");
+    std::fs::create_dir_all(&kept).unwrap();
+    std::fs::write(kept.join(format!("{hash}.torrent")), &torrent).unwrap();
+    let (file, real_path) = (ann.files[0], real.to_string_lossy().into_owned());
+    let h = hash.clone();
+    ann.core
+        .store()
+        .write(move |c| {
+            c.execute(
+                "UPDATE files SET path = ?1 WHERE id = ?2",
+                params![real_path, file as i64],
+            )?;
+            c.execute(
+                "INSERT INTO file_origins (path, info_hash, torrent_name, recorded_at) VALUES (?1, ?2, ?3, ?4)",
+                params![real_path, h, NAME, anibeam_core::time::now_secs()],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    ann.http
+        .push_for(&format!("torrents/info?hashes={hash}"), 200, "[]");
+    (rt, hash, bytes, real)
+}
+
+/// A member's client that takes the magnet and finds nothing on its own.
+fn waiting_member(ben: &Person, hash: &str) {
+    // Ben's client takes the magnet and finds nothing on its own
+    ben.http
+        .push_for(&format!("torrents/info?hashes={hash}"), 200, "[]");
+    ben.http.push_for("torrents/add", 200, "Ok.");
+    let mut waiting: serde_json::Value =
+        serde_json::from_str(&torrent_of(&hash, 0.0, 8_640_000)).unwrap();
+    waiting[0]["state"] = json!("metaDL");
+    for _ in 0..20 {
+        ben.http.push_for(
+            &format!("torrents/info?hashes={hash}"),
+            200,
+            waiting.to_string(),
+        );
+    }
+    for _ in 0..3 {
+        ben.http.push_for("torrents/addPeers", 200, "");
+    }
+}
+
+/// The peers a member's client was told to connect to, once it is.
+fn told_peers(ben: &Person) -> Vec<std::net::SocketAddr> {
+    let deadline = std::time::Instant::now() + WAIT;
+    let peers = loop {
+        let told = ben
+            .http
+            .requests()
+            .iter()
+            .filter(|r| r.url.ends_with("api/v2/torrents/addPeers"))
+            .flat_map(form)
+            .find(|(k, _)| k == "peers")
+            .map(|(_, v)| v);
+        if let Some(told) = told {
+            break told;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "Ben's client was never told"
+        );
+        std::thread::park_timeout(Duration::from_millis(100));
+    };
+    let peers: Vec<std::net::SocketAddr> = peers.split('|').map(|p| p.parse().unwrap()).collect();
+    peers
+}
+
+/// Two members who lack the episode share one seed of Ann's (#1621): the
+/// second is told the port the first was.
+#[test]
+fn two_members_share_one_seed() {
+    let relay = relay();
+    let ann = person(&relay, "Ann", &[5.0]);
+    let ben = person(&relay, "Ben", &[4.0]);
+    let cleo = person(&relay, "Cleo", &[4.0]);
+    let (_rt, hash, _bytes, _real) = seeding_host(&ann);
+    waiting_member(&ben, &hash);
+    waiting_member(&cleo, &hash);
+    ann.http
+        .push_for(&format!("torrents/info?hashes={hash}"), 200, "[]");
+    let ann_s = open(&ann, ann.files[0]);
+    let made = room(ann.core.call(Call::RoomCreate {
+        session: Some(ann_s),
+    }))
+    .unwrap();
+    for p in [&ben, &cleo] {
+        room(p.core.call(Call::RoomJoin {
+            code: made.code.clone(),
+        }))
+        .unwrap();
+        common::wait_for(
+            &p.c,
+            |e| matches!(&e.body, EventBody::RoomChanged { room: Some(r) } if r.can_fetch),
+            WAIT,
+        );
+    }
+    room(ben.core.call(Call::RoomGetMedia {
+        more: RoomMore::None,
+    }))
+    .unwrap();
+    let ben_peers = told_peers(&ben);
+    room(cleo.core.call(Call::RoomGetMedia {
+        more: RoomMore::None,
+    }))
+    .unwrap();
+    let cleo_peers = told_peers(&cleo);
+    let ports = |p: &[std::net::SocketAddr]| p.iter().map(|a| a.port()).collect::<Vec<_>>();
+    assert_eq!(ports(&ben_peers)[0], ports(&cleo_peers)[0]);
+    assert!(
+        ports(&cleo_peers)
+            .iter()
+            .all(|p| *p == ports(&ben_peers)[0])
+    );
 }
