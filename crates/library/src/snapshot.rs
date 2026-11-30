@@ -305,10 +305,10 @@ fn title_media(r: &rusqlite::Row) -> rusqlite::Result<MediaRow> {
 /// that has one. A TVmaze show names its own. An AniList match goes
 /// through Wikidata's links for its AniList id, and through its MAL id's
 /// only when Wikidata links the AniList id to nothing; a MAL match takes
-/// its MAL id's. A TMDB match and an unmatched series have none. Where one
-/// id links to several titles the most voted wins, a title with no rating
-/// counting as fewer votes than any rated one, and the lower id breaks a
-/// tie so the pick never wavers between reads.
+/// its MAL id's. A TMDB match takes its title's, and an unmatched series
+/// has none. Where one id links to several titles the most voted wins, a
+/// title with no rating counting as fewer votes than any rated one, and
+/// the lower id breaks a tie so the pick never wavers between reads.
 ///
 /// `{scope}` is the series filter, nothing when the whole library is read.
 const IMDB_SQL: &str = "WITH scoped AS (

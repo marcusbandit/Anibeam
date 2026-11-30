@@ -30,8 +30,8 @@ use anibeam_net::tmdb::Hit;
 use anibeam_net::tvmaze::Show;
 
 /// What the modal says when the text was a URL the core knows the host of
-/// but cannot follow: a themoviedb.org page, an AniList user profile, an
-/// id with a typo in it. Each of these three is a message ID in the catalog.
+/// but cannot follow: a themoviedb.org page in a build without the TMDB
+/// key, an AniList user profile, an id with a typo in it. Each of these three is a message ID in the catalog.
 const UNREADABLE: &str = "core-metadata-link-unreadable";
 
 /// AniList answered, and the answer was that it carries no entry for that
@@ -498,8 +498,8 @@ pub fn refresh_series(metadata: &Arc<Metadata>, series: u64) -> Result<u64, Core
         }))
 }
 
-/// Starts the RefreshAll job: every series carrying an AniList or a TVmaze
-/// id, one at a time, paced by each provider's limiter.
+/// Starts the RefreshAll job: every series carrying an AniList, a TVmaze
+/// or a TMDB id, one at a time, paced by each provider's limiter.
 pub fn refresh_all(metadata: &Arc<Metadata>) -> u64 {
     start_refresh_walk(metadata, JobKind::RefreshAll, "refresh", ALL_MATCHED_SQL)
 }
