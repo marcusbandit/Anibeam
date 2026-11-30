@@ -761,6 +761,7 @@ core-metadata-find-busy = 작품 { $busy }개는 이미 매칭 중이에요.
 ## metadata/src/apply.rs
 
 core-metadata-link-unreadable = 그 링크를 읽지 못했어요. AniList, MyAnimeList, TVmaze 또는 IMDb 페이지 주소를 붙여넣으세요.
+core-metadata-link-unreadable-tmdb = 그 링크를 읽지 못했어요. AniList, MyAnimeList, TVmaze, TMDB 또는 IMDb 페이지 주소를 붙여넣으세요.
 core-metadata-no-mal-entry = AniList에 그 MyAnimeList ID의 항목이 없어요.
 core-metadata-no-imdb-show = TVmaze에 그 IMDb 작품이 없어요.
 core-metadata-no-imdb-title = TVmaze와 TMDB 모두에 그 IMDb 작품이 없어요.

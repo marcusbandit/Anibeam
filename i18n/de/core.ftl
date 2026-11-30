@@ -821,6 +821,7 @@ core-metadata-find-busy =
 ## metadata/src/apply.rs
 
 core-metadata-link-unreadable = Dieser Link war nicht lesbar. Füge die URL einer Seite von AniList, MyAnimeList, TVmaze oder IMDb ein.
+core-metadata-link-unreadable-tmdb = Dieser Link war nicht lesbar. Füge die URL einer Seite von AniList, MyAnimeList, TVmaze, TMDB oder IMDb ein.
 core-metadata-no-mal-entry = AniList hat keinen Eintrag zu dieser MyAnimeList-ID.
 core-metadata-no-imdb-show = TVmaze hat keine Serie zu diesem IMDb-Titel.
 core-metadata-no-imdb-title = Weder TVmaze noch TMDB hat diesen IMDb-Titel.

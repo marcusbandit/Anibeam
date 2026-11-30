@@ -724,6 +724,7 @@ core-metadata-find-busy = 有 { $busy } 部番剧正在匹配中。
 ## metadata/src/apply.rs
 
 core-metadata-link-unreadable = 无法读取该链接。请粘贴 AniList、MyAnimeList、TVmaze 或 IMDb 页面的网址。
+core-metadata-link-unreadable-tmdb = 无法读取该链接。请粘贴 AniList、MyAnimeList、TVmaze、TMDB 或 IMDb 页面的网址。
 core-metadata-no-mal-entry = AniList 上没有与该 MyAnimeList ID 对应的条目。
 core-metadata-no-imdb-show = TVmaze 上没有与该 IMDb 作品对应的剧集。
 core-metadata-no-imdb-title = TVmaze 和 TMDB 上都没有该 IMDb 作品。

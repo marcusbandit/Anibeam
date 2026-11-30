@@ -394,6 +394,30 @@ fn a_tvmaze_error_on_an_imdb_link_is_not_handed_to_tmdb() {
     core.shutdown();
 }
 
+/// With the key, a link the core cannot follow names TMDB among the pages
+/// that work; without it, the hint leaves TMDB out.
+#[test]
+fn the_unreadable_link_hint_names_tmdb_only_with_the_key() {
+    let (_dir, core, _c) = common::open_core_with_http(FakeHttp::new());
+    let hint = |core: &Core| match core.call(Call::ResolveLink {
+        url: "https://www.themoviedb.org/person/287".into(),
+    }) {
+        Err(CoreError::Invalid { field, message }) if field == "url" => message,
+        other => panic!("{other:?}"),
+    };
+    tmdb_key(&core, Some("test-key"));
+    assert_eq!(
+        hint(&core),
+        "Couldn't read that link. Paste an AniList, MyAnimeList, TVmaze, TMDB or IMDb page URL."
+    );
+    tmdb_key(&core, None);
+    assert_eq!(
+        hint(&core),
+        "Couldn't read that link. Paste an AniList, MyAnimeList, TVmaze or IMDb page URL."
+    );
+    core.shutdown();
+}
+
 /// A build without the key lists no TMDB, searches none, reads a
 /// themoviedb.org link as unreadable, asks TVmaze alone for an IMDb title,
 /// and leaves a TMDB match it already has alone on a refresh.

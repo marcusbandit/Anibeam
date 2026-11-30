@@ -34,6 +34,10 @@ use anibeam_net::tvmaze::Show;
 /// key, an AniList user profile, an id with a typo in it. Each of these three is a message ID in the catalog.
 const UNREADABLE: &str = "core-metadata-link-unreadable";
 
+/// The same in a build that asks TMDB, where a themoviedb.org film or series
+/// page is one more link that works.
+const UNREADABLE_TMDB: &str = "core-metadata-link-unreadable-tmdb";
+
 /// AniList answered, and the answer was that it carries no entry for that
 /// MyAnimeList id. Deliberate rather than silent: `ResolveLink` is how a
 /// pasted link becomes a match, and a link that resolves to nothing has to
@@ -166,7 +170,8 @@ pub fn resolve_link(metadata: &Arc<Metadata>, url: &str) -> Result<u64, CoreErro
         Link::Imdb { id } => Pasted::Imdb(id),
         Link::Tmdb { kind, id } if tmdb => Pasted::Tmdb(kind, id),
         Link::Tmdb { .. } | Link::Unknown => {
-            return Err(CoreError::invalid("url", tr(UNREADABLE, &[])));
+            let hint = if tmdb { UNREADABLE_TMDB } else { UNREADABLE };
+            return Err(CoreError::invalid("url", tr(hint, &[])));
         }
     };
     let owner = metadata.clone();
