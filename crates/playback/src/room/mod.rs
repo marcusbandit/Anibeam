@@ -238,6 +238,9 @@ struct Active {
     /// It stops when it goes.
     seen: Option<std::net::IpAddr>,
     seed: Option<share::Shared>,
+    /// The members this host asked the relay to remove (#1627), so the list
+    /// that drops them says removed rather than left.
+    removing: Vec<MemberId>,
     tx: mpsc::UnboundedSender<ClientMsg>,
     cancel: CancellationToken,
     kick: Arc<Notify>,
@@ -597,6 +600,7 @@ pub fn call(rooms: &Arc<Rooms>, call: Call) -> Result<Reply, CoreError> {
         Call::RoomStatus => rooms.lock().as_ref().and_then(Active::info),
         Call::RoomGetMedia { more } => media::get(rooms, more)?,
         Call::RoomGetMore { more } => media::get_more(rooms, more)?,
+        Call::RoomKick { member } => kick(rooms, member)?,
         other => {
             return Err(CoreError::internal(format!(
                 "{} is not a room call",
@@ -771,6 +775,7 @@ fn start(rooms: &Arc<Rooms>, b: Begin) -> Result<RoomInfo, CoreError> {
         fetch_error: None,
         seen: None,
         seed: None,
+        removing: Vec::new(),
         tx,
         cancel: cancel.clone(),
         kick: kick.clone(),
@@ -1119,6 +1124,34 @@ fn leave(rooms: &Rooms) {
         format!("Left room {}", a.code),
         None,
     );
+}
+
+/// `RoomKick` (#1627): the host asks the relay to remove a member for the rest
+/// of the room. The member list that follows drops them.
+fn kick(rooms: &Rooms, member: u32) -> Result<Option<RoomInfo>, CoreError> {
+    let mut slot = rooms.lock();
+    let a = slot.as_mut().ok_or_else(not_in_room)?;
+    let Some(you) = a.you else {
+        return Err(not_in_room());
+    };
+    let member = MemberId(member);
+    if !a.is_host() || member == you {
+        return Err(error(
+            "not_host",
+            anibeam_contract::words!("core-room-kick-host-only"),
+        ));
+    }
+    if !a.members.iter().any(|m| m.id == member) {
+        return Err(error(
+            "no_member",
+            anibeam_contract::words!("core-room-kick-no-member"),
+        ));
+    }
+    if !a.removing.contains(&member) {
+        a.removing.push(member);
+    }
+    a.send(ClientMsg::Kick { member });
+    Ok(a.info())
 }
 
 /// The core is closing: say goodbye, quietly.
@@ -1497,14 +1530,30 @@ fn on_message(rooms: &Rooms, serial: u64, msg: ServerMsg) -> bool {
                 for m in before.iter().filter(others) {
                     if !a.members.iter().any(|now| now.id == m.id) {
                         said = true;
+                        let (words, message) = if a.removing.contains(&m.id) {
+                            (
+                                anibeam_contract::words!(
+                                    "core-room-member-removed",
+                                    name = &m.name
+                                ),
+                                format!("Room {}: removed {}", a.code, m.name),
+                            )
+                        } else {
+                            (
+                                anibeam_contract::words!("core-room-member-left", name = &m.name),
+                                format!("Room {}: {} left", a.code, m.name),
+                            )
+                        };
                         out.push(Say::said(
                             Level::Info,
-                            anibeam_contract::words!("core-room-member-left", name = &m.name),
-                            format!("Room {}: {} left", a.code, m.name),
+                            words,
+                            message,
                             EventBody::RoomChanged { room: info.clone() },
                         ));
                     }
                 }
+                let members = &a.members;
+                a.removing.retain(|id| members.iter().any(|m| m.id == *id));
                 if !said {
                     out.push(Say::debug(
                         format!("Room {}: members", a.code),
@@ -1601,6 +1650,26 @@ fn on_lost(rooms: &Rooms, serial: u64) -> bool {
 /// The room is gone: the relay closed it or refused this member, or two minutes
 /// of trying again came to nothing.
 fn finish(rooms: &Rooms, serial: u64) {
+    end_room(
+        rooms,
+        serial,
+        anibeam_contract::words!("core-room-closed"),
+        "closed",
+    );
+}
+
+/// The host removed this member (#1627): the room is gone for them, and the
+/// relay would refuse them if they tried again.
+fn removed(rooms: &Rooms, serial: u64) {
+    end_room(
+        rooms,
+        serial,
+        anibeam_contract::words!("core-room-kicked"),
+        "removed this member",
+    );
+}
+
+fn end_room(rooms: &Rooms, serial: u64, words: Words, why: &str) {
     let taken = rooms.lock().take_if(|a| a.serial == serial);
     let Some(mut a) = taken else {
         return;
@@ -1609,8 +1678,8 @@ fn finish(rooms: &Rooms, serial: u64) {
     say_room(
         rooms,
         Level::Warn,
-        anibeam_contract::words!("core-room-closed"),
-        format!("Room {} closed", a.code),
+        words,
+        format!("Room {}: {why}", a.code),
         None,
     );
 }
@@ -1662,6 +1731,7 @@ mod tests {
             fetch_error: None,
             seen: None,
             seed: None,
+            removing: Vec::new(),
             tx,
             cancel: CancellationToken::new(),
             kick: Arc::new(Notify::new()),

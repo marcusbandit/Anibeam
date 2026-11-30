@@ -1118,7 +1118,8 @@ impl Core {
             | Call::RoomStatus
             | Call::RoomGetMedia { .. }
             | Call::RoomGetMore { .. }
-            | Call::RoomStart { .. }) => room::call(&self.rooms, c),
+            | Call::RoomStart { .. }
+            | Call::RoomKick { .. }) => room::call(&self.rooms, c),
         }
     }
 }
