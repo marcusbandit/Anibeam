@@ -429,14 +429,10 @@ Item {
                                                                   : String(m.ready)
                                     readonly property var look: root.stateLook[shown] || root.stateLook.Loading
                                     readonly property var route: downloading ? root.routeLook[String(m.route)] || null : null
-                                    // How fast, and from how many peers
-                                    readonly property string rate: {
-                                        if (!downloading) return ""
-                                        var parts = []
-                                        if ((m.speed || 0) > 0) parts.push(words.t("room-panel-speed", { speed: words.bytes(m.speed) }))
-                                        if (m.peers !== null && m.peers !== undefined) parts.push(words.t("room-panel-peers", { count: m.peers, seeds: m.seeds || 0 }))
-                                        return parts.join(", ")
-                                    }
+                                    // How fast, beside the time left, and from how many peers, beside the route
+                                    readonly property string speed: downloading && (m.speed || 0) > 0 ? words.t("room-panel-speed", { speed: words.bytes(m.speed) }) : ""
+                                    readonly property string rate: downloading && m.peers !== null && m.peers !== undefined
+                                                                   ? words.t("room-panel-peers", { count: m.peers, seeds: m.seeds || 0 }) : ""
                                     readonly property bool routeShown: route !== null || rate !== ""
                                     objectName: "room-panel-member-" + m.id
                                     width: people.width
@@ -598,8 +594,10 @@ Item {
                                         Label {
                                             id: etaText
                                             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                                            visible: member.m.eta !== null && member.m.eta !== undefined && member.m.eta > 0
-                                            text: visible ? words.t("room-panel-left", { time: member.m.eta < 60 ? words.countdownSeconds(member.m.eta) : words.countdown(member.m.eta) }) : ""
+                                            readonly property bool hasEta: member.m.eta !== null && member.m.eta !== undefined && member.m.eta > 0
+                                            visible: hasEta || member.speed !== ""
+                                            text: [member.speed, hasEta ? words.t("room-panel-left", { time: member.m.eta < 60 ? words.countdownSeconds(member.m.eta) : words.countdown(member.m.eta) }) : ""]
+                                                  .filter(function (s) { return s !== "" }).join(", ")
                                             role: "ledger"; color: theme.textDim; font.pointSize: theme.typeSmall
                                         }
                                     }
