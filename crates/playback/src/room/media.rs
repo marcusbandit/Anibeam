@@ -54,6 +54,10 @@ const ASK_WAIT: Duration = Duration::from_secs(30);
 /// How often the member reads its download's progress from the torrent client.
 const POLL: Duration = Duration::from_secs(2);
 
+/// How long a magnet may wait for its metadata before Get media searches for the
+/// release by its name instead: a hash no peer answers for (#1615).
+const META_WAIT: Duration = Duration::from_secs(3 * 60);
+
 /// How long the torrent client may go without listing a download that was just
 /// handed to it, before it counts as lost.
 const LIST_WAIT: Duration = Duration::from_secs(120);
@@ -129,6 +133,8 @@ enum Why {
     Start(String),
     Lost,
     Stalled,
+    /// A magnet whose metadata never came, with the torrent the client holds for it.
+    NoMetadata(Option<String>),
     NotInLibrary,
 }
 
@@ -143,7 +149,9 @@ impl Why {
                 anibeam_contract::words!("core-room-media-no-start", message = message.as_str())
             }
             Why::Lost => anibeam_contract::words!("core-room-media-lost"),
-            Why::Stalled => anibeam_contract::words!("core-room-media-stalled"),
+            Why::Stalled | Why::NoMetadata(_) => {
+                anibeam_contract::words!("core-room-media-stalled")
+            }
             Why::NotInLibrary => anibeam_contract::words!("core-room-media-not-in-library"),
         }
     }
@@ -443,22 +451,66 @@ async fn fetch(
     e: &proto::EpisodeRef,
     whole_show: bool,
 ) -> Result<Option<episode::Local>, Why> {
-    let local = rooms
+    let series = rooms
         .services
         .store
         .read(|c| episode::find_local(c, e))
-        .unwrap_or_default();
-    let release = match &offer.magnet {
-        Some(magnet) => release(&offer.name, magnet),
+        .unwrap_or_default()
+        .series;
+    let content = match &offer.magnet {
+        Some(magnet) => {
+            let first = release(&offer.name, magnet);
+            match download(rooms, serial, id, offer, e, whole_show, series, first).await {
+                // The host's torrent found no peer to give its metadata: the
+                // release's name is searched for after all
+                Err(Why::NoMetadata(hash)) => {
+                    tracing::info!("room: the host's torrent never fetched its metadata");
+                    if let (Some(hash), Ok(qbt)) =
+                        (hash, downloads::qbt_client(&rooms.downloads).await)
+                        && let Err(err) = qbt.delete(&[hash], true).await
+                    {
+                        tracing::debug!("room: the torrent with no metadata stays: {err}");
+                    }
+                    update(rooms, serial, id, |a| {
+                        a.fetch = RoomFetch::Searching;
+                        a.progress = None;
+                        true
+                    });
+                    let found = search(rooms, offer, e).await?;
+                    update(rooms, serial, id, |a| {
+                        a.fetch = RoomFetch::Downloading;
+                        true
+                    });
+                    download(rooms, serial, id, offer, e, whole_show, series, found).await?
+                }
+                r => r?,
+            }
+        }
         None => {
             let found = search(rooms, offer, e).await?;
             update(rooms, serial, id, |a| {
                 a.fetch = RoomFetch::Downloading;
                 true
             });
-            found
+            download(rooms, serial, id, offer, e, whole_show, series, found).await?
         }
     };
+    settle_in(rooms, e, offer, &content).await
+}
+
+/// Hands `release` to the downloads engine and follows it until the episode's
+/// file is done; that file's path then.
+#[allow(clippy::too_many_arguments)]
+async fn download(
+    rooms: &Arc<Rooms>,
+    serial: u64,
+    id: u64,
+    offer: &Offer,
+    e: &proto::EpisodeRef,
+    whole_show: bool,
+    series: Option<u64>,
+    release: Release,
+) -> Result<String, Why> {
     let known = anibeam_foundation::magnet::hash(&release.link);
     let title = release.title.clone();
     // A batch brings the rest of the show with it
@@ -489,7 +541,7 @@ async fn fetch(
         let (tell, told) = oneshot::channel();
         // The episode alone, now: never held to a rolling window
         let options = DownloadOptions {
-            series: local.series,
+            series,
             provider: release.source.clone(),
             rolling: Some(false),
             ..Default::default()
@@ -514,11 +566,11 @@ async fn fetch(
         rooms.services.handle.spawn(async move {
             tokio::select! {
                 _ = token.cancelled() => {}
-                _ = rest_of_show(&owner, serial, &offer, &e, local.series) => {}
+                _ = rest_of_show(&owner, serial, &offer, &e, series) => {}
             }
         });
     }
-    let content = follow(
+    follow(
         rooms,
         serial,
         id,
@@ -529,8 +581,7 @@ async fn fetch(
         e,
         whole_show,
     )
-    .await?;
-    settle_in(rooms, e, offer, &content).await
+    .await
 }
 
 /// Reads the download's progress until it is done; the path of the episode's
@@ -552,6 +603,7 @@ async fn follow(
 ) -> Result<String, Why> {
     let mut last_seen = Instant::now();
     let mut stall = Stall::new(Instant::now());
+    let began = Instant::now();
     // None until the client lists the torrent's files; then the one file
     // followed, or Whole for a torrent of one file or none that is the episode
     let mut unit: Option<Unit> = None;
@@ -577,6 +629,9 @@ async fn follow(
             continue;
         };
         last_seen = Instant::now();
+        if waits_for_metadata(&t) && began.elapsed() >= META_WAIT {
+            return Err(Why::NoMetadata(Some(t.hash.to_ascii_lowercase())));
+        }
         let files = match unit {
             Some(Unit::Whole) => None,
             _ => qbt.files(&t.hash).await.ok().filter(|f| !f.is_empty()),
@@ -626,6 +681,14 @@ async fn follow(
             return Err(Why::Stalled);
         }
     }
+}
+
+/// Whether the client still waits for a torrent's metadata: a magnet no peer
+/// has answered yet.
+fn waits_for_metadata(t: &Torrent) -> bool {
+    ["metaDL", "forcedMetaDL"]
+        .iter()
+        .any(|s| t.state.eq_ignore_ascii_case(s))
 }
 
 /// What of a torrent Get media follows.
@@ -1430,8 +1493,42 @@ fn seal_offer(
     }
 }
 
-/// What the host can offer for its file `file`: the torrent while the client
-/// holds it, and the release's name always.
+/// The magnet of the torrent the host's file came from (#1615): the client's
+/// own while it holds the torrent, kept for later on the way; else the one built
+/// from the kept `.torrent`; else the hash and name alone, which a member's
+/// client looks up over DHT. Never a private torrent's: the client says private,
+/// and a private one is never kept. Public trackers only, always.
+async fn own_magnet(rooms: &Arc<Rooms>, o: &origins::Origin) -> Option<String> {
+    let services = &rooms.services;
+    match downloads::qbt_client(&rooms.downloads).await {
+        Ok(qbt) => match qbt.torrents_named(std::slice::from_ref(&o.hash)).await {
+            Ok(held) if !held.is_empty() => {
+                if held.iter().any(|t| t.progress >= 1.0) {
+                    downloads::kept::keep(services, &qbt, &o.hash).await;
+                }
+                return qbt
+                    .magnet(&o.hash)
+                    .await
+                    .ok()
+                    .flatten()
+                    .and_then(|m| anibeam_foundation::magnet::public_only(&m));
+            }
+            Ok(_) => {}
+            Err(err) => tracing::debug!("room: the torrent client did not list: {err}"),
+        },
+        Err(err) => tracing::debug!("room: the torrent client was not reached: {err}"),
+    }
+    if downloads::kept::known_private(&services.paths, &o.hash) {
+        return None;
+    }
+    match downloads::kept::read(services, &o.hash) {
+        Some(bytes) => downloads::kept::magnet(&bytes, &o.hash, &o.name),
+        None => anibeam_foundation::magnet::from_parts(&o.hash, &o.name, &[]),
+    }
+}
+
+/// What the host can offer for its file `file`: the torrent it came from when
+/// its hash is known (`own_magnet`), and the release's name always.
 async fn offer_for(rooms: &Arc<Rooms>, file: u64, e: &proto::EpisodeRef) -> Option<Offer> {
     let path: String = rooms
         .services
@@ -1466,20 +1563,7 @@ async fn offer_for(rooms: &Arc<Rooms>, file: u64, e: &proto::EpisodeRef) -> Opti
         origin = read(rooms, &path);
     }
     let magnet = match &origin {
-        Some(o) => match downloads::qbt_client(&rooms.downloads).await {
-            // Never a private torrent, and only the trackers that carry nothing
-            // of the host's own
-            Ok(qbt) => qbt
-                .magnet(&o.hash)
-                .await
-                .ok()
-                .flatten()
-                .and_then(|m| anibeam_foundation::magnet::public_only(&m)),
-            Err(err) => {
-                tracing::debug!("room: the torrent client was not reached: {err}");
-                None
-            }
-        },
+        Some(o) => own_magnet(rooms, o).await,
         None => None,
     };
     let file_name = path

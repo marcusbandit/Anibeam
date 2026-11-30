@@ -149,6 +149,8 @@ pub async fn record_from(
             Ok(())
         })
         .await?;
+    // The torrents those files came from are kept while the client still has them
+    crate::kept::sync(services, client, torrents).await;
     Ok(count)
 }
 

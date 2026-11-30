@@ -27,6 +27,7 @@ pub mod contents;
 pub mod feed;
 pub mod home;
 pub mod jackett;
+pub mod kept;
 pub mod link;
 pub mod managed;
 pub mod native;

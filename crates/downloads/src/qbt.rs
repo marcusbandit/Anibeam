@@ -109,6 +109,22 @@ impl QbtClient {
         Ok(Some(text(&t["magnet_uri"])).filter(|m| !private && m.starts_with("magnet:")))
     }
 
+    /// The torrent's `.torrent` bytes, as qBittorrent exports them (WebAPI 2.8.14,
+    /// qBittorrent 4.5). None when the client no longer has it, or has no metadata
+    /// for it yet.
+    pub async fn export(&self, hash: &str) -> Result<Option<Vec<u8>>, CoreError> {
+        match self
+            .call(&format!("torrents/export?hash={hash}"), None)
+            .await
+        {
+            Ok(r) => Ok(Some(r.body).filter(|b| b.first() == Some(&b'd'))),
+            Err(CoreError::Service { code, .. }) if code == "http_404" || code == "http_409" => {
+                Ok(None)
+            }
+            Err(e) => Err(e),
+        }
+    }
+
     /// Whether qBittorrent's properties call the torrent private.
     async fn is_private(&self, hash: &str) -> Result<bool, CoreError> {
         let r = self
