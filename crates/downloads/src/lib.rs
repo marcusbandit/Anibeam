@@ -131,6 +131,10 @@ struct State {
     /// Play refuses. An episode can be downloading while an older, whole
     /// file of it (one being replaced) stays playable.
     writing: std::collections::HashSet<std::path::PathBuf>,
+    /// The files the client said were whole outside a torrent read (`written`), and
+    /// when: a read that began before that still lists them as writing, and must not
+    /// put them back in `writing` (#1640).
+    written: HashMap<std::path::PathBuf, std::time::Instant>,
     /// What each series' downloads looked like when its last `SeriesChanged`
     /// went out, and when: a progress tick only goes out again after
     /// `PROGRESS_EVERY`, a change of which episodes are downloading at once.
@@ -2977,6 +2981,7 @@ pub fn list_rules(downloads: &Arc<Downloads>) -> Result<Reply, CoreError> {
 pub fn list_torrents(downloads: &Arc<Downloads>) -> Result<Reply, CoreError> {
     let owner = downloads.clone();
     downloads.services.handle.spawn(async move {
+        let began = std::time::Instant::now();
         let outcome = async {
             let client = qbt_client(&owner).await?;
             let mut torrents = client.torrents().await?;
@@ -3026,6 +3031,13 @@ pub fn list_torrents(downloads: &Arc<Downloads>) -> Result<Reply, CoreError> {
                     st.downloading = downloading;
                     st.films = films;
                     st.writing = writing_of(&torrents);
+                    // A file said whole after this read began is whole, whatever the read
+                    // found; one said whole before it is the read's to tell
+                    st.written.retain(|_, at| *at > began);
+                    let State {
+                        writing, written, ..
+                    } = &mut *st;
+                    writing.retain(|f| !written.contains_key(f));
                     due
                 };
                 schedule_reread(&owner);
@@ -3596,11 +3608,20 @@ pub fn is_writing(downloads: &Downloads, path: &str) -> bool {
 /// shows as downloading catches up too. A file outside `content` is left as
 /// the last read had it, since another torrent may still be writing it.
 pub fn written(downloads: &Arc<Downloads>, content: &str, path: &str) -> bool {
+    // An empty path would hold every file
+    if content.trim().is_empty() {
+        return false;
+    }
     let file = path_key(path);
     if !file.starts_with(path_key(content)) {
         return false;
     }
-    if downloads.state().writing.remove(&file) {
+    let was = {
+        let mut st = downloads.state();
+        st.written.insert(file.clone(), std::time::Instant::now());
+        st.writing.remove(&file)
+    };
+    if was {
         let _ = list_torrents(downloads);
     }
     true
