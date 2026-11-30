@@ -563,6 +563,7 @@ match-look-up-all = Anibeam이 아직 모르는 폴더 모두 조회
 match-format-music = 뮤직
 phone-match-matched-on = { $sites }에서 매칭됨
 phone-match-found-tvmaze = TVmaze에서 작품을 찾았어요
+phone-match-found-tmdb = TMDB에서 찾았어요
 phone-match-found-anilist = AniList에서 찾았어요
 phone-match-found-anilist-season = AniList에서 찾았어요, 시즌 { $season }
 phone-match-found-mal = MyAnimeList에서 찾았어요
@@ -1312,6 +1313,7 @@ remote-season-episode = 시즌 { $season }, { $n }화
 ## More's search: the words a person might type for each setting
 
 more-words-ratings = imdb 크레딧 점수 평점 별점
+more-words-tmdb = tmdb themoviedb 크레딧 영화 극장판
 
 ## A show's characters, related shows and recommendations
 
@@ -1387,6 +1389,8 @@ series-rewatched = { $count }회 다시 봄
 
 about-ratings = 평점
 about-ratings-credit = 정보 제공: IMDb (https://www.imdb.com). 허가를 받아 사용해요.
+about-tmdb = TMDB
+about-tmdb-credit = 이 제품은 TMDB API를 사용하지만 TMDB의 보증이나 인증을 받지 않았어요.
 
 ## Marking episodes on the series page
 

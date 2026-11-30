@@ -537,6 +537,7 @@ fix-apply-count =
 match-matched-to = Matchet med { $title }
 match-applied = Match anvendt
 match-found-tvmaze = Fandt serien på TVmaze
+match-found-tmdb = Fandt den på TMDB
 match-found-anilist = Fandt den på AniList
 match-found-anilist-season = Fandt den på AniList, sæson { $season }
 match-found-mal = Fandt den på MyAnimeList
@@ -2457,6 +2458,8 @@ settings-find-developer-options =
     .words = debug fejlfinding måling udvikler
 settings-find-ratings =
     .words = imdb kreditering bedømmelser
+settings-find-tmdb =
+    .words = tmdb themoviedb kreditering film spillefilm
 
 ## SettingsDownloadsTab
 
@@ -2720,6 +2723,7 @@ settings-about-ratings-helper = Oplysninger stillet til rådighed af IMDb (https
 settings-about-series = Serier og afsnit
 settings-about-series-helper = AniList og TVmaze. Episodedetaljer og billeder fra ani.zip med data fra AniDB og TheTVDB. Springtider fra AniSkip.
 settings-about-logos-credit = Gennemsigtige logoer stillet til rådighed af fanart.tv
+settings-about-tmdb-credit = Dette produkt bruger TMDB API'et, men er hverken godkendt eller certificeret af TMDB.
 
 ## SettingsPluginsTab
 

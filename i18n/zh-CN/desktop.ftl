@@ -440,6 +440,7 @@ fix-apply-count = 应用 { $count } 项修正
 match-matched-to = 已匹配为《{ $title }》
 match-applied = 已应用匹配
 match-found-tvmaze = 已在 TVmaze 上找到
+match-found-tmdb = 已在 TMDB 上找到
 match-found-anilist = 已在 AniList 上找到
 match-found-anilist-season = 已在 AniList 上找到，第 { $season } 季
 match-found-mal = 已在 MyAnimeList 上找到
@@ -1953,6 +1954,8 @@ settings-find-developer-options =
     .words = 调试 计时 开发者
 settings-find-ratings =
     .words = imdb 评分 致谢
+settings-find-tmdb =
+    .words = tmdb themoviedb 致谢 电影 剧场版 影片
 
 ## SettingsDownloadsTab
 
@@ -2210,6 +2213,7 @@ settings-about-ratings-helper = Information courtesy of IMDb (https://www.imdb.c
 settings-about-series = 番剧和剧集
 settings-about-series-helper = AniList 和 TVmaze。剧集详情和图片来自 ani.zip，数据源自 AniDB 和 TheTVDB。跳过时间来自 AniSkip。
 settings-about-logos-credit = 透明 Logo 由 fanart.tv 提供
+settings-about-tmdb-credit = 本产品使用 TMDB API，但未获得 TMDB 的认可或认证。
 
 ## SettingsPluginsTab
 

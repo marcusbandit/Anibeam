@@ -949,8 +949,10 @@ core-metadata-find-busy =
 core-metadata-link-unreadable = Не удалось прочитать ссылку. Вставьте адрес страницы AniList, MyAnimeList, TVmaze или IMDb.
 core-metadata-no-mal-entry = На AniList нет записи для этого id MyAnimeList.
 core-metadata-no-imdb-show = На TVmaze нет сериала для этого тайтла IMDb.
+core-metadata-no-imdb-title = Ни на TVmaze, ни на TMDB нет этого тайтла IMDb.
 # Shown before "is not supported yet". $provider is the provider's code: anilist, mal, tmdb.
 core-metadata-search-on = Поиск в { $provider }
+core-metadata-apply-tmdb = Привязка к TMDB в этой сборке
 core-metadata-query-too-short = Для поиска введите хотя бы два символа.
 core-metadata-not-a-link = это не ссылка
 core-metadata-refresh-unsupported = Обновление привязки только к MAL или TMDB

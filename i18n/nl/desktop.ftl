@@ -537,6 +537,7 @@ fix-apply-count =
 match-matched-to = Gekoppeld aan { $title }
 match-applied = Koppeling toegepast
 match-found-tvmaze = Serie gevonden op TVmaze
+match-found-tmdb = Gevonden op TMDB
 match-found-anilist = Gevonden op AniList
 match-found-anilist-season = Gevonden op AniList, seizoen { $season }
 match-found-mal = Gevonden op MyAnimeList
@@ -2456,6 +2457,8 @@ settings-find-developer-options =
     .words = debug timing ontwikkelaar
 settings-find-ratings =
     .words = imdb bronvermelding beoordelingen
+settings-find-tmdb =
+    .words = tmdb themoviedb bronvermelding credits films bioscoopfilms
 
 ## SettingsDownloadsTab
 
@@ -2719,6 +2722,7 @@ settings-about-ratings-helper = Information courtesy of IMDb (https://www.imdb.c
 settings-about-series = Series en afleveringen
 settings-about-series-helper = AniList en TVmaze. Afleveringsdetails en afbeeldingen van ani.zip, met gegevens van AniDB en TheTVDB. Overslaantijden van AniSkip.
 settings-about-logos-credit = Transparante logo's met dank aan fanart.tv
+settings-about-tmdb-credit = Dit product gebruikt de TMDB API, maar is niet goedgekeurd of gecertificeerd door TMDB.
 
 ## SettingsPluginsTab
 

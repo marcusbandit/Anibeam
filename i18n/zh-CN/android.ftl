@@ -543,6 +543,7 @@ match-look-up-all = 查找 Anibeam 尚未识别的所有文件夹
 match-format-music = 音乐
 phone-match-matched-on = 已匹配到 { $sites }
 phone-match-found-tvmaze = 已在 TVmaze 找到这部番剧
+phone-match-found-tmdb = 已在 TMDB 找到
 phone-match-found-anilist = 已在 AniList 找到
 phone-match-found-anilist-season = 已在 AniList 找到，第 { $season } 季
 phone-match-found-mal = 已在 MyAnimeList 找到
@@ -1229,6 +1230,7 @@ remote-season-episode = 第{ $season }季，第{ $n }集
 ## More's search: the words a person might type for each setting
 
 more-words-ratings = imdb 版权 评分 评价 打分
+more-words-tmdb = tmdb themoviedb 版权 致谢 电影 剧场版 影片
 
 ## A show's characters, related shows and recommendations
 
@@ -1304,6 +1306,8 @@ series-rewatched = 重看 { $count } 次
 
 about-ratings = 评分
 about-ratings-credit = 信息由 IMDb（https://www.imdb.com）提供，经授权使用。
+about-tmdb = TMDB
+about-tmdb-credit = 本产品使用 TMDB API，但未获得 TMDB 的认可或认证。
 
 ## Marking episodes on the series page
 

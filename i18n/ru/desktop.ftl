@@ -606,6 +606,7 @@ fix-apply-count =
 match-matched-to = Привязано к «{ $title }»
 match-applied = Привязка задана
 match-found-tvmaze = Сериал найден на TVmaze
+match-found-tmdb = Найдено на TMDB
 match-found-anilist = Найдено на AniList
 match-found-anilist-season = Найдено на AniList, сезон { $season }
 match-found-mal = Найдено на MyAnimeList
@@ -2723,6 +2724,8 @@ settings-find-developer-options =
     .words = отладка время замер разработчик
 settings-find-ratings =
     .words = imdb рейтинг благодарность
+settings-find-tmdb =
+    .words = tmdb themoviedb благодарность фильмы кино
 
 ## SettingsDownloadsTab
 
@@ -2992,6 +2995,7 @@ settings-about-ratings-helper = Данные предоставлены IMDb (ht
 settings-about-series = Сериалы и серии
 settings-about-series-helper = AniList и TVmaze. Сведения о сериях и изображения от ani.zip на основе данных AniDB и TheTVDB. Время пропуска от AniSkip.
 settings-about-logos-credit = Прозрачные логотипы предоставлены fanart.tv
+settings-about-tmdb-credit = Этот продукт использует API TMDB, но не одобрен и не сертифицирован TMDB.
 
 ## SettingsPluginsTab
 

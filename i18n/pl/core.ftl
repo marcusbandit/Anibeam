@@ -949,8 +949,10 @@ core-metadata-find-busy =
 core-metadata-link-unreadable = Nie udało się odczytać tego linku. Wklej adres strony z AniList, MyAnimeList, TVmaze lub IMDb.
 core-metadata-no-mal-entry = AniList nie ma wpisu dla tego id z MyAnimeList.
 core-metadata-no-imdb-show = TVmaze nie ma serialu dla tego tytułu z IMDb.
+core-metadata-no-imdb-title = Ani TVmaze, ani TMDB nie ma tego tytułu z IMDb.
 # Shown before "is not supported yet". $provider is the provider's code: anilist, mal, tmdb.
 core-metadata-search-on = wyszukiwanie w { $provider }
+core-metadata-apply-tmdb = dopasowanie z TMDB w tej wersji
 core-metadata-query-too-short = Wpisz co najmniej dwa znaki, aby wyszukać.
 core-metadata-not-a-link = to nie link
 core-metadata-refresh-unsupported = odświeżanie dopasowania tylko z MAL lub TMDB

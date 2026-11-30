@@ -628,6 +628,7 @@ match-look-up-all = Znajdź każdy folder, którego Anibeam jeszcze nie zna
 match-format-music = Muzyka
 phone-match-matched-on = Dopasowano w: { $sites }
 phone-match-found-tvmaze = Znaleziono serial w TVmaze
+phone-match-found-tmdb = Znaleziono w TMDB
 phone-match-found-anilist = Znaleziono w AniList
 phone-match-found-anilist-season = Znaleziono w AniList, sezon { $season }
 phone-match-found-mal = Znaleziono w MyAnimeList
@@ -1540,6 +1541,7 @@ remote-season-episode = Sezon { $season }, odcinek { $n }
 ## Wyszukiwarka w Więcej: słowa, które ktoś mógłby wpisać dla każdego ustawienia
 
 more-words-ratings = imdb autorzy oceny ocena notowania
+more-words-tmdb = tmdb themoviedb autorzy podziękowania filmy kino
 
 ## Postacie, powiązane seriale i polecenia serialu
 
@@ -1666,6 +1668,8 @@ host-progress = Postęp użytkownika { $name }
 
 about-ratings = Oceny
 about-ratings-credit = Informacje dzięki uprzejmości IMDb (https://www.imdb.com). Użyte za zgodą.
+about-tmdb = TMDB
+about-tmdb-credit = Ten produkt korzysta z API TMDB, ale nie jest zatwierdzony ani certyfikowany przez TMDB.
 
 ## Oznaczanie odcinków na stronie serialu
 

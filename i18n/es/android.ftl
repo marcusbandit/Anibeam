@@ -596,6 +596,7 @@ match-look-up-all = Buscar todas las carpetas que Anibeam aún no reconoce
 match-format-music = Música
 phone-match-matched-on = Reconocida en { $sites }
 phone-match-found-tvmaze = Serie encontrada en TVmaze
+phone-match-found-tmdb = Encontrada en TMDB
 phone-match-found-anilist = Encontrada en AniList
 phone-match-found-anilist-season = Encontrada en AniList, temporada { $season }
 phone-match-found-mal = Encontrada en MyAnimeList
@@ -1415,6 +1416,7 @@ remote-season-episode = Temporada { $season }, episodio { $n }
 ## Episodes and dates: a season's episode count and air dates, set by hand
 
 more-words-ratings = imdb créditos puntuaciones valoraciones notas
+more-words-tmdb = tmdb themoviedb créditos películas filmes cine
 show-format-series = Serie
 dates-title = Episodios y fechas
 dates-season-line = { $title } · Temporada { $season }
@@ -1519,6 +1521,8 @@ host-progress = Progreso de { $name }
 
 about-ratings = Notas
 about-ratings-credit = Información cortesía de IMDb (https://www.imdb.com). Usada con permiso.
+about-tmdb = TMDB
+about-tmdb-credit = Este producto utiliza la API de TMDB, pero no está respaldado ni certificado por TMDB.
 
 ## Marking episodes on the series page
 

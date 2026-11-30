@@ -537,6 +537,7 @@ fix-apply-count =
 match-matched-to = Reconocida como { $title }
 match-applied = Reconocimiento aplicado
 match-found-tvmaze = Serie encontrada en TVmaze
+match-found-tmdb = Encontrada en TMDB
 match-found-anilist = Encontrada en AniList
 match-found-anilist-season = Encontrada en AniList, temporada { $season }
 match-found-mal = Encontrada en MyAnimeList
@@ -2457,6 +2458,8 @@ settings-find-developer-options =
     .words = depuración debug tiempos desarrollador
 settings-find-ratings =
     .words = imdb créditos valoraciones
+settings-find-tmdb =
+    .words = tmdb themoviedb créditos películas cine
 
 ## SettingsDownloadsTab
 
@@ -2720,6 +2723,7 @@ settings-about-ratings-helper = Información por cortesía de IMDb (https://www.
 settings-about-series = Series y episodios
 settings-about-series-helper = AniList y TVmaze. Detalles de episodios e imágenes de ani.zip, con datos de AniDB y TheTVDB. Tiempos de salto de AniSkip.
 settings-about-logos-credit = Logos transparentes por cortesía de fanart.tv
+settings-about-tmdb-credit = Este producto utiliza la API de TMDB, pero no está respaldado ni certificado por TMDB.
 
 ## SettingsPluginsTab
 

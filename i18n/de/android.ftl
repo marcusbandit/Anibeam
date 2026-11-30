@@ -596,6 +596,7 @@ match-look-up-all = Alle Ordner suchen, die Anibeam noch nicht kennt
 match-format-music = Musik
 phone-match-matched-on = Zugeordnet bei { $sites }
 phone-match-found-tvmaze = Serie bei TVmaze gefunden
+phone-match-found-tmdb = Bei TMDB gefunden
 phone-match-found-anilist = Bei AniList gefunden
 phone-match-found-anilist-season = Bei AniList gefunden, Staffel { $season }
 phone-match-found-mal = Bei MyAnimeList gefunden
@@ -1417,6 +1418,7 @@ remote-season-episode = Staffel { $season }, Folge { $n }
 
 ## Rating-Wörter in der Suche
 more-words-ratings = imdb credits wertung wertungen bewertung bewertungen
+more-words-tmdb = tmdb themoviedb credits film filme kinofilme
 
 ## Format
 show-format-series = Serie
@@ -1516,6 +1518,8 @@ series-rewatched =
 ## Info, Bewertungen
 about-ratings = Bewertungen
 about-ratings-credit = Informationen mit freundlicher Genehmigung von IMDb (https://www.imdb.com). Verwendet mit Erlaubnis.
+about-tmdb = TMDB
+about-tmdb-credit = Dieses Produkt verwendet die TMDB-API, wird jedoch von TMDB weder befürwortet noch zertifiziert.
 
 ## Folgen auf der Serienseite markieren
 mark-menu-watched = Bis hier als geschaut markieren

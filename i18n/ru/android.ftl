@@ -632,6 +632,7 @@ match-look-up-all = Найти все папки, которых Anibeam пок�
 match-format-music = Музыка
 phone-match-matched-on = Найдено: { $sites }
 phone-match-found-tvmaze = Сериал найден на TVmaze
+phone-match-found-tmdb = Найдено на TMDB
 phone-match-found-anilist = Найдено на AniList
 phone-match-found-anilist-season = Найдено на AniList, сезон { $season }
 phone-match-found-mal = Найдено на MyAnimeList
@@ -1547,6 +1548,7 @@ remote-season-episode = Сезон { $season }, серия { $n }
 ## Поиск в разделе Ещё: слова, которые человек мог бы набрать для каждой настройки
 
 more-words-ratings = imdb авторы оценки рейтинги
+more-words-tmdb = tmdb themoviedb авторы благодарность фильмы кино
 
 ## Персонажи, связанные сериалы и рекомендации
 
@@ -1673,6 +1675,8 @@ host-progress = Прогресс: { $name }
 
 about-ratings = Рейтинги
 about-ratings-credit = Информация предоставлена IMDb (https://www.imdb.com). Используется с разрешения.
+about-tmdb = TMDB
+about-tmdb-credit = Этот продукт использует API TMDB, но не одобрен и не сертифицирован TMDB.
 
 ## Отметки серий на странице сериала
 

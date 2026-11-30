@@ -786,8 +786,10 @@ core-metadata-find-busy = { $busy }作品はすでに照合中です。
 core-metadata-link-unreadable = そのリンクを読めませんでした。AniList、MyAnimeList、TVmaze、IMDbのページURLを貼り付けてください。
 core-metadata-no-mal-entry = そのMyAnimeList IDに対応するエントリーはAniListにありません。
 core-metadata-no-imdb-show = そのIMDbタイトルに対応する作品はTVmazeにありません。
+core-metadata-no-imdb-title = そのIMDbタイトルはTVmazeにもTMDBにもありません。
 # Shown before "is not supported yet". $provider is the provider's code: anilist, mal, tmdb.
 core-metadata-search-on = { $provider }での検索
+core-metadata-apply-tmdb = このビルドでのTMDB照合
 core-metadata-query-too-short = 検索するには2文字以上入力してください。
 core-metadata-not-a-link = リンクではありません
 core-metadata-refresh-unsupported = MALのみ、またはTMDBで照合した作品の更新

@@ -483,6 +483,7 @@ fix-apply-count =
 match-matched-to = 매칭됨: { $title }
 match-applied = 매칭 적용됨
 match-found-tvmaze = TVmaze에서 작품을 찾았어요
+match-found-tmdb = TMDB에서 찾았어요
 match-found-anilist = AniList에서 찾았어요
 match-found-anilist-season = AniList에서 찾았어요, 시즌 { $season }
 match-found-mal = MyAnimeList에서 찾았어요
@@ -2262,6 +2263,8 @@ settings-find-developer-options =
     .words = 디버그 시간 측정 개발자
 settings-find-ratings =
     .words = imdb 크레딧 평점
+settings-find-tmdb =
+    .words = tmdb themoviedb 크레딧 영화 극장판
 
 ## SettingsDownloadsTab
 
@@ -2519,6 +2522,7 @@ settings-about-ratings-helper = 정보 제공: IMDb (https://www.imdb.com). 허�
 settings-about-series = 작품과 에피소드
 settings-about-series-helper = AniList와 TVmaze. 에피소드 정보와 이미지는 AniDB와 TheTVDB 데이터를 사용하는 ani.zip 제공. 스킵 구간은 AniSkip 제공.
 settings-about-logos-credit = 투명 로고 제공: fanart.tv
+settings-about-tmdb-credit = 이 제품은 TMDB API를 사용하지만 TMDB의 보증이나 인증을 받지 않았어요.
 
 ## SettingsPluginsTab
 
