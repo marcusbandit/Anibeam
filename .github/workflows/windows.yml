@@ -30,6 +30,16 @@ on:
       tests:
         type: string
         default: all
+      # nightly.yml (#1633): the run of the last good build of main, when only the QML, the
+      # themes or mpv.conf changed since; its compiled core is restored, so the build only
+      # relinks the shell. A missing or unreadable core builds it all, as before.
+      core_run:
+        type: string
+        default: ''
+      # nightly.yml: keep this build's compiled core on the run for the next nightly to reuse.
+      keep_core:
+        type: boolean
+        default: false
 
 # A new push to a PR cancels that PR's older run of this build, so a burst of pushes keeps
 # one build per PR instead of queueing behind the runners. Nightly and release runs have no
@@ -40,6 +50,8 @@ concurrency:
 
 permissions:
   contents: read
+  # Reading another run's artifacts, for the core a nightly reuses (#1633).
+  actions: read
 
 env:
   ANIBEAM_RELEASE_VERSION: ${{ inputs.version }}
@@ -176,7 +188,18 @@ jobs:
           rustup component add rustc cargo rust-std
           rustc --version
 
+      - name: Restore the last build's core
+        id: core
+        uses: ./.github/actions/core-target
+        with:
+          mode: restore
+          platform: windows
+          run: ${{ inputs.core_run }}
+          token: ${{ github.token }}
+
+      # A restored core is the whole target: the cache would write an older one over it.
       - uses: Swatinem/rust-cache@v2
+        if: steps.core.outputs.reused != 'true'
         with:
           # Only main saves (#986): a PR restores main's cache and saves none, so PR caches no
           # longer push the repo past its 10 GB and evict the ones every PR needs.
@@ -191,6 +214,13 @@ jobs:
         env:
           AWS_LC_SYS_PREBUILT_NASM: '1'
         run: cargo build --release --locked -p anibeam -p anibeam-cli
+
+      - name: Keep this build's core
+        if: inputs.keep_core
+        uses: ./.github/actions/core-target
+        with:
+          mode: keep
+          platform: windows
 
       # A change to the QML alone runs no Rust tests, and one to the themes as well runs only
       # the shell's (#1594).

@@ -116,7 +116,7 @@ fn facts(
         }
     }
     Ok(Facts {
-        app: anibeam_net::VERSION.to_string(),
+        app: anibeam_net::version().to_string(),
         title,
         folder,
         anilist,

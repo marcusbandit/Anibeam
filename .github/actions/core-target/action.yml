@@ -1,0 +1,106 @@
+name: Core target
+description: >-
+  Restores or keeps a desktop build's compiled release target, so a nightly that changed only
+  the QML, the themes or mpv.conf relinks the shell on the last build's core instead of
+  compiling every crate again (#1633).
+
+# The target is one tarball per platform, kept as the artifact core-<platform> on the run that
+# built it, with the commit it was built from in target/release/.core-sha.
+#
+# Cargo decides what is fresh from file times, and a checkout dates every file now, which is
+# newer than anything in a restored target. So a restore dates every file in the checkout far
+# back, then dates now only the files that differ from the commit the target was built from:
+# those, and only those, rebuild. The caller only asks for a restore when those files are QML,
+# themes or mpv.conf (nightly.yml's gate), but the dating holds for any change.
+inputs:
+  mode:
+    description: restore or keep
+    required: true
+  platform:
+    description: linux, macos or windows
+    required: true
+  run:
+    description: For a restore, the run whose target to take; empty takes none
+    default: ''
+  token:
+    description: A token that may read that run's artifacts
+    default: ''
+outputs:
+  reused:
+    description: true when a target was restored and dated, so the build only relinks
+    value: ${{ steps.date.outputs.reused || 'false' }}
+
+runs:
+  using: composite
+  steps:
+    - name: Fetch the last build's core
+      id: fetch
+      if: inputs.mode == 'restore' && inputs.run != ''
+      continue-on-error: true
+      uses: actions/download-artifact@v4
+      with:
+        name: core-${{ inputs.platform }}
+        path: ${{ runner.temp }}/core
+        run-id: ${{ inputs.run }}
+        github-token: ${{ inputs.token }}
+
+    - name: Unpack and date the checkout
+      id: date
+      if: inputs.mode == 'restore' && steps.fetch.outcome == 'success'
+      shell: bash
+      env:
+        CORE: ${{ runner.temp }}/core/core.tar.gz
+      run: |
+        set -euo pipefail
+        mkdir -p target
+        # GNU tar, Git Bash's on Windows, reads D:\ as a remote host without --force-local.
+        local_=(); [ "$RUNNER_OS" = Windows ] && local_=(--force-local)
+        tar "${local_[@]}" -xzf "$CORE" -C target
+        rm -f "$CORE"
+        built="$(cat target/release/.core-sha 2>/dev/null || true)"
+        if [ -z "$built" ] || ! git cat-file -e "$built^{commit}" 2>/dev/null; then
+          echo "The core from run ${{ inputs.run }} names no commit this checkout has; building it all."
+          rm -rf target/release
+          echo "reused=false" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        # Every tracked file far back, and the folders that hold them. Files the job made
+        # itself keep their time: anything new reads as changed, which only costs a rebuild.
+        git ls-files -z | xargs -0 touch -h -t 200001010000
+        git ls-files | sed -n 's|/[^/]*$||p' | sort -u | tr '\n' '\0' | xargs -0 touch -h -t 200001010000
+        touch -h -t 200001010000 .
+        # Then what changed since the target's commit back to now, with the folders above it,
+        # since a build script can watch a folder (the shell's assets/icons).
+        changed=0
+        while IFS= read -r -d '' f; do
+          changed=$((changed + 1))
+          p="$f"
+          while [ "$p" != . ] && [ -n "$p" ]; do
+            [ -e "$p" ] && touch -h "$p"
+            p="$(dirname "$p")"
+          done
+        done < <(git diff -z --name-only "$built" HEAD)
+        echo "Reusing the core built from $built in run ${{ inputs.run }}; $changed files changed since."
+        echo "reused=true" >> "$GITHUB_OUTPUT"
+
+    - name: Pack the core
+      if: inputs.mode == 'keep'
+      shell: bash
+      run: |
+        set -euo pipefail
+        git rev-parse HEAD > target/release/.core-sha
+        # What a build needs to call its crates fresh: their outputs, fingerprints and build
+        # script results. Not the shipped binaries' copies under bundle or dist.
+        local_=(); [ "$RUNNER_OS" = Windows ] && local_=(--force-local)
+        tar "${local_[@]}" -czf "$RUNNER_TEMP/core.tar.gz" -C target --exclude=release/bundle --exclude=release/incremental release
+        ls -la "$RUNNER_TEMP/core.tar.gz"
+
+    - name: Keep the core
+      if: inputs.mode == 'keep'
+      uses: actions/upload-artifact@v4
+      with:
+        name: core-${{ inputs.platform }}
+        path: ${{ runner.temp }}/core.tar.gz
+        # Already gzipped; a nightly only reuses the newest build's, so two weeks is plenty.
+        compression-level: 0
+        retention-days: 14

@@ -294,13 +294,13 @@ impl Default for ShellRust {
         };
         let repo = repo_link_words(a.link.as_deref());
         ShellRust {
-            version: QString::from(anibeam_core::VERSION),
+            version: QString::from(anibeam_core::version()),
             // The rail and About show the version number alone, never the commit.
             release: QString::from(env!("CARGO_PKG_VERSION")),
             // The whole name a shipped build carries, 2.4.0-nightly.20261030.12, for About.
-            build: QString::from(anibeam_core::RELEASE),
+            build: QString::from(anibeam_core::release()),
             own_track: QString::from(
-                match anibeam_core::update::Track::of(anibeam_core::RELEASE) {
+                match anibeam_core::update::Track::of(anibeam_core::release()) {
                     anibeam_core::update::Track::Nightly => "nightly",
                     anibeam_core::update::Track::Stable => "stable",
                 },
@@ -470,7 +470,7 @@ pub fn finish_update() {
 impl qobject::Shell {
     pub fn check_for_update(&self, track: &QString) {
         use anibeam_core::update::Track;
-        let track = Track::parse(&track.to_string()).unwrap_or(Track::of(anibeam_core::RELEASE));
+        let track = Track::parse(&track.to_string()).unwrap_or(Track::of(anibeam_core::release()));
         let asked = match track {
             Track::Nightly => "nightly",
             Track::Stable => "stable",
@@ -479,7 +479,7 @@ impl qobject::Shell {
         // real release
         let current = match std::env::var("ANIBEAM_PRETEND_VERSION") {
             Ok(v) if cfg!(debug_assertions) => v,
-            _ => anibeam_core::RELEASE.to_string(),
+            _ => anibeam_core::release().to_string(),
         };
         let shell = self.qt_thread();
         crate::runtime::runtime().spawn(async move {

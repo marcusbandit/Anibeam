@@ -57,6 +57,8 @@ jobs:
       previous: ${{ steps.gate.outputs.previous }}
       # How much of the Rust tests the desktop build here runs: all, shell or none (#1594).
       tests: ${{ steps.gate.outputs.tests }}
+      # The run whose compiled core the desktop builds here reuse, when only QML changed (#1633).
+      core_run: ${{ steps.gate.outputs.core_run }}
       phone_run: ${{ steps.gate.outputs.phone_run }}
       phone_sha: ${{ steps.gate.outputs.phone_sha }}
       phone_version: ${{ steps.gate.outputs.phone_version }}
@@ -181,6 +183,7 @@ jobs:
           # too: the shell's. scripts/ci/desktop-tests.sh draws the line. A forced build and a
           # main with no such build yet run them all.
           tests=all
+          core_run=
           if [ "$build" = true ] && [ "$FORCE" != true ]; then
             scripts/ci/desktop-tests.sh --self-test
             while read -r id; do
@@ -188,11 +191,16 @@ jobs:
               [ "$(field "$id" desktop)" = success ] || continue
               tests="$(scripts/ci/desktop-tests.sh "$(field "$id" sha)" "$sha")"
               echo "desktop tests: $tests, from what changed since run $id built $(field "$id" sha)"
+              # Nothing the core compiles from changed either: the builds take that run's
+              # compiled core and relink only the shell (#1633). A run from before it kept one
+              # has none, and the builds then compile it all.
+              if [ "$tests" != all ]; then core_run="$id"; echo "desktop core: reused from run $id"; fi
               break
             done < "$builds/order"
           fi
           {
             echo "tests=$tests"
+            echo "core_run=$core_run"
             echo "build=$build"
             echo "publish=$publish"
             echo "previous=$last"
@@ -241,6 +249,8 @@ jobs:
       ref: ${{ needs.gate.outputs.here_sha }}
       version: ${{ needs.gate.outputs.here_version }}
       tests: ${{ needs.gate.outputs.tests }}
+      core_run: ${{ needs.gate.outputs.core_run }}
+      keep_core: true
 
   linux:
     needs: gate
@@ -251,6 +261,8 @@ jobs:
       ref: ${{ needs.gate.outputs.here_sha }}
       version: ${{ needs.gate.outputs.here_version }}
       tests: ${{ needs.gate.outputs.tests }}
+      core_run: ${{ needs.gate.outputs.core_run }}
+      keep_core: true
 
   windows:
     needs: gate
@@ -261,6 +273,8 @@ jobs:
       ref: ${{ needs.gate.outputs.here_sha }}
       version: ${{ needs.gate.outputs.here_version }}
       tests: ${{ needs.gate.outputs.tests }}
+      core_run: ${{ needs.gate.outputs.core_run }}
+      keep_core: true
 
   # The AUR tarball is built only to show it still packs (#993): a pull request builds it only
   # under the `full ci` label (#986), so a rolling Arch update that breaks it shows up here,

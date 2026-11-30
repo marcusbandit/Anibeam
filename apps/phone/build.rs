@@ -1,4 +1,10 @@
+// The core's view of the build's version, named at run time by the entry points (#1633).
+mod version {
+    include!("../../crates/net/build_version.rs");
+}
+
 fn main() {
+    version::emit();
     // scripts/build.sh works out the version the APK ships as (2.4.3-nightly.20261113.41 on a
     // nightly) and its versionCode; the app shows both in More. A plain cargo run, the tests
     // say, has neither and shows the crate's version. The flavor is `play` for the Play

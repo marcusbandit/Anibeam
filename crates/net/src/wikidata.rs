@@ -77,7 +77,7 @@ pub async fn imdb_links(http: &dyn Http) -> Result<Vec<ImdbLink>, Fault> {
                     "User-Agent",
                     format!(
                         "Anibeam/{} (https://github.com/marcusbandit/Anibeam)",
-                        crate::VERSION
+                        crate::version()
                     ),
                 )
                 .timeout(QUERY_TIMEOUT),
@@ -236,7 +236,7 @@ mod tests {
             header("User-Agent"),
             Some(format!(
                 "Anibeam/{} (https://github.com/marcusbandit/Anibeam)",
-                crate::VERSION
+                crate::version()
             ))
         );
     }

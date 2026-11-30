@@ -323,7 +323,7 @@ impl Link<'_> {
         let hello = ClientMsg::Hello {
             name: self.name.to_string(),
             proto: PROTO,
-            client: format!("anibeam/{}", anibeam_net::VERSION),
+            client: format!("anibeam/{}", anibeam_net::version()),
             host_key: self.host_key.map(str::to_string),
             rejoin_key: rejoin.clone(),
             key: Some(self.key.to_string()),

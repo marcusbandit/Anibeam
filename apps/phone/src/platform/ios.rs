@@ -44,6 +44,7 @@ pub use super::other::{
 
 /// Called by `main.rs`: runs the app over its data directory in the app's container.
 pub fn ios_main() {
+    anibeam_core::name_build!();
     // HOME is the app's own container on iOS. Application Support is the app's, and not
     // shown in Files.
     let mut data_dir = std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default())

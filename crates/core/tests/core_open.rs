@@ -6,7 +6,7 @@ fn open_about_and_events_work_without_start() {
     let (dir, core, c) = common::open_core();
     match core.call(Call::About).unwrap() {
         Reply::About { about } => {
-            assert_eq!(about.version, VERSION);
+            assert_eq!(about.version, version());
             assert!(about.db_path.starts_with(dir.path().to_str().unwrap()));
         }
         other => panic!("{other:?}"),
@@ -73,6 +73,6 @@ fn earlier_starts_list_the_version_each_start_logged() {
         |e| matches!(e.body, EventBody::Ready),
         std::time::Duration::from_secs(2),
     );
-    assert_eq!(core.earlier_starts(), [VERSION]);
+    assert_eq!(core.earlier_starts(), [version()]);
     core.shutdown();
 }

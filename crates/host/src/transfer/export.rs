@@ -73,7 +73,7 @@ pub fn build(services: &Services, private: bool, now: SystemTime) -> Result<Docu
         exported_by: ExportedBy {
             app: "anibeam".to_string(),
             line: "native".to_string(),
-            version: anibeam_net::VERSION.to_string(),
+            version: anibeam_net::version().to_string(),
             extra: HashMap::new(),
         },
         private,

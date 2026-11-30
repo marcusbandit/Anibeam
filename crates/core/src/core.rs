@@ -199,7 +199,7 @@ impl Core {
             .map_or(true, |p| p.usage_log);
         let usage = Arc::new(usage::Log::open(
             std::path::Path::new(&services.paths.data_dir),
-            crate::VERSION,
+            crate::version(),
             usage_on,
         ));
         let core = Arc::new(Core {
@@ -498,7 +498,7 @@ impl Core {
         }
         self.services.bus.info(
             Stage::System,
-            format!("{READY_BEFORE}{}{READY_AFTER}", crate::VERSION),
+            format!("{READY_BEFORE}{}{READY_AFTER}", crate::version()),
             EventBody::Ready,
         );
         // Asking the Secret Service whether it exists is a D-Bus round

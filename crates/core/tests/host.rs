@@ -223,7 +223,7 @@ fn the_preference_starts_and_stops_a_server_that_serves_the_library() {
             .unwrap();
         assert_eq!(hello.app, wire::APP);
         assert_eq!(hello.api, wire::API_VERSION);
-        assert_eq!(hello.version, anibeam_core::VERSION);
+        assert_eq!(hello.version, anibeam_core::version());
         assert!(!hello.host.is_empty());
         assert!((hello.now - time::now_secs()).abs() < 5);
 
@@ -236,7 +236,7 @@ fn the_preference_starts_and_stops_a_server_that_serves_the_library() {
         assert_eq!(reply.headers()["content-type"], "application/json");
         let snapshot: wire::Snapshot = reply.json().await.unwrap();
         assert_eq!(snapshot.api, wire::API_VERSION);
-        assert_eq!(snapshot.version, anibeam_core::VERSION);
+        assert_eq!(snapshot.version, anibeam_core::version());
         let titles: Vec<&str> = snapshot.series.iter().map(|s| s.title.as_str()).collect();
         assert_eq!(
             titles.len(),

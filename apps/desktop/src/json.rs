@@ -393,7 +393,7 @@ mod tests {
         core.use_own_qbittorrent(None);
         let about = dispatch(&core, call_from("About", Value::Null).unwrap());
         assert_eq!(about["kind"], "About");
-        assert_eq!(about["reply"]["about"]["version"], anibeam_core::VERSION);
+        assert_eq!(about["reply"]["about"]["version"], anibeam_core::version());
         let sources = dispatch(&core, Call::ListSources);
         assert_eq!(
             sources,

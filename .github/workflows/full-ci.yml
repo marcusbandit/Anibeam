@@ -26,6 +26,8 @@ concurrency:
 
 permissions:
   contents: read
+  # The desktop builds may read another run's artifacts (#1633); this run never asks them to.
+  actions: read
 
 jobs:
   # The one job that always runs. scripts/ci/ios-automerge.sh counts a Full CI run as one that

@@ -359,7 +359,7 @@ async fn hello(
     let hello = wire::Hello {
         app: wire::APP.to_string(),
         api: wire::API_VERSION,
-        version: anibeam_net::VERSION.to_string(),
+        version: anibeam_net::version().to_string(),
         host: st.host.clone(),
         now: time::now_secs(),
         features: features(streaming, key.is_some(), owner),

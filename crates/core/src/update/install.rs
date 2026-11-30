@@ -384,7 +384,7 @@ async fn download(
     mut progress: impl FnMut(u64, u64) + Send,
 ) -> Result<(), String> {
     let client = reqwest::Client::builder()
-        .user_agent(format!("Anibeam/{}", crate::VERSION))
+        .user_agent(format!("Anibeam/{}", crate::version()))
         .connect_timeout(Duration::from_secs(20))
         .read_timeout(Duration::from_secs(60))
         .build()

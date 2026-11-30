@@ -35,10 +35,47 @@ pub use anibeam_foundation::http::{
 };
 pub use team::Net;
 
-/// The describe string computed by build.rs: `2.0.0.r14.g1a2b3c4` at a commit,
-/// `CARGO_PKG_VERSION` when git is absent. Every client here sends it in its user agent,
-/// and the shell and the CLI print it as `anibeam_core::VERSION`.
-pub const VERSION: &str = env!("ANIBEAM_VERSION");
+/// What this build calls itself, as the app's binary named it with [`name_build!`]:
+/// the version CI shipped it as, or the git describe string (`2.0.0.r14.g1a2b3c4`) at a
+/// commit. Every client here sends it in its user agent, and the shell and the CLI print it
+/// as `anibeam_core::version()`. Unnamed, a test say, it is the workspace version.
+///
+/// It is named at run time rather than compiled in, so the library crates come out the same
+/// for every build of the same Rust: a nightly that changed only the QML reuses the last
+/// build's compiled core and relinks only the shell (#1633).
+pub fn version() -> &'static str {
+    BUILD.get().map_or(env!("CARGO_PKG_VERSION"), |b| b.version)
+}
+
+/// The version this build ships as: `2.4.0` on a stable release, `2.4.0-nightly.20261030.12`
+/// on a nightly, `2.4.0-pr.280.3` on a pull request's test build, and the workspace version
+/// on a build CI did not make. The update check reads its track and its age from this.
+pub fn release() -> &'static str {
+    BUILD.get().map_or(env!("CARGO_PKG_VERSION"), |b| b.release)
+}
+
+struct Build {
+    version: &'static str,
+    release: &'static str,
+}
+
+static BUILD: std::sync::OnceLock<Build> = std::sync::OnceLock::new();
+
+/// Names the build once, first thing in a binary; a second call changes nothing. The
+/// binary's build script works the two strings out with `crates/net/build_version.rs`, and
+/// [`name_build!`] passes them in.
+pub fn name_build(version: &'static str, release: &'static str) {
+    let _ = BUILD.set(Build { version, release });
+}
+
+/// Names the build from the calling crate's own `ANIBEAM_VERSION` and `ANIBEAM_RELEASE`,
+/// which `crates/net/build_version.rs` sets in that crate's build script.
+#[macro_export]
+macro_rules! name_build {
+    () => {
+        $crate::name_build(env!("ANIBEAM_VERSION"), env!("ANIBEAM_RELEASE"))
+    };
+}
 
 /// How long one tracker request may take. Per request, never per call: the
 /// limiter's 429 schedule sits under this and keeps its own bounds, so a
@@ -296,7 +333,7 @@ impl ReqwestHttp {
         #[cfg(phone_os)]
         let fronted;
         let builder = reqwest::Client::builder()
-            .user_agent(format!("Anibeam/{}", crate::VERSION))
+            .user_agent(format!("Anibeam/{}", crate::version()))
             .timeout(timeout);
         #[cfg(phone_os)]
         let builder = {
@@ -305,7 +342,7 @@ impl ReqwestHttp {
             // name do it in plain DNS (see doh.rs). The resolvers' own client goes by
             // address, so it needs no lookup of its own.
             let resolvers = with_roots(
-                reqwest::Client::builder().user_agent(format!("Anibeam/{}", crate::VERSION)),
+                reqwest::Client::builder().user_agent(format!("Anibeam/{}", crate::version())),
                 roots.clone(),
             )
             .build()
@@ -352,7 +389,7 @@ pub fn room_client(connect_timeout: Duration) -> Result<reqwest::Client, CoreErr
 
 /// A client builder with the user agent and, on Android, the bundled Mozilla roots.
 fn plain_builder() -> Result<reqwest::ClientBuilder, CoreError> {
-    let builder = reqwest::Client::builder().user_agent(format!("Anibeam/{}", crate::VERSION));
+    let builder = reqwest::Client::builder().user_agent(format!("Anibeam/{}", crate::version()));
     Ok(with_roots(builder, bundled_roots()?))
 }
 

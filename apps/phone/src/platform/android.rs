@@ -9,6 +9,7 @@ use super::FocusAsk;
 /// only holds the download service's notification and turns the screen for the player.
 #[unsafe(no_mangle)]
 fn android_main(android: slint::android::AndroidApp) {
+    anibeam_core::name_build!();
     use slint::android::android_activity::{MainEvent, PollEvent};
 
     let data_dir = android

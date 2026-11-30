@@ -11,7 +11,7 @@ use crate::trackers::on_hold;
 pub(crate) fn about(services: &Services) -> Result<Reply, CoreError> {
     Ok(Reply::About {
         about: About {
-            version: crate::VERSION.to_string(),
+            version: crate::version().to_string(),
             data_dir: services.paths.data_dir.clone(),
             config_dir: services.paths.config_dir.clone(),
             cache_dir: services.paths.cache_dir.clone(),

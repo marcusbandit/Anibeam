@@ -241,7 +241,7 @@ pub async fn snapshot(
     let snapshot = wire::Snapshot {
         api: wire::API_VERSION,
         host: hostname.to_string(),
-        version: anibeam_net::VERSION.to_string(),
+        version: anibeam_net::version().to_string(),
         generated_at: time::now_secs(),
         series: library.series.clone(),
         subscriptions,

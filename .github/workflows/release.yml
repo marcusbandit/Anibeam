@@ -44,6 +44,8 @@ concurrency:
 
 permissions:
   contents: write
+  # The desktop builds may read another run's artifacts (#1633); this run never asks them to.
+  actions: read
 
 jobs:
   resolve:
