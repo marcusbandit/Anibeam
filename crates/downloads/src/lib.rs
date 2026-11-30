@@ -27,6 +27,7 @@ pub mod contents;
 pub mod feed;
 pub mod home;
 pub mod jackett;
+pub mod kept;
 pub mod link;
 pub mod managed;
 pub mod native;
@@ -39,6 +40,7 @@ pub mod query;
 pub mod replace;
 pub mod rewire;
 pub mod rolling;
+pub mod seed;
 pub mod settings;
 #[cfg(test)]
 pub(crate) mod testing;

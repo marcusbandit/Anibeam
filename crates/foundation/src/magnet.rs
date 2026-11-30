@@ -110,6 +110,30 @@ pub fn public_only(link: &str) -> Option<String> {
     Some(out)
 }
 
+/// A magnet built from its parts (#1615): the hash, the name when there is one,
+/// and the trackers among `trackers` anyone may use (`is_public_tracker`). None
+/// when `hash` is not an info hash.
+pub fn from_parts(hash: &str, name: &str, trackers: &[String]) -> Option<String> {
+    if !is_hash(hash) {
+        return None;
+    }
+    let mut out = format!("magnet:?xt=urn:btih:{}", hash.to_ascii_lowercase());
+    if !name.trim().is_empty() {
+        out.push_str("&dn=");
+        out.push_str(&crate::percent::encode(name.trim()));
+    }
+    let mut seen: Vec<&str> = Vec::new();
+    for tracker in trackers {
+        let t = tracker.trim();
+        if is_public_tracker(t) && !seen.contains(&t) {
+            seen.push(t);
+            out.push_str("&tr=");
+            out.push_str(&crate::percent::encode(t));
+        }
+    }
+    Some(out)
+}
+
 /// Whether a tracker's announce address is one anyone may use: a plain
 /// `udp`, `http(s)` or `ws(s)` address of a host whose path is the bare
 /// announce. A private tracker puts the member's passkey in the path, the
@@ -275,5 +299,27 @@ mod tests {
         let bytes = hash_bytes("magnet:?xt=urn:btih:AAAQEAYEAUDAOCAJBIFQYDIOB4IBCEQT").unwrap();
         assert_eq!(bytes, std::array::from_fn::<u8, 20, _>(|i| i as u8));
         assert_eq!(hash_bytes("magnet:?xt=urn:btih:short"), None);
+    }
+
+    #[test]
+    fn a_magnet_from_parts_keeps_public_trackers_only() {
+        let hash = "0123456789ABCDEF0123456789abcdef01234567";
+        let trackers = vec![
+            "udp://tracker.example:1337/announce".to_string(),
+            "https://private.example/abc123/announce".to_string(),
+            "udp://tracker.example:1337/announce".to_string(),
+        ];
+        assert_eq!(
+            from_parts(hash, "Show - 01", &trackers).as_deref(),
+            Some(
+                "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Show%20-%2001\
+                 &tr=udp%3A%2F%2Ftracker.example%3A1337%2Fannounce"
+            )
+        );
+        assert_eq!(
+            from_parts(hash, " ", &[]).as_deref(),
+            Some("magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567")
+        );
+        assert_eq!(from_parts("nope", "x", &[]), None);
     }
 }

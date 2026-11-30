@@ -396,10 +396,10 @@ impl Link<'_> {
                         return End::Left;
                     };
                     match msg {
-                        ServerMsg::Welcome { you, rejoin_key, room, server_ms } => {
+                        ServerMsg::Welcome { you, rejoin_key, room, server_ms, seen } => {
                             *rejoin = Some(rejoin_key);
                             welcomed = true;
-                            if !super::on_welcome(&rooms, self.serial, you, room, server_ms) {
+                            if !super::on_welcome(&rooms, self.serial, you, room, server_ms, seen) {
                                 return End::Left;
                             }
                             if let Some(tx) = first.take() {

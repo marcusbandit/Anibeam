@@ -717,3 +717,169 @@ fn a_private_torrent_is_never_offered() {
     );
     assert!(added_urls(&ben).is_empty());
 }
+
+/// The host's torrent is gone from its client and nobody else seeds it (#1615): the
+/// host seeds its own file to the asking member alone. Ben's client is told the
+/// seed's addresses, and a client at one of them gets the episode from it, while
+/// the host's library stays as it was.
+#[test]
+fn a_member_gets_the_episode_from_the_host_s_own_seed() {
+    let relay = relay();
+    let ann = person(&relay, "Ann", &[5.0]);
+    let ben = person(&relay, "Ben", &[4.0]);
+    // Ann's episode is a real file now, and her torrent client let its torrent go:
+    // only the kept .torrent is left, with no tracker to find anyone on
+    let lib = ann._dir.path().join("lib").join("Bebop");
+    std::fs::create_dir_all(&lib).unwrap();
+    let real = lib.join("[Lantern] Cowboy Bebop - 05 (1080p).mkv");
+    let bytes: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
+    std::fs::write(&real, &bytes).unwrap();
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let made = rt
+        .block_on(async {
+            librqbit::create_torrent(
+                &real,
+                librqbit::CreateTorrentOptions {
+                    name: None,
+                    trackers: Vec::new(),
+                    piece_length: Some(16_384),
+                },
+                &librqbit::spawn_utils::BlockingSpawner::new(1),
+            )
+            .await
+        })
+        .unwrap();
+    let torrent = made.as_bytes().unwrap().to_vec();
+    let hash = made.info_hash().as_string();
+    let kept = ann._dir.path().join("data").join("torrents");
+    std::fs::create_dir_all(&kept).unwrap();
+    std::fs::write(kept.join(format!("{hash}.torrent")), &torrent).unwrap();
+    let (file, real_path) = (ann.files[0], real.to_string_lossy().into_owned());
+    let h = hash.clone();
+    ann.core
+        .store()
+        .write(move |c| {
+            c.execute(
+                "UPDATE files SET path = ?1 WHERE id = ?2",
+                params![real_path, file as i64],
+            )?;
+            c.execute(
+                "INSERT INTO file_origins (path, info_hash, torrent_name, recorded_at) VALUES (?1, ?2, ?3, ?4)",
+                params![real_path, h, NAME, anibeam_core::time::now_secs()],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    ann.http
+        .push_for(&format!("torrents/info?hashes={hash}"), 200, "[]");
+    // Ben's client takes the magnet and finds nothing on its own
+    ben.http
+        .push_for(&format!("torrents/info?hashes={hash}"), 200, "[]");
+    ben.http.push_for("torrents/add", 200, "Ok.");
+    let mut waiting: serde_json::Value =
+        serde_json::from_str(&torrent_of(&hash, 0.0, 8_640_000)).unwrap();
+    waiting[0]["state"] = json!("metaDL");
+    for _ in 0..20 {
+        ben.http.push_for(
+            &format!("torrents/info?hashes={hash}"),
+            200,
+            waiting.to_string(),
+        );
+    }
+    for _ in 0..3 {
+        ben.http.push_for("torrents/addPeers", 200, "");
+    }
+
+    room_with_ben_missing(&ann, &ben);
+    room(ben.core.call(Call::RoomGetMedia { whole_show: false })).unwrap();
+    common::wait_for(
+        &ann.c,
+        |e| {
+            e.plain_words
+                .as_ref()
+                .is_some_and(|w| w.id == "core-room-media-sent")
+        },
+        WAIT,
+    );
+    // Ben's client is pointed at Ann's seed
+    let deadline = std::time::Instant::now() + WAIT;
+    let peers = loop {
+        let told = ben
+            .http
+            .requests()
+            .iter()
+            .filter(|r| r.url.ends_with("api/v2/torrents/addPeers"))
+            .flat_map(form)
+            .find(|(k, _)| k == "peers")
+            .map(|(_, v)| v);
+        if let Some(told) = told {
+            break told;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "Ben's client was never told"
+        );
+        std::thread::park_timeout(Duration::from_millis(100));
+    };
+    let peers: Vec<std::net::SocketAddr> = peers.split('|').map(|p| p.parse().unwrap()).collect();
+    assert!(!peers.is_empty());
+    // The magnet is Ann's own torrent, from what her core kept
+    assert_eq!(
+        added_urls(&ben),
+        vec![format!("magnet:?xt=urn:btih:{hash}&dn={}", encoded(NAME))]
+    );
+
+    // A client at Ben's address gets the episode from the seed, metadata and all
+    let member = ben._dir.path().join("member");
+    let got = rt.block_on(async {
+        let session = librqbit::Session::new_with_opts(
+            member.clone(),
+            librqbit::SessionOptions {
+                dht: None,
+                disable_trackers: true,
+                disable_local_service_discovery: true,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        let added = session
+            .add_torrent(
+                librqbit::AddTorrent::from_url(format!("magnet:?xt=urn:btih:{hash}")),
+                Some(librqbit::AddTorrentOptions {
+                    initial_peers: Some(peers.clone()),
+                    overwrite: true,
+                    ..Default::default()
+                }),
+            )
+            .await
+            .unwrap();
+        let handle = added.into_handle().unwrap();
+        tokio::time::timeout(WAIT, handle.wait_until_completed())
+            .await
+            .expect("the seed hands the episode over")
+            .unwrap();
+        std::fs::read(member.join("[Lantern] Cowboy Bebop - 05 (1080p).mkv")).unwrap()
+    });
+    assert_eq!(got, bytes);
+    assert_eq!(std::fs::read(&real).unwrap(), bytes);
+}
+
+/// The torrent `hash` as qBittorrent lists it, named for Ann's release.
+fn torrent_of(hash: &str, progress: f64, eta: i64) -> String {
+    let mut t: serde_json::Value =
+        serde_json::from_str(&torrent(hash, NAME, progress, eta)).unwrap();
+    t[0]["dlspeed"] = json!(0);
+    t.to_string()
+}
+
+fn encoded(name: &str) -> String {
+    name.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                (b as char).to_string()
+            }
+            other => format!("%{other:02X}"),
+        })
+        .collect()
+}

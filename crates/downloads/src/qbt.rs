@@ -86,12 +86,21 @@ impl QbtClient {
             .unwrap_or_default())
     }
 
-    /// The magnet link of a torrent the client still holds, trackers included,
+    /// The torrent's magnet link with every tracker it has (`magnet_uri`),
     /// as qBittorrent writes it. None when the client no longer has it, and
     /// for a private torrent: its trackers carry this person's passkey, and
-    /// it has no other way to find peers. qBittorrent 5 says `private` in the
-    /// list; an older one says `is_private` in the torrent's properties.
+    /// it has no other way to find peers.
     pub async fn magnet(&self, hash: &str) -> Result<Option<String>, CoreError> {
+        Ok(match self.held(hash).await? {
+            Held::Public(m) => Some(m),
+            Held::Absent | Held::Private => None,
+        })
+    }
+
+    /// Whether the client holds the torrent, and its magnet when it is not a
+    /// private one, in one read. qBittorrent 5 says `private` in the list; an
+    /// older one says `is_private` in the torrent's properties.
+    pub async fn held(&self, hash: &str) -> Result<Held, CoreError> {
         let r = self
             .call(&format!("torrents/info?hashes={hash}"), None)
             .await?;
@@ -100,13 +109,53 @@ impl QbtClient {
             a.iter()
                 .find(|t| text(&t["hash"]).eq_ignore_ascii_case(hash))
         }) else {
-            return Ok(None);
+            return Ok(Held::Absent);
         };
         let private = match t["private"].as_bool() {
             Some(p) => p,
             None => self.is_private(hash).await.unwrap_or(false),
         };
-        Ok(Some(text(&t["magnet_uri"])).filter(|m| !private && m.starts_with("magnet:")))
+        let magnet = text(&t["magnet_uri"]);
+        Ok(if private {
+            Held::Private
+        } else if magnet.starts_with("magnet:") {
+            Held::Public(magnet)
+        } else {
+            Held::Absent
+        })
+    }
+
+    /// The torrent's `.torrent` bytes, as qBittorrent exports them (WebAPI 2.8.14,
+    /// qBittorrent 4.5). None when the client no longer has it, or has no metadata
+    /// for it yet.
+    pub async fn export(&self, hash: &str) -> Result<Option<Vec<u8>>, CoreError> {
+        match self
+            .call(&format!("torrents/export?hash={hash}"), None)
+            .await
+        {
+            Ok(r) => Ok(Some(r.body).filter(|b| b.first() == Some(&b'd'))),
+            Err(CoreError::Service { code, .. }) if code == "http_404" || code == "http_409" => {
+                Ok(None)
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Tells qBittorrent to connect the torrent to these peers (WebAPI 2.3).
+    pub async fn add_peers(
+        &self,
+        hash: &str,
+        peers: &[std::net::SocketAddr],
+    ) -> Result<(), CoreError> {
+        if peers.is_empty() {
+            return Ok(());
+        }
+        let list: Vec<String> = peers.iter().map(ToString::to_string).collect();
+        let form = vec![
+            ("hashes".to_string(), hash.to_string()),
+            ("peers".to_string(), list.join("|")),
+        ];
+        self.call("torrents/addPeers", Some(form)).await.map(|_| ())
     }
 
     /// Whether qBittorrent's properties call the torrent private.
@@ -532,6 +581,16 @@ impl QbtClient {
             )),
         }
     }
+}
+
+/// What the client holds of one torrent (`QbtClient::held`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Held {
+    Absent,
+    /// Held, and private: never handed on.
+    Private,
+    /// Held, with its magnet.
+    Public(String),
 }
 
 /// Tags trimmed, blanks dropped and repeats dropped in order. qBittorrent

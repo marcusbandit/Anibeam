@@ -241,6 +241,10 @@ pub enum ServerMsg {
         rejoin_key: String,
         room: RoomView,
         server_ms: u64,
+        /// The address the relay saw this connection come from, when it says
+        /// (#1615): where the room's other members can reach this one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seen: Option<String>,
     },
     /// The play state changed.
     State {
@@ -532,6 +536,7 @@ mod tests {
                     max: MAX_MEMBERS,
                 },
                 server_ms: 9,
+                seen: Some("203.0.113.7".into()),
             },
             ServerMsg::State {
                 state,

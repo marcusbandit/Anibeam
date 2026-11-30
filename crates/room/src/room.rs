@@ -57,6 +57,19 @@ pub struct Out {
     pub msg: ServerMsg,
 }
 
+/// Writes the address the relay saw connection `conn` come from into the
+/// welcome among `outs` that goes to it (#1615). The room itself never knows
+/// addresses; each relay stamps its own welcomes.
+pub fn stamp_seen(outs: &mut [Out], conn: ConnId, seen: std::net::IpAddr) {
+    for out in outs.iter_mut() {
+        if let (To::One(to), ServerMsg::Welcome { seen: slot, .. }) = (&out.to, &mut out.msg)
+            && *to == conn
+        {
+            *slot = Some(seen.to_string());
+        }
+    }
+}
+
 /// One member's place in the room. Kept through a dropped socket for
 /// [`GRACE_MS`] so a rejoin gets the same id back.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -445,6 +458,7 @@ impl Room {
                 rejoin_key: self.slots[i].rejoin_key.clone(),
                 room: self.view(),
                 server_ms: now_ms,
+                seen: None,
             },
         ));
         outs.push(Out {

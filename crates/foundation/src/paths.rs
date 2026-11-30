@@ -66,6 +66,12 @@ impl CorePaths {
         Path::new(&self.data_dir).join("secrets.json")
     }
 
+    /// The `.torrent` of each file the library holds (#1615), named by its info
+    /// hash, so a room can offer the host's own torrent after the client let it go.
+    pub fn torrents_dir(&self) -> PathBuf {
+        Path::new(&self.data_dir).join("torrents")
+    }
+
     pub fn images_dir(&self) -> PathBuf {
         Path::new(&self.cache_dir).join("images")
     }

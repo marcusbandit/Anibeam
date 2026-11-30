@@ -25,7 +25,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anibeam_room::limit::{self, HELLO_MS, Verdict, Window, limit_key};
 use anibeam_room::proto::{ClientMsg, CreateRoom, CreatedRoom};
-use anibeam_room::{ConnId, Out, Room, code, page};
+use anibeam_room::{ConnId, Out, Room, code, page, stamp_seen};
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::ws::rejection::WebSocketUpgradeRejection;
@@ -303,7 +303,7 @@ async fn join(
     match upgrade {
         Ok(upgrade) => upgrade
             .max_message_size(MAX_BODY)
-            .on_upgrade(move |socket| run_socket(relay, room_code, socket)),
+            .on_upgrade(move |socket| run_socket(relay, room_code, addr.ip(), socket)),
         Err(rejection) => rejection.into_response(),
     }
 }
@@ -346,7 +346,7 @@ async fn join_page(
 /// One socket's life: frames in go to the room, frames out come from the queue
 /// the room's messages are pushed onto. Each socket has its own rate, member or
 /// not, and one that has not said hello by the deadline is closed.
-async fn run_socket(relay: Relay, room_code: String, mut socket: WebSocket) {
+async fn run_socket(relay: Relay, room_code: String, seen: IpAddr, mut socket: WebSocket) {
     let (tx, mut rx) = mpsc::channel(QUEUE);
     let (conn, hello_wait, clock) = {
         let mut inner = relay.lock();
@@ -383,7 +383,7 @@ async fn run_socket(relay: Relay, room_code: String, mut socket: WebSocket) {
                     if socket.send(Message::Text(text.into())).await.is_err() {
                         // The client may have closed right after its last
                         // words, a bye most often: read those before ending.
-                        drain(&mut socket, &relay, &room_code, conn).await;
+                        drain(&mut socket, &relay, &room_code, conn, seen).await;
                         break;
                     }
                 }
@@ -401,9 +401,9 @@ async fn run_socket(relay: Relay, room_code: String, mut socket: WebSocket) {
                     Some(Ok(Message::Close(_)) | Err(_)) | None => break,
                 };
                 match window.hit(clock()) {
-                    Verdict::Pass => relay.on_text(&room_code, conn, text.as_str()),
+                    Verdict::Pass => relay.on_text(&room_code, conn, seen, text.as_str()),
                     // Leaving is never dropped, however fast the socket was.
-                    _ if is_bye(text.as_str()) => relay.on_text(&room_code, conn, text.as_str()),
+                    _ if is_bye(text.as_str()) => relay.on_text(&room_code, conn, seen, text.as_str()),
                     Verdict::Refuse => {
                         let refusal = limit::refusal().to_json();
                         if socket.send(Message::Text(refusal.into())).await.is_err() {
@@ -430,11 +430,12 @@ impl Relay {
             .is_some_and(|entry| entry.room.is_member(conn))
     }
 
-    fn on_text(&self, room_code: &str, conn: ConnId, text: &str) {
+    fn on_text(&self, room_code: &str, conn: ConnId, seen: IpAddr, text: &str) {
         let now = self.now();
         let mut inner = self.lock();
         if let Some(entry) = inner.rooms.get_mut(room_code) {
-            let outs = entry.room.handle_text(conn, text, now);
+            let mut outs = entry.room.handle_text(conn, text, now);
+            stamp_seen(&mut outs, conn, seen);
             entry.send(outs);
         }
     }
@@ -473,10 +474,10 @@ async fn tick_loop(relay: Weak<Mutex<Inner>>) {
 
 /// Reads what a socket sent before it closed, once a write to it has failed,
 /// so a `bye` that raced a broadcast still leaves the room properly.
-async fn drain(socket: &mut WebSocket, relay: &Relay, room_code: &str, conn: ConnId) {
+async fn drain(socket: &mut WebSocket, relay: &Relay, room_code: &str, conn: ConnId, seen: IpAddr) {
     let wait = std::time::Duration::from_millis(500);
     while let Ok(Some(Ok(Message::Text(text)))) = tokio::time::timeout(wait, socket.recv()).await {
-        relay.on_text(room_code, conn, text.as_str());
+        relay.on_text(room_code, conn, seen, text.as_str());
     }
 }
 
