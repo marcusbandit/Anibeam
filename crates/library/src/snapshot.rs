@@ -262,7 +262,7 @@ fn show_media(r: &rusqlite::Row) -> rusqlite::Result<MediaRow> {
 }
 
 /// A TMDB title read into the media row, the way `show_media` reads a
-/// TVmaze show: columns 52 to 64 of the series query. A film is one
+/// TVmaze show: columns 52 to 65 of the series query. A film is one
 /// episode long and says so; a series' total is its seasons', filled in
 /// like a TVmaze show's.
 fn title_media(r: &rusqlite::Row) -> rusqlite::Result<MediaRow> {
