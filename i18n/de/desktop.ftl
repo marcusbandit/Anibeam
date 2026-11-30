@@ -553,6 +553,7 @@ match-clear = Zuordnung lösen
 match-cleared = Zuordnung gelöst
 match-search-placeholder = { $provider } durchsuchen
 match-link-tvmaze = Link von TVmaze oder IMDb einfügen
+match-link-tmdb = Link von TMDB oder IMDb einfügen
 match-link-anilist = Link von AniList oder MyAnimeList einfügen
 match-look-up = Suchen
 match-searching = Suche { $provider }

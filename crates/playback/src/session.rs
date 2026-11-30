@@ -272,6 +272,9 @@ struct SeriesRow {
     /// Set for a TVmaze match only. Such a series has no AniList or MAL id,
     /// so the mark rule has nothing to write to and never fires.
     tvmaze_id: Option<u64>,
+    /// Set for a TMDB series match only (#1625), which numbers within
+    /// seasons like a TVmaze show and has no tracker id either.
+    tmdb_series: Option<u64>,
     track_choice: TrackChoice,
     title_romaji: Option<String>,
     title_english: Option<String>,
@@ -316,14 +319,19 @@ fn series_row(conn: &Connection, series: u64, images_dir: &Path) -> Result<Serie
     let row = conn
         .query_row(
             "SELECT s.kind, s.folder_name, s.anilist_id, s.mal_id, s.track_choice,
-                    COALESCE(t.name, m.title_romaji), m.title_english, m.episodes, i.path, t.id,
-                    CASE WHEN t.id IS NOT NULL THEN t.status ELSE m.status END,
-                    m.title_native,
-                    CASE WHEN t.id IS NOT NULL THEN t.poster_url ELSE m.cover_url END
+                    COALESCE(t.name, d.name, m.title_romaji), m.title_english,
+                    CASE WHEN d.kind = 'movie' THEN 1 ELSE m.episodes END, i.path, t.id,
+                    CASE WHEN t.id IS NOT NULL THEN t.status WHEN d.id IS NOT NULL THEN d.status ELSE m.status END,
+                    COALESCE(d.original_name, m.title_native),
+                    CASE WHEN t.id IS NOT NULL THEN t.poster_url WHEN d.id IS NOT NULL THEN d.poster_url ELSE m.cover_url END,
+                    CASE WHEN d.kind = 'tv' THEN d.id END
              FROM series s
              LEFT JOIN anilist_media m ON m.id = s.anilist_id
              LEFT JOIN tvmaze_shows t ON t.id = s.tvmaze_id AND s.provider = 'tvmaze'
-             LEFT JOIN images i ON i.url = CASE WHEN t.id IS NOT NULL THEN t.poster_url ELSE m.cover_url END
+             LEFT JOIN tmdb_titles d ON d.id = s.tmdb_id AND d.kind = s.tmdb_kind
+                                    AND s.provider = 'tmdb' AND s.anilist_id IS NULL
+             LEFT JOIN images i ON i.url = CASE WHEN t.id IS NOT NULL THEN t.poster_url
+                                                WHEN d.id IS NOT NULL THEN d.poster_url ELSE m.cover_url END
              WHERE s.id = ?1",
             params![series as i64],
             |r| {
@@ -334,6 +342,7 @@ fn series_row(conn: &Connection, series: u64, images_dir: &Path) -> Result<Serie
                     anilist_id: r.get::<_, Option<i64>>(2)?.map(|v| v as u64),
                     mal_id: r.get::<_, Option<i64>>(3)?.map(|v| v as u64),
                     tvmaze_id: r.get::<_, Option<i64>>(9)?.map(|v| v as u64),
+                    tmdb_series: r.get::<_, Option<i64>>(13)?.map(|v| v as u64),
                     track_choice: track_choice_of(r.get::<_, Option<String>>(4)?.as_deref()),
                     title_romaji: r.get(5)?,
                     title_english: r.get(6)?,
@@ -353,6 +362,9 @@ fn series_row(conn: &Connection, series: u64, images_dir: &Path) -> Result<Serie
                                 | "Running"
                                 | "To Be Determined"
                                 | "In Development"
+                                | "Returning Series"
+                                | "In Production"
+                                | "Planned"
                         )
                     ),
                     poster: r
@@ -541,6 +553,14 @@ pub fn open_for(
                     .query_row(
                         "SELECT NULLIF(name, 'TBA') FROM tvmaze_episodes WHERE show_id = ?1 AND season = ?2 AND number = ?3",
                         params![show as i64, f.season.unwrap_or(1), f.number],
+                        |r| r.get(0),
+                    )
+                    .optional()?
+                    .flatten(),
+                (None, None, false) if s.tmdb_series.is_some() => c
+                    .query_row(
+                        "SELECT name FROM tmdb_episodes WHERE title_id = ?1 AND season = ?2 AND number = ?3",
+                        params![s.tmdb_series.map(|v| v as i64), f.season.unwrap_or(1), f.number],
                         |r| r.get(0),
                     )
                     .optional()?

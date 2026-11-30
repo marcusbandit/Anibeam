@@ -499,6 +499,7 @@ match-clear = 매칭 해제
 match-cleared = 매칭 해제됨
 match-search-placeholder = { $provider } 검색
 match-link-tvmaze = TVmaze 또는 IMDb 링크 붙여넣기
+match-link-tmdb = TMDB 또는 IMDb 링크 붙여넣기
 match-link-anilist = AniList 또는 MyAnimeList 링크 붙여넣기
 match-look-up = 조회
 match-searching = { $provider } 검색 중

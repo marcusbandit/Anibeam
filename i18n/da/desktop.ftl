@@ -553,6 +553,7 @@ match-clear = Ryd match
 match-cleared = Match ryddet
 match-search-placeholder = Søg på { $provider }
 match-link-tvmaze = Indsæt et TVmaze- eller IMDb-link
+match-link-tmdb = Indsæt et TMDB- eller IMDb-link
 match-link-anilist = Indsæt et AniList- eller MyAnimeList-link
 match-look-up = Slå op
 match-searching = Søger på { $provider }

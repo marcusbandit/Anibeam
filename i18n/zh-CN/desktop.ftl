@@ -456,6 +456,7 @@ match-clear = 清除匹配
 match-cleared = 已清除匹配
 match-search-placeholder = 搜索 { $provider }
 match-link-tvmaze = 粘贴 TVmaze 或 IMDb 链接
+match-link-tmdb = 粘贴 TMDB 或 IMDb 链接
 match-link-anilist = 粘贴 AniList 或 MyAnimeList 链接
 match-look-up = 查找
 match-searching = 正在搜索 { $provider }

@@ -553,6 +553,7 @@ match-clear = Rimuovi abbinamento
 match-cleared = Abbinamento rimosso
 match-search-placeholder = Cerca su { $provider }
 match-link-tvmaze = Incolla un link di TVmaze o IMDb
+match-link-tmdb = Incolla un link di TMDB o IMDb
 match-link-anilist = Incolla un link di AniList o MyAnimeList
 match-look-up = Cerca
 match-searching = Ricerca su { $provider }

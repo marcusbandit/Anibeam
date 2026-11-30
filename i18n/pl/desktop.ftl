@@ -625,6 +625,7 @@ match-clear = Usuń dopasowanie
 match-cleared = Usunięto dopasowanie
 match-search-placeholder = Szukaj w { $provider }
 match-link-tvmaze = Wklej link do TVmaze lub IMDb
+match-link-tmdb = Wklej link do TMDB lub IMDb
 match-link-anilist = Wklej link do AniList lub MyAnimeList
 match-look-up = Znajdź
 match-searching = Szukanie w { $provider }

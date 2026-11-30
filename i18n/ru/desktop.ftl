@@ -624,6 +624,7 @@ match-clear = Сбросить привязку
 match-cleared = Привязка сброшена
 match-search-placeholder = Поиск в { $provider }
 match-link-tvmaze = Вставьте ссылку на TVmaze или IMDb
+match-link-tmdb = Вставьте ссылку на TMDB или IMDb
 match-link-anilist = Вставьте ссылку на AniList или MyAnimeList
 match-look-up = Найти
 match-searching = Поиск в { $provider }

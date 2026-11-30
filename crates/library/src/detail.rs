@@ -318,7 +318,7 @@ impl Snapshot {
             row.kind,
             media.and_then(|m| m.format.as_deref()),
             total,
-            row.provider == Some(Provider::Tvmaze),
+            row.seasoned(),
             files,
             &absent_numbers,
         );
@@ -352,7 +352,8 @@ impl Snapshot {
             synopsis: media
                 .and_then(|m| m.description.as_deref())
                 .map(|d| {
-                    if row.provider == Some(Provider::Tvmaze) {
+                    // TMDB's overview is plain text as it comes.
+                    if matches!(row.provider, Some(Provider::Tvmaze | Provider::Tmdb)) {
                         d.to_string()
                     } else {
                         anibeam_foundation::html::plain_text(d)

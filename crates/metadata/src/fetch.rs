@@ -16,10 +16,11 @@ use rusqlite::{Transaction, params};
 use crate::Metadata;
 use crate::automatch::AUTO_MATCH_VERSION;
 use crate::record;
-use anibeam_contract::{CoreError, Provider};
+use anibeam_contract::{CoreError, Provider, TmdbKind};
 use anibeam_foundation::store::sql::as_i64;
 use anibeam_net::anilist::{Enrichment, Media};
 use anibeam_net::jikan::JikanEpisodes;
+use anibeam_net::tmdb::Title;
 use anibeam_net::tvmaze::Show;
 
 /// The whole record behind `anilist_id`, written against `series`.
@@ -356,6 +357,144 @@ pub fn write_tvmaze_match(
         ],
     )?;
     Ok(())
+}
+
+// TMDB ------------------------------------------------------------------------
+
+/// The whole record behind a TMDB film or series, written against `series`
+/// the way `fetch_and_write_tvmaze` writes a show: the title, a series'
+/// numbered episodes, the match columns, and the poster and the backdrop
+/// waited for. The title and the match land in one transaction.
+pub async fn fetch_and_write_tmdb(
+    metadata: &Metadata,
+    series: u64,
+    kind: TmdbKind,
+    id: u64,
+    confirmed: bool,
+    now: i64,
+) -> Result<(), CoreError> {
+    let title = metadata
+        .net
+        .tmdb
+        .title(kind, id)
+        .await?
+        .ok_or_else(|| no_such_title(id))?;
+    let urls = title.image_urls();
+    metadata
+        .services
+        .store
+        .tx_async(move |tx| {
+            write_title(tx, &title, now)?;
+            write_tmdb_match(tx, series, kind, id, confirmed, now)
+        })
+        .await?;
+    metadata.net.images.ensure(&urls).await;
+    reread_after_record(metadata, series).await;
+    Ok(())
+}
+
+/// The title row and a series' episodes, replaced whole, for the same
+/// reason a TVmaze show's are: TMDB answers with every season each time.
+pub fn write_title(tx: &Transaction, title: &Title, now: i64) -> Result<(), CoreError> {
+    let genres = serde_json::to_string(&title.genres)?;
+    let kind = title.kind.as_str();
+    tx.execute(
+        "INSERT INTO tmdb_titles (kind, id, name, original_name, url, type, language, genres, status, first_date,
+                                  last_date, runtime, rating, network, summary, poster_url, backdrop_url, imdb, fetched_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
+         ON CONFLICT(kind, id) DO UPDATE SET
+            name = excluded.name, original_name = excluded.original_name, url = excluded.url,
+            type = excluded.type, language = excluded.language, genres = excluded.genres,
+            status = excluded.status, first_date = excluded.first_date, last_date = excluded.last_date,
+            runtime = excluded.runtime, rating = excluded.rating, network = excluded.network,
+            summary = excluded.summary, poster_url = excluded.poster_url,
+            backdrop_url = excluded.backdrop_url, imdb = excluded.imdb, fetched_at = excluded.fetched_at",
+        params![
+            kind,
+            as_i64(title.id),
+            title.name,
+            title.original_name,
+            title.url(),
+            title.series_type,
+            title.language,
+            genres,
+            title.status,
+            title.first_date,
+            title.last_date,
+            title.runtime,
+            title.rating,
+            title.network,
+            title.summary,
+            title.poster_url,
+            title.backdrop_url,
+            title.imdb,
+            now,
+        ],
+    )?;
+    if title.kind != TmdbKind::Tv {
+        return Ok(());
+    }
+    tx.execute(
+        "DELETE FROM tmdb_episodes WHERE title_id = ?1",
+        params![as_i64(title.id)],
+    )?;
+    let mut insert = tx.prepare(
+        "INSERT INTO tmdb_episodes (kind, title_id, season, number, name, airstamp, runtime)
+         VALUES ('tv', ?1, ?2, ?3, ?4, ?5, ?6)",
+    )?;
+    for e in &title.episodes {
+        insert.execute(params![
+            as_i64(title.id),
+            e.season,
+            e.number,
+            e.name,
+            e.airstamp,
+            e.runtime
+        ])?;
+    }
+    Ok(())
+}
+
+/// The match columns of a TMDB match: the kind and the id and nothing
+/// else, which keeps every tracker write away from it as it does a TVmaze
+/// one's.
+pub fn write_tmdb_match(
+    tx: &Transaction,
+    series: u64,
+    kind: TmdbKind,
+    id: u64,
+    confirmed: bool,
+    now: i64,
+) -> Result<(), CoreError> {
+    tx.execute(
+        "UPDATE series SET provider = 'tmdb', anilist_id = NULL, mal_id = NULL, tvmaze_id = NULL,
+                tmdb_id = ?2, tmdb_kind = ?3, confirmed = ?4, matched_at = ?5, attempted_at = ?5,
+                attempt_version = ?6,
+                episodes_set = CASE WHEN tmdb_id IS ?2 AND tmdb_kind IS ?3 THEN episodes_set END,
+                logo_choice = CASE WHEN tmdb_id IS ?2 AND tmdb_kind IS ?3 THEN logo_choice END
+         WHERE id = ?1",
+        params![
+            as_i64(series),
+            as_i64(id),
+            kind.as_str(),
+            i64::from(confirmed),
+            now,
+            i64::from(AUTO_MATCH_VERSION),
+        ],
+    )?;
+    Ok(())
+}
+
+/// TMDB answered that there is no such title.
+fn no_such_title(id: u64) -> CoreError {
+    CoreError::provider(
+        Provider::Tmdb,
+        Some(404),
+        anibeam_contract::i18n::tr(
+            "core-metadata-no-such-show",
+            &[("id", id.to_string().into())],
+        ),
+    )
 }
 
 /// TVmaze answered that there is no such show: an attempt that was made.

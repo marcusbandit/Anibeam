@@ -553,6 +553,7 @@ match-clear = Dissocier
 match-cleared = Association effacée
 match-search-placeholder = Chercher sur { $provider }
 match-link-tvmaze = Collez un lien TVmaze ou IMDb
+match-link-tmdb = Collez un lien TMDB ou IMDb
 match-link-anilist = Collez un lien AniList ou MyAnimeList
 match-look-up = Chercher
 match-searching = Recherche sur { $provider }

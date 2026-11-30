@@ -466,6 +466,7 @@ match-clear = 照合を解除
 match-cleared = 照合を解除しました
 match-search-placeholder = { $provider }を検索
 match-link-tvmaze = TVmazeまたはIMDbのリンクを貼り付け
+match-link-tmdb = TMDBまたはIMDbのリンクを貼り付け
 match-link-anilist = AniListまたはMyAnimeListのリンクを貼り付け
 match-look-up = 検索
 match-searching = { $provider }を検索中

@@ -768,6 +768,9 @@ impl Core {
             Call::ClearImages => Ok(started(images::start_clear(&self.net))),
 
             // Metadata: matching, airing, Airing now, Recommended, franchises
+            Call::GetMatchProviders => Ok(Reply::MatchProviders {
+                providers: apply::match_providers(&self.metadata),
+            }),
             Call::SearchProvider {
                 provider,
                 query,

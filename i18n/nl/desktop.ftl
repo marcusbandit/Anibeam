@@ -553,6 +553,7 @@ match-clear = Koppeling wissen
 match-cleared = Koppeling gewist
 match-search-placeholder = Zoek op { $provider }
 match-link-tvmaze = Plak een TVmaze- of IMDb-link
+match-link-tmdb = Plak een TMDB- of IMDb-link
 match-link-anilist = Plak een AniList- of MyAnimeList-link
 match-look-up = Opzoeken
 match-searching = { $provider } doorzoeken

@@ -953,6 +953,7 @@ core-metadata-find-busy =
 core-metadata-link-unreadable = Couldn't read that link. Paste an AniList, MyAnimeList, TVmaze or IMDb page URL.
 core-metadata-no-mal-entry = AniList has no entry for that MyAnimeList id.
 core-metadata-no-imdb-show = TVmaze has no show for that IMDb title.
+core-metadata-no-imdb-title = Neither TVmaze nor TMDB has that IMDb title.
 # Shown before "is not supported yet". $provider is the provider's code: anilist, mal, tmdb.
 core-metadata-search-on = search on { $provider }
 core-metadata-query-too-short = Type at least two characters to search.

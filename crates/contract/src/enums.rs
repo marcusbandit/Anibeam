@@ -85,10 +85,11 @@ column_strings!(Provider {
     Tvmaze => "tvmaze",
 });
 
-/// The providers a series can be matched against, in the default order the
-/// auto-match tries them. MAL is a tracker and TMDB has no client on the
-/// native line, so neither is one. The `provider_order` setting is always
-/// a reordering of exactly this list.
+/// The providers the auto-match tries, in its default order. MAL is a
+/// tracker rather than one. TMDB is matched by hand only, and only by a
+/// build that carries its key (#1625), so it is not one either: the
+/// `GetMatchProviders` call lists it beside these when it is there. The
+/// `provider_order` setting is always a reordering of exactly this list.
 pub const MATCH_PROVIDERS: [Provider; 2] = [Provider::Anilist, Provider::Tvmaze];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, uniffi::Enum)]
