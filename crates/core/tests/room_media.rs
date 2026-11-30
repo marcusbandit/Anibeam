@@ -973,7 +973,7 @@ fn waiting_member(ben: &Person, hash: &str) {
         .push_for(&format!("torrents/info?hashes={hash}"), 200, "[]");
     ben.http.push_for("torrents/add", 200, "Ok.");
     let mut waiting: serde_json::Value =
-        serde_json::from_str(&torrent_of(&hash, 0.0, 8_640_000)).unwrap();
+        serde_json::from_str(&torrent_of(hash, 0.0, 8_640_000)).unwrap();
     waiting[0]["state"] = json!("metaDL");
     for _ in 0..20 {
         ben.http.push_for(
