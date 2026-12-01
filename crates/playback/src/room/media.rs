@@ -64,6 +64,10 @@ const META_WAIT: Duration = Duration::from_secs(3 * 60);
 /// How often a download with nothing coming is pointed at the host's seed again.
 const TELL_AGAIN: Duration = Duration::from_secs(30);
 
+/// How often a member's status may go out for a change of speed or peers alone
+/// (#1637): progress and time left go out as they change.
+const RATE_EVERY: Duration = Duration::from_secs(10);
+
 /// How long the torrent client may go without listing a download that was just
 /// handed to it, before it counts as lost.
 const LIST_WAIT: Duration = Duration::from_secs(120);
@@ -754,6 +758,7 @@ async fn follow(
 ) -> Result<String, Why> {
     let from_magnet = route != proto::Route::Sources;
     let mut last_seen = Instant::now();
+    let mut rate_sent = Instant::now();
     let mut told: Option<Instant> = None;
     let mut stall = Stall::new(Instant::now());
     let began = Instant::now();
@@ -844,11 +849,22 @@ async fn follow(
         };
         let (fraction, path) = followed.unwrap_or((t.progress, Some(t.content_path.clone())));
         let progress = progress_at(fraction, &t, Some(route));
+        // How far and how long go out as they change; speed and peers only every
+        // `RATE_EVERY`, so a stalled download with peers coming and going stays quiet
+        let fresh = rate_sent.elapsed() >= RATE_EVERY;
+        let mut sent = false;
         update(rooms, serial, id, |a| {
-            let changed = a.progress != progress;
-            a.progress = progress;
+            let plain = |p: Option<Progress>| p.map(|p| (p.percent, p.eta, p.route));
+            let changed = plain(a.progress) != plain(progress) || (fresh && a.progress != progress);
+            if changed {
+                a.progress = progress;
+                sent = true;
+            }
             changed
         });
+        if sent {
+            rate_sent = Instant::now();
+        }
         if fraction >= 1.0 {
             return path.ok_or(Why::Lost);
         }
@@ -970,7 +986,10 @@ fn progress_at(fraction: f64, t: &Torrent, route: Option<proto::Route>) -> Optio
 /// the offer names one, else its torrent from the public swarm, else a search of
 /// this library's sources for the same release.
 pub fn route_of(offer: &Offer) -> proto::Route {
-    match (&offer.magnet, offer.seed.is_empty()) {
+    match (
+        &offer.magnet,
+        super::share::peers_of(&offer.seed).is_empty(),
+    ) {
         (Some(_), false) => proto::Route::Seed,
         (Some(_), true) => proto::Route::Swarm,
         (None, _) => proto::Route::Sources,
@@ -1766,12 +1785,13 @@ async fn answer(
                     match super::share::seed_for(&rooms, serial, to, &path, &offer, &at, seen).await
                     {
                         Ok(seed) if seed.is_empty() => {
-                            "the swarm has no seeders, but this machine has no address to seed from"
+                            "the torrent client no longer holds it and the room's seed runs, \
+                             but this machine has no address to reach it at"
                                 .into()
                         }
                         Ok(seed) => {
                             offer.seed = seed;
-                            "the torrent client no longer holds it and the swarm has no seeders"
+                            "the torrent client no longer holds it, so the room's seed hands it on"
                                 .into()
                         }
                         Err(no) => format!("the torrent client no longer holds it; {no}"),
@@ -1816,9 +1836,10 @@ async fn answer(
             Some(proto::Route::Swarm) => {
                 anibeam_contract::words!("core-room-media-sent", name = name.as_str())
             }
-            Some(proto::Route::Sources) | None => {
+            Some(proto::Route::Sources) => {
                 anibeam_contract::words!("core-room-media-sent-name", name = name.as_str())
             }
+            None => anibeam_contract::words!("core-room-media-nothing"),
         };
         let offered = route.map_or("nothing", route_words);
         Say::said(
@@ -2067,6 +2088,12 @@ mod tests {
             ..swarm.clone()
         };
         assert_eq!(route_of(&seed), proto::Route::Seed);
+        // A seed no client could connect to is the swarm after all
+        let unreachable = Offer {
+            seed: vec!["0.0.0.0:6881".into(), "198.51.100.7:0".into()],
+            ..swarm.clone()
+        };
+        assert_eq!(route_of(&unreachable), proto::Route::Swarm);
         // A seed with no torrent to point at is no route of its own
         let stray = Offer {
             magnet: None,

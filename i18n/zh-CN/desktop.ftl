@@ -2993,6 +2993,7 @@ room-panel-route-swarm = 房主的种子
 room-panel-route-sources = 自己的来源
 room-panel-route-seed = 房主做种
 room-panel-speed = { $speed }/s
+room-panel-speed-left = { $speed }，{ $left }
 room-panel-peers =
     { $count ->
        *[other] { $count } 个节点，{ $seeds } 个做种

@@ -596,8 +596,9 @@ Item {
                                             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                                             readonly property bool hasEta: member.m.eta !== null && member.m.eta !== undefined && member.m.eta > 0
                                             visible: hasEta || member.speed !== ""
-                                            text: [member.speed, hasEta ? words.t("room-panel-left", { time: member.m.eta < 60 ? words.countdownSeconds(member.m.eta) : words.countdown(member.m.eta) }) : ""]
-                                                  .filter(function (s) { return s !== "" }).join(", ")
+                                            readonly property string leftText: hasEta ? words.t("room-panel-left", { time: member.m.eta < 60 ? words.countdownSeconds(member.m.eta) : words.countdown(member.m.eta) }) : ""
+                                            text: member.speed !== "" && leftText !== "" ? words.t("room-panel-speed-left", { speed: member.speed, left: leftText })
+                                                  : member.speed !== "" ? member.speed : leftText
                                             role: "ledger"; color: theme.textDim; font.pointSize: theme.typeSmall
                                         }
                                     }

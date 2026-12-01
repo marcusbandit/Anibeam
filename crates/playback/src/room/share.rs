@@ -179,6 +179,7 @@ impl std::fmt::Display for NoSeed {
             NoSeed::Private => write!(f, "the torrent is private"),
             NoSeed::NotKept => write!(f, "no copy of its torrent was kept"),
             NoSeed::NoAddress => write!(f, "no address of the member's to seed to"),
+            NoSeed::Seeders(1) => write!(f, "the swarm has 1 seeder, no private seed"),
             NoSeed::Seeders(n) => write!(f, "the swarm has {n} seeders, no private seed"),
             NoSeed::NotInTorrent => write!(f, "the host's file is not in its kept torrent"),
             NoSeed::NotStarted => write!(f, "the seed did not start"),

@@ -2287,6 +2287,7 @@ room-panel-route-swarm = Host's torrent
 room-panel-route-sources = Own sources
 room-panel-route-seed = Host's seed
 room-panel-speed = { $speed }/s
+room-panel-speed-left = { $speed }, { $left }
 room-panel-peers =
     { $count ->
         [one] { $count } peer, { $seeds } seeding

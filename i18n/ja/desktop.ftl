@@ -3081,6 +3081,7 @@ room-panel-route-swarm = ホストのトレント
 room-panel-route-sources = 自分のソース
 room-panel-route-seed = ホストのシード
 room-panel-speed = { $speed }/秒
+room-panel-speed-left = { $speed }、{ $left }
 room-panel-peers =
     { $count ->
        *[other] ピア{ $count }、シード{ $seeds }
