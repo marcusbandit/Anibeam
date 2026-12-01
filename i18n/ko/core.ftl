@@ -791,6 +791,7 @@ core-metadata-updated-some =
 ## metadata/src/fetch.rs
 
 core-metadata-no-such-show = TVmaze에 작품 { $id }이(가) 없어요
+core-metadata-no-such-tmdb-title = TMDB에 작품 { $id }이(가) 없어요
 core-metadata-no-such-media = AniList에 미디어 { $id }이(가) 없어요
 
 ## metadata/src/imdb.rs

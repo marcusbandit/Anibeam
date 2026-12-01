@@ -501,7 +501,7 @@ fn no_such_title(id: u64) -> CoreError {
         Provider::Tmdb,
         Some(404),
         anibeam_contract::i18n::tr(
-            "core-metadata-no-such-show",
+            "core-metadata-no-such-tmdb-title",
             &[("id", id.to_string().into())],
         ),
     )

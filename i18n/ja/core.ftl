@@ -810,6 +810,7 @@ core-metadata-updated-some = { $count }作品の情報を更新しました。{ 
 
 # $id is the provider's own number for the show.
 core-metadata-no-such-show = TVmazeに作品{ $id }はありません
+core-metadata-no-such-tmdb-title = TMDBに作品{ $id }はありません
 core-metadata-no-such-media = AniListにメディア{ $id }はありません
 
 ## metadata/src/imdb.rs

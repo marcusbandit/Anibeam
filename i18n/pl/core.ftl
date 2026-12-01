@@ -991,6 +991,7 @@ core-metadata-updated-some =
 
 # $id is the provider's own number for the show.
 core-metadata-no-such-show = TVmaze nie ma serialu { $id }
+core-metadata-no-such-tmdb-title = TMDB nie ma tytułu { $id }
 core-metadata-no-such-media = AniList nie ma pozycji { $id }
 
 ## metadata/src/imdb.rs

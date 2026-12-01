@@ -854,6 +854,7 @@ core-metadata-updated-some =
 ## metadata/src/fetch.rs
 
 core-metadata-no-such-show = O TVmaze não tem a série { $id }
+core-metadata-no-such-tmdb-title = O TMDB não tem o título { $id }
 core-metadata-no-such-media = O AniList não tem a mídia { $id }
 
 ## metadata/src/imdb.rs

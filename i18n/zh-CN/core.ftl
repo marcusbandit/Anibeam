@@ -745,6 +745,7 @@ core-metadata-updated-some = 已更新 { $count } 部番剧的信息；{ $failed
 ## metadata/src/fetch.rs
 
 core-metadata-no-such-show = TVmaze 上没有剧集 { $id }
+core-metadata-no-such-tmdb-title = TMDB 上没有作品 { $id }
 core-metadata-no-such-media = AniList 上没有作品 { $id }
 
 ## metadata/src/imdb.rs
