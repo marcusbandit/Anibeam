@@ -583,16 +583,20 @@ phone-match-clear = Ontkoppelen
 match-clear-it = Wissen
 match-clear-warning = Wissen haalt de trackerkoppeling en een met de hand ingesteld aantal afleveringen weg. Tik nogmaals om te wissen.
 match-tvmaze = TVmaze
+match-tmdb = TMDB
 match-search-anilist = Zoek op AniList
 match-search-tvmaze = Zoek op TVmaze
+match-search-tmdb = Zoek op TMDB
 match-paste-anilist = Plak een AniList- of MyAnimeList-link
 match-paste-tvmaze = Plak een TVmaze- of IMDb-link
+match-paste-tmdb = Plak een TMDB- of IMDb-link
 phone-match-look-up = Opzoeken
 match-apply = Toepassen
 match-look-up-all = Zoek elke map op die Anibeam nog niet kent
 match-format-music = Muziek
 phone-match-matched-on = Gekoppeld via { $sites }
 phone-match-found-tvmaze = Serie gevonden op TVmaze
+phone-match-found-tmdb = Gevonden op TMDB
 phone-match-found-anilist = Gevonden op AniList
 phone-match-found-anilist-season = Gevonden op AniList, seizoen { $season }
 phone-match-found-mal = Gevonden op MyAnimeList
@@ -1411,6 +1415,7 @@ remote-season-episode = Seizoen { $season }, aflevering { $n }
 
 ## Beoordelingswoorden in zoeken
 more-words-ratings = imdb credits scores beoordelingen cijfers
+more-words-tmdb = tmdb themoviedb bronvermelding credits films bioscoopfilms
 
 ## Formaat
 show-format-series = Serie
@@ -1510,6 +1515,8 @@ series-rewatched =
 ## Over, beoordelingen
 about-ratings = Scores
 about-ratings-credit = Informatie met dank aan IMDb (https://www.imdb.com). Gebruikt met toestemming.
+about-tmdb = TMDB
+about-tmdb-credit = Dit product gebruikt de TMDB API, maar is niet goedgekeurd of gecertificeerd door TMDB.
 
 ## Afleveringen markeren op de seriepagina
 mark-menu-watched = Markeer gekeken tot hier

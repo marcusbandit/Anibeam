@@ -822,9 +822,12 @@ core-metadata-find-busy =
 ## metadata/src/apply.rs
 
 core-metadata-link-unreadable = Kon die link niet lezen. Plak de URL van een pagina op AniList, MyAnimeList, TVmaze of IMDb.
+core-metadata-link-unreadable-tmdb = Kon die link niet lezen. Plak de URL van een pagina op AniList, MyAnimeList, TVmaze, TMDB of IMDb.
 core-metadata-no-mal-entry = AniList heeft geen item voor dat MyAnimeList-id.
 core-metadata-no-imdb-show = TVmaze heeft geen serie voor die IMDb-titel.
+core-metadata-no-imdb-title = Noch TVmaze noch TMDB heeft die IMDb-titel.
 core-metadata-search-on = zoeken op { $provider }
+core-metadata-apply-tmdb = een TMDB-koppeling in deze build
 core-metadata-query-too-short = Typ minstens twee tekens om te zoeken.
 core-metadata-not-a-link = geen link
 core-metadata-refresh-unsupported = vernieuwen van een koppeling die alleen MAL of TMDB is
@@ -852,6 +855,7 @@ core-metadata-updated-some =
 ## metadata/src/fetch.rs
 
 core-metadata-no-such-show = TVmaze heeft geen serie { $id }
+core-metadata-no-such-tmdb-title = TMDB heeft geen titel { $id }
 core-metadata-no-such-media = AniList heeft geen media { $id }
 
 ## metadata/src/imdb.rs
@@ -1317,6 +1321,10 @@ core-room-left = De kamer voor Samen kijken verlaten.
 core-room-member-joined = { $name } kwam de kamer in.
 core-room-member-left = { $name } verliet de kamer.
 core-room-closed = De kamer voor Samen kijken is gesloten.
+core-room-kicked = De host heeft je uit de kamer voor Samen kijken verwijderd.
+core-room-member-removed = { $name } uit de kamer verwijderd.
+core-room-kick-host-only = Alleen de host kan anderen uit de kamer verwijderen.
+core-room-kick-no-member = Die persoon zit niet meer in de kamer.
 core-room-lost = Verbinding met de kamer voor Samen kijken verloren. Opnieuw verbinden.
 core-room-back = Weer verbonden met de kamer voor Samen kijken.
 core-room-media-asked = De host om de aflevering gevraagd.

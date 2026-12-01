@@ -100,7 +100,7 @@ impl Snapshot {
     /// announced next season counts, the same as it does for the card's
     /// `next_airing`, so `upcoming[0]` is that card's next airing.
     fn upcoming(&self, row: &SeriesRow, now: i64) -> Vec<wire::Airing> {
-        let mut out: Vec<wire::Airing> = if row.provider == Some(Provider::Tvmaze) {
+        let mut out: Vec<wire::Airing> = if row.seasoned() {
             self.tv_seasons_of(row)
                 .flat_map(|(season, eps)| eps.iter().map(move |a| (Some(season), a)))
                 .filter_map(|(season, a)| {

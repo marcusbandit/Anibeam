@@ -58,13 +58,15 @@ fn per_page(req: &anibeam_core::net::HttpRequest) -> u64 {
     }
 }
 
-/// AniList and TVmaze are the providers the native line can search: TMDB
-/// has no client at all, and MAL is a tracker rather than a matching
-/// provider. TVmaze's half has a test of its own in `tvmaze.rs`.
+/// AniList and TVmaze are the providers every build can search: TMDB only
+/// in a build with its key, which this one is made not to have (`tmdb.rs`
+/// has that half), and MAL is a tracker rather than a matching provider.
+/// TVmaze's half has a test of its own in `tvmaze.rs`.
 #[test]
 fn a_search_answers_from_anilist_and_refuses_every_non_matching_provider() {
     let http = anibeam_core::net::FakeHttp::new();
     let (_dir, core, c) = common::open_core_with_http(http.clone());
+    core.metadata().net.tmdb.set_project_key(None);
 
     let err = core
         .call(Call::SearchProvider {
@@ -193,6 +195,8 @@ fn a_search_answers_from_anilist_and_refuses_every_non_matching_provider() {
 fn a_mal_link_anilist_cannot_resolve_fails_the_job_with_a_message() {
     let http = anibeam_core::net::FakeHttp::new();
     let (_dir, core, c) = common::open_core_with_http(http.clone());
+    // A build without TMDB's key reads a themoviedb.org link as unreadable.
+    core.metadata().net.tmdb.set_project_key(None);
 
     // Not a link at all, and a link with nothing behind it.
     let err = core

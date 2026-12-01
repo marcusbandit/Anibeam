@@ -448,6 +448,7 @@ fix-apply-count = { $count }件の修正を適用
 match-matched-to = { $title }に照合済み
 match-applied = 照合を適用しました
 match-found-tvmaze = TVmazeで作品が見つかりました
+match-found-tmdb = TMDBで見つかりました
 match-found-anilist = AniListで見つかりました
 match-found-anilist-season = AniListで見つかりました（シーズン{ $season }）
 match-found-mal = MyAnimeListで見つかりました
@@ -466,6 +467,7 @@ match-clear = 照合を解除
 match-cleared = 照合を解除しました
 match-search-placeholder = { $provider }を検索
 match-link-tvmaze = TVmazeまたはIMDbのリンクを貼り付け
+match-link-tmdb = TMDBまたはIMDbのリンクを貼り付け
 match-link-anilist = AniListまたはMyAnimeListのリンクを貼り付け
 match-look-up = 検索
 match-searching = { $provider }を検索中
@@ -2012,6 +2014,8 @@ settings-find-developer-options =
     .words = デバッグ 計測 開発者
 settings-find-ratings =
     .words = imdb 評価 クレジット
+settings-find-tmdb =
+    .words = tmdb themoviedb クレジット 映画 劇場版
 
 ## SettingsDownloadsTab
 
@@ -2271,6 +2275,7 @@ settings-about-ratings-helper = 情報提供: IMDb（https://www.imdb.com）。�
 settings-about-series = 作品とエピソード
 settings-about-series-helper = AniListとTVmaze。エピソード詳細と画像はAniDBとTheTVDBのデータを使うani.zipから。スキップ時間はAniSkipから。
 settings-about-logos-credit = 透過ロゴの提供: fanart.tv
+settings-about-tmdb-credit = この製品はTMDB APIを使用していますが、TMDBによる承認や認定は受けていません。
 
 ## SettingsPluginsTab
 
@@ -3070,6 +3075,8 @@ room-panel-seconds = { $value }秒
 room-panel-suggested = OPからの推定: { $offset }
 room-panel-use-suggested = 適用
 room-panel-leave = ルームを退出
+room-panel-remove = ルームから削除
+room-panel-remove-question = { $name }を削除しますか?
 room-panel-get-media = エピソードを取得
 room-panel-downloading = ダウンロード中
 room-panel-asking = ホストに確認中

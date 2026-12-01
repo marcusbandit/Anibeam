@@ -468,6 +468,54 @@ async fn bye_and_a_dropped_socket_tell_the_others() {
 }
 
 #[tokio::test]
+async fn the_host_removes_a_member_who_cannot_come_back_with_their_key() {
+    let addr = start().await;
+    let room = create(&addr).await;
+    let (mut ann, _) = join(&addr, &room.code, "Ann", Some(&room.host_key)).await;
+    let mut bea = connect(&addr, &room.code).await;
+    send(&mut bea, &hello("Bea", None)).await;
+    let (bea_id, key) = match recv(&mut bea).await {
+        ServerMsg::Welcome {
+            you, rejoin_key, ..
+        } => (you, rejoin_key),
+        other => panic!("expected welcome, got {other:?}"),
+    };
+    let count = |n: usize| move |m: &ServerMsg| matches!(m, ServerMsg::Members { members } if members.len() == n);
+    recv_until(&mut ann, count(2)).await;
+
+    send(&mut ann, &ClientMsg::Kick { member: bea_id }).await;
+    let said = recv_until(&mut bea, |m| matches!(m, ServerMsg::Closed { .. })).await;
+    assert_eq!(
+        said,
+        ServerMsg::Closed {
+            reason: "kicked".into()
+        }
+    );
+    assert!(closed(&mut bea).await);
+    recv_until(&mut ann, count(1)).await;
+
+    // Her rejoin key is refused on a fresh socket, which the relay closes
+    let mut again = connect(&addr, &room.code).await;
+    let rejoin = ClientMsg::Hello {
+        name: "Bea".into(),
+        proto: PROTO,
+        client: "anibeam/test".into(),
+        host_key: None,
+        rejoin_key: Some(key),
+        key: None,
+        unpicked: true,
+    };
+    send(&mut again, &rejoin).await;
+    assert_eq!(
+        recv(&mut again).await,
+        ServerMsg::Closed {
+            reason: "kicked".into()
+        }
+    );
+    assert!(closed(&mut again).await);
+}
+
+#[tokio::test]
 async fn ten_creations_a_minute_per_address() {
     let addr = start().await;
     for _ in 0..anibeam_relay::CREATES_PER_MINUTE {

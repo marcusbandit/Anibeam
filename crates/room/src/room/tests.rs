@@ -1208,3 +1208,142 @@ fn a_relay_stamps_the_address_into_its_own_welcome_only() {
         .collect();
     assert_eq!(seen, vec![Some("198.51.100.7".into()), None]);
 }
+
+// Removing a member (#1627)
+
+fn kick(member: u32) -> ClientMsg {
+    ClientMsg::Kick {
+        member: MemberId(member),
+    }
+}
+
+fn closed_kicked(conn: u64) -> Out {
+    Out {
+        to: To::One(ConnId(conn)),
+        msg: ServerMsg::Closed {
+            reason: CLOSED_KICKED.into(),
+        },
+    }
+}
+
+#[test]
+fn the_host_removes_a_member_and_everyone_else_hears_it() {
+    let mut r = room();
+    join(&mut r, 1, "Ann", Some(KEY), 0);
+    join(&mut r, 2, "Bea", None, 0);
+    join(&mut r, 3, "Cid", None, 0);
+    let outs = r.handle(ConnId(1), kick(2), 10);
+    assert_eq!(outs[0], closed_kicked(2));
+    assert!(outs[0].msg.ends_connection());
+    assert_eq!(r.targets(&outs[1].to), vec![ConnId(1), ConnId(3)]);
+    let ServerMsg::Members { members } = &outs[1].msg else {
+        panic!("no member list in {outs:?}")
+    };
+    let ids: Vec<u32> = members.iter().map(|m| m.id.0).collect();
+    assert_eq!(ids, vec![1, 3]);
+    assert!(!r.is_member(ConnId(2)));
+    assert_eq!(r.host(), Some(MemberId(1)));
+}
+
+#[test]
+fn only_the_host_removes_and_never_themselves() {
+    let mut r = room();
+    join(&mut r, 1, "Ann", Some(KEY), 0);
+    join(&mut r, 2, "Bea", None, 0);
+    join(&mut r, 3, "Cid", None, 0);
+    // A member who is not the host
+    let outs = r.handle(ConnId(2), kick(3), 10);
+    assert_eq!(outs.len(), 1);
+    assert_eq!(outs[0].to, To::One(ConnId(2)));
+    assert_eq!(error_code(&outs), Some(ErrorCode::NotAllowed));
+    assert!(!outs[0].msg.ends_connection());
+    // The host, on themselves and on nobody
+    let outs = r.handle(ConnId(1), kick(1), 20);
+    assert_eq!(error_code(&outs), Some(ErrorCode::NotAllowed));
+    let outs = r.handle(ConnId(1), kick(42), 30);
+    assert_eq!(error_code(&outs), Some(ErrorCode::NotAllowed));
+    assert_eq!(member_ids(&r), vec![1, 2, 3]);
+    assert!(r.kicked_keys.is_empty() && r.kicked_conns.is_empty());
+}
+
+#[test]
+fn a_removed_member_s_rejoin_key_is_refused_for_good() {
+    let mut r = room();
+    join(&mut r, 1, "Ann", Some(KEY), 0);
+    let (_, key) = join(&mut r, 2, "Bea", None, 0);
+    r.handle(ConnId(1), kick(2), 10);
+    // On a new connection, at once and long after the grace
+    for (conn, now) in [(5, 20), (6, GRACE_MS * 3)] {
+        let outs = r.handle(ConnId(conn), hello("Bea", None, Some(&key)), now);
+        assert_eq!(outs, vec![closed_kicked(conn)]);
+        assert!(outs[0].msg.ends_connection());
+        assert!(!r.is_member(ConnId(conn)));
+    }
+    assert_eq!(member_ids(&r), vec![1]);
+}
+
+#[test]
+fn a_new_hello_on_the_removed_connection_is_refused() {
+    let mut r = room();
+    join(&mut r, 1, "Ann", Some(KEY), 0);
+    join(&mut r, 2, "Bea", None, 0);
+    r.handle(ConnId(1), kick(2), 10);
+    // Before the relay closes it, the same socket tries again without a key
+    let outs = r.handle(ConnId(2), hello("Bea again", None, None), 20);
+    assert_eq!(outs, vec![closed_kicked(2)]);
+    assert_eq!(member_ids(&r), vec![1]);
+    // Anyone else still joins
+    assert_eq!(join(&mut r, 3, "Cid", None, 30).0, MemberId(3));
+}
+
+#[test]
+fn a_member_in_their_grace_can_be_removed() {
+    let mut r = room();
+    join(&mut r, 1, "Ann", Some(KEY), 0);
+    let (_, key) = join(&mut r, 2, "Bea", None, 0);
+    r.disconnect(ConnId(2), 10);
+    let outs = r.handle(ConnId(1), kick(2), 20);
+    // Nobody to tell but the others
+    assert_eq!(outs.len(), 1);
+    assert!(matches!(outs[0].msg, ServerMsg::Members { .. }));
+    let outs = r.handle(ConnId(3), hello("Bea", None, Some(&key)), 30);
+    assert_eq!(outs, vec![closed_kicked(3)]);
+}
+
+#[test]
+fn removals_survive_a_trip_through_json_and_old_rooms_read_with_none() {
+    let mut r = room();
+    join(&mut r, 1, "Ann", Some(KEY), 0);
+    let (_, key) = join(&mut r, 2, "Bea", None, 0);
+    r.handle(ConnId(1), kick(2), 10);
+    let mut back: Room = serde_json::from_str(&serde_json::to_string(&r).unwrap()).unwrap();
+    assert_eq!(back, r);
+    let outs = back.handle(ConnId(4), hello("Bea", None, Some(&key)), 20);
+    assert_eq!(outs, vec![closed_kicked(4)]);
+    // A room stored before removals existed
+    let mut v = serde_json::to_value(room()).unwrap();
+    let map = v.as_object_mut().unwrap();
+    map.remove("kicked_keys");
+    map.remove("kicked_conns");
+    let old: Room = serde_json::from_value(v).unwrap();
+    assert!(old.kicked_keys.is_empty() && old.kicked_conns.is_empty());
+}
+
+#[test]
+fn the_removal_lists_are_bounded() {
+    let mut r = room();
+    join(&mut r, 1, "Ann", Some(KEY), 0);
+    let mut first = None;
+    for n in 0..(MAX_KICKED as u64 + 5) {
+        // A second apart, inside the host's rate
+        let now = n * 1_000;
+        let (id, key) = join(&mut r, 100 + n, "Bea", None, now);
+        first.get_or_insert(key);
+        r.handle(ConnId(1), kick(id.0), now);
+    }
+    assert_eq!(r.kicked_keys.len(), MAX_KICKED);
+    assert_eq!(r.kicked_conns.len(), MAX_KICKED);
+    // The oldest fell off; the newest still holds
+    let outs = r.handle(ConnId(9_000), hello("Bea", None, first.as_deref()), 100_000);
+    welcome(&outs, 9_000);
+}

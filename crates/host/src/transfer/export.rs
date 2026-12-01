@@ -190,12 +190,13 @@ fn source_paths(conn: &Connection) -> Result<Vec<String>, CoreError> {
 fn series_rows(conn: &Connection) -> Result<Vec<Row>, CoreError> {
     let mut stmt = conn.prepare(
         "SELECT s.id, s.kind, s.path, s.folder_name, s.hidden, s.provider, s.anilist_id, s.mal_id, s.tmdb_id, s.tmdb_kind,
-                s.track_choice, COALESCE(t.name, m.title_romaji), m.title_english, s.tvmaze_id,
+                s.track_choice, COALESCE(t.name, d.name, m.title_romaji), m.title_english, s.tvmaze_id,
                 s.episodes_set, s.episodes_set_season, l.status, l.score
          FROM series s
          LEFT JOIN anilist_media m ON m.id = s.anilist_id
          LEFT JOIN local_entries l ON l.series_id = s.id
          LEFT JOIN tvmaze_shows t ON t.id = s.tvmaze_id AND s.provider = 'tvmaze'
+         LEFT JOIN tmdb_titles d ON d.id = s.tmdb_id AND d.kind = s.tmdb_kind AND s.provider = 'tmdb'
          ORDER BY s.id",
     )?;
     let rows = stmt

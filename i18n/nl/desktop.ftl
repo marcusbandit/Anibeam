@@ -537,6 +537,7 @@ fix-apply-count =
 match-matched-to = Gekoppeld aan { $title }
 match-applied = Koppeling toegepast
 match-found-tvmaze = Serie gevonden op TVmaze
+match-found-tmdb = Gevonden op TMDB
 match-found-anilist = Gevonden op AniList
 match-found-anilist-season = Gevonden op AniList, seizoen { $season }
 match-found-mal = Gevonden op MyAnimeList
@@ -553,6 +554,7 @@ match-clear = Koppeling wissen
 match-cleared = Koppeling gewist
 match-search-placeholder = Zoek op { $provider }
 match-link-tvmaze = Plak een TVmaze- of IMDb-link
+match-link-tmdb = Plak een TMDB- of IMDb-link
 match-link-anilist = Plak een AniList- of MyAnimeList-link
 match-look-up = Opzoeken
 match-searching = { $provider } doorzoeken
@@ -2455,6 +2457,8 @@ settings-find-developer-options =
     .words = debug timing ontwikkelaar
 settings-find-ratings =
     .words = imdb bronvermelding beoordelingen
+settings-find-tmdb =
+    .words = tmdb themoviedb bronvermelding credits films bioscoopfilms
 
 ## SettingsDownloadsTab
 
@@ -2718,6 +2722,7 @@ settings-about-ratings-helper = Information courtesy of IMDb (https://www.imdb.c
 settings-about-series = Series en afleveringen
 settings-about-series-helper = AniList en TVmaze. Afleveringsdetails en afbeeldingen van ani.zip, met gegevens van AniDB en TheTVDB. Overslaantijden van AniSkip.
 settings-about-logos-credit = Transparante logo's met dank aan fanart.tv
+settings-about-tmdb-credit = Dit product gebruikt de TMDB API, maar is niet goedgekeurd of gecertificeerd door TMDB.
 
 ## SettingsPluginsTab
 
@@ -3615,6 +3620,8 @@ room-panel-seconds = { $value } s
 room-panel-suggested = De intro's wijzen op { $offset }
 room-panel-use-suggested = Gebruiken
 room-panel-leave = Kamer verlaten
+room-panel-remove = Uit de kamer verwijderen
+room-panel-remove-question = { $name } verwijderen?
 room-panel-get-media = Aflevering ophalen
 room-panel-downloading = Downloaden
 room-panel-asking = Host vragen

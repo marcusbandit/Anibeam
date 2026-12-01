@@ -73,6 +73,8 @@ const REFERENCED_SQL: &str =
            WHERE value ->> 'image_url' IS NOT NULL
      UNION SELECT t.poster_url FROM tvmaze_shows t JOIN series s ON s.tvmaze_id = t.id WHERE t.poster_url IS NOT NULL
      UNION SELECT t.background_url FROM tvmaze_shows t JOIN series s ON s.tvmaze_id = t.id WHERE t.background_url IS NOT NULL
+     UNION SELECT d.poster_url FROM tmdb_titles d JOIN series s ON s.provider = 'tmdb' AND s.tmdb_id = d.id AND s.tmdb_kind = d.kind WHERE d.poster_url IS NOT NULL
+     UNION SELECT d.backdrop_url FROM tmdb_titles d JOIN series s ON s.provider = 'tmdb' AND s.tmdb_id = d.id AND s.tmdb_kind = d.kind WHERE d.backdrop_url IS NOT NULL
      UNION SELECT cover_url FROM season_shows WHERE cover_url IS NOT NULL
      UNION SELECT cover_url FROM not_interested WHERE cover_url IS NOT NULL
      UNION SELECT a.url FROM anizip_images a JOIN series s ON s.anilist_id = a.anilist_id
@@ -133,6 +135,8 @@ const PINNED_SQL: &str = concat!("SELECT m.cover_url AS url FROM anilist_media m
      UNION SELECT m.banner_url FROM anilist_media m JOIN series s ON s.anilist_id = m.id WHERE m.banner_url IS NOT NULL
      UNION SELECT t.poster_url FROM tvmaze_shows t JOIN series s ON s.tvmaze_id = t.id WHERE t.poster_url IS NOT NULL
      UNION SELECT t.background_url FROM tvmaze_shows t JOIN series s ON s.tvmaze_id = t.id WHERE t.background_url IS NOT NULL
+     UNION SELECT d.poster_url FROM tmdb_titles d JOIN series s ON s.provider = 'tmdb' AND s.tmdb_id = d.id AND s.tmdb_kind = d.kind WHERE d.poster_url IS NOT NULL
+     UNION SELECT d.backdrop_url FROM tmdb_titles d JOIN series s ON s.provider = 'tmdb' AND s.tmdb_id = d.id AND s.tmdb_kind = d.kind WHERE d.backdrop_url IS NOT NULL
      UNION SELECT url FROM (SELECT url FROM (
                 SELECT a.url, row_number() OVER (
                     PARTITION BY a.anilist_id, ", logo_language_group!("a"), "
@@ -188,6 +192,8 @@ const MISSING_SQL: &str = concat!("WITH RECURSIVE franchise(id) AS (
         UNION SELECT fm.cover_url FROM franchise f JOIN anilist_media fm ON fm.id = f.id
         UNION SELECT ts.poster_url FROM tvmaze_shows ts JOIN series s ON s.tvmaze_id = ts.id
         UNION SELECT ts.background_url FROM tvmaze_shows ts JOIN series s ON s.tvmaze_id = ts.id
+        UNION SELECT d.poster_url FROM tmdb_titles d JOIN series s ON s.provider = 'tmdb' AND s.tmdb_id = d.id AND s.tmdb_kind = d.kind
+        UNION SELECT d.backdrop_url FROM tmdb_titles d JOIN series s ON s.provider = 'tmdb' AND s.tmdb_id = d.id AND s.tmdb_kind = d.kind
         UNION SELECT url FROM (SELECT url FROM (
                 SELECT a.url, row_number() OVER (
                     PARTITION BY a.anilist_id, ", logo_language_group!("a"), "
@@ -688,6 +694,10 @@ fn series_for_urls(conn: &Connection, urls: &[String]) -> Result<Vec<u64>, CoreE
          SELECT s.id FROM series s JOIN tvmaze_shows t ON t.id = s.tvmaze_id
          WHERE t.poster_url IN ({list}) OR t.background_url IN ({list})
          UNION
+         SELECT s.id FROM series s JOIN tmdb_titles d
+              ON s.provider = 'tmdb' AND d.id = s.tmdb_id AND d.kind = s.tmdb_kind
+         WHERE d.poster_url IN ({list}) OR d.backdrop_url IN ({list})
+         UNION
          SELECT s.id FROM series s JOIN anizip_images a ON a.anilist_id = s.anilist_id
          WHERE a.url IN ({list})
          UNION
@@ -714,6 +724,8 @@ fn series_for_urls(conn: &Connection, urls: &[String]) -> Result<Vec<u64>, CoreE
                 .chain(urls)
                 .chain(urls)
                 .chain(urls)
+                .chain(urls)
+                .chain(urls)
                 .chain(urls),
         ),
         |r| r.get::<_, i64>(0),
@@ -727,7 +739,7 @@ fn series_for_urls(conn: &Connection, urls: &[String]) -> Result<Vec<u64>, CoreE
 
 fn matched_series(conn: &Connection) -> Result<Vec<u64>, CoreError> {
     let mut stmt = conn.prepare(
-        "SELECT id FROM series WHERE anilist_id IS NOT NULL OR tvmaze_id IS NOT NULL ORDER BY id",
+        "SELECT id FROM series WHERE anilist_id IS NOT NULL OR tvmaze_id IS NOT NULL OR tmdb_id IS NOT NULL ORDER BY id",
     )?;
     let rows = stmt.query_map([], |r| r.get::<_, i64>(0))?;
     Ok(rows

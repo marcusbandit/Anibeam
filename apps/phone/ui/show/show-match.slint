@@ -1,4 +1,4 @@
-// Fix a wrong match: search AniList or TVmaze for the show's real record, or paste a link,
+// Fix a wrong match: search AniList, TVmaze or TMDB for the show's real record, or paste a link,
 // apply it, refresh it, or clear it. The desktop's match panel as a foot sheet.
 
 import { Theme } from "../core/theme.slint";
@@ -16,8 +16,10 @@ export struct MatchRow {
 export global MatchData {
     // What the show is matched to now, "Matched on AniList", or empty.
     in property <string> current;
-    // 0 AniList, 1 TVmaze.
+    // 0 AniList, 1 TVmaze, 2 TMDB.
     in-out property <int> provider;
+    // Whether this build searches TMDB at all.
+    in property <bool> tmdb;
     in-out property <string> query;
     in-out property <string> link;
     in property <[MatchRow]> results;
@@ -134,12 +136,12 @@ export component MatchSheet inherits ShowSheet {
         wrap: word-wrap;
     }
     Segmented {
-        options: [Tr.t("tracker-anilist"), Tr.t("match-tvmaze")];
+        options: MatchData.tmdb ? [Tr.t("tracker-anilist"), Tr.t("match-tvmaze"), Tr.t("match-tmdb")] : [Tr.t("tracker-anilist"), Tr.t("match-tvmaze")];
         picked: MatchData.provider;
         pick(i) => { MatchData.pick-provider(i); }
     }
     SearchField {
-        placeholder: MatchData.provider == 1 ? Tr.t("match-search-tvmaze") : Tr.t("match-search-anilist");
+        placeholder: MatchData.provider == 1 ? Tr.t("match-search-tvmaze") : MatchData.provider == 2 ? Tr.t("match-search-tmdb") : Tr.t("match-search-anilist");
         text <=> MatchData.query;
         edited(t) => {
             debounce.running = false;
@@ -152,7 +154,7 @@ export component MatchSheet inherits ShowSheet {
         Field {
             horizontal-stretch: 1;
             text <=> MatchData.link;
-            placeholder: MatchData.provider == 1 ? Tr.t("match-paste-tvmaze") : Tr.t("match-paste-anilist");
+            placeholder: MatchData.provider == 1 ? Tr.t("match-paste-tvmaze") : MatchData.provider == 2 ? Tr.t("match-paste-tmdb") : Tr.t("match-paste-anilist");
             figure: true;
             accepted(t) => { MatchData.look-up(t); }
         }

@@ -193,6 +193,7 @@ FocusScope {
         ["about", words.t("settings-about-licenses"), words.t("settings-find-licenses.words")],
         ["about", words.t("settings-about-privacy-policy"), words.t("settings-find-privacy-policy.words")],
         ["about", words.t("settings-about-ratings"), words.t("settings-find-ratings.words")],
+        ["about", words.t("settings-about-tmdb-credit"), words.t("settings-find-tmdb.words")],
         ["supporters", words.t("settings-supporters-ways"), words.t("settings-find-supporters.words")]
     ] }
     property string query: ""

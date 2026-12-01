@@ -440,6 +440,7 @@ fix-apply-count = 应用 { $count } 项修正
 match-matched-to = 已匹配为《{ $title }》
 match-applied = 已应用匹配
 match-found-tvmaze = 已在 TVmaze 上找到
+match-found-tmdb = 已在 TMDB 上找到
 match-found-anilist = 已在 AniList 上找到
 match-found-anilist-season = 已在 AniList 上找到，第 { $season } 季
 match-found-mal = 已在 MyAnimeList 上找到
@@ -456,6 +457,7 @@ match-clear = 清除匹配
 match-cleared = 已清除匹配
 match-search-placeholder = 搜索 { $provider }
 match-link-tvmaze = 粘贴 TVmaze 或 IMDb 链接
+match-link-tmdb = 粘贴 TMDB 或 IMDb 链接
 match-link-anilist = 粘贴 AniList 或 MyAnimeList 链接
 match-look-up = 查找
 match-searching = 正在搜索 { $provider }
@@ -1952,6 +1954,8 @@ settings-find-developer-options =
     .words = 调试 计时 开发者
 settings-find-ratings =
     .words = imdb 评分 致谢
+settings-find-tmdb =
+    .words = tmdb themoviedb 致谢 电影 剧场版 影片
 
 ## SettingsDownloadsTab
 
@@ -2209,6 +2213,7 @@ settings-about-ratings-helper = Information courtesy of IMDb (https://www.imdb.c
 settings-about-series = 番剧和剧集
 settings-about-series-helper = AniList 和 TVmaze。剧集详情和图片来自 ani.zip，数据源自 AniDB 和 TheTVDB。跳过时间来自 AniSkip。
 settings-about-logos-credit = 透明 Logo 由 fanart.tv 提供
+settings-about-tmdb-credit = 本产品使用 TMDB API，但未获得 TMDB 的认可或认证。
 
 ## SettingsPluginsTab
 
@@ -2982,6 +2987,8 @@ room-panel-seconds = { $value } 秒
 room-panel-suggested = 根据片头建议 { $offset }
 room-panel-use-suggested = 使用
 room-panel-leave = 离开房间
+room-panel-remove = 移出房间
+room-panel-remove-question = 移除 { $name }？
 room-panel-get-media = 获取这一集
 room-panel-downloading = 下载中
 room-panel-asking = 正在询问房主

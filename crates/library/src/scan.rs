@@ -2709,6 +2709,78 @@ mod tests {
         store.close();
     }
 
+    /// A TMDB film match is a film record too: the same folder matched to
+    /// a TMDB film reads its one file as episode 1, and a TMDB series leaves
+    /// the name to decide (#1479, #1625).
+    #[test]
+    fn a_tmdb_film_match_reads_its_one_file_as_episode_one() {
+        let name = "[Fansub] Some Show - Dai 63-kai Taikai - Movie [1080p][HEVC].mkv";
+        let film = move || {
+            let classified = crate::classifier::classify(name);
+            ScannedSeries {
+                kind: SeriesKind::Show,
+                path: "/lib/Some Film".into(),
+                name: "Some Film".into(),
+                season_hint: None,
+                files: vec![walk::ScannedFile {
+                    path: format!("/lib/Some Film/{name}"),
+                    size: 1,
+                    mtime: 1,
+                    episode_key: crate::classifier::episode_key(&classified, name),
+                    label: name.to_string(),
+                    classified,
+                    sidecars: Vec::new(),
+                }],
+            }
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("anibeam.db")).unwrap();
+        let series = store
+            .tx(move |tx| {
+                tx.execute(
+                    "INSERT INTO sources (path, available, added_at) VALUES ('/lib', 1, 0)",
+                    [],
+                )?;
+                Ok(reconcile_source(tx, 1, &[film()], None, 10)?.added[0])
+            })
+            .unwrap();
+        let number = |store: &Store| -> f64 {
+            store
+                .read(|c| Ok(c.query_row("SELECT number FROM files", [], |r| r.get(0))?))
+                .unwrap()
+        };
+        let matters = |store: &Store| store.read(|c| readings::record_matters(c, series)).unwrap();
+        let match_to = |store: &Store, kind: &'static str| {
+            store
+                .tx(move |tx| {
+                    tx.execute(
+                        "INSERT OR REPLACE INTO tmdb_titles (kind, id, fetched_at) VALUES (?1, 4200, 0)",
+                        params![kind],
+                    )?;
+                    tx.execute(
+                        "UPDATE series SET provider = 'tmdb', tmdb_id = 4200, tmdb_kind = ?2 WHERE id = ?1",
+                        params![series as i64, kind],
+                    )?;
+                    Ok(())
+                })
+                .unwrap();
+        };
+        assert_eq!(number(&store), 63.0);
+
+        match_to(&store, "tv");
+        assert!(!matters(&store), "a TMDB series is no film record");
+
+        match_to(&store, "movie");
+        assert!(matters(&store), "the TMDB film match asks for a scan");
+        let r = store
+            .tx(move |tx| reconcile_source(tx, 1, &[film()], None, 20))
+            .unwrap();
+        assert_eq!(r.changed, vec![series]);
+        assert_eq!(number(&store), 1.0);
+        assert!(!matters(&store));
+        store.close();
+    }
+
     /// A loose film file the walk stores as episode 1 though its name reads
     /// as a season's episode is not the film rule's row (#1479).
     #[test]

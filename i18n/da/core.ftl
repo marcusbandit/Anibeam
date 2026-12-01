@@ -821,9 +821,12 @@ core-metadata-find-busy =
 ## metadata/src/apply.rs
 
 core-metadata-link-unreadable = Kunne ikke læse det link. Indsæt en sideadresse fra AniList, MyAnimeList, TVmaze eller IMDb.
+core-metadata-link-unreadable-tmdb = Kunne ikke læse det link. Indsæt en sideadresse fra AniList, MyAnimeList, TVmaze, TMDB eller IMDb.
 core-metadata-no-mal-entry = AniList har ingen post for det MyAnimeList-id.
 core-metadata-no-imdb-show = TVmaze har ingen serie for den IMDb-titel.
+core-metadata-no-imdb-title = Hverken TVmaze eller TMDB har den IMDb-titel.
 core-metadata-search-on = søgning på { $provider }
+core-metadata-apply-tmdb = et TMDB-match i denne version
 core-metadata-query-too-short = Skriv mindst to tegn for at søge.
 core-metadata-not-a-link = ikke et link
 core-metadata-refresh-unsupported = opdatering af et match kun fra MAL eller TMDB
@@ -851,6 +854,7 @@ core-metadata-updated-some =
 ## metadata/src/fetch.rs
 
 core-metadata-no-such-show = TVmaze har ingen serie { $id }
+core-metadata-no-such-tmdb-title = TMDB har ingen titel { $id }
 core-metadata-no-such-media = AniList har intet medie { $id }
 
 ## metadata/src/imdb.rs
@@ -1316,6 +1320,10 @@ core-room-left = Forlod Se sammen-rummet.
 core-room-member-joined = { $name } kom ind i rummet.
 core-room-member-left = { $name } forlod rummet.
 core-room-closed = Se sammen-rummet lukkede.
+core-room-kicked = Værten fjernede dig fra Se sammen-rummet.
+core-room-member-removed = Fjernede { $name } fra rummet.
+core-room-kick-host-only = Kun værten kan fjerne andre fra rummet.
+core-room-kick-no-member = Den person er ikke længere i rummet.
 core-room-lost = Mistede forbindelsen til Se sammen-rummet. Forbinder igen.
 core-room-back = Forbundet til Se sammen-rummet igen.
 core-room-media-asked = Bad værten om afsnittet.

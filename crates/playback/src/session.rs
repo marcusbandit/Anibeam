@@ -272,16 +272,37 @@ struct SeriesRow {
     /// Set for a TVmaze match only. Such a series has no AniList or MAL id,
     /// so the mark rule has nothing to write to and never fires.
     tvmaze_id: Option<u64>,
+    /// Set for a TMDB series match only (#1625), which numbers within
+    /// seasons like a TVmaze show and has no tracker id either.
+    tmdb_series: Option<u64>,
     track_choice: TrackChoice,
     title_romaji: Option<String>,
     title_english: Option<String>,
     title_native: Option<String>,
     total: Option<u32>,
-    /// Still putting out episodes, by AniList's or TVmaze's own status.
+    /// Still putting out episodes, by AniList's, TVmaze's or TMDB's own status.
     airing: bool,
     poster: Option<String>,
     /// The poster's remote URL, for Discord, which cannot read the cache.
     poster_url: Option<String>,
+}
+
+/// Whether a stored status, in whichever provider's words, says the series
+/// is still putting out episodes or has yet to start. Each provider's own
+/// reading is the one its card uses, so the two never disagree.
+fn still_airing(status: Option<&str>) -> bool {
+    status
+        .and_then(|s| {
+            AiringStatus::from_provider(s)
+                .or_else(|| anibeam_net::tvmaze::airing_status(s))
+                .or_else(|| anibeam_net::tmdb::airing_status(s))
+        })
+        .is_some_and(|s| {
+            matches!(
+                s,
+                AiringStatus::Releasing | AiringStatus::NotYetReleased | AiringStatus::Hiatus
+            )
+        })
 }
 
 fn file_row(conn: &Connection, file: u64) -> Result<FileRow, CoreError> {
@@ -316,14 +337,19 @@ fn series_row(conn: &Connection, series: u64, images_dir: &Path) -> Result<Serie
     let row = conn
         .query_row(
             "SELECT s.kind, s.folder_name, s.anilist_id, s.mal_id, s.track_choice,
-                    COALESCE(t.name, m.title_romaji), m.title_english, m.episodes, i.path, t.id,
-                    CASE WHEN t.id IS NOT NULL THEN t.status ELSE m.status END,
-                    m.title_native,
-                    CASE WHEN t.id IS NOT NULL THEN t.poster_url ELSE m.cover_url END
+                    COALESCE(t.name, d.name, m.title_romaji), m.title_english,
+                    CASE WHEN d.kind = 'movie' THEN 1 ELSE m.episodes END, i.path, t.id,
+                    CASE WHEN t.id IS NOT NULL THEN t.status WHEN d.id IS NOT NULL THEN d.status ELSE m.status END,
+                    COALESCE(d.original_name, m.title_native),
+                    CASE WHEN t.id IS NOT NULL THEN t.poster_url WHEN d.id IS NOT NULL THEN d.poster_url ELSE m.cover_url END,
+                    CASE WHEN d.kind = 'tv' THEN d.id END
              FROM series s
              LEFT JOIN anilist_media m ON m.id = s.anilist_id
              LEFT JOIN tvmaze_shows t ON t.id = s.tvmaze_id AND s.provider = 'tvmaze'
-             LEFT JOIN images i ON i.url = CASE WHEN t.id IS NOT NULL THEN t.poster_url ELSE m.cover_url END
+             LEFT JOIN tmdb_titles d ON d.id = s.tmdb_id AND d.kind = s.tmdb_kind
+                                    AND s.provider = 'tmdb' AND s.anilist_id IS NULL
+             LEFT JOIN images i ON i.url = CASE WHEN t.id IS NOT NULL THEN t.poster_url
+                                                WHEN d.id IS NOT NULL THEN d.poster_url ELSE m.cover_url END
              WHERE s.id = ?1",
             params![series as i64],
             |r| {
@@ -334,6 +360,7 @@ fn series_row(conn: &Connection, series: u64, images_dir: &Path) -> Result<Serie
                     anilist_id: r.get::<_, Option<i64>>(2)?.map(|v| v as u64),
                     mal_id: r.get::<_, Option<i64>>(3)?.map(|v| v as u64),
                     tvmaze_id: r.get::<_, Option<i64>>(9)?.map(|v| v as u64),
+                    tmdb_series: r.get::<_, Option<i64>>(13)?.map(|v| v as u64),
                     track_choice: track_choice_of(r.get::<_, Option<String>>(4)?.as_deref()),
                     title_romaji: r.get(5)?,
                     title_english: r.get(6)?,
@@ -344,17 +371,7 @@ fn series_row(conn: &Connection, series: u64, images_dir: &Path) -> Result<Serie
                         .get::<_, Option<i64>>(7)?
                         .map(|v| v as u32)
                         .filter(|t| *t > 0),
-                    airing: matches!(
-                        r.get::<_, Option<String>>(10)?.as_deref(),
-                        Some(
-                            "RELEASING"
-                                | "NOT_YET_RELEASED"
-                                | "HIATUS"
-                                | "Running"
-                                | "To Be Determined"
-                                | "In Development"
-                        )
-                    ),
+                    airing: still_airing(r.get::<_, Option<String>>(10)?.as_deref()),
                     poster: r
                         .get::<_, Option<String>>(8)?
                         .map(|p| images_dir.join(p).to_string_lossy().into_owned()),
@@ -541,6 +558,14 @@ pub fn open_for(
                     .query_row(
                         "SELECT NULLIF(name, 'TBA') FROM tvmaze_episodes WHERE show_id = ?1 AND season = ?2 AND number = ?3",
                         params![show as i64, f.season.unwrap_or(1), f.number],
+                        |r| r.get(0),
+                    )
+                    .optional()?
+                    .flatten(),
+                (None, None, false) if s.tmdb_series.is_some() => c
+                    .query_row(
+                        "SELECT name FROM tmdb_episodes WHERE title_id = ?1 AND season = ?2 AND number = ?3",
+                        params![s.tmdb_series.map(|v| v as i64), f.season.unwrap_or(1), f.number],
                         |r| r.get(0),
                     )
                     .optional()?
@@ -1064,6 +1089,40 @@ pub fn set_track_choice(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every provider's word for a series still to come or still running
+    /// reads as airing, TMDB's not-yet-released ones included; ended,
+    /// released, cancelled and unknown words do not.
+    #[test]
+    fn still_airing_reads_every_providers_status() {
+        for s in [
+            "RELEASING",
+            "NOT_YET_RELEASED",
+            "HIATUS",
+            "Running",
+            "To Be Determined",
+            "In Development",
+            "Returning Series",
+            "In Production",
+            "Planned",
+            "Pilot",
+            "Post Production",
+            "Rumored",
+        ] {
+            assert!(still_airing(Some(s)), "{s}");
+        }
+        for s in [
+            "FINISHED",
+            "CANCELLED",
+            "Ended",
+            "Released",
+            "Canceled",
+            "Who knows",
+        ] {
+            assert!(!still_airing(Some(s)), "{s}");
+        }
+        assert!(!still_airing(None));
+    }
 
     fn session(is_extra: bool, duration: Option<f64>) -> Session {
         Session {

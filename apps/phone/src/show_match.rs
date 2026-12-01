@@ -9,7 +9,7 @@ use std::sync::Mutex;
 
 use anibeam_core::{
     Call, Event, EventBody, JobKind, MatchInfo, MatchTarget, Provider, Reply, SearchResult,
-    SeriesCard,
+    SeriesCard, TmdbKind,
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
 
@@ -151,25 +151,38 @@ fn with_window(f: impl FnOnce(&AppWindow)) {
 }
 
 fn provider_name(provider: i32) -> String {
-    if provider == 1 {
-        tr!("match-tvmaze")
-    } else {
-        tr!("tracker-anilist")
+    match provider {
+        1 => tr!("match-tvmaze"),
+        2 => tr!("match-tmdb"),
+        _ => tr!("tracker-anilist"),
     }
 }
 
+/// The switch's place: 0 AniList, 1 TVmaze, 2 TMDB, which is only there in a
+/// build that carries TMDB's key (#1625).
 fn provider_of(provider: i32) -> Provider {
-    if provider == 1 {
-        Provider::Tvmaze
-    } else {
-        Provider::Anilist
+    match provider {
+        1 => Provider::Tvmaze,
+        2 => Provider::Tmdb,
+        _ => Provider::Anilist,
     }
+}
+
+/// Whether the core this phone runs searches TMDB at all.
+fn tmdb_listed() -> bool {
+    crate::local::core().is_some_and(|core| {
+        matches!(
+            core.call(Call::GetMatchProviders),
+            Ok(Reply::MatchProviders { providers }) if providers.contains(&Provider::Tmdb)
+        )
+    })
 }
 
 /// Where a looked-up link points, in words: the ids are the provider's business.
 fn target_text(target: &MatchTarget) -> String {
     match target {
         MatchTarget::Tvmaze { .. } => tr!("phone-match-found-tvmaze"),
+        MatchTarget::Tmdb { .. } => tr!("phone-match-found-tmdb"),
         MatchTarget::Anilist { season, .. } => match season {
             Some(s) => tr!("phone-match-found-anilist-season", season = *s),
             None => tr!("phone-match-found-anilist"),
@@ -189,6 +202,9 @@ fn match_text(info: &MatchInfo) -> String {
     }
     if info.tvmaze_id.is_some() {
         bits.push(tr!("match-tvmaze"));
+    }
+    if info.tmdb_id.is_some() {
+        bits.push(tr!("match-tmdb"));
     }
     let mut bits = bits.into_iter();
     let Some(first) = bits.next() else {
@@ -325,6 +341,7 @@ pub fn install(window: &AppWindow) {
     data.on_begin(|| {
         with_window(|window| {
             let data = window.global::<MatchData>();
+            let tmdb = tmdb_listed();
             let (provider, query, current) = STATE.with(|s| {
                 let mut s = s.borrow_mut();
                 s.results.clear();
@@ -333,21 +350,23 @@ pub fn install(window: &AppWindow) {
                 s.resolve_job = None;
                 match &s.open {
                     Some(o) => {
-                        let tvmaze = o
-                            .info
-                            .as_ref()
-                            .is_some_and(|m| m.provider == Provider::Tvmaze);
+                        let provider = match o.info.as_ref().map(|m| m.provider) {
+                            Some(Provider::Tvmaze) => 1,
+                            Some(Provider::Tmdb) if tmdb => 2,
+                            _ => 0,
+                        };
                         let query = if o.info.is_some() {
                             o.title.clone()
                         } else {
                             folder_title(&o.folder)
                         };
                         let current = o.info.as_ref().map(match_text).unwrap_or_default();
-                        (i32::from(tvmaze), query, current)
+                        (provider, query, current)
                     }
                     None => (0, String::new(), String::new()),
                 }
             });
+            data.set_tmdb(tmdb);
             data.set_provider(provider);
             data.set_query(query.clone().into());
             data.set_link("".into());
@@ -383,6 +402,14 @@ pub fn install(window: &AppWindow) {
             let r = s.results.get(usize::try_from(i).ok()?)?;
             let target = match r.provider {
                 Provider::Tvmaze => MatchTarget::Tvmaze { id: r.id },
+                Provider::Tmdb => MatchTarget::Tmdb {
+                    kind: if r.format.as_deref() == Some("MOVIE") {
+                        TmdbKind::Movie
+                    } else {
+                        TmdbKind::Tv
+                    },
+                    id: r.id,
+                },
                 Provider::Mal => MatchTarget::Mal { id: r.id },
                 _ => MatchTarget::Anilist {
                     id: r.id,

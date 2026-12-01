@@ -537,6 +537,7 @@ fix-apply-count =
 match-matched-to = Zugeordnet zu { $title }
 match-applied = Zuordnung übernommen
 match-found-tvmaze = Serie bei TVmaze gefunden
+match-found-tmdb = Bei TMDB gefunden
 match-found-anilist = Bei AniList gefunden
 match-found-anilist-season = Bei AniList gefunden, Staffel { $season }
 match-found-mal = Bei MyAnimeList gefunden
@@ -553,6 +554,7 @@ match-clear = Zuordnung lösen
 match-cleared = Zuordnung gelöst
 match-search-placeholder = { $provider } durchsuchen
 match-link-tvmaze = Link von TVmaze oder IMDb einfügen
+match-link-tmdb = Link von TMDB oder IMDb einfügen
 match-link-anilist = Link von AniList oder MyAnimeList einfügen
 match-look-up = Suchen
 match-searching = Suche { $provider }
@@ -2456,6 +2458,8 @@ settings-find-developer-options =
     .words = debug messung entwickler
 settings-find-ratings =
     .words = imdb credits bewertungen
+settings-find-tmdb =
+    .words = tmdb themoviedb credits filme kinofilme
 
 ## SettingsDownloadsTab
 
@@ -2719,6 +2723,7 @@ settings-about-ratings-helper = Information courtesy of IMDb (https://www.imdb.c
 settings-about-series = Serien und Folgen
 settings-about-series-helper = AniList und TVmaze. Episodendetails und Bilder von ani.zip mit Daten von AniDB und TheTVDB. Skip-Zeiten von AniSkip.
 settings-about-logos-credit = Transparente Logos bereitgestellt von fanart.tv
+settings-about-tmdb-credit = Dieses Produkt verwendet die TMDB-API, wird jedoch von TMDB weder befürwortet noch zertifiziert.
 
 ## SettingsPluginsTab
 
@@ -3618,6 +3623,8 @@ room-panel-seconds = { $value } s
 room-panel-suggested = Die Openings schlagen { $offset } vor
 room-panel-use-suggested = Übernehmen
 room-panel-leave = Raum verlassen
+room-panel-remove = Aus dem Raum entfernen
+room-panel-remove-question = { $name } entfernen?
 room-panel-get-media = Folge holen
 room-panel-downloading = Lädt herunter
 room-panel-asking = Frage den Host
