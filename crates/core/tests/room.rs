@@ -1489,3 +1489,126 @@ fn a_new_host_on_an_episode_that_has_played_is_not_asked_again() {
         playing && seek.is_some_and(|t| (30.0..32.0).contains(&t))
     });
 }
+
+/// Waits until `p`'s room satisfies `pred`, and returns it.
+fn room_where(p: &Person, pred: impl Fn(&RoomInfo) -> bool) -> RoomInfo {
+    let e = common::wait_for(
+        &p.c,
+        |e| matches!(&e.body, EventBody::RoomChanged { room: Some(r) } if pred(r)),
+        WAIT,
+    );
+    match e.body {
+        EventBody::RoomChanged { room: Some(r) } => r,
+        _ => unreachable!(),
+    }
+}
+
+#[test]
+fn only_the_host_controls_and_a_member_who_moves_detaches() {
+    let relay = relay();
+    let (ann, ann_s, ben, ben_s, _) = two_attached(&relay);
+
+    // Only the host chooses, and everyone hears the choice (#1639)
+    let err = ben
+        .core
+        .call(Call::RoomSetControl {
+            control: RoomControl::Host,
+        })
+        .unwrap_err();
+    assert_eq!(service_code(err), "not_host");
+    // The relay's answer sets it, for the host as for everyone
+    room(ann.core.call(Call::RoomSetControl {
+        control: RoomControl::Host,
+    }));
+    room_where(&ann, |r| r.control == RoomControl::Host);
+    room_where(&ben, |r| r.control == RoomControl::Host);
+
+    // Ben seeks: his player went there, he detaches, and the room stays put
+    let before = applies(&ann.c, ann_s).len();
+    let info = room(ben.core.call(Call::RoomCommand {
+        action: RoomAction::Seek,
+        position: 300.0,
+    }))
+    .unwrap();
+    assert!(info.detached);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(applies(&ann.c, ann_s).len(), before, "Ann was not moved");
+    let ann_now = status(&ann).unwrap();
+    assert!(!ann_now.playing && ann_now.position < 1.0, "{ann_now:?}");
+
+    // The host plays: Ben's player is left alone, but his room's place moves
+    let ben_before = applies(&ben.c, ben_s).len();
+    ann.core
+        .call(Call::RoomCommand {
+            action: RoomAction::Play,
+            position: 10.0,
+        })
+        .unwrap();
+    let moved = room_where(&ben, |r| r.playing && r.detached);
+    assert!((10.0..11.0).contains(&moved.position), "{moved:?}");
+    assert_eq!(applies(&ben.c, ben_s).len(), ben_before);
+
+    // One resync takes Ben to where the room is, playing
+    let back = room(ben.core.call(Call::RoomResync)).unwrap();
+    assert!(!back.detached);
+    applied(&ben.c, ben_s, |playing, seek, _| {
+        playing && seek.is_some_and(|t| (10.0..12.0).contains(&t))
+    });
+
+    // The host's own moves still reach everyone
+    ann.core
+        .call(Call::RoomCommand {
+            action: RoomAction::Pause,
+            position: 20.0,
+        })
+        .unwrap();
+    applied(&ben.c, ben_s, |playing, seek, _| {
+        !playing && seek == Some(20.0)
+    });
+}
+
+#[test]
+fn a_detached_member_moves_alone_until_it_resyncs() {
+    let relay = relay();
+    let (ann, ann_s, ben, ben_s, _) = two_attached(&relay);
+    let info = room(ben.core.call(Call::RoomDetach)).unwrap();
+    assert!(info.detached);
+    assert_eq!(info.control, RoomControl::Everyone);
+
+    // Ben's own seek and play reach nobody
+    let ann_before = applies(&ann.c, ann_s).len();
+    for (action, position) in [(RoomAction::Seek, 500.0), (RoomAction::Play, 500.0)] {
+        room(ben.core.call(Call::RoomCommand { action, position }));
+    }
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(applies(&ann.c, ann_s).len(), ann_before);
+    assert!(!status(&ann).unwrap().playing);
+
+    // A tick far from the room corrects nothing, past the correction gap
+    std::thread::sleep(Duration::from_millis(1_100));
+    let ben_before = applies(&ben.c, ben_s).len();
+    ben.core
+        .call(Call::Tick {
+            session: ben_s,
+            position: 501.0,
+            paused: false,
+        })
+        .unwrap();
+    assert_eq!(applies(&ben.c, ben_s).len(), ben_before);
+    assert!(status(&ben).unwrap().detached);
+
+    // Re-sync: back to the room, paused at the start, by an apply of its own
+    let before = applies(&ben.c, ben_s).len();
+    room(ben.core.call(Call::RoomResync));
+    wait_count(
+        &ben.c,
+        before + 1,
+        |e| matches!(&e.body, EventBody::RoomApply { session, .. } if *session == ben_s),
+    );
+    assert_eq!(
+        applies(&ben.c, ben_s).last(),
+        Some(&(false, Some(0.0))),
+        "paused at the room's start"
+    );
+    assert!(!status(&ben).unwrap().detached);
+}

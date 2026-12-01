@@ -1324,6 +1324,7 @@ core-room-needs-episode = Ce serveur exige un épisode pour ouvrir un salon. Lan
 core-room-unreachable = Impossible de joindre le serveur des salons : { $message }
 core-room-refused = Le serveur des salons a refusé la demande : { $message }
 core-room-not-in = Vous n'êtes dans aucun salon.
+core-room-host-only = Seul l'hôte peut choisir qui contrôle la lecture.
 core-room-no-name = saisissez le nom que les autres verront dans le salon
 core-room-bad-code = un code de salon doit faire 6 lettres ou chiffres
 core-room-created = Salon Regarder ensemble ouvert. Code : { $code }.

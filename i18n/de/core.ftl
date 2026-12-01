@@ -1312,6 +1312,7 @@ core-room-needs-episode = Dieser Server braucht eine Folge, bevor ein Raum start
 core-room-unreachable = Raumserver nicht erreichbar: { $message }
 core-room-refused = Der Raumserver hat die Anfrage abgelehnt: { $message }
 core-room-not-in = Du bist in keinem Raum.
+core-room-host-only = Nur der Host kann festlegen, wer die Wiedergabe steuert.
 core-room-no-name = gib den Anzeigenamen ein, den andere im Raum sehen
 core-room-bad-code = Raumcodes bestehen aus 6 Buchstaben oder Ziffern
 core-room-created = Raum zum gemeinsamen Schauen gestartet. Code: { $code }.

@@ -1319,6 +1319,7 @@ core-room-needs-episode = Quel server richiede un episodio per avviare una stanz
 core-room-unreachable = Impossibile raggiungere il server delle stanze: { $message }
 core-room-refused = Il server delle stanze ha rifiutato la richiesta: { $message }
 core-room-not-in = Non sei in una stanza.
+core-room-host-only = Solo l'host può scegliere chi controlla la riproduzione.
 core-room-no-name = inserisci il nome che vedranno gli altri nella stanza
 core-room-bad-code = i codici stanza sono di 6 lettere o cifre
 core-room-created = Stanza Guarda insieme avviata. Codice: { $code }.

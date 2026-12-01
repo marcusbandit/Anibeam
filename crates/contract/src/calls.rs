@@ -919,7 +919,7 @@ pub enum Call {
         session: u64,
     },
     /// Play, pause or seek for everyone, at a position in seconds on this member's own
-    /// file.
+    /// file. While detached it moves nobody else (`RoomDetach`).
     RoomCommand {
         action: RoomAction,
         position: f64,
@@ -927,6 +927,17 @@ pub enum Call {
     /// This member's offset in seconds, kept for the attached file.
     RoomSetOffset {
         offset: f64,
+    },
+    /// This member's player leaves the room's play state for now (#1639): its own
+    /// play, pause and seek move only it, and the room no longer corrects it. A member
+    /// whose room only the host controls detaches on its own first `RoomCommand`.
+    RoomDetach,
+    /// A detached player goes back to the room: it jumps to where the room is and plays
+    /// or pauses with it, and follows it again.
+    RoomResync,
+    /// The host chooses who may play, pause and seek for the room (#1639).
+    RoomSetControl {
+        control: RoomControl,
     },
     RoomLeave,
     RoomStatus,
@@ -1158,6 +1169,9 @@ impl Call {
             Call::RoomAttach { .. } => "RoomAttach",
             Call::RoomCommand { .. } => "RoomCommand",
             Call::RoomSetOffset { .. } => "RoomSetOffset",
+            Call::RoomDetach => "RoomDetach",
+            Call::RoomResync => "RoomResync",
+            Call::RoomSetControl { .. } => "RoomSetControl",
             Call::RoomLeave => "RoomLeave",
             Call::RoomStatus => "RoomStatus",
             Call::RoomGetMedia { .. } => "RoomGetMedia",

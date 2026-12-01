@@ -1312,6 +1312,7 @@ core-room-needs-episode = Den server kræver et afsnit, før et rum kan startes.
 core-room-unreachable = Kunne ikke nå rumserveren: { $message }
 core-room-refused = Rumserveren afviste anmodningen: { $message }
 core-room-not-in = Du er ikke i et rum.
+core-room-host-only = Kun værten kan vælge, hvem der styrer afspilningen.
 core-room-no-name = skriv det navn, de andre i rummet skal se
 core-room-bad-code = en rumkode skal være 6 bogstaver eller tal
 core-room-created = Startede et Se sammen-rum. Kode: { $code }.

@@ -171,6 +171,11 @@ Item {
     // reads, and the list itself never changes, so the buttons are made once.
     readonly property bool fullscreen: frame.hostWindow.visibility === Window.FullScreen
     readonly property var group: [
+        // Watch together (#1639): detach from the room's play state, lit while detached,
+        // when a press re-syncs
+        { name: "player-room-sync", glyph: () => page.roomDetached ? "refresh-cw" : "unlink",
+          tip: () => page.roomDetached ? words.t("player-room-resync") : words.t("player-room-detach"), shown: () => page.roomed,
+          active: () => page.roomDetached, run: () => page.toggleDetached() },
         // Shown with no tracks to choose as well: one audio track can still be out of sync.
         { name: "player-delays", glyph: () => "clock", tip: () => words.t("player-chrome-delays"), shown: () => true,
           active: () => page.subDelay !== 0 || page.audioDelay !== 0, run: anchor => page.openDelays(anchor) },
@@ -262,7 +267,7 @@ Item {
         // The bar is above the island's own hover MouseArea, so the hover that keeps the
         // chrome up while the pointer sits on the bar comes from the bar itself.
         SeekBar { id: seek; anchors.left: parent.left; anchors.right: parent.right; anchors.top: ledgerRow.bottom; anchors.topMargin: theme.space(1)
-            position: page.timePos; duration: page.duration; windows: page.windows; chapters: page.chapters.map(function(c) { return c.start })
+            position: page.timePos; duration: page.duration; windows: page.windows; ghost: page.roomGhost; chapters: page.chapters.map(function(c) { return c.start })
             onSeeked: function(s) { page.seekTo(s) }
             onHovered: function(s) { page.showChrome(); preview.show(s, seek.mapToItem(page, page.duration > 0 ? s / page.duration * seek.width : 0, 0).x) }
             onUnhovered: preview.hide() }
@@ -363,6 +368,24 @@ Item {
             onClicked: page.skipAndHide(root.skipping, page.mapFromItem(null, skipHover.point.scenePosition))
             // Where the pointer is for the click, so the page knows the spot it then rests on.
             HoverHandler { id: skipHover } }
+    }
+
+    // ---- Re-sync (#1639). Not chrome either: while this player is detached from its room it
+    // stays up, a grout in from the left edge above the controls, as the one way back.
+    Tile {
+        id: resyncTile
+        objectName: "player-resync-tile"
+        visible: page.roomDetached
+        raised: true
+        color: theme.glassVideo; borderColor: Qt.rgba(1, 1, 1, 0.1)
+        padding: theme.space(1.5)
+        anchors.left: parent.left; anchors.leftMargin: theme.grout
+        anchors.bottom: controls.top; anchors.bottomMargin: theme.grout
+        width: resyncButton.implicitWidth + padding * 2; height: resyncButton.implicitHeight + padding * 2
+        MouseArea { enabled: page.chromeVisible; anchors.fill: parent; anchors.margins: -resyncTile.padding }
+        Button { id: resyncButton; objectName: "player-resync"; anchors.centerIn: parent
+            msg: "player-room-resync"; icon: "refresh-cw"; primary: true; takesFocus: false
+            onClicked: frame.room.resync() }
     }
 
     // ---- Casting (#756): the picture is on the TV, so the middle says where it went

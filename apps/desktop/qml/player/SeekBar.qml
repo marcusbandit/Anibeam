@@ -15,6 +15,8 @@ Item {
     property var windows: []
     // Chapter starts, in seconds: a thin notch cut through the groove at each
     property var chapters: []
+    // The room's position in seconds while detached from it, -1 when there is none to show
+    property real ghost: -1
     signal seeked(real secs)
     signal hovered(real secs)
     signal unhovered()
@@ -53,6 +55,17 @@ Item {
             width: 2; height: track.height
             color: Qt.rgba(0, 0, 0, 0.7)
         }
+    }
+    // Watch together (#1639): where the room is while this player is detached from it, a
+    // white tick across the groove with a dark edge, so it reads over the played part too
+    Rectangle {
+        objectName: "player-seek-ghost"
+        visible: root.ghost >= 0 && root.duration > 0
+        anchors.verticalCenter: parent.verticalCenter
+        x: Math.round(Math.min(1, root.ghost / Math.max(1, root.duration)) * root.width) - width / 2
+        width: 5; height: theme.space(4)
+        color: "#ffffff"
+        border.color: Qt.rgba(0, 0, 0, 0.6); border.width: 1
     }
     Corner { x: track.width * root.played - width / 2; anchors.verticalCenter: parent.verticalCenter; width: theme.space(1); height: theme.space(4); color: theme.accent; visible: mouse.containsMouse || mouse.pressed }
     MouseArea {

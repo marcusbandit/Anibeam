@@ -71,6 +71,10 @@ mod tests {
             Call::GetUsage,
             Call::SendUsage { text: None },
             Call::RoomStart { wait: true },
+            Call::RoomResync,
+            Call::RoomSetControl {
+                control: RoomControl::Host,
+            },
             Call::RoomKick { member: 2 },
         ];
         for call in calls {

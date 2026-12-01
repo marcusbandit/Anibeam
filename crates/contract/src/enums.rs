@@ -440,6 +440,17 @@ pub enum RoomGate {
     Waiting,
 }
 
+/// Who may play, pause and seek for the whole room (#1639): everyone in it, or only
+/// the host. The host chooses; a room starts with everyone.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, uniffi::Enum,
+)]
+pub enum RoomControl {
+    #[default]
+    Everyone,
+    Host,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, uniffi::Enum)]
 pub enum SkipSource {
     Chapters,

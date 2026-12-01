@@ -38,7 +38,7 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anibeam_room::proto::{
-    self, Action, ClientMsg, Member, MemberId, PlayState, Ready, RoomView, ServerMsg,
+    self, Action, ClientMsg, Control, Member, MemberId, PlayState, Ready, RoomView, ServerMsg,
 };
 use rusqlite::Connection;
 use tokio::sync::{Notify, mpsc, oneshot};
@@ -187,6 +187,12 @@ struct Active {
     /// Someone else's state came while own commands were out: the relay put it
     /// first, so the echo of the last own command is applied, not trusted.
     stale: bool,
+    /// Who may play, pause and seek for the room, as the relay last said (#1639).
+    control: Control,
+    /// This member's player moves on its own (#1639): its commands go nowhere,
+    /// ticks correct nothing, and `state` keeps following the relay so a
+    /// resync knows where the room is.
+    detached: bool,
     /// A seek held back by `SEEK_GAP`, in canonical seconds, and when the last
     /// seek went. `flush_armed` while a task waits to send the held one.
     held_seek: Option<f64>,
@@ -271,7 +277,32 @@ impl Active {
             can_get_more: self.can_get_more(),
             gate: self.gate,
             fetch_error: self.fetch_error.clone(),
+            control: match self.control {
+                Control::Everyone => RoomControl::Everyone,
+                Control::Host => RoomControl::Host,
+            },
+            detached: self.detached,
+            playing: self.state.playing,
+            position: self.target(),
+            position_at_ms: local_ms(),
         })
+    }
+
+    /// Whether this member's own play, pause and seek reach the room: not
+    /// while detached, nor from anyone but the host when only the host
+    /// controls it.
+    fn controls(&self) -> bool {
+        !self.detached && (self.control == Control::Everyone || self.is_host())
+    }
+
+    /// Lets this member's player go its own way until a resync. Nothing held
+    /// back goes out after this.
+    fn go_detached(&mut self) {
+        // Own moves the relay has not taken yet are this player's alone now:
+        // the room's place is the relay's last word
+        self.settle(self.relayed);
+        self.detached = true;
+        self.drift.speed = 1.0;
     }
 
     /// Whether everyone in the room has the episode open: this member by its own
@@ -286,8 +317,10 @@ impl Active {
         })
     }
 
-    /// A new episode: it has not played, and nothing waits to start it.
+    /// A new episode: it has not played, and nothing waits to start it. A
+    /// detached player follows the room again from its start.
     fn fresh_episode(&mut self) {
+        self.detached = false;
         self.seed = None;
         self.offer = None;
         self.gate = RoomGate::Off;
@@ -298,8 +331,10 @@ impl Active {
     }
 
     /// The host starts the room at the position play was pressed at, for
-    /// everyone, ready or not (#922).
+    /// everyone, ready or not (#922). A host who detached since follows the
+    /// room it starts.
     fn open_gate(&mut self) -> Vec<Say> {
+        self.detached = false;
         self.gate = RoomGate::Off;
         self.started = true;
         let now = Instant::now();
@@ -594,6 +629,9 @@ pub fn call(rooms: &Arc<Rooms>, call: Call) -> Result<Reply, CoreError> {
         Call::RoomAttach { session } => attach(rooms, session)?,
         Call::RoomCommand { action, position } => command(rooms, action, position)?,
         Call::RoomSetOffset { offset } => set_offset(rooms, offset)?,
+        Call::RoomDetach => detach_call(rooms)?,
+        Call::RoomResync => resync(rooms)?,
+        Call::RoomSetControl { control } => set_control(rooms, control)?,
         Call::RoomLeave => {
             leave(rooms);
             None
@@ -746,6 +784,8 @@ fn start(rooms: &Arc<Rooms>, b: Begin) -> Result<RoomInfo, CoreError> {
         in_flight: 0,
         sent_at: None,
         stale: false,
+        control: Control::Everyone,
+        detached: false,
         held_seek: None,
         seek_sent: None,
         flush_armed: false,
@@ -862,6 +902,7 @@ fn attach(rooms: &Rooms, session: u64) -> Result<Option<RoomInfo>, CoreError> {
             .clone()
             .filter(|r| !host || episode::same(&mine, r));
         a.drift = Drift::default();
+        a.detached = false;
         a.session = Some(session);
         a.file = Some(s.file);
         a.ready = Ready::Ready;
@@ -952,6 +993,19 @@ fn command_in(
     position: f64,
     out: &mut Vec<Say>,
 ) {
+    // Detached, or a member of a room only the host controls: the player has
+    // moved itself already, and the room hears nothing of it. The member's
+    // first move under the host's control detaches it (#1639).
+    if !a.controls() {
+        if !a.detached {
+            a.go_detached();
+            out.push(Say::debug(
+                format!("Room {}: only the host controls it, detached", a.code),
+                a.changed(),
+            ));
+        }
+        return;
+    }
     let canonical = (position - a.offset).clamp(0.0, proto::MAX_POSITION);
     let action = match action {
         RoomAction::Play => Action::Play,
@@ -1064,6 +1118,79 @@ fn flush_seek(rooms: &Rooms, serial: u64) {
     }
 }
 
+/// `RoomDetach`: this member's player goes its own way until `RoomResync`.
+fn detach_call(rooms: &Rooms) -> Result<Option<RoomInfo>, CoreError> {
+    let mut out = Vec::new();
+    let info = {
+        let mut slot = rooms.lock();
+        let a = slot.as_mut().ok_or_else(not_in_room)?;
+        if a.you.is_none() {
+            return Err(not_in_room());
+        }
+        if !a.detached {
+            a.go_detached();
+            out.push(Say::debug(
+                format!("Room {}: detached", a.code),
+                a.changed(),
+            ));
+        }
+        a.info()
+    };
+    emit(&rooms.services, out);
+    Ok(info)
+}
+
+/// `RoomResync`: a detached player jumps to where the room is, plays or
+/// pauses with it, and follows it again.
+fn resync(rooms: &Rooms) -> Result<Option<RoomInfo>, CoreError> {
+    let mut out = Vec::new();
+    let info = {
+        let mut slot = rooms.lock();
+        let a = slot.as_mut().ok_or_else(not_in_room)?;
+        if a.you.is_none() {
+            return Err(not_in_room());
+        }
+        out.extend(resync_in(a));
+        a.info()
+    };
+    emit(&rooms.services, out);
+    Ok(info)
+}
+
+/// `resync`, under the room's lock.
+fn resync_in(a: &mut Active) -> Vec<Say> {
+    a.detached = false;
+    let mut out = Vec::new();
+    if let Some(session) = a.session {
+        out.push(a.bring(session));
+    }
+    out.push(Say::debug(
+        format!("Room {}: back in sync", a.code),
+        a.changed(),
+    ));
+    out
+}
+
+/// `RoomSetControl`: the host asks the relay who plays, pauses and seeks for
+/// the room. Only the relay's answer changes it, here as for everyone, so a
+/// relay that does not know control leaves the room as it was.
+fn set_control(rooms: &Rooms, control: RoomControl) -> Result<Option<RoomInfo>, CoreError> {
+    let mut slot = rooms.lock();
+    let a = slot.as_mut().ok_or_else(not_in_room)?;
+    if !a.is_host() {
+        return Err(error(
+            "not_host",
+            anibeam_contract::words!("core-room-host-only"),
+        ));
+    }
+    let control = match control {
+        RoomControl::Everyone => Control::Everyone,
+        RoomControl::Host => Control::Host,
+    };
+    a.send(ClientMsg::Control { control });
+    Ok(a.info())
+}
+
 fn set_offset(rooms: &Rooms, offset: f64) -> Result<Option<RoomInfo>, CoreError> {
     if !offset.is_finite() || offset.abs() > MAX_OFFSET {
         return Err(CoreError::invalid(
@@ -1091,6 +1218,7 @@ fn set_offset(rooms: &Rooms, offset: f64) -> Result<Option<RoomInfo>, CoreError>
         }
         if let Some(session) = a.session
             && a.you.is_some()
+            && !a.detached
         {
             out.push(a.bring(session));
         }
@@ -1195,7 +1323,7 @@ fn tick(rooms: &Rooms, session: u64, position: f64, paused: bool) {
             paused,
             at: now,
         });
-        if !a.connected || a.you.is_none() {
+        if !a.connected || a.you.is_none() || a.detached {
             return;
         }
         // An own command the relay never answered was lost on the way or
@@ -1272,7 +1400,7 @@ fn opening_known(rooms: &Rooms, session: u64, start: f64) {
             && suggested != a.offset
         {
             a.offset = suggested;
-            if a.connected {
+            if a.connected && !a.detached {
                 out.push(a.bring(session));
             }
         }
@@ -1313,6 +1441,7 @@ fn on_welcome(
         }
         a.clock.rough(server_ms, local_ms());
         a.members = room.members;
+        a.control = room.control;
         a.connected = true;
         // Anything sent before this welcome was dropped with the connection.
         a.settle(room.state);
@@ -1349,6 +1478,7 @@ fn on_welcome(
             }
             if let Some(session) = a.session
                 && !first
+                && !a.detached
             {
                 out.push(a.bring(session));
             }
@@ -1460,6 +1590,15 @@ fn take_state(a: &mut Active, state: PlayState, by: MemberId) -> Option<Say> {
         // The episode has started, however it came to: no gate from here
         a.started = true;
         a.gate = RoomGate::Off;
+    }
+    if a.detached {
+        // The player is on its own: the room's place moves on for the shell
+        // to show, and a resync starts from it
+        a.settle(state);
+        return Some(Say::debug(
+            format!("Room {}: the room moved", a.code),
+            a.changed(),
+        ));
     }
     let own = a.you == Some(by);
     if own {
@@ -1603,6 +1742,13 @@ fn on_message(rooms: &Rooms, serial: u64, msg: ServerMsg) -> bool {
                     a.changed(),
                 ));
             }
+            ServerMsg::Control { control, .. } => {
+                a.control = control;
+                out.push(Say::debug(
+                    format!("Room {}: {control:?} controls it", a.code),
+                    a.changed(),
+                ));
+            }
             ServerMsg::Sealed { from, data } => {
                 // Sealed to this member's key by the sender's: one that does not
                 // open was not for this pair, or was changed on the way. The
@@ -1646,6 +1792,23 @@ fn refused(rooms: &Rooms, serial: u64, message: &str) {
         let Some(a) = slot.as_mut().filter(|a| a.serial == serial) else {
             return;
         };
+        // An own move that crossed the host's switch to host control: the
+        // relay took none of it, so this member detaches as if it had known
+        // (#1639), rather than snapping back once the move is taken as lost
+        if message == proto::HOST_CONTROLS {
+            if a.detached || a.is_host() {
+                return;
+            }
+            a.control = Control::Host;
+            a.go_detached();
+            let out = Say::debug(
+                format!("Room {}: only the host controls it, detached", a.code),
+                a.changed(),
+            );
+            drop(slot);
+            emit(&rooms.services, vec![out]);
+            return;
+        }
         let pending = a.removing.iter().any(|(_, at)| at.elapsed() < LOST_AFTER);
         a.removing.clear();
         if !pending {
@@ -1741,6 +1904,8 @@ mod tests {
             in_flight: 0,
             sent_at: None,
             stale: false,
+            control: Control::Everyone,
+            detached: false,
             held_seek: None,
             seek_sent: None,
             flush_armed: false,
@@ -1870,6 +2035,78 @@ mod tests {
             None
         );
         assert_eq!(a.relayed.rev, 9);
+    }
+
+    #[test]
+    fn a_detached_player_is_left_alone_while_the_room_moves_on() {
+        let mut a = active();
+        ticked(&mut a, 300.0, false);
+        a.go_detached();
+        // Member 1 plays from 40: nothing reaches the player, the room's place moves
+        let say = take_state(&mut a, state(true, 40.0, 1), MemberId(1)).unwrap();
+        assert!(matches!(say.body, EventBody::RoomChanged { .. }));
+        assert!(a.state.playing);
+        assert_eq!(a.relayed.rev, 1);
+        let info = a.info().unwrap();
+        assert!(info.detached && info.playing);
+        assert!((40.0..41.0).contains(&info.position), "{info:?}");
+        // A resync takes the player there
+        let out = resync_in(&mut a);
+        assert!(!a.detached);
+        let EventBody::RoomApply {
+            playing, seek_to, ..
+        } = out[0].body
+        else {
+            panic!("no apply")
+        };
+        assert!(playing);
+        assert!(seek_to.is_some_and(|t| (40.0..41.0).contains(&t)));
+    }
+
+    #[test]
+    fn detaching_drops_own_moves_the_relay_never_took() {
+        // Seeks at 30 then 35 inside the gap: 30 went and came back, 35 is held
+        let mut a = active();
+        a.send_cmd(Action::Seek, 30.0, Instant::now());
+        a.held_seek = Some(35.0);
+        a.state.position = 35.0;
+        take_state(&mut a, state(false, 30.0, 1), MemberId(2));
+        a.go_detached();
+        assert_eq!(a.held_seek, None);
+        assert_eq!(a.state.position, 30.0, "the room is where the relay put it");
+        assert_eq!(a.info().unwrap().position, 30.0);
+    }
+
+    #[test]
+    fn under_host_control_only_the_host_controls() {
+        let mut a = active();
+        a.members = vec![
+            Member {
+                id: MemberId(1),
+                name: "Ann".into(),
+                host: true,
+                ready: Ready::Ready,
+                joined_ms: 0,
+                key: None,
+                progress: None,
+            },
+            Member {
+                id: MemberId(2),
+                name: "Ben".into(),
+                host: false,
+                ready: Ready::Ready,
+                joined_ms: 0,
+                key: None,
+                progress: None,
+            },
+        ];
+        assert!(a.controls());
+        a.control = Control::Host;
+        assert!(!a.controls(), "a member under the host's control");
+        a.you = Some(MemberId(1));
+        assert!(a.controls(), "the host");
+        a.go_detached();
+        assert!(!a.controls(), "a detached host moves alone too");
     }
 
     #[test]

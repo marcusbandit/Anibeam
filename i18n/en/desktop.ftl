@@ -2240,6 +2240,7 @@ room-error-bad-code = A room code is 6 letters and digits, like K7QM2X.
 room-error-bad-relay = The room server in Settings > Playback is not a valid web address. Fix it there and try again.
 room-error-cannot-fetch = The host can't share this episode right now. Try again once they are back in the room.
 room-error-needs-episode = That room server needs an episode to start a room. Start it from the player instead.
+room-error-not-host = Only the host can change who controls playback.
 
 ## RoomPanel.qml
 
@@ -2326,6 +2327,9 @@ player-volume = Volume { $volume }
 player-speed = Speed { $speed }×
 player-not-while-casting = Not while casting
 player-room-speed = Speed stays with the room
+player-room-detach = Stop following the room
+player-room-resync = Re-sync
+player-room-host-controls = Only the host controls playback. You are on your own until you re-sync.
 player-hold-fast = 2× while held
 player-no-chapters = This file has no chapters
 player-last-chapter = This is the last chapter
@@ -3087,6 +3091,9 @@ settings-playback-discord-blocked = Blocked on Discord
 room-panel-discord = On Discord
 room-panel-discord-open = Open
 room-panel-discord-invite = Invite only
+room-panel-control = Who controls playback
+room-panel-control-everyone = Everyone
+room-panel-control-host = Host only
 settings-playback-advanced = Advanced
 settings-playback-together = Watch together
 settings-playback-room-name = Your name in watch together rooms

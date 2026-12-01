@@ -38,6 +38,16 @@ QtObject {
     // The session the room drives, when it is the player's
     readonly property bool drivesPlayer: inRoom && player !== null && player.session !== null
                                          && info.session === player.session.session
+    // Who plays, pauses and seeks for the room (#1639), and whether this player moves on its
+    // own for now: its play, pause and seek reach nobody, and Re-sync brings it back
+    readonly property bool hostOnly: inRoom && info.control === "Host"
+    readonly property bool detached: inRoom && info.detached === true
+    // Where the room is now on this player's file, in seconds: the core's place moved on by
+    // the time since, while the room plays
+    function roomPosition() {
+        if (!inRoom) return 0
+        return info.position + (info.playing ? Math.max(0, Date.now() - info.position_at_ms) / 1000 : 0)
+    }
 
     // The name the room shows; the core refuses rooms without one
     // The name just saved stands in until the core's PreferencesChanged brings it back, so the
@@ -138,7 +148,19 @@ QtObject {
     function command(action, position) {
         if (!drivesPlayer) return
         var r = Door.call("RoomCommand", { action: action, position: Math.max(0, position) })
-        if (r.error) console.warn("anibeam: room command:", r.error.message)
+        if (r.error) { console.warn("anibeam: room command:", r.error.message); return }
+        // A member's move in a room only the host controls detaches it: the reply says so
+        if (r.reply && r.reply.room) info = r.reply.room
+    }
+    // Detach and Re-sync (#1639). Re-sync's jump comes back as RoomApply
+    function detach() { roomCall("RoomDetach", {}) }
+    function resync() { roomCall("RoomResync", {}) }
+    function setControl(control) { roomCall("RoomSetControl", { control: control }) }
+    function roomCall(name, args) {
+        error = ""
+        var r = Door.call(name, args)
+        if (r.error) { error = errorText(r.error); return }
+        if (r.reply && r.reply.room) info = r.reply.room
     }
     function setOffset(v) {
         var r = Door.call("RoomSetOffset", { offset: Math.round(v * 100) / 100 })
@@ -233,7 +255,7 @@ QtObject {
             var ids = { not_found: "room-error-not-found", full: "room-error-full", unreachable: "room-error-unreachable",
                         needs_episode: "room-error-needs-episode",
                         refused: "room-error-refused", proto: "room-error-proto", not_in_room: "room-error-not-in-room",
-                        cannot_fetch: "room-error-cannot-fetch" }
+                        cannot_fetch: "room-error-cannot-fetch", not_host: "room-error-not-host" }
             if (ids[e.code]) return words.t(ids[e.code])
         }
         if (e.kind === "Invalid" && e.field === "code") return words.t("room-error-bad-code")

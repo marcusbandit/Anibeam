@@ -1129,6 +1129,7 @@ core-room-needs-episode = 该服务器需要先有一集才能创建房间。请
 core-room-unreachable = 无法连接房间服务器：{ $message }
 core-room-refused = 房间服务器拒绝了请求：{ $message }
 core-room-not-in = 你不在房间中。
+core-room-host-only = 只有房主能选择谁来控制播放。
 core-room-no-name = 请输入房间里其他人会看到的显示名称
 core-room-bad-code = 房间代码必须是 6 位字母或数字
 core-room-created = 已创建一起看房间。代码：{ $code }。

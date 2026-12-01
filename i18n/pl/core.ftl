@@ -1574,6 +1574,7 @@ core-room-needs-episode = Ten serwer wymaga odcinka do utworzenia pokoju. Utwór
 core-room-unreachable = Nie udało się połączyć z serwerem pokojów: { $message }
 core-room-refused = Serwer pokojów odrzucił żądanie: { $message }
 core-room-not-in = Nie jesteś w żadnym pokoju.
+core-room-host-only = Tylko gospodarz może wybrać, kto steruje odtwarzaniem.
 core-room-no-name = wpisz nazwę, którą zobaczą inni w pokoju
 core-room-bad-code = kod pokoju musi mieć 6 liter lub cyfr
 core-room-created = Utworzono pokój wspólnego oglądania. Kod: { $code }.

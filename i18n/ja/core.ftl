@@ -1279,6 +1279,7 @@ core-room-needs-episode = そのサーバーでは、ルームを作る前にエ
 core-room-unreachable = ルームサーバーに接続できませんでした: { $message }
 core-room-refused = ルームサーバーがリクエストを拒否しました: { $message }
 core-room-not-in = ルームに参加していません。
+core-room-host-only = 再生を操作できる人を選べるのはホストだけです。
 core-room-no-name = ルームでほかの人に表示される名前を入力してください
 core-room-bad-code = ルームコードは英数字6文字です
 core-room-created = 「一緒に見る」のルームを作りました。コード: { $code }。

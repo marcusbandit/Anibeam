@@ -27,6 +27,10 @@ pub const MAX_SEALED: usize = 8 * 1024;
 /// sender can tell that refusal from any other.
 pub const SEAL_NOBODY: &str = "nobody else in the room has that id";
 
+/// What the relay says to a member's play, pause or seek while only the host
+/// controls the room (#1639), so the member can tell that refusal from others.
+pub const HOST_CONTROLS: &str = "only the host controls playback in this room";
+
 /// The longest a download may still take, as a member's status says it, in
 /// seconds (a week). Anything longer reads as unknown.
 pub const MAX_ETA: u64 = 7 * 24 * 3600;
@@ -128,6 +132,22 @@ pub struct Member {
     pub progress: Option<Progress>,
 }
 
+/// Who may play, pause and seek for the whole room (#1639). The host sets it;
+/// a room starts with everyone.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Control {
+    #[default]
+    Everyone,
+    Host,
+}
+
+impl Control {
+    pub fn is_everyone(&self) -> bool {
+        *self == Control::Everyone
+    }
+}
+
 /// The whole room, as a joiner gets it in [`ServerMsg::Welcome`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RoomView {
@@ -142,6 +162,10 @@ pub struct RoomView {
     pub episode: Option<EpisodeRef>,
     pub state: PlayState,
     pub max: u32,
+    /// Who controls play, pause and seek. A relay from before says nothing,
+    /// which reads as everyone.
+    #[serde(default, skip_serializing_if = "Control::is_everyone")]
+    pub control: Control,
 }
 
 /// What a relay answers a bad or refused message with. The fatal ones
@@ -206,6 +230,8 @@ pub enum ClientMsg {
     Cmd { action: Action, position: f64 },
     /// Move the room to another episode. The host only.
     Episode { episode: EpisodeRef },
+    /// Who controls play, pause and seek from now on. The host only (#1639).
+    Control { control: Control },
     /// Whether this member has the episode open, and how far its download is
     /// while it is fetching it.
     Status {
@@ -265,6 +291,12 @@ pub enum ServerMsg {
     Episode {
         episode: EpisodeRef,
         state: PlayState,
+        by: MemberId,
+    },
+    /// The host changed who controls play, pause and seek (#1639). A client
+    /// from before skips it, as it skips any message it cannot read.
+    Control {
+        control: Control,
         by: MemberId,
     },
     /// The answer to a ping: the client's `c` back and the relay's clock.
@@ -397,6 +429,9 @@ mod tests {
                 to: MemberId(2),
                 data: "c2VhbGVk".into(),
             },
+            ClientMsg::Control {
+                control: Control::Host,
+            },
             ClientMsg::Kick {
                 member: MemberId(3),
             },
@@ -439,6 +474,22 @@ mod tests {
                 progress: None,
             }
         );
+    }
+
+    #[test]
+    fn control_reads_and_writes_snake_case() {
+        let msg = ClientMsg::Control {
+            control: Control::Host,
+        };
+        let v: serde_json::Value = serde_json::from_str(&msg.to_json()).unwrap();
+        assert_eq!(v, json!({"t": "control", "control": "host"}));
+        assert_eq!(
+            ClientMsg::parse(r#"{"t":"control","control":"everyone"}"#).unwrap(),
+            ClientMsg::Control {
+                control: Control::Everyone
+            }
+        );
+        assert!(ClientMsg::parse(r#"{"t":"control","control":"nobody"}"#).is_err());
     }
 
     #[test]
@@ -496,9 +547,11 @@ mod tests {
                 rev: 0,
             },
             max: MAX_MEMBERS,
+            control: Control::Everyone,
         };
         let v = serde_json::to_value(&view).unwrap();
         assert!(v.get("episode").is_none());
+        assert!(v.get("control").is_none(), "everyone is the old wire form");
         assert_eq!(serde_json::from_value::<RoomView>(v).unwrap(), view);
         // A hello from before #922 reads as one that cannot take such a room
         let Ok(ClientMsg::Hello { unpicked, .. }) =
@@ -550,6 +603,7 @@ mod tests {
                     episode: Some(episode()),
                     state,
                     max: MAX_MEMBERS,
+                    control: Control::Host,
                 },
                 server_ms: 9,
                 seen: Some("203.0.113.7".into()),
@@ -564,6 +618,10 @@ mod tests {
             ServerMsg::Episode {
                 episode: episode(),
                 state,
+                by: MemberId(1),
+            },
+            ServerMsg::Control {
+                control: Control::Host,
                 by: MemberId(1),
             },
             ServerMsg::Pong { c: 1, s: 2 },
