@@ -126,7 +126,7 @@ pub mod qobject {
             reveal_hidden: bool,
         ) -> QJsonObject;
         // Metadata
-        /// The search on one named provider: `Anilist` or `Tvmaze`.
+        /// The search on one named provider: `Anilist`, `Tvmaze` or `Tmdb`.
         #[qinvokable]
         fn search_on(self: &Door, provider: &QString, query: &QString, limit: i32) -> QJsonObject;
         #[qinvokable]

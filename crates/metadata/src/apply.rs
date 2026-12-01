@@ -26,12 +26,17 @@ use anibeam_foundation::time;
 use anibeam_library::cards;
 use anibeam_net::anilist::Media;
 use anibeam_net::images;
+use anibeam_net::tmdb::Hit;
 use anibeam_net::tvmaze::Show;
 
 /// What the modal says when the text was a URL the core knows the host of
-/// but cannot follow: a themoviedb.org page, an AniList user profile, an
-/// id with a typo in it. Each of these three is a message ID in the catalog.
+/// but cannot follow: a themoviedb.org page in a build without the TMDB
+/// key, an AniList user profile, an id with a typo in it. Each of these three is a message ID in the catalog.
 const UNREADABLE: &str = "core-metadata-link-unreadable";
+
+/// The same in a build that asks TMDB, where a themoviedb.org film or series
+/// page is one more link that works.
+const UNREADABLE_TMDB: &str = "core-metadata-link-unreadable-tmdb";
 
 /// AniList answered, and the answer was that it carries no entry for that
 /// MyAnimeList id. Deliberate rather than silent: `ResolveLink` is how a
@@ -42,6 +47,9 @@ const NO_MAL_ENTRY: &str = "core-metadata-no-mal-entry";
 /// The same for a pasted IMDb link: TVmaze has no show behind that title.
 const NO_IMDB_SHOW: &str = "core-metadata-no-imdb-show";
 
+/// The same again in a build that asks TMDB too, and TMDB has nothing either.
+const NO_IMDB_TITLE: &str = "core-metadata-no-imdb-title";
+
 /// A shortest sensible query. One character matches most of AniList.
 const MIN_QUERY: usize = 2;
 
@@ -51,16 +59,27 @@ const MAX_RESULTS: u32 = 50;
 
 // The calls -----------------------------------------------------------------
 
-/// Starts the Search job on one match provider: AniList or TVmaze. MAL is
-/// a tracker rather than a matching provider and TMDB has no client at
-/// all, so neither can be searched.
+/// The providers this build searches and matches on, in the order the match
+/// panel offers them: the auto-match's own, then TMDB when the build has its
+/// key (#1625).
+pub fn match_providers(metadata: &Metadata) -> Vec<Provider> {
+    let mut out = MATCH_PROVIDERS.to_vec();
+    if metadata.net.tmdb.enabled() {
+        out.push(Provider::Tmdb);
+    }
+    out
+}
+
+/// Starts the Search job on one match provider: AniList, TVmaze, or TMDB in
+/// a build with its key. MAL is a tracker rather than a matching provider,
+/// so it cannot be searched.
 pub fn search(
     metadata: &Arc<Metadata>,
     provider: Provider,
     query: &str,
     limit: u32,
 ) -> Result<u64, CoreError> {
-    if !MATCH_PROVIDERS.contains(&provider) {
+    if !match_providers(metadata).contains(&provider) {
         return Err(CoreError::Unsupported {
             what: tr(
                 "core-metadata-search-on",
@@ -94,6 +113,16 @@ pub fn search(
                     .take(per_page as usize)
                     .map(show_result)
                     .collect(),
+                // A search for films and series together, people left out.
+                Provider::Tmdb => owner
+                    .net
+                    .tmdb
+                    .search(&query)
+                    .await?
+                    .iter()
+                    .take(per_page as usize)
+                    .map(tmdb_result)
+                    .collect(),
                 _ => owner
                     .net
                     .anilist
@@ -119,6 +148,7 @@ enum Pasted {
     Anilist(u64),
     Mal(u64),
     Tvmaze(u64),
+    Tmdb(TmdbKind, u64),
     Imdb(String),
 }
 
@@ -126,8 +156,11 @@ enum Pasted {
 /// `ApplyMatch` takes. An AniList or a TVmaze link is already that target
 /// and needs no request; a MyAnimeList link goes through AniList's
 /// `Media(idMal:)`, because a MAL id alone is not something a series page
-/// can be drawn from, and an IMDb link goes through TVmaze's lookup.
+/// can be drawn from, and an IMDb link goes through TVmaze's lookup, then
+/// through TMDB's when TVmaze answers it has no show behind it (#1625). A TMDB link is
+/// a target as it stands, in a build that asks TMDB at all.
 pub fn resolve_link(metadata: &Arc<Metadata>, url: &str) -> Result<u64, CoreError> {
+    let tmdb = metadata.net.tmdb.enabled();
     let pasted = match link::parse(url)
         .ok_or_else(|| CoreError::invalid("url", tr("core-metadata-not-a-link", &[])))?
     {
@@ -135,7 +168,11 @@ pub fn resolve_link(metadata: &Arc<Metadata>, url: &str) -> Result<u64, CoreErro
         Link::Mal { id } => Pasted::Mal(id),
         Link::Tvmaze { id } => Pasted::Tvmaze(id),
         Link::Imdb { id } => Pasted::Imdb(id),
-        Link::Unknown => return Err(CoreError::invalid("url", tr(UNREADABLE, &[]))),
+        Link::Tmdb { kind, id } if tmdb => Pasted::Tmdb(kind, id),
+        Link::Tmdb { .. } | Link::Unknown => {
+            let hint = if tmdb { UNREADABLE_TMDB } else { UNREADABLE };
+            return Err(CoreError::invalid("url", tr(hint, &[])));
+        }
     };
     let owner = metadata.clone();
     Ok(owner
@@ -157,15 +194,12 @@ pub fn resolve_link(metadata: &Arc<Metadata>, url: &str) -> Result<u64, CoreErro
                     MatchTarget::Anilist { id, season: None }
                 }
                 Pasted::Tvmaze(id) => MatchTarget::Tvmaze { id },
-                Pasted::Imdb(imdb) => {
-                    let id = owner.net.tvmaze.lookup_imdb(&imdb).await?.ok_or_else(|| {
-                        CoreError::provider(Provider::Tvmaze, Some(404), tr(NO_IMDB_SHOW, &[]))
-                    })?;
-                    MatchTarget::Tvmaze { id }
-                }
+                Pasted::Tmdb(kind, id) => MatchTarget::Tmdb { kind, id },
+                Pasted::Imdb(imdb) => imdb_target(&owner, &imdb, tmdb).await?,
             };
             let named = match &target {
                 MatchTarget::Tvmaze { id } => format!("TVmaze {id}"),
+                MatchTarget::Tmdb { kind, id } => format!("TMDB {} {id}", kind.as_str()),
                 MatchTarget::Anilist { id, .. } | MatchTarget::Mal { id } => {
                     format!("AniList {id}")
                 }
@@ -177,6 +211,35 @@ pub fn resolve_link(metadata: &Arc<Metadata>, url: &str) -> Result<u64, CoreErro
                 body: EventBody::LinkResolved { target },
             })
         }))
+}
+
+/// The target behind an IMDb title: TVmaze's show when it has one, else, in
+/// a build that asks TMDB, TMDB's film or series. Only TVmaze's "not found"
+/// hands the title on: a rate limit or an outage is its answer, so a show
+/// TVmaze carries never lands on TMDB because TVmaze was busy.
+async fn imdb_target(
+    metadata: &Metadata,
+    imdb: &str,
+    tmdb: bool,
+) -> Result<MatchTarget, CoreError> {
+    if let Some(id) = metadata.net.tvmaze.lookup_imdb(imdb).await? {
+        return Ok(MatchTarget::Tvmaze { id });
+    }
+    if !tmdb {
+        return Err(CoreError::provider(
+            Provider::Tvmaze,
+            Some(404),
+            tr(NO_IMDB_SHOW, &[]),
+        ));
+    }
+    match metadata.net.tmdb.find_imdb(imdb).await? {
+        Some((kind, id)) => Ok(MatchTarget::Tmdb { kind, id }),
+        None => Err(CoreError::provider(
+            Provider::Tmdb,
+            Some(404),
+            tr(NO_IMDB_TITLE, &[]),
+        )),
+    }
 }
 
 /// Starts the ApplyMatch job: the user's own pick, so the match is written
@@ -192,6 +255,11 @@ pub fn apply_match(
     target: MatchTarget,
 ) -> Result<u64, CoreError> {
     let folder = folder_name(&metadata.services, series)?;
+    if matches!(target, MatchTarget::Tmdb { .. }) && !metadata.net.tmdb.enabled() {
+        return Err(CoreError::Unsupported {
+            what: tr("core-metadata-apply-tmdb", &[]),
+        });
+    }
     let owner = metadata.clone();
     Ok(owner
         .services
@@ -223,6 +291,24 @@ pub fn apply_match(
                         )),
                         level: Level::Info,
                         message: format!("matched {folder} to TVmaze {id}"),
+                        body: EventBody::MatchApplied { series },
+                    });
+                }
+                // The same shape as TVmaze's: the title first, then the match
+                // with it, so a miss leaves the old match standing.
+                MatchTarget::Tmdb { kind, id } => {
+                    fetch::fetch_and_write_tmdb(&owner, series, kind, id, true, time::now_secs())
+                        .await?;
+                    if let Some(card) = card_for(&owner.services, series).await? {
+                        ctx.changed(card);
+                    }
+                    return Ok(Finished {
+                        plain: Some(anibeam_contract::words!(
+                            "core-metadata-matched",
+                            show = &folder
+                        )),
+                        level: Level::Info,
+                        message: format!("matched {folder} to TMDB {} {id}", kind.as_str()),
                         body: EventBody::MatchApplied { series },
                     });
                 }
@@ -361,7 +447,10 @@ pub fn refresh_series(metadata: &Arc<Metadata>, series: u64) -> Result<u64, Core
             reason: Refusal::Unmatched,
         });
     }
-    let Some(id) = target.id else {
+    let id = target
+        .id
+        .filter(|id| !matches!(id, RecordId::Tmdb(..)) || metadata.net.tmdb.enabled());
+    let Some(id) = id else {
         return Err(CoreError::Unsupported {
             what: tr("core-metadata-refresh-unsupported", &[]),
         });
@@ -416,8 +505,8 @@ pub fn refresh_series(metadata: &Arc<Metadata>, series: u64) -> Result<u64, Core
         }))
 }
 
-/// Starts the RefreshAll job: every series carrying an AniList or a TVmaze
-/// id, one at a time, paced by each provider's limiter.
+/// Starts the RefreshAll job: every series carrying an AniList, a TVmaze
+/// or a TMDB id, one at a time, paced by each provider's limiter.
 pub fn refresh_all(metadata: &Arc<Metadata>) -> u64 {
     start_refresh_walk(metadata, JobKind::RefreshAll, "refresh", ALL_MATCHED_SQL)
 }
@@ -433,26 +522,36 @@ pub fn backfill_stubs(metadata: &Arc<Metadata>) -> u64 {
 
 // The walk ------------------------------------------------------------------
 
-const ALL_MATCHED_SQL: &str = "SELECT id, folder_name, anilist_id, tvmaze_id, confirmed FROM series
+const ALL_MATCHED_SQL: &str =
+    "SELECT id, folder_name, anilist_id, tvmaze_id, confirmed, tmdb_kind, tmdb_id FROM series
      WHERE anilist_id IS NOT NULL OR (provider = 'tvmaze' AND tvmaze_id IS NOT NULL)
+        OR (provider = 'tmdb' AND tmdb_id IS NOT NULL)
      ORDER BY id";
 
-const STUBS_SQL: &str = "SELECT s.id, s.folder_name, s.anilist_id, NULL, s.confirmed
+/// A TMDB match with no title row behind it is what an import leaves too:
+/// the old exports always carried TMDB matches, and nothing fetched them.
+const STUBS_SQL: &str = "SELECT s.id, s.folder_name, s.anilist_id, NULL, s.confirmed, NULL, NULL
      FROM series s JOIN anilist_media m ON m.id = s.anilist_id
      WHERE m.fetched_at IS NULL
      UNION ALL
-     SELECT s.id, s.folder_name, NULL, s.tvmaze_id, s.confirmed
+     SELECT s.id, s.folder_name, NULL, s.tvmaze_id, s.confirmed, NULL, NULL
      FROM series s
      WHERE s.provider = 'tvmaze' AND s.tvmaze_id IS NOT NULL
        AND NOT EXISTS (SELECT 1 FROM tvmaze_shows t WHERE t.id = s.tvmaze_id)
+     UNION ALL
+     SELECT s.id, s.folder_name, NULL, NULL, s.confirmed, s.tmdb_kind, s.tmdb_id
+     FROM series s
+     WHERE s.provider = 'tmdb' AND s.anilist_id IS NULL AND s.tmdb_id IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM tmdb_titles d WHERE d.kind = s.tmdb_kind AND d.id = s.tmdb_id)
      ORDER BY 1";
 
-/// The provider id a refresh asks about: the AniList media or the TVmaze
-/// show behind the match.
+/// The provider id a refresh asks about: the AniList media, the TVmaze
+/// show or the TMDB title behind the match.
 #[derive(Clone, Copy, Debug)]
 enum RecordId {
     Anilist(u64),
     Tvmaze(u64),
+    Tmdb(TmdbKind, u64),
 }
 
 /// The fetch behind either id, writing against `series`.
@@ -476,6 +575,10 @@ async fn fetch_id(
         }
         RecordId::Tvmaze(show_id) => {
             fetch::fetch_and_write_tvmaze(metadata, series, show_id, confirmed, time::now_secs())
+                .await
+        }
+        RecordId::Tmdb(kind, id) => {
+            fetch::fetch_and_write_tmdb(metadata, series, kind, id, confirmed, time::now_secs())
                 .await
         }
     }
@@ -509,10 +612,11 @@ fn start_refresh_walk(
         .jobs
         .clone()
         .start(kind, move |ctx| async move {
+            let tmdb = owner.net.tmdb.enabled();
             let work = owner
                 .services
                 .store
-                .write_async(move |c| candidates(c, sql))
+                .write_async(move |c| candidates(c, sql, tmdb))
                 .await?;
             let progress_label = match label {
                 "refresh" => tr("core-metadata-progress-refresh", &[]),
@@ -577,28 +681,40 @@ fn start_refresh_walk(
         })
 }
 
-fn candidates(conn: &rusqlite::Connection, sql: &str) -> Result<Vec<Candidate>, CoreError> {
+/// `tmdb` says whether this build asks TMDB; without it a TMDB match is
+/// left as it is, the way every build before #1625 left it.
+fn candidates(
+    conn: &rusqlite::Connection,
+    sql: &str,
+    tmdb: bool,
+) -> Result<Vec<Candidate>, CoreError> {
     let mut stmt = conn.prepare(sql)?;
     let rows = stmt.query_map([], |r| {
         let anilist_id = r.get::<_, Option<i64>>(2)?;
         let tvmaze_id = r.get::<_, Option<i64>>(3)?;
+        let tmdb_kind = r
+            .get::<_, Option<String>>(5)?
+            .and_then(|k| TmdbKind::from_column(&k));
+        let tmdb_id = r.get::<_, Option<i64>>(6)?;
         Ok((
             r.get::<_, i64>(0)? as u64,
             r.get::<_, String>(1)?,
             anilist_id,
             tvmaze_id,
             r.get::<_, i64>(4)? == 1,
+            tmdb_kind.zip(tmdb_id),
         ))
     })?;
     let mut out = Vec::new();
     for row in rows {
-        let (series, folder, anilist_id, tvmaze_id, confirmed) = row?;
+        let (series, folder, anilist_id, tvmaze_id, confirmed, tmdb_id) = row?;
         // AniList first: a row that somehow carries both is an AniList
         // match, the way every read takes it.
-        let id = match (anilist_id, tvmaze_id) {
-            (Some(a), _) => RecordId::Anilist(a as u64),
-            (None, Some(t)) => RecordId::Tvmaze(t as u64),
-            (None, None) => continue,
+        let id = match (anilist_id, tvmaze_id, tmdb_id) {
+            (Some(a), _, _) => RecordId::Anilist(a as u64),
+            (None, Some(t), _) => RecordId::Tvmaze(t as u64),
+            (None, None, Some((kind, id))) if tmdb => RecordId::Tmdb(kind, id as u64),
+            _ => continue,
         };
         out.push(Candidate {
             series,
@@ -670,6 +786,33 @@ fn show_result(s: &Show) -> SearchResult {
     }
 }
 
+/// A TMDB search hit as the modal draws it: the format says film or series,
+/// the second line is the original name when it differs, and the cover is
+/// the small poster.
+fn tmdb_result(h: &Hit) -> SearchResult {
+    SearchResult {
+        provider: Provider::Tmdb,
+        id: h.id,
+        title: h.name.clone(),
+        alt_title: h.original_name.clone(),
+        format: Some(
+            match h.kind {
+                TmdbKind::Tv => "TV",
+                TmdbKind::Movie => "MOVIE",
+            }
+            .to_string(),
+        ),
+        year: h.year,
+        episodes: None,
+        cover_url: h.thumbnail_url.clone(),
+        romaji: None,
+        english: Some(h.name.clone()),
+        native: None,
+        synonyms: Vec::new(),
+        airing: false,
+    }
+}
+
 /// What a refresh needs to know before it is worth starting a job for.
 struct RefreshTarget {
     folder: String,
@@ -684,14 +827,25 @@ fn refresh_target(
 ) -> Result<Option<RefreshTarget>, CoreError> {
     Ok(conn
         .query_row(
-            "SELECT folder_name, provider, anilist_id, tvmaze_id, confirmed FROM series WHERE id = ?1",
+            "SELECT folder_name, provider, anilist_id, tvmaze_id, confirmed, tmdb_kind, tmdb_id FROM series WHERE id = ?1",
             params![series as i64],
             |r| {
                 let provider: Option<String> = r.get(1)?;
                 let anilist_id = r.get::<_, Option<i64>>(2)?.map(|v| RecordId::Anilist(v as u64));
                 let tvmaze_id = r.get::<_, Option<i64>>(3)?.map(|v| RecordId::Tvmaze(v as u64));
+                let tmdb_kind = r
+                    .get::<_, Option<String>>(5)?
+                    .and_then(|k| TmdbKind::from_column(&k));
+                let tmdb_id = r.get::<_, Option<i64>>(6)?;
                 let id = match provider.as_deref() {
                     Some("tvmaze") => tvmaze_id,
+                    // An imported TMDB match that also carries an AniList id
+                    // refreshes as AniList, the way the walk takes it.
+                    Some("tmdb") => anilist_id.or_else(|| {
+                        tmdb_kind
+                            .zip(tmdb_id)
+                            .map(|(kind, id)| RecordId::Tmdb(kind, id as u64))
+                    }),
                     _ => anilist_id,
                 };
                 Ok(RefreshTarget {

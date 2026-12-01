@@ -53,6 +53,7 @@ env:
   ANIBEAM_MAL_CLIENT_ID: ${{ secrets.ANIBEAM_MAL_CLIENT_ID }}
   # The project's fanart.tv key, for clear logos. Empty skips fanart.tv.
   ANIBEAM_FANART_KEY: ${{ secrets.FANART_PROJECT_KEY }}
+  ANIBEAM_TMDB_KEY: ${{ secrets.TMDB_API_KEY }}
   # The project's Discord application, named after "Watching" in the presence. Empty
   # leaves the Discord switch disabled.
   ANIBEAM_DISCORD_CLIENT_ID: ${{ secrets.ANIBEAM_DISCORD_CLIENT_ID }}

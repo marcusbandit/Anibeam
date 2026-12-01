@@ -1,8 +1,8 @@
 // The match popover: a raised tile over a Blocker (the owning page puts one under it), to
 // search a metadata provider for the series's real record (AniList for anime, TVmaze for
-// other television; the Seg opens on the current match's provider, else the first in the
-// Settings order) or look up a pasted
-// AniList, MyAnimeList, TVmaze or IMDb link, and apply. Search and look-up are jobs whose replies come back as events
+// other television, TMDB for films and the series TVmaze lacks when the build carries its
+// key; the Seg opens on the current match's provider, else the first in the Settings order)
+// or look up a pasted AniList, MyAnimeList, TVmaze, TMDB or IMDb link, and apply. Search and look-up are jobs whose replies come back as events
 // (SearchFinished, LinkResolved), matched here by job id. Applying writes the match
 // confirmed at once; the assets follow and SeriesChanged re-lists the page behind. It opens
 // onto the frame's escape stack and closes through close(), so Escape, the X, a press on
@@ -28,9 +28,10 @@ Corner {
     property int searchJob: -1
     property int resolveJob: -1
     property bool searching: false
-    // The provider the search runs on, as the core names it: "Anilist" or "Tvmaze"
+    // The provider the search runs on, as the core names it: "Anilist", "Tvmaze" or "Tmdb"
     property string provider: "Anilist"
-    readonly property var providers: ["Anilist", "Tvmaze"]
+    // What this build can search, as GetMatchProviders lists it (#1625)
+    property var providers: ["Anilist", "Tvmaze"]
     readonly property string providerName: frame.providerName(provider)
 
     function openFor(id, title, matchInfo) {
@@ -39,6 +40,8 @@ Corner {
         root.currentMatch = matchInfo || null
         root.results = []
         root.resolved = null
+        var listed = Door.call("GetMatchProviders", {})
+        if (!listed.error && listed.reply && listed.reply.providers) root.providers = listed.reply.providers
         var order = Door.settings && Door.settings.provider_order ? Door.settings.provider_order : []
         var current = matchInfo ? matchInfo.provider : ""
         root.provider = root.providers.indexOf(current) >= 0 ? current
@@ -88,7 +91,8 @@ Corner {
             if (out.error) { frame.fail(out.error, again); return }
             frame.toast(said)
             root.close("applied")
-        } else root.apply({ "Anilist": { "id": r.id, "season": null } }, r.title)
+        } else if (r.provider === "Tmdb") root.apply({ "Tmdb": { "kind": r.format === "MOVIE" ? "Movie" : "Tv", "id": r.id } }, r.title)
+        else root.apply({ "Anilist": { "id": r.id, "season": null } }, r.title)
     }
     // A new provider drops the other's rows and asks again for the same words
     function pickProvider(p) {
@@ -103,6 +107,7 @@ Corner {
     function targetText(t) {
         if (!t) return ""
         if (t.Tvmaze !== undefined) return words.t("match-found-tvmaze")
+        if (t.Tmdb !== undefined) return words.t("match-found-tmdb")
         if (t.Anilist !== undefined) return t.Anilist.season !== null && t.Anilist.season !== undefined
             ? words.t("match-found-anilist-season", { season: t.Anilist.season }) : words.t("match-found-anilist")
         return words.t("match-found-mal")
@@ -112,6 +117,7 @@ Corner {
         if (m.anilist_id !== null && m.anilist_id !== undefined) bits.push("AniList")
         if (m.mal_id !== null && m.mal_id !== undefined) bits.push("MyAnimeList")
         if (m.tvmaze_id !== null && m.tvmaze_id !== undefined) bits.push("TVmaze")
+        if (m.tmdb_id !== null && m.tmdb_id !== undefined) bits.push("TMDB")
         if (!bits.length) return ""
         var sites = bits.reduce(function(a, b) { return words.t("match-sites-and", { first: a, next: b }) })
         return words.t("match-matched-on", { sites: sites })
@@ -239,7 +245,7 @@ Corner {
                 id: providerSeg
                 objectName: "match-provider"
                 anchors.verticalCenter: parent.verticalCenter
-                options: ["AniList", "TVmaze"]
+                options: root.providers.map(function(p) { return frame.providerName(p) })
                 index: root.providers.indexOf(root.provider)
                 onPicked: function(i) { root.pickProvider(root.providers[i]) }
             }
@@ -264,7 +270,8 @@ Corner {
             Field {
                 id: linkField
                 width: parent.width - lookUp.width - parent.spacing
-                placeholder: root.provider === "Tvmaze" ? words.t("match-link-tvmaze") : words.t("match-link-anilist")
+                placeholder: root.provider === "Tvmaze" ? words.t("match-link-tvmaze")
+                    : root.provider === "Tmdb" ? words.t("match-link-tmdb") : words.t("match-link-anilist")
                 mono: true
                 onEdited: if (linkField.text.trim() !== "" && !root.resolved) lookUp.clicked()
             }

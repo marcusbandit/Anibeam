@@ -816,9 +816,12 @@ core-metadata-find-busy =
 ## metadata/src/apply.rs
 
 core-metadata-link-unreadable = Impossibile leggere quel link. Incolla l'URL di una pagina AniList, MyAnimeList, TVmaze o IMDb.
+core-metadata-link-unreadable-tmdb = Impossibile leggere quel link. Incolla l'URL di una pagina AniList, MyAnimeList, TVmaze, TMDB o IMDb.
 core-metadata-no-mal-entry = AniList non ha una voce per quell'id di MyAnimeList.
 core-metadata-no-imdb-show = TVmaze non ha una serie per quel titolo IMDb.
+core-metadata-no-imdb-title = Né TVmaze né TMDB hanno quel titolo IMDb.
 core-metadata-search-on = la ricerca su { $provider }
+core-metadata-apply-tmdb = un abbinamento TMDB in questa build
 core-metadata-query-too-short = Scrivi almeno due caratteri per cercare.
 core-metadata-not-a-link = non è un link
 core-metadata-refresh-unsupported = l'aggiornamento di un abbinamento solo MAL o TMDB
@@ -846,6 +849,7 @@ core-metadata-updated-some =
 ## metadata/src/fetch.rs
 
 core-metadata-no-such-show = TVmaze non ha la serie { $id }
+core-metadata-no-such-tmdb-title = TMDB non ha il titolo { $id }
 core-metadata-no-such-media = AniList non ha il media { $id }
 
 ## metadata/src/imdb.rs

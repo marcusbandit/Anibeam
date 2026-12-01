@@ -26,6 +26,7 @@ pub mod limiter;
 pub mod logo_image;
 pub mod mal;
 mod team;
+pub mod tmdb;
 pub mod tvdb;
 pub mod tvmaze;
 pub mod wikidata;
@@ -176,6 +177,8 @@ pub enum Upstream {
     TvdbSite,
     /// fanart.tv, for a show's clear logos (#1576).
     Fanart,
+    /// TMDB, the films and series TVmaze lacks (#1625).
+    Tmdb,
 }
 
 impl Upstream {
@@ -186,6 +189,7 @@ impl Upstream {
             // for MyAnimeList's data, so an error from either names MAL.
             Upstream::Jikan | Upstream::AniSkip | Upstream::Mal => Provider::Mal,
             Upstream::Tvmaze => Provider::Tvmaze,
+            Upstream::Tmdb => Provider::Tmdb,
             // ani.zip is asked by AniList id and answers for that entry.
             Upstream::AniZip => Provider::Anilist,
             // TheTVDB's site answers for ani.zip's artwork of an AniList
@@ -204,6 +208,7 @@ impl Upstream {
             Upstream::AniZip => "ani.zip",
             Upstream::TvdbSite => "TheTVDB",
             Upstream::Fanart => "fanart.tv",
+            Upstream::Tmdb => "TMDB",
         }
     }
 }

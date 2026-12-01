@@ -8,7 +8,7 @@
 //!   Series is that record's episode 3, not a special of some other show.
 //!   A film record (format MOVIE, one episode) over a folder holding one
 //!   file reads that file as its episode 1, whatever number its name
-//!   carries (#1479).
+//!   carries (#1479). A TMDB film match counts as that film record.
 //! - The user's quick fixes, stored by path in `file_fixes`, which win over
 //!   both the name and the record.
 
@@ -22,7 +22,7 @@ use crate::labels;
 use crate::walk::ScannedFile;
 use anibeam_contract::*;
 
-/// What the readings need of the series' AniList record.
+/// What the readings need of the series' record.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub(crate) struct Record {
     /// `SPECIAL`, `TV`, `MOVIE`.
@@ -209,12 +209,17 @@ pub(crate) fn load_fixes(conn: &Connection) -> Result<HashMap<String, FileReadin
     Ok(out)
 }
 
-/// The series' AniList record, its format and episode count, when it has
-/// one.
+/// The series' record, its format and episode count, when it has one: the
+/// AniList record, or a TMDB film read as a one-episode MOVIE so the film
+/// rule holds for it too. A TMDB series has no format here.
 pub(crate) fn record(conn: &Connection, series: u64) -> Result<Record, CoreError> {
     Ok(conn
         .query_row(
-            "SELECT m.format, m.episodes FROM series s JOIN anilist_media m ON m.id = s.anilist_id WHERE s.id = ?1",
+            "SELECT m.format, m.episodes FROM series s JOIN anilist_media m ON m.id = s.anilist_id
+             WHERE s.id = ?1 AND s.provider IS NOT 'tmdb'
+             UNION ALL
+             SELECT 'MOVIE', 1 FROM series s JOIN tmdb_titles t ON t.kind = 'movie' AND t.id = s.tmdb_id
+             WHERE s.id = ?1 AND s.provider = 'tmdb' AND s.tmdb_kind = 'movie'",
             params![series as i64],
             |r| {
                 Ok(Record {

@@ -84,6 +84,11 @@ fn wanted(status: Option<ListStatus>) -> bool {
 fn record_key(row: &SeriesRow) -> String {
     match (row.provider, row.tvmaze_id, row.anilist_id) {
         (Some(Provider::Tvmaze), Some(id), _) => format!("tvmaze-{id}"),
+        (Some(Provider::Tmdb), _, None) if row.tmdb_id.is_some() => format!(
+            "tmdb-{}-{}",
+            row.tmdb_kind.map_or("tv", |k| k.as_str()),
+            row.tmdb_id.unwrap_or_default()
+        ),
         (_, _, Some(id)) => format!("anilist-{id}"),
         _ => format!("series-{}", row.id),
     }
@@ -114,7 +119,7 @@ pub fn entries(snap: &Snapshot, now: i64) -> Vec<Entry> {
             .filter(|&d| d > 0)
             .unwrap_or(DEFAULT_MINUTES);
         let key = record_key(row);
-        let episodes: Vec<(Option<u32>, &AiringRow)> = if row.provider == Some(Provider::Tvmaze) {
+        let episodes: Vec<(Option<u32>, &AiringRow)> = if row.seasoned() {
             snap.tv_seasons_of(row)
                 .flat_map(|(season, eps)| eps.iter().map(move |a| (Some(season), a)))
                 .collect()

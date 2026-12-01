@@ -3,9 +3,21 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Enum)]
 pub enum MatchTarget {
-    Anilist { id: u64, season: Option<u32> },
-    Mal { id: u64 },
-    Tvmaze { id: u64 },
+    Anilist {
+        id: u64,
+        season: Option<u32>,
+    },
+    Mal {
+        id: u64,
+    },
+    Tvmaze {
+        id: u64,
+    },
+    /// A film or a series on TMDB (#1625).
+    Tmdb {
+        kind: TmdbKind,
+        id: u64,
+    },
 }
 
 /// What `ActOnSeries` does to every series it names (#208).
@@ -142,6 +154,10 @@ pub enum Call {
         reveal_hidden: bool,
     },
     // Metadata
+    /// The providers this build can search and match on, in the order the
+    /// match panel offers them: AniList and TVmaze always, TMDB when the
+    /// build carries its key (#1625). Replies `MatchProviders`.
+    GetMatchProviders,
     SearchProvider {
         provider: Provider,
         query: String,
@@ -996,6 +1012,7 @@ impl Call {
             Call::SetScheduleNotes { .. } => "SetScheduleNotes",
             Call::ListFeed { .. } => "ListFeed",
             Call::ListMetadata { .. } => "ListMetadata",
+            Call::GetMatchProviders => "GetMatchProviders",
             Call::SearchProvider { .. } => "SearchProvider",
             Call::ResolveLink { .. } => "ResolveLink",
             Call::ApplyMatch { .. } => "ApplyMatch",
@@ -1292,6 +1309,9 @@ pub enum Reply {
     },
     DiscordBlocked {
         people: Vec<DiscordPerson>,
+    },
+    MatchProviders {
+        providers: Vec<Provider>,
     },
     FanartKey {
         saved: bool,

@@ -724,9 +724,12 @@ core-metadata-find-busy = 有 { $busy } 部番剧正在匹配中。
 ## metadata/src/apply.rs
 
 core-metadata-link-unreadable = 无法读取该链接。请粘贴 AniList、MyAnimeList、TVmaze 或 IMDb 页面的网址。
+core-metadata-link-unreadable-tmdb = 无法读取该链接。请粘贴 AniList、MyAnimeList、TVmaze、TMDB 或 IMDb 页面的网址。
 core-metadata-no-mal-entry = AniList 上没有与该 MyAnimeList ID 对应的条目。
 core-metadata-no-imdb-show = TVmaze 上没有与该 IMDb 作品对应的剧集。
+core-metadata-no-imdb-title = TVmaze 和 TMDB 上都没有该 IMDb 作品。
 core-metadata-search-on = 在 { $provider } 上搜索
+core-metadata-apply-tmdb = 此版本中的 TMDB 匹配
 core-metadata-query-too-short = 请至少输入两个字符再搜索。
 core-metadata-not-a-link = 不是链接
 core-metadata-refresh-unsupported = 刷新仅 MAL 或 TMDB 的匹配
@@ -742,6 +745,7 @@ core-metadata-updated-some = 已更新 { $count } 部番剧的信息；{ $failed
 ## metadata/src/fetch.rs
 
 core-metadata-no-such-show = TVmaze 上没有剧集 { $id }
+core-metadata-no-such-tmdb-title = TMDB 上没有作品 { $id }
 core-metadata-no-such-media = AniList 上没有作品 { $id }
 
 ## metadata/src/imdb.rs

@@ -268,6 +268,7 @@ const SETTINGS: &[(i32, &str, &str)] = &[
     (6, "more-set-whats-new", "more-words-whats-new"),
     (6, "more-set-onboarding", "more-words-onboarding"),
     (6, "about-ratings", "more-words-ratings"),
+    (6, "about-tmdb", "more-words-tmdb"),
     (6, UPDATES, "more-words-updates"),
     (8, "more-stats", "more-words-stats"),
     (9, "backup-export", "more-words-backup"),

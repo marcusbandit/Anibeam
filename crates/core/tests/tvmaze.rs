@@ -465,6 +465,8 @@ fn a_series_stamped_under_version_1_is_tried_again() {
 fn a_series_is_searched_linked_and_rematched_through_tvmaze() {
     let http = FakeHttp::new();
     let (_dir, core, c) = common::open_core_with_http(http.clone());
+    // TVmaze alone, as a build without TMDB's key asks it (`tmdb.rs` has the rest).
+    core.metadata().net.tmdb.set_project_key(None);
     let (series, _) = avatar(&core);
     fixtures::media(1, "Avatar: The Last Airbender")
         .episodes(61)

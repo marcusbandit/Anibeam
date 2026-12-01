@@ -955,10 +955,14 @@ core-metadata-find-busy =
 ## metadata/src/apply.rs
 
 core-metadata-link-unreadable = Couldn't read that link. Paste an AniList, MyAnimeList, TVmaze or IMDb page URL.
+core-metadata-link-unreadable-tmdb = Couldn't read that link. Paste an AniList, MyAnimeList, TVmaze, TMDB or IMDb page URL.
 core-metadata-no-mal-entry = AniList has no entry for that MyAnimeList id.
 core-metadata-no-imdb-show = TVmaze has no show for that IMDb title.
+core-metadata-no-imdb-title = Neither TVmaze nor TMDB has that IMDb title.
 # Shown before "is not supported yet". $provider is the provider's code: anilist, mal, tmdb.
 core-metadata-search-on = search on { $provider }
+# Ends "... is not supported yet." (core-error-unsupported). Applying a TMDB match in a build without the TMDB key.
+core-metadata-apply-tmdb = a TMDB match in this build
 core-metadata-query-too-short = Type at least two characters to search.
 core-metadata-not-a-link = not a link
 core-metadata-refresh-unsupported = refresh of a MAL-only or TMDB match
@@ -990,6 +994,7 @@ core-metadata-updated-some =
 
 # $id is the provider's own number for the show.
 core-metadata-no-such-show = TVmaze has no show { $id }
+core-metadata-no-such-tmdb-title = TMDB has no title { $id }
 core-metadata-no-such-media = AniList has no media { $id }
 
 ## metadata/src/imdb.rs
