@@ -295,6 +295,14 @@ pub fn candidates(conn: &Connection, now: i64) -> Result<Vec<Candidate>, CoreErr
         .collect())
 }
 
+/// Whether this build can fetch the record behind `cand`. A TMDB match in
+/// a data folder a build with the key wrote stays matched in one without
+/// it, but that build asks TMDB nothing, so the airing jobs skip it rather
+/// than fail and stamp it on every turn.
+fn askable(metadata: &Metadata, cand: &Candidate) -> bool {
+    !matches!(cand.behind, Behind::Tmdb { .. }) || metadata.net.tmdb.enabled()
+}
+
 /// One series' fetch and write. The schedule is the point of it; Jikan
 /// rides along for the titles of episodes the table has none for, and its
 /// failure costs those titles rather than the whole refresh.
@@ -668,7 +676,7 @@ pub fn start_refresh(metadata: &Arc<Metadata>, series: u64) -> Result<u64, CoreE
                 .store
                 .write_async(move |c| candidate(c, series, now, false))
                 .await?;
-            let Some(cand) = cand else {
+            let Some(cand) = cand.filter(|cand| askable(&owner, cand)) else {
                 return Ok(Finished {
                     plain: None,
                     level: Level::Debug,
@@ -716,11 +724,12 @@ pub fn start_refresh_library(metadata: &Arc<Metadata>) -> u64 {
         .clone()
         .start(JobKind::RefreshAiring, move |ctx| async move {
             let now = time::now_secs();
-            let work = owner
+            let mut work = owner
                 .services
                 .store
                 .write_async(move |c| candidates(c, now))
                 .await?;
+            work.retain(|cand| askable(&owner, cand));
             let total = work.len() as u64;
             // Folders whose card the sweep pushed, and whether any show
             // changed at all, which a show whose folders all went away

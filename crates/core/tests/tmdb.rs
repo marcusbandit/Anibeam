@@ -665,6 +665,40 @@ fn the_airing_refresh_covers_a_running_tmdb_series() {
         (Some("tmdb".into()), Some(94605), Some("tv".into()), 1)
     );
 
+    // Due again in a build without the key: neither the series' own
+    // refresh nor the launch sweep asks TMDB, warns or stamps the title.
+    tmdb_key(&core, None);
+    core.store()
+        .write(|c| {
+            c.execute(
+                "UPDATE tmdb_titles SET fetched_at = fetched_at - 7 * 3600",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    let fetched_at = |core: &Core| -> i64 {
+        core.store()
+            .read(|c| Ok(c.query_row("SELECT fetched_at FROM tmdb_titles", [], |r| r.get(0))?))
+            .unwrap()
+    };
+    let stale = fetched_at(&core);
+    let before = http.requests().len();
+    let job = started(&core, Call::RefreshAiring { series });
+    assert_eq!(
+        common::wait_job(&c, job).body,
+        EventBody::AiringRefreshed {
+            series,
+            updated: false
+        }
+    );
+    let job = anibeam_core::metadata::airing::start_refresh_library(core.metadata());
+    let done = common::wait_job(&c, job);
+    assert_eq!(done.message, "Airing refreshed for 0 series");
+    assert_eq!(http.requests().len(), before);
+    assert_eq!(fetched_at(&core), stale);
+    tmdb_key(&core, Some("test-key"));
+
     // Ended, it is no candidate at all.
     core.store()
         .write(|c| {
