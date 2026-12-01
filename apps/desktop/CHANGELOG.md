@@ -17,6 +17,8 @@ Write for people who use Anibeam, not as a commit log:
 The rules in full: CONTRIBUTING.md, under Patch notes.
 -->
 
+## 2.7.0 · 2026-12-01
+
 ## 2.6.0 · Series pages, Home & artwork · 2026-11-22
 
 We're happy to bring redesigned series pages, a quieter Home carousel, and episode titles, stills, and show logos to Anibeam, along with Privacy mode, an optional usage log, and cleaner Downloads.
