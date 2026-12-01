@@ -8,7 +8,7 @@
 // - In a room: the code large, the QR code and the link with Copy, what the room watches or
 //   that nothing is picked yet, the host's ready gate, who is in it and whether each has the
 //   episode open, the offset with its two steps and the openings' suggestion, the connection,
-//   and Leave.
+//   and Leave. The host can remove anyone else, after a confirm under their row (#1627).
 //
 // The room itself is the frame's (Room.qml); this only shows it and calls into it.
 import QtQuick
@@ -63,6 +63,7 @@ Item {
         open = false
         room.cancelWaiting()
         editingName = false
+        removing = -1
         frame.escapeStack.pop(root)
         if (inPlayer) { player.openMenus--; player.showChrome() }
         else frame.focusPage(root, null)
@@ -104,6 +105,22 @@ Item {
         ]
         frame.openMenu(p.x, p.y + theme.space(1), rows, { tag: "room-choices" })
     }
+    // The member the host is about to remove, by id, while the confirm under their row asks
+    // (#1627). Kept here, not on the row: every member list remakes the rows.
+    property int removing: -1
+    Connections {
+        target: root.room
+        function onInfoChanged() {
+            var i = root.info
+            if (root.removing >= 0 && (!i || !i.host || !i.members.some(function(m) { return m.id === root.removing })))
+                root.removing = -1
+        }
+    }
+    function remove(id) {
+        removing = -1
+        room.kick(id)
+    }
+
     // The name: asked when an action waits on it, or when the person asks to change it
     property bool editingName: false
     readonly property bool asking: !room.inRoom && (editingName || room.waiting !== null)
@@ -436,9 +453,13 @@ Item {
                                                                   : me && fetch === "Failed" && !offer ? "Failed"
                                                                   : String(m.ready)
                                     readonly property var look: root.stateLook[shown] || root.stateLook.Loading
+                                    // The host can remove anyone else (#1627)
+                                    readonly property bool removable: !me && root.info !== null && root.info.host === true
+                                    readonly property bool confirming: removable && root.removing === m.id
                                     objectName: "room-panel-member-" + m.id
                                     width: people.width
                                     height: theme.space(10) + (downloading ? theme.space(4) : 0)
+                                            + (confirming ? removeConfirm.height + theme.space(2) : 0)
 
                                     Rectangle {
                                         id: avatar
@@ -459,7 +480,7 @@ Item {
                                         anchors.left: avatar.right; anchors.leftMargin: theme.space(3)
                                         anchors.verticalCenter: avatar.verticalCenter
                                         spacing: theme.space(1.5)
-                                        readonly property real budget: (member.offer ? getButton.x : moreButton.visible ? moreButton.x : status.visible ? status.x : member.width) - x - theme.space(3)
+                                        readonly property real budget: (member.offer ? getButton.x : moreButton.visible ? moreButton.x : status.visible ? status.x : removeButton.visible ? removeButton.x : member.width) - x - theme.space(3)
                                         Label {
                                             id: nameText
                                             anchors.verticalCenter: parent.verticalCenter
@@ -483,10 +504,23 @@ Item {
                                             color: theme.textFaint; font.pointSize: theme.typeSmall
                                         }
                                     }
+                                    // Remove, at the row's end; the confirm opens under the row
+                                    PlayerButton {
+                                        id: removeButton
+                                        objectName: "room-panel-remove-" + member.m.id
+                                        anchors.right: parent.right
+                                        anchors.verticalCenter: avatar.verticalCenter
+                                        visible: member.removable
+                                        glyph: "user-x"; glyphSize: theme.space(4)
+                                        active: member.confirming
+                                        tip: words.t("room-panel-remove")
+                                        onClicked: root.removing = member.confirming ? -1 : member.m.id
+                                    }
                                     Row {
                                         id: status
                                         objectName: "room-panel-status"
-                                        anchors.right: parent.right
+                                        anchors.right: removeButton.visible ? removeButton.left : parent.right
+                                        anchors.rightMargin: removeButton.visible ? theme.space(2) : 0
                                         anchors.verticalCenter: avatar.verticalCenter
                                         // Nothing to have open before the host picks
                                         visible: !member.offer && room.picked
@@ -565,6 +599,19 @@ Item {
                                             text: visible ? words.t("room-panel-left", { time: member.m.eta < 60 ? words.countdownSeconds(member.m.eta) : words.countdown(member.m.eta) }) : ""
                                             role: "ledger"; color: theme.textDim; font.pointSize: theme.typeSmall
                                         }
+                                    }
+                                    InlineConfirm {
+                                        id: removeConfirm
+                                        objectName: "room-panel-remove-confirm"
+                                        anchors.left: nameRow.left
+                                        anchors.top: avatar.bottom
+                                        anchors.topMargin: theme.space(2) + (member.downloading ? theme.space(4) : 0)
+                                        maxWidth: member.width - nameRow.x
+                                        visible: member.confirming
+                                        question: words.t("room-panel-remove-question", { name: member.m.name })
+                                        confirmIcon: "user-x"
+                                        onAccepted: root.remove(member.m.id)
+                                        onKept: root.removing = -1
                                     }
                                 }
                             }

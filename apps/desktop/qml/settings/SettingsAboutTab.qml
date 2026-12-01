@@ -89,6 +89,9 @@ SettingsTab {
         // fanart.tv's terms ask for this credit (#1576): the row opens its site
         SettingRow { objectName: "about-fanart"; label: words.t("settings-about-logos-credit"); clickable: true; trailingIcon: "external-link"
                      onClicked: frame.openLink("https://fanart.tv") } // i18n: none
+        // TMDB's terms ask for this notice (#1625): the row opens its site
+        SettingRow { objectName: "about-tmdb"; label: words.t("settings-about-tmdb-credit"); clickable: true; trailingIcon: "external-link"
+                     onClicked: frame.openLink("https://www.themoviedb.org") } // i18n: none
     }
     Panel {
         bare: true

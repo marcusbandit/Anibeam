@@ -579,7 +579,66 @@ async fn fetch(
             download(rooms, serial, id, offer, e, more, series, found, false).await?
         }
     };
-    settle_in(rooms, e, offer, &content).await
+    let here = settle_in(rooms, e, offer, &content).await?;
+    whole(rooms, e, &content, here.as_ref());
+    Ok(here)
+}
+
+/// The client said the download is done, so the file the room opens is not
+/// refused by Play as still downloading on the word of a torrent read from
+/// before it finished (#1640). A file of another download that a torrent is
+/// still writing cannot open yet, which is said, since the member would
+/// otherwise sit at Loading with nothing to show why.
+fn whole(rooms: &Arc<Rooms>, e: &proto::EpisodeRef, content: &str, here: Option<&episode::Local>) {
+    let file = match here {
+        Some(local) => local.file,
+        None => {
+            rooms
+                .services
+                .store
+                .read(|c| episode::find_local(c, e))
+                .unwrap_or_default()
+                .file
+        }
+    };
+    let Some(file) = file else {
+        return;
+    };
+    let path: Option<String> = rooms
+        .services
+        .store
+        .read(move |c| {
+            Ok(
+                c.query_row("SELECT path FROM files WHERE id = ?1", [file as i64], |r| {
+                    r.get(0)
+                })
+                .optional()?,
+            )
+        })
+        .ok()
+        .flatten();
+    let Some(path) = path else {
+        return;
+    };
+    if downloads::written(&rooms.downloads, content, &path)
+        || !downloads::is_writing(&rooms.downloads, &path)
+    {
+        return;
+    }
+    let Some(code) = rooms.lock().as_ref().map(|a| a.code.clone()) else {
+        return;
+    };
+    emit(
+        &rooms.services,
+        vec![Say {
+            level: Level::Warn,
+            words: None,
+            message: format!(
+                "Room {code}: file {file} is in the library, but a torrent is still writing it, so it cannot open yet"
+            ),
+            body: EventBody::Notice,
+        }],
+    );
 }
 
 /// Hands `release` to the downloads engine and follows it until the episode's
@@ -797,12 +856,31 @@ async fn follow(
             changed
         });
         if fraction >= 1.0 {
-            return path.ok_or(Why::Lost);
+            return path
+                .and_then(|p| landed(&t.save_path, &t.name, p))
+                .ok_or(Why::Lost);
         }
         if stall.stuck(fraction, Instant::now()) {
             return Err(Why::Stalled);
         }
     }
+}
+
+/// Where a finished download sits: the client's content path, unless it names
+/// somewhere outside the save path, which a client that keeps unfinished
+/// torrents in a folder of their own can still report as the torrent finishes,
+/// or nothing, which an older client sends. Then it is the same name in the
+/// save path, where the client moves it and the library finds it (#1640).
+fn landed(save_path: &str, name: &str, content: String) -> Option<String> {
+    let save = save_path.trim();
+    if !content.is_empty() && (save.is_empty() || std::path::Path::new(&content).starts_with(save))
+    {
+        return Some(content);
+    }
+    let name = std::path::Path::new(&content)
+        .file_name()
+        .map_or_else(|| name.to_string(), |n| n.to_string_lossy().into_owned());
+    anibeam_downloads::rolling::file_path(save, &name).map(|p| p.to_string_lossy().into_owned())
 }
 
 /// Whether the client still waits for a torrent's metadata: a magnet no peer
@@ -2343,6 +2421,31 @@ mod tests {
         assert_eq!(matched.tries, 2);
         drop(rooms);
         running.shutdown();
+    }
+
+    #[test]
+    fn a_finished_download_is_found_where_the_client_moves_it() {
+        let file = "/lib/Show/[Group] Show - 05 (1080p).mkv";
+        assert_eq!(
+            landed("/lib/Show", "x", file.to_string()).as_deref(),
+            Some(file)
+        );
+        // Still named in the folder for unfinished torrents
+        assert_eq!(
+            landed(
+                "/lib/Show",
+                "x",
+                "/incomplete/[Group] Show - 05 (1080p).mkv".to_string()
+            )
+            .as_deref(),
+            Some(file)
+        );
+        // An older client sends no content path: the torrent's name in the save path
+        assert_eq!(
+            landed("/lib/Show", "[Group] Show - 05 (1080p).mkv", String::new()).as_deref(),
+            Some(file)
+        );
+        assert_eq!(landed("", "x", String::new()), None);
     }
 
     #[test]

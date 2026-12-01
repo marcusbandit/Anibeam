@@ -33,6 +33,7 @@ env:
   ANIBEAM_MAL_CLIENT_ID: ${{ secrets.ANIBEAM_MAL_CLIENT_ID }}
   # The project's fanart.tv key, for clear logos. Empty skips fanart.tv.
   ANIBEAM_FANART_KEY: ${{ secrets.FANART_PROJECT_KEY }}
+  ANIBEAM_TMDB_KEY: ${{ secrets.TMDB_API_KEY }}
   # Only for a key other than a debug keystore's (password android, alias androiddebugkey).
   ANIBEAM_KEYSTORE_PASS: ${{ secrets.ANIBEAM_KEYSTORE_PASS }}
   ANIBEAM_KEY_ALIAS: ${{ secrets.ANIBEAM_KEY_ALIAS }}

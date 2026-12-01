@@ -13,6 +13,7 @@ use crate::images::{CardsFor, ImageCache};
 use crate::jikan::JikanClient;
 use crate::limiter::ProviderClient;
 use crate::mal::MalClient;
+use crate::tmdb::TmdbClient;
 use crate::tvdb::TvdbSiteClient;
 use crate::tvmaze::TvmazeClient;
 use anibeam_foundation::services::Services;
@@ -35,6 +36,9 @@ const ANIZIP_GAP: Duration = Duration::from_millis(1000);
 const TVDB_SITE_GAP: Duration = Duration::from_millis(1500);
 /// fanart.tv publishes no limit. One request a series, spaced like ani.zip's.
 const FANART_GAP: Duration = Duration::from_millis(1000);
+/// TMDB allows about forty requests a second per IP; a match costs two, so
+/// a quarter of a second between them is far inside it and still quick.
+const TMDB_GAP: Duration = Duration::from_millis(250);
 
 pub struct Net {
     pub(crate) services: Arc<Services>,
@@ -48,6 +52,8 @@ pub struct Net {
     pub anizip: Arc<AniZipClient>,
     pub tvdb: Arc<TvdbSiteClient>,
     pub fanart: Arc<FanartClient>,
+    /// None of its requests is made in a build without the project key.
+    pub tmdb: Arc<TmdbClient>,
     /// The poster, banner and portrait files under `<cache_dir>/images`,
     /// and the row per file that says what is there. Reads consult it,
     /// jobs fill it, and the sweep keeps it from growing without end.
@@ -120,6 +126,11 @@ impl Net {
                 .with_attempt_timeout(crate::fanart::FANART_TIMEOUT)
                 .with_max_attempts(0),
         ));
+        let tmdb = Arc::new(TmdbClient::new(ProviderClient::new(
+            Upstream::Tmdb,
+            http.clone(),
+            TMDB_GAP,
+        )));
         Net {
             services,
             anilist,
@@ -130,6 +141,7 @@ impl Net {
             anizip,
             tvdb,
             fanart,
+            tmdb,
             images,
             cards_for,
         }

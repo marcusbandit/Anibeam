@@ -947,10 +947,13 @@ core-metadata-find-busy =
 ## metadata/src/apply.rs
 
 core-metadata-link-unreadable = Nie udało się odczytać tego linku. Wklej adres strony z AniList, MyAnimeList, TVmaze lub IMDb.
+core-metadata-link-unreadable-tmdb = Nie udało się odczytać tego linku. Wklej adres strony z AniList, MyAnimeList, TVmaze, TMDB lub IMDb.
 core-metadata-no-mal-entry = AniList nie ma wpisu dla tego id z MyAnimeList.
 core-metadata-no-imdb-show = TVmaze nie ma serialu dla tego tytułu z IMDb.
+core-metadata-no-imdb-title = Ani TVmaze, ani TMDB nie ma tego tytułu z IMDb.
 # Shown before "is not supported yet". $provider is the provider's code: anilist, mal, tmdb.
 core-metadata-search-on = wyszukiwanie w { $provider }
+core-metadata-apply-tmdb = dopasowanie z TMDB w tej wersji
 core-metadata-query-too-short = Wpisz co najmniej dwa znaki, aby wyszukać.
 core-metadata-not-a-link = to nie link
 core-metadata-refresh-unsupported = odświeżanie dopasowania tylko z MAL lub TMDB
@@ -988,6 +991,7 @@ core-metadata-updated-some =
 
 # $id is the provider's own number for the show.
 core-metadata-no-such-show = TVmaze nie ma serialu { $id }
+core-metadata-no-such-tmdb-title = TMDB nie ma tytułu { $id }
 core-metadata-no-such-media = AniList nie ma pozycji { $id }
 
 ## metadata/src/imdb.rs
@@ -1579,6 +1583,10 @@ core-room-left = Opuszczono pokój wspólnego oglądania.
 core-room-member-joined = { $name } dołącza do pokoju.
 core-room-member-left = { $name } opuszcza pokój.
 core-room-closed = Pokój wspólnego oglądania został zamknięty.
+core-room-kicked = Gospodarz usunął Cię z pokoju wspólnego oglądania.
+core-room-member-removed = Usunięto { $name } z pokoju.
+core-room-kick-host-only = Tylko gospodarz może usuwać inne osoby z pokoju.
+core-room-kick-no-member = Tej osoby nie ma już w pokoju.
 core-room-lost = Utracono połączenie z pokojem wspólnego oglądania. Ponowne łączenie.
 core-room-back = Ponownie połączono z pokojem wspólnego oglądania.
 core-room-media-asked = Poproszono gospodarza o odcinek.

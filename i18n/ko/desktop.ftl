@@ -483,6 +483,7 @@ fix-apply-count =
 match-matched-to = 매칭됨: { $title }
 match-applied = 매칭 적용됨
 match-found-tvmaze = TVmaze에서 작품을 찾았어요
+match-found-tmdb = TMDB에서 찾았어요
 match-found-anilist = AniList에서 찾았어요
 match-found-anilist-season = AniList에서 찾았어요, 시즌 { $season }
 match-found-mal = MyAnimeList에서 찾았어요
@@ -499,6 +500,7 @@ match-clear = 매칭 해제
 match-cleared = 매칭 해제됨
 match-search-placeholder = { $provider } 검색
 match-link-tvmaze = TVmaze 또는 IMDb 링크 붙여넣기
+match-link-tmdb = TMDB 또는 IMDb 링크 붙여넣기
 match-link-anilist = AniList 또는 MyAnimeList 링크 붙여넣기
 match-look-up = 조회
 match-searching = { $provider } 검색 중
@@ -2261,6 +2263,8 @@ settings-find-developer-options =
     .words = 디버그 시간 측정 개발자
 settings-find-ratings =
     .words = imdb 크레딧 평점
+settings-find-tmdb =
+    .words = tmdb themoviedb 크레딧 영화 극장판
 
 ## SettingsDownloadsTab
 
@@ -2518,6 +2522,7 @@ settings-about-ratings-helper = 정보 제공: IMDb (https://www.imdb.com). 허�
 settings-about-series = 작품과 에피소드
 settings-about-series-helper = AniList와 TVmaze. 에피소드 정보와 이미지는 AniDB와 TheTVDB 데이터를 사용하는 ani.zip 제공. 스킵 구간은 AniSkip 제공.
 settings-about-logos-credit = 투명 로고 제공: fanart.tv
+settings-about-tmdb-credit = 이 제품은 TMDB API를 사용하지만 TMDB의 보증이나 인증을 받지 않았어요.
 
 ## SettingsPluginsTab
 
@@ -3367,6 +3372,8 @@ room-panel-seconds = { $value }초
 room-panel-suggested = 오프닝 기준 추천: { $offset }
 room-panel-use-suggested = 적용
 room-panel-leave = 방 나가기
+room-panel-remove = 방에서 제거
+room-panel-remove-question = { $name }님을 제거할까요?
 room-panel-get-media = 에피소드 받기
 room-panel-downloading = 다운로드 중
 room-panel-asking = 호스트에게 요청 중

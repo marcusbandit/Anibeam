@@ -528,16 +528,20 @@ phone-match-clear = 照合を解除
 match-clear-it = 解除する
 match-clear-warning = 解除すると、トラッカーとの紐づけと手動で設定した話数が失われます。もう一度タップすると解除します。
 match-tvmaze = TVmaze
+match-tmdb = TMDB
 match-search-anilist = AniListを検索
 match-search-tvmaze = TVmazeを検索
+match-search-tmdb = TMDBを検索
 match-paste-anilist = AniListまたはMyAnimeListのリンクを貼り付け
 match-paste-tvmaze = TVmazeまたはIMDbのリンクを貼り付け
+match-paste-tmdb = TMDBまたはIMDbのリンクを貼り付け
 phone-match-look-up = 検索
 match-apply = 適用
 match-look-up-all = Anibeamが未認識のフォルダをすべて検索
 match-format-music = 音楽
 phone-match-matched-on = { $sites }で照合済み
 phone-match-found-tvmaze = TVmazeで作品が見つかりました
+phone-match-found-tmdb = TMDBで見つかりました
 phone-match-found-anilist = AniListで見つかりました
 phone-match-found-anilist-season = AniListで見つかりました（シーズン{ $season }）
 phone-match-found-mal = MyAnimeListで見つかりました
@@ -1230,6 +1234,7 @@ remote-season-episode = シーズン{ $season } 第{ $n }話
 ## More's search: the words a person might type for each setting
 
 more-words-ratings = imdb クレジット スコア 評価 レーティング
+more-words-tmdb = tmdb themoviedb クレジット 映画 劇場版
 
 ## A show's characters, related shows and recommendations
 
@@ -1305,6 +1310,8 @@ series-rewatched = 再視聴 { $count }回
 
 about-ratings = 評価
 about-ratings-credit = 情報提供: IMDb (https://www.imdb.com)。許可を得て使用しています。
+about-tmdb = TMDB
+about-tmdb-credit = この製品はTMDB APIを使用していますが、TMDBによる承認や認定は受けていません。
 
 ## Marking episodes on the series page
 

@@ -57,7 +57,7 @@ The Rust workspace is split into focused crates arranged in strict dependency la
 | `crates/room/` | `anibeam-room` | Pure, I/O-free Watch Together room protocol, state machine, rate limits, and join HTML page. Shared by desktop, phone, native relay, and Cloudflare Worker. |
 | `crates/recs/` | `anibeam-recs` | Pure recommendation scoring and ranking algorithm. |
 | `crates/foundation/` | `anibeam-foundation` | Shared infrastructure: SQLite store and migrations (`src/store/sql/`), event bus, job tracker, paths, prefs, profiles, OS keyring and file secrets, secret redaction, and `Services`. |
-| `crates/net/` | `anibeam-net` | Rate-limited HTTP clients (`src/limiter.rs`) for AniList, MAL, Jikan, TVmaze, AniSkip, ani.zip, fanart.tv, TheTVDB's site, IMDb, and Wikidata, plus DoH, domain fronting, and image caching. |
+| `crates/net/` | `anibeam-net` | Rate-limited HTTP clients (`src/limiter.rs`) for AniList, MAL, Jikan, TVmaze, TMDB, AniSkip, ani.zip, fanart.tv, TheTVDB's site, IMDb, and Wikidata, plus DoH, domain fronting, and image caching. |
 | `crates/library/` | `anibeam-library` | Sources, folder walk, filesystem watcher, episode filename classifier, quick fixes, history, delete and trash, and library read models (cards, details, snapshot). |
 | `crates/releases/` | `anibeam-releases` | Release title parsing, RSS/Torznab/JSON feed readers, best-fit ranking, refinement grid, rules, tracker scrape stats, and signed endpoint repos. |
 | `crates/metadata/` | `anibeam-metadata` | Auto-matching, metadata fetching, franchise crawl and closure (`src/franchise/`), Airing now, calendar feed, and Recommendations wiring (`src/recommended/`). |

@@ -586,8 +586,9 @@ pub(crate) fn apply_match(
         return Ok(false);
     }
     match wanted.provider {
-        // TMDB is carried and never fetched: two columns, a confirmed
-        // match and nothing behind it.
+        // TMDB is two columns and a confirmed match; a build with TMDB's
+        // key fetches the title behind it in the launch's backfill (#1625),
+        // one without leaves it as it is.
         Provider::Tmdb => {
             tx.execute(
                 "UPDATE series SET provider = 'tmdb', anilist_id = NULL, mal_id = NULL, tmdb_id = ?2, tmdb_kind = ?3,

@@ -947,10 +947,13 @@ core-metadata-find-busy =
 ## metadata/src/apply.rs
 
 core-metadata-link-unreadable = Не удалось прочитать ссылку. Вставьте адрес страницы AniList, MyAnimeList, TVmaze или IMDb.
+core-metadata-link-unreadable-tmdb = Не удалось прочитать ссылку. Вставьте адрес страницы AniList, MyAnimeList, TVmaze, TMDB или IMDb.
 core-metadata-no-mal-entry = На AniList нет записи для этого id MyAnimeList.
 core-metadata-no-imdb-show = На TVmaze нет сериала для этого тайтла IMDb.
+core-metadata-no-imdb-title = Ни на TVmaze, ни на TMDB нет этого тайтла IMDb.
 # Shown before "is not supported yet". $provider is the provider's code: anilist, mal, tmdb.
 core-metadata-search-on = Поиск в { $provider }
+core-metadata-apply-tmdb = Привязка к TMDB в этой сборке
 core-metadata-query-too-short = Для поиска введите хотя бы два символа.
 core-metadata-not-a-link = это не ссылка
 core-metadata-refresh-unsupported = Обновление привязки только к MAL или TMDB
@@ -988,6 +991,7 @@ core-metadata-updated-some =
 
 # $id is the provider's own number for the show.
 core-metadata-no-such-show = На TVmaze нет сериала { $id }
+core-metadata-no-such-tmdb-title = На TMDB нет записи { $id }
 core-metadata-no-such-media = На AniList нет записи { $id }
 
 ## metadata/src/imdb.rs
@@ -1578,6 +1582,10 @@ core-room-left = Вы вышли из комнаты совместного пр
 core-room-member-joined = { $name } теперь в комнате.
 core-room-member-left = { $name } покидает комнату.
 core-room-closed = Комната совместного просмотра закрыта.
+core-room-kicked = Ведущий удалил вас из комнаты совместного просмотра.
+core-room-member-removed = Вы удалили { $name } из комнаты.
+core-room-kick-host-only = Только ведущий может удалять других из комнаты.
+core-room-kick-no-member = Этого человека больше нет в комнате.
 core-room-lost = Связь с комнатой совместного просмотра потеряна. Переподключаемся.
 core-room-back = Снова подключено к комнате совместного просмотра.
 core-room-media-asked = Вы попросили серию у ведущего.

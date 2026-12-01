@@ -784,10 +784,13 @@ core-metadata-find-busy = { $busy }作品はすでに照合中です。
 ## metadata/src/apply.rs
 
 core-metadata-link-unreadable = そのリンクを読めませんでした。AniList、MyAnimeList、TVmaze、IMDbのページURLを貼り付けてください。
+core-metadata-link-unreadable-tmdb = そのリンクを読めませんでした。AniList、MyAnimeList、TVmaze、TMDB、IMDbのページURLを貼り付けてください。
 core-metadata-no-mal-entry = そのMyAnimeList IDに対応するエントリーはAniListにありません。
 core-metadata-no-imdb-show = そのIMDbタイトルに対応する作品はTVmazeにありません。
+core-metadata-no-imdb-title = そのIMDbタイトルはTVmazeにもTMDBにもありません。
 # Shown before "is not supported yet". $provider is the provider's code: anilist, mal, tmdb.
 core-metadata-search-on = { $provider }での検索
+core-metadata-apply-tmdb = このビルドでのTMDB照合
 core-metadata-query-too-short = 検索するには2文字以上入力してください。
 core-metadata-not-a-link = リンクではありません
 core-metadata-refresh-unsupported = MALのみ、またはTMDBで照合した作品の更新
@@ -807,6 +810,7 @@ core-metadata-updated-some = { $count }作品の情報を更新しました。{ 
 
 # $id is the provider's own number for the show.
 core-metadata-no-such-show = TVmazeに作品{ $id }はありません
+core-metadata-no-such-tmdb-title = TMDBに作品{ $id }はありません
 core-metadata-no-such-media = AniListにメディア{ $id }はありません
 
 ## metadata/src/imdb.rs
@@ -1284,6 +1288,10 @@ core-room-left = 「一緒に見る」のルームから退出しました。
 core-room-member-joined = { $name }がルームに参加しました。
 core-room-member-left = { $name }がルームから退出しました。
 core-room-closed = 「一緒に見る」のルームが終了しました。
+core-room-kicked = ホストによって「一緒に見る」のルームから削除されました。
+core-room-member-removed = { $name }をルームから削除しました。
+core-room-kick-host-only = ルームからほかの人を削除できるのはホストだけです。
+core-room-kick-no-member = その人はもうルームにいません。
 core-room-lost = 「一緒に見る」のルームとの接続が切れました。再接続しています。
 core-room-back = 「一緒に見る」のルームに再接続しました。
 core-room-media-asked = ホストにエピソードをリクエストしました。

@@ -124,9 +124,17 @@ pub fn run_end(conn: &Connection, series: u64) -> Result<RunEnd, CoreError> {
             "SELECT
                  CASE WHEN s.provider = 'tvmaze'
                       THEN (SELECT MAX(airstamp) FROM tvmaze_episodes WHERE show_id = s.tvmaze_id)
+                      WHEN s.provider = 'tmdb' AND s.anilist_id IS NULL
+                      THEN (SELECT MAX(airstamp) FROM tmdb_episodes WHERE title_id = s.tmdb_id AND s.tmdb_kind = 'tv')
                       ELSE (SELECT MAX(aired_at) FROM anilist_episodes WHERE anilist_id = s.anilist_id) END,
                  CASE WHEN s.provider = 'tvmaze'
                       THEN (SELECT ended FROM tvmaze_shows WHERE id = s.tvmaze_id)
+                      -- TMDB dates a running series' latest episode too, so only a
+                      -- finished one's last date, or a film's release, is an end.
+                      WHEN s.provider = 'tmdb' AND s.anilist_id IS NULL
+                      THEN (SELECT CASE WHEN d.kind = 'movie' THEN d.first_date
+                                        WHEN d.status IN ('Ended', 'Canceled') THEN d.last_date END
+                            FROM tmdb_titles d WHERE d.kind = s.tmdb_kind AND d.id = s.tmdb_id)
                       ELSE (SELECT end_date FROM anilist_media WHERE id = s.anilist_id) END
              FROM series s WHERE s.id = ?1",
             params![series as i64],

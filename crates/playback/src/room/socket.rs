@@ -25,7 +25,7 @@ use tokio_util::sync::CancellationToken;
 use anibeam_room::proto::{
     ClientMsg, CreateRoom, CreatedRoom, EpisodeRef, ErrorCode, PROTO, SEAL_NOBODY, ServerMsg,
 };
-use anibeam_room::room::{CLOSED_BYE, CLOSED_REPLACED};
+use anibeam_room::room::{CLOSED_BYE, CLOSED_KICKED, CLOSED_REPLACED};
 
 use super::Rooms;
 use anibeam_contract::CoreError;
@@ -203,6 +203,9 @@ enum End {
     Left,
     /// The relay ended it for good: the room closed, or the member was refused.
     Closed,
+    /// The host removed this member (#1627): the relay refuses their rejoin key
+    /// from now on, so the room is not tried again.
+    Removed,
     /// It dropped; `welcomed` when it got as far as the welcome.
     Dropped { welcomed: bool },
 }
@@ -270,6 +273,12 @@ pub async fn run(rooms: Weak<Rooms>, st: Start) {
             End::Closed => {
                 if let Some(rooms) = rooms.upgrade() {
                     super::finish(&rooms, serial);
+                }
+                return;
+            }
+            End::Removed => {
+                if let Some(rooms) = rooms.upgrade() {
+                    super::removed(&rooms, serial);
                 }
                 return;
             }
@@ -425,6 +434,8 @@ impl Link<'_> {
                                 tracing::debug!("room: the relay said {code:?}: {message}");
                                 if code == ErrorCode::NotAllowed && message == SEAL_NOBODY {
                                     super::media::seal_refused(&rooms, self.serial);
+                                } else if matches!(code, ErrorCode::NotAllowed | ErrorCode::BadMessage) {
+                                    super::refused(&rooms, self.serial, &message);
                                 }
                                 continue;
                             }
@@ -438,6 +449,9 @@ impl Link<'_> {
                         ServerMsg::Closed { reason } => {
                             if reason == CLOSED_BYE {
                                 return End::Left;
+                            }
+                            if reason == CLOSED_KICKED {
+                                return End::Removed;
                             }
                             if reason == CLOSED_REPLACED {
                                 tracing::debug!("room: another connection took this member's place");

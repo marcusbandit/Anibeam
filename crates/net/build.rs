@@ -15,8 +15,9 @@ fn main() {
     if phone {
         println!("cargo::rustc-cfg=phone_os");
     }
-    // fanart.tv's project key (fanart.rs), read the way trackers/build.rs reads the tracker apps.
-    bundle(&["ANIBEAM_FANART_KEY"]);
+    // fanart.tv's and TMDB's project keys (fanart.rs, tmdb.rs), read the way trackers/build.rs
+    // reads the tracker apps.
+    bundle(&["ANIBEAM_FANART_KEY", "ANIBEAM_TMDB_KEY"]);
     watch_git();
     rerun_when_head_moves();
     let fallback = std::env::var("CARGO_PKG_VERSION").unwrap_or_default();

@@ -822,9 +822,12 @@ core-metadata-find-busy =
 ## metadata/src/apply.rs
 
 core-metadata-link-unreadable = No se pudo leer ese enlace. Pega la URL de una página de AniList, MyAnimeList, TVmaze o IMDb.
+core-metadata-link-unreadable-tmdb = No se pudo leer ese enlace. Pega la URL de una página de AniList, MyAnimeList, TVmaze, TMDB o IMDb.
 core-metadata-no-mal-entry = AniList no tiene ninguna entrada para ese id de MyAnimeList.
 core-metadata-no-imdb-show = TVmaze no tiene ninguna serie para ese título de IMDb.
+core-metadata-no-imdb-title = Ni TVmaze ni TMDB tienen ese título de IMDb.
 core-metadata-search-on = la búsqueda en { $provider }
+core-metadata-apply-tmdb = una correspondencia de TMDB en esta versión
 core-metadata-query-too-short = Escribe al menos dos caracteres para buscar.
 core-metadata-not-a-link = no es un enlace
 core-metadata-refresh-unsupported = la actualización de una correspondencia solo de MAL o de TMDB
@@ -852,6 +855,7 @@ core-metadata-updated-some =
 ## metadata/src/fetch.rs
 
 core-metadata-no-such-show = TVmaze no tiene la serie { $id }
+core-metadata-no-such-tmdb-title = TMDB no tiene el título { $id }
 core-metadata-no-such-media = AniList no tiene el medio { $id }
 
 ## metadata/src/imdb.rs
@@ -1339,6 +1343,10 @@ core-room-left = Saliste de la sala de Ver juntos.
 core-room-member-joined = { $name } entró en la sala.
 core-room-member-left = { $name } salió de la sala.
 core-room-closed = La sala de Ver juntos se cerró.
+core-room-kicked = El anfitrión te quitó de la sala de Ver juntos.
+core-room-member-removed = Quitaste a { $name } de la sala.
+core-room-kick-host-only = Solo el anfitrión puede quitar a otras personas de la sala.
+core-room-kick-no-member = Esa persona ya no está en la sala.
 core-room-lost = Se perdió la conexión con la sala de Ver juntos. Reconectando.
 core-room-back = Reconectado a la sala de Ver juntos.
 core-room-media-asked = Le pediste el episodio al anfitrión.

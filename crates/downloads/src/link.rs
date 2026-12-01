@@ -194,7 +194,7 @@ pub fn query_words(query: &str) -> Vec<String> {
 }
 
 /// The library series a search query names: one whose title (romaji,
-/// English, a synonym, TVmaze's name or the folder) holds every word of
+/// English, a synonym, TVmaze's or TMDB's name, or the folder) holds every word of
 /// the query, the closest such title winning. None when the query has no
 /// naming words or no title holds them all.
 pub fn series_for_query(conn: &Connection, query: &str) -> Result<Option<u64>, CoreError> {
@@ -203,15 +203,16 @@ pub fn series_for_query(conn: &Connection, query: &str) -> Result<Option<u64>, C
         return Ok(None);
     }
     let mut stmt = conn.prepare(
-        "SELECT s.id, s.folder_name, m.title_romaji, m.title_english, m.synonyms, t.name
+        "SELECT s.id, s.folder_name, m.title_romaji, m.title_english, m.synonyms, t.name, d.name
          FROM series s
          LEFT JOIN anilist_media m ON m.id = s.anilist_id
          LEFT JOIN tvmaze_shows t ON t.id = s.tvmaze_id
+         LEFT JOIN tmdb_titles d ON d.id = s.tmdb_id AND d.kind = s.tmdb_kind AND s.provider = 'tmdb'
          WHERE s.missing_since IS NULL",
     )?;
     let rows = stmt.query_map([], |r| {
         let mut titles: Vec<String> = Vec::new();
-        for i in 1..=5 {
+        for i in 1..=6 {
             if let Some(t) = r.get::<_, Option<String>>(i)? {
                 if i == 4 && t.trim_start().starts_with('[') {
                     if let Ok(list) = serde_json::from_str::<Vec<String>>(&t) {

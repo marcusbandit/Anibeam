@@ -2,14 +2,16 @@
 //! the same box as a search query, so the first question is always whether
 //! the text is a link at all: `None` means "search for it".
 //!
-//! Carried from Electron's `src/shared/metadataLink.ts` with TMDB dropped:
-//! the native line has no TMDB client, so a themoviedb.org link is a known
-//! host with nothing behind it rather than a match target. TVmaze links
-//! are, and so are IMDb title links, which TVmaze can look up.
+//! Carried from Electron's `src/shared/metadataLink.ts`. TVmaze links are
+//! match targets, and so are IMDb title links, which TVmaze and TMDB can
+//! look up, and themoviedb.org links (#1625), which a build without TMDB's
+//! key answers as unreadable.
 
 use std::sync::LazyLock;
 
 use regex::Regex;
+
+use anibeam_contract::TmdbKind;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Link {
@@ -20,6 +22,11 @@ pub enum Link {
         id: u64,
     },
     Tvmaze {
+        id: u64,
+    },
+    /// A film or a series on themoviedb.org.
+    Tmdb {
+        kind: TmdbKind,
         id: u64,
     },
     /// An IMDb title id, `tt` and its digits, kept as the string IMDb
@@ -105,6 +112,21 @@ pub fn parse(text: &str) -> Option<Link> {
             (Some(&"shows"), Some(id)) => Link::Tvmaze { id },
             _ => Link::Unknown,
         },
+        // /movie/{id}-slug and /tv/{id}-slug, the id first in its segment.
+        "themoviedb.org" => {
+            let kind = match segments.first() {
+                Some(&"movie") => Some(TmdbKind::Movie),
+                Some(&"tv") => Some(TmdbKind::Tv),
+                _ => None,
+            };
+            let id = segments
+                .get(1)
+                .map(|s| s.split_once('-').map_or(*s, |(id, _)| id));
+            match (kind, positive_int(id)) {
+                (Some(kind), Some(id)) => Link::Tmdb { kind, id },
+                _ => Link::Unknown,
+            }
+        }
         // /title/tt1234567/, with or without a locale in front of it.
         "imdb.com" => {
             let at = segments.iter().position(|s| *s == "title");
@@ -169,7 +191,36 @@ mod tests {
         assert_eq!(parse("https://anilist.co/anime/0"), Some(Link::Unknown));
         assert_eq!(parse("https://anilist.co/user/x"), Some(Link::Unknown));
         assert_eq!(
-            parse("https://www.themoviedb.org/movie/550"),
+            parse("https://www.themoviedb.org/person/287"),
+            Some(Link::Unknown)
+        );
+    }
+
+    #[test]
+    fn a_tmdb_film_or_series_link_carries_its_kind_and_id() {
+        assert_eq!(
+            parse("https://www.themoviedb.org/movie/278-the-shawshank-redemption"),
+            Some(Link::Tmdb {
+                kind: TmdbKind::Movie,
+                id: 278
+            })
+        );
+        assert_eq!(
+            parse("themoviedb.org/tv/94605?language=da-DK"),
+            Some(Link::Tmdb {
+                kind: TmdbKind::Tv,
+                id: 94605
+            })
+        );
+        assert_eq!(
+            parse("https://www.themoviedb.org/tv/94605-arcane/season/2"),
+            Some(Link::Tmdb {
+                kind: TmdbKind::Tv,
+                id: 94605
+            })
+        );
+        assert_eq!(
+            parse("https://www.themoviedb.org/movie/abc"),
             Some(Link::Unknown)
         );
     }

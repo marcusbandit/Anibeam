@@ -19,7 +19,7 @@ use crate::sidecar::sidecars_of;
 use anibeam_contract::*;
 use anibeam_foundation::prefs;
 use anibeam_foundation::store::sql::placeholders;
-use anibeam_net::tvmaze;
+use anibeam_net::{tmdb, tvmaze};
 
 // ---------------------------------------------------------------------------
 // The rows one read loads
@@ -54,6 +54,28 @@ pub struct SeriesRow {
     pub media: Option<MediaRow>,
     pub poster_path: Option<String>,
     pub banner_path: Option<String>,
+}
+
+impl SeriesRow {
+    /// Whether the match numbers its episodes within seasons, a list per
+    /// season: a TVmaze show, or a TMDB series (#1625). An AniList media
+    /// and a TMDB film number theirs in one run.
+    pub fn seasoned(&self) -> bool {
+        self.show_key().is_some()
+    }
+
+    /// The show whose seasons `Snapshot::tv_seasons` holds for this match,
+    /// keyed by its provider, since a TVmaze and a TMDB id may be the same
+    /// number.
+    pub fn show_key(&self) -> Option<(Provider, u64)> {
+        match self.provider? {
+            Provider::Tvmaze => self.tvmaze_id.map(|id| (Provider::Tvmaze, id)),
+            Provider::Tmdb if self.tmdb_kind == Some(TmdbKind::Tv) && self.anilist_id.is_none() => {
+                self.tmdb_id.map(|id| (Provider::Tmdb, id))
+            }
+            _ => None,
+        }
+    }
 }
 
 pub struct MediaRow {
@@ -150,9 +172,10 @@ pub struct Snapshot {
     pub files: HashMap<u64, Vec<FileRow>>,
     /// By AniList id.
     pub airing: HashMap<u64, Vec<AiringRow>>,
-    /// By TVmaze show id, then by season. TVmaze numbers its episodes
-    /// within a season, so a file is looked up by both.
-    pub tv_seasons: HashMap<u64, BTreeMap<u32, Vec<AiringRow>>>,
+    /// By show (`SeriesRow::show_key`, a TVmaze show or a TMDB series),
+    /// then by season. Both number their episodes within a season, so a
+    /// file is looked up by both.
+    pub tv_seasons: HashMap<(Provider, u64), BTreeMap<u32, Vec<AiringRow>>>,
     /// Schedule notes by series id, each with its season (#418).
     pub notes: HashMap<u64, Vec<(Option<u32>, NoteRow)>>,
     pub anilist_entries: HashMap<u64, TrackerRow>,
@@ -238,23 +261,67 @@ fn show_media(r: &rusqlite::Row) -> rusqlite::Result<MediaRow> {
     })
 }
 
+/// A TMDB title read into the media row, the way `show_media` reads a
+/// TVmaze show: columns 52 to 65 of the series query. A film is one
+/// episode long and says so; a series' total is its seasons', filled in
+/// like a TVmaze show's.
+fn title_media(r: &rusqlite::Row) -> rusqlite::Result<MediaRow> {
+    let kind: Option<String> = r.get(52)?;
+    let film = kind.as_deref() == Some(TmdbKind::Movie.as_str());
+    let status: Option<String> = r.get(56)?;
+    let first: Option<String> = r.get(57)?;
+    let rating: Option<f64> = r.get(59)?;
+    Ok(MediaRow {
+        title_romaji: r.get(54)?,
+        title_english: None,
+        title_native: r.get(55)?,
+        format: Some(if film { "MOVIE" } else { "TV" }.to_string()),
+        status: status
+            .as_deref()
+            .and_then(tmdb::airing_status)
+            .map(|s| s.anilist_word().to_string()),
+        year: tvmaze::year_of(first.as_deref()),
+        season: None,
+        start_date: first,
+        episodes: film.then_some(1),
+        duration: r
+            .get::<_, Option<i64>>(58)?
+            .and_then(|v| u32::try_from(v).ok()),
+        description: r.get(62)?,
+        average_score: rating
+            .filter(|v| v.is_finite() && *v >= 0.0)
+            .map(|v| (v * 10.0).round() as u32),
+        genres: json_strings(&r.get::<_, String>(60)?),
+        studio: r.get(61)?,
+        tags: Value::Null,
+        characters: Value::Null,
+        site_url: r.get(63)?,
+        cover_url: r.get(64)?,
+        banner_url: r.get(65)?,
+    })
+}
+
 /// The IMDb title behind each series' current match, one row per series
 /// that has one. A TVmaze show names its own. An AniList match goes
 /// through Wikidata's links for its AniList id, and through its MAL id's
 /// only when Wikidata links the AniList id to nothing; a MAL match takes
-/// its MAL id's. A TMDB match and an unmatched series have none. Where one
-/// id links to several titles the most voted wins, a title with no rating
-/// counting as fewer votes than any rated one, and the lower id breaks a
-/// tie so the pick never wavers between reads.
+/// its MAL id's. A TMDB match takes its title's, and an unmatched series
+/// has none. Where one id links to several titles the most voted wins, a
+/// title with no rating counting as fewer votes than any rated one, and
+/// the lower id breaks a tie so the pick never wavers between reads.
 ///
 /// `{scope}` is the series filter, nothing when the whole library is read.
 const IMDB_SQL: &str = "WITH scoped AS (
-        SELECT id, provider, anilist_id, mal_id, tvmaze_id FROM series {scope}
+        SELECT id, provider, anilist_id, mal_id, tvmaze_id, tmdb_id, tmdb_kind FROM series {scope}
     ),
     candidates (series, fallback, imdb) AS (
         SELECT s.id, 0, CAST(substr(t.imdb, 3) AS INTEGER)
         FROM scoped s JOIN tvmaze_shows t ON t.id = s.tvmaze_id
         WHERE s.provider = 'tvmaze' AND t.imdb GLOB 'tt[0-9]*' AND substr(t.imdb, 3) NOT GLOB '*[^0-9]*'
+        UNION ALL
+        SELECT s.id, 0, CAST(substr(d.imdb, 3) AS INTEGER)
+        FROM scoped s JOIN tmdb_titles d ON d.id = s.tmdb_id AND d.kind = s.tmdb_kind
+        WHERE s.provider = 'tmdb' AND d.imdb GLOB 'tt[0-9]*' AND substr(d.imdb, 3) NOT GLOB '*[^0-9]*'
         UNION ALL
         SELECT s.id, 0, l.imdb
         FROM scoped s JOIN imdb_links l ON l.provider = 'anilist' AND l.provider_id = s.anilist_id
@@ -369,7 +436,8 @@ impl Snapshot {
             .collect();
         let scoped_series = scope.map(|_| series_ids.as_slice());
 
-        let show_ids: Vec<u64> = snap.series.iter().filter_map(|r| r.tvmaze_id).collect();
+        let show_ids: Vec<(Provider, u64)> =
+            snap.series.iter().filter_map(SeriesRow::show_key).collect();
         snap.load_files(conn, scoped_series)?;
         snap.load_airing(conn, scope.map(|_| anilist_ids.as_slice()))?;
         snap.load_tv_episodes(conn, scope.map(|_| show_ids.as_slice()))?;
@@ -408,12 +476,18 @@ impl Snapshot {
                     m.cover_url, m.banner_url, ip.path, ib.path,
                     s.tvmaze_id, t.id, t.name, t.status, t.premiered, t.rating, t.genres, t.network, t.summary,
                     t.url, t.poster_url, t.background_url, m.season, m.start_date, m.duration,
-                    t.average_runtime, s.episodes_set, s.episodes_set_season
+                    t.average_runtime, s.episodes_set, s.episodes_set_season,
+                    d.kind, d.id, d.name, d.original_name, d.status, d.first_date, d.runtime, d.rating,
+                    d.genres, d.network, d.summary, d.url, d.poster_url, d.backdrop_url
              FROM series s
              LEFT JOIN anilist_media m ON m.id = s.anilist_id
              LEFT JOIN tvmaze_shows t ON t.id = s.tvmaze_id AND s.provider = 'tvmaze'
-             LEFT JOIN images ip ON ip.url = CASE WHEN t.id IS NOT NULL THEN t.poster_url ELSE m.cover_url END
-             LEFT JOIN images ib ON ib.url = CASE WHEN t.id IS NOT NULL THEN t.background_url ELSE m.banner_url END
+             LEFT JOIN tmdb_titles d ON d.id = s.tmdb_id AND d.kind = s.tmdb_kind
+                                    AND s.provider = 'tmdb' AND s.anilist_id IS NULL
+             LEFT JOIN images ip ON ip.url = CASE WHEN t.id IS NOT NULL THEN t.poster_url
+                                                  WHEN d.id IS NOT NULL THEN d.poster_url ELSE m.cover_url END
+             LEFT JOIN images ib ON ib.url = CASE WHEN t.id IS NOT NULL THEN t.background_url
+                                                  WHEN d.id IS NOT NULL THEN d.backdrop_url ELSE m.banner_url END
              {where_sql}
              ORDER BY s.id"
         );
@@ -428,9 +502,10 @@ impl Snapshot {
                 tracing::warn!("skipping series {id}: unknown kind {kind_col:?}");
                 return Ok(None);
             };
-            let show = match r.get::<_, Option<i64>>(35)? {
-                None => None,
-                Some(_) => Some(show_media(r)?),
+            let show = match (r.get::<_, Option<i64>>(35)?, r.get::<_, Option<i64>>(53)?) {
+                (Some(_), _) => Some(show_media(r)?),
+                (None, Some(_)) => Some(title_media(r)?),
+                (None, None) => None,
             };
             let media = match r.get::<_, Option<i64>>(15)? {
                 _ if show.is_some() => show,
@@ -582,46 +657,71 @@ impl Snapshot {
         Ok(())
     }
 
-    /// The episodes of every TVmaze show the scope's series are matched
-    /// to, grouped by season.
+    /// The episodes of every TVmaze show and TMDB series the scope's series
+    /// are matched to, grouped by season.
     fn load_tv_episodes(
         &mut self,
         conn: &Connection,
-        scope: Option<&[u64]>,
+        scope: Option<&[(Provider, u64)]>,
     ) -> Result<(), CoreError> {
-        if scope.is_some_and(<[u64]>::is_empty) {
-            return Ok(());
-        }
-        let where_sql = match scope {
-            Some(ids) => format!("show_id IN ({})", placeholders(ids.len())),
-            None => "show_id IN (SELECT tvmaze_id FROM series WHERE provider = 'tvmaze' AND tvmaze_id IS NOT NULL)"
-                .to_string(),
+        let ids_of = |provider: Provider| -> Option<Vec<u64>> {
+            scope.map(|keys| {
+                keys.iter()
+                    .filter(|(p, _)| *p == provider)
+                    .map(|(_, id)| *id)
+                    .collect()
+            })
         };
-        let sql = format!(
-            // TVmaze names an episode it knows nothing about yet "TBA",
-            // which is a placeholder, not a title.
-            "SELECT show_id, season, number, NULLIF(name, 'TBA'), airstamp FROM tvmaze_episodes WHERE {where_sql} ORDER BY season, number"
-        );
-        let mut stmt = conn.prepare(&sql)?;
-        let rows = stmt.query_map(params_from_iter(ids_as_i64(scope.unwrap_or(&[]))), |r| {
-            Ok((
-                r.get::<_, i64>(0)? as u64,
-                r.get::<_, i64>(1)? as u32,
-                AiringRow {
-                    number: r.get::<_, i64>(2)? as u32,
-                    title: r.get(3)?,
-                    aired_at: r.get(4)?,
+        // TVmaze names an episode it knows nothing about yet "TBA", which
+        // is a placeholder, not a title.
+        let tables = [
+            (
+                Provider::Tvmaze,
+                "SELECT show_id, season, number, NULLIF(name, 'TBA'), airstamp FROM tvmaze_episodes",
+                "show_id",
+                "show_id IN (SELECT tvmaze_id FROM series WHERE provider = 'tvmaze' AND tvmaze_id IS NOT NULL)",
+            ),
+            (
+                Provider::Tmdb,
+                "SELECT title_id, season, number, name, airstamp FROM tmdb_episodes",
+                "title_id",
+                "title_id IN (SELECT tmdb_id FROM series WHERE provider = 'tmdb' AND tmdb_kind = 'tv' AND tmdb_id IS NOT NULL)",
+            ),
+        ];
+        for (provider, select, column, all) in tables {
+            let ids = ids_of(provider);
+            if ids.as_ref().is_some_and(Vec::is_empty) {
+                continue;
+            }
+            let where_sql = match &ids {
+                Some(ids) => format!("{column} IN ({})", placeholders(ids.len())),
+                None => all.to_string(),
+            };
+            let sql = format!("{select} WHERE {where_sql} ORDER BY season, number");
+            let mut stmt = conn.prepare(&sql)?;
+            let rows = stmt.query_map(
+                params_from_iter(ids_as_i64(ids.as_deref().unwrap_or(&[]))),
+                |r| {
+                    Ok((
+                        r.get::<_, i64>(0)? as u64,
+                        r.get::<_, i64>(1)? as u32,
+                        AiringRow {
+                            number: r.get::<_, i64>(2)? as u32,
+                            title: r.get(3)?,
+                            aired_at: r.get(4)?,
+                        },
+                    ))
                 },
-            ))
-        })?;
-        for row in rows {
-            let (show, season, airing) = row?;
-            self.tv_seasons
-                .entry(show)
-                .or_default()
-                .entry(season)
-                .or_default()
-                .push(airing);
+            )?;
+            for row in rows {
+                let (show, season, airing) = row?;
+                self.tv_seasons
+                    .entry((provider, show))
+                    .or_default()
+                    .entry(season)
+                    .or_default()
+                    .push(airing);
+            }
         }
         Ok(())
     }
@@ -639,7 +739,7 @@ impl Snapshot {
                 m.status.as_deref().and_then(AiringStatus::from_provider)
                     == Some(AiringStatus::Finished)
             });
-            if row.provider == Some(Provider::Tvmaze) && finished {
+            if row.seasoned() && finished {
                 let n = self.tv_span(row).count() as u32;
                 if n > 0 {
                     totals.push((i, n));
@@ -673,8 +773,7 @@ impl Snapshot {
             if own != Some(None) {
                 continue;
             }
-            let seasons =
-                (row.provider == Some(Provider::Tvmaze)).then(|| self.seasons_on_disk(row));
+            let seasons = row.seasoned().then(|| self.seasons_on_disk(row));
             let season = seasons.as_ref().map(|s| s.last().copied().unwrap_or(1));
             if season != row.episodes_set_season {
                 continue;
@@ -736,7 +835,7 @@ impl Snapshot {
     /// the upcoming list stop at: the record's total, except a TVmaze match
     /// with a count set by hand, which counts within its season (#283).
     pub(crate) fn season_total(&self, row: &SeriesRow, total: Option<u32>) -> Option<u32> {
-        if row.provider == Some(Provider::Tvmaze) && row.episodes_set_applied {
+        if row.seasoned() && row.episodes_set_applied {
             row.episodes_set
         } else {
             total
@@ -1026,15 +1125,15 @@ impl Snapshot {
     /// read as season 1, and season 1 for a folder with no episodes yet.
     /// None for every other provider, whose numbers carry no season.
     pub fn card_season(&self, row: &SeriesRow) -> Option<u32> {
-        (row.provider == Some(Provider::Tvmaze))
+        row.seasoned()
             .then(|| self.seasons_on_disk(row).last().copied().unwrap_or(1))
     }
 
     /// One season of a TVmaze match's show, as TVmaze lists it, cut at a
     /// count set by hand for it.
     fn tv_season(&self, row: &SeriesRow, season: u32) -> Option<&[AiringRow]> {
-        row.tvmaze_id
-            .and_then(|id| self.tv_seasons.get(&id))
+        row.show_key()
+            .and_then(|key| self.tv_seasons.get(&key))
             .and_then(|seasons| seasons.get(&season))
             .map(|list| Self::clip(row, Some(season), list))
     }
@@ -1049,7 +1148,7 @@ impl Snapshot {
         let Some(row) = self.row(id) else {
             return BTreeMap::new();
         };
-        if row.provider != Some(Provider::Tvmaze) {
+        if !row.seasoned() {
             return BTreeMap::new();
         }
         self.seasons_on_disk(row)
@@ -1066,8 +1165,8 @@ impl Snapshot {
         &'a self,
         row: &'a SeriesRow,
     ) -> impl Iterator<Item = (u32, &'a [AiringRow])> + 'a {
-        row.tvmaze_id
-            .and_then(|id| self.tv_seasons.get(&id))
+        row.show_key()
+            .and_then(|key| self.tv_seasons.get(&key))
             .into_iter()
             .flat_map(move |seasons| {
                 seasons
@@ -1109,7 +1208,7 @@ impl Snapshot {
     /// in, and the earliest episode still to come in any season, so an
     /// announced next season is what is next.
     pub fn aired_and_next(&self, row: &SeriesRow, now: i64) -> (u32, Option<NextEpisode>) {
-        if row.provider != Some(Provider::Tvmaze) {
+        if !row.seasoned() {
             return aired_and_scheduled(self.airing_of(row), now);
         }
         let aired = self
@@ -1133,7 +1232,7 @@ impl Snapshot {
     /// How many episodes the provider lists for what the folder holds: an
     /// AniList media's schedule, or every season on disk of a TVmaze show.
     pub(crate) fn episodes_listed(&self, row: &SeriesRow) -> usize {
-        if row.provider == Some(Provider::Tvmaze) {
+        if row.seasoned() {
             return self.tv_span(row).count();
         }
         self.airing_of(row).len()
@@ -1146,7 +1245,7 @@ impl Snapshot {
     /// false-flagged; a TVmaze file is judged against its own season's
     /// length, when TVmaze lists that season at all.
     pub(crate) fn past_the_end(&self, row: &SeriesRow, file: &FileRow, total: u32) -> bool {
-        if row.provider == Some(Provider::Tvmaze) {
+        if row.seasoned() {
             let season = file.season.unwrap_or(1);
             // A count set by hand is the season's length, however few TVmaze lists
             if let Some(n) = self.season_set(row, season) {
@@ -1177,7 +1276,7 @@ impl Snapshot {
     /// One file's own episode in the provider's list: by number for an
     /// AniList match, by season and number for a TVmaze one.
     pub(crate) fn episode_airing(&self, row: &SeriesRow, file: &FileRow) -> Option<&AiringRow> {
-        let rows: &[AiringRow] = if row.provider == Some(Provider::Tvmaze) {
+        let rows: &[AiringRow] = if row.seasoned() {
             self.tv_season(row, file.season.unwrap_or(1)).unwrap_or(&[])
         } else {
             self.airing_of(row)

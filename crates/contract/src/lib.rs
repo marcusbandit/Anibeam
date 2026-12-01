@@ -75,6 +75,7 @@ mod tests {
             Call::RoomSetControl {
                 control: RoomControl::Host,
             },
+            Call::RoomKick { member: 2 },
         ];
         for call in calls {
             let tag = match serde_json::to_value(&call).unwrap() {
