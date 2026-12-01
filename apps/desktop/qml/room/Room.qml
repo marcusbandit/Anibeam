@@ -157,6 +157,7 @@ QtObject {
     function resync() { roomCall("RoomResync", {}) }
     function setControl(control) { roomCall("RoomSetControl", { control: control }) }
     function roomCall(name, args) {
+        error = ""
         var r = Door.call(name, args)
         if (r.error) { error = errorText(r.error); return }
         if (r.reply && r.reply.room) info = r.reply.room

@@ -1004,14 +1004,23 @@ FocusScope {
     // shows on the seek bar as a ghost. A member's move in a room only the host controls
     // detaches it, and says why once.
     readonly property bool roomDetached: roomed && frame.room.detached
-    function roomMove(action, position) {
-        var detaches = frame.room.hostOnly && !frame.room.host && !frame.room.detached
-        frame.room.command(action, position)
-        if (detaches && frame.room.detached) hud.flash(words.t("player-room-host-controls"))
+    function roomMove(action, position) { frame.room.command(action, position) }
+    // Set while the person's own Detach press is the reason, so only a detach the room
+    // made (a move under the host's control, or one the relay refused) flashes why
+    property bool detachAsked: false
+    function toggleDetached() {
+        if (roomDetached) { frame.room.resync(); return }
+        detachAsked = true
+        frame.room.detach()
+        if (!roomDetached) detachAsked = false
     }
-    function toggleDetached() { if (roomDetached) frame.room.resync(); else frame.room.detach() }
     // A correction may have left the player at 1.05 or 0.95; on its own it plays at 1
-    onRoomDetachedChanged: { if (roomDetached && loaded) video.setProperty("speed", 1); placeGhost() }
+    onRoomDetachedChanged: {
+        if (roomDetached && loaded) video.setProperty("speed", 1)
+        if (roomDetached && !detachAsked) hud.flash(words.t("player-room-host-controls"))
+        detachAsked = false
+        placeGhost()
+    }
     property real roomGhost: -1
     function placeGhost() { roomGhost = roomDetached ? frame.room.roomPosition() : -1 }
     Timer { interval: 250; repeat: true; running: page.roomDetached && frame.room.info.playing && page.chromeVisible; onTriggered: page.placeGhost() }

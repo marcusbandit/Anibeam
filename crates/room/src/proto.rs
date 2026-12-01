@@ -27,6 +27,10 @@ pub const MAX_SEALED: usize = 8 * 1024;
 /// sender can tell that refusal from any other.
 pub const SEAL_NOBODY: &str = "nobody else in the room has that id";
 
+/// What the relay says to a member's play, pause or seek while only the host
+/// controls the room (#1639), so the member can tell that refusal from others.
+pub const HOST_CONTROLS: &str = "only the host controls playback in this room";
+
 /// The longest a download may still take, as a member's status says it, in
 /// seconds (a week). Anything longer reads as unknown.
 pub const MAX_ETA: u64 = 7 * 24 * 3600;

@@ -14,9 +14,9 @@ use serde::{Deserialize, Serialize};
 use crate::code::hex;
 use crate::limit::{self, Verdict, Window};
 use crate::proto::{
-    Action, ClientMsg, Control, EpisodeRef, ErrorCode, MAX_KEY, MAX_MEMBERS, MAX_POSITION,
-    MAX_SEALED, Member, MemberId, PROTO, PlayState, Progress, Ready, RoomView, SEAL_NOBODY,
-    ServerMsg,
+    Action, ClientMsg, Control, EpisodeRef, ErrorCode, HOST_CONTROLS, MAX_KEY, MAX_MEMBERS,
+    MAX_POSITION, MAX_SEALED, Member, MemberId, PROTO, PlayState, Progress, Ready, RoomView,
+    SEAL_NOBODY, ServerMsg,
 };
 use crate::siphash::siphash24;
 
@@ -297,11 +297,7 @@ impl Room {
                     )];
                 }
                 if self.control == Control::Host && self.host != Some(id) {
-                    return vec![error(
-                        conn,
-                        ErrorCode::NotAllowed,
-                        "only the host controls playback in this room",
-                    )];
+                    return vec![error(conn, ErrorCode::NotAllowed, HOST_CONTROLS)];
                 }
                 match action {
                     Action::Play => self.state.playing = true,

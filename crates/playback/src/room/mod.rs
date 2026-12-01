@@ -298,8 +298,10 @@ impl Active {
     /// Lets this member's player go its own way until a resync. Nothing held
     /// back goes out after this.
     fn go_detached(&mut self) {
+        // Own moves the relay has not taken yet are this player's alone now:
+        // the room's place is the relay's last word
+        self.settle(self.relayed);
         self.detached = true;
-        self.held_seek = None;
         self.drift.speed = 1.0;
     }
 
@@ -329,8 +331,10 @@ impl Active {
     }
 
     /// The host starts the room at the position play was pressed at, for
-    /// everyone, ready or not (#922).
+    /// everyone, ready or not (#922). A host who detached since follows the
+    /// room it starts.
     fn open_gate(&mut self) -> Vec<Say> {
+        self.detached = false;
         self.gate = RoomGate::Off;
         self.started = true;
         let now = Instant::now();
@@ -341,7 +345,7 @@ impl Active {
         self.held_seek = None;
         self.send_cmd(Action::Play, at, now);
         let mut out = Vec::new();
-        if let Some(session) = self.session.filter(|_| !self.detached) {
+        if let Some(session) = self.session {
             out.push(self.bring(session));
         }
         out.push(Say::debug(
@@ -1167,33 +1171,24 @@ fn resync_in(a: &mut Active) -> Vec<Say> {
     out
 }
 
-/// `RoomSetControl`: the host chooses who plays, pauses and seeks for the
-/// room. Taken as done at once; the relay's answer says the same to everyone.
+/// `RoomSetControl`: the host asks the relay who plays, pauses and seeks for
+/// the room. Only the relay's answer changes it, here as for everyone, so a
+/// relay that does not know control leaves the room as it was.
 fn set_control(rooms: &Rooms, control: RoomControl) -> Result<Option<RoomInfo>, CoreError> {
-    let mut out = Vec::new();
-    let info = {
-        let mut slot = rooms.lock();
-        let a = slot.as_mut().ok_or_else(not_in_room)?;
-        if !a.is_host() {
-            return Err(error(
-                "not_host",
-                anibeam_contract::words!("core-room-host-only"),
-            ));
-        }
-        let control = match control {
-            RoomControl::Everyone => Control::Everyone,
-            RoomControl::Host => Control::Host,
-        };
-        a.control = control;
-        a.send(ClientMsg::Control { control });
-        out.push(Say::debug(
-            format!("Room {}: {control:?} controls it", a.code),
-            a.changed(),
+    let mut slot = rooms.lock();
+    let a = slot.as_mut().ok_or_else(not_in_room)?;
+    if !a.is_host() {
+        return Err(error(
+            "not_host",
+            anibeam_contract::words!("core-room-host-only"),
         ));
-        a.info()
+    }
+    let control = match control {
+        RoomControl::Everyone => Control::Everyone,
+        RoomControl::Host => Control::Host,
     };
-    emit(&rooms.services, out);
-    Ok(info)
+    a.send(ClientMsg::Control { control });
+    Ok(a.info())
 }
 
 fn set_offset(rooms: &Rooms, offset: f64) -> Result<Option<RoomInfo>, CoreError> {
@@ -1797,6 +1792,23 @@ fn refused(rooms: &Rooms, serial: u64, message: &str) {
         let Some(a) = slot.as_mut().filter(|a| a.serial == serial) else {
             return;
         };
+        // An own move that crossed the host's switch to host control: the
+        // relay took none of it, so this member detaches as if it had known
+        // (#1639), rather than snapping back once the move is taken as lost
+        if message == proto::HOST_CONTROLS {
+            if a.detached || a.is_host() {
+                return;
+            }
+            a.control = Control::Host;
+            a.go_detached();
+            let out = Say::debug(
+                format!("Room {}: only the host controls it, detached", a.code),
+                a.changed(),
+            );
+            drop(slot);
+            emit(&rooms.services, vec![out]);
+            return;
+        }
         let pending = a.removing.iter().any(|(_, at)| at.elapsed() < LOST_AFTER);
         a.removing.clear();
         if !pending {
@@ -2049,6 +2061,20 @@ mod tests {
         };
         assert!(playing);
         assert!(seek_to.is_some_and(|t| (40.0..41.0).contains(&t)));
+    }
+
+    #[test]
+    fn detaching_drops_own_moves_the_relay_never_took() {
+        // Seeks at 30 then 35 inside the gap: 30 went and came back, 35 is held
+        let mut a = active();
+        a.send_cmd(Action::Seek, 30.0, Instant::now());
+        a.held_seek = Some(35.0);
+        a.state.position = 35.0;
+        take_state(&mut a, state(false, 30.0, 1), MemberId(2));
+        a.go_detached();
+        assert_eq!(a.held_seek, None);
+        assert_eq!(a.state.position, 30.0, "the room is where the relay put it");
+        assert_eq!(a.info().unwrap().position, 30.0);
     }
 
     #[test]

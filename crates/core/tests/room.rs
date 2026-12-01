@@ -1516,11 +1516,11 @@ fn only_the_host_controls_and_a_member_who_moves_detaches() {
         })
         .unwrap_err();
     assert_eq!(service_code(err), "not_host");
-    let set = room(ann.core.call(Call::RoomSetControl {
+    // The relay's answer sets it, for the host as for everyone
+    room(ann.core.call(Call::RoomSetControl {
         control: RoomControl::Host,
-    }))
-    .unwrap();
-    assert_eq!(set.control, RoomControl::Host);
+    }));
+    room_where(&ann, |r| r.control == RoomControl::Host);
     room_where(&ben, |r| r.control == RoomControl::Host);
 
     // Ben seeks: his player went there, he detaches, and the room stays put
@@ -1597,10 +1597,18 @@ fn a_detached_member_moves_alone_until_it_resyncs() {
     assert_eq!(applies(&ben.c, ben_s).len(), ben_before);
     assert!(status(&ben).unwrap().detached);
 
-    // Re-sync: back to the room, paused at the start
+    // Re-sync: back to the room, paused at the start, by an apply of its own
+    let before = applies(&ben.c, ben_s).len();
     room(ben.core.call(Call::RoomResync));
-    applied(&ben.c, ben_s, |playing, seek, _| {
-        !playing && seek == Some(0.0)
-    });
+    wait_count(
+        &ben.c,
+        before + 1,
+        |e| matches!(&e.body, EventBody::RoomApply { session, .. } if *session == ben_s),
+    );
+    assert_eq!(
+        applies(&ben.c, ben_s).last(),
+        Some(&(false, Some(0.0))),
+        "paused at the room's start"
+    );
     assert!(!status(&ben).unwrap().detached);
 }
