@@ -536,8 +536,7 @@ Item {
                                         takesFocus: false
                                         onClicked: root.openChoices(member, true)
                                     }
-                                    // The download: a thin line from the name to the edge, the time left at its end
-                                    // Under it, how the download comes: the route on the left, speed and peers on the right
+                                    // Under the download line, how it comes: the route on the left, peers on the right
                                     Item {
                                         objectName: "room-panel-route"
                                         visible: member.routeShown
@@ -571,6 +570,7 @@ Item {
                                             role: "ledger"; color: theme.textDim; font.pointSize: theme.typeSmall
                                         }
                                     }
+                                    // The download: a thin line from the name to the edge, speed and time left at its end
                                     Item {
                                         id: progressLine
                                         objectName: "room-panel-progress"

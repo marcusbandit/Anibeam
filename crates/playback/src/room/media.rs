@@ -1987,8 +1987,8 @@ async fn offer_for(rooms: &Arc<Rooms>, file: u64, e: &proto::EpisodeRef) -> Opti
     let no_torrent = match (&origin, &magnet) {
         (_, Some(_)) => None,
         (None, None) => Some("no torrent is known for the file"),
-        (Some(_), None) if held => Some("the torrent is private"),
         (Some(o), None) if private(o) => Some("the torrent is private"),
+        (Some(_), None) if held => Some("the torrent client's magnet for it has no usable hash"),
         (Some(_), None) => Some("the torrent client no longer holds it and no copy of it was kept"),
     };
     let file_name = path
