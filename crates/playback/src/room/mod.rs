@@ -238,9 +238,10 @@ struct Active {
     /// It stops when it goes.
     seen: Option<std::net::IpAddr>,
     seed: Option<share::Shared>,
-    /// The members this host asked the relay to remove (#1627), so the list
-    /// that drops them says removed rather than left.
-    removing: Vec<MemberId>,
+    /// The members this host asked the relay to remove (#1627) and when, so
+    /// the list that drops them within `LOST_AFTER` says removed rather than
+    /// left, and a refusal in that time is the kick's.
+    removing: Vec<(MemberId, Instant)>,
     tx: mpsc::UnboundedSender<ClientMsg>,
     cancel: CancellationToken,
     kick: Arc<Notify>,
@@ -1134,6 +1135,13 @@ fn kick(rooms: &Rooms, member: u32) -> Result<Option<RoomInfo>, CoreError> {
     let Some(you) = a.you else {
         return Err(not_in_room());
     };
+    // Anything sent while the connection is down is dropped at the next welcome
+    if !a.connected {
+        return Err(error(
+            "unreachable",
+            anibeam_contract::words!("core-room-lost"),
+        ));
+    }
     let member = MemberId(member);
     if !a.is_host() || member == you {
         return Err(error(
@@ -1147,9 +1155,8 @@ fn kick(rooms: &Rooms, member: u32) -> Result<Option<RoomInfo>, CoreError> {
             anibeam_contract::words!("core-room-kick-no-member"),
         ));
     }
-    if !a.removing.contains(&member) {
-        a.removing.push(member);
-    }
+    a.removing.retain(|(id, _)| *id != member);
+    a.removing.push((member, Instant::now()));
     a.send(ClientMsg::Kick { member });
     Ok(a.info())
 }
@@ -1530,7 +1537,11 @@ fn on_message(rooms: &Rooms, serial: u64, msg: ServerMsg) -> bool {
                 for m in before.iter().filter(others) {
                     if !a.members.iter().any(|now| now.id == m.id) {
                         said = true;
-                        let (words, message) = if a.removing.contains(&m.id) {
+                        let removed = a
+                            .removing
+                            .iter()
+                            .any(|(id, at)| *id == m.id && at.elapsed() < LOST_AFTER);
+                        let (words, message) = if removed {
                             (
                                 anibeam_contract::words!(
                                     "core-room-member-removed",
@@ -1553,7 +1564,9 @@ fn on_message(rooms: &Rooms, serial: u64, msg: ServerMsg) -> bool {
                     }
                 }
                 let members = &a.members;
-                a.removing.retain(|id| members.iter().any(|m| m.id == *id));
+                a.removing.retain(|(id, at)| {
+                    at.elapsed() < LOST_AFTER && members.iter().any(|m| m.id == *id)
+                });
                 if !said {
                     out.push(Say::debug(
                         format!("Room {}: members", a.code),
@@ -1624,6 +1637,30 @@ fn on_message(rooms: &Rooms, serial: u64, msg: ServerMsg) -> bool {
     true
 }
 
+/// The relay refused something this member sent (#1627). Right after a kick
+/// it is the kick's refusal, from a relay that does not know kicks or one
+/// that would not do it: the host hears why, since the member stays.
+fn refused(rooms: &Rooms, serial: u64, message: &str) {
+    let out = {
+        let mut slot = rooms.lock();
+        let Some(a) = slot.as_mut().filter(|a| a.serial == serial) else {
+            return;
+        };
+        let pending = a.removing.iter().any(|(_, at)| at.elapsed() < LOST_AFTER);
+        a.removing.clear();
+        if !pending {
+            return;
+        }
+        Say::said(
+            Level::Warn,
+            anibeam_contract::words!("core-room-refused", message = message),
+            format!("Room {}: the relay refused the kick: {message}", a.code),
+            a.changed(),
+        )
+    };
+    emit(&rooms.services, vec![out]);
+}
+
 /// The connection dropped and the task is trying again. Said once per outage.
 /// False when the room is no longer this core's.
 fn on_lost(rooms: &Rooms, serial: u64) -> bool {
@@ -1659,7 +1696,7 @@ fn finish(rooms: &Rooms, serial: u64) {
 }
 
 /// The host removed this member (#1627): the room is gone for them, and the
-/// relay would refuse them if they tried again.
+/// relay refuses their rejoin key from now on.
 fn removed(rooms: &Rooms, serial: u64) {
     end_room(
         rooms,

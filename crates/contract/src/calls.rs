@@ -937,9 +937,10 @@ pub enum Call {
         #[serde(default)]
         wait: bool,
     },
-    /// The host removes `member`, by its id in `RoomInfo::members`, from the room for
-    /// the rest of its life (#1627). The relay refuses that member's way back in, and
-    /// their core leaves the room and says why. Only the host, never themselves.
+    /// The host removes `member`, by its id in `RoomInfo::members`, from the room
+    /// (#1627). The relay refuses that member's rejoin key for the rest of the room,
+    /// and their core leaves the room and says why. Only the host, never themselves,
+    /// and only while connected: `unreachable` otherwise.
     RoomKick {
         member: u32,
     },

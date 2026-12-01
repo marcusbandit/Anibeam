@@ -348,7 +348,7 @@ fn room_create(playback: &Playback, session: Option<u64>) -> Result<RoomInfo, Co
 }
 
 /// A room error: `code` is a fixed word a shell branches on (`not_found`, `full`,
-/// `unreachable`, `refused`, `proto`, `not_in_room`, `not_host`, `no_member`, `kicked`),
+/// `unreachable`, `refused`, `proto`, `not_in_room`, `not_host`, `no_member`),
 /// the words are for people. It lives here, below the room team, so Discord's join
 /// answers with the same errors.
 pub(crate) fn room_error(code: &str, words: Words) -> CoreError {

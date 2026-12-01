@@ -203,7 +203,8 @@ enum End {
     Left,
     /// The relay ended it for good: the room closed, or the member was refused.
     Closed,
-    /// The host removed this member (#1627): the relay refuses them from now on.
+    /// The host removed this member (#1627): the relay refuses their rejoin key
+    /// from now on, so the room is not tried again.
     Removed,
     /// It dropped; `welcomed` when it got as far as the welcome.
     Dropped { welcomed: bool },
@@ -433,6 +434,8 @@ impl Link<'_> {
                                 tracing::debug!("room: the relay said {code:?}: {message}");
                                 if code == ErrorCode::NotAllowed && message == SEAL_NOBODY {
                                     super::media::seal_refused(&rooms, self.serial);
+                                } else if matches!(code, ErrorCode::NotAllowed | ErrorCode::BadMessage) {
+                                    super::refused(&rooms, self.serial, &message);
                                 }
                                 continue;
                             }
@@ -448,14 +451,6 @@ impl Link<'_> {
                                 return End::Left;
                             }
                             if reason == CLOSED_KICKED {
-                                // Refused before any welcome: the join itself fails
-                                if let Some(tx) = first.take() {
-                                    let _ = tx.send(Err(super::error(
-                                        "kicked",
-                                        anibeam_contract::words!("core-room-kicked"),
-                                    )));
-                                    return End::Left;
-                                }
                                 return End::Removed;
                             }
                             if reason == CLOSED_REPLACED {
