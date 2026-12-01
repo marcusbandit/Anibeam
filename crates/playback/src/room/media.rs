@@ -2430,6 +2430,11 @@ mod tests {
             landed("/lib/Show", "x", file.to_string()).as_deref(),
             Some(file)
         );
+        // Found again by joining the save path, so in the platform's own separator
+        let joined = std::path::Path::new("/lib/Show")
+            .join("[Group] Show - 05 (1080p).mkv")
+            .to_string_lossy()
+            .into_owned();
         // Still named in the folder for unfinished torrents
         assert_eq!(
             landed(
@@ -2438,12 +2443,12 @@ mod tests {
                 "/incomplete/[Group] Show - 05 (1080p).mkv".to_string()
             )
             .as_deref(),
-            Some(file)
+            Some(joined.as_str())
         );
         // An older client sends no content path: the torrent's name in the save path
         assert_eq!(
             landed("/lib/Show", "[Group] Show - 05 (1080p).mkv", String::new()).as_deref(),
-            Some(file)
+            Some(joined.as_str())
         );
         assert_eq!(landed("", "x", String::new()), None);
     }
