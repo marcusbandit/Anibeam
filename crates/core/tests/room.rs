@@ -532,6 +532,67 @@ fn a_dropped_connection_comes_back_and_leaving_is_for_good() {
 }
 
 #[test]
+fn the_host_removes_a_member_and_their_core_leaves_the_room() {
+    let relay = relay();
+    let ann = person(&relay, "Ann", &[1.0], true);
+    let ben = person(&relay, "Ben", &[1.0], true);
+    let cy = person(&relay, "Cy", &[1.0], true);
+
+    let ann_s = open(&ann, ann.files[0]);
+    let made = room(ann.core.call(Call::RoomCreate {
+        session: Some(ann_s),
+    }))
+    .unwrap();
+    let ben_in = room(ben.core.call(Call::RoomJoin {
+        code: made.code.clone(),
+    }))
+    .unwrap();
+    room(cy.core.call(Call::RoomJoin {
+        code: made.code.clone(),
+    }));
+    common::wait_for(
+        &ann.c,
+        |e| matches!(&e.body, EventBody::RoomChanged { room: Some(r) } if r.members.len() == 3),
+        WAIT,
+    );
+
+    // Only the host removes, never themselves, and only someone in the room
+    let err = ben
+        .core
+        .call(Call::RoomKick { member: made.you })
+        .unwrap_err();
+    assert_eq!(service_code(err), "not_host");
+    let err = ann
+        .core
+        .call(Call::RoomKick { member: made.you })
+        .unwrap_err();
+    assert_eq!(service_code(err), "not_host");
+    let err = ann.core.call(Call::RoomKick { member: 99 }).unwrap_err();
+    assert_eq!(service_code(err), "no_member");
+
+    // Ann removes Ben: his core leaves and says why, Ann hears she removed him,
+    // and Cy sees him go.
+    room(ann.core.call(Call::RoomKick { member: ben_in.you }));
+    common::wait_for(&ben.c, |e| said(e, "core-room-kicked"), WAIT);
+    assert_eq!(status(&ben), None);
+    common::wait_for(
+        &ann.c,
+        |e| said_name(e, "core-room-member-removed", "Ben"),
+        WAIT,
+    );
+    common::wait_for(
+        &cy.c,
+        |e| said_name(e, "core-room-member-left", "Ben"),
+        WAIT,
+    );
+    let left = status(&ann).unwrap();
+    assert_eq!(left.members.len(), 2);
+    assert!(left.members.iter().all(|m| m.name != "Ben"));
+    // He never comes back on his own: no reconnect, no lost connection
+    assert!(!ben.c.events().iter().any(|e| said(e, "core-room-lost")));
+}
+
+#[test]
 fn joining_needs_a_name_and_a_real_code() {
     let relay = relay();
     let ann = person(&relay, "Ann", &[1.0], true);

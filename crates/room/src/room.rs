@@ -36,6 +36,14 @@ pub const CLOSED_BYE: &str = "bye";
 /// The reason in [`ServerMsg::Closed`] when the same member connected again.
 pub const CLOSED_REPLACED: &str = "replaced";
 
+/// The reason in [`ServerMsg::Closed`] when the host removed the member, and
+/// for every hello the room refuses after that (#1627).
+pub const CLOSED_KICKED: &str = "kicked";
+
+/// The most removals a room remembers. The oldest go first past it; each one
+/// took a place a joiner had to fill, so a room seldom comes near it.
+pub const MAX_KICKED: usize = 64;
+
 /// The transport's handle for one connection (a socket). The protocol never
 /// shows it; members are named by [`MemberId`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -118,6 +126,13 @@ pub struct Room {
     /// Since when nobody is connected.
     empty_ms: Option<u64>,
     closed: bool,
+    /// The rejoin keys of the members the host removed, and the connections
+    /// they were on (#1627): a hello with either is refused for the rest of
+    /// the room. A room stored before reads with none.
+    #[serde(default)]
+    kicked_keys: Vec<String>,
+    #[serde(default)]
+    kicked_conns: Vec<ConnId>,
 }
 
 impl Room {
@@ -146,6 +161,8 @@ impl Room {
             handover_ms: Some(now_ms + GRACE_MS),
             empty_ms: Some(now_ms),
             closed: false,
+            kicked_keys: Vec::new(),
+            kicked_conns: Vec::new(),
         }
     }
 
@@ -314,6 +331,7 @@ impl Room {
             }
             ClientMsg::Bye => self.bye(i, conn, now_ms),
             ClientMsg::Seal { to, data } => self.seal(id, conn, to, data),
+            ClientMsg::Kick { member } => self.kick(id, conn, member, now_ms),
         }
     }
 
@@ -365,6 +383,15 @@ impl Room {
         else {
             return vec![error(conn, ErrorCode::Proto, "hello must come first")];
         };
+        // Someone the host removed stays out: their rejoin key, and any new
+        // hello on the connection they were on
+        let removed = self.kicked_conns.contains(&conn)
+            || rejoin_key
+                .as_deref()
+                .is_some_and(|key| self.kicked_keys.iter().any(|k| same(k, key)));
+        if removed {
+            return vec![kicked(conn)];
+        }
         if proto != PROTO {
             return vec![error(
                 conn,
@@ -487,6 +514,44 @@ impl Room {
             Some(target) => vec![one(target, ServerMsg::Sealed { from, data })],
             None => vec![error(conn, ErrorCode::NotAllowed, SEAL_NOBODY)],
         }
+    }
+
+    /// The host removes `member` for the rest of the room (#1627). Anyone else,
+    /// the host themselves, or an id nobody in the room has is refused and
+    /// changes nothing. A member in their grace can be removed too: their place
+    /// goes, and their rejoin key with it.
+    fn kick(&mut self, from: MemberId, conn: ConnId, member: MemberId, now_ms: u64) -> Vec<Out> {
+        if self.host != Some(from) {
+            return vec![error(
+                conn,
+                ErrorCode::NotAllowed,
+                "only the host removes a member",
+            )];
+        }
+        if member == from {
+            return vec![error(
+                conn,
+                ErrorCode::NotAllowed,
+                "the host cannot remove themselves; leave instead",
+            )];
+        }
+        let Some(j) = self.slots.iter().position(|s| s.id == member) else {
+            return vec![error(
+                conn,
+                ErrorCode::NotAllowed,
+                "nobody in the room has that id",
+            )];
+        };
+        let slot = self.slots.remove(j);
+        remember(&mut self.kicked_keys, slot.rejoin_key);
+        let mut outs = Vec::new();
+        if let Some(gone) = slot.conn {
+            remember(&mut self.kicked_conns, gone);
+            outs.push(kicked(gone));
+        }
+        self.note_if_empty(now_ms);
+        outs.push(all(self.members_msg()));
+        outs
     }
 
     fn bye(&mut self, i: usize, conn: ConnId, now_ms: u64) -> Vec<Out> {
@@ -620,6 +685,25 @@ fn clean_key(key: Option<String>) -> Option<String> {
             && k.bytes()
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=' | b'-' | b'_'))
     })
+}
+
+/// What a removed member hears, on the connection they were on or any hello
+/// after (#1627). It ends the connection.
+fn kicked(conn: ConnId) -> Out {
+    one(
+        conn,
+        ServerMsg::Closed {
+            reason: CLOSED_KICKED.into(),
+        },
+    )
+}
+
+/// Adds `item` to a removal list, dropping the oldest past [`MAX_KICKED`].
+fn remember<T>(list: &mut Vec<T>, item: T) {
+    list.push(item);
+    if list.len() > MAX_KICKED {
+        list.remove(0);
+    }
 }
 
 /// Compares two keys without stopping at the first difference.

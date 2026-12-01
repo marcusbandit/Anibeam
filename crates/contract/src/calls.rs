@@ -937,6 +937,13 @@ pub enum Call {
         #[serde(default)]
         wait: bool,
     },
+    /// The host removes `member`, by its id in `RoomInfo::members`, from the room
+    /// (#1627). The relay refuses that member's rejoin key for the rest of the room,
+    /// and their core leaves the room and says why. Only the host, never themselves,
+    /// and only while connected: `unreachable` otherwise.
+    RoomKick {
+        member: u32,
+    },
     // The usage log (#1532): counts only, kept on this machine, sent only by `SendUsage`.
     /// The shell opened a page. `page` is a short fixed id (`library`, `settings`), never
     /// a title or a path: anything else is refused.
@@ -1139,6 +1146,7 @@ impl Call {
             Call::RoomGetMedia { .. } => "RoomGetMedia",
             Call::RoomGetMore { .. } => "RoomGetMore",
             Call::RoomStart { .. } => "RoomStart",
+            Call::RoomKick { .. } => "RoomKick",
             Call::NoteUsage { .. } => "NoteUsage",
             Call::GetUsage => "GetUsage",
             Call::ExportUsage { .. } => "ExportUsage",

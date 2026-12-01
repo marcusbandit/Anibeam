@@ -219,6 +219,12 @@ pub enum ClientMsg {
     /// characters. The relay passes it on as [`ServerMsg::Sealed`] and cannot
     /// read it: the members seal it to each other's keys.
     Seal { to: MemberId, data: String },
+    /// Removes a member from the room for the rest of its life (#1627). The host
+    /// only, and never themselves. The member hears [`ServerMsg::Closed`] with
+    /// the reason `kicked`, and the relay refuses their rejoin key and any new
+    /// hello from that connection from then on. A relay from before answers
+    /// `bad_message`.
+    Kick { member: MemberId },
 }
 
 impl ClientMsg {
@@ -391,6 +397,9 @@ mod tests {
                 to: MemberId(2),
                 data: "c2VhbGVk".into(),
             },
+            ClientMsg::Kick {
+                member: MemberId(3),
+            },
         ];
         for msg in all {
             assert_eq!(ClientMsg::parse(&msg.to_json()).unwrap(), msg);
@@ -406,6 +415,13 @@ mod tests {
         let v: serde_json::Value = serde_json::from_str(&cmd.to_json()).unwrap();
         assert_eq!(v, json!({"t": "cmd", "action": "play", "position": 3.0}));
         assert_eq!(ClientMsg::Bye.to_json(), r#"{"t":"bye"}"#);
+        assert_eq!(
+            ClientMsg::Kick {
+                member: MemberId(2)
+            }
+            .to_json(),
+            r#"{"t":"kick","member":2}"#
+        );
         let err = ServerMsg::Error {
             code: ErrorCode::RateLimited,
             message: "slow down".into(),

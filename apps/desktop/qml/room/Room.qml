@@ -167,6 +167,14 @@ QtObject {
     // does, a film or an extra does not
     readonly property bool asksMore: picked && !info.episode.film
                                      && info.episode.number !== null && info.episode.number !== undefined
+    // The host removes a member for the rest of the room (#1627); the member list that
+    // follows drops them
+    function kick(member) {
+        error = ""
+        var r = Door.call("RoomKick", { member: member })
+        if (r.error) { error = errorText(r.error); return }
+        if (r.reply && r.reply.room) info = r.reply.room
+    }
     // The ready gate's two answers
     function startAnyway() { gateAnswer(false) }
     function waitForEveryone() { gateAnswer(true) }
