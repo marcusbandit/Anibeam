@@ -1165,6 +1165,19 @@ pub struct RoomMember {
     /// While `ready` is `Downloading`: seconds left, when the torrent client can tell.
     #[serde(default)]
     pub eta: Option<u64>,
+    /// While `ready` is `Downloading`: how the member is getting it (#1637), when its
+    /// app says.
+    #[serde(default)]
+    pub route: Option<RoomRoute>,
+    /// While `ready` is `Downloading`: bytes a second coming in.
+    #[serde(default)]
+    pub speed: Option<u64>,
+    /// While `ready` is `Downloading`: the peers the member's torrent client is
+    /// connected to, and how many of them seed.
+    #[serde(default)]
+    pub peers: Option<u32>,
+    #[serde(default)]
+    pub seeds: Option<u32>,
 }
 
 /// Which episode a room watches: its identity and nothing that leads to the video.

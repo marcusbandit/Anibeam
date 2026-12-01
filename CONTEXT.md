@@ -421,7 +421,7 @@ A member's player leaving the room's play state for a while: its own play, pause
 _Avoid_: desync, free mode, solo, unsync
 
 **Get media**:
-What a room member without the episode presses to get it from the host. The host's app answers with the torrent its copy came from while its torrent client still holds it, else the release's name, and the member downloads it through Downloads: the torrent itself, or the same release found on the member's own sources. The answer is sealed between the two apps, so a relay that only passes it on cannot read it; one that swapped the members' keys could (#982). Everyone in the room sees the download's progress and time left.
+What a room member without the episode presses to get it from the host. The host's app answers with the torrent its copy came from while its torrent client still holds it, else the release's name, and the member downloads it through Downloads: the torrent itself, or the same release found on the member's own sources. The answer is sealed between the two apps, so a relay that only passes it on cannot read it; one that swapped the members' keys could (#982). Everyone in the room sees the download's progress, time left, speed and peers, and which way it comes: the host's torrent from its public swarm, the same release from the member's own sources, or the host's own seed, which lets in the room alone (#1637). The status names only that way, never the torrent or an address.
 _Avoid_: share, send file, sync download
 
 ### Route

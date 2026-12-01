@@ -153,18 +153,53 @@ pub fn admit(at: &[IpAddr], host_seen: Option<IpAddr>, member_seen: Option<IpAdd
         .collect()
 }
 
-/// Whether a tracker of the offered torrent still counts a seeder. A torrent
-/// with no tracker, or trackers that do not answer, counts as gone.
-async fn swarm_alive(rooms: &Arc<Rooms>, offer: &Offer) -> bool {
+/// Why the host runs no seed of its own for an ask (#1637), as its log says it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoSeed {
+    /// The offer names no public torrent: nothing to seed.
+    NoTorrent,
+    /// The torrent is a private tracker's, never handed on.
+    Private,
+    /// No copy of the torrent was kept to seed from.
+    NotKept,
+    /// The member sent no address the seed could let in.
+    NoAddress,
+    /// A tracker still counts this many seeders.
+    Seeders(u64),
+    /// The host's file is not in its kept torrent.
+    NotInTorrent,
+    /// The seed did not start, or the room moved on while it did.
+    NotStarted,
+}
+
+impl std::fmt::Display for NoSeed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            NoSeed::NoTorrent => write!(f, "no public torrent to seed"),
+            NoSeed::Private => write!(f, "the torrent is private"),
+            NoSeed::NotKept => write!(f, "no copy of its torrent was kept"),
+            NoSeed::NoAddress => write!(f, "no address of the member's to seed to"),
+            NoSeed::Seeders(1) => write!(f, "the swarm has 1 seeder, no private seed"),
+            NoSeed::Seeders(n) => write!(f, "the swarm has {n} seeders, no private seed"),
+            NoSeed::NotInTorrent => write!(f, "the host's file is not in its kept torrent"),
+            NoSeed::NotStarted => write!(f, "the seed did not start"),
+        }
+    }
+}
+
+/// How many seeders a tracker of the offered torrent still counts. A torrent
+/// with no tracker, or trackers that do not answer, counts as none.
+async fn seeders(rooms: &Arc<Rooms>, offer: &Offer) -> u64 {
     let Some(magnet) = &offer.magnet else {
-        return false;
+        return 0;
     };
     let release = super::media::release(&offer.name, magnet);
     let scraped = stats::enrich(rooms.services.http.as_ref(), vec![release], SCRAPE_WAIT).await;
     scraped
         .first()
         .and_then(|r| r.seeders)
-        .is_some_and(|n| n > 0)
+        .and_then(|n| u64::try_from(n).ok())
+        .unwrap_or(0)
 }
 
 /// The library files that came from the torrent `hash`.
@@ -191,7 +226,7 @@ fn library_files(rooms: &Rooms, hash: &str) -> Vec<PathBuf> {
 /// reachable only from the room's members' addresses, `at` among them, when the torrent is the host's to hand on and its swarm is gone. The
 /// caller has made sure the host's client does not hold the torrent: then it
 /// seeds it already, the way the person set it to. The
-/// seed's addresses for the offer; none when no seed runs.
+/// seed's addresses for the offer; why none runs when it does not.
 pub async fn seed_for(
     rooms: &Arc<Rooms>,
     serial: u64,
@@ -200,24 +235,26 @@ pub async fn seed_for(
     offer: &Offer,
     at: &[IpAddr],
     member_seen: Option<IpAddr>,
-) -> Vec<String> {
+) -> Result<Vec<String>, NoSeed> {
     let Some(hash) = offer.hash.clone() else {
-        return Vec::new();
+        return Err(NoSeed::NoTorrent);
     };
-    if at.is_empty() || offer.magnet.is_none() {
-        return Vec::new();
+    if offer.magnet.is_none() {
+        return Err(NoSeed::NoTorrent);
+    }
+    if at.is_empty() {
+        return Err(NoSeed::NoAddress);
     }
     if downloads::kept::known_private(&rooms.services.paths, &hash) {
-        return Vec::new();
+        return Err(NoSeed::Private);
     }
     let Some(torrent) = downloads::kept::read(&rooms.services, &hash) else {
-        return Vec::new();
+        return Err(NoSeed::NotKept);
     };
     let host_seen = rooms.lock().as_ref().and_then(|a| a.seen);
     let allow = admit(at, host_seen, member_seen);
     if allow.is_empty() {
-        tracing::info!("room: no address of the member's to seed to");
-        return Vec::new();
+        return Err(NoSeed::NoAddress);
     }
     let fits = |a: &super::Active| {
         a.serial == serial
@@ -233,20 +270,21 @@ pub async fn seed_for(
         .lock()
         .as_ref()
         .is_some_and(|a| a.seed.as_ref().is_some_and(ours));
-    if !running && swarm_alive(rooms, offer).await {
-        tracing::info!("room: the host's torrent still has seeders; no seed of its own");
-        return Vec::new();
+    if !running {
+        let n = seeders(rooms, offer).await;
+        if n > 0 {
+            return Err(NoSeed::Seeders(n));
+        }
     }
     let have = library_files(rooms, &hash);
     let Some(files) = seed::files_of(&torrent, &have) else {
-        return Vec::new();
+        return Err(NoSeed::NotInTorrent);
     };
     let Some(mine) = files.iter().position(|f| {
         f.as_ref()
             .is_some_and(|p| p.as_path() == std::path::Path::new(path))
     }) else {
-        tracing::info!("room: the host's file is not in its kept torrent; no seed");
-        return Vec::new();
+        return Err(NoSeed::NotInTorrent);
     };
     // The episode, and the files beside it whose pieces it shares at its ends
     let only: Vec<usize> = [mine.checked_sub(1), Some(mine), Some(mine + 1)]
@@ -276,7 +314,7 @@ pub async fn seed_for(
     let old = {
         let mut slot = rooms.lock();
         let Some(a) = slot.as_mut().filter(|a| fits(a)) else {
-            return Vec::new();
+            return Err(NoSeed::NotStarted);
         };
         if !a.seed.as_ref().is_some_and(ours) {
             a.seed = None;
@@ -288,7 +326,7 @@ pub async fn seed_for(
             .filter(|s| allow.iter().all(|ip| s.allow.contains(ip)))
         {
             s.members.insert(to, allow.clone());
-            return reach(a.seen, s.seed.port());
+            return Ok(reach(a.seen, s.seed.port()));
         }
         a.seed.take()
     };
@@ -325,7 +363,7 @@ pub async fn seed_for(
                         }
                         Err(e) => tracing::warn!("room: the room's seed did not start again: {e}"),
                     }
-                    return Vec::new();
+                    return Err(NoSeed::NotStarted);
                 }
             }
         }
@@ -338,13 +376,13 @@ pub async fn seed_for(
         },
     };
     let Some((seed, allow, members)) = started else {
-        return Vec::new();
+        return Err(NoSeed::NotStarted);
     };
     let port = seed.port();
     let mut slot = rooms.lock();
     // The room moved on while the seed started: nobody waits for it now
     let Some(a) = slot.as_mut().filter(|a| fits(a)) else {
-        return Vec::new();
+        return Err(NoSeed::NotStarted);
     };
     a.seed = Some(Shared {
         seed,
@@ -353,8 +391,7 @@ pub async fn seed_for(
         allow,
         members,
     });
-    tracing::info!("room: seeding the host's file to the room, contained");
-    reach(a.seen, port)
+    Ok(reach(a.seen, port))
 }
 
 /// This machine's addresses at the seed's port, for the offer.

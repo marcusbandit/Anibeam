@@ -392,6 +392,16 @@ pub enum RoomReady {
     Downloading,
 }
 
+/// How a room member is getting the episode (#1637): the host's torrent from its
+/// public swarm, the same release from the member's own sources, or the host's own
+/// seed, which lets in the room alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, uniffi::Enum)]
+pub enum RoomRoute {
+    Swarm,
+    Sources,
+    Seed,
+}
+
 /// Where this member's Get media is (#889): asking the host, searching this library's
 /// own sources for the host's release, downloading, or stopped short. `Idle` before and
 /// after.

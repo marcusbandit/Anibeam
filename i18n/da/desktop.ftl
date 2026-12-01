@@ -3636,6 +3636,15 @@ room-panel-searching = Søger
 room-panel-failed = Kunne ikke hente
 room-panel-percent = { $percent } %
 room-panel-left = { $time } tilbage
+room-panel-route-swarm = Værtens torrent
+room-panel-route-sources = Egne kilder
+room-panel-route-seed = Værtens seed
+room-panel-speed = { $speed }/s
+room-panel-peers =
+    { $count ->
+        [one] { $count } peer, { $seeds } seeder
+       *[other] { $count } peers, { $seeds } seeder
+    }
 room-panel-nothing-picked = Intet valgt endnu
 room-panel-this-episode = Dette afsnit
 room-panel-whole-show = Hele serien

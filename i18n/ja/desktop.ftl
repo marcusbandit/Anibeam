@@ -3088,6 +3088,15 @@ room-panel-searching = 検索中
 room-panel-failed = 取得できませんでした
 room-panel-percent = { $percent }%
 room-panel-left = 残り { $time }
+room-panel-route-swarm = ホストのトレント
+room-panel-route-sources = 自分のソース
+room-panel-route-seed = ホストのシード
+room-panel-speed = { $speed }/秒
+room-panel-speed-left = { $speed }、{ $left }
+room-panel-peers =
+    { $count ->
+       *[other] ピア{ $count }、シード{ $seeds }
+    }
 room-panel-nothing-picked = まだ何も選択されていません
 room-panel-this-episode = このエピソード
 room-panel-whole-show = シリーズ全体

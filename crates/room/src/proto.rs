@@ -91,26 +91,79 @@ pub enum Ready {
     Loading,
 }
 
+/// The fastest download a member's status may say, in bytes a second (10 GB/s).
+/// Anything faster reads as unknown.
+pub const MAX_SPEED: u64 = 10_000_000_000;
+
+/// The most peers a member's status may say it is connected to.
+pub const MAX_PEERS: u32 = 10_000;
+
+/// How a member is getting the episode (#1637). It names the kind of route
+/// alone: never the torrent, its hash or anyone's address.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Route {
+    /// The torrent the host's copy came from, from its public swarm.
+    Swarm,
+    /// The same release, found on the member's own sources.
+    Sources,
+    /// The host's own seed, which lets in the room's members alone.
+    Seed,
+}
+
+/// A route a newer client names that this one does not know reads as none,
+/// rather than refusing the whole status.
+fn lenient_route<'de, D>(d: D) -> Result<Option<Route>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let v = Option::<serde_json::Value>::deserialize(d)?;
+    Ok(v.and_then(|v| serde_json::from_value(v).ok()))
+}
+
 /// How far a member's download of the episode is. Plain on purpose: it says
-/// how much, never what or from where.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+/// how much, how fast and by which kind of route, never what or from where.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Progress {
     /// From 0 to 100.
     pub percent: f64,
     /// Seconds left, when the torrent client can tell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub eta: Option<u64>,
+    /// How the member is getting it (#1637). A client from before leaves it out.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_route"
+    )]
+    pub route: Option<Route>,
+    /// Bytes a second coming in now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed: Option<u64>,
+    /// Peers the member's torrent client is connected to, seeds among them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peers: Option<u32>,
+    /// Of those peers, the ones with the whole torrent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seeds: Option<u32>,
 }
 
 impl Progress {
     /// The progress with its numbers in range, or `None` when they make no sense.
+    /// A speed or a peer count out of range reads as unknown; seeds never
+    /// outnumber the peers.
     pub fn clean(self) -> Option<Progress> {
         if !self.percent.is_finite() || !(0.0..=100.0).contains(&self.percent) {
             return None;
         }
+        let peers = self.peers.filter(|n| *n <= MAX_PEERS);
         Some(Progress {
             percent: self.percent,
             eta: self.eta.filter(|s| *s <= MAX_ETA),
+            route: self.route,
+            speed: self.speed.filter(|b| *b <= MAX_SPEED),
+            peers,
+            seeds: self.seeds.filter(|n| peers.is_some_and(|p| *n <= p)),
         })
     }
 }
@@ -422,6 +475,18 @@ mod tests {
                 progress: Some(Progress {
                     percent: 42.5,
                     eta: Some(90),
+                    ..Default::default()
+                }),
+            },
+            ClientMsg::Status {
+                ready: Ready::Missing,
+                progress: Some(Progress {
+                    percent: 42.5,
+                    eta: Some(90),
+                    route: Some(Route::Seed),
+                    speed: Some(2_500_000),
+                    peers: Some(4),
+                    seeds: Some(1),
                 }),
             },
             ClientMsg::Bye,
@@ -656,7 +721,8 @@ mod tests {
             members[0].progress,
             Some(Progress {
                 percent: 12.5,
-                eta: Some(40)
+                eta: Some(40),
+                ..Default::default()
             })
         );
         let old = json!({"t": "members", "members": [{
@@ -686,12 +752,20 @@ mod tests {
 
     #[test]
     fn progress_out_of_range_is_dropped() {
-        let p = |percent, eta| Progress { percent, eta }.clean();
+        let p = |percent, eta| {
+            Progress {
+                percent,
+                eta,
+                ..Default::default()
+            }
+            .clean()
+        };
         assert_eq!(
             p(50.0, Some(10)),
             Some(Progress {
                 percent: 50.0,
-                eta: Some(10)
+                eta: Some(10),
+                ..Default::default()
             })
         );
         assert_eq!(p(101.0, None), None);
@@ -701,9 +775,84 @@ mod tests {
             p(5.0, Some(MAX_ETA + 1)),
             Some(Progress {
                 percent: 5.0,
-                eta: None
+                eta: None,
+                ..Default::default()
             })
         );
+    }
+
+    #[test]
+    fn a_route_speed_and_peers_round_trip_and_stay_out_when_unknown() {
+        let full = Progress {
+            percent: 30.0,
+            eta: Some(60),
+            route: Some(Route::Sources),
+            speed: Some(1_048_576),
+            peers: Some(7),
+            seeds: Some(3),
+        };
+        let v = serde_json::to_value(full).unwrap();
+        assert_eq!(
+            v,
+            json!({"percent": 30.0, "eta": 60, "route": "sources",
+                   "speed": 1_048_576, "peers": 7, "seeds": 3})
+        );
+        assert_eq!(serde_json::from_value::<Progress>(v).unwrap(), full);
+        // Without them, the wire form is the one a client from before writes
+        let bare = Progress {
+            percent: 30.0,
+            ..Default::default()
+        };
+        assert_eq!(
+            serde_json::to_value(bare).unwrap(),
+            json!({"percent": 30.0})
+        );
+        // Every route has its plain name
+        for (route, name) in [
+            (Route::Swarm, "swarm"),
+            (Route::Sources, "sources"),
+            (Route::Seed, "seed"),
+        ] {
+            assert_eq!(serde_json::to_value(route).unwrap(), json!(name));
+        }
+        // A route this client does not know reads as none; the status still reads
+        let newer = ClientMsg::parse(
+            r#"{"t":"status","ready":"missing","progress":{"percent":5,"route":"pigeon"}}"#,
+        )
+        .unwrap();
+        let ClientMsg::Status {
+            progress: Some(p), ..
+        } = newer
+        else {
+            panic!("{newer:?}")
+        };
+        assert_eq!((p.percent, p.route), (5.0, None));
+    }
+
+    #[test]
+    fn a_speed_or_peer_count_out_of_range_reads_as_unknown() {
+        let p = Progress {
+            percent: 1.0,
+            speed: Some(MAX_SPEED + 1),
+            peers: Some(MAX_PEERS + 1),
+            seeds: Some(2),
+            route: Some(Route::Swarm),
+            ..Default::default()
+        }
+        .clean()
+        .unwrap();
+        assert_eq!((p.speed, p.peers, p.seeds), (None, None, None));
+        assert_eq!(p.route, Some(Route::Swarm));
+        // Seeds never outnumber the peers
+        let p = Progress {
+            percent: 1.0,
+            peers: Some(2),
+            seeds: Some(3),
+            ..Default::default()
+        }
+        .clean()
+        .unwrap();
+        assert_eq!((p.peers, p.seeds), (Some(2), None));
     }
 
     #[test]

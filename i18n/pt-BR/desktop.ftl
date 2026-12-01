@@ -3647,6 +3647,15 @@ room-panel-searching = Procurando
 room-panel-failed = Não foi possível
 room-panel-percent = { $percent }%
 room-panel-left = faltam { $time }
+room-panel-route-swarm = Torrent do anfitrião
+room-panel-route-sources = Fontes próprias
+room-panel-route-seed = Seed do anfitrião
+room-panel-speed = { $speed }/s
+room-panel-peers =
+    { $count ->
+        [one] { $count } peer, { $seeds } semeando
+       *[other] { $count } peers, { $seeds } semeando
+    }
 room-panel-nothing-picked = Nada selecionado ainda
 room-panel-this-episode = Este episódio
 room-panel-whole-show = A série inteira

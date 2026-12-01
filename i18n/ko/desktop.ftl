@@ -3381,6 +3381,14 @@ room-panel-searching = 찾는 중
 room-panel-failed = 받지 못했어요
 room-panel-percent = { $percent }%
 room-panel-left = { $time } 남음
+room-panel-route-swarm = 호스트 토렌트
+room-panel-route-sources = 자체 소스
+room-panel-route-seed = 호스트 시드
+room-panel-speed = { $speed }/s
+room-panel-peers =
+    { $count ->
+       *[other] 피어 { $count }, 시딩 { $seeds }
+    }
 room-panel-nothing-picked = 아직 선택한 것이 없어요
 room-panel-this-episode = 이 에피소드
 room-panel-whole-show = 시리즈 전체

@@ -499,6 +499,14 @@ fn member(m: &Member) -> RoomMember {
         },
         progress: progress.map(|p| p.percent),
         eta: progress.and_then(|p| p.eta),
+        route: progress.and_then(|p| p.route).map(|r| match r {
+            proto::Route::Swarm => RoomRoute::Swarm,
+            proto::Route::Sources => RoomRoute::Sources,
+            proto::Route::Seed => RoomRoute::Seed,
+        }),
+        speed: progress.and_then(|p| p.speed),
+        peers: progress.and_then(|p| p.peers),
+        seeds: progress.and_then(|p| p.seeds),
     }
 }
 

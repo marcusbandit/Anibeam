@@ -354,6 +354,17 @@ fn a_member_downloads_the_host_s_torrent() {
         WAIT,
     );
     ann_sees_progress(&ann, ben_id);
+    // and how it comes: the host's torrent, from its swarm (#1637)
+    common::wait_for(
+        &ann.c,
+        |e| match &e.body {
+            EventBody::RoomChanged { room: Some(r) } => {
+                ben_in(r, ben_id).is_some_and(|m| m.route == Some(RoomRoute::Swarm))
+            }
+            _ => false,
+        },
+        WAIT,
+    );
     let urls = added_urls(&ben);
     assert_eq!(urls.len(), 1, "{urls:?}");
     assert!(urls[0].starts_with(&format!("magnet:?xt=urn:btih:{HASH}")));
@@ -922,7 +933,16 @@ fn a_member_gets_the_episode_from_the_host_s_own_seed() {
         |e| {
             e.plain_words
                 .as_ref()
-                .is_some_and(|w| w.id == "core-room-media-sent")
+                .is_some_and(|w| w.id == "core-room-media-sent-seed")
+        },
+        WAIT,
+    );
+    // Ben's status says the route, and Ann's room shows it (#1637)
+    common::wait_for(
+        &ann.c,
+        |e| {
+            matches!(&e.body, EventBody::RoomChanged { room: Some(r) }
+                if r.members.iter().any(|m| m.route == Some(RoomRoute::Seed)))
         },
         WAIT,
     );
