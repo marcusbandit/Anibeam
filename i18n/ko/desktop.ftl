@@ -1094,6 +1094,8 @@ series-facts-episodes-estimate =
     }
 series-facts-each = 화당 { $runtime }
 series-facts-on-disk = 디스크에 { $count }개
+series-facts-details = 세부 정보
+series-facts-hide-details = 세부 정보 숨기기
 series-next = 다음: { $episode }
 series-episodes-downloading =
     { $count ->
@@ -1141,6 +1143,10 @@ series-hidden-toast = { $title }을(를) 여기서 숨겼고, Anibeam이 AniList
 series-unhidden-toast = { $title }이(가) 다시 보이고, 동기화도 재개돼요
 series-quick-fix = 빠른 수정
 series-film = 영화
+series-film-watched = 시청함
+series-film-not-started = 아직 안 봄
+series-film-mark-watched = 시청함으로 표시
+series-film-mark-unwatched = 안 봄으로 표시
 series-episodes = 에피소드
 series-extras = 오프닝, 엔딩 외
 series-extras-openings = 오프닝
@@ -1155,6 +1161,7 @@ series-extra-files-warning =
        *[other] 파일 { $count }개가 예상 에피소드 수 { $total }개를 넘어요: 이름이 잘못됐거나, 중복이거나, 스페셜이에요. 이름을 바꾸거나 제거하세요.
     }
 series-synopsis = 줄거리
+series-other-titles = 다른 제목
 series-less = 접기
 series-more = 더 보기
 series-match = 매칭

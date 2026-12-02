@@ -29,9 +29,12 @@ Item {
     function escapePressed() { return false }
     // The arrows with nothing focused go to the scroll's grid keys (Down lands on the hero's
     // button or the first card)
-    Keys.onPressed: function(event) { hero.lastInput = Date.now(); scroll.keyPressed(event) }
-    // The pointer moving anywhere on the page holds the hero's turn too
-    HoverHandler { onPointChanged: hero.lastInput = Date.now() }
+    Keys.onPressed: function(event) { hero.lastInput = Date.now(); page.keyboardDriven = true; scroll.keyPressed(event) }
+    // Whether the keyboard or the pointer moved last: focus holds the hero only when it came
+    // from the keys, so a card clicked once does not hold the hero for good. Moving the
+    // pointer only flips this; it never restarts the hero's eight seconds.
+    property bool keyboardDriven: false
+    HoverHandler { onPointChanged: if (page.keyboardDriven) page.keyboardDriven = false }
 
     property real nowMs: Date.now()
     property var shelf: []        // the library, last viewed first
@@ -1039,9 +1042,10 @@ Item {
         property var entries: []
         // The hero's place in Continue
         property int lead: 0
-        // A card under the pointer or the focus holds the hero, as the hero itself does
+        // A card under the pointer or the keyboard's focus holds the hero, as the hero itself does
         readonly property bool held: rowHover.hovered || focusInside
         readonly property bool focusInside: {
+            if (!page.keyboardDriven) return false
             for (var f = row.Window.activeFocusItem; f; f = f.parent) if (f === row) return true
             return false
         }
@@ -1356,26 +1360,41 @@ Item {
                     if (next >= 0) hero.show(next)
                 }
             }
-            // On by itself after eight seconds with no input, and never while the pointer
-            // rests on the hero or on Continue, the keyboard focus is inside either, or the
-            // hero is scrolled away. Any step, a pointer leaving and a scroll start the eight
-            // seconds again.
+            // On by itself every eight seconds. A pointer resting on the steps or on a Continue
+            // card holds it, and so does keyboard focus on the hero or Continue, since the
+            // next turn would move what the keys are on; a hero scrolled away or a hidden
+            // window waits. Any step, a hold ending and a scroll start the eight seconds again.
             readonly property int idleMs: 8000
             property real lastInput: Date.now()
             readonly property bool focusInside: {
+                if (!page.keyboardDriven) return false
                 for (var f = hero.Window.activeFocusItem; f; f = f.parent) if (f === hero) return true
                 return false
             }
-            readonly property bool held: heroHover.hovered || focusInside || continueRow.held
+            readonly property bool held: stepperHover.hovered || focusInside || continueRow.held
             onHeldChanged: lastInput = Date.now()
             Connections { target: scroll; function onContentYChanged() { hero.lastInput = Date.now() } }
+            // The lit pill in the steps fills over the eight seconds; full, the hero steps on.
+            // A few steps a second, not an animation: the pill is a few pixels wide, so each
+            // step moves it under a pixel and reads as a smooth fill, while an idle Home draws
+            // five frames a second instead of one every vsync.
+            property real progress: 0
+            property real cycleStart: Date.now()
+            readonly property bool windowShown: Window.visibility !== Window.Hidden && Window.visibility !== Window.Minimized
+            readonly property bool cycling: count > 1 && page.visible && windowShown && !held && scroll.contentY < hero.height
+            function restartCycle() { cycleStart = Date.now(); progress = 0 }
+            onLastInputChanged: restartCycle()
+            onCyclingChanged: restartCycle()
             Timer {
-                interval: 500
+                interval: 200
                 repeat: true
-                running: hero.count > 1 && page.visible && !hero.held && scroll.contentY < hero.height
-                onTriggered: if (Date.now() - hero.lastInput >= hero.idleMs) hero.show(hero.index + 1)
+                running: hero.cycling
+                onTriggered: {
+                    var p = (Date.now() - hero.cycleStart) / hero.idleMs
+                    if (p >= 1) { hero.show(hero.index + 1); hero.restartCycle() }
+                    else hero.progress = p
+                }
             }
-            HoverHandler { id: heroHover }
 
             Repeater {
                 id: slides
@@ -1526,24 +1545,28 @@ Item {
                             x: hero.framed ? posterBox.width + theme.space(8) : 0
                             height: slide.hasLogo ? hero.contentH : lower.implicitHeight
                             y: hero.topPad + hero.contentH - height
-                            width: hero.width - x - (stepper.visible ? stepper.width + theme.space(6) : 0)
+                            width: hero.width - x
 
-                            // The logo, from its top left corner, as tall as the room allows and
-                            // no wider than a bound, so every logo starts on one line
+                            // The logo, from its top left corner, sized by area so a long slim
+                            // logo and a tall stacked one carry the same weight, never past
+                            // the room the words leave
                             Item {
                                 id: logoArea
                                 visible: slide.hasLogo
-                                width: Math.min(parent.width, theme.space(140))
+                                width: parent.width
                                 height: Math.max(0, wordsBox.height - lower.implicitHeight - theme.space(3))
                                 readonly property bool logoShown: logo.status === Image.Ready
+                                readonly property real ratio: logoShown ? logo.implicitWidth / Math.max(1, logo.implicitHeight) : 1
+                                readonly property real logoW: Math.round(Math.min(Math.sqrt(theme.space(64) * theme.space(64) * ratio), width, height * ratio))
                                 Image {
                                     id: logo
                                     objectName: slide.current ? "home-hero-logo" : ""
                                     visible: logoArea.logoShown
-                                    anchors.fill: parent
+                                    width: logoArea.logoW
+                                    height: Math.round(logoArea.logoW / logoArea.ratio)
                                     source: slide.loaded && slide.hasLogo ? Fmt.fileUrl(slide.d.logo) : ""
-                                    // Decoded no larger than the box it fits into
-                                    sourceSize: Qt.size(Math.ceil(width * Screen.devicePixelRatio), Math.ceil(height * Screen.devicePixelRatio))
+                                    // Decoded no taller than the room, so its own shape still reads
+                                    sourceSize: Qt.size(0, Math.ceil(logoArea.height * Screen.devicePixelRatio))
                                     fillMode: Image.PreserveAspectFit
                                     horizontalAlignment: Image.AlignLeft
                                     verticalAlignment: Image.AlignTop
@@ -1619,7 +1642,11 @@ Item {
                                         elide: Text.ElideRight
                                     }
                                 }
-                                Row {
+                                // The actions keep clear of the steps on the same row at the
+                                // right; with no room for both they wrap, Open series under
+                                // Continue
+                                Flow {
+                                    width: parent.width - (stepper.visible ? stepper.width + theme.space(6) : 0)
                                     spacing: theme.space(2.5)
                                     Button {
                                         id: resumeButton
@@ -1650,17 +1677,49 @@ Item {
                 }
             }
 
-            // The steps, back and on, at the foot of the band, level with the actions. Continue's
-            // lit card says where in the turn the hero is.
-            Row {
+            // The steps on the actions' row, at the page's right edge: faint back and on, and
+            // between them a turning strip of dots, two either side of the shown series' pill,
+            // which fills until the next. A step slides the strip along: the dot leaving fades
+            // out behind, a new one fades in ahead.
+            Item {
                 id: stepper
                 objectName: "home-hero-steps"
                 visible: hero.count > 1
                 z: 3
                 anchors.right: parent.right
                 y: hero.topPad + hero.contentH - height
-                spacing: theme.space(3)
+                width: prevStep.width + strip.width + nextStep.width + theme.space(2) * 2
+                height: prevStep.height
+                // The shown series counted without wrapping, so a step from the last to the
+                // first still slides forward
+                property int along: 0
+                property int lastIndex: 0
+                property int lastId: -1
+                Component.onCompleted: { lastIndex = hero.index; lastId = hero.shownId }
+                property real pos: along
+                Behavior on pos { enabled: !theme.reducedMotion; NumberAnimation { duration: 380; easing.type: Easing.OutCubic } }
+                Connections {
+                    target: hero
+                    function onIndexChanged() {
+                        // A reload renumbers the list under the same series: nothing stepped
+                        if (hero.shownId === stepper.lastId) { stepper.lastIndex = hero.index; return }
+                        var n = Math.max(1, hero.count)
+                        var d = ((hero.index - stepper.lastIndex) % n + n) % n
+                        if (d > n / 2) d -= n
+                        stepper.lastIndex = hero.index
+                        stepper.lastId = hero.shownId
+                        stepper.along += d
+                    }
+                }
+                // How many dots either side: two, fewer when there are not enough series
+                readonly property int reach: hero.count >= 5 ? 2 : Math.floor((hero.count - 1) / 2)
+                readonly property real dotW: theme.space(2)
+                readonly property real pillW: theme.space(9)
+                readonly property real gap: theme.space(3.5)
+                HoverHandler { id: stepperHover }
+
                 Button {
+                    id: prevStep
                     objectName: "home-hero-previous"
                     anchors.verticalCenter: parent.verticalCenter
                     // A click leaves the focus where it was, so a clicked arrow does not hold
@@ -1669,20 +1728,86 @@ Item {
                     activeFocusOnTab: true
                     Accessible.focusable: true
                     width: height
-                    ghost: true
+                    flat: true
+                    opacity: stepperHover.hovered || activeFocus ? 0.9 : 0.35
+                    Behavior on opacity { enabled: !theme.reducedMotion; NumberAnimation { duration: 150 } }
                     icon: "chevron-left"
                     accessibleName: words.t("home-hero-previous")
                     onClicked: hero.show(hero.index - 1)
                     Tooltip { msg: "home-hero-previous" }
                 }
+                Item {
+                    id: strip
+                    x: prevStep.width + theme.space(2)
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: stepper.pillW + stepper.reach * 2 * stepper.gap + stepper.dotW
+                    height: stepper.dotW
+                    Repeater {
+                        model: 7
+                        Item {
+                            id: dot
+                            required property int index
+                            readonly property int at: Math.floor(stepper.pos) + index - 3
+                            // How far from the middle, in steps, while the strip slides
+                            readonly property real dist: at - stepper.pos
+                            readonly property real near: Math.max(0, 1 - Math.abs(dist))
+                            readonly property real side: Math.max(-1, Math.min(1, dist))
+                            readonly property real edge: stepper.reach + 0.5
+                            width: stepper.dotW + (stepper.pillW - stepper.dotW) * near
+                            height: stepper.dotW
+                            x: strip.width / 2 + dist * stepper.gap + side * (stepper.pillW - stepper.dotW) / 2 - width / 2
+                            opacity: Math.max(0, Math.min(1, edge - Math.abs(dist))) * (0.45 + 0.55 * near)
+                            visible: opacity > 0
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: height / 2
+                                color: Qt.rgba(1, 1, 1, dotMouse.containsMouse && dot.near < 0.5 ? 0.6 : 0.3)
+                            }
+                            // The lit pill fills toward the next turn; with reduced motion it
+                            // stands full
+                            Rectangle {
+                                visible: dot.near > 0.5
+                                height: parent.height
+                                width: theme.reducedMotion ? parent.width : Math.max(height, parent.width * hero.progress)
+                                radius: height / 2
+                                color: "white"
+                            }
+                            MouseArea {
+                                id: dotMouse
+                                anchors.fill: parent
+                                anchors.margins: -theme.space(1.5)
+                                hoverEnabled: true
+                                // Counted from where the strip is headed, not where it is while
+                                // it still slides, so a quick click lands on the dot's own series
+                                readonly property int by: dot.at - stepper.along
+                                readonly property var series: {
+                                    var n = hero.count
+                                    if (n < 1) return null
+                                    var s = slides.itemAt(((hero.index + by) % n + n) % n)
+                                    return s ? s.c : null
+                                }
+                                enabled: by !== 0
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: hero.show(hero.index + by)
+                                Accessible.role: Accessible.Button
+                                Accessible.name: series ? series.title || "" : ""
+                                Accessible.onPressAction: hero.show(hero.index + by)
+                            }
+                        }
+                    }
+                }
                 Button {
+                    id: nextStep
                     objectName: "home-hero-next"
                     anchors.verticalCenter: parent.verticalCenter
+                    anchors.right: parent.right
                     takesFocus: false
                     activeFocusOnTab: true
                     Accessible.focusable: true
                     width: height
-                    ghost: true
+                    flat: true
+                    opacity: stepperHover.hovered || activeFocus ? 0.9 : 0.35
+                    Behavior on opacity { enabled: !theme.reducedMotion; NumberAnimation { duration: 150 } }
                     icon: "chevron-right"
                     accessibleName: words.t("home-hero-next")
                     onClicked: hero.show(hero.index + 1)
@@ -1888,7 +2013,7 @@ Item {
             fact: page.catchUpList.length ? words.t("home-catch-up-fact", { count: page.catchUpList.length }) : ""
             list: page.catchUpList
             maxRows: 2
-            onMore: frame.go("library", { arrange: "WatchState", box: "Watching" })
+            onMore: frame.go("library", { arrange: "WatchState", box: "In progress" }) // i18n: none
         }
         Item { width: 1; height: page.catchUpList.length ? theme.space(4) : 0 }
 

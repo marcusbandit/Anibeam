@@ -807,6 +807,7 @@ library-tab-movies = Movies
 library-tab-watched = Watched
 library-tab-hidden = Hidden
 library-tab-on-my-list = On my list
+library-tab-health = Library health
 library-tab-stats = Stats
 library-tab-fix-matches = Fix matches
 library-count-movies =
@@ -823,11 +824,28 @@ library-count-series =
     }
 library-title = Library
 library-all-genres = All genres
-library-search-placeholder = Search titles or folders
+library-all-library = All library
+library-search-placeholder = Search library
 library-sort = Sort
 library-group = Group
+library-display = Display
+library-stack-franchises = Stack franchises
+library-grid-style = Grid style
+library-grid-compact = Compact
+library-grid-comfortable = Comfortable
 library-franchises-together = Franchises together
 library-watched-shows = Watched shows
+library-section-meta = { $count } · { $fact }
+library-franchise-releases =
+    { $count ->
+        [one] 1 release
+       *[other] { $count } releases
+    }
+library-franchise-meta =
+    { $count ->
+        [one] 1 release · Franchise
+       *[other] { $count } releases · Franchise
+    }
 library-load-failed-title = The library did not load
 library-no-matches = No matches for "{ $query }"
 # $what is the tab: series, films, watched, hidden or shows
@@ -1353,6 +1371,8 @@ series-facts-episodes-estimate =
     }
 series-facts-each = { $runtime } each
 series-facts-on-disk = { $count } on disk
+series-facts-details = Details
+series-facts-hide-details = Hide details
 series-next = Next: { $episode }
 series-episodes-downloading =
     { $count ->
@@ -1408,6 +1428,10 @@ series-hidden-toast = { $title } is hidden here, and Anibeam stops syncing it to
 series-unhidden-toast = { $title } is back, and syncs again
 series-quick-fix = Quick fix
 series-film = Movie
+series-film-watched = Watched
+series-film-not-started = Not watched yet
+series-film-mark-watched = Mark watched
+series-film-mark-unwatched = Mark unwatched
 series-episodes = Episodes
 series-extras = Openings, endings and more
 series-extras-openings = Openings
@@ -1424,6 +1448,7 @@ series-extra-files-warning =
        *[other] { $count } files are more than the { $total } expected episodes: misnamed, duplicates or specials. Rename or remove them.
     }
 series-synopsis = Synopsis
+series-other-titles = Other titles
 series-less = Less
 series-more = More
 series-match = Match
@@ -3864,6 +3889,7 @@ library-view-type-unknown = Unknown
 # The Genre section for shows with no genre yet, most often because they are not matched.
 library-view-no-genre = Unmatched
 library-view-state-caught-up = Caught up
+library-view-state-in-progress = In progress
 library-view-state-not-started = Not started
 # $span is a short countdown: card-countdown-*.
 library-view-next-episode = Next episode in { $span }

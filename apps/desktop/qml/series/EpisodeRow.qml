@@ -34,6 +34,9 @@ Corner {
     property string framePath: episode.frame || ""
     // The still, else a frame of the episode's own file
     readonly property string stillPath: episode.still || framePath
+    // How long the episode runs: the file's own length once played, else the show's
+    property int minutes: 0
+    readonly property int lengthMinutes: episode.resume && episode.resume.duration > 0 ? Math.round(episode.resume.duration / 60) : minutes
     readonly property bool showStill: stillsShown && !extra && stillPath !== ""
     readonly property string synopsis: extra ? "" : String(episode.synopsis || "").trim()
     // A row with a still or a synopsis reads its title in the heavier cut
@@ -231,6 +234,18 @@ Corner {
                 antialiasing: true
                 color: Qt.rgba(8 / 255, 9 / 255, 11 / 255, 0.68)
                 Label { id: stillCode; anchors.centerIn: parent; text: root.episode.code || ""; role: "ledger"; color: root.nextUp ? theme.accentOnPoster : theme.onPoster }
+            }
+            // Its length on the corner, as for a film
+            Rectangle {
+                visible: root.lengthMinutes > 0 && !root.upcoming
+                anchors.right: parent.right; anchors.bottom: parent.bottom
+                anchors.margins: theme.space(1.5)
+                width: stillLength.implicitWidth + theme.space(3)
+                height: stillLength.implicitHeight + theme.space(1)
+                radius: theme.radiusSm
+                antialiasing: true
+                color: Qt.rgba(8 / 255, 9 / 255, 11 / 255, 0.68)
+                Label { id: stillLength; anchors.centerIn: parent; text: words.runtime(root.lengthMinutes); role: "ledger"; color: theme.onPoster }
             }
         }
         Label {

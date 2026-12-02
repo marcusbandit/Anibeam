@@ -1618,8 +1618,50 @@ FocusScope {
     Timer { id: downloadsSettle; interval: 10000; onTriggered: frame.readDownloadsRules() }
     Timer { id: downloadsReread; interval: 1500; onTriggered: frame.readDownloadsRules() }
 
-    // A search behind What's new would take the keys the sheet still shows, so both close it
-    Shortcut { sequence: "Ctrl+K"; onActivated: { whatsNew.close(); if (nav.current.page !== "library") frame.go("library"); Qt.callLater(function() { if (page.item && page.item.focusSearch) page.item.focusSearch() }) } }
+    // ---- Library health badge: unmatched, missing folders, and incomplete finished series,
+    // computed in Rust (`Door.libraryHealthCount`) and refreshed only while a Library tab is
+    // on screen so playback and other pages pay zero cost on seriesChanged events.
+    property int libraryHealthCount: 0
+    property bool libraryHealthLoaded: false
+    property bool libraryHealthDirty: false
+    readonly property bool inLibraryArea: nav.current.page === "library" || nav.current.page === "watching"
+                                          || nav.current.page === "metadata" || nav.current.page === "stats"
+    function ensureLibraryHealth() {
+        if (!libraryHealthLoaded || libraryHealthDirty) Qt.callLater(frame.refreshLibraryHealth)
+    }
+    function refreshLibraryHealth() {
+        if (!Door.ready) return
+        if (!frame.inLibraryArea) { frame.libraryHealthDirty = true; return }
+        libraryHealthCount = Door.libraryHealthCount(Door.revealHidden)
+        libraryHealthLoaded = true
+        libraryHealthDirty = false
+    }
+    function markLibraryHealthDirty() {
+        frame.libraryHealthDirty = true
+        if (frame.inLibraryArea) healthDebounce.restart()
+    }
+    Timer { id: healthDebounce; interval: 600; onTriggered: if (frame.inLibraryArea) frame.refreshLibraryHealth() }
+    Connections {
+        target: Door
+        function onSeriesChanged() { frame.markLibraryHealthDirty() }
+        function onSeriesRemoved() { frame.markLibraryHealthDirty() }
+        function onMatchApplied() { frame.markLibraryHealthDirty() }
+        function onRevealHiddenChanged() { frame.markLibraryHealthDirty() }
+        function onJobFinished(job, kind, ok) { if (kind === "ClearMatch" || kind === "Refresh") frame.markLibraryHealthDirty() }
+    }
+
+    // A search behind What's new would take the keys the sheet still shows, so both close it.
+    // On a Library subpage with its own search (On my list, Library health), focus it in place.
+    Shortcut {
+        sequence: "Ctrl+K"
+        onActivated: {
+            whatsNew.close()
+            var stay = (nav.current.page === "library" || nav.current.page === "watching" || nav.current.page === "metadata")
+                       && page.item && page.item.focusSearch
+            if (!stay && nav.current.page !== "library") frame.go("library")
+            Qt.callLater(function() { if (page.item && page.item.focusSearch) page.item.focusSearch() })
+        }
+    }
     // Any page with a search takes "/" (the library, metadata)
     Shortcut { sequence: "/"; enabled: !!(page.item && page.item.focusSearch); onActivated: { whatsNew.close(); if (page.item && page.item.focusSearch) page.item.focusSearch() } }
     // Ctrl+F is the browser's own key for the same thing

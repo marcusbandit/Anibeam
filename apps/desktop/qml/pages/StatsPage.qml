@@ -115,28 +115,21 @@ Item {
         id: scroll
         anchors.fill: parent
 
-        // ---- The head: the title, the year's words, the years with any watching
-        Item {
-            width: parent.width
-            height: theme.space(20)
-            Label { id: titleLabel; anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; msg: "stats-title"; role: "display"; font.pointSize: theme.typePage }
-            Label {
-                anchors.left: titleLabel.right; anchors.leftMargin: theme.space(3); anchors.baseline: titleLabel.baseline
-                text: page.stats ? words.t("stats-year-summary", { year: String(page.stats.year) }) : ""
-                role: "ui"; color: theme.textDim
-            }
+        // ---- The shared Library header: title, year summary, centred LibraryTabs, year picker
+        LibraryHeader {
+            here: "stats"
+            title: words.t("stats-title")
+            subtitle: page.stats ? words.t("stats-year-summary", { year: String(page.stats.year) }) : ""
+
             Seg {
                 objectName: "stats-year"
                 visible: page.yearOptions.length > 1
-                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                anchors.verticalCenter: parent.verticalCenter
                 options: page.yearOptions.map(function(y) { return { text: String(y), name: String(y) } })
                 index: Math.max(0, page.yearOptions.indexOf(page.stats ? page.stats.year : page.year))
                 onPicked: function(i) { page.pickYear(page.yearOptions[i]) }
             }
         }
-
-        // Library's tabs (#1012): this page is one of them
-        LibraryTabs { here: "stats" }
 
         // ---- Nothing watched yet
         Item {

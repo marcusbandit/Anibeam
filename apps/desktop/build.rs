@@ -39,6 +39,8 @@ fn main() {
             .qml_file("qml/ui/Chip.qml")
             .qml_file("qml/ui/Seg.qml")
             .qml_file("qml/pages/LibraryTabs.qml")
+            .qml_file("qml/pages/LibraryHeader.qml")
+            .qml_file("qml/pages/FranchiseStackCard.qml")
             .qml_file("qml/pages/SeasonPicker.qml")
             .qml_file("qml/ui/Switch.qml")
             .qml_file("qml/ui/Button.qml")
