@@ -1,4 +1,4 @@
-// Guided Tour: a crisp 10-stop Next-driven walkthrough across Home, Library, Airing,
+// Guided Tour: a crisp Next-driven walkthrough across Home, Library, Airing,
 // Downloads, Watch together, and the 4 core Settings tabs (Appearance, Library, Tracking,
 // Plugins). Spotlight and callout glide together in one synchronized OutQuart animation.
 // Always skippable via Skip tour or Escape; saves completion in shell.conf.
@@ -16,7 +16,6 @@ Item {
 
     property bool active: false
     property int step: 0
-    property bool includeCalendar: true
 
     Settings {
         id: kept
@@ -30,10 +29,6 @@ Item {
             { page: "home", tab: "", target: "home-hero", fallback: "rail-home", icon: "house", tint: theme.cyan,
               title: words.t("tour-home-title"), body: words.t("tour-home-body") }
         ]
-        if (includeCalendar) {
-            list.push({ page: "home", tab: "", target: "home-week", fallback: "rail-home", icon: "calendar", tint: theme.blue,
-                        title: words.t("tour-calendar-title"), body: words.t("tour-calendar-body") })
-        }
         list.push(
             { page: "library", tab: "", target: "sort-menu", fallback: "rail-library", icon: "sliders-horizontal", tint: theme.green,
               title: words.t("tour-library-tools-title"), body: words.t("tour-library-tools-body") },
@@ -174,7 +169,6 @@ Item {
     function open(force) {
         if (!force && kept.done) return
         if (Shell.shoot !== "" || Shell.driveOut !== "") return
-        includeCalendar = findByObjectName(frame, "home-week") !== null
         step = 0
         active = true
         frame.escapeStack.push("tour", root)
