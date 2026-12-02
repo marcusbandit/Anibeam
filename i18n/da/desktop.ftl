@@ -1234,6 +1234,8 @@ series-facts-episodes-estimate =
     }
 series-facts-each = { $runtime } hver
 series-facts-on-disk = { $count } på disken
+series-facts-details = Detaljer
+series-facts-hide-details = Skjul detaljer
 series-next = Næste: { $episode }
 series-episodes-downloading =
     { $count ->
@@ -1286,6 +1288,10 @@ series-hidden-toast = { $title } er skjult her, og Anibeam stopper med at synkro
 series-unhidden-toast = { $title } er tilbage og synkroniseres igen
 series-quick-fix = Hurtig rettelse
 series-film = Film
+series-film-watched = Set
+series-film-not-started = Ikke set endnu
+series-film-mark-watched = Markér som set
+series-film-mark-unwatched = Markér som ikke set
 series-episodes = Afsnit
 series-extras = Intro, outro og mere
 series-extras-openings = Introer
