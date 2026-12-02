@@ -32,11 +32,65 @@ Item {
 
     // `key` names the --drive target (rail-<key>) and the page it opens, `msg` the words
     readonly property var places: [
-        { key: "home", msg: "rail-home", icon: "house" },
-        { key: "library", msg: "rail-library", icon: "layers" },
-        { key: "airing", msg: "rail-airing", icon: "radio" },
-        { key: "downloads", msg: "rail-downloads", icon: "download" }
+        { key: "home", msg: "rail-home", icon: "house", activeIcon: "house-filled" },
+        { key: "library", msg: "rail-library", icon: "library-big", activeIcon: "library-big-filled" },
+        { key: "airing", msg: "rail-airing", icon: "radio", activeIcon: "radio-filled" },
+        { key: "downloads", msg: "rail-downloads", icon: "download", activeIcon: "download-filled" }
     ]
+
+    // A rail glyph: lifts on hover or selection, and plays a short engagement bounce when
+    // clicked or selected (plus a subtle 60-degree turn for the 6-tooth Settings gear).
+    component RailGlyph: Icon {
+        id: g
+        property bool active: false
+        property bool hovered: false
+        property real activeScale: 1.08
+        property real hoverScale: 1.06
+        property bool spinOnEngage: false
+        property bool ready: false
+        anchors.centerIn: parent
+        scale: theme.reducedMotion ? 1 : (active ? activeScale : (hovered ? hoverScale : 1))
+        Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutBack } }
+        transform: Scale {
+            id: popScale
+            origin.x: g.width / 2
+            origin.y: g.height / 2
+            xScale: 1
+            yScale: 1
+        }
+        SequentialAnimation {
+            id: popAnim
+            ParallelAnimation {
+                NumberAnimation { target: popScale; property: "xScale"; to: 0.84; duration: 60; easing.type: Easing.OutQuad }
+                NumberAnimation { target: popScale; property: "yScale"; to: 0.84; duration: 60; easing.type: Easing.OutQuad }
+            }
+            ParallelAnimation {
+                NumberAnimation { target: popScale; property: "xScale"; to: 1.16; duration: 170; easing.type: Easing.OutBack; easing.overshoot: 2.0 }
+                NumberAnimation { target: popScale; property: "yScale"; to: 1.16; duration: 170; easing.type: Easing.OutBack; easing.overshoot: 2.0 }
+            }
+            ParallelAnimation {
+                NumberAnimation { target: popScale; property: "xScale"; to: 1.0; duration: 130; easing.type: Easing.OutCubic }
+                NumberAnimation { target: popScale; property: "yScale"; to: 1.0; duration: 130; easing.type: Easing.OutCubic }
+            }
+        }
+        NumberAnimation {
+            id: spinAnim
+            target: g
+            property: "rotation"
+            from: 0
+            to: 60
+            duration: 280
+            easing.type: Easing.OutBack
+            onFinished: g.rotation = 0
+        }
+        function engage() {
+            if (theme.reducedMotion) return
+            popAnim.restart()
+            if (spinOnEngage) spinAnim.restart()
+        }
+        onActiveChanged: if (ready && active && !popAnim.running) engage()
+        Component.onCompleted: ready = true
+    }
     // Which place holds each page that is not a place itself. Library's three must match the
     // pages in LibraryTabs.qml
     readonly property var holders: ({ feed: "home", watching: "library", stats: "library", metadata: "library" })
@@ -90,7 +144,8 @@ Item {
                 Accessible.role: Accessible.PageTab
                 Accessible.name: badge > 0 ? words.t("rail-downloads-complete", { count: badge }) : words.t(modelData.msg)
                 Accessible.selected: on
-                Accessible.onPressAction: root.picked(modelData.key)
+                function activate() { entryIcon.engage(); root.picked(entry.modelData.key) }
+                Accessible.onPressAction: entry.activate()
                 width: root.itemWidth
                 height: root.tileSize
                 radius: theme.radiusTile
@@ -99,15 +154,17 @@ Item {
                 border.width: 1
                 scale: theme.reducedMotion ? 1 : (m.pressed ? 0.97 : 1)
                 activeFocusOnTab: true
-                Keys.onReturnPressed: root.picked(modelData.key)
-                Keys.onSpacePressed: root.picked(modelData.key)
-                Icon {
-                    anchors.centerIn: parent
-                    glyph: entry.modelData.icon
+                Keys.onReturnPressed: entry.activate()
+                Keys.onSpacePressed: entry.activate()
+                RailGlyph {
+                    id: entryIcon
+                    glyph: entry.on ? entry.modelData.activeIcon : entry.modelData.icon
                     size: theme.space(6)
+                    active: entry.on
+                    hovered: m.containsMouse
                     color: entry.on ? theme.accent : (m.containsMouse ? theme.text : theme.textDim)
                 }
-                MouseArea { id: m; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.picked(entry.modelData.key) }
+                MouseArea { id: m; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: entry.activate() }
                 Tooltip { text: entry.Accessible.name }
                 // Complete subscriptions on Downloads: a red count over the glyph's top right
                 Rectangle {
@@ -148,9 +205,10 @@ Item {
             id: roomEntry
             objectName: "rail-room"
             readonly property bool on: root.inRoom || root.roomOpen
+            function activate() { roomIcon.engage(); root.roomClicked() }
             Accessible.role: Accessible.Button
             Accessible.name: words.t(root.inRoom ? "rail-in-room" : "rail-join-room")
-            Accessible.onPressAction: root.roomClicked()
+            Accessible.onPressAction: roomEntry.activate()
             x: (root.itemWidth - width) / 2
             width: root.roundSize; height: width
             radius: width / 2
@@ -159,15 +217,17 @@ Item {
             border.width: 1
             scale: theme.reducedMotion ? 1 : (rm.pressed ? 0.95 : 1)
             activeFocusOnTab: true
-            Keys.onReturnPressed: root.roomClicked()
-            Keys.onSpacePressed: root.roomClicked()
-            Icon {
-                anchors.centerIn: parent
-                glyph: "users"
+            Keys.onReturnPressed: roomEntry.activate()
+            Keys.onSpacePressed: roomEntry.activate()
+            RailGlyph {
+                id: roomIcon
+                glyph: roomEntry.on ? "users-filled" : "users"
                 size: theme.space(5)
+                active: roomEntry.on
+                hovered: rm.containsMouse
                 color: roomEntry.on ? theme.accent : (rm.containsMouse ? theme.text : theme.textDim)
             }
-            MouseArea { id: rm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.roomClicked() }
+            MouseArea { id: rm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: roomEntry.activate() }
             Tooltip { text: root.inRoom ? words.t("rail-room-in") : words.t("rail-room") }
         }
 
@@ -175,9 +235,10 @@ Item {
         Rectangle {
             id: supportEntry
             objectName: "rail-support"
+            function activate() { supportIcon.engage(); root.supportClicked(supportEntry) }
             Accessible.role: Accessible.Button
             Accessible.name: words.t("rail-support")
-            Accessible.onPressAction: root.supportClicked(supportEntry)
+            Accessible.onPressAction: supportEntry.activate()
             x: (root.itemWidth - width) / 2
             width: root.roundSize; height: width
             radius: width / 2
@@ -189,17 +250,19 @@ Item {
             border.width: 1
             scale: theme.reducedMotion ? 1 : (supm.pressed ? 0.95 : 1)
             activeFocusOnTab: true
-            Keys.onReturnPressed: root.supportClicked(supportEntry)
-            Keys.onSpacePressed: root.supportClicked(supportEntry)
-            Icon {
-                anchors.centerIn: parent
+            Keys.onReturnPressed: supportEntry.activate()
+            Keys.onSpacePressed: supportEntry.activate()
+            RailGlyph {
+                id: supportIcon
                 glyph: supportEntry.lit ? "heart-filled" : "heart"
                 size: theme.space(5)
+                active: root.supportOpen
+                hovered: supm.containsMouse
+                activeScale: 1.1
+                hoverScale: 1.1
                 color: supportEntry.love
-                scale: theme.reducedMotion || !supportEntry.lit ? 1 : 1.1
-                Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutBack } }
             }
-            MouseArea { id: supm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.supportClicked(supportEntry) }
+            MouseArea { id: supm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: supportEntry.activate() }
             Tooltip { text: words.t("rail-support") }
         }
 
@@ -207,10 +270,11 @@ Item {
             id: settingsEntry
             objectName: "rail-settings"
             readonly property bool on: root.lit === "settings"
+            function activate() { settingsIcon.engage(); root.picked("settings") }
             Accessible.role: Accessible.PageTab
             Accessible.name: words.t("rail-settings")
             Accessible.selected: on
-            Accessible.onPressAction: root.picked("settings")
+            Accessible.onPressAction: settingsEntry.activate()
             x: (root.itemWidth - width) / 2
             width: root.roundSize; height: width
             radius: width / 2
@@ -219,15 +283,18 @@ Item {
             border.width: 1
             scale: theme.reducedMotion ? 1 : (sm.pressed ? 0.95 : 1)
             activeFocusOnTab: true
-            Keys.onReturnPressed: root.picked("settings")
-            Keys.onSpacePressed: root.picked("settings")
-            Icon {
-                anchors.centerIn: parent
-                glyph: "settings"
+            Keys.onReturnPressed: settingsEntry.activate()
+            Keys.onSpacePressed: settingsEntry.activate()
+            RailGlyph {
+                id: settingsIcon
+                glyph: settingsEntry.on ? "settings-filled" : "settings"
                 size: theme.space(5)
+                active: settingsEntry.on
+                hovered: sm.containsMouse
+                spinOnEngage: true
                 color: settingsEntry.on ? theme.accent : (sm.containsMouse ? theme.text : theme.textDim)
             }
-            MouseArea { id: sm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.picked("settings") }
+            MouseArea { id: sm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: settingsEntry.activate() }
             Tooltip { text: root.settingsBadge && root.settingsNote !== "" ? words.t("rail-settings-note", { note: root.settingsNote }) : words.t("rail-settings") }
             // An update waits: a red dot over the glyph's top right
             Rectangle {
