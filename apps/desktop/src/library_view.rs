@@ -4,13 +4,14 @@
 //! descriptors (single series or franchise stacks) only. A card reads its own record when
 //! it is built (Door::card).
 //!
-//! The rules: Airing first (each airing series stands directly as its own playable card),
-//! Dropped last and nowhere else, then the cut: Season (newest first, "No date" last),
-//! Type, Genre, Watch state (In progress, Caught up, Not started, On hold), or None (one
-//! flat list). When `group_franchises` is on, franchises with two or more series collapse
-//! into a single stacked franchise card placed in their lead series' section (ordered by
-//! release date inside the stack). Filtering by `franchise` opens all releases of that
-//! franchise unstacked in release order.
+//! The rules: when grouped (`arrange != "None"`), Airing comes first (each airing series
+//! stands directly as its own playable card), Dropped comes last and nowhere else, and the
+//! kept series are cut by Season (newest first, "No date" last), Type, Genre, or Watch state
+//! (In progress, Caught up, Not started, On hold). Under None, all series form one flat grid.
+//! When `group_franchises` is on, non-dropped franchises with two or more series collapse
+//! into a single stacked franchise card placed at their lead series' position (ordered by
+//! release date inside the stack). Filtering by `franchise` opens all non-dropped releases
+//! of that franchise unstacked in release order so counts always agree.
 //!
 //! A section has a `box`, the name the code knows it by ("On hold", a season label), and
 //! a `title` in the language the app speaks (#792). Every rule here sorts and groups by
@@ -192,15 +193,19 @@ impl<'a> Entry<'a> {
     }
 }
 
-/// Collapse multi-release franchises into stacked entries positioned at their lead member
-/// (the first member in the current sorted order). Members inside a stack are ordered by
-/// release date when every member carries one.
+/// Collapse multi-release non-dropped franchises into stacked entries positioned at their
+/// lead member (the first member in the current sorted order). Dropped series stay
+/// standalone so stack counts match across all arrangements and the opened franchise view.
+/// Members inside a stack are ordered by release date when every member carries one.
 fn stack_entries<'a>(list: &[&'a Value], group_franchises: bool) -> Vec<Entry<'a>> {
     if !group_franchises {
         return list.iter().copied().map(Entry::Series).collect();
     }
     let mut by_franchise: HashMap<&str, (String, Vec<&'a Value>)> = HashMap::new();
     for &c in list {
+        if str_of(c, "list_status") == "Dropped" {
+            continue;
+        }
         if let Some((fid, title)) = franchise_of(c) {
             by_franchise
                 .entry(fid)
@@ -212,6 +217,10 @@ fn stack_entries<'a>(list: &[&'a Value], group_franchises: bool) -> Vec<Entry<'a
     let mut seen: HashSet<&str> = HashSet::new();
     let mut out: Vec<Entry<'a>> = Vec::with_capacity(list.len());
     for &c in list {
+        if str_of(c, "list_status") == "Dropped" {
+            out.push(Entry::Series(c));
+            continue;
+        }
         let Some((fid, _)) = franchise_of(c) else {
             out.push(Entry::Series(c));
             continue;
@@ -314,10 +323,7 @@ impl<'a> Section<'a> {
 }
 
 fn any_airing(entries: &[Entry<'_>], ids: &HashSet<u64>) -> bool {
-    entries
-        .iter()
-        .flat_map(|e| e.members())
-        .any(|c| ids.contains(&id_of(c)))
+    entries.iter().any(|e| ids.contains(&id_of(e.lead())))
 }
 
 fn season_sections<'a>(
@@ -393,7 +399,10 @@ pub fn view(reply: &Value, p: &Params) -> Value {
         .unwrap_or_default();
 
     let sections: Vec<Section> = if !p.franchise.is_empty() {
-        series.retain(|c| franchise_of(c).is_some_and(|(fid, _)| fid == p.franchise));
+        series.retain(|c| {
+            str_of(c, "list_status") != "Dropped"
+                && franchise_of(c).is_some_and(|(fid, _)| fid == p.franchise)
+        });
         if series.iter().all(|c| release_of(c).is_some()) {
             series.sort_by_key(|c| release_of(c));
         }
@@ -748,5 +757,47 @@ mod tests {
         assert_eq!(fact_of(&[&c], 1000.0), "Next episode in 5h 0m");
         let d = card(4, json!({ "watched_state": "CaughtUp" }));
         assert_eq!(fact_of(&[&d], 0.0), "All watched");
+    }
+
+    #[test]
+    fn dropped_member_is_excluded_from_stacks_and_franchise_view() {
+        let f = json!({ "id": "55", "title": "Trilogy" });
+        let reply = json!({
+            "series": [
+                card(1, json!({ "franchise": f, "start_date": "2019-01-01", "season": "Winter 2019" })),
+                card(2, json!({ "franchise": f, "start_date": "2020-01-01", "season": "Winter 2020" })),
+                card(3, json!({ "franchise": f, "start_date": "2021-01-01", "season": "Winter 2021", "list_status": "Dropped" })),
+            ],
+            "airing": []
+        });
+        let v_season = view(&reply, &params("Season"));
+        assert_eq!(v_season["sections"][0]["items"][0]["count"], 2);
+        let v_none = view(&reply, &params("None"));
+        assert_eq!(v_none["sections"][0]["items"][0]["count"], 2);
+        let mut p_open = params("Season");
+        p_open.franchise = "55";
+        let v_open = view(&reply, &p_open);
+        assert_eq!(v_open["count"], 2);
+        assert_eq!(v_open["sections"][0]["ids"], json!([1, 2]));
+    }
+
+    #[test]
+    fn old_season_is_not_marked_airing_by_a_stacks_sequel() {
+        let f = json!({ "id": "88", "title": "LongRun" });
+        let reply = json!({
+            "series": [
+                card(1, json!({ "franchise": f, "start_date": "2017-01-01", "season": "Winter 2017" })),
+                card(2, json!({ "franchise": f, "start_date": "2026-10-01", "season": "Fall 2026" })),
+            ],
+            "airing": [card(2, json!({}))]
+        });
+        let v = view(&reply, &params("Season"));
+        let winter = v["sections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["box"] == "Winter 2017")
+            .unwrap();
+        assert_eq!(winter["airing"], false);
     }
 }

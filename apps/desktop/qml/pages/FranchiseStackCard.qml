@@ -10,8 +10,12 @@ Item {
     id: root
     property var stack: ({})
     property var lead: ({})
+    // Exposed as `item` for GridKeys / drive evals that inspect activeFocusItem.item.id
+    readonly property var item: lead
     property real posterWidth: theme.posterWidth
+    property bool selecting: false
     signal opened()
+    signal selectToggled()
 
     readonly property bool comfortable: theme.comfortableGrid === true
     readonly property real posterHeight: Math.round(posterWidth * 1.5)
@@ -28,11 +32,14 @@ Item {
     Accessible.role: Accessible.Button
     Accessible.name: displayTitle + " (" + words.t("library-franchise-releases", { count: releaseCount }) + ")" // i18n: none
     Accessible.focusable: true
-    Accessible.onPressAction: root.opened()
+    Accessible.onPressAction: root.selecting ? root.selectToggled() : root.opened()
     activeFocusOnTab: true
-    Keys.onReturnPressed: root.opened()
-    Keys.onEnterPressed: root.opened()
-    Keys.onSpacePressed: root.opened()
+    Keys.onReturnPressed: root.selecting ? root.selectToggled() : root.opened()
+    Keys.onEnterPressed: root.selecting ? root.selectToggled() : root.opened()
+    Keys.onSpacePressed: function(event) {
+        if (root.selecting || (event.modifiers & Qt.ControlModifier)) root.selectToggled()
+        else root.opened()
+    }
 
     property real lift: 0
     readonly property real liftTarget: hoverer.hovered ? 1 : 0
@@ -52,7 +59,10 @@ Item {
         anchors.fill: parent
         cursorShape: Qt.PointingHandCursor
         onPressed: root.forceActiveFocus()
-        onClicked: root.opened()
+        onClicked: function(mouse) {
+            if (root.selecting || (mouse.modifiers & Qt.ControlModifier)) root.selectToggled()
+            else root.opened()
+        }
     }
 
     // ---- Stacked card edges peeking above the lead poster

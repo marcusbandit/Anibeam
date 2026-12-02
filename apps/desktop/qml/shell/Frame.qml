@@ -1619,37 +1619,35 @@ FocusScope {
     Timer { id: downloadsReread; interval: 1500; onTriggered: frame.readDownloadsRules() }
 
     // ---- Library health badge: unmatched, missing folders, and incomplete finished series,
-    // shared across the four Library tabs so the amber pill stays in sync everywhere.
+    // computed in Rust (`Door.libraryHealthCount`) and refreshed only while a Library tab is
+    // on screen so playback and other pages pay zero cost on seriesChanged events.
     property int libraryHealthCount: 0
     property bool libraryHealthLoaded: false
-    function ensureLibraryHealth() { if (!libraryHealthLoaded) refreshLibraryHealth() }
+    property bool libraryHealthDirty: false
+    readonly property bool inLibraryArea: nav.current.page === "library" || nav.current.page === "watching"
+                                          || nav.current.page === "metadata" || nav.current.page === "stats"
+    function ensureLibraryHealth() {
+        if (!libraryHealthLoaded || libraryHealthDirty) Qt.callLater(frame.refreshLibraryHealth)
+    }
     function refreshLibraryHealth() {
         if (!Door.ready) return
-        var r = Door.listMetadata("All", "", Door.revealHidden)
-        if (r.error || !r.reply || !r.reply.rows) return
-        var rows = r.reply.rows, now = Date.now(), n = 0
-        for (var i = 0; i < rows.length; i++) {
-            var d = rows[i], card = d.series || {}
-            if (card.missing === true) { n++; continue }
-            if (!frame.hasMatch(card)) { n++; continue }
-            var next = card.next_airing
-            var airing = card.status === "Releasing" || (next && next.at * 1000 > now)
-            if (airing) continue
-            var expected = d.expected !== null && d.expected !== undefined ? d.expected : (card.film ? 1 : 0)
-            var have = d.have || 0
-            if (expected > 0 && have > 0 && have < expected) n++
-        }
-        libraryHealthCount = n
+        if (!frame.inLibraryArea) { frame.libraryHealthDirty = true; return }
+        libraryHealthCount = Door.libraryHealthCount(Door.revealHidden)
         libraryHealthLoaded = true
+        libraryHealthDirty = false
     }
-    Timer { id: healthDebounce; interval: 600; onTriggered: if (frame.libraryHealthLoaded) frame.refreshLibraryHealth() }
+    function markLibraryHealthDirty() {
+        frame.libraryHealthDirty = true
+        if (frame.inLibraryArea) healthDebounce.restart()
+    }
+    Timer { id: healthDebounce; interval: 600; onTriggered: if (frame.inLibraryArea) frame.refreshLibraryHealth() }
     Connections {
         target: Door
-        function onSeriesChanged() { healthDebounce.restart() }
-        function onSeriesRemoved() { healthDebounce.restart() }
-        function onMatchApplied() { healthDebounce.restart() }
-        function onRevealHiddenChanged() { healthDebounce.restart() }
-        function onJobFinished(job, kind, ok) { if (kind === "ClearMatch" || kind === "Refresh") healthDebounce.restart() }
+        function onSeriesChanged() { frame.markLibraryHealthDirty() }
+        function onSeriesRemoved() { frame.markLibraryHealthDirty() }
+        function onMatchApplied() { frame.markLibraryHealthDirty() }
+        function onRevealHiddenChanged() { frame.markLibraryHealthDirty() }
+        function onJobFinished(job, kind, ok) { if (kind === "ClearMatch" || kind === "Refresh") frame.markLibraryHealthDirty() }
     }
 
     // A search behind What's new would take the keys the sheet still shows, so both close it.

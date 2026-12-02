@@ -125,6 +125,9 @@ pub mod qobject {
             query: &QString,
             reveal_hidden: bool,
         ) -> QJsonObject;
+        /// Count of series needing attention on Library health (missing, unmatched, incomplete).
+        #[qinvokable]
+        fn library_health_count(self: &Door, reveal_hidden: bool) -> i32;
         // Metadata
         /// The search on one named provider: `Anilist`, `Tvmaze` or `Tmdb`.
         #[qinvokable]
@@ -1715,6 +1718,39 @@ impl qobject::Door {
                 reveal_hidden,
             }),
         )
+    }
+    /// Lightweight count of Library health issues computed in Rust without JSON marshalling.
+    pub fn library_health_count(&self, reveal_hidden: bool) -> i32 {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let core = crate::runtime::core();
+            let now = std::time::SystemTime::now();
+            match core.call(Call::ListMetadata {
+                filter: MetadataFilter::All,
+                query: String::new(),
+                reveal_hidden,
+            }) {
+                Ok(anibeam_core::contract::Reply::Metadata { rows, .. }) => {
+                    rows.iter()
+                        .filter(|d| {
+                            let c = &d.series;
+                            if c.missing || c.match_info.is_none() {
+                                return true;
+                            }
+                            let airing = c.status
+                                == Some(anibeam_core::contract::AiringStatus::Releasing)
+                                || c.next_airing.as_ref().is_some_and(|n| n.at > now);
+                            if airing {
+                                return false;
+                            }
+                            let expected = d.expected.unwrap_or(if c.film { 1 } else { 0 });
+                            expected > 0 && d.have > 0 && d.have < expected
+                        })
+                        .count() as i32
+                }
+                _ => 0,
+            }
+        }))
+        .unwrap_or(0)
     }
     // Metadata
     pub fn search_on(&self, provider: &QString, query: &QString, limit: i32) -> QJsonObject {

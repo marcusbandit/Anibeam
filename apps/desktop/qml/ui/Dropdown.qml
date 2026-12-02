@@ -141,6 +141,14 @@ Corner {
         id: trailingBtn
         objectName: root.trailingObjectName
         visible: root.trailingIcon !== ""
+        activeFocusOnTab: root.interactive && visible
+        Accessible.role: Accessible.Button
+        Accessible.name: root.trailingTip || theme.glyphWords(root.trailingIcon)
+        Accessible.focusable: activeFocusOnTab
+        Accessible.onPressAction: root.trailingClicked()
+        Keys.onSpacePressed: root.trailingClicked()
+        Keys.onReturnPressed: root.trailingClicked()
+        Keys.onEnterPressed: root.trailingClicked()
         anchors.right: parent.right
         anchors.rightMargin: theme.space(1.5)
         anchors.verticalCenter: parent.verticalCenter
@@ -148,11 +156,13 @@ Corner {
         height: theme.space(6.5)
         radius: width / 2
         color: trailingArea.pressed ? theme.surfacePressed : trailingArea.containsMouse ? theme.tileHover : "transparent"
+        border.width: trailingBtn.activeFocus ? 1.5 : 0
+        border.color: theme.focusRing
         Icon {
             anchors.centerIn: parent
             glyph: root.trailingIcon
             size: theme.space(3.75)
-            color: trailingArea.containsMouse ? theme.text : theme.textDim
+            color: trailingArea.containsMouse || trailingBtn.activeFocus ? theme.text : theme.textDim
         }
         MouseArea {
             id: trailingArea
@@ -160,10 +170,7 @@ Corner {
             enabled: root.interactive
             hoverEnabled: root.interactive
             cursorShape: Qt.PointingHandCursor
-            onClicked: root.trailingClicked()
-            Accessible.role: Accessible.Button
-            Accessible.name: root.trailingTip || theme.glyphWords(root.trailingIcon)
-            Accessible.onPressAction: root.trailingClicked()
+            onClicked: { trailingBtn.forceActiveFocus(); root.trailingClicked() }
         }
         Tooltip { text: root.trailingTip }
     }

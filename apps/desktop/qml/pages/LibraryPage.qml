@@ -62,6 +62,17 @@ Item {
         page.picked = next
         page.anchorId = id
     }
+    function togglePickMany(ids) {
+        if (!ids || ids.length === 0) return
+        var allPicked = ids.every(function(id) { return !!page.picked[id] })
+        var next = Object.assign({}, page.picked)
+        for (var i = 0; i < ids.length; i++) {
+            if (allPicked) delete next[ids[i]]
+            else next[ids[i]] = true
+        }
+        page.picked = next
+        page.anchorId = ids[0]
+    }
     function pickRange(id) {
         var ids = page.shownIds()
         var from = page.selecting ? ids.indexOf(page.anchorId) : -1, to = ids.indexOf(id)
@@ -184,14 +195,15 @@ Item {
         frame.nav.current.props = p
     }
     function openFranchise(fid, title) {
-        page.franchiseId = String(fid || "")
-        page.franchiseTitle = String(title || "")
-        page.clearPicks()
-        page.syncProps()
-        scroll.contentY = 0
-        page.reload()
+        var label = String(title || "")
+        frame.go("library", { franchise: String(fid || ""), franchiseTitle: label, q: page.query, genre: page.genre }, label)
     }
     function clearFranchise() {
+        var back = frame.nav.canBack && frame.nav.trail && frame.nav.at > 0 ? frame.nav.trail[frame.nav.at - 1] : null
+        if (back && back.page === "library" && !(back.props && back.props.franchise)) {
+            frame.back()
+            return
+        }
         page.franchiseId = ""
         page.franchiseTitle = ""
         page.clearPicks()
@@ -293,7 +305,18 @@ Item {
     function tileCount() { return view.count }
     function heroCount() { return 0 }
     function boxes() { return sections.filter(function(s) { return s.title !== "" }).map(function(s) { return { title: s.title, airing: s.airing, ids: s.ids } }) }
-    function boxOf(id) { var b = boxes(); for (var i = 0; i < b.length; i++) if (b[i].ids.indexOf(id) >= 0) return b[i].title; return "" }
+    function boxOf(id) {
+        for (var i = 0; i < sections.length; i++) {
+            var s = sections[i]
+            if (s.title === "") continue
+            if (s.ids && s.ids.indexOf(id) >= 0) return s.title
+            var items = s.items || []
+            for (var j = 0; j < items.length; j++) {
+                if (items[j].ids && items[j].ids.indexOf(id) >= 0) return s.title
+            }
+        }
+        return ""
+    }
     function seriesWhere(text) { return view.ids.map(function(id) { return Door.card(id) }).filter(function(c) { return String(c.title).toLowerCase().indexOf(text) >= 0 }).map(function(c) { return { id: c.id, title: c.title, format: c.format, franchise: c.franchise === undefined ? "undefined" : c.franchise } }) }
 
     // The core's library read is served at once from the last answer while a fresh one
@@ -355,10 +378,11 @@ Item {
         // Home's See all names the box it stands for: the page opens on it
         if (props.box) Qt.callLater(page.revealBox, props.box)
     }
-    function revealBox(title) { // title: the box key Home sends ("On hold"), not the shown title
+    function revealBox(title) { // title: the box key Home sends ("In progress", "On hold", or legacy "Watching")
+        var key = title === "Watching" ? "In progress" : title // i18n: none
         for (var i = 0; i < boxRepeater.count; i++) {
             var it = boxRepeater.itemAt(i)
-            if (it && (it.modelData.box || it.modelData.title) === title) { scroll.contentY = Math.max(0, it.mapToItem(scroll.contentItem, 0, 0).y - theme.space(4)); return }
+            if (it && (it.modelData.box || it.modelData.title) === key) { scroll.contentY = Math.max(0, it.mapToItem(scroll.contentItem, 0, 0).y - theme.space(4)); return }
         }
     }
 
@@ -432,8 +456,11 @@ Item {
 
                 Dropdown {
                     objectName: "sort-menu"
+                    visible: page.franchiseId === ""
                     prefix: words.t("library-sort")
-                    minWidth: theme.space(52)
+                    // Sized for the widest sort label + prefix + trailing direction arrow so
+                    // changing sorts never widens the pill or flips controls.oneLine
+                    minWidth: theme.space(66)
                     options: page.sorts.map(function(s) { return words.t(s[1]) })
                     index: Math.max(0, page.sorts.findIndex(function(s) { return s[0] === page.sort }))
                     trailingIcon: page.direction === "Asc" ? "arrow-up" : "arrow-down"
@@ -629,11 +656,14 @@ Item {
                                 Component {
                                     id: stackTileComp
                                     FranchiseStackCard {
+                                        readonly property var leadCard: Door.card(tile.modelData.id)
                                         objectName: "stack-" + tile.modelData.franchise_id
                                         stack: tile.modelData
-                                        lead: Door.card(tile.modelData.id)
+                                        lead: leadCard
                                         posterWidth: page.cardWidth
-                                        onOpened: page.openFranchise(tile.modelData.franchise_id, tile.modelData.title)
+                                        selecting: page.selecting
+                                        onSelectToggled: page.togglePickMany(tile.modelData.ids)
+                                        onOpened: page.openFranchise(tile.modelData.franchise_id, tile.modelData.title || leadCard.title || "")
                                     }
                                 }
                             }
