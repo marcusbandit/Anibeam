@@ -628,7 +628,7 @@ Item {
     // ---- A section heading: the name in the display cut, its count and one fact beside
     // it, and an action at the right
     // The film's own block: a 16:9 frame that plays it, the resume point along its
-    // foot, then the runtime and the file, and watched, folder and about
+    // foot and its length on the corner, then its description and watched, folder and about
     component FilmPanel: Item {
         id: filmPanel
         objectName: "series-film"
@@ -673,6 +673,19 @@ Item {
                 scale: filmMouse.pressed ? 0.94 : filmMouse.containsMouse ? 1.06 : 1
                 Behavior on scale { enabled: !theme.reducedMotion; NumberAnimation { duration: 120 } }
                 Icon { anchors.centerIn: parent; anchors.horizontalCenterOffset: theme.space(0.5); glyph: "play"; size: theme.space(7); color: "black" }
+            }
+            // How long it runs, on the frame's corner like a video's length
+            Rectangle {
+                readonly property int mins: page.detail && page.detail.episode_minutes ? page.detail.episode_minutes
+                                            : (filmPanel.resume && filmPanel.resume.duration > 0 ? Math.round(filmPanel.resume.duration / 60) : 0)
+                visible: mins > 0
+                anchors.right: parent.right; anchors.bottom: parent.bottom
+                anchors.margins: theme.space(3)
+                width: filmLength.implicitWidth + theme.space(4)
+                height: filmLength.implicitHeight + theme.space(1.5)
+                radius: theme.radiusSm
+                color: Qt.rgba(0, 0, 0, 0.7)
+                Label { id: filmLength; anchors.centerIn: parent; text: words.runtime(parent.mins); role: "ledger"; color: "white" }
             }
             // The resume point along the foot
             Rectangle {
@@ -724,28 +737,6 @@ Item {
                 wrapMode: Text.Wrap
                 maximumLineCount: 6
                 elide: Text.ElideRight
-            }
-            // The runtime and the file
-            Column {
-                width: parent.width
-                spacing: theme.space(1.5)
-                Repeater {
-                    model: {
-                        var out = []
-                        var mins = page.detail && page.detail.episode_minutes ? page.detail.episode_minutes : (filmPanel.resume && filmPanel.resume.duration > 0 ? Math.round(filmPanel.resume.duration / 60) : 0)
-                        if (mins > 0) out.push({ icon: "clock", text: words.runtime(mins) })
-                        if (filmPanel.ep.size) out.push({ icon: "hard-drive", text: words.bytes(filmPanel.ep.size) })
-                        if (filmPanel.ep.path) out.push({ icon: "film", text: Fmt.baseName(filmPanel.ep.path) })
-                        return out
-                    }
-                    Row {
-                        required property var modelData
-                        width: parent.width
-                        spacing: theme.space(2)
-                        Icon { anchors.verticalCenter: parent.verticalCenter; glyph: modelData.icon; size: theme.space(4); color: theme.textDim }
-                        Label { anchors.verticalCenter: parent.verticalCenter; width: parent.width - theme.space(6); text: modelData.text; role: "ui"; color: theme.textDim; elide: Text.ElideMiddle }
-                    }
-                }
             }
             Flow {
                 width: parent.width
