@@ -38,13 +38,41 @@ Item {
         { key: "downloads", msg: "rail-downloads", icon: "download", activeIcon: "download-filled" }
     ]
 
-    // A rail glyph: fills when active and lifts gently with the same subtle settle as Support.
-    component RailGlyph: Icon {
+    // A rail glyph: cross-fades and subtly blooms from its outline to its filled variant when
+    // active, and lifts gently with the same understated settle across the whole rail.
+    component RailGlyph: Item {
+        id: g
+        property string outlineGlyph: ""
+        property string filledGlyph: ""
+        property real size: theme.space(5)
+        property color color: theme.text
         property bool lit: false
-        property real litScale: 1.08
+        property real litScale: 1.06
         anchors.centerIn: parent
+        width: size
+        height: size
         scale: theme.reducedMotion || !lit ? 1 : litScale
-        Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutBack } }
+        Behavior on scale { enabled: !theme.reducedMotion; NumberAnimation { duration: 200; easing.type: Easing.OutBack; easing.overshoot: 1.2 } }
+        Behavior on color { enabled: !theme.reducedMotion; ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
+
+        Icon {
+            anchors.centerIn: parent
+            glyph: g.outlineGlyph
+            size: g.size
+            color: g.color
+            opacity: g.lit ? 0 : 1
+            Behavior on opacity { enabled: !theme.reducedMotion; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+        }
+        Icon {
+            anchors.centerIn: parent
+            glyph: g.filledGlyph
+            size: g.size
+            color: g.color
+            opacity: g.lit ? 1 : 0
+            scale: theme.reducedMotion || g.lit ? 1 : 0.84
+            Behavior on opacity { enabled: !theme.reducedMotion; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+            Behavior on scale { enabled: !theme.reducedMotion; NumberAnimation { duration: 220; easing.type: Easing.OutBack; easing.overshoot: 1.25 } }
+        }
     }
     // Which place holds each page that is not a place itself. Library's three must match the
     // pages in LibraryTabs.qml
@@ -104,15 +132,17 @@ Item {
                 height: root.tileSize
                 radius: theme.radiusTile
                 color: on ? theme.accentSoft : m.containsMouse ? theme.raised : "transparent"
+                Behavior on color { enabled: !theme.reducedMotion; ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
                 border.color: entry.activeFocus ? theme.focusRing : "transparent"
                 border.width: 1
-                scale: theme.reducedMotion ? 1 : (m.pressed ? 0.97 : 1)
-                Behavior on scale { NumberAnimation { duration: 100; easing.type: Easing.OutCubic } }
+                scale: theme.reducedMotion ? 1 : (m.pressed ? 0.96 : 1)
+                Behavior on scale { enabled: !theme.reducedMotion; NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
                 activeFocusOnTab: true
                 Keys.onReturnPressed: root.picked(modelData.key)
                 Keys.onSpacePressed: root.picked(modelData.key)
                 RailGlyph {
-                    glyph: entry.on ? entry.modelData.activeIcon : entry.modelData.icon
+                    outlineGlyph: entry.modelData.icon
+                    filledGlyph: entry.modelData.activeIcon
                     size: theme.space(6)
                     lit: entry.on
                     color: entry.on ? theme.accent : (m.containsMouse ? theme.text : theme.textDim)
@@ -165,15 +195,17 @@ Item {
             width: root.roundSize; height: width
             radius: width / 2
             color: on ? theme.accentSoft : rm.containsMouse ? theme.raised : "transparent"
+            Behavior on color { enabled: !theme.reducedMotion; ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
             border.color: roomEntry.activeFocus ? theme.focusRing : "transparent"
             border.width: 1
             scale: theme.reducedMotion ? 1 : (rm.pressed ? 0.95 : 1)
-            Behavior on scale { NumberAnimation { duration: 100; easing.type: Easing.OutCubic } }
+            Behavior on scale { enabled: !theme.reducedMotion; NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
             activeFocusOnTab: true
             Keys.onReturnPressed: root.roomClicked()
             Keys.onSpacePressed: root.roomClicked()
             RailGlyph {
-                glyph: roomEntry.on ? "users-filled" : "users"
+                outlineGlyph: "users"
+                filledGlyph: "users-filled"
                 size: theme.space(5)
                 lit: roomEntry.on
                 color: roomEntry.on ? theme.accent : (rm.containsMouse ? theme.text : theme.textDim)
@@ -196,15 +228,17 @@ Item {
             readonly property color love: "#E0707F"
             readonly property bool lit: supm.containsMouse || root.supportOpen
             color: lit ? Qt.rgba(love.r, love.g, love.b, 0.12) : "transparent"
+            Behavior on color { enabled: !theme.reducedMotion; ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
             border.color: supportEntry.activeFocus ? theme.focusRing : "transparent"
             border.width: 1
             scale: theme.reducedMotion ? 1 : (supm.pressed ? 0.95 : 1)
-            Behavior on scale { NumberAnimation { duration: 100; easing.type: Easing.OutCubic } }
+            Behavior on scale { enabled: !theme.reducedMotion; NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
             activeFocusOnTab: true
             Keys.onReturnPressed: root.supportClicked(supportEntry)
             Keys.onSpacePressed: root.supportClicked(supportEntry)
             RailGlyph {
-                glyph: supportEntry.lit ? "heart-filled" : "heart"
+                outlineGlyph: "heart"
+                filledGlyph: "heart-filled"
                 size: theme.space(5)
                 lit: supportEntry.lit
                 litScale: 1.1
@@ -226,15 +260,17 @@ Item {
             width: root.roundSize; height: width
             radius: width / 2
             color: on ? theme.accentSoft : sm.containsMouse ? theme.raised : "transparent"
+            Behavior on color { enabled: !theme.reducedMotion; ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
             border.color: settingsEntry.activeFocus ? theme.focusRing : "transparent"
             border.width: 1
             scale: theme.reducedMotion ? 1 : (sm.pressed ? 0.95 : 1)
-            Behavior on scale { NumberAnimation { duration: 100; easing.type: Easing.OutCubic } }
+            Behavior on scale { enabled: !theme.reducedMotion; NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
             activeFocusOnTab: true
             Keys.onReturnPressed: root.picked("settings")
             Keys.onSpacePressed: root.picked("settings")
             RailGlyph {
-                glyph: settingsEntry.on ? "settings-filled" : "settings"
+                outlineGlyph: "settings"
+                filledGlyph: "settings-filled"
                 size: theme.space(5)
                 lit: settingsEntry.on
                 color: settingsEntry.on ? theme.accent : (sm.containsMouse ? theme.text : theme.textDim)
