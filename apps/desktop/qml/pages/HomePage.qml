@@ -1888,7 +1888,7 @@ Item {
             fact: page.catchUpList.length ? words.t("home-catch-up-fact", { count: page.catchUpList.length }) : ""
             list: page.catchUpList
             maxRows: 2
-            onMore: frame.go("library", { arrange: "WatchState", box: "Watching" })
+            onMore: frame.go("library", { arrange: "WatchState", box: "In progress" }) // i18n: none
         }
         Item { width: 1; height: page.catchUpList.length ? theme.space(4) : 0 }
 

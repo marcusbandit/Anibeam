@@ -236,36 +236,17 @@ Item {
         anchors.fill: parent
         readonly property real innerWidth: column - theme.space(16)
 
-        // ---- The head: the title, the one line beside it, Refresh at the right
-        Item {
-            width: parent.width
-            height: theme.space(20)
-            Label {
-                id: titleLabel
-                anchors.left: parent.left
-                anchors.verticalCenter: parent.verticalCenter
-                text: page.tab === "planning" ? words.t("status-planning") : words.t("status-watching")
-                role: "display"
-                font.pointSize: theme.typePage
-            }
-            Label {
-                objectName: "watching-summary"
-                anchors.left: titleLabel.right
-                anchors.leftMargin: theme.space(3)
-                anchors.right: tabSeg.visible ? tabSeg.left : refreshBtn.visible ? refreshBtn.left : parent.right
-                anchors.rightMargin: theme.space(4)
-                anchors.baseline: titleLabel.baseline
-                text: page.summary
-                role: "ui"
-                color: theme.textDim
-                elide: Text.ElideRight
-            }
+        // ---- The shared Library header: title, summary, centred LibraryTabs, tab switch and Refresh
+        LibraryHeader {
+            here: "watching"
+            title: page.tab === "planning" ? words.t("status-planning") : words.t("status-watching")
+            subtitle: page.summary
+            subtitleObjectName: "watching-summary"
+
             Seg {
                 id: tabSeg
                 objectName: "watching-tab"
                 visible: page.anilistConnected
-                anchors.right: refreshBtn.visible ? refreshBtn.left : parent.right
-                anchors.rightMargin: theme.space(4)
                 anchors.verticalCenter: parent.verticalCenter
                 options: [{ text: words.t("status-watching"), name: "watching", count: page.entries.length },
                           { text: words.t("status-planning"), name: "planning", count: page.planned.length }]
@@ -276,7 +257,6 @@ Item {
                 id: refreshBtn
                 objectName: "watching-refresh"
                 visible: page.anilistConnected
-                anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 text: page.refreshing ? words.t("watching-refreshing") : words.t("action-refresh")
                 icon: "refresh-cw"
@@ -285,9 +265,6 @@ Item {
                 onClicked: if (!page.refreshing) page.refresh(true)
             }
         }
-
-        // Library's tabs (#1012): this page is one of them
-        LibraryTabs { here: "watching" }
 
         // ---- The sections: a heading in the display cut with its count and one fact,
         // over a grid of uniform cards

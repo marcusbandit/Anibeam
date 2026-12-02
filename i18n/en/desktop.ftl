@@ -807,6 +807,7 @@ library-tab-movies = Movies
 library-tab-watched = Watched
 library-tab-hidden = Hidden
 library-tab-on-my-list = On my list
+library-tab-health = Library health
 library-tab-stats = Stats
 library-tab-fix-matches = Fix matches
 library-count-movies =
@@ -823,11 +824,28 @@ library-count-series =
     }
 library-title = Library
 library-all-genres = All genres
-library-search-placeholder = Search titles or folders
+library-all-library = All library
+library-search-placeholder = Search library
 library-sort = Sort
 library-group = Group
+library-display = Display
+library-stack-franchises = Stack franchises
+library-grid-style = Grid style
+library-grid-compact = Compact
+library-grid-comfortable = Comfortable
 library-franchises-together = Franchises together
 library-watched-shows = Watched shows
+library-section-meta = { $count } · { $fact }
+library-franchise-releases =
+    { $count ->
+        [one] 1 release
+       *[other] { $count } releases
+    }
+library-franchise-meta =
+    { $count ->
+        [one] 1 release · Franchise
+       *[other] { $count } releases · Franchise
+    }
 library-load-failed-title = The library did not load
 library-no-matches = No matches for "{ $query }"
 # $what is the tab: series, films, watched, hidden or shows
@@ -3864,6 +3882,7 @@ library-view-type-unknown = Unknown
 # The Genre section for shows with no genre yet, most often because they are not matched.
 library-view-no-genre = Unmatched
 library-view-state-caught-up = Caught up
+library-view-state-in-progress = In progress
 library-view-state-not-started = Not started
 # $span is a short countdown: card-countdown-*.
 library-view-next-episode = Next episode in { $span }

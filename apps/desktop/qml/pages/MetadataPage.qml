@@ -26,7 +26,7 @@ Item {
     id: page
     objectName: "metadata-page"
     property var props: ({})
-    property string title: words.t("metadata-title")
+    property string title: words.t("library-tab-health")
     property alias scrollY: scroll.contentY
     function escapePressed() { return false }
     function focusSearch() { scroll.contentY = 0; search.focusInput() }
@@ -355,40 +355,24 @@ Item {
         anchors.fill: parent
         readonly property real innerWidth: column - theme.space(16)
 
-        // ---- The head: the title and its count, the search at the right
-        Item {
+        // ---- The shared Library header: title, count, centred LibraryTabs, and search
+        LibraryHeader {
             id: head
-            width: parent.width
-            height: theme.space(20)
-            Row {
-                id: titleRow
-                anchors.left: parent.left
-                anchors.right: search.left; anchors.rightMargin: theme.space(6)
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: theme.space(3)
-                Label { id: titleLabel; anchors.verticalCenter: parent.verticalCenter; msg: "metadata-title"; role: "display"; font.pointSize: theme.typePage }
-                Label {
-                    objectName: "metadata-count"
-                    anchors.baseline: titleLabel.baseline
-                    msg: "metadata-count"; msgArgs: ({ count: page.counts.all })
-                    role: "ui"
-                    color: theme.textDim
-                }
-            }
+            here: "metadata"
+            title: words.t("library-tab-health")
+            subtitle: words.t("metadata-count", { count: page.counts.all })
+            subtitleObjectName: "metadata-count"
+
             SearchField {
                 id: search
                 objectName: "metadata-search"
-                anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                width: Math.min(theme.space(100), Math.max(theme.space(40), parent.width * 0.3))
+                width: Math.min(theme.space(72), Math.max(theme.space(40), head.width * 0.24))
                 placeholder: words.t("metadata-search-placeholder")
                 onTextChanged: queryDebounce.restart()
                 onCleared: { queryDebounce.stop(); page.query = ""; page.reload() }
             }
         }
-
-        // Library's tabs (#1012): this page is one of them
-        LibraryTabs { here: "metadata" }
 
         // ---- The tools: one line of pills, wrapping on a narrow window
         Flow {
