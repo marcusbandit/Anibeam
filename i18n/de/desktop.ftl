@@ -1300,6 +1300,7 @@ series-extra-files-warning =
        *[other] { $count } Dateien sind mehr als die { $total } erwarteten Folgen: falsch benannt, doppelt oder Specials. Benenne sie um oder entferne sie.
     }
 series-synopsis = Handlung
+series-other-titles = Weitere Titel
 series-less = Weniger
 series-more = Mehr
 series-match = Zuordnen

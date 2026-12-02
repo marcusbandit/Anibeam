@@ -1300,6 +1300,7 @@ series-extra-files-warning =
        *[other] { $count } bestanden gaan boven de { $total } verwachte afleveringen uit: verkeerd benoemd, dubbel of specials. Hernoem ze of haal ze weg.
     }
 series-synopsis = Samenvatting
+series-other-titles = Andere titels
 series-less = Minder
 series-more = Meer
 series-match = Koppelen

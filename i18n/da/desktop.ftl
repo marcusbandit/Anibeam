@@ -1300,6 +1300,7 @@ series-extra-files-warning =
        *[other] { $count } filer er ud over de { $total } forventede afsnit: forkert navngivet, dubletter eller specials. Omdøb eller fjern dem.
     }
 series-synopsis = Handling
+series-other-titles = Andre titler
 series-less = Mindre
 series-more = Mere
 series-match = Match

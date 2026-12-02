@@ -1022,6 +1022,7 @@ series-extras-group = { $kind }、{ $count }
 series-extra-files = 余分なファイル
 series-extra-files-warning = 想定の{ $total }話より多いファイルが{ $count }個あります: 名前の間違い、重複、またはスペシャルです。名前を変えるか削除してください。
 series-synopsis = あらすじ
+series-other-titles = 別タイトル
 series-less = 閉じる
 series-more = もっと見る
 series-match = 照合

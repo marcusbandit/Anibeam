@@ -1300,6 +1300,7 @@ series-extra-files-warning =
        *[other] { $count } file superano i { $total } episodi previsti: nomi sbagliati, duplicati o speciali. Rinominali o rimuovili.
     }
 series-synopsis = Trama
+series-other-titles = Altri titoli
 series-less = Meno
 series-more = Altro
 series-match = Abbina

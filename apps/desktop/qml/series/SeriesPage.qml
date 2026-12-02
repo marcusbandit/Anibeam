@@ -922,96 +922,6 @@ Item {
                 width: band.width - x
                 spacing: theme.space(3)
 
-                // The other titles. One line; when they run past the band, hovering pans it
-                // to the end and back at a reading pace, and a click (or Return) unfolds it,
-                // a title to a line, wrapped.
-                Item {
-                    id: aka
-                    objectName: "series-other-titles"
-                    visible: page.otherTitles.length > 0
-                    width: parent.width
-                    height: akaView.height
-                    property bool open: false
-                    readonly property real gap: theme.space(5)
-                    readonly property bool overflows: akaRuler.width > width
-                    readonly property bool foldable: overflows || open
-                    // How far the line pans: its overflow past the viewport
-                    readonly property real reach: Math.max(0, akaRuler.width - akaView.width)
-                    readonly property bool panning: akaHover.hovered && overflows && !open && !theme.reducedMotion
-                    readonly property real speed: theme.space(18)   // px a second
-                    property real pan: 0
-                    property int dir: 1
-                    property real hold: 0
-                    onPanningChanged: if (panning) { dir = 1; hold = 0.5 }
-                    activeFocusOnTab: foldable
-                    Keys.onReturnPressed: if (foldable) open = !open
-                    Keys.onSpacePressed: if (foldable) open = !open
-
-                    // The natural one-line width, measured off the same labels
-                    Row {
-                        id: akaRuler
-                        visible: false
-                        spacing: aka.gap
-                        Repeater { model: page.otherTitles; Label { required property string modelData; text: modelData; role: "ui" } }
-                    }
-                    // A constant pace while hovered, a hold at either end; let go, it eases home
-                    FrameAnimation {
-                        running: aka.panning || aka.pan > 0
-                        onTriggered: {
-                            if (!aka.panning) { aka.pan = theme.follow(aka.pan, 0, frameTime); if (aka.pan < 0.5) aka.pan = 0; return }
-                            if (aka.hold > 0) { aka.hold -= frameTime; return }
-                            var end = aka.dir > 0 ? aka.reach : 0
-                            var step = aka.speed * frameTime
-                            aka.pan = aka.dir > 0 ? Math.min(end, aka.pan + step) : Math.max(end, aka.pan - step)
-                            if (aka.pan === end) { aka.dir = -aka.dir; aka.hold = 1.2 }
-                        }
-                    }
-                    Item {
-                        id: akaView
-                        width: aka.width - (akaChevron.visible ? akaChevron.width + theme.space(2) : 0)
-                        height: aka.open ? akaFlow.implicitHeight : akaRuler.height
-                        clip: true
-                        Flow {
-                            id: akaFlow
-                            x: aka.open ? 0 : -aka.pan
-                            width: aka.open ? akaView.width : akaRuler.width + 1
-                            spacing: aka.open ? theme.space(1) : aka.gap
-                            Repeater {
-                                model: page.otherTitles
-                                Label {
-                                    required property string modelData
-                                    // Unfolded, a title to a line
-                                    width: aka.open ? akaView.width : implicitWidth
-                                    text: modelData
-                                    role: "ui"
-                                    color: akaHover.hovered && aka.foldable ? page.ink : page.inkDim
-                                    wrapMode: aka.open ? Text.Wrap : Text.NoWrap
-                                }
-                            }
-                        }
-                    }
-                    Icon {
-                        id: akaChevron
-                        visible: aka.foldable
-                        anchors.right: parent.right
-                        y: Math.round((akaRuler.height - height) / 2)
-                        glyph: aka.open ? "chevron-up" : "chevron-down"
-                        size: theme.space(4)
-                        color: akaHover.hovered || aka.activeFocus ? page.ink : page.inkDim
-                    }
-                    Rectangle {
-                        visible: aka.activeFocus
-                        anchors.fill: parent
-                        anchors.margins: -theme.space(1)
-                        radius: theme.radiusSm
-                        color: "transparent"
-                        border.color: theme.focusRing
-                        border.width: 2
-                    }
-                    HoverHandler { id: akaHover; cursorShape: aka.foldable ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                    TapHandler { enabled: aka.foldable; onTapped: aka.open = !aka.open }
-                }
-
                 // The show's logo when the record has one, sized by area rather than into one
                 // fixed box: every logo covers about the same space, so a long slim one runs wide
                 // and a tall one stands tall, each capped by the column and a tallest height, and
@@ -1573,6 +1483,35 @@ Item {
                         FontMetrics { id: synopsisMetrics; font: synopsis.font }
                     }
                     Button { visible: synopsis.truncated || page.synopsisOpen; small: true; flat: true; text: page.synopsisOpen ? words.t("series-less") : words.t("series-more"); icon: page.synopsisOpen ? "chevron-up" : "chevron-down"; onClicked: page.synopsisOpen = !page.synopsisOpen }
+                }
+
+                // The show's other titles, one to a line, selectable so one can be copied
+                Column {
+                    objectName: "series-other-titles"
+                    visible: page.otherTitles.length > 0
+                    width: parent.width
+                    spacing: theme.space(3)
+                    Heading { text: words.t("series-other-titles") }
+                    Column {
+                        width: Math.min(parent.width, theme.space(140))
+                        spacing: theme.space(1.5)
+                        Repeater {
+                            model: page.otherTitles
+                            TextEdit {
+                                required property string modelData
+                                width: parent.width
+                                text: modelData
+                                readOnly: true
+                                selectByMouse: true
+                                color: theme.textDim
+                                selectionColor: theme.accentSoft
+                                selectedTextColor: theme.text
+                                wrapMode: TextEdit.Wrap
+                                font.family: theme.roleFamily("ui"); font.pointSize: theme.roleSize("ui"); font.weight: theme.roleWeight("ui")
+                                font.variableAxes: theme.roleAxes("ui")
+                            }
+                        }
+                    }
                 }
 
                 // Unmatched: the match, where the synopsis would be

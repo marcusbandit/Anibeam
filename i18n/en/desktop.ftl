@@ -1424,6 +1424,7 @@ series-extra-files-warning =
        *[other] { $count } files are more than the { $total } expected episodes: misnamed, duplicates or specials. Rename or remove them.
     }
 series-synopsis = Synopsis
+series-other-titles = Other titles
 series-less = Less
 series-more = More
 series-match = Match

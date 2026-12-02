@@ -1498,6 +1498,7 @@ series-extra-files-warning =
        *[other] { $count } pliku wykracza poza { $total } oczekiwanych odcinków: złe nazwy, duplikaty albo specjale. Zmień ich nazwy albo je usuń.
     }
 series-synopsis = Opis
+series-other-titles = Inne tytuły
 series-less = Mniej
 series-more = Więcej
 series-match = Dopasuj

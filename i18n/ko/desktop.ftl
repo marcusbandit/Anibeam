@@ -1155,6 +1155,7 @@ series-extra-files-warning =
        *[other] 파일 { $count }개가 예상 에피소드 수 { $total }개를 넘어요: 이름이 잘못됐거나, 중복이거나, 스페셜이에요. 이름을 바꾸거나 제거하세요.
     }
 series-synopsis = 줄거리
+series-other-titles = 다른 제목
 series-less = 접기
 series-more = 더 보기
 series-match = 매칭

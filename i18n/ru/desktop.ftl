@@ -1471,6 +1471,7 @@ series-extra-files-warning =
        *[other] Файлов сверх { $total } ожидаемых серий: { $count }. Это неверные имена, дубликаты или спешлы. Переименуйте или удалите их.
     }
 series-synopsis = Описание
+series-other-titles = Другие названия
 series-less = Меньше
 series-more = Больше
 series-match = Привязать

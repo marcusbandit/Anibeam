@@ -986,6 +986,7 @@ series-extras-group = { $kind }，{ $count }
 series-extra-files = 多余文件
 series-extra-files-warning = 有 { $count } 个文件超出预期的 { $total } 集：命名错误、重复或特别篇。请重命名或移除。
 series-synopsis = 简介
+series-other-titles = 其他标题
 series-less = 收起
 series-more = 更多
 series-match = 匹配
