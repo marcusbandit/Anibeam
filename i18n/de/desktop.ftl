@@ -1406,13 +1406,7 @@ get-show-library-on-disk = { $have } von { $total } auf der Platte
 get-show-library-downloading = { $count } laden
 get-show-library-nothing = Noch nichts
 get-show-row-batch = { $group }, Batch
-get-show-batch-counting = zähle die Folgen, ein Torrent
 get-show-batch-unlisted = Folgen nicht gelistet, die ganze Serie nach Titel, ein Torrent
-get-show-batch-episodes =
-    { $count ->
-        [one] { $count } Folge, ein Torrent
-       *[other] { $count } Folgen, ein Torrent
-    }
 get-show-nothing-new-picked = Nichts Neues ausgewählt
 get-show-nothing-picked = Nichts ausgewählt
 get-show-pick-provider = Wähle einen Anbieter

@@ -1436,6 +1436,7 @@ pub fn search(
             anibeam_contract::i18n::tr("core-downloads-empty-query", &[]),
         ));
     }
+    note_search_query(&query);
     let owner = downloads.clone();
     Ok(owner
         .services
@@ -3835,33 +3836,61 @@ fn mark_downloading(detail: &mut SeriesDetail, writing: &dyn Fn(&str) -> bool) {
     }
 }
 
+/// At most four `.torrent` metadata fetches run at once so opening a show with
+/// dozens of batches does not burst an indexer and get half of them dropped.
+static INSPECT_SLOTS: std::sync::LazyLock<tokio::sync::Semaphore> =
+    std::sync::LazyLock::new(|| tokio::sync::Semaphore::new(4));
+
+/// Bumped whenever a search for a different query starts so stale queued
+/// inspections from an earlier show drop their permit without fetching.
+static INSPECT_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static LAST_SEARCH_QUERY: std::sync::LazyLock<std::sync::Mutex<String>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(String::new()));
+
+fn note_search_query(query: &str) {
+    if let Ok(mut last) = LAST_SEARCH_QUERY.lock()
+        && !last.eq_ignore_ascii_case(query)
+    {
+        *last = query.to_string();
+        INSPECT_GEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 /// Not a job: the show view asks once per batch that names no range.
 pub fn inspect_release(services: &Arc<Services>, link: String) -> Result<Reply, CoreError> {
     let link = link.trim().to_string();
     let owner = services.clone();
+    let epoch = INSPECT_GEN.load(std::sync::atomic::Ordering::Relaxed);
     services.handle.spawn(async move {
+        let _permit = INSPECT_SLOTS.acquire().await.ok();
+        if INSPECT_GEN.load(std::sync::atomic::Ordering::Relaxed) != epoch {
+            return;
+        }
         let inspected = async {
             let http = endpoint_http(&owner).await?;
             contents::inspect(&http, &link).await
         }
         .await;
-        let (episodes, files) = match inspected {
+        let summary = match inspected {
             Ok(found) => found,
             Err(e) => {
                 tracing::debug!("release not inspected: {}", plain(&e));
-                (Vec::new(), 0)
+                contents::Inspection::default()
             }
         };
         owner.bus.debug(
             Stage::Downloads,
             format!(
                 "{} in a release",
-                plural(episodes.len() as u64, "episode", "episodes")
+                plural(summary.episodes.len() as u64, "episode", "episodes")
             ),
             EventBody::ReleaseInspected {
                 link,
-                episodes,
-                files,
+                episodes: summary.episodes,
+                files: summary.files,
+                videos: summary.videos,
+                folders: summary.folders,
+                extras: summary.extras,
             },
         );
     });

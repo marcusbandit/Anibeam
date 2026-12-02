@@ -1257,12 +1257,7 @@ get-show-library-on-disk = 디스크에 { $total }개 중 { $have }개
 get-show-library-downloading = { $count }개 다운로드 중
 get-show-library-nothing = 아직 없음
 get-show-row-batch = { $group }, 일괄
-get-show-batch-counting = 에피소드 세는 중, 토렌트 1개
 get-show-batch-unlisted = 에피소드 목록 없음, 제목 기준 작품 전체, 토렌트 1개
-get-show-batch-episodes =
-    { $count ->
-       *[other] 에피소드 { $count }개, 토렌트 1개
-    }
 get-show-nothing-new-picked = 새로 선택한 항목 없음
 get-show-nothing-picked = 선택한 항목 없음
 get-show-pick-provider = 제공처 선택

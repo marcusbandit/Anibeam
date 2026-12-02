@@ -1406,13 +1406,7 @@ get-show-library-on-disk = { $have } van { $total } op schijf
 get-show-library-downloading = { $count } downloaden
 get-show-library-nothing = Nog niets
 get-show-row-batch = { $group }, batch
-get-show-batch-counting = afleveringen tellen, één torrent
 get-show-batch-unlisted = afleveringen niet vermeld, de hele serie op titel, één torrent
-get-show-batch-episodes =
-    { $count ->
-        [one] { $count } aflevering, één torrent
-       *[other] { $count } afleveringen, één torrent
-    }
 get-show-nothing-new-picked = Niets nieuws geselecteerd
 get-show-nothing-picked = Niets geselecteerd
 get-show-pick-provider = Kies een bron
