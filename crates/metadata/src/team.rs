@@ -18,7 +18,7 @@ use anibeam_foundation::services::Services;
 use anibeam_foundation::sync::recover;
 use anibeam_library::Library;
 use anibeam_net::Net;
-use anibeam_net::jikan::{JIKAN_MAX_PAGES, JikanCap, JikanEpisodes, MalScore};
+use anibeam_net::jikan::{JIKAN_MAX_PAGES, JIKAN_SCORE_BUDGET, JikanCap, JikanEpisodes, MalScore};
 
 pub struct Metadata {
     pub services: Arc<Services>,
@@ -55,6 +55,10 @@ pub struct Metadata {
     /// Whether the walk over the titles an outage still owes is running
     /// (`owed`), so a launch and a reply after an outage start one, not two.
     pub(crate) owed_walking: AtomicBool,
+    /// Whether the walk over the MyAnimeList scores still to ask is running
+    /// (`mal_score::start`), so a launch and a reply after an outage start
+    /// one, not two.
+    pub(crate) score_walking: AtomicBool,
     /// When ani.zip last failed and the core said so (#1036): inside the
     /// window it is not asked, the way Jikan is not.
     pub(crate) anizip_outage: Mutex<Option<Instant>>,
@@ -97,6 +101,7 @@ impl Metadata {
             jikan_capped: Mutex::new(HashSet::new()),
             jikan_window_ms: AtomicU64::new(OUTAGE_WINDOW.as_millis() as u64),
             owed_walking: AtomicBool::new(false),
+            score_walking: AtomicBool::new(false),
             anizip_outage: Mutex::new(None),
             anizip_window_ms: AtomicU64::new(OUTAGE_WINDOW.as_millis() as u64),
             anizip_walking: AtomicBool::new(false),
@@ -194,17 +199,26 @@ impl Metadata {
         read
     }
 
-    /// MyAnimeList's score for `mal_id` (#1654), or None when Jikan gave no
-    /// answer: it went down inside the outage window, or this request
-    /// failed. A failure here is quiet and opens no window. A match asks
-    /// for the episode list first, which is what notices an outage, so a
-    /// Jikan that is down is skipped here; a score that fails on its own
-    /// costs the series its score until the next fetch and nothing else.
-    pub(crate) async fn jikan_score(&self, mal_id: u64) -> Option<MalScore> {
+    /// MyAnimeList's score for `mal_id` (#1654). Inside the outage window
+    /// Jikan is not asked, and the walk that runs once Jikan is back asks
+    /// instead. A failed request is quiet and opens no window, since the
+    /// episode read beside it is what tells an outage; no answer inside
+    /// `JIKAN_SCORE_BUDGET` is a failure like any other. An answer after
+    /// the window has passed is Jikan back.
+    pub(crate) async fn jikan_score(&self, mal_id: u64) -> ScoreAsk {
         if self.jikan_down() {
-            return None;
+            return ScoreAsk::Down;
         }
-        self.net.jikan.score(mal_id).await.ok()
+        match tokio::time::timeout(JIKAN_SCORE_BUDGET, self.net.jikan.score(mal_id)).await {
+            Ok(Ok(score)) => {
+                self.jikan_back();
+                ScoreAsk::Answer(score)
+            }
+            Ok(Err(e)) => ScoreAsk::Failed {
+                outage: is_outage(&e),
+            },
+            Err(_) => ScoreAsk::Failed { outage: true },
+        }
     }
 
     /// Whether Jikan failed inside the outage window.
@@ -217,8 +231,8 @@ impl Metadata {
         Duration::from_millis(self.jikan_window_ms.load(Ordering::SeqCst))
     }
 
-    /// A whole reply: an outage whose window has passed is over, and what
-    /// it left owed is asked for again. The window is closed only here, so
+    /// A whole reply, or a score answer (#1654): an outage whose window has
+    /// passed is over, and what it left owed is asked for again. The window is closed only here, so
     /// a reply from a request that was already in flight when Jikan went
     /// down neither ends the window nor starts a walk.
     fn jikan_back(&self) {
@@ -233,6 +247,8 @@ impl Metadata {
         };
         if ended && let Some(this) = self.this.get().and_then(Weak::upgrade) {
             owed::start(&this);
+            // The scores the outage kept from being asked (#1654).
+            crate::mal_score::start(&this);
         }
     }
 
@@ -256,6 +272,20 @@ impl Metadata {
             EventBody::Notice,
         );
     }
+}
+
+/// What one score request to Jikan came to (#1654).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum ScoreAsk {
+    /// Jikan answered, with a score or without one.
+    Answer(MalScore),
+    /// Not asked: Jikan is inside its outage window. Nothing is written
+    /// down, since the walk after the window asks anyway.
+    Down,
+    /// Asked and no answer. `outage` when the failure looks like Jikan
+    /// being down rather than this id's own bad answer, which is what tells
+    /// a walk to stop asking for the rest.
+    Failed { outage: bool },
 }
 
 /// Whether a read leaves its series owed Jikan's titles (#1065): it is not

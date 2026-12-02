@@ -58,6 +58,13 @@ pub const JIKAN_MAX_PAGES: u32 = 20;
 /// pace.
 pub const JIKAN_READ_BUDGET: Duration = Duration::from_secs(30);
 
+/// How long a score read (#1654) may take in all, the limiter's queue and
+/// its retries included. A match waits on it before writing its record, and
+/// Jikan's uncached `anime/{id}` scrapes MyAnimeList, so a slow one is let
+/// go as no answer and asked again later rather than holding the card on
+/// its stub.
+pub const JIKAN_SCORE_BUDGET: Duration = Duration::from_secs(15);
+
 /// How many episodes Jikan sends a page. A read that starts past the
 /// first page finds its page from this.
 pub const JIKAN_PAGE_SIZE: u32 = 100;

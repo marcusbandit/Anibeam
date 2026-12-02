@@ -417,18 +417,20 @@ fn the_first_jikan_reply_after_an_outage_fills_what_it_left_owed() {
         200,
         jikan_page(&[(1, "The $60,000,000,000 Man"), (2, "Truth of Mistake")]),
     );
-    // MyAnimeList's score for the second (#1654); the first, matched inside
-    // the outage, was never asked for one.
-    http.push_for(
-        "jikan.moe/v4/anime/1002",
-        200,
-        serde_json::json!({ "data": { "score": 8.0 } }).to_string(),
-    );
     http.push_for(
         "anime/1001/episodes",
         200,
         jikan_page(&[(1, "Asteroid Blues"), (2, "Stray Dog Strut")]),
     );
+    // MyAnimeList's scores (#1654), queued after the episode lists so each
+    // list takes the reply meant for it. The second's is asked by its match
+    // and the score walk Jikan's return starts, whichever comes first, so
+    // it has two; the first, matched inside the outage, is asked by the
+    // walk alone.
+    let score = |n: f64| serde_json::json!({ "data": { "score": n } }).to_string();
+    http.push_for("jikan.moe/v4/anime/1002", 200, score(8.0));
+    http.push_for("jikan.moe/v4/anime/1002", 200, score(8.0));
+    http.push_for("jikan.moe/v4/anime/1001", 200, score(7.0));
     apply(&core, &c, second, 2);
     assert_eq!(
         rows(&core, 2)[0].1.as_deref(),
@@ -448,7 +450,27 @@ fn the_first_jikan_reply_after_an_outage_fills_what_it_left_owed() {
         ]
     );
     assert!(owed(&core).is_empty());
-    assert_eq!(jikan_requests(&http), 4, "{:#?}", http.requests());
+    let episode_reads = http
+        .requests()
+        .iter()
+        .filter(|r| r.url.contains("jikan.moe") && r.url.contains("/episodes"))
+        .count();
+    assert_eq!(episode_reads, 3, "{:#?}", http.requests());
+
+    common::wait_for(
+        &c,
+        |e| e.message.starts_with("MyAnimeList scores read for"),
+        std::time::Duration::from_secs(10),
+    );
+    let scores: Vec<(i64, Option<f64>)> = core
+        .store()
+        .read(|c| {
+            let mut stmt = c.prepare("SELECT mal_id, score FROM mal_scores ORDER BY mal_id")?;
+            let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            Ok(rows.collect::<Result<Vec<_>, _>>()?)
+        })
+        .unwrap();
+    assert_eq!(scores, vec![(1001, Some(7.0)), (1002, Some(8.0))]);
 
     core.shutdown();
 }

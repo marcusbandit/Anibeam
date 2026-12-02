@@ -316,16 +316,16 @@ pub fn apply_match(
                     Some(anilist_id) => (anilist_id, Some(id)),
                     None => {
                         // The one thing a MAL-only match has besides the id
-                        // is MyAnimeList's score for it (#1654).
-                        let score = owner.jikan_score(id).await;
+                        // is MyAnimeList's score for it (#1654). One that
+                        // gets no answer here is asked again by the score
+                        // walk, and its own Refresh asks too.
+                        let ask = owner.jikan_score(id).await;
                         let now = time::now_secs();
                         owner
                             .services
                             .store
                             .tx_async(move |tx| {
-                                if let Some(score) = &score {
-                                    crate::mal_score::write(tx, id, score, now)?;
-                                }
+                                crate::mal_score::settle(tx, id, &ask, now)?;
                                 fetch::write_match_only(
                                     tx,
                                     series,
@@ -446,12 +446,24 @@ pub fn refresh_series(metadata: &Arc<Metadata>, series: u64) -> Result<u64, Core
         });
     };
     // An unmatched series has nothing to refresh, and the Match button is
-    // the recovery. A MAL-only or an imported TMDB match has no AniList id
-    // to ask about, which is a different answer again.
+    // the recovery. An imported TMDB match has no AniList id to ask about,
+    // which is a different answer again. A MAL-only match has its
+    // MyAnimeList score to refresh and nothing else (#1654).
     if target.provider.is_none() {
         return Err(CoreError::Refused {
             reason: Refusal::Unmatched,
         });
+    }
+    if target.id.is_none()
+        && target.provider.as_deref() == Some("mal")
+        && let Some(mal_id) = target.mal_id
+    {
+        return Ok(crate::mal_score::refresh_one(
+            metadata,
+            series,
+            mal_id,
+            target.folder,
+        ));
     }
     let id = target
         .id
@@ -513,7 +525,11 @@ pub fn refresh_series(metadata: &Arc<Metadata>, series: u64) -> Result<u64, Core
 
 /// Starts the RefreshAll job: every series carrying an AniList, a TVmaze
 /// or a TMDB id, one at a time, paced by each provider's limiter.
+///
+/// A MAL-only match has no record to fetch, so its MyAnimeList score is
+/// asked by the score walk started beside this one (#1654).
 pub fn refresh_all(metadata: &Arc<Metadata>) -> u64 {
+    crate::mal_score::start_refresh(metadata);
     start_refresh_walk(metadata, JobKind::RefreshAll, "refresh", ALL_MATCHED_SQL)
 }
 
@@ -824,6 +840,8 @@ struct RefreshTarget {
     folder: String,
     provider: Option<String>,
     id: Option<RecordId>,
+    /// The series' MAL id, for a MAL-only match's score (#1654).
+    mal_id: Option<u64>,
     confirmed: bool,
 }
 
@@ -833,7 +851,8 @@ fn refresh_target(
 ) -> Result<Option<RefreshTarget>, CoreError> {
     Ok(conn
         .query_row(
-            "SELECT folder_name, provider, anilist_id, tvmaze_id, confirmed, tmdb_kind, tmdb_id FROM series WHERE id = ?1",
+            "SELECT folder_name, provider, anilist_id, tvmaze_id, confirmed, tmdb_kind, tmdb_id, mal_id
+             FROM series WHERE id = ?1",
             params![series as i64],
             |r| {
                 let provider: Option<String> = r.get(1)?;
@@ -858,6 +877,7 @@ fn refresh_target(
                     folder: r.get(0)?,
                     provider,
                     id,
+                    mal_id: r.get::<_, Option<i64>>(7)?.map(|v| v as u64),
                     confirmed: r.get::<_, i64>(4)? == 1,
                 })
             },

@@ -531,13 +531,21 @@ fn a_mal_target_anilist_cannot_resolve_becomes_a_mal_only_match() {
     assert_eq!(card.title, "Obscure OVA");
     assert!(card.poster.is_none(), "{card:?}");
 
-    // There is no AniList id to refetch, so a refresh says so rather than
-    // guessing at one.
-    let err = core.call(Call::RefreshSeries { series }).err().unwrap();
-    assert!(
-        matches!(&err, CoreError::Unsupported { what } if what == "refresh of a MAL-only or TMDB match"),
-        "{err:?}"
+    // There is no AniList id to refetch, so a refresh asks for its
+    // MyAnimeList score alone (#1654), which has no reply here either and
+    // so fails.
+    let job = started(&core, Call::RefreshSeries { series });
+    let done = common::wait_job(&c, job);
+    assert_eq!(
+        done.body,
+        EventBody::RefreshFinished {
+            refreshed: 0,
+            failed: 1
+        }
     );
+    let urls: Vec<String> = http.requests().into_iter().map(|r| r.url).collect();
+    assert_eq!(urls.len(), 3, "{urls:?}");
+    assert_eq!(urls[2], "https://api.jikan.moe/v4/anime/5");
 
     let job = started(&core, Call::AutoMatch);
     let done = common::wait_job(&c, job);
@@ -552,8 +560,8 @@ fn a_mal_target_anilist_cannot_resolve_becomes_a_mal_only_match() {
         ),
         "{done:?}"
     );
-    // Nothing past the match's own two requests.
-    assert_eq!(http.requests().len(), 2);
+    // Nothing past the match's and the refresh's own requests.
+    assert_eq!(http.requests().len(), 3);
 
     core.shutdown();
 }
