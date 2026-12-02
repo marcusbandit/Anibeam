@@ -239,6 +239,10 @@ pub struct Person {
     /// The character's own AniList id, for a link to its page; None for a row stored
     /// without one.
     pub anilist_id: Option<u64>,
+    /// Who plays or voices the character, when the source says: a TVmaze show's cast
+    /// does (#1651). None for AniList's characters and for someone playing themselves.
+    #[serde(default)]
+    pub actor: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
@@ -309,8 +313,9 @@ pub struct Episode {
     #[serde(default)]
     pub still: Option<String>,
     /// A frame of interest from the episode's own file, a local path, where
-    /// it has no still (#1469). Laid only on the episode a Continue card for
-    /// the series shows, and only once the frame is cached; None otherwise.
+    /// it has no still (#1469). `GetSeries` lays it only on the episode a
+    /// Continue card for the series shows, `GetSeriesPage` on every episode
+    /// (#1653), and only once the frame is cached; None otherwise.
     #[serde(default)]
     pub frame: Option<String>,
     /// What the episode is about, plain text: ani.zip's, else the franchise

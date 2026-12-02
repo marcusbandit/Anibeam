@@ -42,7 +42,12 @@ Item {
     // The episode stills, shown or hidden for every series at once (#1453), kept across launches
     Settings { id: kept; location: Shell.settingsUrl; category: "series"; property bool stills: true }
     readonly property bool stillsShown: kept.stills
-    readonly property bool anyStill: episodeRows.some(function(r) { return !!r.still })
+    readonly property bool anyStill: Object.keys(frames).length > 0 || episodeRows.some(function(r) { return !!r.still })
+    // The frames taken from the episodes' own files, by file id (#1653). Kept apart from detail:
+    // while a long series is being framed its frames come in batches, and a read that brings
+    // nothing else new only updates this, so the rows, their stills and a tick still on its way
+    // to the tracker all stay as they are
+    property var frames: ({})
     // Picking files to delete belongs to the Episodes tab and ends when it is left, or the
     // next Escape would go to a bar nobody can see
     onTabChanged: if (tab !== 0 && deleting) { deleting = false; deleteError = "" }
@@ -269,10 +274,21 @@ Item {
         var r = run()
         r.error ? frame.fail(r.error, page.retry(run, words.t("series-rescan-started"))) : frame.toast(words.t("series-rescan-started"))
     }
+    function framesOf(d) {
+        var out = {}
+        for (var i = 0; i < d.episodes.length; i++) if (d.episodes[i].frame) out[d.episodes[i].file] = d.episodes[i].frame
+        return out
+    }
+    function withoutFrames(d) { return JSON.stringify(d, function(k, v) { return k === "frame" ? undefined : v }) }
     function load() {
-        var r = Door.getSeries(props.id)
+        // The page's own read: it also frames the episodes with no still (#1653)
+        var r = Door.getSeriesPage(props.id)
         if (r.error) { frame.fail(r.error, page.load); return }
-        detail = r.reply.detail
+        var next = r.reply.detail
+        var fresh = framesOf(next)
+        if (JSON.stringify(fresh) !== JSON.stringify(frames)) frames = fresh
+        if (detail && withoutFrames(detail) === withoutFrames(next)) return
+        detail = next
         optimisticProgress = -1
         optimisticFile = -1
         loadGraph()
@@ -650,7 +666,7 @@ Item {
         readonly property var resume: ep.resume || null
         readonly property real fraction: resume && resume.duration > 0 ? Math.min(1, resume.position / resume.duration) : 0
         readonly property bool started: fraction > 0 && fraction < 0.97 && !watched
-        readonly property string art: ep.still || ep.frame || (page.detail && page.detail.backdrop ? page.detail.backdrop : "")
+        readonly property string art: ep.still || (ep.file !== undefined ? page.frames[ep.file] : "") || ep.frame || (page.detail && page.detail.backdrop ? page.detail.backdrop : "")
         readonly property bool wide: width >= theme.space(150)
         readonly property real frameW: wide ? Math.round(Math.min(width * 0.5, theme.space(110))) : width
         height: wide ? Math.max(filmFrame.height, filmWords.implicitHeight) : filmFrame.height + theme.space(5) + filmWords.implicitHeight
@@ -1568,6 +1584,7 @@ Item {
                                     gettable: !page.isMovie
                                     onDownload: page.getEpisodes()
                                     stillsShown: page.stillsShown
+                                    framePath: page.frames[modelData.file] || ""
                                     minutes: page.detail && page.detail.episode_minutes ? page.detail.episode_minutes : 0
                                 }
                             }

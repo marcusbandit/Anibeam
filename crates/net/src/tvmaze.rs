@@ -4,8 +4,8 @@
 //!
 //! Three requests and no more. A search answers with whole shows in
 //! relevance order, which is all the auto-match scores. A fetch is one call
-//! with the episodes and the images embedded, so a match costs two
-//! requests against a 20-per-10-seconds limit. The IMDb lookup is how a
+//! with the episodes, the images and the cast embedded, so a match costs
+//! two requests against a 20-per-10-seconds limit. The IMDb lookup is how a
 //! pasted IMDb link becomes a show id.
 
 use serde::Deserialize;
@@ -85,6 +85,28 @@ pub struct RawEpisode {
     pub image: Option<ImageSet>,
 }
 
+/// A person or a character in the embedded cast: a name and a picture.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct CastName {
+    pub name: Option<String>,
+    pub image: Option<ImageSet>,
+}
+
+/// One entry of the embedded cast: who plays whom. `voice` is set for a
+/// voice role, which is every entry of an animated show; `plays_self` for
+/// someone appearing as themselves, a host or a guest judge.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct RawCast {
+    pub person: Option<CastName>,
+    pub character: Option<CastName>,
+    #[serde(rename = "self", deserialize_with = "null_to_default")]
+    pub plays_self: bool,
+    #[serde(deserialize_with = "null_to_default")]
+    pub voice: bool,
+}
+
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct Embedded {
@@ -92,6 +114,26 @@ pub struct Embedded {
     pub episodes: Vec<RawEpisode>,
     #[serde(deserialize_with = "null_to_default")]
     pub images: Vec<RawImage>,
+    #[serde(deserialize_with = "null_to_default")]
+    pub cast: Vec<RawCast>,
+}
+
+/// How many of the cast a show keeps. TVmaze lists the main cast first,
+/// and a long-running animated show lists well over a thousand voices.
+pub const CAST_CAP: usize = 24;
+
+/// One character of a show's cast, the shape `tvmaze_shows.characters`
+/// holds: the character's name, a portrait, and who plays or voices them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TvmazeCharacter {
+    pub name: String,
+    /// The character's picture, else the actor's: the medium size, which
+    /// is what a round portrait on the series page draws at.
+    pub image: Option<String>,
+    /// The actor or the voice actor. None for someone playing themselves,
+    /// whose own name is the character's.
+    pub actor: Option<String>,
+    pub voice: bool,
 }
 
 /// A show as TVmaze answers for it, from a search or a fetch. Only the
@@ -145,6 +187,19 @@ pub struct TvmazeEpisode {
     pub image: Option<String>,
 }
 
+/// The medium picture of a set, else the original.
+fn medium(image: Option<&ImageSet>) -> Option<String> {
+    image.and_then(|i| i.medium.clone().or_else(|| i.original.clone()))
+}
+
+/// A name that says something, trimmed.
+fn named(name: Option<&CastName>) -> Option<String> {
+    name.and_then(|n| n.name.as_deref())
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .map(str::to_string)
+}
+
 impl Show {
     /// The network, or the streaming service for a show that never had one.
     pub fn network_name(&self) -> Option<String> {
@@ -191,6 +246,34 @@ impl Show {
             .find(|(main, _)| *main)
             .or_else(|| if any_will_do { of_kind().next() } else { None })
             .map(|(_, url)| url)
+    }
+
+    /// The cast in TVmaze's own order, the main cast first, up to
+    /// `CAST_CAP`. An entry naming neither a character nor a person is
+    /// left out.
+    pub fn cast(&self) -> Vec<TvmazeCharacter> {
+        self.embedded
+            .iter()
+            .flat_map(|e| e.cast.iter())
+            .filter_map(|c| {
+                let person = named(c.person.as_ref());
+                let character = named(c.character.as_ref()).filter(|_| !c.plays_self);
+                let (name, actor) = match (character, person) {
+                    (Some(character), person) => (character, person),
+                    (None, Some(person)) => (person, None),
+                    (None, None) => return None,
+                };
+                let image = medium(c.character.as_ref().and_then(|i| i.image.as_ref()))
+                    .or_else(|| medium(c.person.as_ref().and_then(|i| i.image.as_ref())));
+                Some(TvmazeCharacter {
+                    name,
+                    image,
+                    actor,
+                    voice: c.voice,
+                })
+            })
+            .take(CAST_CAP)
+            .collect()
     }
 
     /// The numbered episodes, in season and episode order. A special
@@ -281,12 +364,12 @@ impl TvmazeClient {
             .collect())
     }
 
-    /// One show with its episodes and its images. A 404 is a show TVmaze
+    /// One show with its episodes, its images and its cast. A 404 is a show TVmaze
     /// does not have, which is an answer rather than a failure.
     pub async fn show(&self, id: u64) -> Result<Option<Show>, CoreError> {
         let response = self
             .get(format!(
-                "{TVMAZE_API}/shows/{id}?embed[]=episodes&embed[]=images"
+                "{TVMAZE_API}/shows/{id}?embed[]=episodes&embed[]=images&embed[]=cast"
             ))
             .await?;
         if response.status == 404 {
@@ -370,7 +453,7 @@ mod tests {
         let show = client(http.clone()).show(83073).await.unwrap().unwrap();
         assert_eq!(
             http.requests()[0].url,
-            "https://api.tvmaze.com/shows/83073?embed[]=episodes&embed[]=images"
+            "https://api.tvmaze.com/shows/83073?embed[]=episodes&embed[]=images&embed[]=cast"
         );
         assert_eq!(show.id, 83073);
         assert_eq!(show.name.as_deref(), Some("Avatar: Seven Havens"));
@@ -472,6 +555,119 @@ mod tests {
             "{err:?}"
         );
         assert!(c.search("x").await.unwrap().is_empty());
+    }
+
+    /// The cast in TVmaze's shape, the names invented: the character's
+    /// picture wins over the actor's, a voice role says so, someone playing
+    /// themselves is named once, and an entry with no names is dropped.
+    #[test]
+    fn the_cast_reads_who_plays_whom_and_stops_at_the_cap() {
+        use serde_json::{Value, json};
+        let pic = |n: u32| {
+            json!({
+                "medium": format!("https://static.example.com/medium/{n}.jpg"),
+                "original": format!("https://static.example.com/original/{n}.jpg"),
+            })
+        };
+        let entry =
+            |person: &str, character: &str, person_pic, character_pic, me: bool, voice: bool| {
+                json!({
+                    "person": { "name": person, "image": person_pic },
+                    "character": { "name": character, "image": character_pic },
+                    "self": me,
+                    "voice": voice,
+                })
+            };
+        let mut cast = vec![
+            entry(
+                "Alex Example",
+                "Captain Tidewell",
+                pic(1),
+                pic(2),
+                false,
+                true,
+            ),
+            entry(
+                "Sam Sample",
+                "Mira Quill",
+                pic(3),
+                Value::Null,
+                false,
+                false,
+            ),
+            entry(
+                "Jo Placeholder",
+                "Jo Placeholder",
+                Value::Null,
+                Value::Null,
+                true,
+                false,
+            ),
+            entry("", " ", Value::Null, Value::Null, false, false),
+            json!({ "person": null, "character": null, "self": null, "voice": null }),
+        ];
+        for n in 0..40 {
+            cast.push(entry(
+                &format!("Extra {n}"),
+                &format!("Townsperson {n}"),
+                Value::Null,
+                Value::Null,
+                false,
+                false,
+            ));
+        }
+        let show: Show = serde_json::from_value(json!({
+            "id": 1,
+            "_embedded": { "cast": cast },
+        }))
+        .unwrap();
+        let read = show.cast();
+        assert_eq!(read.len(), CAST_CAP);
+        assert_eq!(
+            read[0],
+            TvmazeCharacter {
+                name: "Captain Tidewell".into(),
+                image: Some("https://static.example.com/medium/2.jpg".into()),
+                actor: Some("Alex Example".into()),
+                voice: true,
+            }
+        );
+        assert_eq!(read[1].name, "Mira Quill");
+        assert_eq!(read[1].actor.as_deref(), Some("Sam Sample"));
+        assert_eq!(
+            read[1].image.as_deref(),
+            Some("https://static.example.com/medium/3.jpg")
+        );
+        assert!(!read[1].voice);
+        assert_eq!(read[2].name, "Jo Placeholder");
+        assert_eq!(read[2].actor, None);
+        assert_eq!(read[2].image, None);
+        assert_eq!(read[3].name, "Townsperson 0");
+        // A show with no cast embedded has none.
+        assert!(Show::default().cast().is_empty());
+    }
+
+    /// A fetch's episodes carry their stills, the original size.
+    #[test]
+    fn an_episode_keeps_its_still_the_original_first() {
+        let show: Show = serde_json::from_value(serde_json::json!({
+            "id": 1,
+            "_embedded": { "episodes": [
+                { "season": 1, "number": 1, "image": { "medium": "https://static.example.com/m/1.jpg", "original": "https://static.example.com/o/1.jpg" } },
+                { "season": 1, "number": 2, "image": { "medium": "https://static.example.com/m/2.jpg", "original": null } },
+                { "season": 1, "number": 3, "image": null },
+            ] },
+        }))
+        .unwrap();
+        let stills: Vec<Option<String>> = show.episodes().into_iter().map(|e| e.image).collect();
+        assert_eq!(
+            stills,
+            [
+                Some("https://static.example.com/o/1.jpg".to_string()),
+                Some("https://static.example.com/m/2.jpg".to_string()),
+                None,
+            ]
+        );
     }
 
     #[test]

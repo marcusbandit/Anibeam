@@ -317,62 +317,28 @@ home-ago-minutes = { $count } мин назад
 home-ago-hours = { $count } ч назад
 home-ago-days = { $count } дн. назад
 home-today = Сегодня
-home-tomorrow = Завтра
-home-yesterday = Вчера
 home-weekday-format = dddd
 home-weekday-short-format = ddd
 home-date-format = d MMM
 home-day-date-format = ddd, d MMM
 home-time-format = HH:mm
 home-day-time-format = ddd HH:mm
-home-next-time-format = dddd HH:mm
 home-no-date-yet = Даты пока нет
-home-unit-days = { $count ->
-    [one] день
-    [few] дня
-    [many] дней
-   *[other] дня
-}
 home-unit-hours = ч
 home-unit-minutes = мин
-home-week-late = { $count ->
-    [one] { $count } серия запаздывает
-    [few] { $count } серии запаздывают
-    [many] { $count } серий запаздывают
-   *[other] { $count } серии запаздывают
-}
-home-week-waiting =
-    { $count ->
-        [one] { $count } серия готова к просмотру
-        [few] { $count } серии готовы к просмотру
-        [many] { $count } серий готовы к просмотру
-       *[other] { $count } серии готовы к просмотру
-    }
-home-week-coming = { $count ->
-    [one] { $count } серия в ближайшие семь дней
-    [few] { $count } серии в ближайшие семь дней
-    [many] { $count } серий в ближайшие семь дней
-   *[other] { $count } серии в ближайшие семь дней
-}
-home-week-next = Далее: «{ $title }» через { $time }
-home-out-not-downloaded = Ещё не скачано
-home-out-downloading = Скачивается
-home-out-when = { $day } { $time }
-home-next-up = Далее
-home-next-when = { $span }, { $time }
-home-next-when-estimated = { $span }, { $time }, время примерное
-home-next-when-season = Сезон { $season }, { $span }, { $time }
-home-next-when-season-estimated = Сезон { $season }, { $span }, { $time }, время примерное
-home-no-date = Без даты
-home-tile-watched = просмотрено
-home-tile-downloading = скачивается
-home-tile-out = вышла { $ago }
-home-tile-not-out = ещё не вышла
-home-tile-estimated = примерно
 home-tile-season-span = С{ $season } { $span }
-home-tile-to-watch = { $count } к просмотру
-home-day-nothing = Пусто
-home-now = Сейчас { $time }
+home-coming-up-title = Скоро
+home-coming-feed = Лента
+home-coming-airing = В эфире
+home-recently-aired = Недавно вышли
+home-recently-aired-when = { $ago } · { $when }
+home-recently-aired-meta = { $episode } · { $count } к просмотру
+home-next-up-at = Далее · { $time }
+home-unit-days-short = д
+home-tile-estimated = примерно
+home-tile-not-out = ещё не вышла
+home-tile-downloading = скачивается
+home-out-not-downloaded = Ещё не скачано
 home-continue = Продолжить
 home-continue-fact = В процессе: { $count }
 home-on-hold = Отложено
@@ -384,15 +350,8 @@ home-hero-next = Следующий сериал
 home-card-episode = Серия { $number }
 home-card-episode-season = С{ $season } серия { $number }
 home-card-episode-titled = { $episode } · { $title }
-home-downloaded = Недавно скачано
-home-downloaded-fact = С новыми файлами за последние 2 недели: { $count }
-home-week = Эта неделя
-home-week-show-empty = Показать пустые дни
-home-week-hide-empty = Скрыть пустые дни
-home-week-airing = В эфире
-home-week-feed = Лента
-home-week-out = Уже вышло
-home-week-coming-up = Скоро
+home-added = Недавно добавлено
+home-added-fact = Добавлено за последние 2 недели: { $count }
 home-recommended = Рекомендуем вам
 home-recommended-fact = По вашему списку
 home-recommended-scope = Рекомендации из
@@ -401,19 +360,8 @@ home-recommended-in-library = В библиотеке
 home-recommended-on-list = В списке
 home-recommended-none-library = В библиотеке больше нечего рекомендовать. Переключитесь на «Все», чтобы увидеть сериалы, которых у вас ещё нет.
 home-recommended-none-list = В ваших списках больше нечего рекомендовать. Переключитесь на «Все», чтобы увидеть сериалы не из ваших списков.
-home-catch-up = Наверстать
-home-catch-up-fact = С ожидающими сериями: { $count }
 home-fresh = Начать новое
 home-fresh-fact = Не начато: { $count }
-home-genres = Жанры
-home-open-library = Открыть библиотеку
-home-dropped = Брошено
-home-dropped-fact = { $count ->
-    [one] { $count } файл ещё на диске
-    [few] { $count } файла ещё на диске
-    [many] { $count } файлов ещё на диске
-   *[other] { $count } файла ещё на диске
-}
 home-failed-title = Главная не загрузилась
 home-failed-body = Anibeam не смог прочитать библиотеку. Попробуйте ещё раз через минуту.
 

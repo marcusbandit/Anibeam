@@ -7,16 +7,18 @@
 // Left and Right go to the previous and next stop among the same parent's children (a
 // Flow's order, so the end of a row runs on to the next). Up and Down go to the row above
 // or below, whichever stop there is nearest in x by centre; rows are the stops grouped by
-// their top edge in content coordinates, so a section boundary, a day row of the week and
-// the hero's button are all just rows. Nothing is hardcoded about columns. With no stop
-// focused (the page or the scroll itself has focus), Down and Right go to the first stop.
+// their top edge in content coordinates, so a section boundary and the hero's button are
+// all just rows. Nothing is hardcoded about columns. With no stop focused (the page or
+// the scroll itself has focus), Down and Right go to the first stop.
 // Escape on a stop hands focus to the scroll, so the page keeps focus with no card lit.
 //
-// A board (an item with `gridBoard: true`, Home's week) holds its stops in lanes, one a child
-// of the board: columns, or rows when the board says `gridAcross: true`. Inside it the keys
-// walk a lane and step to the next lane at the nearest stop, and past a lane's first or last
-// stop they leave the board for the rows above or below it, since its lanes' stops never
-// line up into rows of their own.
+// A board (an item with `gridBoard: true`, Home's Coming up) holds its stops in lanes: either
+// descendants marked `gridLane: true` in tree order, or the board's direct children. Lanes are
+// columns, or rows when the board says `gridAcross: true`. Inside it the keys walk a lane and
+// step to the next lane at the nearest stop, and past a lane's first or last stop they leave
+// the board for the rows above or below it, since its lanes' stops never line up into rows of
+// their own. An enclosing horizontal rail inside the page may expose `revealItem(it)` so
+// stepping onto a stop scrolled out of view brings it into the viewport.
 import QtQuick
 import com.marcusrosado.Anibeam
 
@@ -44,6 +46,16 @@ QtObject {
         var p = it.mapToItem(flick.contentItem, 0, 0)
         return { item: it, x: p.x, y: p.y, w: it.width, h: it.height, cx: p.x + it.width / 2 }
     }
+    // True when `it` sits inside the visible slice of any enclosing horizontal rail
+    function inRailView(it) {
+        for (var p = it.parent; p && p !== flick.contentItem; p = p.parent) {
+            if (typeof p.revealItem === "function") {
+                var pos = it.mapToItem(p, 0, 0)
+                return pos.x + it.width > 0 && pos.x < p.width
+            }
+        }
+        return true
+    }
     // The stops in rows: grouped by top edge, each row sorted by x, the rows by y. `skip`
     // leaves out a board's stops, for the keys leaving it.
     function rows(skip) {
@@ -66,11 +78,25 @@ QtObject {
         for (var p = it.parent; p && p !== flick.contentItem; p = p.parent) if (p.gridBoard === true) return p
         return null
     }
+    // Explicit `gridLane: true` descendants in tree order, or the board's direct children
+    function laneItems(board) {
+        var found = [], stack = [board]
+        while (stack.length) {
+            var it = stack.pop()
+            if (it !== board && it.gridLane === true) {
+                if (it.visible) found.push(it)
+                continue
+            }
+            var kids = it.children
+            for (var i = kids.length - 1; i >= 0; i--) if (kids[i].visible) stack.push(kids[i])
+        }
+        return found.length ? found : board.children
+    }
     // A board's lanes that hold a stop, each its stops in reading order
     function lanes(board) {
-        var out = []
-        for (var i = 0; i < board.children.length; i++) {
-            var lane = board.children[i]
+        var out = [], items = laneItems(board)
+        for (var i = 0; i < items.length; i++) {
+            var lane = items[i]
             if (!lane.visible) continue
             var rs = stops(lane).map(rectOf).sort(function(a, b) { return Math.round(a.y) - Math.round(b.y) || a.x - b.x })
             if (rs.length) out.push(rs)
@@ -131,21 +157,25 @@ QtObject {
         if (here < 0) return null
         var next = here + (key === Qt.Key_Down ? 1 : -1)
         if (next < 0 || next >= all.length) return null
-        // Into a board: the first stop of each lane from above, the last from below, so the
-        // keys land at a lane's end rather than on whichever stop sits lowest
+        // Into a board: the first stop of each visible lane from above, the last from below, so
+        // the keys land on a lane's end inside the viewport rather than a clipped column
         var into = boardOf(all[next][0].item)
         if (into) {
             var ends = lanes(into).map(function(l) { return key === Qt.Key_Down ? l[0] : l[l.length - 1] })
             if (into.gridAcross === true) ends = key === Qt.Key_Down ? ends.slice(0, 1) : ends.slice(-1)
-            return nearest(ends, rectOf(from).cx)
+            var visibleEnds = ends.filter(function(r) { return inRailView(r.item) })
+            return nearest(visibleEnds.length ? visibleEnds : ends, rectOf(from).cx)
         }
         return nearest(all[next], rectOf(from).cx)
     }
     function first() { var s = stops(); return s.length ? s[0] : null }
 
-    // Scrolls so the stop sits wholly inside the viewport, with the margin, through the
-    // scroll's own smoothed target
+    // Scrolls any enclosing horizontal rail, then scrolls the page vertically so the stop sits
+    // wholly inside the viewport with the margin, through the scroll's own smoothed target
     function reveal(it) {
+        for (var p = it.parent; p && p !== flick.contentItem; p = p.parent) {
+            if (typeof p.revealItem === "function") p.revealItem(it)
+        }
         var r = rectOf(it)
         var top = r.y - margin, bottom = r.y + r.h + margin
         // Measured from where a glide under way will end, not from where it is now

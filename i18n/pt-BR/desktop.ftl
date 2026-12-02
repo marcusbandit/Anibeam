@@ -280,53 +280,28 @@ home-ago-minutes = há { $count } min
 home-ago-hours = há { $count } h
 home-ago-days = há { $count } d
 home-today = Hoje
-home-tomorrow = Amanhã
-home-yesterday = Ontem
 home-weekday-format = dddd
 home-weekday-short-format = ddd
 home-date-format = d MMM
 home-day-date-format = ddd, d MMM
 home-time-format = HH:mm
 home-day-time-format = ddd HH:mm
-home-next-time-format = dddd HH:mm
 home-no-date-yet = Sem data ainda
-home-unit-days = { $count ->
-    [one] dia
-   *[other] dias
-}
 home-unit-hours = h
 home-unit-minutes = min
-home-week-late = { $count ->
-    [one] { $count } episódio atrasado
-   *[other] { $count } episódios atrasados
-}
-home-week-waiting = { $count ->
-    [one] { $count } episódio pronto para assistir
-   *[other] { $count } episódios prontos para assistir
-}
-home-week-coming = { $count ->
-    [one] { $count } episódio nos próximos sete dias
-   *[other] { $count } episódios nos próximos sete dias
-}
-home-week-next = A seguir: { $title } em { $time }
-home-out-not-downloaded = Ainda não baixado
-home-out-downloading = Baixando
-home-out-when = { $day } { $time }
-home-next-up = A seguir
-home-next-when = { $span }, { $time }
-home-next-when-estimated = { $span }, { $time }, horário estimado
-home-next-when-season = Temporada { $season }, { $span }, { $time }
-home-next-when-season-estimated = Temporada { $season }, { $span }, { $time }, horário estimado
-home-no-date = Sem data
-home-tile-watched = assistido
-home-tile-downloading = baixando
-home-tile-out = lançado { $ago }
-home-tile-not-out = não lançado
-home-tile-estimated = estimado
 home-tile-season-span = T{ $season } { $span }
-home-tile-to-watch = { $count } para assistir
-home-day-nothing = Nada
-home-now = Agora { $time }
+home-coming-up-title = Em breve
+home-coming-feed = Feed
+home-coming-airing = No ar agora
+home-recently-aired = Exibidos recentemente
+home-recently-aired-when = { $ago } · { $when }
+home-recently-aired-meta = { $episode } · { $count } para assistir
+home-next-up-at = A seguir · { $time }
+home-unit-days-short = d
+home-tile-estimated = estimado
+home-tile-not-out = não lançado
+home-tile-downloading = baixando
+home-out-not-downloaded = Ainda não baixado
 home-continue = Continuar
 home-continue-fact = { $count } séries em andamento
 home-on-hold = Em pausa
@@ -338,15 +313,8 @@ home-hero-next = Próxima série
 home-card-episode = Ep. { $number }
 home-card-episode-season = T{ $season } ep. { $number }
 home-card-episode-titled = { $episode } · { $title }
-home-downloaded = Baixados recentemente
-home-downloaded-fact = { $count } séries com arquivos novos nas últimas 2 semanas
-home-week = Esta semana
-home-week-show-empty = Mostrar dias vazios
-home-week-hide-empty = Ocultar dias vazios
-home-week-airing = No ar agora
-home-week-feed = Feed
-home-week-out = Já saiu
-home-week-coming-up = Em breve
+home-added = Adicionados recentemente
+home-added-fact = { $count } séries adicionadas nas últimas 2 semanas
 home-recommended = Recomendados para você
 home-recommended-fact = Da sua própria lista
 home-recommended-scope = Recomendados de
@@ -355,17 +323,8 @@ home-recommended-in-library = Na biblioteca
 home-recommended-on-list = Na lista
 home-recommended-none-library = Não sobrou nada para recomendar na sua biblioteca. Mude para Todos para ver séries que você ainda não tem.
 home-recommended-none-list = Não sobrou nada para recomendar das suas listas. Mude para Todos para ver séries fora das suas listas.
-home-catch-up = Pôr em dia
-home-catch-up-fact = { $count } séries com episódios esperando
 home-fresh = Comece algo novo
 home-fresh-fact = { $count } séries não iniciadas
-home-genres = Gêneros
-home-open-library = Abrir biblioteca
-home-dropped = Abandonados
-home-dropped-fact = { $count ->
-    [one] { $count } arquivo ainda no disco
-   *[other] { $count } arquivos ainda no disco
-}
 home-failed-title = O Início não carregou
 home-failed-body = O Anibeam não conseguiu ler a biblioteca agora. Tente de novo em instantes.
 

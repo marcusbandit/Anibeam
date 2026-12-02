@@ -4,18 +4,19 @@
 // show's synopsis and the two actions. It steps on by itself after a stretch with no input,
 // or by hand with its arrows. Under it Continue, one row of episode cards that steps along
 // with the hero, the hero's series at its left and lit; with more series than fit, the row
-// runs on in a loop and its right edge falls into shadow. A series on hold is in neither; it
-// waits on a shelf of its own further down.
-// Then the week: seven day columns from today with the airing series' posters placed on the
-// day their next episode lands, and a Later column for the rest. Then the series with episodes
-// waiting, a row not started yet, and the library's genres as a way in. A series dropped on
-// the tracker is in none of those: it closes the page on a shelf of its own, a reminder of
-// what can leave the disk. Every shelf is a plain grid whose column count comes from the
-// width, and a shelf that could run long stops at a row or two with "See all".
+// runs on in a loop and its right edge falls into shadow.
+// Below Continue sits Coming up (#1660): pinned Recently aired episodes from the last 48 hours
+// beside a 7-day schedule of active days with a Next up spotlight card, a clickable 7-day
+// rhythm strip, horizontal rail scrolling on packed weeks, and a compact No date yet strip.
+// Under Coming up sit short, single-row shelves for picking what to watch next: Recently added
+// (series first seen in the library in the last 14 days), Recommended for you, Start something
+// new, and On hold. Every card in Continue plays its episode on click; every card in Coming up
+// and the shelves below opens the series or show page. Every section hides when empty.
 //
 // With no library yet Home holds the same empty state as Library and nothing else (#1006):
 // rows of the season's shows had nothing to do with the person who opened it.
 import QtQuick
+import QtQuick.Controls.Basic as QC
 import QtQuick.Shapes
 import QtQuick.Window
 import com.marcusrosado.Anibeam
@@ -45,7 +46,7 @@ Item {
     function ago(at) {
         var secs = Math.max(0, nowMs / 1000 - at)
         if (secs < 3600) return words.t("home-ago-minutes", { count: Math.max(1, Math.floor(secs / 60)) })
-        if (secs < 86400) return words.t("home-ago-hours", { count: Math.floor(secs / 3600) })
+        if (secs < 172800) return words.t("home-ago-hours", { count: Math.floor(secs / 3600) })
         return words.t("home-ago-days", { count: Math.floor(secs / 86400) })
     }
     Timer { interval: 30000; running: true; repeat: true; onTriggered: page.nowMs = Date.now() }
@@ -146,6 +147,7 @@ Item {
         libraryEmpty = (n.all || 0) === 0 && (n.watched || 0) === 0 && (n.hidden || 0) === 0
         continueList = pickContinue()
         nowMs = Date.now()
+        syncComingUp()
     }
     // ---- Recommended for you (#779): the recommender's ranking held to one scope, best first.
     // The scope is a Home preference; the core refits after every tracker refresh and says so
@@ -192,63 +194,20 @@ Item {
     function openSeries(c) { frame.go("series", { id: c.id }, c.title) }
 
     // ---- The lists. A series in Continue shows in the hero and Continue, nowhere else.
-    readonly property var airingIds: {
-        var m = {}
-        for (var i = 0; i < airingRows.length; i++) m[airingRows[i].id] = true
-        return m
-    }
-    // The week (#236): nine day rows, two days back, today and six ahead, every one shown
-    // even when nothing is on it. Each row holds the episodes the schedule puts on that day,
-    // the ones that already aired included, so this morning's episode stays on Today and
-    // says whether it landed. A predicted next episode is placed by its guess; a series with
-    // nothing in the nine days and no date at all is "No date yet".
-    // The calendar day the week is built for: it changes once a day, not on every tick of
-    // nowMs, so the rows and their entries are rebuilt only when the day turns. The day turning
-    // reloads too, so each card's window of the schedule moves with it.
+    // Coming up (#1660): recently aired episodes (last 48h, real release time, unwatched),
+    // the next 7 days (active days only, with the very next episode highlighted as a
+    // spotlight card), and airing series with no scheduled date in this window.
     readonly property string dayKey: Qt.formatDate(new Date(nowMs), "yyyy-MM-dd")
     onDayKeyChanged: if (shelf.length) reload()
-    readonly property var week: {
-        var now = new Date(dayKey + "T00:00:00")
-        var start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 1000
-        var days = []
-        for (var i = -2; i < 7; i++) {
-            var d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i)
-            days.push({ label: i === 0 ? words.t("home-today") : i === 1 ? words.t("home-tomorrow") : i === -1 ? words.t("home-yesterday") : Qt.formatDate(d, words.t("home-weekday-format")),
-                        date: Qt.formatDate(d, words.t("home-date-format")), today: i === 0, past: i < 0,
-                        from: d.getTime() / 1000, cards: [] })
-        }
-        var end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7).getTime() / 1000
-        function dayOf(at) {
-            for (var k = days.length - 1; k >= 0; k--) if (at >= days[k].from) return at < end ? k : -1
-            return -1
-        }
-        var later = []
-        for (var r = 0; r < airingRows.length; r++) {
-            var c = airingRows[r]
-            var drops = (c.week_airings || []).slice()
-            // The next episode the schedule window does not hold: a predicted one, or a TVmaze
-            // show's next season, which is not the card's season
-            var n = c.next_airing
-            if (n && !drops.some(function(a) { return a.episode === n.episode && (a.season || 1) === (n.season || 1) }))
-                drops.push({ episode: n.episode, through: n.through, season: n.season, at: n.at, predicted: n.predicted, here: false })
-            var placed = false
-            for (var j = 0; j < drops.length; j++) {
-                var k = dayOf(drops[j].at)
-                if (k < 0) continue
-                days[k].cards.push({ card: c, drop: drops[j] })
-                placed = true
-            }
-            if (!placed) later.push({ card: c, drop: null })
-        }
-        for (var q = 0; q < days.length; q++) days[q].cards.sort(function(a, b) { return a.drop.at - b.drop.at })
-        if (later.length) days.push({ label: words.t("home-no-date-yet"), date: "", today: false, past: false, cards: later, later: true })
-        return days
+
+    function dropWatched(c, drop) {
+        if (c.watched !== null && c.watched !== undefined) return c.watched >= (drop.through || drop.episode)
+        return c.watched_state === "CaughtUp"
     }
-    // Where an episode that is due stands: "future" until its time, then "here" with its file
-    // of that season on disk or watched already (the core says), "downloading" while a torrent
-    // writes it, and "late" when it is out and nothing has arrived, or a predicted one that is
-    // not out yet
-    function dropState(c, drop, nowMs) {
+    // Where an episode stands: "future" until its time, "here" once on disk or watched,
+    // "downloading" while a torrent writes it, "overdue" for a predicted drop past its time,
+    // and "late" for a real release not yet on disk.
+    function dropState(c, drop) {
         if (!drop) return "none"
         if (drop.at * 1000 > nowMs) return "future"
         if (drop.here) return "here"
@@ -256,156 +215,154 @@ Item {
         if ((c.downloading || []).some(function(d) { return d.number >= drop.episode && d.number <= last })) return "downloading"
         return drop.predicted ? "overdue" : "late"
     }
-    // This week split by the two questions (#326): what is out and waiting (here and not
-    // watched, downloading, or aired and not downloaded), the next episode to air, and the
-    // rest still to come in air order. An episode here and watched has nothing left to say.
-    // Built from the episodes' standings, not from the clock: the clock ticks every 30 s, and
-    // a fresh split would rebuild every card under it, dropping focus and hover. `weekKey`
-    // reads the clock and changes only when a standing does; the split follows the key.
-    function weekEntries() {
-        var out = [], ahead = [], later = [], aired = [], seen = {}
-        for (var i = 0; i < week.length; i++) {
-            var day = week[i]
-            for (var k = 0; k < day.cards.length; k++) {
-                var e = day.cards[k]
-                if (day.later) { later.push({ card: e.card, drop: null, state: "none", day: i }); continue }
-                var st = page.dropState(e.card, e.drop, nowMs)
-                // Yesterday's and today's episodes stay on their day once they air, saying how
-                // long ago, watched or not, so the board still answers whether something came out
-                if ((i === 1 || i === 2) && (st === "here" || st === "downloading" || st === "late"))
-                    aired.push({ card: e.card, drop: e.drop, day: i, state: st, aired: true,
-                                 watched: st === "here" && page.dropWatched(e.card, e.drop) })
-                if (st === "here" || st === "downloading" || st === "late") {
-                    if (st === "here" && page.dropWatched(e.card, e.drop)) continue
-                    out.push({ card: e.card, drop: e.drop, day: i, state: st })
-                } else ahead.push({ card: e.card, drop: e.drop, day: i, state: st })
-            }
-        }
-        // One card a series: its latest episode out stands for the rest
-        out.sort(function(a, b) { return b.drop.at - a.drop.at })
-        out = out.filter(function(o) { if (seen[o.card.id]) return false; seen[o.card.id] = true; return true })
-        out.sort(function(a, b) { return a.drop.at - b.drop.at })
-        ahead.sort(function(a, b) { return a.drop.at - b.drop.at })
-        aired.sort(function(a, b) { return a.drop.at - b.drop.at })
-        return { out: out, ahead: ahead, later: later, aired: aired }
+    function dropEpisodeText(drop) {
+        if (!drop) return ""
+        var span = words.episodeSpan(drop.episode, drop.through || 0)
+        return drop.season && drop.season !== 1 ? words.t("home-tile-season-span", { season: drop.season, span: span }) : span
     }
-    // Watched already: the tracker's progress reaches it, or with no tracker the core reads
-    // the series caught up
-    function dropWatched(c, drop) {
-        if (c.watched !== null && c.watched !== undefined) return c.watched >= (drop.through || drop.episode)
-        return c.watched_state === "CaughtUp"
+    // Compact two-part countdown for the Next up spotlight: "8h 47m", "3d 9h", or "24m"
+    function countdownCompact(secs) {
+        var t = Math.max(0, Math.floor(secs))
+        var d = Math.floor(t / 86400), h = Math.floor(t % 86400 / 3600), m = Math.floor(t % 3600 / 60)
+        if (d > 0) return [{ n: d, unit: words.t("home-unit-days-short") }, { n: h, unit: words.t("home-unit-hours") }]
+        if (h > 0) return [{ n: h, unit: words.t("home-unit-hours") }, { n: m, unit: words.t("home-unit-minutes") }]
+        return [{ n: Math.max(1, m), unit: words.t("home-unit-minutes") }]
     }
-    // The key is each entry whole, its card, its episode and its standing, so anything a tile
-    // shows changing rebuilds the week: a standing, and also a title when the title language
-    // switches, a score, a hold or a new file on disk (#355)
-    readonly property string weekKey: {
-        var e = weekEntries()
-        function entries(list) { return list.map(function(x) { return [x.card, x.drop, x.state] }) }
-        return JSON.stringify([dayKey, entries(e.out), entries(e.ahead), entries(e.later), e.aired.map(function(x) { return [x.card.id, x.drop, x.state, x.watched] })])
-    }
-    property var weekSplit: ({ out: [], ahead: [], next: null, later: [], aired: [] })
-    function splitWeek() {
-        var e = weekEntries(), next = null
-        for (var j = 0; j < e.ahead.length; j++) if (e.ahead[j].state === "future") { next = e.ahead.splice(j, 1)[0]; break }
-        weekSplit = { out: e.out, ahead: e.ahead, next: next, later: e.later, aired: e.aired }
-    }
-    onWeekKeyChanged: splitWeek()
-    // The board (#352): today and the six days after as columns, each with its episodes
-    // still to come in air order, the next one first in its day. Today opens with the
-    // episodes that already aired today (#715), over a Now line, and a Yesterday column
-    // leads when something aired yesterday. A day with nothing on it
-    // stays as a narrow column, so the week keeps its shape and a gap reads as a gap. A
-    // guessed episode past its time and not out yet sits on today, after the next one; the
-    // series with no date close the board in a column of their own.
-    readonly property var board: {
-        // Built from the day and the split alone, not from `week`, so a reload that leaves
-        // every standing as it was keeps the board's tiles, their focus and hover
-        var cols = [], split = weekSplit, now = new Date(dayKey + "T00:00:00")
-        var overdue = split.ahead.filter(function(a) { return a.state === "overdue" })
-        // Yesterday leads the board only when something aired on it
-        var yesterday = split.aired.filter(function(a) { return a.day === 1 })
-        if (yesterday.length) {
-            var yd = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
-            cols.push({ name: words.t("home-yesterday"), short: words.t("home-yesterday"), date: Qt.formatDate(yd, words.t("home-day-date-format")), shortDate: Qt.formatDate(yd, words.t("home-date-format")),
-                        today: false, past: true, later: false, items: yesterday, next: null })
-        }
+    function buildComingUp() {
+        var nowSec = nowMs / 1000
+        var recentFrom = nowSec - 48 * 3600
+        var base = new Date(dayKey + "T00:00:00")
+        var days = []
         for (var o = 0; o < 7; o++) {
-            var i = o + 2   // the week's index: it starts two days back
-            var items = split.ahead.filter(function(a) { return a.day === i && a.state !== "overdue" })
-            if (o === 0) items = split.aired.filter(function(a) { return a.day === i }).concat(items, overdue)
-            // A copy marked as the next, since a model hands the tiles copies, never the same object
-            var next = split.next && split.next.day === i ? { card: split.next.card, drop: split.next.drop, day: i, state: split.next.state, next: true } : null
-            if (next) items.unshift(next)
-            var d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + o)
-            var name = o === 0 ? words.t("home-today") : o === 1 ? words.t("home-tomorrow") : Qt.formatDate(d, words.t("home-weekday-format"))
-            cols.push({ name: name, short: o === 0 ? name : Qt.formatDate(d, words.t("home-weekday-short-format")),
-                        date: o < 2 ? Qt.formatDate(d, words.t("home-day-date-format")) : Qt.formatDate(d, words.t("home-date-format")), shortDate: Qt.formatDate(d, words.t("home-date-format")),
-                        today: o === 0, later: false, items: items, next: next })
+            var dt = new Date(base.getFullYear(), base.getMonth(), base.getDate() + o)
+            days.push({
+                offset: o,
+                today: o === 0,
+                name: o === 0 ? words.t("home-today") : Qt.formatDate(dt, words.t("home-weekday-format")),
+                shortName: Qt.formatDate(dt, words.t("home-weekday-short-format")),
+                date: o === 0 ? Qt.formatDate(dt, words.t("home-day-date-format")) : Qt.formatDate(dt, words.t("home-date-format")),
+                from: dt.getTime() / 1000,
+                items: [],
+                next: null,
+                rest: []
+            })
         }
-        if (split.later.length) cols.push({ name: words.t("home-no-date-yet"), short: words.t("home-no-date-yet"), date: "", shortDate: "", today: false, later: true, items: split.later, next: null })
-        return cols
-    }
-    // Whether the board leaves out the days with nothing on them (#688), kept in the
-    // preferences so it holds across launches
-    readonly property bool hideEmptyDays: Door.preferences.home_hide_empty_days === true
-    function setHideEmptyDays(on) {
-        frame.setPrefs({ home_hide_empty_days: on }, false)
-    }
-    // "1 day 20 h 36 m" as parts, for the countdown's large figures
-    function countdownParts(secs) {
-        var t = Math.max(0, Math.floor(secs)), d = Math.floor(t / 86400), h = Math.floor(t % 86400 / 3600), m = Math.floor(t % 3600 / 60)
-        var parts = []
-        if (d > 0) parts.push({ n: d, unit: words.t("home-unit-days", { count: d }) })
-        if (d > 0 || h > 0) parts.push({ n: h, unit: words.t("home-unit-hours") })
-        parts.push({ n: Math.max(d > 0 || h > 0 ? 0 : 1, m), unit: words.t("home-unit-minutes") })
-        return parts
-    }
-    readonly property int lateCount: {
-        var n = 0
-        for (var i = 0; i < week.length; i++)
-            for (var k = 0; k < week[i].cards.length; k++) {
-                var s = page.dropState(week[i].cards[k].card, week[i].cards[k].drop, nowMs)
-                if (s === "late" || s === "overdue") n++
+        var weekEnd = new Date(base.getFullYear(), base.getMonth(), base.getDate() + 7).getTime() / 1000
+        function dayIndexOf(at) {
+            if (at < days[0].from || at >= weekEnd) return -1
+            for (var k = days.length - 1; k >= 0; k--) if (at >= days[k].from) return k
+            return -1
+        }
+        var recentBySeries = {}
+        var later = []
+        for (var r = 0; r < airingRows.length; r++) {
+            var c = airingRows[r]
+            var drops = (c.week_airings || []).slice()
+            var n = c.next_airing
+            if (n && !drops.some(function(a) { return a.episode === n.episode && (a.season || 1) === (n.season || 1) }))
+                drops.push({ episode: n.episode, through: n.through, season: n.season, at: n.at, predicted: n.predicted, here: false })
+            // No date yet is only for airing series with neither next_airing nor week_airings
+            if (drops.length === 0) {
+                later.push(c)
+                continue
             }
-        return n
-    }
-    readonly property bool weekFactCounts: lateCount === 0 && weekSplit.out.every(function(o) { return o.state !== "here" })
-    readonly property string weekFact: {
-        if (lateCount > 0) return words.t("home-week-late", { count: lateCount })
-        var waiting = weekSplit.out.filter(function(o) { return o.state === "here" }).length
-        if (waiting > 0) return words.t("home-week-waiting", { count: waiting })
-        // The board names the next episode itself; the fact counts what is on it instead
-        var coming = weekSplit.ahead.length + (weekSplit.next ? 1 : 0)
-        if (coming > 0) return words.t("home-week-coming", { count: coming })
-        var now = nowMs / 1000, next = null
-        for (var i = 0; i < airingRows.length; i++) {
-            var n = airingRows[i].next_airing
-            if (n && n.at > now && (!next || n.at < next.n.at)) next = { n: n, c: airingRows[i] }
+            for (var j = 0; j < drops.length; j++) {
+                var dr = drops[j]
+                var st = page.dropState(c, dr)
+                if (st === "here" || st === "downloading" || st === "late") {
+                    if (dr.at >= recentFrom && !page.dropWatched(c, dr)) {
+                        var prev = recentBySeries[c.id]
+                        if (!prev || dr.at > prev.drop.at) recentBySeries[c.id] = { card: c, drop: dr, state: st }
+                    }
+                } else if (st === "overdue") {
+                    // A predicted episode past its time and not out yet sits on Today
+                    if (!page.dropWatched(c, dr)) {
+                        days[0].items.push({ card: c, drop: dr, next: false, state: st, overdue: true })
+                    }
+                } else if (st === "future") {
+                    var k = dayIndexOf(dr.at)
+                    if (k >= 0) {
+                        days[k].items.push({ card: c, drop: dr, next: false, state: st, overdue: false })
+                    }
+                }
+            }
         }
-        return next ? words.t("home-week-next", { title: next.c.title, time: words.shortCountdown(next.n.at - now) }) : ""
+        var recent = Object.keys(recentBySeries).map(function(id) { return recentBySeries[id] })
+            .sort(function(a, b) { return b.drop.at - a.drop.at })
+        var totalUpcoming = 0
+        var earliest = null
+        for (var q = 0; q < days.length; q++) {
+            days[q].items.sort(function(a, b) {
+                var ao = a.overdue ? 1 : 0, bo = b.overdue ? 1 : 0
+                return ao - bo || a.drop.at - b.drop.at
+            })
+            totalUpcoming += days[q].items.length
+            if (!earliest) {
+                for (var idx = 0; idx < days[q].items.length; idx++) {
+                    if (!days[q].items[idx].overdue) {
+                        earliest = { day: q, index: idx, entry: days[q].items[idx] }
+                        break
+                    }
+                }
+            }
+        }
+        if (earliest) {
+            var day = days[earliest.day]
+            day.next = { card: earliest.entry.card, drop: earliest.entry.drop, state: earliest.entry.state, overdue: false, next: true }
+            day.rest = day.items.slice(0, earliest.index).concat(day.items.slice(earliest.index + 1))
+        }
+        for (var u = 0; u < days.length; u++) {
+            if (!days[u].next) days[u].rest = days[u].items
+        }
+        var rhythm = days.map(function(d) {
+            return { offset: d.offset, shortName: d.shortName, today: d.today, hasEpisodes: d.items.length > 0 }
+        })
+        var activeDays = days.filter(function(d) { return d.items.length > 0 })
+        return { recent: recent, rhythm: rhythm, days: activeDays, later: later, totalUpcoming: totalUpcoming }
     }
-    // Episodes waiting: behind on the tracker, or watched recently and not caught up
-    readonly property var catchUpList: {
-        var month = 45 * 86400, now = nowMs / 1000
+    // Rebuilt only when the day turns, language changes, or any card field or episode state
+    // changes, so the 30s clock ticks update countdowns and relative times in place (#355).
+    readonly property string comingUpKey: {
+        var c = buildComingUp()
+        function pack(list) { return list.map(function(x) { return [x.card, x.drop, x.state] }) }
+        return JSON.stringify([
+            dayKey,
+            words.lang,
+            words.generation,
+            pack(c.recent),
+            c.days.map(function(d) { return [d.offset, d.next ? pack([d.next]) : null, pack(d.rest)] }),
+            c.later
+        ])
+    }
+    property var comingUp: ({ recent: [], rhythm: [], days: [], later: [], totalUpcoming: 0 })
+    function syncComingUp() { comingUp = buildComingUp() }
+    onComingUpKeyChanged: syncComingUp()
+
+    // Series first seen in the library over the last 14 days, newest first. A new episode
+    // for an existing series never moves added_at, so airing shows do not jump back here;
+    // a series already in Continue stays there rather than repeating below it.
+    readonly property var addedList: {
+        var since = nowMs / 1000 - 14 * 86400
         return shelf.filter(function(c) {
-            if (page.continueIds[c.id] || page.airingIds[c.id] || page.droppedOf(c) || page.pausedOf(c)) return false
-            if (c.watched_state === "Behind") return true
-            return page.viewedAt(c) > now - month && c.watched_state !== "CaughtUp"
+            return c.added_at && c.added_at >= since
+                && (c.episodes_on_disk || 0) > 0
+                && !page.continueIds[c.id] && !page.droppedOf(c) && !page.pausedOf(c)
+        }).sort(function(a, b) {
+            return (b.added_at - a.added_at) || ((b.downloaded_at || 0) - (a.downloaded_at || 0))
         })
     }
-    // The series a file arrived in over the last fortnight, newest first; one Continue holds
-    // already is left out, since its new episode is the card there, and one on hold has its
-    // own shelf (#1464)
-    readonly property var downloadedList: {
-        var since = nowMs / 1000 - 14 * 86400
-        return shelf.filter(function(c) { return c.downloaded_at && c.downloaded_at >= since && !page.continueIds[c.id] && !page.pausedOf(c) })
-            .sort(function(a, b) { return b.downloaded_at - a.downloaded_at })
+    // Only exclude what the Recently added shelf actually shows in its first row so a new
+    // library or large batch import does not empty Start something new.
+    readonly property var addedIds: {
+        var m = {}, shown = addedShelf.shown || []
+        for (var i = 0; i < shown.length; i++) m[shown[i].id] = true
+        return m
     }
-    // Never started, best rated first
+    // Never started, best rated first; series already in Recently added stay there
     readonly property var freshList: {
         var list = shelf.filter(function(c) {
-            return !page.continueIds[c.id] && !page.airingIds[c.id] && !page.droppedOf(c) && !page.pausedOf(c) && page.viewedAt(c) === 0
-                && page.watchedOf(c) === 0 && (c.episodes_on_disk || 0) > 0
+            return !page.continueIds[c.id] && !page.addedIds[c.id] && !page.droppedOf(c) && !page.pausedOf(c)
+                && page.viewedAt(c) === 0 && page.watchedOf(c) === 0 && (c.episodes_on_disk || 0) > 0
         })
         return list.sort(function(a, b) { return (b.community_score || 0) - (a.community_score || 0) })
     }
@@ -417,19 +374,6 @@ Item {
             var pa = page.toWatchOf(a) > 0 ? 1 : 0, pb = page.toWatchOf(b) > 0 ? 1 : 0
             return pb - pa || page.lastTouchOf(b) - page.lastTouchOf(a)
         })
-    }
-    // Dropped on the tracker and still on disk
-    readonly property var droppedList: shelf.filter(page.droppedOf)
-    readonly property int droppedFiles: droppedList.reduce(function(n, c) { return n + (c.episodes_on_disk || 0) }, 0)
-    // Every genre in the library with its count, the biggest first
-    readonly property var genreList: {
-        var counts = {}
-        for (var i = 0; i < shelf.length; i++) {
-            var g = shelf[i].genres || []
-            for (var k = 0; k < g.length; k++) counts[g[k]] = (counts[g[k]] || 0) + 1
-        }
-        var out = Object.keys(counts).map(function(name) { return { name: name, count: counts[name] } })
-        return out.sort(function(a, b) { return b.count - a.count || (a.name < b.name ? -1 : 1) })
     }
 
     // ---- A section heading: the name in the display cut, its one fact beside it, and an
@@ -474,363 +418,329 @@ Item {
         return Math.min(n, Math.max(0, top - c.watched))
     }
 
-    // What an Out now poster says under its title: when it aired, or why it cannot play yet
-    function outLine(o) {
-        var t = Qt.formatTime(new Date(o.drop.at * 1000), words.t("home-time-format")), day = week[o.day] ? week[o.day].label : ""
-        if (o.state === "late") return words.t("home-out-not-downloaded")
-        if (o.state === "downloading") return words.t("home-out-downloading")
-        return words.t("home-out-when", { day: day, time: t })
-    }
-    // A sub-heading inside the week: a word and a dim count
-    component WeekLabel: Row {
-        property alias text: wl.text
-        property alias fact: wf.text
-        spacing: theme.space(2)
-        Label { id: wl; role: "title"; font.pointSize: theme.typeNormal }
-        Label { id: wf; anchors.baseline: wl.baseline; role: "ui"; color: theme.textDim; visible: text !== "" }
-    }
-    // The next episode to air, first in its day on the board: a band in its own tone with
-    // the poster fading in from the right, the time left in large figures, then the title
-    // and when. The one loud thing on the board. Opens the series.
-    component NextTile: Corner {
-        id: nextTile
-        objectName: "home-week-next"
+    // ---- Coming up cards (#1660): every card opens its series page on click.
+    // SpotlightCard: the very next episode to air, with its poster fading in on the right,
+    // "Next up · HH:mm", a large two-part countdown, title, and episode line.
+    component SpotlightCard: Corner {
+        id: spot
+        objectName: "home-coming-next"
         property var entry: null
         readonly property bool gridStop: true
         readonly property var card: entry ? entry.card : ({})
         readonly property var drop: entry ? entry.drop : null
-        readonly property var parts: drop ? page.countdownParts(drop.at - page.nowMs / 1000) : []
-        readonly property color base: theme.bandBase(nextTone.tone, 0.5)
-        readonly property color inkAccent: theme.bandAccent(nextTone.tone, base)
+        readonly property var parts: drop ? page.countdownCompact(drop.at - page.nowMs / 1000) : []
+        readonly property color base: theme.bandBase(spotTone.tone, 0.5)
+        readonly property color inkAccent: theme.bandAccent(spotTone.tone, base)
         readonly property color ink: "#f4f6f8"
-        readonly property color inkDim: Qt.rgba(1, 1, 1, 0.68)
+        readonly property color inkDim: Qt.rgba(1, 1, 1, 0.7)
+        readonly property real pad: theme.space(4)
+        readonly property real artW: Math.round(width * 0.48)
+        readonly property real wordsW: width - pad * 2 - artW * 0.3
+        readonly property bool hasArt: spotArt.status === Image.Ready
+        height: Math.max(theme.space(45), spotBody.implicitHeight + pad * 2)
         radius: theme.radiusTile
         smoothing: theme.cornerSmoothing
         color: base
-        borderColor: activeFocus ? theme.focusRing : nm.containsMouse ? Qt.rgba(1, 1, 1, 0.3) : "transparent"
-        borderWidth: 1
         activeFocusOnTab: true
         Keys.onReturnPressed: page.openSeries(card)
         Keys.onEnterPressed: page.openSeries(card)
-        Keys.onSpacePressed: frame.playNext(card.id, card.title)
-        scale: theme.reducedMotion ? 1 : (nm.pressed ? 0.99 : 1)
-        PosterTone { id: nextTone; source: nextTile.card.poster ? Fmt.fileUrl(nextTile.card.poster) : "" }
-        // Like the series page band: the poster fills the right side top to bottom, the show's
-        // colour is solid under the words and fades across into it. Every size follows the
-        // width, so the height never feeds back into it.
-        readonly property bool compact: width < theme.space(110)
-        readonly property real pad: compact ? theme.space(4) : theme.space(5)
-        readonly property real gap: theme.space(2)
-        readonly property real artW: Math.round(width * (compact ? 0.4 : 0.36))
-        // The words stop where the wash is still near solid
-        readonly property real wordsW: width - pad * 2 - artW * 0.45
-        readonly property bool hasArt: nextArt.status === Image.Ready
-        // Tall enough that the poster shows as a poster, not a strip from its middle
-        height: Math.max(theme.space(compact ? 30 : 36), Math.round(artW * 1.15), lead.height + gap + info.height + pad * 2)
-        // Only with a poster to show: without one the band is the tone alone
+        Keys.onSpacePressed: page.openSeries(card)
+        scale: theme.reducedMotion ? 1 : (sm.pressed ? 0.99 : 1)
+        PosterTone { id: spotTone; source: spot.card.poster ? Fmt.fileUrl(spot.card.poster) : "" }
         Corner {
-            id: nextPoster
-            visible: nextTile.hasArt
+            id: spotPoster
+            visible: spot.hasArt
             anchors.right: parent.right
-            width: nextTile.artW; height: parent.height
-            radius: nextTile.radius
-            fillItem: nextTile.hasArt ? nextArt : null
+            width: spot.artW; height: parent.height
+            radius: spot.radius
+            smoothing: spot.smoothing
+            fillItem: spot.hasArt ? spotArt : null
             Image {
-                id: nextArt
+                id: spotArt
                 visible: false
-                width: nextPoster.width; height: nextPoster.height
-                source: nextTile.card.poster ? Fmt.fileUrl(nextTile.card.poster) : ""
-                // the shared poster decode, a cache hit; Corner scales it to the box
+                width: spotPoster.width; height: spotPoster.height
+                source: spot.card.poster ? Fmt.fileUrl(spot.card.poster) : ""
                 sourceSize: theme.posterDecodeSize
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
             }
         }
-        // The wash: solid under the words, clearing to the right. Its radius rounds the two
-        // right corners it shares with the card.
         Rectangle {
-            visible: nextTile.hasArt
+            visible: spot.hasArt
             anchors.right: parent.right
-            width: nextTile.artW + theme.space(12); height: parent.height
-            radius: nextTile.radius
+            width: spot.artW + theme.space(14); height: parent.height
+            radius: spot.radius
             antialiasing: true
             gradient: Gradient {
                 orientation: Gradient.Horizontal
-                GradientStop { position: 0.0; color: nextTile.base }
-                GradientStop { position: 0.25; color: nextTile.base }
-                GradientStop { position: 0.5; color: Qt.rgba(nextTile.base.r, nextTile.base.g, nextTile.base.b, 0.8) }
-                GradientStop { position: 0.8; color: Qt.rgba(nextTile.base.r, nextTile.base.g, nextTile.base.b, 0.2) }
-                GradientStop { position: 1.0; color: Qt.rgba(nextTile.base.r, nextTile.base.g, nextTile.base.b, 0.0) }
+                GradientStop { position: 0.0; color: spot.base }
+                GradientStop { position: 0.3; color: spot.base }
+                GradientStop { position: 0.58; color: Qt.rgba(spot.base.r, spot.base.g, spot.base.b, 0.72) }
+                GradientStop { position: 0.85; color: Qt.rgba(spot.base.r, spot.base.g, spot.base.b, 0.16) }
+                GradientStop { position: 1.0; color: Qt.rgba(spot.base.r, spot.base.g, spot.base.b, 0.0) }
             }
         }
-        // The card's own edge (focus ring, hover line) above the art, so it runs all the way round
         Corner {
             z: 2
             anchors.fill: parent
-            radius: nextTile.radius
+            radius: spot.radius
+            smoothing: spot.smoothing
             color: "transparent"
-            borderColor: nextTile.borderColor
-            borderWidth: nextTile.borderWidth
+            borderColor: spot.activeFocus ? theme.focusRing : sm.containsMouse ? spot.inkAccent : Qt.rgba(spot.inkAccent.r, spot.inkAccent.g, spot.inkAccent.b, 0.55)
+            borderWidth: spot.activeFocus ? 2 : 1
         }
-        // The time left
         Column {
-            id: lead
-            x: nextTile.pad
-            y: nextTile.pad
-            width: nextTile.wordsW
-            spacing: theme.space(1)
-            Label { msg: "home-next-up"; role: "ledger"; color: nextTile.inkAccent }
-            Flow {
-                width: parent.width
-                spacing: theme.space(2)
-                Repeater {
-                    model: nextTile.parts
-                    Row {
-                        required property var modelData
-                        spacing: theme.space(0.75)
-                        Label { id: fig; text: modelData.n; role: "display"; font.pointSize: theme.typeHeading * (nextTile.compact ? 1 : 1.2); font.variableAxes: ({ "wdth": 70, "wght": 560 }); color: nextTile.ink; font.features: { "tnum": 1 } }
-                        Label { anchors.baseline: fig.baseline; text: modelData.unit; role: "title"; font.pointSize: theme.typeNormal; color: nextTile.inkDim }
-                    }
-                }
-            }
-        }
-        // The series and when
-        Column {
-            id: info
-            x: nextTile.pad
-            y: lead.y + lead.height + nextTile.gap
-            width: nextTile.wordsW
-            spacing: theme.space(1)
-            Label {
-                width: parent.width
-                text: nextTile.card.title || ""
-                role: "title"
-                font.pointSize: theme.typeNormal * (nextTile.compact ? 1 : 1.15)
-                color: nextTile.ink
-                wrapMode: Text.Wrap
-                maximumLineCount: 3
-                elide: Text.ElideRight
-            }
+            id: spotBody
+            x: spot.pad
+            y: spot.pad
+            width: spot.wordsW
+            spacing: theme.space(2)
             Label {
                 width: parent.width
                 text: {
-                    var d = nextTile.drop
-                    if (!d) return ""
-                    var args = { season: d.season, span: words.episodeSpan(d.episode, d.through || 0),
-                                 time: Qt.formatDateTime(new Date(d.at * 1000), words.t("home-next-time-format")) }
-                    var seasoned = d.season && d.season !== 1
-                    return d.predicted ? words.t(seasoned ? "home-next-when-season-estimated" : "home-next-when-estimated", args)
-                        : words.t(seasoned ? "home-next-when-season" : "home-next-when", args)
+                    if (!spot.drop) return ""
+                    var base = words.t("home-next-up-at", { time: Qt.formatTime(new Date(spot.drop.at * 1000), words.t("home-time-format")) })
+                    return spot.drop.predicted ? base + " · " + words.t("home-tile-estimated") : base
                 }
                 role: "ui"
-                color: nextTile.inkDim
-                wrapMode: Text.Wrap
+                font.pointSize: theme.typeSmall
+                font.weight: 600
+                color: spot.inkAccent
+                elide: Text.ElideRight
+            }
+            Row {
+                spacing: theme.space(2)
+                Repeater {
+                    model: spot.parts
+                    Row {
+                        required property var modelData
+                        spacing: theme.space(0.5)
+                        Label {
+                            id: fig
+                            text: modelData.n
+                            role: "display"
+                            font.pointSize: theme.typeDisplay * 0.85
+                            font.variableAxes: ({ "wdth": 70, "wght": 580 })
+                            color: spot.ink
+                            font.features: { "tnum": 1 }
+                        }
+                        Label {
+                            anchors.baseline: fig.baseline
+                            text: modelData.unit
+                            role: "title"
+                            font.pointSize: theme.typeNormal
+                            color: spot.inkDim
+                        }
+                    }
+                }
+            }
+            Column {
+                width: parent.width
+                spacing: theme.space(0.75)
+                Label {
+                    width: parent.width
+                    text: spot.card.title || ""
+                    role: "ui"
+                    font.pointSize: theme.typeNormal
+                    font.weight: 600
+                    color: spot.ink
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 2
+                    elide: Text.ElideRight
+                }
+                Label {
+                    width: parent.width
+                    text: page.dropEpisodeText(spot.drop)
+                    role: "ui"
+                    font.pointSize: theme.typeSmall
+                    color: spot.inkDim
+                    elide: Text.ElideRight
+                }
             }
         }
         MouseArea {
-            Accessible.role: Accessible.Button
-            Accessible.onPressAction: { nextTile.forceActiveFocus(); page.openSeries(nextTile.card) }
-            Accessible.name: theme.nameNear(parent)
-            id: nm
+            id: sm
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: { nextTile.forceActiveFocus(); page.openSeries(nextTile.card) }
-            onContainsMouseChanged: frame.hoverCard(nextTile, nextTile.card, containsMouse)
+            Accessible.role: Accessible.Button
+            Accessible.name: spot.card.title || ""
+            Accessible.onPressAction: { spot.forceActiveFocus(); page.openSeries(spot.card) }
+            onClicked: { spot.forceActiveFocus(); page.openSeries(spot.card) }
+            onContainsMouseChanged: frame.hoverCard(spot, spot.card, containsMouse)
         }
-        Component.onDestruction: frame.hoverCard(nextTile, null, false)
+        Component.onDestruction: frame.hoverCard(spot, null, false)
     }
-    // One episode on the board: a poster thumb, then the time, the title and the episode. A
-    // guessed time says so beside the time, a late one says it is not out yet, and how many of
-    // the series wait on disk follows the episode. Opens the series, Space plays it.
-    component BoardTile: Corner {
-        id: tile
+
+    // ComingCard: one episode row in Recently aired or a day column of Coming up.
+    component ComingCard: Corner {
+        id: ctile
         property var entry: ({})
+        property bool aired: false
         readonly property bool gridStop: true
-        objectName: "week-" + (card.id || 0) + (drop ? "-" + (drop.season ? drop.season + "x" : "") + drop.episode : "")
         readonly property var card: entry.card || ({})
         readonly property var drop: entry.drop || null
-        readonly property bool overdue: entry.state === "overdue"
-        readonly property bool guessed: entry.state === "future" && !!drop && !!drop.predicted
-        // Out already today: it stays, counting up from when it aired
-        readonly property bool aired: entry.aired === true
-        readonly property real dim: aired && entry.watched ? 0.55 : 1
-        readonly property int toWatch: page.toWatchOf(card)
-        height: Math.max(theme.space(21), tileText.implicitHeight + theme.space(4))
+        readonly property string dropSt: entry.state || ""
+        readonly property bool overdue: entry.overdue === true
+        readonly property bool guessed: !aired && !overdue && !!drop && !!drop.predicted
+        readonly property int toWatch: aired ? page.toWatchOf(card) : 0
+        objectName: (aired ? "recent-" : "coming-") + (card.id || 0) + (drop ? "-" + drop.episode : "")
+        height: Math.max(theme.space(22), cText.implicitHeight + theme.space(5))
         radius: theme.radiusMd
         smoothing: theme.cornerSmoothing
-        color: tm.containsMouse ? theme.raised : theme.tile
-        borderColor: tile.activeFocus ? theme.focusRing : tm.containsMouse ? theme.lineStrong : "transparent"
-        borderWidth: 1
+        color: cm.containsMouse ? theme.raised : theme.tile
+        borderColor: ctile.activeFocus ? theme.focusRing : cm.containsMouse ? theme.lineStrong : theme.line
+        borderWidth: ctile.activeFocus ? 2 : 1
         activeFocusOnTab: true
         Keys.onReturnPressed: page.openSeries(card)
         Keys.onEnterPressed: page.openSeries(card)
-        Keys.onSpacePressed: frame.playNext(card.id, card.title)
+        Keys.onSpacePressed: page.openSeries(card)
         Corner {
-            id: thumb
-            x: theme.space(2)
+            id: cThumb
+            x: theme.space(2.5)
             anchors.verticalCenter: parent.verticalCenter
             height: theme.space(17); width: Math.round(height * 2 / 3)
             radius: theme.radiusSm
             color: theme.tileSunken
-            opacity: tile.dim
-            fillItem: thumbImg.status === Image.Ready ? thumbImg : null
+            fillItem: cThumbImg.status === Image.Ready ? cThumbImg : null
             Image {
-                id: thumbImg
+                id: cThumbImg
                 visible: false
-                width: thumb.width; height: thumb.height
-                source: tile.card.poster ? Fmt.fileUrl(tile.card.poster) : ""
-                sourceSize: Qt.size(Math.ceil(thumb.width * 2), Math.ceil(thumb.height * 2))
+                width: cThumb.width; height: cThumb.height
+                source: ctile.card.poster ? Fmt.fileUrl(ctile.card.poster) : ""
+                sourceSize: Qt.size(Math.ceil(cThumb.width * 2), Math.ceil(cThumb.height * 2))
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
             }
         }
         Column {
-            id: tileText
-            anchors.left: thumb.right; anchors.leftMargin: theme.space(3)
+            id: cText
+            anchors.left: cThumb.right; anchors.leftMargin: theme.space(3)
             anchors.right: parent.right; anchors.rightMargin: theme.space(3)
             anchors.verticalCenter: parent.verticalCenter
-            spacing: theme.space(0.5)
-            opacity: tile.dim
-            Row {
+            spacing: theme.space(0.75)
+            Label {
                 width: parent.width
-                spacing: theme.space(1.5)
-                Label {
-                    id: when
-                    text: !tile.drop ? words.t("home-no-date") : Qt.formatDateTime(new Date(tile.drop.at * 1000), tile.overdue ? words.t("home-day-time-format") : words.t("home-time-format"))
-                    role: "ledger"
-                    font.pointSize: theme.typeNormal
-                    color: tile.overdue ? theme.red : tile.guessed ? theme.yellow : tile.drop ? theme.text : theme.textDim
+                text: {
+                    if (!ctile.drop) return ""
+                    if (ctile.aired) {
+                        return words.t("home-recently-aired-when", {
+                            ago: page.ago(ctile.drop.at),
+                            when: Qt.formatDateTime(new Date(ctile.drop.at * 1000), words.t("home-day-time-format"))
+                        })
+                    }
+                    if (ctile.overdue) {
+                        return Qt.formatDateTime(new Date(ctile.drop.at * 1000), words.t("home-day-time-format"))
+                            + " · " + words.t("home-tile-not-out")
+                    }
+                    var t = Qt.formatTime(new Date(ctile.drop.at * 1000), words.t("home-time-format"))
+                    return ctile.guessed ? t + " · " + words.t("home-tile-estimated") : t
                 }
-                Label {
-                    anchors.baseline: when.baseline
-                    width: Math.min(implicitWidth, parent.width - when.width - parent.spacing)
-                    elide: Text.ElideRight
-                    visible: tile.overdue || tile.guessed || tile.aired
-                    text: tile.aired ? (tile.entry.watched ? words.t("home-tile-watched") : tile.entry.state === "downloading" ? words.t("home-tile-downloading") : words.t("home-tile-out", { ago: page.ago(tile.drop.at) }))
-                        : tile.overdue ? words.t("home-tile-not-out") : words.t("home-tile-estimated")
-                    role: "ledger"
-                    color: tile.aired ? (tile.entry.state === "late" ? theme.red : tile.entry.state === "here" && !tile.entry.watched ? theme.accent : theme.textDim)
-                        : tile.overdue ? theme.red : theme.yellow
-                    opacity: tile.aired ? 1 : 0.8
-                }
+                role: "ledger"
+                font.pointSize: theme.typeSmall
+                color: ctile.aired ? theme.textDim : ctile.overdue ? theme.red : ctile.guessed ? theme.yellow : theme.text
+                elide: Text.ElideRight
             }
             Label {
                 width: parent.width
-                text: tile.card.title || ""
+                text: ctile.card.title || ""
                 role: "ui"
                 font.weight: 600
-                color: tm.containsMouse ? theme.accent : theme.text
-                wrapMode: Text.Wrap
-                maximumLineCount: 2
+                color: cm.containsMouse ? theme.accent : theme.text
                 elide: Text.ElideRight
             }
-            Row {
+            Label {
                 width: parent.width
-                spacing: theme.space(2)
-                Label {
-                    width: Math.min(implicitWidth, parent.width - (waits.visible ? waits.implicitWidth + parent.spacing : 0))
-                    elide: Text.ElideRight
-                    text: !tile.drop ? "" : tile.drop.season && tile.drop.season !== 1 ? words.t("home-tile-season-span", { season: tile.drop.season, span: words.episodeSpan(tile.drop.episode, tile.drop.through || 0) })
-                        : words.episodeSpan(tile.drop.episode, tile.drop.through || 0)
-                    visible: text !== ""
-                    role: "ledger"
-                    color: theme.textDim
+                text: {
+                    var ep = page.dropEpisodeText(ctile.drop)
+                    if (!ep) return ""
+                    if (ctile.aired && ctile.dropSt === "downloading") return ep + " · " + words.t("home-tile-downloading")
+                    if (ctile.aired && ctile.dropSt === "late") return ep + " · " + words.t("home-out-not-downloaded")
+                    return ctile.aired && ctile.toWatch > 0
+                        ? words.t("home-recently-aired-meta", { episode: ep, count: ctile.toWatch })
+                        : ep
                 }
-                Label { id: waits; visible: tile.toWatch > 0; text: words.t("home-tile-to-watch", { count: tile.toWatch }); role: "ledger"; color: theme.accent }
+                role: "ui"
+                font.pointSize: theme.typeSmall
+                color: ctile.aired && ctile.dropSt === "downloading" ? theme.accent
+                     : ctile.aired && ctile.dropSt === "late" ? theme.red
+                     : theme.textDim
+                elide: Text.ElideRight
             }
         }
         MouseArea {
-            Accessible.role: Accessible.Button
-            Accessible.onPressAction: { tile.forceActiveFocus(); page.openSeries(tile.card) }
-            Accessible.name: theme.nameNear(parent)
-            id: tm
+            id: cm
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: { tile.forceActiveFocus(); page.openSeries(tile.card) }
-            onContainsMouseChanged: frame.hoverCard(tile, tile.card, containsMouse)
+            Accessible.role: Accessible.Button
+            Accessible.name: ctile.card.title || ""
+            Accessible.onPressAction: { ctile.forceActiveFocus(); page.openSeries(ctile.card) }
+            onClicked: { ctile.forceActiveFocus(); page.openSeries(ctile.card) }
+            onContainsMouseChanged: frame.hoverCard(ctile, ctile.card, containsMouse)
         }
-        Component.onDestruction: frame.hoverCard(tile, null, false)
+        Component.onDestruction: frame.hoverCard(ctile, null, false)
     }
-    // A day on the board: its name and date over a rule, the accent's on today, then its
-    // episodes. A day with nothing says so once, small. `across` is the narrow window's
-    // layout: the name at the left of a row, the episodes flowing beside it, the rule on top.
-    component BoardDay: Item {
-        id: bday
-        property var day: ({})
-        property bool narrow: false
-        property bool across: false
-        readonly property real headW: across ? theme.space(28) : width
-        // Across, as many tiles on a line as hold a readable title, sharing it evenly
-        readonly property real tileMin: theme.space(64)
-        readonly property int perLine: Math.max(1, Math.floor((list.width + list.spacing) / (tileMin + list.spacing)))
-        readonly property real tileW: across ? (list.width - (perLine - 1) * list.spacing) / perLine : list.width
-        height: across ? Math.max(rule.height + theme.space(3) + head.height, list.y + list.height) : list.y + list.height
-        Rectangle {
-            id: rule
-            y: bday.across ? 0 : head.height + theme.space(2)
-            width: parent.width
-            height: bday.across && !bday.day.today ? 1 : 2
-            radius: 1
-            color: bday.day.today ? theme.accent : theme.line
-        }
-        Column {
-            id: head
-            y: bday.across ? rule.height + theme.space(3) : 0
-            width: bday.headW - (bday.across ? theme.space(3) : 0)
-            Label {
-                width: parent.width
-                text: bday.narrow && !bday.across ? bday.day.short : bday.day.name
-                role: "title"
-                font.pointSize: theme.typeNormal
-                color: bday.day.today ? theme.accent : bday.day.later || bday.day.past ? theme.textDim : theme.text
-                elide: Text.ElideRight
-            }
-            Label {
-                width: parent.width
-                text: (bday.narrow && !bday.across ? bday.day.shortDate : bday.day.date) || " "
-                role: "ledger"
-                color: theme.textDim
-                elide: Text.ElideRight
+
+    // NoDateCard: compact card in the bottom No date yet strip.
+    component NoDateCard: Corner {
+        id: ndCard
+        property var card: ({})
+        readonly property bool gridStop: true
+        objectName: "nodate-" + (card.id || 0)
+        height: Math.max(theme.space(18), ndText.implicitHeight + theme.space(4))
+        radius: theme.radiusMd
+        smoothing: theme.cornerSmoothing
+        color: ndm.containsMouse ? theme.raised : theme.tile
+        borderColor: ndCard.activeFocus ? theme.focusRing : ndm.containsMouse ? theme.lineStrong : theme.line
+        borderWidth: ndCard.activeFocus ? 2 : 1
+        activeFocusOnTab: true
+        Keys.onReturnPressed: page.openSeries(card)
+        Keys.onEnterPressed: page.openSeries(card)
+        Keys.onSpacePressed: page.openSeries(card)
+        Corner {
+            id: ndThumb
+            x: theme.space(2.5)
+            anchors.verticalCenter: parent.verticalCenter
+            height: theme.space(13); width: Math.round(height * 2 / 3)
+            radius: theme.radiusSm
+            color: theme.tileSunken
+            fillItem: ndThumbImg.status === Image.Ready ? ndThumbImg : null
+            Image {
+                id: ndThumbImg
+                visible: false
+                width: ndThumb.width; height: ndThumb.height
+                source: ndCard.card.poster ? Fmt.fileUrl(ndCard.card.poster) : ""
+                sourceSize: Qt.size(Math.ceil(ndThumb.width * 2), Math.ceil(ndThumb.height * 2))
+                fillMode: Image.PreserveAspectCrop
+                asynchronous: true
             }
         }
-        Flow {
-            id: list
-            x: bday.across ? bday.headW : 0
-            y: bday.across ? rule.height + theme.space(3) : rule.y + rule.height + theme.space(2)
-            width: bday.width - x
-            spacing: theme.space(2)
-            Label { visible: !(bday.day.items && bday.day.items.length); msg: "home-day-nothing"; role: "ledger"; color: theme.textFaint }
-            Repeater {
-                model: (bday.day.items || []).filter(function(e) { return e.aired })
-                BoardTile { required property var modelData; entry: modelData; width: bday.tileW }
-            }
-            // Now, between what already came out today and what is still to come
-            Item {
-                objectName: "week-now-line"
-                readonly property bool hasAired: (bday.day.items || []).some(function(e) { return e.aired })
-                visible: bday.day.today && hasAired && bday.day.items.some(function(e) { return !e.aired })
-                width: list.width
-                height: nowLabel.implicitHeight
-                Label { id: nowLabel; text: words.t("home-now", { time: Qt.formatTime(new Date(page.nowMs), words.t("home-time-format")) }); role: "ledger"; color: theme.accent }
-                Rectangle {
-                    anchors.left: nowLabel.right; anchors.leftMargin: theme.space(2)
-                    anchors.right: parent.right
-                    anchors.verticalCenter: nowLabel.verticalCenter
-                    height: 1; color: theme.accent; opacity: 0.6
-                }
-            }
-            NextTile {
-                visible: !!bday.day.next
-                entry: bday.day.next
-                width: bday.across ? Math.min(list.width, bday.tileW * 2 + list.spacing) : bday.tileW
-            }
-            Repeater {
-                model: (bday.day.items || []).filter(function(e) { return !e.next && !e.aired })
-                BoardTile { required property var modelData; entry: modelData; width: bday.tileW }
-            }
+        Label {
+            id: ndText
+            anchors.left: ndThumb.right; anchors.leftMargin: theme.space(3)
+            anchors.right: parent.right; anchors.rightMargin: theme.space(3)
+            anchors.verticalCenter: parent.verticalCenter
+            text: ndCard.card.title || ""
+            role: "ui"
+            font.weight: 600
+            color: ndm.containsMouse ? theme.accent : theme.text
+            wrapMode: Text.Wrap
+            maximumLineCount: 2
+            elide: Text.ElideRight
         }
+        MouseArea {
+            id: ndm
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            Accessible.role: Accessible.Button
+            Accessible.name: ndCard.card.title || ""
+            Accessible.onPressAction: { ndCard.forceActiveFocus(); page.openSeries(ndCard.card) }
+            onClicked: { ndCard.forceActiveFocus(); page.openSeries(ndCard.card) }
+            onContainsMouseChanged: frame.hoverCard(ndCard, ndCard.card, containsMouse)
+        }
+        Component.onDestruction: frame.hoverCard(ndCard, null, false)
     }
 
     // ---- A shelf: a heading over a grid of cards
@@ -1830,115 +1740,397 @@ Item {
         }
         Item { width: 1; height: continueRow.visible ? theme.space(4) : 0 }
 
-        Shelf {
-            objectName: "home-downloaded"
-            width: parent.width
-            heading: words.t("home-downloaded")
-            fact: page.downloadedList.length ? words.t("home-downloaded-fact", { count: page.downloadedList.length }) : ""
-            list: page.downloadedList
-            maxRows: 1
-            onMore: frame.go("library", { sort: "Downloaded", arrange: "None" })
-        }
-        Item { width: 1; height: page.downloadedList.length ? theme.space(4) : 0 }
-
-        // ---- The week (#326, #352): Out now first, the posters of what aired and waits to be
-        // watched (a click plays it; one not downloaded opens the series to get it); then the
-        // board of the days ahead, a column a day. The board takes the whole row: days with
-        // episodes share it, empty days keep a narrow column, and a window too narrow for all
-        // of them wraps the days onto a second line.
+        // ---- Coming up (#1660): pinned Recently aired (last 48h), a 7-day schedule of active
+        // days with a Next up spotlight and clickable rhythm strip, and a compact No date yet
+        // strip below a divider.
         Column {
-            id: weekBox
-            objectName: "home-week"
-            visible: page.airingRows.length > 0
+            id: comingUpBox
+            objectName: "home-coming-up"
+            readonly property var cal: page.comingUp
+            readonly property bool hasRecent: cal.recent.length > 0
+            readonly property bool hasDays: cal.days.length > 0
+            readonly property bool hasLater: cal.later.length > 0
+            readonly property real colW: theme.space(80)
+            readonly property real colGap: theme.space(5)
+            readonly property real dividerGap: theme.space(5)
+            visible: hasRecent || hasDays || hasLater
             width: parent.width
-            spacing: theme.space(3)
-            readonly property var split: page.weekSplit
-            readonly property int outCount: split.out.length
-            readonly property bool hasAhead: page.board.some(function(d) { return d.items.length > 0 })
-            // Still to come, leaving out what aired today and stays on Today
-            readonly property bool hasUpcoming: page.board.some(function(d) { return d.items.some(function(e) { return !e.aired }) })
-            readonly property real cardW: theme.posterWidth
-            Heading {
-                text: words.t("home-week"); fact: page.weekFact
-                action: Row {
-                    spacing: theme.space(2)
-                    Button {
-                        objectName: "home-week-hide-empty"
-                        visible: weekBox.hasAhead
-                        flat: true; small: true
-                        text: page.hideEmptyDays ? words.t("home-week-show-empty") : words.t("home-week-hide-empty")
-                        icon: page.hideEmptyDays ? "eye" : "eye-off"
-                        onClicked: page.setHideEmptyDays(!page.hideEmptyDays)
+            spacing: theme.space(4)
+
+            function scrollToDay(offset) {
+                var days = cal.days
+                for (var i = 0; i < days.length; i++) {
+                    if (days[i].offset === offset) {
+                        var col = dayCols.itemAt(i)
+                        if (col) scheduleWheel.scrollTo(col.x)
+                        return
                     }
-                    // The feed left the rail (#1012): its way in is here, beside the week it extends
-                    Button { objectName: "home-week-feed"; flat: true; small: true; msg: "home-week-feed"; icon: "rss"; onClicked: frame.nav.openRail("feed", frame.leavingScroll()) }
-                    Button { objectName: "home-week-airing"; flat: true; small: true; msg: "home-week-airing"; icon: "chevron-right"; onClicked: frame.go("airing") }
                 }
             }
-            // Out now
-            Column {
-                objectName: "home-week-out"
-                visible: weekBox.outCount > 0
+
+            // Header: "Coming up", count chip, 7-day rhythm strip, and Feed / Airing actions
+            Item {
+                id: comingHeader
                 width: parent.width
-                spacing: theme.space(3)
-                WeekLabel { text: words.t("home-week-out"); fact: words.t("count-episodes", { count: weekBox.outCount }) }
-                Flow {
-                    width: parent.width
-                    spacing: page.gap
-                    Repeater {
-                        model: weekBox.split.out
-                        Card {
-                            required property var modelData
-                            objectName: "week-out-" + modelData.card.id
-                            item: modelData.card
-                            posterWidth: weekBox.cardW
-                            nowMs: page.nowMs
-                            metaOverride: page.outLine(modelData)
-                            onOpened: modelData.state === "late" ? page.openSeries(modelData.card) : frame.playNext(modelData.card.id, modelData.card.title)
-                            onPlayed: frame.playNext(modelData.card.id, modelData.card.title)
+                height: theme.space(12)
+                Row {
+                    id: comingHeaderLeft
+                    anchors.left: parent.left
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: theme.space(2)
+                    spacing: theme.space(3)
+                    Label {
+                        id: comingTitle
+                        msg: "home-coming-up-title"
+                        role: "display"
+                        font.pointSize: theme.typeHeading
+                        font.variableAxes: ({ "wdth": 70, "wght": 420 })
+                    }
+                    Corner {
+                        visible: comingUpBox.cal.totalUpcoming > 0
+                        anchors.verticalCenter: comingTitle.verticalCenter
+                        width: countChipLabel.implicitWidth + theme.space(5)
+                        height: countChipLabel.implicitHeight + theme.space(2)
+                        radius: theme.radiusSm
+                        color: theme.tile
+                        borderColor: theme.line
+                        borderWidth: 1
+                        Label {
+                            id: countChipLabel
+                            anchors.centerIn: parent
+                            text: words.t("count-episodes", { count: comingUpBox.cal.totalUpcoming })
+                            role: "ui"
+                            font.pointSize: theme.typeSmall
+                            color: theme.textDim
+                        }
+                    }
+                }
+                Row {
+                    id: comingHeaderRight
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: theme.space(1.5)
+                    spacing: theme.space(4)
+                    Row {
+                        id: rhythmStrip
+                        objectName: "home-coming-rhythm"
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: comingUpBox.hasDays
+                            && comingHeaderLeft.width + comingActions.width + implicitWidth + theme.space(10) <= comingHeader.width
+                        spacing: theme.space(4)
+                        Repeater {
+                            model: comingUpBox.cal.rhythm
+                            Item {
+                                id: rhythmDay
+                                required property var modelData
+                                objectName: "home-coming-day-" + modelData.offset
+                                width: Math.max(rhythmLabel.implicitWidth, theme.space(7))
+                                height: rhythmCol.implicitHeight
+                                activeFocusOnTab: modelData.hasEpisodes
+                                Keys.onReturnPressed: if (modelData.hasEpisodes) comingUpBox.scrollToDay(modelData.offset)
+                                Keys.onSpacePressed: if (modelData.hasEpisodes) comingUpBox.scrollToDay(modelData.offset)
+                                Column {
+                                    id: rhythmCol
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    spacing: theme.space(1.25)
+                                    Label {
+                                        id: rhythmLabel
+                                        anchors.horizontalCenter: parent.horizontalCenter
+                                        text: rhythmDay.modelData.shortName
+                                        role: "ui"
+                                        font.pointSize: theme.typeSmall
+                                        font.weight: rhythmDay.modelData.today ? 600 : 400
+                                        color: rhythmDay.modelData.today ? theme.text
+                                             : (rhythmDay.modelData.hasEpisodes && rm.containsMouse) ? theme.text
+                                             : rhythmDay.modelData.hasEpisodes ? theme.textDim : theme.textFaint
+                                    }
+                                    Rectangle {
+                                        anchors.horizontalCenter: parent.horizontalCenter
+                                        width: theme.space(1.25); height: width; radius: width / 2
+                                        opacity: rhythmDay.modelData.hasEpisodes ? 1 : 0
+                                        color: rhythmDay.modelData.today ? theme.accent : theme.textFaint
+                                    }
+                                }
+                                MouseArea {
+                                    id: rm
+                                    anchors.fill: parent
+                                    anchors.margins: -theme.space(1)
+                                    hoverEnabled: true
+                                    enabled: rhythmDay.modelData.hasEpisodes
+                                    cursorShape: rhythmDay.modelData.hasEpisodes ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: rhythmDay.modelData.shortName
+                                    Accessible.onPressAction: comingUpBox.scrollToDay(rhythmDay.modelData.offset)
+                                    onClicked: comingUpBox.scrollToDay(rhythmDay.modelData.offset)
+                                }
+                            }
+                        }
+                    }
+                    Rectangle {
+                        visible: rhythmStrip.visible
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 1
+                        height: theme.space(4)
+                        color: theme.line
+                    }
+                    Row {
+                        id: comingActions
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: theme.space(2)
+                        // The feed left the rail (#1012): its way in sits here beside Coming up
+                        Button {
+                            objectName: "home-coming-feed"
+                            flat: true; small: true
+                            msg: "home-coming-feed"
+                            icon: "rss"
+                            onClicked: frame.nav.openRail("feed", frame.leavingScroll())
+                        }
+                        Button {
+                            objectName: "home-coming-airing"
+                            flat: true; small: true
+                            msg: "home-coming-airing"
+                            icon: "chevron-right"
+                            onClicked: frame.go("airing")
+                        }
+                    }
+                }
+                Rectangle {
+                    anchors.left: parent.left; anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    height: 1
+                    color: theme.line
+                }
+            }
+
+            // Main row: pinned Recently aired column + vertical divider + horizontal schedule rail
+            Item {
+                id: comingBody
+                readonly property bool gridBoard: true
+                visible: comingUpBox.hasRecent || comingUpBox.hasDays
+                width: parent.width
+                height: Math.max(recentCol.visible ? recentCol.implicitHeight : 0,
+                                 scheduleArea.visible ? scheduleArea.height : 0)
+
+                Column {
+                    id: recentCol
+                    objectName: "home-coming-recent"
+                    readonly property bool gridLane: true
+                    visible: comingUpBox.hasRecent
+                    width: Math.min(comingUpBox.colW, comingBody.width)
+                    spacing: theme.space(3)
+                    Column {
+                        width: parent.width
+                        spacing: theme.space(2)
+                        Item {
+                            width: parent.width
+                            height: Math.max(recentTitleRow.implicitHeight,
+                                             dayCols.count > 0 && dayCols.itemAt(0) ? dayCols.itemAt(0).headerTopH : 0)
+                            Row {
+                                id: recentTitleRow
+                                spacing: theme.space(2)
+                                Label {
+                                    msg: "home-recently-aired"
+                                    role: "title"
+                                    font.pointSize: theme.typeNormal
+                                    font.weight: 600
+                                    color: theme.text
+                                }
+                                Rectangle {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: theme.space(1.75); height: width; radius: width / 2
+                                    color: theme.green
+                                }
+                            }
+                        }
+                        Rectangle { width: parent.width; height: 1; color: theme.line }
+                    }
+                    Column {
+                        width: parent.width
+                        spacing: theme.space(2.5)
+                        Repeater {
+                            model: comingUpBox.cal.recent
+                            ComingCard {
+                                required property var modelData
+                                width: parent.width
+                                entry: modelData
+                                aired: true
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    visible: recentCol.visible && scheduleArea.visible
+                    x: recentCol.width + comingUpBox.dividerGap
+                    width: 1
+                    height: comingBody.height
+                    color: theme.line
+                }
+
+                Item {
+                    id: scheduleArea
+                    visible: comingUpBox.hasDays
+                    x: recentCol.visible ? recentCol.width + comingUpBox.dividerGap * 2 + 1 : 0
+                    width: Math.max(0, comingBody.width - x)
+                    height: scheduleFlick.height
+
+                    Flickable {
+                        id: scheduleFlick
+                        objectName: "home-coming-rail"
+                        readonly property bool overflows: contentWidth > width + 1
+                        width: parent.width
+                        height: scheduleRow.implicitHeight + (overflows ? theme.space(4) : 0)
+                        contentWidth: scheduleRow.implicitWidth
+                        contentHeight: scheduleRow.implicitHeight
+                        flickableDirection: Flickable.HorizontalFlick
+                        boundsBehavior: Flickable.StopAtBounds
+                        clip: true
+                        interactive: overflows
+                        // Called by GridKeys when arrow keys or Tab move focus into an off-screen day column
+                        function revealItem(it) {
+                            if (!overflows || !it) return
+                            var p = it.mapToItem(contentItem, 0, 0)
+                            var left = p.x
+                            var right = p.x + it.width
+                            var at = scheduleWheel.target
+                            var x = at
+                            if (left < x) x = left
+                            else if (right > x + width) x = right - width
+                            if (x !== at) scheduleWheel.scrollTo(x)
+                        }
+                        WheelStep { id: scheduleWheel; flick: scheduleFlick; horizontal: true }
+                        QC.ScrollBar.horizontal: ThinScrollBar {}
+
+                        Row {
+                            id: scheduleRow
+                            spacing: comingUpBox.colGap
+                            Repeater {
+                                id: dayCols
+                                model: comingUpBox.cal.days
+                                Column {
+                                    required property var modelData
+                                    objectName: "home-coming-col-" + modelData.offset
+                                    readonly property bool gridLane: true
+                                    readonly property real headerTopH: dayHeaderTop.implicitHeight
+                                    width: comingUpBox.colW
+                                    spacing: theme.space(3)
+                                    Column {
+                                        width: parent.width
+                                        spacing: theme.space(2)
+                                        Column {
+                                            id: dayHeaderTop
+                                            width: parent.width
+                                            spacing: theme.space(0.5)
+                                            Label {
+                                                width: parent.width
+                                                text: modelData.name
+                                                role: "title"
+                                                font.pointSize: theme.typeNormal
+                                                font.weight: 600
+                                                color: theme.text
+                                                elide: Text.ElideRight
+                                            }
+                                            Label {
+                                                width: parent.width
+                                                text: modelData.date
+                                                role: "ui"
+                                                font.pointSize: theme.typeSmall
+                                                color: theme.textDim
+                                                elide: Text.ElideRight
+                                            }
+                                        }
+                                        Rectangle {
+                                            width: parent.width
+                                            height: modelData.today ? 2 : 1
+                                            color: modelData.today ? theme.text : theme.line
+                                        }
+                                    }
+                                    Column {
+                                        width: parent.width
+                                        spacing: theme.space(2.5)
+                                        SpotlightCard {
+                                            visible: !!modelData.next
+                                            width: parent.width
+                                            entry: modelData.next
+                                        }
+                                        Repeater {
+                                            model: modelData.rest
+                                            ComingCard {
+                                                required property var modelData
+                                                width: parent.width
+                                                entry: modelData
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Subtle right-edge fade when more day columns extend past the viewport
+                    Rectangle {
+                        objectName: "home-coming-fade"
+                        visible: scheduleFlick.overflows && scheduleFlick.contentX < scheduleFlick.contentWidth - scheduleFlick.width - 2
+                        z: 2
+                        anchors.right: parent.right
+                        width: theme.space(18)
+                        height: scheduleRow.implicitHeight
+                        enabled: false
+                        gradient: Gradient {
+                            orientation: Gradient.Horizontal
+                            GradientStop { position: 0.0; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0.0) }
+                            GradientStop { position: 0.55; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0.72) }
+                            GradientStop { position: 1.0; color: theme.bg }
                         }
                     }
                 }
             }
-            Item { visible: weekBox.outCount > 0 && weekBox.hasAhead; width: 1; height: theme.space(3) }
-            WeekLabel {
-                visible: weekBox.outCount > 0 && weekBox.hasUpcoming
-                text: words.t("home-week-coming-up")
-                // The heading counts them already when it has nothing more pressing to say
-                fact: { var n = weekBox.split.ahead.length + (weekBox.split.next ? 1 : 0); return n && !page.weekFactCounts ? words.t("count-episodes", { count: n }) : "" }
-            }
-            // The board
-            Flow {
-                id: board
-                objectName: "home-week-board"
-                visible: weekBox.hasAhead
+
+            // Bottom strip: No date yet
+            Column {
+                objectName: "home-coming-nodate"
+                visible: comingUpBox.hasLater
                 width: parent.width
-                spacing: across ? theme.space(4) : theme.space(3)
-                readonly property real narrowW: theme.space(20)
-                readonly property real minDayW: theme.space(52)
-                // The days drawn: every one, or with #688's toggle on only those with episodes
-                readonly property var shown: page.hideEmptyDays ? page.board.filter(function(d) { return d.items.length > 0 }) : page.board
-                readonly property int busy: shown.filter(function(d) { return d.items.length > 0 }).length
-                readonly property int idle: shown.length - busy
-                readonly property real dayW: busy ? Math.floor((width - idle * narrowW - (shown.length - 1) * theme.space(3)) / busy) : 0
-                // Too narrow for a column a day: a row a day instead, the days down the page
-                readonly property bool across: dayW < minDayW
-                // Its days are lanes for the arrow keys (GridKeys)
-                readonly property bool gridBoard: true
-                readonly property bool gridAcross: across
-                Repeater {
-                    model: board.shown
-                    BoardDay {
-                        required property var modelData
-                        day: modelData
-                        narrow: modelData.items.length === 0
-                        across: board.across
-                        width: across ? board.width : narrow ? board.narrowW : board.dayW
+                spacing: theme.space(3)
+                Rectangle {
+                    visible: comingBody.visible
+                    width: parent.width
+                    height: 1
+                    color: theme.line
+                }
+                Label {
+                    msg: "home-no-date-yet"
+                    role: "ui"
+                    font.pointSize: theme.typeSmall
+                    color: theme.textDim
+                }
+                Flow {
+                    width: parent.width
+                    spacing: theme.space(3)
+                    Repeater {
+                        model: comingUpBox.cal.later
+                        NoDateCard {
+                            required property var modelData
+                            width: Math.min(theme.space(76), parent.width)
+                            card: modelData
+                        }
                     }
                 }
             }
         }
-        Item { width: 1; height: page.airingRows.length ? theme.space(4) : 0 }
+        Item { width: 1; height: comingUpBox.visible ? theme.space(4) : 0 }
+
+        Shelf {
+            id: addedShelf
+            objectName: "home-added"
+            width: parent.width
+            heading: words.t("home-added")
+            fact: page.addedList.length ? words.t("home-added-fact", { count: page.addedList.length }) : ""
+            list: page.addedList
+            maxRows: 1
+            onMore: frame.go("library")
+        }
+        Item { width: 1; height: page.addedList.length ? theme.space(4) : 0 }
 
         // ---- Recommended for you (#779): ranked from the user's own list, best first. The
         // switch picks what the row holds: every show still to watch, only what the library
@@ -2007,17 +2199,6 @@ Item {
         Item { width: 1; height: recBox.visible ? theme.space(4) : 0 }
 
         Shelf {
-            objectName: "home-catch-up"
-            width: parent.width
-            heading: words.t("home-catch-up")
-            fact: page.catchUpList.length ? words.t("home-catch-up-fact", { count: page.catchUpList.length }) : ""
-            list: page.catchUpList
-            maxRows: 2
-            onMore: frame.go("library", { arrange: "WatchState", box: "In progress" }) // i18n: none
-        }
-        Item { width: 1; height: page.catchUpList.length ? theme.space(4) : 0 }
-
-        Shelf {
             objectName: "home-fresh"
             width: parent.width
             heading: words.t("home-fresh")
@@ -2037,77 +2218,6 @@ Item {
             list: page.holdList
             maxRows: 1
             onMore: frame.go("library", { arrange: "WatchState", box: "On hold" }) // i18n: none
-        }
-        Item { width: 1; height: page.holdList.length ? theme.space(4) : 0 }
-
-        // ---- Genres: a way into the library by kind
-        Column {
-            objectName: "home-genres"
-            visible: page.genreList.length > 0
-            width: parent.width
-            spacing: theme.space(3)
-            Heading {
-                text: words.t("home-genres")
-                action: Button {
-                    msg: "home-open-library"
-                    icon: "layers"
-                    small: true
-                    flat: true
-                    onClicked: frame.go("library")
-                }
-            }
-            Flow {
-                width: parent.width
-                spacing: theme.space(2)
-                Repeater {
-                    model: page.genreList
-                    Rectangle {
-                        id: genre
-                        required property var modelData
-                        width: genreRow.implicitWidth + theme.space(6)
-                        height: theme.space(10)
-                        radius: height / 2
-                        color: gm.containsMouse ? theme.raised : theme.tile
-                        border.color: gm.containsMouse ? theme.lineStrong : "transparent"
-                        border.width: 1
-                        scale: theme.reducedMotion ? 1 : (gm.pressed ? 0.97 : 1)
-                        activeFocusOnTab: true
-                        function open() { frame.go("library", { genre: genre.modelData.name }, genre.modelData.name) }
-                        Keys.onReturnPressed: open()
-                        Keys.onSpacePressed: open()
-                        Rectangle { anchors.fill: parent; anchors.margins: -2; radius: height / 2; visible: genre.activeFocus; color: "transparent"; border.width: 2; border.color: theme.focusRing }
-                        Row {
-                            id: genreRow
-                            anchors.centerIn: parent
-                            spacing: theme.space(2)
-                            Label { text: genre.modelData.name; role: "ui"; anchors.verticalCenter: parent.verticalCenter }
-                            Label { text: genre.modelData.count; role: "ledger"; color: theme.textFaint; anchors.verticalCenter: parent.verticalCenter }
-                        }
-                        MouseArea {
-                            Accessible.role: Accessible.Button
-                            Accessible.onPressAction: genre.open()
-                            Accessible.name: theme.nameNear(parent)
-                            id: gm
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: genre.open()
-                        }
-                    }
-                }
-            }
-        }
-
-        // ---- Dropped: last, since nothing here is to be watched
-        Item { width: 1; height: page.droppedList.length && page.genreList.length ? theme.space(4) : 0 }
-        Shelf {
-            objectName: "home-dropped"
-            width: parent.width
-            heading: words.t("home-dropped")
-            fact: words.t("home-dropped-fact", { count: page.droppedFiles })
-            list: page.droppedList
-            maxRows: 1
-            onMore: frame.go("library", { arrange: "WatchState", box: "Dropped" })
         }
     }
 

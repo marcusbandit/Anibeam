@@ -247,7 +247,13 @@ pub fn list_library(
     })
 }
 
-pub fn get_series(library: &Library, series: u64) -> Result<Reply, CoreError> {
+/// One series in full. `reach` says which of its episodes are framed from
+/// their own files where they have no still ([`frames::lay_on`]).
+pub fn get_series(
+    library: &Library,
+    series: u64,
+    reach: frames::Reach,
+) -> Result<Reply, CoreError> {
     let images_dir = library.services.paths.images_dir();
     let now = time::now();
     let (detail, gaps, poster, stamps) = library.services.store.read(|c| {
@@ -276,8 +282,11 @@ pub fn get_series(library: &Library, series: u64) -> Result<Reply, CoreError> {
             // After the overlay, so an episode a torrent is still writing is
             // never framed
             let frames_dir = frames::dir(&library.services.paths);
-            if let Some(want) = frames::lay_on(&mut detail, &stamps, &stills_coming, &frames_dir) {
-                library.frames.want(want);
+            let wants = frames::lay_on(&mut detail, &stamps, &stills_coming, &frames_dir, reach);
+            match reach {
+                frames::Reach::Continue => wants.into_iter().for_each(|w| library.frames.want(w)),
+                // The page open now goes before what an earlier read asked
+                frames::Reach::Page => library.frames.want_first(wants),
             }
             // The first background (#1475): marked used when it is on
             // disk, so the cap keeps the ones people open, and fetched on

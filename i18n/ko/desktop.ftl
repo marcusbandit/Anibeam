@@ -241,47 +241,28 @@ home-ago-minutes = { $count }분 전
 home-ago-hours = { $count }시간 전
 home-ago-days = { $count }일 전
 home-today = 오늘
-home-tomorrow = 내일
-home-yesterday = 어제
 home-weekday-format = dddd
 home-weekday-short-format = ddd
 home-date-format = M월 d일
 home-day-date-format = M월 d일 (ddd)
 home-time-format = HH:mm
 home-day-time-format = (ddd) HH:mm
-home-next-time-format = dddd HH:mm
 home-no-date-yet = 날짜 미정
-home-unit-days = { $count ->
-   *[other] 일
-}
 home-unit-hours = 시간
 home-unit-minutes = 분
-home-week-late = { $count ->
-   *[other] 에피소드 { $count }개 지연
-}
-home-week-waiting = 볼 수 있는 에피소드 { $count }개
-home-week-coming = { $count ->
-   *[other] 7일 안에 에피소드 { $count }개
-}
-home-week-next = 다음: { $time } 후 { $title }
-home-out-not-downloaded = 아직 다운로드 안 됨
-home-out-downloading = 다운로드 중
-home-out-when = { $day } { $time }
-home-next-up = 다음 에피소드
-home-next-when = { $span }, { $time }
-home-next-when-estimated = { $span }, { $time }, 시간 추정
-home-next-when-season = 시즌 { $season }, { $span }, { $time }
-home-next-when-season-estimated = 시즌 { $season }, { $span }, { $time }, 시간 추정
-home-no-date = 날짜 없음
-home-tile-watched = 시청함
-home-tile-downloading = 다운로드 중
-home-tile-out = { $ago } 공개
-home-tile-not-out = 아직 공개 안 됨
-home-tile-estimated = 추정
 home-tile-season-span = S{ $season } { $span }
-home-tile-to-watch = 볼 에피소드 { $count }개
-home-day-nothing = 없음
-home-now = 지금 { $time }
+home-coming-up-title = 방영 예정
+home-coming-feed = 피드
+home-coming-airing = 방영 중
+home-recently-aired = 최근 방영
+home-recently-aired-when = { $ago } · { $when }
+home-recently-aired-meta = { $episode } · 볼 에피소드 { $count }개
+home-next-up-at = 다음 에피소드 · { $time }
+home-unit-days-short = 일
+home-tile-estimated = 추정
+home-tile-not-out = 아직 공개 안 됨
+home-tile-downloading = 다운로드 중
+home-out-not-downloaded = 아직 다운로드 안 됨
 home-continue = 이어 보기
 home-continue-fact = 보는 중인 작품 { $count }개
 home-on-hold = 보류
@@ -293,15 +274,8 @@ home-hero-next = 다음 작품
 home-card-episode = { $number }화
 home-card-episode-season = 시즌{ $season } { $number }화
 home-card-episode-titled = { $episode } · { $title }
-home-downloaded = 최근 다운로드
-home-downloaded-fact = 최근 2주 동안 새 파일이 생긴 작품 { $count }개
-home-week = 이번 주
-home-week-show-empty = 빈 날 보기
-home-week-hide-empty = 빈 날 숨기기
-home-week-airing = 방영 중
-home-week-feed = 피드
-home-week-out = 공개됨
-home-week-coming-up = 방영 예정
+home-added = 최근 추가됨
+home-added-fact = 최근 2주 동안 추가된 작품 { $count }개
 home-recommended = 추천 작품
 home-recommended-fact = 내 목록 기반
 home-recommended-scope = 추천 범위
@@ -310,16 +284,8 @@ home-recommended-in-library = 라이브러리
 home-recommended-on-list = 내 목록
 home-recommended-none-library = 라이브러리에서 더 추천할 작품이 없어요. 아직 없는 작품을 보려면 전체로 바꾸세요.
 home-recommended-none-list = 목록에서 더 추천할 작품이 없어요. 목록에 없는 작품을 보려면 전체로 바꾸세요.
-home-catch-up = 밀린 에피소드
-home-catch-up-fact = 볼 에피소드가 쌓인 작품 { $count }개
 home-fresh = 새 작품 시작하기
 home-fresh-fact = 시작 안 한 작품 { $count }개
-home-genres = 장르
-home-open-library = 라이브러리 열기
-home-dropped = 중단
-home-dropped-fact = { $count ->
-   *[other] 디스크에 남은 파일 { $count }개
-}
 home-failed-title = 홈을 불러오지 못했어요
 home-failed-body = 지금은 Anibeam이 라이브러리를 읽지 못했어요. 잠시 후 다시 시도하세요.
 

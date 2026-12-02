@@ -1,21 +1,27 @@
 //! A frame of the episode's own video for an episode with no still (#1469).
-//! Continue shows the still of the episode to go on with, and many episodes
-//! have none: ani.zip and TVmaze gave nothing. The stand-in is a frame of
-//! interest from the file itself, never the show's banner or poster.
+//! Continue shows the still of the episode to go on with, and the series page
+//! one on every episode row, and many episodes have none: ani.zip and TVmaze
+//! gave nothing. The stand-in is a frame of interest from the file itself,
+//! never the show's banner or poster.
 //!
 //! A frame is taken for the episode a series' Continue card would show (the
 //! one stopped short, else the next one up) once the series is started, when
-//! a read of the series finds it with no still and no frame cached. No timer
-//! and no walk of the library: the reads Home makes at launch and after every
-//! change of progress are what ask. ffprobe reads the runtime, eight frames
-//! between 30 and 70 percent of it (clear of an opening and an ending) are
+//! a read of the series finds it with no still and no frame cached. The
+//! series page's own read ([`Reach::Page`], #1653) asks the same for every
+//! episode on disk with no still, one file of each, a few dozen at a time,
+//! ahead of whatever an earlier read asked. No timer and no walk of the
+//! library: the reads Home makes at launch and after every change of
+//! progress, and the series page when it opens or reloads, are what ask.
+//! ffprobe reads the runtime, eight frames between 30 and 70 percent of it (clear of an opening and an ending) are
 //! decoded small and scored by [`interest`], and the best is written once as
 //! a JPEG under `<cache>/frames/`, named for the file's path, size and mtime,
 //! so a replaced file gets a new one. A video no frame comes of leaves an
 //! empty `.miss` beside that name instead, so it is not tried again on the
-//! next launch. One ffmpeg runs at a time, at the lowest
-//! priority, and a machine without ffmpeg says so once in the trace and
-//! takes no frames.
+//! next launch; a run that only timed out or could not start is tried again
+//! then. The folder is kept under [`MAX_BYTES`] and [`MAX_FILES`] by
+//! [`sweep`], least recently used first, each time the worker runs dry after
+//! writing. One ffmpeg runs at a time, at the lowest priority, and a machine
+//! without ffmpeg says so once in the trace and takes no frames.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -44,6 +50,20 @@ const FRAME_WIDTH: u32 = 1280;
 /// The longest frames that landed wait to be announced while the queue is
 /// still going.
 const ANNOUNCE_EVERY: Duration = Duration::from_secs(20);
+/// The most frames one series page read asks for. A long series is framed a
+/// batch at a time: each frame of the batch taken or given up on announces
+/// the series, the open page reads it again, and that read asks for the next.
+pub const PAGE_WANTS: usize = 24;
+/// The most page asks left waiting. Past it the oldest drop off the end, a
+/// page long closed, and are asked again when that page opens again. Continue
+/// asks are not counted and never dropped: there is one per started series
+/// at most.
+pub const QUEUE_CAP: usize = 96;
+/// The most the frames folder holds, in bytes. A frame is 100 to 300 KB, so
+/// this is a thousand or more episodes.
+pub const MAX_BYTES: u64 = 256 * 1024 * 1024;
+/// The most files the frames folder holds, misses included.
+pub const MAX_FILES: usize = 4_000;
 /// How long one ffprobe or ffmpeg run may take.
 const RUN_LIMIT: Duration = Duration::from_secs(30);
 /// Mean luma outside this is a black or a white frame.
@@ -192,11 +212,61 @@ pub struct Want {
     pub series: u64,
     pub source: PathBuf,
     pub out: PathBuf,
+    /// The read that asked: a page ask may drop off a full queue, a Continue
+    /// ask never does.
+    pub reach: Reach,
 }
 
-/// Lays the cached frame on the episode Continue would show and says what it
-/// still wants: that episode, with no still, no frame on disk yet and no miss
-/// remembered ([`miss_for`]).
+/// Which episodes of a series a read frames.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reach {
+    /// Only the one a Continue card for the series shows: Home's reads, and
+    /// every read of a series but the page's.
+    Continue,
+    /// Every episode on disk with no still, the Continue one first: the
+    /// series page's read (#1653).
+    Page,
+}
+
+/// The episodes the series page shows a row for, as indexes into
+/// `episodes`: of two files of one episode only the one the row
+/// plays, the same pick as the page's `grouped` (`SeriesPage.qml`): the one
+/// next up, else a whole one with a resume point, else the first whole one,
+/// else the first.
+pub fn row_leads(episodes: &[Episode]) -> HashSet<usize> {
+    let key = |e: &Episode| match e.versions.as_slice() {
+        [first, _, ..] => first.file,
+        _ => e.file,
+    };
+    let mut groups: HashMap<u64, Vec<usize>> = HashMap::new();
+    for (i, e) in episodes.iter().enumerate() {
+        groups.entry(key(e)).or_default().push(i);
+    }
+    let eps = episodes;
+    groups
+        .into_values()
+        .filter_map(|all| {
+            let whole = || {
+                all.iter()
+                    .copied()
+                    .filter(|i| eps[*i].downloading.is_none())
+            };
+            all.iter()
+                .copied()
+                .find(|i| eps[*i].next_up)
+                .or_else(|| whole().find(|i| eps[*i].resume.is_some()))
+                .or_else(|| whole().next())
+                .or_else(|| all.first().copied())
+        })
+        .collect()
+}
+
+/// Lays cached frames on the episodes `reach` takes and says which of them
+/// still want one: no still, no frame on disk yet and no miss remembered
+/// ([`miss_for`]), Continue's episode first. The page's read takes one file
+/// of each episode ([`row_leads`]) and leaves the cap to
+/// [`Frames::want_first`], which knows what was asked already this launch.
+/// An episode a torrent is still writing is never framed.
 /// `stamps` holds each of the series' files' size and mtime by file id, and
 /// `stills_coming` the files whose still is known and not cached yet: those
 /// wait for the still and take no frame.
@@ -205,27 +275,47 @@ pub fn lay_on(
     stamps: &HashMap<u64, (u64, i64)>,
     stills_coming: &HashSet<u64>,
     dir: &Path,
-) -> Option<Want> {
-    let at = continue_episode(detail)?;
+    reach: Reach,
+) -> Vec<Want> {
+    let first = continue_episode(detail);
+    let mut order: Vec<usize> = first.into_iter().collect();
+    if reach == Reach::Page {
+        let leads = row_leads(&detail.episodes);
+        order.extend(
+            detail
+                .episodes
+                .iter()
+                .enumerate()
+                .filter(|(i, e)| Some(*i) != first && e.downloading.is_none() && leads.contains(i))
+                .map(|(i, _)| i),
+        );
+    }
     let series = detail.card.id;
-    let e = &mut detail.episodes[at];
-    if e.still.is_some() || stills_coming.contains(&e.file) {
-        return None;
+    let mut wants = Vec::new();
+    for at in order {
+        let e = &mut detail.episodes[at];
+        if e.still.is_some() || stills_coming.contains(&e.file) {
+            continue;
+        }
+        let Some(&(size, mtime)) = stamps.get(&e.file) else {
+            continue;
+        };
+        let out = file_for(dir, &e.path, size, mtime);
+        if out.is_file() {
+            e.frame = Some(out.to_string_lossy().into_owned());
+            continue;
+        }
+        if miss_for(&out).is_file() {
+            continue;
+        }
+        wants.push(Want {
+            series,
+            source: PathBuf::from(&e.path),
+            out,
+            reach,
+        });
     }
-    let (size, mtime) = *stamps.get(&e.file)?;
-    let out = file_for(dir, &e.path, size, mtime);
-    if out.is_file() {
-        e.frame = Some(out.to_string_lossy().into_owned());
-        return None;
-    }
-    if miss_for(&out).is_file() {
-        return None;
-    }
-    Some(Want {
-        series,
-        source: PathBuf::from(&e.path),
-        out,
-    })
+    wants
 }
 
 /// The queue of episodes wanting a frame and the one worker that takes them,
@@ -247,11 +337,82 @@ struct State {
     missing: bool,
 }
 
+impl State {
+    /// Queues `want` at the back unless it was asked for already this
+    /// launch. One waiting already as a page ask becomes a Continue ask, so
+    /// the cap leaves it be.
+    fn ask(&mut self, want: Want) -> bool {
+        if self.missing {
+            return false;
+        }
+        if !self.asked.insert(want.out.clone()) {
+            if want.reach == Reach::Continue
+                && let Some(waiting) = self.queue.iter_mut().find(|w| w.out == want.out)
+            {
+                waiting.reach = Reach::Continue;
+            }
+            return false;
+        }
+        self.queue.push_back(want);
+        true
+    }
+
+    /// Queues the first [`PAGE_WANTS`] of `wants` that are new this launch
+    /// or still waiting ahead of everything else, in their order. One taken
+    /// already, or being taken, is passed over and does not count, so a
+    /// batch that came to nothing never holds up the next. Then [`Self::trim`].
+    fn ask_first(&mut self, wants: Vec<Want>) {
+        if self.missing {
+            return;
+        }
+        let picked: Vec<Want> = wants
+            .into_iter()
+            .filter(|want| {
+                !self.asked.contains(&want.out) || self.queue.iter().any(|w| w.out == want.out)
+            })
+            .take(PAGE_WANTS)
+            .collect();
+        for want in picked.into_iter().rev() {
+            if let Some(at) = self.queue.iter().position(|w| w.out == want.out) {
+                if let Some(waiting) = self.queue.remove(at) {
+                    self.queue.push_front(waiting);
+                }
+            } else {
+                self.asked.insert(want.out.clone());
+                self.queue.push_front(want);
+            }
+        }
+        self.trim();
+    }
+
+    /// Past [`QUEUE_CAP`] page asks the ones furthest back drop off and are
+    /// forgotten, so a later read of that page asks for them again. A
+    /// Continue ask stays and is not counted: only Home rereading that one
+    /// series would ask it again.
+    fn trim(&mut self) {
+        let mut pages = self.queue.iter().filter(|w| w.reach == Reach::Page).count();
+        while pages > QUEUE_CAP {
+            let Some(at) = self.queue.iter().rposition(|w| w.reach == Reach::Page) else {
+                break;
+            };
+            if let Some(dropped) = self.queue.remove(at) {
+                self.asked.remove(&dropped.out);
+            }
+            pages -= 1;
+        }
+    }
+}
+
 /// Why a frame was not written.
 #[derive(Debug)]
 enum Failed {
     /// ffmpeg or ffprobe could not be started at all.
     Missing,
+    /// The video gave a definite no: ffprobe read it and found no runtime.
+    /// Remembered as a miss.
+    Unreadable(String),
+    /// A run timed out, failed or could not write: a busy machine or a
+    /// sleeping drive. Tried again next launch.
     Other(String),
 }
 
@@ -269,11 +430,26 @@ impl Frames {
     /// pays nothing more.
     pub fn want(self: &Arc<Self>, want: Want) {
         let mut state = recover(&self.state);
-        if state.missing || !state.asked.insert(want.out.clone()) {
+        if state.ask(want) {
+            self.start(state);
+        }
+    }
+
+    /// Queues up to [`PAGE_WANTS`] of `wants` ahead of everything waiting,
+    /// in their order, so the series page open now is framed before a page
+    /// opened earlier ([`State::ask_first`]).
+    pub fn want_first(self: &Arc<Self>, wants: Vec<Want>) {
+        if wants.is_empty() {
             return;
         }
-        state.queue.push_back(want);
-        if state.running {
+        let mut state = recover(&self.state);
+        state.ask_first(wants);
+        self.start(state);
+    }
+
+    /// Starts the worker when something waits and it is not running.
+    fn start(self: &Arc<Self>, mut state: std::sync::MutexGuard<'_, State>) {
+        if state.running || state.queue.is_empty() {
             return;
         }
         state.running = true;
@@ -283,39 +459,62 @@ impl Frames {
     }
 
     /// Takes the queue one frame at a time. The series whose frames landed
-    /// are announced together: when the queue runs dry, or every
+    /// are announced together: the first frame at once, so an open page
+    /// shows something soon, then when the queue runs dry, or every
     /// [`ANNOUNCE_EVERY`] while it is long, so a launch with many bare
-    /// Continue episodes reloads Home a few times rather than once a frame.
+    /// Continue episodes, or a long series page, reloads a few times rather
+    /// than once a frame. A page ask that came to nothing announces its
+    /// series too: the open page's next read is what asks for the next
+    /// batch. When the queue runs dry after frames were written, the folder
+    /// is swept ([`sweep`]) before the worker stops, so no frame is being
+    /// written while it runs.
     async fn work(self: Arc<Self>) {
         let mut landed: Vec<u64> = Vec::new();
-        let mut since = Instant::now();
+        let mut since: Option<Instant> = None;
+        let mut written = 0usize;
         loop {
-            let (next, more) = {
+            let (next, more, sweep_now) = {
                 let mut state = recover(&self.state);
-                let next = if self.closed.load(Ordering::SeqCst) {
+                let closed = self.closed.load(Ordering::SeqCst);
+                let next = if closed {
                     None
                 } else {
                     state.queue.pop_front()
                 };
-                if next.is_none() {
+                // Still running while it sweeps, so no second worker starts
+                // writing beside it
+                let sweep_now = next.is_none() && written > 0 && !closed;
+                if next.is_none() && !sweep_now {
                     state.running = false;
                 }
-                (next, !state.queue.is_empty())
+                (next, !state.queue.is_empty(), sweep_now)
             };
             let Some(want) = next else {
                 self.announce(std::mem::take(&mut landed)).await;
-                return;
+                if !sweep_now {
+                    return;
+                }
+                written = 0;
+                let folder = dir(&self.services.paths);
+                let swept =
+                    tokio::task::spawn_blocking(move || sweep(&folder, MAX_BYTES, MAX_FILES)).await;
+                if let Ok(n) = swept
+                    && n > 0
+                {
+                    tracing::debug!("{n} old episode frames swept");
+                }
+                continue;
             };
             let outcome = extract(&want.source, &want.out).await;
-            match outcome {
+            let announce = match outcome {
                 Ok(Some(_)) => {
-                    if !landed.contains(&want.series) {
-                        landed.push(want.series);
-                    }
+                    written += 1;
+                    true
                 }
                 Ok(None) => {
                     tracing::debug!("no frame of {} was worth keeping", want.source.display());
                     remember_miss(&want.out);
+                    want.reach == Reach::Page
                 }
                 Err(Failed::Missing) => {
                     {
@@ -328,14 +527,24 @@ impl Frames {
                     self.announce(landed).await;
                     return;
                 }
-                Err(Failed::Other(e)) => {
+                Err(Failed::Unreadable(e)) => {
                     tracing::debug!("no frame of {}: {e}", want.source.display());
                     remember_miss(&want.out);
+                    want.reach == Reach::Page
                 }
+                Err(Failed::Other(e)) => {
+                    tracing::debug!("no frame of {} this launch: {e}", want.source.display());
+                    want.reach == Reach::Page
+                }
+            };
+            if announce && !landed.contains(&want.series) {
+                landed.push(want.series);
             }
-            if !landed.is_empty() && (!more || since.elapsed() >= ANNOUNCE_EVERY) {
+            if !landed.is_empty()
+                && (!more || since.is_none_or(|at| at.elapsed() >= ANNOUNCE_EVERY))
+            {
                 self.announce(std::mem::take(&mut landed)).await;
-                since = Instant::now();
+                since = Some(Instant::now());
             }
         }
     }
@@ -369,6 +578,56 @@ impl Frames {
             Err(e) => tracing::warn!("frames for series {series:?} not announced: {e}"),
         }
     }
+}
+
+/// Brings the frames folder at `dir` under `max_bytes` and `max_files`, the
+/// least recently used first: by the time the file was last read where the
+/// filesystem keeps that (a shown frame is read by the shell), else by when
+/// it was written. A frame of a file replaced or gone is never read again
+/// and so goes first. A `.part.jpg` left by a run that never finished goes
+/// whatever the totals; the worker only sweeps while it writes nothing.
+/// Says how many files went.
+pub fn sweep(dir: &Path, max_bytes: u64, max_files: usize) -> usize {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut removed = 0;
+    let mut kept: Vec<(std::time::SystemTime, u64, PathBuf)> = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        if !meta.is_file() {
+            continue;
+        }
+        if path.to_string_lossy().ends_with(".part.jpg") {
+            if std::fs::remove_file(&path).is_ok() {
+                removed += 1;
+            }
+            continue;
+        }
+        let written = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
+        let used = meta.accessed().map_or(written, |read| read.max(written));
+        kept.push((used, meta.len(), path));
+    }
+    let mut bytes: u64 = kept.iter().map(|(_, len, _)| len).sum();
+    let mut files = kept.len();
+    if bytes <= max_bytes && files <= max_files {
+        return removed;
+    }
+    kept.sort_by_key(|k| k.0);
+    for (_, len, path) in kept {
+        if bytes <= max_bytes && files <= max_files {
+            break;
+        }
+        if std::fs::remove_file(&path).is_ok() {
+            removed += 1;
+        }
+        bytes = bytes.saturating_sub(len);
+        files -= 1;
+    }
+    removed
 }
 
 /// Writes the miss marker for `frame`, so later launches ask nothing of that
@@ -466,7 +725,7 @@ async fn duration(source: &Path) -> Result<f64, Failed> {
         .parse::<f64>()
         .ok()
         .filter(|d| d.is_finite() && *d > 0.0)
-        .ok_or_else(|| Failed::Other("no duration".into()))
+        .ok_or_else(|| Failed::Unreadable("no duration".into()))
 }
 
 /// ffmpeg's arguments for one frame at `at` seconds: seeking before the input
@@ -519,7 +778,7 @@ async fn extract(source: &Path, out: &Path) -> Result<Option<f64>, Failed> {
         let (rgb, height) = match sample(source, at).await {
             Ok(s) => s,
             Err(Failed::Missing) => return Err(Failed::Missing),
-            Err(Failed::Other(_)) => continue,
+            Err(Failed::Other(_) | Failed::Unreadable(_)) => continue,
         };
         if let Some(score) = interest(&rgb, SAMPLE_WIDTH, height)
             && best.is_none_or(|(s, _)| score > s)
@@ -713,6 +972,194 @@ mod tests {
         assert_eq!(std::fs::metadata(&marker).unwrap().len(), 0);
         assert!(!out.exists());
         assert_eq!(marker.parent(), out.parent());
+    }
+
+    fn want(name: &str, reach: Reach) -> Want {
+        Want {
+            series: 1,
+            source: PathBuf::from(format!("/lib/{name}.mkv")),
+            out: PathBuf::from(format!("/frames/{name}.jpg")),
+            reach,
+        }
+    }
+
+    fn page_wants(from: usize, to: usize) -> Vec<Want> {
+        (from..to)
+            .map(|n| want(&format!("p{n}"), Reach::Page))
+            .collect()
+    }
+
+    fn outs(state: &State) -> Vec<String> {
+        state
+            .queue
+            .iter()
+            .map(|w| w.out.file_stem().unwrap().to_string_lossy().into_owned())
+            .collect()
+    }
+
+    #[test]
+    fn a_page_asks_at_most_a_batch_ahead_of_what_waits() {
+        let mut state = State::default();
+        assert!(state.ask(want("c", Reach::Continue)));
+        state.ask_first(page_wants(0, 40));
+        assert_eq!(state.queue.len(), PAGE_WANTS + 1);
+        assert_eq!(outs(&state)[0], "p0");
+        assert_eq!(outs(&state)[PAGE_WANTS], "c");
+    }
+
+    /// A batch that came to nothing (every frame failed or was a miss) must
+    /// not hold up the next: what was asked and is no longer waiting is
+    /// passed over, so the next read asks for the next batch.
+    #[test]
+    fn a_batch_that_came_to_nothing_never_holds_up_the_next() {
+        let mut state = State::default();
+        state.ask_first(page_wants(0, 60));
+        // The worker takes the whole first batch, and none of it lands
+        state.queue.clear();
+        state.ask_first(page_wants(0, 60));
+        let now = outs(&state);
+        assert_eq!(now.len(), PAGE_WANTS);
+        assert_eq!(now[0], format!("p{PAGE_WANTS}"));
+        // Still waiting ones move up and count toward the batch
+        state.ask_first(page_wants(30, 60));
+        assert_eq!(outs(&state)[0], "p30");
+        assert_eq!(state.queue.len(), PAGE_WANTS + 6);
+    }
+
+    #[test]
+    fn the_cap_drops_page_asks_and_never_a_continue_ask() {
+        let mut state = State::default();
+        for n in 0..QUEUE_CAP {
+            state.ask(want(&format!("c{n}"), Reach::Continue));
+        }
+        // A series page opens on a queue full of Continue asks: none of
+        // either kind drops
+        state.ask_first(page_wants(0, PAGE_WANTS));
+        assert_eq!(state.queue.len(), QUEUE_CAP + PAGE_WANTS);
+        assert_eq!(
+            state
+                .queue
+                .iter()
+                .filter(|w| w.reach == Reach::Continue)
+                .count(),
+            QUEUE_CAP
+        );
+
+        // Page asks past the cap go from the back, the oldest page first,
+        // and are forgotten so a later read asks for them again
+        let mut state = State::default();
+        state.ask(want("c", Reach::Continue));
+        for batch in 0..5 {
+            state.ask_first(page_wants(batch * PAGE_WANTS, (batch + 1) * PAGE_WANTS));
+        }
+        assert_eq!(state.queue.len(), QUEUE_CAP + 1);
+        assert!(state.queue.iter().any(|w| w.out.ends_with("c.jpg")));
+        assert!(!state.asked.contains(Path::new("/frames/p0.jpg")));
+        assert!(state.asked.contains(Path::new("/frames/p96.jpg")));
+        assert_eq!(outs(&state)[0], "p96");
+    }
+
+    #[test]
+    fn a_continue_ask_for_a_waiting_page_ask_keeps_it_from_the_cap() {
+        let mut state = State::default();
+        state.ask_first(page_wants(0, 1));
+        assert!(!state.ask(want("p0", Reach::Continue)));
+        assert_eq!(state.queue[0].reach, Reach::Continue);
+    }
+
+    #[test]
+    fn nothing_is_asked_once_ffmpeg_is_known_missing() {
+        let mut state = State {
+            missing: true,
+            ..State::default()
+        };
+        assert!(!state.ask(want("c", Reach::Continue)));
+        state.ask_first(page_wants(0, 3));
+        assert!(state.queue.is_empty());
+    }
+
+    fn episode(file: u64, versions: &[u64]) -> Episode {
+        Episode {
+            file,
+            number: 1.0,
+            season: None,
+            code: String::new(),
+            title: None,
+            air_date: None,
+            path: format!("/lib/{file}.mkv"),
+            sidecars: Vec::new(),
+            resume: None,
+            stopped_short: false,
+            watched: false,
+            next_up: false,
+            downloading: None,
+            cube: String::new(),
+            fixed: false,
+            versions: versions
+                .iter()
+                .map(|f| EpisodeVersion {
+                    file: *f,
+                    label: String::new(),
+                })
+                .collect(),
+            still: None,
+            frame: None,
+            synopsis: None,
+            size: 0,
+            torrent: None,
+        }
+    }
+
+    #[test]
+    fn of_two_releases_of_an_episode_only_the_one_its_row_plays_leads() {
+        let resume = ResumePoint {
+            position: 10.0,
+            duration: 100.0,
+        };
+        let mut eps = vec![
+            episode(1, &[]),
+            episode(2, &[2, 3]),
+            episode(3, &[2, 3]),
+            episode(4, &[4, 5]),
+            episode(5, &[4, 5]),
+            episode(6, &[6, 7]),
+            episode(7, &[6, 7]),
+        ];
+        // Episode 3 is next up; of 4 and 5 the second has a resume point; of
+        // 6 and 7 the first is still downloading
+        eps[2].next_up = true;
+        eps[4].resume = Some(resume);
+        eps[5].downloading = Some(0.5);
+        let leads = row_leads(&eps);
+        assert_eq!(leads, HashSet::from([0, 2, 4, 6]));
+    }
+
+    #[test]
+    fn the_sweep_keeps_the_folder_under_its_caps_least_recently_used_first() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let base = std::time::SystemTime::now() - Duration::from_secs(10_000);
+        for n in 0..6u64 {
+            let path = dir.join(format!("{n}.jpg"));
+            std::fs::write(&path, vec![0u8; 100]).unwrap();
+            let at = base + Duration::from_secs(n * 100);
+            let f = std::fs::File::options().write(true).open(&path).unwrap();
+            f.set_times(std::fs::FileTimes::new().set_accessed(at).set_modified(at))
+                .unwrap();
+        }
+        std::fs::write(dir.join("x.part.jpg"), [1]).unwrap();
+        // Under both caps: only the leftover part goes
+        assert_eq!(sweep(dir, 10_000, 100), 1);
+        assert!(!dir.join("x.part.jpg").exists());
+        // Over the byte cap: the two used longest ago go
+        assert_eq!(sweep(dir, 400, 100), 2);
+        assert!(!dir.join("0.jpg").exists() && !dir.join("1.jpg").exists());
+        assert!(dir.join("2.jpg").exists());
+        // Over the file cap
+        assert_eq!(sweep(dir, 10_000, 3), 1);
+        assert!(!dir.join("2.jpg").exists() && dir.join("3.jpg").exists());
+        // A folder not there yet sweeps nothing
+        assert_eq!(sweep(&dir.join("none"), 0, 0), 0);
     }
 
     #[test]

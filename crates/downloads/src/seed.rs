@@ -386,8 +386,27 @@ mod tests {
         );
     }
 
+    /// The file names of a torrent, in the torrent's own order.
+    fn names_of(torrent: &[u8]) -> Vec<String> {
+        let parsed = librqbit::torrent_from_bytes(torrent).unwrap();
+        let info = parsed.info.data.validate().unwrap();
+        info.iter_file_details()
+            .map(|f| {
+                f.filename
+                    .iter_components()
+                    .map(|c| c.into_owned())
+                    .collect::<Vec<_>>()
+                    .join("/")
+            })
+            .collect()
+    }
+
     /// A batch of three episodes made under `<dir>/made/Show`, then moved into a
-    /// library of its own with episode 3 gone: the `.torrent` and the library files.
+    /// library of its own with the torrent's last file gone: the `.torrent` and
+    /// the library files, in the torrent's order. The torrent lists the files in
+    /// the order the folder walk met them, which differs between file systems,
+    /// so the lost file is picked by place, never by name: it then has exactly
+    /// one neighbour, the second file, and the first shares no piece with it.
     async fn library(dir: &Path) -> (Vec<u8>, Vec<PathBuf>) {
         let made = dir.join("made").join("Show");
         std::fs::create_dir_all(&made).unwrap();
@@ -411,10 +430,9 @@ mod tests {
         let lib = dir.join("lib").join("Shows").join("Show");
         std::fs::create_dir_all(&lib).unwrap();
         let mut have = Vec::new();
-        for i in 1..=2u8 {
-            let name = format!("Show - 0{i}.mkv");
-            std::fs::rename(made.join(&name), lib.join(&name)).unwrap();
-            have.push(lib.join(&name));
+        for name in names_of(&torrent).iter().take(2) {
+            std::fs::rename(made.join(name), lib.join(name)).unwrap();
+            have.push(lib.join(name));
         }
         std::fs::remove_dir_all(dir.join("made")).unwrap();
         (torrent, have)
@@ -460,7 +478,10 @@ mod tests {
             .into_handle()
             .ok_or_else(|| anyhow::anyhow!("not added"))?;
         handle.wait_until_completed().await?;
-        Ok(dir.join("member").join("Show").join("Show - 01.mkv"))
+        Ok(dir
+            .join("member")
+            .join("Show")
+            .join(&names_of(torrent)[file]))
     }
 
     #[test]
@@ -471,10 +492,9 @@ mod tests {
         let files = files_of(&torrent, &have).unwrap();
         let mut found: Vec<Option<PathBuf>> = files.clone();
         found.sort();
-        assert_eq!(
-            found,
-            vec![None, Some(have[0].clone()), Some(have[1].clone())]
-        );
+        let mut want = vec![None, Some(have[0].clone()), Some(have[1].clone())];
+        want.sort();
+        assert_eq!(found, want);
         // Each one at its own place in the torrent
         let parsed = librqbit::torrent_from_bytes(&torrent).unwrap();
         let info = parsed.info.data.validate().unwrap();
@@ -522,9 +542,17 @@ mod tests {
         .await
         .expect("the download finishes")
         .unwrap();
-        assert_eq!(std::fs::read(got).unwrap(), vec![1u8; 50_000]);
-        assert_eq!(std::fs::read(&have[0]).unwrap(), vec![1u8; 50_000]);
-        assert!(!have[0].with_file_name("Show - 03.mkv").exists());
+        let kept = std::fs::read(&have[0]).unwrap();
+        assert_eq!(kept.len(), 50_000);
+        assert_eq!(std::fs::read(got).unwrap(), kept);
+        let mut left: Vec<PathBuf> = std::fs::read_dir(have[0].parent().unwrap())
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        left.sort();
+        let mut want = have.clone();
+        want.sort();
+        assert_eq!(left, want, "the library files stay as they were");
     }
 
     /// Someone the seed was not told about gets nothing, metadata included.
