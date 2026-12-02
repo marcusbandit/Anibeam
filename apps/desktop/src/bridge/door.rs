@@ -1655,13 +1655,15 @@ impl qobject::Door {
             return to_qjson_object(v);
         }
         let t2 = Instant::now();
-        let (arrange, genre, season) = (s("arrange"), s("genre"), s("season"));
+        let (arrange, genre, franchise, season) =
+            (s("arrange"), s("genre"), s("franchise"), s("season"));
         let view = crate::library_view::view(
             &v["reply"],
             &crate::library_view::Params {
                 arrange: &arrange,
                 group_franchises: a["group"].as_bool().unwrap_or(true),
                 genre: &genre,
+                franchise: &franchise,
                 now_secs: a["now"].as_f64().unwrap_or(0.0) / 1000.0,
                 current_season: &season,
             },

@@ -32,6 +32,11 @@ Corner {
     // A dim word inside the pill before the value ("Sort", "Group"), so the pill names what it
     // sets without a label beside it; the list shows the values alone
     property string prefix: ""
+    // Optional clickable glyph inside the pill's right end (e.g. sort direction arrow)
+    property string trailingIcon: ""
+    property string trailingTip: ""
+    property string trailingObjectName: ""
+    signal trailingClicked()
     signal picked(int i)
     property string accessibleName: ""
     Accessible.role: Accessible.ComboBox
@@ -42,7 +47,8 @@ Corner {
 
     readonly property string current: options.length > index && index >= 0 ? String(options[index]) : ""
     readonly property bool opened: pop.opened
-    implicitWidth: Math.max(minWidth, (prefixLabel.visible ? prefixLabel.implicitWidth + theme.space(2) : 0) + label.implicitWidth + theme.space(4) * 2)
+    readonly property real trailingWidth: trailingIcon !== "" ? theme.space(7) : 0
+    implicitWidth: Math.max(minWidth, (prefixLabel.visible ? prefixLabel.implicitWidth + theme.space(2) : 0) + label.implicitWidth + trailingWidth + theme.space(4) * 2)
     scale: theme.reducedMotion ? 1 : (hover.pressed ? 0.98 : 1)
     implicitHeight: theme.controlHeight
     radius: height / 2
@@ -116,8 +122,8 @@ Corner {
         id: label
         anchors.left: prefixLabel.visible ? prefixLabel.right : parent.left
         anchors.leftMargin: prefixLabel.visible ? theme.space(2) : theme.space(4)
-        anchors.right: parent.right
-        anchors.rightMargin: theme.space(4)
+        anchors.right: trailingBtn.visible ? trailingBtn.left : parent.right
+        anchors.rightMargin: trailingBtn.visible ? theme.space(1.5) : theme.space(4)
         anchors.verticalCenter: parent.verticalCenter
         text: root.current
         role: "ui"
@@ -130,6 +136,36 @@ Corner {
         hoverEnabled: root.interactive
         cursorShape: Qt.PointingHandCursor
         onClicked: { root.forceActiveFocus(); pop.opened ? pop.close() : root.open() }
+    }
+    Rectangle {
+        id: trailingBtn
+        objectName: root.trailingObjectName
+        visible: root.trailingIcon !== ""
+        anchors.right: parent.right
+        anchors.rightMargin: theme.space(1.5)
+        anchors.verticalCenter: parent.verticalCenter
+        width: theme.space(6.5)
+        height: theme.space(6.5)
+        radius: width / 2
+        color: trailingArea.pressed ? theme.surfacePressed : trailingArea.containsMouse ? theme.tileHover : "transparent"
+        Icon {
+            anchors.centerIn: parent
+            glyph: root.trailingIcon
+            size: theme.space(3.75)
+            color: trailingArea.containsMouse ? theme.text : theme.textDim
+        }
+        MouseArea {
+            id: trailingArea
+            anchors.fill: parent
+            enabled: root.interactive
+            hoverEnabled: root.interactive
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root.trailingClicked()
+            Accessible.role: Accessible.Button
+            Accessible.name: root.trailingTip || theme.glyphWords(root.trailingIcon)
+            Accessible.onPressAction: root.trailingClicked()
+        }
+        Tooltip { text: root.trailingTip }
     }
 
     QC.Popup {

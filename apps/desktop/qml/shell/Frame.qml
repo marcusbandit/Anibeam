@@ -1618,8 +1618,52 @@ FocusScope {
     Timer { id: downloadsSettle; interval: 10000; onTriggered: frame.readDownloadsRules() }
     Timer { id: downloadsReread; interval: 1500; onTriggered: frame.readDownloadsRules() }
 
-    // A search behind What's new would take the keys the sheet still shows, so both close it
-    Shortcut { sequence: "Ctrl+K"; onActivated: { whatsNew.close(); if (nav.current.page !== "library") frame.go("library"); Qt.callLater(function() { if (page.item && page.item.focusSearch) page.item.focusSearch() }) } }
+    // ---- Library health badge: unmatched, missing folders, and incomplete finished series,
+    // shared across the four Library tabs so the amber pill stays in sync everywhere.
+    property int libraryHealthCount: 0
+    property bool libraryHealthLoaded: false
+    function ensureLibraryHealth() { if (!libraryHealthLoaded) refreshLibraryHealth() }
+    function refreshLibraryHealth() {
+        if (!Door.ready) return
+        var r = Door.listMetadata("All", "", Door.revealHidden)
+        if (r.error || !r.reply || !r.reply.rows) return
+        var rows = r.reply.rows, now = Date.now(), n = 0
+        for (var i = 0; i < rows.length; i++) {
+            var d = rows[i], card = d.series || {}
+            if (card.missing === true) { n++; continue }
+            if (!frame.hasMatch(card)) { n++; continue }
+            var next = card.next_airing
+            var airing = card.status === "Releasing" || (next && next.at * 1000 > now)
+            if (airing) continue
+            var expected = d.expected !== null && d.expected !== undefined ? d.expected : (card.film ? 1 : 0)
+            var have = d.have || 0
+            if (expected > 0 && have > 0 && have < expected) n++
+        }
+        libraryHealthCount = n
+        libraryHealthLoaded = true
+    }
+    Timer { id: healthDebounce; interval: 600; onTriggered: if (frame.libraryHealthLoaded) frame.refreshLibraryHealth() }
+    Connections {
+        target: Door
+        function onSeriesChanged() { healthDebounce.restart() }
+        function onSeriesRemoved() { healthDebounce.restart() }
+        function onMatchApplied() { healthDebounce.restart() }
+        function onRevealHiddenChanged() { healthDebounce.restart() }
+        function onJobFinished(job, kind, ok) { if (kind === "ClearMatch" || kind === "Refresh") healthDebounce.restart() }
+    }
+
+    // A search behind What's new would take the keys the sheet still shows, so both close it.
+    // On a Library subpage with its own search (On my list, Library health), focus it in place.
+    Shortcut {
+        sequence: "Ctrl+K"
+        onActivated: {
+            whatsNew.close()
+            var stay = (nav.current.page === "library" || nav.current.page === "watching" || nav.current.page === "metadata")
+                       && page.item && page.item.focusSearch
+            if (!stay && nav.current.page !== "library") frame.go("library")
+            Qt.callLater(function() { if (page.item && page.item.focusSearch) page.item.focusSearch() })
+        }
+    }
     // Any page with a search takes "/" (the library, metadata)
     Shortcut { sequence: "/"; enabled: !!(page.item && page.item.focusSearch); onActivated: { whatsNew.close(); if (page.item && page.item.focusSearch) page.item.focusSearch() } }
     // Ctrl+F is the browser's own key for the same thing

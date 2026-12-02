@@ -1,16 +1,10 @@
-// The library: a title with its count, the search, one row of controls (the tabs at the
-// left; at the right a Sort menu, its direction in words, a Group menu and two toggle chips
-// for franchises and watched shows, #325), then the series in sections. A section is a
-// heading in the display cut with one fact and a count, over a grid of uniform cards whose
-// column count comes from the width. Group franchises (a switch, on by default) pulls every
-// franchise with two or more series in the library out as a section of its own, ahead of
-// the cut; the cut is Season (newest first), Type, Genre, Watch state, or None for one
-// flat grid. Airing is its own section before all of that: a series airing now is there
-// and also under its franchise or its cut, except in the current season's section, which
-// holds only what is done airing. The core searches and orders; the page cuts the sections client-side and
-// reloads, debounced, when the core says a series changed. The visible words are Sort by
-// (the core's ordering, `sort` here) and Group by (the cut, `arrange` here); the names stay
-// for the preference keys and the drive scripts.
+// The library (#1665): shared LibraryHeader (title, count, centred LibraryTabs, search),
+// a sub-bar with filter tabs on the left (All, Series, Movies, plus Watched/Hidden when
+// present) and compact right-side controls (combined Sort + direction pill, Group dropdown,
+// and Display popover for Grid style, Stack franchises, and Watched shows), then the series
+// in sections. When Stack franchises is on, multi-release franchises collapse into a stacked
+// FranchiseStackCard inside their lead series' section; clicking a stack opens a filtered
+// franchise view showing every release in release order with an All library pill to return.
 //
 // Several at once (#208): Ctrl+click or a held press picks a card, Shift+click picks every card
 // from the last pick to this one, Ctrl+Space and Shift+Space do the same from the keyboard and
@@ -30,6 +24,7 @@ Item {
     // "escape" is reserved by the QML compiler; the frame's hook is named escapePressed.
     function escapePressed() {
         if (page.selecting) { page.clearPicks(); return true }
+        if (page.franchiseId !== "") { page.clearFranchise(); return true }
         return false
     }
     // The arrows with nothing focused go to the scroll's grid keys (Down lands on the first card).
@@ -46,13 +41,17 @@ Item {
     property int anchorId: -1
     readonly property int pickedCount: Object.keys(picked).length
     readonly property bool selecting: pickedCount > 0
-    // Every card in the order the page shows them, each once: a series airing now sits in
-    // the Airing section and again under its franchise or cut, and a range counts it once
+    // Every direct series card in the order the page shows them, each once (stacks open
+    // their own franchise view rather than being bulk-selected directly)
     function shownIds() {
         var seen = {}, out = []
         for (var i = 0; i < sections.length; i++) {
-            var ids = sections[i].ids
-            for (var j = 0; j < ids.length; j++) if (!seen[ids[j]]) { seen[ids[j]] = true; out.push(ids[j]) }
+            var items = sections[i].items || []
+            for (var j = 0; j < items.length; j++) {
+                if (items[j].kind === "stack") continue
+                var id = items[j].id
+                if (!seen[id]) { seen[id] = true; out.push(id) }
+            }
         }
         return out
     }
@@ -161,12 +160,14 @@ Item {
     property string titleLanguage: "Romaji"
     property bool showWatched: false
     property string arrange: "None"
-    // Franchises as sections of their own ahead of the cut, or every series under its own
-    // season, type or genre: a person who wants to know when things came out turns it off
+    // Stack multi-release franchises into one stacked card inside their lead series' section
     property bool groupFranchises: true
     property string query: props.q || ""
     // A genre picked on Home: the grid holds that genre's series only, until cleared
     property string genre: props.genre || ""
+    // A franchise stack opened from the grid: shows every release of that franchise unstacked
+    property string franchiseId: props.franchise || ""
+    property string franchiseTitle: props.franchiseTitle || ""
     property bool hiddenExist: false
     property bool watchedExist: false
     property bool libraryEmpty: false
@@ -175,15 +176,41 @@ Item {
     function showAll() { tab = "All"; persist(); reload() }
     property real nowMs: Date.now()
 
-    function clearGenre() { genre = ""; frame.nav.current.props = { q: page.query }; frame.nav.relabel(""); reload() }
+    function syncProps() {
+        var p = {}
+        if (page.query !== "") p.q = page.query
+        if (page.genre !== "") p.genre = page.genre
+        if (page.franchiseId !== "") { p.franchise = page.franchiseId; p.franchiseTitle = page.franchiseTitle }
+        frame.nav.current.props = p
+    }
+    function openFranchise(fid, title) {
+        page.franchiseId = String(fid || "")
+        page.franchiseTitle = String(title || "")
+        page.clearPicks()
+        page.syncProps()
+        scroll.contentY = 0
+        page.reload()
+    }
+    function clearFranchise() {
+        page.franchiseId = ""
+        page.franchiseTitle = ""
+        page.clearPicks()
+        page.syncProps()
+        page.reload()
+    }
+    function clearGenre() {
+        page.genre = ""
+        page.syncProps()
+        frame.nav.relabel("")
+        page.reload()
+    }
     function persist() {
         var c = { library_sort: sort, library_direction: direction, library_arrange: arrange }
         if (tab !== "Hidden") c.library_tab = tab
         frame.setPrefs(c, false)
     }
     function pickArrange(key) { arrange = key; persist() }
-    // Everything in one list, A to Z: no airing, franchise or dropped sections. No button
-    // since #325 (Sort Title, Group Nothing says it); the drive scripts call it.
+    // Everything in one list, A to Z: no airing, franchise or dropped sections.
     function plain() { sort = "Alpha"; direction = "Asc"; arrange = "None"; persist(); reload() }
     function pickGroupFranchises(on) {
         frame.setPrefs({ library_group_franchises: on }, false)
@@ -203,12 +230,21 @@ Item {
         var said = { All: "library-tab-all", Series: "library-tab-series", Movies: "library-tab-movies", Watched: "library-tab-watched", Hidden: "library-tab-hidden" }[t]
         return { text: words.t(said), name: t.toLowerCase(), count: page.tabCounts[k] }
     })
-    // What the count under the title counts, by tab
+    // What the count beside the title counts, by tab
     function countLine(n) {
+        if (page.franchiseId !== "") return words.t("library-franchise-releases", { count: n })
         if (tab === "Movies") return words.t("library-count-movies", { count: n })
         if (tab === "Watched") return words.t("library-count-watched", { count: n })
         if (tab === "Hidden") return words.t("library-count-hidden", { count: n })
         return words.t("library-count-series", { count: n })
+    }
+    // Stacked subtitle under each section heading ("7 · Next episode in 8h 11m", "12 series")
+    function sectionSubtitle(sec, fact) {
+        var total = sec.series_count !== undefined ? sec.series_count : sec.count
+        if (sec.box === "In progress" || sec.box === "Caught up" || sec.box === "Not started" || sec.box === "On hold")
+            return words.t("library-count-series", { count: total })
+        if (fact && fact !== "") return words.t("library-section-meta", { count: total, fact: fact })
+        return words.t("library-count-series", { count: total })
     }
 
     // The season now, which the Season cut (library_view.rs) keeps airing series out of
@@ -219,11 +255,7 @@ Item {
         return seasonWords[Math.floor(d.getMonth() / 3)] + " " + d.getFullYear()
     }
     // The sections, cut in Rust from the lean library read (Door.libraryView, #289): titles,
-    // facts and series ids, nothing per card. At 300 series, cutting them here over every
-    // card object, and Qt converting those objects for the Repeaters, was most of a visit.
-    // A card reads its own record from Door.card once it is built.
-    // `sections` changes only when the structure does (the view's key): a re-cut that only
-    // moved the facts (the clock) or the counts leaves every section and card standing
+    // facts and item descriptors (series or franchise stacks), nothing per card.
     property var view: ({ ids: [], count: 0 })
     property var sections: []
     property var facts: []
@@ -231,7 +263,8 @@ Item {
     property string viewKey: ""
     function cut() {
         var r = Door.libraryView({ tab: tab, query: query, sort: sort, direction: direction, reveal: Door.revealHidden,
-                                   arrange: arrange, group: groupFranchises, genre: genre, now: nowMs, season: currentSeason })
+                                   arrange: arrange, group: groupFranchises, genre: genre, franchise: franchiseId,
+                                   now: nowMs, season: currentSeason })
         loadFailed = !!r.error
         // A failed read is not an empty library, whatever the last read said
         if (r.error) { libraryEmpty = false; frame.fail(r.error, page.reload); return false }
@@ -282,7 +315,7 @@ Item {
     }
     Timer { id: debounce; interval: 400; onTriggered: page.reload() }
     function soon() { if (!debounce.running) debounce.start() }
-    Timer { id: queryDebounce; interval: 150; onTriggered: { page.query = search.text; frame.nav.current.props = { q: page.query, genre: page.genre }; page.reload() } }
+    Timer { id: queryDebounce; interval: 150; onTriggered: { page.query = search.text; page.syncProps(); page.reload() } }
     Timer { interval: 30000; running: page.view.count > 0; repeat: true; onTriggered: page.nowMs = Date.now() }
     Connections {
         target: Door
@@ -333,8 +366,10 @@ Item {
     readonly property real gap: theme.space(4)
     readonly property int cols: Math.max(1, Math.floor((scroll.innerWidth + gap) / (theme.posterWidth + gap)))
     // The columns stretch a little so the row ends on the head's right edge, the search
-    // and the chips: every card is the same width, a fraction of a pixel included (#694)
+    // and the controls: every card is the same width, a fraction of a pixel included (#694)
     readonly property real cardWidth: (scroll.innerWidth - gap * (cols - 1)) / cols
+    // Respects Comfortable Grid (#1662) when active; 0 plate height in Compact Grid
+    readonly property real cardHeight: Math.round(cardWidth * 1.5) + (theme.cardPlateHeight || 0)
 
     PageScroll {
         id: scroll
@@ -343,129 +378,170 @@ Item {
         // The column PageScroll centres the content in, less its side margins
         readonly property real innerWidth: column - theme.space(16)
 
-        // ---- The head: the title and its count, the search at the right
-        Item {
-            width: parent.width
-            height: theme.space(20)
-            Label {
-                id: titleLabel
-                anchors.left: parent.left
-                anchors.verticalCenter: parent.verticalCenter
-                text: page.genre !== "" ? page.genre : words.t("library-title")
-                role: "display"
-                font.pointSize: theme.typePage
-            }
-            Button {
-                id: clearGenreButton
-                objectName: "clear-genre"
-                visible: page.genre !== ""
-                anchors.left: titleLabel.right; anchors.leftMargin: theme.space(3)
-                anchors.verticalCenter: titleLabel.verticalCenter
-                small: true
-                flat: true
-                icon: "x"
-                msg: "library-all-genres"
-                onClicked: page.clearGenre()
-            }
-            Label {
-                objectName: "library-count"
-                anchors.left: clearGenreButton.visible ? clearGenreButton.right : titleLabel.right
-                anchors.leftMargin: theme.space(3)
-                anchors.baseline: titleLabel.baseline
-                text: page.countLine(page.shownCount)
-                role: "ui"
-                color: theme.textDim
-            }
+        // ---- The shared Library header: title, count, centred LibraryTabs, search
+        LibraryHeader {
+            id: head
+            here: "library"
+            title: page.franchiseId !== "" ? page.franchiseTitle
+                 : page.genre !== "" ? page.genre
+                 : words.t("library-title")
+            subtitle: page.countLine(page.shownCount)
+            subtitleObjectName: "library-count"
+            showClear: page.franchiseId !== "" || page.genre !== ""
+            clearText: page.franchiseId !== "" ? words.t("library-all-library") : words.t("library-all-genres")
+            clearIcon: page.franchiseId !== "" ? "arrow-left" : "x"
+            clearObjectName: page.franchiseId !== "" ? "clear-franchise" : "clear-genre"
+            onCleared: page.franchiseId !== "" ? page.clearFranchise() : page.clearGenre()
+
             SearchField {
                 id: search
                 objectName: "library-search"
-                anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                width: Math.min(theme.space(100), Math.max(theme.space(40), parent.width * 0.38))
+                width: Math.min(theme.space(72), Math.max(theme.space(40), head.width * 0.24))
                 placeholder: words.t("library-search-placeholder")
                 onTextChanged: queryDebounce.restart()
-                onCleared: { queryDebounce.stop(); page.query = ""; frame.nav.current.props = page.genre !== "" ? { genre: page.genre } : {}; page.reload() }
+                onCleared: { queryDebounce.stop(); page.query = ""; page.syncProps(); page.reload() }
             }
         }
 
-        // ---- The controls: the tabs at the left; at the right what orders the grid and what
-        // cuts it, each one pill that names itself ("Sort  Recently downloaded"), the order's
-        // direction in words beside it, then the two switches as toggle chips. One line, or two
-        // when the window is too narrow for both halves.
+        // ---- Sub-bar: Library's own filter tabs (All, Series, Movies, Watched/Hidden) on
+        // the left; combined Sort + direction pill, Group dropdown, and Display popover on
+        // the right. Wraps cleanly onto two rows on narrow windows.
         Item {
             id: controls
             width: parent.width
-            // Placed by x, not by anchors that flip: an anchor set and then cleared leaves the
-            // row stretched to the width it was given
-            readonly property bool oneLine: tabSeg.implicitWidth + theme.space(8) + orderRow.fullWidth <= width
-            height: oneLine ? Math.max(tabSeg.height, orderRow.height) : tabSeg.height + theme.space(3) + orderRow.height
-            // The library's tabs, then the pages that live under Library (#1012)
-            LibraryTabs {
-                id: tabSeg
+            readonly property bool oneLine: filterSeg.implicitWidth + theme.space(6) + orderRow.implicitWidth <= width
+            height: oneLine ? Math.max(filterSeg.height, orderRow.height) : filterSeg.height + theme.space(3) + orderRow.height
+
+            Seg {
+                id: filterSeg
+                objectName: "library-filter-tabs"
                 anchors.left: parent.left
-                here: "library"
-                filters: page.tabOptions
-                filterIndex: Math.max(0, page.tabNames.indexOf(page.tab))
-                onFilterPicked: function(i) { page.pickTab(i) }
+                anchors.top: parent.top
+                options: page.tabOptions
+                index: Math.max(0, page.tabNames.indexOf(page.tab))
+                accessibleName: words.t("rail-library")
+                onPicked: function(i) { page.pickTab(i) }
             }
-            // The order pair and the cut trio. Fixed widths for the pills and the direction, so
-            // a pick never moves the controls under the pointer or flips the line
-            Flow {
+
+            Row {
                 id: orderRow
-                readonly property real fullWidth: sortPair.width + spacing + cutGroup.width
-                width: controls.oneLine ? fullWidth : controls.width
-                x: controls.oneLine ? controls.width - fullWidth : 0
-                y: controls.oneLine ? (controls.height - height) / 2 : tabSeg.height + theme.space(3)
-                spacing: theme.space(4)
-                Row {
-                    id: sortPair
-                    spacing: theme.space(2)
-                    Dropdown {
-                        objectName: "sort-menu"
-                        prefix: words.t("library-sort")
-                        minWidth: theme.space(58)
-                        options: page.sorts.map(function(s) { return words.t(s[1]) })
-                        index: Math.max(0, page.sorts.findIndex(function(s) { return s[0] === page.sort }))
-                        onPicked: function(i) { page.pickSort(page.sorts[i][0]) }
-                    }
-                    Button {
-                        objectName: "sort-direction"
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: Math.max(implicitWidth, theme.space(46))
-                        flat: true
-                        icon: page.direction === "Asc" ? "arrow-up-narrow-wide" : "arrow-down-wide-narrow"
-                        text: page.directionWords(page.sort, page.direction)
-                        onClicked: page.flipDirection()
-                    }
+                spacing: theme.space(2.5)
+                x: controls.oneLine ? controls.width - width : 0
+                y: controls.oneLine ? Math.round((controls.height - height) / 2) : filterSeg.height + theme.space(3)
+
+                Dropdown {
+                    objectName: "sort-menu"
+                    prefix: words.t("library-sort")
+                    minWidth: theme.space(52)
+                    options: page.sorts.map(function(s) { return words.t(s[1]) })
+                    index: Math.max(0, page.sorts.findIndex(function(s) { return s[0] === page.sort }))
+                    trailingIcon: page.direction === "Asc" ? "arrow-up" : "arrow-down"
+                    trailingTip: page.directionWords(page.sort, page.direction)
+                    trailingObjectName: "sort-direction"
+                    onPicked: function(i) { page.pickSort(page.sorts[i][0]) }
+                    onTrailingClicked: page.flipDirection()
                 }
-                Row {
-                    id: cutGroup
-                    spacing: theme.space(2)
-                    Dropdown {
-                        objectName: "arrange-menu"
-                        prefix: words.t("library-group")
-                        minWidth: theme.space(42)
-                        dividerAfter: 0
-                        options: page.arrangements.map(function(a) { return words.t(a[1]) })
-                        index: Math.max(0, page.arrangements.findIndex(function(a) { return a[0] === page.arrange }))
-                        onPicked: function(i) { page.pickArrange(page.arrangements[i][0]) }
-                    }
-                    // Kept in place under Nothing, faint and out of play, so the row never shifts
-                    ToggleChip {
-                        objectName: "group-franchises"
-                        anchors.verticalCenter: parent.verticalCenter
-                        interactive: page.arrange !== "None"
-                        checked: page.groupFranchises
-                        msg: "library-franchises-together"
-                        onToggled: function(on) { page.pickGroupFranchises(on) }
-                    }
-                    ToggleChip {
-                        objectName: "show-watched"
-                        anchors.verticalCenter: parent.verticalCenter
-                        interactive: page.tab !== "Watched" && page.tab !== "Hidden"
-                        checked: page.showWatched
-                        msg: "library-watched-shows"
-                        onToggled: function(on) { page.pickShowWatched(on) }
+                Dropdown {
+                    objectName: "arrange-menu"
+                    visible: page.franchiseId === ""
+                    prefix: words.t("library-group")
+                    minWidth: theme.space(42)
+                    dividerAfter: 0
+                    options: page.arrangements.map(function(a) { return words.t(a[1]) })
+                    index: Math.max(0, page.arrangements.findIndex(function(a) { return a[0] === page.arrange }))
+                    onPicked: function(i) { page.pickArrange(page.arrangements[i][0]) }
+                }
+                Button {
+                    id: displayBtn
+                    objectName: "display-menu"
+                    anchors.verticalCenter: parent.verticalCenter
+                    msg: "library-display"
+                    icon: "sliders-horizontal"
+                    onClicked: displayPop.opened ? displayPop.close() : displayPop.open()
+
+                    QC.Popup {
+                        id: displayPop
+                        readonly property bool hasGridStyle: typeof Theme.pickGridStyle === "function"
+                        x: Math.min(0, displayBtn.width - width)
+                        y: displayBtn.height + theme.space(1.5)
+                        width: Math.max(theme.space(66), displayCol.implicitWidth + theme.space(8))
+                        padding: theme.space(4)
+                        closePolicy: QC.Popup.CloseOnEscape | QC.Popup.CloseOnPressOutsideParent
+                        onOpened: if (typeof frame !== "undefined" && frame.escapeStack) frame.escapeStack.push("popover", displayPop)
+                        onClosed: if (typeof frame !== "undefined" && frame.escapeStack) frame.escapeStack.pop(displayPop)
+                        background: Corner {
+                            radius: theme.radiusMd
+                            smoothing: theme.cornerSmoothing
+                            color: theme.glassFloat
+                            borderColor: theme.lineStrong
+                            borderWidth: 1
+                        }
+                        contentItem: Column {
+                            id: displayCol
+                            spacing: theme.space(3.5)
+
+                            // Grid style switch (activates automatically when #1662 is present)
+                            Column {
+                                visible: displayPop.hasGridStyle
+                                width: parent.width
+                                spacing: theme.space(2)
+                                Label { msg: "library-grid-style"; role: "ledger"; color: theme.textDim }
+                                Seg {
+                                    objectName: "display-grid-style"
+                                    small: true
+                                    options: [
+                                        { text: words.t("library-grid-compact"), name: "compact" },
+                                        { text: words.t("library-grid-comfortable"), name: "comfortable" }
+                                    ]
+                                    index: theme.comfortableGrid === true ? 1 : 0
+                                    onPicked: function(i) {
+                                        if (typeof Theme.pickGridStyle === "function")
+                                            Theme.pickGridStyle(i === 1 ? "comfortable" : "compact")
+                                    }
+                                }
+                            }
+                            Rectangle {
+                                visible: displayPop.hasGridStyle
+                                width: parent.width; height: 1; color: theme.line
+                            }
+                            Item {
+                                width: parent.width
+                                height: theme.controlHeight
+                                Label {
+                                    anchors.left: parent.left
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    msg: "library-stack-franchises"
+                                    role: "ui"
+                                }
+                                Switch {
+                                    objectName: "group-franchises"
+                                    anchors.right: parent.right
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    checked: page.groupFranchises
+                                    onToggled: function(on) { page.pickGroupFranchises(on) }
+                                }
+                            }
+                            Item {
+                                width: parent.width
+                                height: theme.controlHeight
+                                opacity: page.tab !== "Watched" && page.tab !== "Hidden" ? 1 : theme.disabledOpacity
+                                Label {
+                                    anchors.left: parent.left
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    msg: "library-watched-shows"
+                                    role: "ui"
+                                }
+                                Switch {
+                                    objectName: "show-watched"
+                                    anchors.right: parent.right
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    enabled: page.tab !== "Watched" && page.tab !== "Hidden"
+                                    checked: page.showWatched
+                                    onToggled: function(on) { page.pickShowWatched(on) }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -474,9 +550,8 @@ Item {
         TrackerNudge { id: nudge; width: parent.width; height: implicitHeight }
 
         // ---- The sections
-        // Each section is a LazyTile of its own known height (header, then whole rows of
-        // cards), so a page of 300 series builds only the sections near the view; a section
-        // spends none of the first frame's budget itself, only its cards do (#289)
+        // Each section is a LazyTile of its own known height (stacked heading, then whole
+        // rows of cards/stacks), so a page of 300 series builds only what is near the view.
         Repeater {
             id: boxRepeater
             model: page.sections
@@ -487,51 +562,56 @@ Item {
                 spends: false
                 width: parent.width
                 readonly property int rows: Math.ceil(modelData.count / page.cols)
-                height: (modelData.title !== "" ? theme.space(12) + theme.space(3) : 0)
-                        + rows * Math.round(page.cardWidth * 1.5) + Math.max(0, rows - 1) * page.gap
+                readonly property real headingHeight: modelData.title !== "" ? theme.textSpace(13) : 0
+                height: (modelData.title !== "" ? headingHeight + theme.space(3) : 0)
+                        + rows * page.cardHeight + Math.max(0, rows - 1) * page.gap
                 sourceComponent: Column {
-                        id: section
-                        readonly property var modelData: box.modelData
-                        readonly property int index: box.index
-                        readonly property string slug: String(modelData.title).toLowerCase().replace(/[^a-z0-9]+/g, "-")
-                        objectName: modelData.title !== "" ? "box-" + slug : "box-all"
+                    id: section
+                    readonly property var modelData: box.modelData
+                    readonly property int index: box.index
+                    readonly property string slug: String(modelData.title).toLowerCase().replace(/[^a-z0-9]+/g, "-")
+                    objectName: modelData.title !== "" ? "box-" + slug : "box-all"
+                    width: parent.width
+                    spacing: theme.space(3)
+                    Item {
+                        visible: section.modelData.title !== ""
                         width: parent.width
-                        spacing: theme.space(3)
-                        Item {
-                            visible: section.modelData.title !== ""
-                            width: parent.width
-                            height: visible ? theme.space(12) : 0
-                            Row {
-                                anchors.left: parent.left
-                                anchors.bottom: parent.bottom
-                                anchors.bottomMargin: theme.space(2)
-                                spacing: theme.space(3)
-                                Label {
-                                    id: sectionTitle
-                                    text: section.modelData.title
-                                    role: "display"
-                                    font.pointSize: theme.typeHeading
-                                    font.variableAxes: ({ "wdth": 70, "wght": 420 })
-                                    color: section.modelData.airing ? theme.accent : section.modelData.dropped ? theme.textDim : theme.text
-                                }
-                                Label { anchors.baseline: sectionTitle.baseline; text: section.modelData.count; role: "ledger"; color: theme.textFaint }
-                                Label { anchors.baseline: sectionTitle.baseline; text: page.facts[section.index] || ""; role: "ui"; color: theme.textDim }
+                        height: visible ? box.headingHeight : 0
+                        Column {
+                            anchors.left: parent.left
+                            anchors.bottom: parent.bottom
+                            anchors.bottomMargin: theme.space(1)
+                            spacing: theme.space(0.5)
+                            Label {
+                                text: section.modelData.title
+                                role: "title"
+                                font.pointSize: theme.typeLarge
+                                color: section.modelData.airing ? theme.accent : section.modelData.dropped ? theme.textDim : theme.text
+                            }
+                            Label {
+                                text: page.sectionSubtitle(section.modelData, page.facts[section.index] || "")
+                                role: "ledger"
+                                color: theme.textDim
                             }
                         }
-                        Flow {
-                            // Half a pixel wider than the column so a row of exactly-fitting
-                            // fractional cards never wraps its last card on rounding
-                            width: parent.width + 0.5
-                            spacing: page.gap
-                            Repeater {
-                                model: section.modelData.ids
-                                LazyTile {
-                                    id: tile
-                                    required property int modelData
-                                    width: page.cardWidth
-                                    height: Math.round(page.cardWidth * 1.5)
-                                    sourceComponent: Card {
-                                        readonly property var series: Door.card(tile.modelData)
+                    }
+                    Flow {
+                        // Half a pixel wider than the column so a row of exactly-fitting
+                        // fractional cards never wraps its last card on rounding
+                        width: parent.width + 0.5
+                        spacing: page.gap
+                        Repeater {
+                            model: section.modelData.items || []
+                            LazyTile {
+                                id: tile
+                                required property var modelData
+                                width: page.cardWidth
+                                height: page.cardHeight
+                                sourceComponent: tile.modelData.kind === "stack" ? stackTileComp : seriesTileComp
+                                Component {
+                                    id: seriesTileComp
+                                    Card {
+                                        readonly property var series: Door.card(tile.modelData.id)
                                         objectName: "tile-" + series.id
                                         item: series
                                         posterWidth: page.cardWidth
@@ -546,9 +626,20 @@ Item {
                                         onPlayed: frame.playNext(series.id, series.title)
                                     }
                                 }
+                                Component {
+                                    id: stackTileComp
+                                    FranchiseStackCard {
+                                        objectName: "stack-" + tile.modelData.franchise_id
+                                        stack: tile.modelData
+                                        lead: Door.card(tile.modelData.id)
+                                        posterWidth: page.cardWidth
+                                        onOpened: page.openFranchise(tile.modelData.franchise_id, tile.modelData.title)
+                                    }
+                                }
                             }
                         }
                     }
+                }
             }
         }
 
@@ -572,9 +663,10 @@ Item {
                     : page.tab !== "All" ? words.t("library-none-in-tab-body")
                     : words.t("library-all-filtered-body")
                 Button { visible: page.loadFailed; msg: "action-try-again"; icon: "refresh-cw"; primary: true; onClicked: page.reload() }
-                Button { visible: !page.loadFailed && page.query !== ""; msg: "library-clear-search"; icon: "x"; onClicked: { search.text = ""; queryDebounce.stop(); page.query = ""; frame.nav.current.props = page.genre !== "" ? { genre: page.genre } : {}; page.reload() } }
-                Button { visible: !page.loadFailed && page.query === "" && page.genre !== ""; msg: "library-all-genres"; icon: "x"; onClicked: page.clearGenre() }
-                Button { visible: !page.loadFailed && page.query === "" && page.genre === "" && page.tab !== "All"; msg: "library-show-all"; icon: "layout-grid"; onClicked: page.showAll() }
+                Button { visible: !page.loadFailed && page.query !== ""; msg: "library-clear-search"; icon: "x"; onClicked: { search.text = ""; queryDebounce.stop(); page.query = ""; page.syncProps(); page.reload() } }
+                Button { visible: !page.loadFailed && page.query === "" && page.franchiseId !== ""; msg: "library-all-library"; icon: "arrow-left"; onClicked: page.clearFranchise() }
+                Button { visible: !page.loadFailed && page.query === "" && page.franchiseId === "" && page.genre !== ""; msg: "library-all-genres"; icon: "x"; onClicked: page.clearGenre() }
+                Button { visible: !page.loadFailed && page.query === "" && page.franchiseId === "" && page.genre === "" && page.tab !== "All"; msg: "library-show-all"; icon: "layout-grid"; onClicked: page.showAll() }
             }
         }
     }
@@ -663,16 +755,16 @@ Item {
         onCleared: page.ratePicked(null)
     }
 
-    // The tabs stay over an empty library too, so On my list, Stats and Fix matches can be reached
-    // before the first folder is in (#1012)
-    LibraryTabs {
+    // The shared LibraryHeader stays over an empty library too, so On my list, Library health,
+    // and Stats can be reached before the first folder is added (#1012, #1665)
+    LibraryHeader {
         visible: page.libraryEmpty
         x: Math.round((page.width - Math.min(page.width, theme.contentMax)) / 2) + theme.space(8)
-        y: theme.space(8)
+        y: theme.space(4)
+        width: Math.min(page.width, theme.contentMax) - theme.space(16)
         here: "library"
-        filters: page.tabOptions
-        filterIndex: Math.max(0, page.tabNames.indexOf(page.tab))
-        onFilterPicked: function(i) { page.pickTab(i) }
+        title: words.t("library-title")
+        subtitle: page.countLine(0)
     }
     // The empty library: no folder, folders still being read, or folders with no video
     LibraryEmpty {
