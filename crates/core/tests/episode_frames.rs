@@ -271,12 +271,13 @@ fn the_series_page_frames_every_episode_with_no_still() {
 }
 
 /// What the page's read asks for, off a real read: Continue's episode first,
-/// then the rest in order, at most `PAGE_WANTS`; a cached frame is laid on,
+/// then the rest in order (the batch cap is the queue's, which knows what was
+/// asked already this launch); a cached frame is laid on,
 /// a remembered miss is not asked again, a still or a still on its way
 /// takes no frame. Home's read asks for Continue's episode alone.
 #[test]
-fn the_page_asks_for_continue_first_then_the_rest_capped() {
-    use anibeam_core::library::frames::{self, PAGE_WANTS, Reach};
+fn the_page_asks_for_continue_first_then_the_rest() {
+    use anibeam_core::library::frames::{self, Reach};
     use std::collections::{HashMap, HashSet};
     let (dir, core, _c) = common::open_core();
     let src = fixtures::insert_source(&core, "/lib");
@@ -315,23 +316,27 @@ fn the_page_asks_for_continue_first_then_the_rest_capped() {
     let wants = frames::lay_on(&mut home, &stamps, &coming, &frames_dir, Reach::Continue);
     assert_eq!(wants.len(), 1);
     assert_eq!(wants[0].out, out_of(&d, files[4]));
+    assert_eq!(wants[0].reach, Reach::Continue);
     assert!(home.episodes.iter().all(|e| e.frame.is_none()));
 
     let mut shown = d.clone();
     let wants = frames::lay_on(&mut shown, &stamps, &coming, &frames_dir, Reach::Page);
-    assert_eq!(wants.len(), PAGE_WANTS);
+    assert_eq!(wants.len(), files.len() - 4);
     // Continue's episode 5 first, then 6 onwards: 1 to 4 are a still, a
     // still coming, a frame and a miss
     let expected: Vec<_> = std::iter::once(files[4])
         .chain(files[5..].iter().copied())
-        .take(PAGE_WANTS)
         .map(|f| out_of(&d, f))
         .collect();
     assert_eq!(
         wants.iter().map(|w| w.out.clone()).collect::<Vec<_>>(),
         expected
     );
-    assert!(wants.iter().all(|w| w.series == series));
+    assert!(
+        wants
+            .iter()
+            .all(|w| w.series == series && w.reach == Reach::Page)
+    );
     let framed: Vec<u64> = shown
         .episodes
         .iter()
@@ -339,4 +344,42 @@ fn the_page_asks_for_continue_first_then_the_rest_capped() {
         .map(|e| e.file)
         .collect();
     assert_eq!(framed, vec![files[2]]);
+}
+
+/// Two releases of one episode are one row on the page, so the page's read
+/// frames only the file that row plays, never the second release.
+#[test]
+fn the_page_frames_one_file_of_an_episode_on_disk_twice() {
+    use anibeam_core::library::frames::{self, Reach};
+    use std::collections::{HashMap, HashSet};
+    let (dir, core, _c) = common::open_core();
+    let src = fixtures::insert_source(&core, "/lib");
+    let series = fixtures::insert_series(&core, src, SeriesKind::Show, "/lib/Show", "Show");
+    let first = fixtures::insert_episode_file(&core, series, "/lib/Show/01 [A].mkv", 1.0, 1);
+    let second = fixtures::insert_episode_file(&core, series, "/lib/Show/01 [B].mkv", 1.0, 1);
+    let other = fixtures::insert_episode_file(&core, series, "/lib/Show/02.mkv", 2.0, 1);
+    let mut d = detail(&core, series);
+    assert!(
+        d.episodes.iter().any(|e| e.versions.len() == 2),
+        "the two files read as one episode"
+    );
+    let stamps: HashMap<u64, (u64, i64)> = [first, second, other]
+        .iter()
+        .map(|f| (*f, (100, 1)))
+        .collect();
+    let frames_dir = dir.path().join("frames");
+    let wants = frames::lay_on(&mut d, &stamps, &HashSet::new(), &frames_dir, Reach::Page);
+    let sources: Vec<String> = wants
+        .iter()
+        .map(|w| w.source.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(sources.len(), 2, "{sources:?}");
+    assert!(sources.contains(&"/lib/Show/02.mkv".to_string()));
+    assert_eq!(
+        sources
+            .iter()
+            .filter(|s| s.starts_with("/lib/Show/01"))
+            .count(),
+        1
+    );
 }
