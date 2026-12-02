@@ -27,6 +27,7 @@ class CardStyle : public QObject
     QML_SINGLETON
     Q_PROPERTY(qreal captionHeight READ captionHeight NOTIFY changed)
     Q_PROPERTY(qreal recCaptionHeight READ recCaptionHeight NOTIFY changed)
+    Q_PROPERTY(qreal titleSlotHeight READ titleSlotHeight NOTIFY changed)
 public:
     explicit CardStyle(QObject *parent = nullptr);
     ~CardStyle() override;
@@ -41,6 +42,7 @@ public:
     Q_INVOKABLE void set(const QVariantMap &tokens);
     qreal captionHeight() const { return m_data.captionHeight; }
     qreal recCaptionHeight() const { return m_data.recCaptionHeight; }
+    qreal titleSlotHeight() const { return m_data.titleSlotHeight; }
 
     struct Data {
         QFont title, heroTitle, ledger, ledgerStrong, heroScore, ui, heroUi, tag, heroTag;
@@ -49,6 +51,7 @@ public:
         QHash<QChar, QPair<QColor, QColor>> cubes;
         QString noPoster, tagFilm, tagNew, tagDownloading, tagOnHold, tagDropped, tagHidden;
         qreal unit = 4, radiusTile = 18, radiusSm = 6, scrimReach = 0.55;
+        qreal titleSlotHeight = 36, detailsSlotHeight = 16;
         qreal captionHeight = 78, recCaptionHeight = 78;
     };
     const Data &data() const { return m_data; }
@@ -102,8 +105,7 @@ class CardFace : public QQuickItem
     Q_PROPERTY(QColor textColor READ textColor WRITE setTextColor NOTIFY inksChanged)
     Q_PROPERTY(QColor textDimColor READ textDimColor WRITE setTextDimColor NOTIFY inksChanged)
     Q_PROPERTY(QColor accentColor READ accentColor WRITE setAccentColor NOTIFY inksChanged)
-    Q_PROPERTY(QColor cubeOnDiskColor READ cubeOnDiskColor WRITE setCubeOnDiskColor NOTIFY inksChanged)
-    Q_PROPERTY(QColor cubeEmptyColor READ cubeEmptyColor WRITE setCubeEmptyColor NOTIFY inksChanged)
+    Q_PROPERTY(QVariantMap cubeStates READ cubeStates WRITE setCubeStates NOTIFY inksChanged)
     // Read by the card: where the hero's Play row sits, and what a tip names
     Q_PROPERTY(qreal playY READ playY NOTIFY laidOut)
     Q_PROPERTY(qreal pad READ pad NOTIFY laidOut)
@@ -149,10 +151,8 @@ public:
     void setTextDimColor(const QColor &v);
     QColor accentColor() const { return m_accentColor; }
     void setAccentColor(const QColor &v);
-    QColor cubeOnDiskColor() const { return m_cubeOnDiskColor; }
-    void setCubeOnDiskColor(const QColor &v);
-    QColor cubeEmptyColor() const { return m_cubeEmptyColor; }
-    void setCubeEmptyColor(const QColor &v);
+    QVariantMap cubeStates() const { return m_cubeStates; }
+    void setCubeStates(const QVariantMap &v);
     qreal playY() const { return m_playY; }
     qreal pad() const;
     bool bare() const;
@@ -209,7 +209,7 @@ private:
 
     void relayout();
     int addText(const QString &text, const QFont &font, qreal maxWidth, qreal *width, qreal *height);
-    int addTitle(const QString &text, const QFont &font, qreal width, int maxLines, qreal *height);
+    int addTitle(const QString &text, const QFont &font, qreal width, int maxLines, qreal *height, qreal maxHeight = 0);
     void addTag(const QString &text, const QColor &ink, qreal x, qreal y, bool alignRight, qreal *width);
     void addClock(qreal cx, qreal cy, qreal size, const QColor &c);
 
@@ -219,7 +219,9 @@ private:
     bool m_ghost = false, m_hero = false, m_focused = false, m_comfortable = false;
     double m_nowMs = 0;
     qreal m_lift = 0, m_rightInset = 0, m_leftInset = 0, m_playY = 0, m_posterOpacity = 1, m_posterHeight = 0;
-    QColor m_textColor, m_textDimColor, m_accentColor, m_cubeOnDiskColor, m_cubeEmptyColor;
+    QColor m_textColor, m_textDimColor, m_accentColor;
+    QVariantMap m_cubeStates;
+    QHash<QChar, QPair<QColor, QColor>> m_cubes;
     QPointer<QQuickItem> m_poster;
     QMetaObject::Connection m_textureWatch;
 

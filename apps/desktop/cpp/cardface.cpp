@@ -49,6 +49,34 @@ QFont roleFont(const QString &family, qreal size, int wdth, int wght, bool tabul
         f.setFeature(QFont::Tag("tnum"), 1);
     return f;
 }
+
+QHash<QChar, QPair<QColor, QColor>> parseCubes(const QVariantMap &cubes)
+{
+    QHash<QChar, QPair<QColor, QColor>> out;
+    for (auto it = cubes.cbegin(); it != cubes.cend(); ++it) {
+        if (it.key().isEmpty())
+            continue;
+        const QVariantMap c = it.value().toMap();
+        out.insert(it.key().at(0), {colorOf(c.value(QStringLiteral("fill")), Qt::transparent),
+                                    colorOf(c.value(QStringLiteral("edge")), Qt::transparent)});
+    }
+    return out;
+}
+
+// Measure a single line's height including common fallback scripts (CJK, Hangul) so
+// comfortable captions reserve enough vertical room when titles or labels fall back
+// from Archivo to a taller system font such as Noto Sans CJK.
+qreal fallbackLineHeight(const QFont &font)
+{
+    qreal h = QFontMetricsF(font).height();
+    QTextLayout lay(QStringLiteral("Ag\u65e5\u672c\u8a9e\ud55c\uae00"), font);
+    lay.beginLayout();
+    const QTextLine line = lay.createLine();
+    lay.endLayout();
+    if (line.isValid())
+        h = std::max(h, line.height());
+    return h;
+}
 }
 
 CardStyle::CardStyle(QObject *parent) : QObject(parent) { g_style = this; }
@@ -91,14 +119,7 @@ void CardStyle::set(const QVariantMap &t)
     d.radiusTile = t.value(QStringLiteral("radiusTile"), 18.0).toReal();
     d.radiusSm = t.value(QStringLiteral("radiusSm"), 6.0).toReal();
     d.scrimReach = t.value(QStringLiteral("scrimReach"), 0.55).toReal();
-    const QVariantMap cubes = t.value(QStringLiteral("cubes")).toMap();
-    for (auto it = cubes.cbegin(); it != cubes.cend(); ++it) {
-        if (it.key().isEmpty())
-            continue;
-        const QVariantMap c = it.value().toMap();
-        d.cubes.insert(it.key().at(0), {colorOf(c.value(QStringLiteral("fill")), Qt::transparent),
-                                        colorOf(c.value(QStringLiteral("edge")), Qt::transparent)});
-    }
+    d.cubes = parseCubes(t.value(QStringLiteral("cubes")).toMap());
     d.noPoster = t.value(QStringLiteral("noPoster")).toString();
     d.tagFilm = t.value(QStringLiteral("tagFilm")).toString();
     d.tagNew = t.value(QStringLiteral("tagNew")).toString();
@@ -106,14 +127,15 @@ void CardStyle::set(const QVariantMap &t)
     d.tagOnHold = t.value(QStringLiteral("tagOnHold")).toString();
     d.tagDropped = t.value(QStringLiteral("tagDropped")).toString();
     d.tagHidden = t.value(QStringLiteral("tagHidden")).toString();
-    const QFontMetricsF titleFm(d.title);
-    const QFontMetricsF ledgerFm(d.ledger);
-    const QFontMetricsF uiFm(d.ui);
-    const qreal title2H = std::ceil(titleFm.height() * 2.0);
-    const qreal detailsH = std::ceil(ledgerFm.height() + d.unit * 0.5);
+    const qreal titleLineH = fallbackLineHeight(d.title);
+    const qreal ledgerLineH = fallbackLineHeight(d.ledger);
+    const qreal uiLineH = fallbackLineHeight(d.ui);
+    // Two wrapped lines use 0.95 line spacing (1.95 * lineH); 2.0 leaves a pixel of air.
+    d.titleSlotHeight = std::ceil(titleLineH * 2.0);
+    d.detailsSlotHeight = std::ceil(ledgerLineH + d.unit * 0.5);
     const qreal cubeSize = d.unit * 1.75;
-    d.captionHeight = std::ceil(d.unit * 2.0 + title2H + d.unit * 0.75 + detailsH + d.unit * 1.25 + cubeSize + d.unit * 0.5);
-    d.recCaptionHeight = std::ceil(d.unit * 2.0 + title2H + d.unit * 0.5 + std::ceil(ledgerFm.height()) + d.unit * 0.5 + std::ceil(uiFm.height()) + d.unit * 0.5);
+    d.captionHeight = std::ceil(d.unit * 2.0 + d.titleSlotHeight + d.unit * 0.75 + d.detailsSlotHeight + d.unit * 1.25 + cubeSize + d.unit * 0.5);
+    d.recCaptionHeight = std::ceil(d.unit * 2.0 + d.titleSlotHeight + d.unit * 0.5 + std::ceil(ledgerLineH) + d.unit * 0.5 + std::ceil(uiLineH) + d.unit * 0.5);
     m_data = d;
     emit changed();
 }
@@ -180,9 +202,17 @@ FACE_SETTER(setPosterHeight, m_posterHeight, qreal, posterHeightChanged)
 FACE_SETTER(setTextColor, m_textColor, const QColor &, inksChanged)
 FACE_SETTER(setTextDimColor, m_textDimColor, const QColor &, inksChanged)
 FACE_SETTER(setAccentColor, m_accentColor, const QColor &, inksChanged)
-FACE_SETTER(setCubeOnDiskColor, m_cubeOnDiskColor, const QColor &, inksChanged)
-FACE_SETTER(setCubeEmptyColor, m_cubeEmptyColor, const QColor &, inksChanged)
 #undef FACE_SETTER
+
+void CardFace::setCubeStates(const QVariantMap &v)
+{
+    if (m_cubeStates == v)
+        return;
+    m_cubeStates = v;
+    m_cubes = parseCubes(v);
+    emit inksChanged();
+    relayout();
+}
 
 void CardFace::setItem(const QVariantMap &v)
 {
@@ -276,8 +306,9 @@ int CardFace::addText(const QString &text, const QFont &font, qreal maxWidth, qr
 }
 
 // A title wrapped to `maxLines`, its last line elided, lines 0.95 apart as the QML card's
-// proportional line height set them
-int CardFace::addTitle(const QString &text, const QFont &font, qreal width, int maxLines, qreal *height)
+// proportional line height set them. When `maxHeight` > 0, falls back to fewer elided lines
+// if an unusually tall fallback font (such as emoji) would still exceed the reserved slot.
+int CardFace::addTitle(const QString &text, const QFont &font, qreal width, int maxLines, qreal *height, qreal maxHeight)
 {
     auto lay = [&](const QString &s, int *lines) {
         auto layout = std::make_unique<QTextLayout>(s, font);
@@ -300,16 +331,39 @@ int CardFace::addTitle(const QString &text, const QFont &font, qreal width, int 
         *lines = n;
         return layout;
     };
-    int lines = 0;
-    auto layout = lay(text, &lines);
-    if (lines > maxLines) {
-        const int cut = layout->lineAt(maxLines - 1).textStart();
-        const QString rest = QFontMetricsF(font).elidedText(text.mid(cut), Qt::ElideRight, width);
-        layout = lay(text.left(cut) + rest, &lines);
+    auto measureH = [](const QTextLayout &layout) {
+        if (layout.lineCount() <= 0)
+            return qreal(0);
+        const QTextLine last = layout.lineAt(layout.lineCount() - 1);
+        return last.y() + last.height();
+    };
+    auto fitLines = [&](int limit) {
+        int lines = 0;
+        auto layout = lay(text, &lines);
+        if (lines > limit) {
+            const int cut = layout->lineAt(limit - 1).textStart();
+            const QString prefix = text.left(cut);
+            const QString tail = text.mid(cut);
+            const QFontMetricsF fm(font);
+            qreal elideW = width;
+            for (int tries = 0; tries < 6; ++tries) {
+                const QString rest = fm.elidedText(tail, Qt::ElideRight, elideW);
+                layout = lay(prefix + rest, &lines);
+                if (lines <= limit || elideW <= 8)
+                    break;
+                elideW -= std::max<qreal>(4, width * 0.05);
+            }
+        }
+        return layout;
+    };
+    int limit = std::max(1, maxLines);
+    auto layout = fitLines(limit);
+    qreal h = measureH(*layout);
+    while (maxHeight > 0 && h > maxHeight && limit > 1) {
+        limit -= 1;
+        layout = fitLines(limit);
+        h = measureH(*layout);
     }
-    qreal h = 0;
-    for (int i = 0; i < layout->lineCount() && i < maxLines; ++i)
-        h = layout->lineAt(i).y() + layout->lineAt(i).height();
     if (height)
         *height = h;
     m_layouts.push_back(std::move(layout));
@@ -438,6 +492,7 @@ void CardFace::updatePolish()
         const int fold = n > perRow ? int(std::ceil(double(n) / perRow)) : 1;
         static const QHash<QChar, int> urgency{{u'e', 0}, {u'm', 1}, {u't', 2}, {u'p', 3}, {u'g', 4},
                                                {u'a', 5}, {u'd', 6}, {u'l', 7}, {u'w', 8}, {u'f', 9}};
+        const auto &cubeMap = m_cubes.isEmpty() ? st.cubes : m_cubes;
         const qreal y = y0 < 0 ? h - p * 0.6 - size : y0;
         int col = 0;
         for (int i = 0; i < n; i += fold) {
@@ -445,13 +500,7 @@ void CardFace::updatePolish()
             for (int j = i + 1; j < std::min(n, i + fold); ++j)
                 if (urgency.value(codes.at(j), 4) < urgency.value(best, 4))
                     best = codes.at(j);
-            auto colors = st.cubes.value(best, st.cubes.value(u'g'));
-            if (below) {
-                if (best == u'd' && m_cubeOnDiskColor.isValid())
-                    colors.first = m_cubeOnDiskColor;
-                else if (best == u'g' && m_cubeEmptyColor.isValid())
-                    colors.first = m_cubeEmptyColor;
-            }
+            const auto colors = cubeMap.value(best, cubeMap.value(u'g'));
             const QRectF r(x0 + col * (size + gap), y, size, size);
             const qreal cr = std::max<qreal>(1, size * 0.3);
             if (colors.first.alpha() > 0)
@@ -481,19 +530,19 @@ void CardFace::updatePolish()
 
     if (below) {
         // Comfortable grid (#1662): poster stays clean above; title, details and progress cubes
-        // sit in rows underneath, left-aligned with the poster's edge.
+        // sit in fixed-height rows underneath, left-aligned with the poster's edge, so every
+        // card in a row lines up regardless of title length or font fallback.
         if (isBare && !st.noPoster.isEmpty()) {
             qreal nw = 0, nh = 0;
             const int at = addText(st.noPoster, st.ui, 0, &nw, &nh);
             m_runs.push_back({at, QPointF((w - nw) / 2, (posterH - nh) / 2), st.textFaint});
         }
         qreal y = posterH + u * 2.0;
-        qreal titleH = 0;
-        const int titleAt = addTitle(it.value(QStringLiteral("title")).toString(), st.title, w, 2, &titleH);
+        const int titleAt = addTitle(it.value(QStringLiteral("title")).toString(), st.title, w, 2, nullptr, st.titleSlotHeight);
         m_runs.push_back({titleAt, QPointF(0, y), inkMain});
-        y += titleH + u * 0.75;
+        y += st.titleSlotHeight + u * 0.75;
 
-        const qreal detailsH = std::ceil(ledgerH + u * 0.5);
+        const qreal detailsH = st.detailsSlotHeight;
         const qreal cy = y + detailsH / 2;
         qreal sW = 0, sH = 0;
         int sAt = -1;

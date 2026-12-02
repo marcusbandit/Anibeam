@@ -128,9 +128,14 @@ Item {
         x: root.comfortable ? 0 : theme.space(2.5)
         y: root.comfortable ? posterBox.height + theme.space(2) : posterBox.height - height - theme.space(2.5)
         width: parent.width - (root.comfortable ? 0 : theme.space(5)) - (dot.visible ? dot.width + theme.space(2) : 0)
+        height: root.comfortable ? Math.max(0, root.plateH - theme.space(2)) : implicitHeight
+        clip: root.comfortable
         spacing: theme.space(0.5)
         Label {
             width: parent.width
+            height: root.comfortable ? CardStyle.titleSlotHeight : implicitHeight
+            clip: root.comfortable
+            verticalAlignment: Text.AlignTop
             text: root.rec.title || ""
             role: "title"; font.pointSize: theme.typeNormal
             color: root.comfortable ? theme.text : theme.onPoster
@@ -142,14 +147,14 @@ Item {
             visible: text !== ""
             text: root.lengthOf(root.rec)
             role: "ledger"; color: root.comfortable ? theme.textDim : theme.onPosterDim
-            elide: Text.ElideRight
+            maximumLineCount: 1; elide: Text.ElideRight
         }
         Label {
             width: parent.width
             visible: text !== ""
             text: root.traitsOf(root.rec, 3).join(", ")
             role: "ui"; font.pointSize: theme.typeSmall; color: root.comfortable ? theme.textDim : theme.onPosterDim
-            elide: Text.ElideRight
+            maximumLineCount: 1; elide: Text.ElideRight
         }
     }
     StatusDot {
