@@ -491,7 +491,10 @@ fn scanned_file(p: &Path, folder_season: Option<u32>, subtitles: &[String]) -> S
     }
 }
 
-fn film(state: &mut WalkState, p: &Path, use_folder_title: bool) -> ScannedSeries {
+/// One video as a series of its own. `in_movies` says it sits in a Movies folder,
+/// so it is a real film; a loose video at the source root or beside a wrapper's
+/// subfolders may as well be an episode dropped there.
+fn film(state: &mut WalkState, p: &Path, use_folder_title: bool, in_movies: bool) -> ScannedSeries {
     let name = p
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -513,11 +516,13 @@ fn film(state: &mut WalkState, p: &Path, use_folder_title: bool) -> ScannedSerie
         .unwrap_or(&[]);
     let mut f = scanned_file(p, None, subtitles);
     f.classified.season = None;
-    // A film is its one file, so a number its name happens to carry is no episode of
-    // it: it reads as episode 1, the way a film record reads the one file in a show's
-    // folder (#1479, #1655). An extra its name says it is stays one, and the key stays
-    // the name, so its history never moves.
-    if f.classified.extra.is_none() {
+    // A film in a Movies folder is its one file, so a number its name happens to
+    // carry is no episode of it: it reads as episode 1, the way a film record reads
+    // the one file in a show's folder (#1479, #1655). A loose video elsewhere keeps
+    // its number, since `[Group] Show - 05.mkv` dropped at the root is episode 5.
+    // An extra its name says it is stays one, and the key stays the name, so its
+    // history never moves.
+    if in_movies && f.classified.extra.is_none() {
         f.classified.number = 1.0;
     }
     f.episode_key = name;
@@ -593,7 +598,7 @@ fn collect(
 
     if is_root {
         for v in &l.videos {
-            results.push(film(state, v, false));
+            results.push(film(state, v, false, movies));
         }
         for d in &l.dirs {
             collect(state, d, results, false, movies, None, None);
@@ -603,7 +608,7 @@ fn collect(
     if movies {
         let use_folder = !is_movies_container && l.videos.len() == 1 && l.dirs.is_empty();
         for v in &l.videos {
-            results.push(film(state, v, use_folder));
+            results.push(film(state, v, use_folder, true));
         }
         for d in &l.dirs {
             collect(state, d, results, false, true, None, None);
@@ -635,7 +640,7 @@ fn collect(
         }
         Shape::Wrapper(subs) => {
             for v in &l.videos {
-                results.push(film(state, v, false));
+                results.push(film(state, v, false, false));
             }
             for sub in subs {
                 let sub_name = sub
@@ -1192,6 +1197,34 @@ mod tests {
         assert_eq!(f.classified.season, None);
         // Its key is still its name, so its history stays put.
         assert_eq!(f.episode_key, name);
+    }
+
+    #[test]
+    fn a_loose_video_outside_a_movies_folder_keeps_its_episode_number() {
+        let tmp = tempfile::tempdir().unwrap();
+        // An episode dropped at the source root
+        let loose = "[Group] Show - 05 (1080p).mkv";
+        touch(&tmp.path().join(loose));
+        // A wrapper's loose video beside its season folders
+        let wrapper = tmp.path().join("Other Show");
+        for s in ["Other Show S1", "Other Show S2"] {
+            for ep in 1..=2 {
+                touch(&wrapper.join(s).join(format!("Other Show - {ep:02}.mkv")));
+            }
+        }
+        let beside = "Other Show - 07.mkv";
+        touch(&wrapper.join(beside));
+        let results = scan_source(tmp.path()).unwrap();
+        let number_of = |name: &str| {
+            results
+                .iter()
+                .filter(|r| r.kind == SeriesKind::Movie)
+                .flat_map(|r| &r.files)
+                .find(|f| f.episode_key == name)
+                .map(|f| f.classified.number)
+        };
+        assert_eq!(number_of(loose), Some(5.0), "{results:?}");
+        assert_eq!(number_of(beside), Some(7.0), "{results:?}");
     }
 
     #[test]
