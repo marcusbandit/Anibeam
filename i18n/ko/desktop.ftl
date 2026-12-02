@@ -1094,6 +1094,8 @@ series-facts-episodes-estimate =
     }
 series-facts-each = 화당 { $runtime }
 series-facts-on-disk = 디스크에 { $count }개
+series-facts-details = 세부 정보
+series-facts-hide-details = 세부 정보 숨기기
 series-next = 다음: { $episode }
 series-episodes-downloading =
     { $count ->
@@ -1143,7 +1145,6 @@ series-quick-fix = 빠른 수정
 series-film = 영화
 series-film-watched = 시청함
 series-film-not-started = 아직 안 봄
-series-film-left = { $time } 남음
 series-film-mark-watched = 시청함으로 표시
 series-film-mark-unwatched = 안 봄으로 표시
 series-episodes = 에피소드
