@@ -936,6 +936,7 @@ series-rate = 评分
 series-page-average-score = 平均分 { $score }
 series-page-imdb = IMDb { $score }
 series-page-imdb-votes = { $votes } 票
+series-page-mal = MyAnimeList { $score }
 series-add-to-list = 加入列表
 series-page-rewatched = 重看过 { $count } 次
 series-your-notes = 你的笔记

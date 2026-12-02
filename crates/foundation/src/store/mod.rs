@@ -683,6 +683,32 @@ mod tests {
         assert_eq!(n, 1);
     }
 
+    /// MyAnimeList's scores (#1654) stay at the version they shipped at. A
+    /// migration put before them in the list moves them up one, and a
+    /// database already at that version then skips the newcomer and runs
+    /// the scores again; this is what stops that merge.
+    #[test]
+    fn the_mal_scores_keep_their_version() {
+        let has = |c: &rusqlite::Connection| -> bool {
+            c.query_row(
+                "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'mal_scores'",
+                [],
+                |r| r.get::<_, i64>(0),
+            )
+            .unwrap()
+                == 1
+        };
+        let mut c = rusqlite::Connection::open_in_memory().unwrap();
+        migrations::MIGRATIONS
+            .to_version(&mut c, migrations::MAL_SCORES - 1)
+            .unwrap();
+        assert!(!has(&c));
+        migrations::MIGRATIONS
+            .to_version(&mut c, migrations::MAL_SCORES)
+            .unwrap();
+        assert!(has(&c));
+    }
+
     /// The watch log (#593) starts from the history already there: every
     /// completion a database at the version before it holds becomes one
     /// finish, copied once, and `completed` keeps every row it had.

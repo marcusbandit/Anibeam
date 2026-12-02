@@ -23,7 +23,9 @@ use crate::events::Subscription;
 use crate::franchise::crawl;
 use crate::images;
 use crate::library::scan::{self, ScanScope};
-use crate::metadata::{Metadata, airing, anizip, apply, automatch, fallback, imdb, logos, owed};
+use crate::metadata::{
+    Metadata, airing, anizip, apply, automatch, fallback, imdb, logos, mal_score, owed,
+};
 use crate::sync::recover;
 use crate::trackers::{Trackers, cache};
 
@@ -151,6 +153,9 @@ fn after_scan(metadata: &Arc<Metadata>, trackers: &Arc<Trackers>, downloads: &Ar
     airing::start_refresh_library(metadata);
     // The titles a Jikan outage left owed, asked for again (#1065).
     owed::start(metadata);
+    // MyAnimeList's scores still to ask: missed, kept out by an outage, or
+    // never asked for a series matched before them (#1654).
+    mal_score::start(metadata);
     // ani.zip's episode details for the series matched before it was asked (#1036).
     anizip::start(metadata);
     // The franchise fallback for the seasons still without episodes or a logo (#1461, #1463).

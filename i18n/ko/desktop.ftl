@@ -1091,6 +1091,7 @@ series-rate = 평가
 series-page-average-score = 평균 점수 { $score }
 series-page-imdb = IMDb { $score }
 series-page-imdb-votes = 투표 { $votes }건
+series-page-mal = MyAnimeList { $score }
 series-add-to-list = 목록에 추가
 series-page-rewatched =
     { $count ->

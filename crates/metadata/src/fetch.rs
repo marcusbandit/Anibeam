@@ -109,6 +109,22 @@ pub async fn fetch_and_write(
     );
     let urls = record::image_urls(&write);
     let row_mal_id = write.mal_id;
+    // MyAnimeList's score (#1654), asked by the MAL id the series will
+    // carry, since that is what the card reads it by. A score fetched in
+    // the last day is not asked again. No answer keeps the score an earlier
+    // fetch wrote, and the score walk asks again later: after the outage
+    // for one that met it, after a backoff for one that failed on its own.
+    let fresh = match row_mal_id {
+        Some(id) => metadata
+            .services
+            .store
+            .read(move |c| crate::mal_score::is_fresh(c, id, now))?,
+        None => true,
+    };
+    let mal_score = match row_mal_id {
+        Some(id) if !fresh => Some((id, metadata.jikan_score(id).await)),
+        _ => None,
+    };
 
     metadata
         .services
@@ -128,6 +144,9 @@ pub async fn fetch_and_write(
             }
             crate::owed::mark(tx, anilist_id, owed)?;
             crate::anizip::write(tx, anilist_id, &anizip, now)?;
+            if let Some((id, ask)) = &mal_score {
+                crate::mal_score::settle(tx, *id, ask, now)?;
+            }
             write_match_only(
                 tx,
                 series,

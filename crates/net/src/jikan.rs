@@ -1,6 +1,6 @@
-//! Jikan, and only for one thing: the per-episode side-fetch by MAL id.
-//! It is not a matching provider and never was on the native line; AniList
-//! carries no episode titles, so this fills them in.
+//! Jikan, for two side-fetches by MAL id: the per-episode titles, which
+//! AniList does not carry, and MyAnimeList's community score (#1654). It is
+//! not a matching provider and never was on the native line.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -58,6 +58,13 @@ pub const JIKAN_MAX_PAGES: u32 = 20;
 /// pace.
 pub const JIKAN_READ_BUDGET: Duration = Duration::from_secs(30);
 
+/// How long a score read (#1654) may take in all, the limiter's queue and
+/// its retries included. A match waits on it before writing its record, and
+/// Jikan's uncached `anime/{id}` scrapes MyAnimeList, so a slow one is let
+/// go as no answer and asked again later rather than holding the card on
+/// its stub.
+pub const JIKAN_SCORE_BUDGET: Duration = Duration::from_secs(15);
+
 /// How many episodes Jikan sends a page. A read that starts past the
 /// first page finds its page from this.
 pub const JIKAN_PAGE_SIZE: u32 = 100;
@@ -107,6 +114,30 @@ impl JikanEpisodes {
             capped: None,
         }
     }
+}
+
+/// MyAnimeList's community score for one anime, as Jikan reports it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct MalScore {
+    /// The weighted average, 0 to 10 as MyAnimeList writes it; None while
+    /// too few members have scored it, or for an id MyAnimeList has no
+    /// anime under.
+    pub score: Option<f64>,
+    /// How many members the score stands on.
+    pub votes: Option<u64>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+struct AnimeReply {
+    data: Option<RawAnime>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+struct RawAnime {
+    score: Option<f64>,
+    scored_by: Option<u64>,
 }
 
 pub struct JikanClient {
@@ -260,6 +291,40 @@ impl JikanClient {
             stopped,
             capped,
         }))
+    }
+
+    /// MyAnimeList's community score for `mal_id`, from Jikan's `anime/{id}`
+    /// through the limiter like every other Jikan request (#1654). A 404 is
+    /// an id MyAnimeList has no anime under, which is an answer with no
+    /// score rather than a failure. A score that is not a number above 0
+    /// and at most 10 is read as none: MyAnimeList shows an unscored anime
+    /// as N/A, never as 0.
+    pub async fn score(&self, mal_id: u64) -> Result<MalScore, CoreError> {
+        let response = self
+            .client
+            .send(
+                HttpRequest::get(format!("{JIKAN_API}/anime/{mal_id}"))
+                    .header("Accept", "application/json"),
+            )
+            .await?;
+        if response.status == 404 {
+            return Ok(MalScore::default());
+        }
+        if !response.is_success() {
+            return Err(CoreError::provider(
+                Provider::Mal,
+                Some(u32::from(response.status)),
+                format!("Jikan {}: {}", response.status, response.text()),
+            ));
+        }
+        let reply: AnimeReply = response.json()?;
+        let raw = reply.data.unwrap_or_default();
+        Ok(MalScore {
+            score: raw
+                .score
+                .filter(|s| s.is_finite() && *s > 0.0 && *s <= 10.0),
+            votes: raw.scored_by,
+        })
     }
 
     /// One page of the episode list, or `None` for a 404. The first page
@@ -570,6 +635,61 @@ mod tests {
         assert_eq!(read.capped, Some(JikanCap::Pages));
         assert_eq!(http.requests().len(), JIKAN_MAX_PAGES as usize);
         assert_eq!(read.episodes.len(), JIKAN_MAX_PAGES as usize * 100);
+    }
+
+    /// The score is read off `anime/{id}` as MyAnimeList writes it, with
+    /// the member count beside it (#1654).
+    #[tokio::test]
+    async fn the_score_is_read_from_the_anime_itself() {
+        let http = FakeHttp::new();
+        http.push_json(
+            200,
+            serde_json::json!({ "data": { "mal_id": 52991, "title": "An Example", "score": 9.3, "scored_by": 812_345, "rank": 1 } }),
+        );
+        let score = client(http.clone()).score(52991).await.unwrap();
+        assert_eq!(
+            score,
+            MalScore {
+                score: Some(9.3),
+                votes: Some(812_345)
+            }
+        );
+        assert_eq!(
+            http.requests()[0].url,
+            "https://api.jikan.moe/v4/anime/52991"
+        );
+    }
+
+    /// An anime too few members have scored comes back with a null score,
+    /// a 0 is the same, and an id MyAnimeList has nothing under is a 404:
+    /// each is an answer with no score. A 500 is a failure.
+    #[tokio::test]
+    async fn no_score_is_an_answer_and_a_500_is_a_provider_error() {
+        let http = FakeHttp::new();
+        http.push_json(
+            200,
+            serde_json::json!({ "data": { "mal_id": 1, "score": null, "scored_by": null } }),
+        );
+        assert_eq!(client(http).score(1).await.unwrap(), MalScore::default());
+
+        let http = FakeHttp::new();
+        http.push_json(200, serde_json::json!({ "data": { "score": 0.0 } }));
+        assert_eq!(client(http).score(1).await.unwrap().score, None);
+
+        let http = FakeHttp::new();
+        http.push(404, "not found");
+        assert_eq!(client(http).score(1).await.unwrap(), MalScore::default());
+
+        let http = FakeHttp::new();
+        http.push(500, "boom");
+        assert!(matches!(
+            client(http).score(1).await,
+            Err(CoreError::Provider {
+                provider: Provider::Mal,
+                status: Some(500),
+                ..
+            })
+        ));
     }
 
     #[tokio::test]

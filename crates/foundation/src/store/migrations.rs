@@ -6,6 +6,13 @@ use anibeam_contract::CoreError;
 
 /// Each migration is one SQL file under sql/, listed in order. A migration
 /// that has reached main is never edited; a fix is the next migration.
+///
+/// The schema version is the position in this list, not the number in a
+/// file's name, so the list only ever grows at the end. Two branches that
+/// each add a migration land in either order: the one that lands second
+/// goes after the other, whatever its file is numbered, because a database
+/// already at the first one's version would otherwise skip the one put
+/// before it. `the_mal_scores_keep_their_version` pins one such case.
 pub static MIGRATIONS: LazyLock<Migrations<'static>> = LazyLock::new(|| {
     Migrations::new(vec![
         M::up(include_str!("sql/0001_initial.sql")).foreign_key_check(),
@@ -41,12 +48,13 @@ pub static MIGRATIONS: LazyLock<Migrations<'static>> = LazyLock::new(|| {
         M::up(include_str!("sql/0031_fanart_logos.sql")).foreign_key_check(),
         M::up(include_str!("sql/0032_tmdb.sql")).foreign_key_check(),
         M::up(include_str!("sql/0033_tvmaze_stills_cast.sql")).foreign_key_check(),
+        M::up(include_str!("sql/0034_mal_scores.sql")).foreign_key_check(),
     ])
 });
 
 /// The count. Private to the crate so this `usize` never crosses the
 /// contract boundary (constraint 10 forbids `usize` in any exported type).
-pub(crate) const SCHEMA_VERSION: usize = 33;
+pub(crate) const SCHEMA_VERSION: usize = 34;
 
 /// The version that adds the watch log (#593), for the test that migrates the
 /// one before it.
@@ -56,6 +64,12 @@ pub(crate) const WATCH_LOG: usize = 20;
 /// The version that gives history, resume points and tracker accounts a profile (#630).
 #[cfg(test)]
 pub(crate) const PROFILES: usize = 21;
+
+/// The version that adds MyAnimeList's scores (#1654). Once it is on main a
+/// nightly has run it, so it never changes again: a migration that lands
+/// later goes after it in the list, never before.
+#[cfg(test)]
+pub(crate) const MAL_SCORES: usize = 34;
 
 /// Applies what is pending inside rusqlite_migration's own transaction. A database written by
 /// a newer build, after a switch from a nightly back to a release, is opened as it is: newer

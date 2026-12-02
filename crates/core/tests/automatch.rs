@@ -92,6 +92,13 @@ fn auto_match_matches_once_at_the_gate_and_never_rehammers() {
         200,
         serde_json::json!({ "data": [] }).to_string(),
     );
+    // MyAnimeList's score for the hit (#1654), so the miss's search below
+    // is not taken by it.
+    http.push_for(
+        "jikan.moe",
+        200,
+        serde_json::json!({ "data": { "score": null } }).to_string(),
+    );
     http.push_for("img/1-xl.jpg", 200, vec![1, 2, 3]);
     // ani.zip's side-fetch for the hit, which has no entry there (#1036).
     http.push_for("api.ani.zip", 404, "\"Not Found\"");

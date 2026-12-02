@@ -20,6 +20,7 @@ pub mod franchise;
 pub mod imdb;
 pub mod link;
 pub mod logos;
+pub mod mal_score;
 pub mod owed;
 pub mod recommended;
 pub mod record;

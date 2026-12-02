@@ -192,6 +192,9 @@ pub struct Snapshot {
     pub graph_seeds: HashSet<u64>,
     /// By series id, only for a series whose match leads to an IMDb title.
     pub imdb: HashMap<u64, ImdbPick>,
+    /// MyAnimeList's community score by series id, only for a series whose
+    /// MAL id has one in `mal_scores` (#1654).
+    pub mal_scores: HashMap<u64, f64>,
     /// The franchise each grouped series belongs to, by series id. Always
     /// computed over the whole library, scoped load or not, so a job's
     /// `SeriesChanged` card carries the same tag a list does.
@@ -375,6 +378,31 @@ pub fn imdb_picks(
     Ok(rows.collect::<Result<HashMap<_, _>, _>>()?)
 }
 
+/// MyAnimeList's score for each series whose MAL id has one, over the whole
+/// library with `scope` None or exactly the named series (#1654). The
+/// series' own `mal_id` is the key, so a TVmaze or TMDB match, which clears
+/// it, has none.
+pub fn mal_scores(
+    conn: &Connection,
+    scope: Option<&[u64]>,
+) -> Result<HashMap<u64, f64>, CoreError> {
+    if scope.is_some_and(<[u64]>::is_empty) {
+        return Ok(HashMap::new());
+    }
+    let filter = match scope {
+        Some(ids) => format!(" AND s.id IN ({})", placeholders(ids.len())),
+        None => String::new(),
+    };
+    let mut stmt = conn.prepare(&format!(
+        "SELECT s.id, m.score FROM series s JOIN mal_scores m ON m.mal_id = s.mal_id
+         WHERE m.score IS NOT NULL{filter}"
+    ))?;
+    let rows = stmt.query_map(params_from_iter(ids_as_i64(scope.unwrap_or(&[]))), |r| {
+        Ok((r.get::<_, i64>(0)? as u64, r.get::<_, f64>(1)?))
+    })?;
+    Ok(rows.collect::<Result<HashMap<_, _>, _>>()?)
+}
+
 impl Snapshot {
     /// Loads the whole library with `scope` None, or exactly the named
     /// series with `scope` Some. An empty scope loads nothing at all.
@@ -422,6 +450,7 @@ impl Snapshot {
             outro: HashMap::new(),
             graph_seeds: HashSet::new(),
             imdb: HashMap::new(),
+            mal_scores: HashMap::new(),
             franchises: HashMap::new(),
             images_dir: images_dir.to_string_lossy().into_owned(),
             gaps: Vec::new(),
@@ -459,6 +488,7 @@ impl Snapshot {
         }
         snap.load_graph_seeds(conn, scope.map(|_| anilist_ids.as_slice()))?;
         snap.imdb = imdb_picks(conn, scoped_series)?;
+        snap.mal_scores = mal_scores(conn, scoped_series)?;
         snap.franchises = super::franchises::load(conn, snap.lang)?;
         Ok(snap)
     }
