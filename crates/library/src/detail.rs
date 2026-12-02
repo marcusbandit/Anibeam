@@ -31,10 +31,15 @@ struct AniZipEpisodeView {
     aired_at: Option<i64>,
 }
 
-/// What the series page reads off ani.zip's tables and the fallback's.
+/// What the series page reads off ani.zip's tables and the fallback's, or
+/// off TVmaze's for a TVmaze match (#1651).
 #[derive(Default)]
 struct AniZipView {
-    episodes: HashMap<i64, AniZipEpisodeView>,
+    /// By season and number. ani.zip numbers without seasons, so its
+    /// episodes all sit under season 0; TVmaze's under their own.
+    episodes: HashMap<(u32, i64), AniZipEpisodeView>,
+    /// The episodes are TVmaze's, keyed by their season.
+    seasoned: bool,
     logo: Option<String>,
     artwork: Vec<Artwork>,
     /// The first background in ani.zip's order, the one the image cache
@@ -43,10 +48,16 @@ struct AniZipView {
 }
 
 impl AniZipView {
-    /// The episode with this number, a whole number only.
-    fn episode(&self, number: f64) -> Option<&AniZipEpisodeView> {
+    /// The episode with this number, a whole number only, in `season` (a
+    /// file naming none is in season 1) when the view is seasoned.
+    fn episode(&self, season: Option<u32>, number: f64) -> Option<&AniZipEpisodeView> {
+        let season = if self.seasoned {
+            season.unwrap_or(1)
+        } else {
+            0
+        };
         (number.fract() == 0.0 && number >= 1.0)
-            .then(|| self.episodes.get(&(number as i64)))
+            .then(|| self.episodes.get(&(season, number as i64)))
             .flatten()
     }
 }
@@ -90,26 +101,56 @@ fn day_start(day: &str) -> Option<i64> {
     Some(date.midnight().assume_utc().unix_timestamp())
 }
 
-/// `anilist_id`'s logos from `source` (#1470, #1576), fanart.tv's or
-/// TheTVDB's, kept per TheTVDB series: (language, file) of those the image
-/// cache holds and did not turn away, in the source's order.
+/// A TheTVDB series' logos from `source` (#1470, #1576), fanart.tv's or
+/// TheTVDB's: (language, file) of those the image cache holds and did not
+/// turn away, in the source's order.
 fn show_logos(
     conn: &Connection,
-    anilist_id: u64,
+    tvdb_id: i64,
     source: &str,
 ) -> Result<Vec<(Option<String>, String)>, CoreError> {
     let mut stmt = conn.prepare(
-        "SELECT l.lang, i.path FROM anizip_shows z
-         JOIN show_logos l ON l.tvdb_id = z.tvdb_id AND l.source = ?2
+        "SELECT l.lang, i.path FROM show_logos l
          JOIN images i ON i.url = l.url
-         WHERE z.anilist_id = ?1 AND z.found = 1
+         WHERE l.tvdb_id = ?1 AND l.source = ?2
            AND NOT EXISTS (SELECT 1 FROM logo_checks v WHERE v.url = l.url AND v.verdict = 0)
          ORDER BY l.rank",
     )?;
-    let rows = stmt.query_map(rusqlite::params![anilist_id as i64, source], |r| {
+    let rows = stmt.query_map(rusqlite::params![tvdb_id, source], |r| {
         Ok((r.get::<_, Option<String>>(0)?, r.get::<_, String>(1)?))
     })?;
     Ok(rows.collect::<Result<Vec<_>, _>>()?)
+}
+
+/// The logo the series page draws, the logo language setting picking
+/// across every source (#1576): the wanted language, then the other of
+/// English and Japanese, then any. Between two that fit as well,
+/// fanart.tv's come first, then TheTVDB's, whose pages name their
+/// languages (#1470), then `own`, the provider's own as (language, file)
+/// (ani.zip's, whose tags are cut to their base: `en-US` is `en`). Only
+/// files on disk are offered, so a page never goes without while a usable
+/// file is there.
+fn pick_logo(
+    conn: &Connection,
+    tvdb_id: Option<i64>,
+    own: &[(Option<String>, Option<String>)],
+    local: impl Fn(Option<String>) -> Option<String>,
+) -> Result<Option<String>, CoreError> {
+    let prefs = anibeam_foundation::prefs::load_preferences(conn).unwrap_or_default();
+    let want = crate::logo::wanted(prefs.logo_language, prefs.title_language);
+    let mut every: Vec<(Option<String>, String)> = Vec::new();
+    if let Some(tvdb_id) = tvdb_id {
+        for source in ["fanart", "tvdb"] {
+            let found = show_logos(conn, tvdb_id, source)?.into_iter();
+            every.extend(found.filter_map(|(lang, path)| Some((lang, local(Some(path))?))));
+        }
+    }
+    every.extend(own.iter().filter_map(|(lang, path)| {
+        let lang = lang.as_deref().and_then(|l| l.split(['-', '_']).next());
+        Some((lang.map(str::to_string), path.clone()?))
+    }));
+    let langs: Vec<Option<&str>> = every.iter().map(|(l, _)| l.as_deref()).collect();
+    Ok(crate::logo::pick(&langs, want).map(|at| every[at].1.clone()))
 }
 
 /// The torrent each of these files came from, by name, keyed by path: the
@@ -193,7 +234,7 @@ impl Snapshot {
         let torrent = |f: &FileRow| torrents.get(&f.path).cloned();
         let episode = |f: &FileRow| {
             let air = self.episode_airing(row, f);
-            let detail = zip.episode(f.number);
+            let detail = zip.episode(f.season, f.number);
             let tracked = card.watched.is_some_and(|w| f.number <= f64::from(w));
             let here = completed_keys.contains(f.episode_key.as_str());
             Episode {
@@ -262,7 +303,7 @@ impl Snapshot {
             })
             .map(|(c, number)| {
                 let air = airing.iter().find(|a| a.number == number);
-                let detail = zip.episode(f64::from(number));
+                let detail = zip.episode(season, f64::from(number));
                 AbsentEpisode {
                     number,
                     season,
@@ -294,7 +335,7 @@ impl Snapshot {
         let upcoming = upcoming(airing, &notes, released, plan_total, card.status, now)
             .into_iter()
             .map(|(number, at, predicted)| {
-                let detail = zip.episode(f64::from(number));
+                let detail = zip.episode(season, f64::from(number));
                 UpcomingEpisode {
                     number,
                     season,
@@ -338,7 +379,7 @@ impl Snapshot {
         let stills_coming: HashSet<u64> = episodes
             .iter()
             .filter(|f| {
-                zip.episode(f.number)
+                zip.episode(f.season, f.number)
                     .is_some_and(|d| d.has_still_url && d.still.is_none())
             })
             .map(|f| f.id)
@@ -443,12 +484,73 @@ impl Snapshot {
         Ok(Some((detail, stills_coming)))
     }
 
+    /// A path in the image cache's folder, for its row's relative one.
+    fn local(&self, p: Option<String>) -> Option<String> {
+        p.map(|p| {
+            Path::new(&self.images_dir)
+                .join(p)
+                .to_string_lossy()
+                .into_owned()
+        })
+    }
+
+    /// What a TVmaze match draws beyond its record (#1651): each episode's
+    /// still, by season, and the clear logo fanart.tv or TheTVDB has for the
+    /// TheTVDB series TVmaze names. A path is handed out only when the image
+    /// cache holds the file's row.
+    fn tvmaze_of(&self, conn: &Connection, show_id: u64) -> Result<AniZipView, CoreError> {
+        let mut view = AniZipView {
+            seasoned: true,
+            ..AniZipView::default()
+        };
+        let mut stmt = conn.prepare(
+            "SELECT e.season, e.number, i.path FROM tvmaze_episodes e
+             LEFT JOIN images i ON i.url = e.still_url
+             WHERE e.show_id = ?1 AND e.still_url IS NOT NULL",
+        )?;
+        let rows = stmt.query_map([show_id as i64], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, Option<String>>(2)?,
+            ))
+        })?;
+        for row in rows {
+            let (season, number, still) = row?;
+            let Ok(season) = u32::try_from(season) else {
+                continue;
+            };
+            view.episodes.insert(
+                (season, number),
+                AniZipEpisodeView {
+                    still: self.local(still),
+                    has_still_url: true,
+                    ..AniZipEpisodeView::default()
+                },
+            );
+        }
+        let tvdb_id: Option<i64> = conn
+            .query_row(
+                "SELECT thetvdb FROM tvmaze_shows WHERE id = ?1",
+                [show_id as i64],
+                |r| r.get(0),
+            )
+            .optional()?
+            .flatten()
+            .filter(|v| *v > 0);
+        view.logo = pick_logo(conn, tvdb_id, &[], |p| self.local(p))?;
+        Ok(view)
+    }
+
     /// What ani.zip keeps for an AniList series (#1036): each regular
-    /// episode's title and still, the clear logo, and the artwork. Nothing
-    /// for any other match or an unmatched folder, the same rule the image
-    /// cache fetches and pins by. A path is handed out only when the image cache holds
-    /// the file's row.
+    /// episode's title and still, the clear logo, and the artwork. A TVmaze
+    /// match gets its own (`tvmaze_of`); nothing for any other match or an
+    /// unmatched folder, the same rule the image cache fetches and pins by.
+    /// A path is handed out only when the image cache holds the file's row.
     fn anizip_of(&self, conn: &Connection, row: &SeriesRow) -> Result<AniZipView, CoreError> {
+        if let (Some(Provider::Tvmaze), Some(show_id)) = (row.provider, row.tvmaze_id) {
+            return self.tvmaze_of(conn, show_id);
+        }
         let mut view = AniZipView::default();
         let Some(anilist_id) = row
             .anilist_id
@@ -456,14 +558,7 @@ impl Snapshot {
         else {
             return Ok(view);
         };
-        let local = |p: Option<String>| {
-            p.map(|p| {
-                Path::new(&self.images_dir)
-                    .join(p)
-                    .to_string_lossy()
-                    .into_owned()
-            })
-        };
+        let local = |p: Option<String>| self.local(p);
         let mut stmt = conn.prepare(
             "SELECT z.number, z.title, i.path, z.aired_at, z.air_date, z.synopsis,
                     z.still_url IS NOT NULL
@@ -485,7 +580,7 @@ impl Snapshot {
             let (number, title, still, aired_at, air_date, synopsis, has_still_url) = row?;
             let aired_at = aired_at.or_else(|| air_date.as_deref().and_then(day_start));
             view.episodes.insert(
-                number,
+                (0, number),
                 AniZipEpisodeView {
                     title,
                     still: local(still),
@@ -517,7 +612,7 @@ impl Snapshot {
         })?;
         for row in rows {
             let (number, title, still, aired_at, synopsis, has_still_url) = row?;
-            let e = view.episodes.entry(number).or_default();
+            let e = view.episodes.entry((0, number)).or_default();
             e.title = e.title.take().or(title);
             e.still = e.still.take().or_else(|| local(still));
             e.has_still_url |= has_still_url;
@@ -556,29 +651,19 @@ impl Snapshot {
             }
             view.artwork.push(Artwork { kind, url, path });
         }
-        // The logo language setting picks across every source (#1576): the
-        // wanted language, then the other of English and Japanese, then any.
-        // Between two that fit as well, fanart.tv's come first, then
-        // TheTVDB's, whose pages name their languages (#1470), then
-        // ani.zip's, whose tags are its own, cut to their base (`en-US` is
-        // `en`). A logo on disk wins over a better one that is not, so a
-        // page never goes without while a usable file is there. No logo of
-        // its own at all: the nearest franchise season's (#1461). One of its
-        // own that is not on disk yet is waited for, the same rule the image
-        // cache fetches and pins by.
-        let prefs = anibeam_foundation::prefs::load_preferences(conn).unwrap_or_default();
-        let want = crate::logo::wanted(prefs.logo_language, prefs.title_language);
-        let mut every: Vec<(Option<String>, String)> = Vec::new();
-        for source in ["fanart", "tvdb"] {
-            let found = show_logos(conn, anilist_id, source)?.into_iter();
-            every.extend(found.filter_map(|(lang, path)| Some((lang, local(Some(path))?))));
-        }
-        every.extend(logos.iter().filter_map(|(lang, path)| {
-            let lang = lang.as_deref().and_then(|l| l.split(['-', '_']).next());
-            Some((lang.map(str::to_string), path.clone()?))
-        }));
-        let langs: Vec<Option<&str>> = every.iter().map(|(l, _)| l.as_deref()).collect();
-        view.logo = crate::logo::pick(&langs, want).map(|at| every[at].1.clone());
+        // fanart.tv's, TheTVDB's and ani.zip's, picked by language
+        // (`pick_logo`). No logo of its own at all: the nearest franchise
+        // season's (#1461). One of its own that is not on disk yet is waited
+        // for, the same rule the image cache fetches and pins by.
+        let tvdb_id: Option<i64> = conn
+            .query_row(
+                "SELECT tvdb_id FROM anizip_shows WHERE anilist_id = ?1 AND found = 1",
+                [anilist_id as i64],
+                |r| r.get(0),
+            )
+            .optional()?
+            .flatten();
+        view.logo = pick_logo(conn, tvdb_id, &logos, local)?;
         if view.logo.is_none() && logos.is_empty() {
             let borrowed: Option<String> = conn
                 .query_row(
@@ -691,6 +776,12 @@ impl Snapshot {
                     .and_then(Value::as_str)
                     .unwrap_or_default()
                     .to_string(),
+                actor: c
+                    .get("actor")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|a| !a.is_empty())
+                    .map(str::to_string),
             })
             .collect())
     }
@@ -1470,6 +1561,88 @@ mod tests {
             detail.extras[0].torrent.as_deref(),
             Some("[Group] Show Batch")
         );
+    }
+
+    #[test]
+    fn a_tvmaze_match_draws_its_stills_its_cast_and_its_logo() {
+        // #1651: a TVmaze show's episodes carry their stills by season, its
+        // cast names who plays each character, and fanart.tv's logo for the
+        // TheTVDB series TVmaze names is the page's. Every name is invented.
+        let dir = tempfile::tempdir().unwrap();
+        let store = anibeam_foundation::store::Store::open(&dir.path().join("anibeam.db")).unwrap();
+        store
+            .write(|c| {
+                c.execute_batch(
+                    r#"INSERT INTO sources (id, path, added_at) VALUES (1, '/tv', 0);
+                     INSERT INTO tvmaze_shows (id, name, thetvdb, fetched_at, characters) VALUES (7, 'Harbour Lights', 555, 0,
+                         '[{"name":"Captain Tidewell","image_url":"https://static.example.com/character/1.jpg","actor":"Alex Example","voice":true},
+                           {"name":"Jo Placeholder","image_url":null,"actor":null,"voice":false}]');
+                     INSERT INTO tvmaze_episodes (show_id, season, number, name, still_url) VALUES
+                         (7, 1, 1, 'Arrival', 'https://static.example.com/still/1-1.jpg'),
+                         (7, 1, 2, 'Low Tide', 'https://static.example.com/still/1-2.jpg'),
+                         (7, 2, 1, 'Return', 'https://static.example.com/still/2-1.jpg');
+                     INSERT INTO series (id, source_id, kind, path, folder_name, added_at, provider, tvmaze_id)
+                         VALUES (1, 1, 'show', '/tv/Harbour Lights', 'Harbour Lights', 0, 'tvmaze', 7);
+                     INSERT INTO files (id, series_id, path, size, mtime, kind, number, season, label, episode_key, seen_at) VALUES
+                         (1, 1, '/tv/Harbour Lights/S01E01.mkv', 1, 0, 'episode', 1, 1, 'S01E01', 's1e1', 0),
+                         (2, 1, '/tv/Harbour Lights/S01E02.mkv', 1, 0, 'episode', 2, 1, 'S01E02', 's1e2', 0),
+                         (3, 1, '/tv/Harbour Lights/S02E01.mkv', 1, 0, 'episode', 1, 2, 'S02E01', 's2e1', 0);
+                     INSERT INTO images (url, path, bytes, fetched_at, used_at) VALUES
+                         ('https://static.example.com/still/1-1.jpg', 'aa/still-1-1.jpg', 1, 0, 0),
+                         ('https://static.example.com/still/2-1.jpg', 'aa/still-2-1.jpg', 1, 0, 0),
+                         ('https://static.example.com/character/1.jpg', 'bb/portrait.jpg', 1, 0, 0),
+                         ('https://logos.example.com/en.png', 'cc/logo.png', 1, 0, 0);
+                     INSERT INTO show_logos (tvdb_id, source, url, lang, rank) VALUES
+                         (555, 'fanart', 'https://logos.example.com/en.png', 'en', 0);"#,
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        let (detail, coming) = store
+            .read(|c| {
+                let snap = Snapshot::load_for(
+                    c,
+                    anibeam_foundation::trust::OWNER,
+                    Path::new("/images"),
+                    std::time::SystemTime::now(),
+                    Some(&[1]),
+                )?;
+                Ok(snap.detail_and_stills(c, 1)?.unwrap())
+            })
+            .unwrap();
+        let stills: Vec<(Option<u32>, f64, Option<&str>)> = detail
+            .episodes
+            .iter()
+            .map(|e| (e.season, e.number, e.still.as_deref()))
+            .collect();
+        assert_eq!(
+            stills,
+            [
+                (Some(1), 1.0, Some("/images/aa/still-1-1.jpg")),
+                (Some(1), 2.0, None),
+                (Some(2), 1.0, Some("/images/aa/still-2-1.jpg")),
+            ]
+        );
+        // S01E02's still is known and not on disk yet, so it is on its way.
+        assert_eq!(coming, HashSet::from([2]));
+        let cast: Vec<(&str, Option<&str>, Option<&str>)> = detail
+            .characters
+            .iter()
+            .map(|p| (p.name.as_str(), p.actor.as_deref(), p.image.as_deref()))
+            .collect();
+        assert_eq!(
+            cast,
+            [
+                (
+                    "Captain Tidewell",
+                    Some("Alex Example"),
+                    Some("/images/bb/portrait.jpg")
+                ),
+                ("Jo Placeholder", None, None),
+            ]
+        );
+        assert_eq!(detail.characters[0].anilist_id, None);
+        assert_eq!(detail.logo.as_deref(), Some("/images/cc/logo.png"));
     }
 
     #[test]

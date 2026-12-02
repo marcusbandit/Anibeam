@@ -222,7 +222,7 @@ fn json_value(raw: &str) -> Value {
 }
 
 /// A TVmaze show read into the media row every reader already draws:
-/// columns 35 to 45 and 49 of the series query. TVmaze's own status
+/// columns 35 to 45, 49 and 66 of the series query. TVmaze's own status
 /// becomes the AniList word for it, its 0 to 10 rating the 0 to 100 the
 /// row stores, its network the studio and its average runtime the
 /// duration.
@@ -254,7 +254,12 @@ fn show_media(r: &rusqlite::Row) -> rusqlite::Result<MediaRow> {
         genres: json_strings(&r.get::<_, String>(40)?),
         studio: r.get(41)?,
         tags: Value::Null,
-        characters: Value::Null,
+        // The cast as `write_show` keeps it (#1651), in the shape AniList's
+        // characters have; a show fetched before it has none.
+        characters: r
+            .get::<_, Option<String>>(66)?
+            .as_deref()
+            .map_or(Value::Null, json_value),
         site_url: r.get(43)?,
         cover_url: r.get(44)?,
         banner_url: r.get(45)?,
@@ -478,7 +483,7 @@ impl Snapshot {
                     t.url, t.poster_url, t.background_url, m.season, m.start_date, m.duration,
                     t.average_runtime, s.episodes_set, s.episodes_set_season,
                     d.kind, d.id, d.name, d.original_name, d.status, d.first_date, d.runtime, d.rating,
-                    d.genres, d.network, d.summary, d.url, d.poster_url, d.backdrop_url
+                    d.genres, d.network, d.summary, d.url, d.poster_url, d.backdrop_url, t.characters
              FROM series s
              LEFT JOIN anilist_media m ON m.id = s.anilist_id
              LEFT JOIN tvmaze_shows t ON t.id = s.tvmaze_id AND s.provider = 'tvmaze'

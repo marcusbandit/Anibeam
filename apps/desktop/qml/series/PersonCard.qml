@@ -1,6 +1,7 @@
-// A character as a small round portrait with the name under it and the role in sentence
-// case under that. No portrait: a users glyph on the tile fill. One with an AniList id is a
-// link to its page there: a pointer, a ring round the portrait and the name lit on hover.
+// A character as a small round portrait with the name under it and, under that, who plays
+// or voices them when the source says (a TVmaze cast), else the role in sentence case. No
+// portrait: a users glyph on the tile fill. One with an AniList id is a link to its page
+// there: a pointer, a ring round the portrait and the name lit on hover.
 import QtQuick
 import com.marcusrosado.Anibeam
 Item {
@@ -48,6 +49,7 @@ Item {
         Label {
             width: parent.width
             text: {
+                if (root.person.actor) return root.person.actor
                 var id = ({ MAIN: "person-card-role-main", SUPPORTING: "person-card-role-supporting", BACKGROUND: "person-card-role-background" })[root.person.role]
                 if (id) return words.t(id)
                 var r = String(root.person.role || "").toLowerCase()

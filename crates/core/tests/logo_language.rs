@@ -472,6 +472,44 @@ fn matched_with(core: &Core, logos: &[(&str, &str)]) -> u64 {
     series
 }
 
+/// A TVmaze show names its own TheTVDB series (#1651), so the launch's walk
+/// asks fanart.tv about it with no ani.zip in between, and the series page
+/// draws the logo it answered with.
+#[test]
+fn a_tvmaze_show_asks_by_its_own_thetvdb_id_and_draws_the_logo() {
+    let http = FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    fanart_key(&core, Some("project"));
+    let src = fixtures::insert_source(&core, "/lib");
+    let series = fixtures::insert_series(&core, src, SeriesKind::Show, "/lib/Toudai", "Toudai");
+    let now = time::now_secs();
+    core.store()
+        .write(move |c| {
+            c.execute_batch(&format!(
+                "INSERT INTO tvmaze_shows (id, name, thetvdb, fetched_at, characters) VALUES (77, 'Toudai', {TVDB}, {now}, '[]');
+                 UPDATE series SET provider = 'tvmaze', tvmaze_id = 77, confirmed = 1, matched_at = {now} WHERE id = {series};"
+            ))?;
+            Ok(())
+        })
+        .unwrap();
+    http.push_for("webservice.fanart.tv/v3/tv/9000020", 200, fanart_reply());
+    for url in [FANART_JA, FANART_EN] {
+        http.push_for(url, 200, b"image".to_vec());
+    }
+
+    let job = anibeam_core::metadata::logos::start(core.metadata()).expect("a show owed an ask");
+    common::wait_job(&c, job);
+    assert_eq!(
+        fanart_asks(&http),
+        ["https://webservice.fanart.tv/v3/tv/9000020?api_key=project"]
+    );
+    set_logo_language(&core, LogoLanguage::English);
+    assert!(logo_is(&core, series, FANART_EN));
+    // Asked once: nothing is owed any more.
+    assert_eq!(anibeam_core::metadata::logos::start(core.metadata()), None);
+    core.shutdown();
+}
+
 fn count(core: &Core, sql: &'static str) -> i64 {
     core.store()
         .read(move |c| Ok(c.query_row(sql, [], |r| r.get(0))?))

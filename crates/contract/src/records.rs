@@ -233,6 +233,10 @@ pub struct Person {
     /// The character's own AniList id, for a link to its page; None for a row stored
     /// without one.
     pub anilist_id: Option<u64>,
+    /// Who plays or voices the character, when the source says: a TVmaze show's cast
+    /// does (#1651). None for AniList's characters and for someone playing themselves.
+    #[serde(default)]
+    pub actor: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]

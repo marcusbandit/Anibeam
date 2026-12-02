@@ -530,6 +530,8 @@ const ALL_MATCHED_SQL: &str =
 
 /// A TMDB match with no title row behind it is what an import leaves too:
 /// the old exports always carried TMDB matches, and nothing fetched them.
+/// A TVmaze show fetched before its cast and stills were kept (#1651) has
+/// no `characters` yet, and is fetched once more to fill them in.
 const STUBS_SQL: &str = "SELECT s.id, s.folder_name, s.anilist_id, NULL, s.confirmed, NULL, NULL
      FROM series s JOIN anilist_media m ON m.id = s.anilist_id
      WHERE m.fetched_at IS NULL
@@ -537,7 +539,7 @@ const STUBS_SQL: &str = "SELECT s.id, s.folder_name, s.anilist_id, NULL, s.confi
      SELECT s.id, s.folder_name, NULL, s.tvmaze_id, s.confirmed, NULL, NULL
      FROM series s
      WHERE s.provider = 'tvmaze' AND s.tvmaze_id IS NOT NULL
-       AND NOT EXISTS (SELECT 1 FROM tvmaze_shows t WHERE t.id = s.tvmaze_id)
+       AND NOT EXISTS (SELECT 1 FROM tvmaze_shows t WHERE t.id = s.tvmaze_id AND t.characters IS NOT NULL)
      UNION ALL
      SELECT s.id, s.folder_name, NULL, NULL, s.confirmed, s.tmdb_kind, s.tmdb_id
      FROM series s

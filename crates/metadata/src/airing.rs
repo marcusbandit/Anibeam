@@ -407,7 +407,7 @@ async fn refresh_anilist(
     // A fresh ani.zip answer may map the show to a TheTVDB series whose logos
     // fanart.tv or TheTVDB have not been asked about (#1470, #1576).
     if anizip_due {
-        crate::logos::follow_up(metadata, anilist_id);
+        crate::logos::follow_up(metadata, crate::logos::Show::Anilist(anilist_id));
     }
     if anizip_due || fallback_due {
         let urls = metadata
@@ -454,10 +454,12 @@ fn jikan_from(conn: &Connection, anilist_id: u64, now: i64) -> Result<u32, CoreE
 
 /// A TVmaze show's turn: the whole show fetched again and written whole,
 /// compared either side the way the AniList half compares its rows. A
-/// new poster comes in with it.
+/// new poster comes in with it, and the stills of new episodes on disk. A
+/// show owed a logo ask gets one, the way an AniList show does when ani.zip
+/// answers again (#1651).
 async fn refresh_tvmaze(metadata: &Metadata, show_id: u64, now: i64) -> Result<bool, CoreError> {
     let show = fetch::fetch_show(metadata, show_id).await?;
-    let urls = fetch::show_image_urls(&show);
+    let mut urls = fetch::show_image_urls(&show);
     let changed = metadata
         .services
         .store
@@ -467,6 +469,14 @@ async fn refresh_tvmaze(metadata: &Metadata, show_id: u64, now: i64) -> Result<b
             Ok(before != stored_show(tx, show_id)?)
         })
         .await?;
+    crate::logos::follow_up(metadata, crate::logos::Show::Tvmaze(show_id));
+    urls.extend(
+        metadata
+            .services
+            .store
+            .read(move |c| fetch::tvmaze_image_urls(c, show_id))
+            .unwrap_or_default(),
+    );
     metadata.net.images.ensure(&urls).await;
     Ok(changed)
 }
