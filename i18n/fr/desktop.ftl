@@ -1189,6 +1189,8 @@ series-facts-episodes-estimate =
     }
 series-facts-each = { $runtime } chacun
 series-facts-on-disk = { $count } sur le disque
+series-facts-details = Détails
+series-facts-hide-details = Masquer les détails
 series-next = Suivant : { $episode }
 series-episodes-downloading =
     { $count ->
@@ -1242,7 +1244,6 @@ series-quick-fix = Correction rapide
 series-film = Film
 series-film-watched = Vu
 series-film-not-started = Pas encore vu
-series-film-left = Encore { $time }
 series-film-mark-watched = Marquer comme vu
 series-film-mark-unwatched = Marquer comme non vu
 series-episodes = Épisodes

@@ -1363,6 +1363,8 @@ series-facts-episodes-estimate =
     }
 series-facts-each = po { $runtime }
 series-facts-on-disk = Na dysku: { $count }
+series-facts-details = Szczegóły
+series-facts-hide-details = Ukryj szczegóły
 series-next = Następny: { $episode }
 series-episodes-downloading =
     { $count ->
@@ -1427,7 +1429,6 @@ series-quick-fix = Szybka poprawka
 series-film = Film
 series-film-watched = Obejrzany
 series-film-not-started = Jeszcze nie obejrzany
-series-film-left = Zostało { $time }
 series-film-mark-watched = Oznacz jako obejrzany
 series-film-mark-unwatched = Oznacz jako nieobejrzany
 series-episodes = Odcinki

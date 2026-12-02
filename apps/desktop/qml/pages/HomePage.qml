@@ -30,7 +30,12 @@ Item {
     function escapePressed() { return false }
     // The arrows with nothing focused go to the scroll's grid keys (Down lands on the hero's
     // button or the first card)
-    Keys.onPressed: function(event) { hero.lastInput = Date.now(); scroll.keyPressed(event) }
+    Keys.onPressed: function(event) { hero.lastInput = Date.now(); page.keyboardDriven = true; scroll.keyPressed(event) }
+    // Whether the keyboard or the pointer moved last: focus holds the hero only when it came
+    // from the keys, so a card clicked once does not hold the hero for good. Moving the
+    // pointer only flips this; it never restarts the hero's eight seconds.
+    property bool keyboardDriven: false
+    HoverHandler { onPointChanged: if (page.keyboardDriven) page.keyboardDriven = false }
 
     property real nowMs: Date.now()
     property var shelf: []        // the library, last viewed first
@@ -906,9 +911,10 @@ Item {
         property var entries: []
         // The hero's place in Continue
         property int lead: 0
-        // A card under the pointer or the focus holds the hero, as the hero itself does
+        // A card under the pointer or the keyboard's focus holds the hero, as the hero itself does
         readonly property bool held: rowHover.hovered || focusInside
         readonly property bool focusInside: {
+            if (!page.keyboardDriven) return false
             for (var f = row.Window.activeFocusItem; f; f = f.parent) if (f === row) return true
             return false
         }
@@ -1223,31 +1229,40 @@ Item {
                     if (next >= 0) hero.show(next)
                 }
             }
-            // On by itself every eight seconds. Only a pointer resting on the steps holds it,
-            // and a hero scrolled away waits; any step, a pointer leaving the steps and a
-            // scroll start the eight seconds again.
+            // On by itself every eight seconds. A pointer resting on the steps or on a Continue
+            // card holds it, and so does keyboard focus on the hero or Continue, since the
+            // next turn would move what the keys are on; a hero scrolled away or a hidden
+            // window waits. Any step, a hold ending and a scroll start the eight seconds again.
             readonly property int idleMs: 8000
             property real lastInput: Date.now()
-            readonly property bool held: stepperHover.hovered
+            readonly property bool focusInside: {
+                if (!page.keyboardDriven) return false
+                for (var f = hero.Window.activeFocusItem; f; f = f.parent) if (f === hero) return true
+                return false
+            }
+            readonly property bool held: stepperHover.hovered || focusInside || continueRow.held
             onHeldChanged: lastInput = Date.now()
             Connections { target: scroll; function onContentYChanged() { hero.lastInput = Date.now() } }
-            // The lit pill in the steps fills over the eight seconds; full, the hero steps on
+            // The lit pill in the steps fills over the eight seconds; full, the hero steps on.
+            // A few steps a second, not an animation: the pill is a few pixels wide, so each
+            // step moves it under a pixel and reads as a smooth fill, while an idle Home draws
+            // five frames a second instead of one every vsync.
             property real progress: 0
-            readonly property bool cycling: count > 1 && page.visible && !held && scroll.contentY < hero.height
-            function restartCycle() {
-                progress = 0
-                if (cycling) cycleFill.restart()
-                else cycleFill.stop()
-            }
+            property real cycleStart: Date.now()
+            readonly property bool windowShown: Window.visibility !== Window.Hidden && Window.visibility !== Window.Minimized
+            readonly property bool cycling: count > 1 && page.visible && windowShown && !held && scroll.contentY < hero.height
+            function restartCycle() { cycleStart = Date.now(); progress = 0 }
             onLastInputChanged: restartCycle()
             onCyclingChanged: restartCycle()
-            Component.onCompleted: restartCycle()
-            NumberAnimation {
-                id: cycleFill
-                target: hero; property: "progress"
-                from: 0; to: 1
-                duration: hero.idleMs
-                onFinished: if (hero.cycling) hero.show(hero.index + 1)
+            Timer {
+                interval: 200
+                repeat: true
+                running: hero.cycling
+                onTriggered: {
+                    var p = (Date.now() - hero.cycleStart) / hero.idleMs
+                    if (p >= 1) { hero.show(hero.index + 1); hero.restartCycle() }
+                    else hero.progress = p
+                }
             }
 
             Repeater {
@@ -1496,7 +1511,11 @@ Item {
                                         elide: Text.ElideRight
                                     }
                                 }
-                                Row {
+                                // The actions keep clear of the steps on the same row at the
+                                // right; with no room for both they wrap, Open series under
+                                // Continue
+                                Flow {
+                                    width: parent.width - (stepper.visible ? stepper.width + theme.space(6) : 0)
                                     spacing: theme.space(2.5)
                                     Button {
                                         id: resumeButton
@@ -1543,16 +1562,21 @@ Item {
                 // The shown series counted without wrapping, so a step from the last to the
                 // first still slides forward
                 property int along: 0
-                property int lastIndex: hero.index
+                property int lastIndex: 0
+                property int lastId: -1
+                Component.onCompleted: { lastIndex = hero.index; lastId = hero.shownId }
                 property real pos: along
                 Behavior on pos { enabled: !theme.reducedMotion; NumberAnimation { duration: 380; easing.type: Easing.OutCubic } }
                 Connections {
                     target: hero
                     function onIndexChanged() {
+                        // A reload renumbers the list under the same series: nothing stepped
+                        if (hero.shownId === stepper.lastId) { stepper.lastIndex = hero.index; return }
                         var n = Math.max(1, hero.count)
                         var d = ((hero.index - stepper.lastIndex) % n + n) % n
                         if (d > n / 2) d -= n
                         stepper.lastIndex = hero.index
+                        stepper.lastId = hero.shownId
                         stepper.along += d
                     }
                 }
@@ -1608,10 +1632,12 @@ Item {
                                 radius: height / 2
                                 color: Qt.rgba(1, 1, 1, dotMouse.containsMouse && dot.near < 0.5 ? 0.6 : 0.3)
                             }
+                            // The lit pill fills toward the next turn; with reduced motion it
+                            // stands full
                             Rectangle {
                                 visible: dot.near > 0.5
                                 height: parent.height
-                                width: Math.max(height, parent.width * hero.progress)
+                                width: theme.reducedMotion ? parent.width : Math.max(height, parent.width * hero.progress)
                                 radius: height / 2
                                 color: "white"
                             }
@@ -1620,9 +1646,21 @@ Item {
                                 anchors.fill: parent
                                 anchors.margins: -theme.space(1.5)
                                 hoverEnabled: true
-                                enabled: dot.near < 0.5
+                                // Counted from where the strip is headed, not where it is while
+                                // it still slides, so a quick click lands on the dot's own series
+                                readonly property int by: dot.at - stepper.along
+                                readonly property var series: {
+                                    var n = hero.count
+                                    if (n < 1) return null
+                                    var s = slides.itemAt(((hero.index + by) % n + n) % n)
+                                    return s ? s.c : null
+                                }
+                                enabled: by !== 0
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: hero.show(hero.index + Math.round(dot.dist))
+                                onClicked: hero.show(hero.index + by)
+                                Accessible.role: Accessible.Button
+                                Accessible.name: series ? series.title || "" : ""
+                                Accessible.onPressAction: hero.show(hero.index + by)
                             }
                         }
                     }
