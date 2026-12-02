@@ -557,6 +557,12 @@ Item {
     // The rest of the facts folded out beside the Details pill
     property bool factsOpen: false
     readonly property bool isAiring: String(card.status || "").replace(/([a-z])([A-Z])/g, "$1_$2").toUpperCase() === "RELEASING"
+    // A film with one file on disk reads as the film itself (no numbers, no episode list)
+    readonly property var filmRow: {
+        if (!isMovie || deleting) return null
+        var rows = episodeRows.filter(function(r) { return !r.upcoming && !r.absent })
+        return rows.length === 1 && episodeRows.length === 1 ? rows[0] : null
+    }
     readonly property bool hasAverage: card.community_score !== null && card.community_score !== undefined
     readonly property bool hasImdb: card.imdb_score !== null && card.imdb_score !== undefined
     function listIcon(s) { return { Watching: "play", Repeating: "rotate-ccw", Completed: "circle-check", Paused: "pause", Dropped: "ban", Planning: "bookmark" }[s] || "bookmark" }
@@ -620,6 +626,145 @@ Item {
 
     // ---- A section heading: the name in the display cut, its count and one fact beside
     // it, and an action at the right
+    // The film's own block: a 16:9 frame that plays it, the resume point along its
+    // foot, then the runtime and the file, and watched, folder and about
+    component FilmPanel: Item {
+        id: filmPanel
+        objectName: "series-film"
+        readonly property var ep: page.filmRow || ({})
+        readonly property bool watched: page.filmRow ? page.watchedWithOptimism(page.filmRow) : false
+        readonly property var resume: ep.resume || null
+        readonly property real fraction: resume && resume.duration > 0 ? Math.min(1, resume.position / resume.duration) : 0
+        readonly property bool started: fraction > 0 && fraction < 0.97 && !watched
+        readonly property string art: ep.still ? ep.still : (page.detail && page.detail.backdrop ? page.detail.backdrop : "")
+        readonly property bool wide: width >= theme.space(150)
+        readonly property real frameW: wide ? Math.round(Math.min(width * 0.5, theme.space(110))) : width
+        height: wide ? Math.max(filmFrame.height, filmWords.implicitHeight) : filmFrame.height + theme.space(5) + filmWords.implicitHeight
+
+        Corner {
+            id: filmFrame
+            width: filmPanel.frameW
+            height: Math.round(width * 9 / 16)
+            radius: theme.radiusTile
+            smoothing: theme.cornerSmoothing
+            color: theme.tileSunken
+            fillItem: filmArt.status === Image.Ready ? filmArt : null
+            Image {
+                id: filmArt
+                visible: false
+                width: parent.width; height: parent.height
+                source: filmPanel.art ? Fmt.fileUrl(filmPanel.art) : ""
+                sourceSize: Qt.size(Math.ceil(width * theme.devicePixelRatio), Math.ceil(height * theme.devicePixelRatio))
+                fillMode: Image.PreserveAspectCrop
+                asynchronous: true
+                cache: true
+            }
+            Rectangle {
+                anchors.fill: parent
+                radius: parent.radius
+                color: Qt.rgba(0, 0, 0, filmMouse.containsMouse ? 0.35 : 0.2)
+                Behavior on color { enabled: !theme.reducedMotion; ColorAnimation { duration: 120 } }
+            }
+            Rectangle {
+                anchors.centerIn: parent
+                width: theme.space(16); height: width; radius: width / 2
+                color: Qt.rgba(1, 1, 1, filmMouse.containsMouse ? 0.95 : 0.85)
+                scale: filmMouse.pressed ? 0.94 : filmMouse.containsMouse ? 1.06 : 1
+                Behavior on scale { enabled: !theme.reducedMotion; NumberAnimation { duration: 120 } }
+                Icon { anchors.centerIn: parent; anchors.horizontalCenterOffset: theme.space(0.5); glyph: "play"; size: theme.space(7); color: "black" }
+            }
+            // The resume point along the foot
+            Rectangle {
+                visible: filmPanel.started
+                anchors.bottom: parent.bottom
+                width: parent.width; height: theme.space(1)
+                color: Qt.rgba(1, 1, 1, 0.25)
+                Rectangle { width: parent.width * filmPanel.fraction; height: parent.height; color: theme.accent }
+            }
+            MouseArea {
+                id: filmMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: if (page.filmRow) page.openFile(page.filmRow.file)
+                Accessible.role: Accessible.Button
+                Accessible.name: page.title
+                Accessible.onPressAction: if (page.filmRow) page.openFile(page.filmRow.file)
+            }
+        }
+
+        Column {
+            id: filmWords
+            x: filmPanel.wide ? filmFrame.width + theme.space(6) : 0
+            y: filmPanel.wide ? 0 : filmFrame.height + theme.space(5)
+            width: filmPanel.width - x
+            spacing: theme.space(3)
+            Label {
+                width: parent.width
+                text: filmPanel.started ? words.t("episode-row-resume", { time: Fmt.clock(filmPanel.resume.position) })
+                      : filmPanel.watched ? words.t("series-film-watched") : words.t("series-film-not-started")
+                role: "display"; font.pointSize: theme.typeHeading
+                font.variableAxes: ({ "wdth": 70, "wght": 420 })
+                wrapMode: Text.Wrap
+            }
+            Label {
+                visible: filmPanel.started
+                width: parent.width
+                text: filmPanel.started ? words.t("series-film-left", { time: Fmt.clock(Math.max(0, filmPanel.resume.duration - filmPanel.resume.position)) }) : ""
+                role: "ui"; color: theme.textDim
+            }
+            // The runtime and the file
+            Column {
+                width: parent.width
+                spacing: theme.space(1.5)
+                Repeater {
+                    model: {
+                        var out = []
+                        var mins = page.detail && page.detail.episode_minutes ? page.detail.episode_minutes : (filmPanel.resume && filmPanel.resume.duration > 0 ? Math.round(filmPanel.resume.duration / 60) : 0)
+                        if (mins > 0) out.push({ icon: "clock", text: words.runtime(mins) })
+                        if (filmPanel.ep.size) out.push({ icon: "hard-drive", text: words.bytes(filmPanel.ep.size) })
+                        if (filmPanel.ep.path) out.push({ icon: "film", text: Fmt.baseName(filmPanel.ep.path) })
+                        return out
+                    }
+                    Row {
+                        required property var modelData
+                        width: parent.width
+                        spacing: theme.space(2)
+                        Icon { anchors.verticalCenter: parent.verticalCenter; glyph: modelData.icon; size: theme.space(4); color: theme.textDim }
+                        Label { anchors.verticalCenter: parent.verticalCenter; width: parent.width - theme.space(6); text: modelData.text; role: "ui"; color: theme.textDim; elide: Text.ElideMiddle }
+                    }
+                }
+            }
+            Flow {
+                width: parent.width
+                spacing: theme.space(2)
+                Button {
+                    objectName: "series-film-watched"
+                    small: true
+                    icon: filmPanel.watched ? "check-check" : "check"
+                    text: filmPanel.watched ? words.t("series-film-mark-unwatched") : words.t("series-film-mark-watched")
+                    onClicked: if (page.filmRow) page.marker(Object.assign({}, page.filmRow, { number: 1, season: 1 }))
+                }
+                Button {
+                    visible: !!filmPanel.ep.path
+                    small: true
+                    icon: "folder-open"
+                    msg: "frame-open-folder"
+                    onClicked: frame.openLink(Fmt.fileUrl(String(filmPanel.ep.path).replace(/[\\/][^\\/]*$/, "")))
+                }
+                Button {
+                    visible: !!filmPanel.ep.path
+                    small: true
+                    icon: "info"
+                    msg: "frame-about-film"
+                    onClicked: {
+                        var items = frame.aboutEpisodeItems({ episode: filmPanel.ep, title: page.title })
+                        if (items.length) items[0].action()
+                    }
+                }
+            }
+        }
+    }
     component Heading: Item {
         property string text: ""
         property string fact: ""
@@ -1301,10 +1446,16 @@ Item {
                         }
                     }
 
+                    // A lone film: its frame, where it stands and what can be done with it
+                    FilmPanel {
+                        visible: !!page.filmRow
+                        width: parent.width
+                    }
+
                     // The episodes
                     Column {
                         objectName: "series-episodes"
-                        visible: page.episodeRows.length > 0
+                        visible: page.episodeRows.length > 0 && !page.filmRow
                         width: parent.width
                         spacing: theme.space(4)
                         Heading {
