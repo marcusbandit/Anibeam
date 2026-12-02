@@ -1504,6 +1504,7 @@ Item {
                                     gettable: !page.isMovie
                                     onDownload: page.getEpisodes()
                                     stillsShown: page.stillsShown
+                                    minutes: page.detail && page.detail.episode_minutes ? page.detail.episode_minutes : 0
                                 }
                             }
                         }
