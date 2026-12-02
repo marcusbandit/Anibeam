@@ -52,7 +52,8 @@ Item {
     property real optimisticProgress: -1
     property var optimisticFile: -1
     property bool optimisticWatched: false
-    readonly property bool isMovie: card.kind === "Movie"
+    // A film by our own kind or the provider's format; the core decides (card.film)
+    readonly property bool isMovie: card.film === true || card.kind === "Movie"
     readonly property bool hasTracker: trackerSites !== ""
     // The connected trackers this series' writes reach, as a person names them
     readonly property string trackerSites: {
