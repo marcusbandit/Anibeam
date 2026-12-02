@@ -337,11 +337,12 @@ Item {
     // them when it names none, a season pack), picked and dropped as one.
     function seedsOf(item) { return item && item.seeders !== null && item.seeders !== undefined ? item.seeders : -1 }
     // ---- What a batch with no range in its title holds, counted from its torrent's file
-    // list by the core: link -> { state: "asking" | "done", episodes }
+    // list by the core: link -> { state: "asking" | "done", episodes, files, videos, folders }
     property var contents: ({})
     // Keyed by the link as the core answers it, trimmed
     function linkOf(item) { return item && item.link ? String(item.link).trim() : "" }
-    function contentsOf(item) { var c = item && root.contents[linkOf(item)]; return c && c.state === "done" ? c.episodes : null }
+    function contentsRecord(item) { var c = item && root.contents[linkOf(item)]; return c && c.state === "done" ? c : null }
+    function contentsOf(item) { var c = contentsRecord(item); return c ? c.episodes : null }
     function inspectBatches() {
         if (!current || !current.items) return
         var asked = false, next = JSON.parse(JSON.stringify(root.contents))
@@ -350,7 +351,7 @@ Item {
             if (!f.batch || f.first_episode || !link || next[link]) continue
             var r = Door.call("InspectRelease", { link: link })
             // A refused call never answers: the batch stays the whole show by its title
-            next[link] = r && r.error ? { state: "done", episodes: [] } : { state: "asking", episodes: [] }
+            next[link] = r && r.error ? { state: "done", episodes: [], files: 0 } : { state: "asking", episodes: [], files: 0 }
             asked = true
         }
         if (asked) root.contents = next
@@ -361,8 +362,119 @@ Item {
         function onReleaseInspected(link, episodes, files) {
             if (root.contents[link] === undefined) return
             var next = JSON.parse(JSON.stringify(root.contents))
-            next[link] = { state: "done", episodes: episodes.map(Number).sort(function(a, b) { return a - b }) }
+            next[link] = { state: "done", episodes: episodes.map(Number).sort(function(a, b) { return a - b }), files: Number(files) || 0 }
             root.contents = next
+        }
+    }
+    // What else a batch carries beyond this show's episodes, or whether it names a different
+    // related entry (e.g. Steins;Gate 0 when viewing Steins;Gate). Uses structured fields from
+    // the core when present and falls back to the release title and inspected file count.
+    function batchScope(it, f, rowCount, inspected) {
+        var title = String(it && it.title ? it.title : "")
+        var body = title.replace(/^\s*\[[^\]]*\]\s*/, "")
+        var showTitle = show ? String(show.title || "") : ""
+        var showLower = ownNames.map(function(n) { return String(n || "").toLowerCase() }).join(" ")
+        var showHas = function(re) { return re.test(showLower) }
+
+        var spanSeasons = seasonSaid(body).span
+        var completeSeries = /\b(complete\s+series|complete\s+collection|all\s+seasons)\b/i.test(body)
+        var completePack = (f && f.complete_pack) || completeSeries || spanSeasons
+
+        // Check if the title's primary name is a different numbered/zero entry (e.g. "Steins;Gate 0")
+        // rather than a complete-series bundle that also contains this show.
+        var otherEntry = (f && f.other_entry) ? String(f.other_entry) : ""
+        var bundledOther = ""
+        if (!otherEntry && showTitle !== "" && !showHas(/\b(?:0|zero)\b/)) {
+            var baseEsc = showTitle.replace(/[^A-Za-z0-9]+/g, "[^A-Za-z0-9]+").replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, "")
+            if (baseEsc.length > 0) {
+                var zeroRe = new RegExp(baseEsc + "\\s+(?:0|zero)\\b", "i")
+                var zeroHit = zeroRe.exec(body)
+                if (zeroHit) {
+                    var label0 = showTitle + " 0"
+                    // If the torrent's own main subject starts with "<Show> 0" and it isn't a
+                    // complete-series bundle, it's a different entry altogether.
+                    if (!completePack && zeroHit.index < 6) otherEntry = label0
+                    else bundledOther = label0
+                }
+            }
+        }
+        if (completePack && bundledOther === "" && showTitle !== "" && !showHas(/\b(?:0|zero)\b/)) {
+            if (/(?:\+|&|\/)\s*(?:0|zero)\b/i.test(body)) bundledOther = showTitle + " 0"
+        }
+
+        var tags = []
+        var pushTag = function(t) { if (t && tags.indexOf(t) < 0) tags.push(t) }
+        if (f && f.extras && f.extras.length) {
+            for (var ei = 0; ei < f.extras.length; ei++) pushTag(String(f.extras[ei]))
+        } else {
+            if (completeSeries) pushTag("Complete series")
+            else if (spanSeasons) pushTag("Multiple seasons")
+            if (bundledOther !== "") pushTag(bundledOther)
+            if (/\bovas\b/i.test(body) && !showHas(/\bovas?\b/)) pushTag("OVAs")
+            else if (/\bova\b/i.test(body) && !showHas(/\bovas?\b/)) pushTag("OVA")
+            if (/\bspecials?\b/i.test(body) && !showHas(/\bspecials?\b/)) pushTag("Specials")
+            if (/\bmovies\b|\bfilms\b/i.test(body) && !showHas(/\bmovies?\b|\bfilms?\b/)) pushTag("Movies")
+            else if (/\bmovie\b|\bfilm\b/i.test(body) && !showHas(/\bmovies?\b|\bfilms?\b/)) pushTag("Movie")
+            if (/\bextras?\b|\bncop\b|\bnced\b/i.test(body) && !showHas(/\bextras?\b/)) pushTag("Extras")
+        }
+
+        // Episodes present in the torrent past this show's episode count (e.g. ep 25 OVA)
+        var extraEps = []
+        if (f && f.last_episode && total > 0 && f.last_episode > total) {
+            for (var xe = total + 1; xe <= f.last_episode; xe++) extraEps.push(xe)
+        } else if (inspected && inspected.episodes && total > 0) {
+            for (var xi = 0; xi < inspected.episodes.length; xi++) {
+                if (inspected.episodes[xi] > total) extraEps.push(inspected.episodes[xi])
+            }
+        }
+        if (extraEps.length > 0 && tags.length === 0) {
+            pushTag("Ep " + runs(extraEps))
+        }
+
+        var totalFiles = inspected ? ((inspected.videos > 0 ? inspected.videos : inspected.files) || 0) : 0
+        var extraCount = 0
+        if (totalFiles > rowCount) extraCount = totalFiles - rowCount
+        else if (extraEps.length > 0) extraCount = extraEps.length
+
+        var hasMore = completePack || tags.length > 0 || extraCount > 0
+        var extraBadge = extraCount > 0 ? "+" + extraCount : (hasMore ? "+more" : "")
+
+        var spanNote = ""
+        if (otherEntry !== "") {
+            spanNote = otherEntry
+            if (tags.length > 0) spanNote += " · +" + tags.join(", ")
+            else if (extraCount > 0) spanNote += " · +" + extraCount + (extraCount === 1 ? " extra" : " extras")
+        } else if (tags.length > 0) {
+            if (completePack) {
+                spanNote = tags[0] + (tags.length > 1 ? " · " + tags.slice(1).join(", ") : "")
+            } else {
+                spanNote = "+ " + tags.join(", ")
+            }
+        } else if (extraCount > 0) {
+            spanNote = "+" + extraCount + (extraCount === 1 ? " extra file" : " extra files")
+        }
+
+        var summaryBits = []
+        if (otherEntry !== "") {
+            summaryBits.push("Titled for " + otherEntry + " rather than " + (showTitle || "this show") + ".")
+        }
+        if (tags.length > 0) {
+            var lead = completePack ? tags[0] + (tags.length > 1 ? ": " + tags.slice(1).join(", ") : "") : "Also includes " + tags.join(", ")
+            summaryBits.push(lead + (totalFiles > rowCount ? " — " + totalFiles + " files total (" + extraCount + " beyond these " + rowCount + ")." : "."))
+        } else if (totalFiles > rowCount) {
+            summaryBits.push(totalFiles + " files total (" + extraCount + " beyond these " + rowCount + ").")
+        }
+
+        return {
+            completePack: completePack,
+            otherEntry: otherEntry,
+            tags: tags,
+            totalFiles: totalFiles,
+            extraCount: extraCount,
+            hasMore: hasMore,
+            extraBadge: extraBadge,
+            spanNote: spanNote,
+            summary: summaryBits.join(" ")
         }
     }
     // Episode numbers as short runs: 1-12, 14, 20-24
@@ -394,9 +506,11 @@ Item {
                     else for (var w = 1; w <= total; w++) list.push(w)
                 }
                 var state = f.first_episode ? "title" : contentsOf(it) && contentsOf(it).length ? "counted" : root.contents[linkOf(it)] && root.contents[linkOf(it)].state === "asking" ? "counting" : "unknown"
-                var b = { key: "batch|" + i, group: gname, resolution: f.resolution || "", batch: true, list: list, state: state,
+                var scope = batchScope(it, f, list.length, contentsRecord(it))
+                var b = { key: "batch|" + i, itemIndex: i, title: it.title || "", group: gname, resolution: f.resolution || "", batch: true, list: list, state: state,
                           first: list.length ? list[0] : 0, last: list.length ? list[list.length - 1] : 0, label: runs(list),
-                          eps: {}, count: 0, seeds: Math.max(0, seedsOf(it)), size: f.size_bytes || 0 }
+                          eps: {}, count: 0, seeds: Math.max(0, seedsOf(it)), size: f.size_bytes || 0,
+                          scope: scope }
                 for (var q = 0; q < list.length; q++) { b.eps[list[q]] = i; b.count++ }
                 packs.push(b)
                 continue
@@ -633,6 +747,26 @@ Item {
         var seen = {}, out = []
         for (var k = 0; k < pickItems.length; k++) { var f = current && current.facts[pickItems[k]]; var gname = f && f.group ? f.group : root.active; var g = f && f.batch ? words.t("get-show-group-batch", { group: gname }) : gname; if (!seen[g]) { seen[g] = true; out.push(g) } }
         return out
+    }
+    // Batches in the current plan that carry extra content or are named for a different entry
+    readonly property var pickedBatchNotices: {
+        var out = [], byItem = {}
+        for (var r = 0; r < rows.length; r++) if (rows[r].batch) byItem[rows[r].itemIndex] = rows[r]
+        for (var k = 0; k < pickItems.length; k++) {
+            var row = byItem[pickItems[k]]
+            if (row && row.scope && (row.scope.hasMore || row.scope.otherEntry !== "")) out.push(row)
+        }
+        return out
+    }
+    readonly property int pickedTotalFiles: {
+        var n = 0, byItem = {}
+        for (var r = 0; r < rows.length; r++) if (rows[r].batch) byItem[rows[r].itemIndex] = rows[r]
+        for (var k = 0; k < pickItems.length; k++) {
+            var row = byItem[pickItems[k]]
+            if (row && row.scope && row.scope.totalFiles > 0) n += row.scope.totalFiles
+            else n += 1
+        }
+        return n
     }
     // "Episodes 1 to 4, 7", or with `inline` the form for the middle of a sentence
     function episodesPhrase(list, inline) {
@@ -1041,7 +1175,7 @@ Item {
                     visible: !!root.current && root.current.state === "done"
                     width: parent.width
                     spacing: theme.space(2)
-                    readonly property real whoWidth: theme.space(62)
+                    readonly property real whoWidth: theme.space(66)
                     readonly property real cubeWidth: width - whoWidth - theme.space(4)
                     Item {
                         width: parent.width
@@ -1071,15 +1205,20 @@ Item {
                             line: {
                                 var d = modelData, parts = []
                                 if (d.resolution) parts.push(d.resolution)
-                                // Which episodes it carries, not only how many (#1004)
-                                // A row whose episodes all lie past the count still says how many
-                                var named = !d.batch ? root.episodesPhrase(root.covered(d).map(function(n) { return { n: n } })) : ""
-                                parts.push(!d.batch ? (named || words.t("count-episodes", { count: d.count }))
-                                    : d.state === "counting" ? words.t("get-show-batch-counting")
-                                    : d.state === "unknown" ? words.t("get-show-batch-unlisted")
-                                    : words.t("get-show-batch-episodes", { count: d.count }))
-                                if (d.size > 0) parts.push(words.bytes(d.size))
-                                return parts.join(", ")
+                                if (!d.batch) {
+                                    // Which episodes it carries, not only how many (#1004)
+                                    // A row whose episodes all lie past the count still says how many
+                                    var named = root.episodesPhrase(root.covered(d).map(function(n) { return { n: n } }))
+                                    parts.push(named || words.t("count-episodes", { count: d.count }))
+                                    if (d.size > 0) parts.push(words.bytes(d.size))
+                                } else {
+                                    if (d.size > 0) parts.push(words.bytes(d.size))
+                                    if (d.state === "counting") parts.push(words.t("get-show-span-counting").toLowerCase() + "…")
+                                    else if (d.scope && d.scope.totalFiles > d.count) parts.push(d.scope.totalFiles + " files")
+                                    else if (d.scope && d.scope.hasMore) parts.push(words.t("count-episodes", { count: d.count }) + " + more")
+                                    else parts.push(words.t("count-episodes", { count: d.count }))
+                                }
+                                return parts.join(" · ")
                             }
                             codes: root.codesOf(modelData)
                             chosen: root.chosen === modelData.key
@@ -1158,14 +1297,84 @@ Item {
                         visible: text !== ""
                         role: "ui"; color: theme.textDim; wrapMode: Text.Wrap
                     }
+                    // Notice when a picked batch carries extra content beyond the shown episodes
+                    // or is titled for a different related entry (e.g. Steins;Gate 0)
+                    Repeater {
+                        model: root.planList.length > 0 ? root.pickedBatchNotices : []
+                        Rectangle {
+                            id: scopeCard
+                            required property var modelData
+                            readonly property var sc: modelData.scope
+                            readonly property bool isOther: sc && sc.otherEntry !== ""
+                            objectName: "get-plan-scope"
+                            width: parent.width
+                            implicitHeight: scopeCol.implicitHeight + theme.space(6)
+                            height: implicitHeight
+                            radius: theme.radiusMd
+                            color: Qt.rgba(theme.orange.r, theme.orange.g, theme.orange.b, theme.dark ? 0.11 : 0.09)
+                            border.width: 1
+                            border.color: Qt.rgba(theme.orange.r, theme.orange.g, theme.orange.b, theme.dark ? 0.36 : 0.38)
+                            Column {
+                                id: scopeCol
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.top: parent.top
+                                anchors.margins: theme.space(3)
+                                spacing: theme.space(1.5)
+                                Row {
+                                    width: parent.width
+                                    spacing: theme.space(2)
+                                    Icon {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        glyph: scopeCard.isOther ? "triangle-alert" : "layers"
+                                        size: theme.space(4)
+                                        color: theme.orange
+                                    }
+                                    Label {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: parent.width - theme.space(6)
+                                        text: scopeCard.isOther ? "Named for " + scopeCard.sc.otherEntry : "Torrent includes more"
+                                        role: "title"
+                                        font.pointSize: theme.typeSmall
+                                        color: theme.text
+                                        elide: Text.ElideRight
+                                    }
+                                }
+                                Label {
+                                    visible: text !== ""
+                                    width: parent.width
+                                    text: scopeCard.sc ? scopeCard.sc.summary : ""
+                                    role: "ui"
+                                    font.pointSize: theme.typeSmall
+                                    color: theme.text
+                                    wrapMode: Text.Wrap
+                                }
+                                Label {
+                                    visible: text !== ""
+                                    width: parent.width
+                                    text: scopeCard.modelData.title || ""
+                                    role: "ui"
+                                    font.pointSize: theme.typeSmall
+                                    color: theme.textDim
+                                    wrapMode: Text.Wrap
+                                    maximumLineCount: 2
+                                    elide: Text.ElideRight
+                                    Tooltip { text: scopeCard.modelData.title || "" }
+                                }
+                            }
+                        }
+                    }
                     Flow {
                         visible: root.planList.length > 0
                         width: parent.width
                         spacing: theme.space(6)
                         Column { Label { text: words.bytes(root.pickBytes); role: "figure"; font.pointSize: theme.typeLarge }
-                            Label { msg: "get-show-together"; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textFaint } }
+                            Label { text: root.pickedBatchNotices.length > 0 ? "whole torrent" : words.t("get-show-together"); role: "ui"; font.pointSize: theme.typeSmall; color: theme.textFaint } }
                         Column { Label { text: String(root.pickItems.length); role: "figure"; font.pointSize: theme.typeLarge }
                             Label { text: words.t("get-show-torrents-unit", { count: root.pickItems.length }); role: "ui"; font.pointSize: theme.typeSmall; color: theme.textFaint } }
+                        Column { visible: root.pickedTotalFiles > root.planList.length
+                            Label { text: String(root.pickedTotalFiles); role: "figure"; font.pointSize: theme.typeLarge }
+                            Label { text: "files"; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textFaint } }
                     }
                     Rectangle { width: parent.width; height: 1; color: theme.line }
                     // The picks include episodes the library has: say what replacing them does
@@ -1559,11 +1768,55 @@ Item {
             HoverHandler { id: whoHover; enabled: gr.clickable }
         }
         Column {
+            id: whoCol
             x: theme.space(4)
             width: grid.whoWidth - theme.space(6)
             anchors.verticalCenter: parent.verticalCenter
             spacing: theme.space(0.5)
-            Label { width: parent.width; text: gr.title; role: "title"; font.pointSize: theme.typeNormal; elide: Text.ElideRight }
+            readonly property var sc: gr.rowData && gr.rowData.scope ? gr.rowData.scope : null
+            Row {
+                id: whoTitleRow
+                width: parent.width
+                spacing: theme.space(1.5)
+                readonly property real pillMaxW: Math.max(0, width - theme.space(22) - spacing)
+                Label {
+                    id: grTitle
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: otherPill.visible ? Math.min(implicitWidth, Math.max(theme.space(22), whoTitleRow.width - otherPill.width - whoTitleRow.spacing)) : whoTitleRow.width
+                    text: gr.title
+                    role: "title"
+                    font.pointSize: theme.typeNormal
+                    elide: Text.ElideRight
+                }
+                Rectangle {
+                    id: otherPill
+                    visible: !!whoCol.sc && whoCol.sc.otherEntry !== ""
+                    anchors.verticalCenter: parent.verticalCenter
+                    readonly property real padX: theme.space(1.75)
+                    width: Math.min(otherRow.implicitWidth + padX * 2, whoTitleRow.pillMaxW)
+                    height: otherRow.implicitHeight + theme.space(0.75)
+                    radius: height / 2
+                    color: Qt.rgba(theme.orange.r, theme.orange.g, theme.orange.b, theme.dark ? 0.14 : 0.12)
+                    border.width: 1
+                    border.color: Qt.rgba(theme.orange.r, theme.orange.g, theme.orange.b, theme.dark ? 0.45 : 0.42)
+                    Row {
+                        id: otherRow
+                        x: otherPill.padX
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: theme.space(1)
+                        Rectangle { anchors.verticalCenter: parent.verticalCenter; width: theme.space(1.25); height: width; radius: width / 2; color: theme.orange }
+                        Label {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Math.min(implicitWidth, Math.max(0, whoTitleRow.pillMaxW - otherPill.padX * 2 - theme.space(2.25)))
+                            text: whoCol.sc ? whoCol.sc.otherEntry : ""
+                            role: "ui"
+                            font.pointSize: theme.typeSmall * 0.92
+                            color: theme.text
+                            elide: Text.ElideRight
+                        }
+                    }
+                }
+            }
             Label { width: parent.width; text: gr.line; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim; elide: Text.ElideRight }
         }
         EpisodeCubes {
@@ -1585,12 +1838,29 @@ Item {
             spanFirst: gr.rowData && gr.rowData.batch ? gr.rowData.first : 0
             spanLast: gr.rowData && gr.rowData.batch ? gr.rowData.last : 0
             spanLabel: !gr.rowData || !gr.rowData.batch ? "" : gr.rowData.state === "counting" ? words.t("get-show-span-counting") : gr.rowData.state === "unknown" ? words.t("get-show-span-unknown", { runs: gr.rowData.label }) : words.t("get-show-span-episodes", { runs: gr.rowData.label })
+            spanNote: gr.rowData && gr.rowData.scope ? gr.rowData.scope.spanNote : ""
+            spanWarn: !!(gr.rowData && gr.rowData.scope && gr.rowData.scope.hasMore)
+            spanOther: !!(gr.rowData && gr.rowData.scope && gr.rowData.scope.otherEntry !== "")
+            extraBadge: gr.rowData && gr.rowData.scope ? gr.rowData.scope.extraBadge : ""
+            extraTip: {
+                if (!gr.rowData || !gr.rowData.batch || !gr.rowData.scope) return ""
+                var idx = gr.rowData.itemIndex
+                var it = idx !== undefined && root.current && root.current.items ? root.current.items[idx] : null
+                var f = idx !== undefined && root.current && root.current.facts ? root.current.facts[idx] : null
+                var bits = []
+                if (it && it.title) bits.push(it.title)
+                if (gr.rowData.scope.summary) bits.push(gr.rowData.scope.summary)
+                if (it && it.seeders !== null && it.seeders !== undefined) bits.push(words.t("get-show-seeders", { count: it.seeders }))
+                if (f && f.size_bytes) bits.push(words.bytes(f.size_bytes))
+                return bits.join("\n")
+            }
             spanChosen: gr.chosen
             tipFor: gr.rowData ? function(i, code) {
                 var idx = gr.rowData.eps[i + 1]
                 if (idx === undefined) return words.t("get-show-cube-no-release", { number: i + 1, group: gr.rowData.group })
                 var it = root.current.items[idx], f = root.current.facts[idx]
                 var bits = [it.title]
+                if (gr.rowData.scope && gr.rowData.scope.summary) bits.push(gr.rowData.scope.summary)
                 if (it.seeders !== null && it.seeders !== undefined) bits.push(words.t("get-show-seeders", { count: it.seeders }))
                 if (f && f.size_bytes) bits.push(words.bytes(f.size_bytes))
                 if (code === "o") bits.push(words.t("get-show-cube-on-disk"))
@@ -1599,18 +1869,19 @@ Item {
             } : null
             onCubeClicked: function(i, mods) { gr.cubePicked(i, mods) }
             onRangeClicked: function(a, z, mods) { gr.rangePicked(a, z, mods) }
+            onExtraClicked: function(mods) { gr.picked(mods) }
             lit: gr.litCells
         }
         // What a click would pick, lit in the cubes before the click: the hovered episode,
         // a whole batch for a gap in it, and with Ctrl held every missing episode the row has
         // (the row's name, clicked, picks those too)
-        readonly property bool hot: cubes.hoverCell >= 0 || whoHover.hovered
+        readonly property bool hot: cubes.hoverCell >= 0 || cubes.spanHot || whoHover.hovered
         readonly property var litCells: {
             var row = gr.rowData, out = ({})
             if (!gr.clickable || !row || !gr.hot) return out
             var cellOf = function(n) { return Math.floor((n - 1) / cubes.fold) }
             var light = function(list) { for (var i = 0; i < list.length; i++) out[cellOf(list[i])] = true }
-            if (Keyboard.ctrl || whoHover.hovered) {
+            if (Keyboard.ctrl || whoHover.hovered || (row.batch && cubes.spanHot && cubes.hoverCell < 0)) {
                 var w = root.wanted(row)
                 if (!w.length && !Keyboard.ctrl) w = root.covered(row)
                 light(w)

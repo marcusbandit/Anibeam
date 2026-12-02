@@ -32,7 +32,16 @@ Item {
     property int spanFirst: 0
     property int spanLast: 0
     property string spanLabel: ""
+    // Extra-content summary shown beside spanLabel (e.g. "Complete series · OVAs, Movie")
+    property string spanNote: ""
+    // Emphasises spanNote when the batch holds more than these episodes or names another entry
+    property bool spanWarn: false
+    property bool spanOther: false
     property bool spanChosen: false
+    // A block docked after the last episode cube inside the span when a batch carries extra
+    // files beyond this show's cubes (e.g. "+37", "+2", "+more")
+    property string extraBadge: ""
+    property string extraTip: ""
     // How far along each cube is, 0 to 1, for a cube coded `t`: it fills from the bottom
     // like a glass, over the not-downloaded ground. Unset or a number missing is a full cube.
     property var fills: null
@@ -54,6 +63,7 @@ Item {
     signal cubeClicked(int index, int modifiers)
     // A folded cube's click: the first and last episode index it stands for
     signal rangeClicked(int first, int last, int modifiers)
+    signal extraClicked(int modifiers)
 
     readonly property var list: typeof codes === "string" ? codes.split("") : (codes || [])
     readonly property int count: list.length
@@ -135,14 +145,22 @@ Item {
     readonly property int spanA: spanned ? Math.floor((spanFirst - 1) / fold) : -1
     readonly property int spanB: spanned ? Math.floor((Math.min(spanLast, count) - 1) / fold) : -1
     readonly property real pad: spanned ? Math.max(3, Math.round(gap * 0.8)) : 0
-    readonly property real tabHeight: (spanned ? Math.round(tabText.implicitHeight + theme.space(1)) : 0) + badgeRoom
+    readonly property real tabHeight: (spanned ? Math.round(Math.max(tabText.implicitHeight, noteTag.visible ? noteTag.implicitHeight : 0) + theme.space(1.5)) : 0) + badgeRoom
     readonly property bool badged: badgeIndex >= 0 && badgeIndex < cells.length && badgeText !== ""
     // The tag overlaps its cube's top edge by half its height; only the rest needs room
     readonly property real badgeRoom: badged ? Math.round((badgeLabel.implicitHeight + theme.space(1)) / 2) : 0
-    readonly property bool spanHot: spanned && hoverCell >= spanA && hoverCell <= spanB
+    readonly property bool hasExtra: spanned && extraBadge !== ""
+    readonly property real extraWidth: hasExtra ? Math.max(Math.round(size * 1.55), Math.ceil(extraLabel.implicitWidth + theme.space(3))) : 0
+    readonly property real extraInlineX: spanned ? (c1Of(rowB) + 1) * (size + gap) : 0
+    readonly property bool extraOnSameRow: hasExtra && (width <= 0 || extraInlineX + extraWidth + pad <= width)
+    readonly property int extraRow: !hasExtra ? -1 : extraOnSameRow ? rowB : rowB + 1
+    readonly property real extraX: !hasExtra ? 0 : extraOnSameRow ? extraInlineX : 0
+    readonly property real extraY: !hasExtra ? 0 : gridY + extraRow * rowStep
+    readonly property int totalRows: extraRow >= 0 ? Math.max(rows, extraRow + 1) : rows
+    readonly property bool spanHot: spanned && ((hoverCell >= spanA && hoverCell <= spanB) || (hasExtra && extraMouse.containsMouse))
     function inSpan(i) { return spanned && i >= spanA && i <= spanB }
-    implicitHeight: count === 0 ? 0 : tabHeight + 2 * pad + rows * (size + scaleRoom) + (rows - 1) * gap
-    implicitWidth: Math.max(0, count * (cubeSize + gap) - gap)
+    implicitHeight: count === 0 ? 0 : tabHeight + 2 * pad + totalRows * (size + scaleRoom) + (totalRows - 1) * gap
+    implicitWidth: Math.max(0, count * (cubeSize + gap) - gap + (hasExtra ? gap + extraWidth : 0))
 
     // The span's container: one band per grid row it crosses, edge to edge between rows so
     // they read as one shape, rounded only on its outside corners; no outline, the fill
@@ -158,14 +176,15 @@ Item {
             required property int index
             readonly property int row: root.rowA + index
             readonly property bool first: row === root.rowA
-            readonly property bool last: row === root.rowB
+            readonly property bool last: row === root.rowB && (!root.hasExtra || root.extraOnSameRow)
             readonly property int c0: root.c0Of(row)
             readonly property int c1: root.c1Of(row)
             readonly property real r: Math.max(3, root.size * 0.3 + root.pad)
             readonly property real lead: first ? root.pad : root.gap / 2
+            readonly property real extraTail: row === root.rowB && root.extraOnSameRow ? root.gap + root.extraWidth : 0
             x: c0 * (root.size + root.gap) - root.pad
             y: root.tabHeight + root.pad + row * root.rowStep - lead
-            width: (c1 - c0 + 1) * (root.size + root.gap) - root.gap + 2 * root.pad
+            width: (c1 - c0 + 1) * (root.size + root.gap) - root.gap + 2 * root.pad + extraTail
             height: root.size + root.scaleRoom + lead + (last ? root.pad : root.gap / 2)
             // A corner rounds where nothing of the span continues past it
             topLeftRadius: first || c0 < root.c0Of(row - 1) ? r : 0
@@ -176,15 +195,114 @@ Item {
             Behavior on color { enabled: !theme.reducedMotion; ColorAnimation { duration: theme.motionFast } }
         }
     }
-    Label {
-        id: tabText
+    // Continuation band when the extra block wraps onto the row below the last episode cube
+    Rectangle {
+        visible: root.hasExtra && !root.extraOnSameRow
+        readonly property real r: Math.max(3, root.size * 0.3 + root.pad)
+        x: -root.pad
+        y: root.tabHeight + root.pad + root.extraRow * root.rowStep - root.gap / 2
+        width: root.extraWidth + 2 * root.pad
+        height: root.size + root.scaleRoom + root.gap / 2 + root.pad
+        topLeftRadius: 0
+        topRightRadius: 0
+        bottomLeftRadius: r
+        bottomRightRadius: r
+        color: root.spanFill
+        Behavior on color { enabled: !theme.reducedMotion; ColorAnimation { duration: theme.motionFast } }
+    }
+    // Header line above the span: episode range on the left, plus an extra-content / entry tag
+    Item {
+        id: tabHeader
         visible: root.spanned
         x: (root.spanA % Math.max(1, root.perRow)) * (root.size + root.gap)
         y: 0
-        text: root.spanLabel
-        role: "figure"
-        font.pointSize: theme.typeSmall
-        color: root.spanChosen ? theme.accent : root.spanHot ? theme.text : theme.textDim
+        width: Math.max(0, root.width - x)
+        height: Math.max(tabText.implicitHeight, noteTag.visible ? noteTag.implicitHeight : 0)
+        Label {
+            id: tabText
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+            text: root.spanLabel
+            role: "figure"
+            font.pointSize: theme.typeSmall
+            color: root.spanChosen ? theme.accent : root.spanHot ? theme.text : theme.textDim
+        }
+        Rectangle {
+            id: noteTag
+            visible: root.spanNote !== ""
+            anchors.left: tabText.right
+            anchors.leftMargin: theme.space(2.5)
+            anchors.verticalCenter: parent.verticalCenter
+            readonly property real padX: root.spanOther ? theme.space(2) : 0
+            readonly property real maxW: Math.max(0, tabHeader.width - tabText.implicitWidth - theme.space(2.5))
+            width: Math.min(noteRow.implicitWidth + padX * 2, maxW)
+            height: noteRow.implicitHeight + (root.spanOther ? theme.space(0.75) : 0)
+            radius: root.spanOther ? height / 2 : 0
+            color: root.spanOther ? Qt.rgba(theme.orange.r, theme.orange.g, theme.orange.b, theme.dark ? 0.14 : 0.12) : "transparent"
+            border.width: root.spanOther ? 1 : 0
+            border.color: Qt.rgba(theme.orange.r, theme.orange.g, theme.orange.b, theme.dark ? 0.45 : 0.42)
+            Row {
+                id: noteRow
+                x: noteTag.padX
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: theme.space(1.5)
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: theme.space(1.5); height: width; radius: width / 2
+                    color: root.spanWarn || root.spanOther ? theme.orange : theme.textFaint
+                }
+                Label {
+                    id: noteLabel
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.min(implicitWidth, Math.max(0, noteTag.maxW - noteTag.padX * 2 - theme.space(3)))
+                    text: root.spanNote
+                    role: "ui"
+                    font.pointSize: theme.typeSmall
+                    color: root.spanOther ? theme.text : root.spanChosen ? theme.text : theme.textDim
+                    elide: Text.ElideRight
+                }
+            }
+        }
+    }
+    // The extra-content block docked after the last episode cube inside the batch span
+    Rectangle {
+        id: extraBlock
+        objectName: "episode-cubes-extra"
+        visible: root.hasExtra
+        z: 2
+        x: root.extraX
+        y: root.extraY
+        width: root.extraWidth
+        height: root.size
+        radius: Math.max(1, root.size * 0.3)
+        color: root.spanChosen
+            ? Qt.rgba(theme.orange.r, theme.orange.g, theme.orange.b, theme.dark ? 0.24 : 0.20)
+            : Qt.rgba(theme.orange.r, theme.orange.g, theme.orange.b, theme.dark ? 0.14 : 0.12)
+        border.width: 1
+        border.color: root.spanChosen || root.spanHot
+            ? Qt.rgba(theme.orange.r, theme.orange.g, theme.orange.b, theme.dark ? 0.78 : 0.72)
+            : Qt.rgba(theme.orange.r, theme.orange.g, theme.orange.b, theme.dark ? 0.48 : 0.45)
+        scale: !theme.reducedMotion && root.spanHot ? 1.08 : 1
+        Behavior on scale { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionFast } }
+        Behavior on color { enabled: !theme.reducedMotion; ColorAnimation { duration: theme.motionFast } }
+        Text {
+            id: extraLabel
+            anchors.centerIn: parent
+            text: root.extraBadge
+            font.family: theme.fontFigure
+            font.pixelSize: Math.max(10, root.numberPx)
+            font.weight: Font.Medium
+            color: root.spanChosen || root.spanHot ? theme.text : theme.orange
+        }
+        MouseArea {
+            id: extraMouse
+            anchors.fill: parent
+            enabled: root.clickable
+            hoverEnabled: true
+            cursorShape: root.clickable ? Qt.PointingHandCursor : Qt.ArrowCursor
+            onClicked: function(mouse) { root.extraClicked(mouse.modifiers) }
+        }
+        Tooltip { text: root.extraTip }
     }
 
     Rectangle {
