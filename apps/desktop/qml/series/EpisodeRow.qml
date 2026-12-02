@@ -29,8 +29,11 @@ Corner {
     property string detailText: ""
     // The page's stills switch (#1453)
     property bool stillsShown: true
+    // The frame the core took from the episode's own file (#1653); the series page hands it
+    // in apart from the episode, so a read that only brings frames leaves the rows standing
+    property string framePath: episode.frame || ""
     // The still, else a frame of the episode's own file
-    readonly property string stillPath: episode.still || episode.frame || ""
+    readonly property string stillPath: episode.still || framePath
     readonly property bool showStill: stillsShown && !extra && stillPath !== ""
     readonly property string synopsis: extra ? "" : String(episode.synopsis || "").trim()
     // A row with a still or a synopsis reads its title in the heavier cut
