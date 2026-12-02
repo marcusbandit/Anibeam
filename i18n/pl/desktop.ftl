@@ -1418,6 +1418,8 @@ series-facts-episodes-estimate =
     }
 series-facts-each = po { $runtime }
 series-facts-on-disk = Na dysku: { $count }
+series-facts-details = Szczegóły
+series-facts-hide-details = Ukryj szczegóły
 series-next = Następny: { $episode }
 series-episodes-downloading =
     { $count ->
@@ -1480,6 +1482,10 @@ series-hidden-toast = { $title } jest tu ukryty, a Anibeam przestaje go synchron
 series-unhidden-toast = { $title } wrócił i znów się synchronizuje
 series-quick-fix = Szybka poprawka
 series-film = Film
+series-film-watched = Obejrzany
+series-film-not-started = Jeszcze nie obejrzany
+series-film-mark-watched = Oznacz jako obejrzany
+series-film-mark-unwatched = Oznacz jako nieobejrzany
 series-episodes = Odcinki
 series-extras = Openingi, endingi i więcej
 series-extras-openings = Openingi
@@ -1498,6 +1504,7 @@ series-extra-files-warning =
        *[other] { $count } pliku wykracza poza { $total } oczekiwanych odcinków: złe nazwy, duplikaty albo specjale. Zmień ich nazwy albo je usuń.
     }
 series-synopsis = Opis
+series-other-titles = Inne tytuły
 series-less = Mniej
 series-more = Więcej
 series-match = Dopasuj
