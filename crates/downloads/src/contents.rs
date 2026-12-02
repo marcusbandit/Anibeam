@@ -122,8 +122,10 @@ pub fn summarize(files: &[(String, u64)]) -> Inspection {
                 absorb(&clean_folder(dir));
             }
         }
-        let clean_base = clean_folder(base);
-        absorb(&clean_base);
+        if facts.episode.is_none() {
+            let clean_base = clean_folder(base);
+            absorb(&clean_base);
+        }
     }
 
     let mut extras = Vec::new();
@@ -376,6 +378,36 @@ mod tests {
             vec!["Example Show", "Example Show - Movie", "Example Show 0",]
         );
         assert_eq!(summary.extras, vec!["specials", "movie", "extras"]);
+    }
+
+    #[test]
+    fn episode_titles_with_special_or_movie_do_not_trigger_false_extras() {
+        let t = torrent(
+            "[Group] Example Show [1080p]",
+            &[
+                "[Group] Example Show - 01 - First Day [1080p].mkv",
+                "[Group] Example Show - 05 - A Special Day [1080p].mkv",
+                "[Group] Example Show - 09 - Movie Night [1080p].mkv",
+                "[Group] Example Show - 12 - Extra Credit [1080p].mkv",
+            ],
+        );
+        let summary = summarize(&files_of(&t));
+        assert_eq!(summary.episodes, vec![1, 5, 9, 12]);
+        assert_eq!(summary.videos, 4);
+        assert!(summary.extras.is_empty(), "got {:?}", summary.extras);
+
+        // Non-episode files and extra subfolders still register as extras.
+        let with_ova = torrent(
+            "[Group] Example Show + OVA [1080p]",
+            &[
+                "[Group] Example Show - 05 - A Special Day [1080p].mkv",
+                "[Group] Example Show - OVA [1080p].mkv",
+            ],
+        );
+        let summary = summarize(&files_of(&with_ova));
+        assert_eq!(summary.episodes, vec![5]);
+        assert_eq!(summary.videos, 2);
+        assert_eq!(summary.extras, vec!["ova"]);
     }
 
     #[test]

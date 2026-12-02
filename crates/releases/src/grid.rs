@@ -356,44 +356,6 @@ pub fn names_show(show: &Show, title: &str) -> bool {
     })
 }
 
-/// Whether a release's own title names a related `0` / `Zero` entry (such as `Show 0`
-/// when viewing `Show`) rather than a complete-series bundle that includes this show.
-/// `GetShow.qml` `batchScope` reads it the same way.
-pub fn other_entry(show: &Show, title: &str, complete_pack: bool) -> Option<String> {
-    if complete_pack || show.title.trim().is_empty() {
-        return None;
-    }
-    let show_has_zero = own_names(show).into_iter().any(|n| {
-        raw_words(n)
-            .into_iter()
-            .any(|w| w == "0" || w.eq_ignore_ascii_case("zero"))
-    });
-    if show_has_zero {
-        return None;
-    }
-    let body = match title.trim_start().strip_prefix('[') {
-        Some(rest) => rest.split_once(']').map_or(title, |(_, r)| r),
-        None => title,
-    };
-    let title_ws = raw_words(&show.title);
-    if title_ws.is_empty() {
-        return None;
-    }
-    let body_ws = raw_words(body);
-    if body_ws.len() > title_ws.len()
-        && body_ws[..title_ws.len()]
-            .iter()
-            .zip(&title_ws)
-            .all(|(a, b)| a.eq_ignore_ascii_case(b))
-    {
-        let next = body_ws[title_ws.len()];
-        if next == "0" || next.eq_ignore_ascii_case("zero") {
-            return Some(format!("{} 0", show.title.trim()));
-        }
-    }
-    None
-}
-
 /// The releases that name the show and no other season of it (`another_season`, by the
 /// season their facts read, else the one their title writes out), with their facts; and
 /// how many were dropped.
@@ -1477,49 +1439,5 @@ mod tests {
         toggle_cube(&mut picks, &rs[0], 3, &lib, t);
         assert!(picks.map.is_empty());
         assert_eq!(runs(&[1, 2, 3, 5, 7, 8]), "1-3, 5, 7-8");
-    }
-
-    #[test]
-    fn other_entry_flags_zero_sequel_without_touching_bundles_or_self() {
-        let base = Show {
-            title: "Example;Gate".into(),
-            queries: vec!["Example;Gate".into()],
-            total: 24,
-            anilist: true,
-            ..Default::default()
-        };
-        assert_eq!(
-            other_entry(&base, "[Group] Example;Gate 0 (BD 1080p)", false),
-            Some("Example;Gate 0".into())
-        );
-        assert_eq!(
-            other_entry(&base, "[Group] Example Gate Zero (1-24) [Batch]", false),
-            Some("Example;Gate 0".into())
-        );
-        // Complete-series bundle includes this show and is not flagged as a different entry
-        assert_eq!(
-            other_entry(
-                &base,
-                "[Group] Example;Gate Complete Series (Example;Gate+Example;Gate 0+OVAs)",
-                true
-            ),
-            None
-        );
-        assert_eq!(
-            other_entry(&base, "[Group] Example;Gate S1 (BD 1080p)", false),
-            None
-        );
-        // Viewing the Zero entry itself never flags its own releases
-        let sequel = Show {
-            title: "Example;Gate 0".into(),
-            queries: vec!["Example;Gate 0".into()],
-            total: 23,
-            anilist: true,
-            ..Default::default()
-        };
-        assert_eq!(
-            other_entry(&sequel, "[Group] Example;Gate 0 (BD 1080p)", false),
-            None
-        );
     }
 }

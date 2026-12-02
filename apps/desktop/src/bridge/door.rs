@@ -539,15 +539,7 @@ pub mod qobject {
         #[qsignal]
         fn feed_read(self: Pin<&mut Door>, tag: QString, entries: QJsonArray);
         #[qsignal]
-        fn release_inspected(
-            self: Pin<&mut Door>,
-            link: QString,
-            episodes: QJsonArray,
-            files: f64,
-            videos: f64,
-            folders: QJsonArray,
-            extras: QJsonArray,
-        );
+        fn release_inspected(self: Pin<&mut Door>, link: QString, summary: QJsonObject);
         #[qsignal]
         fn rule_read(self: Pin<&mut Door>, rule: QJsonObject);
         #[qsignal]
@@ -1482,14 +1474,9 @@ impl qobject::Door {
                     .torrents_read(arr("torrents"), obj("transfer"), arr("shows"))
             }
             EventBody::FeedRead { .. } => self.as_mut().feed_read(s("tag"), arr("entries")),
-            EventBody::ReleaseInspected { files, videos, .. } => self.as_mut().release_inspected(
-                s("link"),
-                arr("episodes"),
-                *files as f64,
-                *videos as f64,
-                arr("folders"),
-                arr("extras"),
-            ),
+            EventBody::ReleaseInspected { .. } => self
+                .as_mut()
+                .release_inspected(s("link"), to_qjson_object(body)),
             EventBody::RuleRead { .. } => self.as_mut().rule_read(obj("rule")),
             EventBody::SubscriptionRepaired { .. } => self.as_mut().subscription_repaired(
                 job_id,

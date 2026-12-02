@@ -371,16 +371,19 @@ Item {
     onCurrentChanged: inspectBatches()
     Connections {
         target: Door
-        function onReleaseInspected(link, episodes, files, videos, folders, extras) {
+        function onReleaseInspected(link, summary) {
             if (root.contents[link] === undefined) return
             var next = JSON.parse(JSON.stringify(root.contents))
+            var eps = summary && summary.episodes ? summary.episodes : []
+            var folders = summary && summary.folders ? summary.folders : []
+            var extras = summary && summary.extras ? summary.extras : []
             next[link] = {
                 state: "done",
-                episodes: episodes.map(Number).sort(function(a, b) { return a - b }),
-                files: Number(files) || 0,
-                videos: Number(videos) || 0,
-                folders: folders ? folders.map(String) : [],
-                extras: extras ? extras.map(String) : []
+                episodes: eps.map(Number).sort(function(a, b) { return a - b }),
+                files: Number(summary && summary.files) || 0,
+                videos: Number(summary && summary.videos) || 0,
+                folders: folders.map(String),
+                extras: extras.map(String)
             }
             root.contents = next
         }
@@ -409,27 +412,35 @@ Item {
         var spanSeasons = seasonSaid(body).span
         var completePack = !!(f && f.complete_pack) || spanSeasons
 
-        // Check whether the title names a different Zero entry (matching releases::grid::other_entry)
-        // or whether a complete-series pack bundles that entry in its title or folders.
+        // Check whether the title names a different Zero entry or whether a complete-series
+        // pack bundles that entry in its title or inspected folders.
         var otherEntry = ""
         var bundledOther = ""
         if (showTitle !== "" && !showHas(/\b(?:0|zero)\b/)) {
-            var baseEsc = showTitle.replace(/[^A-Za-z0-9]+/g, "[^A-Za-z0-9]+").replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, "")
+            var trimmedTitle = showTitle.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, "")
+            var baseEsc = trimmedTitle.replace(/[^A-Za-z0-9]+/g, "[^A-Za-z0-9]+")
+            var label0 = words.t("get-show-other-zero", { title: showTitle })
             if (baseEsc.length > 0) {
-                var zeroRe = new RegExp(baseEsc + "\\s+(?:0|zero)\\b", "i")
-                var zeroHit = zeroRe.exec(body)
-                if (zeroHit) {
-                    var label0 = showTitle + " 0" // i18n: none
-                    if (!completePack && zeroHit.index < 6) otherEntry = label0
-                    else bundledOther = label0
-                } else if (inspected && inspected.folders && inspected.folders.length) {
-                    for (var fi = 0; fi < inspected.folders.length; fi++) {
-                        if (zeroRe.test(inspected.folders[fi])) { bundledOther = showTitle + " 0"; break } // i18n: none
+                var zeroRe = null
+                try {
+                    zeroRe = new RegExp(baseEsc + "[^A-Za-z0-9-]*\\s+(?:0|zero)\\b", "i")
+                } catch (e) {
+                    zeroRe = null
+                }
+                if (zeroRe) {
+                    var zeroHit = zeroRe.exec(body)
+                    if (zeroHit) {
+                        if (!completePack && zeroHit.index < 6) otherEntry = label0
+                        else bundledOther = label0
+                    } else if (inspected && inspected.folders && inspected.folders.length) {
+                        for (var fi = 0; fi < inspected.folders.length; fi++) {
+                            if (zeroRe.test(inspected.folders[fi])) { bundledOther = label0; break }
+                        }
                     }
                 }
             }
             if (completePack && bundledOther === "" && /(?:\+|&|\/)\s*(?:0|zero)\b/i.test(body)) {
-                bundledOther = showTitle + " 0" // i18n: none
+                bundledOther = label0
             }
         }
 
@@ -443,18 +454,13 @@ Item {
         absorbTokens(f ? f.extras : null)
         absorbTokens(inspected ? inspected.extras : null)
 
-        var tags = []
-        var pushTag = function(t) { if (t && tags.indexOf(t) < 0) tags.push(t) }
-        if (completePack) {
-            pushTag(spanSeasons && !/\b(complete\s+series|complete\s+collection|all\s+seasons)\b/i.test(body)
-                ? words.t("get-show-extra-multi-season")
-                : words.t("get-show-extra-complete-series"))
-        }
-        if (bundledOther !== "") pushTag(bundledOther)
-        if ((tokenSet.ovas || tokenSet.ova) && !showHas(/\bovas?\b/)) pushTag(extraLabel(tokenSet.ovas ? "ovas" : "ova"))
-        if (tokenSet.specials && !showHas(/\bspecials?\b/)) pushTag(extraLabel("specials"))
-        if ((tokenSet.movies || tokenSet.movie) && !showHas(/\bmovies?\b|\bfilms?\b/)) pushTag(extraLabel(tokenSet.movies ? "movies" : "movie"))
-        if (tokenSet.extras && !showHas(/\bextras?\b/)) pushTag(extraLabel("extras"))
+        var contentTags = []
+        var pushContent = function(t) { if (t && contentTags.indexOf(t) < 0) contentTags.push(t) }
+        if (bundledOther !== "") pushContent(bundledOther)
+        if ((tokenSet.ovas || tokenSet.ova) && !showHas(/\bovas?\b/)) pushContent(extraLabel(tokenSet.ovas ? "ovas" : "ova"))
+        if (tokenSet.specials && !showHas(/\bspecials?\b/)) pushContent(extraLabel("specials"))
+        if ((tokenSet.movies || tokenSet.movie) && !showHas(/\bmovies?\b|\bfilms?\b/)) pushContent(extraLabel(tokenSet.movies ? "movies" : "movie"))
+        if (tokenSet.extras && !showHas(/\bextras?\b/)) pushContent(extraLabel("extras"))
 
         // Episodes present in the torrent past this show's episode count (e.g. ep 25 OVA)
         var extraEps = []
@@ -465,25 +471,40 @@ Item {
                 if (inspected.episodes[xi] > total) extraEps.push(inspected.episodes[xi])
             }
         }
-        if (extraEps.length > 0 && tags.length === 0) {
-            pushTag(words.t("get-show-extra-ep", { runs: runs(extraEps) }))
+        if (extraEps.length > 0 && contentTags.length === 0) {
+            pushContent(words.t("get-show-extra-ep", { runs: runs(extraEps) }))
         }
 
         // Prefer video file count so font/scan/nfo attachments never inflate the extra count.
         var totalVideos = inspected ? ((inspected.videos > 0 ? inspected.videos : inspected.files) || 0) : 0
+        var inspectionRan = !!(inspected && inspected.state === "done" && totalVideos > 0)
         var extraCount = 0
         if (totalVideos > rowCount) extraCount = totalVideos - rowCount
         else if (extraEps.length > 0) extraCount = extraEps.length
 
-        var hasMore = completePack || tags.length > 0 || extraCount > 0
-        var extraStrong = completePack || extraCount > 5
-        var extraBadge = extraCount > 0 ? "+" + extraCount : (hasMore ? words.t("get-show-extra-badge-more") : "")
+        // A one-season batch titled "Complete Series" whose inspected file list holds only this
+        // show's episodes carries nothing extra; count `completePack` only when seasons span,
+        // when inspection did not run, or when bundled entries / extra videos confirm more.
+        var effectiveComplete = completePack && (spanSeasons || !inspectionRan || bundledOther !== "" || extraCount > 5)
+        var tags = []
+        if (effectiveComplete) {
+            tags.push(spanSeasons && !/\b(complete\s+series|complete\s+collection|all\s+seasons)\b/i.test(body)
+                ? words.t("get-show-extra-multi-season")
+                : words.t("get-show-extra-complete-series"))
+        }
+        for (var ct = 0; ct < contentTags.length; ct++) {
+            if (tags.indexOf(contentTags[ct]) < 0) tags.push(contentTags[ct])
+        }
+
+        var hasMore = effectiveComplete || tags.length > 0 || extraCount > 0
+        var extraStrong = effectiveComplete || extraCount > 5
+        var extraBadge = extraCount > 0 ? words.t("get-show-extra-badge-count", { count: extraCount }) : (hasMore ? words.t("get-show-extra-badge-more") : "")
 
         // Shown once: `otherEntry` becomes the spanPrefix pill before `Episodes 1-24`, while
         // `spanNote` names the extra contents after a quiet hairline.
         var spanNote = ""
         if (tags.length > 0) {
-            spanNote = completePack ? tags.join(", ") : "+ " + tags.join(", ") // i18n: none
+            spanNote = effectiveComplete ? tags.join(", ") : words.t("get-show-span-note-plus", { items: tags.join(", ") })
         } else if (extraCount > 0) {
             spanNote = words.t("get-show-extra-count", { count: extraCount })
         }
@@ -496,7 +517,7 @@ Item {
             }))
         }
         if (tags.length > 0) {
-            if (completePack) {
+            if (effectiveComplete) {
                 summaryBits.push(tags.length > 1
                     ? words.t("get-show-plan-complete-with", { items: tags.slice(1).join(", ") })
                     : words.t("get-show-plan-complete-only"))
@@ -506,14 +527,14 @@ Item {
                     : tags.join(", ")
                 summaryBits.push(otherEntry !== ""
                     ? words.t("get-show-plan-includes", { items: joined })
-                    : joined + ".") // i18n: none
+                    : words.t("get-show-plan-items", { items: joined }))
             }
         } else if (extraCount > 0) {
             summaryBits.push(words.t("get-show-plan-extra-beyond", { count: extraCount }))
         }
 
         return {
-            completePack: completePack,
+            completePack: effectiveComplete,
             otherEntry: otherEntry,
             tags: tags,
             totalFiles: totalVideos,
@@ -812,6 +833,7 @@ Item {
         for (var k = 0; k < pickItems.length; k++) {
             var row = byItem[pickItems[k]]
             if (row && row.scope && row.scope.totalFiles > 0) n += row.scope.totalFiles
+            else if (row && row.batch) n += row.count
             else n += 1
         }
         return n
@@ -1289,6 +1311,7 @@ Item {
                                 } else {
                                     if (d.size > 0) parts.push(words.bytes(d.size))
                                     if (d.state === "counting") parts.push(words.t("get-show-batch-counting-short"))
+                                    else if (d.state === "unknown") parts.push(words.t("get-show-batch-unlisted"))
                                     else if (d.scope && d.scope.totalFiles > d.count) parts.push(words.t("get-show-extra-videos", { count: d.scope.totalFiles }))
                                     else if (d.scope && d.scope.hasMore) parts.push(words.t("get-show-extra-episodes-more", { episodes: words.t("count-episodes", { count: d.count }) }))
                                     else parts.push(words.t("count-episodes", { count: d.count }))
@@ -1429,18 +1452,6 @@ Item {
                                     font.pointSize: theme.typeNormal
                                     color: theme.text
                                     wrapMode: Text.Wrap
-                                }
-                                Label {
-                                    visible: text !== ""
-                                    width: parent.width
-                                    text: scopeNote.modelData.title || ""
-                                    role: "ui"
-                                    font.pointSize: theme.typeSmall
-                                    color: theme.textFaint
-                                    wrapMode: Text.Wrap
-                                    maximumLineCount: 2
-                                    elide: Text.ElideRight
-                                    Tooltip { text: scopeNote.modelData.title || "" }
                                 }
                             }
                         }

@@ -1638,15 +1638,7 @@ get-show-library-on-disk = На диске { $have } из { $total }
 get-show-library-downloading = Скачивается { $count }
 get-show-library-nothing = Пока ничего
 get-show-row-batch = { $group }, пакет
-get-show-batch-counting = считаем серии, один торрент
 get-show-batch-unlisted = серии не перечислены, весь сериал по названию, один торрент
-get-show-batch-episodes =
-    { $count ->
-        [one] { $count } серия, один торрент
-        [few] { $count } серии, один торрент
-        [many] { $count } серий, один торрент
-       *[other] { $count } серии, один торрент
-    }
 get-show-nothing-new-picked = Ничего нового не выбрано
 get-show-nothing-picked = Ничего не выбрано
 get-show-pick-provider = Выберите источник

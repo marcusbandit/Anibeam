@@ -1447,13 +1447,7 @@ get-show-library-on-disk = { $have } af { $total } på disken
 get-show-library-downloading = { $count } downloades
 get-show-library-nothing = Intet endnu
 get-show-row-batch = { $group }, pakke
-get-show-batch-counting = tæller afsnit, én torrent
 get-show-batch-unlisted = afsnit ikke angivet, hele serien efter titel, én torrent
-get-show-batch-episodes =
-    { $count ->
-        [one] { $count } afsnit, én torrent
-       *[other] { $count } afsnit, én torrent
-    }
 get-show-nothing-new-picked = Intet nyt valgt
 get-show-nothing-picked = Intet valgt
 get-show-pick-provider = Vælg en kilde
