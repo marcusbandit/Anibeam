@@ -637,7 +637,7 @@ Item {
         readonly property var resume: ep.resume || null
         readonly property real fraction: resume && resume.duration > 0 ? Math.min(1, resume.position / resume.duration) : 0
         readonly property bool started: fraction > 0 && fraction < 0.97 && !watched
-        readonly property string art: ep.still ? ep.still : (page.detail && page.detail.backdrop ? page.detail.backdrop : "")
+        readonly property string art: ep.still || ep.frame || (page.detail && page.detail.backdrop ? page.detail.backdrop : "")
         readonly property bool wide: width >= theme.space(150)
         readonly property real frameW: wide ? Math.round(Math.min(width * 0.5, theme.space(110))) : width
         height: wide ? Math.max(filmFrame.height, filmWords.implicitHeight) : filmFrame.height + theme.space(5) + filmWords.implicitHeight
