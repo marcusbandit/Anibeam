@@ -437,32 +437,32 @@ Item {
         else if (extraEps.length > 0) extraCount = extraEps.length
 
         var hasMore = completePack || tags.length > 0 || extraCount > 0
+        var extraStrong = completePack || extraCount > 5
         var extraBadge = extraCount > 0 ? "+" + extraCount : (hasMore ? "+more" : "")
 
+        // Shown once: `otherEntry` becomes the spanPrefix pill before `Episodes 1-24`, while
+        // `spanNote` names the extra contents after a quiet hairline. No middle dots.
         var spanNote = ""
-        if (otherEntry !== "") {
-            spanNote = otherEntry
-            if (tags.length > 0) spanNote += " · +" + tags.join(", ")
-            else if (extraCount > 0) spanNote += " · +" + extraCount + (extraCount === 1 ? " extra" : " extras")
-        } else if (tags.length > 0) {
-            if (completePack) {
-                spanNote = tags[0] + (tags.length > 1 ? " · " + tags.slice(1).join(", ") : "")
-            } else {
-                spanNote = "+ " + tags.join(", ")
-            }
+        if (tags.length > 0) {
+            spanNote = completePack ? tags.join(", ") : "+ " + tags.join(", ")
         } else if (extraCount > 0) {
-            spanNote = "+" + extraCount + (extraCount === 1 ? " extra file" : " extra files")
+            spanNote = "+ " + extraCount + (extraCount === 1 ? " extra" : " extras")
         }
 
+        // Plain prose for the Plan panel and tooltip (no repeated "Also", file count, or em-dashes)
         var summaryBits = []
         if (otherEntry !== "") {
-            summaryBits.push("Titled for " + otherEntry + " rather than " + (showTitle || "this show") + ".")
+            summaryBits.push("This torrent is for " + otherEntry + ", not " + (showTitle || "this show") + ".")
         }
         if (tags.length > 0) {
-            var lead = completePack ? tags[0] + (tags.length > 1 ? ": " + tags.slice(1).join(", ") : "") : "Also includes " + tags.join(", ")
-            summaryBits.push(lead + (totalFiles > rowCount ? " — " + totalFiles + " files total (" + extraCount + " beyond these " + rowCount + ")." : "."))
-        } else if (totalFiles > rowCount) {
-            summaryBits.push(totalFiles + " files total (" + extraCount + " beyond these " + rowCount + ").")
+            if (completePack) {
+                summaryBits.push(tags.length > 1 ? "Complete series with " + tags.slice(1).join(", ") + "." : "Complete series pack.")
+            } else {
+                var joined = tags.length === 2 ? tags[0] + " and " + tags[1] : tags.join(", ")
+                summaryBits.push(otherEntry !== "" ? "Includes " + joined + "." : joined + ".")
+            }
+        } else if (extraCount > 0) {
+            summaryBits.push(extraCount + (extraCount === 1 ? " extra file beyond these episodes." : " extra files beyond these episodes."))
         }
 
         return {
@@ -472,6 +472,7 @@ Item {
             totalFiles: totalFiles,
             extraCount: extraCount,
             hasMore: hasMore,
+            extraStrong: extraStrong,
             extraBadge: extraBadge,
             spanNote: spanNote,
             summary: summaryBits.join(" ")
@@ -824,9 +825,34 @@ Item {
                  followItems: row ? Object.keys(row.eps).map(function(n) { return current.items[row.eps[n]] }) : [],
                  name: show ? show.folderName || show.saveName || show.title : "" }
     }
+    readonly property var pickedOtherBatch: {
+        for (var i = 0; i < pickedBatchNotices.length; i++) if (pickedBatchNotices[i].scope.otherEntry !== "") return pickedBatchNotices[i]
+        return null
+    }
+    readonly property int pickedExtraCount: {
+        var n = 0
+        for (var i = 0; i < pickedBatchNotices.length; i++) n += pickedBatchNotices[i].scope.extraCount || 0
+        return n
+    }
+    readonly property bool pickedHasMore: {
+        for (var i = 0; i < pickedBatchNotices.length; i++) if (pickedBatchNotices[i].scope.hasMore) return true
+        return false
+    }
+    readonly property string planHeading: {
+        if (!planList.length) return pickList.length ? words.t("get-show-nothing-new-picked") : current && current.state === "done" ? words.t("get-show-nothing-picked") : words.t("get-show-pick-provider")
+        if (pickedOtherBatch && pickItems.length === 1) return "Get " + pickedOtherBatch.scope.otherEntry
+        if (pickedExtraCount > 0) return words.t("get-show-go", { count: planList.length }) + " + " + pickedExtraCount + " more"
+        if (pickedHasMore) return words.t("get-show-go", { count: planList.length }) + " + more"
+        return words.t("get-show-go", { count: planList.length })
+    }
     readonly property string goText: {
         var n = planList.length
         if (acting) return words.t("get-show-sending-to", { client: clientName })
+        if (n && !replacing && !(follow && followRow)) {
+            if (pickedOtherBatch && pickItems.length === 1) return "Get " + pickedOtherBatch.scope.otherEntry + " batch"
+            if (pickedExtraCount > 0) return words.t("get-show-go", { count: n }) + " + " + pickedExtraCount + " more"
+            if (pickedHasMore) return words.t("get-show-go", { count: n }) + " + more"
+        }
         if (n && follow && followRow) return words.t(replacing ? "get-show-go-replace-subscribe" : "get-show-go-subscribe", { count: n })
         if (n) return words.t(replacing ? "get-show-go-replace" : "get-show-go", { count: n })
         if (follow && followRow) return words.t("get-show-subscribe")
@@ -1218,7 +1244,7 @@ Item {
                                     else if (d.scope && d.scope.hasMore) parts.push(words.t("count-episodes", { count: d.count }) + " + more")
                                     else parts.push(words.t("count-episodes", { count: d.count }))
                                 }
-                                return parts.join(" · ")
+                                return parts.join(", ")
                             }
                             codes: root.codesOf(modelData)
                             chosen: root.chosen === modelData.key
@@ -1280,7 +1306,7 @@ Item {
                     spacing: theme.space(4)
                     Label {
                         width: parent.width
-                        text: root.planList.length ? words.t("get-show-go", { count: root.planList.length }) : root.pickList.length ? words.t("get-show-nothing-new-picked") : root.current && root.current.state === "done" ? words.t("get-show-nothing-picked") : words.t("get-show-pick-provider")
+                        text: root.planHeading
                         role: "display"; font.pointSize: theme.typeHeading; font.variableAxes: ({ "wdth": 70, "wght": 420 })
                         wrapMode: Text.Wrap
                     }
@@ -1297,69 +1323,75 @@ Item {
                         visible: text !== ""
                         role: "ui"; color: theme.textDim; wrapMode: Text.Wrap
                     }
-                    // Notice when a picked batch carries extra content beyond the shown episodes
-                    // or is titled for a different related entry (e.g. Steins;Gate 0)
+                    // Flat left-ruled note when a picked batch carries extra content or names
+                    // another show: no nested card inside planTile.
                     Repeater {
                         model: root.planList.length > 0 ? root.pickedBatchNotices : []
-                        Rectangle {
-                            id: scopeCard
+                        Item {
+                            id: scopeNote
                             required property var modelData
                             readonly property var sc: modelData.scope
                             readonly property bool isOther: sc && sc.otherEntry !== ""
+                            readonly property bool strong: isOther || (sc && sc.extraStrong)
                             objectName: "get-plan-scope"
                             width: parent.width
-                            implicitHeight: scopeCol.implicitHeight + theme.space(6)
+                            implicitHeight: scopeCol.implicitHeight + theme.space(1)
                             height: implicitHeight
-                            radius: theme.radiusMd
-                            color: Qt.rgba(theme.orange.r, theme.orange.g, theme.orange.b, theme.dark ? 0.11 : 0.09)
-                            border.width: 1
-                            border.color: Qt.rgba(theme.orange.r, theme.orange.g, theme.orange.b, theme.dark ? 0.36 : 0.38)
+                            Rectangle {
+                                x: 0
+                                y: theme.space(0.5)
+                                width: 2
+                                height: parent.height - theme.space(1)
+                                radius: 1
+                                color: scopeNote.strong ? theme.orange : theme.lineStrong
+                            }
                             Column {
                                 id: scopeCol
                                 anchors.left: parent.left
+                                anchors.leftMargin: theme.space(3.5)
                                 anchors.right: parent.right
-                                anchors.top: parent.top
-                                anchors.margins: theme.space(3)
-                                spacing: theme.space(1.5)
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: theme.space(1)
                                 Row {
                                     width: parent.width
-                                    spacing: theme.space(2)
+                                    spacing: theme.space(1.5)
                                     Icon {
+                                        visible: scopeNote.isOther
                                         anchors.verticalCenter: parent.verticalCenter
-                                        glyph: scopeCard.isOther ? "triangle-alert" : "layers"
-                                        size: theme.space(4)
+                                        glyph: "triangle-alert"
+                                        size: theme.space(3.75)
                                         color: theme.orange
                                     }
                                     Label {
                                         anchors.verticalCenter: parent.verticalCenter
-                                        width: parent.width - theme.space(6)
-                                        text: scopeCard.isOther ? "Named for " + scopeCard.sc.otherEntry : "Torrent includes more"
+                                        width: parent.width - (scopeNote.isOther ? theme.space(5.25) : 0)
+                                        text: scopeNote.isOther ? "Different show" : "Also in this torrent"
                                         role: "title"
                                         font.pointSize: theme.typeSmall
-                                        color: theme.text
+                                        color: scopeNote.strong ? theme.orange : theme.textDim
                                         elide: Text.ElideRight
                                     }
                                 }
                                 Label {
                                     visible: text !== ""
                                     width: parent.width
-                                    text: scopeCard.sc ? scopeCard.sc.summary : ""
+                                    text: scopeNote.sc ? scopeNote.sc.summary : ""
                                     role: "ui"
-                                    font.pointSize: theme.typeSmall
+                                    font.pointSize: theme.typeNormal
                                     color: theme.text
                                     wrapMode: Text.Wrap
                                 }
                                 Label {
                                     visible: text !== ""
                                     width: parent.width
-                                    text: scopeCard.modelData.title || ""
+                                    text: scopeNote.modelData.title || ""
                                     role: "ui"
                                     font.pointSize: theme.typeSmall
-                                    color: theme.textDim
+                                    color: theme.textFaint
                                     wrapMode: Text.Wrap
                                     maximumLineCount: 2
                                     elide: Text.ElideRight
-                                    Tooltip { text: scopeCard.modelData.title || "" }
+                                    Tooltip { text: scopeNote.modelData.title || "" }
                                 }
                             }
                         }
@@ -1370,11 +1402,11 @@ Item {
                         spacing: theme.space(6)
                         Column { Label { text: words.bytes(root.pickBytes); role: "figure"; font.pointSize: theme.typeLarge }
                             Label { text: root.pickedBatchNotices.length > 0 ? "whole torrent" : words.t("get-show-together"); role: "ui"; font.pointSize: theme.typeSmall; color: theme.textFaint } }
-                        Column { Label { text: String(root.pickItems.length); role: "figure"; font.pointSize: theme.typeLarge }
-                            Label { text: words.t("get-show-torrents-unit", { count: root.pickItems.length }); role: "ui"; font.pointSize: theme.typeSmall; color: theme.textFaint } }
                         Column { visible: root.pickedTotalFiles > root.planList.length
                             Label { text: String(root.pickedTotalFiles); role: "figure"; font.pointSize: theme.typeLarge }
                             Label { text: "files"; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textFaint } }
+                        Column { Label { text: String(root.pickItems.length); role: "figure"; font.pointSize: theme.typeLarge }
+                            Label { text: words.t("get-show-torrents-unit", { count: root.pickItems.length }); role: "ui"; font.pointSize: theme.typeSmall; color: theme.textFaint } }
                     }
                     Rectangle { width: parent.width; height: 1; color: theme.line }
                     // The picks include episodes the library has: say what replacing them does
@@ -1768,55 +1800,11 @@ Item {
             HoverHandler { id: whoHover; enabled: gr.clickable }
         }
         Column {
-            id: whoCol
             x: theme.space(4)
             width: grid.whoWidth - theme.space(6)
             anchors.verticalCenter: parent.verticalCenter
             spacing: theme.space(0.5)
-            readonly property var sc: gr.rowData && gr.rowData.scope ? gr.rowData.scope : null
-            Row {
-                id: whoTitleRow
-                width: parent.width
-                spacing: theme.space(1.5)
-                readonly property real pillMaxW: Math.max(0, width - theme.space(22) - spacing)
-                Label {
-                    id: grTitle
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: otherPill.visible ? Math.min(implicitWidth, Math.max(theme.space(22), whoTitleRow.width - otherPill.width - whoTitleRow.spacing)) : whoTitleRow.width
-                    text: gr.title
-                    role: "title"
-                    font.pointSize: theme.typeNormal
-                    elide: Text.ElideRight
-                }
-                Rectangle {
-                    id: otherPill
-                    visible: !!whoCol.sc && whoCol.sc.otherEntry !== ""
-                    anchors.verticalCenter: parent.verticalCenter
-                    readonly property real padX: theme.space(1.75)
-                    width: Math.min(otherRow.implicitWidth + padX * 2, whoTitleRow.pillMaxW)
-                    height: otherRow.implicitHeight + theme.space(0.75)
-                    radius: height / 2
-                    color: Qt.rgba(theme.orange.r, theme.orange.g, theme.orange.b, theme.dark ? 0.14 : 0.12)
-                    border.width: 1
-                    border.color: Qt.rgba(theme.orange.r, theme.orange.g, theme.orange.b, theme.dark ? 0.45 : 0.42)
-                    Row {
-                        id: otherRow
-                        x: otherPill.padX
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: theme.space(1)
-                        Rectangle { anchors.verticalCenter: parent.verticalCenter; width: theme.space(1.25); height: width; radius: width / 2; color: theme.orange }
-                        Label {
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: Math.min(implicitWidth, Math.max(0, whoTitleRow.pillMaxW - otherPill.padX * 2 - theme.space(2.25)))
-                            text: whoCol.sc ? whoCol.sc.otherEntry : ""
-                            role: "ui"
-                            font.pointSize: theme.typeSmall * 0.92
-                            color: theme.text
-                            elide: Text.ElideRight
-                        }
-                    }
-                }
-            }
+            Label { width: parent.width; text: gr.title; role: "title"; font.pointSize: theme.typeNormal; elide: Text.ElideRight }
             Label { width: parent.width; text: gr.line; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim; elide: Text.ElideRight }
         }
         EpisodeCubes {
@@ -1838,10 +1826,10 @@ Item {
             spanFirst: gr.rowData && gr.rowData.batch ? gr.rowData.first : 0
             spanLast: gr.rowData && gr.rowData.batch ? gr.rowData.last : 0
             spanLabel: !gr.rowData || !gr.rowData.batch ? "" : gr.rowData.state === "counting" ? words.t("get-show-span-counting") : gr.rowData.state === "unknown" ? words.t("get-show-span-unknown", { runs: gr.rowData.label }) : words.t("get-show-span-episodes", { runs: gr.rowData.label })
+            spanPrefix: gr.rowData && gr.rowData.scope ? gr.rowData.scope.otherEntry : ""
             spanNote: gr.rowData && gr.rowData.scope ? gr.rowData.scope.spanNote : ""
-            spanWarn: !!(gr.rowData && gr.rowData.scope && gr.rowData.scope.hasMore)
-            spanOther: !!(gr.rowData && gr.rowData.scope && gr.rowData.scope.otherEntry !== "")
             extraBadge: gr.rowData && gr.rowData.scope ? gr.rowData.scope.extraBadge : ""
+            extraStrong: !!(gr.rowData && gr.rowData.scope && gr.rowData.scope.extraStrong)
             extraTip: {
                 if (!gr.rowData || !gr.rowData.batch || !gr.rowData.scope) return ""
                 var idx = gr.rowData.itemIndex

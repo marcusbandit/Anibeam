@@ -32,15 +32,16 @@ Item {
     property int spanFirst: 0
     property int spanLast: 0
     property string spanLabel: ""
-    // Extra-content summary shown beside spanLabel (e.g. "Complete series · OVAs, Movie")
+    // Pill shown before spanLabel when a batch names a different related entry (e.g. "Steins;Gate 0")
+    property string spanPrefix: ""
+    // Extra-content summary shown after spanLabel (e.g. "Complete series, OVAs, Movie")
     property string spanNote: ""
-    // Emphasises spanNote when the batch holds more than these episodes or names another entry
-    property bool spanWarn: false
-    property bool spanOther: false
     property bool spanChosen: false
     // A block docked after the last episode cube inside the span when a batch carries extra
-    // files beyond this show's cubes (e.g. "+37", "+2", "+more")
+    // files beyond this show's cubes (e.g. "+37", "+2", "+more"). `extraStrong` escalates
+    // major multi-season / large packs to warm amber while minor extras (+1, +2) stay calm.
     property string extraBadge: ""
+    property bool extraStrong: false
     property string extraTip: ""
     // How far along each cube is, 0 to 1, for a cube coded `t`: it fills from the bottom
     // like a glass, over the not-downloaded ground. Unset or a number missing is a full cube.
@@ -145,12 +146,12 @@ Item {
     readonly property int spanA: spanned ? Math.floor((spanFirst - 1) / fold) : -1
     readonly property int spanB: spanned ? Math.floor((Math.min(spanLast, count) - 1) / fold) : -1
     readonly property real pad: spanned ? Math.max(3, Math.round(gap * 0.8)) : 0
-    readonly property real tabHeight: (spanned ? Math.round(Math.max(tabText.implicitHeight, noteTag.visible ? noteTag.implicitHeight : 0) + theme.space(1.5)) : 0) + badgeRoom
+    readonly property real tabHeight: (spanned ? Math.round(tabHeader.implicitHeight + theme.space(1.5)) : 0) + badgeRoom
     readonly property bool badged: badgeIndex >= 0 && badgeIndex < cells.length && badgeText !== ""
     // The tag overlaps its cube's top edge by half its height; only the rest needs room
     readonly property real badgeRoom: badged ? Math.round((badgeLabel.implicitHeight + theme.space(1)) / 2) : 0
     readonly property bool hasExtra: spanned && extraBadge !== ""
-    readonly property real extraWidth: hasExtra ? Math.max(Math.round(size * 1.55), Math.ceil(extraLabel.implicitWidth + theme.space(3))) : 0
+    readonly property real extraWidth: hasExtra ? Math.max(Math.round(size * 1.65), Math.ceil(extraLabel.implicitWidth + theme.space(4))) : 0
     readonly property real extraInlineX: spanned ? (c1Of(rowB) + 1) * (size + gap) : 0
     readonly property bool extraOnSameRow: hasExtra && (width <= 0 || extraInlineX + extraWidth + pad <= width)
     readonly property int extraRow: !hasExtra ? -1 : extraOnSameRow ? rowB : rowB + 1
@@ -210,17 +211,47 @@ Item {
         color: root.spanFill
         Behavior on color { enabled: !theme.reducedMotion; ColorAnimation { duration: theme.motionFast } }
     }
-    // Header line above the span: episode range on the left, plus an extra-content / entry tag
-    Item {
+    // Header line above the span: optional different-entry pill, episode range, and a quiet
+    // hairline + summary of extra contents. One signal per concept; no duplicate dots.
+    Row {
         id: tabHeader
         visible: root.spanned
         x: (root.spanA % Math.max(1, root.perRow)) * (root.size + root.gap)
         y: 0
-        width: Math.max(0, root.width - x)
-        height: Math.max(tabText.implicitHeight, noteTag.visible ? noteTag.implicitHeight : 0)
+        spacing: theme.space(2.5)
+        readonly property real availW: Math.max(0, root.width - x)
+        // Rendered once when the batch is named for a different entry (e.g. "Steins;Gate 0")
+        Rectangle {
+            id: prefixPill
+            visible: root.spanPrefix !== ""
+            anchors.verticalCenter: parent.verticalCenter
+            readonly property real padX: theme.space(2)
+            readonly property real maxW: Math.min(theme.space(52), tabHeader.availW * 0.45)
+            width: Math.min(prefixRow.implicitWidth + padX * 2, maxW)
+            height: prefixRow.implicitHeight + theme.space(1)
+            radius: height / 2
+            color: Qt.rgba(theme.orange.r, theme.orange.g, theme.orange.b, theme.dark ? 0.14 : 0.12)
+            border.width: 1
+            border.color: Qt.rgba(theme.orange.r, theme.orange.g, theme.orange.b, theme.dark ? 0.46 : 0.44)
+            Row {
+                id: prefixRow
+                x: prefixPill.padX
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: theme.space(1.5)
+                Rectangle { anchors.verticalCenter: parent.verticalCenter; width: theme.space(1.5); height: width; radius: width / 2; color: theme.orange }
+                Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.min(implicitWidth, Math.max(0, prefixPill.maxW - prefixPill.padX * 2 - theme.space(3)))
+                    text: root.spanPrefix
+                    role: "ui"
+                    font.pointSize: theme.typeSmall
+                    color: theme.text
+                    elide: Text.ElideRight
+                }
+            }
+        }
         Label {
             id: tabText
-            anchors.left: parent.left
             anchors.verticalCenter: parent.verticalCenter
             text: root.spanLabel
             role: "figure"
@@ -228,43 +259,27 @@ Item {
             color: root.spanChosen ? theme.accent : root.spanHot ? theme.text : theme.textDim
         }
         Rectangle {
-            id: noteTag
             visible: root.spanNote !== ""
-            anchors.left: tabText.right
-            anchors.leftMargin: theme.space(2.5)
             anchors.verticalCenter: parent.verticalCenter
-            readonly property real padX: root.spanOther ? theme.space(2) : 0
-            readonly property real maxW: Math.max(0, tabHeader.width - tabText.implicitWidth - theme.space(2.5))
-            width: Math.min(noteRow.implicitWidth + padX * 2, maxW)
-            height: noteRow.implicitHeight + (root.spanOther ? theme.space(0.75) : 0)
-            radius: root.spanOther ? height / 2 : 0
-            color: root.spanOther ? Qt.rgba(theme.orange.r, theme.orange.g, theme.orange.b, theme.dark ? 0.14 : 0.12) : "transparent"
-            border.width: root.spanOther ? 1 : 0
-            border.color: Qt.rgba(theme.orange.r, theme.orange.g, theme.orange.b, theme.dark ? 0.45 : 0.42)
-            Row {
-                id: noteRow
-                x: noteTag.padX
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: theme.space(1.5)
-                Rectangle {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: theme.space(1.5); height: width; radius: width / 2
-                    color: root.spanWarn || root.spanOther ? theme.orange : theme.textFaint
-                }
-                Label {
-                    id: noteLabel
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: Math.min(implicitWidth, Math.max(0, noteTag.maxW - noteTag.padX * 2 - theme.space(3)))
-                    text: root.spanNote
-                    role: "ui"
-                    font.pointSize: theme.typeSmall
-                    color: root.spanOther ? theme.text : root.spanChosen ? theme.text : theme.textDim
-                    elide: Text.ElideRight
-                }
-            }
+            width: 1
+            height: Math.round(tabText.implicitHeight * 0.72)
+            color: theme.lineStrong
+        }
+        Label {
+            id: noteLabel
+            visible: root.spanNote !== ""
+            anchors.verticalCenter: parent.verticalCenter
+            readonly property real usedW: (prefixPill.visible ? prefixPill.width + tabHeader.spacing : 0) + tabText.implicitWidth + tabHeader.spacing * 2 + 1
+            width: Math.min(implicitWidth, Math.max(0, tabHeader.availW - usedW))
+            text: root.spanNote
+            role: "ui"
+            font.pointSize: theme.typeSmall
+            color: root.spanChosen ? theme.text : theme.textDim
+            elide: Text.ElideRight
         }
     }
-    // The extra-content block docked after the last episode cube inside the batch span
+    // The extra-content block docked after the last episode cube inside the batch span.
+    // Escalates cleanly: minor extras (+1/+2) stay calm glass; multi-season / large packs take amber.
     Rectangle {
         id: extraBlock
         objectName: "episode-cubes-extra"
@@ -275,13 +290,21 @@ Item {
         width: root.extraWidth
         height: root.size
         radius: Math.max(1, root.size * 0.3)
-        color: root.spanChosen
-            ? Qt.rgba(theme.orange.r, theme.orange.g, theme.orange.b, theme.dark ? 0.24 : 0.20)
-            : Qt.rgba(theme.orange.r, theme.orange.g, theme.orange.b, theme.dark ? 0.14 : 0.12)
+        color: root.extraStrong
+            ? (root.spanChosen
+                ? Qt.rgba(theme.orange.r, theme.orange.g, theme.orange.b, theme.dark ? 0.24 : 0.20)
+                : Qt.rgba(theme.orange.r, theme.orange.g, theme.orange.b, theme.dark ? 0.14 : 0.12))
+            : (root.spanChosen
+                ? theme.accentSoft
+                : theme.glassOf(theme.dark ? 0.10 : 0.09))
         border.width: 1
-        border.color: root.spanChosen || root.spanHot
-            ? Qt.rgba(theme.orange.r, theme.orange.g, theme.orange.b, theme.dark ? 0.78 : 0.72)
-            : Qt.rgba(theme.orange.r, theme.orange.g, theme.orange.b, theme.dark ? 0.48 : 0.45)
+        border.color: root.extraStrong
+            ? (root.spanChosen || root.spanHot
+                ? Qt.rgba(theme.orange.r, theme.orange.g, theme.orange.b, theme.dark ? 0.78 : 0.72)
+                : Qt.rgba(theme.orange.r, theme.orange.g, theme.orange.b, theme.dark ? 0.48 : 0.45))
+            : (root.spanChosen
+                ? theme.accentEdge
+                : root.spanHot ? theme.lineStrong : theme.glassOf(theme.dark ? 0.28 : 0.32))
         scale: !theme.reducedMotion && root.spanHot ? 1.08 : 1
         Behavior on scale { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionFast } }
         Behavior on color { enabled: !theme.reducedMotion; ColorAnimation { duration: theme.motionFast } }
@@ -292,7 +315,9 @@ Item {
             font.family: theme.fontFigure
             font.pixelSize: Math.max(10, root.numberPx)
             font.weight: Font.Medium
-            color: root.spanChosen || root.spanHot ? theme.text : theme.orange
+            color: root.extraStrong
+                ? (root.spanChosen || root.spanHot ? theme.text : theme.orange)
+                : (root.spanChosen ? theme.accent : root.spanHot ? theme.text : theme.textDim)
         }
         MouseArea {
             id: extraMouse
