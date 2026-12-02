@@ -1610,6 +1610,14 @@ mod tests {
                 Ok(snap.detail_and_stills(c, 1)?.unwrap())
             })
             .unwrap();
+        // The image root joins with the OS separator, so build the
+        // expected paths the same way (Windows writes `\images\aa`).
+        let img = |rel: &str| {
+            Path::new("/images")
+                .join(rel)
+                .to_string_lossy()
+                .into_owned()
+        };
         let stills: Vec<(Option<u32>, f64, Option<&str>)> = detail
             .episodes
             .iter()
@@ -1618,9 +1626,9 @@ mod tests {
         assert_eq!(
             stills,
             [
-                (Some(1), 1.0, Some("/images/aa/still-1-1.jpg")),
+                (Some(1), 1.0, Some(img("aa/still-1-1.jpg").as_str())),
                 (Some(1), 2.0, None),
-                (Some(2), 1.0, Some("/images/aa/still-2-1.jpg")),
+                (Some(2), 1.0, Some(img("aa/still-2-1.jpg").as_str())),
             ]
         );
         // S01E02's still is known and not on disk yet, so it is on its way.
@@ -1636,13 +1644,13 @@ mod tests {
                 (
                     "Captain Tidewell",
                     Some("Alex Example"),
-                    Some("/images/bb/portrait.jpg")
+                    Some(img("bb/portrait.jpg").as_str())
                 ),
                 ("Jo Placeholder", None, None),
             ]
         );
         assert_eq!(detail.characters[0].anilist_id, None);
-        assert_eq!(detail.logo.as_deref(), Some("/images/cc/logo.png"));
+        assert_eq!(detail.logo.as_deref(), Some(img("cc/logo.png").as_str()));
     }
 
     #[test]
