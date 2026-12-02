@@ -335,7 +335,7 @@ Item {
     // The facts behind the Details pill, as menu rows: what the show is, not what to do now
     function factRows() {
         var rows = []
-        if (card.status) rows.push({ text: page.status(card.status), icon: "radio" })
+        if (card.status && !page.isAiring) rows.push({ text: page.status(card.status), icon: "radio" })
         if (page.seasonText !== "") rows.push({ text: page.seasonText, icon: "calendar" })
         if (page.detail) rows.push({ text: page.formatLabel(card.format), icon: page.isMovie ? "film" : "tv" })
         if (!page.isMovie && card.total_episodes)
@@ -554,6 +554,9 @@ Item {
     readonly property string anilistUrl: card.match_info && card.match_info.anilist_id ? "https://anilist.co/anime/" + card.match_info.anilist_id : ""   // i18n: none
     readonly property string malUrl: card.match_info && card.match_info.mal_id ? "https://myanimelist.net/anime/" + card.match_info.mal_id : ""   // i18n: none
     readonly property bool hasScore: card.my_score !== null && card.my_score !== undefined
+    // The rest of the facts folded out beside the Details pill
+    property bool factsOpen: false
+    readonly property bool isAiring: String(card.status || "").replace(/([a-z])([A-Z])/g, "$1_$2").toUpperCase() === "RELEASING"
     readonly property bool hasAverage: card.community_score !== null && card.community_score !== undefined
     readonly property bool hasImdb: card.imdb_score !== null && card.imdb_score !== undefined
     function listIcon(s) { return { Watching: "play", Repeating: "rotate-ccw", Completed: "circle-check", Paused: "pause", Dropped: "ban", Planning: "bookmark" }[s] || "bookmark" }
@@ -1048,10 +1051,10 @@ Item {
                     }
                 }
 
-                // The facts as pills: the AniList average and IMDb, each with its own mark, then a
-                // Details pill whose menu holds the rest (status, season, format, the episode count
-                // and length, what is on disk); the next episode's countdown and the downloads
-                // in their own ink
+                // The facts as pills: the AniList average and IMDb, each with its own mark, an
+                // airing mark, the next episode's countdown and the downloads in their own ink, then
+                // a Details pill that folds out the rest (status, season, format, the episode count
+                // and length, what is on disk) beside it
                 Flow {
                     objectName: "series-facts"
                     width: parent.width
@@ -1069,6 +1072,14 @@ Item {
                         text: page.hasImdb ? words.score(card.imdb_score) : ""
                         Accessible.name: page.hasImdb ? words.t("series-page-imdb", { score: words.score(card.imdb_score) }) : ""
                         Tooltip { text: page.hasImdb && card.imdb_votes ? words.t("series-page-imdb-votes", { votes: Number(card.imdb_votes).toLocaleString(Qt.locale(), "f", 0) }) : "" }
+                    }
+                    Pill {
+                        objectName: "fact-airing-now"
+                        visible: page.isAiring
+                        icon: "radio"
+                        ink: page.inkAccent
+                        Accessible.name: page.status(card.status)
+                        Tooltip { text: page.isAiring ? page.status(card.status) : "" }
                     }
                     Pill {
                         id: airing
@@ -1098,14 +1109,25 @@ Item {
                         id: factsMore
                         objectName: "fact-details"
                         visible: page.factRows().length > 0
-                        icon: "ellipsis"
+                        icon: page.factsOpen ? "chevron-left" : "ellipsis"
                         clickable: true
-                        Accessible.name: words.t("frame-toast-details")
-                        Tooltip { msg: "frame-toast-details" }
-                        onClicked: {
-                            var p = factsMore.mapToItem(null, 0, factsMore.height + theme.space(1))
-                            frame.openMenu(p.x, p.y, page.factRows(), { popover: true, tag: "series-facts", opener: factsMore })
-                        }
+                        Accessible.name: words.t(page.factsOpen ? "frame-toast-hide-details" : "frame-toast-details")
+                        Tooltip { msg: page.factsOpen ? "frame-toast-hide-details" : "frame-toast-details" }
+                        onClicked: page.factsOpen = !page.factsOpen
+                    }
+                    // The rest of the facts, folded out to the right of the button
+                    Repeater {
+                        model: page.factsOpen ? page.factRows() : []
+                        Pill { quiet: true; icon: modelData.icon; text: modelData.text }
+                    }
+                    add: Transition {
+                        enabled: !theme.reducedMotion
+                        NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 180; easing.type: Easing.OutCubic }
+                        NumberAnimation { property: "scale"; from: 0.85; to: 1; duration: 180; easing.type: Easing.OutCubic }
+                    }
+                    move: Transition {
+                        enabled: !theme.reducedMotion
+                        NumberAnimation { properties: "x,y"; duration: 180; easing.type: Easing.OutCubic }
                     }
                 }
                 // The genres, quieter than the facts
