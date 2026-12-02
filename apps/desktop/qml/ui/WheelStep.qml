@@ -12,44 +12,58 @@ import com.marcusrosado.Anibeam
 WheelHandler {
     id: root
     required property Flickable flick
+    property bool horizontal: false
     readonly property real notch: 100
     readonly property bool fineAngles: Qt.platform.os === "windows" // i18n: none
-    function bound(y) { return Math.max(0, Math.min(y, Math.max(0, flick.contentHeight - flick.height))) }
+    function bound(v) {
+        var max = horizontal ? Math.max(0, flick.contentWidth - flick.width)
+                             : Math.max(0, flick.contentHeight - flick.height)
+        return Math.max(0, Math.min(v, max))
+    }
+    function currentPos() { return horizontal ? flick.contentX : flick.contentY }
+    function setPos(v) { if (horizontal) flick.contentX = v; else flick.contentY = v }
     // Where the content is headed: the end of a glide under way, or where it is
-    readonly property real target: glide.running ? glide.to : flick.contentY
+    readonly property real target: glide.running ? glide.to : (horizontal ? flick.contentX : flick.contentY)
     // The keys scroll through here too, so a key and a notch add to the same target
-    function scrollTo(y) {
+    function scrollTo(v) {
         flick.cancelFlick()
-        glide.to = bound(y)
+        glide.to = bound(v)
         glide.restart()
     }
     acceptedDevices: PointerDevice.AllDevices
     onWheel: function(ev) {
+        var angle = horizontal ? ev.angleDelta.x : ev.angleDelta.y
+        var pixel = horizontal ? ev.pixelDelta.x : ev.pixelDelta.y
+        // Horizontal rail: leave pure vertical wheel events to the enclosing page scroll
+        if (horizontal && angle === 0 && pixel === 0) {
+            ev.accepted = false
+            return
+        }
         // Windows: a touchpad or free-spin step, less than a notch, moves at once. It starts
         // from the target, so what is left of a notch's glide is never lost.
-        if (fineAngles && ev.phase === Qt.NoScrollPhase && ev.pixelDelta.y === 0 && ev.angleDelta.y % 120 !== 0) {
+        if (fineAngles && ev.phase === Qt.NoScrollPhase && pixel === 0 && angle % 120 !== 0) {
             var from = target
             glide.stop()
             flick.cancelFlick()
-            flick.contentY = bound(from - ev.angleDelta.y / 120 * notch)
+            setPos(bound(from - angle / 120 * notch))
             return
         }
         // Qt's Wayland plugin calls a mouse wheel a touchpad, so the phase is what tells them
         // apart: a finger on a touchpad comes as a begin, update, end run, a notch with none.
         // A notch is its angle, 120 a notch, or failing that libinput's 15 px a notch.
-        if (ev.phase === Qt.NoScrollPhase && (ev.angleDelta.y !== 0 || ev.pixelDelta.y !== 0)) {
-            var notches = ev.angleDelta.y !== 0 ? ev.angleDelta.y / 120 : ev.pixelDelta.y / 15
+        if (ev.phase === Qt.NoScrollPhase && (angle !== 0 || pixel !== 0)) {
+            var notches = angle !== 0 ? angle / 120 : pixel / 15
             scrollTo(target - notches * notch)
         } else {
             glide.stop()
             flick.cancelFlick()
-            flick.contentY = bound(flick.contentY - ev.pixelDelta.y)
+            setPos(bound(currentPos() - pixel))
         }
     }
     // A handler holds no children, so the glide and the drag hook are properties
     property NumberAnimation glide: NumberAnimation {
         target: root.flick
-        property: "contentY"
+        property: root.horizontal ? "contentX" : "contentY"
         duration: theme.reducedMotion ? 0 : theme.motionNormal
         easing.type: Easing.OutCubic
     }
@@ -57,7 +71,9 @@ WheelHandler {
         target: root.flick
         function onMovementStarted() { root.glide.stop() }
         // A page that grows or shrinks under a glide moves its end back inside the content
-        function onContentHeightChanged() { if (root.glide.running && root.glide.to !== root.bound(root.glide.to)) root.scrollTo(root.glide.to) }
+        function onContentHeightChanged() { if (!root.horizontal && root.glide.running && root.glide.to !== root.bound(root.glide.to)) root.scrollTo(root.glide.to) }
         function onHeightChanged() { onContentHeightChanged() }
+        function onContentWidthChanged() { if (root.horizontal && root.glide.running && root.glide.to !== root.bound(root.glide.to)) root.scrollTo(root.glide.to) }
+        function onWidthChanged() { onContentWidthChanged() }
     }
 }

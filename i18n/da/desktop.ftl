@@ -280,53 +280,24 @@ home-ago-minutes = { $count } min. siden
 home-ago-hours = { $count } t siden
 home-ago-days = { $count } d siden
 home-today = I dag
-home-tomorrow = I morgen
-home-yesterday = I går
 home-weekday-format = dddd
 home-weekday-short-format = ddd
 home-date-format = d. MMM
 home-day-date-format = ddd d. MMM
 home-time-format = HH:mm
 home-day-time-format = ddd HH:mm
-home-next-time-format = dddd HH:mm
 home-no-date-yet = Ingen dato endnu
-home-unit-days = { $count ->
-    [one] dag
-   *[other] dage
-}
 home-unit-hours = t
 home-unit-minutes = m
-home-week-late = { $count ->
-    [one] { $count } afsnit er forsinket
-   *[other] { $count } afsnit er forsinkede
-}
-home-week-waiting = { $count ->
-    [one] { $count } afsnit klar til at se
-   *[other] { $count } afsnit klar til at se
-}
-home-week-coming = { $count ->
-    [one] { $count } afsnit de næste syv dage
-   *[other] { $count } afsnit de næste syv dage
-}
-home-week-next = Næste: { $title } om { $time }
-home-out-not-downloaded = Ikke downloadet endnu
-home-out-downloading = Downloader
-home-out-when = { $day } { $time }
-home-next-up = Næste
-home-next-when = { $span }, { $time }
-home-next-when-estimated = { $span }, { $time }, anslået tid
-home-next-when-season = Sæson { $season }, { $span }, { $time }
-home-next-when-season-estimated = Sæson { $season }, { $span }, { $time }, anslået tid
-home-no-date = Ingen dato
-home-tile-watched = set
-home-tile-downloading = downloader
-home-tile-out = udkom { $ago }
-home-tile-not-out = ikke udkommet
-home-tile-estimated = anslået
 home-tile-season-span = S{ $season } { $span }
-home-tile-to-watch = { $count } at se
-home-day-nothing = Intet
-home-now = Nu { $time }
+home-coming-up-title = Kommer snart
+home-recently-aired = Sendt for nylig
+home-recently-aired-window = Sidste 48 t
+home-recently-aired-when = { $ago } · { $when }
+home-recently-aired-meta = { $episode } · { $count } at se
+home-next-up-at = Næste · { $time }
+home-unit-days-short = d
+home-awaiting-air-date = Afventer sendedato
 home-continue = Se videre
 home-continue-fact = { $count } serier i gang
 home-on-hold = På pause
@@ -338,15 +309,8 @@ home-hero-next = Næste serie
 home-card-episode = Afs. { $number }
 home-card-episode-season = S{ $season } afs. { $number }
 home-card-episode-titled = { $episode } · { $title }
-home-downloaded = Downloadet for nylig
-home-downloaded-fact = { $count } serier med nye filer de sidste 2 uger
-home-week = Denne uge
-home-week-show-empty = Vis tomme dage
-home-week-hide-empty = Skjul tomme dage
-home-week-airing = Sendes nu
-home-week-feed = Feed
-home-week-out = Udkommet nu
-home-week-coming-up = Kommer snart
+home-added = Tilføjet for nylig
+home-added-fact = { $count } serier tilføjet de sidste 2 uger
 home-recommended = Anbefalet til dig
 home-recommended-fact = Ud fra din egen liste
 home-recommended-scope = Anbefalet fra
@@ -355,17 +319,8 @@ home-recommended-in-library = I biblioteket
 home-recommended-on-list = På listen
 home-recommended-none-library = Intet tilbage at anbefale i dit bibliotek. Skift til Alle for at se serier, du ikke har endnu.
 home-recommended-none-list = Intet tilbage at anbefale fra dine lister. Skift til Alle for at se serier, der ikke er på dine lister.
-home-catch-up = Indhent
-home-catch-up-fact = { $count } serier med afsnit, der venter
 home-fresh = Start noget nyt
 home-fresh-fact = { $count } serier ikke startet
-home-genres = Genrer
-home-open-library = Åbn bibliotek
-home-dropped = Droppet
-home-dropped-fact = { $count ->
-    [one] { $count } fil stadig på disken
-   *[other] { $count } filer stadig på disken
-}
 home-failed-title = Hjem kunne ikke indlæses
 home-failed-body = Anibeam kunne ikke læse biblioteket lige nu. Prøv igen om lidt.
 

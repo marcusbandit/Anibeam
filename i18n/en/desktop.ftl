@@ -298,53 +298,24 @@ home-ago-minutes = { $count }m ago
 home-ago-hours = { $count }h ago
 home-ago-days = { $count }d ago
 home-today = Today
-home-tomorrow = Tomorrow
-home-yesterday = Yesterday
 home-weekday-format = dddd
 home-weekday-short-format = ddd
 home-date-format = d MMM
 home-day-date-format = ddd d MMM
 home-time-format = HH:mm
 home-day-time-format = ddd HH:mm
-home-next-time-format = dddd HH:mm
 home-no-date-yet = No date yet
-home-unit-days = { $count ->
-    [one] day
-   *[other] days
-}
 home-unit-hours = h
 home-unit-minutes = m
-home-week-late = { $count ->
-    [one] { $count } episode is late
-   *[other] { $count } episodes are late
-}
-home-week-waiting = { $count ->
-    [one] { $count } episode ready to watch
-   *[other] { $count } episodes ready to watch
-}
-home-week-coming = { $count ->
-    [one] { $count } episode in the next seven days
-   *[other] { $count } episodes in the next seven days
-}
-home-week-next = Next up: { $title } in { $time }
-home-out-not-downloaded = Not downloaded yet
-home-out-downloading = Downloading
-home-out-when = { $day } { $time }
-home-next-up = Next up
-home-next-when = { $span }, { $time }
-home-next-when-estimated = { $span }, { $time }, time estimated
-home-next-when-season = Season { $season }, { $span }, { $time }
-home-next-when-season-estimated = Season { $season }, { $span }, { $time }, time estimated
-home-no-date = No date
-home-tile-watched = watched
-home-tile-downloading = downloading
-home-tile-out = out { $ago }
-home-tile-not-out = not out yet
-home-tile-estimated = estimated
 home-tile-season-span = S{ $season } { $span }
-home-tile-to-watch = { $count } to watch
-home-day-nothing = Nothing
-home-now = Now { $time }
+home-coming-up-title = Coming up
+home-recently-aired = Recently aired
+home-recently-aired-window = Last 48h
+home-recently-aired-when = { $ago } · { $when }
+home-recently-aired-meta = { $episode } · { $count } to watch
+home-next-up-at = Next up · { $time }
+home-unit-days-short = d
+home-awaiting-air-date = Awaiting air date
 home-continue = Continue
 home-continue-fact = { $count } series in progress
 home-on-hold = On hold
@@ -357,15 +328,8 @@ home-card-episode = EP { $number }
 home-card-episode-season = S{ $season } EP { $number }
 # $episode is "EP 7" or "S2 EP 7"; $title is the episode's own title
 home-card-episode-titled = { $episode } · { $title }
-home-downloaded = Recently downloaded
-home-downloaded-fact = { $count } series with new files in the last 2 weeks
-home-week = This week
-home-week-show-empty = Show empty days
-home-week-hide-empty = Hide empty days
-home-week-airing = Airing now
-home-week-feed = Feed
-home-week-out = Out now
-home-week-coming-up = Coming up
+home-added = Recently added
+home-added-fact = { $count } series added in the last 2 weeks
 home-recommended = Recommended for you
 home-recommended-fact = From your own list
 home-recommended-scope = Recommended from
@@ -374,17 +338,8 @@ home-recommended-in-library = In library
 home-recommended-on-list = On list
 home-recommended-none-library = Nothing left to recommend in your library. Switch to All to see shows you do not have yet.
 home-recommended-none-list = Nothing left to recommend from your lists. Switch to All to see shows not on your lists.
-home-catch-up = Catch up
-home-catch-up-fact = { $count } series with episodes waiting
 home-fresh = Start something new
 home-fresh-fact = { $count } series not started
-home-genres = Genres
-home-open-library = Open library
-home-dropped = Dropped
-home-dropped-fact = { $count ->
-    [one] { $count } file still on disk
-   *[other] { $count } files still on disk
-}
 home-failed-title = Home did not load
 home-failed-body = Anibeam could not read the library just now. Try again in a moment.
 
@@ -519,8 +474,6 @@ onboarding-ready-together-as = You will appear as { $name }.
 onboarding-ready-together-none = No name yet. You will be asked the first time you join or start a room.
 tour-home-title = Home
 tour-home-body = Your main launchpad. Pick up where you left off and see your library at a glance.
-tour-calendar-title = Weekly calendar
-tour-calendar-body = See which episodes are airing this week and jump straight into new releases.
 tour-open-library-title = Open your Library
 tour-open-library-body = Click Library on the left rail to explore everything in your folders.
 tour-library-tools-title = Filter and sort

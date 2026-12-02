@@ -280,53 +280,24 @@ home-ago-minutes = { $count } min geleden
 home-ago-hours = { $count } u geleden
 home-ago-days = { $count } d geleden
 home-today = Vandaag
-home-tomorrow = Morgen
-home-yesterday = Gisteren
 home-weekday-format = dddd
 home-weekday-short-format = ddd
 home-date-format = d MMM
 home-day-date-format = ddd d MMM
 home-time-format = HH:mm
 home-day-time-format = ddd HH:mm
-home-next-time-format = dddd HH:mm
 home-no-date-yet = Nog geen datum
-home-unit-days = { $count ->
-    [one] dag
-   *[other] dagen
-}
 home-unit-hours = u
 home-unit-minutes = m
-home-week-late = { $count ->
-    [one] { $count } aflevering is laat
-   *[other] { $count } afleveringen zijn laat
-}
-home-week-waiting = { $count ->
-    [one] { $count } aflevering klaar om te kijken
-   *[other] { $count } afleveringen klaar om te kijken
-}
-home-week-coming = { $count ->
-    [one] { $count } aflevering in de komende zeven dagen
-   *[other] { $count } afleveringen in de komende zeven dagen
-}
-home-week-next = Hierna: { $title } over { $time }
-home-out-not-downloaded = Nog niet gedownload
-home-out-downloading = Downloaden
-home-out-when = { $day } { $time }
-home-next-up = Hierna
-home-next-when = { $span }, { $time }
-home-next-when-estimated = { $span }, { $time }, tijd geschat
-home-next-when-season = Seizoen { $season }, { $span }, { $time }
-home-next-when-season-estimated = Seizoen { $season }, { $span }, { $time }, tijd geschat
-home-no-date = Geen datum
-home-tile-watched = gekeken
-home-tile-downloading = downloaden
-home-tile-out = uit { $ago }
-home-tile-not-out = nog niet uit
-home-tile-estimated = geschat
 home-tile-season-span = S{ $season } { $span }
-home-tile-to-watch = { $count } te kijken
-home-day-nothing = Niets
-home-now = Nu { $time }
+home-coming-up-title = Binnenkort
+home-recently-aired = Recent uitgezonden
+home-recently-aired-window = Laatste 48 uur
+home-recently-aired-when = { $ago } · { $when }
+home-recently-aired-meta = { $episode } · { $count } te kijken
+home-next-up-at = Hierna · { $time }
+home-unit-days-short = d
+home-awaiting-air-date = Wachten op uitzenddatum
 home-continue = Verder kijken
 home-continue-fact = { $count } series bezig
 home-on-hold = In de wacht
@@ -338,15 +309,8 @@ home-hero-next = Volgende serie
 home-card-episode = Afl. { $number }
 home-card-episode-season = S{ $season } afl. { $number }
 home-card-episode-titled = { $episode } · { $title }
-home-downloaded = Recent gedownload
-home-downloaded-fact = { $count } series met nieuwe bestanden in de afgelopen 2 weken
-home-week = Deze week
-home-week-show-empty = Lege dagen tonen
-home-week-hide-empty = Lege dagen verbergen
-home-week-airing = Nu uitgezonden
-home-week-feed = Feed
-home-week-out = Nu uit
-home-week-coming-up = Binnenkort
+home-added = Recent toegevoegd
+home-added-fact = { $count } series toegevoegd in de afgelopen 2 weken
 home-recommended = Aanbevolen voor jou
 home-recommended-fact = Uit je eigen lijst
 home-recommended-scope = Aanbevolen uit
@@ -355,17 +319,8 @@ home-recommended-in-library = In bibliotheek
 home-recommended-on-list = Op lijst
 home-recommended-none-library = Niets meer aan te raden in je bibliotheek. Kies Alles om series te zien die je nog niet hebt.
 home-recommended-none-list = Niets meer aan te raden van je lijsten. Kies Alles om series te zien die niet op je lijsten staan.
-home-catch-up = Bijkijken
-home-catch-up-fact = { $count } series met afleveringen die wachten
 home-fresh = Begin iets nieuws
 home-fresh-fact = { $count } series niet begonnen
-home-genres = Genres
-home-open-library = Bibliotheek openen
-home-dropped = Gestopt
-home-dropped-fact = { $count ->
-    [one] { $count } bestand nog op schijf
-   *[other] { $count } bestanden nog op schijf
-}
 home-failed-title = Start is niet geladen
 home-failed-body = Anibeam kon de bibliotheek nu niet lezen. Probeer het zo opnieuw.
 

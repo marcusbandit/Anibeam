@@ -322,61 +322,24 @@ home-ago-minutes = { $count } min temu
 home-ago-hours = { $count } godz. temu
 home-ago-days = { $count } d temu
 home-today = Dziś
-home-tomorrow = Jutro
-home-yesterday = Wczoraj
 home-weekday-format = dddd
 home-weekday-short-format = ddd
 home-date-format = d MMM
 home-day-date-format = ddd d MMM
 home-time-format = HH:mm
 home-day-time-format = ddd HH:mm
-home-next-time-format = dddd HH:mm
 home-no-date-yet = Jeszcze bez daty
-home-unit-days = { $count ->
-    [one] dzień
-    [few] dni
-    [many] dni
-   *[other] dnia
-}
 home-unit-hours = h
 home-unit-minutes = min
-home-week-late = { $count ->
-    [one] { $count } odcinek się spóźnia
-    [few] { $count } odcinki się spóźniają
-    [many] { $count } odcinków się spóźnia
-   *[other] { $count } odcinka się spóźnia
-}
-home-week-waiting = { $count ->
-    [one] { $count } odcinek gotowy do obejrzenia
-    [few] { $count } odcinki gotowe do obejrzenia
-    [many] { $count } odcinków gotowych do obejrzenia
-   *[other] { $count } odcinka gotowego do obejrzenia
-}
-home-week-coming = { $count ->
-    [one] { $count } odcinek w ciągu 7 dni
-    [few] { $count } odcinki w ciągu 7 dni
-    [many] { $count } odcinków w ciągu 7 dni
-   *[other] { $count } odcinka w ciągu 7 dni
-}
-home-week-next = Następny: { $title } za { $time }
-home-out-not-downloaded = Jeszcze nie pobrano
-home-out-downloading = Pobieranie
-home-out-when = { $day } { $time }
-home-next-up = Następny
-home-next-when = { $span }, { $time }
-home-next-when-estimated = { $span }, { $time }, czas szacunkowy
-home-next-when-season = Sezon { $season }, { $span }, { $time }
-home-next-when-season-estimated = Sezon { $season }, { $span }, { $time }, czas szacunkowy
-home-no-date = Bez daty
-home-tile-watched = obejrzane
-home-tile-downloading = pobieranie
-home-tile-out = wyszło { $ago }
-home-tile-not-out = jeszcze nie wyszło
-home-tile-estimated = szacunkowo
 home-tile-season-span = S{ $season } { $span }
-home-tile-to-watch = { $count } do obejrzenia
-home-day-nothing = Nic
-home-now = Teraz { $time }
+home-coming-up-title = Wkrótce
+home-recently-aired = Niedawno wyemitowane
+home-recently-aired-window = Ostatnie 48 godz.
+home-recently-aired-when = { $ago } · { $when }
+home-recently-aired-meta = { $episode } · { $count } do obejrzenia
+home-next-up-at = Następny · { $time }
+home-unit-days-short = d
+home-awaiting-air-date = Oczekiwanie na datę emisji
 home-continue = Kontynuuj
 home-continue-fact = Seriale w trakcie: { $count }
 home-on-hold = Wstrzymane
@@ -388,15 +351,8 @@ home-hero-next = Następny serial
 home-card-episode = Odc. { $number }
 home-card-episode-season = S{ $season } odc. { $number }
 home-card-episode-titled = { $episode } · { $title }
-home-downloaded = Ostatnio pobrane
-home-downloaded-fact = Seriale z nowymi plikami z ostatnich 2 tygodni: { $count }
-home-week = Ten tydzień
-home-week-show-empty = Pokaż puste dni
-home-week-hide-empty = Ukryj puste dni
-home-week-airing = Teraz w emisji
-home-week-feed = Kanał
-home-week-out = Już wyszło
-home-week-coming-up = Wkrótce
+home-added = Ostatnio dodane
+home-added-fact = Seriale dodane w ostatnich 2 tygodniach: { $count }
 home-recommended = Polecane dla Ciebie
 home-recommended-fact = Na podstawie Twojej listy
 home-recommended-scope = Polecane z
@@ -405,19 +361,8 @@ home-recommended-in-library = W bibliotece
 home-recommended-on-list = Na liście
 home-recommended-none-library = W bibliotece nie zostało nic do polecenia. Przełącz na Wszystko, aby zobaczyć seriale, których jeszcze nie masz.
 home-recommended-none-list = Z Twoich list nie zostało nic do polecenia. Przełącz na Wszystko, aby zobaczyć seriale spoza Twoich list.
-home-catch-up = Do nadrobienia
-home-catch-up-fact = Seriale z czekającymi odcinkami: { $count }
 home-fresh = Zacznij coś nowego
 home-fresh-fact = Nierozpoczęte seriale: { $count }
-home-genres = Gatunki
-home-open-library = Otwórz bibliotekę
-home-dropped = Porzucone
-home-dropped-fact = { $count ->
-    [one] { $count } plik wciąż na dysku
-    [few] { $count } pliki wciąż na dysku
-    [many] { $count } plików wciąż na dysku
-   *[other] { $count } pliku wciąż na dysku
-}
 home-failed-title = Start się nie wczytał
 home-failed-body = Anibeam nie mógł teraz odczytać biblioteki. Spróbuj za chwilę.
 
