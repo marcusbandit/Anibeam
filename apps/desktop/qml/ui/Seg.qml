@@ -149,6 +149,27 @@ Corner {
                         font.pointSize: theme.typeSmall
                     }
                     Rectangle {
+                        id: badgePill
+                        readonly property var val: cell.record ? cell.modelData.badge : null
+                        readonly property bool shown: val !== undefined && val !== null && val !== "" && val !== 0
+                        readonly property color pillColor: cell.record && cell.modelData.badgeColor ? cell.modelData.badgeColor : theme.orange
+                        visible: shown
+                        anchors.verticalCenter: parent.verticalCenter
+                        height: theme.textSpace(4.25)
+                        width: Math.max(height, badgeLabel.implicitWidth + theme.space(2.5))
+                        radius: height / 2
+                        color: pillColor
+                        Label {
+                            id: badgeLabel
+                            anchors.centerIn: parent
+                            text: badgePill.shown ? (typeof badgePill.val === "number" && badgePill.val > 99 ? "99+" : String(badgePill.val)) : "" // i18n: none
+                            role: "ledger"
+                            font.pointSize: theme.typeSmall * 0.85
+                            font.weight: 700
+                            color: theme.contrast(badgePill.pillColor, Qt.rgba(1, 1, 1, 1)) >= 4.5 ? "#ffffff" : "#0d0e11"
+                        }
+                    }
+                    Rectangle {
                         visible: cell.record && !!cell.modelData.dot
                         anchors.verticalCenter: parent.verticalCenter
                         width: theme.space(2); height: width; radius: width / 2

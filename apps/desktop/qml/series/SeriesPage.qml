@@ -1,9 +1,9 @@
 // A series, flat (DESIGN.md, the flat home pass). The head (#1452) fills the window's width
 // with the backdrop (#1475), or the poster blurred when there is none, washed into the poster's
 // own tone under the words and faded into the page;
-// on it the poster, the other titles on one quiet line (panned on hover, unfolded on a click
-// when they run past), the logo or the title, the facts and the genres as pills, the studio,
-// the progress, and one row of actions of one height. Under it two columns on a wide window:
+// on it the poster, the logo or the title, the facts and the genres as pills, the studio,
+// the progress, and one row of actions of one height. The other titles sit in their own
+// section under the synopsis. Under it two columns on a wide window:
 // at the left three tabs (#1454): the episodes (then the extras and the stray files) as flat
 // rows, the seasons and relations, and the artwork and music; at the right, beside every tab,
 // the synopsis, the characters, the tags and the recommendations. One GetSeries draws it all;
@@ -333,10 +333,15 @@ Item {
     }
     function isDownloading(ep) { return ep.downloading !== undefined && ep.downloading !== null }
     function status(s) { return words.releaseStatus(s) || s }
+    // The radio stays the airing mark's own; every other status gets a glyph of its own
+    function statusIcon(s) {
+        return ({ FINISHED: "circle-check", NOT_YET_RELEASED: "calendar-clock", CANCELLED: "ban", HIATUS: "pause" })[
+            String(s || "").replace(/([a-z])([A-Z])/g, "$1_$2").toUpperCase()] || "info"
+    }
     // The facts behind the Details pill, as menu rows: what the show is, not what to do now
     function factRows() {
         var rows = []
-        if (card.status && !page.isAiring) rows.push({ text: page.status(card.status), icon: "radio" })
+        if (card.status && !page.isAiring) rows.push({ text: page.status(card.status), icon: page.statusIcon(card.status) })
         if (page.seasonText !== "") rows.push({ text: page.seasonText, icon: "calendar" })
         if (page.detail) rows.push({ text: page.formatLabel(card.format), icon: page.isMovie ? "film" : "tv" })
         if (!page.isMovie && card.total_episodes)
@@ -557,13 +562,21 @@ Item {
     readonly property bool hasScore: card.my_score !== null && card.my_score !== undefined
     // The rest of the facts folded out beside the Details pill
     property bool factsOpen: false
+    readonly property var factList: factRows()
+    // True for a moment after Details is clicked, so only the fold animates
+    property bool factsFolding: false
     readonly property bool isAiring: String(card.status || "").replace(/([a-z])([A-Z])/g, "$1_$2").toUpperCase() === "RELEASING"
-    // A film with one file on disk reads as the film itself (no numbers, no episode list)
+    // A film with one file on disk reads as the film itself (no numbers, no episode list).
+    // One a torrent is still writing keeps its episode row, which shows the download.
     readonly property var filmRow: {
         if (!isMovie || deleting) return null
         var rows = episodeRows.filter(function(r) { return !r.upcoming && !r.absent })
-        return rows.length === 1 && episodeRows.length === 1 ? rows[0] : null
+        return rows.length === 1 && episodeRows.length === 1 && !isDownloading(rows[0]) ? rows[0] : null
     }
+    // The film's releases on disk when there is more than one, as EpisodeRow offers them
+    readonly property var filmVersions: filmRow && filmRow.versions && filmRow.versions.length > 1 ? filmRow.versions : []
+    // The scores' mark follows where the score came from, not which links the record has
+    readonly property bool scoreFromAnilist: !!card.match_info && card.match_info.provider === "Anilist"
     readonly property bool hasAverage: card.community_score !== null && card.community_score !== undefined
     readonly property bool hasImdb: card.imdb_score !== null && card.imdb_score !== undefined
     function listIcon(s) { return { Watching: "play", Repeating: "rotate-ccw", Completed: "circle-check", Paused: "pause", Dropped: "ban", Planning: "bookmark" }[s] || "bookmark" }
@@ -625,10 +638,9 @@ Item {
     // The downloading purple, lifted toward white like the accent so it holds on the band
     readonly property color downloadInk: theme.tone(theme.cubeState("t").fill, Qt.rgba(1, 1, 1, 1), 0.3)
 
-    // ---- A section heading: the name in the display cut, its count and one fact beside
-    // it, and an action at the right
     // The film's own block: a 16:9 frame that plays it, the resume point along its
-    // foot and its length on the corner, then its description and watched, folder and about
+    // foot and its length on the corner, then its description and watched, versions,
+    // folder, about and delete
     component FilmPanel: Item {
         id: filmPanel
         objectName: "series-film"
@@ -660,9 +672,10 @@ Item {
                 asynchronous: true
                 cache: true
             }
+            // Corner draws a plain circular corner of `reach`, so the dim takes the same one
             Rectangle {
                 anchors.fill: parent
-                radius: parent.radius
+                radius: parent.reach
                 color: Qt.rgba(0, 0, 0, filmMouse.containsMouse ? 0.35 : 0.2)
                 Behavior on color { enabled: !theme.reducedMotion; ColorAnimation { duration: 120 } }
             }
@@ -674,10 +687,11 @@ Item {
                 Behavior on scale { enabled: !theme.reducedMotion; NumberAnimation { duration: 120 } }
                 Icon { anchors.centerIn: parent; anchors.horizontalCenterOffset: theme.space(0.5); glyph: "play"; size: theme.space(7); color: "black" }
             }
-            // How long it runs, on the frame's corner like a video's length
+            // How long it runs, on the frame's corner like a video's length: the file's own
+            // length once played, else the provider's, as EpisodeRow reads it
             Rectangle {
-                readonly property int mins: page.detail && page.detail.episode_minutes ? page.detail.episode_minutes
-                                            : (filmPanel.resume && filmPanel.resume.duration > 0 ? Math.round(filmPanel.resume.duration / 60) : 0)
+                readonly property int mins: filmPanel.resume && filmPanel.resume.duration > 0 ? Math.round(filmPanel.resume.duration / 60)
+                                            : (page.detail && page.detail.episode_minutes ? page.detail.episode_minutes : 0)
                 visible: mins > 0
                 anchors.right: parent.right; anchors.bottom: parent.bottom
                 anchors.margins: theme.space(3)
@@ -687,13 +701,16 @@ Item {
                 color: Qt.rgba(0, 0, 0, 0.7)
                 Label { id: filmLength; anchors.centerIn: parent; text: words.runtime(parent.mins); role: "ledger"; color: "white" }
             }
-            // The resume point along the foot
+            // The resume point along the foot, inset past the rounded corners so it stays
+            // inside the frame
             Rectangle {
                 visible: filmPanel.started
                 anchors.bottom: parent.bottom
-                width: parent.width; height: theme.space(1)
+                x: parent.reach
+                width: parent.width - parent.reach * 2; height: theme.space(1)
+                radius: height / 2
                 color: Qt.rgba(1, 1, 1, 0.25)
-                Rectangle { width: parent.width * filmPanel.fraction; height: parent.height; color: theme.accent }
+                Rectangle { width: Math.max(parent.height, parent.width * filmPanel.fraction); height: parent.height; radius: height / 2; color: theme.accent }
             }
             MouseArea {
                 id: filmMouse
@@ -721,18 +738,13 @@ Item {
                 font.variableAxes: ({ "wdth": 70, "wght": 420 })
                 wrapMode: Text.Wrap
             }
-            Label {
-                visible: filmPanel.started
-                width: parent.width
-                text: filmPanel.started ? words.t("series-film-left", { time: Fmt.clock(Math.max(0, filmPanel.resume.duration - filmPanel.resume.position)) }) : ""
-                role: "ui"; color: theme.textDim
-            }
             // The film's own description, when the provider gave it one apart from the show's
             Label {
                 readonly property string about: String(filmPanel.ep.synopsis || "").trim()
                 visible: about !== "" && about !== String(page.synopsisText || "").trim()
                 width: parent.width
                 text: about
+                textFormat: Text.PlainText
                 role: "ui"; color: theme.textDim
                 wrapMode: Text.Wrap
                 maximumLineCount: 6
@@ -746,7 +758,29 @@ Item {
                     small: true
                     icon: filmPanel.watched ? "check-check" : "check"
                     text: filmPanel.watched ? words.t("series-film-mark-unwatched") : words.t("series-film-mark-watched")
-                    onClicked: if (page.filmRow) page.marker(Object.assign({}, page.filmRow, { number: 1, season: 1 }))
+                    // The click follows what the button says, and the film's own number and
+                    // season, the way its episode row marked it; a lone film without a number
+                    // is the first
+                    onClicked: if (page.filmRow) page.marker(Object.assign({}, page.filmRow, {
+                        watched: filmPanel.watched,
+                        number: page.filmRow.number !== null && page.filmRow.number !== undefined ? page.filmRow.number : 1
+                    }))
+                }
+                // More than one release of the film on disk: a menu that plays any of them
+                Button {
+                    id: filmVersionsButton
+                    objectName: "series-film-versions"
+                    visible: page.filmVersions.length > 1
+                    small: true
+                    icon: "layers"
+                    text: words.t("episode-row-versions", { count: page.filmVersions.length })
+                    onClicked: {
+                        var p = filmVersionsButton.mapToItem(frame, 0, filmVersionsButton.height + theme.space(1))
+                        frame.openMenu(p.x, p.y, page.filmVersions.map(function(v) {
+                            return { text: v.label, icon: v.file === filmPanel.ep.file ? "play" : "", action: function() { page.openFile(v.file) } }
+                        }))
+                    }
+                    Tooltip { text: words.t("episode-row-versions-tip", { count: page.filmVersions.length }) }
                 }
                 Button {
                     visible: !!filmPanel.ep.path
@@ -765,9 +799,14 @@ Item {
                         if (items.length) items[0].action()
                     }
                 }
+                // Delete opens the episodes section's picker: picking hides this panel and
+                // brings the film's row back to pick from
+                DeleteButton { where: "episodes" }
             }
         }
     }
+    // ---- A section heading: the name in the display cut, its count and one fact beside
+    // it, and an action at the right
     component Heading: Item {
         property string text: ""
         property string fact: ""
@@ -805,8 +844,14 @@ Item {
         radius: height / 2
         smoothing: theme.cornerSmoothing
         color: quiet ? "transparent" : Qt.rgba(0, 0, 0, 0.32)
-        borderColor: Qt.rgba(1, 1, 1, quiet ? 0.22 : 0.14)
-        borderWidth: 1
+        // A clickable pill takes the keyboard like a button: Tab reaches it, Return or
+        // Space presses it, and the focus ring shows where it is
+        borderColor: activeFocus ? theme.focusRing : Qt.rgba(1, 1, 1, quiet ? 0.22 : 0.14)
+        borderWidth: activeFocus ? 2 : 1
+        activeFocusOnTab: clickable
+        Keys.onReturnPressed: if (clickable) pill.clicked()
+        Keys.onEnterPressed: if (clickable) pill.clicked()
+        Keys.onSpacePressed: if (clickable) pill.clicked()
         Accessible.role: Accessible.StaticText
         Accessible.name: text
         Row {
@@ -1126,8 +1171,8 @@ Item {
                     width: parent.width
                     spacing: theme.space(2)
                     Pill { objectName: "fact-average"; visible: page.hasAverage
-                        logo: page.anilistUrl !== "" ? Qt.resolvedUrl("../../assets/icons/anilist-brand.svg") : ""
-                        icon: page.anilistUrl !== "" ? "" : "star"
+                        logo: page.scoreFromAnilist ? Qt.resolvedUrl("../../assets/icons/anilist-brand.svg") : ""
+                        icon: page.scoreFromAnilist ? "" : "star"
                         text: page.hasAverage ? words.score(card.community_score) : ""; ink: page.inkAccent
                         Accessible.name: page.hasAverage ? words.t("series-page-average-score", { score: words.score(card.community_score) }) : ""
                         Tooltip { text: page.hasAverage ? words.t("series-page-average-score", { score: words.score(card.community_score) }) : "" } }
@@ -1174,20 +1219,29 @@ Item {
                     Pill {
                         id: factsMore
                         objectName: "fact-details"
-                        visible: page.factRows().length > 0
+                        visible: page.factList.length > 0
                         icon: page.factsOpen ? "chevron-left" : "ellipsis"
                         clickable: true
-                        Accessible.name: words.t(page.factsOpen ? "frame-toast-hide-details" : "frame-toast-details")
-                        Tooltip { msg: page.factsOpen ? "frame-toast-hide-details" : "frame-toast-details" }
-                        onClicked: page.factsOpen = !page.factsOpen
+                        Accessible.name: words.t(page.factsOpen ? "series-facts-hide-details" : "series-facts-details")
+                        Tooltip { msg: page.factsOpen ? "series-facts-hide-details" : "series-facts-details" }
+                        onClicked: { page.factsFolding = true; foldSettle.restart(); page.factsOpen = !page.factsOpen }
+                        // The fold's own fade runs only around a click on Details, never when
+                        // the pills first show or a reload touches them
+                        Timer { id: foldSettle; interval: 250; onTriggered: page.factsFolding = false }
                     }
-                    // The rest of the facts, folded out to the right of the button
+                    // The rest of the facts, folded out to the right of the button. The model
+                    // is a count, which a reload leaves alone while the rows stay as many, so
+                    // the pills update their words in place instead of being made again.
                     Repeater {
-                        model: page.factsOpen ? page.factRows() : []
-                        Pill { quiet: true; icon: modelData.icon; text: modelData.text }
+                        model: page.factsOpen ? page.factList.length : 0
+                        Pill {
+                            required property int index
+                            readonly property var row: page.factList[index] || ({})
+                            quiet: true; icon: row.icon || ""; text: row.text || ""
+                        }
                     }
                     add: Transition {
-                        enabled: !theme.reducedMotion
+                        enabled: !theme.reducedMotion && page.factsFolding
                         NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 180; easing.type: Easing.OutCubic }
                         NumberAnimation { property: "scale"; from: 0.85; to: 1; duration: 180; easing.type: Easing.OutCubic }
                     }

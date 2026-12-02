@@ -30,7 +30,12 @@ Item {
     function escapePressed() { return false }
     // The arrows with nothing focused go to the scroll's grid keys (Down lands on the hero's
     // button or the first card)
-    Keys.onPressed: function(event) { hero.lastInput = Date.now(); scroll.keyPressed(event) }
+    Keys.onPressed: function(event) { hero.lastInput = Date.now(); page.keyboardDriven = true; scroll.keyPressed(event) }
+    // Whether the keyboard or the pointer moved last: focus holds the hero only when it came
+    // from the keys, so a card clicked once does not hold the hero for good. Moving the
+    // pointer only flips this; it never restarts the hero's eight seconds.
+    property bool keyboardDriven: false
+    HoverHandler { onPointChanged: if (page.keyboardDriven) page.keyboardDriven = false }
 
     property real nowMs: Date.now()
     property var shelf: []        // the library, last viewed first
@@ -199,6 +204,17 @@ Item {
         if (c.watched !== null && c.watched !== undefined) return c.watched >= (drop.through || drop.episode)
         return c.watched_state === "CaughtUp"
     }
+    // Where an episode stands: "future" until its time, "here" once on disk or watched,
+    // "downloading" while a torrent writes it, "overdue" for a predicted drop past its time,
+    // and "late" for a real release not yet on disk.
+    function dropState(c, drop) {
+        if (!drop) return "none"
+        if (drop.at * 1000 > nowMs) return "future"
+        if (drop.here) return "here"
+        var last = drop.through || drop.episode
+        if ((c.downloading || []).some(function(d) { return d.number >= drop.episode && d.number <= last })) return "downloading"
+        return drop.predicted ? "overdue" : "late"
+    }
     function dropEpisodeText(drop) {
         if (!drop) return ""
         var span = words.episodeSpan(drop.episode, drop.through || 0)
@@ -245,39 +261,55 @@ Item {
             var n = c.next_airing
             if (n && !drops.some(function(a) { return a.episode === n.episode && (a.season || 1) === (n.season || 1) }))
                 drops.push({ episode: n.episode, through: n.through, season: n.season, at: n.at, predicted: n.predicted, here: false })
-            var placedSchedule = false
-            var placedRecent = false
+            // No date yet is only for airing series with neither next_airing nor week_airings
+            if (drops.length === 0) {
+                later.push(c)
+                continue
+            }
             for (var j = 0; j < drops.length; j++) {
                 var dr = drops[j]
-                if (!dr.predicted && dr.at <= nowSec && dr.at >= recentFrom) {
-                    if (!page.dropWatched(c, dr)) {
+                var st = page.dropState(c, dr)
+                if (st === "here" || st === "downloading" || st === "late") {
+                    if (dr.at >= recentFrom && !page.dropWatched(c, dr)) {
                         var prev = recentBySeries[c.id]
-                        if (!prev || dr.at > prev.drop.at) recentBySeries[c.id] = { card: c, drop: dr }
-                        placedRecent = true
+                        if (!prev || dr.at > prev.drop.at) recentBySeries[c.id] = { card: c, drop: dr, state: st }
                     }
-                } else if (dr.at > nowSec) {
+                } else if (st === "overdue") {
+                    // A predicted episode past its time and not out yet sits on Today
+                    if (!page.dropWatched(c, dr)) {
+                        days[0].items.push({ card: c, drop: dr, next: false, state: st, overdue: true })
+                    }
+                } else if (st === "future") {
                     var k = dayIndexOf(dr.at)
                     if (k >= 0) {
-                        days[k].items.push({ card: c, drop: dr, next: false })
-                        placedSchedule = true
+                        days[k].items.push({ card: c, drop: dr, next: false, state: st, overdue: false })
                     }
                 }
             }
-            if (!placedSchedule && !placedRecent) later.push(c)
         }
         var recent = Object.keys(recentBySeries).map(function(id) { return recentBySeries[id] })
             .sort(function(a, b) { return b.drop.at - a.drop.at })
         var totalUpcoming = 0
         var earliest = null
         for (var q = 0; q < days.length; q++) {
-            days[q].items.sort(function(a, b) { return a.drop.at - b.drop.at })
+            days[q].items.sort(function(a, b) {
+                var ao = a.overdue ? 1 : 0, bo = b.overdue ? 1 : 0
+                return ao - bo || a.drop.at - b.drop.at
+            })
             totalUpcoming += days[q].items.length
-            if (days[q].items.length > 0 && !earliest) earliest = { day: q, entry: days[q].items[0] }
+            if (!earliest) {
+                for (var idx = 0; idx < days[q].items.length; idx++) {
+                    if (!days[q].items[idx].overdue) {
+                        earliest = { day: q, index: idx, entry: days[q].items[idx] }
+                        break
+                    }
+                }
+            }
         }
         if (earliest) {
             var day = days[earliest.day]
-            day.next = { card: earliest.entry.card, drop: earliest.entry.drop, next: true }
-            day.rest = day.items.slice(1)
+            day.next = { card: earliest.entry.card, drop: earliest.entry.drop, state: earliest.entry.state, overdue: false, next: true }
+            day.rest = day.items.slice(0, earliest.index).concat(day.items.slice(earliest.index + 1))
         }
         for (var u = 0; u < days.length; u++) {
             if (!days[u].next) days[u].rest = days[u].items
@@ -288,16 +320,18 @@ Item {
         var activeDays = days.filter(function(d) { return d.items.length > 0 })
         return { recent: recent, rhythm: rhythm, days: activeDays, later: later, totalUpcoming: totalUpcoming }
     }
-    // Rebuilt only when the day turns or an episode enters/leaves a bucket, so the 30s
-    // clock ticks update countdowns and relative times in place without rebuilding cards.
+    // Rebuilt only when the day turns, language changes, or any card field or episode state
+    // changes, so the 30s clock ticks update countdowns and relative times in place (#355).
     readonly property string comingUpKey: {
         var c = buildComingUp()
-        function pack(list) { return list.map(function(x) { return [x.card.id, x.card.title, x.card.poster, x.card.watched, x.card.code, x.drop] }) }
+        function pack(list) { return list.map(function(x) { return [x.card, x.drop, x.state] }) }
         return JSON.stringify([
             dayKey,
+            words.lang,
+            words.generation,
             pack(c.recent),
-            c.days.map(function(d) { return [d.offset, d.next ? [d.next.card.id, d.next.drop] : null, pack(d.rest)] }),
-            c.later.map(function(x) { return [x.id, x.title, x.poster] })
+            c.days.map(function(d) { return [d.offset, d.next ? pack([d.next]) : null, pack(d.rest)] }),
+            c.later
         ])
     }
     property var comingUp: ({ recent: [], rhythm: [], days: [], later: [], totalUpcoming: 0 })
@@ -317,9 +351,11 @@ Item {
             return (b.added_at - a.added_at) || ((b.downloaded_at || 0) - (a.downloaded_at || 0))
         })
     }
+    // Only exclude what the Recently added shelf actually shows in its first row so a new
+    // library or large batch import does not empty Start something new.
     readonly property var addedIds: {
-        var m = {}
-        for (var i = 0; i < addedList.length; i++) m[addedList[i].id] = true
+        var m = {}, shown = addedShelf.shown || []
+        for (var i = 0; i < shown.length; i++) m[shown[i].id] = true
         return m
     }
     // Never started, best rated first; series already in Recently added stay there
@@ -461,7 +497,11 @@ Item {
             spacing: theme.space(2)
             Label {
                 width: parent.width
-                text: spot.drop ? words.t("home-next-up-at", { time: Qt.formatTime(new Date(spot.drop.at * 1000), words.t("home-time-format")) }) : ""
+                text: {
+                    if (!spot.drop) return ""
+                    var base = words.t("home-next-up-at", { time: Qt.formatTime(new Date(spot.drop.at * 1000), words.t("home-time-format")) })
+                    return spot.drop.predicted ? base + " · " + words.t("home-tile-estimated") : base
+                }
                 role: "ui"
                 font.pointSize: theme.typeSmall
                 font.weight: 600
@@ -540,6 +580,9 @@ Item {
         readonly property bool gridStop: true
         readonly property var card: entry.card || ({})
         readonly property var drop: entry.drop || null
+        readonly property string dropSt: entry.state || ""
+        readonly property bool overdue: entry.overdue === true
+        readonly property bool guessed: !aired && !overdue && !!drop && !!drop.predicted
         readonly property int toWatch: aired ? page.toWatchOf(card) : 0
         objectName: (aired ? "recent-" : "coming-") + (card.id || 0) + (drop ? "-" + drop.episode : "")
         height: Math.max(theme.space(22), cText.implicitHeight + theme.space(5))
@@ -578,15 +621,24 @@ Item {
             spacing: theme.space(0.75)
             Label {
                 width: parent.width
-                text: !ctile.drop ? "" : ctile.aired
-                    ? words.t("home-recently-aired-when", {
-                          ago: page.ago(ctile.drop.at),
-                          when: Qt.formatDateTime(new Date(ctile.drop.at * 1000), words.t("home-day-time-format"))
-                      })
-                    : Qt.formatTime(new Date(ctile.drop.at * 1000), words.t("home-time-format"))
+                text: {
+                    if (!ctile.drop) return ""
+                    if (ctile.aired) {
+                        return words.t("home-recently-aired-when", {
+                            ago: page.ago(ctile.drop.at),
+                            when: Qt.formatDateTime(new Date(ctile.drop.at * 1000), words.t("home-day-time-format"))
+                        })
+                    }
+                    if (ctile.overdue) {
+                        return Qt.formatDateTime(new Date(ctile.drop.at * 1000), words.t("home-day-time-format"))
+                            + " · " + words.t("home-tile-not-out")
+                    }
+                    var t = Qt.formatTime(new Date(ctile.drop.at * 1000), words.t("home-time-format"))
+                    return ctile.guessed ? t + " · " + words.t("home-tile-estimated") : t
+                }
                 role: "ledger"
                 font.pointSize: theme.typeSmall
-                color: ctile.aired ? theme.textDim : theme.text
+                color: ctile.aired ? theme.textDim : ctile.overdue ? theme.red : ctile.guessed ? theme.yellow : theme.text
                 elide: Text.ElideRight
             }
             Label {
@@ -602,13 +654,17 @@ Item {
                 text: {
                     var ep = page.dropEpisodeText(ctile.drop)
                     if (!ep) return ""
+                    if (ctile.aired && ctile.dropSt === "downloading") return ep + " · " + words.t("home-tile-downloading")
+                    if (ctile.aired && ctile.dropSt === "late") return ep + " · " + words.t("home-out-not-downloaded")
                     return ctile.aired && ctile.toWatch > 0
                         ? words.t("home-recently-aired-meta", { episode: ep, count: ctile.toWatch })
                         : ep
                 }
                 role: "ui"
                 font.pointSize: theme.typeSmall
-                color: theme.textDim
+                color: ctile.aired && ctile.dropSt === "downloading" ? theme.accent
+                     : ctile.aired && ctile.dropSt === "late" ? theme.red
+                     : theme.textDim
                 elide: Text.ElideRight
             }
         }
@@ -660,28 +716,18 @@ Item {
                 asynchronous: true
             }
         }
-        Column {
+        Label {
             id: ndText
             anchors.left: ndThumb.right; anchors.leftMargin: theme.space(3)
             anchors.right: parent.right; anchors.rightMargin: theme.space(3)
             anchors.verticalCenter: parent.verticalCenter
-            spacing: theme.space(0.5)
-            Label {
-                width: parent.width
-                text: ndCard.card.title || ""
-                role: "ui"
-                font.weight: 600
-                color: ndm.containsMouse ? theme.accent : theme.text
-                elide: Text.ElideRight
-            }
-            Label {
-                width: parent.width
-                msg: "home-awaiting-air-date"
-                role: "ui"
-                font.pointSize: theme.typeSmall
-                color: theme.textDim
-                elide: Text.ElideRight
-            }
+            text: ndCard.card.title || ""
+            role: "ui"
+            font.weight: 600
+            color: ndm.containsMouse ? theme.accent : theme.text
+            wrapMode: Text.Wrap
+            maximumLineCount: 2
+            elide: Text.ElideRight
         }
         MouseArea {
             id: ndm
@@ -906,9 +952,10 @@ Item {
         property var entries: []
         // The hero's place in Continue
         property int lead: 0
-        // A card under the pointer or the focus holds the hero, as the hero itself does
+        // A card under the pointer or the keyboard's focus holds the hero, as the hero itself does
         readonly property bool held: rowHover.hovered || focusInside
         readonly property bool focusInside: {
+            if (!page.keyboardDriven) return false
             for (var f = row.Window.activeFocusItem; f; f = f.parent) if (f === row) return true
             return false
         }
@@ -1223,31 +1270,40 @@ Item {
                     if (next >= 0) hero.show(next)
                 }
             }
-            // On by itself every eight seconds. Only a pointer resting on the steps holds it,
-            // and a hero scrolled away waits; any step, a pointer leaving the steps and a
-            // scroll start the eight seconds again.
+            // On by itself every eight seconds. A pointer resting on the steps or on a Continue
+            // card holds it, and so does keyboard focus on the hero or Continue, since the
+            // next turn would move what the keys are on; a hero scrolled away or a hidden
+            // window waits. Any step, a hold ending and a scroll start the eight seconds again.
             readonly property int idleMs: 8000
             property real lastInput: Date.now()
-            readonly property bool held: stepperHover.hovered
+            readonly property bool focusInside: {
+                if (!page.keyboardDriven) return false
+                for (var f = hero.Window.activeFocusItem; f; f = f.parent) if (f === hero) return true
+                return false
+            }
+            readonly property bool held: stepperHover.hovered || focusInside || continueRow.held
             onHeldChanged: lastInput = Date.now()
             Connections { target: scroll; function onContentYChanged() { hero.lastInput = Date.now() } }
-            // The lit pill in the steps fills over the eight seconds; full, the hero steps on
+            // The lit pill in the steps fills over the eight seconds; full, the hero steps on.
+            // A few steps a second, not an animation: the pill is a few pixels wide, so each
+            // step moves it under a pixel and reads as a smooth fill, while an idle Home draws
+            // five frames a second instead of one every vsync.
             property real progress: 0
-            readonly property bool cycling: count > 1 && page.visible && !held && scroll.contentY < hero.height
-            function restartCycle() {
-                progress = 0
-                if (cycling) cycleFill.restart()
-                else cycleFill.stop()
-            }
+            property real cycleStart: Date.now()
+            readonly property bool windowShown: Window.visibility !== Window.Hidden && Window.visibility !== Window.Minimized
+            readonly property bool cycling: count > 1 && page.visible && windowShown && !held && scroll.contentY < hero.height
+            function restartCycle() { cycleStart = Date.now(); progress = 0 }
             onLastInputChanged: restartCycle()
             onCyclingChanged: restartCycle()
-            Component.onCompleted: restartCycle()
-            NumberAnimation {
-                id: cycleFill
-                target: hero; property: "progress"
-                from: 0; to: 1
-                duration: hero.idleMs
-                onFinished: if (hero.cycling) hero.show(hero.index + 1)
+            Timer {
+                interval: 200
+                repeat: true
+                running: hero.cycling
+                onTriggered: {
+                    var p = (Date.now() - hero.cycleStart) / hero.idleMs
+                    if (p >= 1) { hero.show(hero.index + 1); hero.restartCycle() }
+                    else hero.progress = p
+                }
             }
 
             Repeater {
@@ -1496,7 +1552,11 @@ Item {
                                         elide: Text.ElideRight
                                     }
                                 }
-                                Row {
+                                // The actions keep clear of the steps on the same row at the
+                                // right; with no room for both they wrap, Open series under
+                                // Continue
+                                Flow {
+                                    width: parent.width - (stepper.visible ? stepper.width + theme.space(6) : 0)
                                     spacing: theme.space(2.5)
                                     Button {
                                         id: resumeButton
@@ -1543,16 +1603,21 @@ Item {
                 // The shown series counted without wrapping, so a step from the last to the
                 // first still slides forward
                 property int along: 0
-                property int lastIndex: hero.index
+                property int lastIndex: 0
+                property int lastId: -1
+                Component.onCompleted: { lastIndex = hero.index; lastId = hero.shownId }
                 property real pos: along
                 Behavior on pos { enabled: !theme.reducedMotion; NumberAnimation { duration: 380; easing.type: Easing.OutCubic } }
                 Connections {
                     target: hero
                     function onIndexChanged() {
+                        // A reload renumbers the list under the same series: nothing stepped
+                        if (hero.shownId === stepper.lastId) { stepper.lastIndex = hero.index; return }
                         var n = Math.max(1, hero.count)
                         var d = ((hero.index - stepper.lastIndex) % n + n) % n
                         if (d > n / 2) d -= n
                         stepper.lastIndex = hero.index
+                        stepper.lastId = hero.shownId
                         stepper.along += d
                     }
                 }
@@ -1608,10 +1673,12 @@ Item {
                                 radius: height / 2
                                 color: Qt.rgba(1, 1, 1, dotMouse.containsMouse && dot.near < 0.5 ? 0.6 : 0.3)
                             }
+                            // The lit pill fills toward the next turn; with reduced motion it
+                            // stands full
                             Rectangle {
                                 visible: dot.near > 0.5
                                 height: parent.height
-                                width: Math.max(height, parent.width * hero.progress)
+                                width: theme.reducedMotion ? parent.width : Math.max(height, parent.width * hero.progress)
                                 radius: height / 2
                                 color: "white"
                             }
@@ -1620,9 +1687,21 @@ Item {
                                 anchors.fill: parent
                                 anchors.margins: -theme.space(1.5)
                                 hoverEnabled: true
-                                enabled: dot.near < 0.5
+                                // Counted from where the strip is headed, not where it is while
+                                // it still slides, so a quick click lands on the dot's own series
+                                readonly property int by: dot.at - stepper.along
+                                readonly property var series: {
+                                    var n = hero.count
+                                    if (n < 1) return null
+                                    var s = slides.itemAt(((hero.index + by) % n + n) % n)
+                                    return s ? s.c : null
+                                }
+                                enabled: by !== 0
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: hero.show(hero.index + Math.round(dot.dist))
+                                onClicked: hero.show(hero.index + by)
+                                Accessible.role: Accessible.Button
+                                Accessible.name: series ? series.title || "" : ""
+                                Accessible.onPressAction: hero.show(hero.index + by)
                             }
                         }
                     }
@@ -1689,11 +1768,13 @@ Item {
                 }
             }
 
-            // Header: "Coming up", count chip, and 7-day rhythm strip at the right
+            // Header: "Coming up", count chip, 7-day rhythm strip, and Feed / Airing actions
             Item {
+                id: comingHeader
                 width: parent.width
                 height: theme.space(12)
                 Row {
+                    id: comingHeaderLeft
                     anchors.left: parent.left
                     anchors.bottom: parent.bottom
                     anchors.bottomMargin: theme.space(2)
@@ -1725,57 +1806,91 @@ Item {
                     }
                 }
                 Row {
-                    id: rhythmStrip
-                    objectName: "home-coming-rhythm"
+                    id: comingHeaderRight
                     anchors.right: parent.right
                     anchors.bottom: parent.bottom
                     anchors.bottomMargin: theme.space(1.5)
                     spacing: theme.space(4)
-                    Repeater {
-                        model: comingUpBox.cal.rhythm
-                        Item {
-                            id: rhythmDay
-                            required property var modelData
-                            objectName: "home-coming-day-" + modelData.offset
-                            width: Math.max(rhythmLabel.implicitWidth, theme.space(7))
-                            height: rhythmCol.implicitHeight
-                            activeFocusOnTab: modelData.hasEpisodes
-                            Keys.onReturnPressed: if (modelData.hasEpisodes) comingUpBox.scrollToDay(modelData.offset)
-                            Keys.onSpacePressed: if (modelData.hasEpisodes) comingUpBox.scrollToDay(modelData.offset)
-                            Column {
-                                id: rhythmCol
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                spacing: theme.space(1.25)
-                                Label {
-                                    id: rhythmLabel
+                    Row {
+                        id: rhythmStrip
+                        objectName: "home-coming-rhythm"
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: comingUpBox.hasDays
+                            && comingHeaderLeft.width + comingActions.width + implicitWidth + theme.space(10) <= comingHeader.width
+                        spacing: theme.space(4)
+                        Repeater {
+                            model: comingUpBox.cal.rhythm
+                            Item {
+                                id: rhythmDay
+                                required property var modelData
+                                objectName: "home-coming-day-" + modelData.offset
+                                width: Math.max(rhythmLabel.implicitWidth, theme.space(7))
+                                height: rhythmCol.implicitHeight
+                                activeFocusOnTab: modelData.hasEpisodes
+                                Keys.onReturnPressed: if (modelData.hasEpisodes) comingUpBox.scrollToDay(modelData.offset)
+                                Keys.onSpacePressed: if (modelData.hasEpisodes) comingUpBox.scrollToDay(modelData.offset)
+                                Column {
+                                    id: rhythmCol
                                     anchors.horizontalCenter: parent.horizontalCenter
-                                    text: rhythmDay.modelData.shortName
-                                    role: "ui"
-                                    font.pointSize: theme.typeSmall
-                                    font.weight: rhythmDay.modelData.today ? 600 : 400
-                                    color: rhythmDay.modelData.today ? theme.text
-                                         : (rhythmDay.modelData.hasEpisodes && rm.containsMouse) ? theme.text
-                                         : rhythmDay.modelData.hasEpisodes ? theme.textDim : theme.textFaint
+                                    spacing: theme.space(1.25)
+                                    Label {
+                                        id: rhythmLabel
+                                        anchors.horizontalCenter: parent.horizontalCenter
+                                        text: rhythmDay.modelData.shortName
+                                        role: "ui"
+                                        font.pointSize: theme.typeSmall
+                                        font.weight: rhythmDay.modelData.today ? 600 : 400
+                                        color: rhythmDay.modelData.today ? theme.text
+                                             : (rhythmDay.modelData.hasEpisodes && rm.containsMouse) ? theme.text
+                                             : rhythmDay.modelData.hasEpisodes ? theme.textDim : theme.textFaint
+                                    }
+                                    Rectangle {
+                                        anchors.horizontalCenter: parent.horizontalCenter
+                                        width: theme.space(1.25); height: width; radius: width / 2
+                                        opacity: rhythmDay.modelData.hasEpisodes ? 1 : 0
+                                        color: rhythmDay.modelData.today ? theme.accent : theme.textFaint
+                                    }
                                 }
-                                Rectangle {
-                                    anchors.horizontalCenter: parent.horizontalCenter
-                                    width: theme.space(1.25); height: width; radius: width / 2
-                                    opacity: rhythmDay.modelData.hasEpisodes ? 1 : 0
-                                    color: rhythmDay.modelData.today ? theme.accent : theme.textFaint
+                                MouseArea {
+                                    id: rm
+                                    anchors.fill: parent
+                                    anchors.margins: -theme.space(1)
+                                    hoverEnabled: true
+                                    enabled: rhythmDay.modelData.hasEpisodes
+                                    cursorShape: rhythmDay.modelData.hasEpisodes ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: rhythmDay.modelData.shortName
+                                    Accessible.onPressAction: comingUpBox.scrollToDay(rhythmDay.modelData.offset)
+                                    onClicked: comingUpBox.scrollToDay(rhythmDay.modelData.offset)
                                 }
                             }
-                            MouseArea {
-                                id: rm
-                                anchors.fill: parent
-                                anchors.margins: -theme.space(1)
-                                hoverEnabled: true
-                                enabled: rhythmDay.modelData.hasEpisodes
-                                cursorShape: rhythmDay.modelData.hasEpisodes ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                Accessible.role: Accessible.Button
-                                Accessible.name: rhythmDay.modelData.shortName
-                                Accessible.onPressAction: comingUpBox.scrollToDay(rhythmDay.modelData.offset)
-                                onClicked: comingUpBox.scrollToDay(rhythmDay.modelData.offset)
-                            }
+                        }
+                    }
+                    Rectangle {
+                        visible: rhythmStrip.visible
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 1
+                        height: theme.space(4)
+                        color: theme.line
+                    }
+                    Row {
+                        id: comingActions
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: theme.space(2)
+                        // The feed left the rail (#1012): its way in sits here beside Coming up
+                        Button {
+                            objectName: "home-coming-feed"
+                            flat: true; small: true
+                            msg: "home-coming-feed"
+                            icon: "rss"
+                            onClicked: frame.nav.openRail("feed", frame.leavingScroll())
+                        }
+                        Button {
+                            objectName: "home-coming-airing"
+                            flat: true; small: true
+                            msg: "home-coming-airing"
+                            icon: "chevron-right"
+                            onClicked: frame.go("airing")
                         }
                     }
                 }
@@ -1790,6 +1905,7 @@ Item {
             // Main row: pinned Recently aired column + vertical divider + horizontal schedule rail
             Item {
                 id: comingBody
+                readonly property bool gridBoard: true
                 visible: comingUpBox.hasRecent || comingUpBox.hasDays
                 width: parent.width
                 height: Math.max(recentCol.visible ? recentCol.implicitHeight : 0,
@@ -1798,16 +1914,19 @@ Item {
                 Column {
                     id: recentCol
                     objectName: "home-coming-recent"
+                    readonly property bool gridLane: true
                     visible: comingUpBox.hasRecent
                     width: Math.min(comingUpBox.colW, comingBody.width)
                     spacing: theme.space(3)
                     Column {
                         width: parent.width
                         spacing: theme.space(2)
-                        Column {
+                        Item {
                             width: parent.width
-                            spacing: theme.space(0.5)
+                            height: Math.max(recentTitleRow.implicitHeight,
+                                             dayCols.count > 0 && dayCols.itemAt(0) ? dayCols.itemAt(0).headerTopH : 0)
                             Row {
+                                id: recentTitleRow
                                 spacing: theme.space(2)
                                 Label {
                                     msg: "home-recently-aired"
@@ -1821,12 +1940,6 @@ Item {
                                     width: theme.space(1.75); height: width; radius: width / 2
                                     color: theme.green
                                 }
-                            }
-                            Label {
-                                msg: "home-recently-aired-window"
-                                role: "ui"
-                                font.pointSize: theme.typeSmall
-                                color: theme.textDim
                             }
                         }
                         Rectangle { width: parent.width; height: 1; color: theme.line }
@@ -1873,6 +1986,18 @@ Item {
                         boundsBehavior: Flickable.StopAtBounds
                         clip: true
                         interactive: overflows
+                        // Called by GridKeys when arrow keys or Tab move focus into an off-screen day column
+                        function revealItem(it) {
+                            if (!overflows || !it) return
+                            var p = it.mapToItem(contentItem, 0, 0)
+                            var left = p.x
+                            var right = p.x + it.width
+                            var at = scheduleWheel.target
+                            var x = at
+                            if (left < x) x = left
+                            else if (right > x + width) x = right - width
+                            if (x !== at) scheduleWheel.scrollTo(x)
+                        }
                         WheelStep { id: scheduleWheel; flick: scheduleFlick; horizontal: true }
                         QC.ScrollBar.horizontal: ThinScrollBar {}
 
@@ -1885,12 +2010,15 @@ Item {
                                 Column {
                                     required property var modelData
                                     objectName: "home-coming-col-" + modelData.offset
+                                    readonly property bool gridLane: true
+                                    readonly property real headerTopH: dayHeaderTop.implicitHeight
                                     width: comingUpBox.colW
                                     spacing: theme.space(3)
                                     Column {
                                         width: parent.width
                                         spacing: theme.space(2)
                                         Column {
+                                            id: dayHeaderTop
                                             width: parent.width
                                             spacing: theme.space(0.5)
                                             Label {
@@ -1993,6 +2121,7 @@ Item {
         Item { width: 1; height: comingUpBox.visible ? theme.space(4) : 0 }
 
         Shelf {
+            id: addedShelf
             objectName: "home-added"
             width: parent.width
             heading: words.t("home-added")

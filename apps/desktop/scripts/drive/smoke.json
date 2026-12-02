@@ -19,7 +19,7 @@
   {"eval": "frame.item.escapeStack.entries.length", "expect": 0},
   {"shot": "smoke-03-menu-closed"},
 
-  {"log": "the feed opens from Home's week, not the rail"},
+  {"log": "the feed opens from Home's Coming up header, not the rail"},
   {"eval": "frame.item.go('feed'); 'ok'", "as": "feed"},
   {"until": "driver.item.pageReady('feed')"},
   {"eval": "frame.item.nav.current.page", "expect": "feed"},

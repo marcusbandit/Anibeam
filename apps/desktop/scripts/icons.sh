@@ -11,7 +11,7 @@ names=(
   check check-check chevron-down chevron-left chevron-right chevron-up chevrons-right circle-alert circle-check circle-play
   circle-question-mark circle-x clapperboard clock copy crown database download ellipsis external-link eye eye-off
   file-down file-up film folder folder-open folder-plus folder-search folder-x gauge git-branch globe hard-drive heart
-  house image info keyboard languages layers layout-grid link list list-filter list-video loader-circle lock log-in
+  house image info keyboard languages layers layout-grid library-big link list list-filter list-video loader-circle lock log-in
   log-out maximize memory-stick minimize minus monitor moon palette pause pencil play plus radio recycle refresh-cw
   rotate-ccw rotate-cw rss scan scan-search search settings shapes skip-back skip-forward sliders-horizontal sparkles
   square square-check star step-back step-forward sun thumbs-up timer toggle-right trash trash-2 triangle-alert tv type
