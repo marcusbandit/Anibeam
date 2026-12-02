@@ -1371,8 +1371,6 @@ Item {
             Connections { target: scroll; function onContentYChanged() { hero.lastInput = Date.now() } }
             // The lit pill in the steps fills over the eight seconds; full, the hero steps on
             property real progress: 0
-            // Where the shown slide's words end, for the steps
-            property real wordsRight: 0
             readonly property bool cycling: count > 1 && page.visible && !held && scroll.contentY < hero.height
             function restartCycle() {
                 progress = 0
@@ -1419,9 +1417,6 @@ Item {
                     readonly property string backdrop: d && d.backdrop ? d.backdrop : ""
                     readonly property string poster: c.poster || ""
                     function focusResume() { resumeButton.forceActiveFocus() }
-                    // Where the words' column ends (the synopsis's width), so the steps end there
-                    readonly property real wordsRight: wordsBox.x + Math.min(wordsBox.width, theme.space(170))
-                    Binding { when: slide.current; target: hero; property: "wordsRight"; value: slide.wordsRight }
                     // The incoming slide fades in over the outgoing one, which stays whole
                     // under it, so the art never dips to the page between the two
                     z: current ? 2 : leaving ? 1 : 0
@@ -1671,14 +1666,14 @@ Item {
                 }
             }
 
-            // The steps on the actions' row, at the words' right edge: back, a dot per series with the
+            // The steps on the actions' row, at the page's right edge: back, a dot per series with the
             // shown one a pill that fills until the next, and on
             Row {
                 id: stepper
                 objectName: "home-hero-steps"
                 visible: hero.count > 1
                 z: 3
-                x: Math.min(hero.wordsRight, hero.width) - width
+                anchors.right: parent.right
                 y: hero.topPad + hero.contentH - height
                 spacing: theme.space(2)
                 Button {
