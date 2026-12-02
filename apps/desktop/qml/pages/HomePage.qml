@@ -30,8 +30,6 @@ Item {
     // The arrows with nothing focused go to the scroll's grid keys (Down lands on the hero's
     // button or the first card)
     Keys.onPressed: function(event) { hero.lastInput = Date.now(); scroll.keyPressed(event) }
-    // The pointer moving anywhere on the page holds the hero's turn too
-    HoverHandler { onPointChanged: hero.lastInput = Date.now() }
 
     property real nowMs: Date.now()
     property var shelf: []        // the library, last viewed first
@@ -1356,17 +1354,12 @@ Item {
                     if (next >= 0) hero.show(next)
                 }
             }
-            // On by itself after eight seconds with no input, and never while the pointer
-            // rests on the hero or on Continue, the keyboard focus is inside either, or the
-            // hero is scrolled away. Any step, a pointer leaving and a scroll start the eight
-            // seconds again.
+            // On by itself every eight seconds. Only a pointer resting on the steps holds it,
+            // and a hero scrolled away waits; any step, a pointer leaving the steps and a
+            // scroll start the eight seconds again.
             readonly property int idleMs: 8000
             property real lastInput: Date.now()
-            readonly property bool focusInside: {
-                for (var f = hero.Window.activeFocusItem; f; f = f.parent) if (f === hero) return true
-                return false
-            }
-            readonly property bool held: heroHover.hovered || focusInside || continueRow.held
+            readonly property bool held: stepperHover.hovered
             onHeldChanged: lastInput = Date.now()
             Connections { target: scroll; function onContentYChanged() { hero.lastInput = Date.now() } }
             // The lit pill in the steps fills over the eight seconds; full, the hero steps on
@@ -1387,7 +1380,6 @@ Item {
                 duration: hero.idleMs
                 onFinished: if (hero.cycling) hero.show(hero.index + 1)
             }
-            HoverHandler { id: heroHover }
 
             Repeater {
                 id: slides
