@@ -337,7 +337,7 @@ Item {
     // them when it names none, a season pack), picked and dropped as one.
     function seedsOf(item) { return item && item.seeders !== null && item.seeders !== undefined ? item.seeders : -1 }
     // ---- What a batch with no range in its title holds, counted from its torrent's file
-    // list by the core: link -> { state: "asking" | "done", episodes, files, videos, folders }
+    // list by the core: link -> { state: "asking" | "done", episodes, files, videos, folders, extras }
     property var contents: ({})
     // Keyed by the link as the core answers it, trimmed
     function linkOf(item) { return item && item.link ? String(item.link).trim() : "" }
@@ -345,13 +345,25 @@ Item {
     function contentsOf(item) { var c = contentsRecord(item); return c ? c.episodes : null }
     function inspectBatches() {
         if (!current || !current.items) return
-        var asked = false, next = JSON.parse(JSON.stringify(root.contents))
+        // Ask in descending seeder order so the top rows in view finish first while the core
+        // paces concurrent metadata fetches.
+        var order = []
         for (var i = 0; i < current.items.length; i++) {
             var f = current.facts[i] || {}, link = linkOf(current.items[i])
-            if (!f.batch || f.first_episode || !link || next[link]) continue
-            var r = Door.call("InspectRelease", { link: link })
+            if (!f.batch || f.first_episode || !link || root.contents[link]) continue
+            order.push({ link: link, seeds: seedsOf(current.items[i]) })
+        }
+        if (!order.length) return
+        order.sort(function(a, b) { return b.seeds - a.seeds })
+        var asked = false, next = JSON.parse(JSON.stringify(root.contents))
+        for (var j = 0; j < order.length; j++) {
+            var lnk = order[j].link
+            if (next[lnk]) continue
+            var r = Door.call("InspectRelease", { link: lnk })
             // A refused call never answers: the batch stays the whole show by its title
-            next[link] = r && r.error ? { state: "done", episodes: [], files: 0 } : { state: "asking", episodes: [], files: 0 }
+            next[lnk] = r && r.error
+                ? { state: "done", episodes: [], files: 0, videos: 0, folders: [], extras: [] }
+                : { state: "asking", episodes: [], files: 0, videos: 0, folders: [], extras: [] }
             asked = true
         }
         if (asked) root.contents = next
@@ -359,16 +371,34 @@ Item {
     onCurrentChanged: inspectBatches()
     Connections {
         target: Door
-        function onReleaseInspected(link, episodes, files) {
+        function onReleaseInspected(link, episodes, files, videos, folders, extras) {
             if (root.contents[link] === undefined) return
             var next = JSON.parse(JSON.stringify(root.contents))
-            next[link] = { state: "done", episodes: episodes.map(Number).sort(function(a, b) { return a - b }), files: Number(files) || 0 }
+            next[link] = {
+                state: "done",
+                episodes: episodes.map(Number).sort(function(a, b) { return a - b }),
+                files: Number(files) || 0,
+                videos: Number(videos) || 0,
+                folders: folders ? folders.map(String) : [],
+                extras: extras ? extras.map(String) : []
+            }
             root.contents = next
         }
     }
+    // Localizes a canonical extra-content token from the core (`ova`, `ovas`, `specials`,
+    // `movie`, `movies`, `extras`).
+    function extraLabel(token) {
+        if (token === "ovas") return words.t("get-show-extra-ovas")
+        if (token === "ova") return words.t("get-show-extra-ova")
+        if (token === "specials") return words.t("get-show-extra-specials")
+        if (token === "movies") return words.t("get-show-extra-movies")
+        if (token === "movie") return words.t("get-show-extra-movie")
+        if (token === "extras") return words.t("get-show-extra-extras")
+        return ""
+    }
     // What else a batch carries beyond this show's episodes, or whether it names a different
-    // related entry (e.g. Steins;Gate 0 when viewing Steins;Gate). Uses structured fields from
-    // the core when present and falls back to the release title and inspected file count.
+    // related entry (such as a Zero sequel when viewing the base show). Reads structured fields
+    // from `ReleaseFacts` and `ReleaseInspected`.
     function batchScope(it, f, rowCount, inspected) {
         var title = String(it && it.title ? it.title : "")
         var body = title.replace(/^\s*\[[^\]]*\]\s*/, "")
@@ -377,46 +407,54 @@ Item {
         var showHas = function(re) { return re.test(showLower) }
 
         var spanSeasons = seasonSaid(body).span
-        var completeSeries = /\b(complete\s+series|complete\s+collection|all\s+seasons)\b/i.test(body)
-        var completePack = (f && f.complete_pack) || completeSeries || spanSeasons
+        var completePack = !!(f && f.complete_pack) || spanSeasons
 
-        // Check if the title's primary name is a different numbered/zero entry (e.g. "Steins;Gate 0")
-        // rather than a complete-series bundle that also contains this show.
-        var otherEntry = (f && f.other_entry) ? String(f.other_entry) : ""
+        // Check whether the title names a different Zero entry (matching releases::grid::other_entry)
+        // or whether a complete-series pack bundles that entry in its title or folders.
+        var otherEntry = ""
         var bundledOther = ""
-        if (!otherEntry && showTitle !== "" && !showHas(/\b(?:0|zero)\b/)) {
+        if (showTitle !== "" && !showHas(/\b(?:0|zero)\b/)) {
             var baseEsc = showTitle.replace(/[^A-Za-z0-9]+/g, "[^A-Za-z0-9]+").replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, "")
             if (baseEsc.length > 0) {
                 var zeroRe = new RegExp(baseEsc + "\\s+(?:0|zero)\\b", "i")
                 var zeroHit = zeroRe.exec(body)
                 if (zeroHit) {
-                    var label0 = showTitle + " 0"
-                    // If the torrent's own main subject starts with "<Show> 0" and it isn't a
-                    // complete-series bundle, it's a different entry altogether.
+                    var label0 = showTitle + " 0" // i18n: none
                     if (!completePack && zeroHit.index < 6) otherEntry = label0
                     else bundledOther = label0
+                } else if (inspected && inspected.folders && inspected.folders.length) {
+                    for (var fi = 0; fi < inspected.folders.length; fi++) {
+                        if (zeroRe.test(inspected.folders[fi])) { bundledOther = showTitle + " 0"; break } // i18n: none
+                    }
                 }
             }
+            if (completePack && bundledOther === "" && /(?:\+|&|\/)\s*(?:0|zero)\b/i.test(body)) {
+                bundledOther = showTitle + " 0" // i18n: none
+            }
         }
-        if (completePack && bundledOther === "" && showTitle !== "" && !showHas(/\b(?:0|zero)\b/)) {
-            if (/(?:\+|&|\/)\s*(?:0|zero)\b/i.test(body)) bundledOther = showTitle + " 0"
+
+        // Merge canonical extra tokens from the release title (`f.extras`) and `.torrent` paths
+        // (`inspected.extras`), skipping anything already named in the show's own title.
+        var tokenSet = {}
+        var absorbTokens = function(list) {
+            if (!list || !list.length) return
+            for (var k = 0; k < list.length; k++) tokenSet[String(list[k])] = true
         }
+        absorbTokens(f ? f.extras : null)
+        absorbTokens(inspected ? inspected.extras : null)
 
         var tags = []
         var pushTag = function(t) { if (t && tags.indexOf(t) < 0) tags.push(t) }
-        if (f && f.extras && f.extras.length) {
-            for (var ei = 0; ei < f.extras.length; ei++) pushTag(String(f.extras[ei]))
-        } else {
-            if (completeSeries) pushTag("Complete series")
-            else if (spanSeasons) pushTag("Multiple seasons")
-            if (bundledOther !== "") pushTag(bundledOther)
-            if (/\bovas\b/i.test(body) && !showHas(/\bovas?\b/)) pushTag("OVAs")
-            else if (/\bova\b/i.test(body) && !showHas(/\bovas?\b/)) pushTag("OVA")
-            if (/\bspecials?\b/i.test(body) && !showHas(/\bspecials?\b/)) pushTag("Specials")
-            if (/\bmovies\b|\bfilms\b/i.test(body) && !showHas(/\bmovies?\b|\bfilms?\b/)) pushTag("Movies")
-            else if (/\bmovie\b|\bfilm\b/i.test(body) && !showHas(/\bmovies?\b|\bfilms?\b/)) pushTag("Movie")
-            if (/\bextras?\b|\bncop\b|\bnced\b/i.test(body) && !showHas(/\bextras?\b/)) pushTag("Extras")
+        if (completePack) {
+            pushTag(spanSeasons && !/\b(complete\s+series|complete\s+collection|all\s+seasons)\b/i.test(body)
+                ? words.t("get-show-extra-multi-season")
+                : words.t("get-show-extra-complete-series"))
         }
+        if (bundledOther !== "") pushTag(bundledOther)
+        if ((tokenSet.ovas || tokenSet.ova) && !showHas(/\bovas?\b/)) pushTag(extraLabel(tokenSet.ovas ? "ovas" : "ova"))
+        if (tokenSet.specials && !showHas(/\bspecials?\b/)) pushTag(extraLabel("specials"))
+        if ((tokenSet.movies || tokenSet.movie) && !showHas(/\bmovies?\b|\bfilms?\b/)) pushTag(extraLabel(tokenSet.movies ? "movies" : "movie"))
+        if (tokenSet.extras && !showHas(/\bextras?\b/)) pushTag(extraLabel("extras"))
 
         // Episodes present in the torrent past this show's episode count (e.g. ep 25 OVA)
         var extraEps = []
@@ -428,48 +466,57 @@ Item {
             }
         }
         if (extraEps.length > 0 && tags.length === 0) {
-            pushTag("Ep " + runs(extraEps))
+            pushTag(words.t("get-show-extra-ep", { runs: runs(extraEps) }))
         }
 
-        var totalFiles = inspected ? ((inspected.videos > 0 ? inspected.videos : inspected.files) || 0) : 0
+        // Prefer video file count so font/scan/nfo attachments never inflate the extra count.
+        var totalVideos = inspected ? ((inspected.videos > 0 ? inspected.videos : inspected.files) || 0) : 0
         var extraCount = 0
-        if (totalFiles > rowCount) extraCount = totalFiles - rowCount
+        if (totalVideos > rowCount) extraCount = totalVideos - rowCount
         else if (extraEps.length > 0) extraCount = extraEps.length
 
         var hasMore = completePack || tags.length > 0 || extraCount > 0
         var extraStrong = completePack || extraCount > 5
-        var extraBadge = extraCount > 0 ? "+" + extraCount : (hasMore ? "+more" : "")
+        var extraBadge = extraCount > 0 ? "+" + extraCount : (hasMore ? words.t("get-show-extra-badge-more") : "")
 
         // Shown once: `otherEntry` becomes the spanPrefix pill before `Episodes 1-24`, while
-        // `spanNote` names the extra contents after a quiet hairline. No middle dots.
+        // `spanNote` names the extra contents after a quiet hairline.
         var spanNote = ""
         if (tags.length > 0) {
-            spanNote = completePack ? tags.join(", ") : "+ " + tags.join(", ")
+            spanNote = completePack ? tags.join(", ") : "+ " + tags.join(", ") // i18n: none
         } else if (extraCount > 0) {
-            spanNote = "+ " + extraCount + (extraCount === 1 ? " extra" : " extras")
+            spanNote = words.t("get-show-extra-count", { count: extraCount })
         }
 
-        // Plain prose for the Plan panel and tooltip (no repeated "Also", file count, or em-dashes)
         var summaryBits = []
         if (otherEntry !== "") {
-            summaryBits.push("This torrent is for " + otherEntry + ", not " + (showTitle || "this show") + ".")
+            summaryBits.push(words.t("get-show-plan-other-summary", {
+                other: otherEntry,
+                show: showTitle || words.t("get-show-plan-other-fallback")
+            }))
         }
         if (tags.length > 0) {
             if (completePack) {
-                summaryBits.push(tags.length > 1 ? "Complete series with " + tags.slice(1).join(", ") + "." : "Complete series pack.")
+                summaryBits.push(tags.length > 1
+                    ? words.t("get-show-plan-complete-with", { items: tags.slice(1).join(", ") })
+                    : words.t("get-show-plan-complete-only"))
             } else {
-                var joined = tags.length === 2 ? tags[0] + " and " + tags[1] : tags.join(", ")
-                summaryBits.push(otherEntry !== "" ? "Includes " + joined + "." : joined + ".")
+                var joined = tags.length === 2
+                    ? words.t("get-show-and", { first: tags[0], second: tags[1] })
+                    : tags.join(", ")
+                summaryBits.push(otherEntry !== ""
+                    ? words.t("get-show-plan-includes", { items: joined })
+                    : joined + ".") // i18n: none
             }
         } else if (extraCount > 0) {
-            summaryBits.push(extraCount + (extraCount === 1 ? " extra file beyond these episodes." : " extra files beyond these episodes."))
+            summaryBits.push(words.t("get-show-plan-extra-beyond", { count: extraCount }))
         }
 
         return {
             completePack: completePack,
             otherEntry: otherEntry,
             tags: tags,
-            totalFiles: totalFiles,
+            totalFiles: totalVideos,
             extraCount: extraCount,
             hasMore: hasMore,
             extraStrong: extraStrong,
@@ -840,18 +887,20 @@ Item {
     }
     readonly property string planHeading: {
         if (!planList.length) return pickList.length ? words.t("get-show-nothing-new-picked") : current && current.state === "done" ? words.t("get-show-nothing-picked") : words.t("get-show-pick-provider")
-        if (pickedOtherBatch && pickItems.length === 1) return "Get " + pickedOtherBatch.scope.otherEntry
-        if (pickedExtraCount > 0) return words.t("get-show-go", { count: planList.length }) + " + " + pickedExtraCount + " more"
-        if (pickedHasMore) return words.t("get-show-go", { count: planList.length }) + " + more"
-        return words.t("get-show-go", { count: planList.length })
+        if (pickedOtherBatch && pickItems.length === 1) return words.t("get-show-go-other", { title: pickedOtherBatch.scope.otherEntry })
+        var base = words.t("get-show-go", { count: planList.length })
+        if (pickedExtraCount > 0) return words.t("get-show-go-more-count", { base: base, count: pickedExtraCount })
+        if (pickedHasMore) return words.t("get-show-go-more", { base: base })
+        return base
     }
     readonly property string goText: {
         var n = planList.length
         if (acting) return words.t("get-show-sending-to", { client: clientName })
         if (n && !replacing && !(follow && followRow)) {
-            if (pickedOtherBatch && pickItems.length === 1) return "Get " + pickedOtherBatch.scope.otherEntry + " batch"
-            if (pickedExtraCount > 0) return words.t("get-show-go", { count: n }) + " + " + pickedExtraCount + " more"
-            if (pickedHasMore) return words.t("get-show-go", { count: n }) + " + more"
+            if (pickedOtherBatch && pickItems.length === 1) return words.t("get-show-go-other-batch", { title: pickedOtherBatch.scope.otherEntry })
+            var base = words.t("get-show-go", { count: n })
+            if (pickedExtraCount > 0) return words.t("get-show-go-more-count", { base: base, count: pickedExtraCount })
+            if (pickedHasMore) return words.t("get-show-go-more", { base: base })
         }
         if (n && follow && followRow) return words.t(replacing ? "get-show-go-replace-subscribe" : "get-show-go-subscribe", { count: n })
         if (n) return words.t(replacing ? "get-show-go-replace" : "get-show-go", { count: n })
@@ -1239,9 +1288,9 @@ Item {
                                     if (d.size > 0) parts.push(words.bytes(d.size))
                                 } else {
                                     if (d.size > 0) parts.push(words.bytes(d.size))
-                                    if (d.state === "counting") parts.push(words.t("get-show-span-counting").toLowerCase() + "…")
-                                    else if (d.scope && d.scope.totalFiles > d.count) parts.push(d.scope.totalFiles + " files")
-                                    else if (d.scope && d.scope.hasMore) parts.push(words.t("count-episodes", { count: d.count }) + " + more")
+                                    if (d.state === "counting") parts.push(words.t("get-show-batch-counting-short"))
+                                    else if (d.scope && d.scope.totalFiles > d.count) parts.push(words.t("get-show-extra-videos", { count: d.scope.totalFiles }))
+                                    else if (d.scope && d.scope.hasMore) parts.push(words.t("get-show-extra-episodes-more", { episodes: words.t("count-episodes", { count: d.count }) }))
                                     else parts.push(words.t("count-episodes", { count: d.count }))
                                 }
                                 return parts.join(", ")
@@ -1365,7 +1414,7 @@ Item {
                                     Label {
                                         anchors.verticalCenter: parent.verticalCenter
                                         width: parent.width - (scopeNote.isOther ? theme.space(5.25) : 0)
-                                        text: scopeNote.isOther ? "Different show" : "Also in this torrent"
+                                        text: scopeNote.isOther ? words.t("get-show-plan-different-show") : words.t("get-show-plan-also")
                                         role: "title"
                                         font.pointSize: theme.typeSmall
                                         color: scopeNote.strong ? theme.orange : theme.textDim
@@ -1401,10 +1450,10 @@ Item {
                         width: parent.width
                         spacing: theme.space(6)
                         Column { Label { text: words.bytes(root.pickBytes); role: "figure"; font.pointSize: theme.typeLarge }
-                            Label { text: root.pickedBatchNotices.length > 0 ? "whole torrent" : words.t("get-show-together"); role: "ui"; font.pointSize: theme.typeSmall; color: theme.textFaint } }
+                            Label { text: root.pickedBatchNotices.length > 0 ? words.t("get-show-plan-whole-torrent") : words.t("get-show-together"); role: "ui"; font.pointSize: theme.typeSmall; color: theme.textFaint } }
                         Column { visible: root.pickedTotalFiles > root.planList.length
                             Label { text: String(root.pickedTotalFiles); role: "figure"; font.pointSize: theme.typeLarge }
-                            Label { text: "files"; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textFaint } }
+                            Label { text: words.t("get-show-plan-videos-unit", { count: root.pickedTotalFiles }); role: "ui"; font.pointSize: theme.typeSmall; color: theme.textFaint } }
                         Column { Label { text: String(root.pickItems.length); role: "figure"; font.pointSize: theme.typeLarge }
                             Label { text: words.t("get-show-torrents-unit", { count: root.pickItems.length }); role: "ui"; font.pointSize: theme.typeSmall; color: theme.textFaint } }
                     }

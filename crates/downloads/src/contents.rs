@@ -38,31 +38,132 @@ pub fn files_of(bytes: &[u8]) -> Vec<(String, u64)> {
 /// The largest `.torrent` read; past this the link is not a torrent file.
 const MAX_TORRENT: usize = 16 * 1024 * 1024;
 
-/// The whole episode numbers among the video files, each read as a release
-/// title is.
-pub fn episodes_of(files: &[(String, u64)]) -> Vec<u32> {
-    let mut out = BTreeSet::new();
+/// What a `.torrent` file list reveals about a batch.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Inspection {
+    pub episodes: Vec<u32>,
+    pub files: u64,
+    pub videos: u64,
+    pub folders: Vec<String>,
+    pub extras: Vec<String>,
+}
+
+/// Strips a leading `[group]` bracket and trailing `[tag]` groups from a subfolder name.
+fn clean_folder(name: &str) -> String {
+    let mut s = name.trim();
+    if let Some(rest) = s.strip_prefix('[')
+        && let Some((_, after)) = rest.split_once(']')
+    {
+        s = after.trim();
+    }
+    while let Some(trimmed) = s.strip_suffix(']') {
+        let Some(open) = trimmed.rfind('[') else {
+            break;
+        };
+        s = trimmed[..open].trim_end();
+    }
+    s.to_string()
+}
+
+/// Summarises a `.torrent`'s file list into episodes, video count, cleaned top-level video
+/// folders, and extra-content tokens (`ova`, `ovas`, `specials`, `movie`, `movies`, `extras`).
+pub fn summarize(files: &[(String, u64)]) -> Inspection {
+    let mut episodes = BTreeSet::new();
+    let mut folders = BTreeSet::new();
+    let mut has_ova = false;
+    let mut has_ovas = false;
+    let mut has_specials = false;
+    let mut has_movie = false;
+    let mut has_movies = false;
+    let mut has_extras = false;
+    let mut videos: u64 = 0;
+
+    let mut absorb = |text: &str| {
+        for tag in super::facts::extra_markers(text) {
+            match tag.as_str() {
+                "ovas" => has_ovas = true,
+                "ova" => has_ova = true,
+                "specials" => has_specials = true,
+                "movies" => has_movies = true,
+                "movie" => has_movie = true,
+                "extras" => has_extras = true,
+                _ => {}
+            }
+        }
+    };
+
     for (path, _) in files {
-        let base = path.rsplit('/').next().unwrap_or(path);
+        let segs: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+        let Some(&base) = segs.last() else {
+            continue;
+        };
         if !anibeam_foundation::names::is_video(base) {
             continue;
         }
+        videos += 1;
         let facts = super::facts::read_name(base);
         if let Some(n) = facts
             .episode
             .filter(|n| n.is_finite() && *n >= 1.0 && n.fract() == 0.0)
         {
-            out.insert(n as u32);
+            episodes.insert(n as u32);
         }
+        // Inspect subfolders inside the torrent root (skip segs[0], which is info.name)
+        if segs.len() >= 3 {
+            let sub = segs[1];
+            let cleaned = clean_folder(sub);
+            if !cleaned.is_empty() {
+                folders.insert(cleaned);
+            }
+            for &dir in &segs[1..segs.len() - 1] {
+                if dir.eq_ignore_ascii_case("nc") {
+                    absorb("extras");
+                }
+                absorb(&clean_folder(dir));
+            }
+        }
+        let clean_base = clean_folder(base);
+        absorb(&clean_base);
     }
-    out.into_iter().collect()
+
+    let mut extras = Vec::new();
+    if has_ovas {
+        extras.push("ovas".to_string());
+    } else if has_ova {
+        extras.push("ova".to_string());
+    }
+    if has_specials {
+        extras.push("specials".to_string());
+    }
+    if has_movies {
+        extras.push("movies".to_string());
+    } else if has_movie {
+        extras.push("movie".to_string());
+    }
+    if has_extras {
+        extras.push("extras".to_string());
+    }
+
+    Inspection {
+        episodes: episodes.into_iter().collect(),
+        files: files.len() as u64,
+        videos,
+        folders: folders.into_iter().take(12).collect(),
+        extras,
+    }
 }
 
-/// Fetches the torrent file behind `link` and counts its episodes. A link
-/// that is not http(s), a magnet among them, answers with no files.
-pub async fn inspect(http: &dyn Http, link: &str) -> Result<(Vec<u32>, u64), CoreError> {
+/// The whole episode numbers among the video files, each read as a release
+/// title is.
+pub fn episodes_of(files: &[(String, u64)]) -> Vec<u32> {
+    summarize(files).episodes
+}
+
+/// Fetches the torrent file behind `link` and summarises its contents. A link
+/// that is not http(s), a magnet among them, answers with an empty summary.
+pub async fn inspect(http: &dyn Http, link: &str) -> Result<Inspection, CoreError> {
     if !(link.starts_with("http://") || link.starts_with("https://")) {
-        return Ok((Vec::new(), 0));
+        return Ok(Inspection::default());
     }
     let r = http
         .send(HttpRequest::get(link).timeout(std::time::Duration::from_secs(20)))
@@ -89,10 +190,10 @@ pub async fn inspect(http: &dyn Http, link: &str) -> Result<(Vec<u32>, u64), Cor
     }
     // A torrent file is metadata: a few hundred kilobytes for even a long batch
     if r.body.len() > MAX_TORRENT {
-        return Ok((Vec::new(), 0));
+        return Ok(Inspection::default());
     }
     let files = files_of(&r.body);
-    Ok((episodes_of(&files), files.len() as u64))
+    Ok(summarize(&files))
 }
 
 // A bencode reader, just enough for a torrent's info dictionary ----------
@@ -218,6 +319,63 @@ mod tests {
         let files = files_of(&t);
         assert_eq!(files.len(), 6);
         assert_eq!(episodes_of(&files), vec![1, 2, 3, 5]);
+        let summary = summarize(&files);
+        assert_eq!(summary.files, 6);
+        assert_eq!(summary.videos, 5);
+        assert_eq!(summary.extras, vec!["extras"]);
+    }
+
+    #[test]
+    fn a_complete_collection_reports_video_count_folders_and_extras() {
+        fn multi(name: &str, paths: &[&[&str]]) -> Vec<u8> {
+            let list: String = paths
+                .iter()
+                .map(|parts| {
+                    let p: String = parts.iter().map(|s| bstr(s)).collect();
+                    format!("d6:lengthi100e4:pathl{p}ee")
+                })
+                .collect();
+            format!(
+                "d8:announce{}4:infod5:filesl{list}e4:name{}12:piece lengthi16384eee",
+                bstr("http://t"),
+                bstr(name)
+            )
+            .into_bytes()
+        }
+        let t = multi(
+            "[Group] Example Show Complete Collection",
+            &[
+                &[
+                    "[Group] Example Show [BD 1080p]",
+                    "[Group] Example Show - 01.mkv",
+                ],
+                &[
+                    "[Group] Example Show [BD 1080p]",
+                    "[Group] Example Show - 02.mkv",
+                ],
+                &[
+                    "[Group] Example Show 0 [BD 1080p]",
+                    "[Group] Example Show 0 - 01.mkv",
+                ],
+                &[
+                    "[Group] Example Show - Movie [BD 1080p]",
+                    "[Group] Example Show - Movie.mkv",
+                ],
+                &["[Group] Example Show [BD 1080p]", "Specials", "SP01.mkv"],
+                &["[Group] Example Show [BD 1080p]", "NC", "OP.mkv"],
+                &["Fonts", "font.ttf"],
+                &["readme.txt"],
+            ],
+        );
+        let summary = summarize(&files_of(&t));
+        assert_eq!(summary.files, 8);
+        assert_eq!(summary.videos, 6);
+        assert_eq!(summary.episodes, vec![1, 2]);
+        assert_eq!(
+            summary.folders,
+            vec!["Example Show", "Example Show - Movie", "Example Show 0",]
+        );
+        assert_eq!(summary.extras, vec!["specials", "movie", "extras"]);
     }
 
     #[test]

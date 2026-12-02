@@ -1678,6 +1678,50 @@ get-show-cube-no-release = Episode { $number }: no release from { $group }
 get-show-seeders = { $count } seeders
 get-show-cube-on-disk = already on disk, click to replace it
 get-show-cube-downloading = downloading now, click to replace it
+get-show-extra-complete-series = Complete series
+get-show-extra-multi-season = Multiple seasons
+get-show-extra-ova = OVA
+get-show-extra-ovas = OVAs
+get-show-extra-specials = Specials
+get-show-extra-movie = Movie
+get-show-extra-movies = Movies
+get-show-extra-extras = Extras
+get-show-extra-ep = Ep { $runs }
+get-show-extra-badge-more = +more
+get-show-extra-count =
+    { $count ->
+        [one] + { $count } extra
+       *[other] + { $count } extras
+    }
+get-show-extra-videos =
+    { $count ->
+        [one] { $count } video
+       *[other] { $count } videos
+    }
+get-show-extra-episodes-more = { $episodes } + more
+get-show-batch-counting-short = counting…
+get-show-plan-also = Also in this torrent
+get-show-plan-different-show = Different show
+get-show-plan-whole-torrent = whole torrent
+get-show-plan-videos-unit =
+    { $count ->
+        [one] video
+       *[other] videos
+    }
+get-show-plan-other-summary = This torrent is for { $other }, not { $show }.
+get-show-plan-other-fallback = this show
+get-show-plan-complete-with = Complete series with { $items }.
+get-show-plan-complete-only = Complete series pack.
+get-show-plan-includes = Includes { $items }.
+get-show-plan-extra-beyond =
+    { $count ->
+        [one] { $count } extra video beyond these episodes.
+       *[other] { $count } extra videos beyond these episodes.
+    }
+get-show-go-other = Get { $title }
+get-show-go-other-batch = Get { $title } batch
+get-show-go-more-count = { $base } + { $count } more
+get-show-go-more = { $base } + more
 
 ## TorrentRow
 

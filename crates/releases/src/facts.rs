@@ -41,8 +41,24 @@ static RANGE: LazyLock<Regex> = LazyLock::new(|| {
         .unwrap()
 });
 static BATCH_WORD: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(batch|complete series|complete season|season pack)\b").unwrap()
+    Regex::new(
+        r"(?i)\b(batch|complete series|complete collection|complete season|all seasons|season pack)\b",
+    )
+    .unwrap()
 });
+static COMPLETE_PACK_WORD: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b(complete\s+series|complete\s+collection|all\s+seasons)\b").unwrap()
+});
+static EXTRA_OVAS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\bovas\b").unwrap());
+static EXTRA_OVA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\bova\b").unwrap());
+static EXTRA_SPECIALS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\bspecials?\b").unwrap());
+static EXTRA_MOVIES: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\b(?:movies|films)\b").unwrap());
+static EXTRA_MOVIE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\b(?:movie|film)\b").unwrap());
+static EXTRA_EXTRAS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\b(?:extras?|ncop|nced)\b").unwrap());
 /// A season with no episode after it: `S01 1080p`, `S02.1080p`
 pub(crate) static SEASON_PACK: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)\bS(\d{1,2})(?:[\s._\[(]|$)").unwrap());
@@ -254,6 +270,13 @@ pub fn read(item: &Release) -> ReleaseFacts {
             .filter(|n: &f64| *n < 2000.0 || *n > 2099.0);
     }
     let span = if batch { span(title) } else { None };
+    let body = strip_lead_group(title);
+    let complete_pack = batch && (COMPLETE_PACK_WORD.is_match(body) || said == SeasonSaid::Span);
+    let extras = if batch {
+        extra_markers(body)
+    } else {
+        Vec::new()
+    };
     ReleaseFacts {
         episode,
         season,
@@ -264,9 +287,45 @@ pub fn read(item: &Release) -> ReleaseFacts {
         resolution,
         size_bytes: size_bytes(&item.size),
         rip: rip(title),
+        complete_pack,
+        extras,
         on_disk: false,
         other_on_disk: false,
     }
+}
+
+/// Drops a leading `[group]` bracket so a group's name never triggers title markers.
+fn strip_lead_group(title: &str) -> &str {
+    let trimmed = title.trim_start();
+    match trimmed.strip_prefix('[') {
+        Some(rest) => rest
+            .split_once(']')
+            .map_or(trimmed, |(_, after)| after.trim_start()),
+        None => trimmed,
+    }
+}
+
+/// Canonical extra-content tokens (`ovas`, `ova`, `specials`, `movies`, `movie`, `extras`)
+/// named in a release title or torrent path. Shared by title reading and `.torrent` inspection.
+pub fn extra_markers(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    if EXTRA_OVAS.is_match(text) {
+        out.push("ovas".to_string());
+    } else if EXTRA_OVA.is_match(text) {
+        out.push("ova".to_string());
+    }
+    if EXTRA_SPECIALS.is_match(text) {
+        out.push("specials".to_string());
+    }
+    if EXTRA_MOVIES.is_match(text) {
+        out.push("movies".to_string());
+    } else if EXTRA_MOVIE.is_match(text) {
+        out.push("movie".to_string());
+    }
+    if EXTRA_EXTRAS.is_match(text) {
+        out.push("extras".to_string());
+    }
+    out
 }
 
 /// The rip a title names, in its usual spelling; empty when none.
@@ -731,5 +790,45 @@ mod tests {
             read_name("C:\\Anime\\Show\\[Lumen] Show - 05 (1080p).mkv").group,
             "Lumen"
         );
+    }
+
+    #[test]
+    fn batch_complete_pack_and_extras_are_read() {
+        let f = read(&release(
+            "[Group] Example Show Complete Series (S1+S2+OVAs+Specials+Movie) [BD 1080p]",
+            "",
+        ));
+        assert!(f.batch);
+        assert!(f.complete_pack);
+        assert_eq!(f.extras, vec!["ovas", "specials", "movie"]);
+
+        let f = read(&release(
+            "[Group] Example Show Complete Collection [Dual-Audio][BD 1080p]",
+            "",
+        ));
+        assert!(f.batch);
+        assert!(f.complete_pack);
+        assert!(f.extras.is_empty());
+
+        let f = read(&release(
+            "[Group] Example Show (Season 1 + OVA + Movie) [1080p] (Batch)",
+            "",
+        ));
+        assert!(f.batch);
+        assert!(!f.complete_pack);
+        assert_eq!(f.extras, vec!["ova", "movie"]);
+
+        let f = read(&release(
+            "[Group] Example Show (Season 1-4) [1080p][Batch]",
+            "",
+        ));
+        assert!(f.batch);
+        assert!(f.complete_pack);
+
+        // Plain single-season batch and a leading group tag with extra words stay clean
+        let f = read(&release("[OVA-Movie] Example Show S1 (BD 1080p)", ""));
+        assert!(f.batch);
+        assert!(!f.complete_pack);
+        assert!(f.extras.is_empty());
     }
 }

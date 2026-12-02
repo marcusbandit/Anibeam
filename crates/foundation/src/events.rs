@@ -583,6 +583,9 @@ mod tests {
                 link: MAGNET.into(),
                 episodes: vec![],
                 files: 0,
+                videos: 0,
+                folders: vec![],
+                extras: vec![],
             },
             EventBody::DownloadsUnavailable {
                 what: "feed".into(),
@@ -638,6 +641,9 @@ mod tests {
                 link: r#"https://h/?apikey=ab\cd\ef&x=1"#.into(),
                 episodes: vec![],
                 files: 0,
+                videos: 0,
+                folders: vec![],
+                extras: vec![],
             },
         );
         let stored = stored_text(&bus);

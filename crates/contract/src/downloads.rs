@@ -319,6 +319,15 @@ pub struct ReleaseFacts {
     /// "WEB", "BluRay", "BDRip", "HDTV", "DVD"; empty when it names none.
     #[serde(default)]
     pub rip: String,
+    /// True when the title names a multi-season or complete-series bundle
+    /// (`Complete Series`, `Complete Collection`, `All Seasons`, `S01-S04`).
+    #[serde(default)]
+    pub complete_pack: bool,
+    /// Extra-content tokens named in the title (`ova`, `ovas`, `specials`,
+    /// `movie`, `movies`, `extras`), in canonical lowercase form for shells
+    /// to localize.
+    #[serde(default)]
+    pub extras: Vec<String>,
     /// True only when the file on disk for this episode is this release:
     /// the same name, or the same group, resolution, rip and version (#237).
     pub on_disk: bool,

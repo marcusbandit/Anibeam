@@ -3835,33 +3835,42 @@ fn mark_downloading(detail: &mut SeriesDetail, writing: &dyn Fn(&str) -> bool) {
     }
 }
 
+/// At most four `.torrent` metadata fetches run at once so opening a show with
+/// dozens of batches does not burst an indexer and get half of them dropped.
+static INSPECT_SLOTS: std::sync::LazyLock<tokio::sync::Semaphore> =
+    std::sync::LazyLock::new(|| tokio::sync::Semaphore::new(4));
+
 /// Not a job: the show view asks once per batch that names no range.
 pub fn inspect_release(services: &Arc<Services>, link: String) -> Result<Reply, CoreError> {
     let link = link.trim().to_string();
     let owner = services.clone();
     services.handle.spawn(async move {
+        let _permit = INSPECT_SLOTS.acquire().await.ok();
         let inspected = async {
             let http = endpoint_http(&owner).await?;
             contents::inspect(&http, &link).await
         }
         .await;
-        let (episodes, files) = match inspected {
+        let summary = match inspected {
             Ok(found) => found,
             Err(e) => {
                 tracing::debug!("release not inspected: {}", plain(&e));
-                (Vec::new(), 0)
+                contents::Inspection::default()
             }
         };
         owner.bus.debug(
             Stage::Downloads,
             format!(
                 "{} in a release",
-                plural(episodes.len() as u64, "episode", "episodes")
+                plural(summary.episodes.len() as u64, "episode", "episodes")
             ),
             EventBody::ReleaseInspected {
                 link,
-                episodes,
-                files,
+                episodes: summary.episodes,
+                files: summary.files,
+                videos: summary.videos,
+                folders: summary.folders,
+                extras: summary.extras,
             },
         );
     });

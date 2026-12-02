@@ -32,7 +32,7 @@ Item {
     property int spanFirst: 0
     property int spanLast: 0
     property string spanLabel: ""
-    // Pill shown before spanLabel when a batch names a different related entry (e.g. "Steins;Gate 0")
+    // Pill shown before spanLabel when a batch names a different related entry (e.g. "Show 0")
     property string spanPrefix: ""
     // Extra-content summary shown after spanLabel (e.g. "Complete series, OVAs, Movie")
     property string spanNote: ""
@@ -220,7 +220,7 @@ Item {
         y: 0
         spacing: theme.space(2.5)
         readonly property real availW: Math.max(0, root.width - x)
-        // Rendered once when the batch is named for a different entry (e.g. "Steins;Gate 0")
+        // Rendered once when the batch is named for a different entry (e.g. "Show 0")
         Rectangle {
             id: prefixPill
             visible: root.spanPrefix !== ""
