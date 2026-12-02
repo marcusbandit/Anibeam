@@ -57,10 +57,6 @@ pub struct Row {
     pub size: u64,
     /// For a batch, the episodes it holds as runs: `1-12, 14`.
     pub label: String,
-    /// True when a batch title names a multi-season or complete-series pack.
-    pub complete_pack: bool,
-    /// Extra-content tokens named in the batch title (`ova`, `specials`, `movie`, ...).
-    pub extras: Vec<String>,
 }
 
 fn stop_word(w: &str) -> bool {
@@ -530,8 +526,6 @@ pub fn rows(items: &[Release], facts: &[ReleaseFacts], total: u32, provider: &st
                 seeds: seeds(item).max(0),
                 size: f.size_bytes.unwrap_or(0),
                 label: runs(&list),
-                complete_pack: f.complete_pack,
-                extras: f.extras.clone(),
             });
             continue;
         }
@@ -552,8 +546,6 @@ pub fn rows(items: &[Release], facts: &[ReleaseFacts], total: u32, provider: &st
                     seeds: 0,
                     size: 0,
                     label: String::new(),
-                    complete_pack: false,
-                    extras: Vec::new(),
                 });
                 order.last_mut().unwrap()
             }

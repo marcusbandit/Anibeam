@@ -157,7 +157,10 @@ Item {
     readonly property bool extraInHeader: hasExtra && !extraDocked
     readonly property real extraWidth: extraDocked ? Math.max(Math.round(size * 1.65), Math.ceil(extraLabel.implicitWidth + theme.space(4))) : 0
     readonly property real extraInlineX: spanned ? (c1Of(rowB) + 1) * (size + gap) : 0
-    readonly property bool extraOnSameRow: extraDocked && (width <= 0 || extraInlineX + extraWidth + pad <= width)
+    readonly property real gridRight: perRow * (size + gap) - gap
+    // On a multi-row span, keep an inline extra block within the row-above's right edge so the
+    // bottom band never pokes past column `perRow` with a mismatched corner.
+    readonly property bool extraOnSameRow: extraDocked && (width <= 0 || extraInlineX + extraWidth <= (rowB > rowA ? gridRight : width - pad))
     readonly property int extraRow: !extraDocked ? -1 : extraOnSameRow ? rowB : rowB + 1
     readonly property real extraWrapX: {
         var ideal = spanned ? c0Of(rowB) * (size + gap) : 0
@@ -179,6 +182,10 @@ Item {
     readonly property int rowB: Math.floor(spanB / Math.max(1, perRow))
     function c0Of(r) { return r === rowA ? spanA % perRow : 0 }
     function c1Of(r) { return r === rowB ? spanB % perRow : perRow - 1 }
+    function rightOf(r) {
+        var tail = r === rowB && extraOnSameRow ? gap + extraWidth : 0
+        return (c1Of(r) + 1) * (size + gap) - gap + tail
+    }
     Repeater {
         model: root.spanned ? root.rowB - root.rowA + 1 : 0
         Rectangle {
@@ -198,9 +205,9 @@ Item {
             height: root.size + root.scaleRoom + lead + (last ? root.pad : root.gap / 2)
             // A corner rounds where nothing of the span continues past it
             topLeftRadius: first || c0 < root.c0Of(row - 1) ? r : 0
-            topRightRadius: first || c1 > root.c1Of(row - 1) ? r : 0
+            topRightRadius: first || root.rightOf(row) > root.rightOf(row - 1) + 0.5 ? r : 0
             bottomLeftRadius: last ? r : wrapsExtra ? (x < root.extraX - root.pad - 0.5 ? r : 0) : (c0 < root.c0Of(row + 1) ? r : 0)
-            bottomRightRadius: last ? r : wrapsExtra ? (x + width > root.extraX + root.extraWidth + root.pad + 0.5 ? r : 0) : (c1 > root.c1Of(row + 1) ? r : 0)
+            bottomRightRadius: last ? r : wrapsExtra ? (x + width > root.extraX + root.extraWidth + root.pad + 0.5 ? r : 0) : (root.rightOf(row) > root.rightOf(row + 1) + 0.5 ? r : 0)
             color: root.spanFill
             Behavior on color { enabled: !theme.reducedMotion; ColorAnimation { duration: theme.motionFast } }
         }

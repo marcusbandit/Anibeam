@@ -337,55 +337,115 @@ Item {
     // them when it names none, a season pack), picked and dropped as one.
     function seedsOf(item) { return item && item.seeders !== null && item.seeders !== undefined ? item.seeders : -1 }
     // ---- What a batch with no range in its title holds, counted from its torrent's file
-    // list by the core: link -> { state: "asking" | "done", episodes, files, videos, folders, extras }
+    // list by the core: link -> { state: "queued" | "asking" | "done", episodes, files, videos, folders, extras }
     property var contents: ({})
+    property var inspectQueue: []
+    property var inspectInFlight: ({})
+    readonly property int inspectConcurrency: 4
     // Keyed by the link as the core answers it, trimmed
     function linkOf(item) { return item && item.link ? String(item.link).trim() : "" }
     function contentsRecord(item) { var c = item && root.contents[linkOf(item)]; return c && c.state === "done" ? c : null }
     function contentsOf(item) { var c = contentsRecord(item); return c ? c.episodes : null }
+    function isInspecting(link) {
+        var c = link && root.contents[link]
+        return !!(c && (c.state === "asking" || c.state === "queued"))
+    }
+    function pumpInspections() {
+        if (!root.inspectQueue.length) return
+        var active = Object.keys(root.inspectInFlight).length
+        var nextContents = null
+        var nextInFlight = Object.assign({}, root.inspectInFlight)
+        var remaining = root.inspectQueue.slice()
+        while (active < root.inspectConcurrency && remaining.length > 0) {
+            var lnk = remaining.shift()
+            var existing = (nextContents || root.contents)[lnk]
+            if (existing && (existing.state === "done" || existing.state === "asking")) continue
+            if (!nextContents) nextContents = JSON.parse(JSON.stringify(root.contents))
+            var r = Door.call("InspectRelease", { link: lnk })
+            if (r && r.error) {
+                // A refused call never answers: the batch stays the whole show by its title
+                nextContents[lnk] = { state: "done", episodes: [], files: 0, videos: 0, folders: [], extras: [] }
+            } else {
+                nextContents[lnk] = { state: "asking", episodes: [], files: 0, videos: 0, folders: [], extras: [] }
+                nextInFlight[lnk] = true
+                active++
+            }
+        }
+        root.inspectQueue = remaining
+        root.inspectInFlight = nextInFlight
+        if (nextContents) root.contents = nextContents
+    }
     function inspectBatches() {
-        if (!current || !current.items) return
-        // Ask in descending seeder order so the top rows in view finish first while the core
-        // paces concurrent metadata fetches.
-        var order = []
+        // Drop any unsent queue from a previous show or source so the current view runs first
+        // in strict seeder order.
+        var next = null
+        for (var k in root.contents) {
+            if (root.contents[k] && root.contents[k].state === "queued") {
+                if (!next) next = JSON.parse(JSON.stringify(root.contents))
+                delete next[k]
+            }
+        }
+        var keep = {}
+        if (current && current.items) {
+            for (var ci = 0; ci < current.items.length; ci++) {
+                var cl = linkOf(current.items[ci])
+                if (cl && root.inspectInFlight[cl]) keep[cl] = true
+            }
+        }
+        root.inspectQueue = []
+        root.inspectInFlight = keep
+        if (!current || !current.items) {
+            if (next) root.contents = next
+            return
+        }
+        var seen = {}, order = []
         for (var i = 0; i < current.items.length; i++) {
             var f = current.facts[i] || {}, link = linkOf(current.items[i])
-            if (!f.batch || f.first_episode || !link || root.contents[link]) continue
+            var existing = (next || root.contents)[link]
+            if (!f.batch || f.first_episode || !link || seen[link] || existing) continue
+            seen[link] = true
             order.push({ link: link, seeds: seedsOf(current.items[i]) })
         }
-        if (!order.length) return
-        order.sort(function(a, b) { return b.seeds - a.seeds })
-        var asked = false, next = JSON.parse(JSON.stringify(root.contents))
-        for (var j = 0; j < order.length; j++) {
-            var lnk = order[j].link
-            if (next[lnk]) continue
-            var r = Door.call("InspectRelease", { link: lnk })
-            // A refused call never answers: the batch stays the whole show by its title
-            next[lnk] = r && r.error
-                ? { state: "done", episodes: [], files: 0, videos: 0, folders: [], extras: [] }
-                : { state: "asking", episodes: [], files: 0, videos: 0, folders: [], extras: [] }
-            asked = true
+        if (!order.length) {
+            if (next) root.contents = next
+            return
         }
-        if (asked) root.contents = next
+        order.sort(function(a, b) { return b.seeds - a.seeds })
+        if (!next) next = JSON.parse(JSON.stringify(root.contents))
+        var queue = []
+        for (var j = 0; j < order.length; j++) {
+            next[order[j].link] = { state: "queued", episodes: [], files: 0, videos: 0, folders: [], extras: [] }
+            queue.push(order[j].link)
+        }
+        root.contents = next
+        root.inspectQueue = queue
+        pumpInspections()
     }
     onCurrentChanged: inspectBatches()
     Connections {
         target: Door
         function onReleaseInspected(link, summary) {
-            if (root.contents[link] === undefined) return
-            var next = JSON.parse(JSON.stringify(root.contents))
-            var eps = summary && summary.episodes ? summary.episodes : []
-            var folders = summary && summary.folders ? summary.folders : []
-            var extras = summary && summary.extras ? summary.extras : []
-            next[link] = {
-                state: "done",
-                episodes: eps.map(Number).sort(function(a, b) { return a - b }),
-                files: Number(summary && summary.files) || 0,
-                videos: Number(summary && summary.videos) || 0,
-                folders: folders.map(String),
-                extras: extras.map(String)
+            if (root.inspectInFlight[link]) {
+                var inflight = Object.assign({}, root.inspectInFlight)
+                delete inflight[link]
+                root.inspectInFlight = inflight
             }
-            root.contents = next
+            if (root.contents[link] !== undefined) {
+                var next = JSON.parse(JSON.stringify(root.contents))
+                var eps = summary && summary.episodes ? summary.episodes : []
+                var folders = summary && summary.folders ? summary.folders : []
+                var extras = summary && summary.extras ? summary.extras : []
+                next[link] = {
+                    state: "done",
+                    episodes: eps.map(Number).sort(function(a, b) { return a - b }),
+                    files: Number(summary && summary.files) || 0,
+                    videos: Number(summary && summary.videos) || 0,
+                    folders: folders.map(String),
+                    extras: extras.map(String)
+                }
+                root.contents = next
+            }
+            pumpInspections()
         }
     }
     // Localizes a canonical extra-content token from the core (`ova`, `ovas`, `specials`,
@@ -423,14 +483,15 @@ Item {
             if (baseEsc.length > 0) {
                 var zeroRe = null
                 try {
-                    zeroRe = new RegExp(baseEsc + "[^A-Za-z0-9-]*\\s+(?:0|zero)\\b", "i")
+                    // Reject ranges like "Show 0-12" where 0 is the starting episode, not a Zero title.
+                    zeroRe = new RegExp(baseEsc + "[^A-Za-z0-9-]*\\s+(?:0|zero)\\b(?!\\s*[-~\\u2013\\u2014]\\s*\\d)", "i")
                 } catch (e) {
                     zeroRe = null
                 }
                 if (zeroRe) {
                     var zeroHit = zeroRe.exec(body)
                     if (zeroHit) {
-                        if (!completePack && zeroHit.index < 6) otherEntry = label0
+                        if (zeroHit.index < 6) otherEntry = label0
                         else bundledOther = label0
                     } else if (inspected && inspected.folders && inspected.folders.length) {
                         for (var fi = 0; fi < inspected.folders.length; fi++) {
@@ -439,7 +500,7 @@ Item {
                     }
                 }
             }
-            if (completePack && bundledOther === "" && /(?:\+|&|\/)\s*(?:0|zero)\b/i.test(body)) {
+            if (completePack && otherEntry === "" && bundledOther === "" && /(?:\+|&|\/)\s*(?:0|zero)\b/i.test(body)) {
                 bundledOther = label0
             }
         }
@@ -475,8 +536,8 @@ Item {
             pushContent(words.t("get-show-extra-ep", { runs: runs(extraEps) }))
         }
 
-        // Prefer video file count so font/scan/nfo attachments never inflate the extra count.
-        var totalVideos = inspected ? ((inspected.videos > 0 ? inspected.videos : inspected.files) || 0) : 0
+        // Count only video files so archives, fonts, or .nfo attachments never inflate extras.
+        var totalVideos = inspected ? (inspected.videos || 0) : 0
         var inspectionRan = !!(inspected && inspected.state === "done" && totalVideos > 0)
         var extraCount = 0
         if (totalVideos > rowCount) extraCount = totalVideos - rowCount
@@ -574,7 +635,7 @@ Item {
                     if (inside && inside.length) list = inside.filter(function(x) { return x >= 1 && x <= total })
                     else for (var w = 1; w <= total; w++) list.push(w)
                 }
-                var state = f.first_episode ? "title" : contentsOf(it) && contentsOf(it).length ? "counted" : root.contents[linkOf(it)] && root.contents[linkOf(it)].state === "asking" ? "counting" : "unknown"
+                var state = f.first_episode ? "title" : contentsOf(it) && contentsOf(it).length ? "counted" : root.isInspecting(linkOf(it)) ? "counting" : "unknown"
                 var scope = batchScope(it, f, list.length, contentsRecord(it))
                 var b = { key: "batch|" + i, itemIndex: i, title: it.title || "", group: gname, resolution: f.resolution || "", batch: true, list: list, state: state,
                           first: list.length ? list[0] : 0, last: list.length ? list[list.length - 1] : 0, label: runs(list),
