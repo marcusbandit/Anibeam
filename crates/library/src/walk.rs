@@ -513,6 +513,13 @@ fn film(state: &mut WalkState, p: &Path, use_folder_title: bool) -> ScannedSerie
         .unwrap_or(&[]);
     let mut f = scanned_file(p, None, subtitles);
     f.classified.season = None;
+    // A film is its one file, so a number its name happens to carry is no episode of
+    // it: it reads as episode 1, the way a film record reads the one file in a show's
+    // folder (#1479, #1655). An extra its name says it is stays one, and the key stays
+    // the name, so its history never moves.
+    if f.classified.extra.is_none() {
+        f.classified.number = 1.0;
+    }
     f.episode_key = name;
     ScannedSeries {
         kind: SeriesKind::Movie,
@@ -1168,6 +1175,23 @@ mod tests {
             names,
             vec!["Some Show", "Some Show Season 2", "Some Show Specials"]
         );
+    }
+
+    #[test]
+    fn a_film_reads_as_the_film_whatever_number_its_name_carries() {
+        let tmp = tempfile::tempdir().unwrap();
+        let name = "Some Film - 12 Angry Rooms (1997).mkv";
+        touch(&tmp.path().join("Movies").join(name));
+        let results = scan_source(tmp.path()).unwrap();
+        let [film] = results.as_slice() else {
+            panic!("one film, got {results:?}");
+        };
+        assert_eq!(film.kind, SeriesKind::Movie);
+        let f = &film.files[0];
+        assert_eq!((f.classified.extra, f.classified.number), (None, 1.0));
+        assert_eq!(f.classified.season, None);
+        // Its key is still its name, so its history stays put.
+        assert_eq!(f.episode_key, name);
     }
 
     #[test]

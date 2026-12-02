@@ -395,8 +395,9 @@ fn extract_episode(base: &str, number: &Number) -> (Option<u32>, f64) {
         return finalize(None, n as f64);
     }
     let unrevised = REVISION.replace_all(base, "$1");
+    let counted = fallback_text(&unrevised);
     let last = ANY_NUMBER
-        .find_iter(&unrevised)
+        .find_iter(&counted)
         .filter_map(|m| m.as_str().parse::<u64>().ok())
         .filter(|n| !(1900..=2099).contains(n) && *n < 1000)
         .last();
@@ -404,6 +405,34 @@ fn extract_episode(base: &str, number: &Number) -> (Option<u32>, f64) {
         return finalize(None, last as f64);
     }
     (None, 1.0)
+}
+
+/// A codec or an audio layout written with a dot, which splits it into two tokens:
+/// `H.264`, `DDP5.1`, `AAC 2.0`, `DD+5.1`.
+static DOTTED_TAG: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)\b(?:h\.26[45]|(?:dd\+?|ddp|e?ac-?3|aac|dts(?:-?hd)?(?:[\s._-]?ma)?|truehd|flac|opus|l?pcm|atmos)[\s._-]?[0-9]\.[0-9])\b",
+    )
+    .unwrap()
+});
+
+/// What the fallback counts numbers in: the name less a trailing release group with a
+/// letter in it (`-GroupRG265`), its dotted tags and every release tag token (`x265`,
+/// `10bit`, `1080p`), so none of their digits stands in for the episode. A group of
+/// digits alone (`Show-12`) is kept, since that is the number (#1655).
+fn fallback_text(base: &str) -> String {
+    let base = match RELEASE_TAIL.captures(base) {
+        Some(m) if m[1].chars().any(|c| c.is_ascii_alphabetic()) => {
+            &base[..m.get(0).map_or(base.len(), |g| g.start())]
+        }
+        _ => base,
+    };
+    let base = DOTTED_TAG.replace_all(base, " ");
+    tokens_of(&base)
+        .into_iter()
+        .filter(|t| !RELEASE_TOKEN.is_match(t))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// What kind of file a name is, and its numbers. The name is stripped and split once,
@@ -1188,6 +1217,61 @@ mod tests {
         check(
             |c| (c.number, c.season),
             &[("Show Name - 00.mkv", (0.0, Some(0)))],
+        );
+    }
+
+    #[test]
+    fn a_release_group_or_codec_number_is_no_episode() {
+        // The group's digits, the codec's and the audio layout's are all release
+        // tags, so a film with no number of its own reads as the default (#1655).
+        check(
+            |c| (c.extra, c.number, c.season),
+            &[
+                (
+                    "Some.Film.2000.REMASTERED.1080p.BluRay.DDP5.1.x265.10bit-GroupRG265.mkv",
+                    (None, 1.0, None),
+                ),
+                (
+                    "Some.Film.2019.1080p.WEB.h264-GRP264.mkv",
+                    (None, 1.0, None),
+                ),
+                (
+                    "Some.Film.2019.1080p.WEB.H.264-GRP264.mkv",
+                    (None, 1.0, None),
+                ),
+                (
+                    "Some Film 2019 2160p UHD BluRay HEVC 10bit DTS-HD MA 7.1-Team265.mkv",
+                    (None, 1.0, None),
+                ),
+                (
+                    "Some.Film.2021.720p.WEBRip.AAC2.0.x264-REL720.mkv",
+                    (None, 1.0, None),
+                ),
+            ],
+        );
+        // Only the title and the year are left for the fallback to count.
+        for name in [
+            "Some.Film.2000.REMASTERED.1080p.BluRay.DDP5.1.x265.10bit-GroupRG265",
+            "Some Film 2000 2160p UHD BluRay HEVC 10bit DTS-HD MA 7.1-Team265",
+            "Some.Film.2000.1080p.WEB.DD+5.1.H.264-GRP264",
+            "Some.Film.2000.720p.WEBRip.AAC2.0.x264-REL720",
+        ] {
+            let left = fallback_text(name);
+            let digits: Vec<&str> = ANY_NUMBER.find_iter(&left).map(|m| m.as_str()).collect();
+            assert_eq!(digits, ["2000"], "{name} left {left}");
+        }
+        // A real episode number still reads, whatever the group or the codec.
+        check(
+            |c| c.number,
+            &[
+                ("Show - 265 [1080p].mkv", 265.0),
+                ("[Group] Show - 265 (1080p) [ABCD1234].mkv", 265.0),
+                ("Show.Name.265.1080p.x265-GRP265.mkv", 265.0),
+                ("Show.Name.E265.1080p.WEB.h264-GRP264.mkv", 265.0),
+                ("Show.Name.Part7.1080p.x265-GRP265.mkv", 7.0),
+                ("Show Name - 12-GRP264.mkv", 12.0),
+                ("Show-12.mkv", 12.0),
+            ],
         );
     }
 
