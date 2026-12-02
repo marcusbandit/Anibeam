@@ -714,6 +714,17 @@ Item {
                 text: filmPanel.started ? words.t("series-film-left", { time: Fmt.clock(Math.max(0, filmPanel.resume.duration - filmPanel.resume.position)) }) : ""
                 role: "ui"; color: theme.textDim
             }
+            // The film's own description, when the provider gave it one apart from the show's
+            Label {
+                readonly property string about: String(filmPanel.ep.synopsis || "").trim()
+                visible: about !== "" && about !== String(page.synopsisText || "").trim()
+                width: parent.width
+                text: about
+                role: "ui"; color: theme.textDim
+                wrapMode: Text.Wrap
+                maximumLineCount: 6
+                elide: Text.ElideRight
+            }
             // The runtime and the file
             Column {
                 width: parent.width
