@@ -1691,15 +1691,18 @@ Item {
                     onClicked: hero.show(hero.index - 1)
                     Tooltip { msg: "home-hero-previous" }
                 }
+                // Six dots at most: past six series the dots turn a page, the shown one's
+                readonly property int maxDots: 6
+                readonly property int pageStart: Math.floor(hero.index / maxDots) * maxDots
                 Row {
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: theme.space(1.5)
                     Repeater {
-                        model: hero.count
+                        model: Math.min(stepper.maxDots, hero.count - stepper.pageStart)
                         Item {
                             id: dot
                             required property int index
-                            readonly property bool lit: index === hero.index
+                            readonly property bool lit: stepper.pageStart + index === hero.index
                             anchors.verticalCenter: parent.verticalCenter
                             width: lit ? theme.space(9) : theme.space(2)
                             height: theme.space(2)
@@ -1722,7 +1725,7 @@ Item {
                                 anchors.margins: -theme.space(1.5)
                                 hoverEnabled: true
                                 cursorShape: dot.lit ? Qt.ArrowCursor : Qt.PointingHandCursor
-                                onClicked: hero.show(dot.index)
+                                onClicked: hero.show(stepper.pageStart + dot.index)
                             }
                         }
                     }
