@@ -1012,15 +1012,23 @@ Item {
                     TapHandler { enabled: aka.foldable; onTapped: aka.open = !aka.open }
                 }
 
-                // The show's logo when the record has one, fitted into one box of a fixed height
-                // and a capped width, Home's hero's proportions, and sat on its bottom left, so a
-                // wide logo and a tall one line up (#1470); the title in the display cut otherwise
+                // The show's logo when the record has one, sized by area rather than into one
+                // fixed box: every logo covers about the same space, so a long slim one runs wide
+                // and a tall one stands tall, each capped by the column and a tallest height, and
+                // sat on its bottom left (#1470); the title in the display cut otherwise
                 Item {
                     id: titleBlock
                     width: parent.width
                     readonly property bool logoShown: logo.status === Image.Ready && logo.implicitWidth > 0
-                    readonly property real logoW: Math.min(width, theme.space(140))
-                    height: logoShown ? theme.space(26) : titleLabel.height
+                    readonly property real logoRatio: logoShown ? logo.implicitWidth / Math.max(1, logo.implicitHeight) : 1
+                    readonly property real logoArea: theme.space(56) * theme.space(56)
+                    readonly property real logoMaxH: theme.space(48)
+                    readonly property real logoW: {
+                        var w = Math.sqrt(logoArea * logoRatio)
+                        w = Math.min(w, width, logoMaxH * logoRatio)
+                        return Math.round(w)
+                    }
+                    height: logoShown ? Math.round(logoW / logoRatio) : titleLabel.height
                     Image {
                         id: logo
                         objectName: "series-logo"
