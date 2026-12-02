@@ -1369,11 +1369,25 @@ Item {
             readonly property bool held: heroHover.hovered || focusInside || continueRow.held
             onHeldChanged: lastInput = Date.now()
             Connections { target: scroll; function onContentYChanged() { hero.lastInput = Date.now() } }
-            Timer {
-                interval: 500
-                repeat: true
-                running: hero.count > 1 && page.visible && !hero.held && scroll.contentY < hero.height
-                onTriggered: if (Date.now() - hero.lastInput >= hero.idleMs) hero.show(hero.index + 1)
+            // The lit pill in the steps fills over the eight seconds; full, the hero steps on
+            property real progress: 0
+            // Where the shown slide's actions end, for the steps
+            property real actionsEnd: 0
+            readonly property bool cycling: count > 1 && page.visible && !held && scroll.contentY < hero.height
+            function restartCycle() {
+                progress = 0
+                if (cycling) cycleFill.restart()
+                else cycleFill.stop()
+            }
+            onLastInputChanged: restartCycle()
+            onCyclingChanged: restartCycle()
+            Component.onCompleted: restartCycle()
+            NumberAnimation {
+                id: cycleFill
+                target: hero; property: "progress"
+                from: 0; to: 1
+                duration: hero.idleMs
+                onFinished: if (hero.cycling) hero.show(hero.index + 1)
             }
             HoverHandler { id: heroHover }
 
@@ -1405,6 +1419,9 @@ Item {
                     readonly property string backdrop: d && d.backdrop ? d.backdrop : ""
                     readonly property string poster: c.poster || ""
                     function focusResume() { resumeButton.forceActiveFocus() }
+                    // Where the actions end, so the steps sit just after them
+                    readonly property real actionsEnd: wordsBox.x + actionsRow.width
+                    Binding { when: slide.current; target: hero; property: "actionsEnd"; value: slide.actionsEnd }
                     // The incoming slide fades in over the outgoing one, which stays whole
                     // under it, so the art never dips to the page between the two
                     z: current ? 2 : leaving ? 1 : 0
@@ -1526,7 +1543,7 @@ Item {
                             x: hero.framed ? posterBox.width + theme.space(8) : 0
                             height: slide.hasLogo ? hero.contentH : lower.implicitHeight
                             y: hero.topPad + hero.contentH - height
-                            width: hero.width - x - (stepper.visible ? stepper.width + theme.space(6) : 0)
+                            width: hero.width - x
 
                             // The logo, from its top left corner, sized by area so a long slim
                             // logo and a tall stacked one carry the same weight, never past
@@ -1624,6 +1641,7 @@ Item {
                                     }
                                 }
                                 Row {
+                                    id: actionsRow
                                     spacing: theme.space(2.5)
                                     Button {
                                         id: resumeButton
@@ -1654,16 +1672,17 @@ Item {
                 }
             }
 
-            // The steps, back and on, at the foot of the band, level with the actions. Continue's
-            // lit card says where in the turn the hero is.
+            // The steps on the actions' row, just after them: back, a dot per series with the
+            // shown one a pill that fills until the next, and on
             Row {
                 id: stepper
                 objectName: "home-hero-steps"
                 visible: hero.count > 1
                 z: 3
-                anchors.right: parent.right
+                x: Math.min(hero.actionsEnd + theme.space(8), hero.width - width)
+                Behavior on x { enabled: !theme.reducedMotion; NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
                 y: hero.topPad + hero.contentH - height
-                spacing: theme.space(3)
+                spacing: theme.space(2)
                 Button {
                     objectName: "home-hero-previous"
                     anchors.verticalCenter: parent.verticalCenter
@@ -1678,6 +1697,42 @@ Item {
                     accessibleName: words.t("home-hero-previous")
                     onClicked: hero.show(hero.index - 1)
                     Tooltip { msg: "home-hero-previous" }
+                }
+                Row {
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: theme.space(1.5)
+                    Repeater {
+                        model: hero.count
+                        Item {
+                            id: dot
+                            required property int index
+                            readonly property bool lit: index === hero.index
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: lit ? theme.space(9) : theme.space(2)
+                            height: theme.space(2)
+                            Behavior on width { enabled: !theme.reducedMotion; NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: height / 2
+                                color: Qt.rgba(1, 1, 1, dotMouse.containsMouse && !dot.lit ? 0.6 : 0.3)
+                            }
+                            Rectangle {
+                                visible: dot.lit
+                                height: parent.height
+                                width: Math.max(height, parent.width * hero.progress)
+                                radius: height / 2
+                                color: "white"
+                            }
+                            MouseArea {
+                                id: dotMouse
+                                anchors.fill: parent
+                                anchors.margins: -theme.space(1.5)
+                                hoverEnabled: true
+                                cursorShape: dot.lit ? Qt.ArrowCursor : Qt.PointingHandCursor
+                                onClicked: hero.show(dot.index)
+                            }
+                        }
+                    }
                 }
                 Button {
                     objectName: "home-hero-next"
