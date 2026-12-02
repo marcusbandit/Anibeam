@@ -96,15 +96,16 @@ Item {
     Keys.onDeletePressed: if (root.dismissible) root.dismissed()
 
     readonly property real radius: theme.radiusTile
+    readonly property bool comfortable: theme.comfortableGrid && !hero
     // Kept for the layout code that measures a probe card
     readonly property real posterHeight: tileHeight > 0 ? tileHeight : Math.round(posterWidth * 1.5)
     readonly property real minPlate: 0
     readonly property real heroPlate: 0
-    readonly property real plateH: 0
+    readonly property real plateH: comfortable ? theme.cardPlateHeight : 0
     width: posterWidth
-    height: posterHeight
+    height: posterHeight + plateH
     implicitWidth: posterWidth
-    implicitHeight: posterHeight
+    implicitHeight: posterHeight + plateH
 
     // 0 rest, 1 hover; smoothed like every other tracking value
     property real lift: 0
@@ -188,7 +189,8 @@ Item {
     property bool posterReady: false
     Rectangle {
         visible: !root.posterReady
-        anchors.fill: parent
+        width: root.width
+        height: root.posterHeight
         radius: root.radius
         antialiasing: true
         color: theme.tile
@@ -202,7 +204,7 @@ Item {
     Image {
         id: posterImage
         visible: false
-        width: root.width; height: root.height
+        width: root.width; height: root.posterHeight
         source: root.live && !!root.item.poster ? Fmt.fileUrl(root.item.poster) : ""
         sourceSize: root.hero ? Qt.size(theme.posterDecodeSize.width * 2, theme.posterDecodeSize.height * 2) : theme.posterDecodeSize
         fillMode: Image.PreserveAspectCrop
@@ -220,6 +222,13 @@ Item {
         item: root.item
         poster: root.posterReady ? posterImage : null
         posterOpacity: root.ghost || root.dropped ? 0.6 : 1
+        comfortable: root.comfortable
+        posterHeight: root.posterHeight
+        textColor: theme.text
+        textDimColor: theme.textDim
+        accentColor: theme.accent
+        cubeOnDiskColor: theme.dark ? "#ffffff" : theme.text
+        cubeEmptyColor: theme.glassOf(theme.dark ? 0.16 : 0.18)
         metaOverride: root.metaOverride
         countdown: root.countdown
         ghost: root.ghost
@@ -257,7 +266,8 @@ Item {
     // ---- Picked: an accent edge, and the check top left, the episode code tag beside it; while
     // picking, an empty ring on the cards not picked yet. Built only while picking.
     Loader {
-        anchors.fill: parent
+        width: root.width
+        height: root.posterHeight
         active: root.selecting || root.selected
         sourceComponent: Item {
             Rectangle {

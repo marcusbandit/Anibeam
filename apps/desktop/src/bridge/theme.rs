@@ -11,7 +11,7 @@ use cxx_qt_lib::{
 use tokio::sync::mpsc;
 
 use crate::theme::config::{
-    AppIcon, Density, ModeSetting, Poster, Source, TextSize, ThemeSettings,
+    AppIcon, Density, GridStyle, ModeSetting, Poster, Source, TextSize, ThemeSettings,
 };
 use crate::theme::engine::{Resolved, resolve};
 use crate::theme::{Mode, Palette, format_hue, status_hue};
@@ -54,6 +54,7 @@ pub mod qobject {
         #[qproperty(QString, app_icon)]
         #[qproperty(QString, text_size)]
         #[qproperty(f64, text_scale)]
+        #[qproperty(QString, grid_style)]
         type Theme = super::ThemeRust;
 
         #[qinvokable]
@@ -74,6 +75,8 @@ pub mod qobject {
         fn pick_text_size(self: Pin<&mut Self>, size: &QString);
         #[qinvokable]
         fn pick_app_icon(self: Pin<&mut Self>, icon: &QString);
+        #[qinvokable]
+        fn pick_grid_style(self: Pin<&mut Self>, style: &QString);
         #[qinvokable]
         fn format_hue(self: &Self, format: &QString) -> QString;
         #[qinvokable]
@@ -107,6 +110,7 @@ pub struct ThemeRust {
     app_icon: QString,
     text_size: QString,
     text_scale: f64,
+    grid_style: QString,
     resolved: Option<Resolved>,
     commands: Option<mpsc::UnboundedSender<ThemeSettings>>,
 }
@@ -136,6 +140,7 @@ impl Default for ThemeRust {
             app_icon: QString::default(),
             text_size: QString::from("normal"),
             text_scale: 1.0,
+            grid_style: QString::from("compact"),
             resolved: None,
             commands: None,
         }
@@ -193,6 +198,8 @@ impl qobject::Theme {
         self.as_mut()
             .set_text_size(QString::from(s.text_size.as_str()));
         self.as_mut().set_text_scale(s.text_size.factor());
+        self.as_mut()
+            .set_grid_style(QString::from(s.grid_style.as_str()));
         let icon = QString::from(s.icon.as_str());
         if self.as_ref().app_icon() != &icon {
             crate::bridge::helpers::ffi::set_window_icon(&QString::from(&crate::app_icon::qrc(
@@ -300,6 +307,11 @@ impl qobject::Theme {
     pub fn pick_app_icon(self: Pin<&mut Self>, icon: &QString) {
         if let Some(v) = AppIcon::parse(&icon.to_string()) {
             self.change(|s| s.icon = v)
+        }
+    }
+    pub fn pick_grid_style(self: Pin<&mut Self>, style: &QString) {
+        if let Some(v) = GridStyle::parse(&style.to_string()) {
+            self.change(|s| s.grid_style = v)
         }
     }
     pub fn format_hue(&self, format: &QString) -> QString {

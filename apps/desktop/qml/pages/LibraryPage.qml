@@ -335,6 +335,7 @@ Item {
     // The columns stretch a little so the row ends on the head's right edge, the search
     // and the chips: every card is the same width, a fraction of a pixel included (#694)
     readonly property real cardWidth: (scroll.innerWidth - gap * (cols - 1)) / cols
+    readonly property real cardHeight: Math.round(cardWidth * 1.5) + theme.cardPlateHeight
 
     PageScroll {
         id: scroll
@@ -488,7 +489,7 @@ Item {
                 width: parent.width
                 readonly property int rows: Math.ceil(modelData.count / page.cols)
                 height: (modelData.title !== "" ? theme.space(12) + theme.space(3) : 0)
-                        + rows * Math.round(page.cardWidth * 1.5) + Math.max(0, rows - 1) * page.gap
+                        + rows * page.cardHeight + Math.max(0, rows - 1) * page.gap
                 sourceComponent: Column {
                         id: section
                         readonly property var modelData: box.modelData
@@ -529,7 +530,7 @@ Item {
                                     id: tile
                                     required property int modelData
                                     width: page.cardWidth
-                                    height: Math.round(page.cardWidth * 1.5)
+                                    height: page.cardHeight
                                     sourceComponent: Card {
                                         readonly property var series: Door.card(tile.modelData)
                                         objectName: "tile-" + series.id
