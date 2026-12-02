@@ -42,7 +42,7 @@ Item {
     // The episode stills, shown or hidden for every series at once (#1453), kept across launches
     Settings { id: kept; location: Shell.settingsUrl; category: "series"; property bool stills: true }
     readonly property bool stillsShown: kept.stills
-    readonly property bool anyStill: episodeRows.some(function(r) { return !!r.still })
+    readonly property bool anyStill: episodeRows.some(function(r) { return !!r.still || !!r.frame })
     // Picking files to delete belongs to the Episodes tab and ends when it is left, or the
     // next Escape would go to a bar nobody can see
     onTabChanged: if (tab !== 0 && deleting) { deleting = false; deleteError = "" }
@@ -269,7 +269,8 @@ Item {
         r.error ? frame.fail(r.error, page.retry(run, words.t("series-rescan-started"))) : frame.toast(words.t("series-rescan-started"))
     }
     function load() {
-        var r = Door.getSeries(props.id)
+        // The page's own read: it also frames the episodes with no still (#1653)
+        var r = Door.getSeriesPage(props.id)
         if (r.error) { frame.fail(r.error, page.load); return }
         detail = r.reply.detail
         optimisticProgress = -1

@@ -12,7 +12,8 @@
 // (#169). While the page picks files to delete, the cube gives way to the phone's circle,
 // filled red once picked, and a click on the row or the circle picks (#168).
 // An episode the record has a still for shows it at the left, 16:9, its code on it, unless
-// the page hides stills (#1453); one with a synopsis carries two lines of it under the title.
+// the page hides stills (#1453); one with no still shows the frame the core took from its own
+// file in its place (#1653). One with a synopsis carries two lines of it under the title.
 // A row with neither stays one line.
 import QtQuick
 import com.marcusrosado.Anibeam
@@ -28,7 +29,9 @@ Corner {
     property string detailText: ""
     // The page's stills switch (#1453)
     property bool stillsShown: true
-    readonly property bool showStill: stillsShown && !extra && !!episode.still
+    // The still, else a frame of the episode's own file
+    readonly property string stillPath: episode.still || episode.frame || ""
+    readonly property bool showStill: stillsShown && !extra && stillPath !== ""
     readonly property string synopsis: extra ? "" : String(episode.synopsis || "").trim()
     // A row with a still or a synopsis reads its title in the heavier cut
     readonly property bool rich: showStill || synopsis !== ""
@@ -210,7 +213,7 @@ Corner {
                 id: stillArt
                 visible: false
                 width: parent.width; height: parent.height
-                source: root.showStill ? Fmt.fileUrl(root.episode.still) : ""
+                source: root.showStill ? Fmt.fileUrl(root.stillPath) : ""
                 sourceSize: Qt.size(Math.ceil(width * theme.devicePixelRatio), Math.ceil(height * theme.devicePixelRatio))
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true

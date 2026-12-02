@@ -20,7 +20,7 @@ use crate::jobs::{started, started_or_ok};
 use crate::launch;
 use crate::library::scan;
 use crate::library::watcher::Watcher;
-use crate::library::{Library, delete, fixes, reads, report, schedule};
+use crate::library::{Library, delete, fixes, frames, reads, report, schedule};
 use crate::metadata::{Metadata, airing, apply, automatch, logos};
 use crate::net::{Http, Net, ReqwestHttp};
 use crate::paths::CorePaths;
@@ -739,7 +739,12 @@ impl Core {
                 reveal_hidden: _,
             } => reads::list_library(&self.library, tab, &query, sort, direction),
             Call::ListFeed { sort } => feed::list_call(&self.services, sort),
-            Call::GetSeries { series } => reads::get_series(&self.library, series),
+            Call::GetSeries { series } => {
+                reads::get_series(&self.library, series, frames::Reach::Continue)
+            }
+            Call::GetSeriesPage { series } => {
+                reads::get_series(&self.library, series, frames::Reach::Page)
+            }
             Call::SetHidden { series, hidden } => reads::set_hidden(&self.services, series, hidden),
             Call::SetSeriesLogo { series, logo } => {
                 reads::set_series_logo(&self.services, series, logo)

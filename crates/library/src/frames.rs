@@ -1,13 +1,17 @@
 //! A frame of the episode's own video for an episode with no still (#1469).
-//! Continue shows the still of the episode to go on with, and many episodes
-//! have none: ani.zip and TVmaze gave nothing. The stand-in is a frame of
-//! interest from the file itself, never the show's banner or poster.
+//! Continue shows the still of the episode to go on with, and the series page
+//! one on every episode row, and many episodes have none: ani.zip and TVmaze
+//! gave nothing. The stand-in is a frame of interest from the file itself,
+//! never the show's banner or poster.
 //!
 //! A frame is taken for the episode a series' Continue card would show (the
 //! one stopped short, else the next one up) once the series is started, when
-//! a read of the series finds it with no still and no frame cached. No timer
-//! and no walk of the library: the reads Home makes at launch and after every
-//! change of progress are what ask. ffprobe reads the runtime, eight frames
+//! a read of the series finds it with no still and no frame cached. The
+//! series page's own read ([`Reach::Page`], #1653) asks the same for every
+//! episode on disk with no still, a few dozen at a time, ahead of whatever
+//! an earlier read asked. No timer and no walk of the library: the reads Home
+//! makes at launch and after every change of progress, and the series page
+//! when it opens or reloads, are what ask. ffprobe reads the runtime, eight frames
 //! between 30 and 70 percent of it (clear of an opening and an ending) are
 //! decoded small and scored by [`interest`], and the best is written once as
 //! a JPEG under `<cache>/frames/`, named for the file's path, size and mtime,
@@ -44,6 +48,13 @@ const FRAME_WIDTH: u32 = 1280;
 /// The longest frames that landed wait to be announced while the queue is
 /// still going.
 const ANNOUNCE_EVERY: Duration = Duration::from_secs(20);
+/// The most frames one series page read asks for. A long series is framed a
+/// batch at a time: each batch's frames announce the series, the open page
+/// reads it again, and that read asks for the next.
+pub const PAGE_WANTS: usize = 24;
+/// The most episodes left waiting. Past it the oldest asks drop off the end,
+/// a page long closed, and are asked again when that page opens again.
+const QUEUE_CAP: usize = 96;
 /// How long one ffprobe or ffmpeg run may take.
 const RUN_LIMIT: Duration = Duration::from_secs(30);
 /// Mean luma outside this is a black or a white frame.
@@ -194,9 +205,21 @@ pub struct Want {
     pub out: PathBuf,
 }
 
-/// Lays the cached frame on the episode Continue would show and says what it
-/// still wants: that episode, with no still, no frame on disk yet and no miss
-/// remembered ([`miss_for`]).
+/// Which episodes of a series a read frames.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reach {
+    /// Only the one a Continue card for the series shows: Home's reads, and
+    /// every read of a series but the page's.
+    Continue,
+    /// Every episode on disk with no still, the Continue one first: the
+    /// series page's read (#1653).
+    Page,
+}
+
+/// Lays cached frames on the episodes `reach` takes and says which of them
+/// still want one: no still, no frame on disk yet and no miss remembered
+/// ([`miss_for`]), Continue's episode first and at most [`PAGE_WANTS`].
+/// An episode a torrent is still writing is never framed.
 /// `stamps` holds each of the series' files' size and mtime by file id, and
 /// `stills_coming` the files whose still is known and not cached yet: those
 /// wait for the still and take no frame.
@@ -205,27 +228,45 @@ pub fn lay_on(
     stamps: &HashMap<u64, (u64, i64)>,
     stills_coming: &HashSet<u64>,
     dir: &Path,
-) -> Option<Want> {
-    let at = continue_episode(detail)?;
+    reach: Reach,
+) -> Vec<Want> {
+    let first = continue_episode(detail);
+    let mut order: Vec<usize> = first.into_iter().collect();
+    if reach == Reach::Page {
+        order.extend(
+            detail
+                .episodes
+                .iter()
+                .enumerate()
+                .filter(|(i, e)| Some(*i) != first && e.downloading.is_none())
+                .map(|(i, _)| i),
+        );
+    }
     let series = detail.card.id;
-    let e = &mut detail.episodes[at];
-    if e.still.is_some() || stills_coming.contains(&e.file) {
-        return None;
+    let mut wants = Vec::new();
+    for at in order {
+        let e = &mut detail.episodes[at];
+        if e.still.is_some() || stills_coming.contains(&e.file) {
+            continue;
+        }
+        let Some(&(size, mtime)) = stamps.get(&e.file) else {
+            continue;
+        };
+        let out = file_for(dir, &e.path, size, mtime);
+        if out.is_file() {
+            e.frame = Some(out.to_string_lossy().into_owned());
+            continue;
+        }
+        if wants.len() >= PAGE_WANTS || miss_for(&out).is_file() {
+            continue;
+        }
+        wants.push(Want {
+            series,
+            source: PathBuf::from(&e.path),
+            out,
+        });
     }
-    let (size, mtime) = *stamps.get(&e.file)?;
-    let out = file_for(dir, &e.path, size, mtime);
-    if out.is_file() {
-        e.frame = Some(out.to_string_lossy().into_owned());
-        return None;
-    }
-    if miss_for(&out).is_file() {
-        return None;
-    }
-    Some(Want {
-        series,
-        source: PathBuf::from(&e.path),
-        out,
-    })
+    wants
 }
 
 /// The queue of episodes wanting a frame and the one worker that takes them,
@@ -273,7 +314,39 @@ impl Frames {
             return;
         }
         state.queue.push_back(want);
-        if state.running {
+        self.start(state);
+    }
+
+    /// Queues `wants` ahead of everything waiting, in their order, so the
+    /// series page open now is framed before a page opened earlier. One
+    /// waiting already moves up; one taken already this launch is left
+    /// alone. Past [`QUEUE_CAP`] the oldest asks at the end are dropped and
+    /// forgotten, so a later read asks for them again.
+    pub fn want_first(self: &Arc<Self>, wants: Vec<Want>) {
+        let mut state = recover(&self.state);
+        if state.missing || wants.is_empty() {
+            return;
+        }
+        for want in wants.into_iter().rev() {
+            if let Some(at) = state.queue.iter().position(|w| w.out == want.out) {
+                if let Some(waiting) = state.queue.remove(at) {
+                    state.queue.push_front(waiting);
+                }
+            } else if state.asked.insert(want.out.clone()) {
+                state.queue.push_front(want);
+            }
+        }
+        while state.queue.len() > QUEUE_CAP {
+            if let Some(dropped) = state.queue.pop_back() {
+                state.asked.remove(&dropped.out);
+            }
+        }
+        self.start(state);
+    }
+
+    /// Starts the worker when something waits and it is not running.
+    fn start(self: &Arc<Self>, mut state: std::sync::MutexGuard<'_, State>) {
+        if state.running || state.queue.is_empty() {
             return;
         }
         state.running = true;
@@ -283,12 +356,14 @@ impl Frames {
     }
 
     /// Takes the queue one frame at a time. The series whose frames landed
-    /// are announced together: when the queue runs dry, or every
+    /// are announced together: the first frame at once, so an open page
+    /// shows something soon, then when the queue runs dry, or every
     /// [`ANNOUNCE_EVERY`] while it is long, so a launch with many bare
-    /// Continue episodes reloads Home a few times rather than once a frame.
+    /// Continue episodes, or a long series page, reloads a few times rather
+    /// than once a frame.
     async fn work(self: Arc<Self>) {
         let mut landed: Vec<u64> = Vec::new();
-        let mut since = Instant::now();
+        let mut since: Option<Instant> = None;
         loop {
             let (next, more) = {
                 let mut state = recover(&self.state);
@@ -333,9 +408,11 @@ impl Frames {
                     remember_miss(&want.out);
                 }
             }
-            if !landed.is_empty() && (!more || since.elapsed() >= ANNOUNCE_EVERY) {
+            if !landed.is_empty()
+                && (!more || since.is_none_or(|at| at.elapsed() >= ANNOUNCE_EVERY))
+            {
                 self.announce(std::mem::take(&mut landed)).await;
-                since = Instant::now();
+                since = Some(Instant::now());
             }
         }
     }

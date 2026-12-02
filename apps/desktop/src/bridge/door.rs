@@ -114,6 +114,10 @@ pub mod qobject {
         fn card(self: &Door, id: f64) -> QJsonObject;
         #[qinvokable]
         fn get_series(self: &Door, series: f64) -> QJsonObject;
+        /// The series page's read: as get_series, and every episode with no still
+        /// is framed from its own file (#1653).
+        #[qinvokable]
+        fn get_series_page(self: &Door, series: f64) -> QJsonObject;
         #[qinvokable]
         fn set_hidden(self: &Door, series: f64, hidden: bool) -> QJsonObject;
         #[qinvokable]
@@ -1690,6 +1694,9 @@ impl qobject::Door {
     }
     pub fn get_series(&self, series: f64) -> QJsonObject {
         self.dispatch(Ok(Call::GetSeries { series: id(series) }))
+    }
+    pub fn get_series_page(&self, series: f64) -> QJsonObject {
+        self.dispatch(Ok(Call::GetSeriesPage { series: id(series) }))
     }
     pub fn set_hidden(&self, series: f64, hidden: bool) -> QJsonObject {
         self.dispatch(Ok(Call::SetHidden {

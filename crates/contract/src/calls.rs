@@ -93,6 +93,12 @@ pub enum Call {
     GetSeries {
         series: u64,
     },
+    /// `GetSeries` for the series page: the same `SeriesDetail`, and every
+    /// episode on disk with no still is framed from its own file, where
+    /// `GetSeries` frames only the one a Continue card shows (#1653).
+    GetSeriesPage {
+        series: u64,
+    },
     SetHidden {
         series: u64,
         hidden: bool,
@@ -1013,6 +1019,7 @@ impl Call {
             Call::ListLibrary { .. } => "ListLibrary",
             Call::ListAiring { .. } => "ListAiring",
             Call::GetSeries { .. } => "GetSeries",
+            Call::GetSeriesPage { .. } => "GetSeriesPage",
             Call::SetHidden { .. } => "SetHidden",
             Call::SetSeriesLogo { .. } => "SetSeriesLogo",
             Call::ActOnSeries { .. } => "ActOnSeries",
