@@ -332,6 +332,20 @@ Item {
     }
     function isDownloading(ep) { return ep.downloading !== undefined && ep.downloading !== null }
     function status(s) { return words.releaseStatus(s) || s }
+    // The facts behind the Details pill, as menu rows: what the show is, not what to do now
+    function factRows() {
+        var rows = []
+        if (card.status) rows.push({ text: page.status(card.status), icon: "radio" })
+        if (page.seasonText !== "") rows.push({ text: page.seasonText, icon: "calendar" })
+        if (page.detail) rows.push({ text: page.formatLabel(card.format), icon: page.isMovie ? "film" : "tv" })
+        if (!page.isMovie && card.total_episodes)
+            rows.push({ text: words.t(card.total_is_estimate ? "series-facts-episodes-estimate" : "count-episodes", { count: card.total_episodes }), icon: "list-video" })
+        if (page.detail && page.detail.episode_minutes)
+            rows.push({ text: card.film ? words.runtime(page.detail.episode_minutes) : words.t("series-facts-each", { runtime: words.runtime(page.detail.episode_minutes) }), icon: "clock" })
+        if (page.detail && !page.isMovie) rows.push({ text: words.t("series-facts-on-disk", { count: page.detail.progress.on_disk }), icon: "folder" })
+        if (page.detail && page.detail.rewatch_count > 0) rows.push({ text: words.t("series-page-rewatched", { count: page.detail.rewatch_count }), icon: "rotate-ccw" })
+        return rows
+    }
     function listStatus(s) {
         var id = ({ Watching: "status-watching", Planning: "status-planning", Completed: "status-completed", Paused: "status-on-hold", Dropped: "status-dropped", Repeating: "status-rewatching" })[s]
         return id ? words.t(id) : s
@@ -629,6 +643,12 @@ Item {
         property string text: ""
         property bool quiet: false
         property color ink: page.ink
+        // A brand mark in front of the words: an SVG logo, or IMDb's yellow badge
+        property url logo: ""
+        property bool imdbBadge: false
+        // A pill that opens something: a pointer and a hover on it
+        property bool clickable: false
+        signal clicked()
         implicitWidth: pillContent.implicitWidth + theme.space(3) * 2
         implicitHeight: theme.space(7)
         radius: height / 2
@@ -643,7 +663,48 @@ Item {
             anchors.centerIn: parent
             spacing: theme.space(1.5)
             Icon { visible: pill.icon !== ""; anchors.verticalCenter: parent.verticalCenter; glyph: pill.icon; color: pill.ink; size: theme.space(3.5) }
-            Label { anchors.verticalCenter: parent.verticalCenter; text: pill.text; role: "ui"; font.pointSize: theme.typeSmall; color: pill.ink }
+            Image {
+                visible: pill.logo != ""
+                anchors.verticalCenter: parent.verticalCenter
+                source: pill.logo
+                width: theme.space(4); height: theme.space(4)
+                sourceSize: Qt.size(64, 64)
+                fillMode: Image.PreserveAspectFit
+                smooth: true
+            }
+            Rectangle {
+                visible: pill.imdbBadge
+                anchors.verticalCenter: parent.verticalCenter
+                height: theme.space(4)
+                width: imdbWord.implicitWidth + theme.space(1.5) * 2
+                radius: theme.space(0.75)
+                color: "#F5C518"
+                Text {
+                    id: imdbWord
+                    anchors.centerIn: parent
+                    text: "IMDb"   // i18n: none, the brand's own mark
+                    color: "#000000"
+                    font.pixelSize: Math.round(parent.height * 0.66)
+                    font.weight: Font.Black
+                    font.letterSpacing: -0.3
+                }
+            }
+            Label { visible: pill.text !== ""; anchors.verticalCenter: parent.verticalCenter; text: pill.text; role: "ui"; font.pointSize: theme.typeSmall; color: pill.ink }
+        }
+        MouseArea {
+            id: pillMouse
+            visible: pill.clickable
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            Accessible.role: Accessible.Button
+            Accessible.name: pill.Accessible.name
+            Accessible.onPressAction: pill.clicked()
+            onClicked: pill.clicked()
+        }
+        states: State {
+            when: pill.clickable && pillMouse.containsMouse
+            PropertyChanges { pill.color: Qt.rgba(1, 1, 1, 0.12) }
         }
     }
     component Caption: Label {
@@ -987,28 +1048,28 @@ Item {
                     }
                 }
 
-                // The facts as pills: the average score, IMDb, status, season, format, the
-                // episode count and length, what is on disk; the next episode's countdown and
-                // the downloads in their own ink
+                // The facts as pills: the AniList average and IMDb, each with its own mark, then a
+                // Details pill whose menu holds the rest (status, season, format, the episode count
+                // and length, what is on disk); the next episode's countdown and the downloads
+                // in their own ink
                 Flow {
                     objectName: "series-facts"
                     width: parent.width
                     spacing: theme.space(2)
-                    Pill { objectName: "fact-average"; visible: page.hasAverage; icon: "star"; text: page.hasAverage ? words.score(card.community_score) : ""; ink: page.inkAccent
+                    Pill { objectName: "fact-average"; visible: page.hasAverage
+                        logo: page.anilistUrl !== "" ? Qt.resolvedUrl("../../assets/icons/anilist-brand.svg") : ""
+                        icon: page.anilistUrl !== "" ? "" : "star"
+                        text: page.hasAverage ? words.score(card.community_score) : ""; ink: page.inkAccent
+                        Accessible.name: page.hasAverage ? words.t("series-page-average-score", { score: words.score(card.community_score) }) : ""
                         Tooltip { text: page.hasAverage ? words.t("series-page-average-score", { score: words.score(card.community_score) }) : "" } }
                     Pill {
                         objectName: "fact-imdb"
                         visible: page.hasImdb
-                        icon: "clapperboard"
-                        text: page.hasImdb ? words.t("series-page-imdb", { score: words.score(card.imdb_score) }) : ""
+                        imdbBadge: true
+                        text: page.hasImdb ? words.score(card.imdb_score) : ""
+                        Accessible.name: page.hasImdb ? words.t("series-page-imdb", { score: words.score(card.imdb_score) }) : ""
                         Tooltip { text: page.hasImdb && card.imdb_votes ? words.t("series-page-imdb-votes", { votes: Number(card.imdb_votes).toLocaleString(Qt.locale(), "f", 0) }) : "" }
                     }
-                    Pill { visible: !!card.status; text: card.status ? page.status(card.status) : "" }
-                    Pill { visible: page.seasonText !== ""; icon: "calendar"; text: page.seasonText }
-                    Pill { visible: !!page.detail; icon: page.isMovie ? "film" : "tv"; text: page.formatLabel(card.format) }
-                    Pill { visible: !page.isMovie && !!card.total_episodes; text: card.total_episodes ? words.t(card.total_is_estimate ? "series-facts-episodes-estimate" : "count-episodes", { count: card.total_episodes }) : "" }
-                    Pill { visible: !!(page.detail && page.detail.episode_minutes); icon: "clock"; text: page.detail && page.detail.episode_minutes ? (card.film ? words.runtime(page.detail.episode_minutes) : words.t("series-facts-each", { runtime: words.runtime(page.detail.episode_minutes) })) : "" }
-                    Pill { visible: !!page.detail && !page.isMovie; icon: "folder"; text: page.detail ? words.t("series-facts-on-disk", { count: page.detail.progress.on_disk }) : "" }
                     Pill {
                         id: airing
                         objectName: "fact-airing"
@@ -1033,7 +1094,19 @@ Item {
                         ink: page.downloadInk
                         text: page.isMovie ? words.t("series-downloading-film") : words.t("series-downloading-episodes", { count: page.downloadingNow.length })
                     }
-                    Pill { visible: !!page.detail && page.detail.rewatch_count > 0; icon: "rotate-ccw"; text: page.detail && page.detail.rewatch_count > 0 ? words.t("series-page-rewatched", { count: page.detail.rewatch_count }) : "" }
+                    Pill {
+                        id: factsMore
+                        objectName: "fact-details"
+                        visible: page.factRows().length > 0
+                        icon: "ellipsis"
+                        clickable: true
+                        Accessible.name: words.t("frame-toast-details")
+                        Tooltip { msg: "frame-toast-details" }
+                        onClicked: {
+                            var p = factsMore.mapToItem(null, 0, factsMore.height + theme.space(1))
+                            frame.openMenu(p.x, p.y, page.factRows(), { popover: true, tag: "series-facts", opener: factsMore })
+                        }
+                    }
                 }
                 // The genres, quieter than the facts
                 Flow {
