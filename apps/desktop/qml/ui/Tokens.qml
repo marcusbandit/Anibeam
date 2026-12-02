@@ -242,6 +242,10 @@ Item {
         return own || words || tipOf(item) || rowLabelOf(item) || glyphWords(icon)
     }
     readonly property int posterWidth: Theme.posterWidth
+    readonly property string gridStyle: Theme.gridStyle
+    readonly property bool comfortableGrid: gridStyle === "comfortable"
+    readonly property real cardPlateHeight: comfortableGrid ? CardStyle.captionHeight : 0
+    readonly property real recCardPlateHeight: comfortableGrid ? CardStyle.recCaptionHeight : 0
     // The one size posters decode at, in device pixels: a grid card is laid out between the
     // poster width and about a quarter wider (the columns stretch to fill the row), so the
     // decode covers that at the screen's pixel ratio. Cards and the poster pool share it,

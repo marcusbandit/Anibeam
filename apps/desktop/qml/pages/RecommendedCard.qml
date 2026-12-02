@@ -40,8 +40,11 @@ Item {
         return (r.genres || []).concat(r.tags || []).slice(0, n)
     }
 
+    readonly property bool comfortable: theme.comfortableGrid
+    readonly property real posterHeight: Math.round(posterWidth * 1.5)
+    readonly property real plateH: comfortable ? theme.recCardPlateHeight : 0
     width: posterWidth
-    height: Math.round(posterWidth * 1.5)
+    height: posterHeight + plateH
     implicitWidth: width
     implicitHeight: height
     // Hover lifts the tile a touch, the way Card does; a press pulls it back under
@@ -54,68 +57,88 @@ Item {
     scale: theme.reducedMotion ? 1 : (m.pressed ? 0.98 : 1 + 0.015 * lift)
     z: lift > 0.01 || activeFocus ? 1 : 0
 
-    Rectangle { anchors.fill: parent; anchors.margins: -2; visible: root.activeFocus; radius: theme.radiusTile + 2; antialiasing: true; color: "transparent"; border.width: 2; border.color: theme.focusRing; z: 10 }
+    Item {
+        id: posterBox
+        width: root.width
+        height: root.posterHeight
 
-    Corner {
-        anchors.fill: parent
-        radius: theme.radiusTile; smoothing: 0
-        color: theme.tile
-        borderColor: art.status === Image.Ready ? "transparent" : theme.line
-        borderWidth: art.status === Image.Ready ? 0 : 1
-        fillItem: art.status === Image.Ready ? art : null
-        Image {
-            id: art
-            visible: false
-            width: parent.width; height: parent.height
-            source: root.rec.poster ? Fmt.fileUrl(root.rec.poster) : ""
-            fillMode: Image.PreserveAspectCrop; asynchronous: true; smooth: true
-            sourceSize: theme.posterDecodeSize
-        }
-    }
-    // The scrim rises far enough to hold all three lines
-    Rectangle {
-        radius: theme.radiusTile; antialiasing: true
-        anchors.bottom: parent.bottom
-        width: parent.width
-        height: Math.max(parent.height * theme.scrimReach, cardLines.height + theme.space(10))
-        gradient: Gradient {
-            GradientStop { position: 0; color: "transparent" }
-            GradientStop { position: 0.45; color: Qt.rgba(theme.posterScrim.r, theme.posterScrim.g, theme.posterScrim.b, theme.posterScrim.a * (m.containsMouse ? 0.8 : 0.66)) }
-            GradientStop { position: 1; color: theme.posterScrim }
-        }
-    }
+        Rectangle { anchors.fill: parent; anchors.margins: -2; visible: root.activeFocus; radius: theme.radiusTile + 2; antialiasing: true; color: "transparent"; border.width: 2; border.color: theme.focusRing; z: 10 }
 
-    // The forecast: the one number the row is sorted by
-    Rectangle {
-        objectName: "rec-forecast-" + root.rec.anilist_id
-        x: theme.space(1.5); y: theme.space(1.5)
-        width: pct.implicitWidth + theme.space(3); height: pct.implicitHeight + theme.space(1.5)
-        radius: theme.radiusSm; antialiasing: true
-        color: Qt.rgba(8 / 255, 9 / 255, 11 / 255, 0.7)
-        border.color: Qt.rgba(1, 1, 1, 0.14); border.width: 1
-        Label { id: pct; anchors.centerIn: parent; role: "ledger"; msg: "recommended-card-forecast"; msgArgs: ({ percent: root.rec.forecast }); color: theme.accentOnPoster }
-    }
-    Rectangle {
-        visible: !!root.rec.owned
-        anchors.right: parent.right; anchors.top: parent.top; anchors.margins: theme.space(1.5)
-        width: have.implicitWidth + theme.space(3); height: have.implicitHeight + theme.space(1.5)
-        radius: theme.radiusSm; antialiasing: true
-        color: Qt.rgba(8 / 255, 9 / 255, 11 / 255, 0.62)
-        border.color: Qt.rgba(1, 1, 1, 0.14); border.width: 1
-        Label { id: have; anchors.centerIn: parent; role: "ledger"; msg: "recommended-card-in-library"; color: theme.onPosterDim }
+        Corner {
+            anchors.fill: parent
+            radius: theme.radiusTile; smoothing: 0
+            color: theme.tile
+            borderColor: art.status === Image.Ready ? "transparent" : theme.line
+            borderWidth: art.status === Image.Ready ? 0 : 1
+            fillItem: art.status === Image.Ready ? art : null
+            Image {
+                id: art
+                visible: false
+                width: parent.width; height: parent.height
+                source: root.rec.poster ? Fmt.fileUrl(root.rec.poster) : ""
+                fillMode: Image.PreserveAspectCrop; asynchronous: true; smooth: true
+                sourceSize: theme.posterDecodeSize
+            }
+        }
+        // The scrim rises far enough to hold all three lines (Compact grid only)
+        Rectangle {
+            visible: !root.comfortable
+            radius: theme.radiusTile; antialiasing: true
+            anchors.bottom: parent.bottom
+            width: parent.width
+            height: Math.max(parent.height * theme.scrimReach, cardLines.height + theme.space(10))
+            gradient: Gradient {
+                GradientStop { position: 0; color: "transparent" }
+                GradientStop { position: 0.45; color: Qt.rgba(theme.posterScrim.r, theme.posterScrim.g, theme.posterScrim.b, theme.posterScrim.a * (m.containsMouse ? 0.8 : 0.66)) }
+                GradientStop { position: 1; color: theme.posterScrim }
+            }
+        }
+
+        // The forecast: the one number the row is sorted by
+        Rectangle {
+            objectName: "rec-forecast-" + root.rec.anilist_id
+            x: theme.space(1.5); y: theme.space(1.5)
+            width: pct.implicitWidth + theme.space(3); height: pct.implicitHeight + theme.space(1.5)
+            radius: theme.radiusSm; antialiasing: true
+            color: Qt.rgba(8 / 255, 9 / 255, 11 / 255, 0.7)
+            border.color: Qt.rgba(1, 1, 1, 0.14); border.width: 1
+            Label { id: pct; anchors.centerIn: parent; role: "ledger"; msg: "recommended-card-forecast"; msgArgs: ({ percent: root.rec.forecast }); color: theme.accentOnPoster }
+        }
+        Rectangle {
+            visible: !!root.rec.owned
+            anchors.right: parent.right; anchors.top: parent.top; anchors.margins: theme.space(1.5)
+            width: have.implicitWidth + theme.space(3); height: have.implicitHeight + theme.space(1.5)
+            radius: theme.radiusSm; antialiasing: true
+            color: Qt.rgba(8 / 255, 9 / 255, 11 / 255, 0.62)
+            border.color: Qt.rgba(1, 1, 1, 0.14); border.width: 1
+            Label { id: have; anchors.centerIn: parent; role: "ledger"; msg: "recommended-card-in-library"; color: theme.onPosterDim }
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            visible: m.containsMouse
+            radius: theme.radiusTile; antialiasing: true
+            color: "transparent"
+            border.color: theme.accent; border.width: 1
+        }
     }
 
     Column {
         id: cardLines
-        x: theme.space(2.5)
-        width: parent.width - theme.space(5) - (dot.visible ? dot.width + theme.space(2) : 0)
-        anchors.bottom: parent.bottom; anchors.bottomMargin: theme.space(2.5)
+        x: root.comfortable ? 0 : theme.space(2.5)
+        y: root.comfortable ? posterBox.height + theme.space(2) : posterBox.height - height - theme.space(2.5)
+        width: parent.width - (root.comfortable ? 0 : theme.space(5)) - (dot.visible ? dot.width + theme.space(2) : 0)
+        height: root.comfortable ? Math.max(0, root.plateH - theme.space(2)) : implicitHeight
+        clip: root.comfortable
         spacing: theme.space(0.5)
         Label {
             width: parent.width
+            height: root.comfortable ? CardStyle.titleSlotHeight : implicitHeight
+            clip: root.comfortable
+            verticalAlignment: Text.AlignTop
             text: root.rec.title || ""
             role: "title"; font.pointSize: theme.typeNormal
-            color: theme.onPoster
+            color: root.comfortable ? theme.text : theme.onPoster
             wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
             lineHeight: 0.95
         }
@@ -123,26 +146,24 @@ Item {
             width: parent.width
             visible: text !== ""
             text: root.lengthOf(root.rec)
-            role: "ledger"; color: theme.onPosterDim
-            elide: Text.ElideRight
+            role: "ledger"; color: root.comfortable ? theme.textDim : theme.onPosterDim
+            maximumLineCount: 1; elide: Text.ElideRight
         }
         Label {
             width: parent.width
             visible: text !== ""
             text: root.traitsOf(root.rec, 3).join(", ")
-            role: "ui"; font.pointSize: theme.typeSmall; color: theme.onPosterDim
-            elide: Text.ElideRight
+            role: "ui"; font.pointSize: theme.typeSmall; color: root.comfortable ? theme.textDim : theme.onPosterDim
+            maximumLineCount: 1; elide: Text.ElideRight
         }
     }
-    StatusDot { id: dot; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: theme.space(2.5); status: root.rec.list_status || "" }
-
-    Rectangle {
-        anchors.fill: parent
-        visible: m.containsMouse
-        radius: theme.radiusTile; antialiasing: true
-        color: "transparent"
-        border.color: theme.accent; border.width: 1
+    StatusDot {
+        id: dot
+        x: parent.width - width - (root.comfortable ? 0 : theme.space(2.5))
+        y: root.comfortable ? cardLines.y + theme.space(1) : posterBox.height - height - theme.space(2.5)
+        status: root.rec.list_status || ""
     }
+
     MouseArea {
         id: m
         anchors.fill: parent

@@ -307,7 +307,7 @@ Item {
                             id: tile
                             required property var modelData
                             width: page.cardWidth
-                            height: Math.round(page.cardWidth * 1.5)
+                            height: Math.round(page.cardWidth * 1.5) + theme.cardPlateHeight
                             sourceComponent: Card {
                                 id: watchCard
                                 objectName: "tile-" + tile.modelData.id

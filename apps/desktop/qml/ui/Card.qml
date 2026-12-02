@@ -1,15 +1,19 @@
 // One series as a pane of the glass mosaic: the poster full-bleed, cropped to the rounded
-// tile, with everything written on it. A scrim rises from the poster's foot (near-black, clear by
-// theme.scrimReach of the height; the only gradient in the shell), and on it, bottom left,
-// the title (two lines at most) over one dim ledger line, the score bottom right. The
-// episode code is a small square glass tag top left; Dropped, On hold, Hidden and the ghost's
-// AniList tag sit top right, and so does a purple Downloading while a torrent is still writing an episode. A dropped series reads quieter, its poster dimmed like a ghost's. Progress is a short rounded line along the foot, inside the padding. Hover
-// draws a 1 px accent outline, lifts the tile a touch and deepens the scrim; press scales
-// 0.98. Keyboard focus draws that same outline at full strength and a 2 px ring in
-// theme.focusRing outside the tile, so focus never reads as hover; Return opens the series,
-// Space plays its next episode, and the arrows are the page's (GridKeys through PageScroll).
-// A click gives the tile focus so the arrows go on from there; hover never does. A card
-// with no poster is a plain pane: no scrim, and the writing in the theme's own inks.
+// tile. In the compact grid, everything is written on it: a scrim rises from the poster's
+// foot (near-black, clear by theme.scrimReach of the height; the only gradient in the shell),
+// and on it, bottom left, sit the title (two lines at most) over one dim ledger line, the
+// score bottom right, and progress as a row of cubes along the foot inside the padding. In
+// the comfortable grid (non-hero cards), the poster stays clean with no scrim, and the title,
+// ledger line, score, and progress cubes sit underneath in a fixed-height caption plate
+// (`plateH`). The episode code is a small square glass tag top left; Dropped, On hold,
+// Hidden and the ghost's AniList tag sit top right, and so does a purple Downloading while a
+// torrent is still writing an episode. A dropped series reads quieter, its poster dimmed like
+// a ghost's. Hover draws a 1 px accent outline, lifts the tile a touch and deepens the scrim;
+// press scales 0.98. Keyboard focus draws that same outline at full strength and a 2 px ring
+// in theme.focusRing outside the tile, so focus never reads as hover; Return opens the
+// series, Space plays its next episode, and the arrows are the page's (GridKeys through
+// PageScroll). A click gives the tile focus so the arrows go on from there; hover never does.
+// A card with no poster is a plain pane: no scrim, and the writing in the theme's own inks.
 //
 // The tile's size comes from the layout, never from the image: `tileHeight` when the
 // mosaic sets one, else a 2:3 tile at `posterWidth`. `hero` is the 2x2 tile: the title in
@@ -29,14 +33,16 @@
 // An airing countdown is one treatment everywhere: "Episode 2" in the dim ledger, then a
 // small clock and the time ("4d 18h") in accent text.
 //
-// Kept for the layout code that measures a probe card: posterHeight is the whole tile, and
-// minPlate, heroPlate and plateH are 0 (nothing sits under the poster any more).
-// `plateHeight` is accepted and unused.
+// `posterHeight` is the poster box (`tileHeight` when set, else 2:3 at `posterWidth`), and
+// `plateH` is the comfortable caption height (`theme.cardPlateHeight` when `comfortable`,
+// else 0); the tile's total height is `posterHeight + plateH`. `minPlate`, `heroPlate`, and
+// `plateHeight` stay at 0 / unused for layout probes.
 //
-// Drawn natively since #289: CardFace (cpp/cardface.cpp) draws the poster and everything
-// written over it in one item, where this file used to build about sixty objects. What
-// stays here is what QML does best: the Image that decodes the poster (shared with the
-// pixmap cache, off the Qt thread), the hover, the click, the keys, and the hero's Play.
+// Drawn natively since #289: CardFace (cpp/cardface.cpp) draws the poster, its tags, and the
+// caption (over the scrim or below the poster) in one item, where this file used to build
+// about sixty objects. What stays here is what QML does best: the Image that decodes the
+// poster (shared with the pixmap cache, off the Qt thread), the hover, the click, the keys,
+// and the hero's Play.
 
 import QtQuick
 import com.marcusrosado.Anibeam
@@ -96,15 +102,17 @@ Item {
     Keys.onDeletePressed: if (root.dismissible) root.dismissed()
 
     readonly property real radius: theme.radiusTile
-    // Kept for the layout code that measures a probe card
+    readonly property bool comfortable: theme.comfortableGrid && !hero
+    // Poster box height plus the comfortable caption plate below it (`minPlate` and
+    // `heroPlate` stay 0 for layout probes)
     readonly property real posterHeight: tileHeight > 0 ? tileHeight : Math.round(posterWidth * 1.5)
     readonly property real minPlate: 0
     readonly property real heroPlate: 0
-    readonly property real plateH: 0
+    readonly property real plateH: comfortable ? theme.cardPlateHeight : 0
     width: posterWidth
-    height: posterHeight
+    height: posterHeight + plateH
     implicitWidth: posterWidth
-    implicitHeight: posterHeight
+    implicitHeight: posterHeight + plateH
 
     // 0 rest, 1 hover; smoothed like every other tracking value
     property real lift: 0
@@ -188,7 +196,8 @@ Item {
     property bool posterReady: false
     Rectangle {
         visible: !root.posterReady
-        anchors.fill: parent
+        width: root.width
+        height: root.posterHeight
         radius: root.radius
         antialiasing: true
         color: theme.tile
@@ -202,7 +211,7 @@ Item {
     Image {
         id: posterImage
         visible: false
-        width: root.width; height: root.height
+        width: root.width; height: root.posterHeight
         source: root.live && !!root.item.poster ? Fmt.fileUrl(root.item.poster) : ""
         sourceSize: root.hero ? Qt.size(theme.posterDecodeSize.width * 2, theme.posterDecodeSize.height * 2) : theme.posterDecodeSize
         fillMode: Image.PreserveAspectCrop
@@ -213,13 +222,20 @@ Item {
         Component.onCompleted: root.posterReady = status === Image.Ready
     }
 
-    // ---- Everything written on the poster: one native item
+    // ---- Poster, tags, and caption (over the scrim or below the poster): one native item
     CardFace {
         id: face
         anchors.fill: parent
         item: root.item
         poster: root.posterReady ? posterImage : null
         posterOpacity: root.ghost || root.dropped ? 0.6 : 1
+        comfortable: root.comfortable
+        posterHeight: root.posterHeight
+        textColor: theme.text
+        textDimColor: theme.textDim
+        accentColor: theme.accent
+        // Follow the local Tokens' cubeStates when shadowed (e.g. opposite-mode LookPane)
+        cubeStates: theme.mode !== Theme.resolvedMode ? theme.cubeStates : ({})
         metaOverride: root.metaOverride
         countdown: root.countdown
         ghost: root.ghost
@@ -257,7 +273,8 @@ Item {
     // ---- Picked: an accent edge, and the check top left, the episode code tag beside it; while
     // picking, an empty ring on the cards not picked yet. Built only while picking.
     Loader {
-        anchors.fill: parent
+        width: root.width
+        height: root.posterHeight
         active: root.selecting || root.selected
         sourceComponent: Item {
             Rectangle {

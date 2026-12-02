@@ -24,6 +24,7 @@ choice!(Poster { S = "s", M = "m", L = "l" }, default M);
 choice!(Corners { Smooth = "smooth", Plain = "plain" }, default Smooth);
 choice!(AppIcon { Default = "default", Dark = "dark" }, default Default);
 choice!(TextSize { Smaller = "smaller", Normal = "normal", Large = "large", Larger = "larger", Largest = "largest" }, default Normal);
+choice!(GridStyle { Compact = "compact", Comfortable = "comfortable" }, default Compact);
 
 impl TextSize {
     /// How much the system font size is multiplied by: every type size in the shell
@@ -84,6 +85,8 @@ pub struct ThemeSettings {
     pub icon: AppIcon,
     /// The type size on top of the system's, from smaller to much larger.
     pub text_size: TextSize,
+    /// Poster grid display: info overlaid on the poster foot (compact) or below it (comfortable).
+    pub grid_style: GridStyle,
 }
 
 impl Default for ThemeSettings {
@@ -100,6 +103,7 @@ impl Default for ThemeSettings {
             reduced_motion: false,
             icon: AppIcon::Default,
             text_size: TextSize::Normal,
+            grid_style: GridStyle::Compact,
         }
     }
 }
@@ -158,6 +162,9 @@ pub fn load(path: &Path) -> ThemeSettings {
         text_size: str_of(&doc, "text_size")
             .and_then(|s| TextSize::parse(&s))
             .unwrap_or(d.text_size),
+        grid_style: str_of(&doc, "grid_style")
+            .and_then(|s| GridStyle::parse(&s))
+            .unwrap_or(d.grid_style),
     }
 }
 
@@ -175,6 +182,7 @@ pub fn save(path: &Path, s: &ThemeSettings) -> std::io::Result<()> {
     doc["reduced_motion"] = value(s.reduced_motion);
     doc["icon"] = value(s.icon.as_str());
     doc["text_size"] = value(s.text_size.as_str());
+    doc["grid_style"] = value(s.grid_style.as_str());
     if !doc.contains_table("theme") {
         doc["theme"] = Item::Table(Table::new());
     }
@@ -252,6 +260,22 @@ mod tests {
         assert!(text.contains("reduced_motion = true"));
         assert!(text.contains("icon = \"dark\""));
         assert_eq!(load(&path), s);
+    }
+
+    #[test]
+    fn grid_style_defaults_to_compact_and_round_trips() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("theme.toml");
+        std::fs::write(&path, "grid_style = \"list\"\n").unwrap();
+        assert_eq!(
+            load(&path).grid_style,
+            GridStyle::Compact,
+            "an unknown grid style falls back to compact"
+        );
+        let mut s = load(&path);
+        s.grid_style = GridStyle::Comfortable;
+        save(&path, &s).unwrap();
+        assert_eq!(load(&path).grid_style, GridStyle::Comfortable);
     }
 
     #[test]

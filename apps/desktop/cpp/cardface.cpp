@@ -49,6 +49,34 @@ QFont roleFont(const QString &family, qreal size, int wdth, int wght, bool tabul
         f.setFeature(QFont::Tag("tnum"), 1);
     return f;
 }
+
+QHash<QChar, QPair<QColor, QColor>> parseCubes(const QVariantMap &cubes)
+{
+    QHash<QChar, QPair<QColor, QColor>> out;
+    for (auto it = cubes.cbegin(); it != cubes.cend(); ++it) {
+        if (it.key().isEmpty())
+            continue;
+        const QVariantMap c = it.value().toMap();
+        out.insert(it.key().at(0), {colorOf(c.value(QStringLiteral("fill")), Qt::transparent),
+                                    colorOf(c.value(QStringLiteral("edge")), Qt::transparent)});
+    }
+    return out;
+}
+
+// Measure a single line's height including common fallback scripts (CJK, Hangul) so
+// comfortable captions reserve enough vertical room when titles or labels fall back
+// from Archivo to a taller system font such as Noto Sans CJK.
+qreal fallbackLineHeight(const QFont &font)
+{
+    qreal h = QFontMetricsF(font).height();
+    QTextLayout lay(QStringLiteral("Ag\u65e5\u672c\u8a9e\ud55c\uae00"), font);
+    lay.beginLayout();
+    const QTextLine line = lay.createLine();
+    lay.endLayout();
+    if (line.isValid())
+        h = std::max(h, line.height());
+    return h;
+}
 }
 
 CardStyle::CardStyle(QObject *parent) : QObject(parent) { g_style = this; }
@@ -91,14 +119,7 @@ void CardStyle::set(const QVariantMap &t)
     d.radiusTile = t.value(QStringLiteral("radiusTile"), 18.0).toReal();
     d.radiusSm = t.value(QStringLiteral("radiusSm"), 6.0).toReal();
     d.scrimReach = t.value(QStringLiteral("scrimReach"), 0.55).toReal();
-    const QVariantMap cubes = t.value(QStringLiteral("cubes")).toMap();
-    for (auto it = cubes.cbegin(); it != cubes.cend(); ++it) {
-        if (it.key().isEmpty())
-            continue;
-        const QVariantMap c = it.value().toMap();
-        d.cubes.insert(it.key().at(0), {colorOf(c.value(QStringLiteral("fill")), Qt::transparent),
-                                        colorOf(c.value(QStringLiteral("edge")), Qt::transparent)});
-    }
+    d.cubes = parseCubes(t.value(QStringLiteral("cubes")).toMap());
     d.noPoster = t.value(QStringLiteral("noPoster")).toString();
     d.tagFilm = t.value(QStringLiteral("tagFilm")).toString();
     d.tagNew = t.value(QStringLiteral("tagNew")).toString();
@@ -106,6 +127,15 @@ void CardStyle::set(const QVariantMap &t)
     d.tagOnHold = t.value(QStringLiteral("tagOnHold")).toString();
     d.tagDropped = t.value(QStringLiteral("tagDropped")).toString();
     d.tagHidden = t.value(QStringLiteral("tagHidden")).toString();
+    const qreal titleLineH = fallbackLineHeight(d.title);
+    const qreal ledgerLineH = fallbackLineHeight(d.ledger);
+    const qreal uiLineH = fallbackLineHeight(d.ui);
+    // Two wrapped lines use 0.95 line spacing (1.95 * lineH); 2.0 leaves a pixel of air.
+    d.titleSlotHeight = std::ceil(titleLineH * 2.0);
+    d.detailsSlotHeight = std::ceil(ledgerLineH + d.unit * 0.5);
+    const qreal cubeSize = d.unit * 1.75;
+    d.captionHeight = std::ceil(d.unit * 2.0 + d.titleSlotHeight + d.unit * 0.75 + d.detailsSlotHeight + d.unit * 1.25 + cubeSize + d.unit * 0.5);
+    d.recCaptionHeight = std::ceil(d.unit * 2.0 + d.titleSlotHeight + d.unit * 0.5 + std::ceil(ledgerLineH) + d.unit * 0.5 + std::ceil(uiLineH) + d.unit * 0.5);
     m_data = d;
     emit changed();
 }
@@ -167,7 +197,22 @@ FACE_SETTER(setHero, m_hero, bool, heroChanged)
 FACE_SETTER(setFocused, m_focused, bool, focusedChanged)
 FACE_SETTER(setRightInset, m_rightInset, qreal, rightInsetChanged)
 FACE_SETTER(setLeftInset, m_leftInset, qreal, leftInsetChanged)
+FACE_SETTER(setComfortable, m_comfortable, bool, comfortableChanged)
+FACE_SETTER(setPosterHeight, m_posterHeight, qreal, posterHeightChanged)
+FACE_SETTER(setTextColor, m_textColor, const QColor &, inksChanged)
+FACE_SETTER(setTextDimColor, m_textDimColor, const QColor &, inksChanged)
+FACE_SETTER(setAccentColor, m_accentColor, const QColor &, inksChanged)
 #undef FACE_SETTER
+
+void CardFace::setCubeStates(const QVariantMap &v)
+{
+    if (m_cubeStates == v)
+        return;
+    m_cubeStates = v;
+    m_cubes = parseCubes(v);
+    emit inksChanged();
+    relayout();
+}
 
 void CardFace::setItem(const QVariantMap &v)
 {
@@ -261,8 +306,9 @@ int CardFace::addText(const QString &text, const QFont &font, qreal maxWidth, qr
 }
 
 // A title wrapped to `maxLines`, its last line elided, lines 0.95 apart as the QML card's
-// proportional line height set them
-int CardFace::addTitle(const QString &text, const QFont &font, qreal width, int maxLines, qreal *height)
+// proportional line height set them. When `maxHeight` > 0, falls back to fewer elided lines
+// if an unusually tall fallback font (such as emoji) would still exceed the reserved slot.
+int CardFace::addTitle(const QString &text, const QFont &font, qreal width, int maxLines, qreal *height, qreal maxHeight)
 {
     auto lay = [&](const QString &s, int *lines) {
         auto layout = std::make_unique<QTextLayout>(s, font);
@@ -285,16 +331,39 @@ int CardFace::addTitle(const QString &text, const QFont &font, qreal width, int 
         *lines = n;
         return layout;
     };
-    int lines = 0;
-    auto layout = lay(text, &lines);
-    if (lines > maxLines) {
-        const int cut = layout->lineAt(maxLines - 1).textStart();
-        const QString rest = QFontMetricsF(font).elidedText(text.mid(cut), Qt::ElideRight, width);
-        layout = lay(text.left(cut) + rest, &lines);
+    auto measureH = [](const QTextLayout &layout) {
+        if (layout.lineCount() <= 0)
+            return qreal(0);
+        const QTextLine last = layout.lineAt(layout.lineCount() - 1);
+        return last.y() + last.height();
+    };
+    auto fitLines = [&](int limit) {
+        int lines = 0;
+        auto layout = lay(text, &lines);
+        if (lines > limit) {
+            const int cut = layout->lineAt(limit - 1).textStart();
+            const QString prefix = text.left(cut);
+            const QString tail = text.mid(cut);
+            const QFontMetricsF fm(font);
+            qreal elideW = width;
+            for (int tries = 0; tries < 6; ++tries) {
+                const QString rest = fm.elidedText(tail, Qt::ElideRight, elideW);
+                layout = lay(prefix + rest, &lines);
+                if (lines <= limit || elideW <= 8)
+                    break;
+                elideW -= std::max<qreal>(4, width * 0.05);
+            }
+        }
+        return layout;
+    };
+    int limit = std::max(1, maxLines);
+    auto layout = fitLines(limit);
+    qreal h = measureH(*layout);
+    while (maxHeight > 0 && h > maxHeight && limit > 1) {
+        limit -= 1;
+        layout = fitLines(limit);
+        h = measureH(*layout);
     }
-    qreal h = 0;
-    for (int i = 0; i < layout->lineCount() && i < maxLines; ++i)
-        h = layout->lineAt(i).y() + layout->lineAt(i).height();
     if (height)
         *height = h;
     m_layouts.push_back(std::move(layout));
@@ -352,10 +421,15 @@ void CardFace::updatePolish()
         return;
     }
     const qreal u = st.unit, p = pad(), radius = st.radiusTile;
+    const bool below = m_comfortable && !m_hero;
+    const qreal posterH = (below && m_posterHeight > 0) ? std::min(h, m_posterHeight) : h;
     const bool isBare = bare();
-    const QColor inkMain = isBare ? st.text : st.onPoster;
-    const QColor inkDim = isBare ? st.textDim : st.onPosterDim;
-    const QColor inkAccent = isBare ? st.accent : st.accentOnPoster;
+    const QColor groundText = m_textColor.isValid() ? m_textColor : st.text;
+    const QColor groundDim = m_textDimColor.isValid() ? m_textDimColor : st.textDim;
+    const QColor groundAccent = m_accentColor.isValid() ? m_accentColor : st.accent;
+    const QColor inkMain = (below || isBare) ? groundText : st.onPoster;
+    const QColor inkDim = (below || isBare) ? groundDim : st.onPosterDim;
+    const QColor inkAccent = (below || isBare) ? groundAccent : st.accentOnPoster;
     const QVariantMap &it = m_item;
     const QString status = it.value(QStringLiteral("list_status")).toString();
     const bool dropped = status == QLatin1String("Dropped"), onHold = status == QLatin1String("Paused");
@@ -405,10 +479,8 @@ void CardFace::updatePolish()
     // rules at maxRows 1)
     const QString codes = it.value(QStringLiteral("cubes")).toString();
     const bool strip = !m_ghost && !codes.isEmpty();
-    qreal stripH = 0;
-    if (strip) {
+    auto addCubes = [&](qreal x0, qreal y0, qreal sw) -> qreal {
         const qreal cubeSize = u * 1.75, minSize = 2, gap = std::max<qreal>(2, std::round(cubeSize * 0.22));
-        const qreal sw = w - p * 2;
         const int n = codes.size();
         const int perRowFull = std::max(1, int(std::floor((sw + gap) / (cubeSize + gap))));
         qreal size = cubeSize;
@@ -420,16 +492,16 @@ void CardFace::updatePolish()
         const int fold = n > perRow ? int(std::ceil(double(n) / perRow)) : 1;
         static const QHash<QChar, int> urgency{{u'e', 0}, {u'm', 1}, {u't', 2}, {u'p', 3}, {u'g', 4},
                                                {u'a', 5}, {u'd', 6}, {u'l', 7}, {u'w', 8}, {u'f', 9}};
-        stripH = size;
-        const qreal y = h - p * 0.6 - size;
+        const auto &cubeMap = m_cubes.isEmpty() ? st.cubes : m_cubes;
+        const qreal y = y0 < 0 ? h - p * 0.6 - size : y0;
         int col = 0;
         for (int i = 0; i < n; i += fold) {
             QChar best = codes.at(i);
             for (int j = i + 1; j < std::min(n, i + fold); ++j)
                 if (urgency.value(codes.at(j), 4) < urgency.value(best, 4))
                     best = codes.at(j);
-            const auto colors = st.cubes.value(best, st.cubes.value(u'g'));
-            const QRectF r(p + col * (size + gap), y, size, size);
+            const auto colors = cubeMap.value(best, cubeMap.value(u'g'));
+            const QRectF r(x0 + col * (size + gap), y, size, size);
             const qreal cr = std::max<qreal>(1, size * 0.3);
             if (colors.first.alpha() > 0)
                 m_fills.push_back({r, cr, colors.first, {}, {}, -1});
@@ -437,18 +509,11 @@ void CardFace::updatePolish()
                 m_strokes.push_back({r, cr, 1, colors.second});
             col += 1;
         }
-    }
+        return size;
+    };
 
-    // ---- The writing on the foot, bottom up: the title over one ledger line (small), or
-    // the hero's title, next episode, countdown, page line, progress and Play row
-    const QFont &titleFont = m_hero ? st.heroTitle : st.title;
-    const qreal footW = w - p * 2;
     const QFontMetricsF lfm(st.ledger);
     const qreal ledgerH = lfm.height();
-    const qreal pillH = std::ceil(ledgerH + u);
-    const qreal spacing = u * (m_hero ? 1.5 : 1);
-    qreal titleH = 0;
-    const int titleAt = addTitle(it.value(QStringLiteral("title")).toString(), titleFont, footW, 2, &titleH);
 
     // The countdown row: the episode in the dim ledger, a clock and the time in accent
     auto countdownRow = [&](qreal x, qreal cy, qreal room) {
@@ -463,93 +528,140 @@ void CardFace::updatePolish()
         m_runs.push_back({timeAt, QPointF(cx + clock + inner, cy - timeH / 2), inkAccent});
     };
 
-    // Each row under the title: its height, and what lays it out at a given top
-    struct Row { qreal h; std::function<void(qreal)> place; };
-    std::vector<Row> rows;
-    qreal footH = titleH;
-    if (!m_hero) {
-        footH += spacing + pillH;
-        rows.push_back({pillH, [&, this](qreal top) {
-            const qreal cy = top + pillH / 2;
-            qreal sW = 0, sH = 0;
-            int sAt = -1;
-            if (!scoreText.isEmpty()) {
-                sAt = addText(scoreText, st.ledger, 0, &sW, &sH);
-                m_runs.push_back({sAt, QPointF(p + footW - sW, cy - sH / 2), mine ? inkAccent : inkDim});
-            }
-            const qreal room = footW - (sAt >= 0 ? sW + u * 2 : 0);
-            if (airs)
-                countdownRow(p, cy, room);
-            else {
-                qreal lw = 0, lh = 0;
-                const int at = addText(ledgerText, st.ledger, room, &lw, &lh);
-                m_runs.push_back({at, QPointF(p, cy - lh / 2), inkDim});
-            }
-        }});
-    } else {
-        const auto &itm = it;
-        QString nextText;
-        if (hasWatched && itm.value(QStringLiteral("watched_state")).toString() != QLatin1String("CaughtUp")) {
-            const qint64 wn = qint64(itm.value(QStringLiteral("watched")).toDouble());
-            if (!(totalKnown && wn >= total))
-                nextText = card_episode_next(wn + 1);
+    if (below) {
+        // Comfortable grid (#1662): poster stays clean above; title, details and progress cubes
+        // sit in fixed-height rows underneath, left-aligned with the poster's edge, so every
+        // card in a row lines up regardless of title length or font fallback.
+        if (isBare && !st.noPoster.isEmpty()) {
+            qreal nw = 0, nh = 0;
+            const int at = addText(st.noPoster, st.ui, 0, &nw, &nh);
+            m_runs.push_back({at, QPointF((w - nw) / 2, (posterH - nh) / 2), st.textFaint});
         }
-        auto line = [&, this](const QString &text, const QFont &font, const QColor &color) {
-            if (text.isEmpty())
-                return;
-            const qreal lh = QFontMetricsF(font).height();
-            footH += spacing + lh;
-            rows.push_back({lh, [&, this, text, font, color](qreal top) {
-                const int at = addText(text, font, footW, nullptr, nullptr);
-                m_runs.push_back({at, QPointF(p, top), color});
-            }});
-        };
-        line(nextText, st.heroUi, inkMain);
+        qreal y = posterH + u * 2.0;
+        const int titleAt = addTitle(it.value(QStringLiteral("title")).toString(), st.title, w, 2, nullptr, st.titleSlotHeight);
+        m_runs.push_back({titleAt, QPointF(0, y), inkMain});
+        y += st.titleSlotHeight + u * 0.75;
+
+        const qreal detailsH = st.detailsSlotHeight;
+        const qreal cy = y + detailsH / 2;
+        qreal sW = 0, sH = 0;
+        int sAt = -1;
+        if (!scoreText.isEmpty()) {
+            sAt = addText(scoreText, st.ledger, 0, &sW, &sH);
+            m_runs.push_back({sAt, QPointF(w - sW, cy - sH / 2), mine ? inkAccent : inkDim});
+        }
+        const qreal room = w - (sAt >= 0 ? sW + u * 2 : 0);
         if (airs) {
-            footH += spacing + pillH;
-            rows.push_back({pillH, [&](qreal top) { countdownRow(p, top + pillH / 2, footW); }});
+            countdownRow(0, cy, room);
+        } else if (!ledgerText.isEmpty()) {
+            qreal lw = 0, lh = 0;
+            const int at = addText(ledgerText, st.ledger, room, &lw, &lh);
+            m_runs.push_back({at, QPointF(0, cy - lh / 2), inkDim});
         }
-        line(m_meta, st.ledger, inkDim);
-        line(!watchedText.isEmpty() ? watchedText : filesText, st.ledger, inkDim);
-        // The spacer, then the Play row: the button is the card's, the score is drawn here
-        const qreal playH = u * 8;
-        footH += spacing + u * 1.5 + spacing + playH;
-        rows.push_back({u * 1.5 + spacing + playH, [&, this](qreal top) {
-            const qreal rowTop = top + u * 1.5 + spacing;
-            m_playY = rowTop;
-            if (!scoreText.isEmpty()) {
+        y += detailsH;
+
+        if (strip)
+            addCubes(0, y + u * 1.25, w);
+    } else {
+        const qreal stripH = strip ? addCubes(p, -1, w - p * 2) : 0;
+
+        // ---- The writing on the foot, bottom up: the title over one ledger line (small), or
+        // the hero's title, next episode, countdown, page line, progress and Play row
+        const QFont &titleFont = m_hero ? st.heroTitle : st.title;
+        const qreal footW = w - p * 2;
+        const qreal pillH = std::ceil(ledgerH + u);
+        const qreal spacing = u * (m_hero ? 1.5 : 1);
+        qreal titleH = 0;
+        const int titleAt = addTitle(it.value(QStringLiteral("title")).toString(), titleFont, footW, 2, &titleH);
+
+        // Each row under the title: its height, and what lays it out at a given top
+        struct Row { qreal h; std::function<void(qreal)> place; };
+        std::vector<Row> rows;
+        qreal footH = titleH;
+        if (!m_hero) {
+            footH += spacing + pillH;
+            rows.push_back({pillH, [&, this](qreal top) {
+                const qreal cy = top + pillH / 2;
                 qreal sW = 0, sH = 0;
-                const int sAt = addText(scoreText, st.heroScore, 0, &sW, &sH);
-                m_runs.push_back({sAt, QPointF(p + footW - sW, rowTop + playH / 2 - sH / 2), mine ? inkAccent : inkDim});
+                int sAt = -1;
+                if (!scoreText.isEmpty()) {
+                    sAt = addText(scoreText, st.ledger, 0, &sW, &sH);
+                    m_runs.push_back({sAt, QPointF(p + footW - sW, cy - sH / 2), mine ? inkAccent : inkDim});
+                }
+                const qreal room = footW - (sAt >= 0 ? sW + u * 2 : 0);
+                if (airs)
+                    countdownRow(p, cy, room);
+                else {
+                    qreal lw = 0, lh = 0;
+                    const int at = addText(ledgerText, st.ledger, room, &lw, &lh);
+                    m_runs.push_back({at, QPointF(p, cy - lh / 2), inkDim});
+                }
+            }});
+        } else {
+            const auto &itm = it;
+            QString nextText;
+            if (hasWatched && itm.value(QStringLiteral("watched_state")).toString() != QLatin1String("CaughtUp")) {
+                const qint64 wn = qint64(itm.value(QStringLiteral("watched")).toDouble());
+                if (!(totalKnown && wn >= total))
+                    nextText = card_episode_next(wn + 1);
             }
-        }});
-    }
+            auto line = [&, this](const QString &text, const QFont &font, const QColor &color) {
+                if (text.isEmpty())
+                    return;
+                const qreal lh = QFontMetricsF(font).height();
+                footH += spacing + lh;
+                rows.push_back({lh, [&, this, text, font, color](qreal top) {
+                    const int at = addText(text, font, footW, nullptr, nullptr);
+                    m_runs.push_back({at, QPointF(p, top), color});
+                }});
+            };
+            line(nextText, st.heroUi, inkMain);
+            if (airs) {
+                footH += spacing + pillH;
+                rows.push_back({pillH, [&](qreal top) { countdownRow(p, top + pillH / 2, footW); }});
+            }
+            line(m_meta, st.ledger, inkDim);
+            line(!watchedText.isEmpty() ? watchedText : filesText, st.ledger, inkDim);
+            // The spacer, then the Play row: the button is the card's, the score is drawn here
+            const qreal playH = u * 8;
+            footH += spacing + u * 1.5 + spacing + playH;
+            rows.push_back({u * 1.5 + spacing + playH, [&, this](qreal top) {
+                const qreal rowTop = top + u * 1.5 + spacing;
+                m_playY = rowTop;
+                if (!scoreText.isEmpty()) {
+                    qreal sW = 0, sH = 0;
+                    const int sAt = addText(scoreText, st.heroScore, 0, &sW, &sH);
+                    m_runs.push_back({sAt, QPointF(p + footW - sW, rowTop + playH / 2 - sH / 2), mine ? inkAccent : inkDim});
+                }
+            }});
+        }
 
-    const qreal footY = h - p - footH - (strip ? stripH + u : 0);
+        const qreal footY = h - p - footH - (strip ? stripH + u : 0);
 
-    // ---- The scrim, under the writing: rises from the foot, deepening on hover
-    if (!isBare) {
-        const qreal sh = std::min(h, std::max(h * (st.scrimReach + 0.06 * m_lift), footH + p * 2 + u * 6));
-        QColor mid = st.posterScrim;
-        mid.setAlphaF(st.posterScrim.alphaF() * (0.7 + 0.12 * m_lift));
-        QColor clear = st.posterScrim;
-        clear.setAlpha(0);
-        // A pixel wider than the tile on the sides and the foot, so the scrim's own soft edge
-        // lies over the poster's antialiased edge rather than inside it: a pale rim showed
-        // in the corners where the poster's edge peeked out past the scrim's
-        m_fills.insert(m_fills.begin(), {QRectF(-1, h - sh, w + 2, sh + 1), radius + 1, clear, mid, st.posterScrim, 0.45});
-    } else if (!st.noPoster.isEmpty()) {
-        qreal nw = 0, nh = 0;
-        const int at = addText(st.noPoster, st.ui, 0, &nw, &nh);
-        m_runs.push_back({at, QPointF((w - nw) / 2, (h - nh) / 2 - h * 0.12), st.textFaint});
-    }
+        // ---- The scrim, under the writing: rises from the foot, deepening on hover
+        if (!isBare) {
+            const qreal sh = std::min(h, std::max(h * (st.scrimReach + 0.06 * m_lift), footH + p * 2 + u * 6));
+            QColor mid = st.posterScrim;
+            mid.setAlphaF(st.posterScrim.alphaF() * (0.7 + 0.12 * m_lift));
+            QColor clear = st.posterScrim;
+            clear.setAlpha(0);
+            // A pixel wider than the tile on the sides and the foot, so the scrim's own soft edge
+            // lies over the poster's antialiased edge rather than inside it: a pale rim showed
+            // in the corners where the poster's edge peeked out past the scrim's
+            m_fills.insert(m_fills.begin(), {QRectF(-1, h - sh, w + 2, sh + 1), radius + 1, clear, mid, st.posterScrim, 0.45});
+        } else if (!st.noPoster.isEmpty()) {
+            qreal nw = 0, nh = 0;
+            const int at = addText(st.noPoster, st.ui, 0, &nw, &nh);
+            m_runs.push_back({at, QPointF((w - nw) / 2, (h - nh) / 2 - h * 0.12), st.textFaint});
+        }
 
-    m_runs.push_back({titleAt, QPointF(p, footY), inkMain});
-    qreal y = footY + titleH;
-    for (const Row &row : rows) {
-        y += spacing;
-        row.place(y);
-        y += row.h;
+        m_runs.push_back({titleAt, QPointF(p, footY), inkMain});
+        qreal y = footY + titleH;
+        for (const Row &row : rows) {
+            y += spacing;
+            row.place(y);
+            y += row.h;
+        }
     }
 
     // ---- Tags along the top: the episode code left; New, Downloading, On hold, Dropped,
@@ -583,14 +695,14 @@ void CardFace::updatePolish()
         right -= tw + u;
     }
 
-    // ---- Hover outline and the focus ring, over everything
+    // ---- Hover outline and the focus ring, over the poster
     if (m_lift > 0.01 || m_focused) {
         QColor c = st.accent;
         c.setAlphaF(m_focused ? 1.0 : std::min<qreal>(1, m_lift));
-        m_overStrokes.push_back({QRectF(0, 0, w, h), radius, 1, c});
+        m_overStrokes.push_back({QRectF(0, 0, w, posterH), radius, 1, c});
     }
     if (m_focused)
-        m_overStrokes.push_back({QRectF(-2, -2, w + 4, h + 4), radius + 2, 2, st.focusRing});
+        m_overStrokes.push_back({QRectF(-2, -2, w + 4, posterH + 4), radius + 2, 2, st.focusRing});
 
     m_dirty = false;
     emit laidOut();
@@ -927,15 +1039,17 @@ QSGNode *CardFace::updatePaintNode(QSGNode *old, UpdatePaintNodeData *)
             if (QSGTexture *t = provider->texture()) {
                 t->setFiltering(QSGTexture::Linear);
                 QQuickWindow *win = window();
+                const qreal posterH = (m_comfortable && !m_hero && m_posterHeight > 0) ? std::min(height(), m_posterHeight) : height();
+                const QSizeF posterSize(width(), posterH);
                 const bool software = win && win->rendererInterface()->graphicsApi() == QSGRendererInterface::Software;
                 if (!software) {
-                    if (QSGGeometryNode *p = posterNode(t, size(), style().radiusTile, m_posterOpacity))
+                    if (QSGGeometryNode *p = posterNode(t, posterSize, style().radiusTile, m_posterOpacity))
                         root->appendChildNode(p);
                 } else if (win) {
                     // The software renderer runs no shaders: square corners, uncropped
                     QSGImageNode *img = win->createImageNode();
                     img->setTexture(t);
-                    img->setRect(QRectF(QPointF(0, 0), size()));
+                    img->setRect(QRectF(QPointF(0, 0), posterSize));
                     img->setFiltering(QSGTexture::Linear);
                     root->appendChildNode(img);
                 }

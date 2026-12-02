@@ -180,6 +180,11 @@ SettingsTab {
             Seg { options: [words.t("settings-appearance-density-compact"), words.t("settings-appearance-density-normal"), words.t("settings-appearance-density-comfortable")]; index: ["compact", "normal", "comfortable"].indexOf(Theme.density); onPicked: function(i) { Theme.pickDensity(["compact", "normal", "comfortable"][i]) } } }
         SettingRow { label: words.t("settings-appearance-poster-size")
             Seg { options: [words.t("settings-appearance-poster-small"), words.t("settings-appearance-poster-medium"), words.t("settings-appearance-poster-large")]; index: ["s", "m", "l"].indexOf(Theme.poster); onPicked: function(i) { Theme.pickPoster(["s", "m", "l"][i]) } } }
+        SettingRow { label: words.t("settings-appearance-grid-display")
+            Seg { objectName: "grid-display"
+                  options: [words.t("settings-appearance-grid-compact"), words.t("settings-appearance-grid-comfortable")]
+                  index: Theme.gridStyle === "comfortable" ? 1 : 0
+                  onPicked: function(i) { Theme.pickGridStyle(i === 1 ? "comfortable" : "compact") } } }
         SettingRow { label: words.t("settings-appearance-reduce-motion")
             Switch { objectName: "reduce-motion"; checked: Theme.reducedMotion; onToggled: function(on) { Theme.pickReducedMotion(on) } } }
     }
