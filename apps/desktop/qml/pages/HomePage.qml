@@ -1666,17 +1666,44 @@ Item {
                 }
             }
 
-            // The steps on the actions' row, at the page's right edge: back, a dot per series with the
-            // shown one a pill that fills until the next, and on
-            Row {
+            // The steps on the actions' row, at the page's right edge: faint back and on, and
+            // between them a turning strip of dots, two either side of the shown series' pill,
+            // which fills until the next. A step slides the strip along: the dot leaving fades
+            // out behind, a new one fades in ahead.
+            Item {
                 id: stepper
                 objectName: "home-hero-steps"
                 visible: hero.count > 1
                 z: 3
                 anchors.right: parent.right
                 y: hero.topPad + hero.contentH - height
-                spacing: theme.space(2)
+                width: prevStep.width + strip.width + nextStep.width + theme.space(2) * 2
+                height: prevStep.height
+                // The shown series counted without wrapping, so a step from the last to the
+                // first still slides forward
+                property int along: 0
+                property int lastIndex: hero.index
+                property real pos: along
+                Behavior on pos { enabled: !theme.reducedMotion; NumberAnimation { duration: 380; easing.type: Easing.OutCubic } }
+                Connections {
+                    target: hero
+                    function onIndexChanged() {
+                        var n = Math.max(1, hero.count)
+                        var d = ((hero.index - stepper.lastIndex) % n + n) % n
+                        if (d > n / 2) d -= n
+                        stepper.lastIndex = hero.index
+                        stepper.along += d
+                    }
+                }
+                // How many dots either side: two, fewer when there are not enough series
+                readonly property int reach: hero.count >= 5 ? 2 : Math.floor((hero.count - 1) / 2)
+                readonly property real dotW: theme.space(2)
+                readonly property real pillW: theme.space(9)
+                readonly property real gap: theme.space(3.5)
+                HoverHandler { id: stepperHover }
+
                 Button {
+                    id: prevStep
                     objectName: "home-hero-previous"
                     anchors.verticalCenter: parent.verticalCenter
                     // A click leaves the focus where it was, so a clicked arrow does not hold
@@ -1685,35 +1712,43 @@ Item {
                     activeFocusOnTab: true
                     Accessible.focusable: true
                     width: height
-                    ghost: true
+                    flat: true
+                    opacity: stepperHover.hovered || activeFocus ? 0.9 : 0.35
+                    Behavior on opacity { enabled: !theme.reducedMotion; NumberAnimation { duration: 150 } }
                     icon: "chevron-left"
                     accessibleName: words.t("home-hero-previous")
                     onClicked: hero.show(hero.index - 1)
                     Tooltip { msg: "home-hero-previous" }
                 }
-                // Six dots at most: past six series the dots turn a page, the shown one's
-                readonly property int maxDots: 6
-                readonly property int pageStart: Math.floor(hero.index / maxDots) * maxDots
-                Row {
+                Item {
+                    id: strip
+                    x: prevStep.width + theme.space(2)
                     anchors.verticalCenter: parent.verticalCenter
-                    spacing: theme.space(1.5)
+                    width: stepper.pillW + stepper.reach * 2 * stepper.gap + stepper.dotW
+                    height: stepper.dotW
                     Repeater {
-                        model: Math.min(stepper.maxDots, hero.count - stepper.pageStart)
+                        model: 7
                         Item {
                             id: dot
                             required property int index
-                            readonly property bool lit: stepper.pageStart + index === hero.index
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: lit ? theme.space(9) : theme.space(2)
-                            height: theme.space(2)
-                            Behavior on width { enabled: !theme.reducedMotion; NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
+                            readonly property int at: Math.floor(stepper.pos) + index - 3
+                            // How far from the middle, in steps, while the strip slides
+                            readonly property real dist: at - stepper.pos
+                            readonly property real near: Math.max(0, 1 - Math.abs(dist))
+                            readonly property real side: Math.max(-1, Math.min(1, dist))
+                            readonly property real edge: stepper.reach + 0.5
+                            width: stepper.dotW + (stepper.pillW - stepper.dotW) * near
+                            height: stepper.dotW
+                            x: strip.width / 2 + dist * stepper.gap + side * (stepper.pillW - stepper.dotW) / 2 - width / 2
+                            opacity: Math.max(0, Math.min(1, edge - Math.abs(dist))) * (0.45 + 0.55 * near)
+                            visible: opacity > 0
                             Rectangle {
                                 anchors.fill: parent
                                 radius: height / 2
-                                color: Qt.rgba(1, 1, 1, dotMouse.containsMouse && !dot.lit ? 0.6 : 0.3)
+                                color: Qt.rgba(1, 1, 1, dotMouse.containsMouse && dot.near < 0.5 ? 0.6 : 0.3)
                             }
                             Rectangle {
-                                visible: dot.lit
+                                visible: dot.near > 0.5
                                 height: parent.height
                                 width: Math.max(height, parent.width * hero.progress)
                                 radius: height / 2
@@ -1724,20 +1759,25 @@ Item {
                                 anchors.fill: parent
                                 anchors.margins: -theme.space(1.5)
                                 hoverEnabled: true
-                                cursorShape: dot.lit ? Qt.ArrowCursor : Qt.PointingHandCursor
-                                onClicked: hero.show(stepper.pageStart + dot.index)
+                                enabled: dot.near < 0.5
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: hero.show(hero.index + Math.round(dot.dist))
                             }
                         }
                     }
                 }
                 Button {
+                    id: nextStep
                     objectName: "home-hero-next"
                     anchors.verticalCenter: parent.verticalCenter
+                    anchors.right: parent.right
                     takesFocus: false
                     activeFocusOnTab: true
                     Accessible.focusable: true
                     width: height
-                    ghost: true
+                    flat: true
+                    opacity: stepperHover.hovered || activeFocus ? 0.9 : 0.35
+                    Behavior on opacity { enabled: !theme.reducedMotion; NumberAnimation { duration: 150 } }
                     icon: "chevron-right"
                     accessibleName: words.t("home-hero-next")
                     onClicked: hero.show(hero.index + 1)
