@@ -407,30 +407,47 @@ fn extract_episode(base: &str, number: &Number) -> (Option<u32>, f64) {
     (None, 1.0)
 }
 
-/// A codec or an audio layout written with a dot, which splits it into two tokens:
-/// `H.264`, `DDP5.1`, `AAC 2.0`, `DD+5.1`.
+/// A codec or an audio layout written with a separator, which splits it into two
+/// tokens: `H.264`, `H 264`, `DDP5.1`, `AAC 2.0`, `DD+5.1`, `DTS-HD HRA 7.1`, `MP3 2.0`.
 static DOTTED_TAG: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)\b(?:h\.26[45]|(?:dd\+?|ddp|e?ac-?3|aac|dts(?:-?hd)?(?:[\s._-]?ma)?|truehd|flac|opus|l?pcm|atmos)[\s._-]?[0-9]\.[0-9])\b",
+        r"(?i)\b(?:h[\s._]?26[45]|(?:dd\+?|ddpa?|e?-?ac-?3|aac(?:-?lc)?|mp3|dts(?:-?(?:hd|x|es))?(?:[\s._-]?(?:ma|hra))?|truehd|flac|opus|l?pcm|atmos)[\s._-]?[0-9]\.[0-9])\b",
+    )
+    .unwrap()
+});
+
+/// A dash tail that carries the episode's own number rather than a release group's:
+/// digits first (`12a`), or a part word leading them (`Part2`, `Vol3`, `CD2`).
+static NUMBERED_TAIL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)^(?:[0-9]+[a-z]?|(?:part|pt|vol(?:ume)?|cd|dis[ck]|ep(?:isode)?|e)[0-9]+[a-z]?)$",
     )
     .unwrap()
 });
 
 /// What the fallback counts numbers in: the name less a trailing release group with a
 /// letter in it (`-GroupRG265`), its dotted tags and every release tag token (`x265`,
-/// `10bit`, `1080p`), so none of their digits stands in for the episode. A group of
-/// digits alone (`Show-12`) is kept, since that is the number (#1655).
+/// `10bit`, `1080p`), so none of their digits stands in for the episode. A tail that
+/// is the number itself (`Show-12`, `Show-12a`, `Show-Part2`) is kept (#1655).
 fn fallback_text(base: &str) -> String {
     let base = match RELEASE_TAIL.captures(base) {
-        Some(m) if m[1].chars().any(|c| c.is_ascii_alphabetic()) => {
+        Some(m)
+            if m[1].chars().any(|c| c.is_ascii_alphabetic()) && !NUMBERED_TAIL.is_match(&m[1]) =>
+        {
             &base[..m.get(0).map_or(base.len(), |g| g.start())]
         }
         _ => base,
     };
-    let base = DOTTED_TAG.replace_all(base, " ");
+    // `_` is a word character, so `\b` never sees `_H_264`; the tokens split there anyway.
+    let base = base.replace('_', " ");
+    let base = DOTTED_TAG.replace_all(&base, " ");
+    // A tag joined to its neighbour by a dash (`12-x265`, `x264-DTS`) is filtered
+    // part by part, after the whole token had its chance (`10-bit`).
     tokens_of(&base)
         .into_iter()
         .filter(|t| !RELEASE_TOKEN.is_match(t))
+        .flat_map(|t| t.split('-'))
+        .filter(|t| !t.is_empty() && !RELEASE_TOKEN.is_match(t))
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -604,7 +621,7 @@ static PARENS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s*\([^)]*\)\s*")
 /// title would use, so "Magnum Opus" and "The Sub Plot" survive.
 static RELEASE_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)^(?:(?:bd|web)?[0-9]{3,4}[pi][0-9]*|[0-9]{3,4}x[0-9]{3,4}|4k|uhd|hdr(?:10)?|web(?:-?dl|-?rip)?|blu-?ray|bdrip|brrip|bdremux|remux|hdtv|hdrip|dvdrip|dvdscr|amzn|dsnp|hmax|atvp|x26[45]|h\.?26[45]|hevc|avc|av1|xvid|divx|hi10p?|10-?bit|8-?bit|aac[0-9]*|ddp?[0-9]*|e?ac3|dts(?:-?hd)?|truehd|flac|repack|eng|ita|ger|jpn|vostfr)$",
+        r"(?i)^(?:(?:bd|web)?[0-9]{3,4}[pi][0-9]*|[0-9]{3,4}x[0-9]{3,4}|4k|uhd|hdr(?:10)?|web(?:-?dl|-?rip)?|blu-?ray|bdrip|brrip|bdremux|remux|hdtv|hdrip|dvdrip|dvdscr|amzn|dsnp|hmax|atvp|x26[45]|h\.?26[45]|hevc|avc|av1|xvid|divx|hi10p?|10-?bit|8-?bit|aac[0-9]*|dd(?:pa?)?[0-9]*|e?ac3|mp3|dts(?:-?hd)?|truehd|flac|repack|eng|ita|ger|jpn|vostfr)$",
     )
     .unwrap()
 });
@@ -1255,6 +1272,15 @@ mod tests {
             "Some Film 2000 2160p UHD BluRay HEVC 10bit DTS-HD MA 7.1-Team265",
             "Some.Film.2000.1080p.WEB.DD+5.1.H.264-GRP264",
             "Some.Film.2000.720p.WEBRip.AAC2.0.x264-REL720",
+            "Some.Film.2000.1080p.WEB.DDPA5.1.x264-GRP",
+            "Some Film 2000 1080p BluRay DTS-X 7.1 x265-GRP",
+            "Some Film 2000 1080p BluRay DTS-HD HRA 7.1 x265-GRP",
+            "Some.Film.2000.720p.WEB.AAC-LC.2.0.x264-GRP",
+            "Some.Film.2000.480p.DVDRip.MP3.2.0.x264-GRP",
+            "Some.Film.2000.1080p.BluRay.x264-DTS-GRP",
+            "Some Film 2000 1080p WEB H 264-GRP",
+            "Some_Film_2000_1080p_WEB_H_264-GRP",
+            "Some Film 2000 1080p 10-bit-GRP",
         ] {
             let left = fallback_text(name);
             let digits: Vec<&str> = ANY_NUMBER.find_iter(&left).map(|m| m.as_str()).collect();
@@ -1270,7 +1296,25 @@ mod tests {
                 ("Show.Name.E265.1080p.WEB.h264-GRP264.mkv", 265.0),
                 ("Show.Name.Part7.1080p.x265-GRP265.mkv", 7.0),
                 ("Show Name - 12-GRP264.mkv", 12.0),
+                ("Show - 12-x265-GRP.mkv", 12.0),
+                ("Show.Name.12.480p.MP3.2.0.x264-GRP.mkv", 12.0),
                 ("Show-12.mkv", 12.0),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_number_glued_after_a_dash_is_no_release_group() {
+        // A dash tail that is the number itself reads; only a group's is dropped.
+        check(
+            |c| c.number,
+            &[
+                ("Show-Part2.mkv", 2.0),
+                ("Show-Vol3.mkv", 3.0),
+                ("Film-CD2.mkv", 2.0),
+                ("Show-12a.mkv", 12.0),
+                ("Show-E07.mkv", 7.0),
+                ("Show-GRP264.mkv", 1.0),
             ],
         );
     }
