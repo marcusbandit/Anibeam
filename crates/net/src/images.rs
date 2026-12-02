@@ -85,7 +85,13 @@ const REFERENCED_SQL: &str =
      UNION SELECT url FROM logo_wanted
      UNION SELECT e.still_url FROM fallback_episodes e JOIN series s ON s.anilist_id = e.anilist_id
            WHERE e.still_url IS NOT NULL
-             AND NOT EXISTS (SELECT 1 FROM anizip_episodes ze2 WHERE ze2.anilist_id = e.anilist_id AND ze2.number IS NOT NULL)";
+             AND NOT EXISTS (SELECT 1 FROM anizip_episodes ze2 WHERE ze2.anilist_id = e.anilist_id AND ze2.number IS NOT NULL)
+     UNION SELECT j.value ->> 'image_url' FROM tvmaze_shows t JOIN series s ON s.tvmaze_id = t.id
+           CROSS JOIN json_each(t.characters) j
+           WHERE j.value ->> 'image_url' IS NOT NULL
+     UNION SELECT e.still_url FROM tvmaze_episodes e JOIN series s ON s.tvmaze_id = e.show_id
+           WHERE e.still_url IS NOT NULL
+     UNION SELECT url FROM tvmaze_logo_wanted";
 
 /// Which of three groups a clear logo's language falls in: 0 English, 1
 /// Japanese, 2 any other or none, read off its base (`en-US` is `en`). The
@@ -159,7 +165,8 @@ const PINNED_SQL: &str = concat!("SELECT m.cover_url AS url FROM anilist_media m
              AND NOT EXISTS (SELECT 1 FROM anizip_images i WHERE i.anilist_id = b.anilist_id AND i.kind = 'Clearlogo'
                                AND NOT EXISTS (SELECT 1 FROM logo_checks v WHERE v.url = i.url AND v.verdict = 0))
              AND NOT EXISTS (SELECT 1 FROM logo_checks v WHERE v.url = b.logo_url AND v.verdict = 0)
-     UNION SELECT url FROM logo_wanted");
+     UNION SELECT url FROM logo_wanted
+     UNION SELECT url FROM tvmaze_logo_wanted");
 
 /// What a fill goes and gets: everything an owned series draws, the covers
 /// of what it recommends, the covers behind the watching list, and the
@@ -170,7 +177,9 @@ const PINNED_SQL: &str = concat!("SELECT m.cover_url AS url FROM anilist_media m
 /// anything else, the first background of a series Continue may show
 /// (#1475), and the stills of the episodes it has a file of; the rest of its
 /// artwork waits until something asks. fanart.tv's and TheTVDB's logos come
-/// the same way, three a source (`logo_wanted`, #1576).
+/// the same way, three a source (`logo_wanted`, #1576). A TVmaze series
+/// gets the same (#1651): its cast's portraits, the stills of the episodes
+/// it has a file of, and its logos (`tvmaze_logo_wanted`).
 const MISSING_SQL: &str = concat!("WITH RECURSIVE franchise(id) AS (
         SELECT anilist_id FROM series WHERE anilist_id IS NOT NULL
         UNION SELECT r.to_id FROM relations r JOIN franchise f ON r.from_id = f.id
@@ -220,6 +229,13 @@ const MISSING_SQL: &str = concat!("WITH RECURSIVE franchise(id) AS (
                                AND NOT EXISTS (SELECT 1 FROM logo_checks v WHERE v.url = i.url AND v.verdict = 0))
              AND NOT EXISTS (SELECT 1 FROM logo_checks v WHERE v.url = b.logo_url AND v.verdict = 0)
         UNION SELECT url FROM logo_wanted
+        UNION SELECT url FROM tvmaze_logo_wanted
+        UNION SELECT j.value ->> 'image_url' FROM tvmaze_shows ts JOIN series s ON s.tvmaze_id = ts.id
+                     CROSS JOIN json_each(ts.characters) j
+        UNION SELECT te.still_url FROM tvmaze_episodes te
+                     JOIN series s ON s.tvmaze_id = te.show_id AND s.provider = 'tvmaze'
+                     JOIN files f ON f.series_id = s.id AND f.kind != 'extra'
+                                 AND coalesce(f.season, 1) = te.season AND f.number = te.number
         UNION SELECT fe.still_url FROM fallback_episodes fe
                      JOIN series s ON s.anilist_id = fe.anilist_id AND s.provider = 'anilist'
                      JOIN files f ON f.series_id = s.id AND f.kind != 'extra' AND f.number = fe.number
@@ -711,23 +727,19 @@ fn series_for_urls(conn: &Connection, urls: &[String]) -> Result<Vec<u64>, CoreE
          WHERE e.still_url IN ({list})
          UNION
          SELECT s.id FROM series s JOIN logo_wanted w ON w.anilist_id = s.anilist_id
-         WHERE w.url IN ({list})"
+         WHERE w.url IN ({list})
+         UNION
+         SELECT s.id FROM series s JOIN tvmaze_episodes e ON e.show_id = s.tvmaze_id
+         WHERE s.provider = 'tvmaze' AND e.still_url IN ({list})
+         UNION
+         SELECT s.id FROM series s JOIN tvmaze_logo_wanted w ON w.tvmaze_id = s.tvmaze_id
+         WHERE s.provider = 'tvmaze' AND w.url IN ({list})"
     );
+    // One copy of the urls for each `IN ({list})` above.
+    let lists = sql.matches(&format!("IN ({list})")).count();
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map(
-        params_from_iter(
-            urls.iter()
-                .chain(urls)
-                .chain(urls)
-                .chain(urls)
-                .chain(urls)
-                .chain(urls)
-                .chain(urls)
-                .chain(urls)
-                .chain(urls)
-                .chain(urls)
-                .chain(urls),
-        ),
+        params_from_iter(std::iter::repeat_n(urls, lists).flatten()),
         |r| r.get::<_, i64>(0),
     )?;
     Ok(rows

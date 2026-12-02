@@ -11,7 +11,7 @@
 //! record draws correctly with the network unplugged. ani.zip's episode
 //! details ride along as a side-fetch the way Jikan's titles do (#1036).
 
-use rusqlite::{Transaction, params};
+use rusqlite::{Connection, Transaction, params};
 
 use crate::Metadata;
 use crate::automatch::AUTO_MATCH_VERSION;
@@ -141,7 +141,7 @@ pub async fn fetch_and_write(
         .await?;
 
     // And its logos from fanart.tv or TheTVDB (#1470, #1576), the same way.
-    crate::logos::follow_up(metadata, anilist_id);
+    crate::logos::follow_up(metadata, crate::logos::Show::Anilist(anilist_id));
 
     // Waited for rather than fired off: a card that reports a match and
     // then draws a blank poster for the next few seconds is worse than a
@@ -223,10 +223,12 @@ pub fn write_match_only(
 // TVmaze ----------------------------------------------------------------------
 
 /// The whole record behind a TVmaze show id, written against `series`: the
-/// show, its numbered episodes, the match columns, and the poster and the
-/// background waited for. One fetch with the episodes and the images
-/// embedded, so there is no half-fetched shape to guard against; the show
-/// and the match land in one transaction all the same.
+/// show, its numbered episodes, its cast, the match columns, and the
+/// pictures waited for: the poster, the background, the cast's portraits
+/// and the stills of the episodes on disk. One fetch with the episodes, the
+/// images and the cast embedded, so there is no half-fetched shape to guard
+/// against; the show and the match land in one transaction all the same.
+/// Its clear logo is asked for after, the way an AniList match's is (#1651).
 pub async fn fetch_and_write_tvmaze(
     metadata: &Metadata,
     series: u64,
@@ -234,7 +236,21 @@ pub async fn fetch_and_write_tvmaze(
     confirmed: bool,
     now: i64,
 ) -> Result<(), CoreError> {
-    let show = fetch_show(metadata, show_id).await?;
+    let show = match fetch_show(metadata, show_id).await {
+        Ok(show) => show,
+        Err(e) => {
+            // The stamp is a courtesy to the next launch; the 404 is what
+            // the caller is owed either way.
+            if is_no_such_show(&e) {
+                let _ = metadata
+                    .services
+                    .store
+                    .write_async(move |c| settle_dropped_show(c, show_id))
+                    .await;
+            }
+            return Err(e);
+        }
+    };
     let urls = show_image_urls(&show);
     metadata
         .services
@@ -244,6 +260,15 @@ pub async fn fetch_and_write_tvmaze(
             write_tvmaze_match(tx, series, show_id, confirmed, now)
         })
         .await?;
+    crate::logos::follow_up(metadata, crate::logos::Show::Tvmaze(show_id));
+    let mut urls = urls;
+    urls.extend(
+        metadata
+            .services
+            .store
+            .read(move |c| tvmaze_image_urls(c, show_id))
+            .unwrap_or_default(),
+    );
     metadata.net.images.ensure(&urls).await;
     reread_after_record(metadata, series).await;
     Ok(())
@@ -267,6 +292,46 @@ pub fn show_image_urls(show: &Show) -> Vec<String> {
         .collect()
 }
 
+/// The pictures of a TVmaze show the page draws beyond its poster and its
+/// background, the way `anizip::image_urls` lists an AniList series': the
+/// cast's portraits, the still of every episode a series matched to it has
+/// a file of, and its clear logos (`tvmaze_logo_wanted`). The stills of
+/// episodes not on disk wait until something asks for them.
+pub fn tvmaze_image_urls(conn: &Connection, show_id: u64) -> Result<Vec<String>, CoreError> {
+    let mut stmt = conn.prepare(
+        "SELECT j.value ->> 'image_url' FROM tvmaze_shows t, json_each(t.characters) j
+         WHERE t.id = ?1 AND t.characters IS NOT NULL AND j.value ->> 'image_url' IS NOT NULL
+         UNION
+         SELECT e.still_url FROM tvmaze_episodes e
+            JOIN series s ON s.tvmaze_id = e.show_id AND s.provider = 'tvmaze'
+            JOIN files f ON f.series_id = s.id AND f.kind != 'extra'
+                        AND coalesce(f.season, 1) = e.season AND f.number = e.number
+         WHERE e.show_id = ?1 AND e.still_url IS NOT NULL
+         UNION
+         SELECT w.url FROM tvmaze_logo_wanted w WHERE w.tvmaze_id = ?1",
+    )?;
+    let rows = stmt.query_map(params![as_i64(show_id)], |r| r.get::<_, String>(0))?;
+    Ok(rows.collect::<Result<Vec<_>, _>>()?)
+}
+
+/// The cast as `tvmaze_shows.characters` keeps it: the shape
+/// `anilist_media.characters` has, with who plays or voices each one.
+fn characters_json(show: &Show) -> Result<String, CoreError> {
+    let cast: Vec<serde_json::Value> = show
+        .cast()
+        .into_iter()
+        .map(|c| {
+            serde_json::json!({
+                "name": c.name,
+                "image_url": c.image,
+                "actor": c.actor,
+                "voice": c.voice,
+            })
+        })
+        .collect();
+    Ok(serde_json::to_string(&cast)?)
+}
+
 /// The show row and its episodes, replaced whole. TVmaze answers with the
 /// complete episode list every time, so the old rows go rather than being
 /// merged: an episode TVmaze renumbered must not linger under its old key.
@@ -279,15 +344,16 @@ pub fn write_show(tx: &Transaction, show: &Show, now: i64) -> Result<(), CoreErr
         .filter(|s| !s.is_empty());
     tx.execute(
         "INSERT INTO tvmaze_shows (id, name, url, type, language, genres, status, premiered, ended, average_runtime,
-                                   rating, network, summary, poster_url, background_url, imdb, thetvdb, fetched_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
+                                   rating, network, summary, poster_url, background_url, imdb, thetvdb, fetched_at,
+                                   characters)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
          ON CONFLICT(id) DO UPDATE SET
             name = excluded.name, url = excluded.url, type = excluded.type, language = excluded.language,
             genres = excluded.genres, status = excluded.status, premiered = excluded.premiered,
             ended = excluded.ended, average_runtime = excluded.average_runtime, rating = excluded.rating,
             network = excluded.network, summary = excluded.summary, poster_url = excluded.poster_url,
             background_url = excluded.background_url, imdb = excluded.imdb, thetvdb = excluded.thetvdb,
-            fetched_at = excluded.fetched_at",
+            fetched_at = excluded.fetched_at, characters = excluded.characters",
         params![
             as_i64(show.id),
             show.name,
@@ -307,6 +373,7 @@ pub fn write_show(tx: &Transaction, show: &Show, now: i64) -> Result<(), CoreErr
             show.externals.imdb,
             show.externals.thetvdb.map(as_i64),
             now,
+            characters_json(show)?,
         ],
     )?;
     tx.execute(
@@ -316,7 +383,8 @@ pub fn write_show(tx: &Transaction, show: &Show, now: i64) -> Result<(), CoreErr
     let mut insert = tx.prepare(
         // TVmaze names an episode it knows nothing about yet "TBA", which is
         // a placeholder, not a title.
-        "INSERT INTO tvmaze_episodes (show_id, season, number, name, airstamp, runtime) VALUES (?1, ?2, ?3, NULLIF(?4, 'TBA'), ?5, ?6)",
+        "INSERT INTO tvmaze_episodes (show_id, season, number, name, airstamp, runtime, still_url)
+         VALUES (?1, ?2, ?3, NULLIF(?4, 'TBA'), ?5, ?6, ?7)",
     )?;
     for e in show.episodes() {
         insert.execute(params![
@@ -325,7 +393,8 @@ pub fn write_show(tx: &Transaction, show: &Show, now: i64) -> Result<(), CoreErr
             e.number,
             e.name,
             e.airstamp,
-            e.runtime
+            e.runtime,
+            e.image
         ])?;
     }
     Ok(())
@@ -508,6 +577,29 @@ fn no_such_title(id: u64) -> CoreError {
 }
 
 /// TVmaze answered that there is no such show: an attempt that was made.
+/// TVmaze answered that it has no show behind the id.
+fn is_no_such_show(e: &CoreError) -> bool {
+    matches!(
+        e,
+        CoreError::Provider {
+            provider: Provider::Tvmaze,
+            status: Some(404),
+            ..
+        }
+    )
+}
+
+/// A show TVmaze has dropped keeps the row it had, with its cast settled
+/// as none, so the launch's backfill, which asks again for every show with
+/// no cast yet, stops asking for this one at every launch (#1651).
+fn settle_dropped_show(conn: &Connection, show_id: u64) -> Result<(), CoreError> {
+    conn.execute(
+        "UPDATE tvmaze_shows SET characters = '[]' WHERE id = ?1 AND characters IS NULL",
+        params![as_i64(show_id)],
+    )?;
+    Ok(())
+}
+
 fn no_such_show(show_id: u64) -> CoreError {
     CoreError::provider(
         Provider::Tvmaze,
@@ -539,5 +631,154 @@ pub fn message_of(e: &CoreError) -> String {
     match e {
         CoreError::Provider { message, .. } => message.clone(),
         other => other.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use anibeam_foundation::store::testing;
+    use serde_json::json;
+
+    /// A show in TVmaze's shape, every name invented: two episodes of
+    /// season 1 with stills and one of season 2 without, and a cast of two.
+    fn show() -> Show {
+        serde_json::from_value(json!({
+            "id": 7,
+            "name": "Harbour Lights",
+            "externals": { "thetvdb": 555 },
+            "_embedded": {
+                "episodes": [
+                    { "season": 1, "number": 1, "name": "Arrival", "image": { "original": "https://static.example.com/still/1-1.jpg" } },
+                    { "season": 1, "number": 2, "name": "Low Tide", "image": { "original": "https://static.example.com/still/1-2.jpg" } },
+                    { "season": 2, "number": 1, "name": "Return", "image": null },
+                ],
+                "cast": [
+                    { "person": { "name": "Alex Example", "image": { "medium": "https://static.example.com/person/1.jpg" } },
+                      "character": { "name": "Captain Tidewell", "image": { "medium": "https://static.example.com/character/1.jpg" } },
+                      "self": false, "voice": true },
+                    { "person": { "name": "Sam Sample", "image": null },
+                      "character": { "name": "Mira Quill", "image": null },
+                      "self": false, "voice": false },
+                ],
+            },
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_tvmaze_show_keeps_its_stills_and_cast_and_lists_the_pictures_to_fetch() {
+        let mut c = testing::conn();
+        let tx = c.transaction().unwrap();
+        write_show(&tx, &show(), 100).unwrap();
+        tx.execute_batch(
+            "INSERT INTO sources (id, path, added_at) VALUES (1, '/tv', 0);
+             INSERT INTO series (id, source_id, kind, path, folder_name, added_at, provider, tvmaze_id)
+                 VALUES (1, 1, 'show', '/tv/Harbour Lights', 'Harbour Lights', 0, 'tvmaze', 7);
+             INSERT INTO files (id, series_id, path, size, mtime, kind, number, season, label, episode_key, seen_at) VALUES
+                 (1, 1, '/tv/Harbour Lights/S01E01.mkv', 1, 0, 'episode', 1, 1, 'S01E01', 's1e1', 0),
+                 (2, 1, '/tv/Harbour Lights/S02E01.mkv', 1, 0, 'episode', 1, 2, 'S02E01', 's2e1', 0);
+             INSERT INTO show_logos (tvdb_id, source, url, lang, rank) VALUES
+                 (555, 'fanart', 'https://logos.example.com/en.png', 'en', 0),
+                 (555, 'fanart', 'https://logos.example.com/en-2.png', 'en', 1),
+                 (555, 'tvdb', 'https://logos.example.com/tvdb.png', 'en', 0);",
+        )
+        .unwrap();
+        tx.commit().unwrap();
+
+        let mut stmt = c
+            .prepare(
+                "SELECT season, number, still_url FROM tvmaze_episodes WHERE show_id = 7 ORDER BY season, number",
+            )
+            .unwrap();
+        let stills: Vec<(i64, i64, Option<String>)> = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            stills,
+            [
+                (
+                    1,
+                    1,
+                    Some("https://static.example.com/still/1-1.jpg".into())
+                ),
+                (
+                    1,
+                    2,
+                    Some("https://static.example.com/still/1-2.jpg".into())
+                ),
+                (2, 1, None),
+            ]
+        );
+
+        let characters: String = c
+            .query_row(
+                "SELECT characters FROM tvmaze_shows WHERE id = 7",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let characters: serde_json::Value = serde_json::from_str(&characters).unwrap();
+        assert_eq!(
+            characters,
+            json!([
+                { "name": "Captain Tidewell", "image_url": "https://static.example.com/character/1.jpg", "actor": "Alex Example", "voice": true },
+                { "name": "Mira Quill", "image_url": null, "actor": "Sam Sample", "voice": false },
+            ])
+        );
+
+        // The portrait, the still of the one season 1 episode on disk (season
+        // 2's has none), and fanart.tv's first English logo; TheTVDB's waits
+        // while fanart.tv has one.
+        let mut urls = tvmaze_image_urls(&c, 7).unwrap();
+        urls.sort();
+        assert_eq!(
+            urls,
+            [
+                "https://logos.example.com/en.png",
+                "https://static.example.com/character/1.jpg",
+                "https://static.example.com/still/1-1.jpg",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_show_with_no_cast_is_written_as_fetched_with_none() {
+        let mut c = testing::conn();
+        let tx = c.transaction().unwrap();
+        let bare: Show = serde_json::from_value(json!({ "id": 8 })).unwrap();
+        write_show(&tx, &bare, 100).unwrap();
+        tx.commit().unwrap();
+        // Not NULL, which would have the launch's backfill fetch it again.
+        let characters: Option<String> = c
+            .query_row(
+                "SELECT characters FROM tvmaze_shows WHERE id = 8",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(characters.as_deref(), Some("[]"));
+    }
+
+    #[test]
+    fn a_dropped_show_is_settled_so_the_backfill_stops_asking() {
+        let c = testing::conn();
+        c.execute(
+            "INSERT INTO tvmaze_shows (id, name, fetched_at) VALUES (11, 'Old Lights', 100)",
+            [],
+        )
+        .unwrap();
+        assert!(is_no_such_show(&no_such_show(11)));
+        settle_dropped_show(&c, 11).unwrap();
+        let characters: Option<String> = c
+            .query_row(
+                "SELECT characters FROM tvmaze_shows WHERE id = 11",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(characters.as_deref(), Some("[]"));
     }
 }

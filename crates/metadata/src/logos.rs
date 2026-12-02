@@ -12,6 +12,10 @@
 //! the show's artwork, when the airing refresh asks ani.zip again, and once
 //! at launch for the shows owed an ask, never on a timer. A failure writes
 //! nothing, so the show keeps the logo it had.
+//!
+//! A TVmaze show is asked about the same way (#1651): TVmaze names its
+//! TheTVDB id itself, so its ask needs no ani.zip, and it is asked after a
+//! match, after each airing refresh, and at launch when it is owed one.
 
 use std::collections::HashSet;
 use std::sync::atomic::Ordering;
@@ -52,6 +56,33 @@ impl Source {
             Source::Tvdb => "tvdb",
         }
     }
+}
+
+/// A show whose logos are asked about: an AniList entry, whose TheTVDB
+/// series ani.zip maps, or a TVmaze show, which names its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Show {
+    Anilist(u64),
+    Tvmaze(u64),
+}
+
+/// The TheTVDB series behind `show`, when one is known.
+fn tvdb_of(conn: &Connection, show: Show) -> Result<Option<u64>, CoreError> {
+    let found: Option<i64> = match show {
+        Show::Anilist(id) => conn.query_row(
+            "SELECT tvdb_id FROM anizip_shows WHERE anilist_id = ?1 AND found = 1",
+            params![as_i64(id)],
+            |r| r.get(0),
+        ),
+        Show::Tvmaze(id) => conn.query_row(
+            "SELECT thetvdb FROM tvmaze_shows WHERE id = ?1",
+            params![as_i64(id)],
+            |r| r.get(0),
+        ),
+    }
+    .optional()?
+    .flatten();
+    Ok(found.filter(|v| *v > 0).map(|v| v as u64))
 }
 
 /// One ask: a source, about a TheTVDB series.
@@ -96,25 +127,18 @@ fn stale(conn: &Connection, ask: Ask, now: i64) -> Result<bool, CoreError> {
     })
 }
 
-/// The ask `anilist_id` is owed, if any: ani.zip mapped it to a TheTVDB
-/// series, and fanart.tv, when `fanart` says it can be asked, has a stale
-/// answer for it; else, for a show with no logo from fanart.tv, TheTVDB
-/// has. TheTVDB waits for fanart.tv's answer while fanart.tv can be asked.
+/// The ask `show` is owed, if any: it maps to a TheTVDB series (through
+/// ani.zip for an AniList entry, by TVmaze's own id for a TVmaze show), and
+/// fanart.tv, when `fanart` says it can be asked, has a stale answer for
+/// it; else, for a show with no logo from fanart.tv, TheTVDB has. TheTVDB
+/// waits for fanart.tv's answer while fanart.tv can be asked.
 pub fn owed(
     conn: &Connection,
-    anilist_id: u64,
+    show: Show,
     now: i64,
     fanart: bool,
 ) -> Result<Option<Ask>, CoreError> {
-    let tvdb_id: Option<i64> = conn
-        .query_row(
-            "SELECT tvdb_id FROM anizip_shows WHERE anilist_id = ?1 AND found = 1",
-            params![as_i64(anilist_id)],
-            |r| r.get(0),
-        )
-        .optional()?
-        .flatten();
-    let Some(tvdb_id) = tvdb_id.filter(|v| *v > 0).map(|v| v as u64) else {
+    let Some(tvdb_id) = tvdb_of(conn, show)? else {
         return Ok(None);
     };
     let ask = |source| Ask { tvdb_id, source };
@@ -206,16 +230,16 @@ async fn fetch(metadata: &Metadata, ask: Ask) -> Result<Vec<(String, Option<Stri
     })
 }
 
-/// Asks about `anilist_id`'s logos while it is owed an ask: fanart.tv,
-/// then TheTVDB when fanart.tv had none for it or turned this client away.
-/// True when it wrote logos the page may draw.
-pub async fn run(metadata: &Metadata, anilist_id: u64) -> Result<bool, CoreError> {
+/// Asks about `show`'s logos while it is owed an ask: fanart.tv, then
+/// TheTVDB when fanart.tv had none for it or turned this client away. True
+/// when it wrote logos the page may draw.
+pub async fn run(metadata: &Metadata, show: Show) -> Result<bool, CoreError> {
     let store = &metadata.services.store;
     let mut wrote = false;
     for _ in 0..2 {
         let now = anibeam_foundation::time::now_secs();
         let fanart = metadata.fanart_on();
-        let Some(ask) = store.read(move |c| owed(c, anilist_id, now, fanart))? else {
+        let Some(ask) = store.read(move |c| owed(c, show, now, fanart))? else {
             break;
         };
         if metadata.down(ask.source) {
@@ -234,10 +258,7 @@ pub async fn run(metadata: &Metadata, anilist_id: u64) -> Result<bool, CoreError
                 wrote = true;
             }
             Err(e) => {
-                tracing::debug!(
-                    "{:?}'s logos for AniList {anilist_id} did not read: {e}",
-                    ask.source
-                );
+                tracing::debug!("{:?}'s logos for {show:?} did not read: {e}", ask.source);
                 if turned_away(&e) {
                     // Down, or turning this client away (a bot check, a bad
                     // key): nothing is asked of it for a while, and a
@@ -297,16 +318,19 @@ pub fn set_key_call(metadata: &Metadata, key: &str) -> Result<Reply, CoreError> 
     key_call(metadata)
 }
 
-/// Fetches the images `anilist_id` wants now. A logo that turns out to be
-/// none on arrival gives way to the next, so this asks again while new
-/// urls come up, a few times at most.
-async fn ensure_logos(metadata: &Metadata, anilist_id: u64) {
+/// Fetches the images `show` wants now. A logo that turns out to be none
+/// on arrival gives way to the next, so this asks again while new urls come
+/// up, a few times at most.
+async fn ensure_logos(metadata: &Metadata, show: Show) {
     let mut asked: HashSet<String> = HashSet::new();
     for _ in 0..4 {
         let urls: Vec<String> = metadata
             .services
             .store
-            .write_async(move |c| anizip::image_urls(c, anilist_id))
+            .write_async(move |c| match show {
+                Show::Anilist(id) => anizip::image_urls(c, id),
+                Show::Tvmaze(id) => crate::fetch::tvmaze_image_urls(c, id),
+            })
             .await
             .unwrap_or_default()
             .into_iter()
@@ -320,35 +344,41 @@ async fn ensure_logos(metadata: &Metadata, anilist_id: u64) {
     }
 }
 
-/// One show a job asks about: its AniList id, the series matched to it,
-/// whose cards are drawn again, and the name its progress line shows.
+/// One show a job asks about: the show, the series matched to it, whose
+/// cards are drawn again, and the name its progress line shows.
 struct Work {
-    anilist_id: u64,
+    show: Show,
     series: Vec<u64>,
     name: String,
 }
 
-/// The AniList ids a series is matched to that are owed an ask.
+/// The shows a series is matched to that are owed an ask: the AniList
+/// entries, then the TVmaze shows.
 fn owed_ids(conn: &Connection, now: i64, fanart: bool) -> Result<Vec<Work>, CoreError> {
     let mut stmt = conn.prepare(
-        "SELECT s.anilist_id, s.id, s.folder_name FROM series s
+        "SELECT 0, s.anilist_id, s.id, s.folder_name FROM series s
          WHERE s.provider = 'anilist' AND s.anilist_id IS NOT NULL
-         ORDER BY s.anilist_id, s.id",
+         UNION ALL
+         SELECT 1, s.tvmaze_id, s.id, s.folder_name FROM series s
+         WHERE s.provider = 'tvmaze' AND s.tvmaze_id IS NOT NULL
+         ORDER BY 1, 2, 3",
     )?;
     let rows = stmt.query_map([], |r| {
-        Ok((
-            r.get::<_, i64>(0)? as u64,
-            r.get::<_, i64>(1)? as u64,
-            r.get::<_, String>(2)?,
-        ))
+        let id = r.get::<_, i64>(1)? as u64;
+        let show = if r.get::<_, i64>(0)? == 0 {
+            Show::Anilist(id)
+        } else {
+            Show::Tvmaze(id)
+        };
+        Ok((show, r.get::<_, i64>(2)? as u64, r.get::<_, String>(3)?))
     })?;
     let mut out: Vec<Work> = Vec::new();
     for row in rows {
-        let (anilist_id, series, name) = row?;
+        let (show, series, name) = row?;
         match out.last_mut() {
-            Some(w) if w.anilist_id == anilist_id => w.series.push(series),
+            Some(w) if w.show == show => w.series.push(series),
             _ => out.push(Work {
-                anilist_id,
+                show,
                 series: vec![series],
                 name,
             }),
@@ -356,25 +386,33 @@ fn owed_ids(conn: &Connection, now: i64, fanart: bool) -> Result<Vec<Work>, Core
     }
     let mut owed_out = Vec::with_capacity(out.len());
     for w in out {
-        if owed(conn, w.anilist_id, now, fanart)?.is_some() {
+        if owed(conn, w.show, now, fanart)?.is_some() {
             owed_out.push(w);
         }
     }
     Ok(owed_out)
 }
 
-/// The series matched to `anilist_id`, and the first one's name.
-fn work_of(conn: &Connection, anilist_id: u64) -> Result<Work, CoreError> {
-    let mut stmt = conn.prepare(
-        "SELECT id, folder_name FROM series WHERE anilist_id = ?1 AND provider = 'anilist' ORDER BY id",
-    )?;
-    let rows = stmt.query_map(params![as_i64(anilist_id)], |r| {
+/// The series matched to `show`, and the first one's name.
+fn work_of(conn: &Connection, show: Show) -> Result<Work, CoreError> {
+    let (sql, id) = match show {
+        Show::Anilist(id) => (
+            "SELECT id, folder_name FROM series WHERE anilist_id = ?1 AND provider = 'anilist' ORDER BY id",
+            id,
+        ),
+        Show::Tvmaze(id) => (
+            "SELECT id, folder_name FROM series WHERE tvmaze_id = ?1 AND provider = 'tvmaze' ORDER BY id",
+            id,
+        ),
+    };
+    let mut stmt = conn.prepare(sql)?;
+    let rows = stmt.query_map(params![as_i64(id)], |r| {
         Ok((r.get::<_, i64>(0)? as u64, r.get::<_, String>(1)?))
     })?;
     let mut work = Work {
-        anilist_id,
+        show,
         series: Vec::new(),
-        name: anilist_id.to_string(),
+        name: id.to_string(),
     };
     for (at, row) in rows.enumerate() {
         let (id, name) = row?;
@@ -386,15 +424,16 @@ fn work_of(conn: &Connection, anilist_id: u64) -> Result<Work, CoreError> {
     Ok(work)
 }
 
-/// After a match or a fresh ani.zip answer: asks about `anilist_id`'s logos
-/// in a job of its own when it is owed an ask, so nothing waits on them.
-pub fn follow_up(metadata: &Metadata, anilist_id: u64) -> Option<u64> {
+/// After a match, a fresh ani.zip answer or a TVmaze refresh: asks about
+/// `show`'s logos in a job of its own when it is owed an ask, so nothing
+/// waits on them.
+pub fn follow_up(metadata: &Metadata, show: Show) -> Option<u64> {
     let now = anibeam_foundation::time::now_secs();
     let fanart = metadata.fanart_on();
     let owed_now = metadata
         .services
         .store
-        .read(move |c| owed(c, anilist_id, now, fanart))
+        .read(move |c| owed(c, show, now, fanart))
         .ok()
         .flatten()
         .is_some();
@@ -405,7 +444,7 @@ pub fn follow_up(metadata: &Metadata, anilist_id: u64) -> Option<u64> {
     let work = metadata
         .services
         .store
-        .read(move |c| work_of(c, anilist_id))
+        .read(move |c| work_of(c, show))
         .ok()?;
     Some(start_for(&this, vec![work], false))
 }
@@ -470,31 +509,23 @@ async fn ask_all(
     walk: bool,
 ) -> Result<u64, CoreError> {
     let mut named = 0u64;
-    let mut tried: HashSet<u64> = HashSet::new();
+    let mut tried: HashSet<Show> = HashSet::new();
     loop {
         let total = work.len() as u64;
-        for (
-            done,
-            Work {
-                anilist_id,
-                series,
-                name,
-            },
-        ) in work.into_iter().enumerate()
-        {
+        for (done, Work { show, series, name }) in work.into_iter().enumerate() {
             ctx.checkpoint()?;
             ctx.progress(done as u64, Some(total), &name);
-            tried.insert(anilist_id);
-            match run(metadata, anilist_id).await {
+            tried.insert(show);
+            match run(metadata, show).await {
                 Ok(true) => {}
                 Ok(false) => continue,
                 Err(e) => {
-                    tracing::debug!("the logo languages for AniList {anilist_id} failed: {e}");
+                    tracing::debug!("the logo languages for {show:?} failed: {e}");
                     continue;
                 }
             }
             named += 1;
-            ensure_logos(metadata, anilist_id).await;
+            ensure_logos(metadata, show).await;
             for id in series {
                 match crate::apply::card_for(&metadata.services, id).await {
                     Ok(Some(card)) => ctx.changed(card),
@@ -514,7 +545,7 @@ async fn ask_all(
             .read(move |c| owed_ids(c, now, fanart))
             .unwrap_or_default()
             .into_iter()
-            .filter(|w| !tried.contains(&w.anilist_id))
+            .filter(|w| !tried.contains(&w.show))
             .collect();
         if work.is_empty() {
             return Ok(named);
