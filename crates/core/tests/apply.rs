@@ -514,7 +514,11 @@ fn a_mal_target_anilist_cannot_resolve_becomes_a_mal_only_match() {
     );
     let done = common::wait_job(&c, job);
     assert_eq!(done.body, EventBody::MatchApplied { series });
-    assert_eq!(http.requests().len(), 1);
+    // AniList, then Jikan for MyAnimeList's score (#1654), which has no
+    // reply here and so leaves the card without one.
+    let urls: Vec<String> = http.requests().into_iter().map(|r| r.url).collect();
+    assert_eq!(urls.len(), 2, "{urls:?}");
+    assert_eq!(urls[1], "https://api.jikan.moe/v4/anime/5");
 
     let cards = common::cards(&core, Tab::All, false);
     let card = cards.iter().find(|s| s.id == series).unwrap();
@@ -548,7 +552,8 @@ fn a_mal_target_anilist_cannot_resolve_becomes_a_mal_only_match() {
         ),
         "{done:?}"
     );
-    assert_eq!(http.requests().len(), 1);
+    // Nothing past the match's own two requests.
+    assert_eq!(http.requests().len(), 2);
 
     core.shutdown();
 }

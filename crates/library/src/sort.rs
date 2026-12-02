@@ -192,6 +192,7 @@ mod tests {
             imdb_id: None,
             imdb_score: None,
             imdb_votes: None,
+            mal_score: None,
         }
     }
 

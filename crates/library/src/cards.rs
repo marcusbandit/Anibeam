@@ -884,6 +884,7 @@ impl Snapshot {
             imdb_id: imdb.map(|p| format!("tt{:07}", p.id)),
             imdb_score: imdb.and_then(|p| p.rating).map(|t| f64::from(t) / 10.0),
             imdb_votes: imdb.and_then(|p| p.votes),
+            mal_score: self.mal_scores.get(&row.id).copied(),
         };
         card.film = is_film(&card);
         card
@@ -1260,6 +1261,7 @@ mod tests {
             imdb_id: None,
             imdb_score: None,
             imdb_votes: None,
+            mal_score: None,
         }
     }
 

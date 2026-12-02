@@ -315,11 +315,17 @@ pub fn apply_match(
                 MatchTarget::Mal { id } => match owner.net.anilist.resolve_by_mal(id).await? {
                     Some(anilist_id) => (anilist_id, Some(id)),
                     None => {
+                        // The one thing a MAL-only match has besides the id
+                        // is MyAnimeList's score for it (#1654).
+                        let score = owner.jikan_score(id).await;
                         let now = time::now_secs();
                         owner
                             .services
                             .store
                             .tx_async(move |tx| {
+                                if let Some(score) = &score {
+                                    crate::mal_score::write(tx, id, score, now)?;
+                                }
                                 fetch::write_match_only(
                                     tx,
                                     series,

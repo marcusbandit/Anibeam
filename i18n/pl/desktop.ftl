@@ -1458,6 +1458,7 @@ series-rate = Oceń
 series-page-average-score = Średnia ocena { $score }
 series-page-imdb = IMDb { $score }
 series-page-imdb-votes = Głosy: { $votes }
+series-page-mal = MyAnimeList { $score }
 series-add-to-list = Dodaj do listy
 series-page-rewatched =
     { $count ->

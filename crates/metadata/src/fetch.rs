@@ -109,6 +109,13 @@ pub async fn fetch_and_write(
     );
     let urls = record::image_urls(&write);
     let row_mal_id = write.mal_id;
+    // MyAnimeList's score (#1654), asked by the MAL id the series will
+    // carry, since that is what the card reads it by. No answer keeps the
+    // score an earlier fetch wrote.
+    let mal_score = match row_mal_id {
+        Some(id) => metadata.jikan_score(id).await.map(|score| (id, score)),
+        None => None,
+    };
 
     metadata
         .services
@@ -128,6 +135,9 @@ pub async fn fetch_and_write(
             }
             crate::owed::mark(tx, anilist_id, owed)?;
             crate::anizip::write(tx, anilist_id, &anizip, now)?;
+            if let Some((id, score)) = &mal_score {
+                crate::mal_score::write(tx, *id, score, now)?;
+            }
             write_match_only(
                 tx,
                 series,

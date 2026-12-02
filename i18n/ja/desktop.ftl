@@ -994,6 +994,7 @@ series-rate = 評価
 series-page-average-score = 平均スコア { $score }
 series-page-imdb = IMDb { $score }
 series-page-imdb-votes = { $votes }票
+series-page-mal = MyAnimeList { $score }
 series-add-to-list = リストに追加
 series-page-rewatched = { $count }回再視聴
 series-your-notes = メモ

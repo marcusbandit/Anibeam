@@ -18,7 +18,7 @@ use anibeam_foundation::services::Services;
 use anibeam_foundation::sync::recover;
 use anibeam_library::Library;
 use anibeam_net::Net;
-use anibeam_net::jikan::{JIKAN_MAX_PAGES, JikanCap, JikanEpisodes};
+use anibeam_net::jikan::{JIKAN_MAX_PAGES, JikanCap, JikanEpisodes, MalScore};
 
 pub struct Metadata {
     pub services: Arc<Services>,
@@ -192,6 +192,19 @@ impl Metadata {
             );
         }
         read
+    }
+
+    /// MyAnimeList's score for `mal_id` (#1654), or None when Jikan gave no
+    /// answer: it went down inside the outage window, or this request
+    /// failed. A failure here is quiet and opens no window. A match asks
+    /// for the episode list first, which is what notices an outage, so a
+    /// Jikan that is down is skipped here; a score that fails on its own
+    /// costs the series its score until the next fetch and nothing else.
+    pub(crate) async fn jikan_score(&self, mal_id: u64) -> Option<MalScore> {
+        if self.jikan_down() {
+            return None;
+        }
+        self.net.jikan.score(mal_id).await.ok()
     }
 
     /// Whether Jikan failed inside the outage window.

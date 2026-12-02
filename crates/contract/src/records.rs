@@ -191,6 +191,12 @@ pub struct SeriesCard {
     /// How many votes that average stands on.
     #[serde(default)]
     pub imdb_votes: Option<u64>,
+    /// MyAnimeList's community score, already 0 to 10, as Jikan reported it
+    /// for the series' MAL id when its metadata was last fetched (#1654).
+    /// None without a MAL id, before the first fetch since, or while
+    /// MyAnimeList has no score for it.
+    #[serde(default)]
+    pub mal_score: Option<f64>,
 }
 
 /// One franchise as the library page groups it: the connected component of

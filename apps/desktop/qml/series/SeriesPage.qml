@@ -559,6 +559,7 @@ Item {
     readonly property bool isAiring: String(card.status || "").replace(/([a-z])([A-Z])/g, "$1_$2").toUpperCase() === "RELEASING"
     readonly property bool hasAverage: card.community_score !== null && card.community_score !== undefined
     readonly property bool hasImdb: card.imdb_score !== null && card.imdb_score !== undefined
+    readonly property bool hasMal: card.mal_score !== null && card.mal_score !== undefined
     function listIcon(s) { return { Watching: "play", Repeating: "rotate-ccw", Completed: "circle-check", Paused: "pause", Dropped: "ban", Planning: "bookmark" }[s] || "bookmark" }
 
     readonly property string episodesFact: {
@@ -990,6 +991,15 @@ Item {
                         text: page.hasImdb ? words.score(card.imdb_score) : ""
                         Accessible.name: page.hasImdb ? words.t("series-page-imdb", { score: words.score(card.imdb_score) }) : ""
                         Tooltip { text: page.hasImdb && card.imdb_votes ? words.t("series-page-imdb-votes", { votes: Number(card.imdb_votes).toLocaleString(Qt.locale(), "f", 0) }) : "" }
+                    }
+                    // MyAnimeList's community score, for a show with a MAL id (#1654)
+                    Pill {
+                        objectName: "fact-mal"
+                        visible: page.hasMal
+                        logo: Qt.resolvedUrl("../../assets/icons/myanimelist-brand.svg")
+                        text: page.hasMal ? words.score(card.mal_score) : ""
+                        Accessible.name: page.hasMal ? words.t("series-page-mal", { score: words.score(card.mal_score) }) : ""
+                        Tooltip { text: page.hasMal ? words.t("series-page-mal", { score: words.score(card.mal_score) }) : "" }
                     }
                     Pill {
                         objectName: "fact-airing-now"

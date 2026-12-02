@@ -417,6 +417,13 @@ fn the_first_jikan_reply_after_an_outage_fills_what_it_left_owed() {
         200,
         jikan_page(&[(1, "The $60,000,000,000 Man"), (2, "Truth of Mistake")]),
     );
+    // MyAnimeList's score for the second (#1654); the first, matched inside
+    // the outage, was never asked for one.
+    http.push_for(
+        "jikan.moe/v4/anime/1002",
+        200,
+        serde_json::json!({ "data": { "score": 8.0 } }).to_string(),
+    );
     http.push_for(
         "anime/1001/episodes",
         200,
@@ -441,7 +448,7 @@ fn the_first_jikan_reply_after_an_outage_fills_what_it_left_owed() {
         ]
     );
     assert!(owed(&core).is_empty());
-    assert_eq!(jikan_requests(&http), 3, "{:#?}", http.requests());
+    assert_eq!(jikan_requests(&http), 4, "{:#?}", http.requests());
 
     core.shutdown();
 }
