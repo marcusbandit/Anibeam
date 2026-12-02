@@ -31,11 +31,14 @@ WheelHandler {
         glide.restart()
     }
     acceptedDevices: PointerDevice.AllDevices
+    orientation: horizontal ? Qt.Horizontal : Qt.Vertical
     onWheel: function(ev) {
         var angle = horizontal ? ev.angleDelta.x : ev.angleDelta.y
         var pixel = horizontal ? ev.pixelDelta.x : ev.pixelDelta.y
-        // Horizontal rail: leave pure vertical wheel events to the enclosing page scroll
-        if (horizontal && angle === 0 && pixel === 0) {
+        // Horizontal rail: leave pure vertical or vertically dominant wheel events to the page scroll
+        if (horizontal && ((angle === 0 && pixel === 0)
+            || Math.abs(ev.angleDelta.y) > Math.abs(ev.angleDelta.x)
+            || (ev.pixelDelta.y !== 0 && Math.abs(ev.pixelDelta.y) > Math.abs(ev.pixelDelta.x)))) {
             ev.accepted = false
             return
         }
