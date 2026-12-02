@@ -55,6 +55,8 @@ Item {
                 var r = String(root.person.role || "").toLowerCase()
                 return r.charAt(0).toUpperCase() + r.slice(1)
             }
+            // A TVmaze cast member who plays themselves has no actor and no role.
+            visible: text !== ""
             role: "ledger"
             color: theme.textDim
             horizontalAlignment: Text.AlignHCenter

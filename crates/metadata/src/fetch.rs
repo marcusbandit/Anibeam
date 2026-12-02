@@ -236,7 +236,21 @@ pub async fn fetch_and_write_tvmaze(
     confirmed: bool,
     now: i64,
 ) -> Result<(), CoreError> {
-    let show = fetch_show(metadata, show_id).await?;
+    let show = match fetch_show(metadata, show_id).await {
+        Ok(show) => show,
+        Err(e) => {
+            // The stamp is a courtesy to the next launch; the 404 is what
+            // the caller is owed either way.
+            if is_no_such_show(&e) {
+                let _ = metadata
+                    .services
+                    .store
+                    .write_async(move |c| settle_dropped_show(c, show_id))
+                    .await;
+            }
+            return Err(e);
+        }
+    };
     let urls = show_image_urls(&show);
     metadata
         .services
@@ -563,6 +577,29 @@ fn no_such_title(id: u64) -> CoreError {
 }
 
 /// TVmaze answered that there is no such show: an attempt that was made.
+/// TVmaze answered that it has no show behind the id.
+fn is_no_such_show(e: &CoreError) -> bool {
+    matches!(
+        e,
+        CoreError::Provider {
+            provider: Provider::Tvmaze,
+            status: Some(404),
+            ..
+        }
+    )
+}
+
+/// A show TVmaze has dropped keeps the row it had, with its cast settled
+/// as none, so the launch's backfill, which asks again for every show with
+/// no cast yet, stops asking for this one at every launch (#1651).
+fn settle_dropped_show(conn: &Connection, show_id: u64) -> Result<(), CoreError> {
+    conn.execute(
+        "UPDATE tvmaze_shows SET characters = '[]' WHERE id = ?1 AND characters IS NULL",
+        params![as_i64(show_id)],
+    )?;
+    Ok(())
+}
+
 fn no_such_show(show_id: u64) -> CoreError {
     CoreError::provider(
         Provider::Tvmaze,
@@ -718,6 +755,26 @@ mod tests {
         let characters: Option<String> = c
             .query_row(
                 "SELECT characters FROM tvmaze_shows WHERE id = 8",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(characters.as_deref(), Some("[]"));
+    }
+
+    #[test]
+    fn a_dropped_show_is_settled_so_the_backfill_stops_asking() {
+        let c = testing::conn();
+        c.execute(
+            "INSERT INTO tvmaze_shows (id, name, fetched_at) VALUES (11, 'Old Lights', 100)",
+            [],
+        )
+        .unwrap();
+        assert!(is_no_such_show(&no_such_show(11)));
+        settle_dropped_show(&c, 11).unwrap();
+        let characters: Option<String> = c
+            .query_row(
+                "SELECT characters FROM tvmaze_shows WHERE id = 11",
                 [],
                 |r| r.get(0),
             )

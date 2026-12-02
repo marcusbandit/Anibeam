@@ -505,7 +505,9 @@ async fn refresh_tmdb(
 }
 
 /// A title's status and its episodes, the part of it a card draws from.
-fn stored_title(tx: &Transaction, kind: TmdbKind, id: u64) -> Result<StoredShow, CoreError> {
+type StoredTitle = (Option<String>, Vec<(i64, i64, Option<String>, Option<i64>)>);
+
+fn stored_title(tx: &Transaction, kind: TmdbKind, id: u64) -> Result<StoredTitle, CoreError> {
     let status: Option<String> = tx
         .query_row(
             "SELECT status FROM tmdb_titles WHERE kind = ?1 AND id = ?2",
@@ -523,25 +525,29 @@ fn stored_title(tx: &Transaction, kind: TmdbKind, id: u64) -> Result<StoredShow,
     Ok((status, rows.collect::<Result<Vec<_>, _>>()?))
 }
 
-/// A show's status and its episodes, the part of it a card draws from.
-type StoredShow = (Option<String>, Vec<(i64, i64, Option<String>, Option<i64>)>);
+/// A show's status, its cast and its episodes with their stills, the part
+/// of it a card and the series page draw from (#1651).
+type StoredShow = (Option<(Option<String>, Option<String>)>, Vec<StoredEpisode>);
+
+/// One TVmaze episode as the comparison sees it: season, number, name,
+/// airstamp and still.
+type StoredEpisode = (i64, i64, Option<String>, Option<i64>, Option<String>);
 
 fn stored_show(tx: &Transaction, show_id: u64) -> Result<StoredShow, CoreError> {
-    let status: Option<String> = tx
+    let show: Option<(Option<String>, Option<String>)> = tx
         .query_row(
-            "SELECT status FROM tvmaze_shows WHERE id = ?1",
+            "SELECT status, characters FROM tvmaze_shows WHERE id = ?1",
             params![show_id as i64],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )
-        .optional()?
-        .flatten();
+        .optional()?;
     let mut stmt = tx.prepare(
-        "SELECT season, number, name, airstamp FROM tvmaze_episodes WHERE show_id = ?1 ORDER BY season, number",
+        "SELECT season, number, name, airstamp, still_url FROM tvmaze_episodes WHERE show_id = ?1 ORDER BY season, number",
     )?;
     let rows = stmt.query_map(params![show_id as i64], |r| {
-        Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
     })?;
-    Ok((status, rows.collect::<Result<Vec<_>, _>>()?))
+    Ok((show, rows.collect::<Result<Vec<_>, _>>()?))
 }
 
 /// One stored row as the comparison sees it: the number, the title and
@@ -775,4 +781,47 @@ pub fn start_refresh_library(metadata: &Arc<Metadata>) -> u64 {
                 body: EventBody::Notice,
             })
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use anibeam_foundation::store::testing;
+    use serde_json::json;
+
+    fn show(cast: serde_json::Value, still: serde_json::Value) -> tvmaze::Show {
+        serde_json::from_value(json!({
+            "id": 9,
+            "name": "Quiet Harbour",
+            "status": "Running",
+            "_embedded": {
+                "episodes": [ { "season": 1, "number": 1, "name": "Arrival", "image": still } ],
+                "cast": cast,
+            },
+        }))
+        .unwrap()
+    }
+
+    /// A refresh that only brings a new cast or a new still counts as a
+    /// change, so the open series page is drawn again (#1651).
+    #[test]
+    fn a_new_cast_or_still_counts_as_a_change() {
+        let mut c = testing::conn();
+        let tx = c.transaction().unwrap();
+        fetch::write_show(&tx, &show(json!([]), json!(null)), 100).unwrap();
+        let first = stored_show(&tx, 9).unwrap();
+        fetch::write_show(&tx, &show(json!([]), json!(null)), 200).unwrap();
+        assert_eq!(first, stored_show(&tx, 9).unwrap());
+
+        let cast = json!([{ "person": { "name": "Alex Example" },
+                            "character": { "name": "Mira Quill" },
+                            "self": false, "voice": false }]);
+        fetch::write_show(&tx, &show(cast.clone(), json!(null)), 300).unwrap();
+        let recast = stored_show(&tx, 9).unwrap();
+        assert_ne!(first, recast);
+
+        let still = json!({ "original": "https://static.example.com/still/1-1.jpg" });
+        fetch::write_show(&tx, &show(cast, still), 400).unwrap();
+        assert_ne!(recast, stored_show(&tx, 9).unwrap());
+    }
 }
