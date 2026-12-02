@@ -1528,22 +1528,26 @@ Item {
                             y: hero.topPad + hero.contentH - height
                             width: hero.width - x - (stepper.visible ? stepper.width + theme.space(6) : 0)
 
-                            // The logo, from its top left corner, as tall as the room allows and
-                            // no wider than a bound, so every logo starts on one line
+                            // The logo, from its top left corner, sized by area so a long slim
+                            // logo and a tall stacked one carry the same weight, never past
+                            // the room the words leave
                             Item {
                                 id: logoArea
                                 visible: slide.hasLogo
-                                width: Math.min(parent.width, theme.space(140))
+                                width: parent.width
                                 height: Math.max(0, wordsBox.height - lower.implicitHeight - theme.space(3))
                                 readonly property bool logoShown: logo.status === Image.Ready
+                                readonly property real ratio: logoShown ? logo.implicitWidth / Math.max(1, logo.implicitHeight) : 1
+                                readonly property real logoW: Math.round(Math.min(Math.sqrt(theme.space(64) * theme.space(64) * ratio), width, height * ratio))
                                 Image {
                                     id: logo
                                     objectName: slide.current ? "home-hero-logo" : ""
                                     visible: logoArea.logoShown
-                                    anchors.fill: parent
+                                    width: logoArea.logoW
+                                    height: Math.round(logoArea.logoW / logoArea.ratio)
                                     source: slide.loaded && slide.hasLogo ? Fmt.fileUrl(slide.d.logo) : ""
-                                    // Decoded no larger than the box it fits into
-                                    sourceSize: Qt.size(Math.ceil(width * Screen.devicePixelRatio), Math.ceil(height * Screen.devicePixelRatio))
+                                    // Decoded no taller than the room, so its own shape still reads
+                                    sourceSize: Qt.size(0, Math.ceil(logoArea.height * Screen.devicePixelRatio))
                                     fillMode: Image.PreserveAspectFit
                                     horizontalAlignment: Image.AlignLeft
                                     verticalAlignment: Image.AlignTop
