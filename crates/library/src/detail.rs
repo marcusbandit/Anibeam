@@ -389,16 +389,17 @@ impl Snapshot {
             banner: row.banner_path.clone(),
             // Plain text in paragraphs for every shell. AniList's description is HTML;
             // TVmaze's summary was made plain when it was stored, and a second pass would
-            // read a decoded `<Title>` in it as a tag (#450).
+            // read a decoded `<Title>` in it as a tag (#450). Which record the text came
+            // from decides, not the provider: a TMDB match that keeps an AniList id
+            // draws AniList's (#1645).
             synopsis: media
-                .and_then(|m| m.description.as_deref())
-                .map(|d| {
-                    // TMDB's overview is plain text as it comes.
-                    if matches!(row.provider, Some(Provider::Tvmaze | Provider::Tmdb)) {
-                        d.to_string()
-                    } else {
+                .and_then(|m| {
+                    let d = m.description.as_deref()?;
+                    Some(if m.description_html {
                         anibeam_foundation::html::plain_text(d)
-                    }
+                    } else {
+                        d.to_string()
+                    })
                 })
                 .unwrap_or_default(),
             year: media.and_then(|m| m.year),
@@ -1561,6 +1562,47 @@ mod tests {
             detail.extras[0].torrent.as_deref(),
             Some("[Group] Show Batch")
         );
+    }
+
+    /// A TMDB match that keeps an AniList id draws AniList's description,
+    /// which is HTML, so the page gets it as plain text; a TMDB match of its
+    /// own keeps its plain overview as it is, `<angle>` words and all (#1645).
+    #[test]
+    fn a_tmdb_match_that_keeps_an_anilist_id_shows_plain_synopsis_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = anibeam_foundation::store::Store::open(&dir.path().join("anibeam.db")).unwrap();
+        store
+            .write(|c| {
+                c.execute_batch(
+                    "INSERT INTO sources (id, path, added_at) VALUES (1, '/tv', 0);
+                     INSERT INTO anilist_media (id, media_type, title_romaji, description)
+                         VALUES (10, 'ANIME', 'Quiet Harbour', 'A <i>quiet</i> harbour.<br><br>Ships &amp; tides.');
+                     INSERT INTO tmdb_titles (kind, id, name, summary, fetched_at) VALUES
+                         ('tv', 20, 'Quiet Harbour', 'An overview, as TMDB sends it.', 0),
+                         ('tv', 30, 'Low Tide', 'The <Tide> keeps its brackets.', 0);
+                     INSERT INTO series (id, source_id, kind, path, folder_name, added_at, provider, anilist_id, tmdb_kind, tmdb_id)
+                         VALUES (1, 1, 'show', '/tv/Quiet Harbour', 'Quiet Harbour', 0, 'tmdb', 10, 'tv', 20),
+                                (2, 1, 'show', '/tv/Low Tide', 'Low Tide', 0, 'tmdb', NULL, 'tv', 30);",
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        let synopsis = |series: u64| {
+            store
+                .read(|c| {
+                    let snap = Snapshot::load_for(
+                        c,
+                        anibeam_foundation::trust::OWNER,
+                        Path::new("/images"),
+                        std::time::SystemTime::now(),
+                        Some(&[series]),
+                    )?;
+                    Ok(snap.detail_and_stills(c, series)?.unwrap().0.synopsis)
+                })
+                .unwrap()
+        };
+        assert_eq!(synopsis(1), "A quiet harbour.\n\nShips & tides.");
+        assert_eq!(synopsis(2), "The <Tide> keeps its brackets.");
     }
 
     #[test]

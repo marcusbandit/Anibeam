@@ -96,6 +96,11 @@ pub struct MediaRow {
     /// TVmaze's `averageRuntime` on the show path.
     pub duration: Option<u32>,
     pub description: Option<String>,
+    /// Whether `description` is AniList's, which comes as HTML. TVmaze's
+    /// summary is made plain when it is stored and TMDB's overview comes
+    /// plain, so neither is read as markup a second time (#450). A TMDB
+    /// match that keeps an AniList id reads AniList's, HTML and all (#1645).
+    pub description_html: bool,
     pub average_score: Option<u32>,
     pub genres: Vec<String>,
     pub studio: Option<String>,
@@ -251,6 +256,7 @@ fn show_media(r: &rusqlite::Row) -> rusqlite::Result<MediaRow> {
             .get::<_, Option<i64>>(49)?
             .and_then(|v| u32::try_from(v).ok()),
         description: r.get(42)?,
+        description_html: false,
         average_score: rating
             .filter(|v| v.is_finite() && *v >= 0.0)
             .map(|v| (v * 10.0).round() as u32),
@@ -296,6 +302,7 @@ fn title_media(r: &rusqlite::Row) -> rusqlite::Result<MediaRow> {
             .get::<_, Option<i64>>(58)?
             .and_then(|v| u32::try_from(v).ok()),
         description: r.get(62)?,
+        description_html: false,
         average_score: rating
             .filter(|v| v.is_finite() && *v >= 0.0)
             .map(|v| (v * 10.0).round() as u32),
@@ -559,6 +566,7 @@ impl Snapshot {
                         .get::<_, Option<i64>>(48)?
                         .and_then(|v| u32::try_from(v).ok()),
                     description: r.get(23)?,
+                    description_html: true,
                     average_score: r.get::<_, Option<i64>>(24)?.map(|v| v as u32),
                     genres: json_strings(&r.get::<_, String>(25)?),
                     studio: r.get(26)?,

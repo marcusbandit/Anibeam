@@ -88,7 +88,9 @@ pub enum Behind {
 /// `tvmaze_shows` and the `tmdb_titles` joins are what make an unmatched
 /// series and a MAL-only match disappear from it: a NULL id matches no
 /// row. The TVmaze and the TMDB halves read the record's last fetch as
-/// its refresh stamp.
+/// its refresh stamp. A TMDB match that keeps an AniList id is an AniList
+/// match the way every read takes it, so only the AniList half has it
+/// (#1645).
 const ELIGIBILITY_SQL: &str = "SELECT * FROM (
     SELECT s.id AS id, s.anilist_id,
            coalesce(s.mal_id, (SELECT z.mal_id FROM anizip_shows z WHERE z.anilist_id = s.anilist_id)) AS mal_id,
@@ -104,6 +106,7 @@ const ELIGIBILITY_SQL: &str = "SELECT * FROM (
     SELECT s.id, NULL, NULL, NULL, s.folder_name, d.status, d.fetched_at,
            EXISTS (SELECT 1 FROM files f WHERE f.series_id = s.id), d.kind, d.id
     FROM series s JOIN tmdb_titles d ON d.kind = s.tmdb_kind AND d.id = s.tmdb_id AND s.provider = 'tmdb'
+                                        AND s.anilist_id IS NULL
 )";
 
 /// One row of that query, before the tests below have been applied. A
@@ -800,6 +803,38 @@ mod tests {
             },
         }))
         .unwrap()
+    }
+
+    /// A TMDB match that keeps an AniList id is asked about once per sweep,
+    /// as the AniList match every read takes it for, never a second time as
+    /// TMDB (#1645). A TMDB match with no AniList id is still TMDB's.
+    #[test]
+    fn a_tmdb_match_that_keeps_an_anilist_id_refreshes_once_as_anilist() {
+        let c = testing::conn();
+        c.execute_batch(
+            "INSERT INTO sources (id, path, added_at) VALUES (1, '/tv', 0);
+             INSERT INTO anilist_media (id, media_type, title_romaji, status, airing_refreshed_at)
+                 VALUES (10, 'ANIME', 'Quiet Harbour', 'RELEASING', 0);
+             INSERT INTO tmdb_titles (kind, id, name, status, fetched_at) VALUES
+                 ('tv', 20, 'Quiet Harbour', 'Returning Series', 0),
+                 ('tv', 30, 'Low Tide', 'Returning Series', 0);
+             INSERT INTO series (id, source_id, kind, path, folder_name, added_at, provider, anilist_id, tmdb_kind, tmdb_id)
+                 VALUES (1, 1, 'show', '/tv/Quiet Harbour', 'Quiet Harbour', 0, 'tmdb', 10, 'tv', 20),
+                        (2, 1, 'show', '/tv/Low Tide', 'Low Tide', 0, 'tmdb', NULL, 'tv', 30);
+             INSERT INTO files (series_id, path, size, mtime, kind, number, label, episode_key, seen_at) VALUES
+                 (1, '/tv/Quiet Harbour/01.mkv', 1, 0, 'episode', 1, '01', '1', 0),
+                 (2, '/tv/Low Tide/01.mkv', 1, 0, 'episode', 1, '01', '1', 0);",
+        )
+        .unwrap();
+        let now = ttl_secs() * 2;
+        let behind: Vec<(Vec<u64>, (u8, u64))> = candidates(&c, now)
+            .unwrap()
+            .into_iter()
+            .map(|cand| (cand.series, cand.behind.key()))
+            .collect();
+        assert_eq!(behind, [(vec![1], (0, 10)), (vec![2], (2, 30))]);
+        let one = candidate(&c, 1, now, false).unwrap().unwrap();
+        assert_eq!((one.series, one.behind.key()), (vec![1], (0, 10)));
     }
 
     /// A refresh that only brings a new cast or a new still counts as a
