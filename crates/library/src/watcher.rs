@@ -310,6 +310,8 @@ struct Place {
     /// directory out of the other's hands.
     above: Vec<PathBuf>,
     watch: Option<WatchAbove>,
+    /// The mount it was read from.
+    mount: Option<mounts::Mounted>,
 }
 
 /// One debouncer and the roots it watches. Dropping this stops the watch.
@@ -340,8 +342,7 @@ pub struct Watcher {
     stale: Mutex<HashSet<String>>,
     /// By source. Never held across a call into notify.
     places: Arc<Mutex<HashMap<String, Place>>>,
-    /// Sources whose mount went away with nothing mounted in its place.
-    unmounted: Arc<Mutex<HashSet<String>>>,
+
     #[cfg(target_os = "linux")]
     mounts: Mutex<Option<mounts::MountWatch>>,
     library: Weak<Library>,
@@ -373,21 +374,13 @@ fn drop_watch(debouncer: Option<&mut Watch>, path: &str) {
 fn watch_mounts(
     library: Weak<Library>,
     places: Arc<Mutex<HashMap<String, Place>>>,
-    unmounted: Arc<Mutex<HashSet<String>>>,
 ) -> Option<mounts::MountWatch> {
     mounts::MountWatch::new(move |points| {
-        let mut moved = Vec::new();
-        for (source, place) in recover(&places).iter() {
-            // In order, so the last one that holds the source is the nearest.
-            let held = points.iter().rfind(|(at, _)| place.real.starts_with(at));
-            let Some((_, mounted)) = held else { continue };
-            if *mounted {
-                recover(&unmounted).remove(source);
-            } else {
-                recover(&unmounted).insert(source.clone());
-            }
-            moved.push(Trigger::Source(source.clone()));
-        }
+        let moved: Vec<Trigger> = recover(&places)
+            .iter()
+            .filter(|(_, place)| points.iter().any(|at| place.real.starts_with(at)))
+            .map(|(source, _)| Trigger::Source(source.clone()))
+            .collect();
         if !moved.is_empty()
             && let Some(library) = library.upgrade()
         {
@@ -437,19 +430,14 @@ impl Watcher {
         };
         let debouncer = debounced(handler, RecommendedCache::new())?;
         let places: Arc<Mutex<HashMap<String, Place>>> = Arc::default();
-        let unmounted: Arc<Mutex<HashSet<String>>> = Arc::default();
+
         Ok(Watcher {
             debouncer: Mutex::new(Some(debouncer)),
             roots,
             pending_unwatch: Mutex::new(Vec::new()),
             stale: Mutex::default(),
             #[cfg(target_os = "linux")]
-            mounts: Mutex::new(watch_mounts(
-                owner.clone(),
-                places.clone(),
-                unmounted.clone(),
-            )),
-            unmounted,
+            mounts: Mutex::new(watch_mounts(owner.clone(), places.clone())),
             places,
             library: owner,
         })
@@ -491,15 +479,23 @@ impl Watcher {
         recover(&self.stale).insert(path.to_string());
     }
 
-    /// The drive a source is on was unmounted while this ran: what its bare
-    /// mount point holds is not the source.
+    /// The mount a source was last read from is gone: what its bare mount
+    /// point holds is not the source.
     pub fn is_unmounted(&self, path: &str) -> bool {
-        recover(&self.unmounted).contains(path)
+        let place = recover(&self.places)
+            .get(path)
+            .and_then(|p| Some((p.real.clone(), p.mount.clone()?)));
+        // A link may lead somewhere else by now.
+        place.is_some_and(|(real, mount)| {
+            mounts::has_left(&mount) && Path::new(path).canonicalize().is_ok_and(|at| at == real)
+        })
     }
 
-    /// The user asked for a scan: what is on the disk now is what counts.
-    pub fn forget_unmounted(&self) {
-        recover(&self.unmounted).clear();
+    /// The user asked for a scan of this source: what is there now counts.
+    pub fn forget_mount(&self, path: &str) {
+        if let Some(place) = recover(&self.places).get_mut(path) {
+            place.mount = None;
+        }
     }
 
     /// Notes where a source is, and watches above it for that to change.
@@ -521,7 +517,12 @@ impl Watcher {
                 (real.unwrap_or_else(|_| source.to_path_buf()), None)
             };
             let above = mounts::above(&real, near.as_deref());
-            let same = |p: &Place| p.real == real && p.above == above;
+            let mount = if missing {
+                None
+            } else {
+                mounts::mount_of(&real)
+            };
+            let same = |p: &Place| p.real == real && p.above == above && p.mount == mount;
             // A missing source's watch is always renewed: the folder it is
             // on may have been deleted and created again.
             if !missing && recover(&self.places).get(path).is_some_and(same) {
@@ -540,6 +541,7 @@ impl Watcher {
                     Vec::new()
                 },
                 watch,
+                mount,
             };
             let old = recover(&self.places).insert(path.to_string(), place);
             drop(old);
@@ -550,8 +552,13 @@ impl Watcher {
             if let Some(near) = near {
                 let next = real.strip_prefix(&near).ok();
                 let next = next.and_then(|rest| rest.components().next());
+                // Read again: the drive may have been mounted since.
+                let asleep = mounts::asleep();
                 let more = !asleep.contains(&near)
-                    && next.is_some_and(|n| near.join(n).symlink_metadata().is_ok());
+                    && next.is_some_and(|n| {
+                        let next = near.join(n);
+                        !asleep.contains(&next) && next.symlink_metadata().is_ok()
+                    });
                 if more && source.is_dir() {
                     return Ok(true);
                 }
@@ -604,7 +611,7 @@ impl Watcher {
         // in it could never be watched again.
         recover(&self.roots).retain(|r| r != path);
         recover(&self.stale).remove(path);
-        recover(&self.unmounted).remove(path);
+
         let place = recover(&self.places).remove(path);
         drop(place);
         match self.debouncer.try_lock() {

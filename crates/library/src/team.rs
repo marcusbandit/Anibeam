@@ -140,14 +140,13 @@ impl Library {
     /// Whether a source's drive was unmounted, so that a scan leaves its bare
     /// mount point alone.
     pub(crate) fn is_unmounted(&self, path: &str) -> bool {
-        self.watcher()
-            .as_ref()
-            .is_some_and(|w| w.is_unmounted(path))
+        let watcher = self.watcher().clone();
+        watcher.is_some_and(|w| w.is_unmounted(path))
     }
 
-    pub(crate) fn forget_unmounted(&self) {
+    pub(crate) fn forget_mount(&self, path: &str) {
         if let Some(watcher) = self.watcher().as_ref() {
-            watcher.forget_unmounted();
+            watcher.forget_mount(path);
         }
     }
 

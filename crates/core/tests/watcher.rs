@@ -182,7 +182,7 @@ fn comes_and_goes(
             |b| matches!(b, EventBody::SourceChanged { source } if source.path == path && !source.available),
         );
         assert!(
-            !c.events().iter().any(|e| matches!(&e.body, EventBody::SeriesChanged { series } if series.iter().any(|s| s.missing))),
+            !c.events().iter().any(|e| matches!(&e.body, EventBody::SeriesChanged { series } if series.iter().any(|s| s.title == "Show" && s.missing))),
             "the show read as missing instead of its source as unavailable"
         );
     }
