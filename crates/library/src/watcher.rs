@@ -340,6 +340,8 @@ pub struct Watcher {
     stale: Mutex<HashSet<String>>,
     /// By source. Never held across a call into notify.
     places: Arc<Mutex<HashMap<String, Place>>>,
+    /// Sources whose mount went away with nothing mounted in its place.
+    unmounted: Arc<Mutex<HashSet<String>>>,
     #[cfg(target_os = "linux")]
     mounts: Mutex<Option<mounts::MountWatch>>,
     library: Weak<Library>,
@@ -371,13 +373,21 @@ fn drop_watch(debouncer: Option<&mut Watch>, path: &str) {
 fn watch_mounts(
     library: Weak<Library>,
     places: Arc<Mutex<HashMap<String, Place>>>,
+    unmounted: Arc<Mutex<HashSet<String>>>,
 ) -> Option<mounts::MountWatch> {
     mounts::MountWatch::new(move |points| {
-        let moved: Vec<Trigger> = recover(&places)
-            .iter()
-            .filter(|(_, place)| points.iter().any(|at| place.real.starts_with(at)))
-            .map(|(source, _)| Trigger::Source(source.clone()))
-            .collect();
+        let mut moved = Vec::new();
+        for (source, place) in recover(&places).iter() {
+            // In order, so the last one that holds the source is the nearest.
+            let held = points.iter().rfind(|(at, _)| place.real.starts_with(at));
+            let Some((_, mounted)) = held else { continue };
+            if *mounted {
+                recover(&unmounted).remove(source);
+            } else {
+                recover(&unmounted).insert(source.clone());
+            }
+            moved.push(Trigger::Source(source.clone()));
+        }
         if !moved.is_empty()
             && let Some(library) = library.upgrade()
         {
@@ -427,13 +437,19 @@ impl Watcher {
         };
         let debouncer = debounced(handler, RecommendedCache::new())?;
         let places: Arc<Mutex<HashMap<String, Place>>> = Arc::default();
+        let unmounted: Arc<Mutex<HashSet<String>>> = Arc::default();
         Ok(Watcher {
             debouncer: Mutex::new(Some(debouncer)),
             roots,
             pending_unwatch: Mutex::new(Vec::new()),
             stale: Mutex::default(),
             #[cfg(target_os = "linux")]
-            mounts: Mutex::new(watch_mounts(owner.clone(), places.clone())),
+            mounts: Mutex::new(watch_mounts(
+                owner.clone(),
+                places.clone(),
+                unmounted.clone(),
+            )),
+            unmounted,
             places,
             library: owner,
         })
@@ -475,14 +491,30 @@ impl Watcher {
         recover(&self.stale).insert(path.to_string());
     }
 
+    /// The drive a source is on was unmounted while this ran: what its bare
+    /// mount point holds is not the source.
+    pub fn is_unmounted(&self, path: &str) -> bool {
+        recover(&self.unmounted).contains(path)
+    }
+
+    /// The user asked for a scan: what is on the disk now is what counts.
+    pub fn forget_unmounted(&self) {
+        recover(&self.unmounted).clear();
+    }
+
     /// Notes where a source is, and watches above it for that to change.
     /// Called by every scan of it. True when a missing source turned up in
     /// the meantime, which no event is left to say.
     pub fn place(&self, path: &str, missing: bool) -> Result<bool, CoreError> {
         let source = Path::new(path);
         loop {
+            let asleep = if missing {
+                mounts::asleep()
+            } else {
+                Vec::new()
+            };
             let (real, near) = if missing {
-                let (real, near) = mounts::locate(source);
+                let (real, near) = mounts::locate(source, &asleep);
                 (real, Some(near))
             } else {
                 let real = source.canonicalize();
@@ -513,16 +545,17 @@ impl Watcher {
             drop(old);
             // Anything from here on is an event. What happened before it is
             // looked for once more, and only past the first folder that was
-            // missing when that one is there now.
-            if let Some(near) = near
-                && let Ok(rest) = real.strip_prefix(&near)
-                && let Some(next) = rest.components().next()
-                && near.join(next).symlink_metadata().is_ok()
-            {
-                if source.is_dir() {
+            // missing when that one is there now. A watch can also fail
+            // because the folder it was for has just gone.
+            if let Some(near) = near {
+                let next = real.strip_prefix(&near).ok();
+                let next = next.and_then(|rest| rest.components().next());
+                let more = !asleep.contains(&near)
+                    && next.is_some_and(|n| near.join(n).symlink_metadata().is_ok());
+                if more && source.is_dir() {
                     return Ok(true);
                 }
-                if mounts::locate(source) != (real, near) {
+                if (more || failed.is_some()) && mounts::locate(source, &asleep) != (real, near) {
                     continue;
                 }
             }
@@ -571,6 +604,7 @@ impl Watcher {
         // in it could never be watched again.
         recover(&self.roots).retain(|r| r != path);
         recover(&self.stale).remove(path);
+        recover(&self.unmounted).remove(path);
         let place = recover(&self.places).remove(path);
         drop(place);
         match self.debouncer.try_lock() {

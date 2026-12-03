@@ -1122,6 +1122,7 @@ pub fn forget_series(services: &Services, series: u64) -> Result<Reply, CoreErro
 }
 
 pub fn scan(library: &Arc<Library>, source: Option<u64>) -> Result<Reply, CoreError> {
+    library.forget_unmounted();
     let scope = match source {
         Some(id) => ScanScope::Source(id),
         None => ScanScope::All,
@@ -1363,6 +1364,15 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
 
                     let source_id = target.id;
                     let path = target.path;
+                    // Its drive was unmounted: one stray video in the bare
+                    // mount point would pass for the whole source. The mount
+                    // table says when it is back.
+                    if library.is_unmounted(&path) {
+                        if target.available {
+                            set_available(&library, &ctx, source_id, &path, false).await?;
+                        }
+                        continue;
+                    }
                     // The cheap half of the question, and only the cheap
                     // half: a path that is not a directory at all is gone,
                     // and there is nothing to read. Whether a directory
@@ -1384,8 +1394,9 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                                 .await
                                 .map_err(|e| CoreError::internal(e.to_string()))?;
                         if let Err(e) = awaited {
+                            // Nothing the user can act on: a rescan finds it.
                             ctx.emit(
-                                Level::Warn,
+                                Level::Info,
                                 format!("cannot watch for {path} to come back: {e}"),
                                 EventBody::Notice,
                             );

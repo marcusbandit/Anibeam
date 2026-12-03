@@ -148,8 +148,9 @@ fn comes_and_goes(
 ) {
     let path = lib.to_string_lossy().into_owned();
     core.call(Call::AddSource { path: path.clone() }).unwrap();
+    let from = c.events().len();
     core.start().unwrap();
-    then(c, 0, "no launch scan", |b| {
+    then(c, from, "no launch scan", |b| {
         matches!(b, EventBody::ScanFinished { .. })
     });
     for round in 1..=3 {
@@ -263,7 +264,13 @@ fn a_drive_mounted_on_a_folder_that_is_always_there_comes_back() {
         let (at, from) = (drive.to_str().unwrap(), staging.to_str().unwrap());
         // Filled out of sight and moved into place, so the mount is the
         // only thing there is to notice.
+        // Saved there once while the drive was out: not the source either
+        let stray = drive.join("Stray");
         let plug = || {
+            if folder.is_empty() && !stray.exists() {
+                fs::create_dir(&stray).unwrap();
+                fs::write(stray.join("Stray - 01.mkv"), b"x").unwrap();
+            }
             run("mount", &["-t", "tmpfs", "drive", from]);
             let show = staging.join(folder).join("Show");
             fs::create_dir_all(&show).unwrap();

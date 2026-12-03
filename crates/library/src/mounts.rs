@@ -6,9 +6,9 @@
 use std::path::{Component, Path, PathBuf};
 
 /// Where a source that is not there will be once its drive is, links followed, and the nearest
-/// folder above it that is there now. Each part of the path is looked at once: behind an
-/// automount every look can wait for a drive that is not plugged in.
-pub fn locate(source: &Path) -> (PathBuf, PathBuf) {
+/// folder above it that is there now. Nothing is looked for on the mount points in `asleep`
+/// ([`asleep`]): each look there can wait for a drive that is not plugged in.
+pub fn locate(source: &Path, asleep: &[PathBuf]) -> (PathBuf, PathBuf) {
     let parts = |p: &Path| -> Vec<_> {
         let each = p.components().map(|c| c.as_os_str().to_owned());
         each.rev().collect()
@@ -18,6 +18,7 @@ pub fn locate(source: &Path) -> (PathBuf, PathBuf) {
     while let Some(part) = todo.pop() {
         match Path::new(&part).components().next() {
             Some(Component::Normal(_)) => {
+                there &= !asleep.contains(&real);
                 let at = real.join(&part);
                 let kind = there.then(|| at.symlink_metadata().ok()).flatten();
                 // At most this many links, so a loop of them ends.
@@ -70,7 +71,8 @@ pub fn above(real: &Path, near: Option<&Path>) -> Vec<PathBuf> {
     }
     if let Some(near) = near.filter(|n| !n.as_os_str().is_empty())
         // FSEvents has no shallow watch: one on `/` takes in the whole disk.
-        && !(mac && near.parent().is_none())
+        // On Windows a watch on a drive's root keeps it from being ejected.
+        && !(cfg!(any(target_os = "macos", windows)) && near.parent().is_none())
         && !dirs.iter().any(|d| d == near)
     {
         dirs.push(near.to_path_buf());
@@ -79,7 +81,13 @@ pub fn above(real: &Path, near: Option<&Path>) -> Vec<PathBuf> {
 }
 
 #[cfg(target_os = "linux")]
-pub use table::MountWatch;
+pub use table::{MountWatch, asleep};
+
+/// The automounts with nothing mounted on them now. The mount table says when that changes.
+#[cfg(not(target_os = "linux"))]
+pub fn asleep() -> Vec<PathBuf> {
+    Vec::new()
+}
 
 #[cfg(target_os = "linux")]
 mod table {
@@ -106,6 +114,17 @@ mod table {
         auto: bool,
     }
 
+    /// The automounts with nothing mounted on them now. [`MountWatch`] says when that changes.
+    pub fn asleep() -> Vec<PathBuf> {
+        let now = parse(&std::fs::read(TABLE).unwrap_or_default());
+        let idle = |m: &&Mount| m.auto && !mounted(&now, &m.at);
+        now.iter().filter(idle).map(|m| m.at.clone()).collect()
+    }
+
+    fn mounted(now: &HashSet<Mount>, at: &Path) -> bool {
+        now.iter().any(|m| !m.auto && m.at == at)
+    }
+
     /// A thread asleep until the kernel says the mount table changed.
     pub struct MountWatch {
         stop: UnixStream,
@@ -114,8 +133,10 @@ mod table {
 
     impl MountWatch {
         /// Hands `changed` the mount points that came or went, each time
-        /// some do.
-        pub fn new(changed: impl Fn(Vec<PathBuf>) + Send + 'static) -> io::Result<MountWatch> {
+        /// some do, and whether anything is mounted there now.
+        pub fn new(
+            changed: impl Fn(Vec<(PathBuf, bool)>) + Send + 'static,
+        ) -> io::Result<MountWatch> {
             // Opened before it is first read, so no change falls between.
             let table = File::open(TABLE)?;
             let mut before = parse(&std::fs::read(TABLE)?);
@@ -201,12 +222,12 @@ mod table {
     /// The mount points that differ between two readings of the table. Not
     /// those an automount has only let go idle: looking at one would mount
     /// it again, and its drive would never spin down.
-    fn difference(before: &HashSet<Mount>, now: &HashSet<Mount>) -> Vec<PathBuf> {
+    fn difference(before: &HashSet<Mount>, now: &HashSet<Mount>) -> Vec<(PathBuf, bool)> {
         let idle = |m: &Mount| now.iter().any(|n| n.auto && m.at.starts_with(&n.at));
-        let mut points: Vec<PathBuf> = before
+        let mut points: Vec<(PathBuf, bool)> = before
             .symmetric_difference(now)
             .filter(|m| !m.auto && (now.contains(*m) || !idle(m)))
-            .map(|m| m.at.clone())
+            .map(|m| (m.at.clone(), mounted(now, &m.at)))
             .collect();
         points.sort_unstable();
         points.dedup();
@@ -219,7 +240,7 @@ mod table {
 
         const ROOT: &str = "29 1 0:26 / / rw,noatime shared:1 - btrfs /dev/sda2 rw\n";
 
-        fn points(before: &str, now: &str) -> Vec<PathBuf> {
+        fn points(before: &str, now: &str) -> Vec<(PathBuf, bool)> {
             difference(&parse(before.as_bytes()), &parse(now.as_bytes()))
         }
 
@@ -228,16 +249,19 @@ mod table {
             let with = format!(
                 "{ROOT}90 29 8:17 / /run/media/me/My\\040Drive rw shared:7 master:2 - ext4 /dev/sdb1 rw\n"
             );
-            let drive = vec![PathBuf::from("/run/media/me/My Drive")];
-            assert_eq!(points(ROOT, &with), drive);
-            assert_eq!(points(&with, ROOT), drive);
+            let drive = PathBuf::from("/run/media/me/My Drive");
+            assert_eq!(points(ROOT, &with), vec![(drive.clone(), true)]);
+            assert_eq!(points(&with, ROOT), vec![(drive, false)]);
         }
 
         #[test]
         fn a_drive_swapped_between_two_readings_is_seen() {
             let one = format!("{ROOT}90 29 8:17 / /mnt/drive rw - ext4 /dev/sdb1 rw\n");
             let two = format!("{ROOT}90 29 8:33 / /mnt/drive rw - ext4 /dev/sdc1 rw\n");
-            assert_eq!(points(&one, &two), vec![PathBuf::from("/mnt/drive")]);
+            assert_eq!(
+                points(&one, &two),
+                vec![(PathBuf::from("/mnt/drive"), true)]
+            );
         }
 
         #[test]
@@ -252,7 +276,10 @@ mod table {
             let idle = format!("{ROOT}80 29 0:50 / /mnt/drive rw - autofs systemd-1 rw\n");
             let busy = format!("{idle}90 80 8:17 / /mnt/drive rw - ext4 /dev/sdb1 rw\n");
             assert!(points(ROOT, &idle).is_empty());
-            assert_eq!(points(&idle, &busy), vec![PathBuf::from("/mnt/drive")]);
+            assert_eq!(
+                points(&idle, &busy),
+                vec![(PathBuf::from("/mnt/drive"), true)]
+            );
             assert!(points(&busy, &idle).is_empty());
         }
     }
@@ -273,20 +300,22 @@ mod tests {
         symlink("media/DRIVE/Anime", top.join("Anime")).unwrap();
         let drive = top.join("media/DRIVE/Anime");
         let missing = (drive.clone(), top.join("media"));
-        assert_eq!(locate(&top.join("mnt/DRIVE/Anime")), missing);
-        assert_eq!(locate(&top.join("Anime")), missing);
+        assert_eq!(locate(&top.join("mnt/DRIVE/Anime"), &[]), missing);
+        assert_eq!(locate(&top.join("Anime"), &[]), missing);
         // A link up and over, the way a relative one to a drive reads
         symlink("../gone/Anime", top.join("media/up")).unwrap();
         assert_eq!(
-            locate(&top.join("media/up")),
+            locate(&top.join("media/up"), &[]),
             (top.join("gone/Anime"), top.clone())
         );
 
         std::fs::create_dir_all(&drive).unwrap();
         assert_eq!(
-            locate(&top.join("Anime")),
+            locate(&top.join("Anime"), &[]),
             (drive.clone(), top.join("media/DRIVE"))
         );
+        // An automount with its drive out is never looked through
+        assert_eq!(locate(&drive, &[top.join("media")]), missing);
         assert!(above(&drive, None).is_empty());
     }
 
@@ -296,6 +325,6 @@ mod tests {
         let (a, b) = (dir.path().join("a"), dir.path().join("b"));
         symlink(&a, &b).unwrap();
         symlink(&b, &a).unwrap();
-        locate(&a.join("Anime"));
+        locate(&a.join("Anime"), &[]);
     }
 }

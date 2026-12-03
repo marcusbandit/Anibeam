@@ -137,6 +137,20 @@ impl Library {
         Ok(())
     }
 
+    /// Whether a source's drive was unmounted, so that a scan leaves its bare
+    /// mount point alone.
+    pub(crate) fn is_unmounted(&self, path: &str) -> bool {
+        self.watcher()
+            .as_ref()
+            .is_some_and(|w| w.is_unmounted(path))
+    }
+
+    pub(crate) fn forget_unmounted(&self) {
+        if let Some(watcher) = self.watcher().as_ref() {
+            watcher.forget_unmounted();
+        }
+    }
+
     /// A `RemoveSource` can land while a scan is watching its path. It
     /// deletes the row before it drops the watches, so either that drop came
     /// after the scan's watches or the row is gone by now.
