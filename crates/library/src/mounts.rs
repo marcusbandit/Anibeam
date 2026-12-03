@@ -69,6 +69,10 @@ pub fn locate(source: &Path, asleep: &[PathBuf]) -> (PathBuf, PathBuf) {
 /// volume is mounted in, since a source's own watch is silent about its
 /// unmount.
 pub fn above(real: &Path, near: Option<&Path>) -> Vec<PathBuf> {
+    // A watch there holds a folder open, which keeps a USB stick from being ejected (#1688).
+    if cfg!(windows) {
+        return Vec::new();
+    }
     let mac = cfg!(target_os = "macos");
     let volumes = Path::new("/Volumes");
     let mut dirs = Vec::new();
@@ -77,8 +81,7 @@ pub fn above(real: &Path, near: Option<&Path>) -> Vec<PathBuf> {
     }
     if let Some(near) = near.filter(|n| !n.as_os_str().is_empty())
         // FSEvents has no shallow watch: one on `/` takes in the whole disk.
-        // On Windows a watch on a drive's root keeps it from being ejected.
-        && !(cfg!(any(target_os = "macos", windows)) && near.parent().is_none())
+        && !(mac && near.parent().is_none())
         && !dirs.iter().any(|d| d == near)
     {
         dirs.push(near.to_path_buf());
@@ -87,27 +90,13 @@ pub fn above(real: &Path, near: Option<&Path>) -> Vec<PathBuf> {
 }
 
 #[cfg(target_os = "linux")]
-pub use table::{MountWatch, asleep, has_left, mount_of};
+pub use table::{MountWatch, asleep};
 
-/// The automounts with nothing mounted on them now. The mount table says when that changes.
+/// The mount points a missing source is not looked for on: an automount with nothing mounted
+/// on it, and a network share. A look there can wait for a drive or a server that is not there.
 #[cfg(not(target_os = "linux"))]
 pub fn asleep() -> Vec<PathBuf> {
     Vec::new()
-}
-
-/// A mount, by its ID in the mount table and its mount point.
-pub type Mounted = (Vec<u8>, PathBuf);
-
-/// The mount the folder at `real` is on.
-#[cfg(not(target_os = "linux"))]
-pub fn mount_of(_real: &Path) -> Option<Mounted> {
-    None
-}
-
-/// Whether that mount is gone and left a bare mount point.
-#[cfg(not(target_os = "linux"))]
-pub fn has_left(_mount: &Mounted) -> bool {
-    false
 }
 
 #[cfg(target_os = "linux")]
@@ -137,11 +126,11 @@ mod table {
         share: bool,
     }
 
-    /// The automounts with nothing mounted on them now. [`MountWatch`] says when that changes.
+    /// The automounts with nothing mounted on them now, and the network shares.
     pub fn asleep() -> Vec<PathBuf> {
         let now = parse(&std::fs::read(TABLE).unwrap_or_default());
         let used = |at: &Path| now.iter().any(|m| !m.auto && m.at.starts_with(at));
-        let idle = |m: &&Mount| m.auto && !used(&m.at);
+        let idle = |m: &&Mount| m.share || m.auto && !used(&m.at);
         now.iter().filter(idle).map(|m| m.at.clone()).collect()
     }
 
@@ -150,21 +139,6 @@ mod table {
         now.iter()
             .filter(|m| path.starts_with(&m.at))
             .max_by_key(|m| (m.at.components().count(), !m.auto, &m.id))
-    }
-
-    pub fn mount_of(real: &Path) -> Option<Mounted> {
-        let now = parse(&std::fs::read(TABLE).ok()?);
-        nearest(&now, real).map(|m| (m.id.clone(), m.at.clone()))
-    }
-
-    pub fn has_left(mount: &Mounted) -> bool {
-        std::fs::read(TABLE).is_ok_and(|table| left(&parse(&table), mount))
-    }
-
-    /// Not when something else is mounted there, nor when looking there would mount it again.
-    fn left(now: &HashSet<Mount>, (id, at): &Mounted) -> bool {
-        !now.iter().any(|m| m.id == *id && m.at == *at)
-            && nearest(now, at).is_some_and(|m| m.at != *at && !m.auto && !m.share)
     }
 
     /// A thread asleep until the kernel says the mount table changed.
@@ -266,7 +240,7 @@ mod table {
     /// those an automount has only let go idle: looking at one would mount
     /// it again, and its drive would never spin down.
     fn difference(before: &HashSet<Mount>, now: &HashSet<Mount>) -> Vec<PathBuf> {
-        let idle = |m: &Mount| nearest(now, &m.at).is_some_and(|n| n.auto || n.share);
+        let idle = |m: &Mount| nearest(now, &m.at).is_some_and(|n| n.auto || n.share && m.share);
         let mut points: Vec<PathBuf> = before
             .symmetric_difference(now)
             .filter(|m| now.contains(*m) || !(m.auto || idle(m)))
@@ -318,28 +292,6 @@ mod table {
             assert_eq!(points(ROOT, &idle), vec![PathBuf::from("/mnt/drive")]);
             assert_eq!(points(&idle, &busy), vec![PathBuf::from("/mnt/drive")]);
             assert!(points(&busy, &idle).is_empty());
-        }
-
-        #[test]
-        fn only_a_mount_that_is_gone_leaves_a_bare_mount_point() {
-            let left = |now: &str, at: &str| {
-                let drive = (b"90".to_vec(), PathBuf::from(at));
-                super::left(&parse(now.as_bytes()), &drive)
-            };
-            let drive = format!("{ROOT}90 29 8:17 / /mnt/drive rw - ext4 /dev/sdb1 rw\n");
-            assert!(!left(&drive, "/mnt/drive"));
-            assert!(left(ROOT, "/mnt/drive"));
-            // Covered for a moment by a stick on /mnt
-            let covered = format!("{drive}91 29 8:33 / /mnt rw - vfat /dev/sdc1 rw\n");
-            assert!(!left(&covered, "/mnt/drive"));
-            // Swapped for another drive, or for an automount of the same one
-            let swapped = format!("{ROOT}92 29 8:49 / /mnt/drive rw - ext4 /dev/sdd1 rw\n");
-            assert!(!left(&swapped, "/mnt/drive"));
-            let auto = format!("{ROOT}80 29 0:50 / /mnt/drive rw - autofs systemd-1 rw\n");
-            assert!(!left(&auto, "/mnt/drive"));
-            // A share inside a share, which the kernel lets go of when idle
-            let nas = format!("{ROOT}93 29 0:60 / /mnt/nas rw - nfs4 nas:/ rw\n");
-            assert!(!left(&nas, "/mnt/nas/media"));
         }
     }
 }

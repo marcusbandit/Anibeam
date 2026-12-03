@@ -137,17 +137,10 @@ impl Library {
         Ok(())
     }
 
-    /// Whether a source's drive was unmounted, so that a scan leaves its bare
-    /// mount point alone.
-    pub(crate) fn is_unmounted(&self, path: &str) -> bool {
+    /// Whether the folder at a source's path came or went since it was watched.
+    pub(crate) fn is_distrusted(&self, path: &str) -> bool {
         let watcher = self.watcher().clone();
-        watcher.is_some_and(|w| w.is_unmounted(path))
-    }
-
-    pub(crate) fn forget_mount(&self, path: &str) {
-        if let Some(watcher) = self.watcher().as_ref() {
-            watcher.forget_mount(path);
-        }
+        watcher.is_some_and(|w| w.is_distrusted(path))
     }
 
     /// A `RemoveSource` can land while a scan is watching its path. It

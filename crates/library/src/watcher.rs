@@ -310,8 +310,6 @@ struct Place {
     /// directory out of the other's hands.
     above: Vec<PathBuf>,
     watch: Option<WatchAbove>,
-    /// The mount it was read from.
-    mount: Option<mounts::Mounted>,
 }
 
 /// One debouncer and the roots it watches. Dropping this stops the watch.
@@ -479,23 +477,10 @@ impl Watcher {
         recover(&self.stale).insert(path.to_string());
     }
 
-    /// The mount a source was last read from is gone: what its bare mount
-    /// point holds is not the source.
-    pub fn is_unmounted(&self, path: &str) -> bool {
-        let place = recover(&self.places)
-            .get(path)
-            .and_then(|p| Some((p.real.clone(), p.mount.clone()?)));
-        // A link may lead somewhere else by now.
-        place.is_some_and(|(real, mount)| {
-            mounts::has_left(&mount) && Path::new(path).canonicalize().is_ok_and(|at| at == real)
-        })
-    }
-
-    /// The user asked for a scan of this source: what is there now counts.
-    pub fn forget_mount(&self, path: &str) {
-        if let Some(place) = recover(&self.places).get_mut(path) {
-            place.mount = None;
-        }
+    /// Whether what is at `path` now may be another folder than the one that
+    /// was watched there.
+    pub fn is_distrusted(&self, path: &str) -> bool {
+        recover(&self.stale).contains(path)
     }
 
     /// Notes where a source is, and watches above it for that to change.
@@ -516,13 +501,9 @@ impl Watcher {
                 let real = source.canonicalize();
                 (real.unwrap_or_else(|_| source.to_path_buf()), None)
             };
-            let above = mounts::above(&real, near.as_deref());
-            let mount = if missing {
-                None
-            } else {
-                mounts::mount_of(&real)
-            };
-            let same = |p: &Place| p.real == real && p.above == above && p.mount == mount;
+            let watched = near.as_deref().filter(|n| !asleep.iter().any(|a| a == n));
+            let above = mounts::above(&real, watched);
+            let same = |p: &Place| p.real == real && p.above == above;
             // A missing source's watch is always renewed: the folder it is
             // on may have been deleted and created again.
             if !missing && recover(&self.places).get(path).is_some_and(same) {
@@ -541,7 +522,6 @@ impl Watcher {
                     Vec::new()
                 },
                 watch,
-                mount,
             };
             let old = recover(&self.places).insert(path.to_string(), place);
             drop(old);

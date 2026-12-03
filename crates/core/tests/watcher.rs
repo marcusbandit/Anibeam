@@ -148,6 +148,9 @@ fn comes_and_goes(
 ) {
     let path = lib.to_string_lossy().into_owned();
     core.call(Call::AddSource { path: path.clone() }).unwrap();
+    then(c, 0, "no first scan", |b| {
+        matches!(b, EventBody::ScanFinished { .. })
+    });
     let from = c.events().len();
     core.start().unwrap();
     then(c, from, "no launch scan", |b| {

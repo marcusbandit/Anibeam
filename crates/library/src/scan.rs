@@ -779,6 +779,31 @@ fn all_targets(conn: &Connection) -> Result<Vec<Target>, CoreError> {
     Ok(rows)
 }
 
+/// How many of a source's shows are looked for to tell it from another folder.
+const SHOWS_LOOKED_FOR: usize = 20;
+
+/// Whether at least half of a source's shows are on the disk, so that a few
+/// saved in a bare mount point do not pass for it.
+async fn holds_its_shows(library: &Arc<Library>, source: u64) -> Result<bool, CoreError> {
+    let services = library.services.clone();
+    let holds = tokio::task::spawn_blocking(move || {
+        let shows: Vec<String> = services.store.read(move |c| {
+            let mut shows = c.prepare(
+                "SELECT path FROM series WHERE source_id = ?1 AND missing_since IS NULL LIMIT ?2",
+            )?;
+            let shows = shows.query_map(params![source as i64, SHOWS_LOOKED_FOR as i64], |r| {
+                r.get(0)
+            })?;
+            Ok(shows.collect::<Result<_, _>>()?)
+        })?;
+        let there = shows.iter().filter(|p| Path::new(p).exists()).count();
+        Ok(there * 2 >= shows.len())
+    });
+    holds
+        .await
+        .map_err(|e| CoreError::internal(e.to_string()))?
+}
+
 fn series_count(conn: &Connection, source: u64) -> Result<u64, CoreError> {
     let n: i64 = conn.query_row(
         "SELECT count(*) FROM series WHERE source_id = ?1 AND missing_since IS NULL",
@@ -1122,12 +1147,6 @@ pub fn forget_series(services: &Services, series: u64) -> Result<Reply, CoreErro
 }
 
 pub fn scan(library: &Arc<Library>, source: Option<u64>) -> Result<Reply, CoreError> {
-    if let Some(id) = source {
-        let row = library.services.store.read(move |c| source_row(c, id))?;
-        if let Some((path, _)) = row {
-            library.forget_mount(&path);
-        }
-    }
     let scope = match source {
         Some(id) => ScanScope::Source(id),
         None => ScanScope::All,
@@ -1344,6 +1363,7 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                     all.dedup();
                     scope = ScanScope::Paths(all);
                 }
+                let by_watcher = matches!(scope, ScanScope::Paths(_));
                 let plan = resolve(&library.services, &scope).await?;
                 // Any other scope takes off the queue only what its own walk
                 // covers anyway, so a scan of a source does not leave a
@@ -1400,14 +1420,15 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                         continue;
                     }
 
-                    // Its drive was unmounted: one stray video in the bare
-                    // mount point would pass for the whole source. The mount
-                    // table says when it is back.
-                    let (owner, root) = (library.clone(), path.clone());
-                    let unmounted = tokio::task::spawn_blocking(move || owner.is_unmounted(&root))
-                        .await
-                        .map_err(|e| CoreError::internal(e.to_string()))?;
-                    if unmounted {
+                    // A folder that came or went is the source only when its
+                    // shows are there. It may be the bare mount point of an
+                    // unmounted drive, or another drive with the same name,
+                    // and reading that would mark every show missing. A scan
+                    // the user asks for takes what is there.
+                    if by_watcher
+                        && library.is_distrusted(&path)
+                        && !holds_its_shows(&library, source_id).await?
+                    {
                         if target.available {
                             set_available(&library, &ctx, source_id, &path, false).await?;
                         }
