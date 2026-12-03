@@ -11,7 +11,8 @@
 //!
 //! Anibeam's own qBittorrent writes to this machine's disk, so anirss's folders
 //! count for it only while they are here: its config may be for a client on another
-//! machine (#1193). With the library's drive not connected a new show waits for it.
+//! machine (#1193). With the library's drive not connected a new show waits for it, and when
+//! qBittorrent's own default is missing the folder Anibeam gives its client takes its place.
 
 use std::path::{Path, PathBuf};
 
@@ -46,9 +47,6 @@ pub struct SavePaths {
     /// `save_base` is on a drive that is not connected: nothing new may save there, or it
     /// would land on the system disk under the drive's mount point.
     pub away: bool,
-    /// The client's own default folder, when it is missing and `save_base` took its place:
-    /// subscriptions made before still save under it.
-    pub replaced: Option<String>,
 }
 
 impl SavePaths {
@@ -191,7 +189,8 @@ fn library_folders(services: &Services) -> Result<Vec<LibraryFolder>, CoreError>
     Ok(rows
         .into_iter()
         .map(|(path, scanned, held)| LibraryFolder {
-            connected: Path::new(&path).is_dir()
+            // One that cannot be read takes no downloads either
+            connected: std::fs::read_dir(&path).is_ok()
                 && (held.is_empty() || held.iter().any(|p| Path::new(p).exists())),
             gone: !Path::new(&path).is_dir(),
             path,
@@ -345,7 +344,6 @@ pub async fn resolve(services: &Services, qbt: &QbtClient) -> Result<SavePaths, 
     let s = settings::read(services)?;
     let chosen = planned(services, &s, settings::files_here(&s))?;
     let managed = s.torrent_mode == TorrentMode::Managed;
-    let mut replaced = None;
     let save_base = match chosen.save_base {
         Some(base) => base,
         None => {
@@ -358,7 +356,6 @@ pub async fn resolve(services: &Services, qbt: &QbtClient) -> Result<SavePaths, 
             }
             match AnirssHome::of(&services.paths).save_dir() {
                 Some(own) if managed && !can_be_made(services, &base) => {
-                    replaced = Some(base);
                     own.to_string_lossy().into_owned()
                 }
                 _ => base,
@@ -374,7 +371,6 @@ pub async fn resolve(services: &Services, qbt: &QbtClient) -> Result<SavePaths, 
         tags: chosen.tags.unwrap_or_else(|| vec![DEFAULT_TAG.to_string()]),
         save_base,
         away: chosen.away,
-        replaced,
     })
 }
 
@@ -389,18 +385,23 @@ fn can_be_made(services: &Services, base: &str) -> bool {
 }
 
 /// The folders removing a subscription with its files may trash under: where `saving`
-/// saves now, and every folder Anibeam has saved under before for this client, so a
+/// saves now, and every folder Anibeam has saved under before for this client (`default` is
+/// the managed client's own default folder, whatever new downloads use now), so a
 /// subscription made before the save folder moved (the library's turn in #1005, a folder
 /// picked or reset) can still be removed with its files. A library show among them is
 /// still guarded on its own (`confined`).
-pub fn remove_roots(services: &Services, saving: &SavePaths) -> Result<Vec<String>, CoreError> {
+pub fn remove_roots(
+    services: &Services,
+    saving: &SavePaths,
+    default: Option<String>,
+) -> Result<Vec<String>, CoreError> {
     let s = settings::read(services)?;
     let home = AnirssHome::of(&services.paths);
     let config = settings::anirss_config_path(services)
         .map(|p| from_anirss_config(&p, &home))
         .unwrap_or_default();
     let mut roots = vec![saving.save_base.clone(), saving.movie_path.clone()];
-    roots.extend(saving.replaced.clone());
+    roots.extend(default);
     roots.extend(config.save_base);
     roots.extend(config.movie_path);
     if s.torrent_mode == TorrentMode::Managed {

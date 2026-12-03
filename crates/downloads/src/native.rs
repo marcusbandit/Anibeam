@@ -457,7 +457,12 @@ pub(super) async fn remove(
     let _one = downloads.rules.lock().await;
     let plans = plan(&qbt, &unique, torrents, files, here, &saving.save_base).await?;
     if files {
-        confined(&downloads.services, &plans, &saving, here)?;
+        let s = settings::read(&downloads.services)?;
+        let default = match s.torrent_mode {
+            TorrentMode::Managed => qbt.default_save_path().await.ok(),
+            _ => None,
+        };
+        confined(&downloads.services, &plans, &saving, default, here)?;
     }
     if !dry_run {
         execute(&qbt, &plans, torrents, files, here).await?;
@@ -554,9 +559,10 @@ fn confined(
     services: &Services,
     plans: &[Plan],
     saving: &SavePaths,
+    default: Option<String>,
     here: bool,
 ) -> Result<(), CoreError> {
-    let roots = paths::remove_roots(services, saving)?;
+    let roots = paths::remove_roots(services, saving, default)?;
     let roots: Vec<&str> = roots.iter().map(String::as_str).collect();
     let outside: Vec<&str> = plans
         .iter()

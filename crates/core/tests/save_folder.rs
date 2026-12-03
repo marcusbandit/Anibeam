@@ -485,6 +485,37 @@ fn what_needs_no_save_folder_works_with_the_library_drive_out() {
         b.remove(&["Show".to_string()], true, false, false).await
     });
     assert_eq!(gone[0].name, "Show");
+
+    // With its files too, under the client's own default folder
+    let default = folder(&r, "default");
+    r.http.push_for(
+        "rss/rules",
+        200,
+        json!({"Show": {"affectedFeeds": [], "savePath": format!("{default}/Show")}}).to_string(),
+    );
+    r.http.push_for("rss/items", 200, "{}");
+    r.http.push_for("torrents/info", 200, "[]");
+    r.http.push_for("app/defaultSavePath", 200, default);
+    r.http.push_for("rss/removeRule", 200, "");
+    let gone = on_engine(&r, async |b| {
+        b.remove(&["Show".to_string()], true, true, false).await
+    });
+    assert_eq!(gone[0].name, "Show");
+}
+
+#[test]
+fn a_library_folder_that_cannot_be_read_is_passed_over() {
+    use std::os::unix::fs::PermissionsExt;
+    let r = managed();
+    let lib = add_library(&r, "Locked");
+    let mode = |m| std::fs::set_permissions(&lib, std::fs::Permissions::from_mode(m)).unwrap();
+    mode(0o000);
+    // Root reads it anyway
+    if std::fs::read_dir(&lib).is_err() {
+        assert_eq!(status(&r.core).save_folder.from, SaveFolderFrom::Client);
+    }
+    mode(0o755);
+    assert_eq!(status(&r.core).save_folder.path, lib);
 }
 
 #[test]
@@ -504,6 +535,7 @@ fn a_missing_default_folder_gives_way_to_anibeams_own() {
     );
     r.http.push_for("rss/items", 200, "{}");
     r.http.push_for("torrents/info", 200, "[]");
+    r.http.push_for("app/defaultSavePath", 200, gone);
     r.http.push_for("rss/removeRule", 200, "");
     let removed = on_engine(&r, async |b| {
         b.remove(&["Show".to_string()], true, true, false).await
