@@ -70,7 +70,8 @@ motionGate(document.querySelector(".cast-scene"));
 motionGate(document.getElementById("lanes"));
 
 // Each section plays its one action the first time it is mostly on screen.
-onceInView([...document.querySelectorAll(".feat")], 0.4);
+// A scene (scenes.js) plays from the scroll instead.
+onceInView([...document.querySelectorAll(".feat")].filter((f) => !f.closest("[data-scene]")), 0.4);
 
 // The player card is drawn at the app's own 960 x 540 and scaled to fit, so every size matches.
 (() => {

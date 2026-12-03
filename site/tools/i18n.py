@@ -20,25 +20,32 @@ import sys
 from pathlib import Path
 
 I18N = Path(__file__).resolve().parent.parent / "i18n"  # site/i18n
-PAGES = ["index.html", "download/index.html"]
+PAGES = ["index.html", "download/index.html", "art/index.html", "art/submit/index.html"]
 # Strings the scripts put on the page (app.js, download.js), so the page carries them translated.
 JS_STRINGS = ["Download for {os}", "Get the Android app", "Copy", "Copied", "What's new", "Download Anibeam",
               "Coming to iPhone soon", "No nightly newer than {version} yet.", "Selected. Press Ctrl+C to copy.",
               # the tour's screenshots, swapped by app.js
-              "Anibeam's Home: shows to continue and shows not started yet, as poster cards",
-              "The Library grid with every show as a poster", "A show's page with its banner, episodes and characters"]
+              "Anibeam's Home: the show to pick up and the shows to continue",
+              "The Library grid with every show as a poster", "A show's page with its banner, details and episodes",
+              # the poster form's messages (submit.js)
+              "Sending", "Choose an image first", "Use a PNG, JPEG or WebP image", "The image is over 8 MB",
+              "The poster needs to be portrait 2:3, at least 640 x 960 px", "Add a name for the credit",
+              "Enter a full https link", "Tick both boxes to send",
+              "We have more posters than we can look at right now. Try again in a few days", "The note is too long",
+              "The show title is too long", "Something went wrong on our side. Try again later",
+              "Too many uploads from here. Try again in a few minutes", "Could not reach the server. Try again"]
 # A folder name is the short code; hreflang and lang take the full tag where the script matters.
 TAG = {"zh": "zh-Hans"}
 SKIP = {"Anibeam", "GitHub", "Ko-fi", "Linux", "Mac", "Windows", "AUR", ".deb", ".rpm", "Homebrew",
         "$", "|", "English", "AppImage", "anibeam-bin", ".dmg", "brew", "Android", "APK", "IPA", "install.sh",
-        "Arch", "Debian, Ubuntu", "Fedora", "AniList", "Wiki", "AltStore", "SideStore", "LiveContainer", "marcusbandit/Anibeam", "GPL 3.0", "Anibeam, GPL 3.0",
+        "Arch", "Debian, Ubuntu", "Fedora", "AniList", "MyAnimeList", "EP 7", "Wiki", "AltStore", "SideStore", "LiveContainer", "marcusbandit/Anibeam", "GPL 3.0", "Anibeam, GPL 3.0",
         # show titles in the mock app screens are names, not text
-        "City the Animation", "Frieren: Beyond Journey's End", "Sousou no Frieren", "Attack on Titan", "Season 2",
-        "Season 3", "Season 3 Part 2", "The Final Season", "Final Season Part 2", "The Final Chapters",
-        "Cowboy Bebop", "Ghost in the Shell", "Steins;Gate", "Akira", "Fullmetal Alchemist: Brotherhood", "Princess Mononoke",
+        "The Potion Contest", "Inner Light", "Sintel", "Season 2", "Season 3", "Season 4",
+        "Season 5", "Season 6", "Season 7", "Vertical cover, book four", "Rain City", "Cozy", "Enchanted Pages",
+        "Saffron, steampunk clothes", "Winter Fairies",
         # the files the scan demo reads, the room code and the people in the room
-        "Cowboy.Bebop.S01E05.1080p.BluRay.mkv", "Ghost in the Shell (1995) 1080p.mkv", "steins_gate_12_bd.mkv",
-        "Akira.1988.REMASTER.mkv", "FMA Brotherhood - 03 [1080p].mkv", "Mononoke-hime.2160p.mkv",
+        "Vertical Cover Book Four - 05.mkv", "Rain City.mkv", "cozy_12.mkv", "Enchanted Pages.mkv",
+        "Saffron Steampunk Clothes 03.mkv", "Winter Fairies.mkv",
         "K7QM2X", "Alex", "Sam", "Kai", "Linux, Windows, Mac, Android"}
 PROTECT = re.compile(r"<(script|style|code|svg)\b.*?</\1>", re.S | re.I)
 TEXT = re.compile(r"(>|\x00\d+\x00)([^<>\x00]+)(?=<|\x00)")

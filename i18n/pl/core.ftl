@@ -63,6 +63,9 @@ anilist-format-special = Specjal
 anilist-format-ova = OVA
 anilist-format-ona = ONA
 anilist-format-music = Muzyka
+anilist-format-manga = Manga
+anilist-format-novel = Light novel
+anilist-format-one-shot = One-shot
 anilist-status-finished = Zakończony
 anilist-status-airing = Emitowany
 anilist-status-not-yet-aired = Jeszcze nie emitowany
@@ -570,6 +573,7 @@ core-presence-extra = Dodatek
 core-presence-room = Oglądamy razem
 core-presence-in-room = W pokoju
 core-presence-no-room = To zaproszenie z Discorda nie ma jeszcze pokoju. Poproś o założenie go.
+core-presence-button-site = Pobierz Anibeam
 
 # The core's words for the library group: trackers, metadata, library, franchise,
 # images and transfer (#798).
@@ -637,17 +641,26 @@ core-trackers-oauth-port-busy = port { $port } na tym komputerze jest zajęty pr
 core-trackers-oauth-provider-error = { $site } zwrócił błąd: { $error }
 # The browser tab the sign-in leaves. $app is Anibeam's name, in the brand colour in the
 # page's body; keep it as a variable.
-core-trackers-page-connected = { $site } jest połączony z { $app }
-core-trackers-page-close-tab = Możesz zamknąć tę kartę.
+core-trackers-page-connected = { $site } i { $app } są już połączone
+core-trackers-page-signed-in = Zalogowano jako { $username }
+core-trackers-page-close-tab = Wszystko gotowe. Ta karta zaraz się zamknie, ale możesz ją zamknąć od razu.
 core-trackers-page-failed-title = { $app }, logowanie nie powiodło się
-core-trackers-page-failed = Logowanie się nie zakończyło
+core-trackers-page-failed = Logowanie utknęło po drodze
 core-trackers-page-go-back = Wróć do { $app } i spróbuj ponownie.
-core-trackers-page-finishing-title = { $app }, jeszcze kończy
-core-trackers-page-finishing = Jeszcze kończy
-core-trackers-page-finishing-body = { $site } odpowiedział, a Anibeam kończy logowanie. Wróć do { $app }, aby kontynuować.
+core-trackers-page-finishing-title = { $app }, już prawie
+core-trackers-page-finishing = Jeszcze chwila na domknięcie
+core-trackers-page-finishing-body = { $site } odpowiedział, a logowanie wciąż się kończy. Wróć do { $app }, żeby zobaczyć wynik.
 core-trackers-page-cancelled-title = { $app }, logowanie anulowane
 core-trackers-page-cancelled = Logowanie zostało anulowane
-core-trackers-page-cancelled-body = Możesz zamknąć tę kartę. Zacznij od nowa w { $app }, jeśli nadal chcesz się zalogować.
+core-trackers-page-cancelled-body = Możesz zamknąć tę kartę. Zacznij od nowa w { $app }, kiedy tylko zechcesz.
+core-trackers-page-status-connected = Połączono
+core-trackers-page-status-failed = Nie połączono
+core-trackers-page-status-finishing = Już prawie
+core-trackers-page-status-cancelled = Anulowano
+core-trackers-page-status-connecting = Łączenie
+core-trackers-page-connecting-title = { $app }, łączenie
+core-trackers-page-connecting = Przejmujemy połączenie z { $site }
+core-trackers-page-no-token = Ten adres nie zawierał tokenu logowania. Wróć do { $app } i spróbuj ponownie.
 
 ## trackers/src/on_hold.rs
 
@@ -934,10 +947,13 @@ core-metadata-find-busy =
 ## metadata/src/apply.rs
 
 core-metadata-link-unreadable = Nie udało się odczytać tego linku. Wklej adres strony z AniList, MyAnimeList, TVmaze lub IMDb.
+core-metadata-link-unreadable-tmdb = Nie udało się odczytać tego linku. Wklej adres strony z AniList, MyAnimeList, TVmaze, TMDB lub IMDb.
 core-metadata-no-mal-entry = AniList nie ma wpisu dla tego id z MyAnimeList.
 core-metadata-no-imdb-show = TVmaze nie ma serialu dla tego tytułu z IMDb.
+core-metadata-no-imdb-title = Ani TVmaze, ani TMDB nie ma tego tytułu z IMDb.
 # Shown before "is not supported yet". $provider is the provider's code: anilist, mal, tmdb.
 core-metadata-search-on = wyszukiwanie w { $provider }
+core-metadata-apply-tmdb = dopasowanie z TMDB w tej wersji
 core-metadata-query-too-short = Wpisz co najmniej dwa znaki, aby wyszukać.
 core-metadata-not-a-link = to nie link
 core-metadata-refresh-unsupported = odświeżanie dopasowania tylko z MAL lub TMDB
@@ -975,6 +991,7 @@ core-metadata-updated-some =
 
 # $id is the provider's own number for the show.
 core-metadata-no-such-show = TVmaze nie ma serialu { $id }
+core-metadata-no-such-tmdb-title = TMDB nie ma tytułu { $id }
 core-metadata-no-such-media = AniList nie ma pozycji { $id }
 
 ## metadata/src/imdb.rs
@@ -1557,6 +1574,7 @@ core-room-needs-episode = Ten serwer wymaga odcinka do utworzenia pokoju. Utwór
 core-room-unreachable = Nie udało się połączyć z serwerem pokojów: { $message }
 core-room-refused = Serwer pokojów odrzucił żądanie: { $message }
 core-room-not-in = Nie jesteś w żadnym pokoju.
+core-room-host-only = Tylko gospodarz może wybrać, kto steruje odtwarzaniem.
 core-room-no-name = wpisz nazwę, którą zobaczą inni w pokoju
 core-room-bad-code = kod pokoju musi mieć 6 liter lub cyfr
 core-room-created = Utworzono pokój wspólnego oglądania. Kod: { $code }.
@@ -1565,15 +1583,21 @@ core-room-left = Opuszczono pokój wspólnego oglądania.
 core-room-member-joined = { $name } dołącza do pokoju.
 core-room-member-left = { $name } opuszcza pokój.
 core-room-closed = Pokój wspólnego oglądania został zamknięty.
+core-room-kicked = Gospodarz usunął Cię z pokoju wspólnego oglądania.
+core-room-member-removed = Usunięto { $name } z pokoju.
+core-room-kick-host-only = Tylko gospodarz może usuwać inne osoby z pokoju.
+core-room-kick-no-member = Tej osoby nie ma już w pokoju.
 core-room-lost = Utracono połączenie z pokojem wspólnego oglądania. Ponowne łączenie.
 core-room-back = Ponownie połączono z pokojem wspólnego oglądania.
 core-room-media-asked = Poproszono gospodarza o odcinek.
 core-room-media-cannot = Gospodarz nie może teraz udostępnić tego odcinka.
 core-room-media-sent = Wysłano { $name } torrent odcinka.
 core-room-media-sent-name = Wysłano { $name } nazwę wydania odcinka.
+core-room-media-sent-seed = Wysłano { $name } torrent odcinka, seedowany z tego komputera.
 core-room-media-nothing = Gospodarz nie ma kopii odcinka do udostępnienia.
 core-room-media-no-answer = Aplikacja gospodarza nie odpowiedziała. Spróbuj ponownie za chwilę.
 core-room-media-torrent = Pobieranie odcinka z torrenta gospodarza.
+core-room-media-seed = Pobieranie odcinka z własnego seeda gospodarza.
 core-room-media-searching = Szukanie wydania gospodarza w Twoich źródłach.
 core-room-media-not-found = Żadne z Twoich źródeł nie ma wydania gospodarza.
 core-room-media-no-sources = Wszystkie źródła są wyłączone. Włącz jedno, aby szukać.
@@ -1584,3 +1608,12 @@ core-room-media-stalled = Pobieranie stoi od dziesięciu minut. Spróbuj ponowni
 core-room-media-not-in-library = Odcinek się pobrał, ale nie pojawił się w Twojej bibliotece. Sprawdź, czy pobrane pliki trafiają do folderu biblioteki.
 core-room-media-here = Odcinek jest już w Twojej bibliotece.
 core-room-media-rest-missing = Nie udało się pobrać reszty serii. Pobiera się tylko ten odcinek.
+core-room-more-asked = Szukanie kolejnych odcinków serialu.
+core-room-more-found =
+    { $count ->
+        [one] Pobiera się jeszcze jeden odcinek.
+        [few] Pobierają się jeszcze { $count } odcinki.
+        [many] Pobiera się jeszcze { $count } odcinków.
+       *[other] Pobiera się jeszcze { $count } odcinka.
+    }
+core-room-more-missing = Nie udało się znaleźć kolejnych odcinków serialu.

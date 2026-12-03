@@ -16,15 +16,17 @@
 
   // An element's place in the page. Tiles carry their system (data-os) because the download
   // script moves the visitor's own to the front; the rest are counted among their siblings.
+  // Pieces the scripts add for show (data-js) are left out, so they never shift the count.
+  const added = (c) => c.dataset && c.dataset.js !== undefined;
   const key = (el) => {
     if (el.dataset && el.dataset.os) return `${el.tagName}[${el.dataset.os}]`;
-    const sibs = [...el.parentElement.children].filter((c) => !(c.dataset && c.dataset.os));
+    const sibs = [...el.parentElement.children].filter((c) => !(c.dataset && c.dataset.os) && !added(c));
     return `${el.tagName}:${sibs.indexOf(el)}`;
   };
   const index = (doc) => {
     const map = new Map();
     for (const el of doc.body.querySelectorAll("*")) {
-      if (el.closest("script, style, svg, .nav-lang")) continue;
+      if (el.closest("script, style, svg, .nav-lang, [data-js]")) continue;
       const path = [];
       for (let e = el; e && e !== doc.body; e = e.parentElement) path.unshift(key(e));
       map.set(path.join(">"), el);
