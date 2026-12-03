@@ -267,20 +267,28 @@ fn a_drive_mounted_on_a_folder_that_is_always_there_comes_back() {
         let (at, from) = (drive.to_str().unwrap(), staging.to_str().unwrap());
         // Filled out of sight and moved into place, so the mount is the
         // only thing there is to notice.
-        // Saved there once while the drive was out: not the source either
-        let stray = drive.join("Stray");
         let plug = || {
-            if folder.is_empty() && !stray.exists() {
-                fs::create_dir(&stray).unwrap();
-                fs::write(stray.join("Stray - 01.mkv"), b"x").unwrap();
-            }
             run("mount", &["-t", "tmpfs", "drive", from]);
             let show = staging.join(folder).join("Show");
             fs::create_dir_all(&show).unwrap();
             fs::write(show.join("Show - 01.mkv"), b"x").unwrap();
             run("mount", &["--move", from, at]);
         };
-        let unplug = || run("umount", &["--lazy", at]);
+        let view = root.join("view");
+        fs::create_dir(&view).unwrap();
+        let unplug = || {
+            // One saved in the bare mount point while the drive was out is
+            // not the source either. Written past the drive that covers it.
+            if folder.is_empty() {
+                let (top, view) = (root.to_str().unwrap(), view.to_str().unwrap());
+                run("mount", &["--bind", top, view]);
+                let stray = Path::new(view).join("drive/Stray");
+                fs::create_dir_all(&stray).unwrap();
+                fs::write(stray.join("Stray - 01.mkv"), b"x").unwrap();
+                run("umount", &["--lazy", view]);
+            }
+            run("umount", &["--lazy", at]);
+        };
         comes_and_goes(&core, &c, &lib, plug, Some(&unplug));
         core.shutdown();
     }

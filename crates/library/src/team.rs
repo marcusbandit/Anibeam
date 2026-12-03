@@ -137,10 +137,17 @@ impl Library {
         Ok(())
     }
 
-    /// Whether the folder at a source's path came or went since it was watched.
-    pub(crate) fn is_distrusted(&self, path: &str) -> bool {
+    /// Whether the folder at a source's path came or went since a scan last
+    /// asked.
+    pub(crate) fn take_doubt(&self, path: &str) -> bool {
         let watcher = self.watcher().clone();
-        watcher.is_some_and(|w| w.is_distrusted(path))
+        watcher.is_some_and(|w| w.take_doubt(path))
+    }
+
+    pub(crate) fn distrust(&self, path: &str) {
+        if let Some(watcher) = self.watcher().as_ref() {
+            watcher.distrust(path);
+        }
     }
 
     /// A `RemoveSource` can land while a scan is watching its path. It

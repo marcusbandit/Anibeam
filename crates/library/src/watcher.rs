@@ -338,6 +338,10 @@ pub struct Watcher {
     /// Roots whose watch may be on a folder that is no longer the one at
     /// that path. The next `watch` installs theirs again.
     stale: Mutex<HashSet<String>>,
+    /// The same roots, until a scan has asked whether the folder there now is
+    /// the source. Its own set, so that a watch installed in between does not
+    /// answer for the scan.
+    doubted: Mutex<HashSet<String>>,
     /// By source. Never held across a call into notify.
     places: Arc<Mutex<HashMap<String, Place>>>,
 
@@ -434,6 +438,7 @@ impl Watcher {
             roots,
             pending_unwatch: Mutex::new(Vec::new()),
             stale: Mutex::default(),
+            doubted: Mutex::default(),
             #[cfg(target_os = "linux")]
             mounts: Mutex::new(watch_mounts(owner.clone(), places.clone())),
             places,
@@ -475,12 +480,13 @@ impl Watcher {
     /// The folder at `path` may not be the one that was watched there.
     pub fn distrust(&self, path: &str) {
         recover(&self.stale).insert(path.to_string());
+        recover(&self.doubted).insert(path.to_string());
     }
 
     /// Whether what is at `path` now may be another folder than the one that
-    /// was watched there.
-    pub fn is_distrusted(&self, path: &str) -> bool {
-        recover(&self.stale).contains(path)
+    /// was there. Answers once for each time it came or went.
+    pub fn take_doubt(&self, path: &str) -> bool {
+        recover(&self.doubted).remove(path)
     }
 
     /// Notes where a source is, and watches above it for that to change.
@@ -591,7 +597,7 @@ impl Watcher {
         // in it could never be watched again.
         recover(&self.roots).retain(|r| r != path);
         recover(&self.stale).remove(path);
-
+        recover(&self.doubted).remove(path);
         let place = recover(&self.places).remove(path);
         drop(place);
         match self.debouncer.try_lock() {

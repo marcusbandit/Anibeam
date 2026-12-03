@@ -213,7 +213,7 @@ mod table {
                     root,
                     at,
                     auto: kind == b"autofs",
-                    share: [&b"nfs"[..], b"cifs", b"smb3"]
+                    share: [&b"nfs"[..], b"cifs", b"smb3", b"fuse.sshfs", b"fuse.rclone"]
                         .iter()
                         .any(|s| kind.starts_with(s)),
                 })
