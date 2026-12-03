@@ -5,7 +5,6 @@
 
 use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
-use std::time::SystemTime;
 
 use rusqlite::Connection;
 
@@ -393,22 +392,37 @@ pub fn watched_out(c: &SeriesCard) -> bool {
     c.total_episodes.is_some_and(|t| w >= t)
 }
 
-/// Back on a series the tracker calls Completed: something of it was played
-/// here less than a week before `now`. For that week Home's Continue holds it
-/// again and its next up follows this rewatch, not the tracker's finished
-/// count (#1677); a week without a play files it away again.
-pub fn rewatching(c: &SeriesCard, now: SystemTime) -> bool {
-    c.list_status == Some(ListStatus::Completed)
-        && c.last_viewed_at
-            .is_some_and(|at| time::to_secs(now) - time::to_secs(at) < WEEK)
+/// When a rewatch of a Completed series began, in seconds, or None when it
+/// is not being rewatched (#1677). A rewatch is a play here, at `viewed`,
+/// within the week before `now` and after the list entry was last written
+/// at `filed`. The play that finishes a series comes before the write that
+/// files it as Completed, and so does a series finished on another device
+/// after the last play here, so neither counts. Playing a completed series
+/// writes nothing to the tracker until its last episode is finished again,
+/// which files it anew and ends the rewatch. With no time on the entry the
+/// week alone decides. A play stamped after `now` is a clock that ran
+/// ahead, not a rewatch.
+pub fn rewatch_since(
+    status: Option<ListStatus>,
+    viewed: Option<i64>,
+    filed: Option<i64>,
+    now: i64,
+) -> Option<i64> {
+    let viewed =
+        viewed.filter(|v| status == Some(ListStatus::Completed) && *v <= now && now - v < WEEK)?;
+    match filed {
+        Some(at) if viewed <= at => None,
+        Some(at) => Some(at),
+        None => Some(now - WEEK),
+    }
 }
 
-/// Every card [`rewatching`] holds, newest play first; a hidden or missing
+/// Every card being rewatched, newest play first; a hidden or missing
 /// series is none of Continue's business.
-pub fn rewatch_shelf(cards: &[SeriesCard], now: SystemTime) -> Vec<SeriesCard> {
+pub fn rewatch_shelf(cards: &[SeriesCard]) -> Vec<SeriesCard> {
     let mut out: Vec<SeriesCard> = cards
         .iter()
-        .filter(|c| !c.hidden && !c.missing && rewatching(c, now))
+        .filter(|c| !c.hidden && !c.missing && c.rewatching)
         .cloned()
         .collect();
     out.sort_by_key(|c| std::cmp::Reverse(c.last_viewed_at));
@@ -690,6 +704,22 @@ impl Snapshot {
         self.series.iter().map(|row| self.card_of(row)).collect()
     }
 
+    /// [`rewatch_since`] for this series: its list status, its last play
+    /// here, and the time its list entry was last written, the tracker's
+    /// where one carries it, otherwise the list kept on this device.
+    pub fn rewatch_since(&self, row: &SeriesRow) -> Option<i64> {
+        let filed = match self.tracker(row) {
+            Some(entry) => entry.updated_at,
+            None => self.local_updated.get(&row.id).copied(),
+        };
+        rewatch_since(
+            self.list_of(row).0,
+            self.views.get(&row.id).map(|(_, at)| *at),
+            filed,
+            time::to_secs(self.now),
+        )
+    }
+
     pub(super) fn card_of(&self, row: &SeriesRow) -> SeriesCard {
         let now = time::to_secs(self.now);
         let files = self.files_of(row.id);
@@ -887,6 +917,7 @@ impl Snapshot {
                 )
             },
             last_viewed_at: self.views.get(&row.id).map(|(_, at)| time::from_secs(*at)),
+            rewatching: self.rewatch_since(row).is_some(),
             added_at: time::from_secs(row.added_at),
             downloaded_at: files.iter().map(|f| f.mtime).max().map(time::from_secs),
             downloading: Vec::new(),
@@ -1188,24 +1219,40 @@ mod tests {
         assert_eq!(next_up(&[], Some((1, 1.0)), None), None);
     }
 
-    /// A Completed series played here within the week is being rewatched;
-    /// a week on, or with no play here at all, it is filed away again. Only
-    /// Completed counts: any other status is not a rewatch.
+    /// A rewatch is a play of a Completed series within the week and after
+    /// its list entry was last written; it began when that entry was.
     #[test]
-    fn rewatching_is_a_completed_series_played_within_the_week() {
-        let now = time::from_secs(100 * DAY);
-        let mut c = card();
-        c.list_status = Some(ListStatus::Completed);
-        assert!(!rewatching(&c, now));
-        c.last_viewed_at = Some(time::from_secs(100 * DAY - 3600));
-        assert!(rewatching(&c, now));
-        c.last_viewed_at = Some(time::from_secs(100 * DAY - WEEK + 60));
-        assert!(rewatching(&c, now));
-        c.last_viewed_at = Some(time::from_secs(100 * DAY - WEEK));
-        assert!(!rewatching(&c, now));
-        c.last_viewed_at = Some(time::from_secs(90 * DAY));
-        assert!(!rewatching(&c, now));
-        c.last_viewed_at = Some(time::from_secs(100 * DAY - 3600));
+    fn a_rewatch_is_a_play_after_the_series_was_filed_away() {
+        let now = 100 * DAY;
+        let done = Some(ListStatus::Completed);
+        let filed = Some(now - 20 * DAY);
+        // Played two days ago, filed twenty days ago: a rewatch since then
+        assert_eq!(rewatch_since(done, Some(now - 2 * DAY), filed, now), filed);
+        // Nothing played here, or played more than a week ago
+        assert_eq!(rewatch_since(done, None, filed, now), None);
+        assert_eq!(rewatch_since(done, Some(now - WEEK), filed, now), None);
+        assert_eq!(
+            rewatch_since(done, Some(now - WEEK + 60), filed, now),
+            filed
+        );
+        // The play that finished it, or one before a finish elsewhere,
+        // comes before the write that filed it
+        assert_eq!(
+            rewatch_since(done, Some(now - DAY), Some(now - DAY), now),
+            None
+        );
+        assert_eq!(
+            rewatch_since(done, Some(now - 2 * DAY), Some(now - DAY), now),
+            None
+        );
+        // No time on the entry: the week alone
+        assert_eq!(
+            rewatch_since(done, Some(now - DAY), None, now),
+            Some(now - WEEK)
+        );
+        // A clock that ran ahead
+        assert_eq!(rewatch_since(done, Some(now + DAY), filed, now), None);
+        // Only Completed counts
         for status in [
             None,
             Some(ListStatus::Watching),
@@ -1213,36 +1260,37 @@ mod tests {
             Some(ListStatus::Dropped),
             Some(ListStatus::Paused),
         ] {
-            c.list_status = status;
-            assert!(!rewatching(&c, now), "{status:?}");
+            assert_eq!(
+                rewatch_since(status, Some(now - DAY), filed, now),
+                None,
+                "{status:?}"
+            );
         }
     }
 
-    /// The rewatch shelf: Completed and played within the week, newest
-    /// first, hidden and missing series left out.
+    /// The rewatch shelf: the cards being rewatched, newest play first,
+    /// hidden and missing series left out.
     #[test]
-    fn the_rewatch_shelf_holds_completed_series_played_this_week() {
-        let now = time::from_secs(100 * DAY);
-        let at = |id: u64, status: Option<ListStatus>, ago: i64| {
+    fn the_rewatch_shelf_holds_the_series_being_rewatched() {
+        let at = |id: u64, rewatching: bool, ago: i64| {
             let mut c = card();
             c.id = id;
-            c.list_status = status;
+            c.rewatching = rewatching;
             c.last_viewed_at = Some(time::from_secs(100 * DAY - ago));
             c
         };
-        let mut hidden = at(5, Some(ListStatus::Completed), 60);
+        let mut hidden = at(5, true, 60);
         hidden.hidden = true;
-        let mut missing = at(6, Some(ListStatus::Completed), 60);
+        let mut missing = at(6, true, 60);
         missing.missing = true;
         let cards = vec![
-            at(1, Some(ListStatus::Completed), 3 * DAY),
-            at(2, Some(ListStatus::Completed), DAY),
-            at(3, Some(ListStatus::Completed), 8 * DAY),
-            at(4, Some(ListStatus::Watching), 60),
+            at(1, true, 3 * DAY),
+            at(2, true, DAY),
+            at(3, false, 60),
             hidden,
             missing,
         ];
-        let ids: Vec<u64> = rewatch_shelf(&cards, now).iter().map(|c| c.id).collect();
+        let ids: Vec<u64> = rewatch_shelf(&cards).iter().map(|c| c.id).collect();
         assert_eq!(ids, vec![2, 1]);
     }
 
@@ -1346,6 +1394,7 @@ mod tests {
             next_airing: None,
             week_airings: Vec::new(),
             last_viewed_at: None,
+            rewatching: false,
             latest_activity_at: UNIX_EPOCH,
             added_at: UNIX_EPOCH,
             downloaded_at: None,

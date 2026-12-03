@@ -229,7 +229,7 @@ pub fn list_library(
         .cloned()
         .collect();
     sort::sort_cards(&mut series, sort_key, direction);
-    let rewatching = cards::rewatch_shelf(&all, time::now());
+    let rewatching = cards::rewatch_shelf(&all);
     let airing = airing_rail(all);
     let mut used: Vec<String> = Vec::new();
     let mut seen = std::collections::HashSet::new();
@@ -284,14 +284,7 @@ pub fn get_series(
             // After the overlay, so an episode a torrent is still writing is
             // never framed
             let frames_dir = frames::dir(&library.services.paths);
-            let wants = frames::lay_on(
-                &mut detail,
-                &stamps,
-                &stills_coming,
-                &frames_dir,
-                reach,
-                now,
-            );
+            let wants = frames::lay_on(&mut detail, &stamps, &stills_coming, &frames_dir, reach);
             match reach {
                 frames::Reach::Continue => wants.into_iter().for_each(|w| library.frames.want(w)),
                 // The page open now goes before what an earlier read asked

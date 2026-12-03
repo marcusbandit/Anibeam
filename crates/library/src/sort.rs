@@ -182,6 +182,7 @@ mod tests {
             next_airing: None,
             week_airings: Vec::new(),
             last_viewed_at: viewed.map(|s| UNIX_EPOCH + std::time::Duration::from_secs(s)),
+            rewatching: false,
             latest_activity_at: UNIX_EPOCH,
             added_at: UNIX_EPOCH,
             downloaded_at: None,

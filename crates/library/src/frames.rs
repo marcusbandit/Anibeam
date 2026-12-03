@@ -28,7 +28,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use anibeam_contract::*;
 use anibeam_foundation::process::command;
@@ -169,12 +169,12 @@ pub fn sample_times(duration: f64) -> Vec<f64> {
 
 /// Whether Home puts this series in Continue at all, the same test as its
 /// `startedOf` (`HomePage.qml`): never a Dropped or Paused entry, and a
-/// Completed one only while it is being rewatched ([`cards::rewatching`]);
+/// Completed one only while it is being rewatched ([`cards::rewatch_since`]);
 /// otherwise played here, or with episodes seen on the tracker while it is
 /// being watched or rewatched there.
-pub fn started(card: &SeriesCard, now: SystemTime) -> bool {
+pub fn started(card: &SeriesCard) -> bool {
     match card.list_status {
-        Some(ListStatus::Completed) => cards::rewatching(card, now),
+        Some(ListStatus::Completed) => card.rewatching,
         Some(ListStatus::Dropped | ListStatus::Paused) => false,
         status => {
             card.last_viewed_at.is_some()
@@ -191,11 +191,11 @@ pub fn started(card: &SeriesCard, now: SystemTime) -> bool {
 /// episode was watched once, so one stopped short counts all the same.
 /// Home's own pick (`HomePage.qml`, `startedOf` then `pickContinue`) reads
 /// the same way.
-pub fn continue_episode(detail: &SeriesDetail, now: SystemTime) -> Option<usize> {
-    if !started(&detail.card, now) {
+pub fn continue_episode(detail: &SeriesDetail) -> Option<usize> {
+    if !started(&detail.card) {
         return None;
     }
-    let rewatch = cards::rewatching(&detail.card, now);
+    let rewatch = detail.card.rewatching;
     let (mut partial, mut next) = (None, None);
     for (i, e) in detail.episodes.iter().enumerate() {
         if e.downloading.is_some() {
@@ -284,9 +284,8 @@ pub fn lay_on(
     stills_coming: &HashSet<u64>,
     dir: &Path,
     reach: Reach,
-    now: SystemTime,
 ) -> Vec<Want> {
-    let first = continue_episode(detail, now);
+    let first = continue_episode(detail);
     let mut order: Vec<usize> = first.into_iter().collect();
     if reach == Reach::Page {
         let leads = row_leads(&detail.episodes);

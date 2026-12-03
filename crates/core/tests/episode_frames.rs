@@ -104,15 +104,16 @@ fn only_a_series_home_puts_in_continue_takes_a_frame() {
     );
     let mut d = detail(&core, series);
     d.next_up = Some(file);
-    let at = |status: Option<ListStatus>, viewed: Option<SystemTime>, watched: Option<u32>| {
+    let at = |status: Option<ListStatus>, viewed: bool, watched: Option<u32>, rewatching: bool| {
         let mut d = d.clone();
         d.card.list_status = status;
-        d.card.last_viewed_at = viewed;
+        d.card.last_viewed_at = viewed.then(SystemTime::now);
         d.card.watched = watched;
-        continue_episode(&d, SystemTime::now())
+        d.card.rewatching = rewatching;
+        continue_episode(&d)
     };
     let with = |status: Option<ListStatus>, viewed: bool, watched: Option<u32>| {
-        at(status, viewed.then(SystemTime::now), watched)
+        at(status, viewed, watched, false)
     };
 
     // Never started: no view here, nothing seen on the tracker
@@ -130,31 +131,28 @@ fn only_a_series_home_puts_in_continue_takes_a_frame() {
     for status in [ListStatus::Dropped, ListStatus::Paused] {
         assert_eq!(with(Some(status), true, Some(3)), None, "{status:?}");
     }
-    // Completed only while it is being rewatched: played here within the
-    // week (#1677)
-    let days = |n: u64| SystemTime::now() - Duration::from_secs(n * 86_400);
-    assert_eq!(with(Some(ListStatus::Completed), true, Some(3)), Some(0));
+    // Completed only while the core calls it a rewatch (#1677)
+    assert_eq!(with(Some(ListStatus::Completed), true, Some(3)), None);
     assert_eq!(
-        at(Some(ListStatus::Completed), Some(days(6)), Some(3)),
+        at(Some(ListStatus::Completed), true, Some(3), true),
         Some(0)
     );
-    assert_eq!(
-        at(Some(ListStatus::Completed), Some(days(8)), Some(3)),
-        None
-    );
-    assert_eq!(with(Some(ListStatus::Completed), false, Some(3)), None);
 }
 
-/// A rewatch of a Completed series: an episode stopped short counts though
-/// it was watched before, and outside the week nothing does (#1677).
+/// A Completed series played again after it was filed away (#1677): the
+/// card says rewatching, next up follows what the rewatch finished rather
+/// than the first watch, a resume point the rewatch wrote counts though the
+/// episode was watched, and one left from the first watch does not. A play
+/// from before the entry was filed is no rewatch at all.
 #[test]
-fn a_rewatch_goes_on_from_a_watched_episode_stopped_short() {
+fn a_rewatch_goes_on_from_its_own_history() {
     use anibeam_core::library::frames::continue_episode;
     let (dir, core, _c) = common::open_core();
     let lib = dir.path().join("lib");
     let show = lib.join("Show");
     std::fs::create_dir_all(&show).unwrap();
     let now = anibeam_core::time::now_secs();
+    let day = 86_400;
     let src = fixtures::insert_source(&core, &lib.to_string_lossy());
     let series = fixtures::insert_series(
         &core,
@@ -163,32 +161,70 @@ fn a_rewatch_goes_on_from_a_watched_episode_stopped_short() {
         &show.to_string_lossy(),
         "Show",
     );
-    for n in 1..=3 {
-        fixtures::insert_episode_file(
-            &core,
-            series,
-            &show.join(format!("{n:02}.mkv")).to_string_lossy(),
-            f64::from(n),
-            now,
-        );
+    let files: Vec<u64> = (1..=6)
+        .map(|n| {
+            fixtures::insert_episode_file(
+                &core,
+                series,
+                &show.join(format!("{n:02}.mkv")).to_string_lossy(),
+                f64::from(n),
+                now,
+            )
+        })
+        .collect();
+    let file_ep = |d: &SeriesDetail, at: usize| {
+        let e = &d.episodes[at];
+        (e.file, e.stopped_short)
+    };
+    let filed_at = |at: i64| {
+        core.store()
+            .write(move |c| {
+                c.execute(
+                    "INSERT OR REPLACE INTO local_entries (series_id, status, score, updated_at)
+                     VALUES (?1, 'completed', NULL, ?2)",
+                    rusqlite::params![series as i64, at],
+                )?;
+                Ok(())
+            })
+            .unwrap()
+    };
+    let resume = |key: &'static str, at: i64| {
+        core.store()
+            .write(move |c| {
+                c.execute(
+                    "INSERT OR REPLACE INTO resume_points (series_id, episode_key, position, duration, at)
+                     VALUES (?1, ?2, 300.0, 1400.0, ?3)",
+                    rusqlite::params![series as i64, key, at],
+                )?;
+                Ok(())
+            })
+            .unwrap()
+    };
+    // The first watch: one to six, finished here a month ago, then filed
+    for n in 1..=6 {
+        fixtures::insert_completed(&core, series, &n.to_string(), now - 30 * day + n);
     }
-    let mut d = detail(&core, series);
-    d.card.list_status = Some(ListStatus::Completed);
-    d.card.watched = Some(3);
-    d.next_up = None;
-    for e in &mut d.episodes {
-        e.watched = true;
-    }
-    d.episodes[1].stopped_short = true;
-    d.episodes[1].resume = Some(ResumePoint {
-        position: 300.0,
-        duration: 1400.0,
-    });
-    d.card.last_viewed_at = Some(SystemTime::now());
-    assert_eq!(continue_episode(&d, SystemTime::now()), Some(1));
-    // A week on it is filed away again
-    let later = SystemTime::now() + Duration::from_secs(8 * 86_400);
-    assert_eq!(continue_episode(&d, later), None);
+    filed_at(now - 20 * day);
+    // Episode five was left part played back then, after it was finished
+    resume("5", now - 25 * day);
+    // The rewatch: one and two finished again, three stopped short today
+    fixtures::insert_completed(&core, series, "1", now - 2 * day);
+    fixtures::insert_completed(&core, series, "2", now - day);
+    resume("3", now - 60);
+    fixtures::insert_view(&core, series, "3", now - 60);
+
+    let d = detail(&core, series);
+    assert!(d.card.rewatching);
+    assert_eq!(d.next_up, Some(files[2]));
+    assert_eq!(file_ep(&d, 2), (files[2], true));
+    assert_eq!(file_ep(&d, 4), (files[4], false));
+    assert_eq!(continue_episode(&d), Some(2));
+
+    // Filed after the last play: finished, not being rewatched
+    filed_at(now);
+    let d = detail(&core, series);
+    assert!(!d.card.rewatching);
+    assert_eq!(continue_episode(&d), None);
 }
 
 /// An episode whose still is known but not fetched yet waits for the still:
@@ -371,28 +407,14 @@ fn the_page_asks_for_continue_first_then_the_rest() {
     std::fs::write(frames::miss_for(&out_of(&d, files[3])), []).unwrap();
 
     let mut home = d.clone();
-    let wants = frames::lay_on(
-        &mut home,
-        &stamps,
-        &coming,
-        &frames_dir,
-        Reach::Continue,
-        SystemTime::now(),
-    );
+    let wants = frames::lay_on(&mut home, &stamps, &coming, &frames_dir, Reach::Continue);
     assert_eq!(wants.len(), 1);
     assert_eq!(wants[0].out, out_of(&d, files[4]));
     assert_eq!(wants[0].reach, Reach::Continue);
     assert!(home.episodes.iter().all(|e| e.frame.is_none()));
 
     let mut shown = d.clone();
-    let wants = frames::lay_on(
-        &mut shown,
-        &stamps,
-        &coming,
-        &frames_dir,
-        Reach::Page,
-        SystemTime::now(),
-    );
+    let wants = frames::lay_on(&mut shown, &stamps, &coming, &frames_dir, Reach::Page);
     assert_eq!(wants.len(), files.len() - 4);
     // Continue's episode 5 first, then 6 onwards: 1 to 4 are a still, a
     // still coming, a frame and a miss
@@ -440,14 +462,7 @@ fn the_page_frames_one_file_of_an_episode_on_disk_twice() {
         .map(|f| (*f, (100, 1)))
         .collect();
     let frames_dir = dir.path().join("frames");
-    let wants = frames::lay_on(
-        &mut d,
-        &stamps,
-        &HashSet::new(),
-        &frames_dir,
-        Reach::Page,
-        SystemTime::now(),
-    );
+    let wants = frames::lay_on(&mut d, &stamps, &HashSet::new(), &frames_dir, Reach::Page);
     let sources: Vec<String> = wants
         .iter()
         .map(|w| w.source.to_string_lossy().into_owned())

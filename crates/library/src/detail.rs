@@ -8,7 +8,7 @@ use std::path::Path;
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use serde_json::Value;
 
-use crate::cards::{next_up, rewatching, upcoming};
+use crate::cards::{next_up, upcoming};
 use crate::classifier;
 use crate::labels;
 use crate::snapshot::{FileRow, MediaRow, SeriesRow, Snapshot, season_of};
@@ -204,14 +204,15 @@ impl Snapshot {
             .iter()
             .map(|f| (f.id, season_of(f), f.number))
             .collect();
-        // A rewatch goes on from what was finished here, since the tracker's
-        // count already sits at the end (#1677)
-        let progress = if rewatching(&card, self.now) {
-            None
-        } else {
-            card.watched
+        // A rewatch goes on from what it finished itself: the tracker's count
+        // already sits at the end, and what the first watch finished here is
+        // where the first watch got to (#1677)
+        let since = self.rewatch_since(row);
+        let (last, progress) = match since {
+            Some(at) => (self.last_completed_after(id, at), None),
+            None => (self.last_completed(id), card.watched),
         };
-        let next = next_up(&disk, self.last_completed(id), progress);
+        let next = next_up(&disk, last, progress);
 
         // Files numbered past a known episode count are almost always
         // misnamed, duplicates or stray specials; `past_the_end` decides
@@ -266,7 +267,12 @@ impl Snapshot {
                 path: f.path.clone(),
                 sidecars: f.sidecars.clone(),
                 resume: self.resume_of(id, &f.episode_key),
-                stopped_short: self.stopped_short(id, &f.episode_key),
+                // During a rewatch, a watched episode's resume point counts
+                // only when the rewatch wrote it
+                stopped_short: self.stopped_short(id, &f.episode_key)
+                    && since.is_none_or(|at| {
+                        !(here || tracked) || self.resume_written_after(id, &f.episode_key, at)
+                    }),
                 watched: here || tracked,
                 next_up: next == Some(f.id),
                 downloading: None,
@@ -694,6 +700,13 @@ impl Snapshot {
             })
     }
 
+    /// Whether the episode's resume point was written after `since`.
+    fn resume_written_after(&self, series: u64, key: &str, since: i64) -> bool {
+        self.resume_at
+            .get(&(series, key.to_string()))
+            .is_some_and(|at| *at > since)
+    }
+
     /// Whether the episode's resume point sits before its end line: the
     /// outro's start when the skip windows name one, else the tracker
     /// mark's 85 percent. The same line `playback::session` marks on.
@@ -714,7 +727,17 @@ impl Snapshot {
     /// resolved through the file that carries its key, or the key itself
     /// when no file does.
     fn last_completed(&self, id: u64) -> Option<(u32, f64)> {
-        let (key, _) = self.completed.get(&id)?.iter().max_by_key(|(_, at)| *at)?;
+        self.last_completed_after(id, i64::MIN)
+    }
+
+    /// [`Self::last_completed`] among the completions after `since`.
+    fn last_completed_after(&self, id: u64, since: i64) -> Option<(u32, f64)> {
+        let (key, _) = self
+            .completed
+            .get(&id)?
+            .iter()
+            .filter(|(_, at)| *at > since)
+            .max_by_key(|(_, at)| *at)?;
         self.files_of(id)
             .iter()
             .find(|f| f.is_episode && f.episode_key == *key)

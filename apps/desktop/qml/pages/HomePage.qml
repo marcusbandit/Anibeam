@@ -67,14 +67,12 @@ Item {
     // ordered by the later of the last play here and, while an episode is out and unseen,
     // the day that episode arrived: a new episode of a show being followed is the obvious
     // next watch. The hero cycles through all of them and Continue holds them all. At
-    // most sixteen series are read; a dropped one is never among them, and one on hold is
-    // left out too: it is on hold for a reason (#1464). A completed one is filed away, except
-    // for the week after something of it was played here: a rewatch is gone on with like any
-    // other series (#1677, `cards::rewatching` in the core).
-    function rewatchingOf(c) {
-        return c.list_status === "Completed" && page.viewedAt(c) > 0
-            && Date.now() / 1000 - page.viewedAt(c) < 7 * 86400
-    }
+    // most sixteen series show, out of at most thirty-two read, so one with nothing to go on
+    // with takes no place. A dropped one is never among them, and one on hold is left out
+    // too: it is on hold for a reason (#1464). A completed one is filed away, except while
+    // the core calls it a rewatch: played here within the week, after it was filed (#1677,
+    // `cards::rewatch_since`).
+    function rewatchingOf(c) { return c.rewatching === true }
     function startedOf(c) {
         if (c.list_status === "Completed") return page.rewatchingOf(c)
         if (page.droppedOf(c) || page.pausedOf(c)) return false
@@ -91,7 +89,7 @@ Item {
         shelf.forEach(function(c) { seen[c.id] = true })
         var pool = shelf.concat(rewatches.filter(function(c) { return !seen[c.id] }))
         var started = pool.filter(page.startedOf).sort(function(a, b) { return page.continueAt(b) - page.continueAt(a) })
-        for (var i = 0; i < started.length && i < 16; i++) {
+        for (var i = 0; i < started.length && out.length < 16 && i < 32; i++) {
             var c = started[i]
             var r = Door.getSeries(c.id)
             if (r.error) continue

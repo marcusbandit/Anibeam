@@ -149,6 +149,11 @@ pub struct SeriesCard {
     #[serde(default)]
     pub week_airings: Vec<WeekDrop>,
     pub last_viewed_at: Option<SystemTime>,
+    /// A Completed series played here within the last week, after its list
+    /// entry was last written: a rewatch, which Home's Continue holds again
+    /// though the tabs file it away (#1677).
+    #[serde(default)]
+    pub rewatching: bool,
     pub latest_activity_at: SystemTime,
     /// When the folder was first seen by a scan: when the person decided
     /// to start on it, the order they expect a list in.
