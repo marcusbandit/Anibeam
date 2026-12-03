@@ -5,8 +5,8 @@
 //! true of a new torrent is applied after the add. Each such wish is a
 //! `Followup`, one per new torrent, saved in the settings table so it
 //! survives a restart. Every torrent read (and a short burst of reads right
-//! after the add) binds a followup to its torrent, by info-hash when the
-//! link was a magnet and by name otherwise, and then:
+//! after the add) binds a followup to its torrent once the client lists it,
+//! by info-hash when the link was a magnet and by name otherwise, and then:
 //!
 //! - turns on download in order, once (the client only has a toggle, so
 //!   `QbtClient::set_sequential` reads the state first);
@@ -19,8 +19,9 @@
 //! path the new torrent itself wrote is never one of them; and the trash
 //! module's own checks (inside a library source, not the home folder)
 //! apply. A refusal drops that replacement and leaves everything in place.
-//! A followup whose torrent the user removed, or that nothing bound to
-//! within three days, is dropped without touching a file.
+//! A followup whose torrent the user removed, or that nothing bound to in
+//! time (an hour for a magnet, three days for a name), is dropped without
+//! touching a file.
 //!
 //! A download that has to be something Anibeam plays (a pasted magnet link,
 //! #1391) is checked once the client knows its files: with no video file
@@ -62,6 +63,10 @@ pub const SOURCES: &str = "download_sources";
 
 const MAX_AGE_SECS: i64 = 30 * 24 * 3600;
 const UNBOUND_AGE_SECS: i64 = 3 * 24 * 3600;
+/// How long the client may take to add a magnet's torrent. One added later
+/// under the same hash is another download, so it never trashes the files
+/// an earlier one was to replace.
+const MAGNET_AGE_SECS: i64 = 3600;
 /// A torrent counts as added by this followup if the client stamped it up
 /// to this long before the followup was made (clock skew on a remote host).
 const BIND_SLACK_SECS: i64 = 300;
@@ -82,7 +87,11 @@ pub struct Followup {
     pub created_at: i64,
     /// The release title, to find the torrent by when the link gave no hash.
     pub title: String,
-    /// The torrent's info-hash, lowercase; empty until bound.
+    /// The info-hash to find the torrent by, lowercase; empty when only the
+    /// title is known.
+    #[serde(default)]
+    pub magnet: String,
+    /// The torrent's info-hash, lowercase; empty until the client lists it.
     #[serde(default)]
     pub hash: String,
     /// Download in order is still to be turned on.
@@ -138,17 +147,29 @@ pub fn episode_of(name: &str) -> Option<u32> {
 
 // Binding and readiness ---------------------------------------------------------------
 
-/// Binds each unbound followup to the torrent that is its own: the earliest
-/// one added since the followup was made whose name matches the title and
-/// that no other followup holds. Returns whether anything bound.
+/// Binds each unbound followup to the torrent that is its own: the one with
+/// its magnet's hash, else the earliest one added since the followup was made
+/// whose name matches the title and that no other followup holds. Returns
+/// whether anything bound.
 pub fn bind(followups: &mut [Followup], torrents: &[Torrent]) -> bool {
     let mut taken: HashSet<String> = followups
         .iter()
-        .filter(|f| !f.hash.is_empty())
-        .map(|f| f.hash.to_lowercase())
+        .flat_map(|f| [&f.hash, &f.magnet])
+        .filter(|h| !h.is_empty())
+        .map(|h| h.to_lowercase())
         .collect();
     let mut changed = false;
     for f in followups.iter_mut().filter(|f| f.hash.is_empty()) {
+        if !f.magnet.is_empty() {
+            if torrents.iter().any(|t| {
+                t.hash.eq_ignore_ascii_case(&f.magnet)
+                    && t.added_on <= f.created_at + MAGNET_AGE_SECS
+            }) {
+                f.hash = f.magnet.clone();
+                changed = true;
+            }
+            continue;
+        }
         let found = torrents
             .iter()
             .filter(|t| {
@@ -523,7 +544,8 @@ pub fn prepare(
             id: 0,
             created_at: now,
             title: item.title.clone(),
-            hash: magnet::hash(&item.link).unwrap_or_default(),
+            magnet: magnet::hash(&item.link).unwrap_or_default(),
+            hash: String::new(),
             sequential: options.sequential,
             series: options.series,
             replace: entries,
@@ -534,18 +556,19 @@ pub fn prepare(
 }
 
 /// The followup that checks a film for a video file (`DownloadMovie` with
-/// `needs_video`): bound by the magnet's hash, else by the hash the client
+/// `needs_video`): found by the magnet's hash, else by the hash the client
 /// gave back. None when neither names the torrent, which then goes
 /// unchecked.
 pub fn video_followup(link: &str, added: &AddedTorrents) -> Option<Followup> {
-    let hash = magnet::hash(link)
+    let magnet = magnet::hash(link)
         .or_else(|| added.hashes.first().map(|h| h.trim().to_lowercase()))
         .filter(|h| !h.is_empty())?;
     Some(Followup {
         id: 0,
         created_at: now_secs(),
         title: magnet::name(link).unwrap_or_default(),
-        hash,
+        magnet,
+        hash: String::new(),
         sequential: false,
         series: None,
         replace: Vec::new(),
@@ -599,8 +622,8 @@ pub async fn after_add(
     };
     let new_hashes: HashSet<String> = followups
         .iter()
-        .filter(|f| !f.hash.is_empty())
-        .map(|f| f.hash.clone())
+        .filter(|f| !f.magnet.is_empty())
+        .map(|f| f.magnet.clone())
         .collect();
     let saved = downloads.services.store.write_async(move |c| {
         let mut cur = settings::get::<Vec<Followup>>(c, FOLLOWUPS)?.unwrap_or_default();
@@ -883,9 +906,13 @@ pub async fn tick(services: &Services, client: &QbtClient, torrents: &[Torrent])
         if now - f.created_at > MAX_AGE_SECS {
             return false;
         }
-        // A magnet's check has its hash before the client lists the torrent
-        if f.hash.is_empty() || (f.needs_video && !live.contains(&f.hash.to_lowercase())) {
-            return now - f.created_at <= UNBOUND_AGE_SECS;
+        if f.hash.is_empty() {
+            let limit = if f.magnet.is_empty() {
+                UNBOUND_AGE_SECS
+            } else {
+                MAGNET_AGE_SECS
+            };
+            return now - f.created_at <= limit;
         }
         live.contains(&f.hash.to_lowercase())
     });
@@ -1073,6 +1100,7 @@ mod tests {
             id: 1,
             created_at,
             title: title.into(),
+            magnet: String::new(),
             hash: String::new(),
             sequential: false,
             series: Some(1),
@@ -1132,6 +1160,30 @@ mod tests {
         let mut fus = vec![f];
         assert!(!bind(&mut fus, &[torrent("other", "Show - 01", 20)]));
         assert_eq!(fus[0].hash, "mine");
+    }
+
+    #[test]
+    fn a_magnet_binds_by_its_hash_once_listed_and_never_to_a_later_add() {
+        let magnet = Followup {
+            magnet: "aa".into(),
+            ..followup("Example Show - 01", 1000)
+        };
+        let named = Followup {
+            id: 2,
+            ..followup("Example Show - 01", 1000)
+        };
+        let mut fus = vec![named, magnet];
+        assert!(!bind(&mut fus, &[]), "not listed yet");
+        // The magnet's torrent is its own, even for a followup with the same title
+        assert!(bind(&mut fus, &[torrent("AA", "Example Show - 01", 1010)]));
+        assert_eq!((fus[0].hash.as_str(), fus[1].hash.as_str()), ("", "aa"));
+
+        fus[1].hash.clear();
+        let later = 1000 + MAGNET_AGE_SECS + 1;
+        assert!(!bind(
+            &mut fus,
+            &[torrent("aa", "Example Show - 01", later)]
+        ));
     }
 
     #[test]
@@ -1481,7 +1533,7 @@ mod tests {
         };
         let got = prepare(&store, &items, &options).unwrap();
         assert_eq!(got.len(), 2, "item 2 asks for nothing");
-        assert_eq!(got[0].hash, hex);
+        assert_eq!((got[0].magnet.as_str(), got[0].hash.as_str()), (hex, ""));
         assert_eq!(
             got[0].replace,
             vec![Replacement {
@@ -1489,7 +1541,7 @@ mod tests {
                 old: vec![paths[1].clone()]
             }]
         );
-        assert_eq!(got[1].hash, "");
+        assert_eq!(got[1].magnet, "");
         assert_eq!(
             got[1].replace,
             vec![
@@ -1636,7 +1688,7 @@ mod tests {
         let got = prepare(&store, &items, &options).unwrap();
         assert_eq!(got.len(), 1);
         assert!(got[0].needs_video && !got[0].sequential && got[0].replace.is_empty());
-        assert_eq!(got[0].hash, hex);
+        assert_eq!(got[0].magnet, hex);
     }
 
     #[test]
@@ -1654,12 +1706,12 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            (f.hash.as_str(), f.title.as_str()),
+            (f.magnet.as_str(), f.title.as_str()),
             (hex, "Example Film 2001")
         );
         assert!(f.needs_video);
         let f = video_followup("https://example.com/film.torrent", &added(&["ABCDEF"])).unwrap();
-        assert_eq!(f.hash, "abcdef");
+        assert_eq!(f.magnet, "abcdef");
         assert_eq!(
             video_followup("https://example.com/film.torrent", &added(&[])),
             None

@@ -11,7 +11,7 @@ mod common;
 use common::started;
 
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anibeam_core::net::FakeHttp;
@@ -2076,6 +2076,142 @@ fn a_replacing_download_is_set_in_order_and_trashes_the_old_file_only_when_the_n
         .filter(|r| r.url.contains("toggleSequentialDownload"))
         .count();
     assert_eq!(toggles, 1, "still the one toggle");
+}
+
+const REPLACING_HASH: &str = "0123456789abcdef0123456789abcdef01234567";
+
+/// Asks for episode 2 of a library show again, from a magnet link that replaces the file it
+/// has. Returns that file and the one of episode 1.
+fn replace_from_magnet(
+    http: &FakeHttp,
+    dir: &Path,
+    core: &Core,
+    c: &anibeam_core::events::Collector,
+    needs_video: bool,
+) -> [PathBuf; 2] {
+    unsafe { std::env::set_var("XDG_DATA_HOME", dir.join("share")) };
+    save(core, remote(), Some("tok"), Some("pw"));
+    let lib = dir.join("lib");
+    let show = lib.join("Example Show");
+    std::fs::create_dir_all(&show).unwrap();
+    let old = [2, 1].map(|n| show.join(format!("[Old] Example Show - {n:02} (1080p).mkv")));
+    for path in &old {
+        std::fs::write(path, b"x").unwrap();
+    }
+    core.call(Call::AddSource {
+        path: lib.to_string_lossy().into_owned(),
+    })
+    .unwrap();
+    common::wait_for(
+        c,
+        |e| matches!(e.body, EventBody::ScanFinished { .. }),
+        Duration::from_secs(10),
+    );
+    http.push_for(
+        "/downloads",
+        200,
+        json!({"count": 1, "save_path": "/dl/Example Show", "hashes": [REPLACING_HASH]})
+            .to_string(),
+    );
+    let job = started(
+        core,
+        Call::DownloadReleasesWith {
+            items: vec![Release {
+                title: "[New] Example Show - 02 [1080p]".to_string(),
+                link: format!("magnet:?xt=urn:btih:{REPLACING_HASH}"),
+                ..release(2, Value::Null)
+            }],
+            name: Some("Example Show".to_string()),
+            options: DownloadOptions {
+                series: Some(1),
+                replace: vec![ReplaceItem {
+                    item: 0,
+                    episodes: vec![2],
+                }],
+                rolling: Some(false),
+                needs_video,
+                ..Default::default()
+            },
+        },
+    );
+    common::wait_job(c, job);
+    old
+}
+
+/// The client's list with the replacing torrent in it.
+fn replacing_torrent(state: &str, progress: f64) -> String {
+    json!([{"hash": REPLACING_HASH, "name": "[New] Example Show - 02 [1080p]", "state": state,
+            "progress": progress, "size": 100, "save_path": "/dl/Example Show",
+            "content_path": "/dl/Example Show/[New] Example Show - 02 [1080p].mkv",
+            "added_on": 1, "completion_on": -1, "seq_dl": false}])
+    .to_string()
+}
+
+fn replacing_file() -> String {
+    json!([{"name": "[New] Example Show - 02 [1080p].mkv", "size": 100, "progress": 1.0,
+            "priority": 1}])
+    .to_string()
+}
+
+/// A magnet's torrent the client lists only on a later read (#1240): the reads after the add
+/// go on until it shows, and the old file goes to the trash.
+#[test]
+fn a_magnet_the_client_lists_late_still_replaces_the_old_file() {
+    let http = FakeHttp::new();
+    let (dir, core, c) = common::open_core_with_http(http.clone());
+    http.push_for("torrents/info", 200, "[]");
+    http.push_for("torrents/info", 200, replacing_torrent("uploading", 1.0));
+    http.push_for("torrents/files", 200, replacing_file());
+    let [old, other] = replace_from_magnet(&http, dir.path(), &core, &c, false);
+    common::wait_for(
+        &c,
+        |e| {
+            e.plain_words
+                .as_ref()
+                .is_some_and(|w| w.id == "core-downloads-replaced")
+        },
+        Duration::from_secs(20),
+    );
+    assert!(!old.exists(), "the replaced episode went to the trash");
+    assert!(other.exists(), "no other episode is touched");
+    core.shutdown();
+}
+
+/// A magnet's torrent the client listed and the person then removed (#1240) replaces nothing,
+/// not even when the same magnet is added again.
+#[test]
+fn a_magnet_removed_after_it_was_listed_replaces_nothing() {
+    let http = FakeHttp::new();
+    let (dir, core, c) = common::open_core_with_http(http.clone());
+    http.push_for("torrents/info", 200, replacing_torrent("metaDL", 0.0));
+    http.push_for("torrents/info", 200, "[]");
+    let [old, _] = replace_from_magnet(&http, dir.path(), &core, &c, true);
+    let reads = || {
+        http.requests()
+            .iter()
+            .filter(|r| r.url.contains("torrents/info"))
+            .count()
+    };
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while reads() < 2 {
+        assert!(Instant::now() < deadline, "the client was not read twice");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    std::thread::sleep(Duration::from_millis(500));
+
+    http.push_for("torrents/info", 200, replacing_torrent("uploading", 1.0));
+    for _ in 0..3 {
+        http.push_for("torrents/files", 200, replacing_file());
+    }
+    http.push_for("transfer/info", 200, json!({}).to_string());
+    assert_eq!(core.call(Call::ListTorrents).unwrap(), Reply::Ok);
+    common::wait_for(
+        &c,
+        |e| matches!(&e.body, EventBody::TorrentsRead { torrents, .. } if torrents.len() == 1),
+        Duration::from_secs(10),
+    );
+    assert!(old.exists(), "the old file stays");
+    core.shutdown();
 }
 
 /// Getting episodes for a show already in the library saves them straight
