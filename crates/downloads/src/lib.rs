@@ -784,7 +784,7 @@ async fn start_managed(downloads: &Downloads, s: &DownloadSettings) -> Result<()
     // names its folder anyway; this is for a torrent added in qBittorrent itself.
     let save = paths::planned(services, s, true)
         .ok()
-        .filter(|p| matches!(p.from, SaveFolderFrom::Chosen | SaveFolderFrom::Library))
+        .filter(|p| matches!(p.from, SaveFolderFrom::Chosen | SaveFolderFrom::Library) && !p.away)
         .and_then(|p| p.save_base)
         .map(std::path::PathBuf::from)
         .or_else(|| AnirssHome::of(&services.paths).save_dir());
