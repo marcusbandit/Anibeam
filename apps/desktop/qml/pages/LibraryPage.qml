@@ -1,8 +1,9 @@
 // The library (#1665): shared LibraryHeader (title, count, centred LibraryTabs, search),
 // a sub-bar with filter tabs on the left (All, Series, Movies, plus Watched/Hidden when
 // present) and compact right-side controls (combined Sort + direction pill, Group dropdown,
-// and Display popover for Grid style, Stack franchises, and Watched shows), then the series
-// in sections. When Stack franchises is on, multi-release franchises collapse into a stacked
+// the Franchises together chip, and Display popover for Grid style and Watched shows), then
+// the series in sections. When Franchises together is on, under any Group cut, Nothing
+// included, multi-release franchises collapse into a stacked
 // FranchiseStackCard inside their lead series' section; clicking a stack opens a filtered
 // franchise view showing every release in release order with an All library pill to return.
 //
@@ -429,8 +430,8 @@ Item {
         }
 
         // ---- Sub-bar: Library's own filter tabs (All, Series, Movies, Watched/Hidden) on
-        // the left; combined Sort + direction pill, Group dropdown, and Display popover on
-        // the right. Wraps cleanly onto two rows on narrow windows.
+        // the left; combined Sort + direction pill, Group dropdown, Franchises together chip,
+        // and Display popover on the right. Wraps cleanly onto two rows on narrow windows.
         Item {
             id: controls
             width: parent.width
@@ -478,6 +479,16 @@ Item {
                     options: page.arrangements.map(function(a) { return words.t(a[1]) })
                     index: Math.max(0, page.arrangements.findIndex(function(a) { return a[0] === page.arrange }))
                     onPicked: function(i) { page.pickArrange(page.arrangements[i][0]) }
+                }
+                // Franchise stacking in plain sight beside Group, in play under every cut,
+                // Nothing included, so a library with nothing grouped can still group (#1598)
+                ToggleChip {
+                    objectName: "group-franchises"
+                    visible: page.franchiseId === ""
+                    anchors.verticalCenter: parent.verticalCenter
+                    checked: page.groupFranchises
+                    msg: "library-franchises-together"
+                    onToggled: function(on) { page.pickGroupFranchises(on) }
                 }
                 Button {
                     id: displayBtn
@@ -531,23 +542,6 @@ Item {
                             Rectangle {
                                 visible: displayPop.hasGridStyle
                                 width: parent.width; height: 1; color: theme.line
-                            }
-                            Item {
-                                width: parent.width
-                                height: theme.controlHeight
-                                Label {
-                                    anchors.left: parent.left
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    msg: "library-stack-franchises"
-                                    role: "ui"
-                                }
-                                Switch {
-                                    objectName: "group-franchises"
-                                    anchors.right: parent.right
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    checked: page.groupFranchises
-                                    onToggled: function(on) { page.pickGroupFranchises(on) }
-                                }
                             }
                             Item {
                                 width: parent.width
