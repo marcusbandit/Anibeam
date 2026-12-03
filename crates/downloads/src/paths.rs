@@ -196,17 +196,18 @@ fn library_folder(services: &Services) -> Result<Option<(String, bool)>, CoreErr
 }
 
 /// What anirss's config says for a client that writes to this machine's disk: a folder that
-/// is not here is another machine's, or on a drive that is out, unless it is under the home
-/// folder, where qBittorrent may make it (`can_be_made`). The films' folder may also be made
-/// inside a save folder that is here; any other missing one becomes `Movies` beside the shows,
-/// so films never land loose among them.
-fn on_this_machine(services: &Services, config: Chosen) -> Chosen {
-    let save_base = config.save_base.filter(|p| can_be_made(services, p));
+/// is not here is another machine's, or on a drive that is out. A missing one under the home
+/// folder is no exception, as it is for the client's own default (`can_be_made`): two machines
+/// may share a user name. The films' folder may still be made inside a save folder that is
+/// here; any other missing one becomes `Movies` beside the shows, so films never land loose
+/// among them.
+fn on_this_machine(config: Chosen) -> Chosen {
+    let save_base = config.save_base.filter(|p| Path::new(p).is_dir());
     let films = config.movie_path.filter(|p| !p.trim().is_empty());
     let movie_path = films.map(|films| {
         let at = Path::new(&films);
         match &save_base {
-            _ if can_be_made(services, &films) => films,
+            _ if at.is_dir() => films,
             Some(base) if at.starts_with(base) => films,
             Some(base) => join(base, MOVIES),
             None => MOVIES.to_string(),
@@ -249,9 +250,7 @@ pub fn planned(
         .map(|p| from_anirss_config(&p, &home))
         .unwrap_or_default();
     let managed = s.torrent_mode == TorrentMode::Managed;
-    if managed {
-        config = on_this_machine(services, config);
-    }
+
     let picked = stored
         .save_base
         .clone()
@@ -261,6 +260,10 @@ pub fn planned(
     } else {
         None
     };
+    // Looked for on the disk only when it is needed: it may be on a share that hangs
+    if managed && picked.is_none() && library.is_none() {
+        config = on_this_machine(config);
+    }
     let away = library.as_ref().is_some_and(|(_, out)| *out);
     let (save_base, from) = match (picked, library) {
         (Some(base), _) => (Some(base), SaveFolderFrom::Chosen),
@@ -402,7 +405,7 @@ pub fn remove_roots(
         .map(|p| from_anirss_config(&p, &home))
         .unwrap_or_default();
     let mut roots = vec![saving.save_base.clone(), saving.movie_path.clone()];
-    roots.extend(default.filter(|d| !root_or_home(d)));
+    roots.extend(default);
     roots.extend(config.save_base);
     roots.extend(config.movie_path);
     if s.torrent_mode == TorrentMode::Managed {
@@ -416,6 +419,9 @@ pub fn remove_roots(
         roots.extend(folders);
     }
     roots.retain(|r| !r.trim().is_empty());
+    if s.torrent_mode == TorrentMode::Managed {
+        roots.retain(|r| !root_or_home(r));
+    }
     roots.dedup();
     Ok(roots)
 }
