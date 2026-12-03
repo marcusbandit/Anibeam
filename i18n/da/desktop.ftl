@@ -3194,6 +3194,7 @@ stats-month-hours = { $hours } t
 stats-top-genres = Topgenrer
 stats-top-studios = Topstudier
 stats-seasons-watched = Sæsoner set
+stats-most-watched = Mest sete
 stats-recap-title = Mit år i anime
 stats-recap-hours = timer
 stats-recap-episodes = afsnit
@@ -3203,6 +3204,8 @@ stats-save-dialog-title = Gem opsummeringen
 stats-save-filter-png = PNG-billede (*.png)
 stats-recap-saved = Opsummering gemt
 stats-recap-save-failed = Kunne ikke gemme opsummeringen
+stats-score-distribution = Karakterfordeling
+stats-average-score = Gennemsnit { $score }
 
 ## TrackerRow
 

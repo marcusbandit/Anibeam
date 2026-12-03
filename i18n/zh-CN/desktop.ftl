@@ -2605,6 +2605,7 @@ stats-month-hours = { $hours } 小时
 stats-top-genres = 最常看的类型
 stats-top-studios = 最常看的制作公司
 stats-seasons-watched = 看过的季度
+stats-most-watched = 看得最多
 stats-recap-title = 我的年度动漫
 stats-recap-hours = 小时
 stats-recap-episodes = 集
@@ -2614,6 +2615,8 @@ stats-save-dialog-title = 保存年度回顾
 stats-save-filter-png = PNG 图片 (*.png)
 stats-recap-saved = 年度回顾已保存
 stats-recap-save-failed = 无法保存年度回顾
+stats-score-distribution = 评分分布
+stats-average-score = 平均分 { $score }
 
 ## TrackerRow
 

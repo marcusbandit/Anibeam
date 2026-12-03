@@ -179,6 +179,14 @@ pub fn compute(
         .collect();
     let (mut genres, mut studios, mut seasons) = (HashMap::new(), HashMap::new(), HashMap::new());
     let mut per_series: Vec<StatSeries> = Vec::new();
+    let mut scores: Vec<StatScore> = (1..=10)
+        .map(|score| StatScore { score, series: 0 })
+        .collect();
+    let (mut score_sum, mut scored) = (0.0f64, 0u32);
+    // Two folders matched to one show hold one score and one place among the
+    // most watched: count the score once and add the folders' episodes up.
+    let mut scored_shows: HashSet<(u8, u64)> = HashSet::new();
+    let mut series_of_show: HashMap<(u8, u64), usize> = HashMap::new();
     for row in &snap.series {
         let done = snap.completed.get(&row.id).map_or(&[][..], Vec::as_slice);
         let finishes = log.get(&row.id).map_or(&[][..], Vec::as_slice);
@@ -214,6 +222,14 @@ pub fn compute(
         if episodes == 0 {
             continue;
         }
+        let show = show_of(snap, row);
+        if let Some(score) = snap.list_of(row).1.and_then(bucket_of)
+            && scored_shows.insert(show)
+        {
+            scores[(score.1 - 1) as usize].series += 1;
+            score_sum += score.0;
+            scored += 1;
+        }
         let media = row.media.as_ref();
         for g in media.map(|m| m.genres.clone()).unwrap_or_default() {
             let t: &mut Tally = genres.entry(g).or_default();
@@ -238,6 +254,13 @@ pub fn compute(
             t.episodes += episodes;
             t.series.insert(row.id);
         }
+        if let Some(&at) = series_of_show.get(&show) {
+            let same: &mut StatSeries = &mut per_series[at];
+            same.episodes += episodes;
+            same.minutes += u64::from(episodes) * u64::from(minutes);
+            continue;
+        }
+        series_of_show.insert(show, per_series.len());
         per_series.push(StatSeries {
             series: row.id,
             title: titles::resolve(
@@ -270,7 +293,29 @@ pub fn compute(
         studios: top(studios),
         seasons: top(seasons),
         top_series: per_series,
+        scores,
+        average_score: (scored > 0).then(|| score_sum / f64::from(scored)),
     }
+}
+
+/// Which show a row is, so two folders of one show count as one. A row with a
+/// tracker entry is the entry its list and score come from, which also joins a
+/// folder matched on AniList to one matched on MyAnimeList alone; then its
+/// AniList id, its MyAnimeList id, and last the row itself.
+fn show_of(snap: &Snapshot, row: &SeriesRow) -> (u8, u64) {
+    if let Some(entry) = snap.tracker(row) {
+        return (3, std::ptr::from_ref(entry).addr() as u64);
+    }
+    row.anilist_id
+        .map(|id| (0, id))
+        .or(row.mal_id.map(|id| (1, id)))
+        .unwrap_or((2, row.id))
+}
+
+/// A score on the 0 to 10 scale and its whole-point bucket, 1 to 10. A score
+/// of 0 is how a tracker says unrated, so it has none.
+fn bucket_of(score: f64) -> Option<(f64, u32)> {
+    (score.is_finite() && score > 0.0).then(|| (score, (score.round() as u32).clamp(1, 10)))
 }
 
 fn title_case(season: &str) -> String {

@@ -3202,6 +3202,7 @@ stats-month-hours = { $hours } h
 stats-top-genres = Top gêneros
 stats-top-studios = Top estúdios
 stats-seasons-watched = Temporadas assistidas
+stats-most-watched = Mais assistidos
 stats-recap-title = Meu ano em anime
 stats-recap-hours = horas
 stats-recap-episodes = episódios
@@ -3211,6 +3212,8 @@ stats-save-dialog-title = Salvar o resumo
 stats-save-filter-png = Imagem PNG (*.png)
 stats-recap-saved = Resumo salvo
 stats-recap-save-failed = Não foi possível salvar o resumo
+stats-score-distribution = Distribuição de notas
+stats-average-score = Média { $score }
 
 ## TrackerRow
 

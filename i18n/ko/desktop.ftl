@@ -2960,6 +2960,7 @@ stats-month-hours = { $hours }시간
 stats-top-genres = 상위 장르
 stats-top-studios = 상위 스튜디오
 stats-seasons-watched = 시청한 시즌
+stats-most-watched = 가장 많이 본 작품
 stats-recap-title = 나의 애니 한 해
 stats-recap-hours = 시간
 stats-recap-episodes = 에피소드
@@ -2969,6 +2970,8 @@ stats-save-dialog-title = 요약 저장
 stats-save-filter-png = PNG 이미지 (*.png)
 stats-recap-saved = 요약을 저장했어요
 stats-recap-save-failed = 요약을 저장하지 못했어요
+stats-score-distribution = 점수 분포
+stats-average-score = 평균 { $score }
 
 ## TrackerRow
 

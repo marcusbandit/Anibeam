@@ -3507,6 +3507,7 @@ stats-month-hours = { $hours } ч
 stats-top-genres = Любимые жанры
 stats-top-studios = Любимые студии
 stats-seasons-watched = Просмотренные сезоны
+stats-most-watched = Больше всего смотрели
 stats-recap-title = Мой год в аниме
 stats-recap-hours = часов
 stats-recap-episodes = серий
@@ -3516,6 +3517,8 @@ stats-save-dialog-title = Сохранить итоги
 stats-save-filter-png = Изображение PNG (*.png)
 stats-recap-saved = Итоги сохранены
 stats-recap-save-failed = Не удалось сохранить итоги
+stats-score-distribution = Распределение оценок
+stats-average-score = Средняя { $score }
 
 ## TrackerRow
 

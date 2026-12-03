@@ -2678,6 +2678,7 @@ stats-month-hours = { $hours }時間
 stats-top-genres = よく見たジャンル
 stats-top-studios = よく見たスタジオ
 stats-seasons-watched = 視聴したシーズン
+stats-most-watched = よく見た作品
 stats-recap-title = 今年のアニメまとめ
 stats-recap-hours = 時間
 stats-recap-episodes = 話
@@ -2687,6 +2688,8 @@ stats-save-dialog-title = まとめを保存
 stats-save-filter-png = PNG画像 (*.png)
 stats-recap-saved = まとめを保存しました
 stats-recap-save-failed = まとめを保存できませんでした
+stats-score-distribution = スコア分布
+stats-average-score = 平均 { $score }
 
 ## TrackerRow
 

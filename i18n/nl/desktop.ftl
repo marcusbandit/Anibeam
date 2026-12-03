@@ -3193,6 +3193,7 @@ stats-month-hours = { $hours }u
 stats-top-genres = Topgenres
 stats-top-studios = Topstudio's
 stats-seasons-watched = Gekeken seizoenen
+stats-most-watched = Meest gekeken
 stats-recap-title = Mijn animejaar
 stats-recap-hours = uur
 stats-recap-episodes = afleveringen
@@ -3202,6 +3203,8 @@ stats-save-dialog-title = Terugblik opslaan
 stats-save-filter-png = PNG-afbeelding (*.png)
 stats-recap-saved = Terugblik opgeslagen
 stats-recap-save-failed = Kon de terugblik niet opslaan
+stats-score-distribution = Scoreverdeling
+stats-average-score = Gemiddeld { $score }
 
 ## TrackerRow
 

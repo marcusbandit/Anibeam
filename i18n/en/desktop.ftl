@@ -3604,6 +3604,7 @@ stats-month-hours = { $hours }h
 stats-top-genres = Top genres
 stats-top-studios = Top studios
 stats-seasons-watched = Seasons watched
+stats-most-watched = Most watched
 stats-recap-title = My year in anime
 stats-recap-hours = hours
 stats-recap-episodes = episodes
@@ -3613,6 +3614,8 @@ stats-save-dialog-title = Save the recap
 stats-save-filter-png = PNG image (*.png)
 stats-recap-saved = Recap saved
 stats-recap-save-failed = Could not save the recap
+stats-score-distribution = Score distribution
+stats-average-score = Average { $score }
 
 ## TrackerRow
 

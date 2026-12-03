@@ -298,6 +298,8 @@ mod tests {
             studios: Vec::new(),
             seasons: Vec::new(),
             top_series: Vec::new(),
+            scores: Vec::new(),
+            average_score: None,
         }
     }
 
