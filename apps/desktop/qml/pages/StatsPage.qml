@@ -22,6 +22,8 @@ Item {
     property var stats: null
     readonly property var monthIds: ["stats-month-jan", "stats-month-feb", "stats-month-mar", "stats-month-apr", "stats-month-may", "stats-month-jun",
                                      "stats-month-jul", "stats-month-aug", "stats-month-sep", "stats-month-oct", "stats-month-nov", "stats-month-dec"]
+    // A number in the app's language: a decimal comma where it takes one, a decimal only when needed
+    function num(n) { return Number(n).toLocaleString(Qt.locale(), "f", Number.isInteger(n) ? 0 : 1) }
     function hours(minutes) { var h = minutes / 60; return h >= 10 ? Math.round(h) : Math.round(h * 10) / 10 }
     readonly property int busiest: {
         if (!stats) return -1
@@ -92,6 +94,7 @@ Item {
         property int peak: -1
         property bool everyValue: false
         property bool whole: false
+        property real minStep: 0
         property var tick: function(v) { return String(v) }
         property var valueOf: function(v) { return String(v) }
         readonly property real maxValue: values.reduce(function(m, v) { return Math.max(m, v) }, 0)
@@ -102,12 +105,12 @@ Item {
             var mag = Math.pow(10, Math.floor(Math.log(raw) / Math.LN10))
             var n = raw / mag
             var s = (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * mag
-            return whole ? Math.max(1, Math.ceil(s)) : s
+            return Math.max(minStep, whole ? Math.max(1, Math.ceil(s)) : s)
         }
         readonly property real ceiling: Math.max(step, Math.ceil(maxValue / step - 1e-9) * step)
         readonly property var ticks: {
             var out = []
-            for (var v = 0; v <= ceiling + step / 2; v += step) out.push(Math.round(v * 100) / 100)
+            for (var i = 0; i * step <= ceiling + step / 2; i++) out.push(i * step)
             return out
         }
         readonly property real axis: theme.space(11)
@@ -225,7 +228,7 @@ Item {
 
             Dropdown {
                 objectName: "stats-year"
-                visible: page.yearOptions.length > 0
+                visible: page.yearOptions.length > 1
                 anchors.verticalCenter: parent.verticalCenter
                 minWidth: theme.space(26)
                 options: page.yearOptions.map(function(y) { return String(y) })
@@ -258,7 +261,7 @@ Item {
                 width: parent.width
                 spacing: theme.grout
                 readonly property real cell: (width - 3 * spacing) / 4
-                Figure { width: parent.cell; objectName: "stats-hours"; value: page.stats ? String(page.hours(page.stats.minutes)) : ""; label: words.t("stats-hours-watched") }
+                Figure { width: parent.cell; objectName: "stats-hours"; value: page.stats ? page.num(page.hours(page.stats.minutes)) : ""; label: words.t("stats-hours-watched") }
                 Figure { width: parent.cell; value: page.stats ? String(page.stats.episodes) : ""; label: words.t("stats-episodes-label", { count: page.stats ? page.stats.episodes : 0 }) }
                 Figure { width: parent.cell; value: page.stats ? String(page.stats.series_completed) : ""; label: words.t("stats-series-finished") }
                 Figure { width: parent.cell; value: page.busiest >= 0 ? words.t(page.monthIds[page.busiest]) : words.t("stats-none"); label: words.t("stats-busiest-month") }
@@ -276,8 +279,9 @@ Item {
                     values: page.monthHours
                     labels: page.monthIds.map(function(id) { return words.t(id) })
                     peak: page.busiest
-                    tick: function(v) { return words.t("stats-month-hours", { hours: v }) }
-                    valueOf: function(v) { return words.t("stats-month-hours", { hours: page.hours(v * 60) }) }
+                    minStep: 0.5
+                    tick: function(v) { return words.t("stats-month-hours", { hours: page.num(v) }) }
+                    valueOf: function(v) { return words.t("stats-month-hours", { hours: page.num(page.hours(v * 60)) }) }
                 }
             }
 
@@ -325,7 +329,7 @@ Item {
                             columns: 2; columnSpacing: theme.space(6); rowSpacing: theme.space(4)
                             readonly property real cellWidth: (width - columnSpacing) / 2
                             Repeater {
-                                model: page.stats ? [[String(page.hours(page.stats.minutes)), words.t("stats-recap-hours")], [String(page.stats.episodes), words.t("stats-recap-episodes")],
+                                model: page.stats ? [[page.num(page.hours(page.stats.minutes)), words.t("stats-recap-hours")], [String(page.stats.episodes), words.t("stats-recap-episodes")],
                                                      [String(page.stats.series_completed), words.t("stats-series-finished")],
                                                      [page.stats.genres.length ? page.stats.genres[0].name : words.t("stats-none"), words.t("stats-recap-top-genre")]] : []
                                 Column {
@@ -383,7 +387,7 @@ Item {
                     width: bottomRow.cell
                     height: bottomRow.cardHeight
                     padding: theme.space(7)
-                    Label { id: scoresTitle; anchors.left: parent.left; anchors.verticalCenter: averagePill.verticalCenter; msg: "stats-score-distribution"; role: "title" }
+                    Label { id: scoresTitle; anchors.left: parent.left; anchors.right: averagePill.visible ? averagePill.left : parent.right; anchors.rightMargin: averagePill.visible ? theme.space(3) : 0; anchors.verticalCenter: averagePill.verticalCenter; elide: Text.ElideRight; msg: "stats-score-distribution"; role: "title" }
                     Corner {
                         id: averagePill
                         objectName: "stats-average-score"
@@ -400,13 +404,14 @@ Item {
                             id: averageText
                             anchors.centerIn: parent
                             msg: "stats-average-score"
-                            msgArgs: ({ score: averagePill.visible ? (Math.round(page.stats.average_score * 10) / 10).toFixed(1) : "" })
+                            msgArgs: ({ score: averagePill.visible ? Number(page.stats.average_score).toLocaleString(Qt.locale(), "f", 1) : "" })
                             role: "ui"
                             color: theme.accent
                         }
                     }
                     BarChart {
                         id: scoreChart
+                        visible: page.topScore >= 0
                         anchors.top: averagePill.bottom; anchors.topMargin: theme.space(3)
                         anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
                         values: page.scoreCounts

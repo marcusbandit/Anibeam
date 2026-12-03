@@ -490,7 +490,10 @@ fn the_years_scores_fall_in_whole_point_buckets_with_their_average() {
             Ok(())
         })
         .unwrap();
-    for id in [high, mid, local, unrated] {
+    // A second folder of High, matched to the same show: its score counts once.
+    let high_again = fixtures::insert_series(&core, src, SeriesKind::Show, "/lib/High 2", "High 2");
+    fixtures::match_series(&core, high_again, Some(1), None);
+    for id in [high, high_again, mid, local, unrated] {
         fixtures::insert_completed(&core, id, "1", day(4, 1));
     }
     fixtures::insert_completed(&core, old, "1", day(1, 1) - 30 * 86_400);

@@ -183,6 +183,8 @@ pub fn compute(
         .map(|score| StatScore { score, series: 0 })
         .collect();
     let (mut score_sum, mut scored) = (0.0f64, 0u32);
+    // Two folders matched to one show hold one score: count it once.
+    let mut scored_shows: HashSet<(u8, u64)> = HashSet::new();
     for row in &snap.series {
         let done = snap.completed.get(&row.id).map_or(&[][..], Vec::as_slice);
         let finishes = log.get(&row.id).map_or(&[][..], Vec::as_slice);
@@ -218,7 +220,14 @@ pub fn compute(
         if episodes == 0 {
             continue;
         }
-        if let Some(score) = snap.list_of(row).1.and_then(bucket_of) {
+        let show = row
+            .anilist_id
+            .map(|id| (0, id))
+            .or(row.mal_id.map(|id| (1, id)))
+            .unwrap_or((2, row.id));
+        if let Some(score) = snap.list_of(row).1.and_then(bucket_of)
+            && scored_shows.insert(show)
+        {
             scores[(score.1 - 1) as usize].series += 1;
             score_sum += score.0;
             scored += 1;
