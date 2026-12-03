@@ -3211,6 +3211,8 @@ stats-save-dialog-title = Salvar o resumo
 stats-save-filter-png = Imagem PNG (*.png)
 stats-recap-saved = Resumo salvo
 stats-recap-save-failed = Não foi possível salvar o resumo
+stats-score-distribution = Distribuição de notas
+stats-average-score = Média { $score }
 
 ## TrackerRow
 

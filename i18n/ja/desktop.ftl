@@ -2687,6 +2687,8 @@ stats-save-dialog-title = まとめを保存
 stats-save-filter-png = PNG画像 (*.png)
 stats-recap-saved = まとめを保存しました
 stats-recap-save-failed = まとめを保存できませんでした
+stats-score-distribution = スコア分布
+stats-average-score = 平均 { $score }
 
 ## TrackerRow
 

@@ -2969,6 +2969,8 @@ stats-save-dialog-title = 요약 저장
 stats-save-filter-png = PNG 이미지 (*.png)
 stats-recap-saved = 요약을 저장했어요
 stats-recap-save-failed = 요약을 저장하지 못했어요
+stats-score-distribution = 점수 분포
+stats-average-score = 평균 { $score }
 
 ## TrackerRow
 

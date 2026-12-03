@@ -3575,6 +3575,8 @@ stats-save-dialog-title = Zapisz podsumowanie
 stats-save-filter-png = Obraz PNG (*.png)
 stats-recap-saved = Zapisano podsumowanie
 stats-recap-save-failed = Nie udało się zapisać podsumowania
+stats-score-distribution = Rozkład ocen
+stats-average-score = Średnia { $score }
 
 ## TrackerRow
 

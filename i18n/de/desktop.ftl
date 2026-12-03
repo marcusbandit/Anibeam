@@ -3203,6 +3203,8 @@ stats-save-dialog-title = Rückblick speichern
 stats-save-filter-png = PNG-Bild (*.png)
 stats-recap-saved = Rückblick gespeichert
 stats-recap-save-failed = Rückblick konnte nicht gespeichert werden
+stats-score-distribution = Wertungsverteilung
+stats-average-score = Durchschnitt { $score }
 
 ## TrackerRow
 

@@ -3202,6 +3202,8 @@ stats-save-dialog-title = Terugblik opslaan
 stats-save-filter-png = PNG-afbeelding (*.png)
 stats-recap-saved = Terugblik opgeslagen
 stats-recap-save-failed = Kon de terugblik niet opslaan
+stats-score-distribution = Scoreverdeling
+stats-average-score = Gemiddeld { $score }
 
 ## TrackerRow
 

@@ -3203,6 +3203,8 @@ stats-save-dialog-title = Gem opsummeringen
 stats-save-filter-png = PNG-billede (*.png)
 stats-recap-saved = Opsummering gemt
 stats-recap-save-failed = Kunne ikke gemme opsummeringen
+stats-score-distribution = Karakterfordeling
+stats-average-score = Gennemsnit { $score }
 
 ## TrackerRow
 

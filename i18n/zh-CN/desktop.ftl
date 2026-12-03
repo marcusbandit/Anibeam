@@ -2614,6 +2614,8 @@ stats-save-dialog-title = 保存年度回顾
 stats-save-filter-png = PNG 图片 (*.png)
 stats-recap-saved = 年度回顾已保存
 stats-recap-save-failed = 无法保存年度回顾
+stats-score-distribution = 评分分布
+stats-average-score = 平均分 { $score }
 
 ## TrackerRow
 

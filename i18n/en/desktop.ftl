@@ -3614,6 +3614,8 @@ stats-save-dialog-title = Save the recap
 stats-save-filter-png = PNG image (*.png)
 stats-recap-saved = Recap saved
 stats-recap-save-failed = Could not save the recap
+stats-score-distribution = Score distribution
+stats-average-score = Average { $score }
 
 ## TrackerRow
 

@@ -3516,6 +3516,8 @@ stats-save-dialog-title = Сохранить итоги
 stats-save-filter-png = Изображение PNG (*.png)
 stats-recap-saved = Итоги сохранены
 stats-recap-save-failed = Не удалось сохранить итоги
+stats-score-distribution = Распределение оценок
+stats-average-score = Средняя { $score }
 
 ## TrackerRow
 

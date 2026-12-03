@@ -3207,6 +3207,8 @@ stats-save-dialog-title = Salva il riepilogo
 stats-save-filter-png = Immagine PNG (*.png)
 stats-recap-saved = Riepilogo salvato
 stats-recap-save-failed = Impossibile salvare il riepilogo
+stats-score-distribution = Distribuzione dei voti
+stats-average-score = Media { $score }
 
 ## TrackerRow
 
