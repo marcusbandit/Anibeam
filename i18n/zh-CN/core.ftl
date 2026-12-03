@@ -52,6 +52,9 @@ anilist-format-special = 特别篇
 anilist-format-ova = OVA
 anilist-format-ona = ONA
 anilist-format-music = 音乐
+anilist-format-manga = 漫画
+anilist-format-novel = 轻小说
+anilist-format-one-shot = 短篇
 anilist-status-finished = 已完结
 anilist-status-airing = 连载中
 anilist-status-not-yet-aired = 尚未播出
@@ -517,6 +520,7 @@ core-presence-extra = 附加内容
 core-presence-room = 一起观看
 core-presence-in-room = 在房间中
 core-presence-no-room = 这个 Discord 邀请还没有房间。请对方先开一个房间。
+core-presence-button-site = 获取 Anibeam
 
 ## trackers/src/accounts.rs
 
@@ -554,17 +558,26 @@ core-trackers-oauth-could-not-start = 无法开始登录
 core-trackers-oauth-port-failed = 无法打开这台电脑上的端口 { $port }：{ $error }
 core-trackers-oauth-port-busy = 这台电脑上的端口 { $port } 被其他程序占用。请稍等后重试，如果一直被占用，请关闭占用它的程序。
 core-trackers-oauth-provider-error = { $site } 返回错误：{ $error }
-core-trackers-page-connected = { $site } 已连接到 { $app }
-core-trackers-page-close-tab = 你可以关闭此标签页了。
+core-trackers-page-connected = { $site } 和 { $app } 已连上线
+core-trackers-page-signed-in = 已登录为 { $username }
+core-trackers-page-close-tab = 一切就绪。此标签页稍后会自动关闭，你也可以现在关掉。
 core-trackers-page-failed-title = { $app }，登录失败
-core-trackers-page-failed = 登录没有完成
-core-trackers-page-go-back = 请回到 { $app } 重试。
-core-trackers-page-finishing-title = { $app }，仍在完成中
-core-trackers-page-finishing = 仍在完成中
-core-trackers-page-finishing-body = { $site } 已响应，Anibeam 正在完成登录。请回到 { $app } 继续。
+core-trackers-page-failed = 登录出了点小状况
+core-trackers-page-go-back = 请回到 { $app } 再试一次。
+core-trackers-page-finishing-title = { $app }，快好了
+core-trackers-page-finishing = 正在收尾
+core-trackers-page-finishing-body = { $site } 已响应，登录还在最后一步。请回到 { $app } 查看结果。
 core-trackers-page-cancelled-title = { $app }，登录已取消
 core-trackers-page-cancelled = 登录已取消
-core-trackers-page-cancelled-body = 你可以关闭此标签页。如果仍想登录，请从 { $app } 重新开始。
+core-trackers-page-cancelled-body = 你可以关闭此标签页。想再登录时，随时从 { $app } 重新开始。
+core-trackers-page-status-connected = 已连接
+core-trackers-page-status-failed = 未连接
+core-trackers-page-status-finishing = 快好了
+core-trackers-page-status-cancelled = 已取消
+core-trackers-page-status-connecting = 连接中
+core-trackers-page-connecting-title = { $app }，连接中
+core-trackers-page-connecting = 正在从 { $site } 交接过来
+core-trackers-page-no-token = 这个地址里没有登录令牌。请回到 { $app } 重试。
 
 ## trackers/src/on_hold.rs
 
@@ -711,9 +724,12 @@ core-metadata-find-busy = 有 { $busy } 部番剧正在匹配中。
 ## metadata/src/apply.rs
 
 core-metadata-link-unreadable = 无法读取该链接。请粘贴 AniList、MyAnimeList、TVmaze 或 IMDb 页面的网址。
+core-metadata-link-unreadable-tmdb = 无法读取该链接。请粘贴 AniList、MyAnimeList、TVmaze、TMDB 或 IMDb 页面的网址。
 core-metadata-no-mal-entry = AniList 上没有与该 MyAnimeList ID 对应的条目。
 core-metadata-no-imdb-show = TVmaze 上没有与该 IMDb 作品对应的剧集。
+core-metadata-no-imdb-title = TVmaze 和 TMDB 上都没有该 IMDb 作品。
 core-metadata-search-on = 在 { $provider } 上搜索
+core-metadata-apply-tmdb = 此版本中的 TMDB 匹配
 core-metadata-query-too-short = 请至少输入两个字符再搜索。
 core-metadata-not-a-link = 不是链接
 core-metadata-refresh-unsupported = 刷新仅 MAL 或 TMDB 的匹配
@@ -729,6 +745,7 @@ core-metadata-updated-some = 已更新 { $count } 部番剧的信息；{ $failed
 ## metadata/src/fetch.rs
 
 core-metadata-no-such-show = TVmaze 上没有剧集 { $id }
+core-metadata-no-such-tmdb-title = TMDB 上没有作品 { $id }
 core-metadata-no-such-media = AniList 上没有作品 { $id }
 
 ## metadata/src/imdb.rs
@@ -1113,6 +1130,7 @@ core-room-needs-episode = 该服务器需要先有一集才能创建房间。请
 core-room-unreachable = 无法连接房间服务器：{ $message }
 core-room-refused = 房间服务器拒绝了请求：{ $message }
 core-room-not-in = 你不在房间中。
+core-room-host-only = 只有房主能选择谁来控制播放。
 core-room-no-name = 请输入房间里其他人会看到的显示名称
 core-room-bad-code = 房间代码必须是 6 位字母或数字
 core-room-created = 已创建一起看房间。代码：{ $code }。
@@ -1121,15 +1139,21 @@ core-room-left = 已离开一起看房间。
 core-room-member-joined = { $name } 加入了房间。
 core-room-member-left = { $name } 离开了房间。
 core-room-closed = 一起看房间已关闭。
+core-room-kicked = 房主已将你移出一起看房间。
+core-room-member-removed = 已将 { $name } 移出房间。
+core-room-kick-host-only = 只有房主能将其他人移出房间。
+core-room-kick-no-member = 对方已不在房间中。
 core-room-lost = 与一起看房间的连接已断开，正在重新连接。
 core-room-back = 已重新连接到一起看房间。
 core-room-media-asked = 已向房主请求这一集。
 core-room-media-cannot = 房主现在无法分享这一集。
 core-room-media-sent = 已将这一集的种子发送给 { $name }。
 core-room-media-sent-name = 已将这一集的发布名称发送给 { $name }。
+core-room-media-sent-seed = 已将这一集的种子发送给 { $name }，由这台电脑做种。
 core-room-media-nothing = 房主没有可分享的这一集。
 core-room-media-no-answer = 房主的应用没有响应。请稍后再试。
 core-room-media-torrent = 正在通过房主的种子下载这一集。
+core-room-media-seed = 正在通过房主自己的做种下载这一集。
 core-room-media-searching = 正在你的来源中搜索房主的发布。
 core-room-media-not-found = 你的来源中都没有房主的发布。
 core-room-media-no-sources = 所有来源都已关闭。开启一个才能搜索。
@@ -1140,3 +1164,9 @@ core-room-media-stalled = 下载已停滞十分钟。请稍后再试。
 core-room-media-not-in-library = 这一集已下载完成，但没有出现在你的媒体库中。请检查下载是否保存到媒体库文件夹。
 core-room-media-here = 这一集已在你的媒体库中。
 core-room-media-rest-missing = 无法获取这部剧的其余剧集。只在下载这一集。
+core-room-more-asked = 正在查找这部剧的更多剧集。
+core-room-more-found =
+    { $count ->
+       *[other] 正在下载另外 { $count } 集。
+    }
+core-room-more-missing = 没有找到这部剧的更多剧集。

@@ -58,6 +58,9 @@ anilist-format-special = 스페셜
 anilist-format-ova = OVA
 anilist-format-ona = ONA
 anilist-format-music = 뮤직
+anilist-format-manga = 만화
+anilist-format-novel = 라이트 노벨
+anilist-format-one-shot = 단편
 anilist-status-finished = 완결
 anilist-status-airing = 방영 중
 anilist-status-not-yet-aired = 방영 전
@@ -526,6 +529,7 @@ core-presence-extra = 번외
 core-presence-room = 함께 보는 중
 core-presence-in-room = 방에 있음
 core-presence-no-room = 이 Discord 초대에는 아직 방이 없습니다. 방을 열어 달라고 하세요.
+core-presence-button-site = Anibeam 받기
 
 ## trackers/src/accounts.rs
 
@@ -566,17 +570,26 @@ core-trackers-oauth-could-not-start = 로그인을 시작하지 못했어요
 core-trackers-oauth-port-failed = 이 컴퓨터의 포트 { $port }을(를) 열지 못했어요: { $error }
 core-trackers-oauth-port-busy = 이 컴퓨터의 포트 { $port }을(를) 다른 프로그램이 쓰고 있어요. 잠시 후 다시 시도하거나, 계속 사용 중이면 그 프로그램을 닫으세요.
 core-trackers-oauth-provider-error = { $site }에서 오류를 보냈어요: { $error }
-core-trackers-page-connected = { $site }이(가) { $app }에 연결됐어요
-core-trackers-page-close-tab = 이 탭을 닫아도 돼요.
+core-trackers-page-connected = { $site }와(과) { $app }이 이어졌어요
+core-trackers-page-signed-in = { $username } 계정으로 로그인됨
+core-trackers-page-close-tab = 다 됐어요. 이 탭은 곧 닫히지만, 지금 바로 닫아도 돼요.
 core-trackers-page-failed-title = { $app }, 로그인 실패
-core-trackers-page-failed = 로그인을 마치지 못했어요
-core-trackers-page-go-back = { $app }(으)로 돌아가서 다시 시도하세요.
-core-trackers-page-finishing-title = { $app }, 마무리 중
-core-trackers-page-finishing = 마무리 중
-core-trackers-page-finishing-body = { $site }이(가) 응답했고 Anibeam이 로그인을 마무리하고 있어요. 계속하려면 { $app }(으)로 돌아가세요.
+core-trackers-page-failed = 로그인이 중간에 막혔어요
+core-trackers-page-go-back = { $app }으로 돌아가서 다시 시도하세요.
+core-trackers-page-finishing-title = { $app }, 거의 다 됐어요
+core-trackers-page-finishing = 마무리하는 중이에요
+core-trackers-page-finishing-body = { $site }에서 응답이 왔고 로그인을 마무리하고 있어요. { $app }으로 돌아가서 결과를 확인하세요.
 core-trackers-page-cancelled-title = { $app }, 로그인 취소됨
 core-trackers-page-cancelled = 로그인이 취소됐어요
-core-trackers-page-cancelled-body = 이 탭을 닫아도 돼요. 그래도 로그인하려면 { $app }에서 다시 시작하세요.
+core-trackers-page-cancelled-body = 이 탭을 닫아도 돼요. 준비되면 { $app }에서 다시 시작하세요.
+core-trackers-page-status-connected = 연결됨
+core-trackers-page-status-failed = 연결 안 됨
+core-trackers-page-status-finishing = 거의 완료
+core-trackers-page-status-cancelled = 취소됨
+core-trackers-page-status-connecting = 연결 중
+core-trackers-page-connecting-title = { $app }, 연결 중
+core-trackers-page-connecting = { $site }에서 넘겨받는 중이에요
+core-trackers-page-no-token = 이 주소에 로그인 토큰이 없었어요. { $app }으로 돌아가서 다시 시도하세요.
 
 ## trackers/src/on_hold.rs
 
@@ -748,9 +761,12 @@ core-metadata-find-busy = 작품 { $busy }개는 이미 매칭 중이에요.
 ## metadata/src/apply.rs
 
 core-metadata-link-unreadable = 그 링크를 읽지 못했어요. AniList, MyAnimeList, TVmaze 또는 IMDb 페이지 주소를 붙여넣으세요.
+core-metadata-link-unreadable-tmdb = 그 링크를 읽지 못했어요. AniList, MyAnimeList, TVmaze, TMDB 또는 IMDb 페이지 주소를 붙여넣으세요.
 core-metadata-no-mal-entry = AniList에 그 MyAnimeList ID의 항목이 없어요.
 core-metadata-no-imdb-show = TVmaze에 그 IMDb 작품이 없어요.
+core-metadata-no-imdb-title = TVmaze와 TMDB 모두에 그 IMDb 작품이 없어요.
 core-metadata-search-on = { $provider } 검색
+core-metadata-apply-tmdb = 이 빌드의 TMDB 매칭
 core-metadata-query-too-short = 검색하려면 두 글자 이상 입력하세요.
 core-metadata-not-a-link = 링크가 아니에요
 core-metadata-refresh-unsupported = MAL 전용 또는 TMDB 매칭 새로고침
@@ -775,6 +791,7 @@ core-metadata-updated-some =
 ## metadata/src/fetch.rs
 
 core-metadata-no-such-show = TVmaze에 작품 { $id }이(가) 없어요
+core-metadata-no-such-tmdb-title = TMDB에 작품 { $id }이(가) 없어요
 core-metadata-no-such-media = AniList에 미디어 { $id }이(가) 없어요
 
 ## metadata/src/imdb.rs
@@ -1201,6 +1218,7 @@ core-room-needs-episode = 그 서버는 방을 만들기 전에 에피소드가 
 core-room-unreachable = 방 서버에 연결하지 못했어요: { $message }
 core-room-refused = 방 서버가 요청을 거부했어요: { $message }
 core-room-not-in = 방에 있지 않아요.
+core-room-host-only = 재생을 제어할 사람은 호스트만 정할 수 있어요.
 core-room-no-name = 방에서 다른 사람에게 보일 이름을 입력하세요
 core-room-bad-code = 방 코드는 영문자나 숫자 6자여야 해요
 core-room-created = 함께 보기 방을 만들었어요. 코드: { $code }.
@@ -1209,15 +1227,21 @@ core-room-left = 함께 보기 방에서 나왔어요.
 core-room-member-joined = { $name }님이 방에 들어왔어요.
 core-room-member-left = { $name }님이 방에서 나갔어요.
 core-room-closed = 함께 보기 방이 닫혔어요.
+core-room-kicked = 호스트가 나를 함께 보기 방에서 제거했어요.
+core-room-member-removed = { $name }님을 방에서 제거했어요.
+core-room-kick-host-only = 호스트만 방에서 다른 사람을 제거할 수 있어요.
+core-room-kick-no-member = 그 사람은 더 이상 방에 없어요.
 core-room-lost = 함께 보기 방과 연결이 끊겼어요. 다시 연결하는 중이에요.
 core-room-back = 함께 보기 방에 다시 연결됐어요.
 core-room-media-asked = 호스트에게 에피소드를 요청했어요.
 core-room-media-cannot = 호스트가 지금은 이 에피소드를 공유할 수 없어요.
 core-room-media-sent = { $name }님에게 에피소드 토렌트를 보냈어요.
 core-room-media-sent-name = { $name }님에게 에피소드 릴리스 이름을 보냈어요.
+core-room-media-sent-seed = { $name }님에게 에피소드 토렌트를 보내고 이 컴퓨터에서 시딩하고 있어요.
 core-room-media-nothing = 호스트에게 공유할 에피소드 사본이 없어요.
 core-room-media-no-answer = 호스트의 앱이 응답하지 않았어요. 잠시 후 다시 시도하세요.
 core-room-media-torrent = 호스트의 토렌트로 에피소드를 내려받고 있어요.
+core-room-media-seed = 호스트의 자체 시드에서 에피소드를 내려받고 있어요.
 core-room-media-searching = 내 소스에서 호스트의 릴리스를 찾고 있어요.
 core-room-media-not-found = 내 소스 중 호스트의 릴리스가 있는 곳이 없어요.
 core-room-media-no-sources = 모든 소스가 꺼져 있어요. 검색하려면 하나를 켜세요.
@@ -1228,3 +1252,9 @@ core-room-media-stalled = 다운로드가 10분 동안 멈춰 있어요. 나중�
 core-room-media-not-in-library = 에피소드 다운로드는 끝났지만 라이브러리에 나타나지 않았어요. 다운로드가 라이브러리 폴더에 저장되는지 확인하세요.
 core-room-media-here = 에피소드가 이제 라이브러리에 있어요.
 core-room-media-rest-missing = 시리즈의 나머지를 가져오지 못했어요. 이 에피소드만 다운로드하고 있어요.
+core-room-more-asked = 시리즈의 다른 에피소드를 찾고 있어요.
+core-room-more-found =
+    { $count ->
+       *[other] 에피소드 { $count }개를 추가로 다운로드하고 있어요.
+    }
+core-room-more-missing = 시리즈의 다른 에피소드를 찾지 못했어요.

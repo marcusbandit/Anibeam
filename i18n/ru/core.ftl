@@ -65,6 +65,9 @@ anilist-format-special = Спешл
 anilist-format-ova = OVA
 anilist-format-ona = ONA
 anilist-format-music = Музыка
+anilist-format-manga = Манга
+anilist-format-novel = Ранобэ
+anilist-format-one-shot = Ваншот
 anilist-status-finished = Вышел
 anilist-status-airing = В эфире
 anilist-status-not-yet-aired = Ещё не вышел
@@ -572,6 +575,7 @@ core-presence-extra = Доп. материал
 core-presence-room = Смотрим вместе
 core-presence-in-room = В комнате
 core-presence-no-room = У этого приглашения из Discord ещё нет комнаты. Попросите её создать.
+core-presence-button-site = Скачать Anibeam
 
 # The core's words for the library group: trackers, metadata, library, franchise,
 # images and transfer (#798).
@@ -639,17 +643,26 @@ core-trackers-oauth-port-busy = порт { $port } на этом компьют�
 core-trackers-oauth-provider-error = { $site } вернул ошибку: { $error }
 # The browser tab the sign-in leaves. $app is Anibeam's name, in the brand colour in the
 # page's body; keep it as a variable.
-core-trackers-page-connected = { $site } подключён к { $app }
-core-trackers-page-close-tab = Эту вкладку можно закрыть.
+core-trackers-page-connected = { $site } и { $app } теперь на связи
+core-trackers-page-signed-in = Вы вошли как { $username }
+core-trackers-page-close-tab = Всё готово. Вкладка скоро закроется сама, но её можно закрыть и сейчас.
 core-trackers-page-failed-title = { $app }, вход не удался
-core-trackers-page-failed = Вход не завершился
+core-trackers-page-failed = Что-то помешало войти
 core-trackers-page-go-back = Вернитесь в { $app } и попробуйте снова.
-core-trackers-page-finishing-title = { $app }, вход завершается
-core-trackers-page-finishing = Вход завершается
-core-trackers-page-finishing-body = { $site } ответил, и Anibeam завершает вход. Вернитесь в { $app }, чтобы продолжить.
+core-trackers-page-finishing-title = { $app }, почти готово
+core-trackers-page-finishing = Завершаем последние шаги
+core-trackers-page-finishing-body = { $site } ответил, и вход ещё завершается. Вернитесь в { $app }, чтобы увидеть результат.
 core-trackers-page-cancelled-title = { $app }, вход отменён
 core-trackers-page-cancelled = Вход отменён
-core-trackers-page-cancelled-body = Эту вкладку можно закрыть. Если всё ещё хотите войти, начните заново из { $app }.
+core-trackers-page-cancelled-body = Эту вкладку можно закрыть. Когда захотите попробовать снова, начните из { $app }.
+core-trackers-page-status-connected = Подключено
+core-trackers-page-status-failed = Не подключено
+core-trackers-page-status-finishing = Почти готово
+core-trackers-page-status-cancelled = Отменено
+core-trackers-page-status-connecting = Подключение
+core-trackers-page-connecting-title = { $app }, подключение
+core-trackers-page-connecting = Принимаем эстафету от { $site }
+core-trackers-page-no-token = В этом адресе не оказалось токена входа. Вернитесь в { $app } и попробуйте снова.
 
 ## trackers/src/on_hold.rs
 
@@ -934,10 +947,13 @@ core-metadata-find-busy =
 ## metadata/src/apply.rs
 
 core-metadata-link-unreadable = Не удалось прочитать ссылку. Вставьте адрес страницы AniList, MyAnimeList, TVmaze или IMDb.
+core-metadata-link-unreadable-tmdb = Не удалось прочитать ссылку. Вставьте адрес страницы AniList, MyAnimeList, TVmaze, TMDB или IMDb.
 core-metadata-no-mal-entry = На AniList нет записи для этого id MyAnimeList.
 core-metadata-no-imdb-show = На TVmaze нет сериала для этого тайтла IMDb.
+core-metadata-no-imdb-title = Ни на TVmaze, ни на TMDB нет этого тайтла IMDb.
 # Shown before "is not supported yet". $provider is the provider's code: anilist, mal, tmdb.
 core-metadata-search-on = Поиск в { $provider }
+core-metadata-apply-tmdb = Привязка к TMDB в этой сборке
 core-metadata-query-too-short = Для поиска введите хотя бы два символа.
 core-metadata-not-a-link = это не ссылка
 core-metadata-refresh-unsupported = Обновление привязки только к MAL или TMDB
@@ -975,6 +991,7 @@ core-metadata-updated-some =
 
 # $id is the provider's own number for the show.
 core-metadata-no-such-show = На TVmaze нет сериала { $id }
+core-metadata-no-such-tmdb-title = На TMDB нет записи { $id }
 core-metadata-no-such-media = На AniList нет записи { $id }
 
 ## metadata/src/imdb.rs
@@ -1557,6 +1574,7 @@ core-room-needs-episode = Этому серверу нужна серия, чт�
 core-room-unreachable = Не удалось связаться с сервером комнат: { $message }
 core-room-refused = Сервер комнат отклонил запрос: { $message }
 core-room-not-in = Вы не в комнате.
+core-room-host-only = Только ведущий может выбирать, кто управляет воспроизведением.
 core-room-no-name = введите имя, которое увидят другие в комнате
 core-room-bad-code = код комнаты состоит из 6 букв или цифр
 core-room-created = Создана комната совместного просмотра. Код: { $code }.
@@ -1565,15 +1583,21 @@ core-room-left = Вы вышли из комнаты совместного пр
 core-room-member-joined = { $name } теперь в комнате.
 core-room-member-left = { $name } покидает комнату.
 core-room-closed = Комната совместного просмотра закрыта.
+core-room-kicked = Ведущий удалил вас из комнаты совместного просмотра.
+core-room-member-removed = Вы удалили { $name } из комнаты.
+core-room-kick-host-only = Только ведущий может удалять других из комнаты.
+core-room-kick-no-member = Этого человека больше нет в комнате.
 core-room-lost = Связь с комнатой совместного просмотра потеряна. Переподключаемся.
 core-room-back = Снова подключено к комнате совместного просмотра.
 core-room-media-asked = Вы попросили серию у ведущего.
 core-room-media-cannot = Ведущий сейчас не может поделиться этой серией.
 core-room-media-sent = Торрент серии отправлен: { $name }.
 core-room-media-sent-name = Название релиза серии отправлено: { $name }.
+core-room-media-sent-seed = Торрент серии отправлен: { $name }. Раздаётся с этого компьютера.
 core-room-media-nothing = У ведущего нет копии серии, которой можно поделиться.
 core-room-media-no-answer = Приложение ведущего не ответило. Попробуйте ещё раз чуть позже.
 core-room-media-torrent = Серия скачивается по торренту ведущего.
+core-room-media-seed = Серия скачивается с собственной раздачи ведущего.
 core-room-media-searching = Поиск релиза ведущего в ваших источниках.
 core-room-media-not-found = Ни в одном из ваших источников нет релиза ведущего.
 core-room-media-no-sources = Все источники выключены. Включите один, чтобы искать.
@@ -1584,3 +1608,12 @@ core-room-media-stalled = Загрузка стоит уже десять мин
 core-room-media-not-in-library = Серия скачалась, но не появилась в вашей библиотеке. Проверьте, что загрузки сохраняются в папку библиотеки.
 core-room-media-here = Серия теперь в вашей библиотеке.
 core-room-media-rest-missing = Не удалось получить остальные серии. Скачивается только эта серия.
+core-room-more-asked = Поиск других серий сериала.
+core-room-more-found =
+    { $count ->
+        [one] Скачивается ещё { $count } серия.
+        [few] Скачиваются ещё { $count } серии.
+        [many] Скачивается ещё { $count } серий.
+       *[other] Скачивается ещё { $count } серии.
+    }
+core-room-more-missing = Не удалось найти другие серии сериала.

@@ -10,6 +10,12 @@ name: Linux
 # release.
 on:
   workflow_dispatch:
+    inputs:
+      tests:
+        description: The Rust tests to run, as nightly.yml picks them (scripts/ci/desktop-tests.sh)
+        type: choice
+        options: [all, shell, none]
+        default: all
   workflow_call:
     # nightly.yml, release.yml and pr-build.yml say which commit to build and what version it
     # ships as; a pull request's own run builds its head and describes itself from git.
@@ -20,6 +26,11 @@ on:
       version:
         type: string
         default: ''
+      # How much of the Rust tests to run (#1594): all, shell (the shell's own) or none.
+      # nightly.yml and full-ci.yml work it out with scripts/ci/desktop-tests.sh.
+      tests:
+        type: string
+        default: all
 
 # A new push to a PR cancels that PR's older run of this build, so a burst of pushes keeps
 # one build per PR instead of queueing behind the runners. The group starts with the calling
@@ -40,6 +51,9 @@ env:
   # click. Empty on a fork's pull request, whose build then asks for a client ID instead.
   ANIBEAM_ANILIST_CLIENT_ID: ${{ secrets.ANIBEAM_ANILIST_CLIENT_ID }}
   ANIBEAM_MAL_CLIENT_ID: ${{ secrets.ANIBEAM_MAL_CLIENT_ID }}
+  # The project's fanart.tv key, for clear logos. Empty skips fanart.tv.
+  ANIBEAM_FANART_KEY: ${{ secrets.FANART_PROJECT_KEY }}
+  ANIBEAM_TMDB_KEY: ${{ secrets.TMDB_API_KEY }}
   # The project's Discord application, named after "Watching" in the presence. Empty
   # leaves the Discord switch disabled.
   ANIBEAM_DISCORD_CLIENT_ID: ${{ secrets.ANIBEAM_DISCORD_CLIENT_ID }}
@@ -96,7 +110,7 @@ jobs:
       - name: Dependency cache key
         id: depkey
         run: |
-          key="$( { cat apps/linux/packaging/linux/deps.sh
+          key="$( { cat apps/desktop/packaging/linux/deps.sh
                     dpkg-query -W nasm libdav1d-dev libgnutls28-dev libwebp-dev libbz2-dev zlib1g-dev libffmpeg-nvenc-dev \
                       libplacebo-dev libass-dev liblcms2-dev libuchardet-dev libzimg-dev libdrm-dev libwayland-dev
                     "$QT_ROOT_DIR/bin/qmake" -query QT_VERSION
@@ -112,7 +126,7 @@ jobs:
 
       - name: Build libva, FFmpeg, libmpv and MpvQt
         if: steps.deps.outputs.cache-hit != 'true'
-        run: apps/linux/packaging/linux/deps.sh "$DEPS_PREFIX"
+        run: apps/desktop/packaging/linux/deps.sh "$DEPS_PREFIX"
 
       # Saved here rather than at the end, so a run that fails later keeps them.
       - name: Save libva, FFmpeg, libmpv and MpvQt
@@ -135,7 +149,8 @@ jobs:
         with:
           # Only main saves (#986): a PR restores main's cache and saves none, so PR caches no
           # longer push the repo past its 10 GB and evict the ones every PR needs.
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          # A run that skipped tests has no debug build to save (#1594).
+          save-if: ${{ github.ref == 'refs/heads/main' && inputs.tests != 'shell' && inputs.tests != 'none' }}
           cache-on-failure: true
 
       - name: Build
@@ -155,16 +170,20 @@ jobs:
           print("bundled client IDs: anilist, mal")
           PY
 
-      - name: Test the core and the shell
-        # The core's tests run the runner's own ffmpeg to make sample episodes, and that
-        # ffmpeg needs Ubuntu's libavcodec with its encoders. Only the shell links the lean
-        # FFmpeg in DEPS_PREFIX, so only the shell's tests get it on the library path.
-        run: |
-          cargo test --locked -p anibeam-contract -p anibeam-foundation -p anibeam-net -p anibeam-library -p anibeam-releases -p anibeam-metadata -p anibeam-trackers -p anibeam-downloads -p anibeam-playback -p anibeam-host -p anibeam-core
-          LD_LIBRARY_PATH="$DEPS_PREFIX/lib:$LD_LIBRARY_PATH" cargo test --locked -p anibeam
+      # The core's tests run the runner's own ffmpeg to make sample episodes, and that ffmpeg
+      # needs Ubuntu's libavcodec with its encoders. Only the shell links the lean FFmpeg in
+      # DEPS_PREFIX, so only the shell's tests get it on the library path. A change to the QML
+      # alone runs neither, and one to the themes as well runs only the shell's (#1594).
+      - name: Test the core
+        if: inputs.tests != 'shell' && inputs.tests != 'none'
+        run: cargo test --locked -p anibeam-contract -p anibeam-foundation -p anibeam-net -p anibeam-library -p anibeam-releases -p anibeam-metadata -p anibeam-trackers -p anibeam-downloads -p anibeam-playback -p anibeam-host -p anibeam-core
+
+      - name: Test the shell
+        if: inputs.tests != 'none'
+        run: LD_LIBRARY_PATH="$DEPS_PREFIX/lib:$LD_LIBRARY_PATH" cargo test --locked -p anibeam
 
       - name: AppImage
-        run: apps/linux/packaging/linux/appimage.sh dist
+        run: apps/desktop/packaging/linux/appimage.sh dist
 
       # The same bundle as a .deb and an .rpm for the apt and dnf repos on anibeam.app (#788).
       # The version is the AppImage's own, so a release, a nightly and a PR build all match.
@@ -173,7 +192,7 @@ jobs:
         run: |
           image="$(ls dist/Anibeam-*-x86_64.AppImage)"
           version="$(basename "$image" | sed -E 's/^Anibeam-(.*)-x86_64\.AppImage$/\1/')"
-          apps/linux/packaging/linux/packages.sh "$image" "$version" dist
+          apps/desktop/packaging/linux/packages.sh "$image" "$version" dist
           ls -la dist/*.deb dist/*.rpm
 
       # The dnf repo points at the release's own .rpm, so a nightly or a release signs it before
@@ -185,12 +204,12 @@ jobs:
           ANIBEAM_REPO_GPG_KEY: ${{ secrets.ANIBEAM_REPO_GPG_KEY }}
         run: |
           sudo apt-get install -y -qq rpm > /dev/null
-          apps/linux/packaging/linux/sign-rpm.sh dist/*.rpm
+          apps/desktop/packaging/linux/sign-rpm.sh dist/*.rpm
 
       # The host's Qt variables are scrubbed inside smoke.sh, so a plugin the bundle forgot
       # cannot hide behind the Qt that install-qt-action put on the runner.
       - name: Smoke test on the runner
-        run: SMOKE_DOWNLOADS=1 SMOKE_CLI=target/release/anibeam-cli apps/linux/packaging/linux/smoke.sh dist/Anibeam-*-x86_64.AppImage smoke/ubuntu
+        run: SMOKE_DOWNLOADS=1 SMOKE_CLI=target/release/anibeam-cli apps/desktop/packaging/linux/smoke.sh dist/Anibeam-*-x86_64.AppImage smoke/ubuntu
 
       - name: Smoke test on Debian 13
         if: always()
@@ -205,7 +224,7 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/work" -w /work -e INSTALL -e NAME -e SMOKE_DOWNLOADS=1 "$IMAGE" bash -c '
             eval "$INSTALL" > /dev/null || { echo "could not install the distro packages"; exit 1; }
-            apps/linux/packaging/linux/smoke.sh dist/Anibeam-*-x86_64.AppImage "smoke/$NAME"
+            apps/desktop/packaging/linux/smoke.sh dist/Anibeam-*-x86_64.AppImage "smoke/$NAME"
             code=$?
             chown -R '"$(id -u):$(id -g)"' smoke
             exit $code'
@@ -222,7 +241,7 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/work" -w /work -e INSTALL -e NAME -e SMOKE_DOWNLOADS=1 "$IMAGE" bash -c '
             eval "$INSTALL" > /dev/null || { echo "could not install the distro packages"; exit 1; }
-            apps/linux/packaging/linux/smoke.sh dist/Anibeam-*-x86_64.AppImage "smoke/$NAME"
+            apps/desktop/packaging/linux/smoke.sh dist/Anibeam-*-x86_64.AppImage "smoke/$NAME"
             code=$?
             chown -R '"$(id -u):$(id -g)"' smoke
             exit $code'
@@ -238,7 +257,7 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/work" -w /work -e INSTALL -e NAME -e SMOKE_DOWNLOADS=1 "$IMAGE" bash -c '
             eval "$INSTALL" > /dev/null || { echo "could not install the distro packages"; exit 1; }
-            apps/linux/packaging/linux/smoke.sh dist/Anibeam-*-x86_64.AppImage "smoke/$NAME"
+            apps/desktop/packaging/linux/smoke.sh dist/Anibeam-*-x86_64.AppImage "smoke/$NAME"
             code=$?
             chown -R '"$(id -u):$(id -g)"' smoke
             exit $code'
@@ -256,7 +275,7 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/work" -w /work -e INSTALL -e NAME "$IMAGE" bash -c '
             eval "$INSTALL" > /dev/null || { echo "could not install the .deb"; exit 1; }
-            SMOKE_INSTALLED_DIR=/opt/anibeam apps/linux/packaging/linux/smoke.sh /usr/bin/anibeam "smoke/$NAME"
+            SMOKE_INSTALLED_DIR=/opt/anibeam apps/desktop/packaging/linux/smoke.sh /usr/bin/anibeam "smoke/$NAME"
             code=$?
             chown -R '"$(id -u):$(id -g)"' smoke
             exit $code'
@@ -272,7 +291,7 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/work" -w /work -e INSTALL -e NAME "$IMAGE" bash -c '
             eval "$INSTALL" > /dev/null || { echo "could not install the .rpm"; exit 1; }
-            SMOKE_INSTALLED_DIR=/opt/anibeam apps/linux/packaging/linux/smoke.sh /usr/bin/anibeam "smoke/$NAME"
+            SMOKE_INSTALLED_DIR=/opt/anibeam apps/desktop/packaging/linux/smoke.sh /usr/bin/anibeam "smoke/$NAME"
             code=$?
             chown -R '"$(id -u):$(id -g)"' smoke
             exit $code'
@@ -308,7 +327,8 @@ jobs:
       # lint never stops the AppImage and its smoke tests, and only in a pull request's own
       # run of this workflow, which has no version input, so it never holds back a nightly,
       # a release or a `test build`. The tests' debug build is reused for the dependencies;
-      # the shell's own build script runs again under clippy-driver.
+      # the shell's own build script runs again under clippy-driver. A pull request whose Rust
+      # matches its base, so that runs fewer tests, has nothing new to lint (#1594).
       - name: Clippy for the shell
-        if: github.event_name == 'pull_request' && inputs.version == ''
+        if: github.event_name == 'pull_request' && inputs.version == '' && inputs.tests != 'shell' && inputs.tests != 'none'
         run: cargo clippy --locked -p anibeam --all-targets -- -D warnings

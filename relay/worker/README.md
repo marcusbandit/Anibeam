@@ -2,8 +2,8 @@
 
 The watch together relay (#846) as a Cloudflare Worker in Rust, built with
 [workers-rs](https://github.com/cloudflare/workers-rs). It serves the same routes
-as the native relay in `apps/relay` and drives the same `anibeam-room` state
-machine. The design is `docs/superpowers/specs/2026-11-13-watch-together-rooms.md`.
+as the native relay in `relay/server` and drives the same `anibeam-room` state
+machine.
 
 | Route | Answer |
 |---|---|
@@ -124,3 +124,7 @@ On the free plan, from this directory:
 
 The first deploy creates the `RoomObject` class from the `v1` migration and the
 two rate limiters. Then set the app's `room_relay` default to that address.
+
+The `v2` and `v3` migrations are history: one deploy carried the usage log's
+`UsageObject` before it moved to the dev Worker in [`relay/dev`](../dev/), and
+`v3` deletes that class and its data.

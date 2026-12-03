@@ -62,6 +62,9 @@ anilist-format-special = Special
 anilist-format-ova = OVA
 anilist-format-ona = ONA
 anilist-format-music = Musik
+anilist-format-manga = Manga
+anilist-format-novel = Light novel
+anilist-format-one-shot = One-shot
 anilist-status-finished = Afsluttet
 anilist-status-airing = Sendes
 anilist-status-not-yet-aired = Ikke sendt endnu
@@ -531,6 +534,7 @@ core-presence-extra = Ekstra
 core-presence-room = Ser sammen
 core-presence-in-room = I et rum
 core-presence-no-room = Den Discord-invitation har intet rum endnu. Bed dem starte et.
+core-presence-button-site = Hent Anibeam
 
 ## trackers/src/accounts.rs
 
@@ -579,17 +583,26 @@ core-trackers-oauth-could-not-start = Kunne ikke starte login
 core-trackers-oauth-port-failed = port { $port } på denne computer kunne ikke åbnes: { $error }
 core-trackers-oauth-port-busy = port { $port } på denne computer bruges af et andet program. Vent et øjeblik og prøv igen, eller luk programmet, der bruger den, hvis den bliver ved med at være optaget.
 core-trackers-oauth-provider-error = { $site } returnerede en fejl: { $error }
-core-trackers-page-connected = { $site } er forbundet med { $app }
-core-trackers-page-close-tab = Du kan lukke denne fane.
+core-trackers-page-connected = { $site } og { $app } er nu forbundet
+core-trackers-page-signed-in = Logget ind som { $username }
+core-trackers-page-close-tab = Alt er klar. Denne fane lukker om lidt, eller du kan lukke den nu.
 core-trackers-page-failed-title = { $app }, login mislykkedes
-core-trackers-page-failed = Login blev ikke gennemført
+core-trackers-page-failed = Login løb ind i et problem
 core-trackers-page-go-back = Gå tilbage til { $app } og prøv igen.
-core-trackers-page-finishing-title = { $app }, gør stadig færdig
-core-trackers-page-finishing = Gør stadig færdig
-core-trackers-page-finishing-body = { $site } svarede, og Anibeam gør login færdigt. Gå tilbage til { $app } for at fortsætte.
+core-trackers-page-finishing-title = { $app }, næsten klar
+core-trackers-page-finishing = Gør det sidste klar
+core-trackers-page-finishing-body = { $site } svarede, og login bliver stadig gjort færdigt. Gå tilbage til { $app } for at se resultatet.
 core-trackers-page-cancelled-title = { $app }, login annulleret
 core-trackers-page-cancelled = Login blev annulleret
-core-trackers-page-cancelled-body = Du kan lukke denne fane. Start igen fra { $app }, hvis du stadig vil logge ind.
+core-trackers-page-cancelled-body = Du kan lukke denne fane. Start igen fra { $app }, når du er klar.
+core-trackers-page-status-connected = Forbundet
+core-trackers-page-status-failed = Ikke forbundet
+core-trackers-page-status-finishing = Næsten klar
+core-trackers-page-status-cancelled = Annulleret
+core-trackers-page-status-connecting = Forbinder
+core-trackers-page-connecting-title = { $app }, forbinder
+core-trackers-page-connecting = Sender dig videre fra { $site }
+core-trackers-page-no-token = Denne adresse manglede en logintoken. Gå tilbage til { $app } og prøv igen.
 
 ## trackers/src/on_hold.rs
 
@@ -808,9 +821,12 @@ core-metadata-find-busy =
 ## metadata/src/apply.rs
 
 core-metadata-link-unreadable = Kunne ikke læse det link. Indsæt en sideadresse fra AniList, MyAnimeList, TVmaze eller IMDb.
+core-metadata-link-unreadable-tmdb = Kunne ikke læse det link. Indsæt en sideadresse fra AniList, MyAnimeList, TVmaze, TMDB eller IMDb.
 core-metadata-no-mal-entry = AniList har ingen post for det MyAnimeList-id.
 core-metadata-no-imdb-show = TVmaze har ingen serie for den IMDb-titel.
+core-metadata-no-imdb-title = Hverken TVmaze eller TMDB har den IMDb-titel.
 core-metadata-search-on = søgning på { $provider }
+core-metadata-apply-tmdb = et TMDB-match i denne version
 core-metadata-query-too-short = Skriv mindst to tegn for at søge.
 core-metadata-not-a-link = ikke et link
 core-metadata-refresh-unsupported = opdatering af et match kun fra MAL eller TMDB
@@ -838,6 +854,7 @@ core-metadata-updated-some =
 ## metadata/src/fetch.rs
 
 core-metadata-no-such-show = TVmaze har ingen serie { $id }
+core-metadata-no-such-tmdb-title = TMDB har ingen titel { $id }
 core-metadata-no-such-media = AniList har intet medie { $id }
 
 ## metadata/src/imdb.rs
@@ -1296,6 +1313,7 @@ core-room-needs-episode = Den server kræver et afsnit, før et rum kan startes.
 core-room-unreachable = Kunne ikke nå rumserveren: { $message }
 core-room-refused = Rumserveren afviste anmodningen: { $message }
 core-room-not-in = Du er ikke i et rum.
+core-room-host-only = Kun værten kan vælge, hvem der styrer afspilningen.
 core-room-no-name = skriv det navn, de andre i rummet skal se
 core-room-bad-code = en rumkode skal være 6 bogstaver eller tal
 core-room-created = Startede et Se sammen-rum. Kode: { $code }.
@@ -1304,15 +1322,21 @@ core-room-left = Forlod Se sammen-rummet.
 core-room-member-joined = { $name } kom ind i rummet.
 core-room-member-left = { $name } forlod rummet.
 core-room-closed = Se sammen-rummet lukkede.
+core-room-kicked = Værten fjernede dig fra Se sammen-rummet.
+core-room-member-removed = Fjernede { $name } fra rummet.
+core-room-kick-host-only = Kun værten kan fjerne andre fra rummet.
+core-room-kick-no-member = Den person er ikke længere i rummet.
 core-room-lost = Mistede forbindelsen til Se sammen-rummet. Forbinder igen.
 core-room-back = Forbundet til Se sammen-rummet igen.
 core-room-media-asked = Bad værten om afsnittet.
 core-room-media-cannot = Værten kan ikke dele dette afsnit lige nu.
 core-room-media-sent = Sendte afsnittets torrent til { $name }.
 core-room-media-sent-name = Sendte navnet på afsnittets udgivelse til { $name }.
+core-room-media-sent-seed = Sendte afsnittets torrent til { $name }, seedet fra denne computer.
 core-room-media-nothing = Værten har ingen kopi af afsnittet at dele.
 core-room-media-no-answer = Værtens app svarede ikke. Prøv igen om lidt.
 core-room-media-torrent = Henter afsnittet fra værtens torrent.
+core-room-media-seed = Henter afsnittet fra værtens eget seed.
 core-room-media-searching = Søger i dine kilder efter værtens udgivelse.
 core-room-media-not-found = Ingen af dine kilder har værtens udgivelse.
 core-room-media-no-sources = Alle kilder er slået fra. Slå en til for at søge.
@@ -1323,3 +1347,10 @@ core-room-media-stalled = Hentningen har stået stille i ti minutter. Prøv igen
 core-room-media-not-in-library = Afsnittet er hentet, men det dukkede ikke op i dit bibliotek. Tjek, at hentninger gemmes i en biblioteksmappe.
 core-room-media-here = Afsnittet er i dit bibliotek nu.
 core-room-media-rest-missing = Kunne ikke hente resten af serien. Kun dette afsnit hentes.
+core-room-more-asked = Leder efter flere afsnit af serien.
+core-room-more-found =
+    { $count ->
+        [one] Et afsnit mere hentes.
+       *[other] { $count } afsnit mere hentes.
+    }
+core-room-more-missing = Kunne ikke finde flere afsnit af serien.

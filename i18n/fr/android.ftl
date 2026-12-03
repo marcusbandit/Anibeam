@@ -583,16 +583,20 @@ phone-match-clear = Dissocier
 match-clear-it = Dissocier
 match-clear-warning = Dissocier supprime le lien de suivi et un nombre d'épisodes fixé à la main. Touchez encore pour dissocier.
 match-tvmaze = TVmaze
+match-tmdb = TMDB
 match-search-anilist = Chercher AniList
 match-search-tvmaze = Chercher TVmaze
+match-search-tmdb = Chercher TMDB
 match-paste-anilist = Collez un lien AniList ou MyAnimeList
 match-paste-tvmaze = Collez un lien TVmaze ou IMDb
+match-paste-tmdb = Collez un lien TMDB ou IMDb
 phone-match-look-up = Chercher
 match-apply = Appliquer
 match-look-up-all = Chercher tous les dossiers qu'Anibeam ne connaît pas encore
 match-format-music = Musique
 phone-match-matched-on = Associé sur { $sites }
 phone-match-found-tvmaze = Série trouvée sur TVmaze
+phone-match-found-tmdb = Trouvé sur TMDB
 phone-match-found-anilist = Trouvée sur AniList
 phone-match-found-anilist-season = Trouvée sur AniList, saison { $season }
 phone-match-found-mal = Trouvée sur MyAnimeList
@@ -1415,6 +1419,7 @@ remote-season-episode = Saison { $season }, épisode { $n }
 ## Episodes and dates: a season's episode count and air dates, set by hand
 
 more-words-ratings = imdb crédits notes évaluations
+more-words-tmdb = tmdb themoviedb crédit crédits films cinéma
 show-format-series = Série
 dates-title = Épisodes et dates
 dates-season-line = { $title } · Saison { $season }
@@ -1519,6 +1524,8 @@ host-progress = Progression de { $name }
 
 about-ratings = Notes
 about-ratings-credit = Informations fournies par IMDb (https://www.imdb.com). Utilisées avec autorisation.
+about-tmdb = TMDB
+about-tmdb-credit = Ce produit utilise l'API TMDB, mais n'est ni approuvé ni certifié par TMDB.
 
 ## Marking episodes on the series page
 

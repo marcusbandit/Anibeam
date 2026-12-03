@@ -69,7 +69,7 @@ The list status and score kept on this device for a series no connected tracker 
 _Avoid_: offline list, guest list
 
 **Rewatch**:
-Watching a completed show again. AniList keeps a rewatch under way as the Repeating list; MAL keeps it as a flag on Watching. The rewatch count goes up one when a rewatch finishes: a mark completes a Repeating entry, or the last episode of a completed show is marked after its first episode was watched to the end here since the list last changed. A film counts when its list has stood still for twelve hours. Playing only the last episode again is not a rewatch, and the status menu never counts one.
+Watching a completed show again. AniList keeps a rewatch under way as the Repeating list; MAL keeps it as a flag on Watching. The rewatch count goes up one when a rewatch finishes: a mark completes a Repeating entry, or the last episode of a completed show is marked after its first episode was watched to the end here since the list last changed. A film counts when its list has stood still for twelve hours. Playing only the last episode again is not a rewatch, and the status menu never counts one. Home holds a completed show in Continue while it is being rewatched here: an episode finished here before is played again within the week, until the last episode is finished again.
 _Avoid_: repeat, rerun
 
 **List dates**:
@@ -123,8 +123,16 @@ One entry in the library: a show, which is a folder, or a film, which is a singl
 _Avoid_: show, title, entry, anime, media
 
 **Match**:
-The link from a series to one provider record: AniList (carrying the MAL id when known), MAL alone, or TVmaze, which holds the series AniList has no entry for, western animation and live-action television. A TMDB match only arrives through an import and carries its ids with nothing behind them. A series has at most one match. The auto-match tries the providers in the user's provider order, AniList then TVmaze by default, and keeps the first that matches. A match the user applied or imported is confirmed, and the auto-match sweep never replaces it. A match the user cleared keeps the auto-match off the series until they pick one, whatever matcher version comes later. A TVmaze match carries no tracker ids, so it is never marked or synced.
+The link from a series to one provider record: AniList (carrying the MAL id when known), MAL alone, TVmaze, which holds the series AniList has no entry for, western animation and live-action television, or TMDB, which holds the films and the series TVmaze lacks. A TMDB match is made by hand only: a search, a themoviedb.org link, or an IMDb link TVmaze has nothing behind. It needs a build that carries TMDB's key; without one, a TMDB match an import brings is kept with nothing behind it. A series has at most one match. The auto-match tries the providers in the user's provider order, AniList then TVmaze by default, and keeps the first that matches. A match the user applied or imported is confirmed, and the auto-match sweep never replaces it. A match the user cleared keeps the auto-match off the series until they pick one, whatever matcher version comes later. A TVmaze match carries no tracker ids, so it is never marked or synced.
 _Avoid_: mapping, source mapping, metadata link
+
+**Episode details**:
+What ani.zip adds to an AniList match, asked by AniList id beside the match: each episode's title, synopsis, still, runtime and air date, the show's artwork, and the MAL id when AniList has none. Its title wins over AniList's streaming title, which wins over Jikan's; a placeholder such as "Episode 5" never wins. A still is the episode's picture, a clear logo the show's name drawn as a transparent image. The clear logo the series page draws is fanart.tv's when it has one, else ani.zip's, else one from TheTVDB's own pages, each picked by the logo language. A season ani.zip has not mapped yet takes them from TVmaze instead, found through the TheTVDB id ani.zip gives a nearby season of the franchise, and borrows the nearest season's logo; ani.zip still wins once it answers. An outage costs nothing: the last answer's rows stay.
+_Avoid_: episode metadata, thumbnails
+
+**Backdrop**:
+The wide picture behind the Home hero and the series head: of the show's background from ani.zip (TheTVDB's fanart, usually 1920x1080) and its AniList banner, whichever are on disk, the one with more pixels across; a tie goes to the background. Only with neither do the shells draw the poster blurred in its place. The backgrounds of the series Continue may show are fetched up front and kept; any other series' is fetched when its page opens.
+_Avoid_: hero image, wallpaper
 
 **Provider order**:
 The order the auto-match tries the match providers in, and the one the match panel offers first. Every match provider appears in it exactly once; it reorders them and never switches one off.
@@ -145,6 +153,14 @@ _Avoid_: backup, dump, migration file
 **Private data**:
 What the full export adds: tracker accounts and their tokens, API keys, history, preferences.
 _Avoid_: secrets, credentials, settings
+
+**Usage log**:
+Counts of what this Anibeam was used for, per UTC day: each call by name, each page by its id, each error by its kind. Kept on the machine in `usage.json` for 90 days, nothing personal in it, and sent only when the owner presses send, once, with a fresh random id.
+_Avoid_: telemetry, analytics, tracking
+
+**Dev endpoint**:
+The project's own Worker at `dev.anibeam.app` (`relay/dev/`), endpoints only. Apps post usage log sends to it; every other route is for the owner and needs the read token.
+_Avoid_: telemetry server, analytics backend, collector
 
 **Import**:
 The job that merges an export into the library. The file wins for matches, flags, accounts and preferences; the newer timestamp wins for history; nothing is deleted.
@@ -181,6 +197,10 @@ _Avoid_: spoiler tag (in the interface), secret tag
 **Show page**:
 The page for one AniList show the library does not have: what the core holds for it, the user's list entry, and Get episodes. Once files for the show land in the library it becomes that series' page.
 _Avoid_: external series page, ghost page, AniList page
+
+**Main line**:
+A franchise's run of sequels the series being read is in, in watch order: its seasons. The series page draws them in one row on their banners, and every other entry of the franchise, a side story, a film, a spin-off, the manga it came from, as a relation that hangs off the nearest season.
+_Avoid_: timeline, spine, watch order list
 
 **Episode out**:
 The moment an episode of a show on the Watching list airs, said once by the core from the schedule it keeps, with no polling. The desktop shows it as a notification unless Settings turned that off.
@@ -392,8 +412,16 @@ _Avoid_: room server, sync server, backend
 How far one person's file is from the host's, in seconds, so the same moment plays at the same time: local position is the room's position plus the offset. Kept per file, and suggested from the openings when both are known.
 _Avoid_: delay, drift, sync offset
 
+**Control**:
+Who may play, pause and seek for the whole room: everyone, or only the host. The host chooses, a room starts with everyone, and the relay refuses anyone else's command while only the host controls it.
+_Avoid_: permissions, lock, host mode
+
+**Detach**:
+A member's player leaving the room's play state for a while: its own play, pause and seek move only it, the room no longer corrects it, and the seek bar shows the room's place as a ghost. Re-sync takes it back to where the room is. A member who pauses or seeks while only the host controls the room detaches on its own.
+_Avoid_: desync, free mode, solo, unsync
+
 **Get media**:
-What a room member without the episode presses to get it from the host. The host's app answers with the torrent its copy came from while its torrent client still holds it, else the release's name, and the member downloads it through Downloads: the torrent itself, or the same release found on the member's own sources. The answer is sealed between the two apps, so a relay that only passes it on cannot read it; one that swapped the members' keys could (#982). Everyone in the room sees the download's progress and time left.
+What a room member without the episode presses to get it from the host. The host's app answers with the torrent its copy came from while its torrent client still holds it, else the release's name, and the member downloads it through Downloads: the torrent itself, or the same release found on the member's own sources. The answer is sealed between the two apps, so a relay that only passes it on cannot read it; one that swapped the members' keys could (#982). Everyone in the room sees the download's progress, time left, speed and peers, and which way it comes: the host's torrent from its public swarm, the same release from the member's own sources, or the host's own seed, which lets in the room alone (#1637). The status names only that way, never the torrent or an address.
 _Avoid_: share, send file, sync download
 
 ### Route

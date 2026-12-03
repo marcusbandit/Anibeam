@@ -22,7 +22,7 @@ from pathlib import Path
 
 here = Path(__file__).resolve().parent
 root = here.parents[1]
-linux = root / "apps/linux"
+linux = root / "apps/desktop"
 phone = root / "apps/phone"
 res = phone / "android/res"
 
@@ -108,7 +108,7 @@ for kind in ("nightly", "dev"):
     svg = here / f"logo-{kind}.svg"
     subprocess.run([sys.executable, str(here / f"{kind}.py"), str(here / "logo.svg"), str(svg)], check=True)
     subprocess.run(["resvg", "-w", "512", "-h", "512", str(svg), str(here / f"logo-{kind}.png")], check=True)
-# The desktop shows the nightly's or dev's mark on those builds (apps/linux/build.rs).
+# The desktop shows the nightly's or dev's mark on those builds (apps/desktop/build.rs).
 for kind in ("nightly", "dev"):
     shutil.copyfile(here / f"logo-{kind}.png", linux / f"assets/icon-{kind}.png")
 # ---- Mac: every icon the Mac shows on the Mac grid. The window's Dock icon and the Dark
@@ -132,14 +132,20 @@ for name, svg in (
 for size in (16, 24, 32, 48, 64, 128, 256, 512):
     png(default, linux / f"assets/hicolor/default/{size}.png", size)
     png(dark, linux / f"assets/hicolor/dark/{size}.png", size)
-with tempfile.TemporaryDirectory() as tmp:
-    sizes = (256, 128, 64, 48, 32, 16)
-    parts = []
-    for size in sizes:
-        p = Path(tmp) / f"{size}.png"
-        png(default, p, size)
-        parts.append(str(p))
-    subprocess.run(["magick", *parts, str(linux / "packaging/windows/anibeam.ico")], check=True)
+# Windows: one .ico per channel. bundle.sh picks the one the binary was built as, so a
+# nightly's setup, shortcuts and uninstaller show the nightly mark.
+for name, svg in (
+    ("anibeam", default),
+    ("anibeam-nightly", (here / "logo-nightly.svg").read_text()),
+    ("anibeam-dev", (here / "logo-dev.svg").read_text()),
+):
+    with tempfile.TemporaryDirectory() as tmp:
+        parts = []
+        for size in (256, 128, 64, 48, 32, 16):
+            p = Path(tmp) / f"{size}.png"
+            png(svg, p, size)
+            parts.append(str(p))
+        subprocess.run(["magick", *parts, str(linux / f"packaging/windows/{name}.ico")], check=True)
 # The website's favicon.ico, which Google and browsers ask for at the site's root: the
 # hicolor 48, 32 and 16 written above (site/build.sh copies it in).
 subprocess.run(
