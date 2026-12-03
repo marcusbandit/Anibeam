@@ -501,6 +501,31 @@ fn what_needs_no_save_folder_works_with_the_library_drive_out() {
         b.remove(&["Show".to_string()], true, true, false).await
     });
     assert_eq!(gone[0].name, "Show");
+
+    // But never when that folder is the home folder
+    let home = std::env::home_dir().unwrap().to_string_lossy().into_owned();
+    r.http.push_for(
+        "rss/rules",
+        200,
+        json!({"Show": {"affectedFeeds": [], "savePath": format!("{home}/no such folder")}})
+            .to_string(),
+    );
+    r.http.push_for("rss/items", 200, "{}");
+    r.http.push_for("torrents/info", 200, "[]");
+    r.http.push_for("app/defaultSavePath", 200, home);
+    // A dry run, so that nothing could ever be trashed
+    let refused = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let b = DownloadsBackend::open(r.core.downloads()).await?;
+            b.remove(&["Show".to_string()], true, true, true).await
+        });
+    assert!(
+        matches!(refused, Err(CoreError::Invalid { ref field, .. }) if field == "files"),
+        "{refused:?}"
+    );
 }
 
 #[test]

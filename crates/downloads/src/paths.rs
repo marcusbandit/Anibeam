@@ -144,29 +144,21 @@ pub struct Planned {
     pub away: bool,
 }
 
-/// One library folder, as the disk has it now.
-struct LibraryFolder {
-    path: String,
-    /// A scan has read it on this machine. One that came in with an import from another
-    /// machine, or was added while missing, never was.
-    scanned: bool,
-    connected: bool,
-    /// Not on disk at all, as when its drive is out.
-    gone: bool,
-}
-
 /// How many of a library folder's shows are looked for to tell it from a bare mount point.
 const SHOWS_LOOKED_FOR: usize = 20;
 
-/// The library folders in the order they were added. The disk decides which are connected,
-/// not the source's `available` mark, which only a scan updates (#1191). An unmounted
-/// drive's mount point may still be there as an empty folder, so a folder that held shows
-/// must have one of them. One with none is neither connected nor gone: a library whose last
-/// show was deleted looks the same, so it is passed over and nothing waits for it.
-fn library_folders(services: &Services) -> Result<Vec<LibraryFolder>, CoreError> {
+/// The library folder new shows go under, and whether its drive is out: the first one that is
+/// connected, else the first one scanned on this machine that is gone from the disk. One that
+/// came in with an import from another machine was never scanned here.
+///
+/// The disk decides, not the source's `available` mark, which only a scan updates (#1191); the
+/// mark only puts the others first. They are looked at one at a time, so a share that stopped
+/// answering holds nothing up while another folder is connected.
+fn library_folder(services: &Services) -> Result<Option<(String, bool)>, CoreError> {
     let rows: Vec<(String, bool, Vec<String>)> = services.store.read(|c| {
         let mut sources = c.prepare(
-            "SELECT id, path, scanned_at IS NOT NULL FROM sources ORDER BY added_at, id",
+            "SELECT id, path, scanned_at IS NOT NULL FROM sources
+             ORDER BY available DESC, added_at, id",
         )?;
         let mut shows = c.prepare(
             "SELECT path FROM series WHERE source_id = ?1 AND missing_since IS NULL LIMIT ?2",
@@ -186,30 +178,35 @@ fn library_folders(services: &Services) -> Result<Vec<LibraryFolder>, CoreError>
             })
             .collect()
     })?;
-    Ok(rows
-        .into_iter()
-        .map(|(path, scanned, held)| LibraryFolder {
-            // One that cannot be read takes no downloads either
-            connected: std::fs::read_dir(&path).is_ok()
-                && (held.is_empty() || held.iter().any(|p| Path::new(p).exists())),
-            gone: !Path::new(&path).is_dir(),
-            path,
-            scanned,
-        })
-        .collect())
+    // An unmounted drive's mount point may still be there as an empty folder, so a folder that
+    // held shows must have one of them. One with none is neither connected nor gone: a library
+    // whose last show was deleted looks the same, so it is passed over and nothing waits for it.
+    // One that cannot be read takes no downloads either.
+    let connected = rows.iter().find(|(path, _, held)| {
+        std::fs::read_dir(path).is_ok()
+            && (held.is_empty() || held.iter().any(|p| Path::new(p).exists()))
+    });
+    if let Some((path, ..)) = connected {
+        return Ok(Some((path.clone(), false)));
+    }
+    let gone = rows
+        .iter()
+        .find(|(path, scanned, _)| *scanned && !Path::new(path).is_dir());
+    Ok(gone.map(|(path, ..)| (path.clone(), true)))
 }
 
 /// What anirss's config says for a client that writes to this machine's disk: a folder that
-/// is not here is another machine's, or on a drive that is out. The films' folder may still
-/// be made inside a save folder that is here; any other missing one becomes `Movies` beside
-/// the shows, so films never land loose among them.
-fn on_this_machine(config: Chosen) -> Chosen {
-    let save_base = config.save_base.filter(|p| Path::new(p).is_dir());
+/// is not here is another machine's, or on a drive that is out, unless it is under the home
+/// folder, where qBittorrent may make it (`can_be_made`). The films' folder may also be made
+/// inside a save folder that is here; any other missing one becomes `Movies` beside the shows,
+/// so films never land loose among them.
+fn on_this_machine(services: &Services, config: Chosen) -> Chosen {
+    let save_base = config.save_base.filter(|p| can_be_made(services, p));
     let films = config.movie_path.filter(|p| !p.trim().is_empty());
     let movie_path = films.map(|films| {
         let at = Path::new(&films);
         match &save_base {
-            _ if at.is_dir() => films,
+            _ if can_be_made(services, &films) => films,
             Some(base) if at.starts_with(base) => films,
             Some(base) => join(base, MOVIES),
             None => MOVIES.to_string(),
@@ -251,23 +248,23 @@ pub fn planned(
     let mut config = settings::anirss_config_path(services)
         .map(|p| from_anirss_config(&p, &home))
         .unwrap_or_default();
-    let mut libraries = Vec::new();
-    if s.torrent_mode == TorrentMode::Managed {
-        config = on_this_machine(config);
-        libraries = library_folders(services)?;
+    let managed = s.torrent_mode == TorrentMode::Managed;
+    if managed {
+        config = on_this_machine(services, config);
     }
     let picked = stored
         .save_base
         .clone()
         .filter(|p| !p.trim().is_empty() && here && Path::new(p).is_dir());
-    let library = libraries
-        .iter()
-        .find(|l| l.connected)
-        .or_else(|| libraries.iter().find(|l| l.scanned && l.gone));
-    let away = picked.is_none() && library.is_some_and(|l| !l.connected);
+    let library = if managed && picked.is_none() {
+        library_folder(services)?
+    } else {
+        None
+    };
+    let away = library.as_ref().is_some_and(|(_, out)| *out);
     let (save_base, from) = match (picked, library) {
         (Some(base), _) => (Some(base), SaveFolderFrom::Chosen),
-        (None, Some(l)) => (Some(l.path.clone()), SaveFolderFrom::Library),
+        (None, Some((path, _))) => (Some(path), SaveFolderFrom::Library),
         (None, None) => match config.save_base.clone() {
             Some(base) => (Some(base), SaveFolderFrom::Helper),
             None => (None, SaveFolderFrom::Client),
@@ -299,6 +296,14 @@ pub fn planned(
     })
 }
 
+/// Whether a folder is the root or the home folder. A save folder's own subfolders are what
+/// removing a subscription with its files trashes, so neither is ever one.
+fn root_or_home(folder: &str) -> bool {
+    let at = real(folder);
+    let home = std::env::home_dir().map(|h| real(&h.to_string_lossy()));
+    at.parent().is_none() || home.as_ref() == Some(&at)
+}
+
 /// Saves the folder new shows go under; `None` or an empty one goes back to the default.
 /// The rest of the blob stays as it is.
 pub fn set_save_folder(services: &Services, folder: Option<&str>) -> Result<(), CoreError> {
@@ -314,20 +319,16 @@ pub fn set_save_folder(services: &Services, folder: Option<&str>) -> Result<(), 
             ),
         ));
     }
-    if let Some(f) = folder {
-        let at = real(f);
-        let home = std::env::home_dir().map(|h| real(&h.to_string_lossy()));
-        // The folder's own subfolders are what removing a subscription with its files
-        // trashes, so the root and the home folder are never one
-        if !Path::new(f).is_dir() || at.parent().is_none() || home.as_ref() == Some(&at) {
-            return Err(CoreError::invalid(
-                "folder",
-                anibeam_contract::i18n::tr(
-                    "core-downloads-save-folder-unusable",
-                    &[("folder", f.into())],
-                ),
-            ));
-        }
+    if let Some(f) = folder
+        && (!Path::new(f).is_dir() || root_or_home(f))
+    {
+        return Err(CoreError::invalid(
+            "folder",
+            anibeam_contract::i18n::tr(
+                "core-downloads-save-folder-unusable",
+                &[("folder", f.into())],
+            ),
+        ));
     }
     let folder = folder.map(str::to_string);
     services.store.write(move |c| {
@@ -401,7 +402,7 @@ pub fn remove_roots(
         .map(|p| from_anirss_config(&p, &home))
         .unwrap_or_default();
     let mut roots = vec![saving.save_base.clone(), saving.movie_path.clone()];
-    roots.extend(default);
+    roots.extend(default.filter(|d| !root_or_home(d)));
     roots.extend(config.save_base);
     roots.extend(config.movie_path);
     if s.torrent_mode == TorrentMode::Managed {
