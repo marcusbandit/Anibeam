@@ -10,9 +10,11 @@ how an issue reaches triage, and how to reproduce one here.
 
 On the owner's desktop, the agent loop (see Labels below) runs
 `~/.local/share/issue-triage/check.sh` every 10 minutes. Anibeam is opted in by its line in
-`repos.txt` beside the script, and `check.sh` says in its header exactly what it hands out. For
-each issue it reports, the loop starts a headless triage agent on Claude Opus in a worktree reset
-to `origin/main`, and that agent runs the skill. Every pass is a new session, so a later pass on
+`repos.txt` beside the script and a second line, with the local checkout, in the loop's own
+`repos.txt`. `check.sh` says in its header exactly what it hands out. For each issue it reports,
+the loop starts a headless triage agent on Claude Opus in a worktree checked out at `origin/main`,
+and that agent runs the skill. A later pass reuses the worktree, where edits to tracked files and
+ignored files from an earlier pass can remain. Every pass is a new session, so a later pass on
 the same issue knows only what the issue and its comments say.
 
 An open issue gets one pass when it is not from a bot and one of these holds:
@@ -53,10 +55,10 @@ of its four labels, hands `agent-ready` issues to an issue agent, starts the tri
 above, and reviews every new head commit of a ready PR before that agent may merge.
 
 Colours and GitHub descriptions live in `.github/workflows/issue-labels.yml`, which recreates any of
-these labels when someone deletes it. A recreated label is empty: it does not go back on the issues
-and PRs that carried it, so a PR held by `risky` needs the label added again by hand. The agent loop's five are the exception: the loop defines
+these labels when someone deletes it. The agent loop's five are the exception: the loop defines
 their colours and descriptions outside this repo and forces both back, so the workflow only copies
-them, and only the owner can change them.
+them, and only the owner can change them. A recreated label is empty: it does not go back on the
+issues and PRs that carried it, so a PR held by `risky` needs the label added again by hand.
 
 ## Reproducing in Anibeam
 
