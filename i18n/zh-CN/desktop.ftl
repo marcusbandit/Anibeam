@@ -223,67 +223,41 @@ home-ago-minutes = { $count } 分钟前
 home-ago-hours = { $count } 小时前
 home-ago-days = { $count } 天前
 home-today = 今天
-home-tomorrow = 明天
-home-yesterday = 昨天
 home-weekday-format = dddd
 home-weekday-short-format = ddd
 home-date-format = M月d日
 home-day-date-format = M月d日 ddd
 home-time-format = HH:mm
 home-day-time-format = ddd HH:mm
-home-next-time-format = dddd HH:mm
 home-no-date-yet = 暂无日期
-home-unit-days = 天
 home-unit-hours = 小时
 home-unit-minutes = 分钟
-home-week-late = { $count } 集延迟了
-home-week-waiting = { $count } 集可以观看
-home-week-coming = 未来七天有 { $count } 集
-home-week-next = 下一集：《{ $title }》，{ $time }后
-home-countdown-days = { $days }天{ $hours }小时
-home-countdown-hours = { $hours }小时{ $minutes }分
-home-countdown-minutes = { $minutes }分钟
-home-out-not-downloaded = 尚未下载
-home-out-downloading = 下载中
-home-out-when = { $day } { $time }
-home-next-up = 下一集
-home-next-when = { $span }，{ $time }
-home-next-when-estimated = { $span }，{ $time }，时间为估计
-home-next-when-season = 第 { $season } 季，{ $span }，{ $time }
-home-next-when-season-estimated = 第 { $season } 季，{ $span }，{ $time }，时间为估计
-home-no-date = 无日期
-home-tile-watched = 已看
-home-tile-downloading = 下载中
-home-tile-out = { $ago }播出
-home-tile-not-out = 尚未播出
-home-tile-estimated = 估计
 home-tile-season-span = S{ $season } { $span }
-home-tile-to-watch = { $count } 集待看
-home-day-nothing = 无
-home-now = 现在 { $time }
+home-coming-up-title = 即将播出
+home-coming-feed = 动态
+home-coming-airing = 正在播出
+home-recently-aired = 最近播出
+home-recently-aired-when = { $ago } · { $when }
+home-recently-aired-meta = { $episode } · { $count } 集待看
+home-next-up-at = 下一集 · { $time }
+home-unit-days-short = 天
+home-tile-estimated = 估计
+home-tile-not-out = 尚未播出
+home-tile-downloading = 下载中
+home-out-not-downloaded = 尚未下载
 home-continue = 继续观看
 home-continue-fact = { $count } 部番剧正在观看
 home-on-hold = 搁置
 home-on-hold-fact = { $count } 部番剧等你回来
 home-hero-open = 打开《{ $title }》
-home-hero-pick-up = 从停下处继续
-home-hero-up-next = 下一集
-home-hero-downloading = 正在下载 { $count } 集
 home-hero-min-left = 剩余 { $count } 分钟
-home-hero-watched = 已看 { $watched } / { $total }
-home-hero-resume = 继续第 { $number } 集
-home-hero-play = 播放第 { $number } 集
-home-hero-resume-unnumbered = 继续播放
-home-hero-play-unnumbered = 播放
-home-downloaded = 最近下载
-home-downloaded-fact = 最近两周有 { $count } 部番剧有新文件
-home-week = 本周
-home-week-show-empty = 显示空白日
-home-week-hide-empty = 隐藏空白日
-home-week-airing = 正在播出
-home-week-feed = 动态
-home-week-out = 已播出
-home-week-coming-up = 即将播出
+home-hero-previous = 上一部作品
+home-hero-next = 下一部作品
+home-card-episode = 第{ $number }集
+home-card-episode-season = 第{ $season }季 第{ $number }集
+home-card-episode-titled = { $episode } · { $title }
+home-added = 最近添加
+home-added-fact = 最近两周添加了 { $count } 部番剧
 home-recommended = 为你推荐
 home-recommended-fact = 根据你的列表
 home-recommended-scope = 推荐范围
@@ -292,14 +266,8 @@ home-recommended-in-library = 媒体库内
 home-recommended-on-list = 列表内
 home-recommended-none-library = 媒体库中已没有可推荐的番剧。切换到“全部”可以看到你还没有的番剧。
 home-recommended-none-list = 列表中已没有可推荐的番剧。切换到“全部”可以看到不在你列表中的番剧。
-home-catch-up = 补番
-home-catch-up-fact = { $count } 部番剧有剧集待看
 home-fresh = 开新番
 home-fresh-fact = { $count } 部番剧还没开始看
-home-genres = 类型
-home-open-library = 打开媒体库
-home-dropped = 抛弃
-home-dropped-fact = 磁盘上还有 { $count } 个文件
 home-failed-title = 首页没有加载
 home-failed-body = Anibeam 刚才无法读取媒体库。请稍后再试。
 
@@ -446,6 +414,7 @@ fix-apply-count = 应用 { $count } 项修正
 match-matched-to = 已匹配为《{ $title }》
 match-applied = 已应用匹配
 match-found-tvmaze = 已在 TVmaze 上找到
+match-found-tmdb = 已在 TMDB 上找到
 match-found-anilist = 已在 AniList 上找到
 match-found-anilist-season = 已在 AniList 上找到，第 { $season } 季
 match-found-mal = 已在 MyAnimeList 上找到
@@ -462,6 +431,7 @@ match-clear = 清除匹配
 match-cleared = 已清除匹配
 match-search-placeholder = 搜索 { $provider }
 match-link-tvmaze = 粘贴 TVmaze 或 IMDb 链接
+match-link-tmdb = 粘贴 TMDB 或 IMDb 链接
 match-link-anilist = 粘贴 AniList 或 MyAnimeList 链接
 match-look-up = 查找
 match-searching = 正在搜索 { $provider }
@@ -471,9 +441,6 @@ match-no-results = 在 { $provider } 上没有找到标题。
 ## WatchingPage.qml
 
 watching-episode-code = EP { $number }
-watching-countdown-days = { $days }天{ $hours }小时
-watching-countdown-hours = { $hours }小时{ $minutes }分
-watching-countdown-minutes = { $minutes }分钟
 watching-on-disk = 磁盘上
 watching-on-anilist = AniList 上
 watching-ready-to-start = 可以开始
@@ -645,9 +612,6 @@ metadata-detail-missing = 共 { $expected } 集，磁盘上有 { $have } 集，�
 metadata-walk-position = { $at } / { $total }
 metadata-walk-done = 这是最后一个
 metadata-walk-left = “未识别”下还剩 { $count } 个
-metadata-countdown-days = { $days }天{ $hours }小时
-metadata-countdown-hours = { $hours }小时{ $minutes }分
-metadata-countdown-minutes = { $minutes }分钟
 metadata-next-in = { $wait }后更新下一集
 metadata-files-of = { $have } / { $expected }
 metadata-files-on-disk = 磁盘上的文件
@@ -950,6 +914,8 @@ series-watched-of-estimate = 已看 { $watched } / { $total }+
 series-facts-episodes-estimate = { $count }+ 集
 series-facts-each = 每集 { $runtime }
 series-facts-on-disk = 磁盘上 { $count } 集
+series-facts-details = 详情
+series-facts-hide-details = 隐藏详情
 series-next = 下一集：{ $episode }
 series-episodes-downloading = { $count } 集正在下载
 series-all-watched = 全部已看
@@ -970,21 +936,26 @@ series-rate = 评分
 series-page-average-score = 平均分 { $score }
 series-page-imdb = IMDb { $score }
 series-page-imdb-votes = { $votes } 票
+series-page-mal = MyAnimeList { $score }
 series-add-to-list = 加入列表
 series-page-rewatched = 重看过 { $count } 次
 series-your-notes = 你的笔记
+series-studio = 制作公司
+series-open-anilist = 在 AniList 上打开
+series-open-mal = 在 MyAnimeList 上打开
 series-add-notes = 添加笔记
-series-notes-tip = 列表条目上的笔记，保存在 { $sites }
 series-unhide = 取消隐藏
+series-show-title-text = 以文本显示标题
+series-show-logo = 显示 Logo
 series-hide = 隐藏
 series-hidden-toast = 《{ $title }》已在这里隐藏，Anibeam 不再把它同步到 AniList 和 MyAnimeList
 series-unhidden-toast = 《{ $title }》已恢复显示，并重新同步
-series-hide-tip-tracked = 在这里的所有页面中隐藏，Anibeam 不再把它同步到 AniList 和 MyAnimeList
-series-hide-tip = 在所有列表中隐藏
-series-fixes = 修正
-series-fixes-tip = 修正文件、集数、匹配，或重新扫描
 series-quick-fix = 快速修正
 series-film = 剧场版
+series-film-watched = 已看
+series-film-not-started = 尚未观看
+series-film-mark-watched = 标为已看
+series-film-mark-unwatched = 标为未看
 series-episodes = 剧集
 series-extras = 片头曲、片尾曲及其他
 series-extras-openings = 片头曲
@@ -996,6 +967,7 @@ series-extras-group = { $kind }，{ $count }
 series-extra-files = 多余文件
 series-extra-files-warning = 有 { $count } 个文件超出预期的 { $total } 集：命名错误、重复或特别篇。请重命名或移除。
 series-synopsis = 简介
+series-other-titles = 其他标题
 series-less = 收起
 series-more = 更多
 series-match = 匹配
@@ -1004,8 +976,17 @@ series-naming-title = 能匹配的命名
 series-naming-body = 文件夹名是番剧标题，按 AniList 的写法，不是第一季时在后面加上季数。每个文件名包含集数。
 series-fix-how-files-read = 修正文件识别
 series-characters = 角色
-series-related = 相关作品
 series-related-filling = 仍在从 AniList 补全。
+series-stills-hide = 隐藏缩略图
+series-stills-show = 显示缩略图
+series-tab-seasons = 分季与关联作品
+series-tab-art = 图集与音乐
+series-seasons = 分季
+series-relations = 关联作品
+series-seasons-here = 当前所在
+series-relations-joins = 关联至 { $title }
+series-seasons-none = AniList 上没有分季或关联作品
+series-art-soon = 图集与音乐正在准备中
 series-tags = 标签
 series-hide-spoilers = 隐藏剧透
 series-spoilers = 剧透
@@ -1083,9 +1064,7 @@ get-show-library-on-disk = 磁盘上 { $have } / { $total }
 get-show-library-downloading = { $count } 集下载中
 get-show-library-nothing = 还没有
 get-show-row-batch = { $group }，合集
-get-show-batch-counting = 正在统计集数，一个种子
 get-show-batch-unlisted = 未列出剧集，按标题获取整部番剧，一个种子
-get-show-batch-episodes = { $count } 集，一个种子
 get-show-nothing-new-picked = 没有选择新内容
 get-show-nothing-picked = 未选择任何内容
 get-show-pick-provider = 选择来源
@@ -1411,7 +1390,6 @@ downloads-check-busy = 检查中
 downloads-back-to-grid = 返回网格
     .tip = 回到《{ $title }》及各来源找到的内容。按 Esc 也可以。
 downloads-releases-on = { $name } 上有 { $count } 个资源
-downloads-found-on = 找到于
 downloads-found-searching = 搜索中
 downloads-found-failed = 失败
 downloads-found-cancelled = 已取消
@@ -1689,6 +1667,9 @@ endpoint-repos-panel-link-ask = 要从链接添加此来源列表吗？
 endpoint-repos-panel-link-no-url = 此链接中没有来源列表地址。
 endpoint-repos-panel-link-not-a-url = 无法读取此链接中的来源列表地址。
 endpoint-repos-panel-link-not-https = 此链接中的来源列表地址未使用 https，因此没有添加任何内容。
+endpoint-repos-panel-config-head = 你设置文件中的来源
+endpoint-repos-panel-config-why = 这些来源是你在 { $path } 中设置的，所以只能在那里更改。
+endpoint-repos-panel-config-locked = 只读
 
 ## SourceAttach.qml
 
@@ -1812,12 +1793,14 @@ connect-step-connect-body = 浏览器会打开，你可以登录 { $name } 并�
 
 settings-title = 设置
 settings-search-placeholder = 搜索设置
+settings-needs-attention = 需要注意
 settings-section-library = 媒体库
 settings-section-accounts = 账号
 settings-section-appearance = 外观
 settings-section-playback = 播放
 settings-section-keys = 键盘
 settings-section-downloads = 下载
+settings-section-plugins = 插件
 settings-section-about = 关于
 settings-section-developer = 开发者
 settings-results = { $count } 项设置匹配
@@ -1861,6 +1844,8 @@ settings-find-density =
     .words = 紧凑 舒适 间距 大小 密度
 settings-find-poster-size =
     .words = 卡片 小 中 大 海报
+settings-find-grid-display =
+    .words = 紧凑 宽松 网格 卡片 海报 标题 下方 显示 布局
 settings-find-out-now =
     .words = 播出 已播出 卡片 列表 行 样式 横幅 海报
 settings-find-out-now-cards =
@@ -1951,6 +1936,8 @@ settings-find-developer-options =
     .words = 调试 计时 开发者
 settings-find-ratings =
     .words = imdb 评分 致谢
+settings-find-tmdb =
+    .words = tmdb themoviedb 致谢 电影 剧场版 影片
 
 ## SettingsDownloadsTab
 
@@ -2023,10 +2010,6 @@ settings-downloads-magnet-anibeam = 由 Anibeam 打开
 settings-downloads-magnet-other = 由其他应用打开
 settings-downloads-magnet-none = 没有应用打开
 settings-downloads-magnet-use = 用 Anibeam 打开
-settings-downloads-sources-title = 搜索来源
-settings-downloads-sources-empty = 还没有设置来源
-settings-downloads-sources-connect = 连接搜索助手后即可列出
-settings-downloads-config-file = 搜索助手的设置文件
 settings-downloads-unsaved = 有未保存的更改
 settings-downloads-discard = 放弃
 
@@ -2191,10 +2174,44 @@ settings-about-nightly = Nightly
 settings-about-check-now = 立即检查
 settings-about-developer = 开发者选项
 settings-about-credits = 致谢
+settings-about-usage = 使用日志
+settings-usage-keep = 保留本地使用日志
+settings-usage-summary = { $days } 天，{ $events } 条记录
+settings-usage-empty = 还没有记录
+settings-usage-download = 下载
+settings-usage-filter = 使用日志 (*.json)
+settings-usage-send = 下载并发送
+settings-usage-clear = 清除
+settings-usage-clear-confirm = 要清除使用日志吗？
+settings-usage-preview-title = 将要发送的内容
+settings-usage-preview-send = 发送一次
+settings-usage-saved = 已保存到 { $path }
+settings-usage-sent = 使用日志已发送，谢谢。
+settings-usage-send-failed = 无法发送使用日志：{ $error }
+settings-usage-send-not-started = 无法开始发送。文件已保存到 { $path }
+settings-usage-cleared = 使用日志已清除
 settings-about-ratings = 评分
 settings-about-ratings-helper = Information courtesy of IMDb (https://www.imdb.com). Used with permission.
 settings-about-series = 番剧和剧集
-settings-about-series-helper = AniList 和 TVmaze。跳过时间来自 AniSkip。
+settings-about-series-helper = AniList 和 TVmaze。剧集详情和图片来自 ani.zip，数据源自 AniDB 和 TheTVDB。跳过时间来自 AniSkip。
+settings-about-logos-credit = 透明 Logo 由 fanart.tv 提供
+settings-about-tmdb-credit = 本产品使用 TMDB API，但未获得 TMDB 的认可或认证。
+
+## SettingsPluginsTab
+
+settings-plugins-title = 插件
+settings-plugins-empty = 未安装插件
+settings-plugins-languages = 语言
+settings-plugins-language-progress = { $total } 项中已翻译 { $done } 项
+settings-plugins-language-changes =
+    { $count ->
+       *[other] 已修改 { $count } 个词语
+    }
+settings-plugins-language-problems =
+    { $count ->
+       *[other] 文件中有 { $count } 处错误
+    }
+settings-plugins-open-folder = 打开语言文件夹
 
 ## SettingsPlaybackTab
 
@@ -2222,6 +2239,9 @@ settings-playback-discord-blocked = 在 Discord 上已屏蔽
 room-panel-discord = 在 Discord 上
 room-panel-discord-open = 公开
 room-panel-discord-invite = 仅限邀请
+room-panel-control = 谁可以控制播放
+room-panel-control-everyone = 所有人
+room-panel-control-host = 仅房主
 settings-playback-advanced = 高级
 settings-playback-my-mpv = 使用我的 mpv 设置
 settings-playback-no-mpv-conf = 没有找到 mpv 设置文件。把选项写入 mpv.conf 后再开启此项。
@@ -2414,6 +2434,15 @@ settings-library-folder-added = 已添加文件夹，正在扫描
 
 settings-appearance-language = 语言
 settings-appearance-title-language = 标题显示为
+settings-appearance-series-logos = 用 Logo 代替标题
+settings-appearance-logo-language = Logo 语言
+settings-appearance-logo-language-titles = 跟随标题
+settings-appearance-logo-language-english = 英语
+settings-appearance-logo-language-japanese = 日语
+settings-appearance-fanart-key = fanart.tv 密钥
+settings-appearance-fanart-key-placeholder = 个人密钥
+settings-appearance-fanart-key-saved = 密钥已保存
+settings-appearance-fanart-key-removed = 密钥已移除
 settings-appearance-title-language-english = 英语
 settings-appearance-language-system = 跟随系统（{ $language }）
 settings-appearance-text-smaller = 较小
@@ -2449,6 +2478,9 @@ settings-appearance-poster-size = 海报大小
 settings-appearance-poster-small = 小
 settings-appearance-poster-medium = 中
 settings-appearance-poster-large = 大
+settings-appearance-grid-display = 网格显示
+settings-appearance-grid-compact = 紧凑网格
+settings-appearance-grid-comfortable = 宽松网格
 settings-appearance-out-now = “正在播出”中“已播出”的样式
 settings-appearance-out-now-cards = 卡片
 settings-appearance-out-now-list = 列表
@@ -2483,9 +2515,6 @@ look-pane-sample-status = 《{ $title }》有 { $count } 集新剧集
 feed-title = 动态
 feed-aired = { $episode }，{ $when }播出
 feed-downloaded = 文件下载于{ $when }
-feed-countdown-days = { $days }天{ $hours }小时
-feed-countdown-hours = { $hours }小时{ $minutes }分
-feed-countdown-minutes = { $minutes }分钟
 feed-section-this-week = 本周
 feed-new-episodes = { $count } 集新剧集
 feed-section-earlier = 更早
@@ -2734,7 +2763,7 @@ error-line-details = 详情
 error-line-details-tip = 逐字显示出错内容，并可复制
 error-line-copied = 已复制。
 
-## Readouts (apps/linux/src/format.rs): times, countdowns and lengths
+## Readouts (apps/desktop/src/format.rs): times, countdowns and lengths
 
 fmt-just-now = 刚刚
 fmt-now = 现在
@@ -2763,7 +2792,7 @@ fmt-size-gb = { $size } GB
 fmt-size-tb = { $size } TB
 fmt-episode-span = 第 { $first } 至 { $through } 集
 
-## apps/linux/src/problem.rs: every call error in a person's words, what happened and what to do
+## apps/desktop/src/problem.rs: every call error in a person's words, what happened and what to do
 
 problem-report = 请重试。如果一直出现，请从活动日志中反馈。
 problem-try-later = 请稍后再试。
@@ -2831,7 +2860,7 @@ problem-refused-unmatched = 这个文件没有对应到任何剧集。
 problem-refused-unmatched-next = 请在番剧页面的“修正”中处理。
 problem-refused-on-disk = 这个文件只在这台电脑上。
 
-## apps/linux/src/library_view.rs: the library page's section titles and the one fact under each
+## apps/desktop/src/library_view.rs: the library page's section titles and the one fact under each
 
 library-view-airing = 播出中
 library-view-no-date = 无日期
@@ -2844,31 +2873,28 @@ library-view-no-genre = 未匹配
 library-view-state-caught-up = 已追上
 library-view-state-not-started = 未开始
 library-view-next-episode = 下一集 { $span }后
-library-view-countdown-days = { $d }天{ $h }小时
-library-view-countdown-hours = { $h }小时{ $m }分
-library-view-countdown-minutes = { $m }分钟
 library-view-in-progress = { $count } 部在看
 library-view-not-started = { $count } 部未开始
 library-view-all-watched = 全部已看
 library-view-on-disk = 磁盘上有 { $count } 集
 library-view-dropped-on-disk = 磁盘上还有 { $count } 个文件
 
-## apps/linux/src/dbus/notify.rs: the desktop notification for a new episode
+## apps/desktop/src/dbus/notify.rs: the desktop notification for a new episode
 
 notify-episode-out = 《{ $title }》第 { $episode } 集已播出
 notify-click-open = 点击在 { -app-name } 中打开
 notify-click-get = 点击在 { -app-name } 中获取剧集
 notify-get-episodes = 获取剧集
 
-## apps/linux/src/nowplaying.rs: the second line a media widget shows while an episode plays
+## apps/desktop/src/nowplaying.rs: the second line a media widget shows while an episode plays
 
 now-playing-show-episode = { $show }，{ $episode }
 
-## apps/linux/src/dbus/inhibit.rs: why the screen stays on, as the desktop's power panel shows it
+## apps/desktop/src/dbus/inhibit.rs: why the screen stays on, as the desktop's power panel shows it
 
 inhibit-reason = 正在播放剧集
 
-## apps/linux/src/bridge/door.rs: why a value a page sent cannot be used (an error's detail line)
+## apps/desktop/src/bridge/door.rs: why a value a page sent cannot be used (an error's detail line)
 
 door-not-a-choice = { $value } 不是有效的选项
 door-tokens-op-empty = tokens 操作需要 tokens
@@ -2876,7 +2902,7 @@ door-not-a-refine-op = { $value } 不是有效的筛选操作
 door-limit-too-low = 必须至少为 1，收到的是 { $limit }
 door-not-a-torrent-action = { $value } 不是有效的种子操作
 
-## apps/linux/src/bridge/shell.rs: the first-run starter folder and the update notice
+## apps/desktop/src/bridge/shell.rs: the first-run starter folder and the update notice
 
 shell-starter-folder-failed = 无法创建 { $folder }：{ $error }
 shell-update-gone = { -app-name } { $version } 已不再提供
@@ -2891,7 +2917,7 @@ onboarding-ready-together-as = 你会显示为 { $name }。
 onboarding-ready-together-none = 还没有名字。第一次加入或创建房间时会询问你。
 onboarding-together-you = 你
 onboarding-together-code = 房间代码
-onboarding-together-episode = Frieren · 第 3 集
+onboarding-together-episode = 你的番剧 · 第 3 集
 onboarding-together-friend-1 = Sam
 onboarding-together-friend-2 = Robin
 onboarding-together-name = 你在房间中的名字
@@ -2915,6 +2941,7 @@ room-error-bad-code = 房间代码是 6 位字母和数字，例如 K7QM2X。
 room-error-bad-relay = 设置的“播放”中的房间服务器不是有效的网址。请在那里修改后重试。
 room-error-cannot-fetch = 房主现在无法分享这一集。等房主回到房间后再试。
 room-error-needs-episode = 该房间服务器需要一集才能创建房间。请在播放器里创建。
+room-error-not-host = 只有房主能更改谁来控制播放。
 room-panel-title = 一起看
 room-panel-close = 关闭
 room-panel-connected = 已连接
@@ -2949,22 +2976,43 @@ room-panel-seconds = { $value } 秒
 room-panel-suggested = 根据片头建议 { $offset }
 room-panel-use-suggested = 使用
 room-panel-leave = 离开房间
-room-panel-get-media = 获取媒体
+room-panel-remove = 移出房间
+room-panel-remove-question = 移除 { $name }？
+room-panel-get-media = 获取这一集
 room-panel-downloading = 下载中
 room-panel-asking = 正在询问房主
 room-panel-searching = 搜索中
 room-panel-failed = 未能获取
 room-panel-percent = { $percent }%
 room-panel-left = 剩余 { $time }
+room-panel-route-swarm = 房主的种子
+room-panel-route-sources = 自己的来源
+room-panel-route-seed = 房主做种
+room-panel-speed = { $speed }/s
+room-panel-speed-left = { $speed }，{ $left }
+room-panel-peers =
+    { $count ->
+       *[other] { $count } 个节点，{ $seeds } 个做种
+    }
 room-panel-nothing-picked = 还没有选择
 room-panel-this-episode = 这一集
 room-panel-whole-show = 整部剧
+room-panel-next-one = 和下一集
+room-panel-next-three = 和后三集
+room-panel-after-this = 和之后全部
+room-panel-more-episodes = 更多剧集
+room-panel-next-one-later = 下一集
+room-panel-next-three-later = 后三集
+room-panel-after-this-later = 之后全部
 # The host's ready gate (#922): how many in the room have the episode open
 room-gate-ready = { $total } 人中 { $ready } 人就绪 · { $percent }%
 room-gate-start = 仍然开始
 room-gate-wait = 等所有人
 room-gate-waiting = 正在等所有人
 player-room-speed = 速度跟随房间
+player-room-detach = 取消跟随房间
+player-room-resync = 重新同步
+player-room-host-controls = 只有房主能控制播放。你现在自己播放，直到重新同步。
 settings-find-room-name =
     .words = 一起看 房间 名字 朋友
 settings-find-room-relay =

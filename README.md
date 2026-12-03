@@ -28,7 +28,7 @@
 <br>
 
 <div align="center">
-<img src="docs/readme/home.webp" alt="Anibeam Home page with a resume hero banner, Continue shelf, and Recently downloaded shows" width="100%">
+<img src="docs/readme/home.webp" alt="Anibeam Home page with a full-bleed hero backdrop, show logo, Continue episode carousel, and Recently downloaded shelf" width="100%">
 </div>
 
 <br>
@@ -70,7 +70,7 @@ downloads. The Android app runs on its own. An iPhone app is in the works as an 
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/readme/series.webp" alt="A series page showing banner art, episode progress, episode list, synopsis, and characters"></td>
+    <td width="50%"><img src="docs/readme/series.webp" alt="A series page showing a full-bleed backdrop, show logo, episode progress, episode thumbnails, synopsis, and Seasons & relations tab"></td>
     <td width="50%"><img src="docs/readme/library.webp" alt="The Library grid with poster cards, episode progress cubes, and library tabs"></td>
   </tr>
   <tr>
@@ -95,7 +95,7 @@ Install on Linux or macOS with one command:
 curl -fsSL https://anibeam.app/install.sh | sh
 ```
 
-The script uses your package manager on Ubuntu, Debian, Fedora, Arch with yay or paru, and Macs with Homebrew. Everywhere else, it uses the AppImage or the `.dmg`. Linux builds are x86_64 only. You can [read the script first](https://anibeam.app/install.sh).
+On Linux the script installs the AppImage with a menu entry and icon, and it updates itself from Settings. Put `ANIBEAM_PACKAGE=1` before `sh` to use your package manager instead on Ubuntu, Debian, Fedora, or Arch with yay or paru. On a Mac it uses Homebrew when you have it, and the `.dmg` otherwise. Linux builds are x86_64 only. You can [read the script first](https://anibeam.app/install.sh).
 
 On Windows and Android, download the right build for your device from **[anibeam.app/download](https://anibeam.app/download/)**. All builds are also available on [GitHub Releases](https://github.com/marcusbandit/Anibeam/releases/latest).
 
@@ -272,7 +272,7 @@ Anibeam ships no download sources and links to no list of them. Instead, downloa
 
 There are two ways to help:
 
-- **Publish a source list.** Start from [anibeam-endpoints-template](https://github.com/marcusbandit/anibeam-endpoints-template). Click **Use this template**, replace the examples with your own definitions, add your own signing key, and share the URL anywhere. The template's README explains the format. On Linux and Android, an `anibeam://add-repo?url=<your list's URL>` link lets people add your list in one click.
+- **Publish a source list.** See the [Sources wiki page](https://anibeam.app/wiki/sources/) for the generic JSON format and `ed25519` signing steps. On Linux and Android, an `anibeam://add-repo?url=<your list's URL>` link lets people add a list in one click.
 - **Ask for a new kind of input.** Anibeam reads RSS feeds, torznab APIs, and JSON feeds. If a feed uses another format, [open an issue](https://github.com/marcusbandit/Anibeam/issues/new) describing its structure.
 
 Please don't name or link a site, or a list of sites, in an issue or pull request here. Which sources exist is up to the people who publish lists, not this project.
@@ -326,7 +326,7 @@ Ask questions in [Q&A](https://github.com/marcusbandit/Anibeam/discussions/categ
 
 ## Build from source
 
-Run `./build.sh` from a checkout to build the desktop app. See [docs/build-from-source.md](docs/build-from-source.md) for dependencies, dev runs, and the CLI. Logos live in [assets/logo/](assets/logo/), and [CONTRIBUTING.md](CONTRIBUTING.md) covers issues, pull requests, and releases.
+Run `./build.sh` from a checkout to build the desktop app. See [ARCHITECTURE.md](ARCHITECTURE.md) for a map of the codebase, [docs/build-from-source.md](docs/build-from-source.md) for dependencies, dev runs, and the CLI, and [CONTRIBUTING.md](CONTRIBUTING.md) for issues, pull requests, and workflow conventions. Logos live in [assets/logo/](assets/logo/).
 
 ## Support
 
@@ -341,6 +341,8 @@ Anibeam is free and open source. If you get good use out of it and want to suppo
 ## Credits
 
 - [AniList](https://anilist.co), [TVmaze](https://www.tvmaze.com), [IMDb](https://www.imdb.com), and [AniSkip](https://aniskip.com) for metadata, ratings, and skip times; [MyAnimeList](https://myanimelist.net) for tracking.
+- [TMDB](https://www.themoviedb.org) for films and the series TVmaze lacks. This product uses the TMDB API but is not endorsed or certified by TMDB.
+- [ani.zip](https://ani.zip) for episode titles, synopses, stills, and show artwork, drawn from [AniDB](https://anidb.net) and [TheTVDB](https://thetvdb.com).
 - [mpv](https://mpv.io) and KDE's [MpvQt](https://invent.kde.org/libraries/mpvqt) for video playback; [Qt](https://www.qt.io) (desktop) and [Slint](https://slint.dev) (mobile) for the UI.
 - [qBittorrent](https://www.qbittorrent.org) and [librqbit](https://github.com/ikatson/rqbit) for downloads.
 

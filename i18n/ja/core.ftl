@@ -53,6 +53,9 @@ anilist-format-special = スペシャル
 anilist-format-ova = OVA
 anilist-format-ona = ONA
 anilist-format-music = 音楽
+anilist-format-manga = 漫画
+anilist-format-novel = ライトノベル
+anilist-format-one-shot = 読み切り
 anilist-status-finished = 放送終了
 anilist-status-airing = 放送中
 anilist-status-not-yet-aired = 未放送
@@ -554,6 +557,7 @@ core-presence-extra = 特典映像
 core-presence-room = 一緒に視聴中
 core-presence-in-room = ルームにいます
 core-presence-no-room = この Discord の招待にはまだルームがありません。ルームを始めてもらってください。
+core-presence-button-site = Anibeamを入手
 
 # The core's words for the library group: trackers, metadata, library, franchise,
 # images and transfer (#798).
@@ -604,17 +608,26 @@ core-trackers-oauth-port-busy = このパソコンのポート{ $port }は別の
 core-trackers-oauth-provider-error = { $site }がエラーを返しました: { $error }
 # The browser tab the sign-in leaves. $app is Anibeam's name, in the brand colour in the
 # page's body; keep it as a variable.
-core-trackers-page-connected = { $site }と{ $app }を連携しました
-core-trackers-page-close-tab = このタブは閉じてかまいません。
+core-trackers-page-connected = { $site }と{ $app }がつながりました
+core-trackers-page-signed-in = { $username }でログイン中
+core-trackers-page-close-tab = 準備完了です。このタブはまもなく閉じますが、今すぐ閉じてもかまいません。
 core-trackers-page-failed-title = { $app }、ログイン失敗
-core-trackers-page-failed = ログインが完了しませんでした
+core-trackers-page-failed = ログインがうまくいきませんでした
 core-trackers-page-go-back = { $app }に戻って、もう一度お試しください。
-core-trackers-page-finishing-title = { $app }、処理中
-core-trackers-page-finishing = 処理中です
-core-trackers-page-finishing-body = { $site }から応答があり、Anibeamがログインを仕上げています。{ $app }に戻って続けてください。
+core-trackers-page-finishing-title = { $app }、もう少しです
+core-trackers-page-finishing = 仕上げています
+core-trackers-page-finishing-body = { $site }から応答があり、ログインの仕上げを進めています。{ $app }に戻って結果を確認してください。
 core-trackers-page-cancelled-title = { $app }、ログインをキャンセル
 core-trackers-page-cancelled = ログインはキャンセルされました
-core-trackers-page-cancelled-body = このタブは閉じてかまいません。ログインする場合は{ $app }からやり直してください。
+core-trackers-page-cancelled-body = このタブは閉じてかまいません。いつでも{ $app }からやり直せます。
+core-trackers-page-status-connected = 連携済み
+core-trackers-page-status-failed = 未連携
+core-trackers-page-status-finishing = もう少し
+core-trackers-page-status-cancelled = キャンセル
+core-trackers-page-status-connecting = 連携中
+core-trackers-page-connecting-title = { $app }、連携中
+core-trackers-page-connecting = { $site }から引き継いでいます
+core-trackers-page-no-token = このアドレスにはログイントークンがありませんでした。{ $app }に戻って、もう一度お試しください。
 
 ## trackers/src/on_hold.rs
 
@@ -771,10 +784,13 @@ core-metadata-find-busy = { $busy }作品はすでに照合中です。
 ## metadata/src/apply.rs
 
 core-metadata-link-unreadable = そのリンクを読めませんでした。AniList、MyAnimeList、TVmaze、IMDbのページURLを貼り付けてください。
+core-metadata-link-unreadable-tmdb = そのリンクを読めませんでした。AniList、MyAnimeList、TVmaze、TMDB、IMDbのページURLを貼り付けてください。
 core-metadata-no-mal-entry = そのMyAnimeList IDに対応するエントリーはAniListにありません。
 core-metadata-no-imdb-show = そのIMDbタイトルに対応する作品はTVmazeにありません。
+core-metadata-no-imdb-title = そのIMDbタイトルはTVmazeにもTMDBにもありません。
 # Shown before "is not supported yet". $provider is the provider's code: anilist, mal, tmdb.
 core-metadata-search-on = { $provider }での検索
+core-metadata-apply-tmdb = このビルドでのTMDB照合
 core-metadata-query-too-short = 検索するには2文字以上入力してください。
 core-metadata-not-a-link = リンクではありません
 core-metadata-refresh-unsupported = MALのみ、またはTMDBで照合した作品の更新
@@ -794,6 +810,7 @@ core-metadata-updated-some = { $count }作品の情報を更新しました。{ 
 
 # $id is the provider's own number for the show.
 core-metadata-no-such-show = TVmazeに作品{ $id }はありません
+core-metadata-no-such-tmdb-title = TMDBに作品{ $id }はありません
 core-metadata-no-such-media = AniListにメディア{ $id }はありません
 
 ## metadata/src/imdb.rs
@@ -1262,6 +1279,7 @@ core-room-needs-episode = そのサーバーでは、ルームを作る前にエ
 core-room-unreachable = ルームサーバーに接続できませんでした: { $message }
 core-room-refused = ルームサーバーがリクエストを拒否しました: { $message }
 core-room-not-in = ルームに参加していません。
+core-room-host-only = 再生を操作できる人を選べるのはホストだけです。
 core-room-no-name = ルームでほかの人に表示される名前を入力してください
 core-room-bad-code = ルームコードは英数字6文字です
 core-room-created = 「一緒に見る」のルームを作りました。コード: { $code }。
@@ -1270,15 +1288,21 @@ core-room-left = 「一緒に見る」のルームから退出しました。
 core-room-member-joined = { $name }がルームに参加しました。
 core-room-member-left = { $name }がルームから退出しました。
 core-room-closed = 「一緒に見る」のルームが終了しました。
+core-room-kicked = ホストによって「一緒に見る」のルームから削除されました。
+core-room-member-removed = { $name }をルームから削除しました。
+core-room-kick-host-only = ルームからほかの人を削除できるのはホストだけです。
+core-room-kick-no-member = その人はもうルームにいません。
 core-room-lost = 「一緒に見る」のルームとの接続が切れました。再接続しています。
 core-room-back = 「一緒に見る」のルームに再接続しました。
 core-room-media-asked = ホストにエピソードをリクエストしました。
 core-room-media-cannot = ホストは今このエピソードを共有できません。
 core-room-media-sent = { $name } にエピソードのトレントを送りました。
 core-room-media-sent-name = { $name } にエピソードのリリース名を送りました。
+core-room-media-sent-seed = { $name } にエピソードのトレントを送り、このパソコンからシードしています。
 core-room-media-nothing = ホストには共有できるエピソードのコピーがありません。
 core-room-media-no-answer = ホストのアプリが応答しませんでした。少ししてからもう一度お試しください。
 core-room-media-torrent = ホストのトレントからエピソードをダウンロードしています。
+core-room-media-seed = ホスト自身のシードからエピソードをダウンロードしています。
 core-room-media-searching = あなたのソースでホストのリリースを検索しています。
 core-room-media-not-found = あなたのソースにホストのリリースはありませんでした。
 core-room-media-no-sources = すべてのソースがオフです。検索するにはどれかをオンにしてください。
@@ -1289,3 +1313,9 @@ core-room-media-stalled = ダウンロードが10分間止まっています。�
 core-room-media-not-in-library = エピソードのダウンロードは完了しましたが、ライブラリに表示されませんでした。ダウンロードの保存先がライブラリのフォルダか確認してください。
 core-room-media-here = エピソードがライブラリに入りました。
 core-room-media-rest-missing = シリーズの残りを取得できませんでした。このエピソードだけをダウンロードしています。
+core-room-more-asked = シリーズの他のエピソードを探しています。
+core-room-more-found =
+    { $count ->
+       *[other] さらに{ $count }話をダウンロードしています。
+    }
+core-room-more-missing = シリーズの他のエピソードが見つかりませんでした。

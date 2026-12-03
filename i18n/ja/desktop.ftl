@@ -229,67 +229,41 @@ home-ago-minutes = { $count }分前
 home-ago-hours = { $count }時間前
 home-ago-days = { $count }日前
 home-today = 今日
-home-tomorrow = 明日
-home-yesterday = 昨日
 home-weekday-format = dddd
 home-weekday-short-format = ddd
 home-date-format = M月d日
 home-day-date-format = M月d日(ddd)
 home-time-format = HH:mm
 home-day-time-format = dddd HH:mm
-home-next-time-format = dddd HH:mm
 home-no-date-yet = 日付未定
-home-unit-days = 日
 home-unit-hours = 時間
 home-unit-minutes = 分
-home-week-late = { $count }話が遅れています
-home-week-waiting = 視聴できるエピソードが{ $count }話あります
-home-week-coming = 今後7日間に{ $count }話
-home-week-next = 次: { $title }まであと{ $time }
-home-countdown-days = { $days }日{ $hours }時間
-home-countdown-hours = { $hours }時間{ $minutes }分
-home-countdown-minutes = { $minutes }分
-home-out-not-downloaded = 未ダウンロード
-home-out-downloading = ダウンロード中
-home-out-when = { $day } { $time }
-home-next-up = 次の放送
-home-next-when = { $span }、{ $time }
-home-next-when-estimated = { $span }、{ $time }、時刻は推定
-home-next-when-season = シーズン{ $season }、{ $span }、{ $time }
-home-next-when-season-estimated = シーズン{ $season }、{ $span }、{ $time }、時刻は推定
-home-no-date = 日付なし
-home-tile-watched = 視聴済み
-home-tile-downloading = ダウンロード中
-home-tile-out = { $ago }公開
-home-tile-not-out = 未公開
-home-tile-estimated = 推定
 home-tile-season-span = S{ $season } { $span }
-home-tile-to-watch = 未視聴{ $count }話
-home-day-nothing = なし
-home-now = 現在 { $time }
+home-coming-up-title = 近日放送
+home-coming-feed = フィード
+home-coming-airing = 放送中
+home-recently-aired = 最近の放送
+home-recently-aired-when = { $ago } · { $when }
+home-recently-aired-meta = { $episode } · 未視聴{ $count }話
+home-next-up-at = 次の放送 · { $time }
+home-unit-days-short = 日
+home-tile-estimated = 推定
+home-tile-not-out = 未公開
+home-tile-downloading = ダウンロード中
+home-out-not-downloaded = 未ダウンロード
 home-continue = 続きを見る
 home-continue-fact = 視聴中の作品が{ $count }件
 home-on-hold = 保留
 home-on-hold-fact = 再開待ちの作品が{ $count }件
 home-hero-open = { $title }を開く
-home-hero-pick-up = 前回の続きから
-home-hero-up-next = 次に視聴
-home-hero-downloading = { $count }話をダウンロード中
 home-hero-min-left = 残り{ $count }分
-home-hero-watched = { $total }話中{ $watched }話視聴
-home-hero-resume = 第{ $number }話を続きから再生
-home-hero-play = 第{ $number }話を再生
-home-hero-resume-unnumbered = 続きから再生
-home-hero-play-unnumbered = エピソードを再生
-home-downloaded = 最近ダウンロード
-home-downloaded-fact = 過去2週間に新しいファイルがある作品が{ $count }件
-home-week = 今週
-home-week-show-empty = 空の日を表示
-home-week-hide-empty = 空の日を隠す
-home-week-airing = 放送中
-home-week-feed = フィード
-home-week-out = 公開中
-home-week-coming-up = 近日放送
+home-hero-previous = 前の作品
+home-hero-next = 次の作品
+home-card-episode = 第{ $number }話
+home-card-episode-season = シーズン{ $season } 第{ $number }話
+home-card-episode-titled = { $episode } · { $title }
+home-added = 最近追加
+home-added-fact = 過去2週間に追加された作品が{ $count }件
 home-recommended = あなたへのおすすめ
 home-recommended-fact = あなたのリストから
 home-recommended-scope = おすすめの範囲
@@ -298,14 +272,8 @@ home-recommended-in-library = ライブラリ内
 home-recommended-on-list = リスト内
 home-recommended-none-library = ライブラリにはもうおすすめできる作品がありません。「すべて」に切り替えると、まだ持っていない作品が表示されます。
 home-recommended-none-list = リストにはもうおすすめできる作品がありません。「すべて」に切り替えると、リストにない作品が表示されます。
-home-catch-up = 追いつく
-home-catch-up-fact = 未視聴のエピソードがある作品が{ $count }件
 home-fresh = 新しく見始める
 home-fresh-fact = 未視聴の作品が{ $count }件
-home-genres = ジャンル
-home-open-library = ライブラリを開く
-home-dropped = 中止
-home-dropped-fact = ディスクに残っているファイルが{ $count }個
 home-failed-title = ホームを読み込めませんでした
 home-failed-body = 今はライブラリを読み込めませんでした。少し待ってからもう一度お試しください。
 
@@ -454,6 +422,7 @@ fix-apply-count = { $count }件の修正を適用
 match-matched-to = { $title }に照合済み
 match-applied = 照合を適用しました
 match-found-tvmaze = TVmazeで作品が見つかりました
+match-found-tmdb = TMDBで見つかりました
 match-found-anilist = AniListで見つかりました
 match-found-anilist-season = AniListで見つかりました（シーズン{ $season }）
 match-found-mal = MyAnimeListで見つかりました
@@ -472,6 +441,7 @@ match-clear = 照合を解除
 match-cleared = 照合を解除しました
 match-search-placeholder = { $provider }を検索
 match-link-tvmaze = TVmazeまたはIMDbのリンクを貼り付け
+match-link-tmdb = TMDBまたはIMDbのリンクを貼り付け
 match-link-anilist = AniListまたはMyAnimeListのリンクを貼り付け
 match-look-up = 検索
 match-searching = { $provider }を検索中
@@ -482,9 +452,6 @@ match-no-results = { $provider }に該当する作品はありません。
 
 # A card's progress code, the number padded to two digits: "Ep 03"
 watching-episode-code = 第{ $number }話
-watching-countdown-days = { $days }日{ $hours }時間
-watching-countdown-hours = { $hours }時間{ $minutes }分
-watching-countdown-minutes = { $minutes }分
 watching-on-disk = ディスク上
 watching-on-anilist = AniList上
 watching-ready-to-start = 視聴開始できます
@@ -663,9 +630,6 @@ metadata-detail-missing = { $expected }話中{ $have }話がディスク上に�
 metadata-walk-position = { $at } / { $total }
 metadata-walk-done = これが最後でした
 metadata-walk-left = 「未認識」に残り{ $count }件
-metadata-countdown-days = { $days }日{ $hours }時間
-metadata-countdown-hours = { $hours }時間{ $minutes }分
-metadata-countdown-minutes = { $minutes }分
 # $wait is a short countdown such as "2d 4h"
 metadata-next-in = 次まで{ $wait }
 metadata-files-of = { $have } / { $expected }
@@ -982,6 +946,8 @@ series-watched-of-estimate = { $total }話以上中{ $watched }話視聴
 series-facts-episodes-estimate = { $count }話以上
 series-facts-each = 1話{ $runtime }
 series-facts-on-disk = ディスク上に{ $count }話
+series-facts-details = 詳細
+series-facts-hide-details = 詳細を隠す
 series-next = 次: { $episode }
 series-episodes-downloading = { $count }話をダウンロード中
 series-all-watched = すべて視聴済み
@@ -1004,22 +970,27 @@ series-rate = 評価
 series-page-average-score = 平均スコア { $score }
 series-page-imdb = IMDb { $score }
 series-page-imdb-votes = { $votes }票
+series-page-mal = MyAnimeList { $score }
 series-add-to-list = リストに追加
 series-page-rewatched = { $count }回再視聴
 series-your-notes = メモ
+series-studio = スタジオ
+series-open-anilist = AniListで開く
+series-open-mal = MyAnimeListで開く
 series-add-notes = メモを追加
 # $sites is AniList, MyAnimeList, or both
-series-notes-tip = リストのエントリーに付けるメモ。{ $sites }に保存されます
 series-unhide = 再表示
+series-show-title-text = タイトルをテキストで表示
+series-show-logo = ロゴを表示
 series-hide = 非表示
 series-hidden-toast = { $title }をここで非表示にしました。AniListとMyAnimeListへの同期も止めます
 series-unhidden-toast = { $title }を再表示しました。同期も再開します
-series-hide-tip-tracked = ここのすべてのページから隠し、AniListとMyAnimeListへの同期も止めます
-series-hide-tip = すべてのリストから隠します
-series-fixes = 修正
-series-fixes-tip = ファイル、話数、照合の修正、または再スキャン
 series-quick-fix = クイック修正
 series-film = 映画
+series-film-watched = 視聴済み
+series-film-not-started = 未視聴
+series-film-mark-watched = 視聴済みにする
+series-film-mark-unwatched = 未視聴にする
 series-episodes = エピソード
 series-extras = OP、EDなど
 series-extras-openings = OP
@@ -1032,6 +1003,7 @@ series-extras-group = { $kind }、{ $count }
 series-extra-files = 余分なファイル
 series-extra-files-warning = 想定の{ $total }話より多いファイルが{ $count }個あります: 名前の間違い、重複、またはスペシャルです。名前を変えるか削除してください。
 series-synopsis = あらすじ
+series-other-titles = 別タイトル
 series-less = 閉じる
 series-more = もっと見る
 series-match = 照合
@@ -1040,8 +1012,17 @@ series-naming-title = 照合できる名前
 series-naming-body = フォルダ名はAniListの表記どおりの作品タイトルにし、1期以外はその後にシーズンを付けます。各ファイル名には話数を入れます。
 series-fix-how-files-read = ファイルの読み取り方を修正
 series-characters = キャラクター
-series-related = 関連作品
 series-related-filling = AniListから取得中です。
+series-stills-hide = サムネイルを非表示
+series-stills-show = サムネイルを表示
+series-tab-seasons = シーズンと関連作品
+series-tab-art = アートワークと音楽
+series-seasons = シーズン
+series-relations = 関連作品
+series-seasons-here = 表示中
+series-relations-joins = { $title }に関連
+series-seasons-none = AniListにシーズンや関連作品はありません
+series-art-soon = アートワークと音楽は準備中です
 series-tags = タグ
 series-hide-spoilers = ネタバレを隠す
 series-spoilers = ネタバレ
@@ -1123,9 +1104,7 @@ get-show-library-on-disk = { $total }話中{ $have }話がディスク上
 get-show-library-downloading = { $count }話ダウンロード中
 get-show-library-nothing = まだなし
 get-show-row-batch = { $group }、バッチ
-get-show-batch-counting = 話数を確認中、トレント1件
 get-show-batch-unlisted = 話数の記載なし、タイトルで作品全体、トレント1件
-get-show-batch-episodes = { $count }話、トレント1件
 get-show-nothing-new-picked = 新しく選んだものはありません
 get-show-nothing-picked = 未選択
 get-show-pick-provider = プロバイダーを選択
@@ -1457,7 +1436,6 @@ downloads-check-busy = 確認中
 downloads-back-to-grid = グリッドに戻る
     .tip = { $title }と各プロバイダーの検索結果に戻ります。Escキーでも戻れます。
 downloads-releases-on = { $name }に{ $count }件のリリース
-downloads-found-on = 検索結果
 downloads-found-searching = 検索中
 downloads-found-failed = 失敗
 downloads-found-cancelled = キャンセル
@@ -1739,6 +1717,9 @@ endpoint-repos-panel-link-ask = リンクからこのソースリストを追加
 endpoint-repos-panel-link-no-url = このリンクにはソースリストのアドレスがありません。
 endpoint-repos-panel-link-not-a-url = このリンクのソースリストのアドレスを読み取れませんでした。
 endpoint-repos-panel-link-not-https = このリンクのソースリストのアドレスは https ではないため、何も追加されませんでした。
+endpoint-repos-panel-config-head = 自分の設定ファイルのソース
+endpoint-repos-panel-config-why = { $path }で設定されているため、そのファイルでのみ変更できます。
+endpoint-repos-panel-config-locked = 読み取り専用
 
 ## SourceAttach.qml
 
@@ -1870,12 +1851,14 @@ connect-step-connect-body = ブラウザが開くので、{ $name }にログイ�
 
 settings-title = 設定
 settings-search-placeholder = 設定を検索
+settings-needs-attention = 要確認
 settings-section-library = ライブラリ
 settings-section-accounts = アカウント
 settings-section-appearance = 外観
 settings-section-playback = 再生
 settings-section-keys = キーボード
 settings-section-downloads = ダウンロード
+settings-section-plugins = プラグイン
 settings-section-about = 情報
 settings-section-developer = 開発者
 settings-results = 一致する設定{ $count }件
@@ -1921,6 +1904,8 @@ settings-find-density =
     .words = コンパクト 余白 間隔 密度 サイズ
 settings-find-poster-size =
     .words = カード ポスター 小 中 大
+settings-find-grid-display =
+    .words = コンパクト ゆったり グリッド カード ポスター タイトル 下 表示 レイアウト
 settings-find-out-now =
     .words = 放送中 公開中 カード リスト 行 スタイル バナー ポスター
 settings-find-out-now-cards =
@@ -2011,6 +1996,8 @@ settings-find-developer-options =
     .words = デバッグ 計測 開発者
 settings-find-ratings =
     .words = imdb 評価 クレジット
+settings-find-tmdb =
+    .words = tmdb themoviedb クレジット 映画 劇場版
 
 ## SettingsDownloadsTab
 
@@ -2084,10 +2071,6 @@ settings-downloads-magnet-anibeam = Anibeamで開きます
 settings-downloads-magnet-other = 別のアプリで開きます
 settings-downloads-magnet-none = 開くアプリがありません
 settings-downloads-magnet-use = Anibeamで開く
-settings-downloads-sources-title = 検索ソース
-settings-downloads-sources-empty = ソースはまだ設定されていません
-settings-downloads-sources-connect = 一覧を表示するには検索ヘルパーに接続してください
-settings-downloads-config-file = 検索ヘルパーの設定ファイル
 settings-downloads-unsaved = 未保存の変更
 settings-downloads-discard = 破棄
 
@@ -2253,10 +2236,44 @@ settings-about-nightly = Nightly
 settings-about-check-now = 今すぐ確認
 settings-about-developer = 開発者向けオプション
 settings-about-credits = クレジット
+settings-about-usage = 利用ログ
+settings-usage-keep = ローカルに利用ログを記録する
+settings-usage-summary = { $days }日分、{ $events }件
+settings-usage-empty = 記録はまだありません
+settings-usage-download = ダウンロード
+settings-usage-filter = 利用ログ (*.json)
+settings-usage-send = ダウンロードして送信
+settings-usage-clear = クリア
+settings-usage-clear-confirm = 利用ログをクリアしますか?
+settings-usage-preview-title = 送信される内容
+settings-usage-preview-send = 一度だけ送信
+settings-usage-saved = { $path }に保存しました
+settings-usage-sent = 利用ログを送信しました。ありがとうございます。
+settings-usage-send-failed = 利用ログを送信できませんでした: { $error }
+settings-usage-send-not-started = 送信を開始できませんでした。ファイルは{ $path }に保存されています
+settings-usage-cleared = 利用ログをクリアしました
 settings-about-ratings = 評価
 settings-about-ratings-helper = 情報提供: IMDb（https://www.imdb.com）。許可を得て使用しています。
 settings-about-series = 作品とエピソード
-settings-about-series-helper = AniListとTVmaze。スキップ時間はAniSkipから。
+settings-about-series-helper = AniListとTVmaze。エピソード詳細と画像はAniDBとTheTVDBのデータを使うani.zipから。スキップ時間はAniSkipから。
+settings-about-logos-credit = 透過ロゴの提供: fanart.tv
+settings-about-tmdb-credit = この製品はTMDB APIを使用していますが、TMDBによる承認や認定は受けていません。
+
+## SettingsPluginsTab
+
+settings-plugins-title = プラグイン
+settings-plugins-empty = プラグインはインストールされていません
+settings-plugins-languages = 言語
+settings-plugins-language-progress = { $total }件中{ $done }件を翻訳済み
+settings-plugins-language-changes =
+    { $count ->
+       *[other] { $count }件の言葉を変更
+    }
+settings-plugins-language-problems =
+    { $count ->
+       *[other] ファイルに誤りが{ $count }件
+    }
+settings-plugins-open-folder = 言語フォルダを開く
 
 ## SettingsPlaybackTab
 
@@ -2284,6 +2301,9 @@ settings-playback-discord-blocked = Discordでブロック中
 room-panel-discord = Discordで
 room-panel-discord-open = 公開
 room-panel-discord-invite = 招待のみ
+room-panel-control = 再生を操作できる人
+room-panel-control-everyone = 全員
+room-panel-control-host = ホストのみ
 settings-playback-advanced = 詳細
 settings-playback-my-mpv = 自分のmpv設定を使う
 settings-playback-no-mpv-conf = mpvの設定ファイルが見つかりません。mpv.confにオプションを書いてから、これをオンにしてください。
@@ -2485,6 +2505,15 @@ settings-library-folder-added = フォルダを追加しました。スキャン
 
 settings-appearance-language = 言語
 settings-appearance-title-language = タイトルの表示
+settings-appearance-series-logos = タイトルの代わりにロゴを表示
+settings-appearance-logo-language = ロゴの言語
+settings-appearance-logo-language-titles = タイトルと同じ
+settings-appearance-logo-language-english = 英語
+settings-appearance-logo-language-japanese = 日本語
+settings-appearance-fanart-key = fanart.tvのキー
+settings-appearance-fanart-key-placeholder = 個人キー
+settings-appearance-fanart-key-saved = キーを保存しました
+settings-appearance-fanart-key-removed = キーを削除しました
 settings-appearance-title-language-english = 英語
 # $language is the system's language in its own name ("Dansk")
 settings-appearance-language-system = システムと同じ（{ $language }）
@@ -2521,6 +2550,9 @@ settings-appearance-poster-size = ポスターサイズ
 settings-appearance-poster-small = 小
 settings-appearance-poster-medium = 中
 settings-appearance-poster-large = 大
+settings-appearance-grid-display = グリッド表示
+settings-appearance-grid-compact = コンパクトグリッド
+settings-appearance-grid-comfortable = ゆったりグリッド
 settings-appearance-out-now = 「放送中」の「公開中」のスタイル
 settings-appearance-out-now-cards = カード
 settings-appearance-out-now-list = リスト
@@ -2556,9 +2588,6 @@ look-pane-sample-status = { $title }の新着{ $count }話
 feed-title = フィード
 feed-aired = { $episode }、{ $when }に放送
 feed-downloaded = { $when }にファイルをダウンロード
-feed-countdown-days = { $days }日{ $hours }時間
-feed-countdown-hours = { $hours }時間{ $minutes }分
-feed-countdown-minutes = { $minutes }分
 feed-section-this-week = 今週
 feed-new-episodes = 新エピソード{ $count }話
 feed-section-earlier = それ以前
@@ -2811,7 +2840,7 @@ error-line-details = 詳細
 error-line-details-tip = 問題の内容をそのまま表示してコピー
 error-line-copied = コピーしました。
 
-## Readouts (apps/linux/src/format.rs): times, countdowns and lengths
+## Readouts (apps/desktop/src/format.rs): times, countdowns and lengths
 
 fmt-just-now = たった今
 fmt-now = 今
@@ -2842,7 +2871,7 @@ fmt-size-gb = { $size } GB
 fmt-size-tb = { $size } TB
 fmt-episode-span = 第{ $first }〜{ $through }話
 
-## apps/linux/src/problem.rs: every call error in a person's words, what happened and what to do
+## apps/desktop/src/problem.rs: every call error in a person's words, what happened and what to do
 
 problem-report = もう一度お試しください。繰り返し起きる場合は、動作履歴から報告してください。
 problem-try-later = あとでもう一度お試しください。
@@ -2912,7 +2941,7 @@ problem-refused-unmatched = そのファイルはエピソードと結び付い�
 problem-refused-unmatched-next = 作品ページの「修正」から直してください。
 problem-refused-on-disk = そのファイルはこのパソコンにしかありません。
 
-## apps/linux/src/library_view.rs: the library page's section titles and the one fact under each
+## apps/desktop/src/library_view.rs: the library page's section titles and the one fact under each
 ## (Dropped, On hold and Watching reuse status-* from core.ftl)
 
 library-view-airing = 放送中
@@ -2926,18 +2955,15 @@ library-view-type-unknown = 不明
 library-view-no-genre = 未照合
 library-view-state-caught-up = 追いついた
 library-view-state-not-started = 未視聴
-# $span is a short countdown: library-view-countdown-*.
+# $span is a short countdown: card-countdown-*.
 library-view-next-episode = 次のエピソードまで{ $span }
-library-view-countdown-days = { $d }日{ $h }時間
-library-view-countdown-hours = { $h }時間{ $m }分
-library-view-countdown-minutes = { $m }分
 library-view-in-progress = 視聴中{ $count }件
 library-view-not-started = 未視聴{ $count }件
 library-view-all-watched = すべて視聴済み
 library-view-on-disk = ディスク上に{ $count }話
 library-view-dropped-on-disk = ディスクに残っているファイル{ $count }個
 
-## apps/linux/src/dbus/notify.rs: the desktop notification for a new episode
+## apps/desktop/src/dbus/notify.rs: the desktop notification for a new episode
 ## (its Open button reuses action-open from core.ftl)
 
 # $episode is the episode's number, $title the show's.
@@ -2946,16 +2972,16 @@ notify-click-open = クリックで{ -app-name }で開きます
 notify-click-get = クリックで{ -app-name }でエピソードを入手します
 notify-get-episodes = エピソードを入手
 
-## apps/linux/src/nowplaying.rs: the second line a media widget shows while an episode plays
+## apps/desktop/src/nowplaying.rs: the second line a media widget shows while an episode plays
 
 # $episode is episode-number from core.ftl ("Episode 12").
 now-playing-show-episode = { $show }、{ $episode }
 
-## apps/linux/src/dbus/inhibit.rs: why the screen stays on, as the desktop's power panel shows it
+## apps/desktop/src/dbus/inhibit.rs: why the screen stays on, as the desktop's power panel shows it
 
 inhibit-reason = エピソードを再生中
 
-## apps/linux/src/bridge/door.rs: why a value a page sent cannot be used (an error's detail line)
+## apps/desktop/src/bridge/door.rs: why a value a page sent cannot be used (an error's detail line)
 
 door-not-a-choice = { $value }は有効な選択肢ではありません
 door-tokens-op-empty = tokens操作にはtokensが必要です
@@ -2963,7 +2989,7 @@ door-not-a-refine-op = { $value }は絞り込み操作ではありません
 door-limit-too-low = 1以上にしてください。指定値は{ $limit }です
 door-not-a-torrent-action = { $value }はトレント操作ではありません
 
-## apps/linux/src/bridge/shell.rs: the first-run starter folder and the update notice
+## apps/desktop/src/bridge/shell.rs: the first-run starter folder and the update notice
 
 # $folder is a path, $error the system's own reason.
 shell-starter-folder-failed = { $folder }を作成できませんでした: { $error }
@@ -2979,7 +3005,7 @@ onboarding-ready-together-as = { $name }と表示されます。
 onboarding-ready-together-none = 名前はまだありません。初めてルームに参加するか作るときに聞かれます。
 onboarding-together-you = あなた
 onboarding-together-code = ルームコード
-onboarding-together-episode = Frieren · 第3話
+onboarding-together-episode = あなたの作品 · 第3話
 onboarding-together-friend-1 = Sam
 onboarding-together-friend-2 = Robin
 onboarding-together-name = ルームでの名前
@@ -3003,6 +3029,7 @@ room-error-bad-code = ルームコードはK7QM2Xのような英数字6文字で
 room-error-bad-relay = 設定の「再生」にあるルームサーバーが有効なWebアドレスではありません。そこで直してから、もう一度お試しください。
 room-error-cannot-fetch = ホストは今このエピソードを共有できません。ホストがルームに戻ったらもう一度試してください。
 room-error-needs-episode = そのルームサーバーはルームを作るのにエピソードが必要です。プレーヤーから作ってください。
+room-error-not-host = 再生を操作できる人を変更できるのはホストだけです。
 room-panel-title = 一緒に見る
 room-panel-close = 閉じる
 room-panel-connected = 接続済み
@@ -3037,22 +3064,43 @@ room-panel-seconds = { $value }秒
 room-panel-suggested = OPからの推定: { $offset }
 room-panel-use-suggested = 適用
 room-panel-leave = ルームを退出
-room-panel-get-media = メディアを取得
+room-panel-remove = ルームから削除
+room-panel-remove-question = { $name }を削除しますか?
+room-panel-get-media = エピソードを取得
 room-panel-downloading = ダウンロード中
 room-panel-asking = ホストに確認中
 room-panel-searching = 検索中
 room-panel-failed = 取得できませんでした
 room-panel-percent = { $percent }%
 room-panel-left = 残り { $time }
+room-panel-route-swarm = ホストのトレント
+room-panel-route-sources = 自分のソース
+room-panel-route-seed = ホストのシード
+room-panel-speed = { $speed }/秒
+room-panel-speed-left = { $speed }、{ $left }
+room-panel-peers =
+    { $count ->
+       *[other] ピア{ $count }、シード{ $seeds }
+    }
 room-panel-nothing-picked = まだ何も選択されていません
 room-panel-this-episode = このエピソード
 room-panel-whole-show = シリーズ全体
+room-panel-next-one = 次の1話も
+room-panel-next-three = 次の3話も
+room-panel-after-this = これ以降すべて
+room-panel-more-episodes = 他のエピソード
+room-panel-next-one-later = 次のエピソード
+room-panel-next-three-later = 次の3話
+room-panel-after-this-later = この後すべて
 # The host's ready gate (#922): how many in the room have the episode open
 room-gate-ready = { $total } 人中 { $ready } 人が準備完了 · { $percent }%
 room-gate-start = このまま始める
 room-gate-wait = 全員を待つ
 room-gate-waiting = 全員を待っています
 player-room-speed = 速度はルームに合わせます
+player-room-detach = ルームとの同期を解除
+player-room-resync = 再同期
+player-room-host-controls = 再生を操作できるのはホストだけです。再同期するまで個別に再生されます。
 settings-find-room-name =
     .words = 一緒に見る ルーム 名前 友だち
 settings-find-room-relay =
