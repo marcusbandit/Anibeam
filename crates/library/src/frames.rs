@@ -168,12 +168,14 @@ pub fn sample_times(duration: f64) -> Vec<f64> {
 }
 
 /// Whether Home puts this series in Continue at all, the same test as its
-/// `startedOf` (`HomePage.qml`): never a Completed, Dropped or Paused entry;
+/// `startedOf` (`HomePage.qml`): never a Dropped or Paused entry, and a
+/// Completed one only while it is being rewatched ([`cards::rewatch_since`]);
 /// otherwise played here, or with episodes seen on the tracker while it is
 /// being watched or rewatched there.
 pub fn started(card: &SeriesCard) -> bool {
     match card.list_status {
-        Some(ListStatus::Completed | ListStatus::Dropped | ListStatus::Paused) => false,
+        Some(ListStatus::Completed) => card.rewatching,
+        Some(ListStatus::Dropped | ListStatus::Paused) => false,
         status => {
             card.last_viewed_at.is_some()
                 || (card.watched.is_some_and(|w| w > 0)
@@ -185,18 +187,24 @@ pub fn started(card: &SeriesCard) -> bool {
 /// The episode a Continue card for this series shows, as an index into
 /// `detail.episodes`: the last one stopped short and not watched, else the
 /// next one up; None for a series Home leaves out of Continue ([`started`]),
-/// or when that episode is still being written. Home's own pick
-/// (`HomePage.qml`, `startedOf` then `pickContinue`) reads the same way.
+/// or when that episode is still being written. During a rewatch every
+/// episode was watched once, so one stopped short counts all the same.
+/// Home's own pick (`HomePage.qml`, `startedOf` then `pickContinue`) reads
+/// the same way.
 pub fn continue_episode(detail: &SeriesDetail) -> Option<usize> {
     if !started(&detail.card) {
         return None;
     }
+    let rewatch = detail.card.rewatching;
     let (mut partial, mut next) = (None, None);
     for (i, e) in detail.episodes.iter().enumerate() {
         if e.downloading.is_some() {
             continue;
         }
-        if !e.watched && e.stopped_short && e.resume.as_ref().is_some_and(|r| r.duration > 0.0) {
+        if (!e.watched || rewatch)
+            && e.stopped_short
+            && e.resume.as_ref().is_some_and(|r| r.duration > 0.0)
+        {
             partial = Some(i);
         }
         if detail.next_up == Some(e.file) {

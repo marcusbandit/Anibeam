@@ -184,7 +184,12 @@ pub struct Snapshot {
     pub local_entries: HashMap<u64, (Option<ListStatus>, Option<f64>)>,
     pub views: HashMap<u64, (String, i64)>,
     pub completed: HashMap<u64, Vec<(String, i64)>>,
+    /// Every finish of an episode, by series: the watch log (#593), which
+    /// keeps the finishes `completed` overwrites.
+    pub finishes: HashMap<u64, Vec<(String, i64)>>,
     pub resume: HashMap<(u64, String), (f64, f64)>,
+    /// When each resume point was written.
+    pub resume_at: HashMap<(u64, String), i64>,
     /// The outro's start by (series, episode key), for the episodes whose
     /// skip windows are cached and name one.
     pub outro: HashMap<(u64, String), f64>,
@@ -446,7 +451,9 @@ impl Snapshot {
             local_entries: HashMap::new(),
             views: HashMap::new(),
             completed: HashMap::new(),
+            finishes: HashMap::new(),
             resume: HashMap::new(),
+            resume_at: HashMap::new(),
             outro: HashMap::new(),
             graph_seeds: HashSet::new(),
             imdb: HashMap::new(),
@@ -1024,7 +1031,22 @@ impl Snapshot {
         }
 
         let mut stmt = conn.prepare(&format!(
-            "SELECT series_id, episode_key, position, duration FROM resume_points{mine}"
+            "SELECT series_id, episode_key, at FROM watch_log{mine}"
+        ))?;
+        let rows = stmt.query_map(params_from_iter(ids.iter()), |r| {
+            Ok((
+                r.get::<_, i64>(0)? as u64,
+                r.get::<_, String>(1)?,
+                r.get::<_, i64>(2)?,
+            ))
+        })?;
+        for row in rows {
+            let (series_id, key, at) = row?;
+            self.finishes.entry(series_id).or_default().push((key, at));
+        }
+
+        let mut stmt = conn.prepare(&format!(
+            "SELECT series_id, episode_key, position, duration, at FROM resume_points{mine}"
         ))?;
         let rows = stmt.query_map(params_from_iter(ids.iter()), |r| {
             Ok((
@@ -1032,11 +1054,14 @@ impl Snapshot {
                 r.get::<_, String>(1)?,
                 r.get::<_, f64>(2)?,
                 r.get::<_, f64>(3)?,
+                r.get::<_, i64>(4)?,
             ))
         })?;
         for row in rows {
-            let (series_id, key, position, duration) = row?;
-            self.resume.insert((series_id, key), (position, duration));
+            let (series_id, key, position, duration, at) = row?;
+            self.resume
+                .insert((series_id, key.clone()), (position, duration));
+            self.resume_at.insert((series_id, key), at);
         }
 
         let mut stmt = conn.prepare(&format!(

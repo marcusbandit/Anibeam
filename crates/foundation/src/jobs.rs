@@ -641,6 +641,7 @@ mod tests {
             next_airing: None,
             week_airings: Vec::new(),
             last_viewed_at: None,
+            rewatching: false,
             latest_activity_at: time::now(),
             added_at: time::now(),
             downloaded_at: None,

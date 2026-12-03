@@ -6,7 +6,7 @@ mod common;
 mod fixtures;
 use anibeam_core::*;
 use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 /// A short colourful clip at `path`, or false without ffmpeg.
 fn clip(path: &std::path::Path) -> bool {
@@ -104,12 +104,16 @@ fn only_a_series_home_puts_in_continue_takes_a_frame() {
     );
     let mut d = detail(&core, series);
     d.next_up = Some(file);
-    let with = |status: Option<ListStatus>, viewed: bool, watched: Option<u32>| {
+    let at = |status: Option<ListStatus>, viewed: bool, watched: Option<u32>, rewatching: bool| {
         let mut d = d.clone();
         d.card.list_status = status;
-        d.card.last_viewed_at = viewed.then(std::time::SystemTime::now);
+        d.card.last_viewed_at = viewed.then(SystemTime::now);
         d.card.watched = watched;
+        d.card.rewatching = rewatching;
         continue_episode(&d)
+    };
+    let with = |status: Option<ListStatus>, viewed: bool, watched: Option<u32>| {
+        at(status, viewed, watched, false)
     };
 
     // Never started: no view here, nothing seen on the tracker
@@ -123,14 +127,155 @@ fn only_a_series_home_puts_in_continue_takes_a_frame() {
     assert_eq!(with(Some(ListStatus::Repeating), false, Some(3)), Some(0));
     assert_eq!(with(Some(ListStatus::Planning), false, Some(3)), None);
     assert_eq!(with(None, false, Some(3)), None);
-    // Completed, dropped and paused never, even played here
-    for status in [
-        ListStatus::Completed,
-        ListStatus::Dropped,
-        ListStatus::Paused,
-    ] {
+    // Dropped and paused never, even played here
+    for status in [ListStatus::Dropped, ListStatus::Paused] {
         assert_eq!(with(Some(status), true, Some(3)), None, "{status:?}");
     }
+    // Completed only while the core calls it a rewatch (#1677)
+    assert_eq!(with(Some(ListStatus::Completed), true, Some(3)), None);
+    assert_eq!(
+        at(Some(ListStatus::Completed), true, Some(3), true),
+        Some(0)
+    );
+}
+
+/// A Completed series played again (#1677): the card says rewatching, next
+/// up follows what the rewatch finished rather than the first watch, the
+/// resume point the rewatch left counts though the episode was watched, and
+/// one left from before does not. A list write, a step back to an earlier
+/// episode or an extra played in the middle changes nothing; finishing the
+/// last episode ends it, with two releases of it and a recap after it.
+#[test]
+fn a_rewatch_goes_on_from_its_own_history() {
+    use anibeam_core::library::frames::continue_episode;
+    let (dir, core, _c) = common::open_core();
+    let lib = dir.path().join("lib");
+    let show = lib.join("Show");
+    std::fs::create_dir_all(&show).unwrap();
+    let now = anibeam_core::time::now_secs();
+    let day = 86_400;
+    let src = fixtures::insert_source(&core, &lib.to_string_lossy());
+    let series = fixtures::insert_series(
+        &core,
+        src,
+        SeriesKind::Show,
+        &show.to_string_lossy(),
+        "Show",
+    );
+    let files: Vec<u64> = (1..=6)
+        .map(|n| {
+            fixtures::insert_episode_file(
+                &core,
+                series,
+                &show.join(format!("{n:02}.mkv")).to_string_lossy(),
+                f64::from(n),
+                now,
+            )
+        })
+        .collect();
+    // A second release of the last episode, a recap after it and an opening
+    fixtures::insert_episode_file(
+        &core,
+        series,
+        &show.join("06 v2.mkv").to_string_lossy(),
+        6.0,
+        now,
+    );
+    fixtures::insert_episode_file(
+        &core,
+        series,
+        &show.join("06.5.mkv").to_string_lossy(),
+        6.5,
+        now,
+    );
+    fixtures::insert_file(
+        &core,
+        series,
+        &show.join("NCOP.mkv").to_string_lossy(),
+        0.0,
+        None,
+        "extra",
+        now,
+    );
+    let file_ep = |d: &SeriesDetail, at: usize| {
+        let e = &d.episodes[at];
+        (e.file, e.stopped_short)
+    };
+    // Filed away on this device's list; `at` is when the entry was last written
+    let filed_at = |at: i64| {
+        core.store()
+            .write(move |c| {
+                c.execute(
+                    "INSERT OR REPLACE INTO local_entries (series_id, status, score, updated_at)
+                     VALUES (?1, 'completed', NULL, ?2)",
+                    rusqlite::params![series as i64, at],
+                )?;
+                Ok(())
+            })
+            .unwrap()
+    };
+    let resume = |key: &'static str, at: i64| {
+        core.store()
+            .write(move |c| {
+                c.execute(
+                    "INSERT OR REPLACE INTO resume_points (series_id, episode_key, position, duration, at)
+                     VALUES (?1, ?2, 300.0, 1400.0, ?3)",
+                    rusqlite::params![series as i64, key, at],
+                )?;
+                Ok(())
+            })
+            .unwrap()
+    };
+    // The first watch: one to six, finished here a month ago, then filed
+    for n in 1..=6 {
+        fixtures::insert_completed(&core, series, &n.to_string(), now - 30 * day + n);
+    }
+    filed_at(now - 30 * day + 10);
+    // Episode five was opened again later and left part played
+    resume("5", now - 25 * day);
+    // The rewatch: one and two finished again, three stopped short today
+    fixtures::insert_completed(&core, series, "1", now - 2 * day);
+    fixtures::insert_completed(&core, series, "2", now - day);
+    fixtures::insert_view(&core, series, "3", now - 120);
+    resume("3", now - 60);
+
+    let d = detail(&core, series);
+    assert!(d.card.rewatching);
+    assert_eq!(d.next_up, Some(files[2]));
+    assert_eq!(file_ep(&d, 2), (files[2], true));
+    assert_eq!(file_ep(&d, 4), (files[4], false));
+    assert_eq!(continue_episode(&d), Some(2));
+
+    // A score edit writes the list entry; the rewatch goes on all the same
+    filed_at(now - 30);
+    let d = detail(&core, series);
+    assert!(d.card.rewatching);
+    assert_eq!(continue_episode(&d), Some(2));
+
+    // Two opened again for a moment: the rewatch still goes on from three
+    fixtures::insert_view(&core, series, "2", now - 40);
+    resume("2", now - 30);
+    let d = detail(&core, series);
+    assert!(d.card.rewatching);
+    assert_eq!(d.next_up, Some(files[2]));
+    assert_eq!(file_ep(&d, 2), (files[2], true));
+    assert_eq!(continue_episode(&d), Some(2));
+
+    // The opening played on its own: still the same rewatch
+    fixtures::insert_view(&core, series, "NCOP.mkv", now - 25);
+    let d = detail(&core, series);
+    assert!(d.card.rewatching);
+    assert_eq!(continue_episode(&d), Some(2));
+
+    // Three to six finished again: the rewatch is over, whatever release of
+    // six it was and whatever recap sorts after it
+    for n in 3..=6 {
+        fixtures::insert_completed(&core, series, &n.to_string(), now - 10 + n);
+    }
+    fixtures::insert_view(&core, series, "6", now - 20);
+    let d = detail(&core, series);
+    assert!(!d.card.rewatching);
+    assert_eq!(continue_episode(&d), None);
 }
 
 /// An episode whose still is known but not fetched yet waits for the still:

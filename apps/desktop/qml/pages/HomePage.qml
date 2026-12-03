@@ -39,6 +39,7 @@ Item {
 
     property real nowMs: Date.now()
     property var shelf: []        // the library, last viewed first
+    property var rewatches: []    // Completed series being played again, which the shelf files away
     property var airingRows: []   // releasing, on disk, not done with
     property bool libraryEmpty: false
     // A read that failed shows Try again on the page, not a blank Home
@@ -66,11 +67,15 @@ Item {
     // ordered by the later of the last play here and, while an episode is out and unseen,
     // the day that episode arrived: a new episode of a show being followed is the obvious
     // next watch. The hero cycles through all of them and Continue holds them all. At
-    // most sixteen series are read; a dropped one is never among them, and one on hold is
-    // left out too: it is on hold for a reason (#1464).
+    // most sixteen series show, out of at most thirty-two read, so one with nothing to go on
+    // with takes no place. A dropped one is never among them, and one on hold is left out
+    // too: it is on hold for a reason (#1464). A completed one is filed away, except while
+    // the core calls it a rewatch: an episode finished before, played again within the
+    // week (#1677, `cards::rewatch_since`).
+    function rewatchingOf(c) { return c.rewatching === true }
     function startedOf(c) {
-        if (page.droppedOf(c) || c.list_status === "Completed") return false
-        if (page.pausedOf(c)) return false
+        if (c.list_status === "Completed") return page.rewatchingOf(c)
+        if (page.droppedOf(c) || page.pausedOf(c)) return false
         if (page.viewedAt(c) > 0) return true
         return page.watchedOf(c) > 0 && (c.list_status === "Watching" || c.list_status === "Repeating")
     }
@@ -80,13 +85,18 @@ Item {
     }
     function pickContinue() {
         var out = []
-        var started = shelf.filter(page.startedOf).sort(function(a, b) { return page.continueAt(b) - page.continueAt(a) })
-        for (var i = 0; i < started.length && i < 16; i++) {
+        var seen = {}
+        shelf.forEach(function(c) { seen[c.id] = true })
+        var pool = shelf.concat(rewatches.filter(function(c) { return !seen[c.id] }))
+        var started = pool.filter(page.startedOf).sort(function(a, b) { return page.continueAt(b) - page.continueAt(a) })
+        for (var i = 0; i < started.length && out.length < 16 && i < 32; i++) {
             var c = started[i]
             var r = Door.getSeries(c.id)
             if (r.error) continue
             var d = r.reply.detail
             var eps = d.episodes || []
+            // A rewatch saw every episode once already, so one stopped short counts anyway
+            var again = page.rewatchingOf(c)
             var partial = null, next = null
             for (var k = 0; k < eps.length; k++) {
                 var e = eps[k]
@@ -94,7 +104,7 @@ Item {
                 // the credits is a finished episode, a stop before them is not
                 // An episode a torrent is still writing is never what to go on with
                 if (e.downloading !== undefined && e.downloading !== null) continue
-                if (!e.watched && e.stopped_short && e.resume && e.resume.duration > 0)
+                if ((!e.watched || again) && e.stopped_short && e.resume && e.resume.duration > 0)
                     partial = e
                 if (d.next_up && e.file === d.next_up) next = e
             }
@@ -141,6 +151,7 @@ Item {
         // A failed read is not an empty library, whatever the last read said
         if (r.error) { if (loadFailed) libraryEmpty = false; frame.fail(r.error, page.reload); return }
         shelf = r.reply.series
+        rewatches = r.reply.rewatching || []
         airingRows = r.reply.airing || []
         var n = r.reply.counts || {}
         // Hidden series are still a library, as Library counts them
