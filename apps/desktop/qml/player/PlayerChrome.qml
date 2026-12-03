@@ -1,5 +1,5 @@
 // The player's furniture: the header, the seek preview, the controls island, the skip intro
-// tile, the auto-next pill and the replay button. Split out of PlayerPage.qml so the page
+// button, the auto-next buttons and the replay button. Split out of PlayerPage.qml so the page
 // holds the session, the mpv wiring and the rules while this file holds what they look like.
 // Every value drawn here is a property on `page`, reached through the context chain, and
 // every control calls one of the page's own functions; this file keeps no state of its own
@@ -8,7 +8,7 @@
 // Glass mosaic: the chrome is two square panes of the video glass (black at 0.55, a faint
 // edge, the top highlight) set a grout in from the window's edge, the header at the top left
 // as small as its text and the controls island at the foot. Nothing else is drawn on the
-// picture except the seek preview, the skip intro tile, the auto-next tile, the replay button
+// picture except the seek preview, the skip button, the auto-next buttons, the replay button
 // and the page's own notices, each a pane of its own; there is no scrim and no blur.
 // PlayerPage forces its tokens dark, so this reads the same on a light theme.
 import QtQuick
@@ -363,38 +363,41 @@ Item {
             PlayerButton { id: moreBtn; objectName: "player-more"; glyph: "ellipsis"; tip: "More"; visible: root.folded; active: root.moreOpen || page.subDelay !== 0 || page.audioDelay !== 0; onClicked: root.openMore() } }
     }
 
+    // A button that floats on the picture: the video glass itself, lighter under the pointer,
+    // with no tile around it.
+    component GlassButton: Button {
+        large: true; takesFocus: false
+        color: theme.tone(theme.glassVideo, Qt.rgba(0.35, 0.36, 0.39, 0.7), lift / 2)
+        borderColor: Qt.rgba(1, 1, 1, 0.1 + 0.1 * hoverPhase)
+        highlight: theme.glassHighlight
+    }
+
     // ---- Auto-next. Not chrome: it stays on screen once the outro starts even after the
-    // controls have hidden, since it is the only thing that says what happens next. One
-    // raised tile holding Stay and the Next pill, a grout in from the right edge.
-    Tile {
+    // controls have hidden, since it is the only thing that says what happens next: Stay and
+    // Next side by side, a grout in from the picture's right edge.
+    // A click in the gap between the two must not reach the picture, which would pause
+    MouseArea { anchors.fill: nextTile; visible: nextTile.visible }
+    Row {
         id: nextTile
         objectName: "player-next-tile"
         visible: page.nextVisible
-        raised: true
-        color: theme.glassVideo; borderColor: Qt.rgba(1, 1, 1, 0.1)
-        padding: theme.space(1.5)
+        spacing: theme.grout
         anchors.right: stage.right; anchors.rightMargin: theme.grout
         anchors.bottom: controls.top; anchors.bottomMargin: theme.grout
-        width: nextRow.implicitWidth + padding * 2; height: nextRow.implicitHeight + padding * 2
-        MouseArea { enabled: page.chromeVisible; anchors.fill: parent; anchors.margins: -nextTile.padding }
-        Row {
-            id: nextRow
-            spacing: theme.space(1.5)
-            Button { anchors.verticalCenter: parent.verticalCenter; msg: "player-chrome-stay"; flat: true; takesFocus: false; onClicked: page.stay() }
-            Corner {
-                anchors.verticalCenter: parent.verticalCenter
-                width: nextLabel.implicitWidth + theme.space(8); height: theme.controlHeight
-                color: theme.raised; borderColor: theme.accent; borderWidth: 1
-                Corner { id: countFill; width: 0; height: parent.height; color: theme.accent; opacity: 0.35
-                    // The animation owns the width while it runs and leaves it wherever it
-                    // stopped, so a countdown cancelled part way would keep a half filled pill.
-                    NumberAnimation on width { running: page.nextCounting; from: 0; to: countFill.parent.width; duration: page.nextCountMs
-                        onRunningChanged: if (!running) countFill.width = 0 } }
-                Label { id: nextLabel; anchors.centerIn: parent; width: Math.min(implicitWidth, theme.space(90)); elide: Text.ElideRight
-                    text: page.nextLine; role: "title"; font.pointSize: theme.typeNormal }
-                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: page.openNext(); Accessible.role: Accessible.Button; Accessible.name: theme.nameNear(parent)
-                    Accessible.onPressAction: page.openNext() }
-            }
+        GlassButton { objectName: "player-stay"; msg: "player-chrome-stay"; onClicked: page.stay() }
+        GlassButton {
+            id: nextButton
+            objectName: "player-next-up"
+            accessibleName: page.nextLine
+            width: nextLabel.width + theme.space(12)
+            onClicked: page.openNext()
+            // The countdown, filling the button from a full round end so it never leaves its shape
+            Corner { id: countFill; visible: page.nextCounting; height: parent.height; width: height; radius: height / 2
+                color: Qt.rgba(1, 1, 1, 0.22)
+                NumberAnimation on width { running: page.nextCounting; from: nextButton.height; to: nextButton.width; duration: page.nextCountMs } }
+            // Its own label, since a long episode title has to elide
+            Label { id: nextLabel; anchors.centerIn: parent; width: Math.min(implicitWidth, theme.space(90)); elide: Text.ElideRight
+                text: page.nextLine; role: "ui"; font.pointSize: theme.typeNormal * 1.1 }
         }
     }
 
@@ -403,40 +406,28 @@ Item {
     // window, whether or not the controls are, and whether or not auto-skip is on. A click
     // lets the controls go rather than calling them up, so the video is clear at once.
     readonly property var skipping: page.inside(page.intro, page.timePos) ? page.intro : page.inside(page.outro, page.timePos) ? page.outro : null
-    Tile {
-        id: skipTile
-        objectName: "player-skip-intro-tile"
+    GlassButton {
+        id: skipButton
+        objectName: root.skipping && root.skipping.kind === "Outro" ? "player-skip-outro" : "player-skip-intro"
         visible: !!root.skipping
-        raised: true
-        color: theme.glassVideo; borderColor: Qt.rgba(1, 1, 1, 0.1)
-        padding: theme.space(1.5)
         anchors.right: stage.right; anchors.rightMargin: theme.grout
         anchors.bottom: nextTile.visible ? nextTile.top : controls.top; anchors.bottomMargin: theme.grout
-        width: skipButton.implicitWidth + padding * 2; height: skipButton.implicitHeight + padding * 2
-        MouseArea { enabled: page.chromeVisible; anchors.fill: parent; anchors.margins: -skipTile.padding }
-        Button { id: skipButton; objectName: root.skipping && root.skipping.kind === "Outro" ? "player-skip-outro" : "player-skip-intro"; anchors.centerIn: parent
-            text: root.skipping && root.skipping.kind === "Outro" ? words.t("player-chrome-skip-outro") : words.t("player-chrome-skip-intro"); icon: "chevrons-right"; primary: true; takesFocus: false
-            onClicked: page.skipAndHide(root.skipping, page.mapFromItem(null, skipHover.point.scenePosition))
-            // Where the pointer is for the click, so the page knows the spot it then rests on.
-            HoverHandler { id: skipHover } }
+        text: root.skipping && root.skipping.kind === "Outro" ? words.t("player-chrome-skip-outro") : words.t("player-chrome-skip-intro")
+        icon: "chevrons-right"
+        onClicked: page.skipAndHide(root.skipping, page.mapFromItem(null, skipHover.point.scenePosition))
+        // Where the pointer is for the click, so the page knows the spot it then rests on.
+        HoverHandler { id: skipHover }
     }
 
     // ---- Re-sync (#1639). Not chrome either: while this player is detached from its room it
     // stays up, a grout in from the left edge above the controls, as the one way back.
-    Tile {
-        id: resyncTile
-        objectName: "player-resync-tile"
+    GlassButton {
+        objectName: "player-resync"
         visible: page.roomDetached
-        raised: true
-        color: theme.glassVideo; borderColor: Qt.rgba(1, 1, 1, 0.1)
-        padding: theme.space(1.5)
         anchors.left: stage.left; anchors.leftMargin: theme.grout
         anchors.bottom: controls.top; anchors.bottomMargin: theme.grout
-        width: resyncButton.implicitWidth + padding * 2; height: resyncButton.implicitHeight + padding * 2
-        MouseArea { enabled: page.chromeVisible; anchors.fill: parent; anchors.margins: -resyncTile.padding }
-        Button { id: resyncButton; objectName: "player-resync"; anchors.centerIn: parent
-            msg: "player-room-resync"; icon: "refresh-cw"; primary: true; takesFocus: false
-            onClicked: frame.room.resync() }
+        msg: "player-room-resync"; icon: "refresh-cw"
+        onClicked: frame.room.resync()
     }
 
     // ---- Casting (#756): the picture is on the TV, so the middle says where it went
