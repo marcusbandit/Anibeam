@@ -208,6 +208,7 @@ impl Snapshot {
         // already sits at the end, and what the first watch finished here is
         // where the first watch got to (#1677)
         let since = self.rewatch_since(row);
+        let played = self.views.get(&id).map(|(key, _)| key.as_str());
         let (last, progress) = match since {
             Some(at) => (self.last_completed_after(id, at), None),
             None => (self.last_completed(id), card.watched),
@@ -268,10 +269,13 @@ impl Snapshot {
                 sidecars: f.sidecars.clone(),
                 resume: self.resume_of(id, &f.episode_key),
                 // During a rewatch, a watched episode's resume point counts
-                // only when the rewatch wrote it
+                // only on the episode the rewatch last played, and only when
+                // the rewatch wrote it: one left from before is stale
                 stopped_short: self.stopped_short(id, &f.episode_key)
                     && since.is_none_or(|at| {
-                        !(here || tracked) || self.resume_written_after(id, &f.episode_key, at)
+                        !(here || tracked)
+                            || (played == Some(f.episode_key.as_str())
+                                && self.resume_written_after(id, &f.episode_key, at))
                     }),
                 watched: here || tracked,
                 next_up: next == Some(f.id),

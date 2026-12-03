@@ -139,11 +139,11 @@ fn only_a_series_home_puts_in_continue_takes_a_frame() {
     );
 }
 
-/// A Completed series played again after it was filed away (#1677): the
-/// card says rewatching, next up follows what the rewatch finished rather
-/// than the first watch, a resume point the rewatch wrote counts though the
-/// episode was watched, and one left from the first watch does not. A play
-/// from before the entry was filed is no rewatch at all.
+/// A Completed series played again (#1677): the card says rewatching, next
+/// up follows what the rewatch finished rather than the first watch, the
+/// resume point the rewatch left on the episode it is on counts though the
+/// episode was watched, and one left from before does not. A list write in
+/// the middle changes nothing; finishing the last episode ends it.
 #[test]
 fn a_rewatch_goes_on_from_its_own_history() {
     use anibeam_core::library::frames::continue_episode;
@@ -176,6 +176,7 @@ fn a_rewatch_goes_on_from_its_own_history() {
         let e = &d.episodes[at];
         (e.file, e.stopped_short)
     };
+    // Filed away on this device's list; `at` is when the entry was last written
     let filed_at = |at: i64| {
         core.store()
             .write(move |c| {
@@ -204,14 +205,14 @@ fn a_rewatch_goes_on_from_its_own_history() {
     for n in 1..=6 {
         fixtures::insert_completed(&core, series, &n.to_string(), now - 30 * day + n);
     }
-    filed_at(now - 20 * day);
-    // Episode five was left part played back then, after it was finished
+    filed_at(now - 30 * day + 10);
+    // Episode five was opened again later and left part played
     resume("5", now - 25 * day);
     // The rewatch: one and two finished again, three stopped short today
     fixtures::insert_completed(&core, series, "1", now - 2 * day);
     fixtures::insert_completed(&core, series, "2", now - day);
+    fixtures::insert_view(&core, series, "3", now - 120);
     resume("3", now - 60);
-    fixtures::insert_view(&core, series, "3", now - 60);
 
     let d = detail(&core, series);
     assert!(d.card.rewatching);
@@ -220,8 +221,17 @@ fn a_rewatch_goes_on_from_its_own_history() {
     assert_eq!(file_ep(&d, 4), (files[4], false));
     assert_eq!(continue_episode(&d), Some(2));
 
-    // Filed after the last play: finished, not being rewatched
-    filed_at(now);
+    // A score edit writes the list entry; the rewatch goes on all the same
+    filed_at(now - 30);
+    let d = detail(&core, series);
+    assert!(d.card.rewatching);
+    assert_eq!(continue_episode(&d), Some(2));
+
+    // Three to six finished again: the rewatch is over
+    for n in 3..=6 {
+        fixtures::insert_completed(&core, series, &n.to_string(), now - 10 + n);
+    }
+    fixtures::insert_view(&core, series, "6", now - 20);
     let d = detail(&core, series);
     assert!(!d.card.rewatching);
     assert_eq!(continue_episode(&d), None);

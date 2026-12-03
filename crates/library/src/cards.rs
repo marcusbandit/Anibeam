@@ -393,28 +393,41 @@ pub fn watched_out(c: &SeriesCard) -> bool {
 }
 
 /// When a rewatch of a Completed series began, in seconds, or None when it
-/// is not being rewatched (#1677). A rewatch is a play here, at `viewed`,
-/// within the week before `now` and after the list entry was last written
-/// at `filed`. The play that finishes a series comes before the write that
-/// files it as Completed, and so does a series finished on another device
-/// after the last play here, so neither counts. Playing a completed series
-/// writes nothing to the tracker until its last episode is finished again,
-/// which files it anew and ends the rewatch. With no time on the entry the
-/// week alone decides. A play stamped after `now` is a clock that ran
-/// ahead, not a rewatch.
+/// is not being rewatched (#1677). Episodes are given by their place in
+/// the order on disk, `last` the place of the last one.
+///
+/// A rewatch is the last play here, `view` (the episode and when), within
+/// the week before `now`, of an episode the watch log shows finished before
+/// that play began: an episode played again. The play that finishes a
+/// series the first time is of an episode not finished before, and so is
+/// the last play before a finish on another device, so neither counts. The
+/// rewatch began after the newest finish, before the play, of the played
+/// episode or any after it: the end of the watch before. It ends once the
+/// last episode is finished after that. Every time here is this device's
+/// own clock, and nothing the tracker writes, a score edit say, moves it.
+/// A play stamped after `now` is a clock that ran ahead, not a rewatch.
 pub fn rewatch_since(
     status: Option<ListStatus>,
-    viewed: Option<i64>,
-    filed: Option<i64>,
+    view: Option<(usize, i64)>,
+    finishes: &[(usize, i64)],
+    last: usize,
     now: i64,
 ) -> Option<i64> {
-    let viewed =
-        viewed.filter(|v| status == Some(ListStatus::Completed) && *v <= now && now - v < WEEK)?;
-    match filed {
-        Some(at) if viewed <= at => None,
-        Some(at) => Some(at),
-        None => Some(now - WEEK),
-    }
+    let (played, viewed) =
+        view.filter(|(_, v)| status == Some(ListStatus::Completed) && *v <= now && now - v < WEEK)?;
+    finishes
+        .iter()
+        .any(|(at, when)| *at == played && *when < viewed)
+        .then_some(())?;
+    let since = finishes
+        .iter()
+        .filter(|(at, when)| *at >= played && *when < viewed)
+        .map(|(_, when)| *when)
+        .max()?;
+    let ended = finishes
+        .iter()
+        .any(|(at, when)| *at == last && *when > since);
+    (!ended).then_some(since)
 }
 
 /// Every card being rewatched, newest play first; a hidden or missing
@@ -705,17 +718,30 @@ impl Snapshot {
     }
 
     /// [`rewatch_since`] for this series: its list status, its last play
-    /// here, and the time its list entry was last written, the tracker's
-    /// where one carries it, otherwise the list kept on this device.
+    /// here, and its watch log, each episode by its place on disk.
     pub fn rewatch_since(&self, row: &SeriesRow) -> Option<i64> {
-        let filed = match self.tracker(row) {
-            Some(entry) => entry.updated_at,
-            None => self.local_updated.get(&row.id).copied(),
-        };
+        let status = self.list_of(row).0;
+        if status != Some(ListStatus::Completed) {
+            return None;
+        }
+        let eps = self.episodes_on_disk(row.id);
+        let place = |key: &str| eps.iter().position(|f| f.episode_key == key);
+        let view = self
+            .views
+            .get(&row.id)
+            .and_then(|(key, at)| Some((place(key)?, *at)));
+        let finishes: Vec<(usize, i64)> = self
+            .finishes
+            .get(&row.id)
+            .into_iter()
+            .flatten()
+            .filter_map(|(key, at)| Some((place(key)?, *at)))
+            .collect();
         rewatch_since(
-            self.list_of(row).0,
-            self.views.get(&row.id).map(|(_, at)| *at),
-            filed,
+            status,
+            view,
+            &finishes,
+            eps.len().checked_sub(1)?,
             time::to_secs(self.now),
         )
     }
@@ -1219,39 +1245,53 @@ mod tests {
         assert_eq!(next_up(&[], Some((1, 1.0)), None), None);
     }
 
-    /// A rewatch is a play of a Completed series within the week and after
-    /// its list entry was last written; it began when that entry was.
+    /// A rewatch is the last play, within the week, of an episode finished
+    /// before; it began after the watch before it ended, and ends when the
+    /// last episode is finished again.
     #[test]
-    fn a_rewatch_is_a_play_after_the_series_was_filed_away() {
+    fn a_rewatch_is_a_play_of_an_episode_finished_before() {
         let now = 100 * DAY;
         let done = Some(ListStatus::Completed);
-        let filed = Some(now - 20 * DAY);
-        // Played two days ago, filed twenty days ago: a rewatch since then
-        assert_eq!(rewatch_since(done, Some(now - 2 * DAY), filed, now), filed);
-        // Nothing played here, or played more than a week ago
-        assert_eq!(rewatch_since(done, None, filed, now), None);
-        assert_eq!(rewatch_since(done, Some(now - WEEK), filed, now), None);
-        assert_eq!(
-            rewatch_since(done, Some(now - WEEK + 60), filed, now),
-            filed
+        // Twelve episodes, places 0 to 11, all finished a month ago
+        let first: Vec<(usize, i64)> = (0..12).map(|n| (n, now - 30 * DAY + n as i64)).collect();
+        let end = now - 30 * DAY + 11;
+        let with = |more: &[(usize, i64)]| [first.as_slice(), more].concat();
+        let at = |view: Option<(usize, i64)>, log: &[(usize, i64)]| {
+            rewatch_since(done, view, log, 11, now)
+        };
+
+        // Episode one played again two days ago: a rewatch since the first watch ended
+        assert_eq!(at(Some((0, now - 2 * DAY)), &first), Some(end));
+        // Finished, and the next not started yet: still the same rewatch
+        let one = with(&[(0, now - DAY)]);
+        assert_eq!(at(Some((0, now - 2 * DAY)), &one), Some(end));
+        // On to episode two; a score edit or any other list write changes nothing here
+        assert_eq!(at(Some((1, now - 60)), &one), Some(end));
+        // The last episode finished again: the rewatch is over
+        let all = with(
+            &(0..12)
+                .map(|n| (n, now - DAY + n as i64))
+                .collect::<Vec<_>>(),
         );
-        // The play that finished it, or one before a finish elsewhere,
-        // comes before the write that filed it
-        assert_eq!(
-            rewatch_since(done, Some(now - DAY), Some(now - DAY), now),
-            None
-        );
-        assert_eq!(
-            rewatch_since(done, Some(now - 2 * DAY), Some(now - DAY), now),
-            None
-        );
-        // No time on the entry: the week alone
-        assert_eq!(
-            rewatch_since(done, Some(now - DAY), None, now),
-            Some(now - WEEK)
-        );
-        // A clock that ran ahead
-        assert_eq!(rewatch_since(done, Some(now + DAY), filed, now), None);
+        assert_eq!(at(Some((11, now - DAY)), &all), None);
+        // Nothing played here, played more than a week ago, or a clock that ran ahead
+        assert_eq!(at(None, &first), None);
+        assert_eq!(at(Some((0, now - WEEK)), &first), None);
+        assert_eq!(at(Some((0, now - WEEK + 60)), &first), Some(end));
+        assert_eq!(at(Some((0, now + DAY)), &first), None);
+
+        // A first watch is no rewatch: the play that finished it was of an episode not finished before
+        let straight: Vec<(usize, i64)> = (0..12).map(|n| (n, now - DAY + n as i64 * 60)).collect();
+        assert_eq!(at(Some((11, now - DAY + 11 * 60 - 30)), &straight), None);
+        // Nor the last play before a finish elsewhere: one to ten here, then the tracker says done
+        let ten: Vec<(usize, i64)> = (0..10).map(|n| (n, now - DAY + n as i64 * 60)).collect();
+        assert_eq!(at(Some((9, now - DAY + 9 * 60 - 30)), &ten), None);
+        // Nor the last two finished out of order, twelve and then eleven
+        let swapped = [&straight[..10], &[(11, now - 120), (10, now - 60)]].concat();
+        assert_eq!(at(Some((10, now - 90)), &swapped), None);
+        // A series never finished here has no watch before to play again
+        assert_eq!(at(Some((0, now - DAY)), &[]), None);
+
         // Only Completed counts
         for status in [
             None,
@@ -1261,7 +1301,7 @@ mod tests {
             Some(ListStatus::Paused),
         ] {
             assert_eq!(
-                rewatch_since(status, Some(now - DAY), filed, now),
+                rewatch_since(status, Some((0, now - DAY)), &first, 11, now),
                 None,
                 "{status:?}"
             );

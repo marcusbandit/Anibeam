@@ -39,7 +39,7 @@ Item {
 
     property real nowMs: Date.now()
     property var shelf: []        // the library, last viewed first
-    property var rewatches: []    // Completed series played this week, which the shelf files away
+    property var rewatches: []    // Completed series being played again, which the shelf files away
     property var airingRows: []   // releasing, on disk, not done with
     property bool libraryEmpty: false
     // A read that failed shows Try again on the page, not a blank Home
@@ -70,8 +70,8 @@ Item {
     // most sixteen series show, out of at most thirty-two read, so one with nothing to go on
     // with takes no place. A dropped one is never among them, and one on hold is left out
     // too: it is on hold for a reason (#1464). A completed one is filed away, except while
-    // the core calls it a rewatch: played here within the week, after it was filed (#1677,
-    // `cards::rewatch_since`).
+    // the core calls it a rewatch: an episode finished before, played again within the
+    // week (#1677, `cards::rewatch_since`).
     function rewatchingOf(c) { return c.rewatching === true }
     function startedOf(c) {
         if (c.list_status === "Completed") return page.rewatchingOf(c)

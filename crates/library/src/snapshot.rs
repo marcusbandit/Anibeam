@@ -146,8 +146,6 @@ pub struct TrackerRow {
     pub score: Option<f64>,
     pub repeat: u32,
     pub notes: Option<String>,
-    /// The tracker's own time of the entry's last change, in seconds.
-    pub updated_at: Option<i64>,
 }
 
 /// The IMDb title a series' match resolves to, and its rating when IMDb's
@@ -184,10 +182,11 @@ pub struct Snapshot {
     pub mal_entries: HashMap<u64, TrackerRow>,
     /// The list kept on this device, by series id (#213): status and score.
     pub local_entries: HashMap<u64, (Option<ListStatus>, Option<f64>)>,
-    /// When each entry of the list kept on this device was last written.
-    pub local_updated: HashMap<u64, i64>,
     pub views: HashMap<u64, (String, i64)>,
     pub completed: HashMap<u64, Vec<(String, i64)>>,
+    /// Every finish of an episode, by series: the watch log (#593), which
+    /// keeps the finishes `completed` overwrites.
+    pub finishes: HashMap<u64, Vec<(String, i64)>>,
     pub resume: HashMap<(u64, String), (f64, f64)>,
     /// When each resume point was written.
     pub resume_at: HashMap<(u64, String), i64>,
@@ -450,9 +449,9 @@ impl Snapshot {
             anilist_entries: HashMap::new(),
             mal_entries: HashMap::new(),
             local_entries: HashMap::new(),
-            local_updated: HashMap::new(),
             views: HashMap::new(),
             completed: HashMap::new(),
+            finishes: HashMap::new(),
             resume: HashMap::new(),
             resume_at: HashMap::new(),
             outro: HashMap::new(),
@@ -909,7 +908,7 @@ impl Snapshot {
             None => format!(" WHERE profile_id = {profile}"),
         };
         let sql = format!(
-            "SELECT tracker, media_id, progress, status, score, repeat, notes, updated_at FROM tracker_entries{where_sql}"
+            "SELECT tracker, media_id, progress, status, score, repeat, notes FROM tracker_entries{where_sql}"
         );
         let mut stmt = conn.prepare(&sql)?;
         let rows = stmt.query_map(params_from_iter(ids_as_i64(scope.unwrap_or(&[]))), |r| {
@@ -924,7 +923,6 @@ impl Snapshot {
                     score: r.get(4)?,
                     repeat: r.get::<_, i64>(5)? as u32,
                     notes: r.get(6)?,
-                    updated_at: r.get(7)?,
                 },
             ))
         })?;
@@ -953,7 +951,7 @@ impl Snapshot {
             None => String::new(),
         };
         let mut stmt = conn.prepare(&format!(
-            "SELECT series_id, status, score, updated_at FROM local_entries{where_sql}"
+            "SELECT series_id, status, score FROM local_entries{where_sql}"
         ))?;
         let rows = stmt.query_map(params_from_iter(ids_as_i64(scope.unwrap_or(&[]))), |r| {
             Ok((
@@ -961,13 +959,11 @@ impl Snapshot {
                 r.get::<_, Option<String>>(1)?
                     .and_then(|s| ListStatus::from_column(&s)),
                 r.get::<_, Option<f64>>(2)?,
-                r.get::<_, i64>(3)?,
             ))
         })?;
         for row in rows {
-            let (series, status, score, updated) = row?;
+            let (series, status, score) = row?;
             self.local_entries.insert(series, (status, score));
-            self.local_updated.insert(series, updated);
         }
         Ok(())
     }
@@ -1032,6 +1028,21 @@ impl Snapshot {
         for row in rows {
             let (series_id, key, at) = row?;
             self.completed.entry(series_id).or_default().push((key, at));
+        }
+
+        let mut stmt = conn.prepare(&format!(
+            "SELECT series_id, episode_key, at FROM watch_log{mine}"
+        ))?;
+        let rows = stmt.query_map(params_from_iter(ids.iter()), |r| {
+            Ok((
+                r.get::<_, i64>(0)? as u64,
+                r.get::<_, String>(1)?,
+                r.get::<_, i64>(2)?,
+            ))
+        })?;
+        for row in rows {
+            let (series_id, key, at) = row?;
+            self.finishes.entry(series_id).or_default().push((key, at));
         }
 
         let mut stmt = conn.prepare(&format!(
