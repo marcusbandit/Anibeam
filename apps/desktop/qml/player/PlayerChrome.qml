@@ -375,6 +375,8 @@ Item {
     // ---- Auto-next. Not chrome: it stays on screen once the outro starts even after the
     // controls have hidden, since it is the only thing that says what happens next: Stay and
     // Next side by side, a grout in from the picture's right edge.
+    // A click in the gap between the two must not reach the picture, which would pause
+    MouseArea { anchors.fill: nextTile; visible: nextTile.visible }
     Row {
         id: nextTile
         objectName: "player-next-tile"
