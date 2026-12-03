@@ -32,8 +32,7 @@ issue, after which the owner takes over.
 
 At most 3 issues are handed out per run and 12 per day; the rest wait for a later run. While
 the desktop is off nothing runs, and the first run after it comes back picks up what arrived. The
-trigger is a poll rather than GitHub's webhook because the T3 server on that desktop (0.1.1-nightly)
-cannot filter webhook deliveries yet, so every label change would start a run.
+trigger is the loop's 10 minute poll rather than GitHub's webhook.
 
 ## Labels
 
@@ -43,18 +42,19 @@ cannot filter webhook deliveries yet, so every label change would start a run.
 | `needs more info` | triage | waiting on the reporter; `stale-needs-more-info.yml` closes the issue after 7 days with no comment since the label went on |
 | `via-triage` | the triage report form | filed by the reporter's own coding agent, which already looked at their machine |
 | `agent-ready` | the agent loop | a coding agent can take it alone; the loop hands it to an issue agent when the owner or a write collaborator filed it |
-| `needs-human` | the agent loop | the owner has to decide or do something before an agent can go on, or the loop could not sort the issue with confidence; the loop sorts an issue once, so a person swaps in `agent-ready` by hand when it is ready |
+| `needs-human` | the agent loop | the owner has to decide or do something before an agent can go on, or the loop could not sort the issue with confidence; the loop sorts an issue once, so a person swaps in `agent-ready` by hand when it is ready; that starts an agent only for an issue the loop has not handed out before, so one an issue agent handed back needs the loop to forget it first |
 | `unclear` | the agent loop | the issue does not say what is wrong or what done looks like; the loop sorts an issue once, so editing the issue does not clear it, and a person swaps in `agent-ready` by hand |
-| `duplicate` | the agent loop | an open issue already asks for the same change |
-| `risky` | the agent loop | the loop rated the PR's head commit high risk, so it waits for the owner instead of merging on a clean review; a PR that touches `.github/`, a build or dependency file (`Cargo.toml`, `Cargo.lock`, `build.rs`, Gradle files, `PKGBUILD`, a `Makefile`) or a `migrations`, `packaging` or `installer` folder is high whatever else it does; the loop rates each new head commit of a ready PR and takes the label off when the rating drops, and a draft is not rated, so it keeps the label it had |
+| `duplicate` | the agent loop | an open issue already asks for the same change; the loop comments with that issue and leaves this one open for a person to confirm and close |
+| `risky` | the agent loop | the loop rated the PR's head commit high risk, so the issue agent does not merge it on a clean review and the owner merges it by hand. The hold is only the issue agent's own: the `automerge` workflow does not read `risky`, so a PR that also carries `automerge` still merges once its checks pass; a PR that touches `.github/`, a build or dependency file (`Cargo.toml`, `Cargo.lock`, `build.rs`, Gradle files, `PKGBUILD`, a `Makefile`) or a `migrations`, `packaging` or `installer` folder is high (Anibeam's migrations live in `crates/foundation/src/store/sql/`, which that rule does not match) whatever else it does; the loop rates each new head commit of a ready PR and takes the label off when the rating drops, and a draft is not rated, so it keeps the label it had |
 | `bug`, `enhancement`, `question`, `documentation` | triage, or the bug form for `bug` | the one category an open issue carries |
 
 The agent loop runs on the owner's machine, outside this repo: it sorts each new issue with one
 of its four labels, hands `agent-ready` issues to an issue agent, starts the triage passes
-above, and reviews every PR head commit before that agent may merge.
+above, and reviews every new head commit of a ready PR before that agent may merge.
 
 Colours and GitHub descriptions live in `.github/workflows/issue-labels.yml`, which recreates any of
-these labels when someone deletes it. The agent loop's five are the exception: the loop defines
+these labels when someone deletes it. A recreated label is empty: it does not go back on the issues
+and PRs that carried it, so a PR held by `risky` needs the label added again by hand. The agent loop's five are the exception: the loop defines
 their colours and descriptions outside this repo and forces both back, so the workflow only copies
 them, and only the owner can change them.
 
