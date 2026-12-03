@@ -6,6 +6,7 @@
   {"until": "Door.preferences.library_arrange === 'None' && Door.preferences.library_group_franchises === true"},
   {"log": "under Nothing the franchise chip is in play: off unstacks, on stacks again (#1598)"},
   {"eval": "driver.item.findItem('library-page').sections.reduce(function(n, s){ return n + s.count }, 0)", "as": "none-on"},
+  {"eval": "driver.item.findItem('library-page').sections.some(function(s){ return (s.items || []).some(function(i){ return i.kind === 'stack' }) })", "expect": true},
   {"shot": "lib-none-on"},
   {"click": "group-franchises"},
   {"until": "driver.item.findItem('library-page').groupFranchises === false"},

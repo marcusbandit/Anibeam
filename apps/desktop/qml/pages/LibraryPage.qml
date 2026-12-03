@@ -465,7 +465,9 @@ Item {
                     }
                     return w + Math.max(0, n - 1) * spacing
                 }
-                width: controls.oneLine ? naturalWidth : controls.width
+                // A pixel of slack: Flow sums the widths in its own order, and a rounding
+                // step must not wrap the last control while oneLine still says one row
+                width: controls.oneLine ? Math.ceil(naturalWidth) + 1 : controls.width
                 x: controls.oneLine ? controls.width - width : 0
                 y: controls.oneLine ? Math.round((controls.height - height) / 2) : filterSeg.height + theme.space(3)
 
@@ -513,7 +515,10 @@ Item {
                     QC.Popup {
                         id: displayPop
                         readonly property bool hasGridStyle: typeof Theme.pickGridStyle === "function"
-                        x: Math.min(0, displayBtn.width - width)
+                        // Right-aligned to the button, but never left of the controls: a
+                        // wrapped row can put the button at the start of its own line
+                        x: Math.max(-(orderRow.x + displayBtn.x), Math.min(0, displayBtn.width - width))
+                        margins: theme.space(2)
                         y: displayBtn.height + theme.space(1.5)
                         width: Math.max(theme.space(66), displayCol.implicitWidth + theme.space(8))
                         padding: theme.space(4)
