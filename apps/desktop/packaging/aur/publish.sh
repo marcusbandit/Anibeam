@@ -37,19 +37,23 @@ git -C "$repo" rev-parse -q --verify "refs/tags/$tag^{commit}" > /dev/null \
 # empty _<name>_client_id. The value itself is never printed.
 fill_id() {
   local var="ANIBEAM_${2^^}_CLIENT_ID" id
-  # shellcheck disable=SC1090
-  id="$(unset "$var"; . "$ids_file" > /dev/null && printf '%s' "${!var:-}")" || return 1
+  # Read as a line, never run as shell: a slip in the file must not print an id
+  id="$(sed -nE "s/^[[:space:]]*(export )?$var=//p" "$ids_file" | tail -n 1 | tr -d "\"'[:space:]")"
   if [[ ! "$id" =~ ^$3$ ]]; then
     echo "publish.sh: $var in $ids_file is missing or not an id of that kind" >&2
     return 1
   fi
   sed -i "s/^_$2_client_id=\$/_$2_client_id=$id/" "$1"
+  if ! grep -qx "_$2_client_id=$id" "$1"; then
+    echo "publish.sh: the PKGBUILD has no empty _$2_client_id= line to fill" >&2
+    return 1
+  fi
 }
 
-# fill_ids <PKGBUILD>: the release's app ids. A PKGBUILD with no empty ids to fill (anibeam-bin,
-# or a tag from before #1164) stays as it is.
+# fill_ids <PKGBUILD>: the release's app ids. A PKGBUILD that names none (anibeam-bin, or a tag
+# from before #1164) stays as it is.
 fill_ids() {
-  grep -q '^_discord_client_id=$' "$1" || return 0
+  grep -q '^_discord_client_id=' "$1" || return 0
   if [ -n "${AUR_NO_IDS:-}" ]; then
     echo "publish.sh: AUR_NO_IDS is set; this build has no Discord presence or one-click sign-in"
     return 0
@@ -59,7 +63,7 @@ fill_ids() {
       "AUR_NO_IDS=1 publishes without them" >&2
     return 1
   fi
-  fill_id "$1" discord '[0-9]{17,20}' && fill_id "$1" anilist '[0-9]+' \
+  fill_id "$1" discord '[0-9]{17,20}' && fill_id "$1" anilist '[0-9]{1,7}' \
     && fill_id "$1" mal '[0-9a-f]{32}'
 }
 
@@ -81,10 +85,22 @@ prepare() {
   fi
 }
 
+# bump_rel <dir>: a version the AUR already has, published again with a changed PKGBUILD (other
+# ids, say), takes the next pkgrel, or nobody who installed it is offered the change.
+bump_rel() {
+  local dir="$1" rel
+  grep -qx "pkgver=$version" "$dir/aur/PKGBUILD" 2> /dev/null || return 0
+  rel="$(sed -n 's/^pkgrel=//p' "$dir/aur/PKGBUILD")"
+  sed -i "s/^pkgrel=.*/pkgrel=$rel/" "$dir/PKGBUILD"
+  cmp -s "$dir/PKGBUILD" "$dir/aur/PKGBUILD" || sed -i "s/^pkgrel=.*/pkgrel=$((rel + 1))/" "$dir/PKGBUILD"
+  (cd "$dir" && makepkg --printsrcinfo > .SRCINFO)
+}
+
 # push <package>: the prepared files, committed to the package's AUR repo and pushed.
 push() {
   local name="$1" dir="$work/$1"
   git clone -q "ssh://aur@aur.archlinux.org/$name.git" "$dir/aur"
+  bump_rel "$dir"
   cp "$dir/PKGBUILD" "$dir/.SRCINFO" "$dir/aur/"
   git -C "$dir/aur" add PKGBUILD .SRCINFO
   if git -C "$dir/aur" diff --cached --quiet; then
