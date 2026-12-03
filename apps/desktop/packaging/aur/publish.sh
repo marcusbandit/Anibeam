@@ -6,6 +6,13 @@
 # asset have to exist for their checksums. Needs an AUR account whose SSH key ~/.ssh/config
 # hands to aur.archlinux.org.
 #   AUR_DRY_RUN=1   do everything but the push, and print each commit
+#   AUR_NO_IDS=1    publish anibeam without the release's app ids
+#   AUR_IDS_FILE    where those ids are, ~/.config/anibeam-release/aur.env by default
+#
+# The repo holds no app ids, so anibeam's PKGBUILD leaves them empty and this fills them into
+# the published copy, from a file with ANIBEAM_DISCORD_CLIENT_ID, ANIBEAM_ANILIST_CLIENT_ID and
+# ANIBEAM_MAL_CLIENT_ID lines. That copy is public: anyone can read the ids on the AUR. Only that
+# file is read, never the environment or .env.local, so no id is published by accident.
 #
 # Each PKGBUILD comes from the tag being published, not from this checkout, so the recipe
 # matches the source it builds: a hotfix of an older version gets that version's package().
@@ -18,12 +25,43 @@ version="${1:?usage: publish.sh <version>}"
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(git -C "$here" rev-parse --show-toplevel)"
 tag="v$version"
+ids_file="${AUR_IDS_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/anibeam-release/aur.env}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
 git -C "$repo" fetch -q origin tag "$tag" 2> /dev/null || true
 git -C "$repo" rev-parse -q --verify "refs/tags/$tag^{commit}" > /dev/null \
   || { echo "publish.sh: no tag $tag; publish after the release is out" >&2; exit 1; }
+
+# fill_id <PKGBUILD> <name> <pattern>: the ids file's ANIBEAM_<NAME>_CLIENT_ID, in the PKGBUILD's
+# empty _<name>_client_id. The value itself is never printed.
+fill_id() {
+  local var="ANIBEAM_${2^^}_CLIENT_ID" id
+  # shellcheck disable=SC1090
+  id="$(unset "$var"; . "$ids_file" > /dev/null && printf '%s' "${!var:-}")" || return 1
+  if [[ ! "$id" =~ ^$3$ ]]; then
+    echo "publish.sh: $var in $ids_file is missing or not an id of that kind" >&2
+    return 1
+  fi
+  sed -i "s/^_$2_client_id=\$/_$2_client_id=$id/" "$1"
+}
+
+# fill_ids <PKGBUILD>: the release's app ids. A PKGBUILD with no empty ids to fill (anibeam-bin,
+# or a tag from before #1164) stays as it is.
+fill_ids() {
+  grep -q '^_discord_client_id=$' "$1" || return 0
+  if [ -n "${AUR_NO_IDS:-}" ]; then
+    echo "publish.sh: AUR_NO_IDS is set; this build has no Discord presence or one-click sign-in"
+    return 0
+  fi
+  if [ ! -f "$ids_file" ]; then
+    echo "publish.sh: no $ids_file with the app ids to publish (see the top of this script);" \
+      "AUR_NO_IDS=1 publishes without them" >&2
+    return 1
+  fi
+  fill_id "$1" discord '[0-9]{17,20}' && fill_id "$1" anilist '[0-9]+' \
+    && fill_id "$1" mal '[0-9a-f]{32}'
+}
 
 # prepare <package>: that tag's PKGBUILD at this version with the source's real checksum and
 # its .SRCINFO, in $work/<package>. Returns 1 when the tag has no PKGBUILD for it and 2 when a
@@ -35,6 +73,7 @@ prepare() {
     || git -C "$repo" show "$tag:apps/linux/packaging/aur/$name/PKGBUILD" > "$dir/PKGBUILD" 2> /dev/null \
     || return 1
   if ! { sed -i -e "s/^pkgver=.*/pkgver=$version/" -e "s/^pkgrel=.*/pkgrel=1/" "$dir/PKGBUILD" \
+    && fill_ids "$dir/PKGBUILD" \
     && (cd "$dir" && updpkgsums && makepkg --printsrcinfo > .SRCINFO) \
     && grep -E '^\s*(pkgver|sha256sums) =' "$dir/.SRCINFO"; }; then
     echo "publish.sh: could not prepare $name $version" >&2
