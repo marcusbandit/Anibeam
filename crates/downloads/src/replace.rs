@@ -151,7 +151,7 @@ pub fn episode_of(name: &str) -> Option<u32> {
 /// its magnet's hash, else the earliest one added since the followup was made
 /// whose name matches the title and that no other followup holds. Returns
 /// whether anything bound.
-pub fn bind(followups: &mut [Followup], torrents: &[Torrent]) -> bool {
+pub fn bind(followups: &mut [Followup], torrents: &[Torrent], now: i64) -> bool {
     let mut taken: HashSet<String> = followups
         .iter()
         .flat_map(|f| [&f.hash, &f.magnet])
@@ -161,9 +161,10 @@ pub fn bind(followups: &mut [Followup], torrents: &[Torrent]) -> bool {
     let mut changed = false;
     for f in followups.iter_mut().filter(|f| f.hash.is_empty()) {
         if !f.magnet.is_empty() {
+            // One listed within the hour was added within it, whatever the client's clock says
+            let limit = f.created_at + MAGNET_AGE_SECS;
             if torrents.iter().any(|t| {
-                t.hash.eq_ignore_ascii_case(&f.magnet)
-                    && t.added_on <= f.created_at + MAGNET_AGE_SECS
+                t.hash.eq_ignore_ascii_case(&f.magnet) && (now <= limit || t.added_on <= limit)
             }) {
                 f.hash = f.magnet.clone();
                 changed = true;
@@ -814,9 +815,9 @@ pub async fn tick(services: &Services, client: &QbtClient, torrents: &[Torrent])
         }
     };
     let mut fus = before.clone();
-    bind(&mut fus, torrents);
     let now = now_secs();
-    let live: HashSet<String> = torrents.iter().map(|t| t.hash.to_lowercase()).collect();
+    bind(&mut fus, torrents, now);
+    let mut live: HashSet<String> = torrents.iter().map(|t| t.hash.to_lowercase()).collect();
     let new_hashes: HashSet<String> = fus
         .iter()
         .filter(|f| !f.hash.is_empty())
@@ -898,6 +899,20 @@ pub async fn tick(services: &Services, client: &QbtClient, torrents: &[Torrent])
             }
         }
         f.replace = waiting;
+    }
+    // `torrents` may have been read before another tick bound a followup, so one it misses is
+    // asked for again before it counts as removed
+    let missing: Vec<String> = fus
+        .iter()
+        .map(|f| f.hash.to_lowercase())
+        .filter(|h| !h.is_empty() && !live.contains(h))
+        .collect();
+    match client.torrents_named(&missing).await {
+        Ok(found) => live.extend(found.iter().map(|t| t.hash.to_lowercase())),
+        Err(e) => {
+            tracing::debug!("followup torrents not read again: {e}");
+            live.extend(missing);
+        }
     }
     fus.retain(|f| {
         if !f.sequential && f.replace.is_empty() && !f.needs_video {
@@ -1144,13 +1159,13 @@ mod tests {
             torrent("b", title, 1020),
             torrent("c", "something else entirely", 1030),
         ];
-        assert!(bind(&mut fus, &ts));
+        assert!(bind(&mut fus, &ts, 1000));
         assert_eq!(
             fus[0].hash, "a",
             "an older torrent of that name is not ours"
         );
         assert_eq!(fus[1].hash, "b", "each torrent binds once");
-        assert!(!bind(&mut fus, &ts), "nothing left to bind");
+        assert!(!bind(&mut fus, &ts, 1000), "nothing left to bind");
     }
 
     #[test]
@@ -1158,7 +1173,7 @@ mod tests {
         let mut f = followup("Show - 01", 10);
         f.hash = "mine".into();
         let mut fus = vec![f];
-        assert!(!bind(&mut fus, &[torrent("other", "Show - 01", 20)]));
+        assert!(!bind(&mut fus, &[torrent("other", "Show - 01", 20)], 1000));
         assert_eq!(fus[0].hash, "mine");
     }
 
@@ -1173,16 +1188,27 @@ mod tests {
             ..followup("Example Show - 01", 1000)
         };
         let mut fus = vec![named, magnet];
-        assert!(!bind(&mut fus, &[]), "not listed yet");
+        assert!(!bind(&mut fus, &[], 1010), "not listed yet");
         // The magnet's torrent is its own, even for a followup with the same title
-        assert!(bind(&mut fus, &[torrent("AA", "Example Show - 01", 1010)]));
+        assert!(bind(
+            &mut fus,
+            &[torrent("AA", "Example Show - 01", 1010)],
+            1010
+        ));
         assert_eq!((fus[0].hash.as_str(), fus[1].hash.as_str()), ("", "aa"));
 
         fus[1].hash.clear();
         let later = 1000 + MAGNET_AGE_SECS + 1;
         assert!(!bind(
             &mut fus,
-            &[torrent("aa", "Example Show - 01", later)]
+            &[torrent("aa", "Example Show - 01", later)],
+            later
+        ));
+        // A client whose clock runs ahead, read within the hour
+        assert!(bind(
+            &mut fus,
+            &[torrent("aa", "Example Show - 01", later)],
+            1010
         ));
     }
 

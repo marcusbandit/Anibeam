@@ -2177,6 +2177,35 @@ fn a_magnet_the_client_lists_late_still_replaces_the_old_file() {
     core.shutdown();
 }
 
+/// A list read before the torrent showed up, but handled after another read bound it, is no
+/// sign that the person removed it.
+#[test]
+fn a_bound_magnet_missing_from_an_older_list_still_replaces_the_old_file() {
+    let http = FakeHttp::new();
+    let (dir, core, c) = common::open_core_with_http(http.clone());
+    http.push_for("torrents/info", 200, replacing_torrent("metaDL", 0.0));
+    http.push_for("torrents/info", 200, "[]");
+    // Asked for by its hash, it is there
+    http.push_for("torrents/info", 200, replacing_torrent("metaDL", 0.0));
+    http.push_for("torrents/info", 200, replacing_torrent("uploading", 1.0));
+    http.push_for("torrents/files", 200, "[]");
+    for _ in 0..3 {
+        http.push_for("torrents/files", 200, replacing_file());
+    }
+    let [old, _] = replace_from_magnet(&http, dir.path(), &core, &c, true);
+    common::wait_for(
+        &c,
+        |e| {
+            e.plain_words
+                .as_ref()
+                .is_some_and(|w| w.id == "core-downloads-replaced")
+        },
+        Duration::from_secs(20),
+    );
+    assert!(!old.exists(), "the replaced episode went to the trash");
+    core.shutdown();
+}
+
 /// A magnet's torrent the client listed and the person then removed (#1240) replaces nothing,
 /// not even when the same magnet is added again.
 #[test]
@@ -2184,6 +2213,8 @@ fn a_magnet_removed_after_it_was_listed_replaces_nothing() {
     let http = FakeHttp::new();
     let (dir, core, c) = common::open_core_with_http(http.clone());
     http.push_for("torrents/info", 200, replacing_torrent("metaDL", 0.0));
+    // Gone from the list, and still gone when asked for by its hash
+    http.push_for("torrents/info", 200, "[]");
     http.push_for("torrents/info", 200, "[]");
     let [old, _] = replace_from_magnet(&http, dir.path(), &core, &c, true);
     let reads = || {
@@ -2193,8 +2224,8 @@ fn a_magnet_removed_after_it_was_listed_replaces_nothing() {
             .count()
     };
     let deadline = Instant::now() + Duration::from_secs(20);
-    while reads() < 2 {
-        assert!(Instant::now() < deadline, "the client was not read twice");
+    while reads() < 3 {
+        assert!(Instant::now() < deadline, "the client was not asked again");
         std::thread::sleep(Duration::from_millis(50));
     }
     std::thread::sleep(Duration::from_millis(500));
