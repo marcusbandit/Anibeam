@@ -241,73 +241,41 @@ home-ago-minutes = { $count }분 전
 home-ago-hours = { $count }시간 전
 home-ago-days = { $count }일 전
 home-today = 오늘
-home-tomorrow = 내일
-home-yesterday = 어제
 home-weekday-format = dddd
 home-weekday-short-format = ddd
 home-date-format = M월 d일
 home-day-date-format = M월 d일 (ddd)
 home-time-format = HH:mm
 home-day-time-format = (ddd) HH:mm
-home-next-time-format = dddd HH:mm
 home-no-date-yet = 날짜 미정
-home-unit-days = { $count ->
-   *[other] 일
-}
 home-unit-hours = 시간
 home-unit-minutes = 분
-home-week-late = { $count ->
-   *[other] 에피소드 { $count }개 지연
-}
-home-week-waiting = 볼 수 있는 에피소드 { $count }개
-home-week-coming = { $count ->
-   *[other] 7일 안에 에피소드 { $count }개
-}
-home-week-next = 다음: { $time } 후 { $title }
-home-countdown-days = { $days }일 { $hours }시간
-home-countdown-hours = { $hours }시간 { $minutes }분
-home-countdown-minutes = { $minutes }분
-home-out-not-downloaded = 아직 다운로드 안 됨
-home-out-downloading = 다운로드 중
-home-out-when = { $day } { $time }
-home-next-up = 다음 에피소드
-home-next-when = { $span }, { $time }
-home-next-when-estimated = { $span }, { $time }, 시간 추정
-home-next-when-season = 시즌 { $season }, { $span }, { $time }
-home-next-when-season-estimated = 시즌 { $season }, { $span }, { $time }, 시간 추정
-home-no-date = 날짜 없음
-home-tile-watched = 시청함
-home-tile-downloading = 다운로드 중
-home-tile-out = { $ago } 공개
-home-tile-not-out = 아직 공개 안 됨
-home-tile-estimated = 추정
 home-tile-season-span = S{ $season } { $span }
-home-tile-to-watch = 볼 에피소드 { $count }개
-home-day-nothing = 없음
-home-now = 지금 { $time }
+home-coming-up-title = 방영 예정
+home-coming-feed = 피드
+home-coming-airing = 방영 중
+home-recently-aired = 최근 방영
+home-recently-aired-when = { $ago } · { $when }
+home-recently-aired-meta = { $episode } · 볼 에피소드 { $count }개
+home-next-up-at = 다음 에피소드 · { $time }
+home-unit-days-short = 일
+home-tile-estimated = 추정
+home-tile-not-out = 아직 공개 안 됨
+home-tile-downloading = 다운로드 중
+home-out-not-downloaded = 아직 다운로드 안 됨
 home-continue = 이어 보기
 home-continue-fact = 보는 중인 작품 { $count }개
 home-on-hold = 보류
 home-on-hold-fact = 다시 볼 작품 { $count }개
 home-hero-open = { $title } 열기
-home-hero-pick-up = 멈춘 곳부터 이어 보기
-home-hero-up-next = 다음 에피소드
-home-hero-downloading = 에피소드 { $count }개 다운로드 중
 home-hero-min-left = { $count }분 남음
-home-hero-watched = { $total }화 중 { $watched }화 시청
-home-hero-resume = { $number }화 이어 보기
-home-hero-play = { $number }화 재생
-home-hero-resume-unnumbered = 에피소드 이어 보기
-home-hero-play-unnumbered = 에피소드 재생
-home-downloaded = 최근 다운로드
-home-downloaded-fact = 최근 2주 동안 새 파일이 생긴 작품 { $count }개
-home-week = 이번 주
-home-week-show-empty = 빈 날 보기
-home-week-hide-empty = 빈 날 숨기기
-home-week-airing = 방영 중
-home-week-feed = 피드
-home-week-out = 공개됨
-home-week-coming-up = 방영 예정
+home-hero-previous = 이전 작품
+home-hero-next = 다음 작품
+home-card-episode = { $number }화
+home-card-episode-season = 시즌{ $season } { $number }화
+home-card-episode-titled = { $episode } · { $title }
+home-added = 최근 추가됨
+home-added-fact = 최근 2주 동안 추가된 작품 { $count }개
 home-recommended = 추천 작품
 home-recommended-fact = 내 목록 기반
 home-recommended-scope = 추천 범위
@@ -316,16 +284,8 @@ home-recommended-in-library = 라이브러리
 home-recommended-on-list = 내 목록
 home-recommended-none-library = 라이브러리에서 더 추천할 작품이 없어요. 아직 없는 작품을 보려면 전체로 바꾸세요.
 home-recommended-none-list = 목록에서 더 추천할 작품이 없어요. 목록에 없는 작품을 보려면 전체로 바꾸세요.
-home-catch-up = 밀린 에피소드
-home-catch-up-fact = 볼 에피소드가 쌓인 작품 { $count }개
 home-fresh = 새 작품 시작하기
 home-fresh-fact = 시작 안 한 작품 { $count }개
-home-genres = 장르
-home-open-library = 라이브러리 열기
-home-dropped = 중단
-home-dropped-fact = { $count ->
-   *[other] 디스크에 남은 파일 { $count }개
-}
 home-failed-title = 홈을 불러오지 못했어요
 home-failed-body = 지금은 Anibeam이 라이브러리를 읽지 못했어요. 잠시 후 다시 시도하세요.
 
@@ -489,6 +449,7 @@ fix-apply-count =
 match-matched-to = 매칭됨: { $title }
 match-applied = 매칭 적용됨
 match-found-tvmaze = TVmaze에서 작품을 찾았어요
+match-found-tmdb = TMDB에서 찾았어요
 match-found-anilist = AniList에서 찾았어요
 match-found-anilist-season = AniList에서 찾았어요, 시즌 { $season }
 match-found-mal = MyAnimeList에서 찾았어요
@@ -505,6 +466,7 @@ match-clear = 매칭 해제
 match-cleared = 매칭 해제됨
 match-search-placeholder = { $provider } 검색
 match-link-tvmaze = TVmaze 또는 IMDb 링크 붙여넣기
+match-link-tmdb = TMDB 또는 IMDb 링크 붙여넣기
 match-link-anilist = AniList 또는 MyAnimeList 링크 붙여넣기
 match-look-up = 조회
 match-searching = { $provider } 검색 중
@@ -514,9 +476,6 @@ match-no-results = { $provider }에서 찾은 제목이 없어요.
 ## WatchingPage.qml
 
 watching-episode-code = { $number }화
-watching-countdown-days = { $days }일 { $hours }시간
-watching-countdown-hours = { $hours }시간 { $minutes }분
-watching-countdown-minutes = { $minutes }분
 watching-on-disk = 디스크에 있음
 watching-on-anilist = AniList에 있음
 watching-ready-to-start = 시작할 준비 완료
@@ -730,9 +689,6 @@ metadata-walk-left =
     { $count ->
        *[other] 인식 안 됨에 { $count }개 남음
     }
-metadata-countdown-days = { $days }일 { $hours }시간
-metadata-countdown-hours = { $hours }시간 { $minutes }분
-metadata-countdown-minutes = { $minutes }분
 metadata-next-in = 다음: { $wait } 후
 metadata-files-of = { $expected }개 중 { $have }개
 metadata-files-on-disk = 디스크의 파일
@@ -1104,6 +1060,8 @@ series-facts-episodes-estimate =
     }
 series-facts-each = 화당 { $runtime }
 series-facts-on-disk = 디스크에 { $count }개
+series-facts-details = 세부 정보
+series-facts-hide-details = 세부 정보 숨기기
 series-next = 다음: { $episode }
 series-episodes-downloading =
     { $count ->
@@ -1133,24 +1091,29 @@ series-rate = 평가
 series-page-average-score = 평균 점수 { $score }
 series-page-imdb = IMDb { $score }
 series-page-imdb-votes = 투표 { $votes }건
+series-page-mal = MyAnimeList { $score }
 series-add-to-list = 목록에 추가
 series-page-rewatched =
     { $count ->
        *[other] { $count }회 다시 봄
     }
 series-your-notes = 내 메모
+series-studio = 스튜디오
+series-open-anilist = AniList에서 열기
+series-open-mal = MyAnimeList에서 열기
 series-add-notes = 메모 추가
-series-notes-tip = 목록 항목에 붙는 메모, { $sites }에 저장돼요
 series-unhide = 숨김 해제
+series-show-title-text = 제목을 텍스트로 표시
+series-show-logo = 로고 표시
 series-hide = 숨기기
 series-hidden-toast = { $title }을(를) 여기서 숨겼고, Anibeam이 AniList와 MyAnimeList 동기화를 멈춰요
 series-unhidden-toast = { $title }이(가) 다시 보이고, 동기화도 재개돼요
-series-hide-tip-tracked = 여기 모든 페이지에서 숨기고, Anibeam이 AniList와 MyAnimeList 동기화를 멈춰요
-series-hide-tip = 모든 목록에서 숨겨요
-series-fixes = 수정
-series-fixes-tip = 파일, 에피소드 수, 매칭을 수정하거나 다시 스캔
 series-quick-fix = 빠른 수정
 series-film = 영화
+series-film-watched = 시청함
+series-film-not-started = 아직 안 봄
+series-film-mark-watched = 시청함으로 표시
+series-film-mark-unwatched = 안 봄으로 표시
 series-episodes = 에피소드
 series-extras = 오프닝, 엔딩 외
 series-extras-openings = 오프닝
@@ -1165,6 +1128,7 @@ series-extra-files-warning =
        *[other] 파일 { $count }개가 예상 에피소드 수 { $total }개를 넘어요: 이름이 잘못됐거나, 중복이거나, 스페셜이에요. 이름을 바꾸거나 제거하세요.
     }
 series-synopsis = 줄거리
+series-other-titles = 다른 제목
 series-less = 접기
 series-more = 더 보기
 series-match = 매칭
@@ -1173,8 +1137,17 @@ series-naming-title = 매칭되는 이름
 series-naming-body = 폴더 이름은 AniList 표기대로 작품 제목이고, 첫 시즌이 아니면 뒤에 시즌을 붙여요. 파일마다 에피소드 번호가 들어가요.
 series-fix-how-files-read = 파일 읽는 방식 수정
 series-characters = 캐릭터
-series-related = 관련 작품
 series-related-filling = AniList에서 아직 채우는 중이에요.
+series-stills-hide = 썸네일 숨기기
+series-stills-show = 썸네일 표시
+series-tab-seasons = 시즌 및 관련 작품
+series-tab-art = 아트워크 및 음악
+series-seasons = 시즌
+series-relations = 관련 작품
+series-seasons-here = 현재 위치
+series-relations-joins = { $title }에 연결됨
+series-seasons-none = AniList에 시즌이나 관련 작품이 없습니다
+series-art-soon = 아트워크와 음악은 준비 중입니다
 series-tags = 태그
 series-hide-spoilers = 스포일러 숨기기
 series-spoilers = 스포일러
@@ -1285,12 +1258,7 @@ get-show-library-on-disk = 디스크에 { $total }개 중 { $have }개
 get-show-library-downloading = { $count }개 다운로드 중
 get-show-library-nothing = 아직 없음
 get-show-row-batch = { $group }, 일괄
-get-show-batch-counting = 에피소드 세는 중, 토렌트 1개
 get-show-batch-unlisted = 에피소드 목록 없음, 제목 기준 작품 전체, 토렌트 1개
-get-show-batch-episodes =
-    { $count ->
-       *[other] 에피소드 { $count }개, 토렌트 1개
-    }
 get-show-nothing-new-picked = 새로 선택한 항목 없음
 get-show-nothing-picked = 선택한 항목 없음
 get-show-pick-provider = 제공처 선택
@@ -1691,7 +1659,6 @@ downloads-releases-on =
     { $count ->
        *[other] { $name }의 릴리스 { $count }개
     }
-downloads-found-on = 찾은 곳
 downloads-found-searching = 검색 중
 downloads-found-failed = 실패
 downloads-found-cancelled = 취소됨
@@ -1993,6 +1960,9 @@ endpoint-repos-panel-link-ask = 링크에서 이 소스 목록을 추가할까�
 endpoint-repos-panel-link-no-url = 이 링크에는 소스 목록 주소가 없어요.
 endpoint-repos-panel-link-not-a-url = 이 링크의 소스 목록 주소를 읽지 못했어요.
 endpoint-repos-panel-link-not-https = 이 링크의 소스 목록 주소는 https를 사용하지 않아 아무것도 추가하지 않았어요.
+endpoint-repos-panel-config-head = 내 설정 파일의 소스
+endpoint-repos-panel-config-why = { $path }에 직접 설정해서 그 파일에서만 바꿀 수 있어요.
+endpoint-repos-panel-config-locked = 읽기 전용
 
 ## SourceAttach.qml
 
@@ -2118,12 +2088,14 @@ connect-step-connect-body = 브라우저가 열리면 { $name }에 로그인하�
 
 settings-title = 설정
 settings-search-placeholder = 설정 검색
+settings-needs-attention = 확인 필요
 settings-section-library = 라이브러리
 settings-section-accounts = 계정
 settings-section-appearance = 모양
 settings-section-playback = 재생
 settings-section-keys = 키보드
 settings-section-downloads = 다운로드
+settings-section-plugins = 플러그인
 settings-section-about = 정보
 settings-section-developer = 개발자
 settings-results =
@@ -2170,6 +2142,8 @@ settings-find-density =
     .words = 촘촘 여유 간격 크기 밀도
 settings-find-poster-size =
     .words = 카드 작게 중간 크게 포스터 크기
+settings-find-grid-display =
+    .words = 촘촘 여유 격자 카드 포스터 제목 아래 표시 레이아웃
 settings-find-out-now =
     .words = 방영 지금 공개 카드 목록 행 스타일 배너 포스터
 settings-find-out-now-cards =
@@ -2260,6 +2234,8 @@ settings-find-developer-options =
     .words = 디버그 시간 측정 개발자
 settings-find-ratings =
     .words = imdb 크레딧 평점
+settings-find-tmdb =
+    .words = tmdb themoviedb 크레딧 영화 극장판
 
 ## SettingsDownloadsTab
 
@@ -2332,10 +2308,6 @@ settings-downloads-magnet-anibeam = Anibeam이 열어요
 settings-downloads-magnet-other = 다른 앱이 열어요
 settings-downloads-magnet-none = 여는 앱이 없어요
 settings-downloads-magnet-use = Anibeam에서 열기
-settings-downloads-sources-title = 검색 소스
-settings-downloads-sources-empty = 아직 설정된 소스가 없어요
-settings-downloads-sources-connect = 목록을 보려면 검색 도우미를 연결하세요
-settings-downloads-config-file = 검색 도우미 설정 파일
 settings-downloads-unsaved = 저장 안 된 변경 사항
 settings-downloads-discard = 취소
 
@@ -2500,10 +2472,44 @@ settings-about-nightly = Nightly
 settings-about-check-now = 지금 확인
 settings-about-developer = 개발자 옵션
 settings-about-credits = 크레딧
+settings-about-usage = 사용 기록
+settings-usage-keep = 로컬 사용 기록 남기기
+settings-usage-summary = { $days }일, { $events }건
+settings-usage-empty = 아직 기록이 없어요
+settings-usage-download = 다운로드
+settings-usage-filter = 사용 기록 (*.json)
+settings-usage-send = 다운로드하고 보내기
+settings-usage-clear = 지우기
+settings-usage-clear-confirm = 사용 기록을 지울까요?
+settings-usage-preview-title = 전송될 내용
+settings-usage-preview-send = 한 번 보내기
+settings-usage-saved = { $path }에 저장했어요
+settings-usage-sent = 사용 기록을 보냈어요. 고마워요.
+settings-usage-send-failed = 사용 기록을 보내지 못했어요: { $error }
+settings-usage-send-not-started = 보내기를 시작하지 못했어요. 파일은 { $path }에 저장되어 있어요
+settings-usage-cleared = 사용 기록을 지웠어요
 settings-about-ratings = 평점
 settings-about-ratings-helper = 정보 제공: IMDb (https://www.imdb.com). 허가를 받아 사용해요.
 settings-about-series = 작품과 에피소드
-settings-about-series-helper = AniList와 TVmaze. 스킵 구간은 AniSkip 제공.
+settings-about-series-helper = AniList와 TVmaze. 에피소드 정보와 이미지는 AniDB와 TheTVDB 데이터를 사용하는 ani.zip 제공. 스킵 구간은 AniSkip 제공.
+settings-about-logos-credit = 투명 로고 제공: fanart.tv
+settings-about-tmdb-credit = 이 제품은 TMDB API를 사용하지만 TMDB의 보증이나 인증을 받지 않았어요.
+
+## SettingsPluginsTab
+
+settings-plugins-title = 플러그인
+settings-plugins-empty = 설치된 플러그인 없음
+settings-plugins-languages = 언어
+settings-plugins-language-progress = { $total }개 중 { $done }개 번역됨
+settings-plugins-language-changes =
+    { $count ->
+       *[other] 단어 { $count }개 변경됨
+    }
+settings-plugins-language-problems =
+    { $count ->
+       *[other] 파일에 오류 { $count }개
+    }
+settings-plugins-open-folder = 언어 폴더 열기
 
 ## SettingsPlaybackTab
 
@@ -2531,6 +2537,9 @@ settings-playback-discord-blocked = Discord에서 차단됨
 room-panel-discord = Discord에서
 room-panel-discord-open = 공개
 room-panel-discord-invite = 초대 전용
+room-panel-control = 재생 제어
+room-panel-control-everyone = 모두
+room-panel-control-host = 호스트만
 settings-playback-advanced = 고급
 settings-playback-my-mpv = 내 mpv 설정 사용
 settings-playback-no-mpv-conf = mpv 설정 파일이 없어요. mpv.conf에 옵션을 넣은 뒤 켜세요.
@@ -2753,6 +2762,15 @@ settings-library-folder-added = 폴더 추가됨, 스캔 중
 
 settings-appearance-language = 언어
 settings-appearance-title-language = 제목 표시 언어
+settings-appearance-series-logos = 제목 대신 로고 표시
+settings-appearance-logo-language = 로고 언어
+settings-appearance-logo-language-titles = 제목과 동일
+settings-appearance-logo-language-english = 영어
+settings-appearance-logo-language-japanese = 일본어
+settings-appearance-fanart-key = fanart.tv 키
+settings-appearance-fanart-key-placeholder = 개인 키
+settings-appearance-fanart-key-saved = 키 저장됨
+settings-appearance-fanart-key-removed = 키 삭제됨
 settings-appearance-title-language-english = 영어
 settings-appearance-language-system = 시스템과 동일({ $language })
 settings-appearance-text-smaller = 작게
@@ -2788,6 +2806,9 @@ settings-appearance-poster-size = 포스터 크기
 settings-appearance-poster-small = 작게
 settings-appearance-poster-medium = 중간
 settings-appearance-poster-large = 크게
+settings-appearance-grid-display = 격자 표시
+settings-appearance-grid-compact = 촘촘한 격자
+settings-appearance-grid-comfortable = 여유로운 격자
 settings-appearance-out-now = 방영 중 "지금 공개" 스타일
 settings-appearance-out-now-cards = 카드
 settings-appearance-out-now-list = 목록
@@ -2831,9 +2852,6 @@ look-pane-sample-status =
 feed-title = 피드
 feed-aired = { $episode } { $when } 방영
 feed-downloaded = { $when } 파일 다운로드
-feed-countdown-days = { $days }일 { $hours }시간
-feed-countdown-hours = { $hours }시간 { $minutes }분
-feed-countdown-minutes = { $minutes }분
 feed-section-this-week = 이번 주
 feed-new-episodes =
     { $count ->
@@ -3109,7 +3127,7 @@ error-line-details = 세부 정보
 error-line-details-tip = 무엇이 잘못됐는지 그대로 보여 주고 복사해요
 error-line-copied = 복사했어요.
 
-## Readouts (apps/linux/src/format.rs): times, countdowns and lengths
+## Readouts (apps/desktop/src/format.rs): times, countdowns and lengths
 
 fmt-just-now = 방금
 fmt-now = 지금
@@ -3138,7 +3156,7 @@ fmt-size-gb = { $size } GB
 fmt-size-tb = { $size } TB
 fmt-episode-span = { $first }~{ $through }화
 
-## apps/linux/src/problem.rs: every call error in a person's words, what happened and what to do
+## apps/desktop/src/problem.rs: every call error in a person's words, what happened and what to do
 
 problem-report = 다시 시도하세요. 계속 일어나면 활동 로그에서 신고하세요.
 problem-try-later = 나중에 다시 시도하세요.
@@ -3206,7 +3224,7 @@ problem-refused-unmatched = 이 파일은 에피소드와 연결되지 않았어
 problem-refused-unmatched-next = 작품 페이지의 수정에서 고치세요.
 problem-refused-on-disk = 이 컴퓨터에만 있는 파일이에요.
 
-## apps/linux/src/library_view.rs: the library page's section titles and the one fact under each
+## apps/desktop/src/library_view.rs: the library page's section titles and the one fact under each
 
 library-view-airing = 방영 중
 library-view-no-date = 날짜 없음
@@ -3219,9 +3237,6 @@ library-view-no-genre = 매칭 안 됨
 library-view-state-caught-up = 모두 따라잡음
 library-view-state-not-started = 시작 안 함
 library-view-next-episode = 다음 에피소드: { $span } 후
-library-view-countdown-days = { $d }일 { $h }시간
-library-view-countdown-hours = { $h }시간 { $m }분
-library-view-countdown-minutes = { $m }분
 library-view-in-progress = 보는 중 { $count }개
 library-view-not-started = 시작 안 함 { $count }개
 library-view-all-watched = 모두 시청함
@@ -3234,22 +3249,22 @@ library-view-dropped-on-disk =
        *[other] 파일 { $count }개
     }
 
-## apps/linux/src/dbus/notify.rs: the desktop notification for a new episode
+## apps/desktop/src/dbus/notify.rs: the desktop notification for a new episode
 
 notify-episode-out = { $title } { $episode }화가 공개됐어요
 notify-click-open = 클릭하면 { -app-name }에서 열려요
 notify-click-get = 클릭하면 { -app-name }에서 에피소드를 받아요
 notify-get-episodes = 에피소드 받기
 
-## apps/linux/src/nowplaying.rs: the second line a media widget shows while an episode plays
+## apps/desktop/src/nowplaying.rs: the second line a media widget shows while an episode plays
 
 now-playing-show-episode = { $show }, { $episode }
 
-## apps/linux/src/dbus/inhibit.rs: why the screen stays on, as the desktop's power panel shows it
+## apps/desktop/src/dbus/inhibit.rs: why the screen stays on, as the desktop's power panel shows it
 
 inhibit-reason = 에피소드 재생 중
 
-## apps/linux/src/bridge/door.rs: why a value a page sent cannot be used (an error's detail line)
+## apps/desktop/src/bridge/door.rs: why a value a page sent cannot be used (an error's detail line)
 
 door-not-a-choice = { $value }은(는) 올바른 선택이 아니에요
 door-tokens-op-empty = tokens op에는 tokens가 필요해요
@@ -3257,7 +3272,7 @@ door-not-a-refine-op = { $value }은(는) refine op가 아니에요
 door-limit-too-low = 1 이상이어야 해요. 받은 값: { $limit }
 door-not-a-torrent-action = { $value }은(는) 토렌트 동작이 아니에요
 
-## apps/linux/src/bridge/shell.rs: the first-run starter folder and the update notice
+## apps/desktop/src/bridge/shell.rs: the first-run starter folder and the update notice
 
 shell-starter-folder-failed = { $folder }을(를) 만들지 못했어요: { $error }
 shell-update-gone = { -app-name } { $version }은(는) 더 이상 제공되지 않아요
@@ -3272,7 +3287,7 @@ onboarding-ready-together-as = { $name }(으)로 표시돼요.
 onboarding-ready-together-none = 아직 이름이 없어요. 처음 방에 참여하거나 방을 만들 때 물어봐요.
 onboarding-together-you = 나
 onboarding-together-code = 방 코드
-onboarding-together-episode = Frieren · 3화
+onboarding-together-episode = 내 작품 · 3화
 onboarding-together-friend-1 = Sam
 onboarding-together-friend-2 = Robin
 onboarding-together-name = 방에서 쓸 이름
@@ -3296,6 +3311,7 @@ room-error-bad-code = 방 코드는 K7QM2X처럼 영문자와 숫자 6자예요.
 room-error-bad-relay = 설정, 재생의 방 서버가 올바른 웹 주소가 아니에요. 거기서 고친 뒤 다시 시도하세요.
 room-error-cannot-fetch = 호스트가 지금은 이 에피소드를 공유할 수 없어요. 호스트가 방에 돌아오면 다시 시도하세요.
 room-error-needs-episode = 그 방 서버는 방을 만들려면 에피소드가 있어야 해요. 플레이어에서 만들어 주세요.
+room-error-not-host = 재생을 제어할 사람은 호스트만 바꿀 수 있어요.
 room-panel-title = 함께 보기
 room-panel-close = 닫기
 room-panel-connected = 연결됨
@@ -3330,22 +3346,42 @@ room-panel-seconds = { $value }초
 room-panel-suggested = 오프닝 기준 추천: { $offset }
 room-panel-use-suggested = 적용
 room-panel-leave = 방 나가기
-room-panel-get-media = 미디어 받기
+room-panel-remove = 방에서 제거
+room-panel-remove-question = { $name }님을 제거할까요?
+room-panel-get-media = 에피소드 받기
 room-panel-downloading = 다운로드 중
 room-panel-asking = 호스트에게 요청 중
 room-panel-searching = 찾는 중
 room-panel-failed = 받지 못했어요
 room-panel-percent = { $percent }%
 room-panel-left = { $time } 남음
+room-panel-route-swarm = 호스트 토렌트
+room-panel-route-sources = 자체 소스
+room-panel-route-seed = 호스트 시드
+room-panel-speed = { $speed }/s
+room-panel-peers =
+    { $count ->
+       *[other] 피어 { $count }, 시딩 { $seeds }
+    }
 room-panel-nothing-picked = 아직 선택한 것이 없어요
 room-panel-this-episode = 이 에피소드
 room-panel-whole-show = 시리즈 전체
+room-panel-next-one = 다음 1개도
+room-panel-next-three = 다음 3개도
+room-panel-after-this = 이후도 모두
+room-panel-more-episodes = 더 많은 에피소드
+room-panel-next-one-later = 다음 에피소드
+room-panel-next-three-later = 다음 3개
+room-panel-after-this-later = 이후 모두
 # The host's ready gate (#922): how many in the room have the episode open
 room-gate-ready = { $total }명 중 { $ready }명 준비됨 · { $percent }%
 room-gate-start = 그래도 시작
 room-gate-wait = 모두 기다리기
 room-gate-waiting = 모두 기다리는 중
 player-room-speed = 속도는 방에 맞춰져요
+player-room-detach = 방 동기화 해제
+player-room-resync = 다시 동기화
+player-room-host-controls = 호스트만 재생을 제어해요. 다시 동기화할 때까지 따로 재생돼요.
 settings-find-room-name =
     .words = 함께 보기 방 이름 친구
 settings-find-room-relay =

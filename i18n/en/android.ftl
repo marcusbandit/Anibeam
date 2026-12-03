@@ -384,6 +384,7 @@ more-words-whats-new = changelog patch notes changes update
 more-words-onboarding = onboarding first run start over
 more-words-updates = version build about stable nightly channel check
 more-words-ratings = imdb credit scores ratings
+more-words-tmdb = tmdb themoviedb credit films movies
 more-words-stats = hours episodes genres studios seasons year watched recap busiest month history
 more-words-backup = backup export file save copy move computer json private sign-ins
 more-words-restore = restore import file load library merge
@@ -652,10 +653,13 @@ phone-match-clear = Clear match
 match-clear-it = Clear it
 match-clear-warning = Clearing drops the tracker link and a hand-set episode count. Tap again to clear.
 match-tvmaze = TVmaze
+match-tmdb = TMDB
 match-search-anilist = Search AniList
 match-search-tvmaze = Search TVmaze
+match-search-tmdb = Search TMDB
 match-paste-anilist = Paste an AniList or MyAnimeList link
 match-paste-tvmaze = Paste a TVmaze or IMDb link
+match-paste-tmdb = Paste a TMDB or IMDb link
 phone-match-look-up = Look up
 match-apply = Apply
 match-look-up-all = Look up every folder Anibeam does not know yet
@@ -664,6 +668,7 @@ match-format-music = Music
 # { $sites } is one or more site names.
 phone-match-matched-on = Matched on { $sites }
 phone-match-found-tvmaze = Found the show on TVmaze
+phone-match-found-tmdb = Found it on TMDB
 phone-match-found-anilist = Found it on AniList
 # { $season } is a season number.
 phone-match-found-anilist-season = Found it on AniList, season { $season }
@@ -1772,6 +1777,9 @@ series-rewatched =
 
 about-ratings = Ratings
 about-ratings-credit = Information courtesy of IMDb (https://www.imdb.com). Used with permission.
+about-tmdb = TMDB
+# TMDB's required attribution notice. Keep "TMDB" as is.
+about-tmdb-credit = This product uses the TMDB API but is not endorsed or certified by TMDB.
 
 ## Marking episodes on the series page
 

@@ -1,0 +1,406 @@
+/* Scroll scenes (scenes.js). A scene is a tall block; its pin holds the screen while the block
+   scrolls past, and scenes.js sets each frame from how far it has gone. Without JavaScript the
+   pieces show their finished state; with reduced motion the blocks keep their natural height. */
+
+@media (min-width: 1001px) {
+  .tour h2 { white-space: nowrap; font-size: clamp(34px, 3.6vw, 58px); }
+  .tour h2 br { display: none; }
+}
+
+/* Big windows: the sections below the hero keep their proportions and grow with the window, the
+   way a video fills its screen. scenes.js sets --dz from the window against a 1440 x 900 design. */
+.tour .scene-pin > *, .feat.row, .promises > *, .end-pin > :not(.finale) { zoom: var(--dz, 1); }
+.rows, .promises { max-width: calc((var(--wide) + 2 * var(--gutter)) * var(--dz, 1)); }
+
+@media (prefers-reduced-motion: no-preference) {
+  /* A scene eases in and out of holding the screen: its content arrives at the page's own speed,
+     slows to a slow drift while the scene plays, and speeds back up to leave (scenes.js, --shift) */
+  .scenes .scene-pin > :not(.finale) { translate: 0 var(--shift, 0px); will-change: translate; }
+  .scenes .scroll-scene { height: var(--len, 260svh); }
+  .scenes [data-scene="tour"] { --len: 340svh; }
+  .scenes [data-scene="scan"] { --len: 300svh; }
+  .scenes [data-scene="player"] { --len: 320svh; }
+  .scenes [data-scene="sync"] { --len: 240svh; }
+  .scenes [data-scene="chain"] { --len: 260svh; }
+  .scenes [data-scene="cast"] { --len: 240svh; }
+  .scenes [data-scene="room"] { --len: 220svh; }
+  .scenes [data-scene="end"] { --len: 170svh; }
+  .scenes .scene-pin {
+    position: sticky;
+    top: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-height: 100svh;
+    padding: 76px 0 24px;
+  }
+  .scenes .tour { padding-top: 0; padding-bottom: 0; }
+  /* A pinned column would shrink its children to fit their content; they keep the full width */
+  .scenes .scene-pin:not(.end-pin) > * { width: 100%; }
+  /* The end card is the page's last screen: it fills the window and rests there */
+  .scenes .endcard { display: block; margin-top: 0; padding: 0; overflow-x: clip; overflow-y: visible; }
+  .scenes .end-pin { align-items: center; overflow: visible; padding: 76px var(--gutter) 24px; }
+  .scenes .tour-stage { margin-top: 32px; }
+  .scenes .rows { gap: 0; }
+}
+@media (prefers-reduced-motion: no-preference) and (min-width: 761px) {
+  .scenes .tour-stage { margin-top: 48px; }
+  .scenes .rows .feat.row { padding: 0; }
+}
+
+/* The pointer that does the clicking */
+.cursor {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 6;
+  width: 22px;
+  height: 22px;
+  margin: -2px 0 0 -4px;
+  pointer-events: none;
+  opacity: 0;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.6));
+  transition: opacity 0.2s ease;
+}
+.cursor path { fill: #fff; stroke: #0b0c0f; stroke-width: 1.3; stroke-linejoin: round; }
+.pl-stage .cursor { width: 28px; height: 28px; }
+/* A click: a ring that grows out of the pointer's tip and fades (scenes.js sets its frame) */
+.ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 5;
+  width: 40px;
+  height: 40px;
+  margin: -20px 0 0 -20px;
+  border: 2px solid rgba(255, 255, 255, 0.95);
+  border-radius: 50%;
+  box-shadow: 0 0 14px 2px rgba(253, 201, 1, 0.55), inset 0 0 10px rgba(253, 201, 1, 0.4);
+  opacity: 0;
+  pointer-events: none;
+}
+.pl-stage .ring { width: 48px; height: 48px; margin: -24px 0 0 -24px; }
+
+/* The tour: three screens on top of each other, the one on view fades in */
+.tw-screen { position: relative; }
+.tw-screen .tw-shot { position: absolute; inset: 0; opacity: 0; transition: opacity 0.35s ease; }
+.tw-screen .tw-shot.on { opacity: 1; }
+.scenes .tw-screen .tw-shot, .scenes .tw-pick { transition: none; }
+.tw-screen .tw-shot:first-child { position: relative; }
+/* The show the pointer opens, on its tile in the Library screenshot (row two, first column) */
+.tw-pick {
+  position: absolute;
+  left: 2.82%;
+  top: 71.27%;
+  width: 17.72%;
+  height: 22.27%;
+  overflow: hidden;
+  border-radius: 6.5% 6.5% 0 0 / 7.8% 7.8% 0 0;
+  opacity: 0;
+  transition: opacity 0.35s ease, scale 0.15s ease, box-shadow 0.2s ease;
+}
+.tw-screen .tw-pick img { width: 100%; height: 100%; object-fit: cover; object-position: center 20%; }
+.tw-pick b {
+  position: absolute;
+  left: 5%;
+  top: 6%;
+  padding: 0.25em 0.6em;
+  border-radius: 6px;
+  background: rgba(20, 22, 26, 0.66);
+  color: #fff;
+  font-size: clamp(7px, 0.7vw, 11px);
+  font-weight: 600;
+}
+.tw-pick.on { opacity: 1; }
+.tw-pick.down { scale: 0.97; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.7); }
+
+/* A small spinner for work in progress */
+.spin { display: none; flex: none; width: 14px; height: 14px; border: 2px solid rgba(255, 255, 255, 0.16); border-top-color: var(--brand); border-radius: 50%; }
+@media (prefers-reduced-motion: no-preference) { .spin { animation: spin 0.8s linear infinite; } }
+@keyframes spin { to { rotate: 360deg; } }
+
+/* The scan: found (spinner), blank card with the file name, then the show */
+.sp-file { display: none; }
+.scenes .sf { transition: opacity 0.3s ease, translate 0.3s var(--ease), background-color 0.3s ease, color 0.3s ease; }
+.scenes .sf[data-st=""] { opacity: 0; translate: 0 6px; }
+.scenes .sf[data-st="found"], .scenes .sf[data-st="blank"] { background: rgba(253, 201, 1, 0.08); color: var(--fg); }
+.scenes .sf[data-st="found"] .spin, .scenes .sf[data-st="blank"] .spin { display: block; }
+.scenes .sf:not([data-st="done"]) .sf-ok { display: none; }
+.scenes .sp { position: relative; transition: opacity 0.3s ease, translate 0.35s var(--ease); }
+.scenes .sp[data-st=""], .scenes .sp[data-st="found"] { opacity: 0; translate: 0 10px; }
+.scenes .sp .sp-art { border-radius: 8px; background: var(--solid-2); box-shadow: inset 0 0 0 1px var(--hair-2); }
+.scenes .sp img, .scenes .sp b, .scenes .sp .art-mark { transition: opacity 0.45s ease; }
+.scenes .sp:not([data-st="done"]) img, .scenes .sp:not([data-st="done"]) b, .scenes .sp:not([data-st="done"]) .art-mark { opacity: 0; }
+.scenes .sp-file {
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  right: 0;
+  top: 0;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 2 / 3;
+  padding: 10px;
+  color: var(--fg-2);
+  font: 500 10.5px/1.35 var(--mono);
+  font-style: normal;
+  text-align: center;
+  overflow-wrap: anywhere;
+  transition: opacity 0.3s ease;
+}
+.scenes .sp[data-st="done"] .sp-file { opacity: 0; }
+
+/* The player: an audio menu and a subtitle menu, each over its own button */
+.t-audio { display: none; }
+.scenes .player .tracks {
+  display: grid;
+  right: auto;
+  bottom: 128px;
+  opacity: 0;
+  translate: 0 8px;
+  transition: opacity 0.22s ease, translate 0.22s var(--ease);
+}
+.scenes .player .tracks.open { opacity: 1; translate: 0 0; }
+.scenes .player .tr { transition: background-color 0.2s ease; }
+
+/* AniList: watched past 85%, then the count goes up */
+.mk-seek i { width: var(--seek, 100%); }
+.scenes .mk-row.al { grid-template-columns: 28px minmax(0, 1fr) auto auto; }
+.scenes .mk-row .spin { display: block; opacity: 0; transition: opacity 0.2s ease; }
+.scenes .mk-row[data-st="syncing"] .spin { opacity: 1; }
+.mk-mal { width: 22px; height: 22px; }
+.scenes .mk-watched { transition: opacity 0.3s ease, scale 0.3s var(--ease); }
+.scenes .mark[data-st=""] .mk-watched { opacity: 0; scale: 0.9; }
+.scenes .mk-row:not([data-st="synced"]) .al-num .new { opacity: 0; transform: translateY(100%); }
+.scenes .mk-row:not([data-st="synced"]) .al-num .old { opacity: 1; transform: none; }
+
+/* Sequels: the seasons you have rise in, the light runs the line, and each missing season wakes */
+.scenes .bl-stop { transition: opacity 0.35s ease, translate 0.35s var(--ease); }
+.scenes .bl-stop:not(.in) { opacity: 0; translate: 0 10px; }
+.scenes .bl-stop.missing img { transition: filter 0.45s ease, box-shadow 0.45s ease; }
+.scenes .bl-stop.missing:not(.lit) img { filter: brightness(0.25) saturate(0.3); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06); }
+.scenes .bl-stop.missing::before { transition: opacity 0.3s ease; }
+.scenes .bl-stop.missing:not(.lit)::before { opacity: 0.25; }
+.scenes .bl-glint { animation: none; opacity: var(--glow, 0); transform: translateX(calc(-100% + var(--run, 0) * 520%)); }
+@media (min-width: 761px) { .scenes .bl-glint { transform: none; left: calc(-10% + var(--run, 0) * 110%); } }
+
+/* Casting: the devices rise in, the lines reach the TV, the TV comes on */
+.scenes .dev { transition: opacity 0.35s ease, translate 0.35s var(--ease); }
+.scenes .dev:not(.in) { opacity: 0; translate: 0 14px; }
+.scenes .tv-screen > img { opacity: var(--tv, 1); }
+.scenes .rx { opacity: var(--rx, 1); }
+.scenes .rx-bar i, .scenes .lp-bar i { width: var(--at, 35%); }
+
+/* Watch together: connected, the show, then each person comes in */
+.scenes .room-live, .scenes .r2-show, .scenes .r2-people li { transition: opacity 0.3s ease, translate 0.3s var(--ease); }
+.scenes .room2:not(.live) .room-live, .scenes .room2:not(.show) .r2-show { opacity: 0; }
+.scenes .r2-people li:not(.in) { opacity: 0; translate: 0 8px; }
+.scenes .r2-state > span { transition-delay: 0s; }
+.scenes .late:not(.ready) .r2-ok { opacity: 0; }
+.scenes .late:not(.ready) .r2-wait { opacity: 1; }
+
+/* The end card: the beams and the logo's glow come up with the scroll */
+/* The finale: beams of light burst out of the logo along the logo's own -30 degrees, one after
+   another, and a bloom opens behind it. --glow runs 0 to 1 as the end card scrolls in. */
+.finale {
+  position: absolute;
+  inset: -30svh 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  --cx: 50%;
+  --cy: 50%;
+  /* The light runs past the card above and below and fades out there, rather than stopping at its edge */
+  -webkit-mask-image: linear-gradient(transparent 12%, #000 42%, #000 72%, transparent);
+  mask-image: linear-gradient(transparent 12%, #000 42%, #000 72%, transparent);
+}
+.finale .bloom {
+  position: absolute;
+  left: var(--cx);
+  top: var(--cy);
+  width: 110vmin;
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(253, 201, 1, 0.34), rgba(253, 201, 1, 0.1) 45%, transparent);
+  opacity: var(--glow, 1);
+  scale: calc(0.4 + 0.6 * var(--glow, 1));
+}
+.finale i {
+  --k: clamp(0, calc(var(--glow, 1) * 1.8 - var(--i) * 0.12), 1);
+  position: absolute;
+  left: var(--cx);
+  top: var(--cy);
+  width: 170vmax;
+  height: var(--h);
+  margin: calc(var(--h) / -2) 0 0 -85vmax;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent 4%, rgba(253, 201, 1, var(--a)) 30%, rgba(255, 244, 200, var(--a)) 50%, rgba(253, 201, 1, var(--a)) 70%, transparent 96%);
+  filter: blur(var(--b));
+  opacity: var(--k);
+  transform: rotate(-30deg) translateY(var(--o)) scaleX(var(--k));
+}
+.finale i::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent 0 44%, rgba(255, 250, 225, 1) 50%, transparent 56% 100%);
+  background-size: 300% 100%;
+  background-position: 120% 0;
+  opacity: 0;
+  filter: drop-shadow(0 0 8px rgba(253, 201, 1, 0.9));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .finale i::after { animation: glint calc(4s + var(--i) * 0.9s) linear calc(var(--i) * 0.6s) infinite; }
+}
+.scenes .end-mark { scale: calc(0.86 + 0.14 * var(--glow, 1)); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12), 0 0 calc(120px * var(--glow, 1)) calc(18px * var(--glow, 1)) rgba(253, 201, 1, 0.45), 0 30px 60px -20px #000; }
+.mk-row > b { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+/* Casting, laid out like the room it plays in: the TV up top, and below it a phone, a laptop and a
+   tablet at their real sizes against each other, each showing the show it is casting. The lines
+   run from each device's top to the TV (scenes.js draws them). */
+.feat-cast .cast-scene { position: relative; display: block; width: 100%; aspect-ratio: 4 / 3; gap: 0; }
+.feat-cast .tv { position: absolute; left: 50%; top: 0; z-index: 2; width: 64%; translate: -50% 0; }
+.feat-cast .senders { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; display: flex; align-items: flex-end; justify-content: space-between; padding: 0 1%; }
+.feat-cast .cast-lines { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; margin: 0; }
+.feat-cast .dev-phone { width: 10%; }
+.feat-cast .dev-laptop { width: 44%; }
+.feat-cast .dev-tablet { width: 27%; }
+.feat-cast .dev-tablet .lp-screen { aspect-ratio: 4 / 3; border-width: 9px; border-radius: 20px; }
+.lp-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0.32; }
+.lp-tile { z-index: 1; }
+.lp-bar { z-index: 1; }
+
+/* Tailscale: the computer with the library, and a laptop, a tablet and a phone joined to it in one
+   private network. Each device lights up with the library once its line reaches it. */
+.tailnet { position: relative; width: 100%; aspect-ratio: 4 / 3.4; }
+.tn-wires { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; overflow: visible; }
+.tn-dev { position: absolute; z-index: 2; transition: opacity 0.35s ease, translate 0.35s var(--ease); }
+.scenes .tn-dev:not(.in) { opacity: 0; translate: 0 12px; }
+.tn-screen { position: relative; overflow: hidden; background: #000; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12), 0 30px 60px -20px #000; }
+.tn-screen > img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: left top; }
+.tn-screen > * { transition: opacity 0.5s ease, filter 0.5s ease; }
+.scenes .tn-dev:not(.lit) .tn-screen > * { opacity: 0.12; filter: grayscale(1); }
+/* The computer on top; the laptop, phone and tablet stand on one line below it */
+.tn-host { left: 25%; top: 0; width: 50%; }
+.tn-host .tn-screen { aspect-ratio: 16 / 10; border: 8px solid var(--bezel, #2a2d34); border-radius: 12px; }
+.tn-neck { display: block; width: 8%; aspect-ratio: 1 / 1.4; margin: 0 auto; background: linear-gradient(#2a2c31, #16171a); }
+.tn-foot { display: block; width: 36%; height: 8px; margin: 0 auto; border-radius: 6px 6px 2px 2px; background: #1c1d21; }
+.tn-laptop { left: 0; bottom: 4%; width: 40%; }
+.tn-laptop .tn-screen { aspect-ratio: 16 / 10; border: 6px solid var(--bezel, #2a2d34); border-radius: 10px 10px 3px 3px; }
+.tn-base { display: block; width: 116%; height: 8px; margin-left: -8%; border-radius: 0 0 10px 10px; background: linear-gradient(#26282d, var(--bezel, #2a2d34)); }
+.tn-phone { left: 44%; bottom: 4%; width: 12%; }
+.tn-phone .tn-screen { aspect-ratio: 9 / 19.5; border: 4px solid var(--bezel, #2a2d34); border-radius: 14px; }
+/* The phone shows the library as a grid of posters */
+.tn-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; padding: 14% 5px 5px; align-content: start; background: #0d0e11; }
+.tn-grid img { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 3px; }
+.tn-tablet { right: 0; bottom: 4%; width: 34%; }
+.tn-tablet .tn-screen { aspect-ratio: 4 / 3; border: 8px solid var(--bezel, #2a2d34); border-radius: 16px; }
+/* The tablet plays the show */
+.tn-play > img { object-position: center; }
+.tn-seek { position: absolute; left: 8%; right: 8%; bottom: 9%; height: 3px; border-radius: 999px; background: rgba(255, 255, 255, 0.25); }
+.tn-seek i { position: absolute; inset: 0 auto 0 0; width: var(--at, 40%); border-radius: inherit; background: var(--done); }
+/* Tailscale's mark sits in the corner, the network it names */
+.tn-hub { position: absolute; right: 0; top: 0; z-index: 3; width: 36px; height: 36px; filter: drop-shadow(0 0 18px rgba(253, 201, 1, 0.35)); transition: scale 0.35s var(--ease), opacity 0.35s ease; }
+.tn-hub svg { display: block; width: 100%; height: 100%; }
+.scenes .tn-hub:not(.in) { opacity: 0; scale: 0.6; }
+
+/* Beams between devices (scenes.js): faded at both ends, drawn in, and a light runs along them */
+.beam-line { fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-dasharray: 1 1; stroke-dashoffset: 1; animation: none; filter: drop-shadow(0 0 5px rgba(253, 201, 1, 0.55)); }
+.beam-run { fill: none; stroke-width: 4; stroke-linecap: round; opacity: 0; animation: none; filter: drop-shadow(0 0 6px rgba(255, 236, 160, 0.7)); transition: opacity 0.3s ease; }
+.beam-run.live { opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .scenes [data-scene="tail"] { --len: 260svh; }
+}
+
+/* The cast beams override the old dotted lines */
+.cast-lines path.beam-line { stroke-width: 2.5; stroke-dasharray: 1 1; animation: none; vector-effect: none; filter: drop-shadow(0 0 5px rgba(253, 201, 1, 0.55)); }
+.cast-lines path.beam-run { stroke-width: 4; stroke-dasharray: none; animation: none; vector-effect: none; filter: drop-shadow(0 0 6px rgba(255, 236, 160, 0.7)); }
+
+/* Where you stopped: the art settles and the watched episodes fill in with the scroll */
+.scenes .feat-resume .pickup-art { transform: scale(var(--zoom, 1)); transition: none; }
+.scenes .feat-resume .cubes i { transition: background-color 0.2s ease; transition-delay: 0s; }
+.pk-resume { transition: box-shadow 0.2s ease, scale 0.2s ease; }
+.pk-resume.press { scale: 0.96; box-shadow: 0 0 0 4px rgba(253, 201, 1, 0.45); }
+
+/* Sequels you do not have stay darker than the ones you do, even once found */
+.scenes .bl-stop.missing.lit img { filter: brightness(0.4) saturate(0.45); }
+
+/* Each scene stands in a soft pool of light (the slate background itself is in redesign.css) */
+@media (prefers-reduced-motion: no-preference) {
+  .scenes .scene-pin::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: radial-gradient(60% 55% at 50% 52%, rgba(255, 255, 255, 0.045), transparent 75%);
+    pointer-events: none;
+  }
+  /* Scenes overlap a little, so one leaves while the next arrives instead of a long empty stretch */
+  .scenes .scroll-scene + .scroll-scene, .scenes .rows-lead + .tour, .scenes .tour + .rows { margin-top: -40svh; }
+  .scenes .rows { padding-top: 0; }
+  .scenes .scene-pin { pointer-events: none; }
+  .scenes .scene-pin > * { pointer-events: auto; }
+  /* The end card's light spills over the footer; it must never catch a click */
+  .scenes .scene-pin > .finale { pointer-events: none; }
+}
+
+/* Sequels on wider screens: each dot sits exactly on the line, its year clear below it */
+@media (min-width: 761px) {
+  .bl { padding-bottom: 56px; }
+  .bl::after { bottom: 32px; }
+  .bl-glint { bottom: 27px; }
+  .bl-stop::before { bottom: -27.5px; }
+  .bl-stop::after { bottom: -50px; }
+}
+
+/* Tailscale on wider screens: a wider picture, the devices at their desktop sizes */
+@media (min-width: 761px) {
+  .tailnet { aspect-ratio: 16 / 10; }
+  .tn-host { left: 33%; width: 34%; }
+  .tn-laptop { left: 3%; width: 31%; }
+  .tn-phone { left: 46%; width: 8%; }
+  .tn-tablet { right: 3%; width: 25%; }
+  .tn-hub { width: 52px; height: 52px; }
+}
+
+/* The spine (scenes.js): one beam from scene to scene down the page, behind every section, lit as
+   far as the page has been scrolled. Phones leave it out: their sections fill the width. */
+main { position: relative; isolation: isolate; }
+.spine { display: none; position: fixed; inset: 0; z-index: -1; width: 100%; height: 100%; pointer-events: none; }
+@media (min-width: 761px) { .spine { display: block; } }
+.spine path { fill: none; stroke-linecap: round; }
+.sp-track { stroke: rgba(253, 201, 1, 0.04); stroke-width: 1.5; }
+.sp-glow { stroke: rgba(253, 201, 1, 0.05); stroke-width: 10; }
+.sp-lit { stroke: rgba(253, 201, 1, 0.32); stroke-width: 1.5; }
+.sp-head { transition: opacity 0.3s ease; opacity: 0.45; }
+
+/* A scene that has played and been scrolled past lets go of the page (scenes.js): it is as tall as
+   its content, holds nothing, and no longer overlaps its neighbours. scenes.js keeps the page still
+   when that happens, so the browser's own scroll anchoring would move it twice. */
+.scenes { overflow-anchor: none; }
+.scenes .scroll-scene.played { height: auto; }
+.scenes .played > .scene-pin { position: relative; min-height: 0; }
+.scenes .endcard.played > .scene-pin { min-height: 100svh; }
+.scenes .played > .scene-pin > * { translate: none; }
+.scenes .scroll-scene.played + .scroll-scene, .scenes .scroll-scene + .scroll-scene.played,
+.scenes .rows-lead:has(.played) + .tour, .scenes .rows-lead + .tour.played,
+.scenes .tour.played + .rows, .scenes .tour + .rows:has(> .scroll-scene:first-child.played) { margin-top: 0; }
+
+/* The hero fades into the page at its foot instead of stopping on a line */
+.bhero::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  height: 26%;
+  background: linear-gradient(transparent, var(--bg));
+  pointer-events: none;
+}
+
+/* Prototype: the shader finale (scenes.js). With it running, the CSS beams and their mask step aside. */
+.finale-gl { position: absolute; inset: 0; width: 100%; height: 100%; }
+.finale.gl { -webkit-mask-image: none; mask-image: none; }
+.finale.gl > i, .finale.gl > .bloom { display: none; }

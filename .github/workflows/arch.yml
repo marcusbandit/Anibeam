@@ -33,6 +33,9 @@ env:
   # As in linux.yml: the project's own app registrations, so the release signs in with one click.
   ANIBEAM_ANILIST_CLIENT_ID: ${{ secrets.ANIBEAM_ANILIST_CLIENT_ID }}
   ANIBEAM_MAL_CLIENT_ID: ${{ secrets.ANIBEAM_MAL_CLIENT_ID }}
+  # The project's fanart.tv key, for clear logos. Empty skips fanart.tv.
+  ANIBEAM_FANART_KEY: ${{ secrets.FANART_PROJECT_KEY }}
+  ANIBEAM_TMDB_KEY: ${{ secrets.TMDB_API_KEY }}
   ANIBEAM_DISCORD_CLIENT_ID: ${{ secrets.ANIBEAM_DISCORD_CLIENT_ID }}
 
 jobs:
@@ -80,7 +83,7 @@ jobs:
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           version="${ANIBEAM_RELEASE_VERSION:-$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n1)}"
-          apps/linux/packaging/aur/bin-tarball.sh "$version" dist
+          apps/desktop/packaging/aur/bin-tarball.sh "$version" dist
           tar -tf "dist/Anibeam-$version-linux-x86_64.tar.zst" | head -n 5
           # It runs on the libraries it was linked against: nothing missing, and it starts.
           if ldd target/release/anibeam | grep 'not found'; then exit 1; fi
