@@ -22,6 +22,7 @@ pub mod history;
 pub mod hostview;
 pub mod labels;
 pub mod logo;
+mod mounts;
 pub mod readings;
 pub mod reads;
 pub mod report;
