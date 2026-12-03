@@ -93,13 +93,16 @@ FocusScope {
     // rating prompt and nothing else, so it warns rather than leaving the page.
     // `seriesTitles` is for Task 13's MPRIS metadata, which wants the untranslated titles.
     property bool trackerKnown: false
-    // Tracked online: the second check on Mark watched. `marking` draws it at the press, and
-    // the outcome settles it.
+    // Tracked online: the second check on Mark watched. A press draws it while its
+    // job runs, and the outcome settles it.
     property bool tracked: false
-    property bool marking: false
-    readonly property bool marked: tracked || marking
+    property real markJob: -1
+    readonly property bool marked: tracked || markJob >= 0
     property var seriesTitles: ({})
     property real episodeNumber: -1
+    // The number the core marks this file as: a file past the matched count is no episode of
+    // the list above and still has one
+    property real fileNumber: -1
     // A movie has no episodes: its file can still carry a number (an absolute 265), and the
     // player never shows it.
     property bool isMovie: false
@@ -123,6 +126,8 @@ FocusScope {
         seriesTitles = card.titles || {}
         var ep = d.reply.detail.episodes.find(function(e) { return e.file === session.file })
         episodeNumber = ep ? ep.number : -1
+        var stray = ep ? null : (d.reply.detail.unmatched_files || []).find(function(e) { return e.file === session.file })
+        fileNumber = ep ? ep.number : stray ? stray.number : -1
         tracked = !!ep && ep.cube === "w"
         var next = session.next ? d.reply.detail.episodes.find(function(e) { return e.file === session.next }) : null
         nextEpisode = next ? { number: next.number, title: next.title || "" } : null
@@ -708,15 +713,14 @@ FocusScope {
     }
     function markWatched() {
         if (!canMark) return
-        marking = true
         page.markEpisode(session.series, episodeNumber)
     }
     // The series and episode are kept, so a retry marks the one that failed, not the one
     // playing by the time it is pressed
     function markEpisode(series, episode) {
         var r = Door.markEpisode(series, episode)
-        if (r.error) marking = false
         if (r.error) page.sayError(r.error, function() { page.markEpisode(series, episode) })
+        else if (page.session && series === page.session.series && episode === page.episodeNumber) markJob = r.reply.job
     }
     // A score kept on this device has no job to report back, so it says so here (#213)
     function saveScore(v) {
@@ -750,8 +754,8 @@ FocusScope {
         page.say(outcomeLine(list), words.t("action-try-again"), failed ? function() { page.markEpisode(series, episode) } : null)
         // The episode before can be tracked once this one is already open (a skipped ending
         // opens the next in seconds), and its outcome says nothing about this one
-        if (episode !== Math.floor(episodeNumber)) return
-        marking = false
+        if (episode !== Math.floor(fileNumber)) return
+        markJob = -1
         if (!list.some(function(o) { return o.ok })) return
         tracked = true
         if (session && session.is_last_episode) rating.visible = true
@@ -759,6 +763,9 @@ FocusScope {
     Connections {
         target: Door
         function onMarked(series, episode, outcomes) { if (page.session && series === page.session.series) page.markOutcome(outcomes, series, episode) }
+        // A mark that ends with no outcome takes the second check back
+        function onJobFailed(job) { if (job === page.markJob) page.markJob = -1 }
+        function onJobCancelled(job) { if (job === page.markJob) page.markJob = -1 }
         function onScored(series, score, outcomes) {
             if (!page.session || series !== page.session.series) return
             if (page.asArray(outcomes).every(function(o) { return o.ok })) page.say(words.t("player-rated", { score: words.score(score) }))
