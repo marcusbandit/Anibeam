@@ -714,6 +714,10 @@ const LEAN_LIBRARY: Shape = Shape {
             if let Some(airing) = reply.get_mut("airing") {
                 lean_cards(airing);
             }
+            // Home's Continue reads these; the library page never does
+            if let Some(r) = reply.as_object_mut() {
+                r.remove("rewatching");
+            }
         }
     },
 };

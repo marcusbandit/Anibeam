@@ -229,10 +229,11 @@ pub fn list_library(
         .cloned()
         .collect();
     sort::sort_cards(&mut series, sort_key, direction);
+    let rewatching = cards::rewatch_shelf(&all, time::now());
     let airing = airing_rail(all);
     let mut used: Vec<String> = Vec::new();
     let mut seen = std::collections::HashSet::new();
-    for c in series.iter().chain(airing.iter()) {
+    for c in series.iter().chain(airing.iter()).chain(rewatching.iter()) {
         if seen.insert(c.id)
             && let Some(url) = posters.get(&c.id)
         {
@@ -244,6 +245,7 @@ pub fn list_library(
         series,
         airing,
         counts,
+        rewatching,
     })
 }
 

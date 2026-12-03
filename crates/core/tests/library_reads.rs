@@ -337,6 +337,7 @@ fn watched_series_move_to_their_own_tab_until_shown_again() {
             series,
             airing,
             counts,
+            ..
         } => (series, airing, counts),
         other => panic!("{other:?}"),
     };

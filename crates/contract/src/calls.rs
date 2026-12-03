@@ -1231,6 +1231,11 @@ pub enum Reply {
         series: Vec<SeriesCard>,
         airing: Vec<SeriesCard>,
         counts: TabCounts,
+        /// The Completed series being rewatched, played here within the
+        /// week, newest play first, whatever the tab: the tabs file them
+        /// away, Home's Continue holds them (#1677).
+        #[serde(default)]
+        rewatching: Vec<SeriesCard>,
     },
     SeriesDetail {
         detail: Box<SeriesDetail>,

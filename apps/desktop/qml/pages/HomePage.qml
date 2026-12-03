@@ -39,6 +39,7 @@ Item {
 
     property real nowMs: Date.now()
     property var shelf: []        // the library, last viewed first
+    property var rewatches: []    // Completed series played this week, which the shelf files away
     property var airingRows: []   // releasing, on disk, not done with
     property bool libraryEmpty: false
     // A read that failed shows Try again on the page, not a blank Home
@@ -86,7 +87,10 @@ Item {
     }
     function pickContinue() {
         var out = []
-        var started = shelf.filter(page.startedOf).sort(function(a, b) { return page.continueAt(b) - page.continueAt(a) })
+        var seen = {}
+        shelf.forEach(function(c) { seen[c.id] = true })
+        var pool = shelf.concat(rewatches.filter(function(c) { return !seen[c.id] }))
+        var started = pool.filter(page.startedOf).sort(function(a, b) { return page.continueAt(b) - page.continueAt(a) })
         for (var i = 0; i < started.length && i < 16; i++) {
             var c = started[i]
             var r = Door.getSeries(c.id)
@@ -149,6 +153,7 @@ Item {
         // A failed read is not an empty library, whatever the last read said
         if (r.error) { if (loadFailed) libraryEmpty = false; frame.fail(r.error, page.reload); return }
         shelf = r.reply.series
+        rewatches = r.reply.rewatching || []
         airingRows = r.reply.airing || []
         var n = r.reply.counts || {}
         // Hidden series are still a library, as Library counts them

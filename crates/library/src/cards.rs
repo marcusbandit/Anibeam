@@ -403,6 +403,18 @@ pub fn rewatching(c: &SeriesCard, now: SystemTime) -> bool {
             .is_some_and(|at| time::to_secs(now) - time::to_secs(at) < WEEK)
 }
 
+/// Every card [`rewatching`] holds, newest play first; a hidden or missing
+/// series is none of Continue's business.
+pub fn rewatch_shelf(cards: &[SeriesCard], now: SystemTime) -> Vec<SeriesCard> {
+    let mut out: Vec<SeriesCard> = cards
+        .iter()
+        .filter(|c| !c.hidden && !c.missing && rewatching(c, now))
+        .cloned()
+        .collect();
+    out.sort_by_key(|c| std::cmp::Reverse(c.last_viewed_at));
+    out
+}
+
 /// A film, by our own kind or the provider's format.
 pub fn is_film(c: &SeriesCard) -> bool {
     c.kind == SeriesKind::Movie || c.format.as_deref() == Some("MOVIE")
@@ -1204,6 +1216,34 @@ mod tests {
             c.list_status = status;
             assert!(!rewatching(&c, now), "{status:?}");
         }
+    }
+
+    /// The rewatch shelf: Completed and played within the week, newest
+    /// first, hidden and missing series left out.
+    #[test]
+    fn the_rewatch_shelf_holds_completed_series_played_this_week() {
+        let now = time::from_secs(100 * DAY);
+        let at = |id: u64, status: Option<ListStatus>, ago: i64| {
+            let mut c = card();
+            c.id = id;
+            c.list_status = status;
+            c.last_viewed_at = Some(time::from_secs(100 * DAY - ago));
+            c
+        };
+        let mut hidden = at(5, Some(ListStatus::Completed), 60);
+        hidden.hidden = true;
+        let mut missing = at(6, Some(ListStatus::Completed), 60);
+        missing.missing = true;
+        let cards = vec![
+            at(1, Some(ListStatus::Completed), 3 * DAY),
+            at(2, Some(ListStatus::Completed), DAY),
+            at(3, Some(ListStatus::Completed), 8 * DAY),
+            at(4, Some(ListStatus::Watching), 60),
+            hidden,
+            missing,
+        ];
+        let ids: Vec<u64> = rewatch_shelf(&cards, now).iter().map(|c| c.id).collect();
+        assert_eq!(ids, vec![2, 1]);
     }
 
     /// A rewatch leaves the tracker's finished count out: with it, the
