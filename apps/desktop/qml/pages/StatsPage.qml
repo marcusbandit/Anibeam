@@ -1,8 +1,16 @@
-// Stats (#216): what a year of watching adds up to, from the history the core keeps. A head
-// with the year's picker, a row of four figures (hours, episodes, series finished, the busiest
-// month), a bar per month, then the top genres, studios and seasons as ranked rows, and the
-// recap: one card for the year with the shows watched most, which Save as image writes to a
-// PNG. GetStats reads only; the page reads again when a series changes (an episode finished).
+// Stats (#216, #1668): what a year of watching adds up to, from the history the core keeps.
+// The shared Library header with the year's dropdown, four boxed figures (hours, episodes,
+// series finished, the busiest month), the year's five most watched series as posters, a bar
+// per month over hour gridlines, the top genres, studios and seasons as ranked cards with a
+// full-width track per row, then two cards side by side: the recap (one card for the year
+// with the shows watched most, which Save as image writes to a PNG) and how the year's series
+// were scored, with the average in a pill. GetStats reads only; the page reads again when a
+// series changes.
+//
+// The posters carry the colour (DESIGN.md). A hue elsewhere says something: a month's bar and
+// a season's track take the anime season's hue (winter, spring, summer, fall), so the two
+// charts read together, and a score's bar runs from red for a low score to green for a high
+// one. The bars and tracks grow in when a year opens.
 import QtCore
 import QtQuick
 import QtQuick.Dialogs
@@ -20,6 +28,10 @@ Item {
     property var stats: null
     readonly property var monthIds: ["stats-month-jan", "stats-month-feb", "stats-month-mar", "stats-month-apr", "stats-month-may", "stats-month-jun",
                                      "stats-month-jul", "stats-month-aug", "stats-month-sep", "stats-month-oct", "stats-month-nov", "stats-month-dec"]
+    // A number in the app's language: a decimal comma where it takes one, a decimal only when
+    // needed. Reading words.lang ties every binding that calls it to a language switch.
+    function numLocale() { return words.lang ? Qt.locale(words.lang.replace("-", "_")) : Qt.locale() }
+    function num(n) { return Number(n).toLocaleString(page.numLocale(), "f", Number.isInteger(n) ? 0 : 1) }
     function hours(minutes) { var h = minutes / 60; return h >= 10 ? Math.round(h) : Math.round(h * 10) / 10 }
     readonly property int busiest: {
         if (!stats) return -1
@@ -27,11 +39,38 @@ Item {
         for (var i = 0; i < 12; i++) if (stats.months[i].minutes > n) { n = stats.months[i].minutes; best = i }
         return best
     }
-    readonly property real monthMax: {
-        if (!stats) return 1
-        var m = 1
-        for (var i = 0; i < 12; i++) m = Math.max(m, stats.months[i].minutes)
-        return m
+    readonly property bool hasYear: !!stats && stats.years.length > 0
+    readonly property var monthHours: stats ? stats.months.map(function(m) { return m.minutes / 60 }) : []
+    readonly property var scoreCounts: stats && stats.scores ? stats.scores.map(function(b) { return b.series }) : []
+    // The score most series got, -1 when none was scored
+    readonly property int topScore: {
+        var best = -1, n = 0
+        for (var i = 0; i < scoreCounts.length; i++) if (scoreCounts[i] > n) { n = scoreCounts[i]; best = i }
+        return best
+    }
+
+    // The anime season of each month, Winter from January, and each season's hue
+    readonly property var monthSeasons: ["winter", "winter", "winter", "spring", "spring", "spring",
+                                         "summer", "summer", "summer", "fall", "fall", "fall"]
+    function seasonHue(season) {
+        return season === "winter" ? theme.blue : season === "spring" ? theme.green
+             : season === "summer" ? theme.yellow : season === "fall" ? theme.orange : theme.textFaint
+    }
+    // A season row is named by the core in English, "Fall 2025"
+    function seasonOfRow(name) { return String(name).split(" ")[0].toLowerCase() }
+    function scoreHue(score) {
+        return score <= 4 ? theme.red : score <= 6 ? theme.orange : score <= 7 ? theme.yellow : theme.green
+    }
+
+    // How far the bars and tracks have grown, 0 to 1: it runs once each time a year opens
+    property real grown: 1
+    property int grownYear: 0
+    NumberAnimation { id: growIn; target: page; property: "grown"; from: 0; to: 1; duration: 900; easing.type: Easing.OutCubic }
+    function growFor(y) {
+        if (y === grownYear) return
+        grownYear = y
+        if (theme.reducedMotion) grown = 1
+        else growIn.restart()
     }
 
     // The years to pick from: this one, and every year with any watching, newest first
@@ -56,6 +95,7 @@ Item {
         if (r.error) { frame.toast(frame.errorText(r.error)); return }
         page.stats = r.reply.stats
         if (page.year === 0) page.year = page.stats.year
+        page.growFor(page.stats.year)
     }
     function pickYear(y) { page.year = y; frame.nav.current.props = { year: y }; page.reload() }
     // A finished episode changes the numbers, but a scan says SeriesChanged in bursts and
@@ -66,48 +106,243 @@ Item {
     onVisibleChanged: if (visible && stale) reload()
     Component.onCompleted: reload()
 
-    // A figure: a big number over a dim word
+    // A figure: a dim word and its glyph over a big number, in its own box
     component Figure: Tile {
         id: figure
         property string value: ""
         property string label: ""
-        height: theme.space(28)
-        Column {
-            anchors.left: parent.left
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: theme.space(1)
-            Label { text: figure.value; role: "display"; font.pointSize: theme.typePage }
-            Label { text: figure.label; role: "ui"; color: theme.textDim }
+        property string glyph: ""
+        height: theme.space(34)
+        Icon { id: figureGlyph; anchors.right: parent.right; anchors.top: parent.top; glyph: figure.glyph; size: theme.space(5.5); color: theme.textFaint }
+        Label { anchors.left: parent.left; anchors.right: figureGlyph.left; anchors.rightMargin: theme.space(2); anchors.top: parent.top; text: figure.label; role: "ui"; color: theme.textDim; elide: Text.ElideRight }
+        Label { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; text: figure.value; role: "display"; font.pointSize: theme.typePage; elide: Text.ElideRight }
+    }
+
+    // A bar chart over horizontal gridlines: a tick label at the left of each line, a bar per
+    // value standing on the zero line, its label under it. `hueOf` colours a bar by its index;
+    // the peak and the hovered bar show at full strength, the rest dimmer. `tick` words a
+    // gridline's value; `valueOf` words a bar's, drawn above the peak and the hovered bar, or
+    // above every bar that has one. The bars rise with `page.grown`, left to right.
+    component BarChart: Item {
+        id: chart
+        property var values: []
+        property var labels: []
+        property int peak: -1
+        property bool everyValue: false
+        property bool whole: false
+        property real minStep: 0
+        property var tick: function(v) { return String(v) }
+        property var valueOf: function(v) { return String(v) }
+        property var hueOf: function(i) { return theme.accent }
+        property int hovered: -1
+        // A redrawn bar never reports the pointer leaving, so a new set of values starts unlit
+        onValuesChanged: hovered = -1
+        readonly property real maxValue: values.reduce(function(m, v) { return Math.max(m, v) }, 0)
+        // A round step that gives at most four lines over the zero line
+        readonly property real step: {
+            if (maxValue <= 0) return 1
+            var raw = maxValue / 4
+            var mag = Math.pow(10, Math.floor(Math.log(raw) / Math.LN10))
+            var n = raw / mag
+            var s = (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * mag
+            return Math.max(minStep, whole ? Math.max(1, Math.ceil(s)) : s)
+        }
+        readonly property real ceiling: Math.max(step, Math.ceil(maxValue / step - 1e-9) * step)
+        readonly property var ticks: {
+            var out = []
+            for (var i = 0; i * step <= ceiling + step / 2; i++) out.push(i * step)
+            return out
+        }
+        // The axis is as wide as its widest label, the top line's, in any language
+        Label { id: widestTick; visible: false; text: chart.tick(chart.ceiling); role: "ledger" }
+        readonly property real axis: Math.max(theme.space(11), widestTick.implicitWidth + theme.space(2))
+        readonly property real head: theme.space(6)
+        readonly property real foot: theme.space(7)
+        readonly property real plotHeight: Math.max(1, height - head - foot)
+        readonly property real plotWidth: Math.max(1, width - axis)
+        readonly property real baseY: head + plotHeight
+
+        Repeater {
+            model: chart.ticks
+            Item {
+                required property var modelData
+                required property int index
+                readonly property real lineY: Math.round(chart.baseY - chart.plotHeight * modelData / chart.ceiling)
+                Rectangle { x: chart.axis; y: parent.lineY; width: chart.plotWidth; height: 1; color: index === 0 ? theme.lineStrong : theme.line }
+                Label {
+                    x: 0; width: chart.axis - theme.space(2)
+                    y: parent.lineY - height / 2
+                    horizontalAlignment: Text.AlignRight
+                    text: chart.tick(modelData)
+                    role: "ledger"; color: theme.textFaint
+                }
+            }
+        }
+        Repeater {
+            id: barRepeater
+            model: chart.values
+            Item {
+                required property var modelData
+                required property int index
+                readonly property real gap: theme.space(2)
+                readonly property real cell: (chart.plotWidth - (chart.values.length - 1) * gap) / Math.max(1, chart.values.length)
+                // This bar's share of the rise: each starts a little after the one to its left
+                readonly property real rise: Math.min(1, Math.max(0, page.grown * 1.5 - 0.5 * index / Math.max(1, chart.values.length - 1)))
+                readonly property bool lit: index === chart.peak || index === chart.hovered
+                x: chart.axis + index * (cell + gap)
+                width: cell
+                height: chart.height
+                Rectangle {
+                    id: chartBar
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: Math.min(parent.width * 0.62, theme.space(10))
+                    height: modelData > 0 ? Math.max(3, chart.plotHeight * modelData / chart.ceiling) * parent.rise : 0
+                    y: chart.baseY - height
+                    radius: Math.min(theme.radiusSm, width / 2)
+                    color: chart.hueOf(index)
+                    opacity: parent.lit ? 1 : 0.72
+                    Behavior on opacity { NumberAnimation { duration: theme.motionFast } }
+                }
+                Label {
+                    visible: modelData > 0 && (chart.everyValue || parent.lit)
+                    opacity: parent.rise
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    y: chartBar.y - height - theme.space(1)
+                    text: chart.valueOf(modelData)
+                    role: "ledger"
+                    color: parent.lit ? theme.text : theme.textDim
+                }
+                Label {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    y: chart.baseY + theme.space(2)
+                    text: chart.labels[index] || ""
+                    role: "ledger"
+                    color: parent.lit ? theme.text : theme.textDim
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    acceptedButtons: Qt.NoButton
+                    onContainsMouseChanged: chart.hovered = containsMouse ? index : (chart.hovered === index ? -1 : chart.hovered)
+                }
+            }
         }
     }
-    // A ranked list: a name, a bar for its share of the leader, the episodes
+
+    // A ranked card: a name and its episodes on one line, a full-width track under it filled
+    // to its share of the leader. `slots` keeps the three cards in a row the same height.
     component Ranked: Tile {
         id: ranked
         property string heading: ""
         property var rows: []
-        height: theme.space(14) + Math.max(1, rows.length) * theme.space(9)
+        property int slots: rows.length
+        // A row's track colour: the leader in the accent, the rest grey, unless it says more
+        property var hueOf: function(row, i) { return i === 0 ? theme.accent : theme.textFaint }
+        readonly property real rowHeight: theme.space(11)
+        height: theme.space(20) + Math.max(1, slots) * rowHeight
+        Label { id: rankedTitle; text: ranked.heading; role: "title" }
+        Label { visible: ranked.rows.length === 0; anchors.top: rankedTitle.bottom; anchors.topMargin: theme.space(4); msg: "stats-nothing-yet"; role: "ui"; color: theme.textFaint }
         Column {
-            anchors.fill: parent
-            spacing: theme.space(2)
-            Label { text: ranked.heading; role: "title" }
-            Label { visible: ranked.rows.length === 0; msg: "stats-nothing-yet"; role: "ui"; color: theme.textFaint }
+            anchors.top: rankedTitle.bottom; anchors.topMargin: theme.space(4)
+            width: parent.width
             Repeater {
                 model: ranked.rows
                 Item {
                     required property var modelData
                     required property int index
                     width: parent.width
-                    height: theme.space(7)
-                    Label { id: rankName; anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; width: parent.width * 0.42; elide: Text.ElideRight; text: modelData.name; role: "ui" }
+                    height: ranked.rowHeight
+                    Label { id: rankCount; anchors.right: parent.right; anchors.top: parent.top; msg: "stats-ranked-episodes"; msgArgs: ({ count: modelData.episodes }); role: "ledger"; color: theme.textDim }
+                    Label { anchors.left: parent.left; anchors.right: rankCount.left; anchors.rightMargin: theme.space(3); anchors.top: parent.top; elide: Text.ElideRight; text: modelData.name; role: "ui" }
                     Rectangle {
-                        anchors.left: rankName.right; anchors.verticalCenter: parent.verticalCenter
-                        height: theme.space(2); radius: height / 2
-                        width: Math.max(height, (parent.width * 0.4) * modelData.episodes / Math.max(1, ranked.rows[0].episodes))
-                        color: index === 0 ? theme.accent : theme.line
+                        id: track
+                        anchors.left: parent.left; anchors.right: parent.right
+                        anchors.bottom: parent.bottom; anchors.bottomMargin: theme.space(2.5)
+                        height: theme.space(1.5); radius: height / 2
+                        color: theme.line
+                        Rectangle {
+                            height: parent.height; radius: parent.radius
+                            width: Math.max(height, parent.width * modelData.episodes / Math.max(1, ranked.rows[0].episodes) * page.grown)
+                            color: ranked.hueOf(modelData, index)
+                        }
                     }
-                    Label { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; msg: "stats-ranked-episodes"; msgArgs: ({ count: modelData.episodes }); role: "ledger"; color: theme.textDim }
                 }
             }
+        }
+    }
+
+    // One of the year's most watched: the poster, its rank in a tag, the title and the
+    // episodes watched on the scrim. Hover lifts it; a click opens the series.
+    component TopPoster: Item {
+        id: top
+        required property var modelData
+        required property int index
+        height: Math.round(width * 1.5)
+        property real lift: 0
+        readonly property real liftTarget: hit.containsMouse ? 1 : 0
+        FrameAnimation {
+            running: Math.abs(top.lift - top.liftTarget) > 0.002
+            onTriggered: top.lift = theme.follow(top.lift, top.liftTarget, frameTime)
+        }
+        scale: theme.reducedMotion ? 1 : (hit.pressed ? 0.98 : 1 + 0.02 * lift)
+        z: lift > 0.01 ? 1 : 0
+
+        Corner {
+            anchors.fill: parent
+            radius: theme.radiusTile; smoothing: 0
+            color: theme.raised
+            borderColor: topArt.status === Image.Ready ? "transparent" : theme.line
+            borderWidth: topArt.status === Image.Ready ? 0 : 1
+            fillItem: topArt.status === Image.Ready ? topArt : null
+            Image {
+                id: topArt
+                visible: false
+                width: parent.width; height: parent.height
+                source: top.modelData.poster ? Fmt.fileUrl(top.modelData.poster) : ""
+                fillMode: Image.PreserveAspectCrop; asynchronous: true; smooth: true
+                sourceSize: theme.posterDecodeSize
+            }
+        }
+        Rectangle {
+            radius: theme.radiusTile; antialiasing: true
+            anchors.bottom: parent.bottom
+            width: parent.width
+            height: Math.max(parent.height * theme.scrimReach, topLines.height + theme.space(10))
+            gradient: Gradient {
+                GradientStop { position: 0; color: "transparent" }
+                GradientStop { position: 0.45; color: Qt.rgba(theme.posterScrim.r, theme.posterScrim.g, theme.posterScrim.b, theme.posterScrim.a * (hit.containsMouse ? 0.8 : 0.66)) }
+                GradientStop { position: 1; color: theme.posterScrim }
+            }
+        }
+        Rectangle {
+            x: theme.space(2); y: theme.space(2)
+            width: Math.max(height, rank.implicitWidth + theme.space(3)); height: rank.implicitHeight + theme.space(1.5)
+            radius: theme.radiusSm; antialiasing: true
+            color: Qt.rgba(8 / 255, 9 / 255, 11 / 255, 0.7)
+            border.color: Qt.rgba(1, 1, 1, 0.14); border.width: 1
+            Label { id: rank; anchors.centerIn: parent; text: page.num(top.index + 1); role: "ledger"; color: top.index === 0 ? theme.accentOnPoster : theme.onPoster }
+        }
+        Column {
+            id: topLines
+            x: theme.space(3); width: parent.width - theme.space(6)
+            y: parent.height - height - theme.space(3)
+            spacing: theme.space(0.5)
+            Label { width: parent.width; text: top.modelData.title; role: "title"; font.pointSize: theme.typeNormal; color: theme.onPoster; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; lineHeight: 0.95 }
+            Label { width: parent.width; msg: "count-episodes"; msgArgs: ({ count: top.modelData.episodes }); role: "ledger"; color: theme.onPosterDim; elide: Text.ElideRight }
+        }
+        Rectangle {
+            anchors.fill: parent
+            visible: hit.containsMouse
+            radius: theme.radiusTile; antialiasing: true
+            color: "transparent"
+            border.color: theme.accent; border.width: 1
+        }
+        MouseArea {
+            id: hit
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: frame.go("series", { id: top.modelData.series }, top.modelData.title)
         }
     }
 
@@ -121,15 +356,18 @@ Item {
             title: words.t("stats-title")
             subtitle: page.stats ? words.t("stats-year-summary", { year: String(page.stats.year) }) : ""
 
-            Seg {
+            Dropdown {
                 objectName: "stats-year"
                 visible: page.yearOptions.length > 1
                 anchors.verticalCenter: parent.verticalCenter
-                options: page.yearOptions.map(function(y) { return { text: String(y), name: String(y) } })
+                minWidth: theme.space(26)
+                options: page.yearOptions.map(function(y) { return String(y) })
                 index: Math.max(0, page.yearOptions.indexOf(page.stats ? page.stats.year : page.year))
                 onPicked: function(i) { page.pickYear(page.yearOptions[i]) }
             }
         }
+
+        Item { width: parent.width; height: theme.grout }
 
         // ---- Nothing watched yet
         Item {
@@ -143,131 +381,205 @@ Item {
             }
         }
 
-        // ---- Four figures
-        Row {
-            visible: !!page.stats && page.stats.years.length > 0
+        Column {
+            visible: page.hasYear
             width: parent.width
             spacing: theme.grout
-            readonly property real cell: (width - 3 * spacing) / 4
-            Figure { width: parent.cell; objectName: "stats-hours"; value: page.stats ? String(page.hours(page.stats.minutes)) : ""; label: words.t("stats-hours-watched") }
-            Figure { width: parent.cell; value: page.stats ? String(page.stats.episodes) : ""; label: words.t("stats-episodes-label", { count: page.stats ? page.stats.episodes : 0 }) }
-            Figure { width: parent.cell; value: page.stats ? String(page.stats.series_completed) : ""; label: words.t("stats-series-finished") }
-            Figure { width: parent.cell; value: page.busiest >= 0 ? words.t(page.monthIds[page.busiest]) : words.t("stats-none"); label: words.t("stats-busiest-month") }
-        }
 
-        // ---- A bar per month, hours above it
-        Tile {
-            visible: !!page.stats && page.stats.years.length > 0
-            width: parent.width
-            height: theme.space(64)
-            Label { id: monthsTitle; msg: "stats-by-month"; role: "title" }
+            // ---- Four figures
             Row {
-                id: bars
-                anchors.top: monthsTitle.bottom; anchors.topMargin: theme.space(4)
-                anchors.bottom: parent.bottom
                 width: parent.width
-                spacing: theme.space(2)
-                readonly property real cell: (width - 11 * spacing) / 12
-                Repeater {
-                    model: page.stats ? page.stats.months : []
-                    Item {
-                        required property var modelData
-                        required property int index
-                        width: bars.cell; height: bars.height
-                        Label { id: monthLabel; anchors.bottom: parent.bottom; anchors.horizontalCenter: parent.horizontalCenter; text: words.t(page.monthIds[index]); role: "ledger"; color: theme.textDim }
-                        Rectangle {
-                            id: bar
-                            anchors.bottom: monthLabel.top; anchors.bottomMargin: theme.space(2)
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            width: Math.min(parent.width, theme.space(10))
-                            height: Math.max(modelData.minutes > 0 ? 3 : 1, (parent.height - theme.space(16)) * modelData.minutes / page.monthMax)
-                            radius: theme.radiusSm
-                            color: index === page.busiest ? theme.accent : modelData.minutes > 0 ? theme.textFaint : theme.line
-                        }
-                        Label { visible: modelData.minutes > 0; anchors.bottom: bar.top; anchors.bottomMargin: theme.space(1); anchors.horizontalCenter: parent.horizontalCenter; msg: "stats-month-hours"; msgArgs: ({ hours: page.hours(modelData.minutes) }); role: "ledger"; color: theme.textDim }
+                spacing: theme.grout
+                readonly property real cell: (width - 3 * spacing) / 4
+                Figure { width: parent.cell; objectName: "stats-hours"; glyph: "clock"; value: page.stats ? page.num(page.hours(page.stats.minutes)) : ""; label: words.t("stats-hours-watched") }
+                Figure { width: parent.cell; glyph: "play"; value: page.stats ? String(page.stats.episodes) : ""; label: words.t("stats-episodes-label", { count: page.stats ? page.stats.episodes : 0 }) }
+                Figure { width: parent.cell; glyph: "circle-check"; value: page.stats ? String(page.stats.series_completed) : ""; label: words.t("stats-series-finished") }
+                Figure { width: parent.cell; glyph: "calendar"; value: page.busiest >= 0 ? words.t(page.monthIds[page.busiest]) : words.t("stats-none"); label: words.t("stats-busiest-month") }
+            }
+
+            // ---- The year's most watched series, as posters
+            Tile {
+                id: mostWatched
+                objectName: "stats-most-watched"
+                visible: !!page.stats && page.stats.top_series.length > 0
+                width: parent.width
+                readonly property real gap: theme.space(3)
+                // Five slots whatever the count, so two shows keep a poster's size
+                readonly property real posterWidth: (width - 2 * padding - 4 * gap) / 5
+                height: visible ? 2 * padding + mostTitle.height + theme.space(4) + Math.round(posterWidth * 1.5) : 0
+                Label { id: mostTitle; msg: "stats-most-watched"; role: "title" }
+                Row {
+                    anchors.top: mostTitle.bottom; anchors.topMargin: theme.space(4)
+                    spacing: mostWatched.gap
+                    Repeater {
+                        model: page.stats ? page.stats.top_series : []
+                        TopPoster { width: mostWatched.posterWidth }
                     }
                 }
             }
-        }
 
-        // ---- Genres, studios, seasons
-        Row {
-            visible: !!page.stats && page.stats.years.length > 0
-            width: parent.width
-            spacing: theme.grout
-            readonly property real cell: (width - 2 * spacing) / 3
-            Ranked { width: parent.cell; heading: words.t("stats-top-genres"); rows: page.stats ? page.stats.genres : [] }
-            Ranked { width: parent.cell; heading: words.t("stats-top-studios"); rows: page.stats ? page.stats.studios : [] }
-            Ranked { width: parent.cell; heading: words.t("stats-seasons-watched"); rows: page.stats ? page.stats.seasons : [] }
-        }
-
-        // ---- The recap: one card for the year, saved as a PNG
-        Item {
-            visible: !!page.stats && page.stats.years.length > 0
-            width: parent.width
-            height: recap.height
+            // ---- A bar per month over hour gridlines
             Tile {
-                id: recap
-                objectName: "stats-recap"
-                // Room kept beside it for Save as image, so the button never falls off the edge
-                width: Math.min(parent.width - saveRecapButton.width - theme.space(4), theme.space(160))
-                height: width * 0.62
-                padding: theme.space(8)
-                Column {
-                    id: recapHead
-                    spacing: theme.space(1)
-                    Label { text: page.stats ? String(page.stats.year) : ""; role: "display"; font.pointSize: theme.typePage * 1.6; color: theme.accent }
-                    Label { msg: "stats-recap-title"; role: "title" }
+                objectName: "stats-by-month"
+                width: parent.width
+                height: theme.space(70)
+                Label { id: monthsTitle; msg: "stats-by-month"; role: "title" }
+                BarChart {
+                    anchors.top: monthsTitle.bottom; anchors.topMargin: theme.space(3)
+                    anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+                    values: page.monthHours
+                    labels: page.monthIds.map(function(id) { return words.t(id) })
+                    peak: page.busiest
+                    hueOf: function(i) { return page.seasonHue(page.monthSeasons[i]) }
+                    minStep: 0.5
+                    tick: function(v) { return words.t("stats-month-hours", { hours: page.num(v) }) }
+                    valueOf: function(v) { return words.t("stats-month-hours", { hours: page.num(page.hours(v * 60)) }) }
                 }
-                Grid {
-                    id: recapFigures
-                    anchors.top: recapHead.bottom; anchors.topMargin: theme.space(6)
-                    columns: 2; columnSpacing: theme.space(10); rowSpacing: theme.space(4)
-                    Repeater {
-                        model: page.stats ? [[String(page.hours(page.stats.minutes)), words.t("stats-recap-hours")], [String(page.stats.episodes), words.t("stats-recap-episodes")],
-                                             [String(page.stats.series_completed), words.t("stats-series-finished")],
-                                             [page.stats.genres.length ? page.stats.genres[0].name : words.t("stats-none"), words.t("stats-recap-top-genre")]] : []
+            }
+
+            // ---- Genres, studios, seasons
+            Row {
+                id: rankedRow
+                width: parent.width
+                spacing: theme.grout
+                readonly property real cell: (width - 2 * spacing) / 3
+                readonly property int slots: page.stats ? Math.max(page.stats.genres.length, page.stats.studios.length, page.stats.seasons.length) : 0
+                Ranked { width: parent.cell; slots: rankedRow.slots; heading: words.t("stats-top-genres"); rows: page.stats ? page.stats.genres : [] }
+                Ranked { width: parent.cell; slots: rankedRow.slots; heading: words.t("stats-top-studios"); rows: page.stats ? page.stats.studios : [] }
+                Ranked { width: parent.cell; slots: rankedRow.slots; heading: words.t("stats-seasons-watched"); rows: page.stats ? page.stats.seasons : []; hueOf: function(row, i) { return page.seasonHue(page.seasonOfRow(row.name)) } }
+            }
+
+            // ---- The recap beside how the year's series were scored
+            Row {
+                id: bottomRow
+                width: parent.width
+                spacing: theme.grout
+                readonly property real cell: (width - spacing) / 2
+                readonly property real cardHeight: Math.max(theme.space(102), Math.round(cell * 0.6))
+
+                // The recap card alone is what Save as image writes; the button sits over it
+                // as a sibling, so the PNG never shows it
+                Item {
+                    width: bottomRow.cell
+                    height: bottomRow.cardHeight
+                    Tile {
+                        id: recap
+                        objectName: "stats-recap"
+                        anchors.fill: parent
+                        padding: theme.space(7)
                         Column {
-                            required property var modelData
-                            Label { text: modelData[0]; role: "display"; font.pointSize: theme.typeHeading }
-                            Label { text: modelData[1]; role: "ui"; color: theme.textDim }
-                        }
-                    }
-                }
-                Row {
-                    anchors.right: parent.right; anchors.bottom: parent.bottom
-                    spacing: theme.space(3)
-                    Repeater {
-                        model: page.stats ? page.stats.top_series.slice(0, 3) : []
-                        Column {
-                            required property var modelData
+                            id: recapHead
                             spacing: theme.space(1)
-                            readonly property real w: recap.width * 0.15
-                            Rectangle {
-                                width: parent.w; height: parent.w * 1.5
-                                radius: theme.radiusSm; color: theme.raised; clip: true
-                                Image {
-                                    anchors.fill: parent
-                                    source: modelData.poster ? Fmt.fileUrl(modelData.poster) : ""
-                                    fillMode: Image.PreserveAspectCrop
-                                    asynchronous: false
-                                    smooth: true
+                            Label { text: page.stats ? String(page.stats.year) : ""; role: "display"; font.pointSize: theme.typePage * 1.5; color: theme.accent }
+                            Label { msg: "stats-recap-title"; role: "title" }
+                        }
+                        Grid {
+                            id: recapFigures
+                            anchors.left: parent.left
+                            anchors.bottom: recapMark.top; anchors.bottomMargin: theme.space(5)
+                            width: parent.width - posterRow.width - theme.space(6)
+                            columns: 2; columnSpacing: theme.space(6); rowSpacing: theme.space(4)
+                            readonly property real cellWidth: (width - columnSpacing) / 2
+                            Repeater {
+                                model: page.stats ? [[page.num(page.hours(page.stats.minutes)), words.t("stats-recap-hours")], [String(page.stats.episodes), words.t("stats-recap-episodes")],
+                                                     [String(page.stats.series_completed), words.t("stats-series-finished")],
+                                                     [page.stats.genres.length ? page.stats.genres[0].name : words.t("stats-none"), words.t("stats-recap-top-genre")]] : []
+                                Column {
+                                    required property var modelData
+                                    width: recapFigures.cellWidth
+                                    Label { width: parent.width; text: modelData[0]; role: "display"; font.pointSize: theme.typeHeading; elide: Text.ElideRight }
+                                    Label { width: parent.width; text: modelData[1]; role: "ui"; color: theme.textDim; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight }
                                 }
                             }
-                            Label { width: parent.w; text: modelData.title; role: "ui"; elide: Text.ElideRight }
-                            Label { width: parent.w; msg: "count-episodes"; msgArgs: ({ count: modelData.episodes }); role: "ledger"; color: theme.textDim }
                         }
+                        Row {
+                            id: posterRow
+                            anchors.right: parent.right; anchors.bottom: parent.bottom
+                            spacing: theme.space(3)
+                            readonly property real posterWidth: Math.min(theme.space(26), (recap.width - 2 * recap.padding) * 0.14)
+                            // Three posters where the card has the room, two on a narrow window
+                            readonly property int shown: recap.width - 2 * recap.padding >= theme.space(120) ? 3 : 2
+                            Repeater {
+                                model: page.stats ? page.stats.top_series.slice(0, posterRow.shown) : []
+                                Column {
+                                    required property var modelData
+                                    spacing: theme.space(1)
+                                    Rectangle {
+                                        width: posterRow.posterWidth; height: posterRow.posterWidth * 1.5
+                                        radius: theme.radiusSm; color: theme.raised; clip: true
+                                        Image {
+                                            anchors.fill: parent
+                                            source: modelData.poster ? Fmt.fileUrl(modelData.poster) : ""
+                                            fillMode: Image.PreserveAspectCrop
+                                            asynchronous: false
+                                            smooth: true
+                                        }
+                                    }
+                                    Label { width: posterRow.posterWidth; text: modelData.title; role: "ui"; elide: Text.ElideRight }
+                                    Label { width: posterRow.posterWidth; msg: "count-episodes"; msgArgs: ({ count: modelData.episodes }); role: "ledger"; color: theme.textDim; elide: Text.ElideRight }
+                                }
+                            }
+                        }
+                        Label { id: recapMark; anchors.left: parent.left; anchors.bottom: parent.bottom; text: "Anibeam"; role: "ledger"; color: theme.textFaint }
+                    }
+                    Button {
+                        id: saveRecapButton
+                        objectName: "stats-save-recap"
+                        anchors.right: parent.right; anchors.rightMargin: recap.padding
+                        anchors.top: parent.top; anchors.topMargin: recap.padding
+                        small: true
+                        msg: "stats-save-image"; icon: "image"
+                        onClicked: saveDialog.open()
                     }
                 }
-                Label { anchors.left: parent.left; anchors.bottom: parent.bottom; text: "Anibeam"; role: "ledger"; color: theme.textFaint }
-            }
-            Button {
-                id: saveRecapButton
-                objectName: "stats-save-recap"
-                anchors.left: recap.right; anchors.leftMargin: theme.space(4)
-                anchors.top: recap.top
-                msg: "stats-save-image"; icon: "image"
-                onClicked: saveDialog.open()
+
+                // ---- How the year's series were scored, 1 to 10, the average in a pill
+                Tile {
+                    objectName: "stats-scores"
+                    width: bottomRow.cell
+                    height: bottomRow.cardHeight
+                    padding: theme.space(7)
+                    Label { id: scoresTitle; anchors.left: parent.left; anchors.right: averagePill.visible ? averagePill.left : parent.right; anchors.rightMargin: averagePill.visible ? theme.space(3) : 0; anchors.verticalCenter: averagePill.verticalCenter; elide: Text.ElideRight; msg: "stats-score-distribution"; role: "title" }
+                    Corner {
+                        id: averagePill
+                        objectName: "stats-average-score"
+                        visible: !!page.stats && page.stats.average_score != null
+                        anchors.right: parent.right; anchors.top: parent.top
+                        height: theme.controlHeight
+                        width: averageText.implicitWidth + theme.space(4) * 2
+                        radius: height / 2
+                        smoothing: theme.cornerSmoothing
+                        readonly property color hue: visible ? page.scoreHue(Math.round(page.stats.average_score)) : theme.accent
+                        color: Qt.rgba(hue.r, hue.g, hue.b, theme.dark ? 0.16 : 0.14)
+                        borderColor: hue
+                        borderWidth: 1
+                        Label {
+                            id: averageText
+                            anchors.centerIn: parent
+                            msg: "stats-average-score"
+                            msgArgs: ({ score: averagePill.visible ? Number(page.stats.average_score).toLocaleString(page.numLocale(), "f", 1) : "" })
+                            role: "ui"
+                            color: averagePill.hue
+                        }
+                    }
+                    BarChart {
+                        id: scoreChart
+                        visible: page.topScore >= 0
+                        anchors.top: averagePill.bottom; anchors.topMargin: theme.space(3)
+                        anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+                        values: page.scoreCounts
+                        labels: page.stats && page.stats.scores ? page.stats.scores.map(function(b) { return String(b.score) }) : []
+                        peak: page.topScore
+                        hueOf: function(i) { return page.scoreHue(i + 1) }
+                        everyValue: true
+                        whole: true
+                    }
+                    Label {
+                        visible: page.topScore < 0
+                        anchors.centerIn: scoreChart
+                        msg: "stats-nothing-yet"; role: "ui"; color: theme.textFaint
+                    }
+                }
             }
         }
     }

@@ -1279,13 +1279,11 @@ series-related-filling = Hentes stadig fra AniList.
 series-stills-hide = Skjul miniaturer
 series-stills-show = Vis miniaturer
 series-tab-seasons = Sæsoner & relateret
-series-tab-art = Billeder & musik
 series-seasons = Sæsoner
 series-relations = Relateret
 series-seasons-here = Du er her
 series-relations-joins = Knyttet til { $title }
 series-seasons-none = Ingen sæsoner eller relaterede titler på AniList
-series-art-soon = Billeder og musik er på vej
 series-tags = Tags
 series-hide-spoilers = Skjul spoilere
 series-spoilers = Spoilere
@@ -3194,6 +3192,7 @@ stats-month-hours = { $hours } t
 stats-top-genres = Topgenrer
 stats-top-studios = Topstudier
 stats-seasons-watched = Sæsoner set
+stats-most-watched = Mest sete
 stats-recap-title = Mit år i anime
 stats-recap-hours = timer
 stats-recap-episodes = afsnit
@@ -3203,6 +3202,8 @@ stats-save-dialog-title = Gem opsummeringen
 stats-save-filter-png = PNG-billede (*.png)
 stats-recap-saved = Opsummering gemt
 stats-recap-save-failed = Kunne ikke gemme opsummeringen
+stats-score-distribution = Karakterfordeling
+stats-average-score = Gennemsnit { $score }
 
 ## TrackerRow
 

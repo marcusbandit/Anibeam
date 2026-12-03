@@ -1016,13 +1016,11 @@ series-related-filling = AniListから取得中です。
 series-stills-hide = サムネイルを非表示
 series-stills-show = サムネイルを表示
 series-tab-seasons = シーズンと関連作品
-series-tab-art = アートワークと音楽
 series-seasons = シーズン
 series-relations = 関連作品
 series-seasons-here = 表示中
 series-relations-joins = { $title }に関連
 series-seasons-none = AniListにシーズンや関連作品はありません
-series-art-soon = アートワークと音楽は準備中です
 series-tags = タグ
 series-hide-spoilers = ネタバレを隠す
 series-spoilers = ネタバレ
@@ -2678,6 +2676,7 @@ stats-month-hours = { $hours }時間
 stats-top-genres = よく見たジャンル
 stats-top-studios = よく見たスタジオ
 stats-seasons-watched = 視聴したシーズン
+stats-most-watched = よく見た作品
 stats-recap-title = 今年のアニメまとめ
 stats-recap-hours = 時間
 stats-recap-episodes = 話
@@ -2687,6 +2686,8 @@ stats-save-dialog-title = まとめを保存
 stats-save-filter-png = PNG画像 (*.png)
 stats-recap-saved = まとめを保存しました
 stats-recap-save-failed = まとめを保存できませんでした
+stats-score-distribution = スコア分布
+stats-average-score = 平均 { $score }
 
 ## TrackerRow
 

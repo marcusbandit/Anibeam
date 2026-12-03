@@ -65,6 +65,11 @@ FocusScope {
     // The pointer goes with the chrome, as an application override (see helpers.h)
     onChromeVisibleChanged: Shell.setCursorHidden(!chromeVisible)
 
+    // ---- The picture's shape, as mpv shows it; 16:9 until the file says
+    property real pictureWidth: 0
+    property real pictureHeight: 0
+    readonly property real pictureAspect: pictureWidth > 0 && pictureHeight > 0 ? pictureWidth / pictureHeight : 16 / 9
+
     // ---- Session
     // The device a cast carried over from the episode before, taken once: history entries
     // never hold it, so a Forward cannot start a cast nobody asked for (#756)
@@ -88,8 +93,16 @@ FocusScope {
     // rating prompt and nothing else, so it warns rather than leaving the page.
     // `seriesTitles` is for Task 13's MPRIS metadata, which wants the untranslated titles.
     property bool trackerKnown: false
+    // Tracked online: the second check on Mark watched. A press draws it while its
+    // job runs, and the outcome settles it.
+    property bool tracked: false
+    property real markJob: -1
+    readonly property bool marked: tracked || markJob >= 0
     property var seriesTitles: ({})
     property real episodeNumber: -1
+    // The number the core marks this file as: a file past the matched count is no episode of
+    // the list above and still has one
+    property real fileNumber: -1
     // A movie has no episodes: its file can still carry a number (an absolute 265), and the
     // player never shows it.
     property bool isMovie: false
@@ -113,6 +126,9 @@ FocusScope {
         seriesTitles = card.titles || {}
         var ep = d.reply.detail.episodes.find(function(e) { return e.file === session.file })
         episodeNumber = ep ? ep.number : -1
+        var stray = ep ? null : (d.reply.detail.unmatched_files || []).find(function(e) { return e.file === session.file })
+        fileNumber = ep ? ep.number : stray ? stray.number : -1
+        tracked = !!ep && ep.cube === "w"
         var next = session.next ? d.reply.detail.episodes.find(function(e) { return e.file === session.next }) : null
         nextEpisode = next ? { number: next.number, title: next.title || "" } : null
     }
@@ -265,6 +281,7 @@ FocusScope {
             observe("track-list", VideoItem.Node); observe("chapter-list", VideoItem.Node); observe("aid", VideoItem.String)
             observe("sid", VideoItem.String); observe("sub-delay", VideoItem.Double); observe("estimated-frame-number", VideoItem.Int64)
             observe("speed", VideoItem.Double); observe("audio-delay", VideoItem.Double)
+            observe("dwidth", VideoItem.Int64); observe("dheight", VideoItem.Int64)
             if (page.session) page.start()
         }
         onLoaded: {
@@ -299,6 +316,8 @@ FocusScope {
             else if (name === "seeking") { var wasSeeking = page.seeking; page.seeking = !!value; if (wasSeeking && !page.seeking) page.tick() }
             else if (name === "eof-reached") { if (value && !page.ended) { page.ended = true; page.onEnded() } }
             else if (name === "hwdec-current") page.hwdec = value ? String(value) : ""
+            else if (name === "dwidth") page.pictureWidth = Number(value || 0)
+            else if (name === "dheight") page.pictureHeight = Number(value || 0)
             else if (name === "frame-drop-count") page.drops = Number(value || 0)
             else page.onObserved(name, value)
         }
@@ -701,6 +720,7 @@ FocusScope {
     function markEpisode(series, episode) {
         var r = Door.markEpisode(series, episode)
         if (r.error) page.sayError(r.error, function() { page.markEpisode(series, episode) })
+        else if (page.session && series === page.session.series && episode === page.episodeNumber) markJob = r.reply.job
     }
     // A score kept on this device has no job to report back, so it says so here (#213)
     function saveScore(v) {
@@ -732,11 +752,20 @@ FocusScope {
         // episode again
         var failed = list.some(function(o) { return !o.ok && !o.reason })
         page.say(outcomeLine(list), words.t("action-try-again"), failed ? function() { page.markEpisode(series, episode) } : null)
-        if (session && session.is_last_episode && list.some(function(o) { return o.ok })) rating.visible = true
+        // The episode before can be tracked once this one is already open (a skipped ending
+        // opens the next in seconds), and its outcome says nothing about this one
+        if (episode !== Math.floor(fileNumber)) return
+        markJob = -1
+        if (!list.some(function(o) { return o.ok })) return
+        tracked = true
+        if (session && session.is_last_episode) rating.visible = true
     }
     Connections {
         target: Door
         function onMarked(series, episode, outcomes) { if (page.session && series === page.session.series) page.markOutcome(outcomes, series, episode) }
+        // A mark that ends with no outcome takes the second check back
+        function onJobFailed(job) { if (job === page.markJob) page.markJob = -1 }
+        function onJobCancelled(job) { if (job === page.markJob) page.markJob = -1 }
         function onScored(series, score, outcomes) {
             if (!page.session || series !== page.session.series) return
             if (page.asArray(outcomes).every(function(o) { return o.ok })) page.say(words.t("player-rated", { score: words.score(score) }))

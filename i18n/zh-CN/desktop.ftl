@@ -980,13 +980,11 @@ series-related-filling = 仍在从 AniList 补全。
 series-stills-hide = 隐藏缩略图
 series-stills-show = 显示缩略图
 series-tab-seasons = 分季与关联作品
-series-tab-art = 图集与音乐
 series-seasons = 分季
 series-relations = 关联作品
 series-seasons-here = 当前所在
 series-relations-joins = 关联至 { $title }
 series-seasons-none = AniList 上没有分季或关联作品
-series-art-soon = 图集与音乐正在准备中
 series-tags = 标签
 series-hide-spoilers = 隐藏剧透
 series-spoilers = 剧透
@@ -2605,6 +2603,7 @@ stats-month-hours = { $hours } 小时
 stats-top-genres = 最常看的类型
 stats-top-studios = 最常看的制作公司
 stats-seasons-watched = 看过的季度
+stats-most-watched = 看得最多
 stats-recap-title = 我的年度动漫
 stats-recap-hours = 小时
 stats-recap-episodes = 集
@@ -2614,6 +2613,8 @@ stats-save-dialog-title = 保存年度回顾
 stats-save-filter-png = PNG 图片 (*.png)
 stats-recap-saved = 年度回顾已保存
 stats-recap-save-failed = 无法保存年度回顾
+stats-score-distribution = 评分分布
+stats-average-score = 平均分 { $score }
 
 ## TrackerRow
 

@@ -722,6 +722,17 @@ pub struct Stats {
     pub seasons: Vec<StatCount>,
     /// The shows watched most, by minutes.
     pub top_series: Vec<StatSeries>,
+    /// How the year's series were scored, 1 to 10: the score each one's card
+    /// shows, rounded to the nearest whole point. Unrated series are left out.
+    pub scores: Vec<StatScore>,
+    /// The mean of those scores, None when the year has none.
+    pub average_score: Option<f64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
+pub struct StatScore {
+    pub score: u32,
+    pub series: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]

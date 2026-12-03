@@ -1439,13 +1439,11 @@ series-related-filling = Данные ещё подгружаются с AniList
 series-stills-hide = Скрыть миниатюры
 series-stills-show = Показать миниатюры
 series-tab-seasons = Сезоны и связанное
-series-tab-art = Арты и музыка
 series-seasons = Сезоны
 series-relations = Связанное
 series-seasons-here = Вы здесь
 series-relations-joins = Связано с сезоном «{ $title }»
 series-seasons-none = На AniList нет сезонов и связанного
-series-art-soon = Арты и музыка скоро появятся
 series-tags = Теги
 series-hide-spoilers = Скрыть спойлеры
 series-spoilers = Спойлеры
@@ -3507,6 +3505,7 @@ stats-month-hours = { $hours } ч
 stats-top-genres = Любимые жанры
 stats-top-studios = Любимые студии
 stats-seasons-watched = Просмотренные сезоны
+stats-most-watched = Больше всего смотрели
 stats-recap-title = Мой год в аниме
 stats-recap-hours = часов
 stats-recap-episodes = серий
@@ -3516,6 +3515,8 @@ stats-save-dialog-title = Сохранить итоги
 stats-save-filter-png = Изображение PNG (*.png)
 stats-recap-saved = Итоги сохранены
 stats-recap-save-failed = Не удалось сохранить итоги
+stats-score-distribution = Распределение оценок
+stats-average-score = Средняя { $score }
 
 ## TrackerRow
 

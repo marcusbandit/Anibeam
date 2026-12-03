@@ -1141,13 +1141,11 @@ series-related-filling = AniList에서 아직 채우는 중이에요.
 series-stills-hide = 썸네일 숨기기
 series-stills-show = 썸네일 표시
 series-tab-seasons = 시즌 및 관련 작품
-series-tab-art = 아트워크 및 음악
 series-seasons = 시즌
 series-relations = 관련 작품
 series-seasons-here = 현재 위치
 series-relations-joins = { $title }에 연결됨
 series-seasons-none = AniList에 시즌이나 관련 작품이 없습니다
-series-art-soon = 아트워크와 음악은 준비 중입니다
 series-tags = 태그
 series-hide-spoilers = 스포일러 숨기기
 series-spoilers = 스포일러
@@ -2960,6 +2958,7 @@ stats-month-hours = { $hours }시간
 stats-top-genres = 상위 장르
 stats-top-studios = 상위 스튜디오
 stats-seasons-watched = 시청한 시즌
+stats-most-watched = 가장 많이 본 작품
 stats-recap-title = 나의 애니 한 해
 stats-recap-hours = 시간
 stats-recap-episodes = 에피소드
@@ -2969,6 +2968,8 @@ stats-save-dialog-title = 요약 저장
 stats-save-filter-png = PNG 이미지 (*.png)
 stats-recap-saved = 요약을 저장했어요
 stats-recap-save-failed = 요약을 저장하지 못했어요
+stats-score-distribution = 점수 분포
+stats-average-score = 평균 { $score }
 
 ## TrackerRow
 

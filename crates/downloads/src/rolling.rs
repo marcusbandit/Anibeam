@@ -217,14 +217,19 @@ impl RollClient for QbtClient {
 }
 
 /// The torrent client, or anirss in front of it, could not be reached or
-/// would not take anything: no release added now would go in.
+/// would not take anything, or the drive to save on is out: no release added now would go in.
 fn client_down(e: &CoreError) -> bool {
-    matches!(e, CoreError::Service { service, code, .. }
-    if (service == super::qbt::SERVICE || service == super::anirss::SERVICE)
-        && matches!(
-            code.as_str(),
-            "unreachable" | "timeout" | "unauthorized" | "not_running" | "missing"
-        ))
+    match e {
+        CoreError::Unavailable { .. } => true,
+        CoreError::Service { service, code, .. } => {
+            (service == super::qbt::SERVICE || service == super::anirss::SERVICE)
+                && matches!(
+                    code.as_str(),
+                    "unreachable" | "timeout" | "unauthorized" | "not_running" | "missing"
+                )
+        }
+        _ => false,
+    }
 }
 
 /// One rolling download.
@@ -2098,6 +2103,9 @@ mod tests {
     fn only_the_client_itself_being_down_stops_the_one_by_one_adds() {
         let down = CoreError::service(crate::qbt::SERVICE, "unreachable", "no answer");
         assert!(client_down(&down));
+        assert!(client_down(&CoreError::Unavailable {
+            path: "/mnt/drive/Anime".into()
+        }));
         // A link's own host not answering is about that release alone
         let link = CoreError::service("example.org", "unreachable", "no answer");
         assert!(!client_down(&link));

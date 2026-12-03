@@ -77,9 +77,10 @@ pub(super) async fn subscribe(
     // Naming is check-then-act: one subscription at a time
     let _one = downloads.rules.lock().await;
     let name = unique_name(&qbt, &name, &spec).await?;
-    let save_path = save_path
-        .map(str::to_string)
-        .unwrap_or_else(|| paths::join(&saving.save_base, &name));
+    let save_path = match save_path {
+        Some(p) => p.to_string(),
+        None => paths::join(saving.for_shows()?, &name),
+    };
     let tags = qbt::clean_tags(&saving.tags);
     if !qbt.add_feed(&spec.feed_url, &name).await?
         && !qbt
@@ -191,7 +192,7 @@ pub(super) async fn download(
     let saving = paths::resolve(&downloads.services, &qbt).await?;
     let save_path = match save_path {
         Some(p) => p.to_string(),
-        None => paths::join(&saving.save_base, &name),
+        None => paths::join(saving.for_shows()?, &name),
     };
     add_links(&downloads.services, &qbt, &links, &save_path, &saving).await
 }
@@ -206,7 +207,7 @@ pub(super) async fn movie(downloads: &Downloads, link: &str) -> Result<AddedTorr
         &downloads.services,
         &qbt,
         &links,
-        &saving.movie_path,
+        saving.for_films()?,
         &saving,
     )
     .await
@@ -456,7 +457,12 @@ pub(super) async fn remove(
     let _one = downloads.rules.lock().await;
     let plans = plan(&qbt, &unique, torrents, files, here, &saving.save_base).await?;
     if files {
-        confined(&downloads.services, &plans, &saving, here)?;
+        let s = settings::read(&downloads.services)?;
+        let default = match s.torrent_mode {
+            TorrentMode::Managed => qbt.default_save_path().await.ok(),
+            _ => None,
+        };
+        confined(&downloads.services, &plans, &saving, default, here)?;
     }
     if !dry_run {
         execute(&qbt, &plans, torrents, files, here).await?;
@@ -553,9 +559,10 @@ fn confined(
     services: &Services,
     plans: &[Plan],
     saving: &SavePaths,
+    default: Option<String>,
     here: bool,
 ) -> Result<(), CoreError> {
-    let roots = paths::remove_roots(services, saving)?;
+    let roots = paths::remove_roots(services, saving, default)?;
     let roots: Vec<&str> = roots.iter().map(String::as_str).collect();
     let outside: Vec<&str> = plans
         .iter()

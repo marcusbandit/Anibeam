@@ -1279,13 +1279,11 @@ series-related-filling = Ancora in caricamento da AniList.
 series-stills-hide = Nascondi miniature
 series-stills-show = Mostra miniature
 series-tab-seasons = Stagioni e correlati
-series-tab-art = Artwork e musica
 series-seasons = Stagioni
 series-relations = Correlati
 series-seasons-here = Sei qui
 series-relations-joins = Collegato a { $title }
 series-seasons-none = Nessuna stagione o titolo correlato su AniList
-series-art-soon = Artwork e musica sono in arrivo
 series-tags = Tag
 series-hide-spoilers = Nascondi spoiler
 series-spoilers = Spoiler
@@ -3198,6 +3196,7 @@ stats-month-hours = { $hours } h
 stats-top-genres = Generi preferiti
 stats-top-studios = Studi preferiti
 stats-seasons-watched = Stagioni viste
+stats-most-watched = I più visti
 stats-recap-title = Il mio anno in anime
 stats-recap-hours = ore
 stats-recap-episodes = episodi
@@ -3207,6 +3206,8 @@ stats-save-dialog-title = Salva il riepilogo
 stats-save-filter-png = Immagine PNG (*.png)
 stats-recap-saved = Riepilogo salvato
 stats-recap-save-failed = Impossibile salvare il riepilogo
+stats-score-distribution = Distribuzione dei voti
+stats-average-score = Media { $score }
 
 ## TrackerRow
 
