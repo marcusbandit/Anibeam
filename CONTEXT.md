@@ -315,7 +315,7 @@ Every torrent the client holds for one folder, as one entry: the series that fol
 _Avoid_: group, torrent list
 
 **Save folder**:
-Where a show that is not in the library yet downloads to: a folder of its own under it. The first that has one wins: a folder picked in Settings, then, for the managed torrent client, the first library folder still on disk (#1005), then the search helper's config, then the client's own default. A show already in the library downloads into its own folder instead. The user's own client never gets the library folder.
+Where a show that is not in the library yet downloads to: a folder of its own under it. The first that has one wins: a folder picked in Settings, then, for the managed torrent client, the first library folder still on disk (#1005), then the search helper's config, then the client's own default. For the managed client the helper's folder counts only while it is on this machine, and with no library folder connected a new show waits for the drive (#1193). A show already in the library downloads into its own folder instead. The user's own client never gets the library folder.
 _Avoid_: save base, download folder
 
 **Show link**:

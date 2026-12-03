@@ -77,9 +77,10 @@ pub(super) async fn subscribe(
     // Naming is check-then-act: one subscription at a time
     let _one = downloads.rules.lock().await;
     let name = unique_name(&qbt, &name, &spec).await?;
-    let save_path = save_path
-        .map(str::to_string)
-        .unwrap_or_else(|| paths::join(&saving.save_base, &name));
+    let save_path = match save_path {
+        Some(p) => p.to_string(),
+        None => paths::join(saving.for_shows()?, &name),
+    };
     let tags = qbt::clean_tags(&saving.tags);
     if !qbt.add_feed(&spec.feed_url, &name).await?
         && !qbt
@@ -191,7 +192,7 @@ pub(super) async fn download(
     let saving = paths::resolve(&downloads.services, &qbt).await?;
     let save_path = match save_path {
         Some(p) => p.to_string(),
-        None => paths::join(&saving.save_base, &name),
+        None => paths::join(saving.for_shows()?, &name),
     };
     add_links(&downloads.services, &qbt, &links, &save_path, &saving).await
 }
@@ -206,7 +207,7 @@ pub(super) async fn movie(downloads: &Downloads, link: &str) -> Result<AddedTorr
         &downloads.services,
         &qbt,
         &links,
-        &saving.movie_path,
+        saving.for_films()?,
         &saving,
     )
     .await
