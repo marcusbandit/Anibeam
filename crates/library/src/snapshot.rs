@@ -99,7 +99,9 @@ pub struct MediaRow {
     /// Whether `description` is AniList's, which comes as HTML. TVmaze's
     /// summary is made plain when it is stored and TMDB's overview comes
     /// plain, so neither is read as markup a second time (#450). A TMDB
-    /// match that keeps an AniList id reads AniList's, HTML and all (#1645).
+    /// match that keeps an AniList id reads AniList's, HTML and all (#1645),
+    /// because `load_series` joins `tmdb_titles` only for a row with no
+    /// AniList id; the flag follows whichever record that join leaves.
     pub description_html: bool,
     pub average_score: Option<u32>,
     pub genres: Vec<String>,

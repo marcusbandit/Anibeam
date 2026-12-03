@@ -89,8 +89,9 @@ pub enum Behind {
 /// series and a MAL-only match disappear from it: a NULL id matches no
 /// row. The TVmaze and the TMDB halves read the record's last fetch as
 /// its refresh stamp. A TMDB match that keeps an AniList id is an AniList
-/// match the way every read takes it, so only the AniList half has it
-/// (#1645).
+/// match the way the series page, the refresh and the player take it, so
+/// only the AniList half has it (#1645). The id's foreign key means its
+/// record is always there for that half to find.
 const ELIGIBILITY_SQL: &str = "SELECT * FROM (
     SELECT s.id AS id, s.anilist_id,
            coalesce(s.mal_id, (SELECT z.mal_id FROM anizip_shows z WHERE z.anilist_id = s.anilist_id)) AS mal_id,
