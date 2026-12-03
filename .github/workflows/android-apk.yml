@@ -31,6 +31,9 @@ env:
   # The project's AniList and MAL registrations, so the phone signs in with one tap.
   ANIBEAM_ANILIST_CLIENT_ID: ${{ secrets.ANIBEAM_ANILIST_CLIENT_ID }}
   ANIBEAM_MAL_CLIENT_ID: ${{ secrets.ANIBEAM_MAL_CLIENT_ID }}
+  # The project's fanart.tv key, for clear logos. Empty skips fanart.tv.
+  ANIBEAM_FANART_KEY: ${{ secrets.FANART_PROJECT_KEY }}
+  ANIBEAM_TMDB_KEY: ${{ secrets.TMDB_API_KEY }}
   # Only for a key other than a debug keystore's (password android, alias androiddebugkey).
   ANIBEAM_KEYSTORE_PASS: ${{ secrets.ANIBEAM_KEYSTORE_PASS }}
   ANIBEAM_KEY_ALIAS: ${{ secrets.ANIBEAM_KEY_ALIAS }}
@@ -41,7 +44,7 @@ jobs:
     timeout-minutes: 90
     defaults:
       run:
-        working-directory: apps/android
+        working-directory: apps/phone
     steps:
       - uses: actions/checkout@v4
         with:
@@ -52,7 +55,7 @@ jobs:
           KEYSTORE: ${{ secrets.ANIBEAM_ANDROID_KEYSTORE }}
         run: |
           if [ -z "$KEYSTORE" ]; then
-            echo "::error::The ANIBEAM_ANDROID_KEYSTORE secret is not set. An APK signed with any other key will not install over the Anibeam already on a phone; see CONTRIBUTING.md, Releases."
+            echo "::error::The ANIBEAM_ANDROID_KEYSTORE secret is not set. An APK signed with any other key will not install over the Anibeam already on a phone; see docs/releasing.md."
             exit 1
           fi
           base64 -d <<<"$KEYSTORE" > "$RUNNER_TEMP/anibeam.keystore"
@@ -67,21 +70,21 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: apps/android
+          workspaces: apps/phone
           key: apk
 
       # vendor/ is about 60 MB of pinned mpv-android libraries; build.sh refetches only when
       # the pinned tag changes.
       - uses: actions/cache@v4
         with:
-          path: apps/android/vendor/mpv
-          key: mpv-${{ hashFiles('apps/android/scripts/fetch-mpv.sh') }}
+          path: apps/phone/vendor/mpv
+          key: mpv-${{ hashFiles('apps/phone/scripts/fetch-mpv.sh') }}
 
       # The bundletool jar the bundle needs, pinned and hash-checked by fetch-bundletool.sh.
       - uses: actions/cache@v4
         with:
-          path: apps/android/vendor/bundletool
-          key: bundletool-${{ hashFiles('apps/android/scripts/fetch-bundletool.sh') }}
+          path: apps/phone/vendor/bundletool
+          key: bundletool-${{ hashFiles('apps/phone/scripts/fetch-bundletool.sh') }}
 
       # build.sh links against platforms;android-36, which the runner image may not carry yet.
       - name: Android platform
@@ -103,6 +106,6 @@ jobs:
         with:
           name: phone-apk
           path: |
-            apps/android/dist/*.apk
-            apps/android/dist/*.aab
+            apps/phone/dist/*.apk
+            apps/phone/dist/*.aab
           if-no-files-found: error

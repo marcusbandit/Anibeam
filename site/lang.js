@@ -16,15 +16,17 @@
 
   // An element's place in the page. Tiles carry their system (data-os) because the download
   // script moves the visitor's own to the front; the rest are counted among their siblings.
+  // Pieces the scripts add for show (data-js) are left out, so they never shift the count.
+  const added = (c) => c.dataset && c.dataset.js !== undefined;
   const key = (el) => {
     if (el.dataset && el.dataset.os) return `${el.tagName}[${el.dataset.os}]`;
-    const sibs = [...el.parentElement.children].filter((c) => !(c.dataset && c.dataset.os));
+    const sibs = [...el.parentElement.children].filter((c) => !(c.dataset && c.dataset.os) && !added(c));
     return `${el.tagName}:${sibs.indexOf(el)}`;
   };
   const index = (doc) => {
     const map = new Map();
     for (const el of doc.body.querySelectorAll("*")) {
-      if (el.closest("script, style, svg, .nav-lang")) continue;
+      if (el.closest("script, style, svg, .nav-lang, [data-js]")) continue;
       const path = [];
       for (let e = el; e && e !== doc.body; e = e.parentElement) path.unshift(key(e));
       map.set(path.join(">"), el);
@@ -102,10 +104,12 @@
     open.open = false;
     open.querySelector("summary").focus();
   });
-  // Back and forward over an in-page anchor stay on the page whose words are on screen
+  // Back and forward over an in-page anchor or wiki soft-nav stay out of language switching.
   const bare = (url) => new URL(url, location.href).href.split("#")[0];
-  addEventListener("popstate", () => {
+  addEventListener("popstate", (e) => {
+    if (e.state && e.state.wiki) return;
     if (bare(location.href) === bare(shown)) return;
+    if (kind(location.href) !== kind(shown)) return;
     go(location.href, false).catch(() => location.reload());
   });
 })();

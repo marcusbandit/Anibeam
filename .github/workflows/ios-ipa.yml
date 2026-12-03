@@ -30,6 +30,9 @@ env:
   # The project's AniList and MAL registrations, so the phone signs in with one tap.
   ANIBEAM_ANILIST_CLIENT_ID: ${{ secrets.ANIBEAM_ANILIST_CLIENT_ID }}
   ANIBEAM_MAL_CLIENT_ID: ${{ secrets.ANIBEAM_MAL_CLIENT_ID }}
+  # The project's fanart.tv key, for clear logos. Empty skips fanart.tv.
+  ANIBEAM_FANART_KEY: ${{ secrets.FANART_PROJECT_KEY }}
+  ANIBEAM_TMDB_KEY: ${{ secrets.TMDB_API_KEY }}
 
 jobs:
   ipa:
@@ -37,7 +40,7 @@ jobs:
     timeout-minutes: 90
     defaults:
       run:
-        working-directory: apps/android
+        working-directory: apps/phone
     steps:
       - uses: actions/checkout@v4
         with:
@@ -52,7 +55,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: apps/android
+          workspaces: apps/phone
           key: ipa
 
       # The macos-26 image's newest Xcode with a path it names. The hinge code looks
@@ -70,9 +73,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: |
-            apps/android/vendor/mpv-ios
-            !apps/android/vendor/mpv-ios/zips
-          key: mpv-ios-${{ hashFiles('apps/android/scripts/fetch-mpv-ios.sh') }}
+            apps/phone/vendor/mpv-ios
+            !apps/phone/vendor/mpv-ios/zips
+          key: mpv-ios-${{ hashFiles('apps/phone/scripts/fetch-mpv-ios.sh') }}
 
       - name: Fetch libmpv for iOS
         run: |
@@ -87,5 +90,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: phone-ipa
-          path: apps/android/build/ios/Anibeam.ipa
+          path: apps/phone/build/ios/Anibeam.ipa
           if-no-files-found: error

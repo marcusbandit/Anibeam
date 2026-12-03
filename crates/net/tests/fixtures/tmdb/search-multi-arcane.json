@@ -1,0 +1,527 @@
+{
+  "page": 1,
+  "results": [
+    {
+      "adult": false,
+      "backdrop_path": "/5cvnxEHT3e39DvT6ARw4GNCFrB0.jpg",
+      "genre_ids": [
+        16,
+        10759,
+        10765
+      ],
+      "id": 94605,
+      "name": "Arcane",
+      "original_language": "en",
+      "original_name": "Arcane",
+      "overview": "Amid the stark discord of twin cities Piltover and Zaun, two sisters fight on rival sides of a war between magic technologies and clashing convictions.",
+      "popularity": 53.1668,
+      "poster_path": "/87C0wecB8bHb1PsrKBI4kJiEkgV.jpg",
+      "first_air_date": "2021-11-06",
+      "softcore": false,
+      "vote_average": 8.747,
+      "vote_count": 6356,
+      "media_type": "tv",
+      "origin_country": [
+        "US"
+      ]
+    },
+    {
+      "adult": false,
+      "backdrop_path": "/qE7pjb1oBsx6hdeImgZ5lKY5PyP.jpg",
+      "genre_ids": [
+        99
+      ],
+      "id": 203701,
+      "name": "Arcane: Bridging the Rift",
+      "original_language": "en",
+      "original_name": "Arcane: Bridging the Rift",
+      "overview": "The story of how Arcane came to be. Learn the origins of Riot Games' relationship with Fortiche Productions, the animation studio behind the series, and how the two teamed up to bring the world of League of Legends to life and create the animated series’ unique story, characters, and style.",
+      "popularity": 3.2308,
+      "poster_path": "/y3Mn89lOHv2d0gyW0kuPD27ctjB.jpg",
+      "first_air_date": "2022-08-04",
+      "softcore": false,
+      "vote_average": 7.8,
+      "vote_count": 13,
+      "media_type": "tv",
+      "origin_country": [
+        "US"
+      ]
+    },
+    {
+      "adult": false,
+      "backdrop_path": "/4J0PqWx2SPwSqKVvlJ1HQwxx8CK.jpg",
+      "genre_ids": [
+        27
+      ],
+      "id": 59857,
+      "title": "Arcane Sorcerer",
+      "original_language": "it",
+      "original_title": "L'arcano incantatore",
+      "overview": "Shunned by the church, a seminary student takes a position as assistant to an excommunicated priest who has been dabbling in the dark arts.",
+      "popularity": 0.7459,
+      "poster_path": "/164wV5mflMFInjJd9J7NeRrQCj2.jpg",
+      "release_date": "1996-04-19",
+      "softcore": false,
+      "video": false,
+      "vote_average": 6.9,
+      "vote_count": 54,
+      "media_type": "movie"
+    },
+    {
+      "adult": false,
+      "backdrop_path": null,
+      "genre_ids": [
+        27,
+        35
+      ],
+      "id": 982067,
+      "title": "Arcane Headshots",
+      "original_language": "en",
+      "original_title": "Arcane Headshots",
+      "overview": "An estranged friend offers an actress headshots with a camera possessing the glass lens of a sorcerer.",
+      "popularity": 0.195,
+      "poster_path": "/100Afe7zZwD0pCq0i0zqBItjLSF.jpg",
+      "release_date": "2022-05-24",
+      "softcore": false,
+      "video": false,
+      "vote_average": 0.0,
+      "vote_count": 0,
+      "media_type": "movie"
+    },
+    {
+      "adult": false,
+      "id": 3114941,
+      "name": "J. Arcane",
+      "original_name": "J. Arcane",
+      "popularity": 0.0513,
+      "media_type": "person",
+      "gender": 0,
+      "known_for_department": "Directing",
+      "profile_path": null,
+      "known_for": [
+        {
+          "adult": false,
+          "backdrop_path": "/awIkhEtFl88w2FGhcgtrhFur2WG.jpg",
+          "id": 978651,
+          "title": "The Razing",
+          "original_title": "The Razing",
+          "overview": "A group of estranged friends gather for a night of tradition which takes a deadly turn after old secrets and wounds resurface.",
+          "poster_path": "/AcApaEuDghZWFxnhlTyhd5aouRx.jpg",
+          "media_type": "movie",
+          "original_language": "en",
+          "genre_ids": [
+            18,
+            27,
+            9648
+          ],
+          "popularity": 0.3008,
+          "release_date": "2022-09-26",
+          "softcore": false,
+          "video": false,
+          "vote_average": 4.9,
+          "vote_count": 10
+        },
+        {
+          "adult": false,
+          "backdrop_path": "/vPjTGdqpxfw1Z0y5ltoQUnOrheV.jpg",
+          "id": 1206141,
+          "title": "A Soul Frame",
+          "original_title": "A Soul Frame",
+          "overview": "Follow those on the last day of their lives as a photographer tries to capture a portrait of their soul.",
+          "poster_path": "/efI1FvaCvVVgbn9nJ8lnOnOnsxU.jpg",
+          "media_type": "movie",
+          "original_language": "en",
+          "genre_ids": [],
+          "popularity": 0.2318,
+          "release_date": "2023-11-16",
+          "softcore": false,
+          "video": false,
+          "vote_average": 6.3,
+          "vote_count": 10
+        },
+        {
+          "adult": false,
+          "backdrop_path": "/vUyJ0gK6lr2lCggLNEOrMXI5Gvu.jpg",
+          "id": 710948,
+          "title": "Crucify",
+          "original_title": "Crucify",
+          "overview": "A neon noir thriller that descends into a maze of nightmares as two teens trapped in a haunted crime scene are forced to confront their demons.",
+          "poster_path": "/2MZxNT51FAPl6cGYDBqAqhlw7ID.jpg",
+          "media_type": "movie",
+          "original_language": "en",
+          "genre_ids": [],
+          "popularity": 0.0444,
+          "release_date": "2020-03-20",
+          "softcore": false,
+          "video": false,
+          "vote_average": 5.5,
+          "vote_count": 8
+        }
+      ]
+    },
+    {
+      "adult": false,
+      "backdrop_path": null,
+      "genre_ids": [
+        99
+      ],
+      "id": 925115,
+      "title": "Arcane Bloom",
+      "original_language": "en",
+      "original_title": "Arcane Bloom",
+      "overview": "On the individuation process of psychologist Carl Jung.",
+      "popularity": 0.0547,
+      "poster_path": null,
+      "release_date": "2022-01-11",
+      "softcore": false,
+      "video": false,
+      "vote_average": 0.0,
+      "vote_count": 0,
+      "media_type": "movie"
+    },
+    {
+      "adult": false,
+      "id": 2476518,
+      "name": "William Arcane",
+      "original_name": "William Arcane",
+      "popularity": 0.0135,
+      "media_type": "person",
+      "gender": 2,
+      "known_for_department": "Sound",
+      "profile_path": null,
+      "known_for": [
+        {
+          "adult": false,
+          "backdrop_path": "/nV10fSyR0LlaRae7eFiidG7hw4g.jpg",
+          "id": 524251,
+          "title": "I See You",
+          "original_title": "I See You",
+          "overview": "When a 12-year-old boy goes missing at a local park, a detective investigates the case to help the boy's family find answers.",
+          "poster_path": "/2LwamrHAmxqEHsT9JViFJxT08Ek.jpg",
+          "media_type": "movie",
+          "original_language": "en",
+          "genre_ids": [
+            27,
+            53,
+            9648
+          ],
+          "popularity": 4.1677,
+          "release_date": "2019-09-11",
+          "softcore": false,
+          "video": false,
+          "vote_average": 6.973,
+          "vote_count": 1755
+        }
+      ]
+    },
+    {
+      "adult": false,
+      "id": 3161879,
+      "name": "Nikki Arcane",
+      "original_name": "Nikki Arcane",
+      "popularity": 0.0059,
+      "media_type": "person",
+      "gender": 0,
+      "known_for_department": "Art",
+      "profile_path": null,
+      "known_for": [
+        {
+          "adult": false,
+          "backdrop_path": "/rS03B5c90n2vLkXaXVR4Fmuxh35.jpg",
+          "id": 226074,
+          "title": "Pleasure Spa",
+          "original_title": "Pleasure Spa",
+          "overview": "A spa that caters to its clients' erotic desires faces a shutdown when an undercover cop arrives to investigate its steamy business.",
+          "poster_path": "/ssYFXmu9LWtFOxfGaBDaLEKS8Cr.jpg",
+          "media_type": "movie",
+          "original_language": "en",
+          "genre_ids": [
+            35,
+            18,
+            10749
+          ],
+          "popularity": 1.679,
+          "release_date": "2013-02-01",
+          "softcore": false,
+          "video": false,
+          "vote_average": 4.7,
+          "vote_count": 16
+        }
+      ]
+    },
+    {
+      "adult": false,
+      "id": 1626563,
+      "name": "VJ Arcane",
+      "original_name": "VJ Arcane",
+      "popularity": 0.0,
+      "media_type": "person",
+      "gender": 0,
+      "known_for_department": "Directing",
+      "profile_path": null,
+      "known_for": [
+        {
+          "adult": false,
+          "backdrop_path": null,
+          "id": 399449,
+          "title": "Hyperspace - ArcaneRealities",
+          "original_title": "Hyperspace - ArcaneRealities",
+          "overview": "They are ambient club visuals that lights up screens at events, parties, bars, clubs, casinos and everywhere where you want your screens to add to the vibe. This auto-looping ambient high energy visual is an asset to VJs/DJs and Club Owners everywhere. VJ Arcane brings the next level of visual entertainment. Multi layered trippy imagery. It will activate your screens from the very first image. Your audience will be enveloped in the constantly evolving cyber-exotic animation. Watch as the visuals sync with any music. 70 Mins long, an asset to VJs/DJs and club owners everywhere!",
+          "poster_path": null,
+          "media_type": "movie",
+          "original_language": "en",
+          "genre_ids": [],
+          "popularity": 0.0135,
+          "release_date": "2007-06-12",
+          "softcore": false,
+          "video": false,
+          "vote_average": 0.0,
+          "vote_count": 0
+        }
+      ]
+    },
+    {
+      "adult": false,
+      "backdrop_path": null,
+      "genre_ids": [
+        53,
+        14
+      ],
+      "id": 1600999,
+      "title": "The Arcane Arts",
+      "original_language": "en",
+      "original_title": "The Arcane Arts",
+      "overview": "Based on the forthcoming novel of the same name, The Arcane Arts is described by sources as a dark academia erotic thriller with a fantasy twist. The story is set in the hallowed halls of an elite university, where a driven graduate student and her charismatic professor secretly pursue a forbidden branch of magic. Their clandestine research ignites a dangerous passion between them that could unravel each of their darkest secrets.",
+      "popularity": 0.2256,
+      "poster_path": null,
+      "release_date": "",
+      "softcore": false,
+      "video": false,
+      "vote_average": 0.0,
+      "vote_count": 0,
+      "media_type": "movie"
+    },
+    {
+      "adult": false,
+      "backdrop_path": null,
+      "genre_ids": [],
+      "id": 308846,
+      "name": "Arcane: Looking Back",
+      "original_language": "en",
+      "original_name": "Arcane: Looking Back",
+      "overview": "Arcane: Looking Back is a Riot Games series celebrating the show's conclusion, featuring interviews with creators and cast regarding untold stories, music, and the making of season 2.",
+      "popularity": 0.3253,
+      "poster_path": null,
+      "first_air_date": "2025-11-12",
+      "softcore": false,
+      "vote_average": 0.0,
+      "vote_count": 0,
+      "media_type": "tv",
+      "origin_country": [
+        "US"
+      ]
+    },
+    {
+      "adult": false,
+      "backdrop_path": null,
+      "genre_ids": [],
+      "id": 307362,
+      "name": "Arcane Afterglow",
+      "original_language": "en",
+      "original_name": "Arcane Afterglow",
+      "overview": "Arcane Afterglow features exclusive sit-downs with voice stars Ella Purnell (Jinx) and Hailee Steinfeld (Vi) with series co-creator & showrunner Christian Linke as they dive into the secrets behind the critically acclaimed League of Legends spinoff.",
+      "popularity": 0.0921,
+      "poster_path": null,
+      "first_air_date": "2024-11-12",
+      "softcore": false,
+      "vote_average": 0.0,
+      "vote_count": 0,
+      "media_type": "tv",
+      "origin_country": [
+        "US"
+      ]
+    },
+    {
+      "adult": false,
+      "id": 5319884,
+      "name": "Arcane Abidar",
+      "original_name": "Arcane Abidar",
+      "popularity": 0.026,
+      "media_type": "person",
+      "gender": 0,
+      "known_for_department": "Art",
+      "profile_path": null,
+      "known_for": [
+        {
+          "adult": false,
+          "backdrop_path": "/8eZVwwWUpN6nkiNUCztPgKjaLLo.jpg",
+          "id": 1452152,
+          "title": "Hayes",
+          "original_title": "Hayes",
+          "overview": "Shayne wakes up with no memory of who he is. Through his surroundings he has to learn who to trust and who might not have his best interest.",
+          "poster_path": "/c3kyYs0wPfmEW1jKZ5eTBx0Ecmy.jpg",
+          "media_type": "movie",
+          "original_language": "en",
+          "genre_ids": [
+            18
+          ],
+          "popularity": 0.1338,
+          "release_date": "2025-01-09",
+          "softcore": false,
+          "video": true,
+          "vote_average": 0.0,
+          "vote_count": 0
+        }
+      ]
+    },
+    {
+      "adult": false,
+      "backdrop_path": null,
+      "genre_ids": [
+        16,
+        35,
+        10765
+      ],
+      "id": 330506,
+      "name": "1999! Arcane Incident Department",
+      "original_language": "zh",
+      "original_name": "1999！神秘学对策部",
+      "overview": "Marcus, who is bad at communicating with others and shy by nature, unexpectedly becomes the head of the Arcane Incident Department through a mix-up. Faced with eccentric, erratic coworkers like Regulus and Medicine Pocket, can Marcus—who used to get nervous even raising her voice—rise to the occasion in a crisis and become the anchor that holds this strange team together? —Are these seemingly odd people... really as \"unreliable\" as they seem?",
+      "popularity": 1.0001,
+      "poster_path": "/rFGHqcHfKdp1hDSDcSAO2syuXEA.jpg",
+      "first_air_date": "2026-08-02",
+      "softcore": false,
+      "vote_average": 8.0,
+      "vote_count": 1,
+      "media_type": "tv",
+      "origin_country": [
+        "CN"
+      ]
+    },
+    {
+      "adult": false,
+      "backdrop_path": "/vCHtCmcrJe4z2dE3V4mMis0X4tJ.jpg",
+      "genre_ids": [
+        18,
+        16,
+        36,
+        12
+      ],
+      "id": 43071,
+      "title": "Corto Maltese: The Secret Court of the Arcane",
+      "original_language": "fr",
+      "original_title": "Corto Maltese : La Cour secrète des Arcanes",
+      "overview": "At the end of 1918 while civil war is raging on in Russia, antagonism is slowly spreading to the East, between the Oral mountains and Shanghai. Stuck between a desire to save what's left of the great Imperial Russia, and starting from a clean slate, old generals, secret organizations, and mercenaries attracted by gold, struggle to take advantage of the events. As Corto Maltese returns to Shanghai, he barely gets time to cross paths with his old friend/nemesis Rasputin, and escape a murder attempt before being contacted by members of a Chinese secret organization called \"The Red Lanterns\". In the heart of violent Manchurian horizons, Corto and Rasputin launch themselves into a fabulous treasure hunt, following the tracks of the mysterious armor-plated train of Kolchak. A steel monster spiked with canons and machine guns, this trains protects the counter-revolutionaries gold...",
+      "popularity": 1.6376,
+      "poster_path": "/j5GDbGoCTM9pMFTLIqBWPVDulxu.jpg",
+      "release_date": "2002-09-25",
+      "softcore": false,
+      "video": false,
+      "vote_average": 6.5,
+      "vote_count": 59,
+      "media_type": "movie"
+    },
+    {
+      "adult": false,
+      "backdrop_path": null,
+      "genre_ids": [
+        16,
+        35,
+        14
+      ],
+      "id": 615391,
+      "title": "The Arcane Brew",
+      "original_language": "en",
+      "original_title": "The Arcane Brew",
+      "overview": "Beth is a storerunner, just doing her best. Sometimes things go awry.",
+      "popularity": 0.0088,
+      "poster_path": "/5z0bakiA3yXLArZWAayDoJLpivC.jpg",
+      "release_date": "2019-07-13",
+      "softcore": false,
+      "video": false,
+      "vote_average": 0.0,
+      "vote_count": 0,
+      "media_type": "movie"
+    },
+    {
+      "adult": false,
+      "backdrop_path": null,
+      "genre_ids": [
+        27
+      ],
+      "id": 960708,
+      "title": "Arcane of Ancestors",
+      "original_language": "en",
+      "original_title": "Arcane of Ancestors",
+      "overview": "A cult that believes an a supernatural being that can turn humans into different personalities",
+      "popularity": 0.0025,
+      "poster_path": null,
+      "release_date": "",
+      "softcore": false,
+      "video": false,
+      "vote_average": 0.0,
+      "vote_count": 0,
+      "media_type": "movie"
+    },
+    {
+      "adult": false,
+      "backdrop_path": null,
+      "genre_ids": [
+        35
+      ],
+      "id": 188300,
+      "title": "Dennis Miller: Citizen Arcane",
+      "original_language": "en",
+      "original_title": "Dennis Miller: Citizen Arcane",
+      "overview": "Dennis Miller performs live.",
+      "popularity": 0.3601,
+      "poster_path": "/fNUTrLNLUefErO720WAhXvTmKao.jpg",
+      "release_date": "1996-03-02",
+      "softcore": false,
+      "video": false,
+      "vote_average": 8.0,
+      "vote_count": 4,
+      "media_type": "movie"
+    },
+    {
+      "adult": false,
+      "backdrop_path": null,
+      "genre_ids": [],
+      "id": 967210,
+      "title": "The Arcane Affliction",
+      "original_language": "es",
+      "original_title": "La Arcana Aflicción",
+      "overview": "Three months after the death of his wife, Marco is in mourning. Suddenly, he starts to receive strange messages that make him believe that his mother, who he hates and was dead, is alive.  That starts to make him crazy and he has to seek the origin of the messages.",
+      "popularity": 0.0066,
+      "poster_path": "/vThTavoKBb2domv8z3ycNTkVf07.jpg",
+      "release_date": "",
+      "softcore": false,
+      "video": false,
+      "vote_average": 0.0,
+      "vote_count": 0,
+      "media_type": "movie"
+    },
+    {
+      "adult": false,
+      "backdrop_path": null,
+      "genre_ids": [
+        99
+      ],
+      "id": 357761,
+      "title": "Day of the Arcane Light",
+      "original_language": "en",
+      "original_title": "Day of the Arcane Light",
+      "overview": "Experimental short directed by Jeff Keen.",
+      "popularity": 0.0905,
+      "poster_path": "/6bq7KeI80kvCYupeFaEqBhGgJYT.jpg",
+      "release_date": "1969-01-02",
+      "softcore": false,
+      "video": false,
+      "vote_average": 9.3,
+      "vote_count": 3,
+      "media_type": "movie"
+    }
+  ],
+  "total_pages": 2,
+  "total_results": 26
+}
