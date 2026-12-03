@@ -1,8 +1,9 @@
 // The library (#1665): shared LibraryHeader (title, count, centred LibraryTabs, search),
 // a sub-bar with filter tabs on the left (All, Series, Movies, plus Watched/Hidden when
 // present) and compact right-side controls (combined Sort + direction pill, Group dropdown,
-// and Display popover for Grid style, Stack franchises, and Watched shows), then the series
-// in sections. When Stack franchises is on, multi-release franchises collapse into a stacked
+// the Franchises together chip, and Display popover for Grid style and Watched shows), then
+// the series in sections. When Franchises together is on, under any Group cut, Nothing
+// included, multi-release franchises collapse into a stacked
 // FranchiseStackCard inside their lead series' section; clicking a stack opens a filtered
 // franchise view showing every release in release order with an All library pill to return.
 //
@@ -429,12 +430,12 @@ Item {
         }
 
         // ---- Sub-bar: Library's own filter tabs (All, Series, Movies, Watched/Hidden) on
-        // the left; combined Sort + direction pill, Group dropdown, and Display popover on
-        // the right. Wraps cleanly onto two rows on narrow windows.
+        // the left; combined Sort + direction pill, Group dropdown, Franchises together chip,
+        // and Display popover on the right. Wraps cleanly onto two rows on narrow windows.
         Item {
             id: controls
             width: parent.width
-            readonly property bool oneLine: filterSeg.implicitWidth + theme.space(6) + orderRow.implicitWidth <= width
+            readonly property bool oneLine: filterSeg.implicitWidth + theme.space(6) + orderRow.naturalWidth <= width
             height: oneLine ? Math.max(filterSeg.height, orderRow.height) : filterSeg.height + theme.space(3) + orderRow.height
 
             Seg {
@@ -448,9 +449,25 @@ Item {
                 onPicked: function(i) { page.pickTab(i) }
             }
 
-            Row {
+            // A Flow, so on a window too narrow for the controls in one row they wrap
+            // again instead of running off the edge
+            Flow {
                 id: orderRow
                 spacing: theme.space(2.5)
+                // Every shown control side by side, read from the children so it never
+                // drifts from what is in the row
+                readonly property real naturalWidth: {
+                    var w = 0, n = 0
+                    for (var i = 0; i < children.length; i++) {
+                        if (!children[i].visible) continue
+                        w += children[i].width
+                        n++
+                    }
+                    return w + Math.max(0, n - 1) * spacing
+                }
+                // A pixel of slack: Flow sums the widths in its own order, and a rounding
+                // step must not wrap the last control while oneLine still says one row
+                width: controls.oneLine ? Math.ceil(naturalWidth) + 1 : controls.width
                 x: controls.oneLine ? controls.width - width : 0
                 y: controls.oneLine ? Math.round((controls.height - height) / 2) : filterSeg.height + theme.space(3)
 
@@ -479,10 +496,18 @@ Item {
                     index: Math.max(0, page.arrangements.findIndex(function(a) { return a[0] === page.arrange }))
                     onPicked: function(i) { page.pickArrange(page.arrangements[i][0]) }
                 }
+                // Franchise stacking in plain sight beside Group, in play under every cut,
+                // Nothing included, so a library with nothing grouped can still group (#1598)
+                ToggleChip {
+                    objectName: "group-franchises"
+                    visible: page.franchiseId === ""
+                    checked: page.groupFranchises
+                    msg: "library-franchises-together"
+                    onToggled: function(on) { page.pickGroupFranchises(on) }
+                }
                 Button {
                     id: displayBtn
                     objectName: "display-menu"
-                    anchors.verticalCenter: parent.verticalCenter
                     msg: "library-display"
                     icon: "sliders-horizontal"
                     onClicked: displayPop.opened ? displayPop.close() : displayPop.open()
@@ -490,7 +515,10 @@ Item {
                     QC.Popup {
                         id: displayPop
                         readonly property bool hasGridStyle: typeof Theme.pickGridStyle === "function"
-                        x: Math.min(0, displayBtn.width - width)
+                        // Right-aligned to the button, but never left of the controls: a
+                        // wrapped row can put the button at the start of its own line
+                        x: Math.max(-(orderRow.x + displayBtn.x), Math.min(0, displayBtn.width - width))
+                        margins: theme.space(2)
                         y: displayBtn.height + theme.space(1.5)
                         width: Math.max(theme.space(66), displayCol.implicitWidth + theme.space(8))
                         padding: theme.space(4)
@@ -531,23 +559,6 @@ Item {
                             Rectangle {
                                 visible: displayPop.hasGridStyle
                                 width: parent.width; height: 1; color: theme.line
-                            }
-                            Item {
-                                width: parent.width
-                                height: theme.controlHeight
-                                Label {
-                                    anchors.left: parent.left
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    msg: "library-stack-franchises"
-                                    role: "ui"
-                                }
-                                Switch {
-                                    objectName: "group-franchises"
-                                    anchors.right: parent.right
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    checked: page.groupFranchises
-                                    onToggled: function(on) { page.pickGroupFranchises(on) }
-                                }
                             }
                             Item {
                                 width: parent.width

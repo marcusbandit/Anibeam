@@ -18,7 +18,7 @@ Chip {
     selected: checked
     dimmed: !checked
     icon: checked ? "check" : "plus"
-    // Shown but not in play: what it switches has no effect right now (Group Nothing)
+    // Shown but not in play: what it switches has no effect right now
     property bool interactive: true
     opacity: interactive ? 1 : 0.45
     activeFocusOnTab: interactive

@@ -786,7 +786,6 @@ library-search-placeholder = Search library
 library-sort = Sort
 library-group = Group
 library-display = Display
-library-stack-franchises = Stack franchises
 library-grid-style = Grid style
 library-grid-compact = Compact
 library-grid-comfortable = Comfortable
