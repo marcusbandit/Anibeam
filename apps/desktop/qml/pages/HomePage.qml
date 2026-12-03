@@ -16,7 +16,6 @@
 // With no library yet Home holds the same empty state as Library and nothing else (#1006):
 // rows of the season's shows had nothing to do with the person who opened it.
 import QtQuick
-import QtQuick.Controls.Basic as QC
 import QtQuick.Shapes
 import QtQuick.Window
 import com.marcusrosado.Anibeam
@@ -752,6 +751,89 @@ Item {
             onContainsMouseChanged: frame.hoverCard(ndCard, ndCard.card, containsMouse)
         }
         Component.onDestruction: frame.hoverCard(ndCard, null, false)
+    }
+
+    // ---- On hold's card (#1696): the poster small, and beside it how far the show got
+    component HoldCard: Corner {
+        id: hold
+        property var card: ({})
+        readonly property bool gridStop: true
+        readonly property bool mine: card.my_score !== null && card.my_score !== undefined
+        readonly property var score: mine ? card.my_score : card.community_score
+        readonly property string reached: card.watched === null || card.watched === undefined
+            ? words.t("count-episodes", { count: card.distinct_episodes || card.episodes_on_disk || 0 })
+            : card.total_episodes
+                ? words.t(card.total_is_estimate ? "card-watched-of-estimate" : "card-watched-of", { watched: card.watched, total: card.total_episodes })
+                : words.t("card-watched", { watched: card.watched })
+        objectName: "hold-" + (card.id || 0)
+        height: holdArt.height + theme.space(5)
+        radius: theme.radiusMd
+        smoothing: theme.cornerSmoothing
+        color: hm.containsMouse ? theme.raised : theme.tile
+        borderColor: activeFocus ? theme.focusRing : hm.containsMouse ? theme.lineStrong : theme.line
+        borderWidth: activeFocus ? 2 : 1
+        activeFocusOnTab: true
+        Keys.onReturnPressed: page.openSeries(card)
+        Keys.onEnterPressed: page.openSeries(card)
+        Keys.onSpacePressed: page.openSeries(card)
+        Corner {
+            id: holdArt
+            x: theme.space(2.5); y: theme.space(2.5)
+            width: theme.space(21); height: Math.round(width * 4 / 3)
+            radius: theme.radiusSm
+            color: theme.tileSunken
+            fillItem: holdImg.status === Image.Ready ? holdImg : null
+            Image {
+                id: holdImg
+                visible: false
+                width: holdArt.width; height: holdArt.height
+                source: hold.card.poster ? Fmt.fileUrl(hold.card.poster) : ""
+                sourceSize: theme.posterDecodeSize
+                fillMode: Image.PreserveAspectCrop
+                asynchronous: true
+            }
+        }
+        Column {
+            anchors.left: holdArt.right; anchors.leftMargin: theme.space(3.5)
+            anchors.right: parent.right; anchors.rightMargin: theme.space(3.5)
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: theme.space(1.5)
+            Label {
+                width: parent.width
+                text: hold.card.title || ""
+                role: "title"
+                font.pointSize: theme.typeNormal
+                wrapMode: Text.Wrap
+                maximumLineCount: 2
+                elide: Text.ElideRight
+            }
+            Row {
+                spacing: theme.space(1.25)
+                Label { id: holdReached; text: hold.reached; role: "ledger"; color: theme.textDim }
+                Label { visible: holdStar.visible; text: "\u00b7"; role: "ledger"; color: theme.textDim }
+                Label { id: holdStar; anchors.baseline: holdReached.baseline; visible: hold.score !== null && hold.score !== undefined; text: "\u2605"; role: "ledger"; color: theme.yellow }
+                Label { visible: holdStar.visible; text: holdStar.visible ? words.score(hold.score) : ""; role: "ledger"; color: hold.mine ? theme.accent : theme.textDim }
+            }
+            EpisodeCubes {
+                width: parent.width
+                codes: hold.card.cubes || ""
+                cubeSize: theme.space(1.75)
+                maxRows: 1
+                tipLimit: 0
+            }
+        }
+        MouseArea {
+            id: hm
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            Accessible.role: Accessible.Button
+            Accessible.name: hold.card.title || ""
+            Accessible.onPressAction: { hold.forceActiveFocus(); page.openSeries(hold.card) }
+            onClicked: { hold.forceActiveFocus(); page.openSeries(hold.card) }
+            onContainsMouseChanged: frame.hoverCard(hold, hold.card, containsMouse)
+        }
+        Component.onDestruction: frame.hoverCard(hold, null, false)
     }
 
     // ---- A shelf: a heading over a grid of cards
@@ -1768,17 +1850,6 @@ Item {
             width: parent.width
             spacing: theme.space(4)
 
-            function scrollToDay(offset) {
-                var days = cal.days
-                for (var i = 0; i < days.length; i++) {
-                    if (days[i].offset === offset) {
-                        var col = dayCols.itemAt(i)
-                        if (col) scheduleWheel.scrollTo(col.x)
-                        return
-                    }
-                }
-            }
-
             // Header: "Coming up", count chip, 7-day rhythm strip, and Feed / Airing actions
             Item {
                 id: comingHeader
@@ -1837,9 +1908,6 @@ Item {
                                 objectName: "home-coming-day-" + modelData.offset
                                 width: Math.max(rhythmLabel.implicitWidth, theme.space(7))
                                 height: rhythmCol.implicitHeight
-                                activeFocusOnTab: modelData.hasEpisodes
-                                Keys.onReturnPressed: if (modelData.hasEpisodes) comingUpBox.scrollToDay(modelData.offset)
-                                Keys.onSpacePressed: if (modelData.hasEpisodes) comingUpBox.scrollToDay(modelData.offset)
                                 Column {
                                     id: rhythmCol
                                     anchors.horizontalCenter: parent.horizontalCenter
@@ -1852,7 +1920,6 @@ Item {
                                         font.pointSize: theme.typeSmall
                                         font.weight: rhythmDay.modelData.today ? 600 : 400
                                         color: rhythmDay.modelData.today ? theme.text
-                                             : (rhythmDay.modelData.hasEpisodes && rm.containsMouse) ? theme.text
                                              : rhythmDay.modelData.hasEpisodes ? theme.textDim : theme.textFaint
                                     }
                                     Rectangle {
@@ -1861,18 +1928,6 @@ Item {
                                         opacity: rhythmDay.modelData.hasEpisodes ? 1 : 0
                                         color: rhythmDay.modelData.today ? theme.accent : theme.textFaint
                                     }
-                                }
-                                MouseArea {
-                                    id: rm
-                                    anchors.fill: parent
-                                    anchors.margins: -theme.space(1)
-                                    hoverEnabled: true
-                                    enabled: rhythmDay.modelData.hasEpisodes
-                                    cursorShape: rhythmDay.modelData.hasEpisodes ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                    Accessible.role: Accessible.Button
-                                    Accessible.name: rhythmDay.modelData.shortName
-                                    Accessible.onPressAction: comingUpBox.scrollToDay(rhythmDay.modelData.offset)
-                                    onClicked: comingUpBox.scrollToDay(rhythmDay.modelData.offset)
                                 }
                             }
                         }
@@ -1913,14 +1968,18 @@ Item {
                 }
             }
 
-            // Main row: pinned Recently aired column + vertical divider + horizontal schedule rail
+            // Main row: the Recently aired column, a divider, and a column per day. Nothing in here
+            // scrolls: days past the width wrap under the first ones, and the page grows
             Item {
                 id: comingBody
                 readonly property bool gridBoard: true
                 visible: comingUpBox.hasRecent || comingUpBox.hasDays
                 width: parent.width
+                // Too narrow for a day beside Recently aired: the days go under it
+                readonly property bool stacked: recentCol.visible
+                    && width - recentCol.width - comingUpBox.dividerGap * 2 - 1 < theme.space(60)
                 height: Math.max(recentCol.visible ? recentCol.implicitHeight : 0,
-                                 scheduleArea.visible ? scheduleArea.height : 0)
+                                 scheduleArea.visible ? scheduleArea.y + scheduleArea.height : 0)
 
                 Column {
                     id: recentCol
@@ -1971,7 +2030,7 @@ Item {
                 }
 
                 Rectangle {
-                    visible: recentCol.visible && scheduleArea.visible
+                    visible: recentCol.visible && scheduleArea.visible && !comingBody.stacked
                     x: recentCol.width + comingUpBox.dividerGap
                     width: 1
                     height: comingBody.height
@@ -1981,117 +2040,74 @@ Item {
                 Item {
                     id: scheduleArea
                     visible: comingUpBox.hasDays
-                    x: recentCol.visible ? recentCol.width + comingUpBox.dividerGap * 2 + 1 : 0
+                    x: recentCol.visible && !comingBody.stacked ? recentCol.width + comingUpBox.dividerGap * 2 + 1 : 0
+                    y: comingBody.stacked ? recentCol.implicitHeight + comingUpBox.colGap : 0
                     width: Math.max(0, comingBody.width - x)
-                    height: scheduleFlick.height
+                    height: scheduleRow.implicitHeight
 
-                    Flickable {
-                        id: scheduleFlick
-                        objectName: "home-coming-rail"
-                        readonly property bool overflows: contentWidth > width + 1
+                    Flow {
+                        id: scheduleRow
                         width: parent.width
-                        height: scheduleRow.implicitHeight + (overflows ? theme.space(4) : 0)
-                        contentWidth: scheduleRow.implicitWidth
-                        contentHeight: scheduleRow.implicitHeight
-                        flickableDirection: Flickable.HorizontalFlick
-                        boundsBehavior: Flickable.StopAtBounds
-                        clip: true
-                        interactive: overflows
-                        // Called by GridKeys when arrow keys or Tab move focus into an off-screen day column
-                        function revealItem(it) {
-                            if (!overflows || !it) return
-                            var p = it.mapToItem(contentItem, 0, 0)
-                            var left = p.x
-                            var right = p.x + it.width
-                            var at = scheduleWheel.target
-                            var x = at
-                            if (left < x) x = left
-                            else if (right > x + width) x = right - width
-                            if (x !== at) scheduleWheel.scrollTo(x)
-                        }
-                        WheelStep { id: scheduleWheel; flick: scheduleFlick; horizontal: true }
-                        QC.ScrollBar.horizontal: ThinScrollBar {}
-
-                        Row {
-                            id: scheduleRow
-                            spacing: comingUpBox.colGap
-                            Repeater {
-                                id: dayCols
-                                model: comingUpBox.cal.days
+                        spacing: comingUpBox.colGap
+                        Repeater {
+                            id: dayCols
+                            model: comingUpBox.cal.days
+                            Column {
+                                required property var modelData
+                                objectName: "home-coming-col-" + modelData.offset
+                                readonly property bool gridLane: true
+                                readonly property real headerTopH: dayHeaderTop.implicitHeight
+                                width: Math.min(comingUpBox.colW, scheduleRow.width)
+                                spacing: theme.space(3)
                                 Column {
-                                    required property var modelData
-                                    objectName: "home-coming-col-" + modelData.offset
-                                    readonly property bool gridLane: true
-                                    readonly property real headerTopH: dayHeaderTop.implicitHeight
-                                    width: comingUpBox.colW
-                                    spacing: theme.space(3)
+                                    width: parent.width
+                                    spacing: theme.space(2)
                                     Column {
+                                        id: dayHeaderTop
                                         width: parent.width
-                                        spacing: theme.space(2)
-                                        Column {
-                                            id: dayHeaderTop
+                                        spacing: theme.space(0.5)
+                                        Label {
                                             width: parent.width
-                                            spacing: theme.space(0.5)
-                                            Label {
-                                                width: parent.width
-                                                text: modelData.name
-                                                role: "title"
-                                                font.pointSize: theme.typeNormal
-                                                font.weight: 600
-                                                color: theme.text
-                                                elide: Text.ElideRight
-                                            }
-                                            Label {
-                                                width: parent.width
-                                                text: modelData.date
-                                                role: "ui"
-                                                font.pointSize: theme.typeSmall
-                                                color: theme.textDim
-                                                elide: Text.ElideRight
-                                            }
+                                            text: modelData.name
+                                            role: "title"
+                                            font.pointSize: theme.typeNormal
+                                            font.weight: 600
+                                            color: theme.text
+                                            elide: Text.ElideRight
                                         }
-                                        Rectangle {
+                                        Label {
                                             width: parent.width
-                                            height: modelData.today ? 2 : 1
-                                            color: modelData.today ? theme.text : theme.line
+                                            text: modelData.date
+                                            role: "ui"
+                                            font.pointSize: theme.typeSmall
+                                            color: theme.textDim
+                                            elide: Text.ElideRight
                                         }
                                     }
-                                    Column {
+                                    Rectangle {
                                         width: parent.width
-                                        spacing: theme.space(2.5)
-                                        SpotlightCard {
-                                            visible: !!modelData.next
+                                        height: modelData.today ? 2 : 1
+                                        color: modelData.today ? theme.text : theme.line
+                                    }
+                                }
+                                Column {
+                                    width: parent.width
+                                    spacing: theme.space(2.5)
+                                    SpotlightCard {
+                                        visible: !!modelData.next
+                                        width: parent.width
+                                        entry: modelData.next
+                                    }
+                                    Repeater {
+                                        model: modelData.rest
+                                        ComingCard {
+                                            required property var modelData
                                             width: parent.width
-                                            entry: modelData.next
-                                        }
-                                        Repeater {
-                                            model: modelData.rest
-                                            ComingCard {
-                                                required property var modelData
-                                                width: parent.width
-                                                entry: modelData
-                                            }
+                                            entry: modelData
                                         }
                                     }
                                 }
                             }
-                        }
-                    }
-
-                    // Subtle right-edge fade when more day columns extend past the viewport
-                    Rectangle {
-                        objectName: "home-coming-fade"
-                        visible: scheduleFlick.overflows && scheduleFlick.contentX < scheduleFlick.contentWidth - scheduleFlick.width - 2
-                        z: 2
-                        anchors.right: parent.right
-                        width: theme.space(18)
-                        height: scheduleRow.implicitHeight
-                        enabled: false
-                        gradient: Gradient {
-                            orientation: Gradient.Horizontal
-                            GradientStop { position: 0.0; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0.0) }
-                            GradientStop { position: 0.55; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0.72) }
-                            GradientStop { position: 1.0; color: theme.bg }
                         }
                     }
                 }
@@ -2142,6 +2158,57 @@ Item {
             onMore: frame.go("library")
         }
         Item { width: 1; height: page.addedList.length ? theme.space(4) : 0 }
+
+        Shelf {
+            objectName: "home-fresh"
+            width: parent.width
+            heading: words.t("home-fresh")
+            fact: words.t("home-fresh-fact", { count: page.freshList.length })
+            list: page.freshList
+            maxRows: 1
+            onMore: frame.go("library", { arrange: "WatchState", box: "Not started" }) // i18n: none
+        }
+        Item { width: 1; height: page.freshList.length ? theme.space(4) : 0 }
+
+        // ---- On hold: one row of wide cards
+        Column {
+            id: holdBox
+            objectName: "home-on-hold"
+            width: parent.width
+            spacing: theme.space(3)
+            visible: page.holdList.length > 0
+            readonly property int cols: Math.max(1, Math.floor((width + page.gap) / (theme.space(76) + page.gap)))
+            readonly property var shown: page.holdList.slice(0, cols)
+            Heading {
+                text: words.t("home-on-hold")
+                fact: words.t("home-on-hold-fact", { count: page.holdList.length })
+                action: Button {
+                    visible: page.holdList.length > holdBox.shown.length
+                    msg: "action-see-all"
+                    small: true
+                    flat: true
+                    onClicked: frame.go("library", { arrange: "WatchState", box: "On hold" }) // i18n: none
+                }
+            }
+            Flow {
+                width: parent.width
+                spacing: page.gap
+                Repeater {
+                    model: holdBox.shown
+                    HoldCard {
+                        required property var modelData
+                        width: Math.floor((holdBox.width - page.gap * (holdBox.cols - 1)) / holdBox.cols)
+                        card: modelData
+                    }
+                }
+            }
+        }
+        Item { width: 1; height: holdBox.visible ? theme.space(4) : 0 }
+        Rectangle {
+            visible: recBox.visible && (holdBox.visible || page.freshList.length > 0)
+            width: parent.width; height: 1
+            color: theme.line
+        }
 
         // ---- Recommended for you (#779): ranked from the user's own list, best first. The
         // switch picks what the row holds: every show still to watch, only what the library
@@ -2206,29 +2273,6 @@ Item {
                 role: "ui"
                 color: theme.textDim
             }
-        }
-        Item { width: 1; height: recBox.visible ? theme.space(4) : 0 }
-
-        Shelf {
-            objectName: "home-fresh"
-            width: parent.width
-            heading: words.t("home-fresh")
-            fact: words.t("home-fresh-fact", { count: page.freshList.length })
-            list: page.freshList
-            maxRows: 1
-            onMore: frame.go("library", { arrange: "WatchState", box: "Not started" }) // i18n: none
-        }
-        Item { width: 1; height: page.freshList.length ? theme.space(4) : 0 }
-
-        // ---- On hold: off the top of the page (#1464), still a row away
-        Shelf {
-            objectName: "home-on-hold"
-            width: parent.width
-            heading: words.t("home-on-hold")
-            fact: words.t("home-on-hold-fact", { count: page.holdList.length })
-            list: page.holdList
-            maxRows: 1
-            onMore: frame.go("library", { arrange: "WatchState", box: "On hold" }) // i18n: none
         }
     }
 

@@ -36,7 +36,7 @@ public:
     // The tokens, as Main.qml gathers them: fontFamily, fontFigure, typeSmall, typeNormal,
     // typeLarge, space (one spacing unit), radiusTile, radiusSm, scrimReach, the inks
     // (text, textDim, textFaint, accent, focusRing, onPoster, onPosterDim, accentOnPoster,
-    // posterScrim, downloadInk), cubes (a map from a cube code to { fill, edge }), and the
+    // posterScrim, downloadInk, star), cubes (a map from a cube code to { fill, edge }), and the
     // localized card labels (noPoster, tagFilm, tagNew, tagDownloading, tagOnHold,
     // tagDropped, tagHidden). Main.qml calls set again on every theme or language change.
     Q_INVOKABLE void set(const QVariantMap &tokens);
@@ -46,7 +46,7 @@ public:
 
     struct Data {
         QFont title, heroTitle, ledger, ledgerStrong, heroScore, ui, heroUi, tag, heroTag;
-        QColor text, textDim, textFaint, accent, focusRing, onPoster, onPosterDim, accentOnPoster, posterScrim, downloadInk;
+        QColor text, textDim, textFaint, accent, focusRing, onPoster, onPosterDim, accentOnPoster, posterScrim, downloadInk, star;
         QColor tagFill{8, 9, 11, 158}, tagEdge{255, 255, 255, 36};
         QHash<QChar, QPair<QColor, QColor>> cubes;
         QString noPoster, tagFilm, tagNew, tagDownloading, tagOnHold, tagDropped, tagHidden;

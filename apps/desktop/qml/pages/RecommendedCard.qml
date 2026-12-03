@@ -1,6 +1,5 @@
 // One recommended show (#779) as a poster pane, written the way Card is: the poster
-// full-bleed, and on the scrim at its foot the title, the episode count (a film's runtime)
-// and two or three genres or tags. The forecast sits top left on a glass tag, always shown:
+// full-bleed, and on the scrim at its foot the title and two or three genres or tags. The forecast sits top left on a glass tag, always shown:
 // "84%" is the share of the user's rated shows it is predicted to beat. "In library" sits top
 // right when the library has it, and the list-status square bottom right when it is on a list.
 //
@@ -27,13 +26,6 @@ Item {
     Accessible.onPressAction: opened()
     onActiveFocusChanged: if (!m.containsMouse) rested(activeFocus)
 
-    // "12 episodes", a film's "1h 52m"; the hover card reads these too
-    function lengthOf(r) {
-        if (!r) return ""
-        if (r.format === "MOVIE" && r.duration) return words.runtime(r.duration)
-        if (r.episodes) return words.t("count-episodes", { count: r.episodes })
-        return ""
-    }
     // The genres first, then the strongest tags, never more than `n`
     function traitsOf(r, n) {
         if (!r) return []
@@ -133,21 +125,11 @@ Item {
         spacing: theme.space(0.5)
         Label {
             width: parent.width
-            height: root.comfortable ? CardStyle.titleSlotHeight : implicitHeight
-            clip: root.comfortable
-            verticalAlignment: Text.AlignTop
             text: root.rec.title || ""
             role: "title"; font.pointSize: theme.typeNormal
             color: root.comfortable ? theme.text : theme.onPoster
             wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
             lineHeight: 0.95
-        }
-        Label {
-            width: parent.width
-            visible: text !== ""
-            text: root.lengthOf(root.rec)
-            role: "ledger"; color: root.comfortable ? theme.textDim : theme.onPosterDim
-            maximumLineCount: 1; elide: Text.ElideRight
         }
         Label {
             width: parent.width

@@ -68,7 +68,7 @@ Window {
             text: theme.text, textDim: theme.textDim, textFaint: theme.textFaint, accent: theme.accent, focusRing: theme.focusRing,
             onPoster: theme.onPoster, onPosterDim: theme.onPosterDim, accentOnPoster: theme.accentOnPoster, posterScrim: theme.posterScrim,
             downloadInk: theme.tone(theme.cubeState("t").fill, Qt.rgba(1, 1, 1, 1), 0.3),
-            cubes: theme.cubeStates,
+            cubes: theme.cubeStates, star: theme.yellow,
             noPoster: words.t("card-no-poster"),
             tagFilm: words.t("series-film"),
             tagNew: words.t("card-tag-new"),
