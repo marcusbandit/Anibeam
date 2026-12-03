@@ -518,6 +518,16 @@ fn the_years_scores_fall_in_whole_point_buckets_with_their_average() {
     );
     let avg = s.average_score.expect("three scored series");
     assert!((avg - 23.0 / 3.0).abs() < 1e-9, "{avg}");
+    // The two folders of High are one show among the most watched, their
+    // episodes added up.
+    let highs: Vec<&StatSeries> = s
+        .top_series
+        .iter()
+        .filter(|t| t.title.starts_with("High"))
+        .collect();
+    assert_eq!(highs.len(), 1, "{:?}", s.top_series);
+    assert_eq!(highs[0].episodes, 2);
+    assert_eq!(s.top_series.len(), 4);
 
     let last = stats(&core, Some(2025));
     assert_eq!(last.scores.iter().map(|b| b.series).sum::<u32>(), 1);

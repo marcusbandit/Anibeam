@@ -183,8 +183,10 @@ pub fn compute(
         .map(|score| StatScore { score, series: 0 })
         .collect();
     let (mut score_sum, mut scored) = (0.0f64, 0u32);
-    // Two folders matched to one show hold one score: count it once.
+    // Two folders matched to one show hold one score and one place among the
+    // most watched: count the score once and add the folders' episodes up.
     let mut scored_shows: HashSet<(u8, u64)> = HashSet::new();
+    let mut series_of_show: HashMap<(u8, u64), usize> = HashMap::new();
     for row in &snap.series {
         let done = snap.completed.get(&row.id).map_or(&[][..], Vec::as_slice);
         let finishes = log.get(&row.id).map_or(&[][..], Vec::as_slice);
@@ -220,11 +222,7 @@ pub fn compute(
         if episodes == 0 {
             continue;
         }
-        let show = row
-            .anilist_id
-            .map(|id| (0, id))
-            .or(row.mal_id.map(|id| (1, id)))
-            .unwrap_or((2, row.id));
+        let show = show_of(snap, row);
         if let Some(score) = snap.list_of(row).1.and_then(bucket_of)
             && scored_shows.insert(show)
         {
@@ -256,6 +254,13 @@ pub fn compute(
             t.episodes += episodes;
             t.series.insert(row.id);
         }
+        if let Some(&at) = series_of_show.get(&show) {
+            let same: &mut StatSeries = &mut per_series[at];
+            same.episodes += episodes;
+            same.minutes += u64::from(episodes) * u64::from(minutes);
+            continue;
+        }
+        series_of_show.insert(show, per_series.len());
         per_series.push(StatSeries {
             series: row.id,
             title: titles::resolve(
@@ -291,6 +296,20 @@ pub fn compute(
         scores,
         average_score: (scored > 0).then(|| score_sum / f64::from(scored)),
     }
+}
+
+/// Which show a row is, so two folders of one show count as one. A row with a
+/// tracker entry is the entry its list and score come from, which also joins a
+/// folder matched on AniList to one matched on MyAnimeList alone; then its
+/// AniList id, its MyAnimeList id, and last the row itself.
+fn show_of(snap: &Snapshot, row: &SeriesRow) -> (u8, u64) {
+    if let Some(entry) = snap.tracker(row) {
+        return (3, std::ptr::from_ref(entry).addr() as u64);
+    }
+    row.anilist_id
+        .map(|id| (0, id))
+        .or(row.mal_id.map(|id| (1, id)))
+        .unwrap_or((2, row.id))
 }
 
 /// A score on the 0 to 10 scale and its whole-point bucket, 1 to 10. A score

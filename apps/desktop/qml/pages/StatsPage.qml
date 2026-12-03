@@ -28,8 +28,10 @@ Item {
     property var stats: null
     readonly property var monthIds: ["stats-month-jan", "stats-month-feb", "stats-month-mar", "stats-month-apr", "stats-month-may", "stats-month-jun",
                                      "stats-month-jul", "stats-month-aug", "stats-month-sep", "stats-month-oct", "stats-month-nov", "stats-month-dec"]
-    // A number in the app's language: a decimal comma where it takes one, a decimal only when needed
-    function num(n) { return Number(n).toLocaleString(Qt.locale(), "f", Number.isInteger(n) ? 0 : 1) }
+    // A number in the app's language: a decimal comma where it takes one, a decimal only when
+    // needed. Reading words.lang ties every binding that calls it to a language switch.
+    function numLocale() { return words.lang ? Qt.locale(words.lang.replace("-", "_")) : Qt.locale() }
+    function num(n) { return Number(n).toLocaleString(page.numLocale(), "f", Number.isInteger(n) ? 0 : 1) }
     function hours(minutes) { var h = minutes / 60; return h >= 10 ? Math.round(h) : Math.round(h * 10) / 10 }
     readonly property int busiest: {
         if (!stats) return -1
@@ -133,6 +135,8 @@ Item {
         property var valueOf: function(v) { return String(v) }
         property var hueOf: function(i) { return theme.accent }
         property int hovered: -1
+        // A redrawn bar never reports the pointer leaving, so a new set of values starts unlit
+        onValuesChanged: hovered = -1
         readonly property real maxValue: values.reduce(function(m, v) { return Math.max(m, v) }, 0)
         // A round step that gives at most four lines over the zero line
         readonly property real step: {
@@ -149,7 +153,9 @@ Item {
             for (var i = 0; i * step <= ceiling + step / 2; i++) out.push(i * step)
             return out
         }
-        readonly property real axis: theme.space(11)
+        // The axis is as wide as its widest label, the top line's, in any language
+        Label { id: widestTick; visible: false; text: chart.tick(chart.ceiling); role: "ledger" }
+        readonly property real axis: Math.max(theme.space(11), widestTick.implicitWidth + theme.space(2))
         readonly property real head: theme.space(6)
         readonly property real foot: theme.space(7)
         readonly property real plotHeight: Math.max(1, height - head - foot)
@@ -551,7 +557,7 @@ Item {
                             id: averageText
                             anchors.centerIn: parent
                             msg: "stats-average-score"
-                            msgArgs: ({ score: averagePill.visible ? Number(page.stats.average_score).toLocaleString(Qt.locale(), "f", 1) : "" })
+                            msgArgs: ({ score: averagePill.visible ? Number(page.stats.average_score).toLocaleString(page.numLocale(), "f", 1) : "" })
                             role: "ui"
                             color: averagePill.hue
                         }
