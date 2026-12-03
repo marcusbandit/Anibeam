@@ -399,7 +399,8 @@ fn a_new_show_waits_for_the_library_drive() {
     let lib = r.dir.path().join("lib");
     let path = lib.to_string_lossy().into_owned();
     // Not into anirss's folder either, though it is here
-    anirss_config(&r, &format!("save_base = \"{}\"", folder(&r, "TV")));
+    let tv = folder(&r, "TV");
+    anirss_config(&r, &format!("save_base = \"{tv}\""));
     let out = r.dir.path().join("unplugged");
     std::fs::rename(&lib, &out).unwrap();
 
@@ -412,22 +413,24 @@ fn a_new_show_waits_for_the_library_drive() {
         (st.path.as_str(), st.from),
         (path.as_str(), SaveFolderFrom::Library)
     );
-    // The empty folder an unmounted drive leaves is no library folder
-    std::fs::create_dir(&lib).unwrap();
-    assert_eq!(refused_over(&r, new_show()), path);
-    // Nor when it was picked by hand
-    r.core
-        .call(Call::SetSaveFolder {
-            folder: Some(path.clone()),
-        })
-        .unwrap();
-    assert_eq!(refused_over(&r, new_show()), path);
     assert!(
         !r.http
             .requests()
             .iter()
             .any(|q| q.url.ends_with("torrents/add"))
     );
+
+    // Left empty, it is an unmounted drive's mount point or a library whose last show was
+    // deleted: nothing saves there, and nothing waits for it
+    std::fs::create_dir(&lib).unwrap();
+    assert_eq!(download(&r, None), format!("{tv}/Show"));
+    // Nor when it was picked by hand
+    r.core
+        .call(Call::SetSaveFolder {
+            folder: Some(path.clone()),
+        })
+        .unwrap();
+    assert_eq!(download(&r, None), format!("{tv}/Show"));
 
     // Plugged in again, it counts at once, before any scan
     std::fs::remove_dir(&lib).unwrap();
@@ -485,15 +488,14 @@ fn what_needs_no_save_folder_works_with_the_library_drive_out() {
 }
 
 #[test]
-fn a_default_folder_on_a_drive_that_is_out_is_not_made_anew() {
+fn a_missing_default_folder_gives_way_to_anibeams_own() {
     let r = managed();
     let gone = r.dir.path().join("gone").to_string_lossy().into_owned();
-    r.http.push_for("app/version", 200, "v5.0.0");
-    r.http.push_for("app/defaultSavePath", 200, gone.clone());
-    assert_eq!(refused_over(&r, new_show()), gone);
-    // The one Anibeam gives its client is made with the first download
     let home = Path::new(&CorePaths::under(r.dir.path()).state_dir).join("home");
     let first = home.join("Downloads/Anime").to_string_lossy().into_owned();
+    r.http.push_for("app/defaultSavePath", 200, gone);
+    assert_eq!(download(&r, None), format!("{first}/Show"));
+    // That one is made with the first download
     r.http.push_for("app/defaultSavePath", 200, first.clone());
     assert_eq!(download(&r, None), format!("{first}/Show"));
 }

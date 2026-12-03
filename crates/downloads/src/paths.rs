@@ -150,6 +150,8 @@ struct LibraryFolder {
     /// machine, or was added while missing, never was.
     scanned: bool,
     connected: bool,
+    /// Not on disk at all, as when its drive is out.
+    gone: bool,
 }
 
 /// How many of a library folder's shows are looked for to tell it from a bare mount point.
@@ -158,7 +160,8 @@ const SHOWS_LOOKED_FOR: usize = 20;
 /// The library folders in the order they were added. The disk decides which are connected,
 /// not the source's `available` mark, which only a scan updates (#1191). An unmounted
 /// drive's mount point may still be there as an empty folder, so a folder that held shows
-/// must have one of them.
+/// must have one of them. One with none is neither connected nor gone: a library whose last
+/// show was deleted looks the same, so it is passed over and nothing waits for it.
 fn library_folders(services: &Services) -> Result<Vec<LibraryFolder>, CoreError> {
     let rows: Vec<(String, bool, Vec<String>)> = services.store.read(|c| {
         let mut sources = c.prepare(
@@ -187,6 +190,7 @@ fn library_folders(services: &Services) -> Result<Vec<LibraryFolder>, CoreError>
         .map(|(path, scanned, held)| LibraryFolder {
             connected: Path::new(&path).is_dir()
                 && (held.is_empty() || held.iter().any(|p| Path::new(p).exists())),
+            gone: !Path::new(&path).is_dir(),
             path,
             scanned,
         })
@@ -199,7 +203,8 @@ fn library_folders(services: &Services) -> Result<Vec<LibraryFolder>, CoreError>
 /// the shows, so films never land loose among them.
 fn on_this_machine(config: Chosen) -> Chosen {
     let save_base = config.save_base.filter(|p| Path::new(p).is_dir());
-    let movie_path = config.movie_path.map(|films| {
+    let films = config.movie_path.filter(|p| !p.trim().is_empty());
+    let movie_path = films.map(|films| {
         let at = Path::new(&films);
         match &save_base {
             _ if at.is_dir() => films,
@@ -222,8 +227,8 @@ fn on_this_machine(config: Chosen) -> Chosen {
 /// point. The user's own client never gets the library folder: it keeps the folders it had,
 /// and they are never looked for here, since even one on a local address may be a tunnel.
 ///
-/// With none of the library's folders connected, the first one scanned here is still the
-/// answer, marked `away`, and adds wait for its drive (`SavePaths::for_shows`).
+/// With none of the library's folders connected, the first one scanned here that is gone is
+/// still the answer, marked `away`, and adds wait for its drive (`SavePaths::for_shows`).
 pub fn planned(
     services: &Services,
     s: &DownloadSettings,
@@ -262,7 +267,7 @@ pub fn planned(
     let library = libraries
         .iter()
         .find(|l| l.connected)
-        .or_else(|| libraries.iter().find(|l| l.scanned));
+        .or_else(|| libraries.iter().find(|l| l.scanned && l.gone));
     let away = picked.is_none() && library.is_some_and(|l| !l.connected);
     let (save_base, from) = match (picked, library) {
         (Some(base), _) => (Some(base), SaveFolderFrom::Chosen),
@@ -342,8 +347,9 @@ pub fn set_save_folder(services: &Services, folder: Option<&str>) -> Result<(), 
 pub async fn resolve(services: &Services, qbt: &QbtClient) -> Result<SavePaths, CoreError> {
     let s = settings::read(services)?;
     let chosen = planned(services, &s, settings::files_here(&s))?;
-    let (save_base, away) = match chosen.save_base {
-        Some(base) => (base, chosen.away),
+    let managed = s.torrent_mode == TorrentMode::Managed;
+    let save_base = match chosen.save_base {
+        Some(base) => base,
         None => {
             let base = qbt.default_save_path().await?;
             if base.is_empty() {
@@ -352,25 +358,30 @@ pub async fn resolve(services: &Services, qbt: &QbtClient) -> Result<SavePaths, 
                     anibeam_contract::i18n::tr("core-downloads-no-default-folder", &[]),
                 ));
             }
-            let away = s.torrent_mode == TorrentMode::Managed && !can_be_made(services, &base);
-            (base, away)
+            match AnirssHome::of(&services.paths).save_dir() {
+                Some(own) if managed && !can_be_made(services, &base) => {
+                    own.to_string_lossy().into_owned()
+                }
+                _ => base,
+            }
         }
     };
     Ok(SavePaths {
         movie_path: match chosen.movie_path {
-            Some(films) if films == MOVIES => join(&save_base, MOVIES),
+            Some(films) if managed && films == MOVIES => join(&save_base, MOVIES),
             Some(films) => films,
             None => save_base.clone(),
         },
         tags: chosen.tags.unwrap_or_else(|| vec![DEFAULT_TAG.to_string()]),
         save_base,
-        away,
+        away: chosen.away,
     })
 }
 
 /// Whether the default folder of Anibeam's own qBittorrent is here, or is one qBittorrent may
 /// make: under the home folder, as the one Anibeam gives it is. Anywhere else a missing one
-/// was a library or picked folder when the client was set up, and its drive is out.
+/// was a library or picked folder when the client was set up, and may be on a drive that is
+/// out, so the folder Anibeam gives its client takes its place.
 fn can_be_made(services: &Services, base: &str) -> bool {
     let at = Path::new(base);
     let home = AnirssHome::of(&services.paths).dir();
