@@ -4,8 +4,8 @@
 // on it the poster, the logo or the title, the facts and the genres as pills, the studio,
 // the progress, and one row of actions of one height. The other titles sit in their own
 // section under the synopsis. Under it two columns on a wide window:
-// at the left three tabs (#1454): the episodes (then the extras and the stray files) as flat
-// rows, the seasons and relations, and the artwork and music; at the right, beside every tab,
+// at the left two tabs (#1454): the episodes (then the extras and the stray files) as flat
+// rows, and the seasons and relations; at the right, beside every tab,
 // the synopsis, the characters, the tags and the recommendations. One GetSeries draws it all;
 // the seasons and relations come from GetFranchiseGraph and follow the crawl through
 // graphChanged. An unmatched series draws the same head off its folder name, with the match
@@ -37,7 +37,7 @@ Item {
     // Escape leaves picking files to delete before it leaves the page
     function escapePressed() { if (page.deleting) { page.deleting = false; page.deleteError = ""; return true } return false }
     property bool spoilers: false
-    // The body's tab: 0 the episodes, 1 the seasons and relations, 2 the artwork and music
+    // The body's tab: 0 the episodes, 1 the seasons and relations
     property int tab: 0
     // The episode stills, shown or hidden for every series at once (#1453), kept across launches
     Settings { id: kept; location: Shell.settingsUrl; category: "series"; property bool stills: true }
@@ -1477,14 +1477,13 @@ Item {
                 width: body.twoCol ? Math.floor((body.width - body.gap) * 0.6) : body.width
                 spacing: body.sectionGap
 
-                // The tabs (#1454): the episodes, the franchise, the art
+                // The tabs (#1454): the episodes and the franchise
                 Seg {
                     id: tabs
                     objectName: "series-tabs"
                     visible: !!page.detail
                     options: [{ text: page.isMovie ? words.t("series-film") : words.t("series-episodes"), name: "episodes" },
-                              { text: words.t("series-tab-seasons"), name: "seasons", count: page.graph && page.graph.nodes.length > 1 ? page.graph.nodes.length - 1 : undefined },
-                              { text: words.t("series-tab-art"), name: "art" }]
+                              { text: words.t("series-tab-seasons"), name: "seasons", count: page.graph && page.graph.nodes.length > 1 ? page.graph.nodes.length - 1 : undefined }]
                     index: page.tab
                     accessibleName: page.title
                     onPicked: function(i) { page.tab = i }
@@ -1672,15 +1671,6 @@ Item {
                 SeasonsTab {
                     visible: page.tab === 1
                     width: parent.width
-                }
-
-                // Artwork and music (#1455) come here
-                Item {
-                    objectName: "series-tab-art"
-                    visible: page.tab === 2
-                    width: parent.width
-                    height: theme.space(80)
-                    EmptyState { icon: "image"; title: words.t("series-art-soon") }
                 }
             }
 

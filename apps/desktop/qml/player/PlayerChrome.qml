@@ -12,6 +12,7 @@
 // and the page's own notices, each a pane of its own; there is no scrim and no blur.
 // PlayerPage forces its tokens dark, so this reads the same on a light theme.
 import QtQuick
+import QtQuick.Shapes
 import QtQuick.Window
 import com.marcusrosado.Anibeam
 
@@ -28,6 +29,18 @@ Item {
     // pointer watch so a button's hover on top of a tile cannot hide it.
     function pointerOn() { return [header, roomTile, helpTile, controls].some(t => t.visible && frame.pointerInside(t)) }
 
+    // The picture's own width, centred: on a window wider than it the tiles keep to the
+    // picture rather than the window's far edges. A picture narrower than the controls island
+    // (4:3 in a small window, or an upright one) leaves them the island's width.
+    readonly property real controlsWidth: Math.min(width - 2 * theme.grout, theme.space(220))
+    Item {
+        id: stage
+        objectName: "player-stage"
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.top: parent.top; anchors.bottom: parent.bottom
+        width: Math.min(parent.width, Math.max(Math.round(parent.height * page.pictureAspect), root.controlsWidth + 2 * theme.grout))
+    }
+
     // ---- Header: Back, then the series, the episode and its code, in one small tile.
     Tile {
         id: header
@@ -35,7 +48,7 @@ Item {
         raised: true
         color: theme.glassVideo; borderColor: Qt.rgba(1, 1, 1, 0.1)
         padding: theme.space(3)
-        anchors.left: parent.left; anchors.top: parent.top
+        anchors.left: stage.left; anchors.top: parent.top
         anchors.leftMargin: theme.grout; anchors.topMargin: theme.grout
         width: headerRow.implicitWidth + padding * 2
         // As tall as its three lines, so a larger system font or a denser scale grows it.
@@ -56,7 +69,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 // As wide as the longest line, capped so a long romaji title elides rather
                 // than pushing the tile across the picture.
-                readonly property real cap: Math.max(theme.space(40), root.width * 0.4)
+                readonly property real cap: Math.max(theme.space(40), stage.width * 0.4)
                 width: Math.min(cap, Math.max(seriesLine.implicitWidth, episodeLine.implicitWidth, codeLine.visible ? codeLine.implicitWidth : 0))
                 Label { id: seriesLine; width: parent.width; elide: Text.ElideRight; role: "title"; font.pointSize: theme.typeNormal; text: page.session ? page.session.series_title : "" }
                 Label { id: episodeLine; width: parent.width; elide: Text.ElideRight; role: "ui"; text: page.episodeLine }
@@ -66,7 +79,7 @@ Item {
     }
 
     // ---- Watch together (#846): the header's mirror at the top right. Its button opens the
-    // room panel, and once in a room it names the room and how many are in it.
+    // room panel. In a room it is lit, and its tip names the room and how many are in it.
     readonly property Item roomAnchor: roomTile
     Tile {
         id: roomTile
@@ -76,20 +89,20 @@ Item {
         padding: theme.space(1.5)
         anchors.right: helpTile.left; anchors.top: parent.top
         anchors.rightMargin: theme.grout; anchors.topMargin: theme.grout
-        width: roomButton.implicitWidth + padding * 2; height: roomButton.implicitHeight + padding * 2
+        width: roomButton.width + padding * 2; height: roomButton.height + padding * 2
         opacity: page.chromeVisible ? 1 : 0
         visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: theme.motionNormal } }
         MouseArea { enabled: page.chromeVisible; anchors.fill: parent; anchors.margins: -roomTile.padding; hoverEnabled: true; onPositionChanged: page.showChrome() }
-        Button {
+        PlayerButton {
             id: roomButton
             objectName: "player-room"
             anchors.centerIn: parent
-            flat: !frame.room.inRoom
-            icon: "users"
-            text: frame.room.inRoom ? words.t("player-chrome-room", { code: frame.room.info.code, count: frame.room.info.members.length })
-                                    : words.t("player-chrome-watch-together")
-            takesFocus: false
+            width: theme.controlHeight
+            glyph: "users"
+            active: frame.room.inRoom
+            tip: frame.room.inRoom ? words.t("player-chrome-room", { code: frame.room.info.code, count: frame.room.info.members.length })
+                                   : words.t("player-chrome-watch-together")
             onClicked: page.openRoomPanel()
         }
     }
@@ -101,14 +114,14 @@ Item {
         raised: true
         color: theme.glassVideo; borderColor: Qt.rgba(1, 1, 1, 0.1)
         padding: theme.space(1.5)
-        anchors.right: parent.right; anchors.top: parent.top
+        anchors.right: stage.right; anchors.top: parent.top
         anchors.rightMargin: theme.grout; anchors.topMargin: theme.grout
         width: height; height: roomTile.height
         opacity: page.chromeVisible ? 1 : 0
         visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: theme.motionNormal } }
         MouseArea { enabled: page.chromeVisible; anchors.fill: parent; anchors.margins: -helpTile.padding; hoverEnabled: true; onPositionChanged: page.showChrome() }
-        PlayerButton { objectName: "player-help"; anchors.centerIn: parent; width: roomButton.implicitHeight; glyph: "circle-question-mark"; tip: words.t("player-chrome-shortcuts"); onClicked: page.showHelp() }
+        PlayerButton { objectName: "player-help"; anchors.centerIn: parent; width: roomButton.width; glyph: "circle-question-mark"; tip: words.t("player-chrome-shortcuts"); onClicked: page.showHelp() }
     }
 
     // ---- The seek preview: a second mpv core, nothing audible, moved by time-pos. It is
@@ -185,8 +198,8 @@ Item {
           active: () => page.sid >= 0, run: anchor => page.openSubPicker(anchor) },
         { name: "player-cast", glyph: () => "cast", tip: () => page.casting ? words.t("player-chrome-casting-to", { device: page.castDevice.name }) : words.t("player-chrome-cast"), label: () => page.casting ? words.t("player-chrome-casting-to", { device: page.castDevice.name }) : words.t("player-chrome-cast"),
           shown: () => page.casting || page.castSeen, active: () => page.casting, run: anchor => page.openCastPicker(anchor) },
-        { name: "player-mark", glyph: () => "check-check", tip: () => words.t("player-chrome-mark-watched"), shown: () => page.canMark,
-          active: () => false, run: () => page.markWatched() },
+        { name: "player-mark", glyph: () => page.marked ? "check-check" : "check", tip: () => words.t("player-chrome-mark-watched"), shown: () => page.canMark,
+          active: () => false, ticks: true, run: () => page.markWatched() },
         { name: "player-fullscreen", glyph: () => root.fullscreen ? "minimize" : "maximize", tip: () => words.t("player-chrome-fullscreen"),
           label: () => root.fullscreen ? words.t("player-chrome-exit-fullscreen") : words.t("player-chrome-fullscreen"), shown: () => true,
           active: () => false, run: () => page.toggleFullscreen() }
@@ -238,6 +251,42 @@ Item {
         frame.closeMenu()
     }
 
+    // Mark watched's face: one check while the episode is not tracked, green under the
+    // pointer. Once it is, the second check draws itself in behind and the first moves over
+    // to make room. The strokes are Lucide's check-check, in its 24 unit box.
+    component Ticks: Item {
+        id: ticks
+        property real size: theme.space(4.5)
+        property bool both: false
+        property bool lit: false
+        // How much of the second check is drawn, 0 to 1
+        property real drawn: both ? 1 : 0
+        Behavior on drawn { enabled: !theme.reducedMotion; NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
+        property color ink: lit ? theme.green : theme.text
+        Behavior on ink { enabled: !theme.reducedMotion; ColorAnimation { duration: theme.motionFast } }
+        width: size; height: size
+        Shape {
+            width: 24; height: 24
+            scale: ticks.size / 24; transformOrigin: Item.TopLeft
+            preferredRendererType: Shape.CurveRenderer
+            ShapePath {
+                strokeColor: ticks.ink; strokeWidth: 2; fillColor: "transparent"
+                capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
+                startX: 20 - 2 * ticks.drawn; startY: 6
+                PathLine { relativeX: -11; relativeY: 11 }
+                PathLine { relativeX: -5; relativeY: -5 }
+            }
+            // From its foot up to its tip, the way a check is written
+            ShapePath {
+                strokeColor: ticks.drawn > 0 ? ticks.ink : "transparent"; strokeWidth: 2; fillColor: "transparent"
+                capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
+                startX: 13; startY: 16
+                PathLine { relativeX: 1.5 * Math.min(1, ticks.drawn * 5); relativeY: 1.5 * Math.min(1, ticks.drawn * 5) }
+                PathLine { relativeX: 7.5 * Math.max(0, ticks.drawn * 1.25 - 0.25); relativeY: -7.5 * Math.max(0, ticks.drawn * 1.25 - 0.25) }
+            }
+        }
+    }
+
     // ---- Controls island: the time as a ledger line, the seek groove, then the buttons.
     Tile {
         id: controls
@@ -247,7 +296,7 @@ Item {
         padding: theme.space(3)
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom; anchors.bottomMargin: theme.grout
-        width: Math.min(parent.width - 2 * theme.grout, theme.space(220))
+        width: root.controlsWidth
         height: ledgerRow.height + theme.space(1) + seek.height + theme.space(2) + bottomRow.height + padding * 2
         opacity: page.chromeVisible ? 1 : 0
         visible: opacity > 0
@@ -304,8 +353,10 @@ Item {
             Repeater {
                 model: root.group
                 PlayerButton { id: groupBtn; required property var modelData; objectName: modelData.name
-                    glyph: modelData.glyph(); tip: modelData.tip(); active: modelData.active()
-                    visible: !root.folded && modelData.shown(); onClicked: modelData.run(groupBtn) }
+                    glyph: modelData.ticks ? "" : modelData.glyph(); tip: modelData.tip(); active: modelData.active()
+                    visible: !root.folded && modelData.shown(); onClicked: modelData.run(groupBtn)
+                    Loader { active: !!groupBtn.modelData.ticks; anchors.centerIn: parent
+                        sourceComponent: Ticks { size: groupBtn.glyphSize; both: page.marked; lit: page.marked || groupBtn.hovered } } }
             }
             // The whole group in one button on a window too narrow for it. Lit like
             // the clock when a delay is set, since the clock it holds would be.
@@ -322,7 +373,7 @@ Item {
         raised: true
         color: theme.glassVideo; borderColor: Qt.rgba(1, 1, 1, 0.1)
         padding: theme.space(1.5)
-        anchors.right: parent.right; anchors.rightMargin: theme.grout
+        anchors.right: stage.right; anchors.rightMargin: theme.grout
         anchors.bottom: controls.top; anchors.bottomMargin: theme.grout
         width: nextRow.implicitWidth + padding * 2; height: nextRow.implicitHeight + padding * 2
         MouseArea { enabled: page.chromeVisible; anchors.fill: parent; anchors.margins: -nextTile.padding }
@@ -359,7 +410,7 @@ Item {
         raised: true
         color: theme.glassVideo; borderColor: Qt.rgba(1, 1, 1, 0.1)
         padding: theme.space(1.5)
-        anchors.right: parent.right; anchors.rightMargin: theme.grout
+        anchors.right: stage.right; anchors.rightMargin: theme.grout
         anchors.bottom: nextTile.visible ? nextTile.top : controls.top; anchors.bottomMargin: theme.grout
         width: skipButton.implicitWidth + padding * 2; height: skipButton.implicitHeight + padding * 2
         MouseArea { enabled: page.chromeVisible; anchors.fill: parent; anchors.margins: -skipTile.padding }
@@ -379,7 +430,7 @@ Item {
         raised: true
         color: theme.glassVideo; borderColor: Qt.rgba(1, 1, 1, 0.1)
         padding: theme.space(1.5)
-        anchors.left: parent.left; anchors.leftMargin: theme.grout
+        anchors.left: stage.left; anchors.leftMargin: theme.grout
         anchors.bottom: controls.top; anchors.bottomMargin: theme.grout
         width: resyncButton.implicitWidth + padding * 2; height: resyncButton.implicitHeight + padding * 2
         MouseArea { enabled: page.chromeVisible; anchors.fill: parent; anchors.margins: -resyncTile.padding }
