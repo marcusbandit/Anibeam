@@ -481,8 +481,14 @@ impl Watcher {
     pub fn place(&self, path: &str, missing: bool) -> Result<bool, CoreError> {
         let source = Path::new(path);
         loop {
-            let real = mounts::real_path(source);
-            let above = mounts::above(&real, missing);
+            let (real, near) = if missing {
+                let (real, near) = mounts::locate(source);
+                (real, Some(near))
+            } else {
+                let real = source.canonicalize();
+                (real.unwrap_or_else(|_| source.to_path_buf()), None)
+            };
+            let above = mounts::above(&real, near.as_deref());
             let same = |p: &Place| p.real == real && p.above == above;
             // A missing source's watch is always renewed: the folder it is
             // on may have been deleted and created again.
@@ -506,12 +512,19 @@ impl Watcher {
             let old = recover(&self.places).insert(path.to_string(), place);
             drop(old);
             // Anything from here on is an event. What happened before it is
-            // looked for once more.
-            if missing && source.is_dir() {
-                return Ok(true);
-            }
-            if missing && mounts::above(&mounts::real_path(source), true) != above {
-                continue;
+            // looked for once more, and only past the first folder that was
+            // missing when that one is there now.
+            if let Some(near) = near
+                && let Ok(rest) = real.strip_prefix(&near)
+                && let Some(next) = rest.components().next()
+                && near.join(next).symlink_metadata().is_ok()
+            {
+                if source.is_dir() {
+                    return Ok(true);
+                }
+                if mounts::locate(source) != (real, near) {
+                    continue;
+                }
             }
             return failed.map_or(Ok(false), Err);
         }

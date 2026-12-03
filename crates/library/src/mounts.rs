@@ -3,42 +3,72 @@
 //! kernel's own mount table says it. Elsewhere, and for a plain folder, a
 //! watch on the folders [`above`] a source does.
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
-/// `path` with its links followed, the missing part of it too: a drive that
-/// is not plugged in still has a place it will be mounted at.
-pub fn real_path(path: &Path) -> PathBuf {
-    let mut path = path.to_path_buf();
-    // A link to a link, at most this deep, so a loop of them ends.
-    'links: for _ in 0..8 {
-        for at in path.ancestors() {
-            let rest = path.strip_prefix(at).unwrap_or(Path::new(""));
-            if let Ok(real) = at.canonicalize() {
-                return real.components().chain(rest.components()).collect();
+/// Where a source that is not there will be once its drive is, links followed, and the nearest
+/// folder above it that is there now. Each part of the path is looked at once: behind an
+/// automount every look can wait for a drive that is not plugged in.
+pub fn locate(source: &Path) -> (PathBuf, PathBuf) {
+    let parts = |p: &Path| -> Vec<_> {
+        let each = p.components().map(|c| c.as_os_str().to_owned());
+        each.rev().collect()
+    };
+    let (mut real, mut near) = (PathBuf::new(), PathBuf::new());
+    let (mut todo, mut links, mut there) = (parts(source), 0, true);
+    while let Some(part) = todo.pop() {
+        match Path::new(&part).components().next() {
+            Some(Component::Normal(_)) => {
+                let at = real.join(&part);
+                let kind = there.then(|| at.symlink_metadata().ok()).flatten();
+                // At most this many links, so a loop of them ends.
+                if kind.as_ref().is_some_and(|k| k.is_symlink())
+                    && links < 40
+                    && let Ok(to) = at.read_link()
+                {
+                    links += 1;
+                    todo.extend(parts(&to));
+                    continue;
+                }
+                there = kind.is_some_and(|k| k.is_dir());
+                real = at;
             }
-            // There, and leading to something that is not.
-            if let (Ok(to), Some(parent)) = (at.read_link(), at.parent()) {
-                path = parent.join(to).join(rest);
-                continue 'links;
+            Some(Component::ParentDir) => {
+                real.pop();
+            }
+            Some(Component::CurDir) | None => {}
+            // A Windows drive letter with no drive has no root.
+            Some(Component::RootDir) => {
+                real.push(&part);
+                there = real.is_dir();
+            }
+            Some(Component::Prefix(_)) => {
+                real.push(&part);
+                there = false;
             }
         }
-        break;
+        if there {
+            near.clone_from(&real);
+        }
     }
-    path
+    // Back already: what says it goes again is the folder it is in.
+    if near == real {
+        near.pop();
+    }
+    (real, near)
 }
 
-/// The folders whose events say that the source at `real` came or went: the
-/// nearest one above a missing source, and on a Mac the one every volume is
-/// mounted in, since a source's own watch is silent about its unmount.
-pub fn above(real: &Path, missing: bool) -> Vec<PathBuf> {
+/// The folders whose events say that the source at `real` came or went: for
+/// a missing one the folder `near` above it, and on a Mac the one every
+/// volume is mounted in, since a source's own watch is silent about its
+/// unmount.
+pub fn above(real: &Path, near: Option<&Path>) -> Vec<PathBuf> {
     let mac = cfg!(target_os = "macos");
     let volumes = Path::new("/Volumes");
     let mut dirs = Vec::new();
     if mac && real != volumes && real.starts_with(volumes) {
         dirs.push(volumes.to_path_buf());
     }
-    if missing
-        && let Some(near) = real.ancestors().skip(1).find(|a| a.is_dir())
+    if let Some(near) = near.filter(|n| !n.as_os_str().is_empty())
         // FSEvents has no shallow watch: one on `/` takes in the whole disk.
         && !(mac && near.parent().is_none())
         && !dirs.iter().any(|d| d == near)
@@ -57,7 +87,7 @@ mod table {
     use rustix::event::{PollFd, PollFlags, poll};
     use std::collections::HashSet;
     use std::fs::File;
-    use std::io;
+    use std::io::{self, Read, Seek};
     use std::os::unix::ffi::OsStringExt;
     use std::os::unix::net::UnixStream;
     use std::thread::JoinHandle;
@@ -107,9 +137,11 @@ mod table {
                         if !fds[1].revents().is_empty() {
                             return;
                         }
-                        let Ok(now) = std::fs::read(TABLE) else {
+                        // Through the open file, which needs no new descriptor.
+                        let mut now = Vec::new();
+                        if (&table).rewind().is_err() || (&table).read_to_end(&mut now).is_err() {
                             continue;
-                        };
+                        }
                         let now = parse(&now);
                         let points = difference(&before, &now);
                         before = now;
@@ -240,13 +272,22 @@ mod tests {
         symlink(top.join("media"), top.join("mnt")).unwrap();
         symlink("media/DRIVE/Anime", top.join("Anime")).unwrap();
         let drive = top.join("media/DRIVE/Anime");
-        assert_eq!(real_path(&top.join("mnt/DRIVE/Anime")), drive);
-        assert_eq!(real_path(&top.join("Anime")), drive);
-        assert_eq!(above(&drive, true), vec![top.join("media")]);
+        let missing = (drive.clone(), top.join("media"));
+        assert_eq!(locate(&top.join("mnt/DRIVE/Anime")), missing);
+        assert_eq!(locate(&top.join("Anime")), missing);
+        // A link up and over, the way a relative one to a drive reads
+        symlink("../gone/Anime", top.join("media/up")).unwrap();
+        assert_eq!(
+            locate(&top.join("media/up")),
+            (top.join("gone/Anime"), top.clone())
+        );
 
         std::fs::create_dir_all(&drive).unwrap();
-        assert_eq!(real_path(&top.join("Anime")), drive);
-        assert!(above(&drive, false).is_empty());
+        assert_eq!(
+            locate(&top.join("Anime")),
+            (drive.clone(), top.join("media/DRIVE"))
+        );
+        assert!(above(&drive, None).is_empty());
     }
 
     #[test]
@@ -255,6 +296,6 @@ mod tests {
         let (a, b) = (dir.path().join("a"), dir.path().join("b"));
         symlink(&a, &b).unwrap();
         symlink(&b, &a).unwrap();
-        real_path(&a.join("Anime"));
+        locate(&a.join("Anime"));
     }
 }
