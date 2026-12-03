@@ -179,6 +179,10 @@ pub fn compute(
         .collect();
     let (mut genres, mut studios, mut seasons) = (HashMap::new(), HashMap::new(), HashMap::new());
     let mut per_series: Vec<StatSeries> = Vec::new();
+    let mut scores: Vec<StatScore> = (1..=10)
+        .map(|score| StatScore { score, series: 0 })
+        .collect();
+    let (mut score_sum, mut scored) = (0.0f64, 0u32);
     for row in &snap.series {
         let done = snap.completed.get(&row.id).map_or(&[][..], Vec::as_slice);
         let finishes = log.get(&row.id).map_or(&[][..], Vec::as_slice);
@@ -213,6 +217,11 @@ pub fn compute(
         }
         if episodes == 0 {
             continue;
+        }
+        if let Some(score) = snap.list_of(row).1.and_then(bucket_of) {
+            scores[(score.1 - 1) as usize].series += 1;
+            score_sum += score.0;
+            scored += 1;
         }
         let media = row.media.as_ref();
         for g in media.map(|m| m.genres.clone()).unwrap_or_default() {
@@ -270,7 +279,15 @@ pub fn compute(
         studios: top(studios),
         seasons: top(seasons),
         top_series: per_series,
+        scores,
+        average_score: (scored > 0).then(|| score_sum / f64::from(scored)),
     }
+}
+
+/// A score on the 0 to 10 scale and its whole-point bucket, 1 to 10. A score
+/// of 0 is how a tracker says unrated, so it has none.
+fn bucket_of(score: f64) -> Option<(f64, u32)> {
+    (score.is_finite() && score > 0.0).then(|| (score, (score.round() as u32).clamp(1, 10)))
 }
 
 fn title_case(season: &str) -> String {

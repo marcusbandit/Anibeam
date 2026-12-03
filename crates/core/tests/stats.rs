@@ -457,3 +457,71 @@ fn a_series_finished_partly_by_hand_counts_no_finish() {
     let s = stats(&core, Some(2026));
     assert_eq!((s.episodes, s.series_completed), (1, 0));
 }
+
+#[test]
+fn the_years_scores_fall_in_whole_point_buckets_with_their_average() {
+    let (_dir, core, _c) = common::open_core();
+    let src = fixtures::insert_source(&core, "/lib");
+    let show = |n: u64, name: &str| {
+        let id =
+            fixtures::insert_series(&core, src, SeriesKind::Show, &format!("/lib/{name}"), name);
+        fixtures::media(n, name).episodes(12).insert(&core);
+        fixtures::match_series(&core, id, Some(n), None);
+        id
+    };
+    // Watched this year: scored 8.6 on the tracker (a 9), 7.4 (a 7), and
+    // 7.0 on the list kept on this device (a 7); one left unrated.
+    let high = show(1, "High");
+    let mid = show(2, "Mid");
+    let local = show(3, "Local");
+    let unrated = show(4, "Unrated");
+    // Scored 10, but watched only last year.
+    let old = show(5, "Old");
+    fixtures::insert_tracker_entry(&core, "anilist", 1, 1, "current", Some(8.6));
+    fixtures::insert_tracker_entry(&core, "anilist", 2, 1, "current", Some(7.4));
+    fixtures::insert_tracker_entry(&core, "anilist", 4, 1, "current", None);
+    fixtures::insert_tracker_entry(&core, "anilist", 5, 1, "completed", Some(10.0));
+    core.store()
+        .write(move |c| {
+            c.execute(
+                "INSERT INTO local_entries (series_id, status, score, updated_at) VALUES (?1, 'watching', 7.0, 0)",
+                params![local as i64],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    for id in [high, mid, local, unrated] {
+        fixtures::insert_completed(&core, id, "1", day(4, 1));
+    }
+    fixtures::insert_completed(&core, old, "1", day(1, 1) - 30 * 86_400);
+
+    let s = stats(&core, Some(2026));
+    assert_eq!(s.scores.len(), 10);
+    let counts: Vec<(u32, u32)> = s.scores.iter().map(|b| (b.score, b.series)).collect();
+    assert_eq!(
+        counts,
+        vec![
+            (1, 0),
+            (2, 0),
+            (3, 0),
+            (4, 0),
+            (5, 0),
+            (6, 0),
+            (7, 2),
+            (8, 0),
+            (9, 1),
+            (10, 0)
+        ]
+    );
+    let avg = s.average_score.expect("three scored series");
+    assert!((avg - 23.0 / 3.0).abs() < 1e-9, "{avg}");
+
+    let last = stats(&core, Some(2025));
+    assert_eq!(last.scores.iter().map(|b| b.series).sum::<u32>(), 1);
+    assert_eq!(last.scores[9].series, 1);
+    assert_eq!(last.average_score, Some(10.0));
+
+    let empty = stats(&core, Some(2024));
+    assert_eq!(empty.scores.iter().map(|b| b.series).sum::<u32>(), 0);
+    assert_eq!(empty.average_score, None);
+}
