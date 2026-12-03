@@ -69,7 +69,7 @@ The list status and score kept on this device for a series no connected tracker 
 _Avoid_: offline list, guest list
 
 **Rewatch**:
-Watching a completed show again. AniList keeps a rewatch under way as the Repeating list; MAL keeps it as a flag on Watching. The rewatch count goes up one when a rewatch finishes: a mark completes a Repeating entry, or the last episode of a completed show is marked after its first episode was watched to the end here since the list last changed. A film counts when its list has stood still for twelve hours. Playing only the last episode again is not a rewatch, and the status menu never counts one.
+Watching a completed show again. AniList keeps a rewatch under way as the Repeating list; MAL keeps it as a flag on Watching. The rewatch count goes up one when a rewatch finishes: a mark completes a Repeating entry, or the last episode of a completed show is marked after its first episode was watched to the end here since the list last changed. A film counts when its list has stood still for twelve hours. Playing only the last episode again is not a rewatch, and the status menu never counts one. Home holds a completed show in Continue while it is being rewatched here: an episode finished here before is played again within the week, until the last episode is finished again.
 _Avoid_: repeat, rerun
 
 **List dates**:

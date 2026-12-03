@@ -141,9 +141,10 @@ fn only_a_series_home_puts_in_continue_takes_a_frame() {
 
 /// A Completed series played again (#1677): the card says rewatching, next
 /// up follows what the rewatch finished rather than the first watch, the
-/// resume point the rewatch left on the episode it is on counts though the
-/// episode was watched, and one left from before does not. A list write in
-/// the middle changes nothing; finishing the last episode ends it.
+/// resume point the rewatch left counts though the episode was watched, and
+/// one left from before does not. A list write, a step back to an earlier
+/// episode or an extra played in the middle changes nothing; finishing the
+/// last episode ends it, with two releases of it and a recap after it.
 #[test]
 fn a_rewatch_goes_on_from_its_own_history() {
     use anibeam_core::library::frames::continue_episode;
@@ -172,6 +173,30 @@ fn a_rewatch_goes_on_from_its_own_history() {
             )
         })
         .collect();
+    // A second release of the last episode, a recap after it and an opening
+    fixtures::insert_episode_file(
+        &core,
+        series,
+        &show.join("06 v2.mkv").to_string_lossy(),
+        6.0,
+        now,
+    );
+    fixtures::insert_episode_file(
+        &core,
+        series,
+        &show.join("06.5.mkv").to_string_lossy(),
+        6.5,
+        now,
+    );
+    fixtures::insert_file(
+        &core,
+        series,
+        &show.join("NCOP.mkv").to_string_lossy(),
+        0.0,
+        None,
+        "extra",
+        now,
+    );
     let file_ep = |d: &SeriesDetail, at: usize| {
         let e = &d.episodes[at];
         (e.file, e.stopped_short)
@@ -227,7 +252,23 @@ fn a_rewatch_goes_on_from_its_own_history() {
     assert!(d.card.rewatching);
     assert_eq!(continue_episode(&d), Some(2));
 
-    // Three to six finished again: the rewatch is over
+    // Two opened again for a moment: the rewatch still goes on from three
+    fixtures::insert_view(&core, series, "2", now - 40);
+    resume("2", now - 30);
+    let d = detail(&core, series);
+    assert!(d.card.rewatching);
+    assert_eq!(d.next_up, Some(files[2]));
+    assert_eq!(file_ep(&d, 2), (files[2], true));
+    assert_eq!(continue_episode(&d), Some(2));
+
+    // The opening played on its own: still the same rewatch
+    fixtures::insert_view(&core, series, "NCOP.mkv", now - 25);
+    let d = detail(&core, series);
+    assert!(d.card.rewatching);
+    assert_eq!(continue_episode(&d), Some(2));
+
+    // Three to six finished again: the rewatch is over, whatever release of
+    // six it was and whatever recap sorts after it
     for n in 3..=6 {
         fixtures::insert_completed(&core, series, &n.to_string(), now - 10 + n);
     }
