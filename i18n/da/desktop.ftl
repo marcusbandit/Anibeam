@@ -3194,6 +3194,7 @@ stats-month-hours = { $hours } t
 stats-top-genres = Topgenrer
 stats-top-studios = Topstudier
 stats-seasons-watched = Sæsoner set
+stats-most-watched = Mest sete
 stats-recap-title = Mit år i anime
 stats-recap-hours = timer
 stats-recap-episodes = afsnit

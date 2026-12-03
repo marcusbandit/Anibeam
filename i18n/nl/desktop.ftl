@@ -3193,6 +3193,7 @@ stats-month-hours = { $hours }u
 stats-top-genres = Topgenres
 stats-top-studios = Topstudio's
 stats-seasons-watched = Gekeken seizoenen
+stats-most-watched = Meest gekeken
 stats-recap-title = Mijn animejaar
 stats-recap-hours = uur
 stats-recap-episodes = afleveringen

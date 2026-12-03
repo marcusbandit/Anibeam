@@ -3198,6 +3198,7 @@ stats-month-hours = { $hours } h
 stats-top-genres = Géneros principales
 stats-top-studios = Estudios principales
 stats-seasons-watched = Temporadas vistas
+stats-most-watched = Lo más visto
 stats-recap-title = Mi año en anime
 stats-recap-hours = horas
 stats-recap-episodes = episodios

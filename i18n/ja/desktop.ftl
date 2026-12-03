@@ -2678,6 +2678,7 @@ stats-month-hours = { $hours }時間
 stats-top-genres = よく見たジャンル
 stats-top-studios = よく見たスタジオ
 stats-seasons-watched = 視聴したシーズン
+stats-most-watched = よく見た作品
 stats-recap-title = 今年のアニメまとめ
 stats-recap-hours = 時間
 stats-recap-episodes = 話

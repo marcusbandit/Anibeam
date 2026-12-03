@@ -3566,6 +3566,7 @@ stats-month-hours = { $hours } h
 stats-top-genres = Ulubione gatunki
 stats-top-studios = Ulubione studia
 stats-seasons-watched = Obejrzane sezony
+stats-most-watched = Najczęściej oglądane
 stats-recap-title = Mój rok w anime
 stats-recap-hours = godzin
 stats-recap-episodes = odcinków
