@@ -6,7 +6,7 @@ mod common;
 mod fixtures;
 use anibeam_core::*;
 use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 /// A short colourful clip at `path`, or false without ffmpeg.
 fn clip(path: &std::path::Path) -> bool {
@@ -104,12 +104,15 @@ fn only_a_series_home_puts_in_continue_takes_a_frame() {
     );
     let mut d = detail(&core, series);
     d.next_up = Some(file);
-    let with = |status: Option<ListStatus>, viewed: bool, watched: Option<u32>| {
+    let at = |status: Option<ListStatus>, viewed: Option<SystemTime>, watched: Option<u32>| {
         let mut d = d.clone();
         d.card.list_status = status;
-        d.card.last_viewed_at = viewed.then(std::time::SystemTime::now);
+        d.card.last_viewed_at = viewed;
         d.card.watched = watched;
-        continue_episode(&d)
+        continue_episode(&d, SystemTime::now())
+    };
+    let with = |status: Option<ListStatus>, viewed: bool, watched: Option<u32>| {
+        at(status, viewed.then(SystemTime::now), watched)
     };
 
     // Never started: no view here, nothing seen on the tracker
@@ -123,14 +126,69 @@ fn only_a_series_home_puts_in_continue_takes_a_frame() {
     assert_eq!(with(Some(ListStatus::Repeating), false, Some(3)), Some(0));
     assert_eq!(with(Some(ListStatus::Planning), false, Some(3)), None);
     assert_eq!(with(None, false, Some(3)), None);
-    // Completed, dropped and paused never, even played here
-    for status in [
-        ListStatus::Completed,
-        ListStatus::Dropped,
-        ListStatus::Paused,
-    ] {
+    // Dropped and paused never, even played here
+    for status in [ListStatus::Dropped, ListStatus::Paused] {
         assert_eq!(with(Some(status), true, Some(3)), None, "{status:?}");
     }
+    // Completed only while it is being rewatched: played here within the
+    // week (#1677)
+    let days = |n: u64| SystemTime::now() - Duration::from_secs(n * 86_400);
+    assert_eq!(with(Some(ListStatus::Completed), true, Some(3)), Some(0));
+    assert_eq!(
+        at(Some(ListStatus::Completed), Some(days(6)), Some(3)),
+        Some(0)
+    );
+    assert_eq!(
+        at(Some(ListStatus::Completed), Some(days(8)), Some(3)),
+        None
+    );
+    assert_eq!(with(Some(ListStatus::Completed), false, Some(3)), None);
+}
+
+/// A rewatch of a Completed series: an episode stopped short counts though
+/// it was watched before, and outside the week nothing does (#1677).
+#[test]
+fn a_rewatch_goes_on_from_a_watched_episode_stopped_short() {
+    use anibeam_core::library::frames::continue_episode;
+    let (dir, core, _c) = common::open_core();
+    let lib = dir.path().join("lib");
+    let show = lib.join("Show");
+    std::fs::create_dir_all(&show).unwrap();
+    let now = anibeam_core::time::now_secs();
+    let src = fixtures::insert_source(&core, &lib.to_string_lossy());
+    let series = fixtures::insert_series(
+        &core,
+        src,
+        SeriesKind::Show,
+        &show.to_string_lossy(),
+        "Show",
+    );
+    for n in 1..=3 {
+        fixtures::insert_episode_file(
+            &core,
+            series,
+            &show.join(format!("{n:02}.mkv")).to_string_lossy(),
+            f64::from(n),
+            now,
+        );
+    }
+    let mut d = detail(&core, series);
+    d.card.list_status = Some(ListStatus::Completed);
+    d.card.watched = Some(3);
+    d.next_up = None;
+    for e in &mut d.episodes {
+        e.watched = true;
+    }
+    d.episodes[1].stopped_short = true;
+    d.episodes[1].resume = Some(ResumePoint {
+        position: 300.0,
+        duration: 1400.0,
+    });
+    d.card.last_viewed_at = Some(SystemTime::now());
+    assert_eq!(continue_episode(&d, SystemTime::now()), Some(1));
+    // A week on it is filed away again
+    let later = SystemTime::now() + Duration::from_secs(8 * 86_400);
+    assert_eq!(continue_episode(&d, later), None);
 }
 
 /// An episode whose still is known but not fetched yet waits for the still:
@@ -313,14 +371,28 @@ fn the_page_asks_for_continue_first_then_the_rest() {
     std::fs::write(frames::miss_for(&out_of(&d, files[3])), []).unwrap();
 
     let mut home = d.clone();
-    let wants = frames::lay_on(&mut home, &stamps, &coming, &frames_dir, Reach::Continue);
+    let wants = frames::lay_on(
+        &mut home,
+        &stamps,
+        &coming,
+        &frames_dir,
+        Reach::Continue,
+        SystemTime::now(),
+    );
     assert_eq!(wants.len(), 1);
     assert_eq!(wants[0].out, out_of(&d, files[4]));
     assert_eq!(wants[0].reach, Reach::Continue);
     assert!(home.episodes.iter().all(|e| e.frame.is_none()));
 
     let mut shown = d.clone();
-    let wants = frames::lay_on(&mut shown, &stamps, &coming, &frames_dir, Reach::Page);
+    let wants = frames::lay_on(
+        &mut shown,
+        &stamps,
+        &coming,
+        &frames_dir,
+        Reach::Page,
+        SystemTime::now(),
+    );
     assert_eq!(wants.len(), files.len() - 4);
     // Continue's episode 5 first, then 6 onwards: 1 to 4 are a still, a
     // still coming, a frame and a miss
@@ -368,7 +440,14 @@ fn the_page_frames_one_file_of_an_episode_on_disk_twice() {
         .map(|f| (*f, (100, 1)))
         .collect();
     let frames_dir = dir.path().join("frames");
-    let wants = frames::lay_on(&mut d, &stamps, &HashSet::new(), &frames_dir, Reach::Page);
+    let wants = frames::lay_on(
+        &mut d,
+        &stamps,
+        &HashSet::new(),
+        &frames_dir,
+        Reach::Page,
+        SystemTime::now(),
+    );
     let sources: Vec<String> = wants
         .iter()
         .map(|w| w.source.to_string_lossy().into_owned())

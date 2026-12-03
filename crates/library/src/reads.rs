@@ -282,7 +282,14 @@ pub fn get_series(
             // After the overlay, so an episode a torrent is still writing is
             // never framed
             let frames_dir = frames::dir(&library.services.paths);
-            let wants = frames::lay_on(&mut detail, &stamps, &stills_coming, &frames_dir, reach);
+            let wants = frames::lay_on(
+                &mut detail,
+                &stamps,
+                &stills_coming,
+                &frames_dir,
+                reach,
+                now,
+            );
             match reach {
                 frames::Reach::Continue => wants.into_iter().for_each(|w| library.frames.want(w)),
                 // The page open now goes before what an earlier read asked

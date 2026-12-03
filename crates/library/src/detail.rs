@@ -8,7 +8,7 @@ use std::path::Path;
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use serde_json::Value;
 
-use crate::cards::{next_up, upcoming};
+use crate::cards::{next_up, rewatching, upcoming};
 use crate::classifier;
 use crate::labels;
 use crate::snapshot::{FileRow, MediaRow, SeriesRow, Snapshot, season_of};
@@ -204,7 +204,14 @@ impl Snapshot {
             .iter()
             .map(|f| (f.id, season_of(f), f.number))
             .collect();
-        let next = next_up(&disk, self.last_completed(id), card.watched);
+        // A rewatch goes on from what was finished here, since the tracker's
+        // count already sits at the end (#1677)
+        let progress = if rewatching(&card, self.now) {
+            None
+        } else {
+            card.watched
+        };
+        let next = next_up(&disk, self.last_completed(id), progress);
 
         // Files numbered past a known episode count are almost always
         // misnamed, duplicates or stray specials; `past_the_end` decides

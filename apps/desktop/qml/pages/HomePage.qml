@@ -67,10 +67,16 @@ Item {
     // the day that episode arrived: a new episode of a show being followed is the obvious
     // next watch. The hero cycles through all of them and Continue holds them all. At
     // most sixteen series are read; a dropped one is never among them, and one on hold is
-    // left out too: it is on hold for a reason (#1464).
+    // left out too: it is on hold for a reason (#1464). A completed one is filed away, except
+    // for the week after something of it was played here: a rewatch is gone on with like any
+    // other series (#1677, `cards::rewatching` in the core).
+    function rewatchingOf(c) {
+        return c.list_status === "Completed" && page.viewedAt(c) > 0
+            && Date.now() / 1000 - page.viewedAt(c) < 7 * 86400
+    }
     function startedOf(c) {
-        if (page.droppedOf(c) || c.list_status === "Completed") return false
-        if (page.pausedOf(c)) return false
+        if (c.list_status === "Completed") return page.rewatchingOf(c)
+        if (page.droppedOf(c) || page.pausedOf(c)) return false
         if (page.viewedAt(c) > 0) return true
         return page.watchedOf(c) > 0 && (c.list_status === "Watching" || c.list_status === "Repeating")
     }
@@ -87,6 +93,8 @@ Item {
             if (r.error) continue
             var d = r.reply.detail
             var eps = d.episodes || []
+            // A rewatch saw every episode once already, so one stopped short counts anyway
+            var again = page.rewatchingOf(c)
             var partial = null, next = null
             for (var k = 0; k < eps.length; k++) {
                 var e = eps[k]
@@ -94,7 +102,7 @@ Item {
                 // the credits is a finished episode, a stop before them is not
                 // An episode a torrent is still writing is never what to go on with
                 if (e.downloading !== undefined && e.downloading !== null) continue
-                if (!e.watched && e.stopped_short && e.resume && e.resume.duration > 0)
+                if ((!e.watched || again) && e.stopped_short && e.resume && e.resume.duration > 0)
                     partial = e
                 if (d.next_up && e.file === d.next_up) next = e
             }

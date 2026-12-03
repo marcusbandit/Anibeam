@@ -5,6 +5,7 @@
 
 use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
+use std::time::SystemTime;
 
 use rusqlite::Connection;
 
@@ -390,6 +391,16 @@ pub fn watched_out(c: &SeriesCard) -> bool {
         return false;
     }
     c.total_episodes.is_some_and(|t| w >= t)
+}
+
+/// Back on a series the tracker calls Completed: something of it was played
+/// here less than a week before `now`. For that week Home's Continue holds it
+/// again and its next up follows this rewatch, not the tracker's finished
+/// count (#1677); a week without a play files it away again.
+pub fn rewatching(c: &SeriesCard, now: SystemTime) -> bool {
+    c.list_status == Some(ListStatus::Completed)
+        && c.last_viewed_at
+            .is_some_and(|at| time::to_secs(now) - time::to_secs(at) < WEEK)
 }
 
 /// A film, by our own kind or the provider's format.
@@ -1163,6 +1174,50 @@ mod tests {
         assert_eq!(next_up(&disk, None, None), Some(10));
         assert_eq!(next_up(&disk, Some((1, 5.0)), Some(5)), None);
         assert_eq!(next_up(&[], Some((1, 1.0)), None), None);
+    }
+
+    /// A Completed series played here within the week is being rewatched;
+    /// a week on, or with no play here at all, it is filed away again. Only
+    /// Completed counts: any other status is not a rewatch.
+    #[test]
+    fn rewatching_is_a_completed_series_played_within_the_week() {
+        let now = time::from_secs(100 * DAY);
+        let mut c = card();
+        c.list_status = Some(ListStatus::Completed);
+        assert!(!rewatching(&c, now));
+        c.last_viewed_at = Some(time::from_secs(100 * DAY - 3600));
+        assert!(rewatching(&c, now));
+        c.last_viewed_at = Some(time::from_secs(100 * DAY - WEEK + 60));
+        assert!(rewatching(&c, now));
+        c.last_viewed_at = Some(time::from_secs(100 * DAY - WEEK));
+        assert!(!rewatching(&c, now));
+        c.last_viewed_at = Some(time::from_secs(90 * DAY));
+        assert!(!rewatching(&c, now));
+        c.last_viewed_at = Some(time::from_secs(100 * DAY - 3600));
+        for status in [
+            None,
+            Some(ListStatus::Watching),
+            Some(ListStatus::Repeating),
+            Some(ListStatus::Dropped),
+            Some(ListStatus::Paused),
+        ] {
+            c.list_status = status;
+            assert!(!rewatching(&c, now), "{status:?}");
+        }
+    }
+
+    /// A rewatch leaves the tracker's finished count out: with it, the
+    /// last episode pins next up and the rewatch has nowhere to go.
+    #[test]
+    fn a_rewatch_reads_next_up_off_local_history_alone() {
+        let disk: Vec<(u64, u32, f64)> = (1..=12u32)
+            .map(|n| (u64::from(n), 1, f64::from(n)))
+            .collect();
+        // Pinned at the tracker's 12, as a filed-away series reads
+        assert_eq!(next_up(&disk, Some((1, 1.0)), Some(12)), None);
+        // The rewatch's own history
+        assert_eq!(next_up(&disk, Some((1, 1.0)), None), Some(2));
+        assert_eq!(next_up(&disk, Some((1, 12.0)), None), None);
     }
 
     /// Two seasons on disk: the episode after S02E03 is S02E04, never
