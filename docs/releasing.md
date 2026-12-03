@@ -45,6 +45,7 @@ Add the `test build` label to a PR to publish installers on the `pr-builds` pre-
    apps/desktop/packaging/aur/publish.sh <version>
    apps/desktop/packaging/brew/bump.sh <version>
    ```
+   The AUR's `anibeam` is compiled on the user's machine, where CI's secrets do not exist, and the repo holds no app ids. `publish.sh` fills the Discord, AniList and MyAnimeList client ids into the published PKGBUILD from `~/.config/anibeam-release/aur.env` (the same names as in `.env.example`, the same values as CI's secrets) and refuses to publish without them. Anyone can read the published ids on the AUR; `AUR_NO_IDS=1` publishes without them.
 
 ### Phone
 

@@ -20,6 +20,11 @@ optdepends=(
 # link step never asks for LTO, so the GCC LTO objects come back as undefined C++ bridge
 # symbols. Rust's own LTO is a Cargo profile matter, not a makepkg one.
 options=(!lto)
+# The release's Discord, AniList and MyAnimeList apps. Empty in the repo on purpose: publish.sh
+# fills them into the copy it publishes.
+_discord_client_id=
+_anilist_client_id=
+_mal_client_id=
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=('SKIP')
 
@@ -31,8 +36,9 @@ prepare() {
   cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
 }
 
-build() {
-  _src
+# What build(), check() and package() share, in one list: a value that differs between build()
+# and check() makes the build scripts' rerun-if-env-changed rebuild the crate in check().
+_env() {
   export RUSTUP_TOOLCHAIN=stable
   export CARGO_TARGET_DIR=target
   # The version comes from git describe when there is a checkout. A tarball has none, so
@@ -41,22 +47,30 @@ build() {
   export GIT_CEILING_DIRECTORIES="$srcdir"
   # A release built from source: the release icon, not the dev one a checkout gets.
   export ANIBEAM_ICON=release
+  # A secret without an id belongs to some other MyAnimeList app, not the release's.
+  [ -n "${ANIBEAM_MAL_CLIENT_ID+set}" ] || unset ANIBEAM_MAL_CLIENT_SECRET
+  # A builder's own apps win over the release's, and an empty value builds without that app.
+  export ANIBEAM_DISCORD_CLIENT_ID="${ANIBEAM_DISCORD_CLIENT_ID-$_discord_client_id}"
+  export ANIBEAM_ANILIST_CLIENT_ID="${ANIBEAM_ANILIST_CLIENT_ID-$_anilist_client_id}"
+  export ANIBEAM_MAL_CLIENT_ID="${ANIBEAM_MAL_CLIENT_ID-$_mal_client_id}"
+}
+
+build() {
+  _src
+  _env
   cargo build --frozen --release -p anibeam
 }
 
 check() {
   _src
-  export RUSTUP_TOOLCHAIN=stable
-  export CARGO_TARGET_DIR=target
-  export GIT_CEILING_DIRECTORIES="$srcdir"
-  export ANIBEAM_ICON=release
+  _env
   cargo test --frozen --release -p anibeam
 }
 
 package() {
   _src
+  _env
   # The same tree the anibeam-bin tarball holds: install-tree.sh lays out both. It ships Join
-  # from Discord's entry for the Discord id build() compiled in, the builder's own first.
-  ANIBEAM_DISCORD_CLIENT_ID="${ANIBEAM_DISCORD_CLIENT_ID:-${_discord_client_id:-}}" \
-    apps/desktop/packaging/linux/install-tree.sh . "$pkgdir" target/release/anibeam
+  # from Discord's entry for the Discord id build() compiled in.
+  apps/desktop/packaging/linux/install-tree.sh . "$pkgdir" target/release/anibeam
 }
