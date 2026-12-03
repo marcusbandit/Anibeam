@@ -77,6 +77,67 @@ enum Command {
         #[arg(long)]
         wait: bool,
     },
+    /// The usage log: counts of calls, pages and errors per day, kept on this machine.
+    Usage {
+        #[command(subcommand)]
+        action: UsageCommand,
+    },
+    /// Translations on disk: the folder, a new language, a check of one.
+    I18n {
+        #[command(subcommand)]
+        action: I18nCommand,
+    },
+}
+
+#[derive(Subcommand)]
+enum I18nCommand {
+    /// Print the folder the app reads translations from.
+    Dir,
+    /// Every language, shipped and from disk: code and name.
+    List,
+    /// Start a translation in <dir>/<code>/: the English (or a shipped language's own) words,
+    /// turned off, so only the messages turned on and edited replace the live ones.
+    New {
+        code: String,
+        /// The language's name in itself, as the language picker shows it.
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// What a language lacks next to English, what it has that English does not, and any
+    /// file that does not read.
+    Check { code: String },
+}
+
+#[derive(Subcommand)]
+enum UsageCommand {
+    /// Print the log exactly as a send would carry it.
+    Show,
+    /// Write the log to a file.
+    Export { file: String },
+    /// Send the log once to the collection point. Only after the owner has read it.
+    Send {
+        /// The owner read the log and agreed to send it.
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Empty the log and remove its file.
+    Clear,
+}
+
+/// What `usage send` says without `--yes`.
+const SEND_NEEDS_YES: &str = "usage send needs --yes. The owner must first see the log \
+(anibeam-cli usage show or usage export <file>) and agree to send it.";
+
+/// What `call SendUsage` says: the generic route never sends the log, so `--yes` is the one
+/// way it leaves.
+const CALL_SEND_REFUSED: &str = "call SendUsage does not send the usage log. Use anibeam-cli \
+usage send --yes, once the owner has seen the log (usage show or usage export <file>) and \
+agreed to send it.";
+
+/// Why the generic `call` route will not run the call named `name`, if it will not.
+/// Checked on the name, before its fields are read, so no spelling of them gets past.
+fn refused(name: &str) -> Option<&'static str> {
+    (name == "SendUsage").then_some(CALL_SEND_REFUSED)
 }
 
 /// Builds a Call from its variant name and an optional JSON object of fields.
@@ -223,6 +284,10 @@ fn follow(events: impl IntoIterator<Item = Event>, mut jobs: HashSet<u64>, print
 }
 
 fn run_call(core: &Core, name: &str, json: Option<&str>, wait: bool) -> i32 {
+    if let Some(why) = refused(name) {
+        eprintln!("{why}");
+        return 2;
+    }
     let call = parse_call(name, json).unwrap_or_else(|e| {
         eprintln!("{e}");
         std::process::exit(2);
@@ -329,8 +394,37 @@ fn run_events(core: &Core, follow: bool, level: &str) {
     }
 }
 
+/// The usage subcommands. A send without `--yes` sends nothing and exits 2.
+fn run_usage(core: &Core, action: UsageCommand) -> i32 {
+    match action {
+        UsageCommand::Show => {
+            if let Reply::Usage { usage } = ask(core, Call::GetUsage) {
+                println!("{}", usage.text);
+            }
+            0
+        }
+        UsageCommand::Export { file } => send(
+            core,
+            Call::ExportUsage {
+                path: file,
+                text: None,
+            },
+            false,
+        ),
+        UsageCommand::Send { yes: false } => {
+            eprintln!("{SEND_NEEDS_YES}");
+            2
+        }
+        UsageCommand::Send { yes: true } => send(core, Call::SendUsage { text: None }, false),
+        UsageCommand::Clear => send(core, Call::ClearUsage, false),
+    }
+}
+
 fn main() {
     let cli = Cli::parse();
+    if let Command::I18n { action } = cli.command {
+        std::process::exit(run_i18n(cli.root.as_deref(), action));
+    }
     let core = open(cli.root);
     let code = match cli.command {
         Command::Call { name, json, wait } => run_call(&core, &name, json.as_deref(), wait),
@@ -373,17 +467,178 @@ fn main() {
             },
             wait,
         ),
+        Command::Usage { action } => run_usage(&core, action),
+        Command::I18n { .. } => unreachable!("i18n runs before the core opens"),
     };
     core.shutdown();
     std::process::exit(code);
 }
 
+/// The translation folder under the config folder, the same one the desktop reads.
+fn i18n_dir(root: Option<&std::path::Path>) -> Result<PathBuf, String> {
+    let paths = match root {
+        Some(r) => CorePaths::under(r),
+        None => CorePaths::xdg().map_err(|e| e.to_string())?,
+    };
+    Ok(PathBuf::from(paths.config_dir).join("i18n"))
+}
+
+/// A new language's folder: a `language.ftl` describing it, then the English files to
+/// translate.
+fn new_language(into: &std::path::Path, code: &str, name: Option<&str>) -> std::io::Result<()> {
+    use anibeam_core::i18n::{self, Lang};
+    let locale = code.replace('-', "_");
+    let known = anibeam_core::i18n::locale_known(&locale);
+    let about = format!(
+        "# What the language picker shows, the mark before a fraction (\".\" or \",\"), and the\n\
+         # locale months and weekdays are named in, with its region (sv_SE, pt_PT).\n\
+         {} = {}\n{} = .\n{}{} = {}\n",
+        i18n::NAME_ID,
+        name.unwrap_or(code),
+        i18n::DECIMAL_ID,
+        if known { "" } else { "# " },
+        i18n::LOCALE_ID,
+        if known {
+            locale
+        } else {
+            format!("{locale}_XX")
+        },
+    );
+    std::fs::write(into.join("language.ftl"), about)?;
+    // The English stays turned off, so every message not yet translated reads the live
+    // English, fixes included, instead of a copy frozen today
+    for (file, text) in i18n::builtin_files(Lang::En) {
+        let head = "# The English words, turned off with \"# \". Remove the \"# \" from a message\n\
+                    # (all its lines) and translate it; a message left off shows in English.\n";
+        std::fs::write(into.join(file), turned_off(head, text))?;
+    }
+    Ok(())
+}
+
+/// `text` with every line turned off by `# `, after `head`.
+fn turned_off(head: &str, text: &str) -> String {
+    let mut out = String::from(head);
+    for line in text.lines() {
+        out.push_str("# ");
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
+}
+
+fn run_i18n(root: Option<&std::path::Path>, action: I18nCommand) -> i32 {
+    use anibeam_core::i18n::{self, Lang};
+    let dir = match i18n_dir(root) {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("{e}");
+            return 1;
+        }
+    };
+    i18n::set_dirs(vec![dir.clone()]);
+    match action {
+        I18nCommand::Dir => println!("{}", dir.display()),
+        I18nCommand::List => {
+            for lang in i18n::languages() {
+                let from = if lang.is_builtin() { "shipped" } else { "disk" };
+                println!("{}\t{}\t{from}", lang.code(), lang.native_name());
+            }
+        }
+        I18nCommand::New { code, name } => {
+            if !i18n::valid_code(&code) {
+                eprintln!("{code} is not a language tag, such as sv or en-GB");
+                return 2;
+            }
+            let into = dir.join(&code);
+            if into.is_dir() && std::fs::read_dir(&into).is_ok_and(|mut d| d.next().is_some()) {
+                eprintln!("{} already holds files", into.display());
+                return 1;
+            }
+            let shipped = Lang::from_code(&code).filter(|l| l.is_builtin());
+            if let Err(e) = std::fs::create_dir_all(&into) {
+                eprintln!("{}: {e}", into.display());
+                return 1;
+            }
+            let written = match shipped {
+                // Only the IDs put here replace the shipped words, so later fixes to the
+                // rest still reach this language
+                Some(lang) => {
+                    let head = format!(
+                        "# Words of {} to change. Every line below is the shipped words, turned\n\
+                         # off with \"# \". Remove the \"# \" from a message (all its lines) and edit\n\
+                         # it; every message left off keeps the shipped words, fixes included.\n",
+                        lang.native_name()
+                    );
+                    let shipped: String = (i18n::builtin_files(lang).iter())
+                        .map(|(_, t)| format!("{t}\n"))
+                        .collect();
+                    std::fs::write(into.join("overrides.ftl"), turned_off(&head, &shipped))
+                }
+                None => new_language(&into, &code, name.as_deref()),
+            };
+            if let Err(e) = written {
+                eprintln!("{e}");
+                return 1;
+            }
+            println!("{}", into.display());
+        }
+        I18nCommand::Check { code } => {
+            let Some(lang) = Lang::from_code(&code) else {
+                eprintln!(
+                    "no language {code}: neither shipped nor in {}",
+                    dir.display()
+                );
+                return 1;
+            };
+            let english = i18n::ids(Lang::En);
+            let own = i18n::ids(lang);
+            let about = [i18n::NAME_ID, i18n::DECIMAL_ID, i18n::LOCALE_ID];
+            let missing: Vec<_> = english.difference(&own).collect();
+            let unknown: Vec<_> = (own.difference(&english))
+                .filter(|id| !about.contains(&id.as_str()))
+                .collect();
+            for id in &missing {
+                println!("missing\t{id}");
+            }
+            for id in &unknown {
+                println!("unknown\t{id}");
+            }
+            let own_dir = dir.join(&code);
+            let problems: Vec<_> = (i18n::problems().into_iter())
+                .filter(|p| std::path::Path::new(p).starts_with(&own_dir))
+                .collect();
+            let untouched = if lang == Lang::En {
+                Vec::new()
+            } else {
+                i18n::same_as_english(lang)
+            };
+            for id in &untouched {
+                println!("english\t{id}");
+            }
+            for p in &problems {
+                println!("problem\t{p}");
+            }
+            eprintln!(
+                "{code}: {} of {} present, {} still read as English, {} unknown, {} problems",
+                english.len() - missing.len(),
+                english.len(),
+                untouched.len(),
+                unknown.len(),
+                problems.len()
+            );
+            return i32::from(!unknown.is_empty() || !problems.is_empty());
+        }
+    }
+    0
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{follow, parse_call};
+    use super::{Cli, follow, parse_call, refused};
     use anibeam_core::{
-        Call, CoreError, Event, EventBody, JobKind, JobPhase, JobRef, Level, Stage,
+        Call, CoreError, Event, EventBody, JobKind, JobPhase, JobRef, Level, Reply, Stage,
     };
+    use clap::Parser;
     use std::collections::HashSet;
 
     fn event(job: u64, phase: JobPhase, body: EventBody) -> Event {
@@ -412,6 +667,43 @@ mod tests {
             Call::Scan { source: None }
         );
         assert!(parse_call("Nope", None).is_err());
+    }
+
+    #[test]
+    fn usage_send_parses_with_and_without_yes() {
+        assert!(Cli::try_parse_from(["anibeam-cli", "usage", "send"]).is_ok());
+        assert!(Cli::try_parse_from(["anibeam-cli", "usage", "send", "--yes"]).is_ok());
+        assert!(Cli::try_parse_from(["anibeam-cli", "usage", "export", "out.json"]).is_ok());
+        assert!(Cli::try_parse_from(["anibeam-cli", "usage", "export"]).is_err());
+    }
+
+    #[test]
+    fn call_send_usage_is_refused_and_points_at_usage_send() {
+        let why = refused("SendUsage").unwrap();
+        assert!(why.contains("usage send --yes"), "{why}");
+        for name in ["GetUsage", "ClearUsage", "ListSources"] {
+            assert_eq!(refused(name), None);
+        }
+        // Refused before anything is parsed or sent: the core sees no call at all
+        let dir = tempfile::tempdir().unwrap();
+        let core = super::open(Some(dir.path().to_path_buf()));
+        for json in [None, Some("{}"), Some(r#"{"text": null}"#)] {
+            assert_eq!(super::run_call(&core, "SendUsage", json, false), 2);
+        }
+        let Reply::Usage { usage } = core.call(Call::GetUsage).unwrap() else {
+            panic!()
+        };
+        assert!(!usage.text.contains("SendUsage"));
+        core.shutdown();
+    }
+
+    #[test]
+    fn usage_send_without_yes_sends_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = super::open(Some(dir.path().to_path_buf()));
+        let code = super::run_usage(&core, super::UsageCommand::Send { yes: false });
+        assert_eq!(code, 2);
+        core.shutdown();
     }
 
     #[test]

@@ -583,16 +583,20 @@ phone-match-clear = Ryd match
 match-clear-it = Ryd det
 match-clear-warning = Rydning fjerner trackerlinket og et manuelt sat afsnitsantal. Tryk igen for at rydde.
 match-tvmaze = TVmaze
+match-tmdb = TMDB
 match-search-anilist = Søg på AniList
 match-search-tvmaze = Søg på TVmaze
+match-search-tmdb = Søg på TMDB
 match-paste-anilist = Indsæt et AniList- eller MyAnimeList-link
 match-paste-tvmaze = Indsæt et TVmaze- eller IMDb-link
+match-paste-tmdb = Indsæt et TMDB- eller IMDb-link
 phone-match-look-up = Slå op
 match-apply = Anvend
 match-look-up-all = Slå op for hver mappe, Anibeam endnu ikke kender
 match-format-music = Musik
 phone-match-matched-on = Matchet på { $sites }
 phone-match-found-tvmaze = Fandt serien på TVmaze
+phone-match-found-tmdb = Fandt den på TMDB
 phone-match-found-anilist = Fandt den på AniList
 phone-match-found-anilist-season = Fandt den på AniList, sæson { $season }
 phone-match-found-mal = Fandt den på MyAnimeList
@@ -1414,6 +1418,7 @@ remote-season-episode = Sæson { $season }, afsnit { $n }
 
 ## Rating-ord i søgning
 more-words-ratings = imdb kreditter score bedømmelser karakter
+more-words-tmdb = tmdb themoviedb kreditering kreditter film spillefilm
 
 ## Format
 show-format-series = Serie
@@ -1513,6 +1518,8 @@ series-rewatched =
 ## Om, bedømmelser
 about-ratings = Bedømmelser
 about-ratings-credit = Oplysninger stillet til rådighed af IMDb (https://www.imdb.com). Brugt med tilladelse.
+about-tmdb = TMDB
+about-tmdb-credit = Dette produkt bruger TMDB API'et, men er hverken godkendt eller certificeret af TMDB.
 
 ## Markér afsnit på seriesiden
 mark-menu-watched = Markér som set indtil her

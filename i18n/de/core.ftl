@@ -62,6 +62,9 @@ anilist-format-special = Special
 anilist-format-ova = OVA
 anilist-format-ona = ONA
 anilist-format-music = Musik
+anilist-format-manga = Manga
+anilist-format-novel = Light Novel
+anilist-format-one-shot = One-Shot
 anilist-status-finished = Beendet
 anilist-status-airing = Läuft
 anilist-status-not-yet-aired = Noch nicht gelaufen
@@ -531,6 +534,7 @@ core-presence-extra = Extra
 core-presence-room = Gemeinsam schauen
 core-presence-in-room = In einem Raum
 core-presence-no-room = Zu dieser Discord-Einladung gibt es noch keinen Raum. Bitte sie, einen zu starten.
+core-presence-button-site = Anibeam holen
 
 ## trackers/src/accounts.rs
 
@@ -579,17 +583,26 @@ core-trackers-oauth-could-not-start = Anmeldung konnte nicht gestartet werden
 core-trackers-oauth-port-failed = Port { $port } auf diesem Computer ließ sich nicht öffnen: { $error }
 core-trackers-oauth-port-busy = Port { $port } auf diesem Computer wird von einem anderen Programm genutzt. Warte kurz und versuch es nochmal, oder schließ das Programm, falls er belegt bleibt.
 core-trackers-oauth-provider-error = { $site } hat einen Fehler gemeldet: { $error }
-core-trackers-page-connected = { $site } ist mit { $app } verbunden
-core-trackers-page-close-tab = Du kannst diesen Tab schließen.
+core-trackers-page-connected = { $site } und { $app } sind verknüpft
+core-trackers-page-signed-in = Angemeldet als { $username }
+core-trackers-page-close-tab = Alles bereit. Dieser Tab schließt sich gleich, oder du schließt ihn jetzt.
 core-trackers-page-failed-title = { $app }, Anmeldung fehlgeschlagen
-core-trackers-page-failed = Anmeldung nicht abgeschlossen
+core-trackers-page-failed = Bei der Anmeldung hakte es
 core-trackers-page-go-back = Geh zurück zu { $app } und versuch es nochmal.
-core-trackers-page-finishing-title = { $app }, wird noch abgeschlossen
-core-trackers-page-finishing = Wird noch abgeschlossen
-core-trackers-page-finishing-body = { $site } hat geantwortet, und Anibeam schließt die Anmeldung ab. Geh zurück zu { $app }, um fortzufahren.
+core-trackers-page-finishing-title = { $app }, fast fertig
+core-trackers-page-finishing = Noch einen Moment
+core-trackers-page-finishing-body = { $site } hat geantwortet, und die Anmeldung wird noch abgeschlossen. Geh zurück zu { $app }, um das Ergebnis zu sehen.
 core-trackers-page-cancelled-title = { $app }, Anmeldung abgebrochen
 core-trackers-page-cancelled = Anmeldung wurde abgebrochen
-core-trackers-page-cancelled-body = Du kannst diesen Tab schließen. Starte in { $app } neu, wenn du dich noch anmelden willst.
+core-trackers-page-cancelled-body = Du kannst diesen Tab schließen. Starte einfach in { $app } neu, sobald du willst.
+core-trackers-page-status-connected = Verbunden
+core-trackers-page-status-failed = Nicht verbunden
+core-trackers-page-status-finishing = Fast fertig
+core-trackers-page-status-cancelled = Abgebrochen
+core-trackers-page-status-connecting = Verbindet
+core-trackers-page-connecting-title = { $app }, verbindet
+core-trackers-page-connecting = Leite dich von { $site } weiter
+core-trackers-page-no-token = Diese Adresse enthielt kein Anmelde-Token. Geh zurück zu { $app } und versuch es nochmal.
 
 ## trackers/src/on_hold.rs
 
@@ -808,9 +821,12 @@ core-metadata-find-busy =
 ## metadata/src/apply.rs
 
 core-metadata-link-unreadable = Dieser Link war nicht lesbar. Füge die URL einer Seite von AniList, MyAnimeList, TVmaze oder IMDb ein.
+core-metadata-link-unreadable-tmdb = Dieser Link war nicht lesbar. Füge die URL einer Seite von AniList, MyAnimeList, TVmaze, TMDB oder IMDb ein.
 core-metadata-no-mal-entry = AniList hat keinen Eintrag zu dieser MyAnimeList-ID.
 core-metadata-no-imdb-show = TVmaze hat keine Serie zu diesem IMDb-Titel.
+core-metadata-no-imdb-title = Weder TVmaze noch TMDB hat diesen IMDb-Titel.
 core-metadata-search-on = Suche bei { $provider }
+core-metadata-apply-tmdb = Eine TMDB-Zuordnung in diesem Build
 core-metadata-query-too-short = Gib zum Suchen mindestens zwei Zeichen ein.
 core-metadata-not-a-link = kein Link
 core-metadata-refresh-unsupported = Aktualisieren einer reinen MAL- oder TMDB-Zuordnung
@@ -838,6 +854,7 @@ core-metadata-updated-some =
 ## metadata/src/fetch.rs
 
 core-metadata-no-such-show = TVmaze hat keine Serie { $id }
+core-metadata-no-such-tmdb-title = TMDB hat keinen Titel { $id }
 core-metadata-no-such-media = AniList hat kein Medium { $id }
 
 ## metadata/src/imdb.rs
@@ -1295,6 +1312,7 @@ core-room-needs-episode = Dieser Server braucht eine Folge, bevor ein Raum start
 core-room-unreachable = Raumserver nicht erreichbar: { $message }
 core-room-refused = Der Raumserver hat die Anfrage abgelehnt: { $message }
 core-room-not-in = Du bist in keinem Raum.
+core-room-host-only = Nur der Host kann festlegen, wer die Wiedergabe steuert.
 core-room-no-name = gib den Anzeigenamen ein, den andere im Raum sehen
 core-room-bad-code = Raumcodes bestehen aus 6 Buchstaben oder Ziffern
 core-room-created = Raum zum gemeinsamen Schauen gestartet. Code: { $code }.
@@ -1303,15 +1321,21 @@ core-room-left = Raum zum gemeinsamen Schauen verlassen.
 core-room-member-joined = { $name } ist dem Raum beigetreten.
 core-room-member-left = { $name } hat den Raum verlassen.
 core-room-closed = Der Raum zum gemeinsamen Schauen wurde geschlossen.
+core-room-kicked = Der Host hat dich aus dem Raum zum gemeinsamen Schauen entfernt.
+core-room-member-removed = { $name } aus dem Raum entfernt.
+core-room-kick-host-only = Nur der Host kann andere aus dem Raum entfernen.
+core-room-kick-no-member = Diese Person ist nicht mehr im Raum.
 core-room-lost = Verbindung zum Raum zum gemeinsamen Schauen verloren. Verbinde neu.
 core-room-back = Wieder mit dem Raum zum gemeinsamen Schauen verbunden.
 core-room-media-asked = Den Host um die Folge gebeten.
 core-room-media-cannot = Der Host kann diese Folge gerade nicht teilen.
 core-room-media-sent = { $name } den Torrent der Folge geschickt.
 core-room-media-sent-name = { $name } den Namen des Releases der Folge geschickt.
+core-room-media-sent-seed = { $name } den Torrent der Folge geschickt, von diesem Computer geseedet.
 core-room-media-nothing = Der Host hat keine Kopie der Folge zum Teilen.
 core-room-media-no-answer = Die App des Hosts hat nicht reagiert. Versuch es gleich noch einmal.
 core-room-media-torrent = Lade die Folge über den Torrent des Hosts herunter.
+core-room-media-seed = Lade die Folge über den eigenen Seed des Hosts herunter.
 core-room-media-searching = Suche in deinen Quellen nach dem Release des Hosts.
 core-room-media-not-found = Keine deiner Quellen hat das Release des Hosts.
 core-room-media-no-sources = Alle Quellen sind ausgeschaltet. Schalte eine ein, um zu suchen.
@@ -1322,3 +1346,10 @@ core-room-media-stalled = Der Download hängt seit zehn Minuten fest. Versuch es
 core-room-media-not-in-library = Die Folge ist fertig geladen, aber nicht in deiner Bibliothek aufgetaucht. Prüfe, ob Downloads in einem Bibliotheksordner landen.
 core-room-media-here = Die Folge ist jetzt in deiner Bibliothek.
 core-room-media-rest-missing = Der Rest der Serie war nicht zu bekommen. Nur diese Folge wird geladen.
+core-room-more-asked = Suche nach weiteren Folgen der Serie.
+core-room-more-found =
+    { $count ->
+        [one] Eine weitere Folge wird geladen.
+       *[other] { $count } weitere Folgen werden geladen.
+    }
+core-room-more-missing = Keine weiteren Folgen der Serie gefunden.

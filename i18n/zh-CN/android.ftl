@@ -530,16 +530,20 @@ phone-match-clear = 清除匹配
 match-clear-it = 清除
 match-clear-warning = 清除会丢弃追踪服务的关联和手动设置的集数。再点一次即可清除。
 match-tvmaze = TVmaze
+match-tmdb = TMDB
 match-search-anilist = 搜索 AniList
 match-search-tvmaze = 搜索 TVmaze
+match-search-tmdb = 搜索 TMDB
 match-paste-anilist = 粘贴 AniList 或 MyAnimeList 链接
 match-paste-tvmaze = 粘贴 TVmaze 或 IMDb 链接
+match-paste-tmdb = 粘贴 TMDB 或 IMDb 链接
 phone-match-look-up = 查找
 match-apply = 应用
 match-look-up-all = 查找 Anibeam 尚未识别的所有文件夹
 match-format-music = 音乐
 phone-match-matched-on = 已匹配到 { $sites }
 phone-match-found-tvmaze = 已在 TVmaze 找到这部番剧
+phone-match-found-tmdb = 已在 TMDB 找到
 phone-match-found-anilist = 已在 AniList 找到
 phone-match-found-anilist-season = 已在 AniList 找到，第 { $season } 季
 phone-match-found-mal = 已在 MyAnimeList 找到
@@ -1226,6 +1230,7 @@ remote-season-episode = 第{ $season }季，第{ $n }集
 ## More's search: the words a person might type for each setting
 
 more-words-ratings = imdb 版权 评分 评价 打分
+more-words-tmdb = tmdb themoviedb 版权 致谢 电影 剧场版 影片
 
 ## A show's characters, related shows and recommendations
 
@@ -1301,6 +1306,8 @@ series-rewatched = 重看 { $count } 次
 
 about-ratings = 评分
 about-ratings-credit = 信息由 IMDb（https://www.imdb.com）提供，经授权使用。
+about-tmdb = TMDB
+about-tmdb-credit = 本产品使用 TMDB API，但未获得 TMDB 的认可或认证。
 
 ## Marking episodes on the series page
 

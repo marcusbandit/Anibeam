@@ -63,6 +63,9 @@ anilist-format-special = Special
 anilist-format-ova = OVA
 anilist-format-ona = ONA
 anilist-format-music = Muziek
+anilist-format-manga = Manga
+anilist-format-novel = Light novel
+anilist-format-one-shot = One-shot
 anilist-status-finished = Afgelopen
 anilist-status-airing = Loopt
 anilist-status-not-yet-aired = Nog niet uitgezonden
@@ -532,6 +535,7 @@ core-presence-extra = Extra
 core-presence-room = Samen kijken
 core-presence-in-room = In een kamer
 core-presence-no-room = Die Discord-uitnodiging heeft nog geen kamer. Vraag of ze er een starten.
+core-presence-button-site = Anibeam downloaden
 
 ## trackers/src/accounts.rs
 
@@ -580,17 +584,26 @@ core-trackers-oauth-could-not-start = Kon het inloggen niet starten
 core-trackers-oauth-port-failed = poort { $port } op deze computer kon niet worden geopend: { $error }
 core-trackers-oauth-port-busy = poort { $port } op deze computer wordt door een ander programma gebruikt. Wacht even en probeer het opnieuw, of sluit dat programma als de poort bezet blijft.
 core-trackers-oauth-provider-error = { $site } gaf een fout: { $error }
-core-trackers-page-connected = { $site } is gekoppeld aan { $app }
-core-trackers-page-close-tab = Je kunt dit tabblad sluiten.
+core-trackers-page-connected = { $site } en { $app } zijn gekoppeld
+core-trackers-page-signed-in = Ingelogd als { $username }
+core-trackers-page-close-tab = Alles staat klaar. Dit tabblad sluit zo vanzelf, of je kunt het nu sluiten.
 core-trackers-page-failed-title = { $app }, inloggen mislukt
-core-trackers-page-failed = Inloggen is niet afgerond
+core-trackers-page-failed = Het inloggen liep vast
 core-trackers-page-go-back = Ga terug naar { $app } en probeer het opnieuw.
 core-trackers-page-finishing-title = { $app }, bijna klaar
-core-trackers-page-finishing = Bijna klaar
-core-trackers-page-finishing-body = { $site } heeft gereageerd en Anibeam rondt het inloggen af. Ga terug naar { $app } om verder te gaan.
+core-trackers-page-finishing = Nog even afronden
+core-trackers-page-finishing-body = { $site } heeft gereageerd en het inloggen wordt nog afgerond. Ga terug naar { $app } om het resultaat te zien.
 core-trackers-page-cancelled-title = { $app }, inloggen geannuleerd
 core-trackers-page-cancelled = Inloggen is geannuleerd
-core-trackers-page-cancelled-body = Je kunt dit tabblad sluiten. Begin opnieuw vanuit { $app } als je toch wilt inloggen.
+core-trackers-page-cancelled-body = Je kunt dit tabblad sluiten. Begin opnieuw vanuit { $app } wanneer je er klaar voor bent.
+core-trackers-page-status-connected = Gekoppeld
+core-trackers-page-status-failed = Niet gekoppeld
+core-trackers-page-status-finishing = Bijna klaar
+core-trackers-page-status-cancelled = Geannuleerd
+core-trackers-page-status-connecting = Koppelen
+core-trackers-page-connecting-title = { $app }, koppelen
+core-trackers-page-connecting = Even overstappen vanaf { $site }
+core-trackers-page-no-token = Dit adres had geen inlogtoken. Ga terug naar { $app } en probeer het opnieuw.
 
 ## trackers/src/on_hold.rs
 
@@ -809,9 +822,12 @@ core-metadata-find-busy =
 ## metadata/src/apply.rs
 
 core-metadata-link-unreadable = Kon die link niet lezen. Plak de URL van een pagina op AniList, MyAnimeList, TVmaze of IMDb.
+core-metadata-link-unreadable-tmdb = Kon die link niet lezen. Plak de URL van een pagina op AniList, MyAnimeList, TVmaze, TMDB of IMDb.
 core-metadata-no-mal-entry = AniList heeft geen item voor dat MyAnimeList-id.
 core-metadata-no-imdb-show = TVmaze heeft geen serie voor die IMDb-titel.
+core-metadata-no-imdb-title = Noch TVmaze noch TMDB heeft die IMDb-titel.
 core-metadata-search-on = zoeken op { $provider }
+core-metadata-apply-tmdb = een TMDB-koppeling in deze build
 core-metadata-query-too-short = Typ minstens twee tekens om te zoeken.
 core-metadata-not-a-link = geen link
 core-metadata-refresh-unsupported = vernieuwen van een koppeling die alleen MAL of TMDB is
@@ -839,6 +855,7 @@ core-metadata-updated-some =
 ## metadata/src/fetch.rs
 
 core-metadata-no-such-show = TVmaze heeft geen serie { $id }
+core-metadata-no-such-tmdb-title = TMDB heeft geen titel { $id }
 core-metadata-no-such-media = AniList heeft geen media { $id }
 
 ## metadata/src/imdb.rs
@@ -1296,6 +1313,7 @@ core-room-needs-episode = Die server vereist een aflevering voordat er een kamer
 core-room-unreachable = Kon de kamerserver niet bereiken: { $message }
 core-room-refused = De kamerserver weigerde het verzoek: { $message }
 core-room-not-in = Je zit niet in een kamer.
+core-room-host-only = Alleen de host kan kiezen wie het afspelen bedient.
 core-room-no-name = vul de naam in die anderen in de kamer zien
 core-room-bad-code = een kamercode bestaat uit 6 letters of cijfers
 core-room-created = Een kamer voor Samen kijken gestart. Code: { $code }.
@@ -1304,15 +1322,21 @@ core-room-left = De kamer voor Samen kijken verlaten.
 core-room-member-joined = { $name } kwam de kamer in.
 core-room-member-left = { $name } verliet de kamer.
 core-room-closed = De kamer voor Samen kijken is gesloten.
+core-room-kicked = De host heeft je uit de kamer voor Samen kijken verwijderd.
+core-room-member-removed = { $name } uit de kamer verwijderd.
+core-room-kick-host-only = Alleen de host kan anderen uit de kamer verwijderen.
+core-room-kick-no-member = Die persoon zit niet meer in de kamer.
 core-room-lost = Verbinding met de kamer voor Samen kijken verloren. Opnieuw verbinden.
 core-room-back = Weer verbonden met de kamer voor Samen kijken.
 core-room-media-asked = De host om de aflevering gevraagd.
 core-room-media-cannot = De host kan deze aflevering nu niet delen.
 core-room-media-sent = { $name } de torrent van de aflevering gestuurd.
 core-room-media-sent-name = { $name } de naam van de release van de aflevering gestuurd.
+core-room-media-sent-seed = { $name } de torrent van de aflevering gestuurd, geseed vanaf deze computer.
 core-room-media-nothing = De host heeft geen kopie van de aflevering om te delen.
 core-room-media-no-answer = De app van de host reageerde niet. Probeer het zo opnieuw.
 core-room-media-torrent = De aflevering wordt gedownload via de torrent van de host.
+core-room-media-seed = De aflevering wordt gedownload via de eigen seed van de host.
 core-room-media-searching = Je bronnen worden doorzocht op de release van de host.
 core-room-media-not-found = Geen van je bronnen heeft de release van de host.
 core-room-media-no-sources = Alle bronnen staan uit. Zet er een aan om te zoeken.
@@ -1323,3 +1347,10 @@ core-room-media-stalled = De download staat al tien minuten stil. Probeer het la
 core-room-media-not-in-library = De aflevering is gedownload, maar verscheen niet in je bibliotheek. Controleer of downloads in een bibliotheekmap terechtkomen.
 core-room-media-here = De aflevering staat nu in je bibliotheek.
 core-room-media-rest-missing = De rest van de serie kon niet worden opgehaald. Alleen deze aflevering wordt gedownload.
+core-room-more-asked = Zoeken naar meer afleveringen van de serie.
+core-room-more-found =
+    { $count ->
+        [one] Er wordt nog één aflevering gedownload.
+       *[other] Er worden nog { $count } afleveringen gedownload.
+    }
+core-room-more-missing = Geen verdere afleveringen van de serie gevonden.

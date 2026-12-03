@@ -280,82 +280,41 @@ home-ago-minutes = il y a { $count } min
 home-ago-hours = il y a { $count } h
 home-ago-days = il y a { $count } j
 home-today = Aujourd'hui
-home-tomorrow = Demain
-home-yesterday = Hier
 home-weekday-format = dddd
 home-weekday-short-format = ddd
 home-date-format = d MMM
 home-day-date-format = ddd d MMM
 home-time-format = HH:mm
 home-day-time-format = ddd HH:mm
-home-next-time-format = dddd HH:mm
 home-no-date-yet = Pas encore de date
-home-unit-days = { $count ->
-    [one] jour
-   *[other] jours
-}
 home-unit-hours = h
 home-unit-minutes = min
-home-week-late = { $count ->
-    [one] { $count } épisode en retard
-   *[other] { $count } épisodes en retard
-}
-home-week-waiting = { $count ->
-    [one] { $count } épisode prêt à regarder
-   *[other] { $count } épisodes prêts à regarder
-}
-home-week-coming = { $count ->
-    [one] { $count } épisode dans les sept prochains jours
-   *[other] { $count } épisodes dans les sept prochains jours
-}
-home-week-next = Ensuite : { $title } dans { $time }
-home-countdown-days = { $days } j { $hours } h
-home-countdown-hours = { $hours } h { $minutes } min
-home-countdown-minutes = { $minutes } min
-home-out-not-downloaded = Pas encore téléchargé
-home-out-downloading = Téléchargement
-home-out-when = { $day } { $time }
-home-next-up = À suivre
-home-next-when = { $span }, { $time }
-home-next-when-estimated = { $span }, { $time }, heure estimée
-home-next-when-season = Saison { $season }, { $span }, { $time }
-home-next-when-season-estimated = Saison { $season }, { $span }, { $time }, heure estimée
-home-no-date = Sans date
-home-tile-watched = vu
-home-tile-downloading = téléchargement
-home-tile-out = sorti { $ago }
-home-tile-not-out = pas encore sorti
-home-tile-estimated = estimé
 home-tile-season-span = S{ $season } { $span }
-home-tile-to-watch = { $count } à voir
-home-day-nothing = Rien
-home-now = Maintenant { $time }
+home-coming-up-title = À venir
+home-coming-feed = Flux
+home-coming-airing = En diffusion
+home-recently-aired = Diffusés récemment
+home-recently-aired-when = { $ago } · { $when }
+home-recently-aired-meta = { $episode } · { $count } à voir
+home-next-up-at = À suivre · { $time }
+home-unit-days-short = j
+home-tile-estimated = estimé
+home-tile-not-out = pas encore sorti
+home-tile-downloading = téléchargement
+home-out-not-downloaded = Pas encore téléchargé
 home-continue = Continuer
 home-continue-fact = { $count } séries en cours
 home-on-hold = En attente
 home-on-hold-fact = { $count } séries à reprendre
 home-hero-open = Ouvrir { $title }
-home-hero-pick-up = Reprendre la lecture
-home-hero-up-next = À suivre
-home-hero-downloading = Téléchargement de { $count ->
-    [one] { $count } épisode
-   *[other] { $count } épisodes
-}
 home-hero-min-left = { $count } min restantes
-home-hero-watched = { $watched } sur { $total } vus
-home-hero-resume = Reprendre l'épisode { $number }
-home-hero-play = Lire l'épisode { $number }
-home-hero-resume-unnumbered = Reprendre l'épisode
-home-hero-play-unnumbered = Lire l'épisode
-home-downloaded = Téléchargé récemment
-home-downloaded-fact = { $count } séries avec de nouveaux fichiers ces 2 dernières semaines
-home-week = Cette semaine
-home-week-show-empty = Afficher les jours vides
-home-week-hide-empty = Masquer les jours vides
-home-week-airing = En diffusion
-home-week-feed = Flux
-home-week-out = Sortis
-home-week-coming-up = À venir
+home-hero-previous = Série précédente
+home-hero-next = Série suivante
+home-card-episode = Ép. { $number }
+home-card-episode-season = S{ $season } ép. { $number }
+home-card-episode-titled = { $episode } · { $title }
+home-added = Ajouté récemment
+home-added-fact = { $count } séries ajoutées ces 2 dernières semaines
 home-recommended = Recommandées pour vous
 home-recommended-fact = D'après votre liste
 home-recommended-scope = Recommandées depuis
@@ -364,17 +323,8 @@ home-recommended-in-library = Bibliothèque
 home-recommended-on-list = Liste
 home-recommended-none-library = Plus rien à recommander dans votre bibliothèque. Passez à Tout pour voir les séries que vous n'avez pas encore.
 home-recommended-none-list = Plus rien à recommander dans vos listes. Passez à Tout pour voir les séries absentes de vos listes.
-home-catch-up = Rattraper
-home-catch-up-fact = { $count } séries avec des épisodes en attente
 home-fresh = Commencer autre chose
 home-fresh-fact = { $count } séries pas commencées
-home-genres = Genres
-home-open-library = Ouvrir la bibliothèque
-home-dropped = Abandonnées
-home-dropped-fact = { $count ->
-    [one] { $count } fichier encore sur le disque
-   *[other] { $count } fichiers encore sur le disque
-}
 home-failed-title = L'accueil n'a pas chargé
 home-failed-body = Anibeam n'a pas pu lire la bibliothèque. Réessayez dans un instant.
 
@@ -546,6 +496,7 @@ fix-apply-count =
 match-matched-to = Associée à { $title }
 match-applied = Association appliquée
 match-found-tvmaze = Série trouvée sur TVmaze
+match-found-tmdb = Trouvé sur TMDB
 match-found-anilist = Trouvée sur AniList
 match-found-anilist-season = Trouvée sur AniList, saison { $season }
 match-found-mal = Trouvée sur MyAnimeList
@@ -562,6 +513,7 @@ match-clear = Dissocier
 match-cleared = Association effacée
 match-search-placeholder = Chercher sur { $provider }
 match-link-tvmaze = Collez un lien TVmaze ou IMDb
+match-link-tmdb = Collez un lien TMDB ou IMDb
 match-link-anilist = Collez un lien AniList ou MyAnimeList
 match-look-up = Chercher
 match-searching = Recherche sur { $provider }
@@ -571,9 +523,6 @@ match-no-results = Aucun titre trouvé sur { $provider }.
 ## WatchingPage.qml
 
 watching-episode-code = Ép. { $number }
-watching-countdown-days = { $days } j { $hours } h
-watching-countdown-hours = { $hours } h { $minutes } min
-watching-countdown-minutes = { $minutes } min
 watching-on-disk = Sur le disque
 watching-on-anilist = Sur AniList
 watching-ready-to-start = Prête à commencer
@@ -805,9 +754,6 @@ metadata-walk-left =
         [one] Encore 1 dans Non reconnues
        *[other] Encore { $count } dans Non reconnues
     }
-metadata-countdown-days = { $days } j { $hours } h
-metadata-countdown-hours = { $hours } h { $minutes } min
-metadata-countdown-minutes = { $minutes } min
 metadata-next-in = Suivant dans { $wait }
 metadata-files-of = { $have } sur { $expected }
 metadata-files-on-disk = Fichiers sur le disque
@@ -1247,6 +1193,8 @@ series-facts-episodes-estimate =
     }
 series-facts-each = { $runtime } chacun
 series-facts-on-disk = { $count } sur le disque
+series-facts-details = Détails
+series-facts-hide-details = Masquer les détails
 series-next = Suivant : { $episode }
 series-episodes-downloading =
     { $count ->
@@ -1279,6 +1227,7 @@ series-rate = Noter
 series-page-average-score = Note moyenne { $score }
 series-page-imdb = IMDb { $score }
 series-page-imdb-votes = { $votes } votes
+series-page-mal = MyAnimeList { $score }
 series-add-to-list = Ajouter à une liste
 series-page-rewatched =
     { $count ->
@@ -1286,18 +1235,22 @@ series-page-rewatched =
        *[other] Revue { $count } fois
     }
 series-your-notes = Vos notes
+series-studio = Studio
+series-open-anilist = Ouvrir sur AniList
+series-open-mal = Ouvrir sur MyAnimeList
 series-add-notes = Annoter
-series-notes-tip = Notes sur votre entrée de liste, gardées sur { $sites }
 series-unhide = Afficher
+series-show-title-text = Afficher le titre sous forme de texte
+series-show-logo = Afficher le logo
 series-hide = Masquer
 series-hidden-toast = { $title } est masquée ici, et Anibeam arrête de la synchroniser avec AniList et MyAnimeList
 series-unhidden-toast = { $title } est de retour, et se synchronise de nouveau
-series-hide-tip-tracked = Masquée sur chaque page ici, et Anibeam arrête de la synchroniser avec AniList et MyAnimeList
-series-hide-tip = Masquée de chaque liste
-series-fixes = Corriger
-series-fixes-tip = Corriger les fichiers, le nombre d'épisodes, l'association, ou réanalyser
 series-quick-fix = Correction rapide
 series-film = Film
+series-film-watched = Vu
+series-film-not-started = Pas encore vu
+series-film-mark-watched = Marquer comme vu
+series-film-mark-unwatched = Marquer comme non vu
 series-episodes = Épisodes
 series-extras = Openings, endings et plus
 series-extras-openings = Openings
@@ -1313,6 +1266,7 @@ series-extra-files-warning =
        *[other] { $count } fichiers dépassent les { $total } épisodes attendus : mal nommés, en double ou spéciaux. Renommez-les ou retirez-les.
     }
 series-synopsis = Synopsis
+series-other-titles = Autres titres
 series-less = Moins
 series-more = Plus
 series-match = Associer
@@ -1321,8 +1275,17 @@ series-naming-title = Des noms qui s'associent
 series-naming-body = Le dossier porte le titre de la série, tel qu'AniList l'écrit, suivi de la saison quand ce n'est pas la première. Chaque fichier porte le numéro de l'épisode.
 series-fix-how-files-read = Corriger la lecture des fichiers
 series-characters = Personnages
-series-related = Liées
 series-related-filling = AniList complète encore la liste.
+series-stills-hide = Masquer les miniatures
+series-stills-show = Afficher les miniatures
+series-tab-seasons = Saisons et œuvres liées
+series-tab-art = Visuels et musique
+series-seasons = Saisons
+series-relations = Œuvres liées
+series-seasons-here = Vous êtes ici
+series-relations-joins = Lié à { $title }
+series-seasons-none = Aucune saison ni œuvre liée sur AniList
+series-art-soon = Les visuels et la musique arrivent bientôt
 series-tags = Tags
 series-hide-spoilers = Masquer les spoilers
 series-spoilers = Spoilers
@@ -1444,13 +1407,7 @@ get-show-library-on-disk = { $have } sur { $total } sur le disque
 get-show-library-downloading = { $count } en téléchargement
 get-show-library-nothing = Rien pour l'instant
 get-show-row-batch = { $group }, lot
-get-show-batch-counting = comptage de ses épisodes, un torrent
 get-show-batch-unlisted = épisodes non listés, toute la série d'après son titre, un torrent
-get-show-batch-episodes =
-    { $count ->
-        [one] { $count } épisode, un torrent
-       *[other] { $count } épisodes, un torrent
-    }
 get-show-nothing-new-picked = Rien de nouveau de sélectionné
 get-show-nothing-picked = Rien de sélectionné
 get-show-pick-provider = Choisissez une source
@@ -1876,7 +1833,6 @@ downloads-releases-on =
         [one] { $count } release sur { $name }
        *[other] { $count } releases sur { $name }
     }
-downloads-found-on = Trouvé sur
 downloads-found-searching = recherche
 downloads-found-failed = échec
 downloads-found-cancelled = annulé
@@ -2186,6 +2142,9 @@ endpoint-repos-panel-link-ask = Ajouter cette liste de sources depuis le lien ?
 endpoint-repos-panel-link-no-url = Ce lien ne contient pas d'adresse de liste de sources.
 endpoint-repos-panel-link-not-a-url = Impossible de lire l'adresse de la liste de sources de ce lien.
 endpoint-repos-panel-link-not-https = L'adresse de la liste de sources de ce lien n'utilise pas https, donc rien n'a été ajouté.
+endpoint-repos-panel-config-head = Sources de votre fichier de réglages
+endpoint-repos-panel-config-why = Vous les avez configurées dans { $path }, donc elles ne se modifient que dans ce fichier.
+endpoint-repos-panel-config-locked = Lecture seule
 
 ## SourceAttach.qml
 
@@ -2315,12 +2274,14 @@ connect-step-connect-body = Votre navigateur va s'ouvrir pour que vous vous conn
 
 settings-title = Réglages
 settings-search-placeholder = Chercher un réglage
+settings-needs-attention = Demande votre attention
 settings-section-library = Bibliothèque
 settings-section-accounts = Comptes
 settings-section-appearance = Apparence
 settings-section-playback = Lecture
 settings-section-keys = Clavier
 settings-section-downloads = Téléchargements
+settings-section-plugins = Plugins
 settings-section-about = À propos
 settings-section-developer = Développeur
 settings-results =
@@ -2368,6 +2329,8 @@ settings-find-density =
     .words = compact confortable espacement taille densité
 settings-find-poster-size =
     .words = cartes petit moyen grand affiches
+settings-find-grid-display =
+    .words = compacte aérée grille cartes affiches titres dessous affichage
 settings-find-out-now =
     .words = diffusion sortis cartes liste lignes style bannière affiches
 settings-find-out-now-cards =
@@ -2458,6 +2421,8 @@ settings-find-developer-options =
     .words = debug chronométrage développeur
 settings-find-ratings =
     .words = imdb crédit notes
+settings-find-tmdb =
+    .words = tmdb themoviedb crédit crédits films cinéma
 
 ## SettingsDownloadsTab
 
@@ -2530,10 +2495,6 @@ settings-downloads-magnet-anibeam = Anibeam les ouvre
 settings-downloads-magnet-other = Une autre application les ouvre
 settings-downloads-magnet-none = Rien ne les ouvre
 settings-downloads-magnet-use = Les ouvrir dans Anibeam
-settings-downloads-sources-title = Sources de recherche
-settings-downloads-sources-empty = Aucune source configurée pour l'instant
-settings-downloads-sources-connect = Connectez l'assistant de recherche pour les lister
-settings-downloads-config-file = Fichier de réglages de l'assistant de recherche
 settings-downloads-unsaved = Modifications non enregistrées
 settings-downloads-discard = Abandonner
 
@@ -2698,10 +2659,56 @@ settings-about-nightly = Nightly
 settings-about-check-now = Vérifier
 settings-about-developer = Options développeur
 settings-about-credits = Crédits
+settings-about-usage = Journal d'utilisation
+settings-usage-keep = Tenir un journal d'utilisation local
+settings-usage-summary = { $days ->
+    [one] { $days } jour
+   *[other] { $days } jours
+}, { $events ->
+    [one] { $events } entrée
+   *[other] { $events } entrées
+}
+settings-usage-empty = Rien d'enregistré pour le moment
+settings-usage-download = Télécharger
+settings-usage-filter = Journal d'utilisation (*.json)
+settings-usage-send = Télécharger et envoyer
+settings-usage-clear = Effacer
+settings-usage-clear-confirm = Effacer le journal d'utilisation ?
+settings-usage-preview-title = Ce qui sera envoyé
+settings-usage-preview-send = Envoyer une fois
+settings-usage-saved = Enregistré dans { $path }
+settings-usage-sent = Journal d'utilisation envoyé. Merci.
+settings-usage-send-failed = Impossible d'envoyer le journal d'utilisation : { $error }
+settings-usage-send-not-started = Impossible de commencer l'envoi. Le fichier est enregistré dans { $path }
+settings-usage-cleared = Journal d'utilisation effacé
 settings-about-ratings = Notes
 settings-about-ratings-helper = Information courtesy of IMDb (https://www.imdb.com). Used with permission.
 settings-about-series = Séries et épisodes
-settings-about-series-helper = AniList et TVmaze. Horaires de saut depuis AniSkip.
+settings-about-series-helper = AniList et TVmaze. Détails des épisodes et visuels depuis ani.zip, avec des données d'AniDB et de TheTVDB. Horaires de saut depuis AniSkip.
+settings-about-logos-credit = Logos transparents fournis par fanart.tv
+settings-about-tmdb-credit = Ce produit utilise l'API TMDB, mais n'est ni approuvé ni certifié par TMDB.
+
+## SettingsPluginsTab
+
+settings-plugins-title = Plugins
+settings-plugins-empty = Aucun plugin installé
+settings-plugins-languages = Langues
+settings-plugins-language-progress =
+    { $done ->
+        [one] { $done } sur { $total } traduit
+       *[other] { $done } sur { $total } traduits
+    }
+settings-plugins-language-changes =
+    { $count ->
+        [one] { $count } mot modifié
+       *[other] { $count } mots modifiés
+    }
+settings-plugins-language-problems =
+    { $count ->
+        [one] { $count } erreur dans les fichiers
+       *[other] { $count } erreurs dans les fichiers
+    }
+settings-plugins-open-folder = Ouvrir le dossier des langues
 
 ## SettingsPlaybackTab
 
@@ -2729,6 +2736,9 @@ settings-playback-discord-blocked = Bloqués sur Discord
 room-panel-discord = Sur Discord
 room-panel-discord-open = Ouvert
 room-panel-discord-invite = Sur invitation
+room-panel-control = Qui contrôle la lecture
+room-panel-control-everyone = Tout le monde
+room-panel-control-host = Hôte uniquement
 settings-playback-advanced = Avancé
 settings-playback-my-mpv = Utiliser mes réglages mpv
 settings-playback-no-mpv-conf = Aucun fichier de réglages mpv trouvé. Mettez vos options dans mpv.conf, puis activez ceci.
@@ -2977,6 +2987,15 @@ settings-library-folder-added = Dossier ajouté, analyse en cours
 
 settings-appearance-language = Langue
 settings-appearance-title-language = Afficher les titres en
+settings-appearance-series-logos = Afficher les logos à la place des titres
+settings-appearance-logo-language = Langue des logos
+settings-appearance-logo-language-titles = Comme les titres
+settings-appearance-logo-language-english = Anglais
+settings-appearance-logo-language-japanese = Japonais
+settings-appearance-fanart-key = Clé fanart.tv
+settings-appearance-fanart-key-placeholder = Clé personnelle
+settings-appearance-fanart-key-saved = Clé enregistrée
+settings-appearance-fanart-key-removed = Clé retirée
 settings-appearance-title-language-english = Anglais
 settings-appearance-language-system = Comme le système ({ $language })
 settings-appearance-text-smaller = Petit
@@ -3012,6 +3031,9 @@ settings-appearance-poster-size = Taille des affiches
 settings-appearance-poster-small = Petite
 settings-appearance-poster-medium = Moyenne
 settings-appearance-poster-large = Grande
+settings-appearance-grid-display = Affichage de la grille
+settings-appearance-grid-compact = Grille compacte
+settings-appearance-grid-comfortable = Grille aérée
 settings-appearance-out-now = Style de « Sortis » dans En diffusion
 settings-appearance-out-now-cards = Cartes
 settings-appearance-out-now-list = Liste
@@ -3058,9 +3080,6 @@ look-pane-sample-status =
 feed-title = Fil
 feed-aired = { $episode } diffusé { $when }
 feed-downloaded = Fichier téléchargé { $when }
-feed-countdown-days = { $days } j { $hours } h
-feed-countdown-hours = { $hours } h { $minutes } min
-feed-countdown-minutes = { $minutes } min
 feed-section-this-week = Cette semaine
 feed-new-episodes =
     { $count ->
@@ -3353,7 +3372,7 @@ error-line-details = Détails
 error-line-details-tip = Voir exactement ce qui n'a pas marché, et le copier
 error-line-copied = Copié.
 
-## Readouts (apps/linux/src/format.rs): times, countdowns and lengths
+## Readouts (apps/desktop/src/format.rs): times, countdowns and lengths
 
 fmt-just-now = à l'instant
 fmt-now = maintenant
@@ -3388,7 +3407,7 @@ fmt-size-gb = { $size } Go
 fmt-size-tb = { $size } To
 fmt-episode-span = Épisodes { $first } à { $through }
 
-## apps/linux/src/problem.rs: every call error in a person's words, what happened and what to do
+## apps/desktop/src/problem.rs: every call error in a person's words, what happened and what to do
 
 problem-report = Réessayez. Si ça continue, signalez-le depuis le journal d'activité.
 problem-try-later = Réessayez plus tard.
@@ -3456,7 +3475,7 @@ problem-refused-unmatched = Ce fichier n'est lié à aucun épisode.
 problem-refused-unmatched-next = Corrigez-le depuis la page de la série, sous Corriger.
 problem-refused-on-disk = Ce fichier n'existe que sur cet ordinateur.
 
-## apps/linux/src/library_view.rs: the library page's section titles and the one fact under each
+## apps/desktop/src/library_view.rs: the library page's section titles and the one fact under each
 ## (Dropped, On hold and Watching reuse status-* from core.ftl)
 
 library-view-airing = En diffusion
@@ -3470,9 +3489,6 @@ library-view-no-genre = Non associées
 library-view-state-caught-up = À jour
 library-view-state-not-started = Pas commencées
 library-view-next-episode = Prochain épisode dans { $span }
-library-view-countdown-days = { $d } j { $h } h
-library-view-countdown-hours = { $h } h { $m } min
-library-view-countdown-minutes = { $m } min
 library-view-in-progress = { $count } en cours
 library-view-not-started = { $count } pas commencées
 library-view-all-watched = Tout vu
@@ -3487,7 +3503,7 @@ library-view-dropped-on-disk =
        *[other] { $count } fichiers encore
     } sur le disque
 
-## apps/linux/src/dbus/notify.rs: the desktop notification for a new episode
+## apps/desktop/src/dbus/notify.rs: the desktop notification for a new episode
 ## (its Open button reuses action-open from core.ftl)
 
 notify-episode-out = L'épisode { $episode } de { $title } est sorti
@@ -3495,15 +3511,15 @@ notify-click-open = Cliquez pour l'ouvrir dans { -app-name }
 notify-click-get = Cliquez pour obtenir les épisodes dans { -app-name }
 notify-get-episodes = Obtenir des épisodes
 
-## apps/linux/src/nowplaying.rs: the second line a media widget shows while an episode plays
+## apps/desktop/src/nowplaying.rs: the second line a media widget shows while an episode plays
 
 now-playing-show-episode = { $show }, { $episode }
 
-## apps/linux/src/dbus/inhibit.rs: why the screen stays on, as the desktop's power panel shows it
+## apps/desktop/src/dbus/inhibit.rs: why the screen stays on, as the desktop's power panel shows it
 
 inhibit-reason = Lecture d'un épisode
 
-## apps/linux/src/bridge/door.rs: why a value a page sent cannot be used (an error's detail line)
+## apps/desktop/src/bridge/door.rs: why a value a page sent cannot be used (an error's detail line)
 
 door-not-a-choice = { $value } n'est pas un choix valide
 door-tokens-op-empty = une opération tokens a besoin de tokens
@@ -3511,7 +3527,7 @@ door-not-a-refine-op = { $value } n'est pas une opération d'affinage
 door-limit-too-low = doit valoir au moins 1, reçu { $limit }
 door-not-a-torrent-action = { $value } n'est pas une action torrent
 
-## apps/linux/src/bridge/shell.rs: the first-run starter folder and the update notice
+## apps/desktop/src/bridge/shell.rs: the first-run starter folder and the update notice
 
 shell-starter-folder-failed = Impossible de créer { $folder } : { $error }
 shell-update-gone = { -app-name } { $version } n'est plus disponible
@@ -3526,7 +3542,7 @@ onboarding-ready-together-as =Vous apparaîtrez comme { $name }.
 onboarding-ready-together-none = Pas encore de nom. Il vous sera demandé la première fois que vous rejoindrez ou ouvrirez un salon.
 onboarding-together-you = Vous
 onboarding-together-code = Code du salon
-onboarding-together-episode = Frieren · Épisode 3
+onboarding-together-episode = Votre série · Épisode 3
 onboarding-together-friend-1 = Sam
 onboarding-together-friend-2 = Robin
 onboarding-together-name = Votre nom dans les salons
@@ -3551,6 +3567,7 @@ room-error-bad-code = Un code de salon fait 6 lettres et chiffres, comme K7QM2X.
 room-error-bad-relay = Le serveur des salons dans Réglages > Lecture n'est pas une adresse web valide. Corrigez-le là, puis réessayez.
 room-error-cannot-fetch = L'hôte ne peut pas partager cet épisode pour le moment. Réessayez quand il sera de retour dans le salon.
 room-error-needs-episode = Ce serveur de salons a besoin d'un épisode pour ouvrir un salon. Ouvrez-le depuis le lecteur.
+room-error-not-host = Seul l'hôte peut changer qui contrôle la lecture.
 room-panel-title = Regarder ensemble
 room-panel-close = Fermer
 room-panel-connected = Connecté
@@ -3586,22 +3603,43 @@ room-panel-seconds = { $value } s
 room-panel-suggested = Les intros suggèrent { $offset }
 room-panel-use-suggested = L'utiliser
 room-panel-leave = Quitter le salon
-room-panel-get-media = Obtenir le média
+room-panel-remove = Retirer du salon
+room-panel-remove-question = Retirer { $name } ?
+room-panel-get-media = Obtenir l'épisode
 room-panel-downloading = Téléchargement
 room-panel-asking = Demande à l'hôte
 room-panel-searching = Recherche
 room-panel-failed = Impossible à obtenir
 room-panel-percent = { $percent } %
 room-panel-left = { $time } restantes
+room-panel-route-swarm = Torrent de l'hôte
+room-panel-route-sources = Propres sources
+room-panel-route-seed = Seed de l'hôte
+room-panel-speed = { $speed }/s
+room-panel-peers =
+    { $count ->
+        [one] { $count } pair, { $seeds } en partage
+       *[other] { $count } pairs, { $seeds } en partage
+    }
 room-panel-nothing-picked = Rien de sélectionné pour l'instant
 room-panel-this-episode = Cet épisode
 room-panel-whole-show = Toute la série
+room-panel-next-one = Et le suivant
+room-panel-next-three = Et les trois suivants
+room-panel-after-this = Et tous les suivants
+room-panel-more-episodes = Plus d'épisodes
+room-panel-next-one-later = Épisode suivant
+room-panel-next-three-later = Trois suivants
+room-panel-after-this-later = Tous les suivants
 # The host's ready gate (#922): how many in the room have the episode open
 room-gate-ready = { $ready } sur { $total } prêts · { $percent } %
 room-gate-start = Lancer quand même
 room-gate-wait = Attendre tout le monde
 room-gate-waiting = En attente de tout le monde
 player-room-speed = La vitesse suit le salon
+player-room-detach = Ne plus suivre le salon
+player-room-resync = Resynchroniser
+player-room-host-controls = Seul l'hôte contrôle la lecture. Vous regardez de votre côté jusqu'à la resynchronisation.
 settings-find-room-name =
     .words = regarder ensemble salon nom amis
 settings-find-room-relay =
