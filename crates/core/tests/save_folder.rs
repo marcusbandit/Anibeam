@@ -424,13 +424,13 @@ fn a_new_show_waits_for_the_library_drive() {
     // deleted: nothing saves there, and nothing waits for it
     std::fs::create_dir(&lib).unwrap();
     assert_eq!(download(&r, None), format!("{tv}/Show"));
-    // Nor when it was picked by hand
+    // Unless it was picked by hand
     r.core
         .call(Call::SetSaveFolder {
             folder: Some(path.clone()),
         })
         .unwrap();
-    assert_eq!(download(&r, None), format!("{tv}/Show"));
+    assert_eq!(download(&r, None), format!("{path}/Show"));
 
     // Plugged in again, it counts at once, before any scan
     std::fs::remove_dir(&lib).unwrap();
@@ -493,8 +493,22 @@ fn a_missing_default_folder_gives_way_to_anibeams_own() {
     let gone = r.dir.path().join("gone").to_string_lossy().into_owned();
     let home = Path::new(&CorePaths::under(r.dir.path()).state_dir).join("home");
     let first = home.join("Downloads/Anime").to_string_lossy().into_owned();
-    r.http.push_for("app/defaultSavePath", 200, gone);
+    r.http.push_for("app/defaultSavePath", 200, gone.clone());
     assert_eq!(download(&r, None), format!("{first}/Show"));
+    // A subscription saving under the missing one can still go with its files
+    r.http.push_for("app/defaultSavePath", 200, gone.clone());
+    r.http.push_for(
+        "rss/rules",
+        200,
+        json!({"Show": {"affectedFeeds": [], "savePath": format!("{gone}/Show")}}).to_string(),
+    );
+    r.http.push_for("rss/items", 200, "{}");
+    r.http.push_for("torrents/info", 200, "[]");
+    r.http.push_for("rss/removeRule", 200, "");
+    let removed = on_engine(&r, async |b| {
+        b.remove(&["Show".to_string()], true, true, false).await
+    });
+    assert_eq!(removed[0].name, "Show");
     // That one is made with the first download
     r.http.push_for("app/defaultSavePath", 200, first.clone());
     assert_eq!(download(&r, None), format!("{first}/Show"));

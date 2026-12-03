@@ -46,6 +46,9 @@ pub struct SavePaths {
     /// `save_base` is on a drive that is not connected: nothing new may save there, or it
     /// would land on the system disk under the drive's mount point.
     pub away: bool,
+    /// The client's own default folder, when it is missing and `save_base` took its place:
+    /// subscriptions made before still save under it.
+    pub replaced: Option<String>,
 }
 
 impl SavePaths {
@@ -254,16 +257,10 @@ pub fn planned(
         config = on_this_machine(config);
         libraries = library_folders(services)?;
     }
-    // A library folder may be picked by hand too, and its bare mount point is a folder
-    let bare = |p: &str| {
-        libraries
-            .iter()
-            .any(|l| !l.connected && Path::new(&l.path) == Path::new(p))
-    };
     let picked = stored
         .save_base
         .clone()
-        .filter(|p| !p.trim().is_empty() && here && Path::new(p).is_dir() && !bare(p));
+        .filter(|p| !p.trim().is_empty() && here && Path::new(p).is_dir());
     let library = libraries
         .iter()
         .find(|l| l.connected)
@@ -348,6 +345,7 @@ pub async fn resolve(services: &Services, qbt: &QbtClient) -> Result<SavePaths, 
     let s = settings::read(services)?;
     let chosen = planned(services, &s, settings::files_here(&s))?;
     let managed = s.torrent_mode == TorrentMode::Managed;
+    let mut replaced = None;
     let save_base = match chosen.save_base {
         Some(base) => base,
         None => {
@@ -360,6 +358,7 @@ pub async fn resolve(services: &Services, qbt: &QbtClient) -> Result<SavePaths, 
             }
             match AnirssHome::of(&services.paths).save_dir() {
                 Some(own) if managed && !can_be_made(services, &base) => {
+                    replaced = Some(base);
                     own.to_string_lossy().into_owned()
                 }
                 _ => base,
@@ -375,6 +374,7 @@ pub async fn resolve(services: &Services, qbt: &QbtClient) -> Result<SavePaths, 
         tags: chosen.tags.unwrap_or_else(|| vec![DEFAULT_TAG.to_string()]),
         save_base,
         away: chosen.away,
+        replaced,
     })
 }
 
@@ -400,6 +400,7 @@ pub fn remove_roots(services: &Services, saving: &SavePaths) -> Result<Vec<Strin
         .map(|p| from_anirss_config(&p, &home))
         .unwrap_or_default();
     let mut roots = vec![saving.save_base.clone(), saving.movie_path.clone()];
+    roots.extend(saving.replaced.clone());
     roots.extend(config.save_base);
     roots.extend(config.movie_path);
     if s.torrent_mode == TorrentMode::Managed {
