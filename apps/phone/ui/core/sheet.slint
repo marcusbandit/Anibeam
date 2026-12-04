@@ -4,6 +4,7 @@
 
 import { Theme } from "theme.slint";
 import { Fold } from "fold.slint";
+import { Nav } from "data.slint";
 
 // A sheet's title, the first row inside it.
 export component SheetTitle inherits Text {
@@ -23,11 +24,19 @@ export component Sheet inherits Rectangle {
     in property <length> pad-top: Theme.pad + Theme.unit;
     callback dismissed();
     background: #000000b0;
-    TouchArea { clicked => { root.dismissed(); } }
+    // A back swipe starts at the screen's side, and Slint ends the touch Android takes for it
+    // as a tap: without this, it would dismiss the sheet and then go back as well.
+    TouchArea {
+        clicked => {
+            if (self.pressed-x > 40px && self.pressed-x < self.width - 40px) {
+                root.dismissed();
+            }
+        }
+    }
     Rectangle {
         x: Fold.sheet-x + Theme.grout;
         width: Fold.sheet-width - 2 * Theme.grout;
-        y: parent.height - self.height - root.inset-bottom - Theme.grout;
+        y: parent.height - self.height - root.inset-bottom - Theme.grout + Nav.back-way * 64px;
         height: root.panel-height;
         background: Theme.float;
         border-radius: Theme.radius + 6px;

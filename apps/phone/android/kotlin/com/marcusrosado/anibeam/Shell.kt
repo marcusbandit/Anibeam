@@ -8,6 +8,12 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.window.BackEvent
+import android.window.OnBackAnimationCallback
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
+import android.window.SystemOnBackInvokedCallbacks
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -67,6 +73,7 @@ object Shell {
         private val o = JSONObject(json)
         val page = o.getInt("page")
         val shown = o.getBoolean("shown")
+        val back = o.getBoolean("back")
         val rail = o.getBoolean("rail")
         val x = o.getInt("x")
         val y = o.getInt("y")
@@ -89,6 +96,44 @@ object Shell {
     /** The tab a tap picked, for the native side. */
     @JvmStatic
     external fun picked(page: Int)
+
+    /** A back swipe has come this far, 0 to 1. */
+    @JvmStatic
+    external fun backMoved(way: Float)
+
+    /** The swipe ended, going back or called off. */
+    @JvmStatic
+    external fun backEnded(went: Boolean)
+
+    /**
+     * Takes Back while the app has somewhere to go, with how far the swipe has come where
+     * Android says. Otherwise it leaves for the home screen, shown behind the app from
+     * Android 16 on. Slint always has a callback of its own, so the system's needs asking for.
+     */
+    @RequiresApi(33)
+    private class Back(private val activity: Activity) {
+        private val inside = if (Build.VERSION.SDK_INT >= 34) following() else
+            OnBackInvokedCallback { backEnded(true) }
+        private val leaving = if (Build.VERSION.SDK_INT >= 36)
+            SystemOnBackInvokedCallbacks.moveTaskToBackCallback(activity) else null
+        private var current: OnBackInvokedCallback? = null
+
+        @RequiresApi(34)
+        private fun following() = object : OnBackAnimationCallback {
+            override fun onBackProgressed(event: BackEvent) = backMoved(event.progress)
+            override fun onBackCancelled() = backEnded(false)
+            override fun onBackInvoked() = backEnded(true)
+        }
+
+        fun take(on: Boolean) {
+            val next = if (on) inside else leaving
+            if (next === current) return
+            val to = activity.onBackInvokedDispatcher
+            current?.let(to::unregisterOnBackInvokedCallback)
+            next?.let { to.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, it) }
+            current = next
+        }
+    }
 
     /** Draws the navigation as `json` says. Called from the native side's own thread. */
     @JvmStatic
@@ -125,6 +170,7 @@ object Shell {
             PixelFormat.TRANSLUCENT,
         )
         private var added = false
+        private val back = if (Build.VERSION.SDK_INT >= 33) Back(activity) else null
 
         init {
             saved.performRestore(null)
@@ -143,6 +189,7 @@ object Shell {
         }
 
         fun place(n: Nav) {
+            if (Build.VERSION.SDK_INT >= 33) back?.take(n.back)
             params.x = n.x
             params.y = n.y
             params.width = n.width

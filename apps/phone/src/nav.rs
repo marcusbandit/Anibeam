@@ -4,9 +4,10 @@
 
 use std::cell::RefCell;
 
-use slint::{ComponentHandle, Weak};
+use slint::platform::{Key, WindowEvent};
+use slint::{ComponentHandle, SharedString, Weak};
 
-use crate::{AppWindow, NavState};
+use crate::{AppWindow, Nav, NavState};
 
 thread_local! {
     static WINDOW: RefCell<Option<Weak<AppWindow>>> = const { RefCell::new(None) };
@@ -31,13 +32,47 @@ pub fn install(window: &AppWindow) {
     ));
 }
 
+fn with(f: impl FnOnce(AppWindow)) {
+    WINDOW.with(|w| {
+        // Out of the borrow before anything runs in the window.
+        let window = w.borrow().as_ref().and_then(Weak::upgrade);
+        if let Some(window) = window {
+            f(window);
+        }
+    });
+}
+
 /// A tap picked the tab of `page`. Called on the UI loop.
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub fn picked(page: i32) {
-    WINDOW.with(|w| {
-        if let Some(window) = w.borrow().as_ref().and_then(Weak::upgrade) {
-            window.invoke_go(page);
+    with(|window| window.invoke_go(page));
+}
+
+/// A back swipe has come `way` of its way, 0 to 1, with the finger still down. Called on the
+/// UI loop.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub fn back_moved(way: f32) {
+    with(|window| {
+        let nav = window.global::<Nav>();
+        nav.set_back_held(true);
+        nav.set_back_way(way);
+    });
+}
+
+/// The swipe ended, and Back goes to the window as the key it has always been, unless it was
+/// called off. Called on the UI loop.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub fn back_ended(went: bool) {
+    with(|window| {
+        if went {
+            let text: SharedString = Key::Back.into();
+            let window = window.window();
+            window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+            window.dispatch_event(WindowEvent::KeyReleased { text });
         }
+        let nav = window.global::<Nav>();
+        nav.set_back_held(false);
+        nav.set_back_way(0.0);
     });
 }
 
@@ -47,6 +82,7 @@ fn words(s: &NavState, scale: f32) -> String {
     serde_json::json!({
         "page": s.page,
         "shown": s.shown,
+        "back": s.back,
         "rail": s.rail,
         "x": px(s.x),
         "y": px(s.y),

@@ -184,6 +184,7 @@ export component AppWindow inherits Window {
         page: root.page,
         // It sits above everything drawn here, so it steps aside for whatever covers the bar.
         shown: !AppData.onboarding && (root.over() == 0 || root.over() == 22),
+        back: root.over() != 0 || (AppData.onboarding && AppData.step > 0) || AppData.series-open || root.page != 0,
         rail: Fold.rail,
         x: 0,
         y: Fold.rail ? 0 : root.height - Fold.bar-height - root.inset-bottom,
@@ -266,6 +267,11 @@ export component AppWindow inherits Window {
     property <float> series-in: AppData.series-open ? 1 : 0;
     property <bool> series-cut;
     animate series-in { duration: AppData.series-open ? 200ms : root.series-cut ? 0ms : 320ms; easing: ease-in-out; }
+
+    // A back swipe shrinks the series page off what it covers, or else the page itself.
+    // Let go, it eases home.
+    property <float> page-back: root.over() == 0 || root.over() == 22 ? Nav.back-way : 0;
+    animate page-back { duration: Nav.back-held ? 0ms : 200ms; easing: ease-out; }
 
     forward-focus: keys;
 
@@ -469,6 +475,7 @@ export component AppWindow inherits Window {
             height: Fold.body-height;
             animate x, width { duration: Fold.settle; easing: ease-in-out; }
             clip: true;
+            transform-scale: root.series-in == 0 ? 1 - 0.06 * root.page-back : 1;
 
             HomePage {
                 visible: root.page == 0;
@@ -500,6 +507,11 @@ export component AppWindow inherits Window {
                     width: parent.width;
                     height: parent.height;
                     background: Theme.ground;
+                    transform-scale: 1 - 0.1 * root.page-back;
+                    border-radius: root.page-back * 28px;
+                    border-width: root.page-back > 0 ? 1px : 0;
+                    border-color: Theme.line-strong;
+                    clip: root.page-back > 0;
                     TouchArea { }
                     SeriesPage { }
                     // Sliding out, it is already closed: nothing on it takes a touch.

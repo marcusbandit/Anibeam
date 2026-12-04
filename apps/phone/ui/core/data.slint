@@ -244,6 +244,9 @@ export global Nav {
     in-out property <int> link-page;
     in-out property <int> link-section: -1;
     in-out property <int> link-step;
+    // How far a back swipe has come, 0 to 1: what it would close follows the finger.
+    in property <float> back-way;
+    in property <bool> back-held;
 }
 
 // What the navigation shows and where, for a platform that draws its own (Shell.kt on
@@ -251,6 +254,8 @@ export global Nav {
 export struct NavState {
     page: int,
     shown: bool,
+    // Back has somewhere to go inside the app; without it, Back leaves for the home screen.
+    back: bool,
     rail: bool,
     x: length,
     y: length,

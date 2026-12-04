@@ -16,9 +16,8 @@
 
     <!-- The app is libanibeam.so and libmpv behind the stock NativeActivity, plus a Java
          service and the player's screen calls.
-         enableOnBackInvokedCallback="false" keeps Back arriving as a key, which the app
-         turns into "go to Next up"; with targetSdk 36 the system would finish the
-         activity instead. -->
+         enableOnBackInvokedCallback="true" gives Back the system's own preview, through
+         Shell.kt. Before Android 13 it arrives as a key. -->
     <application
         android:label="Anibeam"
         android:icon="@mipmap/ic_launcher"
@@ -31,7 +30,7 @@
             android:exported="true"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize"
-            android:enableOnBackInvokedCallback="false"
+            android:enableOnBackInvokedCallback="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|locale|layoutDirection">
             <meta-data android:name="android.app.lib_name" android:value="anibeam" />
         </activity>

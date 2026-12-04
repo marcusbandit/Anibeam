@@ -830,7 +830,11 @@ pub fn own_nav() -> bool {
     *NATIVES.get_or_init(|| {
         let up = register_natives(
             "Shell",
-            &[("picked", "(I)V", nav_picked as *mut std::ffi::c_void)],
+            &[
+                ("picked", "(I)V", nav_picked as *mut std::ffi::c_void),
+                ("backMoved", "(F)V", back_moved as *mut std::ffi::c_void),
+                ("backEnded", "(Z)V", back_ended as *mut std::ffi::c_void),
+            ],
         );
         if let Err(e) = &up {
             crate::local::log(&format!("the navigation stays Slint's: {e}"));
@@ -841,6 +845,14 @@ pub fn own_nav() -> bool {
 
 extern "system" fn nav_picked(_env: jni::JNIEnv, _class: jni::objects::JClass, page: i32) {
     let _ = slint::invoke_from_event_loop(move || crate::nav::picked(page));
+}
+
+extern "system" fn back_moved(_env: jni::JNIEnv, _class: jni::objects::JClass, way: f32) {
+    let _ = slint::invoke_from_event_loop(move || crate::nav::back_moved(way));
+}
+
+extern "system" fn back_ended(_env: jni::JNIEnv, _class: jni::objects::JClass, went: u8) {
+    let _ = slint::invoke_from_event_loop(move || crate::nav::back_ended(went != 0));
 }
 
 /// Shows the navigation as `state` says, the JSON `Shell.kt` reads.
