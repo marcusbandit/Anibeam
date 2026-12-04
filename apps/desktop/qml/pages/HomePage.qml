@@ -72,15 +72,17 @@ Item {
     // the core calls it a rewatch: an episode finished before, played again within the
     // week (#1677, `cards::rewatch_since`).
     function rewatchingOf(c) { return c.rewatching === true }
+    // The season before this one was finished here, so this is its next episode (#1697)
+    function leadInAt(c) { return c.previous_season_finished_at || 0 }
     function startedOf(c) {
         if (c.list_status === "Completed") return page.rewatchingOf(c)
         if (page.droppedOf(c) || page.pausedOf(c)) return false
-        if (page.viewedAt(c) > 0) return true
+        if (page.viewedAt(c) > 0 || page.leadInAt(c) > 0) return true
         return page.watchedOf(c) > 0 && (c.list_status === "Watching" || c.list_status === "Repeating")
     }
     function continueAt(c) {
         var fresh = c.watched_state === "Behind" && c.latest_activity_at ? c.latest_activity_at : 0
-        return Math.max(page.viewedAt(c), fresh)
+        return Math.max(page.viewedAt(c), page.leadInAt(c), fresh)
     }
     function pickContinue() {
         var out = []

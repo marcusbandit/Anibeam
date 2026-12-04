@@ -136,6 +136,7 @@ FocusScope {
     // number only, its title
     property var nextEpisode: null
     readonly property string nextLine: {
+        if (session && session.next_is_season) return words.t("player-next-season")
         if (!nextEpisode) return words.t("player-next")
         var name = words.episodeName("", nextEpisode.number)
         return frame.prefs.nextNamesEpisode && nextEpisode.title ? name + " \u00b7 " + nextEpisode.title : name
@@ -658,12 +659,14 @@ FocusScope {
     function updateNext() {
         if (!session || !session.next || session.is_extra || nextDismissed || !loaded || duration <= 0) { cancelNext(); nextVisible = false; return }
         var remaining = duration - timePos
-        var count = (outro && (duration - outro.end) < 20 && timePos >= outro.end) || remaining <= 3
+        // The rating prompt at the end of a season holds the next one back until it is answered
+        // or goes by itself (#1697)
+        var count = !rating.visible && ((outro && (duration - outro.end) < 20 && timePos >= outro.end) || remaining <= 3)
         // A seek back out of the counting zone stops the countdown: someone who rewinds off
         // the end of the episode is not done with it, and it starts again if they play back
         // into the zone. The pill also stays up for as long as the countdown runs, so the
         // shell can never switch episodes with no Stay on screen.
-        if (count && !nextCounting) { nextCounting = true; nextTimer.restart() }
+        if (count && !nextCounting) { nextCounting = true; replayVisible = false; nextTimer.restart() }
         else if (!count && nextCounting) cancelNext()
         nextVisible = nextCounting || (outro ? timePos >= outro.start : remaining <= 8)
     }
@@ -807,7 +810,8 @@ FocusScope {
     // countdown: the pill keeps Next and Stay, and playing back into the counting zone
     // starts it again through updateNext().
     onPausedChanged: {
-        if (paused) cancelNext()
+        // mpv pauses by itself at the end of the file, which is no reason to stay
+        if (paused) { if (duration - timePos > 0.5) cancelNext() }
         else if (!stepGuard.running) endStepping()
         publishNowPlaying()
     }
@@ -1115,6 +1119,7 @@ FocusScope {
         id: rating
         objectName: "player-rating"
         visible: false
+        onVisibleChanged: if (!visible) page.updateNext()
         raised: true
         color: theme.glassVideo; borderColor: Qt.rgba(1, 1, 1, 0.1)
         padding: theme.space(3)

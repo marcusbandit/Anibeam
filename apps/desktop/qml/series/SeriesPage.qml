@@ -540,6 +540,13 @@ Item {
     // on from the latest completion, so watching only the finale leaves nothing after it.
     readonly property bool caughtUp: !!detail && !nextEpisode && firstWhole !== null
         && episodes.every(function(e) { return isDownloading(e) || watchedWithOptimism(e) })
+    // Finished, with the next season in the library as a series of its own (#1697): Continue
+    // goes on there. A next season with nothing next up has been watched too.
+    readonly property var nextSeason: {
+        if (!caughtUp || waitingOnDownload || !detail.next_season) return null
+        var r = Door.getSeries(detail.next_season)
+        return !r.error && r.reply.detail.next_up ? { file: r.reply.detail.next_up, title: r.reply.detail.card.title } : null
+    }
     readonly property string playVerb: nextEpisode && anyWatched ? "resume" : caughtUp ? "again" : "play"
     // "Continue episode 8", "Play episode 1", "Watch again from episode 1", "Play" for a lone film
     readonly property string playText: {
@@ -548,6 +555,7 @@ Item {
             return downloading === null ? words.t("series-play-downloading-unnumbered")
                                         : words.t("series-play-downloading", { number: downloading })
         }
+        if (nextSeason) return words.t("series-play-next-season")
         var number = playEpisode ? words.episodeNumber(playEpisode.number) : null
         if (number === null || (isMovie && episodes.length === 1))
             return words.t(({ resume: "series-play-continue", again: "series-play-again", play: "action-play" })[playVerb])
@@ -1369,10 +1377,13 @@ Item {
                         objectName: "series-continue"
                         primary: true
                         tint: page.inkAccent
-                        icon: page.caughtUp && !page.waitingOnDownload ? "rotate-ccw" : "play"
+                        icon: page.caughtUp && !page.nextSeason && !page.waitingOnDownload ? "rotate-ccw" : "play"
                         text: page.playText
                         enabled: page.playEpisode !== null && !page.waitingOnDownload
-                        onClicked: if (page.playEpisode) page.openFile(page.playEpisode.file)
+                        onClicked: {
+                            if (page.nextSeason) frame.go("player", { file: page.nextSeason.file }, page.nextSeason.title)
+                            else if (page.playEpisode) page.openFile(page.playEpisode.file)
+                        }
                     }
                     // The list status, and with a tracker connected the menu that changes it
                     Button {
