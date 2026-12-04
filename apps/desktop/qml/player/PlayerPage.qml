@@ -654,12 +654,20 @@ FocusScope {
     property bool nextDismissed: false
     property bool replayVisible: false
     readonly property int nextCountMs: 5000
-    Timer { id: nextTimer; interval: page.nextCountMs; onTriggered: page.openNeighbour(page.session.next) }
+    Timer {
+        id: nextTimer
+        interval: page.nextCountMs
+        // Moving on by itself is the episode seen, wherever in the outro it was. "Ended" stops
+        // a TV, which plays on into the next one.
+        onTriggered: { if (!page.castDevice) page.close("Ended"); page.openNeighbour(page.session.next) }
+    }
     function nextDue() {
         if ((duration - timePos) / Math.max(speed, 0.1) <= nextCountMs / 1000) return true
         // More than a preview after the outro is story, which plays first; in a room nobody
         // leaves the others in the outro
         if (!outro || roomed || duration - outro.end >= 60) return false
+        // A seek into the outro (Undo of its skip, End) is someone who wants to see it
+        if (landed.Outro) return false
         // A season's last outro gives the trackers time to answer, for the rating prompt. Past
         // the outro, by Skip outro say, what is left plays.
         return timePos >= outro.start + (session.is_last_episode ? 10 : 0) && timePos < outro.end
