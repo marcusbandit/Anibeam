@@ -58,11 +58,13 @@ Item {
     // core's own words, for lines from before the core kept their IDs. Worded only where shown,
     // so 2000 lines of log cost nothing until they are.
     function sayOf(w, said) { return w ? words.t(w.id, w.args) : (said || "") }
+    // A change to several shows at once comes as one line about none of them
+    function manyOf(w) { return !!w && /^core-trackers-(written|on-hold-moved)/.test(w.id) }
     // A kept event names its kind around its fields; a live one has the kind beside them
     function toEntry(e) {
         var b = e.kind ? ({ [e.kind]: e.body }) : e.body
         return { at: e.at, stage: e.stage, level: e.level, msg: e.message, plainWords: e.plain_words || null, said: e.plain || "", seq: e.seq, body: b,
-                 about: !!(b && (b.Marked || b.ProgressSet || b.Scored || b.ListStatusSet || b.EpisodeOut || b.TorrentsAdded)) }
+                 about: !!(b && (b.Marked || b.ProgressSet || b.Scored || b.ListStatusSet || b.EpisodeOut || b.TorrentsAdded)) || manyOf(e.plain_words) }
     }
     // A problem is told when it says more than "something went wrong"
     function tells(e) { return e.about || (e.level !== "Info" && (e.plainWords ? e.plainWords.id.indexOf("event-problem-") !== 0 : e.said !== "")) }
@@ -159,19 +161,23 @@ Item {
             var aired = b.EpisodeOut ? b.EpisodeOut.episode : null
             var added = b.TorrentsAdded ? b.TorrentsAdded.result : null
             var id = f ? f.series : aired ? aired.series : added ? folders[String(added.save_path || "").split(/[\\/]/).pop()] : null
-            var known = id !== null && id !== undefined
+            // A show with no files here is told by its title; the core gives it no id
+            var known = id !== null && id !== undefined && id !== 0
             // A hidden show is hidden here too
             if (known && cards[id] && cards[id].hidden && !Door.revealHidden) continue
             // A show not on disk has its episode news under its own title
-            var show = known || !!aired
-            var plain = !show && (added || e.level !== "Info") && !(e.plainWords && e.plainWords.id.indexOf("event-problem-") === 0) ? sayOf(e.plainWords, e.said) : ""
+            var show = known || !!aired || !!f
+            var many = e.level === "Info" && manyOf(e.plainWords)
+            var titled = e.plainWords && e.plainWords.args ? e.plainWords.args.show || e.plainWords.args.title || "" : ""
+            if (f && !known && titled === "") continue
+            var plain = !show && (added || many || e.level !== "Info") && !(e.plainWords && e.plainWords.id.indexOf("event-problem-") === 0) ? sayOf(e.plainWords, e.said) : ""
             if (!show && plain === "") continue
             var name = dayOf(d)
             if (name !== day) { day = name; at = {}; out.push({ day: name }) }
-            var key = known ? "s" + id : show ? "a" + aired.anilist_id : added ? "d" + e.seq : "l" + plain
+            var key = known ? "s" + id : show ? aired ? "a" + aired.anilist_id : "t" + titled : added || many ? "d" + e.seq : "l" + plain
             var row = at[key]
             if (!row) {
-                row = at[key] = { series: known ? id : null, show: show, trouble: e.level !== "Info", title: show ? (aired && !known ? aired.title : e.plainWords && e.plainWords.args ? e.plainWords.args.show || e.plainWords.args.title || "" : "") : plain,
+                row = at[key] = { series: known ? id : null, show: show, glyph: e.level !== "Info" ? "circle-alert" : many ? "check-check" : "download", title: show ? (aired && !known ? aired.title : titled) : plain,
                                   seen: [], reached: undefined, score: undefined, list: "", out: 0, added: 0 }
                 out.push(row)
             }
@@ -211,8 +217,14 @@ Item {
         var out = []
         var film = r.series !== null && cards[r.series] && cards[r.series].film
         if (film && (r.seen.length || r.reached)) out.push(words.t("series-film-watched"))
-        else if (r.reached && !r.seen.some(function(n) { return n >= r.reached })) out.push(words.t("activity-drawer-reached", { episode: r.reached }))
-        else if (r.seen.length) out.push(seenOf(r.seen))
+        else {
+            // Episodes watched right after the ones marked carry the run on
+            var top = r.reached && r.seen.indexOf(r.reached) < 0 ? r.reached : 0
+            while (top && r.seen.indexOf(top + 1) >= 0) top++
+            var rest = r.seen.filter(function(n) { return n > top })
+            if (top) out.push(words.t("activity-drawer-reached", { episode: top }))
+            if (rest.length) out.push(seenOf(rest))
+        }
         if (lists[r.list]) out.push(words.t("activity-drawer-moved", { list: words.t(lists[r.list]) }))
         if (r.out) out.push(words.t("activity-drawer-out", { episode: r.out }))
         if (r.added) out.push(words.t("activity-column-downloads", { count: r.added }))
@@ -459,8 +471,8 @@ Item {
                     visible: !told.heading && !told.show
                     anchors.horizontalCenter: art.horizontalCenter
                     anchors.verticalCenter: parent.verticalCenter
-                    glyph: told.modelData.trouble ? "circle-alert" : "download"
-                    color: told.modelData.trouble ? theme.yellow : theme.textDim
+                    glyph: told.modelData.glyph || "download"
+                    color: glyph === "circle-alert" ? theme.yellow : theme.textDim
                 }
                 Column {
                     id: lines
