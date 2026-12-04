@@ -92,8 +92,6 @@ look-follows-phone-light = 跟随手机的设置：浅色。
 look-changes-at-once = 更改立即生效，所有页面都一样。
 look-dark-theme = 深色主题
 look-light-theme = 浅色主题
-look-accent = 强调色
-look-accent-note = 用来标记已选中、正在播放或新增的内容。
 look-size = 大小
 look-text-size = 文字大小
 look-size-smaller = 较小
@@ -209,15 +207,11 @@ more-stream-converted-note = 在你的电脑上转码为 { $quality }。更省�
 more-set-feeds = 自定义订阅源
 more-feeds-note = 先于站点搜索
 more-set-check = 检查连接
-more-check-note = 测试这部手机到下载来源之间的每一步：DNS 查询、连接和 HTTPS。
 more-check-copy = 复制结果
 more-set-computer = 你电脑上的 Anibeam
 more-computer-note = 它的媒体库会显示在“媒体库”中，剧集可在这里播放。可填名称，如 my-computer，或地址，如 100.64.0.1。
 more-computer-placeholder = my-computer:8790
 more-subs-note = 这部手机上每一集的默认字幕设置。从电脑串流的剧集使用那台电脑的设置。
-more-icon-note = 主屏幕和应用抽屉里的图标。
-more-icon-line-note = 线条图标会采用壁纸的颜色，和其他 Material You 图标一样。
-more-icon-moved-note = 有些启动器在图标更换后会把它从主屏幕移除。它仍在应用抽屉里，从那里拖回来即可。
 more-set-whats-new = 更新内容
 more-set-onboarding = 重新运行设置
 more-update-out = Anibeam { $version } 已发布
@@ -304,8 +298,6 @@ disk-free-below-cap = 这部手机还有 { $free } 可用，低于上限：手�
 
 ## More's search: the words a person might type for each setting
 
-more-set-subs-size = 字幕大小和位置
-more-set-subs-style = 字幕样式
 more-words-anilist = anilist 追踪 登录 账号 连接 列表 进度
 more-words-mal = mal myanimelist 追踪 登录 账号 连接 列表 进度
 more-words-storage-cap = 空间 磁盘 上限 限制 gb 存满 存储 删除 大小

@@ -11,13 +11,15 @@ import "../fonts/Archivo-UI-Strong.ttf";
 import "../fonts/B612-Regular.ttf";
 
 export global Theme {
-    // The look is More's Appearance (#754): the theme, the accent and the text size set the
+    // The look is More's Appearance (#754): the theme and the text size set the
     // `in` properties below from Rust, and everything else follows. The defaults are the
     // Graphite Glass dark theme, so a phone that has chosen nothing looks as it always did.
     in property <color> ground: #0e1013;
     // The glass tint: white over a dark ground, the text colour over a light one.
     in property <color> ink: #ffffff;
     in property <bool> dark: true;
+    // The phone's own Material You colours are in use.
+    in property <bool> system;
     // Menus and sheets that float over the page: the ground lifted, opaque.
     in property <color> float: #1a1c20;
 

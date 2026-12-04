@@ -95,8 +95,6 @@ look-follows-phone-light = Følger telefonens egen indstilling: lys.
 look-changes-at-once = Ændringer ses med det samme, her og på alle sider.
 look-dark-theme = Mørkt tema
 look-light-theme = Lyst tema
-look-accent = Accent
-look-accent-note = Markerer det valgte, det der afspilles og det nye.
 look-size = Størrelse
 look-text-size = Tekststørrelse
 look-size-smaller = Mindre
@@ -235,15 +233,11 @@ more-stream-converted-note = Konverteres på din computer til { $quality }. Brug
 more-set-feeds = Dine egne feeds
 more-feeds-note = Søges før siderne
 more-set-check = Tjek forbindelsen
-more-check-note = Tester hvert trin mellem telefonen og dine downloadkilder: DNS-opslag, forbindelse og HTTPS.
 more-check-copy = Kopier resultaterne
 more-set-computer = Anibeam på din computer
 more-computer-note = Dens bibliotek vises under Bibliotek, og dens afsnit afspilles her. Et navn som my-computer eller en adresse som 100.64.0.1.
 more-computer-placeholder = my-computer:8790
 more-subs-note = Det hvert afsnit på denne telefon starter med. Et afsnit streamet fra din computer starter med computerens indstillinger.
-more-icon-note = Ikonet på din startskærm og i appoversigten.
-more-icon-line-note = Stregtegning bruger din baggrunds farver, som andre Material You-ikoner.
-more-icon-moved-note = Nogle launchere fjerner ikonet fra startskærmen, når det skifter. Det bliver i appoversigten; træk det tilbage derfra.
 more-set-whats-new = Nyheder
 more-set-onboarding = Kør opsætningen igen
 more-update-out = Anibeam { $version } er udkommet
@@ -339,8 +333,6 @@ disk-free-below-cap = Denne telefon har { $free } ledigt, mindre end grænsen: t
 
 ## Søgning i Mere: ord man kunne skrive for hver indstilling
 
-more-set-subs-size = Størrelse, placering
-more-set-subs-style = Undertekststil
 more-words-anilist = anilist tracker log ind login konto forbind liste fremgang
 more-words-mal = mal myanimelist tracker log ind login konto forbind liste fremgang
 more-words-storage-cap = plads disk grænse gb fuld lager slet størrelse

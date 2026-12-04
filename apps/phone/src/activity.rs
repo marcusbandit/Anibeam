@@ -4,14 +4,15 @@
 //! Clear. The page reads the log when it opens and follows new lines after that.
 
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::{Duration, SystemTime};
 
-use anibeam_core::{Call, Event, Level, Reply};
+use anibeam_core::{Call, Core, Direction, Event, Level, Reply, SeriesCard, Sort, Tab};
 use chrono::{DateTime, Local};
 use slint::{ComponentHandle, ModelRc, VecModel, Weak};
 
+use crate::told::{About, Told, about, tell};
 use crate::{ActivityData, AppWindow, LogRow};
 
 /// The lines the page keeps, as the desktop keeps them.
@@ -24,6 +25,17 @@ struct Entry {
     at: SystemTime,
     level: Level,
     plain: String,
+    /// What it says of a show.
+    about: Option<About>,
+    /// The line says no more than that something went wrong.
+    vague: bool,
+}
+
+/// A show as a row of what happened needs it.
+pub struct Card {
+    pub title: String,
+    pub poster: String,
+    pub episodes: usize,
 }
 
 /// One row on the page: a line, or a folded run of identical ones.
@@ -49,6 +61,8 @@ struct Page {
     expanded: HashSet<u64>,
     rows: Vec<Row>,
     model: Rc<VecModel<LogRow>>,
+    cards: HashMap<u64, Card>,
+    folders: HashMap<String, u64>,
     /// A burst of lines makes one redraw.
     redraw: slint::Timer,
 }
@@ -80,6 +94,8 @@ pub fn install(window: &AppWindow) {
             expanded: HashSet::new(),
             rows: Vec::new(),
             model,
+            cards: HashMap::new(),
+            folders: HashMap::new(),
             redraw: slint::Timer::default(),
         })
     });
@@ -136,7 +152,55 @@ fn entry(e: &Event) -> Entry {
         at: e.at,
         level: e.level,
         plain: e.plain.clone().unwrap_or_default(),
+        about: about(e),
+        vague: e
+            .plain_words
+            .as_ref()
+            .is_some_and(|w| w.id.starts_with("event-problem-")),
     }
+}
+
+/// What happened, newest first, for the platform's page.
+pub fn told(mut each: impl FnMut(&Told, Option<&Card>)) {
+    with(|p| {
+        let log = p.entries.iter().map(|e| {
+            let line = if e.vague { "" } else { e.plain.as_str() };
+            (DateTime::from(e.at), e.level, e.about.as_ref(), line)
+        });
+        for t in tell(log, &p.folders, Local::now().date_naive()) {
+            let card = match &t {
+                Told::Show(d) => p.cards.get(&d.series),
+                _ => None,
+            };
+            each(&t, card);
+        }
+    });
+}
+
+/// The shows the log names: the library's, and those no longer in it one by one.
+fn cards(core: &Core, events: &[Event]) -> Vec<SeriesCard> {
+    let mut out: Vec<SeriesCard> = Vec::new();
+    for tab in [Tab::All, Tab::Watched] {
+        if let Ok(Reply::Library { series, .. }) = core.call(Call::ListLibrary {
+            tab,
+            query: String::new(),
+            sort: Sort::LastViewed,
+            direction: Direction::Desc,
+            reveal_hidden: true,
+        }) {
+            out.extend(series);
+        }
+    }
+    let mut known: HashSet<u64> = out.iter().map(|c| c.id).collect();
+    for series in events.iter().filter_map(about).map(|a| a.series) {
+        if series != 0
+            && known.insert(series)
+            && let Ok(Reply::SeriesDetail { detail }) = core.call(Call::GetSeries { series })
+        {
+            out.push(detail.card);
+        }
+    }
+    out
 }
 
 impl Page {
@@ -148,7 +212,18 @@ impl Page {
         let _ = std::thread::Builder::new()
             .name("activity".into())
             .spawn(move || {
-                let answer = core.call(Call::RecentEvents { limit: KEPT as u64 });
+                // A test hook for captures, like the stats: events as JSON.
+                let demo = std::fs::read("/data/local/tmp/anibeam-demo/activity.json")
+                    .ok()
+                    .and_then(|b| serde_json::from_slice::<Vec<Event>>(&b).ok());
+                let answer = match demo {
+                    Some(events) => Ok(Reply::Events { events }),
+                    None => core.call(Call::RecentEvents { limit: KEPT as u64 }),
+                };
+                let cards = match &answer {
+                    Ok(Reply::Events { events }) => cards(&core, events),
+                    _ => Vec::new(),
+                };
                 let _ = slint::invoke_from_event_loop(move || {
                     with(|p| match answer {
                         Ok(Reply::Events { events }) => {
@@ -165,6 +240,21 @@ impl Page {
                                     p.entries.insert(0, e);
                                 }
                             }
+                            p.folders = cards
+                                .iter()
+                                .map(|c| (c.titles.folder.clone(), c.id))
+                                .collect();
+                            p.cards = cards
+                                .into_iter()
+                                .map(|c| {
+                                    let card = Card {
+                                        title: c.title,
+                                        poster: c.poster.unwrap_or_default(),
+                                        episodes: c.cubes.len(),
+                                    };
+                                    (c.id, card)
+                                })
+                                .collect();
                             p.loaded = true;
                             p.show();
                         }
@@ -221,6 +311,7 @@ impl Page {
         if let Some(w) = self.window.upgrade() {
             w.global::<ActivityData>().set_loaded(self.loaded);
         }
+        crate::nav::again();
     }
 
     fn copy_all(&mut self) {
@@ -344,6 +435,8 @@ mod tests {
             at: at(9, 0, seq as u32),
             level,
             plain: plain.into(),
+            about: None,
+            vague: false,
         }
     }
 

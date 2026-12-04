@@ -92,8 +92,6 @@ look-follows-phone-light = 端末の設定に従います: ライト。
 look-changes-at-once = 変更はすぐに、すべての画面に反映されます。
 look-dark-theme = ダークテーマ
 look-light-theme = ライトテーマ
-look-accent = アクセント
-look-accent-note = 選択中、再生中、新着の目印です。
 look-size = サイズ
 look-text-size = 文字サイズ
 look-size-smaller = 小さめ
@@ -209,15 +207,11 @@ more-stream-converted-note = パソコン側で{ $quality }に変換します。
 more-set-feeds = 自分のフィード
 more-feeds-note = サイトより先に検索します
 more-set-check = 接続を確認
-more-check-note = この端末とダウンロードソースの間の各ステップをテストします: DNSルックアップ、接続、HTTPS。
 more-check-copy = 結果をコピー
 more-set-computer = パソコンのAnibeam
 more-computer-note = ライブラリは「ライブラリ」に表示され、エピソードはここで再生できます。my-computerのような名前か、100.64.0.1のようなアドレスを入力します。
 more-computer-placeholder = my-computer:8790
 more-subs-note = この端末のすべてのエピソードの初期設定です。パソコンからストリーミングする場合は、そのパソコンの設定が使われます。
-more-icon-note = ホーム画面とアプリ一覧に表示されるアイコンです。
-more-icon-line-note = ラインアートは、ほかのMaterial Youアイコンと同じく壁紙の色を取り入れます。
-more-icon-moved-note = アイコンを変更すると、ホーム画面から消えるランチャーがあります。アプリ一覧には残るので、そこからドラッグして戻してください。
 more-set-whats-new = 更新内容
 more-set-onboarding = 再セットアップ
 more-update-out = Anibeam { $version }が公開されました
@@ -302,8 +296,6 @@ disk-free-below-cap = この端末の空きは{ $free }で、上限より少な�
 
 ## More's search: the words a person might type for each setting
 
-more-set-subs-size = 字幕のサイズと位置
-more-set-subs-style = 字幕のスタイル
 more-words-anilist = anilist トラッカー ログイン サインイン アカウント 連携 リスト 進捗
 more-words-mal = mal myanimelist トラッカー ログイン サインイン アカウント 連携 リスト 進捗
 more-words-storage-cap = 容量 ディスク 上限 gb いっぱい ストレージ 削除 サイズ

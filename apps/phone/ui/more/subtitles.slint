@@ -34,6 +34,8 @@ export global SubtitleData {
     in property <bool> bad-shadow;
     // The one line of the status in More's index.
     in property <string> line: Tr.t("subs-line-default");
+    // The platform's own page shows the preview, or went away.
+    callback watch(bool);
     callback opened();
     callback set-scale(float);
     callback set-position(float);

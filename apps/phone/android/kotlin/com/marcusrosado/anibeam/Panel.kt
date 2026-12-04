@@ -6,8 +6,10 @@ import android.graphics.PixelFormat
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.FrameLayout
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.Lifecycle
@@ -28,13 +30,18 @@ internal class Panel(val activity: Activity, title: String, content: @Composable
     override val lifecycle: Lifecycle get() = registry
     override val savedStateRegistry get() = saved.savedStateRegistry
 
-    private val view = ComposeView(activity)
+    private val view = object : FrameLayout(activity) {
+        // Before Android 13, Back is a key for the window in focus.
+        override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+            if (super.dispatchKeyEvent(event)) return true
+            if (event.keyCode != KeyEvent.KEYCODE_BACK) return false
+            if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) Shell.backEnded(true)
+            return true
+        }
+    }
     private val params = WindowManager.LayoutParams(
         WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
-        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-            // With the flag above, this keeps it under the keyboard.
-            WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM or
-            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+        WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
             WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
@@ -48,10 +55,11 @@ internal class Panel(val activity: Activity, title: String, content: @Composable
         registry.currentState = Lifecycle.State.RESUMED
         view.setViewTreeLifecycleOwner(this)
         view.setViewTreeSavedStateRegistryOwner(this)
-        view.setContent(content)
+        view.addView(ComposeView(activity).apply { setContent(content) })
         view.visibility = View.GONE
         params.gravity = Gravity.TOP or Gravity.LEFT
         params.title = title
+        params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         if (Build.VERSION.SDK_INT >= 30) {
             params.fitInsetsTypes = 0
             params.layoutInDisplayCutoutMode =
@@ -60,7 +68,9 @@ internal class Panel(val activity: Activity, title: String, content: @Composable
         activity.application.registerActivityLifecycleCallbacks(this)
     }
 
-    fun place(x: Int, y: Int, width: Int, height: Int, shown: Boolean) {
+    /** With something to type in, it takes the keyboard and Back. */
+    fun place(x: Int, y: Int, width: Int, height: Int, shown: Boolean, typing: Boolean = false) {
+        params.flags = if (typing) params.flags and unfocusable.inv() else params.flags or unfocusable
         params.x = x
         params.y = y
         params.width = width
@@ -79,6 +89,7 @@ internal class Panel(val activity: Activity, title: String, content: @Composable
         }
         activity.windowManager.addView(view, params)
         added = true
+        if (Build.VERSION.SDK_INT >= 33) Shell.takeBack(view)
     }
 
     fun close() {
@@ -99,6 +110,12 @@ internal class Panel(val activity: Activity, title: String, content: @Composable
 
     override fun onActivityDestroyed(a: Activity) {
         if (a === activity) close()
+    }
+
+    private companion object {
+        const val unfocusable = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            // With the flag above, this keeps it under the keyboard.
+            WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
     }
 
     override fun onActivityCreated(a: Activity, state: Bundle?) {}

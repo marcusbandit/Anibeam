@@ -1,8 +1,8 @@
-//! Appearance (#754): the theme, the accent and the text size. A pick is written to
-//! `look.json` and applied to the `Theme` global at once, so every page re-tones where it
-//! stands. The themes are a few palettes of the desktop's, cut to what a phone needs; the
-//! glass over them (panes, hairlines, soft accent) the theme file derives from the ground
-//! and the ink, as the desktop's Tokens do.
+//! Appearance (#754): the theme and the text size. A pick is written to `look.json` and
+//! applied to the `Theme` global at once, so every page re-tones where it stands. The themes
+//! are a few palettes of the desktop's, cut to what a phone needs, and the phone's own
+//! Material You colours; the glass over them (panes, hairlines, soft accent) the theme file
+//! derives from the ground and the ink, as the desktop's Tokens do.
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -12,8 +12,8 @@ use slint::{Color, ComponentHandle, ModelRc, VecModel, Weak};
 
 use crate::{AppWindow, LookData, LookTheme, Theme};
 
-/// One palette: the ground, the three inks, the accent it ships with and the six hues the
-/// accent can be moved to.
+/// One palette: the ground, the three inks, the accent and the few hues with a job.
+#[derive(Clone, Copy)]
 struct Palette {
     id: &'static str,
     name: &'static str,
@@ -23,8 +23,10 @@ struct Palette {
     dim: u32,
     faint: u32,
     accent: u32,
-    /// Red, orange, yellow, green, cyan, blue.
-    hues: [u32; 6],
+    red: u32,
+    yellow: u32,
+    green: u32,
+    cyan: u32,
     purple: u32,
 }
 
@@ -38,7 +40,10 @@ const PALETTES: [Palette; 8] = [
         dim: 0x9aa3ad,
         faint: 0x646c75,
         accent: 0xf2f4f6,
-        hues: [0xff7a4d, 0xf0955a, 0xe0b25a, 0x8cc58a, 0x6cc4c0, 0x7fb3d4],
+        red: 0xff7a4d,
+        yellow: 0xe0b25a,
+        green: 0x8cc58a,
+        cyan: 0x6cc4c0,
         purple: 0xb49be0,
     },
     Palette {
@@ -50,7 +55,10 @@ const PALETTES: [Palette; 8] = [
         dim: 0x9aa5ce,
         faint: 0x565f89,
         accent: 0x7aa2f7,
-        hues: [0xf7768e, 0xff9e64, 0xe0af68, 0x9ece6a, 0x7dcfff, 0x7aa2f7],
+        red: 0xf7768e,
+        yellow: 0xe0af68,
+        green: 0x9ece6a,
+        cyan: 0x7dcfff,
         purple: 0xbb9af7,
     },
     Palette {
@@ -62,7 +70,10 @@ const PALETTES: [Palette; 8] = [
         dim: 0xa6adc8,
         faint: 0x6c7086,
         accent: 0xcba6f7,
-        hues: [0xf38ba8, 0xfab387, 0xf9e2af, 0xa6e3a1, 0x94e2d5, 0x89b4fa],
+        red: 0xf38ba8,
+        yellow: 0xf9e2af,
+        green: 0xa6e3a1,
+        cyan: 0x94e2d5,
         purple: 0xcba6f7,
     },
     Palette {
@@ -74,7 +85,10 @@ const PALETTES: [Palette; 8] = [
         dim: 0xc1c8d6,
         faint: 0x7b88a1,
         accent: 0x88c0d0,
-        hues: [0xbf616a, 0xd08770, 0xebcb8b, 0xa3be8c, 0x8fbcbb, 0x81a1c1],
+        red: 0xbf616a,
+        yellow: 0xebcb8b,
+        green: 0xa3be8c,
+        cyan: 0x8fbcbb,
         purple: 0xb48ead,
     },
     Palette {
@@ -86,7 +100,10 @@ const PALETTES: [Palette; 8] = [
         dim: 0xbdae93,
         faint: 0x7c6f64,
         accent: 0xfabd2f,
-        hues: [0xfb4934, 0xfe8019, 0xfabd2f, 0xb8bb26, 0x8ec07c, 0x83a598],
+        red: 0xfb4934,
+        yellow: 0xfabd2f,
+        green: 0xb8bb26,
+        cyan: 0x8ec07c,
         purple: 0xd3869b,
     },
     Palette {
@@ -98,7 +115,10 @@ const PALETTES: [Palette; 8] = [
         dim: 0x5a626c,
         faint: 0x8b929b,
         accent: 0x1a1c20,
-        hues: [0xd4491e, 0xc9692a, 0xb07d12, 0x3f8f45, 0x1f8a86, 0x2f6fa8],
+        red: 0xd4491e,
+        yellow: 0xb07d12,
+        green: 0x3f8f45,
+        cyan: 0x1f8a86,
         purple: 0x7a56c2,
     },
     Palette {
@@ -110,7 +130,10 @@ const PALETTES: [Palette; 8] = [
         dim: 0x6c6f85,
         faint: 0x9ca0b0,
         accent: 0x8839ef,
-        hues: [0xd20f39, 0xfe640b, 0xdf8e1d, 0x40a02b, 0x179299, 0x1e66f5],
+        red: 0xd20f39,
+        yellow: 0xdf8e1d,
+        green: 0x40a02b,
+        cyan: 0x179299,
         purple: 0x8839ef,
     },
     Palette {
@@ -122,7 +145,10 @@ const PALETTES: [Palette; 8] = [
         dim: 0x665c54,
         faint: 0x928374,
         accent: 0xaf3a03,
-        hues: [0x9d0006, 0xaf3a03, 0xb57614, 0x79740e, 0x427b58, 0x076678],
+        red: 0x9d0006,
+        yellow: 0xb57614,
+        green: 0x79740e,
+        cyan: 0x427b58,
         purple: 0x8f3f71,
     },
 ];
@@ -137,8 +163,8 @@ pub struct Choice {
     pub mode: i32,
     pub dark: String,
     pub light: String,
-    /// -1 is the theme's own accent, 0 to 5 a hue of it.
-    pub accent: i32,
+    /// The phone's Material You colours, over the two themes above.
+    pub system: bool,
     /// An index into the text sizes; 1 is Normal.
     pub size: i32,
 }
@@ -149,7 +175,7 @@ impl Default for Choice {
             mode: 0,
             dark: "graphite-dark".into(),
             light: "graphite-light".into(),
-            accent: -1,
+            system: false,
             size: 1,
         }
     }
@@ -216,20 +242,19 @@ pub fn install(window: &AppWindow, data_dir: &Path) {
     });
     d.on_pick_theme(|dark, i| {
         with(|p| {
-            if let Some(pal) = palettes(dark).nth(usize::try_from(i).unwrap_or(usize::MAX)) {
+            let i = usize::try_from(i).unwrap_or(usize::MAX);
+            if let Some(pal) = palettes(dark).nth(i) {
+                p.choice.system = false;
                 if dark {
                     p.choice.dark = pal.id.into();
                 } else {
                     p.choice.light = pal.id.into();
                 }
                 p.keep();
+            } else if i == palettes(dark).count() {
+                p.choice.system = true;
+                p.keep();
             }
-        })
-    });
-    d.on_pick_accent(|i| {
-        with(|p| {
-            p.choice.accent = i.clamp(-1, 5);
-            p.keep();
         })
     });
     d.on_pick_size(|i| {
@@ -241,13 +266,33 @@ pub fn install(window: &AppWindow, data_dir: &Path) {
     with(Page::apply);
 }
 
-/// The phone's own light or dark setting changed; only System follows it.
+/// The phone's own light or dark setting, or its colours, changed.
 pub fn system_changed() {
     with(|p| {
-        if p.choice.mode == 2 {
+        if p.choice.mode == 2 || p.choice.system {
             p.apply();
         }
     });
+}
+
+/// The language changed: System is named again.
+pub fn relocalize() {
+    with(Page::apply);
+}
+
+/// The phone's Material You colours as a theme, on the hues of the first one; None before
+/// Android 12.
+fn system(dark: bool) -> Option<Palette> {
+    let [ground, text, dim, faint, accent] = crate::platform::system_colours(dark)?;
+    Some(Palette {
+        id: "system",
+        ground,
+        text,
+        dim,
+        faint,
+        accent,
+        ..*palette(dark, "")
+    })
 }
 
 fn palettes(dark: bool) -> impl Iterator<Item = &'static Palette> {
@@ -306,18 +351,21 @@ impl Page {
             return;
         };
         let dark = self.dark();
-        let pal = palette(
-            dark,
-            if dark {
-                &self.choice.dark
-            } else {
-                &self.choice.light
-            },
-        );
-        let accent = usize::try_from(self.choice.accent)
-            .ok()
-            .and_then(|i| pal.hues.get(i).copied())
-            .unwrap_or(pal.accent);
+        let own = |dark: bool| {
+            *palette(
+                dark,
+                if dark {
+                    &self.choice.dark
+                } else {
+                    &self.choice.light
+                },
+            )
+        };
+        let system = [true, false].map(system);
+        let pal = system[usize::from(!dark)]
+            .filter(|_| self.choice.system)
+            .unwrap_or_else(|| own(dark));
+        let accent = pal.accent;
         let ink = if dark { 0xffffff } else { pal.text };
         let t = window.global::<Theme>();
         t.set_dark(dark);
@@ -334,39 +382,49 @@ impl Page {
         } else {
             0xffffff
         }));
-        t.set_ok(color(pal.hues[3]));
-        t.set_warn(color(pal.hues[2]));
-        t.set_yellow(color(pal.hues[2]));
-        t.set_bad(color(pal.hues[0]));
-        t.set_cyan(color(pal.hues[4]));
+        t.set_ok(color(pal.green));
+        t.set_warn(color(pal.yellow));
+        t.set_yellow(color(pal.yellow));
+        t.set_bad(color(pal.red));
+        t.set_cyan(color(pal.cyan));
         t.set_purple(color(pal.purple));
         t.set_text_scale(SIZES[self.choice.size.clamp(0, SIZES.len() as i32 - 1) as usize]);
         crate::platform::bars(0xff00_0000 | pal.ground);
 
-        let theme_row = |p: &Palette| LookTheme {
-            name: p.name.into(),
-            ground: color(p.ground),
-            text: color(p.text),
-            accent: color(p.accent),
+        t.set_system(pal.id == "system");
+
+        // The phone's own colours come last, so every theme keeps its place in the list.
+        let rows = |dark: bool| {
+            let row = |p: &Palette, name: String| LookTheme {
+                name: name.into(),
+                ground: color(p.ground),
+                text: color(p.text),
+                accent: color(p.accent),
+            };
+            let rows: Vec<LookTheme> = palettes(dark)
+                .map(|p| row(p, p.name.into()))
+                .chain(
+                    system[usize::from(!dark)]
+                        .iter()
+                        .map(|p| row(p, tr!("look-system"))),
+                )
+                .collect();
+            ModelRc::new(VecModel::from(rows))
         };
-        let pick =
-            |dark: bool, id: &str| palettes(dark).position(|p| p.id == id).unwrap_or(0) as i32;
+        let pick = |dark: bool| {
+            if self.choice.system && system[usize::from(!dark)].is_some() {
+                return palettes(dark).count() as i32;
+            }
+            let id = own(dark).id;
+            palettes(dark).position(|p| p.id == id).unwrap_or(0) as i32
+        };
         let d = window.global::<LookData>();
         d.set_mode(self.choice.mode);
         d.set_system_dark(crate::platform::system_dark());
-        d.set_dark_themes(ModelRc::new(VecModel::from(
-            palettes(true).map(theme_row).collect::<Vec<_>>(),
-        )));
-        d.set_light_themes(ModelRc::new(VecModel::from(
-            palettes(false).map(theme_row).collect::<Vec<_>>(),
-        )));
-        d.set_dark_pick(pick(true, &self.choice.dark));
-        d.set_light_pick(pick(false, &self.choice.light));
-        d.set_swatches(ModelRc::new(VecModel::from(
-            pal.hues.iter().map(|&h| color(h)).collect::<Vec<_>>(),
-        )));
-        d.set_theme_accent(color(pal.accent));
-        d.set_accent(self.choice.accent);
+        d.set_dark_themes(rows(true));
+        d.set_light_themes(rows(false));
+        d.set_dark_pick(pick(true));
+        d.set_light_pick(pick(false));
         d.set_size(self.choice.size);
     }
 }
@@ -394,14 +452,15 @@ mod tests {
             mode: 2,
             dark: "nord".into(),
             light: "gruvbox-light".into(),
-            accent: 3,
+            system: true,
             size: 4,
         };
         save(&dir, &c);
         assert_eq!(load(&dir), c);
-        std::fs::write(file(&dir), r#"{"mode":1}"#).unwrap();
+        // One saved with an accent of its own (before #1698) keeps the rest.
+        std::fs::write(file(&dir), r#"{"mode":1,"accent":3}"#).unwrap();
         let old = load(&dir);
-        assert_eq!((old.mode, old.size, old.accent), (1, 1, -1));
+        assert_eq!((old.mode, old.size, old.system), (1, 1, false));
         let _ = std::fs::remove_dir_all(dir);
     }
 

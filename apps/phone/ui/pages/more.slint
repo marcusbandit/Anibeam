@@ -54,13 +54,15 @@ export struct SettingHit {
 // Where More is: the index or one section, and the search over every setting.
 export global Settings {
     // The open section, -1 for the index. 0 Accounts, 1 Downloads, 2 Streaming, 3 Search
-    // sites, 4 Connection, 5 Your computer, 6 About, 7 App icon, 8 Stats, 9 Data, 10 Activity, 11 Appearance,
-    // 12 Subtitles, 13 Language.
+    // sites, 4 Connection, 5 Your computer, 6 About, 7 Language, 8 Stats, 9 Data, 10 Activity,
+    // 11 Appearance, 12 Subtitles.
     in-out property <int> section: -1;
     in-out property <string> query;
     in property <[SettingHit]> hits;
     // The label of the setting the search landed on; it glows when its section opens.
     in-out property <string> lit;
+    // Counts up when the rows panes.rs writes changed.
+    in-out property <int> turn;
     callback find(string);
 
     public function open(to: int, label: string) {
@@ -79,14 +81,13 @@ export global Status {
     out property <string> streaming: AppData.stream-quality == 0 ? Tr.t("more-stream-status-auto") : AppData.stream-quality == 1 ? Tr.t("more-stream-status-original") : Tr.s("more-stream-status-converted", "quality", AppData.stream-qualities[AppData.stream-quality]);
     out property <string> sites: RepoData.repos.length == 0 && RepoData.on-count == 0 ? Tr.t("more-sites-status-none") : RepoData.repos.length == 0 ? Tr.n("more-sites-status-on", "sites", RepoData.on-count) : Tr.n2("more-sites-status-on-from", "sites", RepoData.on-count, "repos", RepoData.repos.length);
     out property <bool> sites-warn: RepoData.repos.length > 0 && RepoData.on-count == 0;
-    out property <string> connection: AppData.checking ? Tr.t("common-checking") : AppData.checks.length == 0 ? Tr.t("more-conn-status-unchecked") : AppData.check-failed == 0 ? Tr.t("more-conn-status-ok") : Tr.n2("more-conn-status-failed", "failed", AppData.check-failed, "total", AppData.checks.length);
+    out property <string> connection: AppData.checking ? Tr.t("common-checking") : AppData.checks.length == 0 ? (AppData.check-last == "" ? Tr.t("more-conn-status-unchecked") : Tr.t("more-check-last") + " " + AppData.check-last) : AppData.check-failed == 0 ? Tr.t("more-conn-status-ok") : Tr.n2("more-conn-status-failed", "failed", AppData.check-failed, "total", AppData.checks.length);
     out property <bool> connection-warn: !AppData.checking && AppData.check-failed > 0;
     out property <string> computer: AppData.host-result != "" ? AppData.host-result : Tr.t("more-computer-status-none");
     out property <bool> computer-warn: AppData.host-tone == 1;
     out property <string> about: AppData.update-new ? Tr.t("more-about-status-update") : AppData.version;
     // A newer version's line, as About's row says it.
     out property <string> update-line: Tr.s("more-update-out", "version", AppData.update-version);
-    out property <string> icon: [Tr.t("more-icon-default"), Tr.t("more-icon-dark"), Tr.t("more-icon-line")][AppData.app-icon];
     out property <string> subtitles: Tr.t("more-subs-status");
     out property <string> data: BackupData.busy ? Tr.t("common-working") : Tr.t("more-data-status");
     out property <string> activity: Tr.t("more-activity-status");
@@ -345,60 +346,6 @@ component IndexRow inherits Rectangle {
     }
 }
 
-// One launcher icon to pick: how it looks on the home screen, its name under it, and a ring
-// round the one showing now.
-component IconChoice inherits Rectangle {
-    in property <image> source;
-    in property <string> name;
-    in property <bool> picked;
-    // The line art: its outline tinted on the phone's own colours rather than a finished picture.
-    in property <bool> line;
-    callback clicked();
-    height: col.preferred-height;
-    col := VerticalLayout {
-        spacing: Theme.unit * 2;
-        HorizontalLayout {
-            alignment: center;
-            ring := Rectangle {
-                width: 20 * Theme.unit;
-                height: self.width;
-                border-radius: self.width * 0.26;
-                border-width: 2px;
-                border-color: root.picked ? Theme.accent : transparent;
-                if root.line: Rectangle {
-                    x: 2 * Theme.unit;
-                    y: self.x;
-                    width: parent.width - 2 * self.x;
-                    height: self.width;
-                    border-radius: self.width * 0.22;
-                    background: AppData.line-ground;
-                    Image {
-                        width: parent.width;
-                        height: parent.height;
-                        source: root.source;
-                        colorize: AppData.line-ink;
-                    }
-                }
-                if !root.line: Image {
-                    x: 2 * Theme.unit;
-                    y: self.x;
-                    width: parent.width - 2 * self.x;
-                    height: self.width;
-                    source: root.source;
-                }
-            }
-        }
-        Text {
-            horizontal-alignment: center;
-            text: root.name;
-            color: root.picked ? Theme.text : Theme.dim;
-            font-size: Theme.small + 0.5px;
-            font-family: root.picked ? Theme.strong-face : "";
-        }
-    }
-    TouchArea { clicked => { root.clicked(); } }
-}
-
 // One section as its own page: the pill back to the index, the section's name with how it
 // stands, then its settings. `reveal` scrolls a setting the search landed on into view.
 // A number set with a slider: the row says what it is and where it stands, the slider sits
@@ -551,13 +498,6 @@ component IndexPage inherits Rectangle {
                     clicked => { Settings.open(5, ""); }
                 }
                 IndexRow {
-                    section: 7;
-                    icon: @image-url("../icons/palette.svg");
-                    name: Tr.t("more-icon");
-                    status: Status.icon;
-                    clicked => { Settings.open(7, ""); }
-                }
-                IndexRow {
                     section: 8;
                     icon: @image-url("../icons/chart-pie.svg");
                     name: Tr.t("more-stats");
@@ -579,11 +519,11 @@ component IndexPage inherits Rectangle {
                     clicked => { Settings.open(11, ""); }
                 }
                 IndexRow {
-                    section: 13;
+                    section: 7;
                     icon: @image-url("../icons/languages.svg");
                     name: Tr.t("more-language");
                     status: Status.language;
-                    clicked => { Settings.open(13, ""); }
+                    clicked => { Settings.open(7, ""); }
                 }
                 IndexRow {
                     section: 10;
@@ -904,6 +844,7 @@ export component MorePage inherits Rectangle {
     }
 
     if root.shown == 4: connection := SectionPage {
+        init => { AppData.run-check(); }
         title: Tr.t("more-connection");
         note: Status.connection;
         Lit {
@@ -913,7 +854,8 @@ export component MorePage inherits Rectangle {
             ListGroup {
                 ListRow {
                     label: AppData.checking ? Tr.t("common-checking") : Tr.t("more-set-check");
-                    helper: AppData.check-summary != "" ? AppData.check-summary : Tr.t("more-check-note");
+                    helper: AppData.check-summary;
+                    value: AppData.check-last;
                     tappable: !AppData.checking;
                     chevron: !AppData.checking;
                     last: AppData.checks.length == 0;
@@ -1002,59 +944,6 @@ export component MorePage inherits Rectangle {
         }
     }
 
-    if root.shown == 7: icons := SectionPage {
-        init => { AppData.read-app-icon(); }
-        title: Tr.t("more-icon");
-        note: Status.icon;
-        Lit {
-            on: Settings.lit == Tr.t("more-icon");
-            reveal(y) => { icons.reveal(y); }
-            corner: Theme.radius;
-            ListGroup {
-                VerticalLayout {
-                    padding: Theme.unit * 3;
-                    spacing: Theme.unit * 3;
-                    Text {
-                        text: Tr.t("more-icon-note");
-                        color: Theme.text;
-                        font-family: Theme.strong-face;
-                        wrap: word-wrap;
-                    }
-                    HorizontalLayout {
-                        spacing: Theme.unit * 2;
-                        IconChoice {
-                            source: @image-url("../icons/app.png");
-                            name: Tr.t("more-icon-default");
-                            picked: AppData.app-icon == 0;
-                            clicked => { AppData.set-app-icon(0); }
-                        }
-                        IconChoice {
-                            source: @image-url("../icons/app-dark.png");
-                            name: Tr.t("more-icon-dark");
-                            picked: AppData.app-icon == 1;
-                            clicked => { AppData.set-app-icon(1); }
-                        }
-                        IconChoice {
-                            source: @image-url("../icons/app-line.png");
-                            name: Tr.t("more-icon-line");
-                            line: true;
-                            picked: AppData.app-icon == 2;
-                            clicked => { AppData.set-app-icon(2); }
-                        }
-                    }
-                    Text {
-                        text: AppData.app-icon == 2
-                            ? Tr.t("more-icon-line-note")
-                            : Tr.t("more-icon-moved-note");
-                        color: Theme.dim;
-                        font-size: Theme.small;
-                        wrap: word-wrap;
-                    }
-                }
-            }
-        }
-    }
-
     if root.shown == 8: stats := SectionPage {
         title: Tr.t("more-stats");
         note: StatsData.loaded ? StatsData.year-line : Tr.t("more-stats-status-empty");
@@ -1079,7 +968,7 @@ export component MorePage inherits Rectangle {
         LookBody { }
     }
 
-    if root.shown == 13: language := SectionPage {
+    if root.shown == 7: language := SectionPage {
         title: Tr.t("more-language");
         note: Status.language;
         LangList { }

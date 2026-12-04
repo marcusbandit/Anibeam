@@ -95,8 +95,6 @@ look-follows-phone-light = Segue l'impostazione del telefono: chiaro.
 look-changes-at-once = Le modifiche si vedono subito, qui e in ogni pagina.
 look-dark-theme = Tema scuro
 look-light-theme = Tema chiaro
-look-accent = Accento
-look-accent-note = Segna ciò che è selezionato, in riproduzione o nuovo.
 look-size = Dimensione
 look-text-size = Testo
 look-size-smaller = Più piccolo
@@ -236,15 +234,11 @@ more-stream-converted-note = Convertito sul tuo computer in { $quality }. Usa me
 more-set-feeds = I tuoi feed
 more-feeds-note = Cercati prima dei siti
 more-set-check = Controlla la connessione
-more-check-note = Prova ogni passaggio tra questo telefono e le tue fonti di download: ricerca DNS, connessione e HTTPS.
 more-check-copy = Copia i risultati
 more-set-computer = Anibeam sul tuo computer
 more-computer-note = La sua libreria compare in Libreria e i suoi episodi si riproducono qui. Un nome come my-computer o un indirizzo come 100.64.0.1.
 more-computer-placeholder = my-computer:8790
 more-subs-note = Con cosa parte ogni episodio su questo telefono. Uno in streaming dal tuo computer parte con le impostazioni di quel computer.
-more-icon-note = L'icona nella schermata Home e nel drawer delle app.
-more-icon-line-note = Line art prende i colori dello sfondo, come le altre icone Material You.
-more-icon-moved-note = Alcuni launcher tolgono l'icona dalla Home quando cambia. Resta nel drawer delle app: trascinala da lì.
 more-set-whats-new = Novità
 more-set-onboarding = Ripeti la configurazione
 more-update-out = È uscito Anibeam { $version }
@@ -343,8 +337,6 @@ disk-free-below-cap = Su questo telefono ci sono { $free } liberi, meno del limi
 
 ## More's search: the words a person might type for each setting
 
-more-set-subs-size = Dimensioni sottotitoli
-more-set-subs-style = Stile sottotitoli
 more-words-anilist = anilist tracker accedi accesso login account collega lista progressi
 more-words-mal = mal myanimelist tracker accedi accesso login account collega lista progressi
 more-words-storage-cap = spazio disco limite gb pieno memoria elimina dimensione

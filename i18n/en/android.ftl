@@ -101,8 +101,6 @@ look-follows-phone-light = Follows the phone's own setting: light.
 look-changes-at-once = Changes show at once, here and on every page.
 look-dark-theme = Dark theme
 look-light-theme = Light theme
-look-accent = Accent
-look-accent-note = Marks what is selected, playing or new.
 look-size = Size
 look-text-size = Text size
 look-size-smaller = Smaller
@@ -248,16 +246,13 @@ more-stream-converted-note = Converted on your computer to { $quality }. Uses le
 more-set-feeds = Your own feeds
 more-feeds-note = Searched before the sites
 more-set-check = Check the connection
-more-check-note = Tests each step between this phone and your download sources: DNS lookup, connection, and HTTPS.
 more-check-copy = Copy the results
+more-check-last = Last connected
 more-set-computer = Your computer's Anibeam
 # my-computer stands for a computer's name; translate it like a placeholder. The numbers are an address.
 more-computer-note = Its library shows in Library, and its episodes play here. A name like my-computer or an address like 100.64.0.1.
 more-computer-placeholder = my-computer:8790
 more-subs-note = What every episode on this phone starts with. One streamed from your computer starts with that computer's settings.
-more-icon-note = The icon on your home screen and in the app drawer.
-more-icon-line-note = Line art adopts your wallpaper colors, like other Material You icons.
-more-icon-moved-note = Some launchers take the icon off the home screen when it changes. It stays in the app drawer; drag it back from there.
 more-set-whats-new = What's new
 more-set-onboarding = Run setup again
 # A newer version of the app is out, on its row in More's About, beside the Download button.
@@ -365,8 +360,6 @@ disk-free-below-cap = This phone has { $free } free, less than the cap: the phon
 
 ## More's search: the words a person might type for each setting
 
-more-set-subs-size = Subtitle size and place
-more-set-subs-style = Subtitle style
 more-words-anilist = anilist tracker sign in login account connect list progress
 more-words-mal = mal myanimelist tracker sign in login account connect list progress
 more-words-storage-cap = space disk limit gb full storage delete size
@@ -1106,6 +1099,7 @@ subs-bold = Bold
 subs-colour = Text color
 subs-colour-bad = Type a color like #ffcc00.
 subs-outline = Outline
+subs-outline-colour = Outline color
 subs-outline-bad-width = The width is a number, 0 or more.
 subs-outline-bad-colour = Type a color like #000000.
 subs-outline-helper = Its width, then its color.
@@ -1274,6 +1268,12 @@ activity-copied = Copied
 activity-clear-every-line = Clear every line
 # Button on the first line of an opened run of identical lines: closes it again.
 activity-fold = Fold
+phone-activity-log = Log
+phone-activity-watched = Watched episode { $episode }
+phone-activity-run = Watched episodes { $first } to { $last }
+phone-activity-list = Watched episodes { $list }
+phone-activity-moved = Moved to { $list }
+phone-activity-out = Episode { $episode } is out
 activity-no-problems = No problems. Everything worked.
 activity-nothing-yet = Nothing to report yet. Anibeam's activity will show up here.
 # The time on a log line, as strftime patterns (see the date patterns above). Today's lines

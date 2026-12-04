@@ -4,11 +4,13 @@
 //! with what is saved, as the player reads the defaults from the core when a session opens.
 
 use std::cell::RefCell;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anibeam_core::{AssOverride, Call, Colour, Reply, SubtitleDefaults};
 use slint::{Color, ComponentHandle, Timer, TimerMode};
 
+use crate::subsample::Sample;
 use crate::{AppWindow, SubtitleData};
 
 /// How long an edit waits for the next one before it is written.
@@ -25,6 +27,9 @@ struct State {
     save: Timer,
     /// Fields whose text cannot be saved, by name; nothing is written for them.
     bad: Vec<&'static str>,
+    data_dir: PathBuf,
+    /// The picture of what they look like, while the platform's page shows it.
+    sample: Option<Sample>,
 }
 
 thread_local! {
@@ -145,6 +150,9 @@ fn edit(field: Option<(&'static str, bool)>, f: impl FnOnce(&mut SubtitleDefault
         }
         f(&mut s.defaults);
         s.dirty = true;
+        if let Some(sample) = &s.sample {
+            sample.show(&s.defaults);
+        }
         s.save.start(TimerMode::SingleShot, SAVE_AFTER, flush);
         Some((s.window.clone(), s.defaults.clone(), s.bad.clone()))
     });
@@ -156,7 +164,7 @@ fn edit(field: Option<(&'static str, bool)>, f: impl FnOnce(&mut SubtitleDefault
 }
 
 /// Wires the page's callbacks. Once, at startup.
-pub fn install(window: &AppWindow) {
+pub fn install(window: &AppWindow, data_dir: &Path) {
     STATE.with(|s| {
         *s.borrow_mut() = Some(State {
             window: window.as_weak(),
@@ -165,9 +173,22 @@ pub fn install(window: &AppWindow) {
             dirty: false,
             save: Timer::default(),
             bad: Vec::new(),
+            data_dir: data_dir.to_path_buf(),
+            sample: None,
         });
     });
     let d = window.global::<SubtitleData>();
+    d.on_watch(|on| {
+        STATE.with(|s| {
+            let mut s = s.borrow_mut();
+            let Some(s) = s.as_mut() else { return };
+            s.sample = if on { Sample::open(&s.data_dir) } else { None };
+            if let Some(sample) = &s.sample {
+                let defaults = if s.loaded { None } else { saved() };
+                sample.show(defaults.as_ref().unwrap_or(&s.defaults));
+            }
+        });
+    });
     d.on_opened({
         let window = window.as_weak();
         move || {

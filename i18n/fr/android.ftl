@@ -95,8 +95,6 @@ look-follows-phone-light = Suit le réglage du téléphone : clair.
 look-changes-at-once = Les changements s'appliquent aussitôt, ici et sur chaque page.
 look-dark-theme = Thème sombre
 look-light-theme = Thème clair
-look-accent = Accent
-look-accent-note = Marque ce qui est sélectionné, en lecture ou nouveau.
 look-size = Taille
 look-text-size = Taille du texte
 look-size-smaller = Petit
@@ -235,15 +233,11 @@ more-stream-converted-note = Converti sur votre ordinateur en { $quality }. Cons
 more-set-feeds = Vos propres flux
 more-feeds-note = Interrogés avant les sites
 more-set-check = Vérifier la connexion
-more-check-note = Teste chaque étape entre ce téléphone et vos sources de téléchargement : résolution DNS, connexion et HTTPS.
 more-check-copy = Copier les résultats
 more-set-computer = Anibeam sur votre ordinateur
 more-computer-note = Sa bibliothèque s'affiche dans Bibliothèque, et ses épisodes se lisent ici. Un nom comme mon-ordinateur ou une adresse comme 100.64.0.1.
 more-computer-placeholder = mon-ordinateur:8790
 more-subs-note = Ce par quoi commence chaque épisode de ce téléphone. Un épisode diffusé depuis votre ordinateur commence avec les réglages de cet ordinateur.
-more-icon-note = L'icône sur votre écran d'accueil et dans la liste des applis.
-more-icon-line-note = Trait fin adopte les couleurs de votre fond d'écran, comme les autres icônes Material You.
-more-icon-moved-note = Certains lanceurs retirent l'icône de l'écran d'accueil quand elle change. Elle reste dans la liste des applis ; faites-la glisser de là.
 more-set-whats-new = Nouveautés
 more-set-onboarding = Relancer la configuration
 more-update-out = Anibeam { $version } est sorti
@@ -339,8 +333,6 @@ disk-free-below-cap = Ce téléphone a { $free } libres, moins que la limite : l
 
 ## More's search: the words a person might type for each setting
 
-more-set-subs-size = Taille des sous-titres
-more-set-subs-style = Style des sous-titres
 more-words-anilist = anilist suivi connexion connecter compte liste progression
 more-words-mal = mal myanimelist suivi connexion connecter compte liste progression
 more-words-storage-cap = espace disque limite go plein stockage supprimer taille
