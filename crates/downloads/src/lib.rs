@@ -57,7 +57,7 @@ use anibeam_foundation::services::Services;
 use anibeam_foundation::sync::recover;
 use anibeam_library::trash;
 use anibeam_net::{Http, HttpRequest};
-use anibeam_releases::{AnirssView, EndpointSync, facts};
+use anibeam_releases::{AnirssView, EndpointSync, deepen, facts};
 use anibeam_trackers::accounts::with_secrets;
 use anirss::{AnirssClient, Sidecar, SpawnFailure};
 use backend::DownloadsBackend;
@@ -1504,7 +1504,8 @@ async fn search_anirss(
         let fallback = guard_search(&owner.services, &listed, target.as_deref()).await?;
         let _ = on.set(SearchOn::of(&owner.services, target.as_deref()));
         phase.store(PHASE_FETCHING, Ordering::Relaxed);
-        let raw = backend.search(query, target.as_deref(), fallback).await?;
+        let mut raw = backend.search(query, target.as_deref(), fallback).await?;
+        raw.items = deepen_anirss(owner, &backend, &listed, &raw).await?;
         phase.store(PHASE_READING, Ordering::Relaxed);
         read_search(&owner.services, backend, raw).await
     };
@@ -1512,6 +1513,38 @@ async fn search_anirss(
         r = work => r,
         _ = watch => unreachable!("the watch never ends"),
     }
+}
+
+/// What anirss found, and past a full page the rest of each group's releases (#1714), as the
+/// native engine's own search reads them. anirss sends the requests, so each waits its turn
+/// at the source's pace here. An endpoint started on demand is slow enough to ask once.
+async fn deepen_anirss(
+    owner: &Arc<Downloads>,
+    backend: &DownloadsBackend,
+    listed: &[SearchEndpoint],
+    raw: &anirss::SearchRaw,
+) -> Result<Vec<Release>, CoreError> {
+    let items = raw.items.clone();
+    let on = listed.iter().find(|e| e.name == raw.endpoint);
+    let Some(on) = on.filter(|e| e.on_demand.is_none()) else {
+        return Ok(items);
+    };
+    if items.len() < deepen::FULL_PAGE {
+        return Ok(items);
+    }
+    let http = &endpoint_http(&owner.services).await?;
+    http.passed(&on.url);
+    let source = items[0].source.clone();
+    let source = &source;
+    Ok(deepen::deepen(&raw.query, items, |q| async move {
+        http.turn(&on.url).await;
+        let mut found = backend.search(&q, Some(&on.name), false).await?.items;
+        for it in found.iter_mut().filter(|it| it.source.is_empty()) {
+            it.source.clone_from(source);
+        }
+        Ok(found)
+    })
+    .await)
 }
 
 /// The endpoint a search through anirss is on, for its progress line: its

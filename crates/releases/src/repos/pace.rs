@@ -56,6 +56,15 @@ impl Paced {
         self.book(&super::index::host_of(url), Instant::now());
     }
 
+    /// Waits for a slot on `url`'s host and takes it, for a request about to go out another
+    /// way (anirss's own search).
+    pub async fn turn(&self, url: &str) {
+        let wait = self.book(&super::index::host_of(url), Instant::now());
+        if !wait.is_zero() {
+            tokio::time::sleep(wait).await;
+        }
+    }
+
     /// How long a request to `host` at `now` waits, and books its slot.
     fn book(&self, host: &str, now: Instant) -> Duration {
         let floor = if is_own_host(host) {
@@ -74,10 +83,7 @@ impl Paced {
 impl Http for Paced {
     fn send(&self, req: HttpRequest) -> BoxFuture<'_, Result<HttpResponse, HttpError>> {
         Box::pin(async move {
-            let wait = self.book(&super::index::host_of(&req.url), Instant::now());
-            if !wait.is_zero() {
-                tokio::time::sleep(wait).await;
-            }
+            self.turn(&req.url).await;
             self.inner.send_endpoint(req).await
         })
     }
