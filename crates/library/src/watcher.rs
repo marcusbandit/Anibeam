@@ -11,9 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, TryLockError, Weak};
 use std::time::Duration;
 
-use notify::event::{
-    AccessKind, AccessMode, CreateKind, EventKind, Flag, ModifyKind, RemoveKind, RenameMode,
-};
+use notify::event::{AccessKind, AccessMode, CreateKind, EventKind, Flag, ModifyKind, RenameMode};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher as NotifyWatcher};
 use notify_debouncer_full::{
     DebounceEventHandler, DebounceEventResult, DebouncedEvent, Debouncer, FileIdCache, NoCache,
@@ -151,17 +149,7 @@ pub fn classify(event: &DebouncedEvent, roots: &[String]) -> Vec<Trigger> {
             out
         }
         EventKind::Modify(ModifyKind::Name(RenameMode::From)) | EventKind::Remove(_) => {
-            // A Mac reports an unmount as a removal, of files that are not gone.
-            let unmounted = event.info() == Some("mount");
-            let folder = event.kind == EventKind::Remove(RemoveKind::Folder);
-            kept.into_iter()
-                .filter_map(|p| match gone(p, roots) {
-                    Some(Trigger::Removed(p)) if unmounted => Some(Trigger::NewDirectory(p)),
-                    // A folder's name may well have a dot in it.
-                    None if folder => Some(Trigger::Removed(text(p))),
-                    trigger => trigger,
-                })
-                .collect()
+            kept.into_iter().filter_map(|p| gone(p, roots)).collect()
         }
         // FSEvents has no close-write: a video that was created or written
         // to is ready once its size holds still, which the core waits for
@@ -322,8 +310,6 @@ struct Place {
     /// directory out of the other's hands.
     above: Vec<PathBuf>,
     watch: Option<WatchAbove>,
-    /// A drive was mounted or unmounted in a folder of it.
-    mounts: bool,
 }
 
 /// One debouncer and the roots it watches. Dropping this stops the watch.
@@ -392,18 +378,11 @@ fn watch_mounts(
     places: Arc<Mutex<HashMap<String, Place>>>,
 ) -> Option<mounts::MountWatch> {
     mounts::MountWatch::new(move |points| {
-        let mut places = recover(&places);
-        for place in places.values_mut() {
-            place.mounts |= points
-                .iter()
-                .any(|at| at.starts_with(&place.real) && *at != place.real);
-        }
-        let moved: Vec<Trigger> = places
+        let moved: Vec<Trigger> = recover(&places)
             .iter()
             .filter(|(_, place)| points.iter().any(|at| place.real.starts_with(at)))
             .map(|(source, _)| Trigger::Source(source.clone()))
             .collect();
-        drop(places);
         if !moved.is_empty()
             && let Some(library) = library.upgrade()
         {
@@ -510,12 +489,6 @@ impl Watcher {
         recover(&self.doubted).remove(path)
     }
 
-    /// Whether a drive came or went in a folder of the source, which empties
-    /// it with no file deleted.
-    pub fn holds_mounts(&self, path: &str) -> bool {
-        recover(&self.places).get(path).is_some_and(|p| p.mounts)
-    }
-
     /// Notes where a source is, and watches above it for that to change.
     /// Called by every scan of it. True when a missing source turned up in
     /// the meantime, which no event is left to say.
@@ -555,7 +528,6 @@ impl Watcher {
                     Vec::new()
                 },
                 watch,
-                mounts: self.holds_mounts(path),
             };
             let old = recover(&self.places).insert(path.to_string(), place);
             drop(old);
@@ -674,6 +646,7 @@ impl Watcher {
 mod tests {
     use super::*;
     use notify::Event as RawEvent;
+    use notify::event::RemoveKind;
     use std::time::Instant;
 
     /// A file still growing is not ready; once the writes stop it is, after
@@ -929,23 +902,6 @@ mod tests {
         assert_eq!(
             classify(&e, &[]),
             vec![Trigger::Removed("/lib/a/ep.mkv".into())]
-        );
-    }
-
-    #[test]
-    fn an_unmounted_drive_is_no_removal_and_a_dotted_folder_is() {
-        let roots = ["/lib".to_string()];
-        let raw = RawEvent::new(EventKind::Remove(RemoveKind::Other))
-            .add_path("/lib/Drive".into())
-            .set_info("mount");
-        assert_eq!(
-            classify(&DebouncedEvent::new(raw, Instant::now()), &roots),
-            vec![Trigger::NewDirectory("/lib/Drive".into())]
-        );
-        let dotted = event(EventKind::Remove(RemoveKind::Folder), &["/lib/Show.S01"]);
-        assert_eq!(
-            classify(&dotted, &roots),
-            vec![Trigger::Removed("/lib/Show.S01".into())]
         );
     }
 
