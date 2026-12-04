@@ -109,16 +109,21 @@ activity-drawer-level-warn = Внимание
 activity-drawer-level-error = Ошибка
 activity-drawer-copied-line = Строка скопирована
 activity-drawer-title = Журнал
-activity-drawer-everything = Всё
-activity-drawer-problems = Проблемы
 activity-drawer-copied = Скопировано
 activity-drawer-copy = Копировать
 activity-drawer-clear-every = Очистить все строки
 activity-drawer-copy-tip = Нажмите, чтобы скопировать строку
 activity-drawer-fold = Свернуть
 activity-drawer-empty-technical = Пока ничего не записано.
-activity-drawer-empty-problems = Проблем нет. Всё сработало.
 activity-drawer-empty = Пока не о чем сообщить. Здесь появятся действия Anibeam.
+activity-drawer-watched-one = Просмотрена серия { $episode }
+activity-drawer-watched-run = Просмотрены серии с { $first } по { $last }
+activity-drawer-watched-list = Просмотрены серии { $list }
+activity-drawer-reached = Просмотрено до серии { $episode }
+activity-drawer-moved = Перенесено в «{ $list }»
+activity-drawer-out = Вышла серия { $episode }
+activity-drawer-yesterday = Вчера
+activity-drawer-log = Лог
 
 ## ActivityColumn
 

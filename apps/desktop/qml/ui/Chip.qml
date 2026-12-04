@@ -94,7 +94,7 @@ Corner {
         anchors.fill: parent
         enabled: root.clickable
         hoverEnabled: root.clickable
-        cursorShape: Qt.PointingHandCursor
+        cursorShape: enabled ? Qt.PointingHandCursor : undefined
         onClicked: root.clicked()
     }
 }

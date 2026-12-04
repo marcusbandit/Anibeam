@@ -315,7 +315,7 @@ Item {
                 anchors.fill: parent
                 enabled: root.clickable && root.extraInHeader
                 hoverEnabled: true
-                cursorShape: root.clickable ? Qt.PointingHandCursor : Qt.ArrowCursor
+                cursorShape: enabled ? Qt.PointingHandCursor : undefined
                 onClicked: function(mouse) { root.extraClicked(mouse.modifiers) }
             }
             Tooltip { text: root.extraTip }
@@ -386,7 +386,7 @@ Item {
             anchors.fill: parent
             enabled: root.clickable
             hoverEnabled: true
-            cursorShape: root.clickable ? Qt.PointingHandCursor : Qt.ArrowCursor
+            cursorShape: enabled ? Qt.PointingHandCursor : undefined
             onClicked: function(mouse) { root.extraClicked(mouse.modifiers) }
         }
         Tooltip { text: root.extraTip }
@@ -429,7 +429,7 @@ Item {
     readonly property int hoverCell: clickable ? pointCell : -1
     // How much a cube grows: under the pointer, or as part of a hot span
     function scaleOf(i) { return !theme.reducedMotion && (hoverCell === i || (spanHot && inSpan(i))) ? (inSpan(i) ? 1.1 : 1.18) : 1 }
-    HoverHandler { id: hover; cursorShape: root.clickable && root.pointCell >= 0 ? Qt.PointingHandCursor : Qt.ArrowCursor }
+    HoverHandler { id: hover }
 
     Grid {
         y: root.gridY
@@ -556,6 +556,7 @@ Item {
         width: parent.width
         height: Math.max(0, parent.height - root.gridY)
         enabled: root.clickable
+        cursorShape: root.hoverCell >= 0 ? Qt.PointingHandCursor : undefined
         // A press between or past the cubes is not the grid's: it goes to what lies under
         onPressed: function(mouse) { mouse.accepted = root.cellAt(mouse.x, mouse.y + root.gridY) >= 0 }
         onClicked: function(mouse) {

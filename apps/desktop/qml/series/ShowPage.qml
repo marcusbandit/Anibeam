@@ -164,7 +164,7 @@ Item {
             anchors.fill: parent
             enabled: fact.clickable
             hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
+            cursorShape: enabled ? Qt.PointingHandCursor : undefined
             Accessible.role: Accessible.Button
             Accessible.name: fact.text
             onClicked: fact.clicked()

@@ -134,7 +134,7 @@ Corner {
         anchors.fill: parent
         enabled: root.interactive
         hoverEnabled: root.interactive
-        cursorShape: Qt.PointingHandCursor
+        cursorShape: enabled ? Qt.PointingHandCursor : undefined
         onClicked: { root.forceActiveFocus(); pop.opened ? pop.close() : root.open() }
     }
     Rectangle {
@@ -169,7 +169,7 @@ Corner {
             anchors.fill: parent
             enabled: root.interactive
             hoverEnabled: root.interactive
-            cursorShape: Qt.PointingHandCursor
+            cursorShape: enabled ? Qt.PointingHandCursor : undefined
             onClicked: { trailingBtn.forceActiveFocus(); root.trailingClicked() }
         }
         Tooltip { text: root.trailingTip }

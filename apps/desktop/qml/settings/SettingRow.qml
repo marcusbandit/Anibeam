@@ -147,7 +147,7 @@ Item {
         x: -theme.space(3); width: root.width + theme.space(6)
         y: 0; height: root.height
         hoverEnabled: true
-        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+        cursorShape: enabled ? Qt.PointingHandCursor : undefined
         onClicked: root.clicked()
         Accessible.role: Accessible.Button
         Accessible.name: root.label

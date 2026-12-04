@@ -1793,7 +1793,7 @@ Item {
                                     return s ? s.c : null
                                 }
                                 enabled: by !== 0
-                                cursorShape: Qt.PointingHandCursor
+                                cursorShape: enabled ? Qt.PointingHandCursor : undefined
                                 onClicked: hero.show(hero.index + by)
                                 Accessible.role: Accessible.Button
                                 Accessible.name: series ? series.title || "" : ""

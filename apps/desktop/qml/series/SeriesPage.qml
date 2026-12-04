@@ -2112,7 +2112,7 @@ Item {
             anchors.fill: parent
             enabled: !sc.here
             hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
+            cursorShape: enabled ? Qt.PointingHandCursor : undefined
             onClicked: page.openNode(sc.node)
             Accessible.role: Accessible.Button
             Accessible.name: theme.nameNear(parent)
