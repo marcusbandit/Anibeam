@@ -37,6 +37,7 @@ pub use target::{
     stop_service, system_dark, system_locale, take_audio_focus, take_link, unmetered,
     update_service, volume, window_up,
 };
+pub use target::{downloads, own_downloads};
 // Only the player calls these, and it links libmpv only where libmpv was fetched.
 #[cfg_attr(not(libmpv), allow(unused_imports))]
 pub use target::{emulator, prepare_mpv};

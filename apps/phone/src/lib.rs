@@ -40,6 +40,7 @@ mod nav;
 mod newer;
 mod notes;
 mod notify;
+mod own_downloads;
 mod phone;
 mod platform;
 mod player;

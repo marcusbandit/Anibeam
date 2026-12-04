@@ -171,6 +171,10 @@ object Shell {
     @JvmStatic
     fun pane(activity: Activity, json: String) = Settings.show(activity, json)
 
+    /** Draws a part of Downloads as `json` says. Called from the native side's own thread. */
+    @JvmStatic
+    fun downloads(activity: Activity, json: String) = Downloads.show(activity, json)
+
     /** Shows the menu `json` describes. Called from the native side's own thread. */
     @JvmStatic
     fun menu(activity: Activity, json: String) {

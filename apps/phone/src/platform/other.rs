@@ -167,6 +167,15 @@ pub fn pane(state: &str) {
     let _ = state;
 }
 
+/// Slint draws Downloads.
+pub fn own_downloads() -> bool {
+    false
+}
+
+pub fn downloads(state: &str) {
+    let _ = state;
+}
+
 /// No menus of the platform's own to show.
 pub fn menu(state: &str) {
     let _ = state;

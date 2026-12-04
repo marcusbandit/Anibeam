@@ -901,6 +901,42 @@ pub fn pane(state: &str) {
     shell("pane", state);
 }
 
+/// Draws a part of Downloads, the JSON `Downloads.kt` reads.
+pub fn downloads(state: &str) {
+    shell("downloads", state);
+}
+
+/// Android draws Downloads itself, in `Downloads.kt`.
+pub fn own_downloads() -> bool {
+    let up = register_natives(
+        "Downloads",
+        &[(
+            "act",
+            "(Ljava/lang/String;IIILjava/lang/String;)V",
+            downloads_act as *mut std::ffi::c_void,
+        )],
+    );
+    if let Err(e) = &up {
+        crate::local::log(&format!("Downloads stays Slint's: {e}"));
+    }
+    up.is_ok()
+}
+
+extern "system" fn downloads_act(
+    mut env: jni::JNIEnv,
+    _class: jni::objects::JClass,
+    what: jni::objects::JString,
+    a: i32,
+    b: i32,
+    c: i32,
+    words: jni::objects::JString,
+) {
+    let mut read = |s| -> String { env.get_string(&s).map(Into::into).unwrap_or_default() };
+    let (what, words) = (read(what), read(words));
+    let _ =
+        slint::invoke_from_event_loop(move || crate::own_downloads::acted(&what, a, b, c, &words));
+}
+
 fn shell(method: &str, state: &str) {
     let raw = ACTIVITY.load(std::sync::atomic::Ordering::Acquire);
     if raw == 0 {
