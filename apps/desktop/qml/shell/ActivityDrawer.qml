@@ -18,7 +18,7 @@ Item {
     // The Log tab, across the whole strip
     property bool logTab: false
     readonly property bool logging: technical && logTab
-    readonly property real panelHeight: logging ? maxHeight : Math.min(maxHeight, header.height + 1 + Math.max(theme.space(16), feed.contentHeight))
+    readonly property real panelHeight: logging ? maxHeight : Math.min(maxHeight, header.height + 1 + Math.max(theme.textSpace(16), feed.contentHeight))
     signal closed()
 
     readonly property var stages: ["Library", "Metadata", "Trackers", "Franchise", "Playback", "Store", "System", "Downloads"]
@@ -124,7 +124,7 @@ Item {
     }
     onEntriesChanged: if (!entries.length) { ready = false; if (open) tell() }
     function show() { prepare(); ready = false; feed.contentY = 0; open = true; forceActiveFocus(); Door.markLogSeen(); frame.escapeStack.push("drawer", root) }
-    function close() { if (!open) return; open = false; frame.escapeStack.pop(root); closed() }
+    function close() { if (!open) return; open = false; Door.markLogSeen(); frame.escapeStack.pop(root); closed() }
     Component.onDestruction: root.close()
 
     // The drawer is not rebuilt on navigation, unlike a page's own popovers, so it survives
@@ -526,10 +526,11 @@ Item {
                     hoverEnabled: enabled
                     // Qt keeps a disabled area's cursor, so it is unset there
                     cursorShape: enabled ? Qt.PointingHandCursor : undefined
-                    function open() { var id = told.modelData.series, title = told.card.title; root.close(); frame.go("series", { id: id }, title) }
+                    function open() { if (!enabled) return; var id = told.modelData.series, title = told.card.title; root.close(); frame.go("series", { id: id }, title) }
                     onClicked: open()
                     Accessible.role: Accessible.Button
                     Accessible.name: lineText.text
+                    Accessible.ignored: !enabled
                     Accessible.onPressAction: open()
                 }
             }
@@ -620,6 +621,8 @@ Item {
             visible: root.logging ? root.rows.length === 0 : root.happened.length === 0
             anchors.top: header.bottom; anchors.topMargin: theme.space(4)
             anchors.left: parent.left; anchors.leftMargin: theme.space(4)
+            anchors.right: parent.right; anchors.rightMargin: theme.space(4)
+            wrapMode: Text.Wrap
             text: root.logging ? words.t("activity-drawer-empty-technical") : words.t("activity-drawer-empty")
             color: theme.textDim
         }

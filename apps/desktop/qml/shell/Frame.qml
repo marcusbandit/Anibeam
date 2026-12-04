@@ -244,9 +244,7 @@ FocusScope {
         anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom
         // The pages take the whole width so the wheel scrolls them from anywhere; each page
         // centres its own content in a column no wider than theme.contentMax (PageScroll,
-        // SettingsTab). The status strip sits under that column; the player takes the window.
-        readonly property real column: frame.fullWindow ? width : Math.min(width, theme.contentMax)
-        readonly property real columnX: frame.fullWindow ? 0 : Math.round((width - column) / 2)
+        // SettingsTab).
 
         Loader {
             id: page
