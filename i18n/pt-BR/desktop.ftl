@@ -97,16 +97,21 @@ activity-drawer-level-warn = Aviso
 activity-drawer-level-error = Erro
 activity-drawer-copied-line = Linha copiada
 activity-drawer-title = Atividade
-activity-drawer-everything = Tudo
-activity-drawer-problems = Problemas
 activity-drawer-copied = Copiado
 activity-drawer-copy = Copiar
 activity-drawer-clear-every = Apagar tudo
 activity-drawer-copy-tip = Clique para copiar a linha
 activity-drawer-fold = Recolher
 activity-drawer-empty-technical = Nada registrado ainda.
-activity-drawer-empty-problems = Nenhum problema. Tudo funcionou.
 activity-drawer-empty = Nada para relatar ainda. A atividade do Anibeam vai aparecer aqui.
+activity-drawer-watched-one = Episódio { $episode } assistido
+activity-drawer-watched-run = Episódios { $first } a { $last } assistidos
+activity-drawer-watched-list = Episódios { $list } assistidos
+activity-drawer-reached = Assistido até o episódio { $episode }
+activity-drawer-moved = Movido para { $list }
+activity-drawer-out = Saiu o episódio { $episode }
+activity-drawer-yesterday = Ontem
+activity-drawer-log = Log
 
 ## ActivityColumn
 
@@ -1177,6 +1182,7 @@ series-play-downloading-unnumbered = Baixando episódio
 series-play-continue = Continuar
 series-play-again = Assistir de novo
 series-play-continue-episode = Continuar episódio { $number }
+series-play-next-season = Continuar para a próxima temporada
 series-play-again-from = Rever do episódio { $number }
 series-play-episode = Assistir episódio { $number }
 series-page-not-tracked = Não registrada
@@ -2047,6 +2053,7 @@ player-chrome-replay = Repetir
 
 player-title = Player
 player-next = Próximo
+player-next-season = Próxima temporada
 player-extra-no-next = Um extra não tem próximo episódio
 player-last-episode = Este é o último episódio
 player-extra-no-previous = Um extra não tem episódio anterior

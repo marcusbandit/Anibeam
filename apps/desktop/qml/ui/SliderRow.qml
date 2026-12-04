@@ -37,6 +37,7 @@ Row {
         anchors.verticalCenter: parent.verticalCenter
         focusPolicy: root.takesFocus ? Qt.StrongFocus : Qt.NoFocus
         onMoved: root.moved(value)
+        HoverHandler { cursorShape: Qt.PointingHandCursor }
         background: Item {
             x: s.leftPadding
             y: s.topPadding + s.availableHeight / 2 - height / 2

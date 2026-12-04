@@ -82,16 +82,21 @@ activity-drawer-level-warn = 警告
 activity-drawer-level-error = エラー
 activity-drawer-copied-line = 行をコピーしました
 activity-drawer-title = 動作履歴
-activity-drawer-everything = すべて
-activity-drawer-problems = 問題
 activity-drawer-copied = コピーしました
 activity-drawer-copy = コピー
 activity-drawer-clear-every = すべての行をクリア
 activity-drawer-copy-tip = クリックで行をコピー
 activity-drawer-fold = 折りたたむ
 activity-drawer-empty-technical = まだ記録はありません。
-activity-drawer-empty-problems = 問題はありません。すべて正常に動作しました。
 activity-drawer-empty = まだ報告することはありません。Anibeamの動作がここに表示されます。
+activity-drawer-watched-one = 第{ $episode }話を視聴
+activity-drawer-watched-run = 第{ $first }〜{ $last }話を視聴
+activity-drawer-watched-list = 第{ $list }話を視聴
+activity-drawer-reached = 第{ $episode }話まで視聴済み
+activity-drawer-moved = 「{ $list }」へ移動
+activity-drawer-out = 第{ $episode }話が公開
+activity-drawer-yesterday = 昨日
+activity-drawer-log = ログ
 
 ## ActivityColumn
 
@@ -936,6 +941,7 @@ series-play-downloading-unnumbered = エピソードをダウンロード中
 series-play-continue = 続きを再生
 series-play-again = もう一度見る
 series-play-continue-episode = 第{ $number }話の続きを再生
+series-play-next-season = 次のシーズンを続けて再生
 series-play-again-from = 第{ $number }話からもう一度見る
 series-play-episode = 第{ $number }話を再生
 series-page-not-tracked = 未記録
@@ -1616,6 +1622,7 @@ player-chrome-replay = もう一度再生
 
 player-title = プレーヤー
 player-next = 次へ
+player-next-season = 次のシーズン
 player-extra-no-next = 特典映像には次のエピソードがありません
 player-last-episode = これが最後のエピソードです
 player-extra-no-previous = 特典映像には前のエピソードがありません

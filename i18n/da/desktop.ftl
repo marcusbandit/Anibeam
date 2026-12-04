@@ -97,16 +97,21 @@ activity-drawer-level-warn = Advarsel
 activity-drawer-level-error = Fejl
 activity-drawer-copied-line = Kopierede linjen
 activity-drawer-title = Aktivitet
-activity-drawer-everything = Alt
-activity-drawer-problems = Problemer
 activity-drawer-copied = Kopieret
 activity-drawer-copy = Kopier
 activity-drawer-clear-every = Ryd alle linjer
 activity-drawer-copy-tip = Klik for at kopiere linjen
 activity-drawer-fold = Luk
 activity-drawer-empty-technical = Intet logget endnu.
-activity-drawer-empty-problems = Ingen problemer. Alt virkede.
 activity-drawer-empty = Intet at rapportere endnu. Anibeams aktivitet vises her.
+activity-drawer-watched-one = Så afsnit { $episode }
+activity-drawer-watched-run = Så afsnit { $first } til { $last }
+activity-drawer-watched-list = Så afsnit { $list }
+activity-drawer-reached = Set til og med afsnit { $episode }
+activity-drawer-moved = Flyttet til { $list }
+activity-drawer-out = Afsnit { $episode } er udkommet
+activity-drawer-yesterday = I går
+activity-drawer-log = Log
 
 ## ActivityColumn
 
@@ -1175,6 +1180,7 @@ series-play-downloading-unnumbered = Downloader afsnit
 series-play-continue = Fortsæt
 series-play-again = Se igen
 series-play-continue-episode = Fortsæt afsnit { $number }
+series-play-next-season = Fortsæt til næste sæson
 series-play-again-from = Se igen fra afsnit { $number }
 series-play-episode = Afspil afsnit { $number }
 series-page-not-tracked = Ikke tracket
@@ -2045,6 +2051,7 @@ player-chrome-replay = Afspil igen
 
 player-title = Afspiller
 player-next = Næste
+player-next-season = Næste sæson
 player-extra-no-next = En ekstra har intet næste afsnit
 player-last-episode = Dette er det sidste afsnit
 player-extra-no-previous = En ekstra har intet forrige afsnit

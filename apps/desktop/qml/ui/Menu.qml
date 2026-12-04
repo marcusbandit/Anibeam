@@ -118,6 +118,7 @@ Item {
         anchors.fill: parent
         visible: root.open && root.popover
         acceptedButtons: Qt.AllButtons
+        cursorShape: undefined
         onPressed: function(m) {
             m.accepted = false
             var o = root.opener

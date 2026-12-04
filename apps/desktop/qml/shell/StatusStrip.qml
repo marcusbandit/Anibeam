@@ -1,8 +1,8 @@
-// The one-line status strip at the foot of every page, a tile across the content width set
-// in the grout, as tall as the rail's foot tile beside it (Frame sets the height): the
-// latest activity line with its stage chip and time, a progress line along the tile's top
-// edge while a job runs, and the unseen error count at the right. Clicking it toggles the
-// activity drawer.
+// The status strip, docked in the bottom left corner against the rail and only as wide as what
+// it says: the latest activity line with its time, a progress line along its top while a job
+// runs, and the unseen error count. The pointer over it brings up an arrow at its left; a click
+// opens the activity panel, which grows out of it and has it as its foot (`open`, `openWidth`),
+// and a click there closes it.
 import QtQuick
 import com.marcusrosado.Anibeam
 
@@ -14,69 +14,98 @@ Item {
     property bool running: false
     property real fraction: 0
     property int unseenErrors: 0
+    // It has something to say with no pointer on it
+    property bool speaking: false
+    property bool open: false
+    // The panel is on screen, opening or on its way back down
+    property bool joined: false
+    property real openWidth: 0
+    property real maxWidth: 0
+    readonly property alias hovered: mouse.containsMouse
+    readonly property bool up: hovered || open || joined
     signal clicked()
 
-    height: theme.textSpace(7) + theme.grout
+    // The arrow, the surface behind it and the words all follow this one number, so they come
+    // and go together
+    property real rise: up ? 1 : 0
+    Behavior on rise { enabled: !theme.reducedMotion; NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+    property real said: speaking ? 1 : 0
+    Behavior on said { enabled: !theme.reducedMotion; NumberAnimation { duration: 160 } }
+    // Wide at once under the rising panel, and drawn back in once that is gone
+    property real spread: 0
+    onJoinedChanged: {
+        fold.stop()
+        if (joined || theme.reducedMotion) spread = joined ? 1 : 0
+        else fold.start()
+    }
+    NumberAnimation { id: fold; target: root; property: "spread"; to: 0; duration: 140; easing.type: Easing.OutCubic }
+    readonly property real ownWidth: Math.min(maxWidth, line.width + theme.space(8))
 
-    Corner {
-        id: tileBox
-        x: 0; y: 0
-        width: parent.width - theme.grout
-        height: parent.height - theme.grout
-        radius: theme.radiusTile
-        smoothing: theme.cornerSmoothing
-        // Flat and quiet: no pane until the pointer asks for the drawer
-        color: mouse.containsMouse ? theme.tileHover : "transparent"
+    width: joined ? openWidth : ownWidth
 
-        Rectangle {
-            visible: root.running
-            anchors.top: parent.top
-            x: tileBox.radius
-            width: (parent.width - tileBox.radius * 2) * Math.max(0, Math.min(1, root.fraction))
-            height: 2
-            color: theme.accent
-            z: 1
-        }
-
-        Row {
-            id: line
-            anchors.left: parent.left
-            anchors.leftMargin: theme.space(4)
-            anchors.right: errors.left
-            anchors.rightMargin: theme.space(4)
+    // The rail's surface, on into the rail at the left and the window's edge below
+    Item {
+        x: -1
+        width: root.ownWidth + (root.openWidth - root.ownWidth) * root.spread + 1
+        height: parent.height
+        clip: true
+        opacity: root.rise
+        visible: opacity > 0
+        Rectangle { anchors.fill: parent; anchors.leftMargin: -2; anchors.bottomMargin: -2; topRightRadius: root.joined ? 0 : theme.radiusTile; color: theme.bg }
+        Rectangle { anchors.fill: parent; anchors.leftMargin: -2; anchors.bottomMargin: -2; anchors.topMargin: root.joined ? -2 : 0
+            topRightRadius: root.joined ? 0 : theme.radiusTile; color: theme.tile; border.width: 1; border.color: theme.line }
+    }
+    Rectangle {
+        visible: root.running
+        anchors.top: parent.top
+        width: (parent.width - theme.radiusTile) * Math.max(0, Math.min(1, root.fraction))
+        height: 2
+        color: theme.accent
+    }
+    Row {
+        id: line
+        opacity: Math.max(root.rise, root.said)
+        x: theme.space(4)
+        anchors.verticalCenter: parent.verticalCenter
+        Item {
+            id: arrow
+            objectName: "activity-arrow"
             anchors.verticalCenter: parent.verticalCenter
-            spacing: theme.space(2)
-            Chip {
-                id: stageChip
-                visible: root.stage !== ""
-                anchors.verticalCenter: parent.verticalCenter
-                text: root.stage
-                small: true
-                color: theme.raised
-                textColor: theme.textDim
-            }
-            Label {
-                anchors.verticalCenter: parent.verticalCenter
-                width: Math.max(0, Math.min(implicitWidth, line.width - (stageChip.visible ? stageChip.width + line.spacing : 0) - stamp.width - line.spacing))
-                text: root.message
-                role: "ui"
-                elide: Text.ElideRight
-            }
-            Label {
-                id: stamp
-                anchors.verticalCenter: parent.verticalCenter
-                text: root.time
-                color: theme.textFaint
-                role: "ledger"
-            }
+            width: theme.space(7) * root.rise
+            height: theme.space(5)
+            clip: true
+            Icon { anchors.verticalCenter: parent.verticalCenter; glyph: root.open ? "chevron-down" : "chevron-up" }
         }
         Chip {
+            id: stageChip
+            visible: root.stage !== ""
+            anchors.verticalCenter: parent.verticalCenter
+            text: root.stage
+            small: true
+            color: theme.raised
+            textColor: theme.textDim
+        }
+        Item { visible: stageChip.visible; width: theme.space(2); height: 1 }
+        Label {
+            anchors.verticalCenter: parent.verticalCenter
+            width: Math.max(0, Math.min(implicitWidth, (root.joined ? root.openWidth : root.maxWidth) - theme.space(17) - stageChip.width * (stageChip.visible ? 1 : 0) - stamp.width - (errors.visible ? errors.width + theme.space(3) : 0)))
+            text: root.message
+            role: "ui"
+            elide: Text.ElideRight
+        }
+        Item { visible: stamp.text !== ""; width: theme.space(2); height: 1 }
+        Label {
+            id: stamp
+            anchors.verticalCenter: parent.verticalCenter
+            text: root.time
+            color: theme.textFaint
+            role: "ledger"
+        }
+        Item { visible: errors.visible; width: theme.space(3); height: 1 }
+        Chip {
             id: errors
-            anchors.right: parent.right
-            anchors.rightMargin: theme.space(4)
             anchors.verticalCenter: parent.verticalCenter
             visible: root.unseenErrors > 0
-            width: visible ? implicitWidth : 0
             msg: "status-strip-errors"
             msgArgs: ({ count: root.unseenErrors })
             icon: "circle-alert"
@@ -86,13 +115,14 @@ Item {
         }
     }
     MouseArea {
-        Accessible.role: Accessible.Button
-        Accessible.onPressAction: root.clicked()
-        Accessible.name: theme.nameNear(parent)
         id: mouse
-        anchors.fill: tileBox
+        objectName: "activity-strip"
+        anchors.fill: parent
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         onClicked: root.clicked()
+        Accessible.role: Accessible.Button
+        Accessible.onPressAction: root.clicked()
+        Accessible.name: theme.nameNear(parent)
     }
 }

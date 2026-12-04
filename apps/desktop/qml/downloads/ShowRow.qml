@@ -36,8 +36,8 @@ Item {
     opacity: busy ? 0.45 : 1
 
     Rectangle { anchors.fill: parent; radius: theme.radiusSm; color: hov.hovered ? theme.raised : "transparent" }
-    HoverHandler { id: hov; cursorShape: Qt.PointingHandCursor }
-    MouseArea { anchors.fill: parent; onClicked: root.opened() }
+    HoverHandler { id: hov }
+    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.opened() }
 
     Corner {
         id: thumb

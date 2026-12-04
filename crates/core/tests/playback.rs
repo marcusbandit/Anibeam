@@ -656,3 +656,66 @@ fn a_resume_point_before_the_outro_is_stopped_short() {
     assert!(short(lib.ep2));
     assert!(short(lib.ep3));
 }
+
+/// The finale of a season leads into the next one when that is a series of
+/// its own in the library, for the player, the series page and Home (#1697).
+#[test]
+fn a_finished_season_goes_on_with_the_next_one_on_disk() {
+    let (_dir, core, _c) = common::open_core();
+    let now = anibeam_core::time::now_secs();
+    let src = fixtures::insert_source(&core, "/lib");
+    let season = |name: &str, entry: u64| {
+        let path = format!("/lib/{name}");
+        let id = fixtures::insert_series(&core, src, SeriesKind::Show, &path, name);
+        let files: Vec<u64> = [1.0, 2.0]
+            .iter()
+            .map(|n| {
+                let file = format!("{path}/Episode {n}.mkv");
+                fixtures::insert_episode_file(&core, id, &file, *n, now)
+            })
+            .collect();
+        fixtures::media(entry, name)
+            .episodes(2)
+            .status("FINISHED")
+            .format("TV")
+            .insert(&core);
+        fixtures::match_series(&core, id, Some(entry), None);
+        (id, files)
+    };
+    let (one, first) = season("Example Show", 1);
+    let (two, second) = season("Example Show 2", 2);
+    core.store()
+        .write(|c| {
+            c.execute(
+                "INSERT INTO relations (from_id, to_id, relation) VALUES (1, 2, 'SEQUEL')",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+    let early = open(&core, first[0]);
+    assert_eq!((early.next, early.next_is_season), (Some(first[1]), false));
+    let finale = open(&core, first[1]);
+    assert_eq!(
+        (finale.next, finale.next_is_season),
+        (Some(second[0]), true)
+    );
+    assert!(finale.is_last_episode, "the rating prompt still comes");
+    let end = open(&core, second[1]);
+    assert_eq!((end.next, end.next_is_season), (None, false));
+
+    let detail = |id: u64| match core.call(Call::GetSeries { series: id }).unwrap() {
+        Reply::SeriesDetail { detail } => *detail,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(detail(one).next_season, None, "season 1 is not finished");
+    fixtures::insert_completed(&core, one, "1", now - 10);
+    fixtures::insert_completed(&core, one, "2", now - 5);
+    let done = detail(one);
+    assert_eq!((done.next_up, done.next_season), (None, Some(two)));
+    let next = detail(two);
+    assert_eq!(next.next_up, Some(second[0]));
+    assert!(next.card.previous_season_finished_at.is_some());
+    assert!(done.card.previous_season_finished_at.is_none());
+}

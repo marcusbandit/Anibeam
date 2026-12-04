@@ -97,16 +97,21 @@ activity-drawer-level-warn = Waarschuwing
 activity-drawer-level-error = Fout
 activity-drawer-copied-line = Regel gekopieerd
 activity-drawer-title = Activiteit
-activity-drawer-everything = Alles
-activity-drawer-problems = Problemen
 activity-drawer-copied = Gekopieerd
 activity-drawer-copy = Kopieer
 activity-drawer-clear-every = Alle regels wissen
 activity-drawer-copy-tip = Klik om de regel te kopiëren
 activity-drawer-fold = Inklappen
 activity-drawer-empty-technical = Nog niets gelogd.
-activity-drawer-empty-problems = Geen problemen. Alles werkte.
 activity-drawer-empty = Nog niets te melden. De activiteit van Anibeam verschijnt hier.
+activity-drawer-watched-one = Aflevering { $episode } gekeken
+activity-drawer-watched-run = Afleveringen { $first } t/m { $last } gekeken
+activity-drawer-watched-list = Afleveringen { $list } gekeken
+activity-drawer-reached = Gekeken tot en met aflevering { $episode }
+activity-drawer-moved = Naar { $list } gezet
+activity-drawer-out = Aflevering { $episode } is uit
+activity-drawer-yesterday = Gisteren
+activity-drawer-log = Log
 
 ## ActivityColumn
 
@@ -1175,6 +1180,7 @@ series-play-downloading-unnumbered = Aflevering downloaden
 series-play-continue = Verder kijken
 series-play-again = Opnieuw kijken
 series-play-continue-episode = Verder met aflevering { $number }
+series-play-next-season = Verder naar het volgende seizoen
 series-play-again-from = Opnieuw kijken vanaf aflevering { $number }
 series-play-episode = Speel aflevering { $number }
 series-page-not-tracked = Niet bijgehouden
@@ -2045,6 +2051,7 @@ player-chrome-replay = Opnieuw afspelen
 
 player-title = Speler
 player-next = Volgende
+player-next-season = Volgend seizoen
 player-extra-no-next = Een extra heeft geen volgende aflevering
 player-last-episode = Dit is de laatste aflevering
 player-extra-no-previous = Een extra heeft geen vorige aflevering

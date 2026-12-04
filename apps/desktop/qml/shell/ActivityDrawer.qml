@@ -1,10 +1,9 @@
-// The activity drawer: rises from the status strip with exponential smoothing. A header
-// with its filters and the Copy, Clear and Close actions, then the core's event stream at
-// Info and above, newest first, with runs of identical lines folded into one row that
-// expands on click. A person sees the plain lines only, the ones the core worded for them,
-// filtered to everything or just problems (#287). With developer options on (`technical`)
-// it shows every line in the developer's words, with the stage and level filters. Signal-only, like the log it shows: the drawer adds no
-// chatter of its own, it only renders what the core already reported.
+// The activity panel: grows out of the status strip in the bottom left corner, on the rail's own
+// surface, and the strip, now its foot, closes it again. One row per show and day, with its
+// poster, what was watched and how far that got; whatever is not about a show is left to the
+// log. With developer options on (`technical`) a second tab, Log, shows the core's event stream
+// at Info and above in the developer's words, newest first, with the stage and level filters,
+// Copy and Clear, and runs of identical lines folded into one row.
 import QtQuick
 import QtQuick.Controls.Basic as QC
 import com.marcusrosado.Anibeam
@@ -16,7 +15,10 @@ Item {
     property var entries: []
     property bool backfilled: false
     property bool technical: false
-    property bool problemsOnly: false
+    // The Log tab, across the whole strip
+    property bool logTab: false
+    readonly property bool logging: technical && logTab
+    readonly property real panelHeight: logging ? maxHeight : Math.min(maxHeight, header.height + 1 + Math.max(theme.textSpace(16), feed.contentHeight))
     signal closed()
 
     readonly property var stages: ["Library", "Metadata", "Trackers", "Franchise", "Playback", "Store", "System", "Downloads"]
@@ -30,13 +32,13 @@ Item {
     property var levelOn: ({})
     property var expanded: ({})
 
-    property real openness: 0
-    readonly property real target: open ? 1 : 0
-    FrameAnimation {
-        running: Math.abs(root.openness - root.target) > 0.001
-        onTriggered: root.openness += (root.target - root.openness) * (1 - Math.exp(-14 * frameTime))
+    // A sheet that slides up from behind the strip and back down behind it
+    property real openness: open ? 1 : 0
+    Behavior on openness {
+        enabled: !theme.reducedMotion
+        NumberAnimation { duration: root.open ? 180 : 140; easing.type: root.open ? Easing.OutCubic : Easing.InCubic }
     }
-    height: Math.round(maxHeight * openness)
+    height: panelHeight
     visible: openness > 0.001
     clip: true
 
@@ -53,32 +55,78 @@ Item {
         return d.toDateString() === now.toDateString() ? frame.formatTime(d) : frame.formatDateTime(d)
     }
     // `plainWords` is the plain line as a message ID and its arguments (#792); `said` is the
-    // core's own words, for lines from before the core kept their IDs. Each entry is worded
-    // once, when it arrives, and again for every entry when the language changes, so a
-    // switch reaches lines already in the log without wording 2000 rows on every event.
+    // core's own words, for lines from before the core kept their IDs. Worded only where shown,
+    // so 2000 lines of log cost nothing until they are.
     function sayOf(w, said) { return w ? words.t(w.id, w.args) : (said || "") }
-    function toEntry(e) { return { at: e.at, time: stampOf(e.at), stage: e.stage, level: e.level, msg: e.message, plain: sayOf(e.plain_words, e.plain), plainWords: e.plain_words || null, said: e.plain || "", seq: e.seq } }
+    // A change to several shows at once comes as one line about none of them
+    function manyOf(w) { return !!w && /^core-trackers-(written|on-hold-moved)/.test(w.id) }
+    // A kept event names its kind around its fields; a live one has the kind beside them
+    function toEntry(e) {
+        var b = e.kind ? ({ [e.kind]: e.body }) : e.body
+        return { at: e.at, stage: e.stage, level: e.level, msg: e.message, plainWords: e.plain_words || null, said: e.plain || "", seq: e.seq, body: b,
+                 about: !!(b && (b.Marked || b.ProgressSet || b.Scored || b.ListStatusSet || b.EpisodeOut || b.TorrentsAdded)) || manyOf(e.plain_words) }
+    }
+    // A problem is told when it says more than "something went wrong"
+    function tells(e) { return e.about || (e.level !== "Info" && (e.plainWords ? e.plainWords.id.indexOf("event-problem-") !== 0 : e.said !== "")) }
+    // The rows are made anew once for a burst of lines, and not behind the log
+    function retell() { if (open && !logging) { readCards(); tell() } }
+    Timer { id: soon; interval: 200; onTriggered: root.retell() }
+    onLoggingChanged: Qt.callLater(retell)
     Connections {
         target: words
-        function onLangChanged() { root.reword() }
+        function onLangChanged() { root.ready = false; if (root.open) root.tell() }
         // A translation file saved on disk (#1583)
-        function onGenerationChanged() { root.reword() }
-    }
-    function reword() {
-        root.entries = root.entries.map(function(x) { return Object.assign({}, x, { time: root.stampOf(x.at), plain: root.sayOf(x.plainWords, x.said) }) })
+        function onGenerationChanged() { root.ready = false; if (root.open) root.tell() }
     }
     Connections {
         target: Door
         function onEvent(envelope) {
             if (envelope.level === "Debug") return
             if (!root.backfilled) return
-            root.entries = [root.toEntry(envelope)].concat(root.entries).slice(0, 2000)
+            var e = root.toEntry(envelope)
+            root.entries = [e].concat(root.entries).slice(0, 2000)
+            // Only for a line the panel says something about: its rows are made anew
+            if (!root.tells(e)) return
+            root.ready = false
+            if (root.open && !soon.running) soon.start()
         }
     }
 
+    // Cards by series id, read as the panel opens; a show no longer on disk is asked for by id
+    property var cards: ({})
+    property var folders: ({})
+    property var gone: ({})
+    function readCards() {
+        var by = {}, at = {}
+        ;["All", "Watched"].forEach(function(tab) {
+            var r = Door.listLibrary(tab, "", "LastViewed", "Desc", false)
+            if (!r.error) r.reply.series.forEach(function(c) { by[c.id] = c; if (c.titles && c.titles.folder) at[c.titles.folder] = c.id })
+        })
+        entries.forEach(function(e) {
+            var b = e.body || {}, f = b.Marked || b.ProgressSet || b.Scored || b.ListStatusSet || (b.EpisodeOut ? b.EpisodeOut.episode : null)
+            if (!f || f.series === null || by[f.series] !== undefined) return
+            if (gone[f.series] === undefined) {
+                var r = Door.getSeries(f.series)
+                gone[f.series] = r.error || !r.reply.detail ? null : r.reply.detail.card
+            }
+            by[f.series] = gone[f.series]
+        })
+        folders = at
+        cards = by
+    }
     function toggle() { open ? close() : show() }
-    function show() { if (!backfilled) backfill(); open = true; forceActiveFocus(); Door.markLogSeen(); frame.escapeStack.push("drawer", root) }
-    function close() { if (!open) return; open = false; frame.escapeStack.pop(root); closed() }
+    // Everything the panel says, read while the pointer is on its way to the click
+    property bool ready: false
+    function prepare() {
+        if (open || ready) return
+        if (!backfilled) backfill()
+        readCards()
+        tell()
+        ready = true
+    }
+    onEntriesChanged: if (!entries.length) { ready = false; if (open) tell() }
+    function show() { prepare(); ready = false; feed.contentY = 0; open = true; forceActiveFocus(); Door.markLogSeen(); frame.escapeStack.push("drawer", root) }
+    function close() { if (!open) return; open = false; Door.markLogSeen(); frame.escapeStack.pop(root); closed() }
     Component.onDestruction: root.close()
 
     // The drawer is not rebuilt on navigation, unlike a page's own popovers, so it survives
@@ -91,6 +139,98 @@ Item {
     function flip(o, k) { var n = {}; for (var j in o) n[j] = o[j]; n[k] = !n[k]; return n }
     function levelColor(l) { return l === "Error" ? theme.red : l === "Warn" ? theme.yellow : theme.text }
 
+    // ---- What happened: one row per show and day, newest first, and today's problems that say
+    // more than "something went wrong".
+    readonly property var lists: ({ Watching: "status-watching", Planning: "status-planning", Completed: "status-completed", Paused: "status-on-hold", Dropped: "status-dropped", Repeating: "status-rewatching" })
+    function dayOf(d) {
+        var now = new Date(), before = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
+        return d.toDateString() === now.toDateString() ? words.t("activity-column-today")
+             : d.toDateString() === before.toDateString() ? words.t("activity-drawer-yesterday") : Qt.formatDate(d, words.t("home-day-date-format"))
+    }
+    property var happened: []
+    // Problems from this run stay past midnight, so a counted one can always be read
+    readonly property real started: Date.now() / 1000
+    Label { id: gauge; visible: false; width: feed.width - theme.space(20.5); role: "ui"; wrapMode: Text.Wrap }
+    function tell() {
+        var out = [], day = "", at = {}, now = new Date(), midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()) / 1000
+        for (var i = 0; i < entries.length; i++) {
+            var e = entries[i]
+            if (e.level === "Info" ? !e.about : e.at < Math.min(midnight, started)) continue
+            var b = e.body || {}, d = new Date(e.at * 1000)
+            var f = e.level === "Info" ? b.Marked || b.ProgressSet || b.Scored || b.ListStatusSet || null : null
+            var aired = b.EpisodeOut ? b.EpisodeOut.episode : null
+            var added = b.TorrentsAdded ? b.TorrentsAdded.result : null
+            var id = f ? f.series : aired ? aired.series : added ? folders[String(added.save_path || "").split(/[\\/]/).pop()] : null
+            // A show with no files here is told by its title; the core gives it no id
+            var known = id !== null && id !== undefined && id !== 0
+            // A hidden show is hidden here too
+            if (known && cards[id] && cards[id].hidden && !Door.revealHidden) continue
+            // A show not on disk has its episode news under its own title
+            var show = known || !!aired || !!f
+            var many = e.level === "Info" && manyOf(e.plainWords)
+            var titled = e.plainWords && e.plainWords.args ? e.plainWords.args.show || e.plainWords.args.title || "" : ""
+            if (f && !known && titled === "") continue
+            var plain = !show && (added || many || e.level !== "Info") && !(e.plainWords && e.plainWords.id.indexOf("event-problem-") === 0) ? sayOf(e.plainWords, e.said) : ""
+            if (!show && plain === "") continue
+            var name = dayOf(d)
+            if (name !== day) { day = name; at = {}; out.push({ day: name }) }
+            var key = known ? "s" + id : show ? aired ? "a" + aired.anilist_id : "t" + titled : added || many ? "d" + e.seq : "l" + plain
+            var row = at[key]
+            if (!row) {
+                row = at[key] = { series: known ? id : null, show: show, glyph: e.level !== "Info" ? "circle-alert" : many ? "check-check" : "download", title: show ? (aired && !known ? aired.title : titled) : plain,
+                                  seen: [], reached: undefined, score: undefined, list: "", out: 0, added: 0 }
+                out.push(row)
+            }
+            // Newest first: an episode marked before the progress went back below it was taken back
+            if (b.Marked && f) { if (row.seen.indexOf(f.episode) < 0 && !(f.episode > row.reached)) row.seen.push(f.episode) }
+            else if (b.ProgressSet && f) { if (row.reached === undefined) row.reached = f.progress }
+            else if (b.Scored && f && row.score === undefined) row.score = f.score
+            else if (b.ListStatusSet && f && row.list === "") row.list = f.status
+            else if (aired && !row.out) row.out = aired.episode
+            else if (added) row.added += added.count
+        }
+        // Where each row stands, so the scroll knows its whole length from the start
+        var y = 0
+        out.forEach(function(r) { r.facts = r.seen ? factsOf(r) : [] })
+        // A cleared score or progress says nothing, nor does a day of only those
+        out = out.filter(function(r) { return !r.show || r.facts.length || r.score })
+        out = out.filter(function(r, n) { return r.day === undefined || (n + 1 < out.length && out[n + 1].day === undefined) })
+        out.forEach(function(r, n) {
+            if (r.show === false) gauge.text = r.title
+            r.y = y
+            r.h = r.day !== undefined ? theme.textSpace(n === 0 ? 7 : 11)
+                : !r.show ? Math.max(theme.textSpace(9), gauge.contentHeight + theme.space(4))
+                : theme.space(4) + Math.max(theme.space(17), theme.textSpace(5.5) * (1 + r.facts.length) + theme.space(3))
+            y += r.h
+        })
+        feedHeight = y + theme.space(3)
+        happened = out
+    }
+    property real feedHeight: 0
+    function seenOf(eps) {
+        var n = eps.slice().sort(function(a, b) { return a - b }), last = n[n.length - 1]
+        if (n.length === 1) return words.t("activity-drawer-watched-one", { episode: last })
+        if (last - n[0] === n.length - 1) return words.t("activity-drawer-watched-run", { first: n[0], last: last })
+        return words.t("activity-drawer-watched-list", { list: n.join(", ") })
+    }
+    function factsOf(r) {
+        var out = []
+        var film = r.series !== null && cards[r.series] && cards[r.series].film
+        if (film && (r.seen.length || r.reached)) out.push(words.t("series-film-watched"))
+        else {
+            // Episodes watched right after the ones marked carry the run on
+            var top = r.reached && r.seen.indexOf(r.reached) < 0 ? r.reached : 0
+            while (top && r.seen.indexOf(top + 1) >= 0) top++
+            var rest = r.seen.filter(function(n) { return n > top })
+            if (top) out.push(words.t("activity-drawer-reached", { episode: top }))
+            if (rest.length) out.push(seenOf(rest))
+        }
+        if (lists[r.list]) out.push(words.t("activity-drawer-moved", { list: words.t(lists[r.list]) }))
+        if (r.out) out.push(words.t("activity-drawer-out", { episode: r.out }))
+        if (r.added) out.push(words.t("activity-column-downloads", { count: r.added }))
+        return out
+    }
+
     // Filter, then fold runs of identical consecutive lines; an expanded run is laid out again.
     // A run's key is the seq of its OLDEST member, not its position in entries and not the seq
     // it was first created with. entries is newest first, so the loop meets a run's newest
@@ -101,33 +241,27 @@ Item {
     // up to date on every merge below, never changes as the run grows at the top: seq is the
     // core's own monotonic id for the event and is never reused or altered under it.
     readonly property var rows: {
+        if (!logging) return []
         var sAny = anyOn(stageOn), lAny = anyOn(levelOn)
         var out = []
         var run = null
         for (var i = 0; i < entries.length; i++) {
             var e = entries[i]
-            if (!technical) {
-                var said = e.plain
-                if (said === "") continue
-                if (problemsOnly && e.level === "Info") continue
-                e = { time: e.time, stage: "", level: e.level, msg: said, seq: e.seq }
-            } else {
-                if (sAny && !stageOn[e.stage]) continue
-                if (lAny && !levelOn[e.level]) continue
-            }
+            if (sAny && !stageOn[e.stage]) continue
+            if (lAny && !levelOn[e.level]) continue
             if (run && run.stage === e.stage && run.level === e.level && run.msg === e.msg) {
                 run.count += 1
                 run.items.push(e)
                 run.key = e.seq
                 continue
             }
-            run = { time: e.time, stage: e.stage, level: e.level, msg: e.msg, count: 1, key: e.seq, items: [e] }
+            run = { time: stampOf(e.at), stage: e.stage, level: e.level, msg: e.msg, count: 1, key: e.seq, items: [e] }
             out.push(run)
         }
         var flat = []
         out.forEach(function(r) {
             // An unfolded run keeps a fold chip on its first line, to fold it back up
-            if (r.count > 1 && expanded[r.key]) r.items.forEach(function(e, n) { flat.push({ time: e.time, stage: e.stage, level: e.level, msg: e.msg, count: 1, key: -1, foldKey: n === 0 ? r.key : -1 }) })
+            if (r.count > 1 && expanded[r.key]) r.items.forEach(function(e, n) { flat.push({ time: stampOf(e.at), stage: e.stage, level: e.level, msg: e.msg, count: 1, key: -1, foldKey: n === 0 ? r.key : -1 }) })
             else flat.push(r)
         })
         return flat
@@ -150,15 +284,16 @@ Item {
     Item {
         id: body
         width: parent.width
-        height: root.maxHeight
-        anchors.bottom: parent.bottom
+        height: root.panelHeight
+        y: Math.round(height * (1 - root.openness))
 
-        Frost { anchors.fill: parent; radius: theme.radiusTile }
+        // The rail's surface: its left and bottom run on into the rail and the strip
+        Rectangle { anchors.fill: parent; anchors.leftMargin: -2; anchors.bottomMargin: -2; topRightRadius: theme.radiusTile; color: theme.bg }
+        Rectangle { anchors.fill: parent; anchors.leftMargin: -2; anchors.bottomMargin: -2; topRightRadius: theme.radiusTile; color: theme.tile; border.width: 1; border.color: theme.line }
         // Under the header and the list (declared before them), so they keep their buttons
         // and WheelStep; the gaps between them no longer pass a right-click, a wheel or a
         // hover to the page beneath.
         Blocker { anchors.fill: parent; scrim: false }
-        Rectangle { anchors.top: parent.top; width: parent.width; height: 1; color: theme.line }
 
         Item {
             id: header
@@ -167,7 +302,23 @@ Item {
             anchors.right: parent.right
             anchors.leftMargin: theme.space(4)
             anchors.rightMargin: theme.space(4)
-            height: theme.space(11)
+            height: theme.space(root.logging ? 11 : 14)
+            z: 1
+            // The header closes it, as the strip under the panel does
+            MouseArea {
+                id: headerMouse
+                objectName: "activity-header"
+                anchors.fill: parent
+                // With the log's filters and buttons beside it, only the arrow and the title
+                anchors.leftMargin: -theme.space(4)
+                anchors.rightMargin: root.logging ? parent.width - heading.x - heading.width : -theme.space(4)
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.close()
+                Accessible.role: Accessible.Button
+                Accessible.name: words.t("action-close")
+                Accessible.onPressAction: root.close()
+            }
 
             Row {
                 id: left
@@ -178,27 +329,23 @@ Item {
                 spacing: theme.space(2)
                 Icon {
                     anchors.verticalCenter: parent.verticalCenter
-                    glyph: "activity"
+                    glyph: "chevron-down"
+                    color: headerMouse.containsMouse ? theme.text : theme.textDim
+                    // Leans the way the panel goes
+                    transform: Translate { y: headerMouse.containsMouse ? 1 : 0; Behavior on y { enabled: !theme.reducedMotion; NumberAnimation { duration: 120; easing.type: Easing.OutCubic } } }
                 }
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: words.t("activity-drawer-title")
-                    color: theme.text
-                    font.family: theme.fontSans
-                    font.pointSize: theme.typeNormal
-                    font.weight: Font.Bold
-                }
+                Label { id: heading; anchors.verticalCenter: parent.verticalCenter; msg: "activity-drawer-title"; role: "title" }
                 Item { width: theme.space(2); height: 1 }
                 Seg {
-                    visible: !root.technical
+                    visible: root.technical
                     anchors.verticalCenter: parent.verticalCenter
                     small: true
-                    options: [{ text: words.t("activity-drawer-everything") }, { text: words.t("activity-drawer-problems") }]
-                    index: root.problemsOnly ? 1 : 0
-                    onPicked: function(i) { root.problemsOnly = i === 1 }
+                    options: [{ text: words.t("activity-drawer-title") }, { text: words.t("activity-drawer-log") }]
+                    index: root.logTab ? 1 : 0
+                    onPicked: function(i) { root.logTab = i === 1 }
                 }
                 Repeater {
-                    model: root.technical ? root.stages : []
+                    model: root.logging ? root.stages : []
                     Chip {
                         required property string modelData
                         anchors.verticalCenter: parent.verticalCenter
@@ -211,9 +358,9 @@ Item {
                         onClicked: root.stageOn = root.flip(root.stageOn, modelData)
                     }
                 }
-                Item { visible: root.technical; width: theme.space(2); height: 1 }
+                Item { visible: root.logging; width: theme.space(2); height: 1 }
                 Repeater {
-                    model: root.technical ? root.levels : []
+                    model: root.logging ? root.levels : []
                     Chip {
                         required property string modelData
                         anchors.verticalCenter: parent.verticalCenter
@@ -232,6 +379,7 @@ Item {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: theme.space(1)
+                visible: root.logging
                 Button { text: root.copied ? words.t("activity-drawer-copied") : words.t("activity-drawer-copy"); icon: root.copied ? "check" : "copy"; flat: true; small: true; onClicked: root.copyAll() }
                 Button {
                     text: root.clearArmed ? words.t("activity-drawer-clear-every") : words.t("action-clear"); icon: "trash-2"; flat: true; small: true; danger: root.clearArmed
@@ -241,13 +389,167 @@ Item {
                         Door.clearEvents(); root.entries = []; root.expanded = ({})
                     }
                 }
-                Button { msg: "action-close"; icon: "x"; flat: true; small: true; onClicked: root.close() }
             }
         }
-        Rectangle { anchors.top: header.bottom; width: parent.width; height: 1; color: theme.line }
+        Rectangle { visible: root.logging; anchors.top: header.bottom; width: parent.width; height: 1; color: theme.line }
 
+        Flickable {
+            id: feed
+            objectName: "activity-feed"
+            visible: !root.logging
+            anchors.top: header.bottom
+            anchors.bottom: parent.bottom; anchors.bottomMargin: 1
+            anchors.left: parent.left; anchors.leftMargin: theme.space(2)
+            anchors.right: parent.right; anchors.rightMargin: theme.space(2)
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            contentHeight: root.feedHeight
+            WheelStep { flick: feed }
+            // Rows near the view only; the rest are just their place
+            Repeater {
+                model: root.happened
+                Loader {
+                    required property var modelData
+                    required property int index
+                    y: modelData.y
+                    width: feed.width
+                    height: modelData.h
+                    active: y + height > feed.contentY - 300 && y < feed.contentY + root.maxHeight + 300
+                    sourceComponent: toldRow
+                }
+            }
+            // Beside the whole panel, header included, so its ends are the panel's ends
+            QC.ScrollBar.vertical: ThinScrollBar {
+                parent: body
+                z: 2
+                anchors.right: parent.right
+                anchors.top: parent.top; anchors.topMargin: theme.space(2.5)
+                anchors.bottom: parent.bottom
+                visible: size < 1 && !root.logging
+            }
+        }
+        Component {
+            id: toldRow
+            Item {
+                id: told
+                readonly property var modelData: parent ? parent.modelData : ({ day: "" })
+                readonly property bool heading: modelData.day !== undefined
+                readonly property bool show: !heading && modelData.show
+                readonly property var card: show && root.cards[modelData.series] || ({})
+                Label {
+                    visible: told.heading
+                    anchors.left: parent.left; anchors.leftMargin: theme.space(2)
+                    anchors.bottom: parent.bottom; anchors.bottomMargin: theme.space(1.5)
+                    text: told.heading ? told.modelData.day : ""
+                    color: theme.textDim
+                }
+                Corner {
+                    anchors.fill: parent
+                    radius: theme.radiusSm + theme.space(2)
+                    color: toldMouse.containsMouse ? theme.tileHover : "transparent"
+                }
+                Corner {
+                    id: art
+                    visible: told.show
+                    anchors.left: parent.left; anchors.leftMargin: theme.space(2)
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: theme.space(12); height: theme.space(17)
+                    radius: theme.radiusSm
+                    color: theme.tileSunken
+                    fillItem: artImg.status === Image.Ready ? artImg : null
+                    Image {
+                        id: artImg
+                        visible: false
+                        width: art.width; height: art.height
+                        source: told.card.poster ? Fmt.fileUrl(told.card.poster) : ""
+                        sourceSize: theme.posterDecodeSize
+                        fillMode: Image.PreserveAspectCrop
+                        asynchronous: true
+                    }
+                }
+                Icon {
+                    visible: !told.heading && !told.show
+                    anchors.horizontalCenter: art.horizontalCenter
+                    anchors.verticalCenter: parent.verticalCenter
+                    glyph: told.modelData.glyph || "download"
+                    color: glyph === "circle-alert" ? theme.yellow : theme.textDim
+                }
+                Column {
+                    id: lines
+                    visible: !told.heading
+                    anchors.left: art.right; anchors.leftMargin: theme.space(3.5)
+                    anchors.right: parent.right; anchors.rightMargin: theme.space(3)
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: theme.space(1)
+                    Label {
+                        id: lineText
+                        width: parent.width - (rated.visible ? rated.width + theme.space(3) : 0)
+                        text: told.heading ? "" : told.card.title || told.modelData.title
+                        role: "ui"
+                        font.weight: told.show ? Font.DemiBold : Font.Normal
+                        wrapMode: told.show ? Text.NoWrap : Text.Wrap
+                        elide: told.show ? Text.ElideRight : Text.ElideNone
+                    }
+                    Repeater {
+                        model: told.show ? told.modelData.facts : []
+                        Label { required property string modelData; width: lines.width; text: modelData; color: theme.textDim; elide: Text.ElideRight }
+                    }
+                    // How far the show had come: seen before in green, this day's episodes in light
+                    // green. A long run folds several episodes into a cell.
+                    Row {
+                        id: reach
+                        readonly property int last: told.show ? Math.max.apply(null, told.modelData.seen.concat(told.modelData.reached || 0)) : 0
+                        // The core sends the first 400 episodes; past them there is no bar to draw
+                        readonly property string codes: last > 0 && last <= (told.card.cubes || "").length ? told.card.cubes : ""
+                        readonly property int fold: Math.max(1, Math.ceil(codes.length / 60))
+                        readonly property int cells: Math.ceil(codes.length / fold)
+                        readonly property color green: theme.cubeState("w").fill
+                        visible: cells > 0
+                        width: lines.width
+                        topPadding: theme.space(1)
+                        spacing: 2
+                        Repeater {
+                            model: reach.cells
+                            Rectangle {
+                                required property int index
+                                readonly property int from: index * reach.fold
+                                readonly property bool lit: told.modelData.seen.some(function(n) { return n > from && n <= from + reach.fold })
+                                width: (reach.width + reach.spacing) / reach.cells - reach.spacing
+                                height: theme.space(1)
+                                radius: height / 2
+                                color: lit ? Qt.lighter(reach.green, 1.25) : from < reach.last ? Qt.alpha(reach.green, 0.5) : Qt.alpha(theme.text, 0.14)
+                            }
+                        }
+                    }
+                }
+                Row {
+                    id: rated
+                    visible: told.show && !!told.modelData.score
+                    anchors.right: parent.right; anchors.rightMargin: theme.space(3)
+                    anchors.top: lines.top
+                    spacing: theme.space(1)
+                    Label { anchors.baseline: ratedScore.baseline; text: "\u2605"; color: theme.yellow; font.pointSize: theme.typeSmall }
+                    Label { id: ratedScore; text: rated.visible ? words.score(told.modelData.score) : "" }
+                }
+                MouseArea {
+                    id: toldMouse
+                    anchors.fill: parent
+                    enabled: told.show && !!told.card.title
+                    hoverEnabled: enabled
+                    // Qt keeps a disabled area's cursor, so it is unset there
+                    cursorShape: enabled ? Qt.PointingHandCursor : undefined
+                    function open() { if (!enabled) return; var id = told.modelData.series, title = told.card.title; root.close(); frame.go("series", { id: id }, title) }
+                    onClicked: open()
+                    Accessible.role: Accessible.Button
+                    Accessible.name: lineText.text
+                    Accessible.ignored: !enabled
+                    Accessible.onPressAction: open()
+                }
+            }
+        }
         ListView {
             id: list
+            visible: root.logging
             anchors.top: header.bottom
             anchors.topMargin: 1
             anchors.bottom: parent.bottom
@@ -325,11 +627,15 @@ Item {
             }
             QC.ScrollBar.vertical: ThinScrollBar {}
         }
+        // The strip is the panel's foot
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.line; z: 1 }
         Label {
-            visible: root.rows.length === 0
+            visible: root.logging ? root.rows.length === 0 : root.happened.length === 0
             anchors.top: header.bottom; anchors.topMargin: theme.space(4)
             anchors.left: parent.left; anchors.leftMargin: theme.space(4)
-            text: root.technical ? words.t("activity-drawer-empty-technical") : root.problemsOnly ? words.t("activity-drawer-empty-problems") : words.t("activity-drawer-empty")
+            anchors.right: parent.right; anchors.rightMargin: theme.space(4)
+            wrapMode: Text.Wrap
+            text: root.logging ? words.t("activity-drawer-empty-technical") : words.t("activity-drawer-empty")
             color: theme.textDim
         }
     }

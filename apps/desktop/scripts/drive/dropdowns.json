@@ -212,6 +212,9 @@
   "until": "frame.item.drawerPanel.open === true && frame.item.drawerPanel.openness > 0.99"
  },
  {
+  "eval": "(frame.item.drawerPanel.technical = true, frame.item.drawerPanel.logTab = true)"
+ },
+ {
   "click": "theme-dark"
  },
  {

@@ -99,16 +99,21 @@ activity-drawer-level-warn = Warning
 activity-drawer-level-error = Error
 activity-drawer-copied-line = Copied the line
 activity-drawer-title = Activity
-activity-drawer-everything = Everything
-activity-drawer-problems = Problems
 activity-drawer-copied = Copied
 activity-drawer-copy = Copy
 activity-drawer-clear-every = Clear every line
 activity-drawer-copy-tip = Click to copy the line
 activity-drawer-fold = Fold
 activity-drawer-empty-technical = Nothing logged yet.
-activity-drawer-empty-problems = No problems. Everything worked.
 activity-drawer-empty = Nothing to report yet. Anibeam's activity will show up here.
+activity-drawer-watched-one = Watched episode { $episode }
+activity-drawer-watched-run = Watched episodes { $first } to { $last }
+activity-drawer-watched-list = Watched episodes { $list }
+activity-drawer-reached = Watched up to episode { $episode }
+activity-drawer-moved = Moved to { $list }
+activity-drawer-out = Episode { $episode } is out
+activity-drawer-yesterday = Yesterday
+activity-drawer-log = Log
 
 ## ActivityColumn
 
@@ -1309,6 +1314,7 @@ series-play-downloading-unnumbered = Downloading episode
 series-play-continue = Continue
 series-play-again = Watch again
 series-play-continue-episode = Continue episode { $number }
+series-play-next-season = Continue to next season
 series-play-again-from = Watch again from episode { $number }
 series-play-episode = Play episode { $number }
 series-page-not-tracked = Not tracked
@@ -2340,6 +2346,7 @@ room-gate-waiting = Waiting for everyone
 
 player-title = Player
 player-next = Next
+player-next-season = Next season
 player-extra-no-next = An extra has no next episode
 player-last-episode = This is the last episode
 player-extra-no-previous = An extra has no previous episode

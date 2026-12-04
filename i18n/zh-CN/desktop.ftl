@@ -82,16 +82,21 @@ activity-drawer-level-warn = 警告
 activity-drawer-level-error = 错误
 activity-drawer-copied-line = 已复制这一行
 activity-drawer-title = 活动
-activity-drawer-everything = 全部
-activity-drawer-problems = 问题
 activity-drawer-copied = 已复制
 activity-drawer-copy = 复制
 activity-drawer-clear-every = 清除所有记录
 activity-drawer-copy-tip = 点击复制这一行
 activity-drawer-fold = 收起
 activity-drawer-empty-technical = 还没有记录。
-activity-drawer-empty-problems = 没有问题，一切正常。
 activity-drawer-empty = 还没有可报告的内容。Anibeam 的活动会显示在这里。
+activity-drawer-watched-one = 已看第 { $episode } 集
+activity-drawer-watched-run = 已看第 { $first } 至 { $last } 集
+activity-drawer-watched-list = 已看第 { $list } 集
+activity-drawer-reached = 已看到第{ $episode }集
+activity-drawer-moved = 已移到“{ $list }”
+activity-drawer-out = 第 { $episode } 集已播出
+activity-drawer-yesterday = 昨天
+activity-drawer-log = 日志
 
 ## ActivityColumn
 
@@ -904,6 +909,7 @@ series-play-downloading-unnumbered = 正在下载
 series-play-continue = 继续
 series-play-again = 重新观看
 series-play-continue-episode = 继续第 { $number } 集
+series-play-next-season = 继续观看下一季
 series-play-again-from = 从第 { $number } 集重新观看
 series-play-episode = 播放第 { $number } 集
 series-page-not-tracked = 未追踪
@@ -1570,6 +1576,7 @@ player-chrome-replay = 重播
 
 player-title = 播放器
 player-next = 下一集
+player-next-season = 下一季
 player-extra-no-next = 附加内容没有下一集
 player-last-episode = 这是最后一集
 player-extra-no-previous = 附加内容没有上一集

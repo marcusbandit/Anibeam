@@ -114,6 +114,7 @@ void CardStyle::set(const QVariantMap &t)
     d.onPosterDim = colorOf(t.value(QStringLiteral("onPosterDim")), QColor(0xaa, 0xb2, 0xbb));
     d.accentOnPoster = colorOf(t.value(QStringLiteral("accentOnPoster")), d.accent);
     d.posterScrim = colorOf(t.value(QStringLiteral("posterScrim")), QColor(8, 9, 11, 235));
+    d.star = colorOf(t.value(QStringLiteral("star")), QColor(0xf5, 0xc4, 0x51));
     d.downloadInk = colorOf(t.value(QStringLiteral("downloadInk")), d.onPoster);
     d.unit = t.value(QStringLiteral("space"), 4.0).toReal();
     d.radiusTile = t.value(QStringLiteral("radiusTile"), 18.0).toReal();
@@ -135,7 +136,7 @@ void CardStyle::set(const QVariantMap &t)
     d.detailsSlotHeight = std::ceil(ledgerLineH + d.unit * 0.5);
     const qreal cubeSize = d.unit * 1.75;
     d.captionHeight = std::ceil(d.unit * 2.0 + d.titleSlotHeight + d.unit * 0.75 + d.detailsSlotHeight + d.unit * 1.25 + cubeSize + d.unit * 0.5);
-    d.recCaptionHeight = std::ceil(d.unit * 2.0 + d.titleSlotHeight + d.unit * 0.5 + std::ceil(ledgerLineH) + d.unit * 0.5 + std::ceil(uiLineH) + d.unit * 0.5);
+    d.recCaptionHeight = std::ceil(d.unit * 2.0 + d.titleSlotHeight + d.unit * 0.5 + std::ceil(uiLineH) + d.unit * 0.5);
     m_data = d;
     emit changed();
 }
@@ -450,7 +451,6 @@ void CardFace::updatePolish()
         || it.value(QStringLiteral("format")).toString() == QLatin1String("MOVIE");
     const QString filesText = card_files(isMovie, distinct,
                                          qint64(it.value(QStringLiteral("episodes_on_disk")).toDouble()));
-    const QString ledgerText = !m_meta.isEmpty() ? m_meta : !watchedText.isEmpty() ? watchedText : filesText;
     QVariantMap airing;
     if (present(m_countdown))
         airing = m_countdown.toMap();
@@ -475,21 +475,65 @@ void CardFace::updatePolish()
         : hasScore ? card_score(it.value(QStringLiteral("community_score")).toDouble())
                    : QString();
 
-    // ---- The episode cubes along the foot, one row, folding a long run (EpisodeCubes'
-    // rules at maxRows 1)
+    // ---- Tags along the top right: New, Downloading, On hold, Dropped, Hidden and the ghost's
+    // AniList, in that order from the left
+    struct Tag { QString text; QColor ink; };
+    std::vector<Tag> tags;
+    const int downloading = it.value(QStringLiteral("downloading")).toList().size();
+    if (it.value(QStringLiteral("watched_state")).toString() == QLatin1String("Behind") && !m_ghost && !dropped && !onHold)
+        tags.push_back({st.tagNew, st.accentOnPoster});
+    if (downloading > 0 && !m_ghost)
+        tags.push_back({st.tagDownloading, st.downloadInk});
+    if (onHold && !m_ghost)
+        tags.push_back({st.tagOnHold, st.onPoster});
+    if (dropped)
+        tags.push_back({st.tagDropped, st.onPosterDim});
+    if (it.value(QStringLiteral("hidden")).toBool())
+        tags.push_back({st.tagHidden, st.onPosterDim});
+    if (m_ghost && !it.value(QStringLiteral("site_url")).toString().isEmpty())
+        tags.push_back({QStringLiteral("AniList"), st.onPoster});
+
+    // ---- The episode cubes along the foot: how far a show under way has come, in one row the
+    // width of the card, a long run folded. A show all watched, untouched or dropped has no
+    // progress to show, unless an episode is missing.
     const QString codes = it.value(QStringLiteral("cubes")).toString();
-    const bool strip = !m_ghost && !codes.isEmpty();
+    int seen = 0;
+    bool wrong = false;
+    for (const QChar c : codes) {
+        seen += c == u'w' || c == u'l';
+        wrong = wrong || c == u'm' || c == u'e' || c == u't';
+    }
+    // The core sends 400 episodes at most: a longer show past those says its count instead
+    const bool rowSeen = seen > 0 && seen == codes.size();
+    const bool allSeen = rowSeen
+        && (total <= codes.size() || it.value(QStringLiteral("watched")).toDouble() >= total);
+    const bool strip = !m_ghost && !dropped && !rowSeen && (seen > 0 || wrong);
+
+    // ---- With no progress to show, the count of episodes goes on the poster, where the tags
+    // leave it room, and the line under the title keeps the score. A show half seen and dropped
+    // still says how far it came.
+    QString countTag;
+    if (!m_ghost && !m_hero && m_meta.isEmpty() && !strip && (allSeen || (seen == 0 && (isMovie || distinct > 0)))) {
+        countTag = isMovie ? st.tagFilm
+            : allSeen && totalKnown ? card_files(false, qint64(std::llround(total)), 0) : filesText;
+        const QFontMetricsF tfm(st.tag);
+        qreal taken = p * 1.6 + m_leftInset + m_rightInset + tfm.horizontalAdvance(countTag) + u * 4;
+        for (const Tag &t : tags)
+            taken += tfm.horizontalAdvance(t.text) + u * 5;
+        if (taken > w)
+            countTag.clear();
+    }
+    const QString ledgerText = !m_meta.isEmpty() ? m_meta : !countTag.isEmpty() ? QString()
+        : !watchedText.isEmpty() ? watchedText : filesText;
     auto addCubes = [&](qreal x0, qreal y0, qreal sw) -> qreal {
-        const qreal cubeSize = u * 1.75, minSize = 2, gap = std::max<qreal>(2, std::round(cubeSize * 0.22));
+        const qreal size = u * 1.75;
         const int n = codes.size();
-        const int perRowFull = std::max(1, int(std::floor((sw + gap) / (cubeSize + gap))));
-        qreal size = cubeSize;
-        if (n > perRowFull && sw > 0) {
-            const qreal s = (sw + gap) / n - gap;
-            size = std::max(minSize, std::min(cubeSize, std::floor(s * 2) / 2));
-        }
-        const int perRow = std::max(1, int(std::floor((sw + gap) / (size + gap))));
-        const int fold = n > perRow ? int(std::ceil(double(n) / perRow)) : 1;
+        const qreal gap = n > 40 ? 1 : std::max<qreal>(2, std::round(size * 0.22));
+        // Cells under two pixels wide fold several episodes into one
+        const int most = std::max(1, int(std::floor((sw + gap) / (2 + gap))));
+        const int fold = n > most ? int(std::ceil(double(n) / most)) : 1;
+        const int cells = int(std::ceil(double(n) / fold));
+        const qreal cellW = std::max<qreal>(1, (sw + gap) / cells - gap);
         static const QHash<QChar, int> urgency{{u'e', 0}, {u'm', 1}, {u't', 2}, {u'p', 3}, {u'g', 4},
                                                {u'a', 5}, {u'd', 6}, {u'l', 7}, {u'w', 8}, {u'f', 9}};
         const auto &cubeMap = m_cubes.isEmpty() ? st.cubes : m_cubes;
@@ -501,8 +545,8 @@ void CardFace::updatePolish()
                 if (urgency.value(codes.at(j), 4) < urgency.value(best, 4))
                     best = codes.at(j);
             const auto colors = cubeMap.value(best, cubeMap.value(u'g'));
-            const QRectF r(x0 + col * (size + gap), y, size, size);
-            const qreal cr = std::max<qreal>(1, size * 0.3);
+            const QRectF r(x0 + col * (cellW + gap), y, cellW, size);
+            const qreal cr = std::max<qreal>(1, std::min(size, cellW) * 0.3);
             if (colors.first.alpha() > 0)
                 m_fills.push_back({r, cr, colors.first, {}, {}, -1});
             if (colors.second.alpha() > 0)
@@ -516,48 +560,80 @@ void CardFace::updatePolish()
     const qreal ledgerH = lfm.height();
 
     // The countdown row: the episode in the dim ledger, a clock and the time in accent
-    auto countdownRow = [&](qreal x, qreal cy, qreal room) {
+    auto countdownRow = [&](qreal x, qreal cy, qreal room) -> qreal {
         qreal timeW = 0, timeH = 0, epW = 0, epH = 0;
         const int timeAt = addText(airingTime, st.ledgerStrong, 0, &timeW, &timeH);
         const qreal clock = std::round(ledgerH * 0.85), inner = u * 0.5, gapOut = u * 1.5;
-        const qreal epRoom = std::max<qreal>(0, room - clock - timeW - gapOut - inner - u * 0.5);
+        const qreal epRoom = std::max<qreal>(1, room - clock - timeW - gapOut - inner - u * 0.5);
         const int epAt = addText(airingEpisode, st.ledger, epRoom, &epW, &epH);
         m_runs.push_back({epAt, QPointF(x, cy - epH / 2), inkDim});
         const qreal cx = x + epW + gapOut;
         addClock(cx + clock / 2, cy, clock, inkAccent);
         m_runs.push_back({timeAt, QPointF(cx + clock + inner, cy - timeH / 2), inkAccent});
+        return cx + clock + inner + timeW - x;
+    };
+
+    // A small card's one line under the title: the episodes or the countdown, then the score
+    // behind a star
+    auto metaRow = [&](qreal x, qreal cy, qreal room) {
+        const qreal gap = u * 1.25, starGap = u * 0.75;
+        qreal dotW = 0, dotH = 0, starW = 0, sW = 0, sH = 0;
+        int dotAt = -1, starAt = -1, sAt = -1;
+        const bool led = airs || !ledgerText.isEmpty();
+        bool scored = !scoreText.isEmpty();
+        // The countdown comes before the score when a narrow card has no room for both
+        if (scored && airs) {
+            const qreal need = lfm.horizontalAdvance(airingEpisode) + QFontMetricsF(st.ledgerStrong).horizontalAdvance(airingTime)
+                + std::round(ledgerH * 0.85) + u * 2.5 + gap * 2 + starGap
+                + lfm.horizontalAdvance(QStringLiteral("\u00b7\u2605") + scoreText);
+            scored = need <= room;
+        }
+        if (scored) {
+            if (led)
+                dotAt = addText(QStringLiteral("\u00b7"), st.ledger, 0, &dotW, &dotH);
+            starAt = addText(QStringLiteral("\u2605"), st.ledger, 0, &starW, nullptr);
+            sAt = addText(scoreText, st.ledger, 0, &sW, &sH);
+        }
+        const qreal tail = scored ? (led ? dotW + gap * 2 : 0) + starW + starGap + sW : 0;
+        const qreal ledRoom = std::max<qreal>(1, room - tail);
+        qreal used = 0;
+        if (airs) {
+            used = countdownRow(x, cy, ledRoom);
+        } else if (led) {
+            qreal lh = 0;
+            const int at = addText(ledgerText, st.ledger, ledRoom, &used, &lh);
+            m_runs.push_back({at, QPointF(x, cy - lh / 2), inkDim});
+        }
+        if (!scored)
+            return;
+        qreal sx = x + used;
+        if (led) {
+            m_runs.push_back({dotAt, QPointF(sx + gap, cy - dotH / 2), inkDim});
+            sx += dotW + gap * 2;
+        }
+        // The star can fall back to a taller font, so it sits on the score's baseline
+        const qreal starY = cy - sH / 2 + m_layouts[sAt]->lineAt(0).ascent() - m_layouts[starAt]->lineAt(0).ascent();
+        m_runs.push_back({starAt, QPointF(sx, starY), (below || isBare) ? st.star : QColor(0xf5, 0xc4, 0x51)});
+        m_runs.push_back({sAt, QPointF(sx + starW + starGap, cy - sH / 2), mine ? inkAccent : inkDim});
     };
 
     if (below) {
         // Comfortable grid (#1662): poster stays clean above; title, details and progress cubes
-        // sit in fixed-height rows underneath, left-aligned with the poster's edge, so every
-        // card in a row lines up regardless of title length or font fallback.
+        // follow each other underneath, left-aligned with the poster's edge. The plate has the
+        // room for two title lines, so the next row of cards lines up whatever the title.
         if (isBare && !st.noPoster.isEmpty()) {
             qreal nw = 0, nh = 0;
             const int at = addText(st.noPoster, st.ui, 0, &nw, &nh);
             m_runs.push_back({at, QPointF((w - nw) / 2, (posterH - nh) / 2), st.textFaint});
         }
         qreal y = posterH + u * 2.0;
-        const int titleAt = addTitle(it.value(QStringLiteral("title")).toString(), st.title, w, 2, nullptr, st.titleSlotHeight);
+        qreal titleH = 0;
+        const int titleAt = addTitle(it.value(QStringLiteral("title")).toString(), st.title, w, 2, &titleH, st.titleSlotHeight);
         m_runs.push_back({titleAt, QPointF(0, y), inkMain});
-        y += st.titleSlotHeight + u * 0.75;
+        y += titleH + u * 0.75;
 
         const qreal detailsH = st.detailsSlotHeight;
-        const qreal cy = y + detailsH / 2;
-        qreal sW = 0, sH = 0;
-        int sAt = -1;
-        if (!scoreText.isEmpty()) {
-            sAt = addText(scoreText, st.ledger, 0, &sW, &sH);
-            m_runs.push_back({sAt, QPointF(w - sW, cy - sH / 2), mine ? inkAccent : inkDim});
-        }
-        const qreal room = w - (sAt >= 0 ? sW + u * 2 : 0);
-        if (airs) {
-            countdownRow(0, cy, room);
-        } else if (!ledgerText.isEmpty()) {
-            qreal lw = 0, lh = 0;
-            const int at = addText(ledgerText, st.ledger, room, &lw, &lh);
-            m_runs.push_back({at, QPointF(0, cy - lh / 2), inkDim});
-        }
+        metaRow(0, y + detailsH / 2, w);
         y += detailsH;
 
         if (strip)
@@ -580,22 +656,8 @@ void CardFace::updatePolish()
         qreal footH = titleH;
         if (!m_hero) {
             footH += spacing + pillH;
-            rows.push_back({pillH, [&, this](qreal top) {
-                const qreal cy = top + pillH / 2;
-                qreal sW = 0, sH = 0;
-                int sAt = -1;
-                if (!scoreText.isEmpty()) {
-                    sAt = addText(scoreText, st.ledger, 0, &sW, &sH);
-                    m_runs.push_back({sAt, QPointF(p + footW - sW, cy - sH / 2), mine ? inkAccent : inkDim});
-                }
-                const qreal room = footW - (sAt >= 0 ? sW + u * 2 : 0);
-                if (airs)
-                    countdownRow(p, cy, room);
-                else {
-                    qreal lw = 0, lh = 0;
-                    const int at = addText(ledgerText, st.ledger, room, &lw, &lh);
-                    m_runs.push_back({at, QPointF(p, cy - lh / 2), inkDim});
-                }
+            rows.push_back({pillH, [&](qreal top) {
+                metaRow(p, top + pillH / 2, footW);
             }});
         } else {
             const auto &itm = it;
@@ -664,28 +726,14 @@ void CardFace::updatePolish()
         }
     }
 
-    // ---- Tags along the top: the episode code left; New, Downloading, On hold, Dropped,
-    // Hidden and the ghost's AniList right, in that order from the left
+    // ---- The tags: the count of episodes or the episode code left, the rest right
     const qreal ty = p * 0.8;
     const QString code = it.value(QStringLiteral("code")).toString();
     const QString codeLabel = code == QLatin1String("Movie") ? st.tagFilm : code;
-    if (!codeLabel.isEmpty())
-        addTag(codeLabel, st.onPoster, p * 0.8 + m_leftInset, ty, false, nullptr);
-    struct Tag { QString text; QColor ink; };
-    std::vector<Tag> tags;
-    const int downloading = it.value(QStringLiteral("downloading")).toList().size();
-    if (it.value(QStringLiteral("watched_state")).toString() == QLatin1String("Behind") && !m_ghost && !dropped && !onHold)
-        tags.push_back({st.tagNew, st.accentOnPoster});
-    if (downloading > 0 && !m_ghost)
-        tags.push_back({st.tagDownloading, st.downloadInk});
-    if (onHold && !m_ghost)
-        tags.push_back({st.tagOnHold, st.onPoster});
-    if (dropped)
-        tags.push_back({st.tagDropped, st.onPosterDim});
-    if (it.value(QStringLiteral("hidden")).toBool())
-        tags.push_back({st.tagHidden, st.onPosterDim});
-    if (m_ghost && !it.value(QStringLiteral("site_url")).toString().isEmpty())
-        tags.push_back({QStringLiteral("AniList"), st.onPoster});
+    // The comfortable caption counts the episodes itself, so its poster carries no code
+    const QString leftTag = !countTag.isEmpty() ? countTag : below ? QString() : codeLabel;
+    if (!leftTag.isEmpty())
+        addTag(leftTag, st.onPoster, p * 0.8 + m_leftInset, ty, false, nullptr);
     qreal right = w - p * 0.8 - m_rightInset;
     for (auto t = tags.rbegin(); t != tags.rend(); ++t) {
         if (t->text.isEmpty())
