@@ -18,7 +18,6 @@ use crate::walk::{self, ScannedSeries};
 use anibeam_contract::i18n::tr;
 use anibeam_contract::*;
 use anibeam_foundation::jobs::{Finished, JobCtx};
-use anibeam_foundation::names::is_video;
 use anibeam_foundation::paths::{normalise, under};
 use anibeam_foundation::services::Services;
 use anibeam_foundation::store::sql::placeholders;
@@ -780,61 +779,73 @@ fn all_targets(conn: &Connection) -> Result<Vec<Target>, CoreError> {
     Ok(rows)
 }
 
-/// Whether a folder that came or went is the source (#1701): at least as many
-/// of its known shows are there as are not. One marked missing only counts
-/// when it is there.
+/// A show on record: its path, whether it is marked missing, and the path and
+/// size of each of its files.
+type KnownShow = (String, bool, Vec<(String, u64)>);
+
+/// Whether a folder that came or went is the source (#1701).
 async fn holds_its_shows(library: &Arc<Library>, source: u64) -> Result<bool, CoreError> {
     let services = library.services.clone();
     let holds = tokio::task::spawn_blocking(move || {
-        let rows: Vec<(String, bool, Option<String>)> = services.store.read(move |c| {
-            let mut rows = c.prepare(
-                "SELECT s.path, s.missing_since IS NOT NULL, f.path
-                 FROM series s LEFT JOIN files f ON f.series_id = s.id WHERE s.source_id = ?1",
-            )?;
-            let rows =
-                rows.query_map([source as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
-            Ok(rows.collect::<Result<_, _>>()?)
-        })?;
-        let mut shows: HashMap<(String, bool), Vec<String>> = HashMap::new();
-        for (path, missing, file) in rows {
-            shows.entry((path, missing)).or_default().extend(file);
-        }
-        let (mut found, mut lost) = (0, 0);
-        for ((path, missing), files) in shows {
-            if show_is_there(Path::new(&path), &files) {
-                found += 1;
-            } else if !missing {
-                lost += 1;
-            }
-        }
-        Ok(found >= lost)
+        let shows = services.store.read(move |c| known_shows(c, source))?;
+        Ok(mostly_there(&shows))
     });
     holds
         .await
         .map_err(|e| CoreError::internal(e.to_string()))?
 }
 
-/// Whether a show's folder holds at least half as many videos as it has on
-/// record, whatever they are called now. A torrent client may have made the
-/// folder again in a bare mount point, for one new episode. A show with no
-/// folder of its own goes by its files.
-fn show_is_there(folder: &Path, files: &[String]) -> bool {
-    let half = files.len().div_ceil(2).max(1);
-    let mut videos = 0;
-    let mut dirs = vec![folder.to_path_buf()];
-    while let Some(dir) = dirs.pop() {
-        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-            if entry.file_type().is_ok_and(|t| t.is_dir()) {
-                dirs.push(entry.path());
-            } else if is_video(&entry.file_name().to_string_lossy()) {
-                videos += 1;
-            }
-            if videos >= half {
-                return true;
-            }
+fn known_shows(conn: &Connection, source: u64) -> Result<Vec<KnownShow>, CoreError> {
+    let mut rows = conn.prepare(
+        "SELECT s.path, s.missing_since IS NOT NULL, f.path, f.size
+         FROM series s LEFT JOIN files f ON f.series_id = s.id
+         WHERE s.source_id = ?1 ORDER BY s.id",
+    )?;
+    let mut rows = rows.query([source as i64])?;
+    let mut shows: Vec<KnownShow> = Vec::new();
+    while let Some(row) = rows.next()? {
+        let path: String = row.get(0)?;
+        if shows.last().is_none_or(|(last, ..)| *last != path) {
+            shows.push((path, row.get(1)?, Vec::new()));
+        }
+        if let (Some(file), Some((.., files))) = (row.get(2)?, shows.last_mut()) {
+            files.push((file, row.get::<_, i64>(3)? as u64));
         }
     }
-    files.iter().filter(|f| Path::new(f).exists()).count() >= half
+    Ok(shows)
+}
+
+/// Whether at least as many shows are there as are not, their episodes
+/// deciding a tie. One marked missing only counts when it is there.
+fn mostly_there(shows: &[KnownShow]) -> bool {
+    let (mut found, mut lost) = ((0, 0), (0, 0));
+    for (path, missing, files) in shows {
+        let there = videos_there(Path::new(path), files);
+        if there > 0 && there * 2 >= files.len() {
+            found = (found.0 + 1, found.1 + there);
+        } else if !missing {
+            lost = (lost.0 + 1, lost.1 + files.len());
+        }
+    }
+    found >= lost
+}
+
+/// How many of a show's files are there, under their old name or any other: a
+/// renamed file keeps its size, and a new episode has its own. A show with no
+/// files on record counts every video.
+fn videos_there(show: &Path, files: &[(String, u64)]) -> usize {
+    let mut videos = walk::videos(show);
+    if files.is_empty() {
+        return videos.len();
+    }
+    let known = files.iter().filter(|(path, size)| {
+        let at = videos
+            .iter()
+            .position(|v| v.0 == *path)
+            .or_else(|| videos.iter().position(|v| v.1 == *size));
+        at.map(|i| videos.swap_remove(i)).is_some()
+    });
+    known.count()
 }
 
 fn series_count(conn: &Connection, source: u64) -> Result<u64, CoreError> {
@@ -1539,6 +1550,11 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                                 format!("{path} read as empty while it holds {held} series"),
                                 EventBody::Notice,
                             );
+                            // It may be a bare mount point, unless the watcher
+                            // saw its files go and no drive with them.
+                            if doubted || !by_watcher {
+                                library.distrust(&path);
+                            }
                             if target.available {
                                 set_available(&library, &ctx, source_id, &path, false).await?;
                             }
@@ -1558,7 +1574,8 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                     library.state.set_movie_folders(source_id, movie_folders);
 
                     // A source that is back is read whole, whatever event said so.
-                    let only = only_under.clone().filter(|_| !doubted);
+                    let back = doubted || (by_watcher && !target.available);
+                    let only = only_under.clone().filter(|_| !back);
                     let now = time::now_secs();
                     // One source failing to reconcile is one source's
                     // problem: the pass carries on to the next rather than
@@ -2177,27 +2194,44 @@ mod tests {
     const SPECIAL: &str = "/lib/Show/Specials/Show - SP01.mkv";
 
     #[test]
-    fn a_show_is_there_by_its_videos_whatever_their_names() {
+    fn a_source_is_told_by_its_shows_whatever_their_files_are_called() {
         let dir = tempfile::tempdir().unwrap();
-        let show = dir.path().join("Show");
-        let file = |name: &str| show.join(name).to_string_lossy().into_owned();
-        let known: Vec<String> = (1..=4)
-            .map(|n| file(&format!("Show - {n:02}.mkv")))
-            .collect();
-        assert!(!show_is_there(&show, &known));
-        // One new episode in a folder made again in a bare mount point
-        std::fs::create_dir_all(show.join("Season 1")).unwrap();
-        std::fs::write(file("Show - 05.mkv"), b"x").unwrap();
-        assert!(!show_is_there(&show, &known));
+        let at = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+        let save = |name: &str, size: usize| {
+            let path = dir.path().join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, vec![0; size]).unwrap();
+        };
+        let show = |name: &str, sizes: std::ops::Range<u64>| -> KnownShow {
+            let file = |size| (at(&format!("{name}/{size}.mkv")), size);
+            (at(name), false, sizes.map(file).collect())
+        };
+        assert!(mostly_there(&[]));
+
+        // One new episode and its sample, in a bare mount point
+        let airing = [show("Airing", 10..12)];
+        save("Airing/New.mkv", 50);
+        save("Airing/Sample/New.mkv", 10);
+        save("Airing/New-sample.mkv", 11);
+        assert!(!mostly_there(&airing));
         // Renamed, and moved into a season folder
-        std::fs::write(file("Season 1/S01E01.mkv"), b"x").unwrap();
-        assert!(show_is_there(&show, &known));
-        // Marked missing, with no files on record
-        assert!(show_is_there(&show, &[]));
-        assert!(!show_is_there(&dir.path().join("Other"), &[]));
-        // A loose film has no folder
-        let film = file("Show - 05.mkv");
-        assert!(show_is_there(Path::new(&film), std::slice::from_ref(&film)));
+        save("Airing/Season 1/S01E01.mkv", 10);
+        assert!(mostly_there(&airing));
+
+        // One small show is not the drive a long one is also on
+        let mut library = vec![show("Short", 20..21), show("Long", 100..124)];
+        save("Short/20.mkv", 20);
+        assert!(!mostly_there(&library));
+        // A stray season does not outweigh two small shows
+        library.push(show("Airing", 10..12));
+        assert!(mostly_there(&library));
+
+        // Marked missing, with no files on record: a show and a film
+        save("Film.mkv", 5);
+        for name in ["Short", "Film.mkv"] {
+            let missing = (at(name), true, Vec::new());
+            assert!(mostly_there(&[missing, show("Gone", 1..2)]));
+        }
     }
 
     fn store_with_source() -> (tempfile::TempDir, Arc<Store>) {

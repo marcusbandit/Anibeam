@@ -138,6 +138,54 @@ fn a_file_landing_in_a_watched_source_is_ingested_once_written() {
         "the new show never appeared",
         |b| matches!(b, EventBody::SeriesChanged { series } if series.iter().any(|s| s.title == "New")),
     );
+    let listed = common::cards(&core, Tab::All, false);
+    assert!(!listed.iter().any(|s| s.title == "Show"), "{listed:?}");
+    core.shutdown();
+}
+
+/// Found empty at launch, a folder may be an unmounted drive's mount point:
+/// an episode saved there does not make it the source (#1701).
+#[test]
+fn a_file_saved_in_a_source_found_empty_does_not_replace_it() {
+    let (dir, core, c) = common::open_core_with_http(canned());
+    let lib = dir.path().canonicalize().unwrap().join("lib");
+    let show = lib.join("Show");
+    let fill = || {
+        fs::create_dir_all(&show).unwrap();
+        for n in 1..=4 {
+            fs::write(show.join(format!("Show - 0{n}.mkv")), b"x").unwrap();
+        }
+    };
+    fill();
+    core.call(Call::AddSource {
+        path: lib.to_string_lossy().into_owned(),
+    })
+    .unwrap();
+    then(&c, 0, "no first scan", |b| {
+        matches!(b, EventBody::ScanFinished { .. })
+    });
+    fs::remove_dir_all(&show).unwrap();
+    let from = c.events().len();
+    core.start().unwrap();
+    then(&c, from, "no launch scan", |b| {
+        matches!(b, EventBody::ScanFinished { .. })
+    });
+
+    let from = c.events().len();
+    fs::create_dir_all(&show).unwrap();
+    fs::write(show.join("Show - 05.mkv"), b"a new episode").unwrap();
+    then(&c, from, "the new file was never looked at", |b| {
+        matches!(b, EventBody::ScanFinished { .. })
+    });
+    std::thread::sleep(Duration::from_millis(1500));
+    match core.call(Call::ListSources).unwrap() {
+        Reply::Sources { sources } => assert!(!sources[0].available, "{sources:?}"),
+        other => panic!("{other:?}"),
+    }
+
+    let from = c.events().len();
+    fill();
+    then(&c, from, "never came back", |b| holds(b, 5));
     core.shutdown();
 }
 
