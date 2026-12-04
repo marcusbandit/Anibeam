@@ -361,24 +361,12 @@ phone-on-phone = 端末に{ $count }話
 ## Calendar
 
 cal-title = カレンダー
-cal-week = 週
-cal-days = 日
 cal-weekday-short = %a
 cal-weekday = %A
-cal-day-full = %-m月%-d日 %A
 cal-today = 今日
 cal-tomorrow = 明日
-cal-yesterday = 昨日
-cal-nothing = なし
 cal-next = 次
 cal-get = 入手
-cal-day-note = { $date }、{ $count }
-cal-next-airing = 次の放送: { $title }
-cal-nothing-aired-yesterday = 昨日の放送はありませんでした。
-cal-nothing-aired-that-day = この日の放送はありません。
-cal-nothing-today = 今日の放送はありません。
-cal-nothing-tomorrow = 明日の放送はありません。
-cal-nothing-that-day = この日の放送はありません。
 cal-empty-title = この端末にはまだ作品がありません
 cal-empty-body = 端末に保存した作品のエピソードが、放送日の2日前から1週間先まで表示されます。
 phone-episodes-range = { $from }〜{ $to }話

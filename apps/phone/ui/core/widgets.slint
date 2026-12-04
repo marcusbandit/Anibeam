@@ -1025,6 +1025,42 @@ export component NavItem inherits Rectangle {
     }
 }
 
+// A tap, or a finger held down where `holdable` is set.
+export component HoldArea inherits TouchArea {
+    in property <bool> holdable;
+    callback tapped();
+    callback held();
+    property <bool> was-held;
+    hold := Timer {
+        interval: 500ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.was-held = true;
+            root.held();
+        }
+    }
+    pointer-event(e) => {
+        if (e.kind == PointerEventKind.down) {
+            root.was-held = false;
+            hold.running = root.holdable;
+        } else if (e.kind != PointerEventKind.move) {
+            hold.running = false;
+        }
+    }
+    // A finger that moves is a scroll, not a hold.
+    moved => {
+        if (Math.abs(self.mouse-x - self.pressed-x) > 3 * Theme.unit || Math.abs(self.mouse-y - self.pressed-y) > 3 * Theme.unit) {
+            hold.running = false;
+        }
+    }
+    clicked => {
+        if (!root.was-held) {
+            root.tapped();
+        }
+    }
+}
+
 // A poster tile, the desktop's ShowCard: the poster full-bleed in a rounded pane, the title
 // and one ledger line on the scrim at its foot, the cubes under them, and tags of dark glass
 // on the top corners.
@@ -1100,37 +1136,11 @@ export component PosterTile inherits Rectangle {
             spacing: 2px;
         }
     }
-    property <bool> was-held;
-    hold := Timer {
-        interval: 500ms;
-        running: false;
-        triggered => {
-            self.running = false;
-            root.was-held = true;
-            root.held(root.data.id, root.data.title);
-        }
-    }
-    touch := TouchArea {
+    HoldArea {
         enabled: root.data.id >= 0;
-        pointer-event(e) => {
-            if (e.kind == PointerEventKind.down) {
-                root.was-held = false;
-                hold.running = root.holdable;
-            } else if (e.kind != PointerEventKind.move) {
-                hold.running = false;
-            }
-        }
-        // A finger that moves is a scroll, not a hold.
-        moved => {
-            if (Math.abs(self.mouse-x - self.pressed-x) > 3 * Theme.unit || Math.abs(self.mouse-y - self.pressed-y) > 3 * Theme.unit) {
-                hold.running = false;
-            }
-        }
-        clicked => {
-            if (!root.was-held) {
-                root.open(root.data.id);
-            }
-        }
+        holdable: root.holdable;
+        tapped => { root.open(root.data.id); }
+        held => { root.held(root.data.id, root.data.title); }
     }
 }
 

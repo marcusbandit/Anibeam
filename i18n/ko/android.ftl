@@ -375,24 +375,12 @@ phone-on-phone = 휴대전화 { $count }
 ## Calendar
 
 cal-title = 캘린더
-cal-week = 주
-cal-days = 일
 cal-weekday-short = %a
 cal-weekday = %A
-cal-day-full = %-m월 %-d일 %A
 cal-today = 오늘
 cal-tomorrow = 내일
-cal-yesterday = 어제
-cal-nothing = 없음
 cal-next = 다음
 cal-get = 받기
-cal-day-note = { $date }, { $count }
-cal-next-airing = 다음 방영: { $title }
-cal-nothing-aired-yesterday = 어제 방영작이 없었어요.
-cal-nothing-aired-that-day = 그날 방영작이 없었어요.
-cal-nothing-today = 오늘 방영작이 없어요.
-cal-nothing-tomorrow = 내일 방영작이 없어요.
-cal-nothing-that-day = 그날 방영작이 없어요.
 cal-empty-title = 이 휴대전화에는 아직 작품이 없어요
 cal-empty-body = 여기 보관한 작품의 에피소드가 방영일에 표시돼요. 이틀 전부터 일주일 뒤까지 보여요.
 phone-episodes-range = { $from }~{ $to }화

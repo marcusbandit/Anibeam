@@ -1,0 +1,212 @@
+// Material 3 Expressive's buttons, drawn here: its shapes, sizes and motion, in the app's
+// own colours.
+
+import { Theme } from "theme.slint";
+
+// A container whose corners tighten under a finger.
+component Shape inherits Rectangle {
+    in property <bool> pressed;
+    // Round at rest; picked or held, it squares off to this.
+    in property <length> corner: self.height / 2;
+    in property <length> pressed-corner: 12px;
+    border-radius: root.pressed ? root.pressed-corner : root.corner;
+    animate border-radius { duration: 200ms; easing: cubic-bezier(0.34, 0.80, 0.34, 1.0); }
+}
+
+component ChoiceText inherits Text {
+    font-size: 14px * Theme.text-scale;
+    font-family: Theme.strong-face;
+    vertical-alignment: center;
+}
+
+// One choice of a few: Material's connected button group. Wider than the screen, it scrolls
+// sideways rather than break.
+export component Choices inherits Rectangle {
+    in property <[string]> options;
+    // Beside each option, quieter: how many it holds.
+    in property <[string]> counts;
+    in property <int> picked;
+    callback pick(int);
+    property <length> gap: 2px;
+    property <int> many: self.options.length;
+    property <length> even: (self.width - (self.many - 1) * self.gap) / Math.max(1, self.many);
+    // The widest option, which says whether they can all be as wide as each other.
+    widest := VerticalLayout {
+        visible: false;
+        width: self.preferred-width;
+        height: self.preferred-height;
+        for option[i] in root.options: HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 5px;
+            ChoiceText { text: option; }
+            if root.counts.length > 0: ChoiceText { text: root.counts[i]; }
+        }
+    }
+    height: Math.max(40px, 40px * Theme.text-scale);
+    Flickable {
+        content-width: Math.max(self.width, row.preferred-width);
+        interactive: self.content-width > self.width + 1px;
+        row := HorizontalLayout {
+            width: Math.max(root.width, self.preferred-width);
+            spacing: root.gap;
+            for option[i] in root.options: cell := Rectangle {
+                property <bool> on: i == root.picked;
+                // The group's ends stay round, and so does all of the one picked.
+                property <length> round: self.height / 2;
+                property <length> inner: self.on ? self.round : touch.pressed ? 4px : 8px;
+                preferred-width: widest.preferred-width <= root.even ? root.even : label.preferred-width;
+                min-width: label.preferred-width;
+                horizontal-stretch: 1;
+                border-top-left-radius: i == 0 ? self.round : self.inner;
+                border-bottom-left-radius: i == 0 ? self.round : self.inner;
+                border-top-right-radius: i == root.many - 1 ? self.round : self.inner;
+                border-bottom-right-radius: i == root.many - 1 ? self.round : self.inner;
+                background: self.on ? (touch.pressed ? Theme.accent-pressed : Theme.accent) : touch.pressed ? Theme.pressed : Theme.raised;
+                animate border-top-left-radius, border-bottom-left-radius, border-top-right-radius, border-bottom-right-radius, background {
+                    duration: 200ms;
+                    easing: cubic-bezier(0.34, 0.80, 0.34, 1.0);
+                }
+                accessible-role: tab;
+                accessible-label: option;
+                accessible-item-selectable: true;
+                accessible-item-selected: self.on;
+                accessible-action-default => { root.pick(i); }
+                label := HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 5px;
+                    alignment: center;
+                    ChoiceText {
+                        text: option;
+                        color: cell.on ? Theme.on-accent : Theme.text;
+                    }
+                    if root.counts.length > 0: ChoiceText {
+                        text: root.counts[i];
+                        color: cell.on ? Theme.on-accent : Theme.dim;
+                        opacity: cell.on ? 0.65 : 1;
+                    }
+                }
+                touch := TouchArea { clicked => { root.pick(i); } }
+            }
+        }
+    }
+}
+
+// The one thing a page is for, across its width: Material's medium filled button.
+export component MainButton inherits Shape {
+    in property <string> text;
+    in property <image> icon;
+    callback clicked();
+    height: 56px;
+    pressed: touch.pressed;
+    background: touch.pressed ? Theme.accent-pressed : Theme.accent;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    // Drawn in the middle as one, and never past the edge.
+    row := HorizontalLayout {
+        x: (parent.width - self.width) / 2;
+        width: Math.min(self.preferred-width, parent.width - 48px);
+        spacing: 8px;
+        Image {
+            y: (parent.height - self.height) / 2;
+            width: 24px;
+            height: 24px;
+            source: root.icon;
+            colorize: Theme.on-accent;
+        }
+        Text {
+            text: root.text;
+            color: Theme.on-accent;
+            font-size: 16px * Theme.text-scale;
+            font-family: Theme.strong-face;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    touch := TouchArea { clicked => { root.clicked(); } }
+}
+
+export struct Act {
+    id: int,
+    label: string,
+    icon: image,
+    on: bool,
+}
+
+// What else can be done, in one row: Material's button group, each button over its word.
+// The one held takes room from the ones beside it.
+export component ActionRow inherits Rectangle {
+    in property <[Act]> acts;
+    callback act(int);
+    property <length> gap: 8px;
+    property <int> many: self.acts.length;
+    property <length> cell: (self.width - (self.many - 1) * self.gap) / Math.max(1, self.many);
+    property <int> held: -1;
+    property <length> grown: self.many > 1 ? self.cell * 0.15 : 0px;
+    // How far the edge between button i and the next has moved, away from the one held.
+    pure function edge(i: int) -> length {
+        if (root.held < 0 || i < 0 || i >= root.many - 1) {
+            return 0px;
+        }
+        if (i == root.held) {
+            return i == 0 ? root.grown : root.grown / 2;
+        }
+        if (i + 1 == root.held) {
+            return i + 2 == root.many ? -root.grown : -root.grown / 2;
+        }
+        return 0px;
+    }
+    height: 56px + words.preferred-height;
+    words := HorizontalLayout {
+        x: -root.gap / 2;
+        y: 56px;
+        width: parent.width + root.gap;
+        height: self.preferred-height;
+        padding-top: 6px;
+        for a in root.acts: VerticalLayout {
+            width: root.cell + root.gap;
+            alignment: start;
+            Text {
+                text: a.label;
+                color: a.on ? Theme.text : Theme.dim;
+                font-size: Theme.small;
+                font-family: Theme.ledger-face;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+    }
+    for a[i] in root.acts: Shape {
+        property <length> from: root.edge(i - 1);
+        property <length> to: root.edge(i);
+        animate from, to { duration: 350ms; easing: cubic-bezier(0.42, 1.67, 0.21, 0.90); }
+        x: i * (root.cell + root.gap) + self.from;
+        width: root.cell + self.to - self.from;
+        height: 56px;
+        pressed: touch.pressed;
+        corner: a.on ? 16px : 28px;
+        background: touch.pressed ? Theme.pressed : a.on ? Theme.accent-soft : Theme.raised;
+        accessible-role: button;
+        accessible-label: a.label;
+        accessible-action-default => { root.act(a.id); }
+        Image {
+            width: 24px;
+            height: 24px;
+            source: a.icon;
+            colorize: a.on ? Theme.accent : Theme.text;
+        }
+        touch := TouchArea {
+            height: root.height;
+            changed pressed => {
+                if (self.pressed) {
+                    root.held = i;
+                } else if (root.held == i) {
+                    root.held = -1;
+                }
+            }
+            clicked => { root.act(a.id); }
+        }
+    }
+}

@@ -2,25 +2,98 @@ import { Theme } from "../core/theme.slint";
 import { Ask } from "more.slint";
 import { FindData } from "find.slint";
 import { AppData, Nav } from "../core/data.slint";
-import { Button, EmptyNote, Figure, PageTitle, SearchField, Segmented, TileGrid } from "../core/widgets.slint";
+import { CardGrid } from "../core/cards.slint";
+import { Choices } from "../core/expressive.slint";
+import { Button, EmptyNote, Figure, IconButton, PageTitle, SearchField, SectionHead } from "../core/widgets.slint";
 import { Area, Fold } from "../core/fold.slint";
 import { Leaf, Scroll } from "../core/panes.slint";
+import { Glyph, Menu } from "../core/menu.slint";
 import { Tr } from "../core/tr.slint";
 
-// The head, the device switch and the search.
-component LibraryControls inherits VerticalLayout {
-    spacing: Theme.unit * 4;
-    PageTitle {
-        title: Tr.t("lib-title");
-        note: AppData.library-note;
+// Where the posters are, and the platform's own search bar over them, in the body.
+export global LibraryPlace {
+    out property <Area> grid: AppData.series-open || Fold.posture == 2 ? Fold.pick(0.56) : Fold.pick(1);
+    out property <Area> search: {
+        x: Theme.grout + Theme.unit,
+        y: 2 * Theme.unit,
+        width: self.grid.width - 2 * (Theme.grout + Theme.unit),
+        height: 56px,
+    };
+    out property <string> hint: AppData.device == 0 ? Tr.t("lib-search-phone") : Tr.s("lib-search-device", "device", AppData.devices[AppData.device]);
+    out property <color> ground: Theme.ground.mix(Theme.ink, 0.9);
+}
+
+// What the platform's search bar stands on, seen while something slides over the page.
+component SearchRest inherits Rectangle {
+    x: LibraryPlace.search.x;
+    y: LibraryPlace.search.y;
+    width: LibraryPlace.search.width;
+    height: LibraryPlace.search.height;
+    border-radius: self.height / 2;
+    background: LibraryPlace.ground;
+    Image {
+        x: 16px;
+        width: 24px;
+        height: 24px;
+        source: @image-url("../icons/search.svg");
+        colorize: Theme.dim;
     }
-    if AppData.devices.length > 1: Segmented {
+    Text {
+        x: 56px;
+        width: parent.width - 72px;
+        text: AppData.query == "" ? LibraryPlace.hint : AppData.query;
+        color: AppData.query == "" ? Theme.dim : Theme.text;
+        font-size: 16px;
+        overflow: elide;
+    }
+}
+
+export component GroupMenu inherits Menu {
+    title: Tr.t("library-group");
+    actions: [
+        { id: 0, label: Tr.t("library-group-none"), on: AppData.library-group == 0 },
+        { id: 1, label: Tr.t("library-group-season"), on: AppData.library-group == 1 },
+        { id: 2, label: Tr.t("library-group-type"), on: AppData.library-group == 2 },
+        { id: 3, label: Tr.t("library-group-genre"), on: AppData.library-group == 3 },
+        { id: 4, label: Tr.t("library-group-watch-state"), on: AppData.library-group == 4 },
+    ];
+    dismissed => { AppData.library-grouping = false; }
+    picked(i) => {
+        AppData.library-grouping = false;
+        AppData.pick-library-group(i);
+    }
+}
+
+// The head, the device switch, the search and the filters.
+component LibraryControls inherits VerticalLayout {
+    property <bool> here: AppData.device == 0;
+    property <bool> inside: AppData.library-stack != "";
+    spacing: Theme.unit * 4;
+    HorizontalLayout {
+        spacing: Theme.unit * 3;
+        PageTitle {
+            horizontal-stretch: 1;
+            back: root.inside ? Tr.t("series-back-library") : "";
+            title: root.inside ? AppData.library-stack : Tr.t("lib-title");
+            note: root.inside ? Tr.n("library-franchise-releases", "count", AppData.library-count) : AppData.library-note;
+            go-back => { AppData.open-stack(""); }
+        }
+        if root.here && !root.inside && AppData.query == "": VerticalLayout {
+            alignment: end;
+            IconButton {
+                icon: @image-url("../icons/sliders.svg");
+                label: Tr.t("library-group");
+                clicked => { AppData.library-grouping = true; }
+            }
+        }
+    }
+    if AppData.devices.length > 1 && !root.inside: Choices {
         options: AppData.devices;
         picked: AppData.device;
         pick(i) => { AppData.pick-device(i); }
     }
     // The other device's library comes once a minute; this asks for it now.
-    if AppData.device != 0: HorizontalLayout {
+    if !root.here: HorizontalLayout {
         alignment: start;
         Button {
             text: Tr.t("lib-refresh");
@@ -30,13 +103,19 @@ component LibraryControls inherits VerticalLayout {
             clicked => { AppData.refresh(); }
         }
     }
-    SearchField {
-        placeholder: AppData.device == 0 ? Tr.t("lib-search-phone") : Tr.s("lib-search-device", "device", AppData.devices[AppData.device]);
+    if !Fold.own-nav: SearchField {
+        placeholder: LibraryPlace.hint;
         text <=> AppData.query;
         edited(text) => { AppData.search(text); }
     }
+    if root.here && !root.inside && AppData.query == "" && AppData.library-filters.length > 1: Choices {
+        options: AppData.library-filters;
+        counts: AppData.library-counts;
+        picked: AppData.library-filter;
+        pick(i) => { AppData.pick-library-filter(i); }
+    }
     // Not here: the same words in Downloads, which looks for the show itself.
-    if AppData.device == 0 && AppData.query != "": HorizontalLayout {
+    if root.here && AppData.query != "": HorizontalLayout {
         alignment: start;
         Button {
             text: Tr.s("lib-find-in-downloads", "query", AppData.query);
@@ -58,22 +137,28 @@ component LibraryControls inherits VerticalLayout {
 component LibraryGrid inherits VerticalLayout {
     in property <length> fit-width: self.width;
     spacing: Theme.unit * 4;
-    if AppData.library.length > 0: TileGrid {
-        fit-width: root.fit-width;
-        tiles: AppData.library;
-        holdable: AppData.device == 0;
-        // The menu's Get and Delete are for this phone's shows.
-        held(id, title) => {
-            if (AppData.device == 0) {
+    for shelf in AppData.library: VerticalLayout {
+        spacing: Theme.unit * 3;
+        if shelf.title != "": SectionHead {
+            title: shelf.title;
+            note: shelf.count;
+        }
+        CardGrid {
+            fit-width: root.fit-width;
+            tiles: shelf.tiles;
+            // The menu's Get and Delete are for this phone's shows.
+            holdable: AppData.device == 0;
+            held(id, title) => {
                 Ask.menu-id = id;
                 Ask.menu-title = title;
             }
-        }
-        open(id) => {
-            if (AppData.device == 0) {
-                AppData.open-series(id);
-            } else {
-                AppData.open-remote(id);
+            stack(id) => { AppData.open-stack(id); }
+            open(id) => {
+                if (AppData.device == 0) {
+                    AppData.open-series(id);
+                } else {
+                    AppData.open-remote(id);
+                }
             }
         }
     }
@@ -88,6 +173,7 @@ component LibraryGrid inherits VerticalLayout {
 // Half folded as a book with no show open, the right page says what the phone holds and how
 // to open one, rather than standing empty.
 component Glance inherits VerticalLayout {
+    property <int> shows: AppData.device == 0 ? AppData.phone-shows : AppData.library-count;
     alignment: center;
     padding: Theme.pad;
     spacing: Theme.unit * 6;
@@ -102,8 +188,8 @@ component Glance inherits VerticalLayout {
         alignment: start;
         spacing: Theme.unit * 8;
         Figure {
-            value: AppData.library.length + "";
-            caption: Tr.n("lib-shows-caption", "count", AppData.library.length);
+            value: root.shows + "";
+            caption: Tr.n("lib-shows-caption", "count", root.shows);
         }
         if AppData.device == 0: Figure {
             value: AppData.used-figure;
@@ -127,16 +213,16 @@ component Glance inherits VerticalLayout {
 // book the grid is the left page and the right says how to open one. The grid slides between
 // the two when the phone bends.
 export component LibraryPage inherits Rectangle {
-    if !Fold.split: Scroll {
-        LibraryControls { }
-        LibraryGrid { }
-    }
-    property <Area> grid-area: AppData.series-open || Fold.posture == 2 ? Fold.pick(0.56) : Fold.pick(1);
-    if Fold.split: Leaf {
-        area: root.grid-area;
+    // The page under the platform's search bar, which stays put.
+    property <length> top: Fold.own-nav ? LibraryPlace.search.y + LibraryPlace.search.height + Theme.unit : 0px;
+    Leaf {
+        area: LibraryPlace.grid;
+        if Fold.own-nav: SearchRest { }
         Scroll {
+            y: root.top;
+            height: parent.height - self.y;
             LibraryControls { }
-            LibraryGrid { fit-width: Fold.inner(root.grid-area); }
+            LibraryGrid { fit-width: Fold.inner(LibraryPlace.grid); }
         }
     }
     if Fold.split: Leaf {

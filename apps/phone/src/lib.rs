@@ -29,6 +29,7 @@ mod files;
 mod find;
 mod focus;
 mod inspect;
+mod library;
 mod link;
 mod listmove;
 mod local;

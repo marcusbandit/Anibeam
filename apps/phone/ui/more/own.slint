@@ -188,6 +188,7 @@ export component OwnSettings {
     property <[SettingRow]> look: [
         { id: 211, kind: RowKind.choice, label: Tr.t("look-mode"), options: [Tr.t("look-dark"), Tr.t("look-light"), Tr.t("look-system")], at: LookData.mode },
         { id: 212, kind: RowKind.choice, label: Tr.t("look-text-size"), options: [Tr.t("look-size-smaller"), Tr.t("look-size-normal"), Tr.t("look-size-large"), Tr.t("look-size-larger"), Tr.t("look-size-largest")], at: LookData.size },
+        { id: 214, kind: RowKind.choice, label: Tr.t("settings-appearance-grid-display"), options: [Tr.t("library-grid-compact"), Tr.t("library-grid-comfortable")], at: LookData.grid },
         { id: 213, kind: RowKind.swatches, label: Tr.t("look-accent"), colour: LookData.theme-accent, colours: LookData.swatches, at: LookData.accent + 1 },
     ];
     property <SettingPane> page: {
@@ -300,6 +301,8 @@ export component OwnSettings {
             LookData.pick-size(at);
         } else if (id == 213) {
             LookData.pick-accent(at - 1);
+        } else if (id == 214) {
+            LookData.pick-grid(at);
         } else if (id >= 1500) {
             LookData.pick-theme(false, id - 1500);
         } else if (id >= 1400) {

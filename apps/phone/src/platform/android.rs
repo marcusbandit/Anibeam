@@ -901,6 +901,11 @@ pub fn pane(state: &str) {
     shell("pane", state);
 }
 
+/// Draws the Library's search bar, the JSON `Search.kt` reads.
+pub fn search(state: &str) {
+    shell("search", state);
+}
+
 fn shell(method: &str, state: &str) {
     let raw = ACTIVITY.load(std::sync::atomic::Ordering::Acquire);
     if raw == 0 {

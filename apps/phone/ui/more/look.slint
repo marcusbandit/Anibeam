@@ -30,11 +30,14 @@ export global LookData {
     in property <int> accent;
     // 0 Smaller, 1 Normal, 2 Large, 3 Larger, 4 Largest.
     in property <int> size;
+    // 0 Compact, 1 Comfortable.
+    in property <int> grid;
     callback pick-mode(int);
     // True for the dark list, the row in it.
     callback pick-theme(bool, int);
     callback pick-accent(int);
     callback pick-size(int);
+    callback pick-grid(int);
     // The page opened: read what the phone is set to.
     callback read();
 }
@@ -229,6 +232,20 @@ export component LookBody inherits VerticalLayout {
                 color: Theme.dim;
                 font-size: Theme.small;
                 wrap: word-wrap;
+            }
+        }
+        VerticalLayout {
+            padding: Theme.unit * 3;
+            spacing: Theme.unit * 2;
+            Text {
+                text: Tr.t("settings-appearance-grid-display");
+                color: Theme.text;
+                font-family: Theme.strong-face;
+            }
+            Segmented {
+                options: [Tr.t("library-grid-compact"), Tr.t("library-grid-comfortable")];
+                picked: LookData.grid;
+                pick(i) => { LookData.pick-grid(i); }
             }
         }
     }

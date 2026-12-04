@@ -21,7 +21,9 @@ use anibeam_core::{
 };
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
+use crate::library::{Entry, Filter, Group};
 use crate::notify::{self, Notify};
+use crate::phone::Week;
 use crate::prefs::{self, Prefs};
 use crate::remote::Art;
 use crate::worker::{self, Command, Commands, Event};
@@ -51,6 +53,22 @@ pub(crate) fn update<T: Clone + PartialEq + 'static>(model: &VecModel<T>, rows: 
 
 fn list<T: Clone + 'static>() -> Rc<VecModel<T>> {
     Rc::new(VecModel::default())
+}
+
+/// Puts each group's rows in the model it has for good.
+fn groups<T: Clone + PartialEq + 'static>(
+    models: &mut Vec<Rc<VecModel<T>>>,
+    rows: impl IntoIterator<Item = Vec<T>>,
+) -> Vec<ModelRc<T>> {
+    let rows = rows.into_iter().enumerate();
+    rows.map(|(i, rows)| {
+        if i == models.len() {
+            models.push(list());
+        }
+        update(&models[i], rows);
+        ModelRc::from(models[i].clone())
+    })
+    .collect()
 }
 
 /// Shelves whose tiles keep one model per shelf title for the life of the app.
@@ -128,6 +146,8 @@ struct App {
     check_text: String,
     home_shelves: Shelves,
     calendar: Rc<VecModel<CalDay>>,
+    ahead: Rc<VecModel<CalDay>>,
+    recent: Rc<VecModel<CalItem>>,
     /// One model per calendar day, updated in place so a ticking countdown repaints its text
     /// rather than building the day's rows again.
     cal_models: Vec<Rc<VecModel<CalItem>>>,
@@ -162,7 +182,17 @@ struct App {
     airing_tiles: Rc<VecModel<Tile>>,
     airing_out: Rc<VecModel<Tile>>,
     coming: Rc<VecModel<CalItem>>,
-    library: Rc<VecModel<Tile>>,
+    library: Rc<VecModel<Shelf>>,
+    library_tiles: Vec<Rc<VecModel<Tile>>>,
+    library_filters: Rc<VecModel<SharedString>>,
+    library_counts: Rc<VecModel<SharedString>>,
+    /// The shows the user is done with, which `cards` leaves out.
+    done: Vec<SeriesCard>,
+    filter: Filter,
+    /// The filters that hold something, as the page lists them.
+    filters: Vec<Filter>,
+    /// The franchise whose shows are listed, by its id.
+    stack: Option<String>,
     episodes: Rc<VecModel<EpisodeLine>>,
     /// Picking episodes to delete on the open series page, and the files picked.
     deleting: bool,
@@ -416,14 +446,17 @@ impl App {
         let Some(core) = crate::local::core() else {
             return;
         };
-        let library = Call::ListLibrary {
-            tab: Tab::All,
+        let library = |tab| Call::ListLibrary {
+            tab,
             query: String::new(),
             sort: Sort::Alpha,
             direction: Direction::Asc,
             reveal_hidden: false,
         };
-        if let Ok(Reply::Library { series, .. }) = core.call(library) {
+        if let Ok(Reply::Library { series, .. }) = core.call(library(Tab::Watched)) {
+            self.done = series;
+        }
+        if let Ok(Reply::Library { series, .. }) = core.call(library(Tab::All)) {
             self.cards = series;
             self.read_on = Some(anibeam_companion::calendar::today(anibeam_companion::now()));
             self.plain_titles = self
@@ -545,28 +578,17 @@ impl App {
         }
         let device = (data.get_device().max(0) as usize).min(devices.len() - 1);
         let query = data.get_query().to_string();
-        let tiles = if device == 0 {
-            let q = query.trim().to_lowercase();
-            let matches = |c: &&SeriesCard| {
-                q.is_empty()
-                    || [
-                        Some(&c.title),
-                        c.titles.english.as_ref(),
-                        c.titles.romaji.as_ref(),
-                    ]
-                    .into_iter()
-                    .flatten()
-                    .any(|t| t.to_lowercase().contains(&q))
-            };
-            crate::phone::library(self.cards.iter().filter(matches), &self.art, now)
+        let shelves = if device == 0 {
+            self.library_shelves(&query, now)
         } else {
-            crate::remote::library(
+            let tiles = crate::remote::library(
                 self.cache.as_ref(),
                 &self.anilist,
                 &self.remote_art,
                 now,
                 &query,
-            )
+            );
+            vec![(String::new(), tiles)]
         };
         data.set_library_note(
             if device == 0 {
@@ -603,7 +625,23 @@ impl App {
             }
             .into(),
         );
-        update(&self.library, tiles);
+        let (titles, tiles): (Vec<_>, Vec<_>) = shelves
+            .into_iter()
+            .filter(|(_, tiles)| !tiles.is_empty())
+            .unzip();
+        data.set_library_count(tiles.iter().map(|t| t.len() as i32).sum());
+        let counts: Vec<String> = tiles.iter().map(|t| t.len().to_string()).collect();
+        let shelves = groups(&mut self.library_tiles, tiles)
+            .into_iter()
+            .zip(titles)
+            .zip(counts)
+            .map(|((tiles, title), count)| Shelf {
+                title: title.into(),
+                count: count.into(),
+                tiles,
+            })
+            .collect();
+        update(&self.library, shelves);
         if devices != self.devices {
             data.set_devices(ModelRc::new(VecModel::from(devices.clone())));
             let mut views = devices.clone();
@@ -742,49 +780,88 @@ impl App {
         self.ticks = self.ticks.wrapping_add(1);
     }
 
+    /// This phone's library as its page shows it: a search's hits, a franchise's shows, or
+    /// the picked filter's sections.
+    fn library_shelves(&mut self, query: &str, now: i64) -> Vec<(String, Vec<Tile>)> {
+        let data = self.data();
+        let held: Vec<(Filter, usize)> = Filter::EVERY
+            .into_iter()
+            .map(|f| (f, f.cards(&self.cards, &self.done).len()))
+            .filter(|(f, count)| *f == Filter::All || *count > 0)
+            .collect();
+        let filters: Vec<Filter> = held.iter().map(|(f, _)| *f).collect();
+        let words = filters.iter().map(|f| f.word().into()).collect();
+        update(&self.library_filters, words);
+        let at = filters.iter().position(|f| *f == self.filter).unwrap_or(0);
+        let counts = held.iter().map(|(_, n)| n.to_string().into()).collect();
+        update(&self.library_counts, counts);
+        data.set_library_filter(at as i32);
+        let filter = filters[at];
+        let cards = filter.cards(&self.cards, &self.done);
+
+        let q = query.trim().to_lowercase();
+        let one = |lead| Entry { lead, stack: None };
+        let tiles = |entries: Vec<Entry>| -> Vec<Tile> {
+            entries
+                .iter()
+                .map(|e| crate::phone::library(e, &self.art, now))
+                .collect()
+        };
+        let mut open = SharedString::default();
+        let shelves = if !q.is_empty() {
+            let alone = |c: &&SeriesCard| !self.cards.iter().any(|o| o.id == c.id);
+            let matches = |c: &&SeriesCard| {
+                let titles = [
+                    Some(&c.title),
+                    c.titles.english.as_ref(),
+                    c.titles.romaji.as_ref(),
+                ];
+                let mut titles = titles.into_iter().flatten();
+                titles.any(|t| t.to_lowercase().contains(&q))
+            };
+            let done = self.done.iter().filter(matches).filter(alone);
+            let hits = self.cards.iter().filter(matches).chain(done);
+            vec![(String::new(), tiles(hits.map(one).collect()))]
+        } else {
+            let shows = match &self.stack {
+                Some(id) => crate::library::franchise(&cards, id),
+                None => Vec::new(),
+            };
+            match shows.first().and_then(|c| c.franchise.as_ref()) {
+                Some(f) => {
+                    open = f.title.as_str().into();
+                    vec![(String::new(), tiles(shows.into_iter().map(one).collect()))]
+                }
+                None => crate::library::sections(&cards, self.prefs.group)
+                    .into_iter()
+                    .map(|(title, entries)| (title, tiles(entries)))
+                    .collect(),
+            }
+        };
+        data.set_library_stack(open);
+        self.filters = filters;
+        shelves
+    }
+
     /// The calendar's days, each with its own model of what airs, rebuilt only where it
     /// changed: a new model per day per tick would build every card again each second.
-    fn show_calendar(&mut self, days: Vec<(CalDay, Vec<CalItem>)>) {
-        let window = self.window.clone_strong();
-        let data = window.global::<AppData>();
-        let total: usize = days
-            .iter()
-            .skip(crate::phone::CAL_BACK)
-            .take(7)
-            .map(|(_, items)| items.len())
-            .sum();
-        data.set_cal_note(
+    fn show_calendar(&mut self, week: Week) {
+        let total: i32 = week.days.iter().map(|(day, _)| day.count).sum();
+        self.data().set_cal_note(
             match total {
                 0 => tr!("cal-note-none"),
                 n => tr!("cal-note", count = n),
             }
             .into(),
         );
-        // The first days, and each new day after, start on today.
-        let today = days
-            .iter()
-            .position(|(d, _)| d.today)
-            .unwrap_or(crate::phone::CAL_BACK) as i32;
-        let new_day = self
-            .calendar
-            .row_data(today as usize)
-            .is_none_or(|d| !d.today);
-        if self.cal_models.len() != days.len() {
-            self.cal_models = days.iter().map(|_| Rc::new(VecModel::default())).collect();
+        update(&self.recent, week.recent);
+        let (mut days, items): (Vec<_>, Vec<_>) = week.days.into_iter().unzip();
+        for (day, items) in days.iter_mut().zip(groups(&mut self.cal_models, items)) {
+            day.items = items;
         }
-        let rows = days
-            .into_iter()
-            .zip(&self.cal_models)
-            .map(|((mut day, items), model)| {
-                update(model, items);
-                day.items = ModelRc::from(model.clone());
-                day
-            })
-            .collect();
-        update(&self.calendar, rows);
-        if new_day {
-            data.set_cal_day(today);
-        }
+        let ahead = days.iter().filter(|d| d.count > 0).cloned().collect();
+        update(&self.ahead, ahead);
+        update(&self.calendar, days);
     }
 
     fn open_airing(&mut self) {
@@ -1001,7 +1078,7 @@ impl App {
 
     /// Asks once for each library card's poster, and again for one whose retry came due.
     fn ask_card_posters(&mut self) {
-        for card in &self.cards {
+        for card in self.cards.iter().chain(&self.done) {
             if let Some(path) = &card.poster
                 && crate::posters::may_ask(path)
                 && self.asked.insert(card.id)
@@ -1643,7 +1720,12 @@ impl App {
             .unwrap_or(0);
         data.set_stream_quality(quality as i32);
         data.set_limit_on(self.prefs.limit_on);
-        data.set_cal_days(self.prefs.cal_days);
+        data.set_library_group(
+            Group::EVERY
+                .iter()
+                .position(|g| *g == self.prefs.group)
+                .unwrap_or(0) as i32,
+        );
         data.set_limit_gb(self.prefs.limit_gb as f32);
         data.set_limit_label(prefs::limit_label(self.prefs.limit_gb).into());
         self.show_app_icon();
@@ -2340,6 +2422,12 @@ pub fn run(
 
     let home_shelves = Shelves::new();
     let (calendar, coming, library, episodes) = (list(), list(), list(), list());
+    let (ahead, recent) = (list(), list());
+    let (library_filters, library_counts) = (list(), list());
+    data.set_library_filters(library_filters.clone().into());
+    data.set_cal_ahead(ahead.clone().into());
+    data.set_cal_recent(recent.clone().into());
+    data.set_library_counts(library_counts.clone().into());
     let (airing_tiles, airing_out) = (list(), list());
     let (airing_filters, airing_seasons) = (list(), list());
     data.set_airing_filters(airing_filters.clone().into());
@@ -2429,13 +2517,31 @@ pub fn run(
     });
     data.on_search(|_| with_app(App::tick));
     // A view's choice: saved, and shown, without the storage figures save_prefs redoes.
-    data.on_set_cal_days(|on| {
+    data.on_pick_library_group(|i| {
         with_app(|app| {
-            app.prefs.cal_days = on;
+            app.prefs.group = usize::try_from(i)
+                .ok()
+                .and_then(|i| Group::EVERY.get(i).copied())
+                .unwrap_or_default();
             if let Err(e) = prefs::save(&app.data_dir, &app.prefs) {
                 crate::local::log(&format!("could not save the phone's settings: {e}"));
             }
-            app.data().set_cal_days(on);
+            app.data().set_library_group(i);
+            app.tick();
+        })
+    });
+    data.on_pick_library_filter(|i| {
+        with_app(|app| {
+            let filter = usize::try_from(i).ok().and_then(|i| app.filters.get(i));
+            app.filter = filter.copied().unwrap_or_default();
+            app.stack = None;
+            app.tick();
+        })
+    });
+    data.on_open_stack(|id| {
+        with_app(|app| {
+            app.stack = (!id.is_empty()).then(|| id.into());
+            app.tick();
         })
     });
     data.on_set_wifi_only(|on| {
@@ -2606,6 +2712,15 @@ pub fn run(
         home_shelves,
         calendar,
         cal_models: Vec::new(),
+        ahead,
+        recent,
+        library_tiles: Vec::new(),
+        library_filters,
+        library_counts,
+        done: Vec::new(),
+        filter: Filter::All,
+        filters: Vec::new(),
+        stack: None,
         read_on: None,
         plain_titles: Vec::new(),
         cal_device: 0,

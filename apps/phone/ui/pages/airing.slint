@@ -9,7 +9,8 @@ import { FindData } from "find.slint";
 import { Area, Fold } from "../core/fold.slint";
 import { CalendarHead } from "calhead.slint";
 import { Leaf, Scroll } from "../core/panes.slint";
-import { Button, Chip, EmptyNote, SectionHead, Segmented, TileGrid, TileRow } from "../core/widgets.slint";
+import { Choices } from "../core/expressive.slint";
+import { Button, Chip, EmptyNote, SectionHead, TileGrid, TileRow } from "../core/widgets.slint";
 import { Glyph, Menu, MenuAction } from "../core/menu.slint";
 import { Sheet, SheetTitle } from "../core/sheet.slint";
 import { Tr } from "../core/tr.slint";
@@ -60,7 +61,7 @@ component FilterRow inherits Rectangle {
 export component AiringControls inherits VerticalLayout {
     in property <bool> listed;
     spacing: Theme.unit * 3;
-    Segmented {
+    Choices {
         options: AppData.airing-seasons;
         picked: AppData.airing-season;
         pick(i) => {

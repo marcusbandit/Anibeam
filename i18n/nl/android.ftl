@@ -401,24 +401,12 @@ phone-on-phone = { $count } op telefoon
 ## Agenda
 
 cal-title = Agenda
-cal-week = Week
-cal-days = Dagen
 cal-weekday-short = %a
 cal-weekday = %A
-cal-day-full = %A %-d %B
 cal-today = Vandaag
 cal-tomorrow = Morgen
-cal-yesterday = Gisteren
-cal-nothing = Niets
 cal-next = Hierna
 cal-get = Ophalen
-cal-day-note = { $date }, { $count }
-cal-next-airing = Volgende: { $title }
-cal-nothing-aired-yesterday = Gisteren is niets uitgezonden.
-cal-nothing-aired-that-day = Die dag is niets uitgezonden.
-cal-nothing-today = Vandaag geen uitzending.
-cal-nothing-tomorrow = Morgen geen uitzending.
-cal-nothing-that-day = Die dag geen uitzending.
 cal-empty-title = Nog geen series op deze telefoon
 cal-empty-body = Afleveringen van de series die je hier bewaart staan op hun dag, twee dagen terug en een week vooruit.
 phone-episodes-range = Aflevering { $from } t/m { $to }

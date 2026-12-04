@@ -1,0 +1,177 @@
+// Poster cards for Home and the Library, in the display picked in Appearance (#1662):
+// Compact has the words on the poster's foot, Comfortable leaves the poster clean and puts
+// them under it.
+
+import { Theme } from "theme.slint";
+import { Tile } from "data.slint";
+import { Fold } from "fold.slint";
+import { ClampedText, Cubes, GlassTag, HoldArea, PosterTile } from "widgets.slint";
+
+// Two edges behind the poster of a franchise, for the shows under it.
+component Stacked inherits Rectangle {
+    for edge in [2, 1]: Rectangle {
+        x: edge * 2 * Theme.unit;
+        y: (2 - edge) * 5px;
+        width: parent.width - 2 * self.x;
+        height: 12 * Theme.unit;
+        border-radius: Theme.radius - 4px;
+        background: Theme.ground.mix(Theme.ink, edge == 1 ? 0.66 : 0.8);
+    }
+}
+
+component Card inherits Rectangle {
+    in property <Tile> data;
+    in property <length> plate;
+    in property <bool> holdable;
+    callback open(int);
+    callback stack(string);
+    callback held(int, string);
+    property <bool> many: self.data.stack != "";
+    property <length> lift: self.many ? 10px : 0px;
+    function tapped() {
+        if (root.many) {
+            root.stack(root.data.stack);
+        } else {
+            root.open(root.data.id);
+        }
+    }
+    if root.many: Stacked { }
+    if !Theme.comfortable: PosterTile {
+        y: root.lift;
+        height: parent.height - self.y;
+        data: root.data;
+        holdable: root.holdable && !root.many;
+        // The glass of a card without a poster would show the edges behind it.
+        background: root.many ? Theme.ground.mix(Theme.ink, 0.94) : Theme.surface;
+        open => { root.tapped(); }
+        held(id, title) => { root.held(id, title); }
+    }
+    if Theme.comfortable: Rectangle {
+        Rectangle {
+            y: root.lift;
+            height: parent.height - root.plate - self.y;
+            border-radius: Theme.radius;
+            clip: true;
+            background: root.many ? Theme.ground.mix(Theme.ink, 0.94) : Theme.surface;
+            border-width: root.data.has-poster ? 0 : 1px;
+            border-color: Theme.line;
+            if root.data.has-poster: Image {
+                width: parent.width;
+                height: parent.height;
+                source: root.data.poster;
+                image-fit: cover;
+            }
+            if !root.data.has-poster: Text {
+                text: root.data.initials;
+                color: Theme.faint;
+                font-size: Theme.large;
+                font-family: Theme.title-face;
+            }
+            if root.data.flag != "": GlassTag {
+                x: parent.width - self.width - Theme.unit * 2;
+                y: Theme.unit * 2;
+                text: root.data.flag;
+                dot: Theme.purple;
+            }
+        }
+        VerticalLayout {
+            y: parent.height - root.plate;
+            height: root.plate;
+            padding: 2px;
+            padding-top: Theme.unit * 2;
+            spacing: Theme.unit;
+            alignment: start;
+            ClampedText {
+                text: root.data.title;
+                font-size: Theme.small + 1.5px;
+                face: Theme.title-face;
+                leading: 1.2;
+            }
+            if root.data.badge != "" || root.data.ledger != "": Text {
+                text: root.data.badge == "" ? root.data.ledger : root.data.ledger == "" ? root.data.badge : root.data.badge + "  " + root.data.ledger;
+                color: root.data.ledger-tone == 1 ? Theme.accent : root.data.ledger-tone == 2 ? Theme.warn : root.data.ledger-tone == 3 ? Theme.ok : Theme.dim;
+                font-size: Theme.small - 1px;
+                font-family: Theme.ledger-face;
+                overflow: elide;
+            }
+            // Two rows at most: the plate is as tall on every card.
+            if root.data.cubes.length > 0: Rectangle {
+                height: Math.min(12px, cubes.height);
+                clip: true;
+                cubes := Cubes {
+                    y: 0;
+                    codes: root.data.cubes;
+                    size: 5px;
+                    spacing: 2px;
+                }
+            }
+        }
+        HoldArea {
+            enabled: root.data.id >= 0;
+            holdable: root.holdable && !root.many;
+            tapped => { root.tapped(); }
+            held => { root.held(root.data.id, root.data.title); }
+        }
+    }
+}
+
+// What stands under the poster: the title's two lines, the line of fact and the cubes.
+global Plate {
+    out property <length> height: !Theme.comfortable ? 0px
+        : 2 * Theme.unit + (Theme.small + 1.5px) * 2.4 + Theme.unit + (Theme.small - 1px) * 1.3 + Theme.unit + 12px + 2px;
+}
+
+// Cards in as many columns as the width holds.
+export component CardGrid inherits Rectangle {
+    in property <[Tile]> tiles;
+    in property <bool> holdable;
+    // The width the columns are worked out for: a pane sliding to a new size passes the size
+    // it is going to, so the grid lays out once.
+    in property <length> fit-width: self.width;
+    callback open(int);
+    callback stack(string);
+    callback held(int, string);
+    property <length> row-gap: Theme.comfortable ? 3 * Theme.unit : Theme.gap;
+    property <int> columns: Math.max(1, Math.floor((self.fit-width + Theme.gap) / (Theme.tile-min + Theme.gap)));
+    property <length> tile-width: (self.fit-width - (self.columns - 1) * Theme.gap) / self.columns;
+    property <length> tile-height: self.tile-width * Theme.poster-ratio + Plate.height;
+    height: Math.max(0px, Math.ceil(self.tiles.length / self.columns) * (self.tile-height + self.row-gap) - self.row-gap);
+    animate height { duration: Fold.glide; easing: ease-in-out; }
+    for tile[i] in root.tiles: Card {
+        x: Math.mod(i, root.columns) * (root.tile-width + Theme.gap);
+        y: Math.floor(i / root.columns) * (root.tile-height + root.row-gap);
+        width: root.tile-width;
+        height: root.tile-height;
+        animate x, y, width, height { duration: Fold.glide; easing: ease-in-out; }
+        data: tile;
+        plate: Plate.height;
+        holdable: root.holdable;
+        open(id) => { root.open(id); }
+        stack(id) => { root.stack(id); }
+        held(id, title) => { root.held(id, title); }
+    }
+}
+
+// One row of cards that scrolls sideways, for Home's shelves.
+export component CardRow inherits Rectangle {
+    in property <[Tile]> tiles;
+    in property <bool> holdable;
+    callback open(int);
+    callback held(int, string);
+    property <length> tile-width: 116px;
+    height: self.tile-width * Theme.poster-ratio + Plate.height;
+    Flickable {
+        content-width: Math.max(self.width, root.tiles.length * (root.tile-width + Theme.gap) - Theme.gap);
+        interactive: self.content-width > self.width;
+        for tile[i] in root.tiles: Card {
+            x: i * (root.tile-width + Theme.gap);
+            width: root.tile-width;
+            height: root.height;
+            data: tile;
+            plate: Plate.height;
+            holdable: root.holdable;
+            open(id) => { root.open(id); }
+            held(id, title) => { root.held(id, title); }
+        }
+    }
+}

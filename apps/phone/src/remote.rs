@@ -9,8 +9,9 @@ use anibeam_companion::library::{self, Tile as LibraryTile};
 use anibeam_companion::store::{AniListCache, Cache};
 use slint::Image;
 
+use crate::phone::{self, Week};
 use crate::posters;
-use crate::{CalDay, CalItem, EpisodeLine, EpisodeVersionLine, SeriesHead, Tile};
+use crate::{CalItem, EpisodeLine, EpisodeVersionLine, SeriesHead, Tile};
 
 /// Decoded posters and their hues, by series id.
 #[derive(Default)]
@@ -338,21 +339,14 @@ fn version_lines(e: &library::DiskEpisode) -> slint::ModelRc<EpisodeVersionLine>
 
 /// The computer's calendar over the same days as this phone's, from its cached snapshot:
 /// what it has on disk, what aired and it lacks, and what is still to air.
-pub fn calendar(
-    cache: Option<&Cache>,
-    anilist: &AniListCache,
-    art: &Art,
-    now: i64,
-) -> Vec<(CalDay, Vec<CalItem>)> {
+pub fn calendar(cache: Option<&Cache>, anilist: &AniListCache, art: &Art, now: i64) -> Week {
     use anibeam_companion::calendar::{self, State};
     let Some(cache) = cache else {
-        return crate::phone::days_of(Vec::new(), now);
+        return phone::week(Vec::new(), art, now);
     };
     let today = calendar::today(now);
-    let from = calendar::midnight(today - chrono::Days::new(crate::phone::CAL_BACK as u64));
-    let to = calendar::midnight(
-        today + chrono::Days::new((crate::phone::CAL_DAYS - crate::phone::CAL_BACK) as u64),
-    );
+    let from = calendar::midnight(today - chrono::Days::new(phone::CAL_BACK));
+    let to = calendar::midnight(today + chrono::Days::new(phone::CAL_DAYS));
     let entries = calendar::entries(cache, anilist, from, to, now);
     let next_at = entries.iter().map(|e| e.at).find(|at| *at > now);
     let timed = entries
@@ -384,11 +378,12 @@ pub fn calendar(
                 state,
                 soonest: Some(e.at) == next_at,
                 remote: true,
+                ..Default::default()
             };
             (e.at, item)
         })
         .collect();
-    crate::phone::days_of(timed, now)
+    phone::week(timed, art, now)
 }
 
 #[cfg(test)]

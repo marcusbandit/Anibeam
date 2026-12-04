@@ -401,24 +401,12 @@ phone-on-phone = { $count } på telefon
 ## Kalender
 
 cal-title = Kalender
-cal-week = Uge
-cal-days = Dage
 cal-weekday-short = %a
 cal-weekday = %A
-cal-day-full = %A %-d. %B
 cal-today = I dag
 cal-tomorrow = I morgen
-cal-yesterday = I går
-cal-nothing = Intet
 cal-next = Næste
 cal-get = Hent
-cal-day-note = { $date }, { $count }
-cal-next-airing = Næste afsnit: { $title }
-cal-nothing-aired-yesterday = Intet blev sendt i går.
-cal-nothing-aired-that-day = Intet blev sendt den dag.
-cal-nothing-today = Intet sendes i dag.
-cal-nothing-tomorrow = Intet sendes i morgen.
-cal-nothing-that-day = Intet sendes den dag.
 cal-empty-title = Ingen serier på denne telefon endnu
 cal-empty-body = Afsnit af de serier, du har her, vises på deres dag, to dage tilbage og en uge frem.
 phone-episodes-range = Afsnit { $from } til { $to }

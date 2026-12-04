@@ -6,7 +6,9 @@
 import { Theme } from "../core/theme.slint";
 import { AppData, Shelf } from "../core/data.slint";
 import { Ask } from "more.slint";
-import { SectionHead, Segmented, TileRow } from "../core/widgets.slint";
+import { CardRow } from "../core/cards.slint";
+import { Choices } from "../core/expressive.slint";
+import { SectionHead } from "../core/widgets.slint";
 import { Tr } from "../core/tr.slint";
 
 export global FeedData {
@@ -27,7 +29,7 @@ export component FeedBlock inherits VerticalLayout {
             title: Tr.t("phone-feed-title");
             note: FeedData.summary;
         }
-        Segmented {
+        Choices {
             options: [Tr.t("feed-recently-released"), Tr.t("feed-coming-soon")];
             picked: FeedData.sort;
             pick(i) => { FeedData.pick-sort(i); }
@@ -38,7 +40,7 @@ export component FeedBlock inherits VerticalLayout {
                 title: shelf.title;
                 note: shelf.count;
             }
-            TileRow {
+            CardRow {
                 tiles: shelf.tiles;
                 holdable: true;
                 open(id) => { AppData.open-series(id); }

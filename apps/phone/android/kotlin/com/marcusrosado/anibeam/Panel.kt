@@ -6,8 +6,11 @@ import android.graphics.PixelFormat
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.Lifecycle
@@ -67,6 +70,33 @@ internal class Panel(val activity: Activity, title: String, content: @Composable
         params.height = height
         view.visibility = if (shown) View.VISIBLE else View.GONE
         if (added) activity.windowManager.updateViewLayout(view, params) else add()
+    }
+
+    private var leaving: OnBackInvokedCallback? = null
+
+    /**
+     * Takes the keyboard and Back, or gives them up. A touch outside it goes where it was
+     * aimed, after [away].
+     */
+    fun focus(on: Boolean, away: () -> Unit, back: () -> Unit) {
+        val deaf = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
+        params.flags = if (on) {
+            params.flags and deaf.inv() or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+        } else {
+            params.flags or deaf and WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH.inv()
+        }
+        params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+        view.setOnTouchListener { _, e ->
+            if (on && e.actionMasked == MotionEvent.ACTION_OUTSIDE) away()
+            false
+        }
+        if (added) activity.windowManager.updateViewLayout(view, params)
+        if (Build.VERSION.SDK_INT < 33) return
+        val to = view.findOnBackInvokedDispatcher() ?: return
+        leaving?.let(to::unregisterOnBackInvokedCallback)
+        leaving = if (on) OnBackInvokedCallback(back) else null
+        leaving?.let { to.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, it) }
     }
 
     private fun add() {

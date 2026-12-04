@@ -6,7 +6,7 @@ use std::cell::RefCell;
 
 use slint::{ComponentHandle, Model, Weak};
 
-use crate::{AppWindow, MenuState, Menus, Nav, NavState, RowKind, SettingPane};
+use crate::{AppWindow, MenuState, Menus, Nav, NavState, RowKind, SearchState, SettingPane};
 
 thread_local! {
     static WINDOW: RefCell<Option<Weak<AppWindow>>> = const { RefCell::new(None) };
@@ -35,6 +35,12 @@ pub fn install(window: &AppWindow) {
         if let Some(window) = weak.upgrade() {
             let scale = window.window().scale_factor();
             crate::platform::pane(&pane_words(pane, &state, scale));
+        }
+    });
+    let weak = window.as_weak();
+    window.on_search_changed(move |state| {
+        if let Some(window) = weak.upgrade() {
+            crate::platform::search(&search_words(&state, window.window().scale_factor()));
         }
     });
     let weak = window.as_weak();
@@ -152,6 +158,24 @@ fn pane_words(pane: i32, s: &SettingPane, scale: f32) -> String {
         "search": &*s.search,
         "found": found,
         "rows": rows,
+    })
+    .to_string()
+}
+
+/// The Library's search bar as `Search.kt` reads it.
+fn search_words(s: &SearchState, scale: f32) -> String {
+    let px = |length: f32| (length * scale).round() as i32;
+    serde_json::json!({
+        "shown": s.shown,
+        "x": px(s.x),
+        "y": px(s.y),
+        "width": px(s.width),
+        "height": px(s.height),
+        "query": &*s.query,
+        "hint": &*s.hint,
+        "ground": s.ground.as_argb_encoded(),
+        "text": s.text.as_argb_encoded(),
+        "dim": s.dim.as_argb_encoded(),
     })
     .to_string()
 }
