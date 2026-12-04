@@ -20,6 +20,8 @@ export struct Tile {
     ledger-tone: int,
     // One code per episode (Theme.cube); empty for no cube row.
     cubes: [int],
+    // The franchise it stands for, with several shows under it; empty for one show.
+    stack: string,
 }
 
 // A titled run of tiles.
@@ -64,25 +66,22 @@ export struct CalItem {
     soonest: bool,
     // The computer's show: a tap opens it from there.
     remote: bool,
+    // On the very next one only: "1d 13h", and its poster's colours.
+    span: string,
+    band: color,
+    ink: color,
 }
 
-// One day of the calendar, from three days back to a week ahead.
+// One day of the calendar.
 export struct CalDay {
-    // "Mon", "3".
+    // "Mon".
     weekday: string,
-    date: string,
-    // "Today", "Tomorrow", "Yesterday", "Thursday".
+    // "Today", "Tomorrow", "Thursday", and "5 Nov".
     title: string,
-    // Days from today: -1 yesterday, 1 tomorrow.
-    offset: int,
-    // "Thursday 5 November".
-    full: string,
+    date: string,
     today: bool,
-    past: bool,
     count: int,
     items: [CalItem],
-    // The next day after this one with something on it, for an empty day's way on; -1 none.
-    next: int,
 }
 
 // A series page, the head of it.
@@ -285,15 +284,33 @@ export struct NavState {
     more: string,
 }
 
+// The platform's own search bar, over the Library: where it goes, what is in it, and its
+// colours.
+export struct SearchState {
+    shown: bool,
+    x: length,
+    y: length,
+    width: length,
+    height: length,
+    query: string,
+    hint: string,
+    ground: color,
+    text: color,
+    dim: color,
+}
+
 export global AppData {
     // Home.
     in property <Hero> hero;
     // The next few episodes to air, for Home.
     in property <[CalItem]> coming;
 
-    // The calendar, and the day picked on it; Rust picks today when the days first come.
+    // The calendar, today and the six days after.
     in property <[CalDay]> calendar;
-    in-out property <int> cal-day: 2;
+    // Those of them with something on them.
+    in property <[CalDay]> cal-ahead;
+    // What aired in the last two days, newest first.
+    in property <[CalItem]> cal-recent;
     // Airing now, the Calendar tab's other view: this season's shows from AniList, or the
     // next season's, with the ones marked not interested left out.
     in-out property <bool> airing-view;
@@ -337,13 +354,24 @@ export global AppData {
     in-out property <int> device;
     in-out property <string> query;
     in property <string> library-note;
-    in property <[Tile]> library;
+    in property <[Shelf]> library;
+    in property <int> library-count;
+    // "All", "Series", and how many each holds.
+    in property <[string]> library-filters;
+    in property <[string]> library-counts;
+    in property <int> library-filter;
+    callback pick-library-filter(int);
+    // What the sections are cut by: 0 nothing, 1 season, 2 type, 3 genre, 4 watch state.
+    in property <int> library-group;
+    in-out property <bool> library-grouping;
+    callback pick-library-group(int);
+    // The franchise whose shows are listed, or empty; opened by its id, left with none.
+    in property <string> library-stack;
+    callback open-stack(string);
     in property <string> library-empty;
 
     // More.
     in property <bool> wifi-only: true;
-    // Unfolded, the Calendar's days as a list rather than the week as a board.
-    in property <bool> cal-days;
     in property <bool> limit-on;
     // The limit in GB, set with a slider from 1 GB to the whole of the phone's storage.
     in-out property <float> limit-gb: 18;
@@ -488,7 +516,6 @@ export global AppData {
     callback pick-device(int);
     callback search(string);
     callback set-wifi-only(bool);
-    callback set-cal-days(bool);
     // On or off, and the amount in GB.
     callback set-limit(bool, float);
     callback connect-tracker(int);

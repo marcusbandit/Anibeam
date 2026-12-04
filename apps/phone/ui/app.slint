@@ -1,11 +1,11 @@
 import { Theme } from "core/theme.slint";
 import { Tr } from "core/tr.slint";
 import { LangChoice, LangData } from "more/lang.slint";
-import { AiringMenu, AppData, CalDay, CalItem, CheckRow, DownloadRow, EpisodeLine, EpisodeVersionLine, Hero, Nav, NavState, NoteLine, SeriesHead, Shelf, SourceRow, Tile } from "core/data.slint";
+import { AiringMenu, AppData, CalDay, CalItem, CheckRow, DownloadRow, EpisodeLine, EpisodeVersionLine, Hero, Nav, NavState, NoteLine, SearchState, SeriesHead, Shelf, SourceRow, Tile } from "core/data.slint";
 import { Button, NavItem, Pane } from "core/widgets.slint";
 import { Glyph, Menu, MenuAction, MenuState, Menus } from "core/menu.slint";
 import { HomePage } from "pages/home.slint";
-import { LibraryPage } from "pages/library.slint";
+import { GroupMenu, LibraryPage, LibraryPlace } from "pages/library.slint";
 import { Ask, MorePage, SettingHit, Settings } from "pages/more.slint";
 import { OwnSettings, RowKind, SettingPane, SettingRow } from "more/own.slint";
 import { SubtitleData } from "more/subtitles.slint";
@@ -35,7 +35,7 @@ import { ShowSheets } from "show/show-sheets.slint";
 
 export { Theme, Tr, LangChoice, LangData, MenuAction, MenuState, Menus, RowKind, SettingPane, SettingRow }
 export { ActivityData, LogRow, LookData, LookTheme, MoveData, MoveLine }
-export { Nav, NavState, DiskData, HiddenRow, FeedData, AiringPick, SubtitleData, AiringMenu, AppData, AuthRow, BackupData, Band, CalDay, CalItem, CheckRow, DateTile, Fold, SettingHit, Settings, DownloadRow, EpisodeLine, EpisodeVersionLine, FindData, GridRow, GroupChip, Hero, NoteLine, PickRow, PlayerData, ReleaseRow, EndpointRow, RepoData, RepoRow, ScheduleData, SeriesHead, MatchData, MatchRow, Shelf, ShowCard, ShowData, ShowPerson, SourceChip, SourceRow, StatBar, StatRank, StatsData, Suggestion, Tile }
+export { Nav, NavState, SearchState, DiskData, HiddenRow, FeedData, AiringPick, SubtitleData, AiringMenu, AppData, AuthRow, BackupData, Band, CalDay, CalItem, CheckRow, DateTile, Fold, SettingHit, Settings, DownloadRow, EpisodeLine, EpisodeVersionLine, FindData, GridRow, GroupChip, Hero, NoteLine, PickRow, PlayerData, ReleaseRow, EndpointRow, RepoData, RepoRow, ScheduleData, SeriesHead, MatchData, MatchRow, Shelf, ShowCard, ShowData, ShowPerson, SourceChip, SourceRow, StatBar, StatRank, StatsData, Suggestion, Tile }
 
 // "Download over mobile data?": asked before Wi-Fi only goes off, from More or onboarding.
 // A sheet from the foot, the floating glass of the desktop's sheets.
@@ -153,9 +153,29 @@ export component AppWindow inherits Window {
     in-out property <bool> own-nav <=> Fold.own-nav;
     callback nav-changed(NavState);
     callback pane-changed(int, SettingPane);
+    callback search-changed(SearchState);
     public function act(id: int, at: float, words: string) {
-        own-settings.act(id, at, words);
+        if (id == 98) {
+            AppData.query = words;
+            AppData.search(words);
+        } else {
+            own-settings.act(id, at, words);
+        }
     }
+    out property <SearchState> search-state: {
+        // Gone the moment anything covers the page or moves it; what Slint draws stands there.
+        shown: root.own-nav && root.page == 1 && root.nav-state.shown && root.page-back == 0 && !Fold.moving && (Fold.split || (!AppData.series-open && root.series-in == 0)),
+        x: Fold.body-x + LibraryPlace.search.x,
+        y: Fold.body-y + LibraryPlace.search.y,
+        width: LibraryPlace.search.width,
+        height: LibraryPlace.search.height,
+        query: AppData.query,
+        hint: LibraryPlace.hint,
+        ground: LibraryPlace.ground,
+        text: Theme.text,
+        dim: Theme.dim,
+    };
+    changed search-state => { root.search-changed(root.search-state); }
     out property <NavState> nav-state: {
         page: root.page,
         // It sits above everything drawn here, so it steps aside for whatever covers the bar.
@@ -336,6 +356,7 @@ export component AppWindow inherits Window {
         if (AiringPick.open) { return 17; }
         if (DiskData.sheet != 0) { return 18; }
         if (MoveData.open) { return 19; }
+        if (AppData.library-grouping) { return 23; }
         // Not drawn over the page, but Back takes it next: it returns to where the link found
         // the person
         if (Nav.link-back && root.on-link) { return 22; }
@@ -344,7 +365,7 @@ export component AppWindow inherits Window {
 
     // What over() names is a Menu, which the platform draws.
     pure function own-menu() -> bool {
-        return root.own-nav && (root.over() == 3 || root.over() == 5 || root.over() == 6 || root.over() == 8 || root.over() == 10 || root.over() == 16 || root.over() == 18);
+        return root.own-nav && (root.over() == 3 || root.over() == 5 || root.over() == 6 || root.over() == 8 || root.over() == 10 || root.over() == 16 || root.over() == 18 || root.over() == 23);
     }
 
     // Back closes a question, then a series page, then goes Home, and only leaves the
@@ -405,6 +426,10 @@ export component AppWindow inherits Window {
             MoveData.later();
             return true;
         }
+        if (AppData.library-grouping) {
+            AppData.library-grouping = false;
+            return true;
+        }
         // What an anibeam://add-repo link opened goes back to where the person was, and
         // the list it showed is left untrusted.
         if (Nav.link-back && root.on-link) {
@@ -442,6 +467,15 @@ export component AppWindow inherits Window {
         if (root.page == 3 && Settings.query != "") {
             Settings.query = "";
             Settings.find("");
+            return true;
+        }
+        if (root.page == 1 && AppData.query != "") {
+            AppData.query = "";
+            AppData.search("");
+            return true;
+        }
+        if (root.page == 1 && AppData.library-stack != "") {
+            AppData.open-stack("");
             return true;
         }
         if (root.page != 0) {
@@ -627,6 +661,10 @@ export component AppWindow inherits Window {
         }
 
         if MoveData.open: MoveSheet {
+            inset-bottom: root.inset-bottom;
+        }
+
+        if AppData.library-grouping: GroupMenu {
             inset-bottom: root.inset-bottom;
         }
 

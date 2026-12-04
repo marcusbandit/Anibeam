@@ -104,6 +104,8 @@ export global Theme {
 
     // Posters are 2:3, like the desktop's.
     out property <float> poster-ratio: 1.5;
+    // Appearance's grid display: the words under the poster rather than on its foot.
+    in property <bool> comfortable;
     // A poster tile is never narrower than this; the grid adds columns as the width allows.
     out property <length> tile-min: 104px;
 

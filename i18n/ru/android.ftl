@@ -418,24 +418,12 @@ phone-on-phone = { $count } на телефоне
 ## Календарь
 
 cal-title = Календарь
-cal-week = Неделя
-cal-days = Дни
 cal-weekday-short = %a
 cal-weekday = %A
-cal-day-full = %A, %-d %B
 cal-today = Сегодня
 cal-tomorrow = Завтра
-cal-yesterday = Вчера
-cal-nothing = Пусто
 cal-next = Далее
 cal-get = Скачать
-cal-day-note = { $date }, { $count }
-cal-next-airing = Следующий выход: { $title }
-cal-nothing-aired-yesterday = Вчера ничего не выходило.
-cal-nothing-aired-that-day = В тот день ничего не выходило.
-cal-nothing-today = Сегодня выходов нет.
-cal-nothing-tomorrow = Завтра выходов нет.
-cal-nothing-that-day = В этот день выходов нет.
 cal-empty-title = На телефоне пока нет сериалов
 cal-empty-body = Серии сериалов, которые вы храните здесь, появляются в день выхода: два дня назад и неделя вперёд.
 phone-episodes-range = Серии с { $from } по { $to }

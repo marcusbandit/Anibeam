@@ -23,9 +23,8 @@ pub struct Prefs {
     pub notes: Seen,
     /// How an episode from the other device streams.
     pub stream_quality: crate::stream::Quality,
-    /// Unfolded, the Calendar shows its days as a list beside the picked one rather than
-    /// the week as a board.
-    pub cal_days: bool,
+    /// What the Library's sections are cut by.
+    pub group: crate::library::Group,
     /// Android's notification dialog went out once; every later tap opens the settings.
     pub notify_asked: bool,
     /// The notification was explained, in onboarding or on a first download, so the
@@ -50,7 +49,7 @@ impl Default for Prefs {
             limit_gb: SUGGESTED_LIMIT_GB,
             notes: Seen::default(),
             stream_quality: Default::default(),
-            cal_days: false,
+            group: Default::default(),
             notify_asked: false,
             notify_offered: false,
             download_to_desk: false,
@@ -171,7 +170,7 @@ mod tests {
             limit_gb: 31.2,
             notes,
             stream_quality: crate::stream::Quality::P720,
-            cal_days: true,
+            group: crate::library::Group::Season,
             notify_asked: true,
             notify_offered: true,
             download_to_desk: true,

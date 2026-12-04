@@ -355,24 +355,12 @@ phone-on-phone = 手机上 { $count } 集
 ## Calendar
 
 cal-title = 日历
-cal-week = 周
-cal-days = 天
 cal-weekday-short = %a
 cal-weekday = %A
-cal-day-full = %-m月%-d日 %A
 cal-today = 今天
 cal-tomorrow = 明天
-cal-yesterday = 昨天
-cal-nothing = 无
 cal-next = 下一集
 cal-get = 获取
-cal-day-note = { $date }，{ $count }
-cal-next-airing = 下次播出：{ $title }
-cal-nothing-aired-yesterday = 昨天没有播出。
-cal-nothing-aired-that-day = 那天没有播出。
-cal-nothing-today = 今天没有播出。
-cal-nothing-tomorrow = 明天没有播出。
-cal-nothing-that-day = 那天没有播出。
 cal-empty-title = 这部手机上还没有番剧
 cal-empty-body = 你留在这里的番剧会在播出当天显示剧集，范围是过去两天和未来一周。
 phone-episodes-range = 第{ $from }至{ $to }集

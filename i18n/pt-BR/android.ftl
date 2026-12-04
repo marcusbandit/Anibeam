@@ -393,24 +393,12 @@ phone-on-phone = { $count } no celular
 ## Calendar
 
 cal-title = Calendário
-cal-week = Semana
-cal-days = Dias
 cal-weekday-short = %a
 cal-weekday = %A
-cal-day-full = %A, %-d de %B
 cal-today = Hoje
 cal-tomorrow = Amanhã
-cal-yesterday = Ontem
-cal-nothing = Nada
 cal-next = Próximo
 cal-get = Baixar
-cal-day-note = { $date }, { $count }
-cal-next-airing = Próxima exibição: { $title }
-cal-nothing-aired-yesterday = Nada foi ao ar ontem.
-cal-nothing-aired-that-day = Nada foi ao ar nesse dia.
-cal-nothing-today = Nada vai ao ar hoje.
-cal-nothing-tomorrow = Nada vai ao ar amanhã.
-cal-nothing-that-day = Nada vai ao ar nesse dia.
 cal-empty-title = Nenhuma série neste celular ainda
 cal-empty-body = Os episódios das séries que você guarda aqui aparecem no dia deles: dois dias atrás e uma semana à frente.
 phone-episodes-range = Episódios { $from } a { $to }

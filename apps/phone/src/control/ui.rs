@@ -31,7 +31,7 @@ use crate::{AppData, AppWindow, FindData, Fold, Nav, PlayerData, Settings};
 
 /// What is open over the page, by the number app.slint's `over()` gives, from 1: the
 /// questions and sheets Back closes first, in its order. ShowData.sheet's sheets run 8 to 15.
-const OVER: [&str; 22] = [
+const OVER: [&str; 23] = [
     "player",
     "what's new",
     "mobile data question",
@@ -54,6 +54,7 @@ const OVER: [&str; 22] = [
     "player's picker",
     "locked player",
     "source list a link opened",
+    "library group menu",
 ];
 /// `over()`'s number for the page an anibeam://add-repo link opened: Back leaves it for
 /// where the person was, but it covers nothing, so `go` still reaches the page.
@@ -1685,9 +1686,12 @@ mod tests {
         let data = w.global::<AppData>();
         data.set_ready(true);
         data.set_library(slint::ModelRc::new(slint::VecModel::from(vec![
-            crate::Tile {
-                id: 3,
-                title: "Example Show".into(),
+            crate::Shelf {
+                tiles: slint::ModelRc::new(slint::VecModel::from(vec![crate::Tile {
+                    id: 3,
+                    title: "Example Show".into(),
+                    ..Default::default()
+                }])),
                 ..Default::default()
             },
         ])));
@@ -1704,6 +1708,52 @@ mod tests {
         let clicked = say("click Example Show");
         assert!(clicked.starts_with("tapped text"), "{clicked}");
         assert_eq!(opened.get(), 3, "{clicked}");
+    }
+
+    /// Half folded as a book, nothing on the Calendar or the Library lies on the crease.
+    #[test]
+    fn half_folded_nothing_lies_on_the_crease() {
+        let w = window();
+        w.window().set_size(slint::LogicalSize::new(840.0, 900.0));
+        w.global::<crate::Fold>().set_hinge(120.0);
+        let data = w.global::<AppData>();
+        data.set_phone_shows(3);
+        let item = crate::CalItem {
+            title: "Example Show and the Very Long Name It Goes By".into(),
+            episode: "Episode 3".into(),
+            ..Default::default()
+        };
+        let items = slint::ModelRc::new(slint::VecModel::from(vec![item.clone(), item]));
+        data.set_cal_recent(items.clone());
+        let day = crate::CalDay {
+            title: "Thursday".into(),
+            count: 2,
+            items,
+            ..Default::default()
+        };
+        let days = slint::ModelRc::new(slint::VecModel::from(vec![day.clone(), day]));
+        data.set_calendar(days.clone());
+        data.set_cal_ahead(days);
+        for page in ["calendar", "library"] {
+            say(&format!("go {page}"));
+            elapse(1000);
+            for line in say("tree").lines() {
+                // text "Thursday" at 468,24 (80x20)
+                let Some((_, place)) = line.rsplit_once(" at ") else {
+                    continue;
+                };
+                let number = |s: &str| s.trim().parse::<i32>().ok();
+                let left = place.split(',').next().and_then(number);
+                let width = place
+                    .split_once('(')
+                    .and_then(|(_, size)| size.split('x').next())
+                    .and_then(number);
+                if let (Some(left), Some(width)) = (left, width) {
+                    let clear = left + width <= 420 || left >= 420;
+                    assert!(clear, "{page}: {line}");
+                }
+            }
+        }
     }
 
     /// A field's text may run far wider than the field and slide inside its clip; the field

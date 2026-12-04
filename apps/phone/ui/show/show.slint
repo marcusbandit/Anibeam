@@ -3,8 +3,9 @@
 // each tick; the sheets in the other `show-*.slint` files read it and call back into Rust.
 
 import { Theme } from "../core/theme.slint";
+import { Act, ActionRow } from "../core/expressive.slint";
 import { Tr } from "../core/tr.slint";
-import { Button, Chip } from "../core/widgets.slint";
+import { Button } from "../core/widgets.slint";
 import { Sheet, SheetTitle } from "../core/sheet.slint";
 import { Tile } from "../core/data.slint";
 
@@ -130,48 +131,30 @@ export component ShowSheet inherits Sheet {
     }
 }
 
-// The quiet row on a show's page: your score and the list it is on. Each opens its sheet.
+// What can be done on a show: more episodes, your score, its list, its notes and the fixes.
 export component ShowActions inherits VerticalLayout {
+    // Play is the page's main action, so getting more is one of these.
+    in property <bool> get;
+    callback get-episodes();
+    property <Act> more: { id: 0, label: Tr.t("phone-series-get-episodes"), icon: @image-url("../icons/download.svg") };
+    property <Act> rate: { id: 2, label: ShowData.score-word, icon: @image-url("../icons/star.svg"), on: ShowData.score >= 0 };
+    property <Act> status: { id: 1, label: ShowData.status-word, icon: @image-url("../icons/bookmark.svg"), on: ShowData.status-index >= 0 };
+    property <Act> notes: { id: 4, label: ShowData.notes != "" ? Tr.t("show-your-notes") : Tr.t("show-add-notes"), icon: @image-url("../icons/pencil.svg"), on: ShowData.notes != "" };
+    property <Act> fixes: { id: 5, label: Tr.t("show-fixes"), icon: @image-url("../icons/wrench.svg") };
+    // A show on no list has no entry to write notes on.
+    property <bool> noted: ShowData.status-index >= 0;
     spacing: Theme.unit * 2;
-    if ShowData.lists: HorizontalLayout {
-        spacing: Theme.unit * 2;
-        alignment: start;
-        Chip {
-            icon: @image-url("../icons/star.svg");
-            has-icon: true;
-            tappable: true;
-            selected: ShowData.score >= 0;
-            text: ShowData.score-word;
-            clicked => { ShowData.open(2); }
-        }
-        Chip {
-            icon: @image-url("../icons/bookmark.svg");
-            has-icon: true;
-            tappable: true;
-            selected: ShowData.status-index >= 0;
-            text: ShowData.status-word;
-            clicked => { ShowData.open(1); }
-        }
-    }
-    // The second row: the list entry's notes and the fixes.
-    HorizontalLayout {
-        spacing: Theme.unit * 2;
-        alignment: start;
-        Chip {
-            icon: @image-url("../icons/wrench.svg");
-            has-icon: true;
-            tappable: true;
-            text: Tr.t("show-fixes");
-            clicked => { ShowData.open(5); }
-        }
-        // The list entry's notes: a show not on a list yet has no entry to write them on.
-        if ShowData.status-index >= 0: Chip {
-            icon: @image-url("../icons/pencil.svg");
-            has-icon: true;
-            tappable: true;
-            selected: ShowData.notes != "";
-            text: ShowData.notes != "" ? Tr.t("show-your-notes") : Tr.t("show-add-notes");
-            clicked => { ShowData.open(4); }
+    ActionRow {
+        acts: ShowData.series-id < 0 ? (root.get ? [root.more] : [])
+            : !ShowData.lists ? (root.get ? [root.more, root.fixes] : [root.fixes])
+            : root.noted ? (root.get ? [root.more, root.rate, root.status, root.notes, root.fixes] : [root.rate, root.status, root.notes, root.fixes])
+            : root.get ? [root.more, root.rate, root.status, root.fixes] : [root.rate, root.status, root.fixes];
+        act(id) => {
+            if (id == 0) {
+                root.get-episodes();
+            } else {
+                ShowData.open(id);
+            }
         }
     }
     // What the user told the season, with the way back to the sheet that set it.

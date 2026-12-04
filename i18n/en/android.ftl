@@ -428,30 +428,16 @@ phone-on-phone = { $count } on phone
 ## Calendar
 
 cal-title = Calendar
-cal-week = Week
-cal-days = Days
 # Date patterns in chrono's strftime form: %a short weekday, %A weekday, %-d day of the
 # month, %B month. Reorder them and add the language's own words or marks around them.
 cal-weekday-short = %a
 cal-weekday = %A
-cal-day-full = %A %-d %B
 cal-today = Today
 cal-tomorrow = Tomorrow
-cal-yesterday = Yesterday
-cal-nothing = Nothing
 # A badge on the next episode to air.
 cal-next = Next
 # A button on an episode that aired and is not on the phone: go get it.
 cal-get = Get
-# The heading note of a day: { $date } is "Thursday 13 November", { $count } is "2 episodes".
-cal-day-note = { $date }, { $count }
-# { $title } is a show's title; the button jumps to the day it airs next.
-cal-next-airing = Next airing: { $title }
-cal-nothing-aired-yesterday = Nothing aired yesterday.
-cal-nothing-aired-that-day = Nothing aired that day.
-cal-nothing-today = Nothing airs today.
-cal-nothing-tomorrow = Nothing airs tomorrow.
-cal-nothing-that-day = Nothing airs that day.
 cal-empty-title = No shows on this phone yet
 cal-empty-body = Episodes of the shows you keep here show up on their day, two days back and a week ahead.
 # Lines under an episode on Home and in the calendar.

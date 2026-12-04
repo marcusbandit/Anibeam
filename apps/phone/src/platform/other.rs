@@ -167,6 +167,11 @@ pub fn pane(state: &str) {
     let _ = state;
 }
 
+/// The Library's search is Slint's here.
+pub fn search(state: &str) {
+    let _ = state;
+}
+
 /// No menus of the platform's own to show.
 pub fn menu(state: &str) {
     let _ = state;

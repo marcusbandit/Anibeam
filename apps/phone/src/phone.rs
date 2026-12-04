@@ -1,5 +1,6 @@
 //! This phone's own library, read from its core, in the shapes the Slint pages take.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -8,7 +9,9 @@ use anibeam_companion::format;
 use anibeam_core::i18n::tr;
 use anibeam_core::{AiringStatus, Episode, SeriesCard, SeriesDetail, SeriesKind, WeekDrop};
 use chrono::{Datelike, Days, NaiveDate};
+use slint::{ModelRc, VecModel};
 
+use crate::library::Entry;
 use crate::posters;
 use crate::remote::Art;
 use crate::{CalDay, CalItem, EpisodeLine, EpisodeVersionLine, Hero, SeriesHead, Tile};
@@ -68,9 +71,25 @@ fn tile(card: &SeriesCard, art: &Art) -> Tile {
         poster,
         has_poster,
         initials: format::initials(title(card)).into(),
-        cubes: std::rc::Rc::new(slint::VecModel::from(cube_codes(&card.cubes))).into(),
+        cubes: cubes(&card.cubes),
         ..Default::default()
     }
+}
+
+/// One model per strip of cubes, for good: a new one each second would have every card draw
+/// its cubes again.
+fn cubes(codes: &str) -> ModelRc<i32> {
+    thread_local! {
+        static KEPT: RefCell<HashMap<String, ModelRc<i32>>> = RefCell::default();
+    }
+    if codes.is_empty() {
+        return ModelRc::default();
+    }
+    KEPT.with_borrow_mut(|kept| {
+        kept.entry(codes.to_string())
+            .or_insert_with(|| ModelRc::new(VecModel::from(cube_codes(codes))))
+            .clone()
+    })
 }
 
 fn next_code(card: &SeriesCard) -> Option<String> {
@@ -102,15 +121,19 @@ fn library_tile(card: &SeriesCard, art: &Art, now: i64) -> Tile {
     t
 }
 
-pub fn library<'a>(
-    cards: impl IntoIterator<Item = &'a SeriesCard>,
-    art: &Art,
-    now: i64,
-) -> Vec<Tile> {
-    cards
-        .into_iter()
-        .map(|c| library_tile(c, art, now))
-        .collect()
+/// A show's card in the Library, or a franchise's: its name on its first show's poster.
+pub fn library(entry: &Entry, art: &Art, now: i64) -> Tile {
+    let Some((id, title, count)) = entry.stack else {
+        return library_tile(entry.lead, art, now);
+    };
+    Tile {
+        title: title.into(),
+        initials: format::initials(title).into(),
+        ledger: tr!("library-franchise-releases", count = count).into(),
+        cubes: ModelRc::default(),
+        stack: id.into(),
+        ..tile(entry.lead, art)
+    }
 }
 
 /// Home, in one read of the cards: the hero, the recently watched and recently downloaded
@@ -119,16 +142,22 @@ pub struct HomeView {
     pub hero: Hero,
     pub watched: Vec<Tile>,
     pub downloaded: Vec<Tile>,
-    /// Each day, and what airs on it apart, so the app only rebuilds the days that changed.
-    pub calendar: Vec<(CalDay, Vec<CalItem>)>,
+    pub calendar: Week,
     pub coming: Vec<CalItem>,
 }
 
-/// The calendar's span: two days back, today, and a week ahead. The core's week airings
-/// reach from three days before the moment the cards were read to eight after, so these
-/// whole days are inside that window all day.
-pub const CAL_BACK: usize = 2;
-pub const CAL_DAYS: usize = CAL_BACK + 8;
+/// The calendar: what aired lately, newest first, and each day from today with what is
+/// still to air on it, apart, so the app only rebuilds the days that changed.
+pub struct Week {
+    pub recent: Vec<CalItem>,
+    pub days: Vec<(CalDay, Vec<CalItem>)>,
+}
+
+/// How far back an episode is recent, and how many days there are from today. The core's week
+/// airings reach from three days before the moment the cards were read to eight after, so
+/// these whole days are inside that window all day.
+pub const CAL_BACK: u64 = 2;
+pub const CAL_DAYS: u64 = 7;
 /// How many of the next episodes Home lists.
 const COMING: usize = 4;
 
@@ -217,14 +246,13 @@ fn episodes(drop: &WeekDrop) -> String {
     }
 }
 
-/// Every day from two back to a week ahead with what airs on it, in air order, and the
-/// next few still to air across all of them.
+/// The calendar, and the next few still to air across all its days.
 fn calendar(
     cards: &[SeriesCard],
     art: &Art,
     now: i64,
     hero: Option<(u64, i64)>,
-) -> (Vec<(CalDay, Vec<CalItem>)>, Vec<CalItem>) {
+) -> (Week, Vec<CalItem>) {
     let today = calendar::today(now);
     let mut drops: Vec<(&SeriesCard, &WeekDrop, i64)> = cards
         .iter()
@@ -269,6 +297,7 @@ fn calendar(
             state,
             soonest: Some(at) == next_at,
             remote: false,
+            ..Default::default()
         }
     };
 
@@ -276,7 +305,7 @@ fn calendar(
         .iter()
         .map(|(c, d, at)| (*at, item(c, d, *at, false)))
         .collect();
-    let days = days_of(timed, now);
+    let week = week(timed, art, now);
     // Home's hero is the next to air; the list leaves it out rather than say it twice.
     let coming = drops
         .iter()
@@ -284,56 +313,56 @@ fn calendar(
         .take(COMING)
         .map(|(c, d, at)| item(c, d, *at, true))
         .collect();
-    (days, coming)
+    (week, coming)
 }
 
-/// The calendar's days, from two back to a week ahead, each with the items that air on it.
-/// `timed` is in air order; each item carries its air time beside it.
-pub fn days_of(timed: Vec<(i64, CalItem)>, now: i64) -> Vec<(CalDay, Vec<CalItem>)> {
+/// The calendar of `timed`, in air order with each item's air time beside it. The next to
+/// air gets its poster's colours and a countdown.
+pub fn week(mut timed: Vec<(i64, CalItem)>, art: &Art, now: i64) -> Week {
+    if let Some((at, next)) = timed.iter_mut().find(|(_, item)| item.state == 0) {
+        let tone = u64::try_from(next.id).ok().and_then(|id| art.tone(id));
+        next.span = format::span(*at - now).into();
+        next.band = posters::band(tone);
+        next.ink = posters::ink(tone);
+    }
+    let (coming, aired): (Vec<_>, Vec<_>) = timed.into_iter().partition(|(_, i)| i.state == 0);
     let today = calendar::today(now);
-    let first = today - Days::new(CAL_BACK as u64);
-    let mut days: Vec<(CalDay, Vec<CalItem>)> = (0..CAL_DAYS)
+    let since = calendar::midnight(today - Days::new(CAL_BACK));
+    let days = (0..CAL_DAYS)
         .map(|i| {
-            let date = first + Days::new(i as u64);
+            let date = today + Days::new(i);
             let (start, end) = (
                 calendar::midnight(date),
                 calendar::midnight(date + Days::new(1)),
             );
-            let items: Vec<CalItem> = timed
+            let items: Vec<CalItem> = coming
                 .iter()
-                .filter(|(at, _)| *at >= start && *at < end)
+                .filter(|(at, _)| (start..end).contains(at))
                 .map(|(_, item)| item.clone())
                 .collect();
             let day = CalDay {
                 weekday: format::day(date, "cal-weekday-short", "%a").into(),
-                date: date.day().to_string().into(),
+                date: format::day_month(start).into(),
                 title: day_word(date, today).into(),
-                offset: (date - today).num_days().clamp(-9, 9) as i32,
-                full: format::day(date, "cal-day-full", "%A %-d %B").into(),
-                today: date == today,
-                past: date < today,
+                today: i == 0,
                 count: items.len() as i32,
                 ..Default::default()
             };
             (day, items)
         })
         .collect();
-    let mut next = -1;
-    for (i, (day, items)) in days.iter_mut().enumerate().rev() {
-        day.next = next;
-        if !items.is_empty() {
-            next = i as i32;
-        }
+    let recent = aired.into_iter().rev().filter(|(at, _)| *at >= since);
+    Week {
+        recent: recent.map(|(_, item)| item).collect(),
+        days,
     }
-    days
 }
 
-/// "Today", "Tomorrow", "Yesterday", else the weekday: "Thursday".
+/// "Today", "Tomorrow", else the weekday: "Thursday".
 fn day_word(date: NaiveDate, today: NaiveDate) -> String {
     match (date - today).num_days() {
         0 => tr!("cal-today"),
         1 => tr!("cal-tomorrow"),
-        -1 => tr!("cal-yesterday"),
         _ => format::day(date, "cal-weekday", "%A"),
     }
 }

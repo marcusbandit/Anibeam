@@ -167,6 +167,8 @@ pub struct Choice {
     pub system: bool,
     /// An index into the text sizes; 1 is Normal.
     pub size: i32,
+    /// The poster grids, as the desktop's: 0 Compact, 1 Comfortable.
+    pub grid: i32,
 }
 
 impl Default for Choice {
@@ -177,6 +179,7 @@ impl Default for Choice {
             light: "graphite-light".into(),
             system: false,
             size: 1,
+            grid: 0,
         }
     }
 }
@@ -260,6 +263,12 @@ pub fn install(window: &AppWindow, data_dir: &Path) {
     d.on_pick_size(|i| {
         with(|p| {
             p.choice.size = i.clamp(0, SIZES.len() as i32 - 1);
+            p.keep();
+        })
+    });
+    d.on_pick_grid(|i| {
+        with(|p| {
+            p.choice.grid = i.clamp(0, 1);
             p.keep();
         })
     });
@@ -369,6 +378,7 @@ impl Page {
         let ink = if dark { 0xffffff } else { pal.text };
         let t = window.global::<Theme>();
         t.set_dark(dark);
+        t.set_comfortable(self.choice.grid == 1);
         t.set_ground(color(pal.ground));
         t.set_ink(color(ink));
         t.set_float(color(mix(pal.ground, ink, if dark { 0.07 } else { 0.06 })));
@@ -426,6 +436,7 @@ impl Page {
         d.set_dark_pick(pick(true));
         d.set_light_pick(pick(false));
         d.set_size(self.choice.size);
+        d.set_grid(self.choice.grid);
     }
 }
 
@@ -454,6 +465,7 @@ mod tests {
             light: "gruvbox-light".into(),
             system: true,
             size: 4,
+            grid: 1,
         };
         save(&dir, &c);
         assert_eq!(load(&dir), c);

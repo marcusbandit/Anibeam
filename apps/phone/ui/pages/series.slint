@@ -2,6 +2,7 @@ import { Theme } from "../core/theme.slint";
 import { AppData, EpisodeLine, Nav } from "../core/data.slint";
 import { FindData } from "find.slint";
 import { Button, Chip, ClampedText, Cubes, PageTitle, Poster, SectionHead } from "../core/widgets.slint";
+import { MainButton } from "../core/expressive.slint";
 import { Ask } from "more.slint";
 import { ShowActions, ShowData } from "../show/show.slint";
 import { ShowSections } from "../show/show-sections.slint";
@@ -292,6 +293,13 @@ component SeriesHeadView inherits VerticalLayout {
 export component SeriesPage inherits Rectangle {
     background: Theme.ground;
 
+    // Straight to who has them.
+    function get-episodes() {
+        FindData.find-series(AppData.series.id);
+        AppData.close-series();
+        Nav.page = 2;
+    }
+
     // Swallow touches so nothing under the page reacts.
     TouchArea { }
     // Measures every episode code, one per line, outside the layout: its width is the widest
@@ -320,41 +328,26 @@ export component SeriesPage inherits Rectangle {
             }
             SeriesHeadView { }
             // Another device's series plays from there, streamed.
-            if AppData.series-remote && AppData.series.play-file != 0: HorizontalLayout {
-                alignment: start;
-                Button {
-                    text: AppData.series.play-label;
-                    icon: @image-url("../icons/play.svg");
-                    has-icon: true;
-                    primary: true;
-                    clicked => { AppData.play-remote(AppData.series.play-file); }
-                }
-            }
-            // A series of this phone's goes straight to who has it.
-            if !AppData.series-remote: HorizontalLayout {
-                alignment: start;
-                spacing: Theme.unit * 2;
-                if AppData.series.play-file != 0: Button {
-                    text: AppData.series.play-label;
-                    icon: @image-url("../icons/play.svg");
-                    has-icon: true;
-                    primary: true;
-                    clicked => { AppData.play(AppData.series.play-file); }
-                }
-                Button {
-                    text: Tr.t("phone-series-get-episodes");
-                    icon: @image-url("../icons/download.svg");
-                    has-icon: true;
-                    primary: AppData.series.play-file == 0;
-                    clicked => {
-                        FindData.find-series(AppData.series.id);
-                        AppData.close-series();
-                        Nav.page = 2;
+            if AppData.series.play-file != 0: MainButton {
+                text: AppData.series.play-label;
+                icon: @image-url("../icons/play.svg");
+                clicked => {
+                    if (AppData.series-remote) {
+                        AppData.play-remote(AppData.series.play-file);
+                    } else {
+                        AppData.play(AppData.series.play-file);
                     }
                 }
             }
-            // This phone's own show: its score and the list it is on.
-            if ShowData.series-id >= 0: ShowActions { }
+            if AppData.series.play-file == 0 && !AppData.series-remote: MainButton {
+                text: Tr.t("phone-series-get-episodes");
+                icon: @image-url("../icons/download.svg");
+                clicked => { root.get-episodes(); }
+            }
+            if !AppData.series-remote: ShowActions {
+                get: AppData.series.play-file != 0;
+                get-episodes => { root.get-episodes(); }
+            }
             if AppData.series.synopsis != "": ClampedText {
                 text: AppData.series.synopsis;
                 font-size: Theme.small + 1px;

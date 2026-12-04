@@ -217,6 +217,7 @@ export component OwnSettings {
         { id: 213, kind: RowKind.icons, label: Tr.t("more-icon"), options: [Tr.t("more-icon-default"), Tr.t("more-icon-dark"), Tr.t("more-icon-line")], at: AppData.app-icon },
         { kind: RowKind.head, label: Tr.t("look-colours") },
         { id: 211, kind: RowKind.choice, label: Tr.t("look-mode"), options: [Tr.t("look-dark"), Tr.t("look-light"), Tr.t("look-system")], at: LookData.mode },
+        { id: 214, kind: RowKind.choice, label: Tr.t("settings-appearance-grid-display"), options: [Tr.t("library-grid-compact"), Tr.t("library-grid-comfortable")], at: LookData.grid },
     ];
     property <[SettingRow]> subtitles: [
         { kind: RowKind.preview },
@@ -377,6 +378,8 @@ export component OwnSettings {
             SubtitleData.set-box-opacity(at);
         } else if (id == 231) {
             SubtitleData.reset();
+        } else if (id == 214) {
+            LookData.pick-grid(at);
         } else if (id >= 1500) {
             LookData.pick-theme(false, id - 1500);
         } else if (id >= 1400) {

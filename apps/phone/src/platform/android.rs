@@ -944,6 +944,11 @@ pub fn system_colours(dark: bool) -> Option<[u32; 5]> {
     .flatten()
 }
 
+/// Draws the Library's search bar, the JSON `Search.kt` reads.
+pub fn search(state: &str) {
+    shell("search", state);
+}
+
 fn shell(method: &str, state: &str) {
     in_shell(method, |env, activity, class| {
         use jni::objects::JValue;
