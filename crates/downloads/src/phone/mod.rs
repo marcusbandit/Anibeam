@@ -295,7 +295,7 @@ pub fn search(
             .block_on(native.search(&query, endpoint.as_deref(), fallback))?;
     found.items = services
         .handle
-        .block_on(native.deepen(&found.query, &found.endpoint, found.items))
+        .block_on(native.deepen(&found.query, &found.endpoint, found.items, true))
         .items;
     let fell_back = found.fell_back();
     let items = if found.items.iter().any(|i| i.seeders.is_none()) {

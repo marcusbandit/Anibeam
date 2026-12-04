@@ -15,7 +15,7 @@ use anibeam_foundation::services::Services;
 use anibeam_releases::deepen::{self, Deeper};
 use anibeam_releases::endpoints::{ALL_UPLOADS, found_unfiltered};
 use anibeam_releases::native::Native;
-use anibeam_releases::{BestfitConfig, refinement, stats};
+use anibeam_releases::{BestfitConfig, refinement};
 
 use super::anirss::{Analysis, AnirssClient, SearchRaw};
 use super::{endpoint_http, ensure_client, native as on_qbt, settings};
@@ -45,6 +45,16 @@ fn saved_bestfit(services: &Services) -> Result<Option<BestfitConfig>, CoreError
     Ok(settings::anirss_config_path(services).and_then(|p| settings::anirss_bestfit(&p)))
 }
 
+/// Who a deepened search is for.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Reader {
+    /// The downloads page, which lists one resolution. With one endpoint `named` it leaves out
+    /// another's answer, and searches that one on its own at the same pace.
+    Page { named: bool },
+    /// A room after the host's releases, in whatever resolution they are.
+    Room,
+}
+
 /// `deepen` through anirss. anirss sends the requests, so each waits its turn at the source's
 /// pace here. An endpoint started on demand is slow enough to ask once.
 async fn deepen_anirss(
@@ -53,17 +63,22 @@ async fn deepen_anirss(
     query: &str,
     endpoint: &str,
     items: Vec<Release>,
+    one_resolution: bool,
 ) -> Deeper {
+    let none = |items| Deeper {
+        items,
+        searches: Vec::new(),
+    };
+    if !deepen::is_full(query, &items) {
+        return none(items);
+    }
     let listed = owner.state().endpoints.clone();
     let on = listed
         .iter()
         .find(|e| e.name == endpoint && e.on_demand.is_none());
     let http = endpoint_http(&owner.services).await;
     let (Some(on), Ok(http)) = (on, &http) else {
-        return Deeper {
-            items,
-            searches: Vec::new(),
-        };
+        return none(items);
     };
     let all_uploads = found_unfiltered(&items);
     // A filter that finds nothing has anirss ask a second time with it off.
@@ -75,7 +90,7 @@ async fn deepen_anirss(
     http.passed(&on.url);
     sent(&items);
     let sent = &sent;
-    deepen::deepen(query, items, |q| async move {
+    deepen::deepen(query, items, one_resolution, |q| async move {
         http.turn(&on.url).await;
         let mut found = client.search(&q, Some(&on.name), false).await?.items;
         sent(&found);
@@ -142,6 +157,49 @@ impl DownloadsBackend {
         endpoint: Option<&str>,
         fallback: bool,
     ) -> Result<SearchRaw, CoreError> {
+        let raw = self.first_page(query, endpoint, fallback).await?;
+        Ok(self.counted(raw).await)
+    }
+
+    /// `search`, with the rest of each group's releases when the answer is a full page
+    /// (#1714). It takes several searches, so a caller after one release that is there
+    /// already uses `search`.
+    pub async fn search_all(
+        &self,
+        owner: &Arc<Downloads>,
+        query: &str,
+        endpoint: Option<&str>,
+        fallback: bool,
+        reader: Reader,
+    ) -> Result<SearchRaw, CoreError> {
+        let mut raw = self.first_page(query, endpoint, fallback).await?;
+        if !(raw.fell_back && reader == Reader::Page { named: true }) {
+            let one = reader != Reader::Room;
+            let found = match self {
+                DownloadsBackend::Anirss(client) => {
+                    deepen_anirss(owner, client, &raw.query, &raw.endpoint, raw.items, one).await
+                }
+                DownloadsBackend::Native(native, _) => {
+                    native
+                        .deepen(&raw.query, &raw.endpoint, raw.items, one)
+                        .await
+                }
+            };
+            raw.items = found.items;
+            raw.searches = found.searches;
+        }
+        // After the searches: the `.torrent` files the counts come from may share their host
+        // and its pace.
+        Ok(self.counted(raw).await)
+    }
+
+    /// What one search answers, as the source gave it.
+    async fn first_page(
+        &self,
+        query: &str,
+        endpoint: Option<&str>,
+        fallback: bool,
+    ) -> Result<SearchRaw, CoreError> {
         match self {
             DownloadsBackend::Anirss(client) => client.search(query, endpoint, fallback).await,
             DownloadsBackend::Native(native, _) => {
@@ -149,49 +207,25 @@ impl DownloadsBackend {
                 for t in &found.tried {
                     tracing::debug!("{}: {} ({})", t.endpoint, t.status, t.count);
                 }
-                let fell_back = found.fell_back();
-                let items = if found.items.iter().any(|i| i.seeders.is_none()) {
-                    native.enrich(found.items).await
-                } else {
-                    found.items
-                };
                 Ok(SearchRaw {
+                    fell_back: found.fell_back(),
                     query: found.query,
                     endpoint: found.endpoint,
-                    items,
+                    items: found.items,
                     tried: found.tried,
-                    fell_back,
                     searches: Vec::new(),
                 })
             }
         }
     }
 
-    /// `raw` with the rest of each group's releases when it is a full page (#1714). It takes
-    /// several searches, so a caller after one release that is there already leaves it out.
-    pub async fn deepen(&self, owner: &Arc<Downloads>, mut raw: SearchRaw) -> SearchRaw {
-        if !deepen::is_full(&raw.query, &raw.items) {
-            return raw;
+    /// `raw` with the seeders its feed left out, which anirss has filled in already.
+    async fn counted(&self, mut raw: SearchRaw) -> SearchRaw {
+        if let DownloadsBackend::Native(native, _) = self
+            && raw.items.iter().any(|i| i.seeders.is_none())
+        {
+            raw.items = native.enrich(raw.items).await;
         }
-        let first = raw.items.len();
-        let started = std::time::Instant::now();
-        let mut found = match self {
-            DownloadsBackend::Anirss(client) => {
-                deepen_anirss(owner, client, &raw.query, &raw.endpoint, raw.items).await
-            }
-            DownloadsBackend::Native(native, _) => {
-                native.deepen(&raw.query, &raw.endpoint, raw.items).await
-            }
-        };
-        if let DownloadsBackend::Native(native, _) = self {
-            // The counts of what was added get what the searches left of their time
-            let added = found.items.split_off(first);
-            let left = deepen::LONGEST.saturating_sub(started.elapsed());
-            let http = native.http.as_ref();
-            found.items.extend(stats::enrich(http, added, left).await);
-        }
-        raw.items = found.items;
-        raw.searches = found.searches;
         raw
     }
 
@@ -236,7 +270,8 @@ impl DownloadsBackend {
                 if r.applied && r.mode == "refetch" && deepen::is_full(&r.query, &r.items) {
                     let first = r.items.len();
                     let page = std::mem::take(&mut r.items);
-                    let found = deepen_anirss(owner, client, &r.query, &r.endpoint, page).await;
+                    let found =
+                        deepen_anirss(owner, client, &r.query, &r.endpoint, page, false).await;
                     let services = owner.services.clone();
                     let bestfit = tokio::task::spawn_blocking(move || saved_bestfit(&services))
                         .await

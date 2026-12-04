@@ -10,7 +10,7 @@ use std::time::Duration;
 use tokio::time::{Instant, timeout_at};
 
 use super::endpoints::split_exclusions;
-use super::refinement::build_refined_query;
+use super::refinement::{auto_resolution, build_refined_query};
 use super::titles::{RES_RE, poster_of};
 use anibeam_contract::{CoreError, Release};
 
@@ -26,7 +26,8 @@ pub const LONGEST: Duration = Duration::from_secs(15);
 
 /// Group searches in a row that add nothing before the page is suspected to have held
 /// everything. A group that started late has all its releases on the page, so a search by
-/// resolution, which every group is in, then settles it.
+/// resolution, which every group is in, then settles it. With no such search to make, the
+/// groups still queued are searched.
 const IDLE: usize = 2;
 
 /// Whether `items` look like a full page of the answer to `query`. Excluded words are taken
@@ -85,7 +86,7 @@ fn narrower(query: &str, items: &[Release], grouped: bool) -> Vec<Next> {
 
 /// The searches that split `items` by resolution, none when `query` names one.
 fn by_resolution(query: &str, items: &[Release], grouped: bool) -> Vec<Next> {
-    if RES_RE.is_match(query) {
+    if RES_RE.is_match(&split_exclusions(query).0) {
         return Vec::new();
     }
     let resolution = |it: &Release| RES_RE.find(&it.title).map(|m| m.as_str().to_lowercase());
@@ -113,18 +114,28 @@ fn key(it: &Release) -> (String, String) {
 /// release once. `search` asks the source that answered. One that fails ends the asking,
 /// since a source that turns a request away should not be sent more, and what was found
 /// by then stays.
-pub async fn deepen<F, Fut>(query: &str, items: Vec<Release>, search: F) -> Deeper
+///
+/// `one_resolution` is for a list the auto-resolution step narrows afterwards. The resolution
+/// it would pick on the first page is then the only one searched for, so a lone older release
+/// in a higher one cannot push out the rest.
+pub async fn deepen<F, Fut>(
+    query: &str,
+    items: Vec<Release>,
+    one_resolution: bool,
+    search: F,
+) -> Deeper
 where
     F: Fn(String) -> Fut,
     Fut: Future<Output = Result<Vec<Release>, CoreError>>,
 {
-    deepen_within(LONGEST, query, items, search).await
+    deepen_within(LONGEST, query, items, one_resolution, search).await
 }
 
 async fn deepen_within<F, Fut>(
     longest: Duration,
     query: &str,
     items: Vec<Release>,
+    one_resolution: bool,
     search: F,
 ) -> Deeper
 where
@@ -140,11 +151,27 @@ where
     }
     let until = Instant::now() + longest;
     let source = out.items[0].source.clone();
-    let mut queue = VecDeque::from(narrower(query, &out.items, false));
+    let auto = one_resolution
+        .then(|| auto_resolution(query, &out.items))
+        .filter(|auto| !auto.token.is_empty());
+    // With a resolution picked, one search in it often holds everything.
+    let (mut queue, mut by_res) = match &auto {
+        Some(auto) => (
+            VecDeque::from([Next {
+                query: auto.query.clone(),
+                grouped: false,
+            }]),
+            Vec::new(),
+        ),
+        None => (
+            VecDeque::from(narrower(query, &out.items, false)),
+            by_resolution(query, &out.items, false),
+        ),
+    };
     let mut seen: HashSet<(String, String)> = out.items.iter().map(key).collect();
-    let mut by_res = by_resolution(query, &out.items, false);
     let mut asked: HashSet<String> = HashSet::new();
     let mut idle = 0;
+    let mut settling = false;
     while asked.len() < MOST {
         let Some(next) = queue.pop_front() else { break };
         if !asked.insert(next.query.clone()) {
@@ -158,33 +185,47 @@ where
             }
             Err(_) => break,
         };
-        if is_full(&next.query, &found) {
-            queue.extend(narrower(&next.query, &found, next.grouped));
+        match &auto {
+            // Fewer than the first page already had: the source did not take the resolution
+            // as a word to search for, so its groups are searched all the same.
+            Some(auto) if asked.len() == 1 => {
+                if is_full(&next.query, &found) || found.len() < auto.items.len() {
+                    let all = [auto.items.as_slice(), &found].concat();
+                    queue.extend(narrower(&next.query, &all, false));
+                }
+            }
+            _ if is_full(&next.query, &found) => {
+                queue.extend(narrower(&next.query, &found, next.grouped));
+            }
+            _ => {}
         }
+        let picked = |it: &Release| {
+            auto.as_ref().is_none_or(|auto| {
+                auto_resolution("", std::slice::from_ref(it)).token == auto.token
+            })
+        };
         let before = out.items.len();
-        out.items.extend(
-            found
-                .into_iter()
-                .filter(|it| seen.insert(key(it)))
-                .map(|mut it| {
-                    if it.source.is_empty() {
-                        it.source.clone_from(&source);
-                    }
-                    it
-                }),
-        );
+        for mut it in found {
+            if picked(&it) && seen.insert(key(&it)) {
+                if it.source.is_empty() {
+                    it.source.clone_from(&source);
+                }
+                out.items.push(it);
+            }
+        }
         if out.items.len() > before {
             out.searches.push(next.query);
             idle = 0;
-        } else {
-            idle += 1;
-            if idle > IDLE || (idle == IDLE && by_res.is_empty()) {
-                break;
-            }
-            if idle == IDLE {
-                for next in by_res.drain(..).rev() {
-                    queue.push_front(next);
-                }
+            continue;
+        }
+        idle += 1;
+        if settling && idle > IDLE {
+            break;
+        }
+        if idle == IDLE && !by_res.is_empty() {
+            settling = true;
+            for next in by_res.drain(..).rev() {
+                queue.push_front(next);
             }
         }
     }
@@ -217,7 +258,7 @@ mod tests {
     /// What a search over `all` ends with, and the searches it took after the first.
     async fn run(all: &[Release], query: &str) -> (Vec<Release>, Vec<String>) {
         let asked = Mutex::new(Vec::new());
-        let items = deepen(query, page(all, query), |q| {
+        let items = deepen(query, page(all, query), false, |q| {
             asked.lock().unwrap().push(q.clone());
             let found = page(all, &q);
             async move { Ok(found) }
@@ -278,7 +319,7 @@ mod tests {
     async fn a_source_that_turns_one_away_is_not_asked_again() {
         let all = feed(&["Lumen", "Moss", "Tern"], 9, &["480p", "720p", "1080p"]);
         let asked = Mutex::new(0);
-        let items = deepen("Example Show", page(&all, "Example Show"), |_| {
+        let items = deepen("Example Show", page(&all, "Example Show"), false, |_| {
             *asked.lock().unwrap() += 1;
             async { Err(CoreError::internal("busy")) }
         })
@@ -318,7 +359,7 @@ mod tests {
     async fn a_release_under_a_new_link_is_the_same_release() {
         let all = feed(&["Lumen", "Moss", "Tern"], 9, &["480p", "720p", "1080p"]);
         let answers = Mutex::new(0);
-        let items = deepen("Example Show", page(&all, "Example Show"), |q| {
+        let items = deepen("Example Show", page(&all, "Example Show"), false, |q| {
             let n = {
                 let mut answers = answers.lock().unwrap();
                 *answers += 1;
@@ -339,7 +380,7 @@ mod tests {
     async fn a_page_that_held_everything_is_soon_left_alone() {
         let first = feed(&["Lumen", "Moss", "Tern", "Wren"], 14, &["1080p"]);
         let asked = Mutex::new(0);
-        let out = deepen("Example Show", first.clone(), |_| {
+        let out = deepen("Example Show", first.clone(), false, |_| {
             *asked.lock().unwrap() += 1;
             let found = first[..10].to_vec();
             async move { Ok(found) }
@@ -354,7 +395,7 @@ mod tests {
         let all = feed(&["Lumen", "Moss", "Tern"], 9, &["480p", "720p", "1080p"]);
         let short = Duration::from_millis(50);
         let first = page(&all, "Example Show");
-        let out = deepen_within(short, "Example Show", first, |_| async {
+        let out = deepen_within(short, "Example Show", first, false, |_| async {
             tokio::time::sleep(Duration::from_secs(60)).await;
             Ok(Vec::new())
         })
@@ -370,7 +411,7 @@ mod tests {
         all.extend(feed(&["Lumen"], 12, &["1080p"]));
         let mut first = page(&all, "Example Show");
         first.extend(feed(&["Lumen"], 12, &["1080p"]).into_iter().take(1));
-        let out = deepen("Example Show", first, |q| {
+        let out = deepen("Example Show", first, false, |q| {
             let found = page(&all, &q);
             async move { Ok(found) }
         })
@@ -387,5 +428,65 @@ mod tests {
         let items = feed(&["Lumen"], 49, &["1080p"]);
         assert!(!is_full("Example Show", &items));
         assert!(is_full("Example Show -batch", &items));
+    }
+
+    /// `run` for a list whose resolution is picked afterwards.
+    async fn run_picked(all: &[Release], query: &str) -> (Vec<Release>, Vec<String>) {
+        let asked = Mutex::new(Vec::new());
+        let out = deepen(query, page(all, query), true, |q| {
+            asked.lock().unwrap().push(q.clone());
+            let found = page(all, &q);
+            async move { Ok(found) }
+        })
+        .await;
+        let kept = auto_resolution(query, &out.items).items;
+        (kept, asked.into_inner().unwrap())
+    }
+
+    #[tokio::test]
+    async fn one_search_in_the_picked_resolution_is_often_enough() {
+        let all = feed(&["Lumen", "Moss", "Tern"], 9, &["480p", "720p", "1080p"]);
+        let (kept, asked) = run_picked(&all, "Example Show").await;
+        assert_eq!(
+            (kept.len(), asked),
+            (27, vec!["Example Show 1080p".to_string()])
+        );
+    }
+
+    #[tokio::test]
+    async fn a_lone_release_in_a_higher_resolution_does_not_push_out_the_rest() {
+        let mut all = feed(&["Lumen", "Moss", "Tern", "Wren"], 24, &["720p", "1080p"]);
+        all.push(release("Lumen", 1, "2160p"));
+        let (kept, _) = run_picked(&all, "Example Show").await;
+        assert_eq!(kept.len(), 96);
+    }
+
+    #[tokio::test]
+    async fn a_named_resolution_leaves_no_group_out() {
+        let mut all = feed(&["Moss", "Tern"], 40, &["1080p"]);
+        all.retain(|it| !(1..15).any(|e| it.title.contains(&format!("- {e:02}"))));
+        all.extend(feed(&["Lumen"], 12, &["1080p"]));
+        let mut first = page(&all, "1080p");
+        first.push(release("Lumen", 12, "1080p"));
+        let out = deepen("Example Show 1080p", first, false, |q| {
+            let found = if q.contains("Lumen") {
+                feed(&["Lumen"], 12, &["1080p"])
+            } else {
+                Vec::new()
+            };
+            async move { Ok(found) }
+        })
+        .await;
+        assert!(
+            out.items
+                .iter()
+                .any(|it| it.title.contains("[Lumen] Example Show - 01"))
+        );
+    }
+
+    #[test]
+    fn an_excluded_resolution_is_not_a_named_one() {
+        let items = feed(&["Lumen"], 9, &["720p", "1080p"]);
+        assert_eq!(by_resolution("Example Show -480p", &items, true).len(), 2);
     }
 }

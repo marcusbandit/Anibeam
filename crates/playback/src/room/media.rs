@@ -45,7 +45,11 @@ use tokio_util::sync::CancellationToken;
 
 use super::{Active, Rooms, Say, emit, episode, error, not_in_room};
 use anibeam_contract::*;
-use anibeam_downloads::{self as downloads, backend::DownloadsBackend, origins, replace};
+use anibeam_downloads::{
+    self as downloads,
+    backend::{DownloadsBackend, Reader},
+    origins, replace,
+};
 use anibeam_foundation::events::Listening;
 use anibeam_library::scan::ScanScope;
 use anibeam_releases::{facts, titles};
@@ -1568,9 +1572,11 @@ async fn rest_of_show(
     };
     let mut found = Vec::new();
     for query in show_queries(offer, e) {
-        match backend.search(&query, None, true).await {
+        match backend
+            .search_all(&rooms.downloads, &query, None, true, Reader::Room)
+            .await
+        {
             Ok(raw) => {
-                let raw = backend.deepen(&rooms.downloads, raw).await;
                 found = rest(&raw.items, offer, e, &have, more);
                 if !found.is_empty() {
                     tracing::info!("room: the rest of the show with {query:?}");

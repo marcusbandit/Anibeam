@@ -254,9 +254,15 @@ impl Native {
     }
 
     /// What `endpoint` found for `query`, and past a full page the rest of it (`deepen`).
-    pub async fn deepen(&self, query: &str, endpoint: &str, items: Vec<Release>) -> Deeper {
+    pub async fn deepen(
+        &self,
+        query: &str,
+        endpoint: &str,
+        items: Vec<Release>,
+        one_resolution: bool,
+    ) -> Deeper {
         match self.step_endpoint(endpoint) {
-            Ok(ep) => deepen_on(self.http.as_ref(), ep, query, items).await,
+            Ok(ep) => deepen_on(self.http.as_ref(), ep, query, items, one_resolution).await,
             Err(_) => Deeper {
                 items,
                 searches: Vec::new(),
@@ -325,7 +331,14 @@ impl Native {
             refinement::apply(&ep, query, items, op, &self.bestfit, fetch.as_ref()).await?;
         let mut searches = Vec::new();
         if outcome.applied && outcome.mode == "refetch" {
-            let found = deepen_on(self.http.as_ref(), &ep, &outcome.query, outcome.items).await;
+            let found = deepen_on(
+                self.http.as_ref(),
+                &ep,
+                &outcome.query,
+                outcome.items,
+                false,
+            )
+            .await;
             outcome.items = found.items;
             searches = found.searches;
         }
@@ -374,9 +387,23 @@ impl Native {
 }
 
 /// `items` with the rest of a full page, asked for with the filter they were found with.
-async fn deepen_on(http: &dyn Http, ep: &Endpoint, query: &str, items: Vec<Release>) -> Deeper {
+/// A `quality_local` source is not asked again: its titles name no group and its search takes
+/// no resolution, so every further answer would be the first one.
+async fn deepen_on(
+    http: &dyn Http,
+    ep: &Endpoint,
+    query: &str,
+    items: Vec<Release>,
+    one_resolution: bool,
+) -> Deeper {
+    if ep.quirks.quality_local {
+        return Deeper {
+            items,
+            searches: Vec::new(),
+        };
+    }
     let all_uploads = endpoints::found_unfiltered(&items);
-    deepen::deepen(query, items, |q| async move {
+    deepen::deepen(query, items, one_resolution, |q| async move {
         endpoints::refetch(http, ep, &q, all_uploads).await
     })
     .await

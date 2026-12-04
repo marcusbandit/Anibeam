@@ -60,7 +60,7 @@ use anibeam_net::{Http, HttpRequest};
 use anibeam_releases::{AnirssView, EndpointSync, facts};
 use anibeam_trackers::accounts::with_secrets;
 use anirss::{AnirssClient, Sidecar, SpawnFailure};
-use backend::DownloadsBackend;
+use backend::{DownloadsBackend, Reader};
 use home::AnirssHome;
 use qbt::QbtClient;
 
@@ -1500,13 +1500,16 @@ async fn search_anirss(
     let work = async {
         let backend = DownloadsBackend::with(owner, DownloadsEngine::Anirss).await?;
         let listed = owner.state().endpoints.clone();
-        let named = endpoint.is_some();
+        let reader = Reader::Page {
+            named: endpoint.is_some(),
+        };
         let target = default_target(endpoint, &listed);
         let fallback = guard_search(&owner.services, &listed, target.as_deref()).await?;
         let _ = on.set(SearchOn::of(&owner.services, target.as_deref()));
         phase.store(PHASE_FETCHING, Ordering::Relaxed);
-        let raw = backend.search(query, target.as_deref(), fallback).await?;
-        let raw = deepen_own(owner, &backend, raw, named).await;
+        let raw = backend
+            .search_all(owner, query, target.as_deref(), fallback, reader)
+            .await?;
         phase.store(PHASE_READING, Ordering::Relaxed);
         read_search(&owner.services, backend, raw).await
     };
@@ -1562,9 +1565,12 @@ async fn search_native(
             &[("endpoint", on.into())],
         ),
     );
-    let raw = backend.search(query, endpoint.as_deref(), true).await?;
-    ctx.checkpoint()?;
-    let raw = deepen_own(downloads, &backend, raw, endpoint.is_some()).await;
+    let reader = Reader::Page {
+        named: endpoint.is_some(),
+    };
+    let raw = backend
+        .search_all(downloads, query, endpoint.as_deref(), true, reader)
+        .await?;
     ctx.checkpoint()?;
     ctx.progress(
         started.elapsed().as_secs(),
@@ -1572,20 +1578,6 @@ async fn search_native(
         &anibeam_contract::i18n::tr("core-downloads-search-reading", &[]),
     );
     read_search(&downloads.services, backend, raw).await
-}
-
-/// `raw` deepened, unless it names one endpoint and another answered: the page leaves that
-/// answer out and searches the other endpoint on its own, at the same pace.
-async fn deepen_own(
-    owner: &Arc<Downloads>,
-    backend: &DownloadsBackend,
-    raw: anirss::SearchRaw,
-    named: bool,
-) -> anirss::SearchRaw {
-    if named && raw.fell_back {
-        return raw;
-    }
-    backend.deepen(owner, raw).await
 }
 
 /// A search's answer as the page reads it: the analysis when there is
@@ -1766,7 +1758,7 @@ pub(crate) fn annotate(
 /// whose search answers JSON is not read again: there is no feed to parse.
 /// Not a job; a failure is a debug line and the page shows no dates.
 /// `searches` are the narrower ones that added to `items`: each has a feed of its
-/// own, read after the first, and its dates are sent as they come.
+/// own, read after the first, and their dates are sent together.
 fn enrich(
     services: &Arc<Services>,
     backend: DownloadsBackend,
@@ -1787,49 +1779,59 @@ fn enrich(
     // The native engine's search booked its host through the paced client already.
     let searched_elsewhere = matches!(backend, DownloadsBackend::Anirss(_));
     services.handle.spawn(async move {
-        for (n, search) in std::iter::once(&query).chain(&searches).enumerate() {
-            let outcome = async {
-                let spec = backend.preview(search, &endpoint, &items).await?;
-                if spec.feed_url.is_empty() {
-                    return Err(CoreError::internal("no feed named for this search"));
-                }
-                let http = endpoint_http(&owner).await?;
-                if searched_elsewhere && n == 0 {
-                    http.passed(&spec.feed_url);
-                }
-                feed::read(&http, &spec.feed_url).await
+        let read = async |search: &str, first: bool| {
+            let spec = backend.preview(search, &endpoint, &items).await?;
+            if spec.feed_url.is_empty() {
+                return Err(CoreError::internal("no feed named for this search"));
             }
-            .await;
-            match outcome {
-                Ok(entries) => owner.bus.debug(
-                    Stage::Downloads,
-                    format!(
-                        "{} dated on {endpoint}",
-                        plural(entries.len() as u64, "release", "releases")
-                    ),
-                    EventBody::ReleasesEnriched {
-                        query: query.clone(),
-                        endpoint: endpoint.clone(),
-                        entries,
-                    },
+            let http = endpoint_http(&owner).await?;
+            if searched_elsewhere && first {
+                http.passed(&spec.feed_url);
+            }
+            feed::read(&http, &spec.feed_url).await
+        };
+        let dated = |entries: Vec<FeedEntry>| {
+            owner.bus.debug(
+                Stage::Downloads,
+                format!(
+                    "{} dated on {endpoint}",
+                    plural(entries.len() as u64, "release", "releases")
                 ),
-                // The page has dates by then; a source that turns one away is left alone.
-                Err(error) if n > 0 => {
-                    tracing::debug!("the older releases were not dated: {}", plain(&error));
-                    return;
-                }
+                EventBody::ReleasesEnriched {
+                    query: query.clone(),
+                    endpoint: endpoint.clone(),
+                    entries,
+                },
+            );
+        };
+        match read(&query, true).await {
+            Ok(entries) => dated(entries),
+            Err(error) => {
+                owner.bus.debug(
+                    Stage::Downloads,
+                    format!("releases not dated: {}", plain(&error)),
+                    EventBody::DownloadsUnavailable {
+                        what: "dates".to_string(),
+                        error,
+                    },
+                );
+                return;
+            }
+        }
+        // The rest goes out together, so a list sorted by date moves once more, not per feed
+        let mut rest = Vec::new();
+        for search in searches.iter().filter(|s| **s != query) {
+            match read(search, false).await {
+                Ok(entries) => rest.extend(entries),
+                // A source that turns one away is left alone.
                 Err(error) => {
-                    owner.bus.debug(
-                        Stage::Downloads,
-                        format!("releases not dated: {}", plain(&error)),
-                        EventBody::DownloadsUnavailable {
-                            what: "dates".to_string(),
-                            error,
-                        },
-                    );
-                    return;
+                    tracing::debug!("some older releases were not dated: {}", plain(&error));
+                    break;
                 }
-            };
+            }
+        }
+        if !rest.is_empty() {
+            dated(rest);
         }
     });
 }
