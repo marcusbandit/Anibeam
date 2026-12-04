@@ -70,7 +70,7 @@ export global Settings {
 }
 
 // How each section stands right now, for its row in the index and its page's head.
-global Status {
+export global Status {
     out property <string> accounts: AppData.trackers-line == "" ? Tr.t("common-reading") : AppData.trackers-line;
     out property <bool> accounts-warn: AppData.sign-in-failed;
     out property <string> downloads: AppData.wifi-only

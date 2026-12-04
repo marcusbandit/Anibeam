@@ -10,7 +10,11 @@ import { Tr } from "tr.slint";
 
 // The platform's own icon for an action, by what it does.
 @rust-attr(derive(serde::Serialize))
-export enum Glyph { none, download, hide, delete, watched, play, plan, done, pause, never, web }
+export enum Glyph {
+    none, download, hide, delete, watched, play, plan, done, pause, never, web,
+    // More's sections.
+    person, stream, captions, sites, wifi, computer, icon, stats, data, look, words, activity, about,
+}
 
 export struct MenuAction {
     id: int,

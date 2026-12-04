@@ -7,6 +7,7 @@ import { Glyph, Menu, MenuAction, MenuState, Menus } from "core/menu.slint";
 import { HomePage } from "pages/home.slint";
 import { LibraryPage } from "pages/library.slint";
 import { Ask, MorePage, SettingHit, Settings } from "pages/more.slint";
+import { OwnSettings, RowKind, SettingPane, SettingRow } from "more/own.slint";
 import { SubtitleData } from "more/subtitles.slint";
 import { FeedData } from "pages/feed.slint";
 import { DiskData, DiskSheet, HiddenRow } from "more/disk.slint";
@@ -32,7 +33,7 @@ import { MatchData, MatchRow } from "show/show-match.slint";
 import { DateTile, ScheduleData } from "show/show-dates.slint";
 import { ShowSheets } from "show/show-sheets.slint";
 
-export { Theme, Tr, LangChoice, LangData, MenuAction, MenuState, Menus }
+export { Theme, Tr, LangChoice, LangData, MenuAction, MenuState, Menus, RowKind, SettingPane, SettingRow }
 export { ActivityData, LogRow, LookData, LookTheme, MoveData, MoveLine }
 export { Nav, NavState, DiskData, HiddenRow, FeedData, AiringPick, SubtitleData, AiringMenu, AppData, AuthRow, BackupData, Band, CalDay, CalItem, CheckRow, DateTile, Fold, SettingHit, Settings, DownloadRow, EpisodeLine, EpisodeVersionLine, FindData, GridRow, GroupChip, Hero, NoteLine, PickRow, PlayerData, ReleaseRow, EndpointRow, RepoData, RepoRow, ScheduleData, SeriesHead, MatchData, MatchRow, Shelf, ShowCard, ShowData, ShowPerson, SourceChip, SourceRow, StatBar, StatRank, StatsData, Suggestion, Tile }
 
@@ -151,6 +152,10 @@ export component AppWindow inherits Window {
     // The platform draws the navigation itself, over a ground left bare for it here.
     in-out property <bool> own-nav <=> Fold.own-nav;
     callback nav-changed(NavState);
+    callback pane-changed(int, SettingPane);
+    public function act(id: int, at: float, words: string) {
+        own-settings.act(id, at, words);
+    }
     out property <NavState> nav-state: {
         page: root.page,
         // It sits above everything drawn here, so it steps aside for whatever covers the bar.
@@ -475,6 +480,16 @@ export component AppWindow inherits Window {
             MorePage {
                 visible: root.page == 3;
             }
+            // Bare ground under what the platform draws of More, so it never shows through.
+            if own-settings.index-shown: Rectangle {
+                width: Fold.pick(0.42).width;
+                background: Theme.ground;
+            }
+            if own-settings.section-shown: Rectangle {
+                x: Fold.split ? Fold.show(0.42).x : 0;
+                width: Fold.split ? Fold.show(0.42).width : parent.width;
+                background: Theme.ground;
+            }
             if root.page == 4: CalendarPage { }
             // Folded, the series page covers the body; otherwise it opens over the pane that
             // shows, and the page beside it stays in reach. It slides in from the right when
@@ -511,6 +526,13 @@ export component AppWindow inherits Window {
                     }
                 }
             }
+        }
+
+        own-settings := OwnSettings {
+            width: 0;
+            height: 0;
+            shown: root.own-nav && root.page == 3 && root.nav-state.shown && !AppData.series-open;
+            show(pane, state) => { root.pane-changed(pane, state); }
         }
 
         // Navigation: along the bottom folded, down the left otherwise. The rail narrows as

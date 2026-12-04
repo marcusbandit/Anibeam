@@ -39,8 +39,8 @@ use crate::worker::Command;
 pub use super::other::{
     ask_notifications, bars, brightness, copy_text, episode_ready, line_colours, log, menu,
     multicast, nav, notification_settings, notifications_allowed, open_url, own_back, own_nav,
-    pick_file, relocalize, set_brightness, set_volume, start_service, stop_service, take_link,
-    unmetered, update_service, volume,
+    pane, pick_file, relocalize, set_brightness, set_volume, start_service, stop_service,
+    take_link, unmetered, update_service, volume,
 };
 
 /// Called by `main.rs`: runs the app over its data directory in the app's container.

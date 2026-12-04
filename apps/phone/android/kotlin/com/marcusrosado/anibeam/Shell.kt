@@ -1,13 +1,7 @@
 package com.marcusrosado.anibeam
 
 import android.app.Activity
-import android.app.Application
-import android.graphics.PixelFormat
 import android.os.Build
-import android.os.Bundle
-import android.view.Gravity
-import android.view.View
-import android.view.WindowManager
 import android.window.BackEvent
 import android.window.OnBackAnimationCallback
 import android.window.OnBackInvokedCallback
@@ -53,21 +47,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleRegistry
-import androidx.lifecycle.setViewTreeLifecycleOwner
-import androidx.savedstate.SavedStateRegistryController
-import androidx.savedstate.SavedStateRegistryOwner
-import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import org.json.JSONObject
 
 /**
@@ -153,6 +141,11 @@ object Shell {
     private var nav by mutableStateOf<Nav?>(null)
     private var menu by mutableStateOf<Menu?>(null)
     private var panel: Panel? = null
+    private var back: Back? = null
+
+    /** How far a back swipe has come, 0 to 1. */
+    internal var way by mutableFloatStateOf(0f)
+        private set
 
     /** The tab a tap picked, for the native side. */
     @JvmStatic
@@ -169,6 +162,14 @@ object Shell {
     /** What was picked in the menu, or -1 for nothing. */
     @JvmStatic
     external fun answered(id: Int)
+
+    /** Something was done to a row of More: its new number, or the words typed. */
+    @JvmStatic
+    external fun act(id: Int, at: Float, words: String)
+
+    /** Draws a page of More as `json` says. Called from the native side's own thread. */
+    @JvmStatic
+    fun pane(activity: Activity, json: String) = Settings.show(activity, json)
 
     /** Shows the menu `json` describes. Called from the native side's own thread. */
     @JvmStatic
@@ -192,9 +193,18 @@ object Shell {
 
         @RequiresApi(34)
         private fun following() = object : OnBackAnimationCallback {
-            override fun onBackProgressed(event: BackEvent) = backMoved(event.progress)
-            override fun onBackCancelled() = backEnded(false)
-            override fun onBackInvoked() = backEnded(true)
+            override fun onBackProgressed(event: BackEvent) {
+                way = event.progress
+                backMoved(event.progress)
+            }
+
+            override fun onBackCancelled() = end(false)
+            override fun onBackInvoked() = end(true)
+
+            private fun end(went: Boolean) {
+                way = 0f
+                backEnded(went)
+            }
         }
 
         fun take(on: Boolean) {
@@ -216,103 +226,23 @@ object Shell {
             menu?.let { if (it.over != next.over) it.open = false }
             if (panel?.activity !== activity) {
                 panel?.close()
-                panel = Panel(activity)
+                panel = Panel(activity, "Anibeam navigation") {
+                    Themed {
+                        nav?.let { Navigation(it) }
+                        menu?.let { key(it) { if (it.ask) Question(it) else Choices(it) } }
+                    }
+                }
+                back = if (Build.VERSION.SDK_INT >= 33) Back(activity) else null
             }
-            panel?.place(next)
+            if (Build.VERSION.SDK_INT >= 33) back?.take(next.back)
+            panel?.place(next.x, next.y, next.width, next.height, next.shown)
         }
     }
 
-    /** The panel window, and the lifecycle Compose wants, which follows the activity's. */
-    private class Panel(val activity: Activity) :
-        SavedStateRegistryOwner, Application.ActivityLifecycleCallbacks {
-        private val registry = LifecycleRegistry(this)
-        private val saved = SavedStateRegistryController.create(this)
-        override val lifecycle: Lifecycle get() = registry
-        override val savedStateRegistry get() = saved.savedStateRegistry
-
-        private val view = ComposeView(activity)
-        private val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                // With the flag above, this keeps it under the keyboard.
-                WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
-            PixelFormat.TRANSLUCENT,
-        )
-        private var added = false
-        private val back = if (Build.VERSION.SDK_INT >= 33) Back(activity) else null
-
-        init {
-            saved.performRestore(null)
-            registry.currentState = Lifecycle.State.RESUMED
-            view.setViewTreeLifecycleOwner(this)
-            view.setViewTreeSavedStateRegistryOwner(this)
-            view.setContent {
-                val n = nav ?: return@setContent
-                MaterialExpressiveTheme(colorScheme = scheme(n)) {
-                    Navigation(n)
-                    menu?.let { key(it) { if (it.ask) Question(it) else Choices(it) } }
-                }
-            }
-            params.gravity = Gravity.TOP or Gravity.LEFT
-            params.title = "Anibeam navigation"
-            if (Build.VERSION.SDK_INT >= 30) {
-                params.fitInsetsTypes = 0
-                params.layoutInDisplayCutoutMode =
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-            }
-            activity.application.registerActivityLifecycleCallbacks(this)
-        }
-
-        fun place(n: Nav) {
-            if (Build.VERSION.SDK_INT >= 33) back?.take(n.back)
-            params.x = n.x
-            params.y = n.y
-            params.width = n.width
-            params.height = n.height
-            view.visibility = if (n.shown) View.VISIBLE else View.GONE
-            if (added) {
-                activity.windowManager.updateViewLayout(view, params)
-                return
-            }
-            // A panel hangs off the activity's window, which has no token until it is attached.
-            val decor = activity.window.decorView
-            if (decor.windowToken == null) {
-                decor.post { if (panel === this) nav?.let(::place) }
-                return
-            }
-            activity.windowManager.addView(view, params)
-            added = true
-        }
-
-        fun close() {
-            activity.application.unregisterActivityLifecycleCallbacks(this)
-            registry.currentState = Lifecycle.State.DESTROYED
-            if (added) activity.windowManager.removeViewImmediate(view)
-            added = false
-        }
-
-        override fun onActivityStarted(a: Activity) {
-            if (a === activity) registry.currentState = Lifecycle.State.RESUMED
-        }
-
-        override fun onActivityStopped(a: Activity) {
-            if (a === activity) registry.currentState = Lifecycle.State.CREATED
-        }
-
-        override fun onActivityDestroyed(a: Activity) {
-            if (a !== activity) return
-            close()
-            if (panel === this) panel = null
-        }
-
-        override fun onActivityCreated(a: Activity, state: Bundle?) {}
-        override fun onActivityResumed(a: Activity) {}
-        override fun onActivityPaused(a: Activity) {}
-        override fun onActivitySaveInstanceState(a: Activity, state: Bundle) {}
+    /** Compose in the app's colours; nothing until the navigation has said them. */
+    @Composable
+    internal fun Themed(content: @Composable () -> Unit) {
+        nav?.let { MaterialExpressiveTheme(colorScheme = scheme(it), content = content) }
     }
 
     /** The phone's own Material You colours, on the ground and ink of the theme in use. */
@@ -326,6 +256,7 @@ object Shell {
             else -> lightColorScheme()
         }
         return base.copy(
+            background = n.ground,
             surface = n.ground,
             surfaceContainer = n.ground,
             onSurface = n.text,

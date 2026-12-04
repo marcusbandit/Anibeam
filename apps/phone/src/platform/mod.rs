@@ -32,9 +32,10 @@ use other as target;
 pub use target::{
     app_icon, ask_notifications, bars, brightness, copy_text, crease, episode_ready, fold,
     give_audio_focus, line_colours, log, menu, multicast, nav, notification_settings,
-    notifications_allowed, open_url, own_back, own_nav, pick_file, player_awake, player_screen,
-    relocalize, set_app_icon, set_brightness, set_volume, start_service, stop_service, system_dark,
-    system_locale, take_audio_focus, take_link, unmetered, update_service, volume, window_up,
+    notifications_allowed, open_url, own_back, own_nav, pane, pick_file, player_awake,
+    player_screen, relocalize, set_app_icon, set_brightness, set_volume, start_service,
+    stop_service, system_dark, system_locale, take_audio_focus, take_link, unmetered,
+    update_service, volume, window_up,
 };
 // Only the player calls these, and it links libmpv only where libmpv was fetched.
 #[cfg_attr(not(libmpv), allow(unused_imports))]

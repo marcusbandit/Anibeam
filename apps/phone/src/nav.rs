@@ -6,7 +6,7 @@ use std::cell::RefCell;
 
 use slint::{ComponentHandle, Model, Weak};
 
-use crate::{AppWindow, MenuState, Menus, Nav, NavState};
+use crate::{AppWindow, MenuState, Menus, Nav, NavState, RowKind, SettingPane};
 
 thread_local! {
     static WINDOW: RefCell<Option<Weak<AppWindow>>> = const { RefCell::new(None) };
@@ -31,6 +31,13 @@ pub fn install(window: &AppWindow) {
         window.window().scale_factor(),
     ));
     let weak = window.as_weak();
+    window.on_pane_changed(move |pane, state| {
+        if let Some(window) = weak.upgrade() {
+            let scale = window.window().scale_factor();
+            crate::platform::pane(&pane_words(pane, &state, scale));
+        }
+    });
+    let weak = window.as_weak();
     window.global::<Menus>().on_show(move |state| {
         // A menu shows itself while the window is still being put together.
         let weak = weak.clone();
@@ -53,6 +60,100 @@ pub fn answered(id: i32) {
         menus.set_answer(id);
         menus.set_turn(menus.get_turn().wrapping_add(1));
     });
+}
+
+/// Something was done to a row of More: its new number, or the words typed. Called on the UI
+/// loop.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub fn acted(id: i32, at: f32, words: &str) {
+    with(|window| window.invoke_act(id, at, words.into()));
+}
+
+/// A page of More as `Settings.kt` reads it: its rows, then the checks and the languages as
+/// rows of their own.
+fn pane_words(pane: i32, s: &SettingPane, scale: f32) -> String {
+    let px = |length: f32| (length * scale).round() as i32;
+    let mut rows: Vec<serde_json::Value> = s
+        .rows
+        .iter()
+        .filter(|r| !r.hide)
+        .map(|r| {
+            serde_json::json!({
+                "id": r.id,
+                "kind": r.kind,
+                "label": &*r.label,
+                "value": &*r.value,
+                "glyph": r.icon,
+                "on": r.on,
+                "warn": r.warn,
+                "at": r.at,
+                "low": r.low,
+                "high": r.high,
+                "options": r.options.iter().map(String::from).collect::<Vec<_>>(),
+                "colours": std::iter::once(r.colour)
+                    .chain(r.colours.iter())
+                    .map(|c| c.as_argb_encoded())
+                    .collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    rows.extend(s.checks.iter().map(|c| {
+        serde_json::json!({
+            "kind": RowKind::Fact, "label": &*c.name, "value": &*c.detail, "warn": !c.ok,
+        })
+    }));
+    rows.extend(s.languages.iter().enumerate().map(|(i, l)| {
+        serde_json::json!({
+            "id": 1300 + i,
+            "kind": RowKind::Link,
+            "label": &*l.name,
+            "value": &*l.note,
+            "on": i as i32 == s.language,
+        })
+    }));
+    for (first, label, themes, pick) in [
+        (1400, "look-dark-theme", &s.dark, s.dark_pick),
+        (1500, "look-light-theme", &s.light, s.light_pick),
+    ] {
+        if themes.row_count() > 0 {
+            rows.push(serde_json::json!({ "kind": RowKind::Head, "label": tr!(label) }));
+        }
+        rows.extend(themes.iter().enumerate().map(|(i, t)| {
+            let colours = [t.ground, t.text, t.accent].map(|c| c.as_argb_encoded());
+            serde_json::json!({
+                "id": first + i,
+                "kind": RowKind::Link,
+                "label": &*t.name,
+                "on": i as i32 == pick,
+                "colours": colours,
+            })
+        }));
+    }
+    let found: Vec<_> = s
+        .found
+        .iter()
+        .enumerate()
+        .map(|(i, h)| {
+            serde_json::json!({
+                "id": 1000 + i, "kind": RowKind::Link, "label": &*h.label, "value": &*h.place,
+            })
+        })
+        .collect();
+    serde_json::json!({
+        "pane": pane,
+        "shown": s.shown,
+        "x": px(s.x),
+        "y": px(s.y),
+        "width": px(s.width),
+        "height": px(s.height),
+        "title": &*s.title,
+        "back": s.back,
+        "lit": &*s.lit,
+        "search": &*s.search,
+        "found": found,
+        "rows": rows,
+    })
+    .to_string()
 }
 
 /// The menu as `Shell.kt` reads it. It closes once `over` is no longer what is open.

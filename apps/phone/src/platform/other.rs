@@ -162,6 +162,11 @@ pub fn nav(state: &str) {
     let _ = state;
 }
 
+/// More is Slint's here.
+pub fn pane(state: &str) {
+    let _ = state;
+}
+
 /// No menus of the platform's own to show.
 pub fn menu(state: &str) {
     let _ = state;

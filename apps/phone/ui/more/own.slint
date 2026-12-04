@@ -1,0 +1,311 @@
+// More as the platform draws it (Settings.kt on Android, #1698): each page is a list of rows
+// here, and what is done to one comes back through `act`. A section with a page of its own
+// making (Source lists, Stats and the like) is still drawn by Slint.
+
+import { Theme } from "../core/theme.slint";
+import { AppData, CheckRow } from "../core/data.slint";
+import { Area, Fold } from "../core/fold.slint";
+import { Glyph } from "../core/menu.slint";
+import { Tr } from "../core/tr.slint";
+import { Ask, SettingHit, Settings, Status } from "../pages/more.slint";
+import { MoveData } from "listmove.slint";
+import { LangChoice, LangData } from "lang.slint";
+import { BackupData } from "backup.slint";
+import { LookData, LookTheme } from "look.slint";
+
+@rust-attr(derive(serde::Serialize))
+export enum RowKind {
+    // Opens or does something.
+    link,
+    toggle,
+    slider,
+    // One of `options`, the one at `at`.
+    choice,
+    // Typed in a dialog with `options` as its buttons, Save first.
+    field,
+    // Asks `options` first: the question, the answer that does it, and the way out.
+    ask,
+    // One of `colours`, the one at `at`.
+    swatches,
+    // Something to read.
+    fact,
+    // Starts a new group, under its label if it has one.
+    head,
+}
+
+export struct SettingRow {
+    id: int,
+    kind: RowKind,
+    label: string,
+    value: string,
+    icon: Glyph,
+    on: bool,
+    // A dot that asks for a look.
+    warn: bool,
+    at: float,
+    low: float,
+    high: float,
+    options: [string],
+    // `colour` comes before them.
+    colour: color,
+    colours: [color],
+    hide: bool,
+}
+
+export struct SettingPane {
+    shown: bool,
+    // In window coordinates.
+    x: length,
+    y: length,
+    width: length,
+    height: length,
+    title: string,
+    // A way back to the index.
+    back: bool,
+    // The setting the search landed on.
+    lit: string,
+    // The index's search: its placeholder, and what it found.
+    search: string,
+    found: [SettingHit],
+    rows: [SettingRow],
+    // Rows after those: the connection's checks, the languages and the themes.
+    checks: [CheckRow],
+    languages: [LangChoice],
+    language: int,
+    dark: [LookTheme],
+    dark-pick: int,
+    light: [LookTheme],
+    light-pick: int,
+}
+
+export component OwnSettings {
+    // More is on screen, with nothing of Slint's over it.
+    in property <bool> shown;
+    // The index is the first pane and a section the second; folded, they take turns.
+    callback show(int, SettingPane);
+
+    property <int> section: Fold.split ? Math.max(Settings.section, 0) : Settings.section;
+    out property <bool> index-shown: root.shown && (Fold.split || root.section == -1);
+    out property <bool> section-shown: root.shown && (root.section == 0 || root.section == 1 || root.section == 2 || root.section == 4 || root.section == 5 || root.section == 6 || root.section == 9 || root.section == 11 || root.section == 13);
+    property <Area> left: Fold.pick(0.42);
+    property <Area> right: Fold.split ? Fold.show(0.42) : { x: 0, y: 0, width: Fold.body-width, height: Fold.body-height };
+
+    property <[SettingRow]> index-rows: [
+        { id: 0, label: Tr.t("more-accounts"), value: Status.accounts, icon: Glyph.person, warn: Status.accounts-warn },
+        { id: 1, label: Tr.t("phone-nav-downloads"), value: Status.downloads, icon: Glyph.download },
+        { id: 2, label: Tr.t("more-streaming"), value: Status.streaming, icon: Glyph.stream },
+        { id: 12, label: Tr.t("more-subtitles"), value: Status.subtitles, icon: Glyph.captions },
+        { kind: RowKind.head },
+        { id: 3, label: Tr.t("onb-sites-title"), value: Status.sites, icon: Glyph.sites, warn: Status.sites-warn },
+        { id: 4, label: Tr.t("more-connection"), value: Status.connection, icon: Glyph.wifi, warn: Status.connection-warn },
+        { id: 5, label: Tr.t("more-computer"), value: Status.computer, icon: Glyph.computer, warn: Status.computer-warn },
+        { kind: RowKind.head },
+        { id: 11, label: Tr.t("more-appearance"), value: Status.look, icon: Glyph.look },
+        { id: 7, label: Tr.t("more-icon"), value: Status.icon, icon: Glyph.icon },
+        { id: 13, label: Tr.t("more-language"), value: Status.language, icon: Glyph.words },
+        { kind: RowKind.head },
+        { id: 8, label: Tr.t("more-stats"), value: Status.stats, icon: Glyph.stats },
+        { id: 9, label: Tr.t("more-data"), value: Status.data, icon: Glyph.data },
+        { id: 10, label: Tr.t("more-activity"), value: Status.activity, icon: Glyph.activity },
+        { id: 6, label: Tr.t("more-about"), value: Status.about, icon: Glyph.about, warn: AppData.update-new },
+    ];
+    property <SettingPane> index: {
+        shown: root.index-shown,
+        x: Fold.body-x + root.left.x,
+        y: Fold.body-y + root.left.y,
+        width: root.left.width,
+        height: root.left.height,
+        title: Tr.t("nav-more"),
+        search: Tr.t("more-search"),
+        found: Settings.hits,
+        rows: root.index-rows,
+        language: -2,
+    };
+    changed index => { root.show(0, root.index); }
+
+    property <[SettingRow]> accounts: [
+        { id: 101, label: Tr.t("tracker-anilist"), value: AppData.anilist-state },
+        { id: 102, label: Tr.t("tracker-mal"), value: AppData.mal-state },
+        { kind: RowKind.head, hide: MoveData.waiting == 0 && MoveData.note == "" },
+        { id: 103, label: Tr.t("move-lists-label"), value: MoveData.waiting-line, hide: MoveData.waiting == 0 },
+        { kind: RowKind.fact, label: MoveData.note, hide: MoveData.note == "" },
+    ];
+    property <[SettingRow]> downloads: [
+        { kind: RowKind.head, label: Tr.t("more-storage") },
+        { kind: RowKind.fact, label: AppData.used-figure, value: Tr.t("more-storage-used") },
+        { kind: RowKind.fact, label: AppData.free-figure, value: Tr.t("more-storage-free"), hide: AppData.free-figure == "" },
+        { id: 111, kind: RowKind.toggle, label: Tr.t("more-set-storage-cap"), on: AppData.limit-on },
+        { id: 112, kind: RowKind.slider, label: AppData.limit-label, at: AppData.limit-gb, low: 1, high: AppData.disk-gb, hide: !AppData.limit-on },
+        { kind: RowKind.head, label: Tr.t("more-network") },
+        { id: 113, kind: RowKind.toggle, label: Tr.t("onb-wifi-only"), on: AppData.wifi-only },
+        { kind: RowKind.head, label: Tr.t("more-set-rolling") },
+        { id: 114, kind: RowKind.toggle, label: Tr.t("more-roll-big"), on: AppData.roll-big },
+        { id: 115, kind: RowKind.slider, label: Tr.t("more-roll-ahead"), value: Tr.n("common-episodes", "count", AppData.roll-ahead), at: AppData.roll-ahead, low: 1, high: 52 },
+        { id: 116, kind: RowKind.slider, label: Tr.t("more-roll-over"), value: Tr.n("common-episodes", "count", AppData.roll-over), at: AppData.roll-over, low: 12, high: 200 },
+        { id: 117, kind: RowKind.choice, label: Tr.t("more-roll-watched"), options: [Tr.t("more-roll-delete"), Tr.t("more-roll-keep-all")], at: AppData.roll-delete ? 0 : 1 },
+        { id: 118, kind: RowKind.slider, label: Tr.t("more-roll-behind"), value: Tr.n("common-episodes", "count", AppData.roll-keep), at: AppData.roll-keep, low: 0, high: 12, hide: !AppData.roll-delete },
+        { kind: RowKind.head, label: Tr.t("onb-notify-title") },
+        { id: 119, label: AppData.notify == 0 ? Tr.t("notify-row-on") : AppData.notify == 1 ? Tr.t("notify-row-allow") : Tr.t("notify-row-open-settings"), value: AppData.notify == 0 ? Tr.t("common-on") : Tr.t("common-off"), kind: AppData.notify == 0 ? RowKind.fact : RowKind.link },
+    ];
+    property <[SettingRow]> streaming: [
+        { id: 121, kind: RowKind.choice, label: Tr.t("more-stream-question"), options: AppData.stream-qualities, at: AppData.stream-quality },
+    ];
+    property <[SettingRow]> connection: [
+        { id: 141, label: AppData.checking ? Tr.t("common-checking") : Tr.t("more-set-check"), value: AppData.check-summary, kind: AppData.checking ? RowKind.fact : RowKind.link },
+        { id: 142, label: Tr.t("more-check-copy"), hide: AppData.checks.length == 0 || AppData.checking },
+        { kind: RowKind.head, hide: AppData.checks.length == 0 },
+    ];
+    property <[SettingRow]> computer: [
+        { id: 151, kind: RowKind.field, label: Tr.t("more-set-computer"), value: AppData.host-address, options: [Tr.t("common-save"), Tr.t("common-cancel"), Tr.t("more-computer-placeholder")] },
+        { id: 152, label: Tr.t("common-test"), value: AppData.host-result, warn: AppData.host-tone == 1, hide: AppData.host-address == "" },
+        { kind: RowKind.fact, label: AppData.host-person, hide: AppData.host-person == "" },
+    ];
+    property <[SettingRow]> about: [
+        { id: 161, label: Status.update-line, value: Tr.t("more-update-download"), warn: true, hide: !AppData.update-new },
+        { id: 162, kind: RowKind.choice, label: Tr.t("more-updates"), options: [Tr.t("more-updates-stable"), Tr.t("more-updates-nightly")], at: AppData.update-nightly ? 1 : 0, hide: !AppData.update-offered },
+        { id: 163, label: Tr.t("more-set-whats-new"), value: AppData.version },
+        { id: 164, label: Tr.t("more-set-onboarding") },
+        { kind: RowKind.head },
+        { kind: RowKind.fact, label: AppData.ratings-label, value: AppData.ratings-credit },
+        // TMDB's terms ask for this notice (#1625).
+        { kind: RowKind.fact, label: Tr.t("about-tmdb-credit") },
+    ];
+    property <[SettingRow]> language: [
+        { id: 1299, kind: RowKind.toggle, label: Tr.t("lang-follow-phone"), value: LangData.phone, on: LangData.pick < 0 },
+        { kind: RowKind.head },
+    ];
+    property <[SettingRow]> data: [
+        { id: 191, label: Tr.t("backup-export"), value: BackupData.busy ? Tr.t("common-working") : "", kind: BackupData.busy ? RowKind.fact : RowKind.link },
+        { id: 192, kind: RowKind.toggle, label: Tr.t("backup-private"), on: BackupData.include-private },
+        { id: 193, label: Tr.t("backup-restore"), kind: BackupData.busy ? RowKind.fact : RowKind.link },
+        { kind: RowKind.fact, label: BackupData.last, hide: BackupData.last == "" },
+        { kind: RowKind.fact, label: BackupData.summary, hide: BackupData.summary == "" },
+        { kind: RowKind.fact, label: BackupData.failed, warn: true, hide: BackupData.failed == "" },
+        { kind: RowKind.head, label: Tr.t("backup-images-title") },
+        { id: 194, label: BackupData.images-line, value: Tr.t("common-retry"), hide: !BackupData.images-failed },
+        { id: 195, kind: BackupData.can-clear ? RowKind.ask : RowKind.fact, label: BackupData.images-line, value: BackupData.can-clear ? Tr.t("common-clear") : "", options: [BackupData.images-question, Tr.t("common-clear"), Tr.t("backup-keep")], hide: BackupData.images-failed },
+    ];
+    property <[SettingRow]> look: [
+        { id: 211, kind: RowKind.choice, label: Tr.t("look-mode"), options: [Tr.t("look-dark"), Tr.t("look-light"), Tr.t("look-system")], at: LookData.mode },
+        { id: 212, kind: RowKind.choice, label: Tr.t("look-text-size"), options: [Tr.t("look-size-smaller"), Tr.t("look-size-normal"), Tr.t("look-size-large"), Tr.t("look-size-larger"), Tr.t("look-size-largest")], at: LookData.size },
+        { id: 213, kind: RowKind.swatches, label: Tr.t("look-accent"), colour: LookData.theme-accent, colours: LookData.swatches, at: LookData.accent + 1 },
+    ];
+    property <SettingPane> page: {
+        shown: root.section-shown,
+        x: Fold.body-x + root.right.x,
+        y: Fold.body-y + root.right.y,
+        width: root.right.width,
+        height: root.right.height,
+        title: root.section == 0 ? Tr.t("more-accounts")
+            : root.section == 1 ? Tr.t("phone-nav-downloads")
+            : root.section == 2 ? Tr.t("more-streaming")
+            : root.section == 4 ? Tr.t("more-connection")
+            : root.section == 5 ? Tr.t("more-computer")
+            : root.section == 6 ? Tr.t("more-about")
+            : root.section == 9 ? Tr.t("more-data")
+            : root.section == 11 ? Tr.t("more-appearance")
+            : Tr.t("more-language"),
+        back: !Fold.split,
+        lit: Settings.lit,
+        rows: root.section == 0 ? root.accounts
+            : root.section == 1 ? root.downloads
+            : root.section == 2 ? root.streaming
+            : root.section == 4 ? root.connection
+            : root.section == 5 ? root.computer
+            : root.section == 6 ? root.about
+            : root.section == 9 ? root.data
+            : root.section == 11 ? root.look
+            : root.language,
+        checks: root.section == 4 ? AppData.checks : [],
+        languages: root.section == 13 ? LangData.langs : [],
+        language: LangData.pick,
+        dark: root.section == 11 ? LookData.dark-themes : [],
+        dark-pick: LookData.dark-pick,
+        light: root.section == 11 ? LookData.light-themes : [],
+        light-pick: LookData.light-pick,
+    };
+    changed page => { root.show(1, root.page); }
+
+    function roll(big: bool, ahead: int, over: int, delete: bool, keep: int) {
+        AppData.set-roll(big, ahead, over, delete, keep);
+    }
+
+    // What was done to a row: its new number, or the words typed. Sections are their own ids,
+    // search hits follow 1000, languages 1300, dark themes 1400 and light ones 1500.
+    public function act(id: int, at: float, words: string) {
+        if (id == 99) {
+            Settings.find(words);
+        } else if (id < 99) {
+            Settings.open(id, "");
+        } else if (id == 101 || id == 102) {
+            AppData.connect-tracker(id - 101);
+        } else if (id == 103) {
+            MoveData.review();
+        } else if (id == 111) {
+            AppData.set-limit(at == 1, AppData.limit-gb);
+        } else if (id == 112) {
+            AppData.set-limit(AppData.limit-on, at);
+        } else if (id == 113) {
+            if (at == 1) {
+                AppData.set-wifi-only(true);
+            } else {
+                Ask.mobile = true;
+            }
+        } else if (id == 114) {
+            root.roll(at == 1, AppData.roll-ahead, AppData.roll-over, AppData.roll-delete, AppData.roll-keep);
+        } else if (id == 115) {
+            root.roll(AppData.roll-big, at, AppData.roll-over, AppData.roll-delete, AppData.roll-keep);
+        } else if (id == 116) {
+            root.roll(AppData.roll-big, AppData.roll-ahead, at, AppData.roll-delete, AppData.roll-keep);
+        } else if (id == 117) {
+            root.roll(AppData.roll-big, AppData.roll-ahead, AppData.roll-over, at == 0, AppData.roll-keep);
+        } else if (id == 118) {
+            root.roll(AppData.roll-big, AppData.roll-ahead, AppData.roll-over, AppData.roll-delete, at);
+        } else if (id == 119) {
+            AppData.allow-notifications();
+        } else if (id == 121) {
+            AppData.set-stream-quality(at);
+        } else if (id == 141) {
+            AppData.run-check();
+        } else if (id == 142) {
+            AppData.copy-check();
+        } else if (id == 151) {
+            AppData.host-address = words;
+            AppData.save-host(words);
+        } else if (id == 152) {
+            AppData.test-host(AppData.host-address);
+        } else if (id == 161) {
+            AppData.open-update();
+        } else if (id == 162) {
+            AppData.set-update-nightly(at == 1);
+        } else if (id == 163) {
+            AppData.open-notes();
+        } else if (id == 164) {
+            AppData.restart-onboarding();
+        } else if (id >= 1000 && id < 1299) {
+            Settings.open(Settings.hits[id - 1000].section, Settings.hits[id - 1000].label);
+        } else if (id == 191) {
+            BackupData.back-up();
+        } else if (id == 192) {
+            BackupData.include-private = at == 1;
+        } else if (id == 193) {
+            BackupData.restore();
+        } else if (id == 194) {
+            BackupData.read();
+        } else if (id == 195) {
+            BackupData.clear-images();
+        } else if (id == 211) {
+            LookData.pick-mode(at);
+        } else if (id == 212) {
+            LookData.pick-size(at);
+        } else if (id == 213) {
+            LookData.pick-accent(at - 1);
+        } else if (id >= 1500) {
+            LookData.pick-theme(false, id - 1500);
+        } else if (id >= 1400) {
+            LookData.pick-theme(true, id - 1400);
+        } else if (id >= 1299) {
+            LangData.pick-lang(id - 1300);
+        }
+    }
+}

@@ -835,6 +835,11 @@ pub fn own_nav() -> bool {
                 ("backMoved", "(F)V", back_moved as *mut std::ffi::c_void),
                 ("backEnded", "(Z)V", back_ended as *mut std::ffi::c_void),
                 ("answered", "(I)V", menu_answered as *mut std::ffi::c_void),
+                (
+                    "act",
+                    "(IFLjava/lang/String;)V",
+                    row_act as *mut std::ffi::c_void,
+                ),
             ],
         );
         if let Err(e) = &up {
@@ -866,6 +871,17 @@ extern "system" fn back_ended(_env: jni::JNIEnv, _class: jni::objects::JClass, w
     let _ = slint::invoke_from_event_loop(move || crate::nav::back_ended(went != 0));
 }
 
+extern "system" fn row_act(
+    mut env: jni::JNIEnv,
+    _class: jni::objects::JClass,
+    id: i32,
+    at: f32,
+    words: jni::objects::JString,
+) {
+    let words: String = env.get_string(&words).map(Into::into).unwrap_or_default();
+    let _ = slint::invoke_from_event_loop(move || crate::nav::acted(id, at, &words));
+}
+
 extern "system" fn menu_answered(_env: jni::JNIEnv, _class: jni::objects::JClass, id: i32) {
     let _ = slint::invoke_from_event_loop(move || crate::nav::answered(id));
 }
@@ -878,6 +894,11 @@ pub fn nav(state: &str) {
 /// Shows a menu or a question, the JSON `Shell.kt` reads.
 pub fn menu(state: &str) {
     shell("menu", state);
+}
+
+/// Draws a page of More, the JSON `Settings.kt` reads.
+pub fn pane(state: &str) {
+    shell("pane", state);
 }
 
 fn shell(method: &str, state: &str) {
