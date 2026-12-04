@@ -95,8 +95,6 @@ look-follows-phone-light = Volgt de instelling van de telefoon: licht.
 look-changes-at-once = Wijzigingen zie je meteen, hier en op elke pagina.
 look-dark-theme = Donker thema
 look-light-theme = Licht thema
-look-accent = Accent
-look-accent-note = Markeert wat geselecteerd is, afspeelt of nieuw is.
 look-size = Grootte
 look-text-size = Tekstgrootte
 look-size-smaller = Kleiner
@@ -235,15 +233,11 @@ more-stream-converted-note = Op je computer omgezet naar { $quality }. Gebruikt 
 more-set-feeds = Je eigen feeds
 more-feeds-note = Eerst doorzocht, voor de sites
 more-set-check = Verbinding controleren
-more-check-note = Test elke stap tussen deze telefoon en je downloadbronnen: DNS-lookup, verbinding en HTTPS.
 more-check-copy = Resultaten kopiëren
 more-set-computer = Anibeam op je computer
 more-computer-note = De bibliotheek ervan staat in Bibliotheek en de afleveringen spelen hier af. Een naam als mijn-computer of een adres als 100.64.0.1.
 more-computer-placeholder = mijn-computer:8790
 more-subs-note = Waarmee elke aflevering op deze telefoon begint. Een aflevering die van je computer streamt, begint met de instellingen van die computer.
-more-icon-note = Het icoon op je startscherm en in het appmenu.
-more-icon-line-note = Lijntekening neemt de kleuren van je achtergrond over, zoals andere Material You-iconen.
-more-icon-moved-note = Sommige launchers halen het icoon van het startscherm als het wijzigt. Het blijft in het appmenu; sleep het daar terug.
 more-set-whats-new = Wat is nieuw
 more-set-onboarding = Installatie opnieuw doorlopen
 more-update-out = Anibeam { $version } is uit
@@ -339,8 +333,6 @@ disk-free-below-cap = Deze telefoon heeft { $free } vrij, minder dan de limiet: 
 
 ## Zoeken in Meer: de woorden die iemand voor elke instelling kan typen
 
-more-set-subs-size = Grootte en plek van ondertitels
-more-set-subs-style = Ondertitelstijl
 more-words-anilist = anilist tracker inloggen account koppelen lijst voortgang
 more-words-mal = mal myanimelist tracker inloggen account koppelen lijst voortgang
 more-words-storage-cap = ruimte schijf limiet gb vol opslag wissen grootte

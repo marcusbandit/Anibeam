@@ -1,7 +1,9 @@
 package com.marcusrosado.anibeam
 
 import android.app.Activity
+import android.graphics.Bitmap
 import android.os.Build
+import android.view.View
 import android.window.BackEvent
 import android.window.OnBackAnimationCallback
 import android.window.OnBackInvokedCallback
@@ -36,6 +38,7 @@ import androidx.compose.material3.ShortNavigationBar
 import androidx.compose.material3.ShortNavigationBarItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Typography
 import androidx.compose.material3.WideNavigationRail
 import androidx.compose.material3.WideNavigationRailItem
 import androidx.compose.material3.darkColorScheme
@@ -49,14 +52,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
+import java.nio.ByteBuffer
 
 /**
  * The navigation in Material 3 Expressive, over the pages Slint draws (#1698). NativeActivity
@@ -94,6 +103,10 @@ object Shell {
         val ground = Color(o.getLong("ground"))
         val text = Color(o.getLong("text"))
         val dim = Color(o.getLong("dim"))
+        val accent = Color(o.getLong("accent"))
+        val onAccent = Color(o.getLong("onAccent"))
+        val system = o.getBoolean("system")
+        val scale = o.getDouble("scale").toFloat()
         val labels = o.getJSONArray("labels").let { a -> List(a.length(), a::getString) }
     }
 
@@ -171,6 +184,33 @@ object Shell {
     @JvmStatic
     fun pane(activity: Activity, json: String) = Settings.show(activity, json)
 
+    /** The subtitle preview, four bytes a pixel. Called from the native side's own thread. */
+    @JvmStatic
+    fun picture(activity: Activity, rgba: ByteArray, width: Int, height: Int) {
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        bitmap.copyPixelsFromBuffer(ByteBuffer.wrap(rgba))
+        activity.runOnUiThread { Settings.preview = bitmap.asImageBitmap() }
+    }
+
+    /** The phone's Material You colours: ground, text, dim, faint, accent. */
+    @JvmStatic
+    fun colours(activity: Activity, dark: Boolean): IntArray? {
+        if (Build.VERSION.SDK_INT < 31) return null
+        val c = if (dark) dynamicDarkColorScheme(activity) else dynamicLightColorScheme(activity)
+        return intArrayOf(
+            c.surface.toArgb(), c.onSurface.toArgb(), c.onSurfaceVariant.toArgb(),
+            c.outline.toArgb(), c.primary.toArgb(),
+        )
+    }
+
+    /** Back for a panel that has the keyboard, as the activity has it. */
+    @RequiresApi(33)
+    internal fun takeBack(view: View) {
+        val inside = back?.inside ?: return
+        view.findOnBackInvokedDispatcher()
+            ?.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, inside)
+    }
+
     /** Shows the menu `json` describes. Called from the native side's own thread. */
     @JvmStatic
     fun menu(activity: Activity, json: String) {
@@ -185,7 +225,7 @@ object Shell {
      */
     @RequiresApi(33)
     private class Back(private val activity: Activity) {
-        private val inside = if (Build.VERSION.SDK_INT >= 34) following() else
+        val inside = if (Build.VERSION.SDK_INT >= 34) following() else
             OnBackInvokedCallback { backEnded(true) }
         private val leaving = if (Build.VERSION.SDK_INT >= 36)
             SystemOnBackInvokedCallbacks.moveTaskToBackCallback(activity) else null
@@ -227,8 +267,8 @@ object Shell {
             if (panel?.activity !== activity) {
                 panel?.close()
                 panel = Panel(activity, "Anibeam navigation") {
+                    Themed(scaled = false) { nav?.let { Navigation(it) } }
                     Themed {
-                        nav?.let { Navigation(it) }
                         menu?.let { key(it) { if (it.ask) Question(it) else Choices(it) } }
                     }
                 }
@@ -241,22 +281,71 @@ object Shell {
 
     /** Compose in the app's colours; nothing until the navigation has said them. */
     @Composable
-    internal fun Themed(content: @Composable () -> Unit) {
-        nav?.let { MaterialExpressiveTheme(colorScheme = scheme(it), content = content) }
+    internal fun Themed(scaled: Boolean = true, content: @Composable () -> Unit) {
+        val n = nav ?: return
+        val scale = if (scaled) n.scale else 1f
+        MaterialExpressiveTheme(
+            colorScheme = scheme(n),
+            typography = remember(scale) { letters(scale) },
+            content = content,
+        )
     }
 
-    /** The phone's own Material You colours, on the ground and ink of the theme in use. */
+    /** Text as large as Appearance says. */
+    private fun letters(scale: Float) = Typography().run {
+        fun TextStyle.scaled() = copy(fontSize = fontSize * scale, lineHeight = lineHeight * scale)
+        copy(
+            displaySmall = displaySmall.scaled(),
+            headlineMedium = headlineMedium.scaled(),
+            headlineSmall = headlineSmall.scaled(),
+            titleLarge = titleLarge.scaled(),
+            titleMedium = titleMedium.scaled(),
+            titleSmall = titleSmall.scaled(),
+            bodyLarge = bodyLarge.scaled(),
+            bodyMedium = bodyMedium.scaled(),
+            bodySmall = bodySmall.scaled(),
+            labelLarge = labelLarge.scaled(),
+            labelMedium = labelMedium.scaled(),
+            labelSmall = labelSmall.scaled(),
+        )
+    }
+
+    /** Material's colours out of the theme's few, or the phone's own when that is the theme. */
     @Composable
     private fun scheme(n: Nav): ColorScheme {
         val context = LocalContext.current
+        fun toned(to: Color, by: Float) = lerp(n.ground, to, if (n.dark) by else by * 0.6f)
         val base = when {
-            Build.VERSION.SDK_INT >= 31 && n.dark -> dynamicDarkColorScheme(context)
-            Build.VERSION.SDK_INT >= 31 -> dynamicLightColorScheme(context)
-            n.dark -> darkColorScheme()
-            else -> lightColorScheme()
+            n.system && Build.VERSION.SDK_INT >= 31 ->
+                if (n.dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            else -> (if (n.dark) darkColorScheme() else lightColorScheme()).copy(
+                primary = n.accent,
+                onPrimary = n.onAccent,
+                primaryContainer = toned(n.accent, 0.3f),
+                onPrimaryContainer = n.text,
+                secondary = n.accent,
+                onSecondary = n.onAccent,
+                secondaryContainer = toned(n.accent, 0.24f),
+                onSecondaryContainer = n.text,
+                tertiary = n.accent,
+                onTertiary = n.onAccent,
+                tertiaryContainer = toned(n.accent, 0.3f),
+                onTertiaryContainer = n.text,
+                surfaceVariant = toned(n.text, 0.12f),
+                surfaceTint = n.accent,
+                outline = toned(n.text, 0.45f),
+                outlineVariant = toned(n.text, 0.2f),
+                surfaceBright = toned(n.text, 0.14f),
+                surfaceDim = n.ground,
+                surfaceContainerLowest = n.ground,
+                surfaceContainerLow = toned(n.text, 0.04f),
+                surfaceContainerHigh = toned(n.text, 0.08f),
+                surfaceContainerHighest = toned(n.text, 0.12f),
+            )
         }
         return base.copy(
             background = n.ground,
+            onBackground = n.text,
             surface = n.ground,
             surfaceContainer = n.ground,
             onSurface = n.text,

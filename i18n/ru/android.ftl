@@ -97,8 +97,6 @@ look-follows-phone-light = Как в настройках телефона: св
 look-changes-at-once = Изменения видны сразу, здесь и на всех страницах.
 look-dark-theme = Тёмная тема
 look-light-theme = Светлая тема
-look-accent = Акцент
-look-accent-note = Выделяет выбранное, текущее и новое.
 look-size = Размер
 look-text-size = Размер текста
 look-size-smaller = Мельче
@@ -254,15 +252,11 @@ more-stream-converted-note = Конвертируется на вашем ком
 more-set-feeds = Свои ленты
 more-feeds-note = Ищутся раньше сайтов
 more-set-check = Проверка соединения
-more-check-note = Проверяет каждый шаг между телефоном и вашими источниками загрузок: DNS, соединение и HTTPS.
 more-check-copy = Копировать результаты
 more-set-computer = Anibeam на вашем компьютере
 more-computer-note = Его библиотека видна в разделе «Библиотека», а серии играют здесь. Имя вроде my-computer или адрес вроде 100.64.0.1.
 more-computer-placeholder = my-computer:8790
 more-subs-note = С чем начинается каждая серия на этом телефоне. Серия с вашего компьютера начинается с настроек этого компьютера.
-more-icon-note = Значок на главном экране и в списке приложений.
-more-icon-line-note = Контурный значок берёт цвета обоев, как другие значки Material You.
-more-icon-moved-note = Некоторые лаунчеры убирают значок с главного экрана при смене. В списке приложений он остаётся: перетащите его оттуда обратно.
 more-set-whats-new = Что нового
 more-set-onboarding = Пройти настройку заново
 more-update-out = Вышел Anibeam { $version }
@@ -362,8 +356,6 @@ disk-free-below-cap = Свободно на телефоне: { $free }, мен�
 
 ## Поиск по настройкам: слова, которые человек может ввести
 
-more-set-subs-size = Размер и положение субтитров
-more-set-subs-style = Стиль субтитров
 more-words-anilist = anilist трекер вход войти аккаунт подключить список прогресс
 more-words-mal = mal myanimelist трекер вход войти аккаунт подключить список прогресс
 more-words-storage-cap = место диск лимит предел гб память заполнена удалить размер

@@ -37,6 +37,8 @@ pub struct Prefs {
     pub desk_name: String,
     /// The newer version About last showed; the More tab's dot is for one not seen yet.
     pub update_seen: String,
+    /// When every step of the connection check last passed, in Unix seconds.
+    pub connected_at: Option<i64>,
 }
 
 impl Default for Prefs {
@@ -54,6 +56,7 @@ impl Default for Prefs {
             download_to_desk: false,
             desk_name: String::new(),
             update_seen: String::new(),
+            connected_at: None,
         }
     }
 }

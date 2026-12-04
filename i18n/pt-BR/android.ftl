@@ -95,8 +95,6 @@ look-follows-phone-light = Segue a configuração do celular: claro.
 look-changes-at-once = As mudanças aparecem na hora, aqui e em todas as telas.
 look-dark-theme = Tema escuro
 look-light-theme = Tema claro
-look-accent = Destaque
-look-accent-note = Marca o que está selecionado, tocando ou novo.
 look-size = Tamanho
 look-text-size = Texto
 look-size-smaller = Menor
@@ -235,15 +233,11 @@ more-stream-converted-note = Convertido no seu computador para { $quality }. Gas
 more-set-feeds = Seus feeds
 more-feeds-note = Buscados antes dos sites
 more-set-check = Verificar a conexão
-more-check-note = Testa cada etapa entre este celular e suas fontes de download: consulta DNS, conexão e HTTPS.
 more-check-copy = Copiar os resultados
 more-set-computer = Anibeam do seu computador
 more-computer-note = A biblioteca dele aparece em Biblioteca, e os episódios tocam aqui. Um nome como my-computer ou um endereço como 100.64.0.1.
 more-computer-placeholder = my-computer:8790
 more-subs-note = Com o que todo episódio neste celular começa. Um episódio transmitido do seu computador começa com as configurações desse computador.
-more-icon-note = O ícone na tela inicial e na gaveta de apps.
-more-icon-line-note = O ícone de contorno usa as cores do seu papel de parede, como outros ícones do Material You.
-more-icon-moved-note = Alguns launchers tiram o ícone da tela inicial quando ele muda. Ele continua na gaveta de apps; arraste-o de volta de lá.
 more-set-whats-new = Novidades
 more-set-onboarding = Refazer a configuração
 more-update-out = Saiu o Anibeam { $version }
@@ -339,8 +333,6 @@ disk-free-below-cap = Este celular tem { $free } livres, menos que o limite: o c
 
 ## More's search: the words a person might type for each setting
 
-more-set-subs-size = Tamanho e posição da legenda
-more-set-subs-style = Estilo da legenda
 more-words-anilist = anilist tracker lista entrar login conta conectar progresso acompanhar
 more-words-mal = mal myanimelist tracker lista entrar login conta conectar progresso acompanhar
 more-words-storage-cap = espaço disco limite gb cheio armazenamento apagar excluir tamanho

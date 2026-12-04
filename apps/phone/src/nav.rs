@@ -2,11 +2,11 @@
 //! Android (`Shell.kt`, #1698). The window says what the bar shows and where; a tap comes
 //! back as `go`. Elsewhere Slint draws the bar itself.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use slint::{ComponentHandle, Model, Weak};
 
-use crate::{AppWindow, MenuState, Menus, Nav, NavState, RowKind, SettingPane};
+use crate::{AppWindow, MenuState, Menus, Nav, NavState, RepoData, RowKind, SettingPane, Settings};
 
 thread_local! {
     static WINDOW: RefCell<Option<Weak<AppWindow>>> = const { RefCell::new(None) };
@@ -34,7 +34,7 @@ pub fn install(window: &AppWindow) {
     window.on_pane_changed(move |pane, state| {
         if let Some(window) = weak.upgrade() {
             let scale = window.window().scale_factor();
-            crate::platform::pane(&pane_words(pane, &state, scale));
+            crate::platform::pane(&pane_words(&window, pane, &state, scale));
         }
     });
     let weak = window.as_weak();
@@ -66,12 +66,30 @@ pub fn answered(id: i32) {
 /// loop.
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub fn acted(id: i32, at: f32, words: &str) {
-    with(|window| window.invoke_act(id, at, words.into()));
+    with(|window| match id {
+        3000.. => crate::panes::acted(&window, id, at, words),
+        _ => window.invoke_act(id, at, words.into()),
+    });
 }
 
-/// A page of More as `Settings.kt` reads it: its rows, then the checks and the languages as
-/// rows of their own.
-fn pane_words(pane: i32, s: &SettingPane, scale: f32) -> String {
+/// What `panes.rs` describes changed. Any number of these make one new page.
+pub fn again() {
+    thread_local!(static ASKED: Cell<bool> = const { Cell::new(false) });
+    if !crate::platform::own_nav() || ASKED.replace(true) {
+        return;
+    }
+    slint::Timer::single_shot(std::time::Duration::ZERO, || {
+        ASKED.set(false);
+        with(|window| {
+            let settings = window.global::<Settings>();
+            settings.set_turn(settings.get_turn().wrapping_add(1));
+        });
+    });
+}
+
+/// A page of More as `Settings.kt` reads it: its rows, then the checks, the languages, the
+/// themes and what `panes.rs` has as rows of their own.
+fn pane_words(window: &AppWindow, pane: i32, s: &SettingPane, scale: f32) -> String {
     let px = |length: f32| (length * scale).round() as i32;
     let mut rows: Vec<serde_json::Value> = s
         .rows
@@ -89,11 +107,9 @@ fn pane_words(pane: i32, s: &SettingPane, scale: f32) -> String {
                 "at": r.at,
                 "low": r.low,
                 "high": r.high,
+                "step": r.step,
                 "options": r.options.iter().map(String::from).collect::<Vec<_>>(),
-                "colours": std::iter::once(r.colour)
-                    .chain(r.colours.iter())
-                    .map(|c| c.as_argb_encoded())
-                    .collect::<Vec<_>>(),
+                "colour": r.colour.as_argb_encoded(),
             })
         })
         .collect();
@@ -111,11 +127,12 @@ fn pane_words(pane: i32, s: &SettingPane, scale: f32) -> String {
             "on": i as i32 == s.language,
         })
     }));
+    let both = s.dark.row_count() > 0 && s.light.row_count() > 0;
     for (first, label, themes, pick) in [
         (1400, "look-dark-theme", &s.dark, s.dark_pick),
         (1500, "look-light-theme", &s.light, s.light_pick),
     ] {
-        if themes.row_count() > 0 {
+        if both {
             rows.push(serde_json::json!({ "kind": RowKind::Head, "label": tr!(label) }));
         }
         rows.extend(themes.iter().enumerate().map(|(i, t)| {
@@ -129,6 +146,14 @@ fn pane_words(pane: i32, s: &SettingPane, scale: f32) -> String {
             })
         }));
     }
+    rows.extend(crate::panes::rows(window, s.section));
+    // A list waiting to be trusted is what the page is about.
+    let trust = s.section == crate::panes::SITES && window.global::<RepoData>().get_previewing();
+    let lit = if trust {
+        tr!("repos-trust-title")
+    } else {
+        s.lit.to_string()
+    };
     let found: Vec<_> = s
         .found
         .iter()
@@ -148,7 +173,7 @@ fn pane_words(pane: i32, s: &SettingPane, scale: f32) -> String {
         "height": px(s.height),
         "title": &*s.title,
         "back": s.back,
-        "lit": &*s.lit,
+        "lit": lit,
         "search": &*s.search,
         "found": found,
         "rows": rows,
@@ -245,6 +270,10 @@ fn words(s: &NavState, scale: f32) -> String {
         "ground": s.ground.as_argb_encoded(),
         "text": s.text.as_argb_encoded(),
         "dim": s.dim.as_argb_encoded(),
+        "accent": s.accent.as_argb_encoded(),
+        "onAccent": s.on_accent.as_argb_encoded(),
+        "system": s.system,
+        "scale": s.text_scale,
         "labels": [&*s.home, &*s.calendar, &*s.library, &*s.downloads, &*s.more],
     })
     .to_string()

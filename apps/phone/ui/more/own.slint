@@ -1,6 +1,6 @@
 // More as the platform draws it (Settings.kt on Android, #1698): each page is a list of rows
-// here, and what is done to one comes back through `act`. A section with a page of its own
-// making (Source lists, Stats and the like) is still drawn by Slint.
+// here, and what is done to one comes back through `act`. Source lists and Activity are as
+// long as what they hold, so panes.rs writes their rows. Stats is still drawn by Slint.
 
 import { Theme } from "../core/theme.slint";
 import { AppData, CheckRow } from "../core/data.slint";
@@ -12,21 +12,34 @@ import { MoveData } from "listmove.slint";
 import { LangChoice, LangData } from "lang.slint";
 import { BackupData } from "backup.slint";
 import { LookData, LookTheme } from "look.slint";
+import { SubtitleData } from "subtitles.slint";
 
 @rust-attr(derive(serde::Serialize))
 export enum RowKind {
     // Opens or does something.
     link,
     toggle,
+    // `options` name its steps, if they have names.
     slider,
     // One of `options`, the one at `at`.
     choice,
-    // Typed in a dialog with `options` as its buttons, Save first.
+    // Typed in place, with the first of `options` while it is empty.
     field,
     // Asks `options` first: the question, the answer that does it, and the way out.
     ask,
-    // One of `colours`, the one at `at`.
-    swatches,
+    // `options` side by side, each an id further on; the last is what the row is for.
+    buttons,
+    colour,
+    // The launcher icons, the one at `at` in use.
+    icons,
+    // What the subtitles look like; it stays in view.
+    preview,
+    // A site or a source list: its switch, and its `actions` under it once it is tapped.
+    site,
+    // A show and what happened to it that day.
+    show,
+    // A line of the log.
+    log,
     // Something to read.
     fact,
     // Starts a new group, under its label if it has one.
@@ -45,10 +58,10 @@ export struct SettingRow {
     at: float,
     low: float,
     high: float,
+    // 0 is whole steps.
+    step: float,
     options: [string],
-    // `colour` comes before them.
     colour: color,
-    colours: [color],
     hide: bool,
 }
 
@@ -59,6 +72,9 @@ export struct SettingPane {
     y: length,
     width: length,
     height: length,
+    section: int,
+    // Counts up when the rows panes.rs writes changed.
+    turn: int,
     title: string,
     // A way back to the index.
     back: bool,
@@ -86,7 +102,15 @@ export component OwnSettings {
 
     property <int> section: Fold.split ? Math.max(Settings.section, 0) : Settings.section;
     out property <bool> index-shown: root.shown && (Fold.split || root.section == -1);
-    out property <bool> section-shown: root.shown && (root.section == 0 || root.section == 1 || root.section == 2 || root.section == 4 || root.section == 5 || root.section == 6 || root.section == 9 || root.section == 11 || root.section == 13);
+    out property <bool> section-shown: root.shown && root.section >= 0 && root.section != 8;
+    property <bool> connection-shown: root.section-shown && root.section == 4;
+    changed connection-shown => {
+        if (root.connection-shown) {
+            AppData.run-check();
+        }
+    }
+    property <bool> subtitles-shown: root.section-shown && root.section == 12;
+    changed subtitles-shown => { SubtitleData.watch(root.subtitles-shown); }
     property <Area> left: Fold.pick(0.42);
     property <Area> right: Fold.split ? Fold.show(0.42) : { x: 0, y: 0, width: Fold.body-width, height: Fold.body-height };
 
@@ -101,8 +125,7 @@ export component OwnSettings {
         { id: 5, label: Tr.t("more-computer"), value: Status.computer, icon: Glyph.computer, warn: Status.computer-warn },
         { kind: RowKind.head },
         { id: 11, label: Tr.t("more-appearance"), value: Status.look, icon: Glyph.look },
-        { id: 7, label: Tr.t("more-icon"), value: Status.icon, icon: Glyph.icon },
-        { id: 13, label: Tr.t("more-language"), value: Status.language, icon: Glyph.words },
+        { id: 7, label: Tr.t("more-language"), value: Status.language, icon: Glyph.words },
         { kind: RowKind.head },
         { id: 8, label: Tr.t("more-stats"), value: Status.stats, icon: Glyph.stats },
         { id: 9, label: Tr.t("more-data"), value: Status.data, icon: Glyph.data },
@@ -119,6 +142,7 @@ export component OwnSettings {
         search: Tr.t("more-search"),
         found: Settings.hits,
         rows: root.index-rows,
+        section: -1,
         language: -2,
     };
     changed index => { root.show(0, root.index); }
@@ -148,16 +172,19 @@ export component OwnSettings {
         { id: 119, label: AppData.notify == 0 ? Tr.t("notify-row-on") : AppData.notify == 1 ? Tr.t("notify-row-allow") : Tr.t("notify-row-open-settings"), value: AppData.notify == 0 ? Tr.t("common-on") : Tr.t("common-off"), kind: AppData.notify == 0 ? RowKind.fact : RowKind.link },
     ];
     property <[SettingRow]> streaming: [
-        { id: 121, kind: RowKind.choice, label: Tr.t("more-stream-question"), options: AppData.stream-qualities, at: AppData.stream-quality },
+        { id: 121, kind: RowKind.choice, label: Tr.t("more-set-stream-quality"), options: AppData.stream-qualities, at: AppData.stream-quality },
     ];
     property <[SettingRow]> connection: [
-        { id: 141, label: AppData.checking ? Tr.t("common-checking") : Tr.t("more-set-check"), value: AppData.check-summary, kind: AppData.checking ? RowKind.fact : RowKind.link },
+        { kind: RowKind.fact, label: AppData.checking ? Tr.t("common-checking") : AppData.check-summary, hide: !AppData.checking && AppData.check-summary == "" },
+        { kind: RowKind.fact, label: Tr.t("more-check-last"), value: AppData.check-last, hide: AppData.check-last == "" },
+        { id: 141, label: Tr.t("more-set-check"), hide: AppData.checking },
         { id: 142, label: Tr.t("more-check-copy"), hide: AppData.checks.length == 0 || AppData.checking },
         { kind: RowKind.head, hide: AppData.checks.length == 0 },
     ];
     property <[SettingRow]> computer: [
-        { id: 151, kind: RowKind.field, label: Tr.t("more-set-computer"), value: AppData.host-address, options: [Tr.t("common-save"), Tr.t("common-cancel"), Tr.t("more-computer-placeholder")] },
-        { id: 152, label: Tr.t("common-test"), value: AppData.host-result, warn: AppData.host-tone == 1, hide: AppData.host-address == "" },
+        { id: 151, kind: RowKind.field, label: Tr.t("more-set-computer"), value: AppData.host-address, options: [Tr.t("more-computer-placeholder")] },
+        { id: 152, kind: RowKind.buttons, options: [Tr.t("common-test"), Tr.t("common-save")] },
+        { kind: RowKind.fact, label: AppData.host-result, warn: AppData.host-tone == 1, hide: AppData.host-result == "" },
         { kind: RowKind.fact, label: AppData.host-person, hide: AppData.host-person == "" },
     ];
     property <[SettingRow]> about: [
@@ -168,7 +195,7 @@ export component OwnSettings {
         { kind: RowKind.head },
         { kind: RowKind.fact, label: AppData.ratings-label, value: AppData.ratings-credit },
         // TMDB's terms ask for this notice (#1625).
-        { kind: RowKind.fact, label: Tr.t("about-tmdb-credit") },
+        { kind: RowKind.fact, label: Tr.t("about-tmdb"), value: Tr.t("about-tmdb-credit") },
     ];
     property <[SettingRow]> language: [
         { id: 1299, kind: RowKind.toggle, label: Tr.t("lang-follow-phone"), value: LangData.phone, on: LangData.pick < 0 },
@@ -176,7 +203,7 @@ export component OwnSettings {
     ];
     property <[SettingRow]> data: [
         { id: 191, label: Tr.t("backup-export"), value: BackupData.busy ? Tr.t("common-working") : "", kind: BackupData.busy ? RowKind.fact : RowKind.link },
-        { id: 192, kind: RowKind.toggle, label: Tr.t("backup-private"), on: BackupData.include-private },
+        { id: 192, kind: RowKind.toggle, label: Tr.t("backup-private"), value: Tr.t("backup-private-helper"), on: BackupData.include-private },
         { id: 193, label: Tr.t("backup-restore"), kind: BackupData.busy ? RowKind.fact : RowKind.link },
         { kind: RowKind.fact, label: BackupData.last, hide: BackupData.last == "" },
         { kind: RowKind.fact, label: BackupData.summary, hide: BackupData.summary == "" },
@@ -186,9 +213,27 @@ export component OwnSettings {
         { id: 195, kind: BackupData.can-clear ? RowKind.ask : RowKind.fact, label: BackupData.images-line, value: BackupData.can-clear ? Tr.t("common-clear") : "", options: [BackupData.images-question, Tr.t("common-clear"), Tr.t("backup-keep")], hide: BackupData.images-failed },
     ];
     property <[SettingRow]> look: [
+        { id: 212, kind: RowKind.slider, label: Tr.t("look-text-size"), options: [Tr.t("look-size-smaller"), Tr.t("look-size-normal"), Tr.t("look-size-large"), Tr.t("look-size-larger"), Tr.t("look-size-largest")], at: LookData.size, low: 0, high: 4 },
+        { id: 213, kind: RowKind.icons, label: Tr.t("more-icon"), options: [Tr.t("more-icon-default"), Tr.t("more-icon-dark"), Tr.t("more-icon-line")], at: AppData.app-icon },
+        { kind: RowKind.head, label: Tr.t("look-colours") },
         { id: 211, kind: RowKind.choice, label: Tr.t("look-mode"), options: [Tr.t("look-dark"), Tr.t("look-light"), Tr.t("look-system")], at: LookData.mode },
-        { id: 212, kind: RowKind.choice, label: Tr.t("look-text-size"), options: [Tr.t("look-size-smaller"), Tr.t("look-size-normal"), Tr.t("look-size-large"), Tr.t("look-size-larger"), Tr.t("look-size-largest")], at: LookData.size },
-        { id: 213, kind: RowKind.swatches, label: Tr.t("look-accent"), colour: LookData.theme-accent, colours: LookData.swatches, at: LookData.accent + 1 },
+    ];
+    property <[SettingRow]> subtitles: [
+        { kind: RowKind.preview },
+        { kind: RowKind.head, label: Tr.t("subs-size-place-title") },
+        { id: 221, kind: RowKind.slider, label: Tr.t("subs-size"), value: Math.round(SubtitleData.scale * 100) / 100 + "×", at: SubtitleData.scale, low: 0.5, high: 2, step: 0.05 },
+        { id: 222, kind: RowKind.slider, label: Tr.t("subs-position"), value: Math.round(SubtitleData.position) + "%", at: SubtitleData.position, low: 0, high: 150 },
+        { kind: RowKind.head, label: Tr.t("subs-style-title") },
+        { id: 223, kind: RowKind.choice, label: Tr.t("subs-styled"), options: [Tr.t("subs-mode-as-made"), Tr.t("subs-mode-size-only"), Tr.t("subs-mode-mine")], at: SubtitleData.ass-mode },
+        { id: 224, kind: RowKind.field, label: Tr.t("subs-font"), value: SubtitleData.font, warn: SubtitleData.bad-font },
+        { id: 225, kind: RowKind.toggle, label: Tr.t("subs-bold"), on: SubtitleData.bold },
+        { id: 226, kind: RowKind.colour, label: Tr.t("subs-colour"), colour: SubtitleData.colour-paint },
+        { id: 227, kind: RowKind.slider, label: Tr.t("subs-outline"), value: Math.round(SubtitleData.outline-num * 100) / 100, at: SubtitleData.outline-num, low: 0, high: 6, step: 0.05 },
+        { id: 228, kind: RowKind.colour, label: Tr.t("subs-outline-colour"), colour: SubtitleData.outline-paint },
+        { id: 229, kind: RowKind.slider, label: Tr.t("subs-shadow"), value: Math.round(SubtitleData.shadow-num * 100) / 100, at: SubtitleData.shadow-num, low: 0, high: 6, step: 0.25 },
+        { id: 230, kind: RowKind.slider, label: Tr.t("subs-box"), value: Math.round(SubtitleData.box-opacity * 100) + "%", at: SubtitleData.box-opacity, low: 0, high: 1, step: 0.05 },
+        { kind: RowKind.head },
+        { id: 231, label: Tr.t("subs-reset-title") },
     ];
     property <SettingPane> page: {
         shown: root.section-shown,
@@ -196,14 +241,19 @@ export component OwnSettings {
         y: Fold.body-y + root.right.y,
         width: root.right.width,
         height: root.right.height,
+        section: root.section,
+        turn: Settings.turn,
         title: root.section == 0 ? Tr.t("more-accounts")
             : root.section == 1 ? Tr.t("phone-nav-downloads")
             : root.section == 2 ? Tr.t("more-streaming")
+            : root.section == 3 ? Tr.t("onb-sites-title")
             : root.section == 4 ? Tr.t("more-connection")
             : root.section == 5 ? Tr.t("more-computer")
             : root.section == 6 ? Tr.t("more-about")
             : root.section == 9 ? Tr.t("more-data")
+            : root.section == 10 ? Tr.t("more-activity")
             : root.section == 11 ? Tr.t("more-appearance")
+            : root.section == 12 ? Tr.t("more-subtitles")
             : Tr.t("more-language"),
         back: !Fold.split,
         lit: Settings.lit,
@@ -215,13 +265,15 @@ export component OwnSettings {
             : root.section == 6 ? root.about
             : root.section == 9 ? root.data
             : root.section == 11 ? root.look
-            : root.language,
+            : root.section == 12 ? root.subtitles
+            : root.section == 7 ? root.language
+            : [],
         checks: root.section == 4 ? AppData.checks : [],
-        languages: root.section == 13 ? LangData.langs : [],
+        languages: root.section == 7 ? LangData.langs : [],
         language: LangData.pick,
-        dark: root.section == 11 ? LookData.dark-themes : [],
+        dark: root.section == 11 && LookData.mode != 1 ? LookData.dark-themes : [],
         dark-pick: LookData.dark-pick,
-        light: root.section == 11 ? LookData.light-themes : [],
+        light: root.section == 11 && LookData.mode != 0 ? LookData.light-themes : [],
         light-pick: LookData.light-pick,
     };
     changed page => { root.show(1, root.page); }
@@ -231,7 +283,8 @@ export component OwnSettings {
     }
 
     // What was done to a row: its new number, or the words typed. Sections are their own ids,
-    // search hits follow 1000, languages 1300, dark themes 1400 and light ones 1500.
+    // search hits follow 1000, languages 1300, dark themes 1400 and light ones 1500. What
+    // follows 3000 is panes.rs's.
     public function act(id: int, at: float, words: string) {
         if (id == 99) {
             Settings.find(words);
@@ -271,9 +324,10 @@ export component OwnSettings {
             AppData.copy-check();
         } else if (id == 151) {
             AppData.host-address = words;
-            AppData.save-host(words);
         } else if (id == 152) {
             AppData.test-host(AppData.host-address);
+        } else if (id == 153) {
+            AppData.save-host(AppData.host-address);
         } else if (id == 161) {
             AppData.open-update();
         } else if (id == 162) {
@@ -299,7 +353,30 @@ export component OwnSettings {
         } else if (id == 212) {
             LookData.pick-size(at);
         } else if (id == 213) {
-            LookData.pick-accent(at - 1);
+            AppData.set-app-icon(at);
+        } else if (id == 221) {
+            SubtitleData.set-scale(at);
+        } else if (id == 222) {
+            SubtitleData.set-position(at);
+        } else if (id == 223) {
+            SubtitleData.set-ass-mode(at);
+        } else if (id == 224) {
+            SubtitleData.font = words;
+            SubtitleData.set-font(words);
+        } else if (id == 225) {
+            SubtitleData.set-bold(at == 1);
+        } else if (id == 226) {
+            SubtitleData.set-colour(words);
+        } else if (id == 227) {
+            SubtitleData.set-outline-size(Math.round(at * 100) / 100);
+        } else if (id == 228) {
+            SubtitleData.set-outline-colour(words);
+        } else if (id == 229) {
+            SubtitleData.set-shadow(Math.round(at * 100) / 100);
+        } else if (id == 230) {
+            SubtitleData.set-box-opacity(at);
+        } else if (id == 231) {
+            SubtitleData.reset();
         } else if (id >= 1500) {
             LookData.pick-theme(false, id - 1500);
         } else if (id >= 1400) {

@@ -1,10 +1,11 @@
-// Appearance (#754): the theme, the accent and the text size, the desktop's Appearance tab
+// Appearance (#754): the theme, the text size and the launcher icon, the desktop's Appearance tab
 // within what a phone needs. Every pick is applied at once to the Theme global, so this very
 // page shows what it chose. Density, poster size and the theme files of the desktop stay
 // there; a phone has one screen size to fit.
 
 import { Theme } from "../core/theme.slint";
-import { ListGroup, ListRow, Segmented, SectionHead } from "../core/widgets.slint";
+import { AppData } from "../core/data.slint";
+import { ListGroup, ListRow, Segmented, SectionHead, Slider } from "../core/widgets.slint";
 import { Tr } from "../core/tr.slint";
 
 // A theme in a list: its name and the three colours that tell it apart.
@@ -24,16 +25,11 @@ export global LookData {
     in property <[LookTheme]> light-themes;
     in property <int> dark-pick;
     in property <int> light-pick;
-    // The six hues of the picked theme, and the accent now: -1 for the theme's own.
-    in property <[color]> swatches;
-    in property <color> theme-accent;
-    in property <int> accent;
     // 0 Smaller, 1 Normal, 2 Large, 3 Larger, 4 Largest.
     in property <int> size;
     callback pick-mode(int);
     // True for the dark list, the row in it.
     callback pick-theme(bool, int);
-    callback pick-accent(int);
     callback pick-size(int);
     // The page opened: read what the phone is set to.
     callback read();
@@ -102,30 +98,66 @@ component ThemeRow inherits Rectangle {
     }
 }
 
-// A round swatch with a ring round the one in use.
-component Swatch inherits Rectangle {
-    in property <color> fill;
+// One launcher icon to pick: how it looks on the home screen, its name under it, and a ring
+// round the one showing now.
+component IconChoice inherits Rectangle {
+    in property <image> source;
+    in property <string> name;
     in property <bool> picked;
+    // The line art: its outline tinted on the phone's own colours rather than a finished picture.
+    in property <bool> line;
     callback clicked();
-    width: 11 * Theme.unit;
-    height: self.width;
-    border-radius: self.width / 2;
-    border-width: 2px;
-    border-color: root.picked ? Theme.text : transparent;
-    Rectangle {
-        width: parent.width - 2 * Theme.unit;
-        height: self.width;
-        border-radius: self.width / 2;
-        background: root.fill;
-        border-width: 1px;
-        border-color: Theme.line-strong;
+    height: col.preferred-height;
+    col := VerticalLayout {
+        spacing: Theme.unit * 2;
+        HorizontalLayout {
+            alignment: center;
+            ring := Rectangle {
+                width: 20 * Theme.unit;
+                height: self.width;
+                border-radius: self.width * 0.26;
+                border-width: 2px;
+                border-color: root.picked ? Theme.accent : transparent;
+                if root.line: Rectangle {
+                    x: 2 * Theme.unit;
+                    y: self.x;
+                    width: parent.width - 2 * self.x;
+                    height: self.width;
+                    border-radius: self.width * 0.22;
+                    background: AppData.line-ground;
+                    Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: root.source;
+                        colorize: AppData.line-ink;
+                    }
+                }
+                if !root.line: Image {
+                    x: 2 * Theme.unit;
+                    y: self.x;
+                    width: parent.width - 2 * self.x;
+                    height: self.width;
+                    source: root.source;
+                }
+            }
+        }
+        Text {
+            horizontal-alignment: center;
+            text: root.name;
+            color: root.picked ? Theme.text : Theme.dim;
+            font-size: Theme.small + 0.5px;
+            font-family: root.picked ? Theme.strong-face : "";
+        }
     }
     TouchArea { clicked => { root.clicked(); } }
 }
 
 export component LookBody inherits VerticalLayout {
     spacing: Theme.unit * 4;
-    init => { LookData.read(); }
+    init => {
+        LookData.read();
+        AppData.read-app-icon();
+    }
     SectionHead {
         title: Tr.t("look-colours");
         note: "";
@@ -180,32 +212,6 @@ export component LookBody inherits VerticalLayout {
             clicked => { LookData.pick-theme(false, i); }
         }
     }
-    Text {
-        text: Tr.t("look-accent");
-        color: Theme.text;
-        font-size: Theme.heading;
-        font-family: Theme.title-face;
-    }
-    Text {
-        text: Tr.t("look-accent-note");
-        color: Theme.dim;
-        font-size: Theme.small;
-        wrap: word-wrap;
-    }
-    HorizontalLayout {
-        spacing: Theme.unit * 2;
-        alignment: start;
-        Swatch {
-            fill: LookData.theme-accent;
-            picked: LookData.accent < 0;
-            clicked => { LookData.pick-accent(-1); }
-        }
-        for c[i] in LookData.swatches: Swatch {
-            fill: c;
-            picked: LookData.accent == i;
-            clicked => { LookData.pick-accent(i); }
-        }
-    }
     SectionHead {
         title: Tr.t("look-size");
         note: "";
@@ -214,21 +220,62 @@ export component LookBody inherits VerticalLayout {
         VerticalLayout {
             padding: Theme.unit * 3;
             spacing: Theme.unit * 2;
-            Text {
-                text: Tr.t("look-text-size");
-                color: Theme.text;
-                font-family: Theme.strong-face;
+            HorizontalLayout {
+                Text {
+                    text: Tr.t("look-text-size");
+                    color: Theme.text;
+                    font-family: Theme.strong-face;
+                    horizontal-stretch: 1;
+                }
+                Text {
+                    text: [Tr.t("look-size-smaller"), Tr.t("look-size-normal"), Tr.t("look-size-large"), Tr.t("look-size-larger"), Tr.t("look-size-largest")][LookData.size];
+                    color: Theme.dim;
+                }
             }
-            Segmented {
-                options: [Tr.t("look-size-smaller"), Tr.t("look-size-normal"), Tr.t("look-size-large"), Tr.t("look-size-larger"), Tr.t("look-size-largest")];
-                picked: LookData.size;
-                pick(i) => { LookData.pick-size(i); }
+            Slider {
+                minimum: 0;
+                maximum: 4;
+                value: LookData.size;
+                moved(v) => {
+                    if (Math.round(v) != LookData.size) {
+                        LookData.pick-size(Math.round(v));
+                    }
+                }
             }
             Text {
                 text: Tr.t("look-text-size-note");
                 color: Theme.dim;
                 font-size: Theme.small;
                 wrap: word-wrap;
+            }
+        }
+    }
+    SectionHead {
+        title: Tr.t("more-icon");
+        note: "";
+    }
+    ListGroup {
+        HorizontalLayout {
+            padding: Theme.unit * 3;
+            spacing: Theme.unit * 2;
+            IconChoice {
+                source: @image-url("../icons/app.png");
+                name: Tr.t("more-icon-default");
+                picked: AppData.app-icon == 0;
+                clicked => { AppData.set-app-icon(0); }
+            }
+            IconChoice {
+                source: @image-url("../icons/app-dark.png");
+                name: Tr.t("more-icon-dark");
+                picked: AppData.app-icon == 1;
+                clicked => { AppData.set-app-icon(1); }
+            }
+            IconChoice {
+                source: @image-url("../icons/app-line.png");
+                name: Tr.t("more-icon-line");
+                line: true;
+                picked: AppData.app-icon == 2;
+                clicked => { AppData.set-app-icon(2); }
             }
         }
     }

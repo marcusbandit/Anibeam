@@ -95,8 +95,6 @@ look-follows-phone-light = Sigue el ajuste del móvil: claro.
 look-changes-at-once = Los cambios se ven al instante, aquí y en todas las páginas.
 look-dark-theme = Tema oscuro
 look-light-theme = Tema claro
-look-accent = Acento
-look-accent-note = Marca lo seleccionado, lo que suena y lo nuevo.
 look-size = Tamaño
 look-text-size = Tamaño del texto
 look-size-smaller = Menor
@@ -235,15 +233,11 @@ more-stream-converted-note = Se convierte en tu ordenador a { $quality }. Gasta 
 more-set-feeds = Tus propios feeds
 more-feeds-note = Se buscan antes que en los sitios
 more-set-check = Comprobar la conexión
-more-check-note = Prueba cada paso entre este móvil y tus fuentes de descarga: búsqueda DNS, conexión y HTTPS.
 more-check-copy = Copiar los resultados
 more-set-computer = Anibeam de tu ordenador
 more-computer-note = Su biblioteca aparece en Biblioteca y sus episodios se reproducen aquí. Un nombre como mi-ordenador o una dirección como 100.64.0.1.
 more-computer-placeholder = mi-ordenador:8790
 more-subs-note = Con lo que empieza cada episodio de este móvil. Uno que llega por streaming desde tu ordenador empieza con los ajustes de ese ordenador.
-more-icon-note = El icono de tu pantalla de inicio y del cajón de apps.
-more-icon-line-note = El icono lineal adopta los colores de tu fondo de pantalla, como otros iconos de Material You.
-more-icon-moved-note = Algunos lanzadores quitan el icono de la pantalla de inicio al cambiarlo. Sigue en el cajón de apps; arrástralo de vuelta desde ahí.
 more-set-whats-new = Novedades
 more-set-onboarding = Repetir la configuración
 more-update-out = Ya está aquí Anibeam { $version }
@@ -339,8 +333,6 @@ disk-free-below-cap = Este móvil tiene { $free } libres, menos que el límite: 
 
 ## More's search: the words a person might type for each setting
 
-more-set-subs-size = Tamaño y posición de subtítulos
-more-set-subs-style = Estilo de subtítulos
 more-words-anilist = anilist tracker iniciar sesión cuenta conectar lista progreso
 more-words-mal = mal myanimelist tracker iniciar sesión cuenta conectar lista progreso
 more-words-storage-cap = espacio disco límite gb lleno almacenamiento eliminar tamaño

@@ -92,8 +92,6 @@ look-follows-phone-light = 휴대전화 설정을 따라요: 라이트.
 look-changes-at-once = 변경 사항이 모든 페이지에 바로 적용돼요.
 look-dark-theme = 다크 테마
 look-light-theme = 라이트 테마
-look-accent = 강조색
-look-accent-note = 선택됨, 재생 중, 새 항목을 표시해요.
 look-size = 크기
 look-text-size = 글자 크기
 look-size-smaller = 작게
@@ -213,15 +211,11 @@ more-stream-converted-note = 컴퓨터에서 { $quality } 화질로 변환해요
 more-set-feeds = 내 피드
 more-feeds-note = 사이트보다 먼저 검색해요
 more-set-check = 연결 확인
-more-check-note = 이 휴대전화와 다운로드 소스 사이의 각 단계를 테스트해요: DNS 조회, 연결, HTTPS.
 more-check-copy = 결과 복사
 more-set-computer = 내 컴퓨터의 Anibeam
 more-computer-note = 그 컴퓨터의 라이브러리가 라이브러리에 표시되고, 에피소드를 여기서 재생해요. my-computer 같은 이름이나 100.64.0.1 같은 주소를 입력하세요.
 more-computer-placeholder = my-computer:8790
 more-subs-note = 이 휴대전화의 모든 에피소드가 이 설정으로 시작해요. 컴퓨터에서 스트리밍하는 에피소드는 그 컴퓨터의 설정으로 시작해요.
-more-icon-note = 홈 화면과 앱 서랍에 표시되는 아이콘이에요.
-more-icon-line-note = 라인 아트는 다른 Material You 아이콘처럼 배경화면 색을 따라가요.
-more-icon-moved-note = 일부 런처는 아이콘이 바뀌면 홈 화면에서 지워요. 앱 서랍에는 남아 있으니 거기서 다시 끌어다 놓으세요.
 more-set-whats-new = 새로운 기능
 more-set-onboarding = 설정 다시 실행
 more-update-out = Anibeam { $version } 출시
@@ -314,8 +308,6 @@ disk-free-below-cap = 이 휴대전화에 { $free } 남아 있어요. 제한보�
 
 ## More's search: the words a person might type for each setting
 
-more-set-subs-size = 자막 크기와 위치
-more-set-subs-style = 자막 스타일
 more-words-anilist = anilist 트래커 로그인 계정 연결 목록 진행 sign in
 more-words-mal = mal myanimelist 트래커 로그인 계정 연결 목록 진행 sign in
 more-words-storage-cap = 공간 디스크 제한 용량 gb 가득 저장 삭제 크기

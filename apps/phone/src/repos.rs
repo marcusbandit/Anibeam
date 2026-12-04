@@ -134,6 +134,17 @@ thread_local! {
     static REPOS: RefCell<Option<Repos>> = const { RefCell::new(None) };
 }
 
+/// What is typed in the open form's field.
+pub fn typed(i: i32) -> String {
+    REPOS.with(|cell| {
+        let r = cell.borrow();
+        let asking = r.as_ref().and_then(|r| r.asking.as_ref());
+        asking
+            .and_then(|a| a.values.get(usize::try_from(i).ok()?).cloned())
+            .unwrap_or_default()
+    })
+}
+
 fn with(f: impl FnOnce(&mut Repos)) {
     REPOS.with(|cell| {
         if let Some(r) = cell.borrow_mut().as_mut() {
@@ -326,6 +337,7 @@ impl Repos {
     fn data(&self, f: impl FnOnce(RepoData)) {
         if let Some(w) = self.window.upgrade() {
             f(w.global::<RepoData>());
+            crate::nav::again();
         }
     }
 

@@ -901,29 +901,86 @@ pub fn pane(state: &str) {
     shell("pane", state);
 }
 
+/// Shows the subtitle preview, four bytes a pixel, on the page `pane` draws.
+pub fn picture(rgba: &[u8], width: u32, height: u32) {
+    in_shell("picture", |env, activity, class| {
+        use jni::objects::JValue;
+        let bytes = env.byte_array_from_slice(rgba)?;
+        env.call_static_method(
+            class,
+            "picture",
+            "(Landroid/app/Activity;[BII)V",
+            &[
+                JValue::Object(activity),
+                JValue::Object(&bytes),
+                JValue::Int(width as i32),
+                JValue::Int(height as i32),
+            ],
+        )?;
+        Ok(())
+    });
+}
+
+/// The phone's Material You colours, RGB: ground, text, dim, faint and accent. None before
+/// Android 12.
+pub fn system_colours(dark: bool) -> Option<[u32; 5]> {
+    in_shell("colours", |env, activity, class| {
+        use jni::objects::{JIntArray, JValue};
+        let colours = env
+            .call_static_method(
+                class,
+                "colours",
+                "(Landroid/app/Activity;Z)[I",
+                &[JValue::Object(activity), JValue::Bool(dark.into())],
+            )?
+            .l()?;
+        if colours.is_null() {
+            return Ok(None);
+        }
+        let mut out = [0; 5];
+        env.get_int_array_region(JIntArray::from(colours), 0, &mut out)?;
+        Ok(Some(out.map(|c| c as u32 & 0xff_ffff)))
+    })
+    .flatten()
+}
+
 fn shell(method: &str, state: &str) {
+    in_shell(method, |env, activity, class| {
+        use jni::objects::JValue;
+        let state = env.new_string(state)?;
+        env.call_static_method(
+            class,
+            method,
+            "(Landroid/app/Activity;Ljava/lang/String;)V",
+            &[JValue::Object(activity), JValue::Object(&state)],
+        )?;
+        Ok(())
+    });
+}
+
+/// Runs `f` with the activity and `Shell.kt`'s class.
+fn in_shell<R>(
+    what: &str,
+    f: impl FnOnce(
+        &mut jni::JNIEnv,
+        &jni::objects::JObject,
+        &jni::objects::JClass,
+    ) -> Result<R, Box<dyn std::error::Error>>,
+) -> Option<R> {
     let raw = ACTIVITY.load(std::sync::atomic::Ordering::Acquire);
     if raw == 0 {
-        return;
+        return None;
     }
     let r = with_env(|env, _app| {
-        use jni::objects::{JObject, JValue};
-        env.with_local_frame(8, |env| -> Result<(), Box<dyn std::error::Error>> {
+        use jni::objects::JObject;
+        env.with_local_frame(8, |env| -> Result<R, Box<dyn std::error::Error>> {
             let activity = &unsafe { JObject::from_raw(raw as jni::sys::jobject) };
             let class = app_class(env, activity, "Shell")?;
-            let state = env.new_string(state)?;
-            env.call_static_method(
-                &class,
-                method,
-                "(Landroid/app/Activity;Ljava/lang/String;)V",
-                &[JValue::Object(activity), JValue::Object(&state)],
-            )?;
-            Ok(())
+            f(env, activity, &class)
         })
     });
-    if let Err(e) = r {
-        crate::local::log(&format!("{method}: {e}"));
-    }
+    r.map_err(|e| crate::local::log(&format!("{what}: {e}")))
+        .ok()
 }
 
 /// The window's brightness, 0 to 1.

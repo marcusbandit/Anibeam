@@ -222,7 +222,7 @@ pub(crate) fn phone_series() -> Vec<(u64, String)> {
 }
 
 /// More's sections' names, by the index Settings.section uses.
-const SECTIONS: [&str; 14] = [
+const SECTIONS: [&str; 13] = [
     "more-accounts",
     "phone-nav-downloads",
     "more-streaming",
@@ -230,13 +230,12 @@ const SECTIONS: [&str; 14] = [
     "more-connection",
     "more-computer",
     "more-about",
-    "more-icon",
+    "more-language",
     "more-stats",
     "more-data",
     "more-activity",
     "more-appearance",
     "more-subtitles",
-    "more-language",
 ];
 
 /// More's section by its index, in English, for control over adb's `where`.
@@ -277,10 +276,10 @@ const SETTINGS: &[(i32, &str, &str)] = &[
     (10, "more-activity", "more-words-activity"),
     (11, "look-colours", "more-words-colours"),
     (11, "look-text-size", "more-words-text-size"),
-    (7, "more-icon", "more-words-icon"),
-    (12, "more-set-subs-size", "more-words-subs-size"),
-    (12, "more-set-subs-style", "more-words-subs-style"),
-    (13, "more-language", "more-words-language"),
+    (11, "more-icon", "more-words-icon"),
+    (12, "subs-size-place-title", "more-words-subs-size"),
+    (12, "subs-style-title", "more-words-subs-style"),
+    (7, "more-language", "more-words-language"),
 ];
 
 const FEEDS: &str = "more-set-feeds";
@@ -1176,6 +1175,7 @@ impl App {
             })
             .collect();
         data.set_sources(ModelRc::new(VecModel::from(rows)));
+        crate::nav::again();
         self.sources = sources;
         self.show_search_sources();
     }
@@ -1336,6 +1336,9 @@ impl App {
 
     /// Runs the connection check on a thread and lists what it found, failures first.
     fn run_check(&mut self) {
+        if self.data().get_checking() {
+            return;
+        }
         let started = crate::local::call_off_thread("check", Call::PhoneNetCheck, |answer| {
             with_app(|app| {
                 let window = app.window.clone_strong();
@@ -1364,6 +1367,11 @@ impl App {
                 .join("\n");
                 let failed = checks.iter().filter(|c| !c.ok).count();
                 data.set_check_failed(failed as i32);
+                if failed == 0 {
+                    app.prefs.connected_at = Some(anibeam_companion::now());
+                    app.save_prefs();
+                    app.show_connected();
+                }
                 data.set_check_summary(
                     if failed == 0 {
                         tr!("more-check-all-ok")
@@ -1387,6 +1395,11 @@ impl App {
             self.data().set_checking(true);
             self.data().set_check_summary("".into());
         }
+    }
+
+    fn show_connected(&self) {
+        let at = self.prefs.connected_at.map(format::stamp);
+        self.data().set_check_last(at.unwrap_or_default().into());
     }
 
     /// Asks the engine for its torrents on a thread, one ask at a time.
@@ -1647,10 +1660,11 @@ impl App {
         data.set_limit_gb(self.prefs.limit_gb as f32);
         data.set_limit_label(prefs::limit_label(self.prefs.limit_gb).into());
         self.show_app_icon();
+        self.show_connected();
     }
 
     /// The launcher icon showing now, and the line art's colours as the launcher draws them.
-    /// Read again each time the App icon page opens, so a new wallpaper's colours show in the
+    /// Read again each time Appearance opens, so a new wallpaper's colours show in the
     /// preview.
     fn show_app_icon(&self) {
         let data = self.data();
@@ -2298,6 +2312,7 @@ pub fn relocalize() {
     crate::activity::relocalize();
     crate::repos::relocalize();
     crate::disk::relocalize();
+    crate::look::relocalize();
     crate::feed::relocalize();
     crate::platform::relocalize();
 }
@@ -2328,7 +2343,7 @@ pub fn run(
     // First, so everything below that words a line already speaks the picked language.
     crate::lang::install(&window, &data_dir);
     crate::player::install(&window);
-    crate::subtitles::install(&window);
+    crate::subtitles::install(&window, &data_dir);
     crate::feed::install(&window);
     crate::disk::install(&window);
     crate::inspect::install(&window);

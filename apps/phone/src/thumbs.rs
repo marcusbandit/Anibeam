@@ -38,7 +38,7 @@ impl Thumbs {
 }
 
 /// Waits for an ask, then takes every ask already queued behind it and keeps the newest.
-fn newest(rx: &Receiver<f64>) -> Option<f64> {
+pub(crate) fn newest<T>(rx: &Receiver<T>) -> Option<T> {
     let mut t = rx.recv().ok()?;
     while let Ok(n) = rx.try_recv() {
         t = n;
@@ -50,7 +50,7 @@ fn newest(rx: &Receiver<f64>) -> Option<f64> {
 const WIDTH: u32 = 320;
 
 #[cfg(libmpv)]
-mod imp {
+pub(crate) mod imp {
     use super::*;
     use crate::mpv::ffi::*;
     use std::ffi::{CStr, CString, c_char, c_int, c_void};
@@ -84,7 +84,7 @@ mod imp {
     const FORMAT_INT64: c_int = 4;
     const FORMAT_NODE_MAP: c_int = 8;
     const FORMAT_BYTE_ARRAY: c_int = 9;
-    const EVENT_PLAYBACK_RESTART: c_int = 21;
+    pub const EVENT_PLAYBACK_RESTART: c_int = 21;
 
     unsafe extern "C" {
         fn mpv_command_ret(
@@ -95,11 +95,11 @@ mod imp {
         fn mpv_free_node_contents(node: *mut Node);
     }
 
-    fn c(s: &str) -> CString {
+    pub fn c(s: &str) -> CString {
         CString::new(s.replace('\0', "")).unwrap()
     }
 
-    fn command(h: *mut mpv_handle, args: &[&str]) -> bool {
+    pub fn command(h: *mut mpv_handle, args: &[&str]) -> bool {
         let owned: Vec<CString> = args.iter().map(|a| c(a)).collect();
         let mut ptrs: Vec<*const c_char> = owned.iter().map(|a| a.as_ptr()).collect();
         ptrs.push(std::ptr::null());
@@ -107,7 +107,7 @@ mod imp {
     }
 
     /// Waits up to `secs` for an event of `id`; false on a timeout, an end or a shutdown.
-    fn wait_for(h: *mut mpv_handle, id: c_int, secs: f64) -> bool {
+    pub fn wait_for(h: *mut mpv_handle, id: c_int, secs: f64) -> bool {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs_f64(secs);
         loop {
             let left = deadline
@@ -179,7 +179,7 @@ mod imp {
                     crate::local::log("thumbs: no restart after seek");
                     continue;
                 }
-                match grab(h) {
+                match grab(h, "video") {
                     Some(mut shot) => {
                         shot.at = t;
                         on_shot(shot);
@@ -191,9 +191,10 @@ mod imp {
         unsafe { mpv_terminate_destroy(h) };
     }
 
-    /// `screenshot-raw video`: the decoded frame after the scale, bgr0, as a node map.
-    fn grab(h: *mut mpv_handle) -> Option<Shot> {
-        let owned = [c("screenshot-raw"), c("video")];
+    /// `screenshot-raw`: the decoded frame after the scale, bgr0, as a node map. `what` is
+    /// "video", or "subtitles" to have those drawn on it.
+    pub fn grab(h: *mut mpv_handle, what: &str) -> Option<Shot> {
+        let owned = [c("screenshot-raw"), c(what)];
         let mut ptrs: Vec<*const c_char> = owned.iter().map(|a| a.as_ptr()).collect();
         ptrs.push(std::ptr::null());
         let mut node = Node {

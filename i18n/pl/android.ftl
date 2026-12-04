@@ -97,8 +97,6 @@ look-follows-phone-light = Zgodnie z ustawieniem telefonu: jasny.
 look-changes-at-once = Zmiany widać od razu, tutaj i na każdej stronie.
 look-dark-theme = Ciemny motyw
 look-light-theme = Jasny motyw
-look-accent = Akcent
-look-accent-note = Oznacza to, co jest wybrane, odtwarzane lub nowe.
 look-size = Rozmiar
 look-text-size = Rozmiar tekstu
 look-size-smaller = Mniejszy
@@ -251,15 +249,11 @@ more-stream-converted-note = Konwertowany na Twoim komputerze do { $quality }. Z
 more-set-feeds = Własne kanały
 more-feeds-note = Przeszukiwane przed witrynami
 more-set-check = Sprawdź połączenie
-more-check-note = Testuje każdy krok między tym telefonem a Twoimi źródłami pobierania: wyszukiwanie DNS, połączenie i HTTPS.
 more-check-copy = Skopiuj wyniki
 more-set-computer = Anibeam na Twoim komputerze
 more-computer-note = Jego biblioteka pojawia się w Bibliotece, a jego odcinki odtwarzają się tutaj. Nazwa, jak moj-komputer, albo adres, jak 100.64.0.1.
 more-computer-placeholder = moj-komputer:8790
 more-subs-note = Od tego zaczyna każdy odcinek na tym telefonie. Odcinek przesyłany z komputera zaczyna od ustawień tego komputera.
-more-icon-note = Ikona na ekranie głównym i w szufladzie aplikacji.
-more-icon-line-note = Ikona liniowa przyjmuje kolory tapety, jak inne ikony Material You.
-more-icon-moved-note = Niektóre launchery usuwają ikonę z ekranu głównego po jej zmianie. Zostaje w szufladzie aplikacji; przeciągnij ją stamtąd z powrotem.
 more-set-whats-new = Co nowego
 more-set-onboarding = Uruchom konfigurację ponownie
 more-update-out = Wyszedł Anibeam { $version }
@@ -359,8 +353,6 @@ disk-free-below-cap = Na telefonie zostało { $free } wolnego miejsca, mniej ni�
 
 ## More's search: the words a person might type for each setting
 
-more-set-subs-size = Rozmiar i położenie napisów
-more-set-subs-style = Styl napisów
 more-words-anilist = anilist konto logowanie zaloguj połącz lista postęp śledzenie
 more-words-mal = mal myanimelist konto logowanie zaloguj połącz lista postęp śledzenie
 more-words-storage-cap = miejsce dysk limit gb pełna pamięć usuń rozmiar

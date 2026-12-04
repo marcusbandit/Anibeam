@@ -272,6 +272,11 @@ export struct NavState {
     ground: color,
     text: color,
     dim: color,
+    accent: color,
+    on-accent: color,
+    // The theme is the phone's own Material You colours.
+    system: bool,
+    text-scale: float,
     // Home, Calendar, Library, Downloads and More, in the bar's order.
     home: string,
     calendar: string,
@@ -413,6 +418,8 @@ export global AppData {
     in property <[CheckRow]> checks;
     in property <bool> checking;
     in property <string> check-summary;
+    // When every check last passed, or empty.
+    in property <string> check-last;
     // How many steps of the last check failed.
     in property <int> check-failed;
 

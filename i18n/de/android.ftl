@@ -95,8 +95,6 @@ look-follows-phone-light = Folgt der Einstellung des Handys: hell.
 look-changes-at-once = Änderungen gelten sofort, hier und auf jeder Seite.
 look-dark-theme = Dunkles Design
 look-light-theme = Helles Design
-look-accent = Akzent
-look-accent-note = Markiert, was ausgewählt ist, läuft oder neu ist.
 look-size = Größe
 look-text-size = Textgröße
 look-size-smaller = Kleiner
@@ -235,15 +233,11 @@ more-stream-converted-note = Auf deinem Computer in { $quality } umgewandelt. Sp
 more-set-feeds = Eigene Feeds
 more-feeds-note = Wird vor den Seiten durchsucht
 more-set-check = Verbindung prüfen
-more-check-note = Testet jeden Schritt zwischen diesem Handy und deinen Downloadquellen: DNS-Abfrage, Verbindung und HTTPS.
 more-check-copy = Ergebnisse kopieren
 more-set-computer = Anibeam auf deinem Computer
 more-computer-note = Seine Bibliothek erscheint unter Bibliothek, seine Folgen laufen hier. Ein Name wie my-computer oder eine Adresse wie 100.64.0.1.
 more-computer-placeholder = my-computer:8790
 more-subs-note = Womit jede Folge auf diesem Handy startet. Eine, die von deinem Computer gestreamt wird, startet mit den Einstellungen dieses Computers.
-more-icon-note = Das Symbol auf dem Startbildschirm und in der App-Übersicht.
-more-icon-line-note = Linien übernimmt die Farben deines Hintergrundbilds, wie andere Material-You-Symbole.
-more-icon-moved-note = Manche Launcher nehmen das Symbol vom Startbildschirm, wenn es sich ändert. In der App-Übersicht bleibt es; zieh es von dort zurück.
 more-set-whats-new = Neuerungen
 more-set-onboarding = Einrichtung erneut starten
 more-update-out = Anibeam { $version } ist da
@@ -339,8 +333,6 @@ disk-free-below-cap = Auf diesem Handy sind { $free } frei, weniger als das Limi
 
 ## More's search: the words a person might type for each setting
 
-more-set-subs-size = Untertitelgröße und -position
-more-set-subs-style = Untertitelstil
 more-words-anilist = anilist tracker anmelden login konto verbinden liste fortschritt
 more-words-mal = mal myanimelist tracker anmelden login konto verbinden liste fortschritt
 more-words-storage-cap = platz speicher limit gb voll löschen größe

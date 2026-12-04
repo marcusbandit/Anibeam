@@ -172,6 +172,17 @@ pub fn menu(state: &str) {
     let _ = state;
 }
 
+/// The subtitle preview is Slint's here.
+pub fn picture(rgba: &[u8], width: u32, height: u32) {
+    let _ = (rgba, width, height);
+}
+
+/// No Material You colours.
+pub fn system_colours(dark: bool) -> Option<[u32; 5]> {
+    let _ = dark;
+    None
+}
+
 /// No Wi-Fi multicast to hold.
 pub fn multicast(on: bool) {
     let _ = on;
