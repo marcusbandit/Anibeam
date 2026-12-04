@@ -779,36 +779,72 @@ fn all_targets(conn: &Connection) -> Result<Vec<Target>, CoreError> {
     Ok(rows)
 }
 
-/// Whether a folder that came or went is the source: at least as many of its
-/// known episode files are there as are not. A torrent client may have made a
-/// show's folder again in a bare mount point, so folders say nothing, except
-/// for a show that was marked missing and has no files on record.
+/// A series on record: its path, and the path, and the size and modified time,
+/// of each of its files.
+type KnownSeries = (String, Vec<(String, (u64, i64))>);
+
+/// Whether a folder that came or went is the source (#1701).
 async fn holds_its_shows(library: &Arc<Library>, source: u64) -> Result<bool, CoreError> {
     let services = library.services.clone();
     let holds = tokio::task::spawn_blocking(move || {
-        let known: Vec<(String, bool)> = services.store.read(move |c| {
-            let mut known = c.prepare(
-                "SELECT f.path, 0 FROM files f JOIN series s ON s.id = f.series_id
-                 WHERE s.source_id = ?1 AND s.missing_since IS NULL
-                 UNION ALL
-                 SELECT path, 1 FROM series WHERE source_id = ?1 AND missing_since IS NOT NULL",
-            )?;
-            let known = known.query_map([source as i64], |r| Ok((r.get(0)?, r.get(1)?)))?;
-            Ok(known.collect::<Result<_, _>>()?)
-        })?;
-        let (mut found, mut lost) = (0, 0);
-        for (path, missing) in known {
-            if Path::new(&path).exists() {
-                found += 1;
-            } else if !missing {
-                lost += 1;
-            }
-        }
-        Ok(found >= lost)
+        let shows = services.store.read(move |c| known_series(c, source))?;
+        Ok(mostly_there(&shows))
     });
     holds
         .await
         .map_err(|e| CoreError::internal(e.to_string()))?
+}
+
+fn known_series(conn: &Connection, source: u64) -> Result<Vec<KnownSeries>, CoreError> {
+    let mut rows = conn.prepare(
+        "SELECT s.path, f.path, f.size, f.mtime
+         FROM series s LEFT JOIN files f ON f.series_id = s.id
+         WHERE s.source_id = ?1 AND (f.id IS NOT NULL OR s.missing_since IS NOT NULL)
+         ORDER BY s.id",
+    )?;
+    let mut rows = rows.query([source as i64])?;
+    let mut shows: Vec<KnownSeries> = Vec::new();
+    while let Some(row) = rows.next()? {
+        let path: String = row.get(0)?;
+        if shows.last().is_none_or(|(last, ..)| *last != path) {
+            shows.push((path, Vec::new()));
+        }
+        if let (Some(file), Some((_, files))) = (row.get(1)?, shows.last_mut()) {
+            files.push((file, (row.get::<_, i64>(2)? as u64, row.get(3)?)));
+        }
+    }
+    Ok(shows)
+}
+
+/// Whether at least as many episodes are there as are not. A show marked
+/// missing has none on record, so its folder counts as one: the videos in it
+/// may all be new.
+fn mostly_there(shows: &[KnownSeries]) -> bool {
+    let (mut found, mut lost) = (0, 0);
+    for (path, files) in shows {
+        if files.is_empty() {
+            found += usize::from(Path::new(path).exists());
+            continue;
+        }
+        let there = videos_there(Path::new(path), files);
+        found += there;
+        lost += files.len() - there;
+    }
+    found >= lost
+}
+
+/// How many of a show's files are there, under their old name or any other: a
+/// renamed file keeps its size and modified time, and a download has its own.
+fn videos_there(show: &Path, files: &[(String, (u64, i64))]) -> usize {
+    let mut videos = walk::videos(show);
+    let known = files.iter().filter(|(path, stamp)| {
+        let at = videos
+            .iter()
+            .position(|v| Path::new(&v.0) == Path::new(path))
+            .or_else(|| videos.iter().position(|v| v.1 == *stamp));
+        at.map(|i| videos.swap_remove(i)).is_some()
+    });
+    known.count()
 }
 
 fn series_count(conn: &Connection, source: u64) -> Result<u64, CoreError> {
@@ -2151,6 +2187,70 @@ mod tests {
     }
 
     const SPECIAL: &str = "/lib/Show/Specials/Show - SP01.mkv";
+
+    #[test]
+    fn a_source_is_told_by_its_shows_whatever_their_files_are_called() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+        let save = |name: &str, size: u64| {
+            let path = dir.path().join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, vec![0; size as usize]).unwrap();
+            path
+        };
+        // As last read by a scan, at a time of its own
+        let keep = |name: &str, size: u64| {
+            let file = std::fs::File::options().write(true).open(save(name, size));
+            let read = std::time::UNIX_EPOCH + Duration::from_secs(size);
+            file.unwrap().set_modified(read).unwrap();
+        };
+        let show = |name: &str, sizes: std::ops::Range<u64>| -> KnownSeries {
+            let file = |size: u64| (at(&format!("{name}/{size}.mkv")), (size, size as i64));
+            (at(name), sizes.map(file).collect())
+        };
+        assert!(mostly_there(&[]));
+
+        // One new episode and its sample, in a bare mount point
+        let airing = [show("Airing", 10..12)];
+        save("Airing/New.mkv", 50);
+        keep("Airing/Sample/New.mkv", 10);
+        keep("Airing/New-sample.mkv", 11);
+        assert!(!mostly_there(&airing));
+        // Renamed, and moved into a season folder
+        keep("Airing/Season 1/S01E01.mkv", 10);
+        assert!(mostly_there(&airing));
+
+        // The same release downloaded again, under its first names
+        save("Renamed/First.mkv", 30);
+        assert!(!mostly_there(&[show("Renamed", 30..31)]));
+
+        // One small show is not the drive a long one is also on
+        save("Short/20.mkv", 20);
+        assert!(!mostly_there(&[
+            show("Short", 20..21),
+            show("Long", 100..124)
+        ]));
+        // Nor are new episodes of shows marked missing
+        let missing = |name: &str| -> KnownSeries { (at(name), Vec::new()) };
+        save("Film.mkv", 5);
+        let returned = [missing("Short"), missing("Film.mkv")];
+        let with = |other: KnownSeries| [&returned[..], &[other]].concat();
+        assert!(!mostly_there(&with(show("Long", 100..124))));
+        assert!(mostly_there(&with(show("Gone", 1..3))));
+        // However many of them there are
+        for size in 300..312 {
+            save(&format!("Again/{size}.mkv"), size);
+        }
+        assert!(!mostly_there(&[missing("Again"), show("Long", 100..112)]));
+        // Films deleted elsewhere do not outweigh a show that is there
+        for size in 200..224 {
+            save(&format!("Kept/{size}.mkv"), size);
+        }
+        let films = ["A", "B", "C"].map(|name| show(name, 1..2));
+        assert!(mostly_there(
+            &[&films[..], &[show("Kept", 200..224)]].concat()
+        ));
+    }
 
     fn store_with_source() -> (tempfile::TempDir, Arc<Store>) {
         let dir = tempfile::tempdir().unwrap();

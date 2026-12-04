@@ -715,6 +715,18 @@ pub fn scan_source(root: &Path) -> Result<Vec<ScannedSeries>, CoreError> {
     Ok(results)
 }
 
+/// The path, and the size and modified time, of every video the walk would
+/// take from a show's folder, or of a film.
+pub(crate) fn videos(show: &Path) -> Vec<(String, (u64, i64))> {
+    if show.is_file() {
+        return vec![(show.to_string_lossy().into_owned(), file_meta(show))];
+    }
+    collect_videos_in_subtree(&mut WalkState::new(show), show, None)
+        .into_iter()
+        .map(|f| (f.path, (f.size, f.mtime)))
+        .collect()
+}
+
 /// Every folder named Movies under the source, never descending into one.
 /// `visited` is this call's own canonical-path memo (root registered up
 /// front), so a symlink loop back to an ancestor is dropped rather than
