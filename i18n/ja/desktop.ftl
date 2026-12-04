@@ -82,16 +82,21 @@ activity-drawer-level-warn = 警告
 activity-drawer-level-error = エラー
 activity-drawer-copied-line = 行をコピーしました
 activity-drawer-title = 動作履歴
-activity-drawer-everything = すべて
-activity-drawer-problems = 問題
 activity-drawer-copied = コピーしました
 activity-drawer-copy = コピー
 activity-drawer-clear-every = すべての行をクリア
 activity-drawer-copy-tip = クリックで行をコピー
 activity-drawer-fold = 折りたたむ
 activity-drawer-empty-technical = まだ記録はありません。
-activity-drawer-empty-problems = 問題はありません。すべて正常に動作しました。
 activity-drawer-empty = まだ報告することはありません。Anibeamの動作がここに表示されます。
+activity-drawer-watched-one = 第{ $episode }話を視聴
+activity-drawer-watched-run = 第{ $first }〜{ $last }話を視聴
+activity-drawer-watched-list = 第{ $list }話を視聴
+activity-drawer-scored = 評価 { $score }
+activity-drawer-moved = 「{ $list }」へ移動
+activity-drawer-out = 第{ $episode }話が公開
+activity-drawer-yesterday = 昨日
+activity-drawer-log = ログ
 
 ## ActivityColumn
 

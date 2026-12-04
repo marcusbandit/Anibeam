@@ -97,16 +97,21 @@ activity-drawer-level-warn = Advarsel
 activity-drawer-level-error = Fejl
 activity-drawer-copied-line = Kopierede linjen
 activity-drawer-title = Aktivitet
-activity-drawer-everything = Alt
-activity-drawer-problems = Problemer
 activity-drawer-copied = Kopieret
 activity-drawer-copy = Kopier
 activity-drawer-clear-every = Ryd alle linjer
 activity-drawer-copy-tip = Klik for at kopiere linjen
 activity-drawer-fold = Luk
 activity-drawer-empty-technical = Intet logget endnu.
-activity-drawer-empty-problems = Ingen problemer. Alt virkede.
 activity-drawer-empty = Intet at rapportere endnu. Anibeams aktivitet vises her.
+activity-drawer-watched-one = Så afsnit { $episode }
+activity-drawer-watched-run = Så afsnit { $first } til { $last }
+activity-drawer-watched-list = Så afsnit { $list }
+activity-drawer-scored = Bedømt { $score }
+activity-drawer-moved = Flyttet til { $list }
+activity-drawer-out = Afsnit { $episode } er udkommet
+activity-drawer-yesterday = I går
+activity-drawer-log = Log
 
 ## ActivityColumn
 

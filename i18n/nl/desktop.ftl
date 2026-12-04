@@ -97,16 +97,21 @@ activity-drawer-level-warn = Waarschuwing
 activity-drawer-level-error = Fout
 activity-drawer-copied-line = Regel gekopieerd
 activity-drawer-title = Activiteit
-activity-drawer-everything = Alles
-activity-drawer-problems = Problemen
 activity-drawer-copied = Gekopieerd
 activity-drawer-copy = Kopieer
 activity-drawer-clear-every = Alle regels wissen
 activity-drawer-copy-tip = Klik om de regel te kopiëren
 activity-drawer-fold = Inklappen
 activity-drawer-empty-technical = Nog niets gelogd.
-activity-drawer-empty-problems = Geen problemen. Alles werkte.
 activity-drawer-empty = Nog niets te melden. De activiteit van Anibeam verschijnt hier.
+activity-drawer-watched-one = Aflevering { $episode } gekeken
+activity-drawer-watched-run = Afleveringen { $first } t/m { $last } gekeken
+activity-drawer-watched-list = Afleveringen { $list } gekeken
+activity-drawer-scored = Score { $score }
+activity-drawer-moved = Naar { $list } gezet
+activity-drawer-out = Aflevering { $episode } is uit
+activity-drawer-yesterday = Gisteren
+activity-drawer-log = Log
 
 ## ActivityColumn
 

@@ -1,10 +1,8 @@
-// The activity drawer: rises from the status strip with exponential smoothing. A header
-// with its filters and the Copy, Clear and Close actions, then the core's event stream at
-// Info and above, newest first, with runs of identical lines folded into one row that
-// expands on click. A person sees the plain lines only, the ones the core worded for them,
-// filtered to everything or just problems (#287). With developer options on (`technical`)
-// it shows every line in the developer's words, with the stage and level filters. Signal-only, like the log it shows: the drawer adds no
-// chatter of its own, it only renders what the core already reported.
+// The activity panel: rises over the status strip, which opens and closes it, as its own header
+// does. It says what happened, one row per show and day ("Watched episodes 1 to 7"), and
+// leaves out what nobody can act on. With developer options on (`technical`) a second tab, Log,
+// shows the core's event stream at Info and above in the developer's words, newest first, with
+// the stage and level filters, Copy and Clear, and runs of identical lines folded into one row.
 import QtQuick
 import QtQuick.Controls.Basic as QC
 import com.marcusrosado.Anibeam
@@ -16,7 +14,10 @@ Item {
     property var entries: []
     property bool backfilled: false
     property bool technical: false
-    property bool problemsOnly: false
+    // The Log tab, across the whole strip
+    property bool logTab: false
+    readonly property bool logging: technical && logTab
+    readonly property real panelHeight: logging ? maxHeight : Math.min(maxHeight, header.height + 1 + Math.max(theme.space(16), feed.contentHeight + feed.anchors.topMargin + theme.space(3)))
     signal closed()
 
     readonly property var stages: ["Library", "Metadata", "Trackers", "Franchise", "Playback", "Store", "System", "Downloads"]
@@ -36,7 +37,7 @@ Item {
         running: Math.abs(root.openness - root.target) > 0.001
         onTriggered: root.openness += (root.target - root.openness) * (1 - Math.exp(-14 * frameTime))
     }
-    height: Math.round(maxHeight * openness)
+    height: Math.round(panelHeight * openness)
     visible: openness > 0.001
     clip: true
 
@@ -57,7 +58,7 @@ Item {
     // once, when it arrives, and again for every entry when the language changes, so a
     // switch reaches lines already in the log without wording 2000 rows on every event.
     function sayOf(w, said) { return w ? words.t(w.id, w.args) : (said || "") }
-    function toEntry(e) { return { at: e.at, time: stampOf(e.at), stage: e.stage, level: e.level, msg: e.message, plain: sayOf(e.plain_words, e.plain), plainWords: e.plain_words || null, said: e.plain || "", seq: e.seq } }
+    function toEntry(e) { return { at: e.at, time: stampOf(e.at), stage: e.stage, level: e.level, msg: e.message, plain: sayOf(e.plain_words, e.plain), plainWords: e.plain_words || null, said: e.plain || "", seq: e.seq, body: e.body } }
     Connections {
         target: words
         function onLangChanged() { root.reword() }
@@ -76,8 +77,18 @@ Item {
         }
     }
 
+    // Titles and posters by series id, read as the panel opens
+    property var cards: ({})
+    function readCards() {
+        var by = {}
+        ;["All", "Watched"].forEach(function(tab) {
+            var r = Door.listLibrary(tab, "", "LastViewed", "Desc", false)
+            if (!r.error) r.reply.series.forEach(function(c) { by[c.id] = { title: c.title, poster: c.poster } })
+        })
+        cards = by
+    }
     function toggle() { open ? close() : show() }
-    function show() { if (!backfilled) backfill(); open = true; forceActiveFocus(); Door.markLogSeen(); frame.escapeStack.push("drawer", root) }
+    function show() { if (!backfilled) backfill(); readCards(); open = true; forceActiveFocus(); Door.markLogSeen(); frame.escapeStack.push("drawer", root) }
     function close() { if (!open) return; open = false; frame.escapeStack.pop(root); closed() }
     Component.onDestruction: root.close()
 
@@ -91,6 +102,60 @@ Item {
     function flip(o, k) { var n = {}; for (var j in o) n[j] = o[j]; n[k] = !n[k]; return n }
     function levelColor(l) { return l === "Error" ? theme.red : l === "Warn" ? theme.yellow : theme.text }
 
+    // ---- What happened: the events that name a show, one row per show and day, and the plain
+    // lines worth a row of their own. Newest first.
+    readonly property var lists: ({ Watching: "status-watching", Planning: "status-planning", Completed: "status-completed", Paused: "status-on-hold", Dropped: "status-dropped", Repeating: "status-rewatching" })
+    readonly property var told: ["core-library-episodes-removed", "core-library-finished-removed", "core-library-source-back", "core-downloads-added", "core-downloads-added-movie",
+                                 "core-downloads-rolled", "core-downloads-unfollowed", "core-trackers-on-hold-moved", "core-trackers-oauth-connected"]
+    function dayOf(d) {
+        var now = new Date(), before = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
+        return d.toDateString() === now.toDateString() ? words.t("activity-column-today")
+             : d.toDateString() === before.toDateString() ? words.t("activity-drawer-yesterday") : Qt.formatDate(d, words.t("home-day-date-format"))
+    }
+    readonly property var happened: {
+        if (!visible || logging) return []
+        var out = [], day = "", at = {}
+        for (var i = 0; i < entries.length; i++) {
+            var e = entries[i], b = e.body || {}
+            var f = e.level !== "Info" ? null : b.Marked || b.Scored || b.ListStatusSet || null
+            var aired = b.EpisodeOut ? b.EpisodeOut.episode : null
+            var id = f ? f.series : aired ? aired.series : null
+            var wordId = e.plainWords ? e.plainWords.id : ""
+            // A problem in general words ("Something went wrong with show info") has nothing to do
+            var line = e.plain !== "" && (e.level === "Info" ? !!aired || told.indexOf(wordId) >= 0 : wordId !== "" && wordId.indexOf("event-problem-") !== 0)
+            if ((id === null || id === undefined) && !line) continue
+            var d = new Date(e.at * 1000), name = dayOf(d)
+            if (name !== day) { day = name; at = {}; out.push({ day: name }) }
+            var show = id !== null && id !== undefined
+            var key = show ? "s" + id : "l" + e.plain
+            var row = at[key]
+            if (!row) {
+                row = at[key] = { series: show ? id : null, title: show ? (aired ? aired.title : e.plainWords && e.plainWords.args ? e.plainWords.args.show || "" : "") : e.plain,
+                                  time: frame.formatTime(d), problem: e.level !== "Info", seen: [], score: null, list: "", out: 0 }
+                out.push(row)
+            }
+            if (b.Marked && f && row.seen.indexOf(f.episode) < 0) row.seen.push(f.episode)
+            else if (b.Scored && f && row.score === null) row.score = f.score
+            else if (b.ListStatusSet && f && row.list === "") row.list = f.status
+            else if (aired && !row.out) row.out = aired.episode
+        }
+        return out
+    }
+    function seenOf(eps) {
+        var n = eps.slice().sort(function(a, b) { return a - b }), last = n[n.length - 1]
+        if (n.length === 1) return words.t("activity-drawer-watched-one", { episode: last })
+        if (last - n[0] === n.length - 1) return words.t("activity-drawer-watched-run", { first: n[0], last: last })
+        return words.t("activity-drawer-watched-list", { list: n.join(", ") })
+    }
+    function factsOf(r) {
+        var out = []
+        if (r.seen.length) out.push(seenOf(r.seen))
+        if (r.score) out.push(words.t("activity-drawer-scored", { score: words.score(r.score) }))
+        if (lists[r.list]) out.push(words.t("activity-drawer-moved", { list: words.t(lists[r.list]) }))
+        if (r.out) out.push(words.t("activity-drawer-out", { episode: r.out }))
+        return out.join("  \u00b7  ")
+    }
+
     // Filter, then fold runs of identical consecutive lines; an expanded run is laid out again.
     // A run's key is the seq of its OLDEST member, not its position in entries and not the seq
     // it was first created with. entries is newest first, so the loop meets a run's newest
@@ -101,20 +166,14 @@ Item {
     // up to date on every merge below, never changes as the run grows at the top: seq is the
     // core's own monotonic id for the event and is never reused or altered under it.
     readonly property var rows: {
+        if (!logging) return []
         var sAny = anyOn(stageOn), lAny = anyOn(levelOn)
         var out = []
         var run = null
         for (var i = 0; i < entries.length; i++) {
             var e = entries[i]
-            if (!technical) {
-                var said = e.plain
-                if (said === "") continue
-                if (problemsOnly && e.level === "Info") continue
-                e = { time: e.time, stage: "", level: e.level, msg: said, seq: e.seq }
-            } else {
-                if (sAny && !stageOn[e.stage]) continue
-                if (lAny && !levelOn[e.level]) continue
-            }
+            if (sAny && !stageOn[e.stage]) continue
+            if (lAny && !levelOn[e.level]) continue
             if (run && run.stage === e.stage && run.level === e.level && run.msg === e.msg) {
                 run.count += 1
                 run.items.push(e)
@@ -150,7 +209,7 @@ Item {
     Item {
         id: body
         width: parent.width
-        height: root.maxHeight
+        height: root.panelHeight
         anchors.bottom: parent.bottom
 
         Frost { anchors.fill: parent; radius: theme.radiusTile }
@@ -158,7 +217,6 @@ Item {
         // and WheelStep; the gaps between them no longer pass a right-click, a wheel or a
         // hover to the page beneath.
         Blocker { anchors.fill: parent; scrim: false }
-        Rectangle { anchors.top: parent.top; width: parent.width; height: 1; color: theme.line }
 
         Item {
             id: header
@@ -168,6 +226,16 @@ Item {
             anchors.leftMargin: theme.space(4)
             anchors.rightMargin: theme.space(4)
             height: theme.space(11)
+            // The header closes it, as the strip under the panel does
+            MouseArea {
+                objectName: "activity-header"
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.close()
+                Accessible.role: Accessible.Button
+                Accessible.name: words.t("action-close")
+                Accessible.onPressAction: root.close()
+            }
 
             Row {
                 id: left
@@ -190,15 +258,15 @@ Item {
                 }
                 Item { width: theme.space(2); height: 1 }
                 Seg {
-                    visible: !root.technical
+                    visible: root.technical
                     anchors.verticalCenter: parent.verticalCenter
                     small: true
-                    options: [{ text: words.t("activity-drawer-everything") }, { text: words.t("activity-drawer-problems") }]
-                    index: root.problemsOnly ? 1 : 0
-                    onPicked: function(i) { root.problemsOnly = i === 1 }
+                    options: [{ text: words.t("activity-drawer-title") }, { text: words.t("activity-drawer-log") }]
+                    index: root.logTab ? 1 : 0
+                    onPicked: function(i) { root.logTab = i === 1 }
                 }
                 Repeater {
-                    model: root.technical ? root.stages : []
+                    model: root.logging ? root.stages : []
                     Chip {
                         required property string modelData
                         anchors.verticalCenter: parent.verticalCenter
@@ -211,9 +279,9 @@ Item {
                         onClicked: root.stageOn = root.flip(root.stageOn, modelData)
                     }
                 }
-                Item { visible: root.technical; width: theme.space(2); height: 1 }
+                Item { visible: root.logging; width: theme.space(2); height: 1 }
                 Repeater {
-                    model: root.technical ? root.levels : []
+                    model: root.logging ? root.levels : []
                     Chip {
                         required property string modelData
                         anchors.verticalCenter: parent.verticalCenter
@@ -232,6 +300,7 @@ Item {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: theme.space(1)
+                visible: root.logging
                 Button { text: root.copied ? words.t("activity-drawer-copied") : words.t("activity-drawer-copy"); icon: root.copied ? "check" : "copy"; flat: true; small: true; onClicked: root.copyAll() }
                 Button {
                     text: root.clearArmed ? words.t("activity-drawer-clear-every") : words.t("action-clear"); icon: "trash-2"; flat: true; small: true; danger: root.clearArmed
@@ -241,13 +310,117 @@ Item {
                         Door.clearEvents(); root.entries = []; root.expanded = ({})
                     }
                 }
-                Button { msg: "action-close"; icon: "x"; flat: true; small: true; onClicked: root.close() }
             }
+            Icon { visible: !root.logging; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; glyph: "chevron-down"; color: theme.textDim }
         }
-        Rectangle { anchors.top: header.bottom; width: parent.width; height: 1; color: theme.line }
+        Rectangle { visible: root.logging; anchors.top: header.bottom; width: parent.width; height: 1; color: theme.line }
 
         ListView {
+            id: feed
+            objectName: "activity-feed"
+            visible: !root.logging
+            anchors.top: header.bottom
+            anchors.topMargin: 1
+            anchors.bottom: parent.bottom
+            anchors.left: parent.left; anchors.leftMargin: theme.space(2)
+            anchors.right: parent.right; anchors.rightMargin: theme.space(2)
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            model: root.happened
+            WheelStep { flick: feed }
+            delegate: Item {
+                id: told
+                required property var modelData
+                required property int index
+                readonly property bool heading: modelData.day !== undefined
+                readonly property bool show: !heading && modelData.series !== null
+                readonly property var card: show && root.cards[modelData.series] || ({})
+                readonly property string facts: show ? root.factsOf(modelData) : ""
+                width: feed.width
+                height: heading ? theme.textSpace(index === 0 ? 7 : 10) : show ? theme.space(16) : Math.max(theme.space(11), lineText.implicitHeight + theme.space(4))
+                Label {
+                    visible: told.heading
+                    anchors.left: parent.left; anchors.leftMargin: theme.space(2)
+                    anchors.bottom: parent.bottom; anchors.bottomMargin: theme.space(1.5)
+                    text: told.heading ? told.modelData.day : ""
+                    color: theme.textDim
+                    font.pointSize: theme.typeSmall
+                }
+                Corner {
+                    anchors.fill: parent
+                    radius: theme.radiusSm
+                    color: toldMouse.containsMouse ? theme.tileHover : "transparent"
+                }
+                Corner {
+                    id: art
+                    visible: !!told.card.poster
+                    anchors.left: parent.left; anchors.leftMargin: theme.space(2)
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: theme.space(9); height: theme.space(12)
+                    radius: theme.radiusSm
+                    color: theme.tileSunken
+                    fillItem: artImg.status === Image.Ready ? artImg : null
+                    Image {
+                        id: artImg
+                        visible: false
+                        width: art.width; height: art.height
+                        source: told.card.poster ? Fmt.fileUrl(told.card.poster) : ""
+                        sourceSize: theme.posterDecodeSize
+                        fillMode: Image.PreserveAspectCrop
+                        asynchronous: true
+                    }
+                }
+                Icon {
+                    id: lineIcon
+                    visible: !told.heading && !art.visible
+                    anchors.horizontalCenter: art.horizontalCenter
+                    anchors.verticalCenter: parent.verticalCenter
+                    glyph: told.modelData.problem ? "circle-alert" : "activity"
+                    color: told.modelData.problem ? theme.yellow : theme.textDim
+                }
+                Column {
+                    visible: !told.heading
+                    anchors.left: art.right; anchors.leftMargin: theme.space(3)
+                    anchors.right: when.left; anchors.rightMargin: theme.space(3)
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: theme.space(0.5)
+                    Label {
+                        id: lineText
+                        width: parent.width
+                        text: told.heading ? "" : told.card.title || told.modelData.title
+                        role: "ui"
+                        wrapMode: told.show ? Text.NoWrap : Text.Wrap
+                        elide: told.show ? Text.ElideRight : Text.ElideNone
+                    }
+                    Label { visible: told.facts !== ""; width: parent.width; text: told.facts; color: theme.textDim; font.pointSize: theme.typeSmall; elide: Text.ElideRight }
+                }
+                Label {
+                    id: when
+                    visible: !told.heading
+                    anchors.right: parent.right; anchors.rightMargin: theme.space(3)
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: told.heading ? "" : told.modelData.time
+                    color: theme.textFaint
+                    role: "ledger"
+                }
+                MouseArea {
+                    id: toldMouse
+                    anchors.fill: parent
+                    enabled: told.show && !!told.card.title
+                    hoverEnabled: enabled
+                    cursorShape: Qt.PointingHandCursor
+                    function open() { var id = told.modelData.series, title = told.card.title; root.close(); frame.go("series", { id: id }, title) }
+                    onClicked: open()
+                    Accessible.role: Accessible.Button
+                    Accessible.name: lineText.text
+                    Accessible.onPressAction: open()
+                }
+            }
+            QC.ScrollBar.vertical: ThinScrollBar {}
+        }
+        ListView {
             id: list
+            visible: root.logging
             anchors.top: header.bottom
             anchors.topMargin: 1
             anchors.bottom: parent.bottom
@@ -326,10 +499,10 @@ Item {
             QC.ScrollBar.vertical: ThinScrollBar {}
         }
         Label {
-            visible: root.rows.length === 0
+            visible: root.logging ? root.rows.length === 0 : root.happened.length === 0
             anchors.top: header.bottom; anchors.topMargin: theme.space(4)
             anchors.left: parent.left; anchors.leftMargin: theme.space(4)
-            text: root.technical ? words.t("activity-drawer-empty-technical") : root.problemsOnly ? words.t("activity-drawer-empty-problems") : words.t("activity-drawer-empty")
+            text: root.logging ? words.t("activity-drawer-empty-technical") : words.t("activity-drawer-empty")
             color: theme.textDim
         }
     }

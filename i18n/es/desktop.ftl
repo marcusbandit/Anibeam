@@ -97,16 +97,21 @@ activity-drawer-level-warn = Aviso
 activity-drawer-level-error = Error
 activity-drawer-copied-line = Línea copiada
 activity-drawer-title = Actividad
-activity-drawer-everything = Todo
-activity-drawer-problems = Problemas
 activity-drawer-copied = Copiado
 activity-drawer-copy = Copiar
 activity-drawer-clear-every = Borrar todas las líneas
 activity-drawer-copy-tip = Haz clic para copiar la línea
 activity-drawer-fold = Plegar
 activity-drawer-empty-technical = Aún no hay nada registrado.
-activity-drawer-empty-problems = Sin problemas. Todo funcionó.
 activity-drawer-empty = Aún no hay nada que contar. La actividad de Anibeam aparecerá aquí.
+activity-drawer-watched-one = Episodio { $episode } visto
+activity-drawer-watched-run = Episodios { $first } a { $last } vistos
+activity-drawer-watched-list = Episodios { $list } vistos
+activity-drawer-scored = Nota { $score }
+activity-drawer-moved = Pasada a { $list }
+activity-drawer-out = Salió el episodio { $episode }
+activity-drawer-yesterday = Ayer
+activity-drawer-log = Registro
 
 ## ActivityColumn
 

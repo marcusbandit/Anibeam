@@ -276,7 +276,7 @@ FocusScope {
         Shortcut { sequences: ["Shift+F10", "Menu"]; enabled: !frame.fullWindow; onActivated: frame.openContextMenuAtFocus() }
 
         // The drawer is a floating panel over the page: it lives outside content, above it
-        // in z, and rises from the strip's top edge, which is content's bottom edge.
+        // in z, and rises from the strip's top edge, so the strip that opens it closes it.
         // Seen only while there is something to say (#1012): a job running, an error not yet
         // seen, the drawer open, or developer options on. Idle it keeps its height, so a job
         // starting or ending never moves the page, and fades out; a click on the empty band and
@@ -297,7 +297,8 @@ FocusScope {
             readonly property var line: frame.devOn ? Door.latestLine : Door.latestPlain
             // The plain line in the language the app speaks now (#792): its message ID and
             // arguments, else the words the core said it in, for a line from before IDs
-            function plainOf(l) { return l.plain_words ? words.t(l.plain_words.id, l.plain_words.args) : l.plain }
+            // A problem in general words says nothing to act on; the log has it
+            function plainOf(l) { return l.plain_words && l.plain_words.id.indexOf("event-problem-") === 0 ? "" : l.plain_words ? words.t(l.plain_words.id, l.plain_words.args) : l.plain }
             // A kind or stage as words: "ConnectTracker" reads "Connect tracker", "metadata"
             // reads "Metadata"
             function wordsOf(k) {
@@ -309,7 +310,7 @@ FocusScope {
             readonly property string doing: job ? (frame.devOn ? (job.label || wordsOf(job.kind)) : (job.doing || wordsOf(job.kind))) : ""
             message: job ? (job.total > 0 ? words.t("frame-strip-progress", { doing: doing, done: job.done, total: job.total }) : doing)
                          : (line ? (frame.devOn ? line.message : plainOf(line)) || words.t("frame-strip-idle") : words.t("frame-strip-idle"))
-            time: job || !line || !line.at ? "" : frame.formatTime(new Date(line.at * 1000))
+            time: job || !line || !line.at || (!frame.devOn && plainOf(line) === "") ? "" : frame.formatTime(new Date(line.at * 1000))
             running: job !== null
             fraction: job && job.total > 0 ? job.done / job.total : 0
             unseenErrors: Door.unseenErrors
@@ -332,11 +333,21 @@ FocusScope {
         source: "../dev/HitboxOverlay.qml"
         onLoaded: item.targetRoot = frame
     }
+    // A click beside the panel closes it too
+    MouseArea {
+        enabled: drawer.open; visible: enabled
+        anchors.left: content.left; anchors.right: content.right; anchors.top: content.top
+        anchors.bottom: content.bottom; anchors.bottomMargin: strip.height
+        z: 499
+        onClicked: drawer.close()
+    }
     ActivityDrawer {
         id: drawer
         technical: frame.devOn
         visible: !frame.fullWindow && openness > 0.001
-        anchors.left: content.left; anchors.right: content.right; anchors.bottom: content.bottom
+        x: content.x + strip.x + theme.space(3)
+        width: Math.min(strip.width - theme.space(6), logging ? strip.width : theme.space(130))
+        anchors.bottom: content.bottom; anchors.bottomMargin: strip.height + theme.grout
         maxHeight: Math.round(page.height * 0.6)
         z: 500
         onClosed: frame.focusPage(drawer)
