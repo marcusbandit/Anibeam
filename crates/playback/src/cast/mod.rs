@@ -1443,6 +1443,8 @@ mod imp {
                             piece(0),
                         );
                     }
+                    // Breaking off at once can drop the first piece unsent.
+                    tokio::time::sleep(Duration::from_millis(500)).await;
                     (
                         axum::http::StatusCode::FOUND,
                         [(
