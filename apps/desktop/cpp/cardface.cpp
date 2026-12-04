@@ -513,7 +513,7 @@ void CardFace::updatePolish()
     // leave it room, and the line under the title keeps the score. A show half seen and dropped
     // still says how far it came.
     QString countTag;
-    if (!m_ghost && !m_hero && m_meta.isEmpty() && !strip && (seen == 0 || allSeen)) {
+    if (!m_ghost && !m_hero && m_meta.isEmpty() && !strip && (allSeen || (seen == 0 && (isMovie || distinct > 0)))) {
         countTag = isMovie ? st.tagFilm
             : allSeen && totalKnown ? card_files(false, qint64(std::llround(total)), 0) : filesText;
         const QFontMetricsF tfm(st.tag);

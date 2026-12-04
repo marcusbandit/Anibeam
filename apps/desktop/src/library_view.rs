@@ -78,6 +78,10 @@ fn state_of(c: &Value) -> &'static str {
     if str_of(c, "list_status") == "Paused" {
         return "On hold";
     }
+    // The list's word comes first: a list kept here has no watched count to go by
+    if str_of(c, "list_status") == "Completed" {
+        return "Completed";
+    }
     match str_of(c, "watched_state") {
         "CaughtUp" if completed(c) => "Completed",
         "CaughtUp" => "Caught up",
@@ -87,26 +91,55 @@ fn state_of(c: &Value) -> &'static str {
     }
 }
 
-/// Every episode there will be is watched, where caught up is every one so far: on the
-/// list as Completed, a known count all seen, a season over with the next still to start,
-/// or no longer coming out when there is no count to go by.
+/// Every episode there will be is watched, where caught up is every one so far: a known
+/// count all seen, a season over with the next still to start, or a show that is over when
+/// there is no count to go by.
 fn completed(c: &Value) -> bool {
-    let coming = matches!(
-        str_of(c, "status"),
-        "Releasing" | "NotYetReleased" | "Hiatus"
-    );
     let cubes = str_of(c, "cubes");
-    let watched = c["watched"].as_f64().unwrap_or(0.0);
     let total = c["total_episodes"].as_f64().unwrap_or(0.0);
+    // With no list to count by, caught up means every episode here is watched
+    let watched = c["watched"]
+        .as_f64()
+        .or(c["distinct_episodes"].as_f64())
+        .unwrap_or(0.0);
     // The cubes stop at 400 episodes, so a longer show goes by its count alone
-    let all_seen = watched >= total
-        || (cubes.len() as f64 >= total && cubes.chars().all(|x| matches!(x, 'w' | 'l')));
-    let between = c["next_airing"]["episode"].as_f64() == Some(1.0);
-    let seen = watched > 0.0 || cubes.contains(['w', 'l']);
+    let row_seen = !cubes.is_empty()
+        && cubes.len() as f64 >= total
+        && cubes.chars().all(|x| matches!(x, 'w' | 'l'));
+    let all_seen = row_seen || (watched > 0.0 && watched >= total);
     let counted = total > 0.0 && c["total_is_estimate"] != Value::Bool(true);
-    str_of(c, "list_status") == "Completed"
-        || (between && seen)
-        || if counted { all_seen } else { !coming }
+    let between = c["next_airing"]["episode"].as_f64() == Some(1.0);
+    if counted || between {
+        all_seen
+    } else {
+        matches!(str_of(c, "status"), "Finished" | "Cancelled")
+    }
+}
+
+/// The Watch state box of an entry. A franchise is Completed only when all of it is: until
+/// then it goes with the member there is most to go on with.
+fn state_of_entry(e: &Entry) -> &'static str {
+    let lead = state_of(e.lead());
+    if lead != "Completed" {
+        return lead;
+    }
+    e.members()
+        .into_iter()
+        .map(state_of)
+        .min_by_key(|s| state_rank(s))
+        .unwrap_or(lead)
+}
+
+/// Watch state order: what there is to go on with first, Completed last.
+fn state_rank(state: &str) -> u8 {
+    match state {
+        "In progress" => 0,
+        "Caught up" => 1,
+        "Not started" => 2,
+        "On hold" => 3,
+        "Completed" => 4,
+        _ => 5,
+    }
 }
 
 /// The box a series with no genre goes in under Genre.
@@ -544,7 +577,7 @@ fn cut<'a>(series: &[&'a Value], ids: &HashSet<u64>, p: &Params) -> Vec<Section<
             let key = match p.arrange {
                 "Type" => type_of(c).to_string(),
                 "Genre" => c["genres"][0].as_str().unwrap_or(NO_GENRE).to_string(),
-                _ => state_of(c).to_string(),
+                _ => state_of_entry(&e).to_string(),
             };
             buckets
                 .entry(key.clone())
@@ -554,17 +587,8 @@ fn cut<'a>(series: &[&'a Value], ids: &HashSet<u64>, p: &Params) -> Vec<Section<
                 })
                 .push(e);
         }
-        // Watch state order: what there is to go on with first, Completed last
         if p.arrange == "WatchState" {
-            let rank = |k: &str| match k {
-                "In progress" => 0,
-                "Caught up" => 1,
-                "Not started" => 2,
-                "On hold" => 3,
-                "Completed" => 4,
-                _ => 5,
-            };
-            order.sort_by_key(|k| rank(k));
+            order.sort_by_key(|k| state_rank(k));
         } else if let Some(i) = order.iter().position(|k| k == "On hold") {
             let k = order.remove(i);
             order.push(k);
@@ -809,6 +833,31 @@ mod tests {
         assert_eq!(state(upcoming), "Caught up");
         let long = json!({ "status": "Releasing", "total_episodes": 1100, "watched": 450, "cubes": "w".repeat(400) });
         assert_eq!(state(long), "Caught up");
+        let unmatched = json!({ "status": null, "distinct_episodes": 3 });
+        assert_eq!(state(unmatched), "Caught up");
+        let film = json!({ "status": "Finished", "total_episodes": 1, "watched": null, "distinct_episodes": 1 });
+        assert_eq!(state(film), "Completed");
+        let part_of_season = json!({ "status": "Releasing", "total_episodes": 10, "watched": null,
+            "distinct_episodes": 3, "next_airing": { "episode": 1 } });
+        assert_eq!(state(part_of_season), "Caught up");
+        let mut listed = card(1, json!({ "list_status": "Completed" }));
+        listed["watched_state"] = json!("Unknown");
+        assert_eq!(state_of(&listed), "Completed");
+    }
+
+    #[test]
+    fn a_franchise_is_completed_when_all_of_it_is() {
+        let done = card(1, json!({ "list_status": "Completed" }));
+        let mut next = card(2, json!({ "watched": 3 }));
+        next["watched_state"] = json!("Behind");
+        let stack = |members| Entry::Stack {
+            franchise_id: "1".into(),
+            title: "Example".into(),
+            lead: &done,
+            members,
+        };
+        assert_eq!(state_of_entry(&stack(vec![&done, &next])), "In progress");
+        assert_eq!(state_of_entry(&stack(vec![&done])), "Completed");
     }
 
     #[test]

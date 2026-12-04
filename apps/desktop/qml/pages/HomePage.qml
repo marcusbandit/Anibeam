@@ -818,6 +818,7 @@ Item {
                 Label { visible: holdStar.visible; text: holdStar.visible ? words.score(hold.score) : ""; role: "ledger"; color: hold.mine ? theme.accent : theme.textDim }
             }
             // How far it got, the width of the card; nothing when none or all of it was seen
+            // and no episode is missing
             Row {
                 id: holdBar
                 readonly property string codes: hold.card.cubes || ""
@@ -825,7 +826,7 @@ Item {
                 readonly property int cells: Math.ceil(codes.length / fold)
                 width: parent.width
                 spacing: cells > 40 ? 1 : 2
-                visible: /[wl]/.test(codes) && /[^wl]/.test(codes)
+                visible: /[wlmet]/.test(codes) && /[^wl]/.test(codes)
                 // A folded cell keeps its most urgent episode, so a missing one still shows
                 function cell(i) {
                     var run = codes.substr(i * fold, fold)

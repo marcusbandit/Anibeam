@@ -26,6 +26,7 @@ Corner {
         poster: null,
         code: words.t("look-pane-episode-code", { number: 12 }),
         watched: 8,
+        cubes: "wwwwwwwwdddd",
         watched_state: "Behind",
         total_episodes: 12,
         total_is_estimate: false,
