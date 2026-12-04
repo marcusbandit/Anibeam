@@ -13,6 +13,7 @@
 //! `repos` and `feed` at the core's root where they were.
 
 pub mod bestfit;
+pub mod deepen;
 pub mod endpoints;
 pub mod facts;
 pub mod feed;

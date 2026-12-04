@@ -9,7 +9,7 @@ use anibeam_contract::*;
 use anibeam_foundation::services::Services;
 use anibeam_net::Http;
 
-use super::{BestfitConfig, Endpoint, endpoints, refinement, stats};
+use super::{BestfitConfig, Endpoint, deepen, endpoints, refinement, stats};
 
 /// The release groups `installed` trust, in their order, each once, told apart without case.
 pub fn trusted_groups(installed: &[crate::repos::Runnable]) -> Vec<String> {
@@ -203,6 +203,11 @@ impl Native {
                         error: None,
                     });
                     if !items.is_empty() {
+                        let all_uploads = endpoints::found_unfiltered(&items);
+                        items = deepen::deepen(query, items, |q| async move {
+                            endpoints::refetch(self.http.as_ref(), ep, &q, all_uploads).await
+                        })
+                        .await;
                         if i > 0 {
                             for it in items.iter_mut().filter(|it| it.source.is_empty()) {
                                 it.source = ep.name.clone();
