@@ -503,8 +503,11 @@ void CardFace::updatePolish()
         seen += c == u'w' || c == u'l';
         wrong = wrong || c == u'm' || c == u'e' || c == u't';
     }
-    const bool allSeen = seen > 0 && seen == codes.size();
-    const bool strip = !m_ghost && !dropped && !codes.isEmpty() && !allSeen && (seen > 0 || wrong);
+    // The core sends 400 episodes at most: a longer show past those says its count instead
+    const bool rowSeen = seen > 0 && seen == codes.size();
+    const bool allSeen = rowSeen
+        && (total <= codes.size() || it.value(QStringLiteral("watched")).toDouble() >= total);
+    const bool strip = !m_ghost && !dropped && !rowSeen && (seen > 0 || wrong);
 
     // ---- With no progress to show, the count of episodes goes on the poster, where the tags
     // leave it room, and the line under the title keeps the score. A show half seen and dropped

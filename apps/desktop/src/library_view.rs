@@ -88,21 +88,25 @@ fn state_of(c: &Value) -> &'static str {
 }
 
 /// Every episode there will be is watched, where caught up is every one so far: on the
-/// list as Completed, no longer coming out, a season whose known count is all seen, or one
-/// over with the next still to start.
+/// list as Completed, a known count all seen, a season over with the next still to start,
+/// or no longer coming out when there is no count to go by.
 fn completed(c: &Value) -> bool {
     let coming = matches!(
         str_of(c, "status"),
         "Releasing" | "NotYetReleased" | "Hiatus"
     );
     let cubes = str_of(c, "cubes");
+    let watched = c["watched"].as_f64().unwrap_or(0.0);
+    let total = c["total_episodes"].as_f64().unwrap_or(0.0);
+    // The cubes stop at 400 episodes, so a longer show goes by its count alone
+    let all_seen = watched >= total
+        || (cubes.len() as f64 >= total && cubes.chars().all(|x| matches!(x, 'w' | 'l')));
     let between = c["next_airing"]["episode"].as_f64() == Some(1.0);
-    let counted = c["total_episodes"].as_f64().unwrap_or(0.0) > 0.0
-        && c["total_is_estimate"] != Value::Bool(true);
+    let seen = watched > 0.0 || cubes.contains(['w', 'l']);
+    let counted = total > 0.0 && c["total_is_estimate"] != Value::Bool(true);
     str_of(c, "list_status") == "Completed"
-        || !coming
-        || between
-        || (counted && !cubes.is_empty() && cubes.chars().all(|x| matches!(x, 'w' | 'l')))
+        || (between && seen)
+        || if counted { all_seen } else { !coming }
 }
 
 /// The box a series with no genre goes in under Genre.
@@ -797,6 +801,14 @@ mod tests {
         let between =
             json!({ "status": "Releasing", "cubes": "ll", "next_airing": { "episode": 1 } });
         assert_eq!(state(between), "Completed");
+        let part =
+            json!({ "status": "Finished", "total_episodes": 24, "watched": 3, "cubes": "lllggg" });
+        assert_eq!(state(part), "Caught up");
+        let upcoming = json!({ "status": "NotYetReleased", "total_episodes": 12, "watched": 0,
+            "cubes": "ffffffffffff", "next_airing": { "episode": 1 } });
+        assert_eq!(state(upcoming), "Caught up");
+        let long = json!({ "status": "Releasing", "total_episodes": 1100, "watched": 450, "cubes": "w".repeat(400) });
+        assert_eq!(state(long), "Caught up");
     }
 
     #[test]

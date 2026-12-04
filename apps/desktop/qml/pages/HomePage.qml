@@ -826,11 +826,16 @@ Item {
                 width: parent.width
                 spacing: cells > 40 ? 1 : 2
                 visible: /[wl]/.test(codes) && /[^wl]/.test(codes)
+                // A folded cell keeps its most urgent episode, so a missing one still shows
+                function cell(i) {
+                    var run = codes.substr(i * fold, fold)
+                    return "emtpgadlwf".split("").find(function (c) { return run.indexOf(c) >= 0 }) || "g"
+                }
                 Repeater {
                     model: holdBar.visible ? holdBar.cells : 0
                     Rectangle {
                         required property int index
-                        readonly property var look: theme.cubeState(holdBar.codes[index * holdBar.fold])
+                        readonly property var look: theme.cubeState(holdBar.cell(index))
                         width: (holdBar.width + holdBar.spacing) / holdBar.cells - holdBar.spacing
                         height: theme.space(1.75)
                         radius: Math.max(1, Math.min(width, height) * 0.3)
