@@ -64,7 +64,12 @@ Item {
         return { at: e.at, stage: e.stage, level: e.level, msg: e.message, plainWords: e.plain_words || null, said: e.plain || "", seq: e.seq, body: b,
                  about: !!(b && (b.Marked || b.ProgressSet || b.Scored || b.ListStatusSet || b.EpisodeOut || b.TorrentsAdded)) }
     }
-    function tells(e) { return e.level === "Info" ? e.about : true }
+    // A problem is told when it says more than "something went wrong"
+    function tells(e) { return e.about || (e.level !== "Info" && (e.plainWords ? e.plainWords.id.indexOf("event-problem-") !== 0 : e.said !== "")) }
+    // The rows are made anew once for a burst of lines, and not behind the log
+    function retell() { if (open && !logging) { readCards(); tell() } }
+    Timer { id: soon; interval: 200; onTriggered: root.retell() }
+    onLoggingChanged: Qt.callLater(retell)
     Connections {
         target: words
         function onLangChanged() { root.ready = false; if (root.open) root.tell() }
@@ -81,7 +86,7 @@ Item {
             // Only for a line the panel says something about: its rows are made anew
             if (!root.tells(e)) return
             root.ready = false
-            if (root.open) { root.readCards(); root.tell() }
+            if (root.open && !soon.running) soon.start()
         }
     }
 
@@ -163,15 +168,16 @@ Item {
             if (!show && plain === "") continue
             var name = dayOf(d)
             if (name !== day) { day = name; at = {}; out.push({ day: name }) }
-            var key = known ? "s" + id : show ? "a" + aired.anilist_id : "l" + plain
+            var key = known ? "s" + id : show ? "a" + aired.anilist_id : added ? "d" + e.seq : "l" + plain
             var row = at[key]
             if (!row) {
                 row = at[key] = { series: known ? id : null, show: show, trouble: e.level !== "Info", title: show ? (aired && !known ? aired.title : e.plainWords && e.plainWords.args ? e.plainWords.args.show || e.plainWords.args.title || "" : "") : plain,
-                                  seen: [], score: undefined, list: "", out: 0, added: 0 }
+                                  seen: [], reached: undefined, score: undefined, list: "", out: 0, added: 0 }
                 out.push(row)
             }
-            if (b.Marked && f && row.seen.indexOf(f.episode) < 0) row.seen.push(f.episode)
-            else if (b.ProgressSet && f) { if (f.progress > 0 && row.seen.indexOf(f.progress) < 0) row.seen.push(f.progress) }
+            // Newest first: an episode marked before the progress went back below it was taken back
+            if (b.Marked && f) { if (row.seen.indexOf(f.episode) < 0 && !(f.episode > row.reached)) row.seen.push(f.episode) }
+            else if (b.ProgressSet && f) { if (row.reached === undefined) row.reached = f.progress }
             else if (b.Scored && f && row.score === undefined) row.score = f.score
             else if (b.ListStatusSet && f && row.list === "") row.list = f.status
             else if (aired && !row.out) row.out = aired.episode
@@ -179,9 +185,12 @@ Item {
         }
         // Where each row stands, so the scroll knows its whole length from the start
         var y = 0
+        out.forEach(function(r) { r.facts = r.seen ? factsOf(r) : [] })
+        // A cleared score or progress says nothing, nor does a day of only those
+        out = out.filter(function(r) { return !r.show || r.facts.length || r.score })
+        out = out.filter(function(r, n) { return r.day === undefined || (n + 1 < out.length && out[n + 1].day === undefined) })
         out.forEach(function(r, n) {
             if (r.show === false) gauge.text = r.title
-            r.facts = r.seen ? factsOf(r) : []
             r.y = y
             r.h = r.day !== undefined ? theme.textSpace(n === 0 ? 7 : 11)
                 : !r.show ? Math.max(theme.textSpace(9), gauge.contentHeight + theme.space(4))
@@ -200,7 +209,10 @@ Item {
     }
     function factsOf(r) {
         var out = []
-        if (r.seen.length) out.push(seenOf(r.seen))
+        var film = r.series !== null && cards[r.series] && cards[r.series].film
+        if (film && (r.seen.length || r.reached)) out.push(words.t("series-film-watched"))
+        else if (r.reached && !r.seen.some(function(n) { return n >= r.reached })) out.push(words.t("activity-drawer-reached", { episode: r.reached }))
+        else if (r.seen.length) out.push(seenOf(r.seen))
         if (lists[r.list]) out.push(words.t("activity-drawer-moved", { list: words.t(lists[r.list]) }))
         if (r.out) out.push(words.t("activity-drawer-out", { episode: r.out }))
         if (r.added) out.push(words.t("activity-column-downloads", { count: r.added }))
@@ -474,7 +486,7 @@ Item {
                     // green. A long run folds several episodes into a cell.
                     Row {
                         id: reach
-                        readonly property int last: told.show && told.modelData.seen.length ? Math.max.apply(null, told.modelData.seen) : 0
+                        readonly property int last: told.show ? Math.max.apply(null, told.modelData.seen.concat(told.modelData.reached || 0)) : 0
                         // The core sends the first 400 episodes; past them there is no bar to draw
                         readonly property string codes: last > 0 && last <= (told.card.cubes || "").length ? told.card.cubes : ""
                         readonly property int fold: Math.max(1, Math.ceil(codes.length / 60))

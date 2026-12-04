@@ -107,6 +107,7 @@ activity-drawer-empty = Aún no hay nada que contar. La actividad de Anibeam apa
 activity-drawer-watched-one = Episodio { $episode } visto
 activity-drawer-watched-run = Episodios { $first } a { $last } vistos
 activity-drawer-watched-list = Episodios { $list } vistos
+activity-drawer-reached = Visto hasta el episodio { $episode }
 activity-drawer-moved = Pasada a { $list }
 activity-drawer-out = Salió el episodio { $episode }
 activity-drawer-yesterday = Ayer

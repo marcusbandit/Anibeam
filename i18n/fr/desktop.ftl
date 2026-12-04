@@ -107,6 +107,7 @@ activity-drawer-empty = Rien à signaler pour l'instant. L'activité d'Anibeam s
 activity-drawer-watched-one = Épisode { $episode } vu
 activity-drawer-watched-run = Épisodes { $first } à { $last } vus
 activity-drawer-watched-list = Épisodes { $list } vus
+activity-drawer-reached = Vu jusqu'à l'épisode { $episode }
 activity-drawer-moved = Déplacé vers { $list }
 activity-drawer-out = Épisode { $episode } sorti
 activity-drawer-yesterday = Hier

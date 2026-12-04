@@ -107,6 +107,7 @@ activity-drawer-empty = Nog niets te melden. De activiteit van Anibeam verschijn
 activity-drawer-watched-one = Aflevering { $episode } gekeken
 activity-drawer-watched-run = Afleveringen { $first } t/m { $last } gekeken
 activity-drawer-watched-list = Afleveringen { $list } gekeken
+activity-drawer-reached = Gekeken tot en met aflevering { $episode }
 activity-drawer-moved = Naar { $list } gezet
 activity-drawer-out = Aflevering { $episode } is uit
 activity-drawer-yesterday = Gisteren

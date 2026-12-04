@@ -107,6 +107,7 @@ activity-drawer-empty = Intet at rapportere endnu. Anibeams aktivitet vises her.
 activity-drawer-watched-one = Så afsnit { $episode }
 activity-drawer-watched-run = Så afsnit { $first } til { $last }
 activity-drawer-watched-list = Så afsnit { $list }
+activity-drawer-reached = Set til og med afsnit { $episode }
 activity-drawer-moved = Flyttet til { $list }
 activity-drawer-out = Afsnit { $episode } er udkommet
 activity-drawer-yesterday = I går

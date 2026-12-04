@@ -107,6 +107,7 @@ activity-drawer-empty = Ancora niente da segnalare. Qui comparirà l'attività d
 activity-drawer-watched-one = Episodio { $episode } visto
 activity-drawer-watched-run = Episodi da { $first } a { $last } visti
 activity-drawer-watched-list = Episodi { $list } visti
+activity-drawer-reached = Visto fino all'episodio { $episode }
 activity-drawer-moved = Spostato in { $list }
 activity-drawer-out = Episodio { $episode } uscito
 activity-drawer-yesterday = Ieri

@@ -94,6 +94,7 @@ activity-drawer-empty = 아직 보고할 내용이 없어요. Anibeam의 활동�
 activity-drawer-watched-one = { $episode }화 시청함
 activity-drawer-watched-run = { $first }~{ $last }화 시청함
 activity-drawer-watched-list = { $list }화 시청함
+activity-drawer-reached = { $episode }화까지 시청함
 activity-drawer-moved = 이동 완료: { $list }
 activity-drawer-out = { $episode }화 공개됨
 activity-drawer-yesterday = 어제

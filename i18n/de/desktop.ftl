@@ -107,6 +107,7 @@ activity-drawer-empty = Noch nichts zu melden. Die Aktivität von Anibeam ersche
 activity-drawer-watched-one = Folge { $episode } geschaut
 activity-drawer-watched-run = Folgen { $first } bis { $last } geschaut
 activity-drawer-watched-list = Folgen { $list } geschaut
+activity-drawer-reached = Geschaut bis Folge { $episode }
 activity-drawer-moved = Gewechselt zu { $list }
 activity-drawer-out = Folge { $episode } ist da
 activity-drawer-yesterday = Gestern

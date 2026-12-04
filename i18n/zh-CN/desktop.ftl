@@ -92,6 +92,7 @@ activity-drawer-empty = 还没有可报告的内容。Anibeam 的活动会显示
 activity-drawer-watched-one = 已看第 { $episode } 集
 activity-drawer-watched-run = 已看第 { $first } 至 { $last } 集
 activity-drawer-watched-list = 已看第 { $list } 集
+activity-drawer-reached = 已看到第{ $episode }集
 activity-drawer-moved = 已移到“{ $list }”
 activity-drawer-out = 第 { $episode } 集已播出
 activity-drawer-yesterday = 昨天
