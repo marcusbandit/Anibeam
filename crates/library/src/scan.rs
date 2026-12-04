@@ -39,7 +39,7 @@ pub struct LibraryState {
     /// one at a time, so a trigger arriving while a scan is walking waits
     /// here and the running job comes back for it.
     pub pending_paths: Mutex<Vec<String>>,
-    /// What the watcher saw go since a scan last looked at its source.
+    /// What the watcher saw go since a scan last took in its source.
     pub removed_paths: Mutex<Vec<String>>,
     /// Files a backend without close-write reported, each waiting for its
     /// size to hold still before it is taken in. Empty on Linux.
@@ -90,9 +90,12 @@ impl LibraryState {
         std::mem::take(&mut *recover(&self.pending_paths))
     }
 
-    fn take_removed(&self, source: &str) -> Vec<String> {
-        recover(&self.removed_paths)
-            .extract_if(.., |p| under(p, source))
+    fn removed_under(&self, source: &str) -> Vec<String> {
+        let removed = recover(&self.removed_paths);
+        removed
+            .iter()
+            .filter(|p| under(p, source))
+            .cloned()
             .collect()
     }
 
@@ -822,6 +825,24 @@ fn known_shows(conn: &Connection, source: u64) -> Result<Vec<KnownShow>, CoreErr
     Ok(shows)
 }
 
+/// Whether the watcher saw every file on record go, so that nothing is lost by
+/// taking an emptied folder for the source. A drive that came or went inside
+/// it may have taken them instead.
+async fn saw_all_go(
+    library: &Arc<Library>,
+    source: u64,
+    path: &str,
+    gone: &[String],
+) -> Result<bool, CoreError> {
+    let shows = library
+        .services
+        .store
+        .write_async(move |c| known_shows(c, source))
+        .await?;
+    let mut files = shows.iter().flat_map(|(_, files)| files);
+    Ok(!library.holds_mounts(path) && files.all(|(file, _)| gone.iter().any(|g| under(file, g))))
+}
+
 /// Whether at least as many episodes are there as are not. A show marked
 /// missing has none on record, so its folder counts as one: the videos in it
 /// may all be new.
@@ -1495,10 +1516,16 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                     // the user asks for takes what is there. Asked after the
                     // watch is in, so the rest of a folder still being
                     // filled is an event that asks again.
-                    let doubted = (by_watcher || whole) && library.take_doubt(&path);
-                    let gone = library.state.take_removed(&path);
+                    let moved = (by_watcher || whole) && library.take_doubt(&path);
+                    let gone = library.state.removed_under(&path);
+                    let doubted = moved
+                        || (by_watcher
+                            && !target.available
+                            && !saw_all_go(&library, source_id, &path, &gone).await?);
                     if doubted && by_watcher && !holds_its_shows(&library, source_id).await? {
-                        library.distrust(&path);
+                        if moved {
+                            library.distrust(&path);
+                        }
                         if target.available {
                             set_available(&library, &ctx, source_id, &path, false).await?;
                         }
@@ -1556,26 +1583,9 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                                 format!("{path} read as empty while it holds {held} series"),
                                 EventBody::Notice,
                             );
-                            // It may be a bare mount point, unless the watcher
-                            // saw its shows go and no drive with them.
-                            let shows = library
-                                .services
-                                .store
-                                .write_async(move |c| known_shows(c, source_id))
-                                .await?;
-                            let deleted = gone.iter().any(|gone| {
-                                let mut held = shows.iter().filter(|(_, files)| !files.is_empty());
-                                held.any(|(show, _)| under(show, gone) || under(gone, show))
-                            });
-                            if doubted
-                                || !by_watcher
-                                || (target.available && !deleted)
-                                || library.holds_mounts(&path)
-                            {
+                            if moved {
                                 library.distrust(&path);
                             }
-                            // Left for the scan that finds it filled again.
-                            recover(&library.state.removed_paths).extend(gone);
                             if target.available {
                                 set_available(&library, &ctx, source_id, &path, false).await?;
                             }
@@ -1596,7 +1606,7 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
 
                     // A source that is back is read whole, whatever event said so.
                     let only = only_under.clone().filter(|_| !doubted);
-                    let only = only.map(|only| [only, gone].concat());
+                    let only = only.map(|only| [only, gone.clone()].concat());
                     let now = time::now_secs();
                     // One source failing to reconcile is one source's
                     // problem: the pass carries on to the next rather than
@@ -1623,6 +1633,7 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                             continue;
                         }
                     };
+                    recover(&library.state.removed_paths).retain(|p| !gone.contains(p));
                     if !r.deleted.is_empty() {
                         ctx.emit(
                             Level::Debug,

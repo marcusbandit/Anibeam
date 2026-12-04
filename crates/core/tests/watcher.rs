@@ -412,6 +412,8 @@ fn a_drive_mounted_on_a_folder_that_is_always_there_comes_back() {
         );
         fs::create_dir_all(lib.join("New")).unwrap();
         fs::write(lib.join("New").join("New - 01.mkv"), b"x").unwrap();
+        // Loose in the source, so the whole of it is looked at
+        fs::write(lib.join("Film.mkv"), b"x").unwrap();
         std::thread::sleep(Duration::from_millis(2500));
         assert!(
         !c.events().iter().any(|e| matches!(&e.body, EventBody::SeriesChanged { series } if series.iter().any(|s| s.missing && s.title != "Local"))),
