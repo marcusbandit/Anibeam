@@ -37,10 +37,10 @@ use crate::worker::Command;
 
 // `other.rs`'s stand-ins for the calls the iPhone does not answer yet.
 pub use super::other::{
-    ask_notifications, bars, brightness, copy_text, episode_ready, line_colours, log, multicast,
-    nav, notification_settings, notifications_allowed, open_url, own_nav, pick_file, relocalize,
-    set_brightness, set_volume, start_service, stop_service, take_link, unmetered, update_service,
-    volume,
+    ask_notifications, bars, brightness, copy_text, episode_ready, line_colours, log, menu,
+    multicast, nav, notification_settings, notifications_allowed, open_url, own_back, own_nav,
+    pick_file, relocalize, set_brightness, set_volume, start_service, stop_service, take_link,
+    unmetered, update_service, volume,
 };
 
 /// Called by `main.rs`: runs the app over its data directory in the app's container.

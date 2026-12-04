@@ -4,7 +4,7 @@
 
 import { Theme } from "../core/theme.slint";
 import { Button, ListGroup, ListRow, SectionHead } from "../core/widgets.slint";
-import { Sheet, SheetTitle } from "../core/sheet.slint";
+import { Glyph, Menu, MenuAction } from "../core/menu.slint";
 import { Tr } from "../core/tr.slint";
 
 export struct HiddenRow {
@@ -183,68 +183,26 @@ export component DiskBlock inherits VerticalLayout {
 }
 
 // Delete watched: the two choices, then the confirmation with what goes.
-export component DiskSheet inherits Sheet {
+export component DiskSheet inherits Menu {
+    title: DiskData.sheet == 1 ? Tr.t("disk-delete-watched") : DiskData.sheet-title;
+    line: DiskData.sheet == 1 ? Tr.t("disk-delete-note") : DiskData.sheet-body;
+    ask: DiskData.sheet != 1;
+    property <image> cross: @image-url("../icons/x.svg");
+    property <[MenuAction]> which: [
+        { id: 1, label: Tr.t("disk-every-watched"), note: DiskData.all-line, icon: self.cross, glyph: Glyph.delete, danger: true },
+        { id: 2, label: Tr.t("disk-every-finished"), note: DiskData.finished-line, icon: self.cross, glyph: Glyph.delete, danger: true },
+    ];
+    property <[MenuAction]> sure: [
+        { id: 0, label: Tr.t("common-delete"), icon: self.cross, glyph: Glyph.delete, danger: true },
+    ];
+    actions: DiskData.sheet == 1 ? self.which : self.sure;
     dismissed => { DiskData.sheet = 0; }
-    SheetTitle { text: DiskData.sheet == 1 ? Tr.t("disk-delete-watched") : DiskData.sheet-title; }
-    if DiskData.sheet == 1: Text {
-        text: Tr.t("disk-delete-note");
-        color: Theme.dim;
-        font-size: Theme.small + 1px;
-        wrap: word-wrap;
-    }
-    if DiskData.sheet != 1: Text {
-        text: DiskData.sheet-body;
-        color: Theme.dim;
-        font-size: Theme.small + 1px;
-        wrap: word-wrap;
-    }
-    Rectangle { height: Theme.unit; }
-    if DiskData.sheet == 1: VerticalLayout {
-        spacing: Theme.unit * 2;
-        Button {
-            text: Tr.t("disk-every-watched");
-            icon: @image-url("../icons/x.svg");
-            has-icon: true;
-            danger: true;
-            clicked => { DiskData.ask(1); }
-        }
-        Text {
-            text: DiskData.all-line;
-            color: Theme.dim;
-            font-size: Theme.small;
-            font-family: Theme.figure;
-            horizontal-alignment: center;
-        }
-    }
-    if DiskData.sheet == 1: VerticalLayout {
-        spacing: Theme.unit * 2;
-        Button {
-            text: Tr.t("disk-every-finished");
-            icon: @image-url("../icons/x.svg");
-            has-icon: true;
-            danger: true;
-            clicked => { DiskData.ask(2); }
-        }
-        Text {
-            text: DiskData.finished-line;
-            color: Theme.dim;
-            font-size: Theme.small;
-            font-family: Theme.figure;
-            horizontal-alignment: center;
-        }
-    }
-    if DiskData.sheet != 1: Button {
-        text: Tr.t("common-delete");
-        icon: @image-url("../icons/x.svg");
-        has-icon: true;
-        danger: true;
-        clicked => {
+    picked(id) => {
+        if (id > 0) {
+            DiskData.ask(id);
+        } else {
             DiskData.sheet = 0;
             DiskData.confirm();
         }
-    }
-    Button {
-        text: Tr.t("common-cancel");
-        clicked => { DiskData.sheet = 0; }
     }
 }

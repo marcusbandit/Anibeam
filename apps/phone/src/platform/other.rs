@@ -152,8 +152,18 @@ pub fn own_nav() -> bool {
     false
 }
 
+/// Back comes as a key here.
+pub fn own_back() -> bool {
+    false
+}
+
 /// No navigation of the platform's own to show.
 pub fn nav(state: &str) {
+    let _ = state;
+}
+
+/// No menus of the platform's own to show.
+pub fn menu(state: &str) {
     let _ = state;
 }
 

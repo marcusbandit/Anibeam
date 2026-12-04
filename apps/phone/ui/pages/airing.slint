@@ -10,6 +10,7 @@ import { Area, Fold } from "../core/fold.slint";
 import { CalendarHead } from "calhead.slint";
 import { Leaf, Scroll } from "../core/panes.slint";
 import { Button, Chip, EmptyNote, SectionHead, Segmented, TileGrid, TileRow } from "../core/widgets.slint";
+import { Glyph, Menu, MenuAction } from "../core/menu.slint";
 import { Sheet, SheetTitle } from "../core/sheet.slint";
 import { Tr } from "../core/tr.slint";
 
@@ -185,23 +186,26 @@ export component UndoBar inherits Rectangle {
 }
 
 // A show tapped: a sheet from the foot, the same glass as the other sheets.
-export component AiringSheet inherits Sheet {
+export component AiringSheet inherits Menu {
+    title: AppData.airing-menu.title;
+    property <MenuAction> plan: { id: 0, label: Tr.t("airing-plan"), icon: @image-url("../icons/check-check.svg"), glyph: Glyph.plan };
+    property <MenuAction> get: {
+        id: 1,
+        label: AppData.airing-menu.owned >= 0 ? Tr.t("airing-get-more") : Tr.t("airing-get"),
+        icon: @image-url("../icons/download.svg"),
+        glyph: Glyph.download,
+    };
+    property <MenuAction> never: { id: 2, label: Tr.t("phone-airing-not-interested"), icon: @image-url("../icons/x.svg"), glyph: Glyph.never };
+    property <[MenuAction]> listed: [self.get, self.never];
+    property <[MenuAction]> unlisted: [self.plan, self.get, self.never];
+    actions: AppData.airing-menu.listed ? self.listed : self.unlisted;
     dismissed => { AppData.airing-close(); }
-    SheetTitle { text: AppData.airing-menu.title; }
-    Rectangle { height: Theme.unit; }
-    if !AppData.airing-menu.listed: Button {
-        text: Tr.t("airing-plan");
-        icon: @image-url("../icons/check-check.svg");
-        has-icon: true;
-        primary: true;
-        clicked => { AppData.airing-plan(AppData.airing-menu.id); }
-    }
-    Button {
-        text: AppData.airing-menu.owned >= 0 ? Tr.t("airing-get-more") : Tr.t("airing-get");
-        icon: @image-url("../icons/download.svg");
-        has-icon: true;
-        primary: AppData.airing-menu.listed;
-        clicked => {
+    picked(id) => {
+        if (id == 0) {
+            AppData.airing-plan(AppData.airing-menu.id);
+        } else if (id == 2) {
+            AppData.airing-dismiss(AppData.airing-menu.id);
+        } else {
             if (AppData.airing-menu.owned >= 0) {
                 FindData.find-series(AppData.airing-menu.owned);
             } else {
@@ -210,16 +214,6 @@ export component AiringSheet inherits Sheet {
             AppData.airing-close();
             Nav.page = 2;
         }
-    }
-    Button {
-        text: Tr.t("phone-airing-not-interested");
-        icon: @image-url("../icons/x.svg");
-        has-icon: true;
-        clicked => { AppData.airing-dismiss(AppData.airing-menu.id); }
-    }
-    Button {
-        text: Tr.t("common-cancel");
-        clicked => { AppData.airing-close(); }
     }
 }
 

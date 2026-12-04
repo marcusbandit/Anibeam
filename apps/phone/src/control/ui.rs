@@ -798,6 +798,9 @@ fn lift(w: &AppWindow, (x, y): (f32, f32)) {
 
 /// Sends a key and says whether anything took it: the press, or failing that the release.
 fn key(w: &AppWindow, k: Key) -> bool {
+    if k == Key::Back && w.get_own_back() {
+        return w.invoke_go_back();
+    }
     let text: SharedString = match k {
         Key::Back => SlintKey::Back.into(),
         Key::Enter => SlintKey::Return.into(),

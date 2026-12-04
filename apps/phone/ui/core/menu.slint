@@ -1,0 +1,106 @@
+// A list of things to do, or a question with one answer: a title, a line and its actions.
+// Where the platform draws its own (Shell.kt on Android), it shows as that; elsewhere it is a
+// sheet of buttons.
+
+import { Theme } from "theme.slint";
+import { Fold } from "fold.slint";
+import { Button } from "widgets.slint";
+import { Sheet, SheetTitle } from "sheet.slint";
+import { Tr } from "tr.slint";
+
+// The platform's own icon for an action, by what it does.
+@rust-attr(derive(serde::Serialize))
+export enum Glyph { none, download, hide, delete, watched, play, plan, done, pause, never, web }
+
+export struct MenuAction {
+    id: int,
+    label: string,
+    note: string,
+    // The same icon twice: for the sheet here, and for the platform's own.
+    icon: image,
+    glyph: Glyph,
+    // The one it is on already, which cannot be picked again.
+    on: bool,
+    danger: bool,
+}
+
+export struct MenuState {
+    title: string,
+    line: string,
+    // A question rather than a list: its one action and the way out are side by side.
+    ask: bool,
+    cancel: string,
+    actions: [MenuAction],
+}
+
+export global Menus {
+    callback show(MenuState);
+    // What was picked, -1 for nothing. Each answer is a new turn, the same one twice included.
+    in property <int> answer;
+    in property <int> turn;
+}
+
+export component Menu inherits Rectangle {
+    in property <length> inset-bottom;
+    in property <string> title;
+    in property <string> line;
+    in property <bool> ask;
+    in property <string> cancel: Tr.t("common-cancel");
+    in property <[MenuAction]> actions;
+    callback picked(int);
+    callback dismissed();
+
+    property <MenuState> state: {
+        title: root.title,
+        line: root.line,
+        ask: root.ask,
+        cancel: root.cancel,
+        actions: root.actions,
+    };
+    property <int> turn: Menus.turn;
+    init => { if (Fold.own-nav) { Menus.show(root.state); } }
+    changed state => { if (Fold.own-nav) { Menus.show(root.state); } }
+    changed turn => {
+        if (Menus.answer < 0) {
+            root.dismissed();
+        } else {
+            root.picked(Menus.answer);
+        }
+    }
+
+    if !Fold.own-nav: Sheet {
+        inset-bottom: root.inset-bottom;
+        dismissed => { root.dismissed(); }
+        SheetTitle { text: root.title; }
+        if root.line != "": Text {
+            text: root.line;
+            color: Theme.dim;
+            font-size: Theme.small + 1px;
+            wrap: word-wrap;
+        }
+        Rectangle { height: Theme.unit; }
+        for action[i] in root.actions: VerticalLayout {
+            spacing: Theme.unit * 2;
+            Button {
+                text: action.label;
+                icon: action.icon;
+                has-icon: action.icon.width > 0;
+                primary: !action.danger && (action.on || i == 0);
+                danger: action.danger;
+                enabled: !action.on;
+                clicked => { root.picked(action.id); }
+            }
+            if action.note != "": Text {
+                text: action.note;
+                color: Theme.dim;
+                font-size: Theme.small;
+                font-family: Theme.figure;
+                horizontal-alignment: center;
+            }
+        }
+        Button {
+            text: root.cancel;
+            clicked => { root.dismissed(); }
+        }
+    }
+}

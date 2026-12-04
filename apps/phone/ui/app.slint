@@ -3,6 +3,7 @@ import { Tr } from "core/tr.slint";
 import { LangChoice, LangData } from "more/lang.slint";
 import { AiringMenu, AppData, CalDay, CalItem, CheckRow, DownloadRow, EpisodeLine, EpisodeVersionLine, Hero, Nav, NavState, NoteLine, SeriesHead, Shelf, SourceRow, Tile } from "core/data.slint";
 import { Button, NavItem, Pane } from "core/widgets.slint";
+import { Glyph, Menu, MenuAction, MenuState, Menus } from "core/menu.slint";
 import { HomePage } from "pages/home.slint";
 import { LibraryPage } from "pages/library.slint";
 import { Ask, MorePage, SettingHit, Settings } from "pages/more.slint";
@@ -31,33 +32,22 @@ import { MatchData, MatchRow } from "show/show-match.slint";
 import { DateTile, ScheduleData } from "show/show-dates.slint";
 import { ShowSheets } from "show/show-sheets.slint";
 
-export { Theme, Tr, LangChoice, LangData }
+export { Theme, Tr, LangChoice, LangData, MenuAction, MenuState, Menus }
 export { ActivityData, LogRow, LookData, LookTheme, MoveData, MoveLine }
 export { Nav, NavState, DiskData, HiddenRow, FeedData, AiringPick, SubtitleData, AiringMenu, AppData, AuthRow, BackupData, Band, CalDay, CalItem, CheckRow, DateTile, Fold, SettingHit, Settings, DownloadRow, EpisodeLine, EpisodeVersionLine, FindData, GridRow, GroupChip, Hero, NoteLine, PickRow, PlayerData, ReleaseRow, EndpointRow, RepoData, RepoRow, ScheduleData, SeriesHead, MatchData, MatchRow, Shelf, ShowCard, ShowData, ShowPerson, SourceChip, SourceRow, StatBar, StatRank, StatsData, Suggestion, Tile }
 
 // "Download over mobile data?": asked before Wi-Fi only goes off, from More or onboarding.
 // A sheet from the foot, the floating glass of the desktop's sheets.
-component MobileDataQuestion inherits Sheet {
+component MobileDataQuestion inherits Menu {
+    title: Tr.t("app-mobile-title");
+    line: Tr.t("app-mobile-note");
+    ask: true;
+    cancel: Tr.t("app-mobile-keep");
+    actions: [{ id: 0, label: Tr.t("app-mobile-use") }];
     dismissed => { Ask.mobile = false; }
-    SheetTitle { text: Tr.t("app-mobile-title"); }
-    Text {
-        text: Tr.t("app-mobile-note");
-        color: Theme.dim;
-        font-size: Theme.small + 1px;
-        wrap: word-wrap;
-    }
-    Rectangle { height: Theme.unit; }
-    Button {
-        text: Tr.t("app-mobile-keep");
-        primary: true;
-        clicked => { Ask.mobile = false; }
-    }
-    Button {
-        text: Tr.t("app-mobile-use");
-        clicked => {
-            Ask.mobile = false;
-            AppData.set-wifi-only(false);
-        }
+    picked => {
+        Ask.mobile = false;
+        AppData.set-wifi-only(false);
     }
 }
 
@@ -101,61 +91,42 @@ component VersionsMenu inherits Sheet {
 }
 
 // A poster held down: what can be done to the show without opening it.
-component ShowMenu inherits Sheet {
+component ShowMenu inherits Menu {
+    title: Ask.menu-title;
+    actions: [
+        { id: 0, label: Tr.t("app-menu-get"), icon: @image-url("icons/download.svg"), glyph: Glyph.download },
+        { id: 1, label: Tr.t("common-hide"), glyph: Glyph.hide },
+        { id: 2, label: Tr.t("app-menu-delete"), icon: @image-url("icons/x.svg"), glyph: Glyph.delete, danger: true },
+    ];
     dismissed => { Ask.menu-id = -1; }
-    SheetTitle { text: Ask.menu-title; }
-    Rectangle { height: Theme.unit; }
-    Button {
-        text: Tr.t("app-menu-get");
-        icon: @image-url("icons/download.svg");
-        has-icon: true;
-        primary: true;
-        clicked => {
+    picked(id) => {
+        if (id == 0) {
             FindData.find-series(Ask.menu-id);
-            Ask.menu-id = -1;
             Nav.page = 2;
-        }
-    }
-    Button {
-        text: Tr.t("common-hide");
-        clicked => {
+        } else if (id == 1) {
             DiskData.hide(Ask.menu-id);
-            Ask.menu-id = -1;
-        }
-    }
-    Button {
-        text: Tr.t("app-menu-delete");
-        danger: true;
-        clicked => {
+        } else {
             AppData.open-series(Ask.menu-id);
             AppData.start-delete();
-            Ask.menu-id = -1;
         }
-    }
-    Button {
-        text: Tr.t("common-cancel");
-        clicked => { Ask.menu-id = -1; }
+        Ask.menu-id = -1;
     }
 }
 
 // An episode held down: its mark, the desktop's words for the cube's click.
-component MarkMenu inherits Sheet {
+component MarkMenu inherits Menu {
+    title: Ask.mark-title;
+    cancel: AppData.mark-cancel-label;
+    actions: [{
+        id: 0,
+        label: Ask.mark-watched ? AppData.mark-unwatched-label : AppData.mark-watched-label,
+        icon: @image-url("icons/check-check.svg"),
+        glyph: Glyph.watched,
+    }];
     dismissed => { Ask.mark-open = false; }
-    SheetTitle { text: Ask.mark-title; }
-    Rectangle { height: Theme.unit; }
-    Button {
-        text: Ask.mark-watched ? AppData.mark-unwatched-label : AppData.mark-watched-label;
-        icon: @image-url("icons/check-check.svg");
-        has-icon: true;
-        primary: true;
-        clicked => {
-            AppData.mark(Ask.mark-number, Ask.mark-season, Ask.mark-watched);
-            Ask.mark-open = false;
-        }
-    }
-    Button {
-        text: AppData.mark-cancel-label;
-        clicked => { Ask.mark-open = false; }
+    picked => {
+        AppData.mark(Ask.mark-number, Ask.mark-season, Ask.mark-watched);
+        Ask.mark-open = false;
     }
 }
 
@@ -183,7 +154,9 @@ export component AppWindow inherits Window {
     out property <NavState> nav-state: {
         page: root.page,
         // It sits above everything drawn here, so it steps aside for whatever covers the bar.
-        shown: !AppData.onboarding && (root.over() == 0 || root.over() == 22),
+        // The platform's own menus go over it by themselves.
+        shown: !AppData.onboarding && (root.over() == 0 || root.over() == 22 || root.own-menu()),
+        over: root.over(),
         back: root.over() != 0 || (AppData.onboarding && AppData.step > 0) || AppData.series-open || root.page != 0,
         rail: Fold.rail,
         x: 0,
@@ -336,7 +309,7 @@ export component AppWindow inherits Window {
     }
 
     // What Back closes first, by number, for control over adb's `where`: OVER in
-    // src/control/ui.rs names each. It follows the handler below, so a question or sheet
+    // src/control/ui.rs names each. It follows go-back below, so a question or sheet
     // added there gets the next number here and its name there. 0 is nothing.
     public pure function over() -> int {
         // Back closes the player's picker before the player, and does nothing while locked.
@@ -360,109 +333,122 @@ export component AppWindow inherits Window {
         return 0;
     }
 
+    // What over() names is a Menu, which the platform draws.
+    pure function own-menu() -> bool {
+        return root.own-nav && (root.over() == 3 || root.over() == 5 || root.over() == 6 || root.over() == 8 || root.over() == 10 || root.over() == 16 || root.over() == 18);
+    }
+
+    // Back closes a question, then a series page, then goes Home, and only leaves the
+    // app from there. During onboarding it steps back. False is nowhere left to go.
+    public function go-back() -> bool {
+        if (PlayerData.open && PlayerData.picker != 0) {
+            PlayerData.close-picker();
+            return true;
+        }
+        // Locked, back does nothing either: an edge swipe is the stray touch most likely.
+        if (PlayerData.open) {
+            if (!PlayerData.locked) {
+                PlayerData.back();
+            }
+            return true;
+        }
+        if (AppData.notes-open) {
+            AppData.close-notes();
+            return true;
+        }
+        if (Ask.mobile) {
+            Ask.mobile = false;
+            return true;
+        }
+        if (AppData.notify-ask) {
+            AppData.notify-ask = false;
+            return true;
+        }
+        if (Ask.menu-id >= 0) {
+            Ask.menu-id = -1;
+            return true;
+        }
+        if (Ask.mark-open) {
+            Ask.mark-open = false;
+            return true;
+        }
+        if (Ask.versions-open) {
+            Ask.versions-open = false;
+            return true;
+        }
+        if (ShowData.sheet != 0) {
+            ShowData.close();
+            return true;
+        }
+        if (AppData.airing-menu.show) {
+            AppData.airing-close();
+            return true;
+        }
+        if (AiringPick.open) {
+            AiringPick.open = false;
+            return true;
+        }
+        if (DiskData.sheet != 0) {
+            DiskData.sheet = 0;
+            return true;
+        }
+        if (MoveData.open) {
+            MoveData.later();
+            return true;
+        }
+        // What an anibeam://add-repo link opened goes back to where the person was, and
+        // the list it showed is left untrusted.
+        if (Nav.link-back && root.on-link) {
+            Nav.link-back = false;
+            RepoData.cancel();
+            if (AppData.onboarding) {
+                AppData.step = Nav.link-step;
+            } else {
+                Settings.section = Nav.link-section;
+                Nav.page = Nav.link-page;
+            }
+            return true;
+        }
+        if (AppData.onboarding && AppData.step > 0) {
+            AppData.step -= 1;
+            return true;
+        }
+        if (AppData.series-open && AppData.deleting) {
+            AppData.cancel-delete();
+            return true;
+        }
+        if (AppData.series-open) {
+            AppData.close-series();
+            return true;
+        }
+        if (root.page == 2 && FindData.shown && FindData.view > 0) {
+            FindData.back();
+            return true;
+        }
+        // In More, Back leaves a section for the index, then clears the search.
+        if (root.page == 3 && Settings.section >= 0) {
+            Settings.section = -1;
+            return true;
+        }
+        if (root.page == 3 && Settings.query != "") {
+            Settings.query = "";
+            Settings.find("");
+            return true;
+        }
+        if (root.page != 0) {
+            Nav.page = 0;
+            return true;
+        }
+        false
+    }
+
+    // The platform calls go-back itself.
+    in property <bool> own-back;
+
     keys := FocusScope {
-        // Back closes a question, then a series page, then goes Home, and only leaves the
-        // app from there. During onboarding it steps back.
         key-pressed(event) => {
-            if (event.text != Key.Back) {
-                return reject;
-            }
-            if (PlayerData.open && PlayerData.picker != 0) {
-                PlayerData.close-picker();
-                return accept;
-            }
-            // Locked, back does nothing either: an edge swipe is the stray touch most likely.
-            if (PlayerData.open) {
-                if (!PlayerData.locked) {
-                    PlayerData.back();
-                }
-                return accept;
-            }
-            if (AppData.notes-open) {
-                AppData.close-notes();
-                return accept;
-            }
-            if (Ask.mobile) {
-                Ask.mobile = false;
-                return accept;
-            }
-            if (AppData.notify-ask) {
-                AppData.notify-ask = false;
-                return accept;
-            }
-            if (Ask.menu-id >= 0) {
-                Ask.menu-id = -1;
-                return accept;
-            }
-            if (Ask.mark-open) {
-                Ask.mark-open = false;
-                return accept;
-            }
-            if (Ask.versions-open) {
-                Ask.versions-open = false;
-                return accept;
-            }
-            if (ShowData.sheet != 0) {
-                ShowData.close();
-                return accept;
-            }
-            if (AppData.airing-menu.show) {
-                AppData.airing-close();
-                return accept;
-            }
-            if (AiringPick.open) {
-                AiringPick.open = false;
-                return accept;
-            }
-            if (DiskData.sheet != 0) {
-                DiskData.sheet = 0;
-                return accept;
-            }
-            if (MoveData.open) {
-                MoveData.later();
-                return accept;
-            }
-            // What an anibeam://add-repo link opened goes back to where the person was, and
-            // the list it showed is left untrusted.
-            if (Nav.link-back && root.on-link) {
-                Nav.link-back = false;
-                RepoData.cancel();
-                if (AppData.onboarding) {
-                    AppData.step = Nav.link-step;
-                } else {
-                    Settings.section = Nav.link-section;
-                    Nav.page = Nav.link-page;
-                }
-                return accept;
-            }
-            if (AppData.onboarding && AppData.step > 0) {
-                AppData.step -= 1;
-                return accept;
-            }
-            if (AppData.series-open && AppData.deleting) {
-                AppData.cancel-delete();
-                return accept;
-            }
-            if (AppData.series-open) {
-                AppData.close-series();
-                return accept;
-            }
-            if (root.page == 2 && FindData.shown && FindData.view > 0) {
-                FindData.back();
-                return accept;
-            }
-            // In More, Back leaves a section for the index, then clears the search.
-            if (root.page == 3 && Settings.section >= 0) {
-                Settings.section = -1;
-                return accept;
-            }
-            if (root.page == 3 && Settings.query != "") {
-                Settings.query = "";
-                Settings.find("");
-                return accept;
-            }
-            if (root.page != 0) {
-                Nav.page = 0;
+            // From Android 13 a Back key arrives here as well as through src/nav.rs.
+            if (event.text == Key.Back && !root.own-back && root.go-back()) {
                 return accept;
             }
             reject

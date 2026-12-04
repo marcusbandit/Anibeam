@@ -4,41 +4,25 @@
 import { Theme } from "../core/theme.slint";
 import { Button, Slider } from "../core/widgets.slint";
 import { ShowData, ShowSheet } from "show.slint";
+import { Glyph, Menu } from "../core/menu.slint";
 import { Tr } from "../core/tr.slint";
 
-// One list the show can move to. The one it is on is marked and cannot be picked again.
-component ListChoice inherits Rectangle {
-    // The status's index, as `ShowData.status-index` counts them.
-    in property <int> slot;
-    in property <string> label;
-    in property <image> icon;
-    Button {
-        width: parent.width;
-        text: ShowData.status-index == root.slot ? Tr.s("show-status-now", "label", root.label) : root.label;
-        icon: root.icon;
-        has-icon: true;
-        primary: ShowData.status-index == root.slot;
-        enabled: ShowData.status-index != root.slot;
-        clicked => {
-            ShowData.set-status(root.slot);
-            ShowData.close();
-        }
-    }
-    height: Theme.control;
-}
-
-export component StatusSheet inherits ShowSheet {
+export component StatusSheet inherits Menu {
     title: ShowData.series-title;
     line: ShowData.home;
+    // The ids are the lists as `ShowData.status-index` counts them.
+    property <int> now: ShowData.status-index;
+    actions: [
+        { id: 0, label: Tr.t("show-status-watching"), icon: @image-url("../icons/play.svg"), glyph: Glyph.play, on: self.now == 0 },
+        { id: 1, label: Tr.t("show-status-planning"), icon: @image-url("../icons/bookmark.svg"), glyph: Glyph.plan, on: self.now == 1 },
+        { id: 2, label: Tr.t("show-status-completed"), icon: @image-url("../icons/circle-check.svg"), glyph: Glyph.done, on: self.now == 2 },
+        { id: 3, label: Tr.t("show-status-paused"), icon: @image-url("../icons/pause.svg"), glyph: Glyph.pause, on: self.now == 3 },
+        { id: 4, label: Tr.t("show-status-dropped"), icon: @image-url("../icons/ban.svg"), glyph: Glyph.never, on: self.now == 4 },
+    ];
     dismissed => { ShowData.close(); }
-    ListChoice { slot: 0; label: Tr.t("show-status-watching"); icon: @image-url("../icons/play.svg"); }
-    ListChoice { slot: 1; label: Tr.t("show-status-planning"); icon: @image-url("../icons/bookmark.svg"); }
-    ListChoice { slot: 2; label: Tr.t("show-status-completed"); icon: @image-url("../icons/circle-check.svg"); }
-    ListChoice { slot: 3; label: Tr.t("show-status-paused"); icon: @image-url("../icons/pause.svg"); }
-    ListChoice { slot: 4; label: Tr.t("show-status-dropped"); icon: @image-url("../icons/ban.svg"); }
-    Button {
-        text: Tr.t("common-cancel");
-        clicked => { ShowData.close(); }
+    picked(id) => {
+        ShowData.set-status(id);
+        ShowData.close();
     }
 }
 

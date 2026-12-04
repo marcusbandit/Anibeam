@@ -256,6 +256,8 @@ export struct NavState {
     shown: bool,
     // Back has somewhere to go inside the app; without it, Back leaves for the home screen.
     back: bool,
+    // What is open over the pages, as the window's over() numbers it.
+    over: int,
     rail: bool,
     x: length,
     y: length,

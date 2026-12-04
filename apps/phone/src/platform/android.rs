@@ -834,6 +834,7 @@ pub fn own_nav() -> bool {
                 ("picked", "(I)V", nav_picked as *mut std::ffi::c_void),
                 ("backMoved", "(F)V", back_moved as *mut std::ffi::c_void),
                 ("backEnded", "(Z)V", back_ended as *mut std::ffi::c_void),
+                ("answered", "(I)V", menu_answered as *mut std::ffi::c_void),
             ],
         );
         if let Err(e) = &up {
@@ -841,6 +842,16 @@ pub fn own_nav() -> bool {
         }
         up.is_ok()
     })
+}
+
+/// Android 13 and up call Back themselves, through `Shell.kt`.
+pub fn own_back() -> bool {
+    with_env(|env, _app| {
+        Ok(env
+            .get_static_field("android/os/Build$VERSION", "SDK_INT", "I")?
+            .i()?)
+    })
+    .is_ok_and(|sdk| sdk >= 33)
 }
 
 extern "system" fn nav_picked(_env: jni::JNIEnv, _class: jni::objects::JClass, page: i32) {
@@ -855,8 +866,21 @@ extern "system" fn back_ended(_env: jni::JNIEnv, _class: jni::objects::JClass, w
     let _ = slint::invoke_from_event_loop(move || crate::nav::back_ended(went != 0));
 }
 
+extern "system" fn menu_answered(_env: jni::JNIEnv, _class: jni::objects::JClass, id: i32) {
+    let _ = slint::invoke_from_event_loop(move || crate::nav::answered(id));
+}
+
 /// Shows the navigation as `state` says, the JSON `Shell.kt` reads.
 pub fn nav(state: &str) {
+    shell("nav", state);
+}
+
+/// Shows a menu or a question, the JSON `Shell.kt` reads.
+pub fn menu(state: &str) {
+    shell("menu", state);
+}
+
+fn shell(method: &str, state: &str) {
     let raw = ACTIVITY.load(std::sync::atomic::Ordering::Acquire);
     if raw == 0 {
         return;
@@ -869,7 +893,7 @@ pub fn nav(state: &str) {
             let state = env.new_string(state)?;
             env.call_static_method(
                 &class,
-                "nav",
+                method,
                 "(Landroid/app/Activity;Ljava/lang/String;)V",
                 &[JValue::Object(activity), JValue::Object(&state)],
             )?;
@@ -877,7 +901,7 @@ pub fn nav(state: &str) {
         })
     });
     if let Err(e) = r {
-        crate::local::log(&format!("navigation: {e}"));
+        crate::local::log(&format!("{method}: {e}"));
     }
 }
 

@@ -4,10 +4,9 @@
 
 use std::cell::RefCell;
 
-use slint::platform::{Key, WindowEvent};
-use slint::{ComponentHandle, SharedString, Weak};
+use slint::{ComponentHandle, Model, Weak};
 
-use crate::{AppWindow, Nav, NavState};
+use crate::{AppWindow, MenuState, Menus, Nav, NavState};
 
 thread_local! {
     static WINDOW: RefCell<Option<Weak<AppWindow>>> = const { RefCell::new(None) };
@@ -20,6 +19,7 @@ pub fn install(window: &AppWindow) {
     }
     WINDOW.with(|w| *w.borrow_mut() = Some(window.as_weak()));
     window.set_own_nav(true);
+    window.set_own_back(crate::platform::own_back());
     let weak = window.as_weak();
     window.on_nav_changed(move |state| {
         if let Some(window) = weak.upgrade() {
@@ -30,6 +30,56 @@ pub fn install(window: &AppWindow) {
         &window.get_nav_state(),
         window.window().scale_factor(),
     ));
+    let weak = window.as_weak();
+    window.global::<Menus>().on_show(move |state| {
+        // A menu shows itself while the window is still being put together.
+        let weak = weak.clone();
+        slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+            let Some(window) = weak.upgrade() else { return };
+            let over = window.invoke_over();
+            if over != 0 {
+                crate::platform::menu(&menu_words(&state, over));
+            }
+        });
+    });
+}
+
+/// The platform's menu was answered with an action's id, or -1 for none of them. Called on
+/// the UI loop.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub fn answered(id: i32) {
+    with(|window| {
+        let menus = window.global::<Menus>();
+        menus.set_answer(id);
+        menus.set_turn(menus.get_turn().wrapping_add(1));
+    });
+}
+
+/// The menu as `Shell.kt` reads it. It closes once `over` is no longer what is open.
+fn menu_words(s: &MenuState, over: i32) -> String {
+    let actions: Vec<_> = s
+        .actions
+        .iter()
+        .map(|a| {
+            serde_json::json!({
+                "id": a.id,
+                "label": &*a.label,
+                "note": &*a.note,
+                "glyph": a.glyph,
+                "on": a.on,
+                "danger": a.danger,
+            })
+        })
+        .collect();
+    serde_json::json!({
+        "over": over,
+        "title": &*s.title,
+        "line": &*s.line,
+        "ask": s.ask,
+        "cancel": &*s.cancel,
+        "actions": actions,
+    })
+    .to_string()
 }
 
 fn with(f: impl FnOnce(AppWindow)) {
@@ -59,16 +109,13 @@ pub fn back_moved(way: f32) {
     });
 }
 
-/// The swipe ended, and Back goes to the window as the key it has always been, unless it was
-/// called off. Called on the UI loop.
+/// The swipe ended, or the Back key was let go: the window goes back, unless it was called
+/// off. Called on the UI loop.
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub fn back_ended(went: bool) {
     with(|window| {
         if went {
-            let text: SharedString = Key::Back.into();
-            let window = window.window();
-            window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
-            window.dispatch_event(WindowEvent::KeyReleased { text });
+            window.invoke_go_back();
         }
         let nav = window.global::<Nav>();
         nav.set_back_held(false);
@@ -83,6 +130,7 @@ fn words(s: &NavState, scale: f32) -> String {
         "page": s.page,
         "shown": s.shown,
         "back": s.back,
+        "over": s.over,
         "rail": s.rail,
         "x": px(s.x),
         "y": px(s.y),
