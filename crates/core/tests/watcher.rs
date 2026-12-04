@@ -1,9 +1,12 @@
 #![cfg(any(target_os = "linux", target_os = "macos"))]
 
 mod common;
+use anibeam_core::events::Collector;
 use anibeam_core::*;
 use std::fs;
 use std::io::Write;
+use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 /// The watcher end to end on inotify, and on FSEvents: a finished write is
@@ -18,15 +21,7 @@ use std::time::Duration;
 /// chain has: nothing is fetched and nothing is written.
 #[test]
 fn a_file_landing_in_a_watched_source_is_ingested_once_written() {
-    let http = anibeam_core::net::FakeHttp::new();
-    for _ in 0..6 {
-        http.push_for(
-            "graphql.anilist.co",
-            200,
-            serde_json::json!({ "data": { "Page": { "media": [] } } }).to_string(),
-        );
-    }
-    let (dir, core, c) = common::open_core_with_http(http);
+    let (dir, core, c) = common::open_core_with_http(canned());
     // Canonical, because a Mac's temp directory sits behind the /var ->
     // /private/var link and FSEvents reports the real path.
     let lib = dir.path().canonicalize().unwrap().join("lib");
@@ -124,4 +119,177 @@ fn a_file_landing_in_a_watched_source_is_ingested_once_written() {
         "{missing:?}"
     );
     core.shutdown();
+}
+
+/// Waits for an event that came after the first `from` of them.
+fn then(c: &Collector, from: usize, what: &str, pred: impl Fn(&EventBody) -> bool) {
+    let came = c.wait_for(
+        |events| events.iter().skip(from).any(|e| pred(&e.body)),
+        Duration::from_secs(15),
+    );
+    assert!(came, "{what}; saw {:#?}", &c.events()[from..]);
+}
+
+fn holds(body: &EventBody, episodes: u64) -> bool {
+    matches!(body, EventBody::SeriesChanged { series }
+        if series.iter().any(|s| s.title == "Show" && s.episodes_on_disk == episodes))
+}
+
+/// A source that is not there at launch, and then comes and goes (#1191).
+/// Each time it is back it is available, scanned and watched, with no
+/// restart; each time it goes the source is unavailable, and the show in it
+/// is not missing. `plug` puts a show with one episode at `lib`.
+fn comes_and_goes(
+    core: &Core,
+    c: &Collector,
+    lib: &Path,
+    plug: impl Fn(),
+    unplug: Option<&dyn Fn()>,
+) {
+    let path = lib.to_string_lossy().into_owned();
+    core.call(Call::AddSource { path: path.clone() }).unwrap();
+    then(c, 0, "no first scan", |b| {
+        matches!(b, EventBody::ScanFinished { .. })
+    });
+    let from = c.events().len();
+    core.start().unwrap();
+    then(c, from, "no launch scan", |b| {
+        matches!(b, EventBody::ScanFinished { .. })
+    });
+    for round in 1..=3 {
+        let from = c.events().len();
+        plug();
+        then(c, from, &format!("never came back, round {round}"), |b| {
+            holds(b, 1)
+        });
+        match core.call(Call::ListSources).unwrap() {
+            Reply::Sources { sources } => assert!(sources[0].available, "{sources:?}"),
+            other => panic!("{other:?}"),
+        }
+        // Long enough for every scan the return itself asked for, so that
+        // only a watch can find the file below.
+        std::thread::sleep(Duration::from_millis(1500));
+        let from = c.events().len();
+        fs::write(lib.join("Show").join("Show - 02.mkv"), b"x").unwrap();
+        then(c, from, &format!("not watched, round {round}"), |b| {
+            holds(b, 2)
+        });
+
+        let Some(unplug) = unplug else { return };
+        let from = c.events().len();
+        unplug();
+        then(
+            c,
+            from,
+            &format!("never unavailable, round {round}"),
+            |b| matches!(b, EventBody::SourceChanged { source } if source.path == path && !source.available),
+        );
+        assert!(
+            !c.events().iter().any(|e| matches!(&e.body, EventBody::SeriesChanged { series } if series.iter().any(|s| s.title == "Show" && s.missing))),
+            "the show read as missing instead of its source as unavailable"
+        );
+    }
+}
+
+fn canned() -> Arc<anibeam_core::net::FakeHttp> {
+    let http = anibeam_core::net::FakeHttp::new();
+    for _ in 0..6 {
+        http.push_for(
+            "graphql.anilist.co",
+            200,
+            serde_json::json!({ "data": { "Page": { "media": [] } } }).to_string(),
+        );
+    }
+    http
+}
+
+#[test]
+fn a_source_that_comes_back_is_scanned_and_watched_again() {
+    let (dir, core, c) = common::open_core_with_http(canned());
+    // Canonical for the same reason as above: FSEvents reports real paths.
+    let root = dir.path().canonicalize().unwrap();
+    let drive = root.join("drive");
+    let lib = drive.join("Anime");
+    let plug = || {
+        fs::create_dir_all(lib.join("Show")).unwrap();
+        fs::write(lib.join("Show").join("Show - 01.mkv"), b"x").unwrap();
+    };
+    let unplug = || fs::remove_dir_all(&drive).unwrap();
+    // FSEvents stays silent about a watched folder deleted with its parent.
+    // A Mac sees an unmount through its watch on /Volumes, which a temp
+    // directory on the boot volume has nothing to stand for.
+    let unplug: Option<&dyn Fn()> = cfg!(target_os = "linux").then_some(&unplug);
+    comes_and_goes(&core, &c, &lib, plug, unplug);
+    core.shutdown();
+}
+
+/// The same with a real mount, on a folder that is there all along (an fstab
+/// entry's): nothing in any folder changes, only the mount table does.
+/// Mounting takes root, so the test runs itself again in a user namespace
+/// where it is root, and passes untried on a machine that allows none.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_drive_mounted_on_a_folder_that_is_always_there_comes_back() {
+    use std::process::Command;
+    const INSIDE: &str = "ANIBEAM_TEST_MAY_MOUNT";
+    let run = |program: &str, args: &[&str]| {
+        let out = Command::new(program).args(args).output().unwrap();
+        assert!(out.status.success(), "{program} {args:?}: {out:?}");
+    };
+    if std::env::var_os(INSIDE).is_none() {
+        let allowed = Command::new("unshare")
+            .args(["-rm", "mount", "-t", "tmpfs", "drive", "/tmp"])
+            .output()
+            .is_ok_and(|out| out.status.success());
+        if !allowed {
+            eprintln!("skipped: no user namespace to mount in");
+            return;
+        }
+        let status = Command::new("unshare")
+            .arg("-rm")
+            .arg(std::env::current_exe().unwrap())
+            .args(["--exact", "--nocapture"])
+            .arg("a_drive_mounted_on_a_folder_that_is_always_there_comes_back")
+            .env(INSIDE, "1")
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return;
+    }
+    // The source is the drive itself, then a folder on it.
+    for folder in ["", "Anime"] {
+        let (dir, core, c) = common::open_core_with_http(canned());
+        let root = dir.path().canonicalize().unwrap();
+        let (drive, staging) = (root.join("drive"), root.join("staging"));
+        fs::create_dir(&drive).unwrap();
+        fs::create_dir(&staging).unwrap();
+        let lib: std::path::PathBuf = drive.join(folder).components().collect();
+        let (at, from) = (drive.to_str().unwrap(), staging.to_str().unwrap());
+        // Filled out of sight and moved into place, so the mount is the
+        // only thing there is to notice.
+        let plug = || {
+            run("mount", &["-t", "tmpfs", "drive", from]);
+            let show = staging.join(folder).join("Show");
+            fs::create_dir_all(&show).unwrap();
+            fs::write(show.join("Show - 01.mkv"), b"x").unwrap();
+            run("mount", &["--move", from, at]);
+        };
+        let view = root.join("view");
+        fs::create_dir(&view).unwrap();
+        let unplug = || {
+            // One saved in the bare mount point while the drive was out is
+            // not the source either. Written past the drive that covers it.
+            if folder.is_empty() {
+                let (top, view) = (root.to_str().unwrap(), view.to_str().unwrap());
+                run("mount", &["--bind", top, view]);
+                let stray = Path::new(view).join("drive/Stray");
+                fs::create_dir_all(&stray).unwrap();
+                fs::write(stray.join("Stray - 01.mkv"), b"x").unwrap();
+                run("umount", &["--lazy", view]);
+            }
+            run("umount", &["--lazy", at]);
+        };
+        comes_and_goes(&core, &c, &lib, plug, Some(&unplug));
+        core.shutdown();
+    }
 }

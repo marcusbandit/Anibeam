@@ -258,6 +258,7 @@ dependencies = [
  "notify-debouncer-full",
  "regex",
  "rusqlite",
+ "rustix",
  "serde_json",
  "tempfile",
  "time",
