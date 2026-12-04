@@ -349,15 +349,18 @@ The column at the window's left edge that lists the pages (Home and Library larg
 _Avoid_: sidebar, nav, tab bar
 
 **Status strip**:
-The one-line bar at the foot of every page but the player: the latest activity line, a running job's phase and the unseen errors. Clicking it opens the activity log.
+The bar in the bottom left corner of every page but the player: a running job's phase and the unseen errors. Clicking it opens the activity panel, and clicking it again closes it.
 _Avoid_: status bar, footer, toast
 
+**Activity panel**:
+What happened, per show and day, in a panel that rises from the status strip: episodes watched, lists, ratings, downloads and problems.
+
 **Activity log**:
-The event stream at Info and above, shown in a drawer that rises from the status strip. The core writes every line; the shell filters, groups and shows them.
+The event stream at Info and above, the panel's Log tab when developer options are on. The core writes every line; the shell filters, groups and shows them.
 _Avoid_: console, log panel, notification centre
 
 **Unseen errors**:
-Error events that arrived since the activity log was last open, counted on the status strip. Opening the log clears the count, and it starts at zero on every launch.
+Error events that arrived since the activity panel was last open, counted on the status strip. Opening the panel clears the count, and it starts at zero on every launch.
 _Avoid_: badge, unread, error count
 
 **Inline confirm**:

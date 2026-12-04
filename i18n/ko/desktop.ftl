@@ -84,16 +84,21 @@ activity-drawer-level-warn = 경고
 activity-drawer-level-error = 오류
 activity-drawer-copied-line = 줄을 복사했어요
 activity-drawer-title = 활동
-activity-drawer-everything = 전체
-activity-drawer-problems = 문제
 activity-drawer-copied = 복사됨
 activity-drawer-copy = 복사
 activity-drawer-clear-every = 모두 지우기
 activity-drawer-copy-tip = 클릭해서 줄 복사
 activity-drawer-fold = 접기
 activity-drawer-empty-technical = 아직 기록된 내용이 없어요.
-activity-drawer-empty-problems = 문제 없음. 모두 잘 됐어요.
 activity-drawer-empty = 아직 보고할 내용이 없어요. Anibeam의 활동이 여기에 표시돼요.
+activity-drawer-watched-one = { $episode }화 시청함
+activity-drawer-watched-run = { $first }~{ $last }화 시청함
+activity-drawer-watched-list = { $list }화 시청함
+activity-drawer-reached = { $episode }화까지 시청함
+activity-drawer-moved = 이동 완료: { $list }
+activity-drawer-out = { $episode }화 공개됨
+activity-drawer-yesterday = 어제
+activity-drawer-log = 로그
 
 ## ActivityColumn
 

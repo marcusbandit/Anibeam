@@ -46,7 +46,7 @@ Item {
         running: Math.abs(root.lift - (hov.hovered ? 1 : 0)) > 0.002
         onTriggered: root.lift = theme.follow(root.lift, hov.hovered ? 1 : 0, frameTime)
     }
-    HoverHandler { id: hov; cursorShape: Qt.PointingHandCursor }
+    HoverHandler { id: hov }
     scale: theme.reducedMotion ? 1 : (press.pressed ? 0.985 : 1)
 
     Corner {
@@ -101,7 +101,7 @@ Item {
             GradientStop { position: 1; color: theme.posterScrim }
         }
     }
-    MouseArea { id: press; anchors.fill: parent; onClicked: root.opened() }
+    MouseArea { id: press; anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.opened() }
 
     // ---- The state tag
     Rectangle {

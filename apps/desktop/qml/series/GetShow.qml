@@ -1255,7 +1255,7 @@ Item {
                                     anchors.fill: parent
                                     hoverEnabled: true
                                     enabled: prow.on
-                                    cursorShape: prow.on ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                    cursorShape: enabled ? Qt.PointingHandCursor : undefined
                                     onClicked: root.fetch(prow.modelData.name)
                                 }
                                 // Ready, running or not: a dot in its colour
@@ -1915,7 +1915,7 @@ Item {
             width: grid.whoWidth; height: parent.height
             enabled: gr.clickable
             hoverEnabled: enabled
-            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+            cursorShape: enabled ? Qt.PointingHandCursor : undefined
             onClicked: function(mouse) { gr.picked(mouse.modifiers) }
             // The hover through a handler, as the cubes take theirs
             HoverHandler { id: whoHover; enabled: gr.clickable }

@@ -82,16 +82,21 @@ activity-drawer-level-warn = 警告
 activity-drawer-level-error = 错误
 activity-drawer-copied-line = 已复制这一行
 activity-drawer-title = 活动
-activity-drawer-everything = 全部
-activity-drawer-problems = 问题
 activity-drawer-copied = 已复制
 activity-drawer-copy = 复制
 activity-drawer-clear-every = 清除所有记录
 activity-drawer-copy-tip = 点击复制这一行
 activity-drawer-fold = 收起
 activity-drawer-empty-technical = 还没有记录。
-activity-drawer-empty-problems = 没有问题，一切正常。
 activity-drawer-empty = 还没有可报告的内容。Anibeam 的活动会显示在这里。
+activity-drawer-watched-one = 已看第 { $episode } 集
+activity-drawer-watched-run = 已看第 { $first } 至 { $last } 集
+activity-drawer-watched-list = 已看第 { $list } 集
+activity-drawer-reached = 已看到第{ $episode }集
+activity-drawer-moved = 已移到“{ $list }”
+activity-drawer-out = 第 { $episode } 集已播出
+activity-drawer-yesterday = 昨天
+activity-drawer-log = 日志
 
 ## ActivityColumn
 

@@ -244,9 +244,7 @@ FocusScope {
         anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom
         // The pages take the whole width so the wheel scrolls them from anywhere; each page
         // centres its own content in a column no wider than theme.contentMax (PageScroll,
-        // SettingsTab). The status strip sits under that column; the player takes the window.
-        readonly property real column: frame.fullWindow ? width : Math.min(width, theme.contentMax)
-        readonly property real columnX: frame.fullWindow ? 0 : Math.round((width - column) / 2)
+        // SettingsTab).
 
         Loader {
             id: page
@@ -269,6 +267,7 @@ FocusScope {
             anchors.fill: page
             enabled: !frame.fullWindow
             acceptedButtons: Qt.RightButton
+            cursorShape: undefined
             propagateComposedEvents: true
             onPressed: function(m) { frame.openContextMenu(mapToItem(frame, m.x, m.y)) }
         }
@@ -276,7 +275,7 @@ FocusScope {
         Shortcut { sequences: ["Shift+F10", "Menu"]; enabled: !frame.fullWindow; onActivated: frame.openContextMenuAtFocus() }
 
         // The drawer is a floating panel over the page: it lives outside content, above it
-        // in z, and rises from the strip's top edge, which is content's bottom edge.
+        // in z, and rises from the strip's top edge, so the strip that opens it closes it.
         // Seen only while there is something to say (#1012): a job running, an error not yet
         // seen, the drawer open, or developer options on. Idle it keeps its height, so a job
         // starting or ending never moves the page, and fades out; a click on the empty band and
@@ -284,20 +283,26 @@ FocusScope {
         StatusStrip {
             id: strip
             visible: !frame.fullWindow
-            readonly property bool speaking: job !== null || Door.unseenErrors > 0 || frame.devOn || drawer.openness > 0.001
-            opacity: speaking ? 1 : 0
-            Behavior on opacity { enabled: !theme.reducedMotion; NumberAnimation { duration: 160 } }
+            speaking: job !== null || Door.unseenErrors > 0 || frame.devOn
             // One band with the rail's foot tile: the same height, the same bottom joint
             height: visible ? rail.footHeight + theme.grout : 0
-            x: content.columnX
-            width: content.column
+            open: drawer.open
+            joined: drawer.visible
+            // Read what the panel says once the arrow is out, before the click
+            Timer { interval: 150; running: strip.hovered; onTriggered: drawer.prepare() }
+            // Read for the click that follows, not for a later one
+            onHoveredChanged: if (!hovered) drawer.ready = false
+            openWidth: drawer.width - 1
+            maxWidth: content.width
+            anchors.left: parent.left
             anchors.bottom: parent.bottom
             readonly property var job: Door.runningJobs.length ? Door.runningJobs[0] : null
             // A person reads the plain line; with developer options on, the technical one
             readonly property var line: frame.devOn ? Door.latestLine : Door.latestPlain
             // The plain line in the language the app speaks now (#792): its message ID and
             // arguments, else the words the core said it in, for a line from before IDs
-            function plainOf(l) { return l.plain_words ? words.t(l.plain_words.id, l.plain_words.args) : l.plain }
+            // A problem in general words says nothing to act on; the log has it
+            function plainOf(l) { return l.plain_words && l.plain_words.id.indexOf("event-problem-") === 0 ? "" : l.plain_words ? words.t(l.plain_words.id, l.plain_words.args) : l.plain }
             // A kind or stage as words: "ConnectTracker" reads "Connect tracker", "metadata"
             // reads "Metadata"
             function wordsOf(k) {
@@ -309,7 +314,7 @@ FocusScope {
             readonly property string doing: job ? (frame.devOn ? (job.label || wordsOf(job.kind)) : (job.doing || wordsOf(job.kind))) : ""
             message: job ? (job.total > 0 ? words.t("frame-strip-progress", { doing: doing, done: job.done, total: job.total }) : doing)
                          : (line ? (frame.devOn ? line.message : plainOf(line)) || words.t("frame-strip-idle") : words.t("frame-strip-idle"))
-            time: job || !line || !line.at ? "" : frame.formatTime(new Date(line.at * 1000))
+            time: job || !line || !line.at || (!frame.devOn && plainOf(line) === "") ? "" : frame.formatTime(new Date(line.at * 1000))
             running: job !== null
             fraction: job && job.total > 0 ? job.done / job.total : 0
             unseenErrors: Door.unseenErrors
@@ -332,12 +337,26 @@ FocusScope {
         source: "../dev/HitboxOverlay.qml"
         onLoaded: item.targetRoot = frame
     }
+    // A click beside the panel closes it too
+    MouseArea {
+        // The log stays up beside a page in use
+        enabled: drawer.open && !drawer.logging && !frame.fullWindow; visible: enabled
+        anchors.left: content.left; anchors.right: content.right; anchors.top: content.top
+        anchors.bottom: content.bottom; anchors.bottomMargin: strip.height
+        z: 499
+        hoverEnabled: true
+        cursorShape: Qt.ArrowCursor
+        onClicked: drawer.close()
+    }
     ActivityDrawer {
         id: drawer
         technical: frame.devOn
         visible: !frame.fullWindow && openness > 0.001
-        anchors.left: content.left; anchors.right: content.right; anchors.bottom: content.bottom
-        maxHeight: Math.round(page.height * 0.6)
+        // Over the rail's hairline, so the two are one surface
+        x: content.x - 1
+        width: logging ? content.width + 1 : Math.min(content.width, theme.space(116))
+        anchors.bottom: content.bottom; anchors.bottomMargin: strip.height
+        maxHeight: Math.round(page.height * 0.66)
         z: 500
         onClosed: frame.focusPage(drawer)
     }
@@ -1673,9 +1692,12 @@ FocusScope {
     Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
     // The mouse's own back and forward buttons, anywhere in the window. No other area takes
     // these two buttons, so a press reaches this one from under whatever it lands on.
+    // It lies over everything, so it gives up the arrow a MouseArea has by default: the cursor
+    // is for what is under it.
     MouseArea {
         anchors.fill: parent
         acceptedButtons: Qt.BackButton | Qt.ForwardButton
+        cursorShape: undefined
         onPressed: function(m) { if (m.button === Qt.BackButton) frame.back(); else frame.forward() }
     }
     Shortcut { sequence: "Alt+Left"; onActivated: frame.back() }

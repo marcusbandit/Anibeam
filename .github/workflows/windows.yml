@@ -45,7 +45,8 @@ env:
   ANIBEAM_RELEASE_VERSION: ${{ inputs.version }}
   CARGO_TERM_COLOR: always
   QT_VERSION: '6.11.3'
-  FFMPEG_ASSET: ffmpeg-n9.0-latest-win64-gpl-9.0.zip
+  # The numbered builds leave the release when the next ffmpeg version comes; this one stays
+  FFMPEG_ASSET: ffmpeg-master-latest-win64-gpl.zip
   # The project's own AniList and MAL app registrations, so a release signs in with one
   # click. Empty on a fork's pull request, whose build then asks for a client ID instead.
   ANIBEAM_ANILIST_CLIENT_ID: ${{ secrets.ANIBEAM_ANILIST_CLIENT_ID }}

@@ -11,6 +11,7 @@
   {"log": "S1: a menu opened over the open drawer draws over it, and Escape closes the menu first"},
   {"key": "Ctrl+L"}, {"until": "frame.item.drawerPanel.open === true && frame.item.drawerPanel.openness > 0.99"},
   {"eval": "frame.item.drawerPanel.open", "expect": true},
+  {"eval": "(frame.item.drawerPanel.technical = true, frame.item.drawerPanel.logTab = true)"},
   {"eval": "frame.item.openMenu(1300, 900, [{ text: 'Back', icon: 'arrow-left' }, { text: 'Second row' }])"},
   {"wait": 200},
   {"eval": "frame.item.menuPanel.open", "expect": true},
