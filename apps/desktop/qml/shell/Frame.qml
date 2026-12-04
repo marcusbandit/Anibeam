@@ -269,6 +269,7 @@ FocusScope {
             anchors.fill: page
             enabled: !frame.fullWindow
             acceptedButtons: Qt.RightButton
+            cursorShape: undefined
             propagateComposedEvents: true
             onPressed: function(m) { frame.openContextMenu(mapToItem(frame, m.x, m.y)) }
         }
@@ -284,9 +285,7 @@ FocusScope {
         StatusStrip {
             id: strip
             visible: !frame.fullWindow
-            readonly property bool speaking: job !== null || Door.unseenErrors > 0 || frame.devOn || drawer.openness > 0.001 || hovered
-            opacity: speaking ? 1 : 0
-            Behavior on opacity { enabled: !theme.reducedMotion; NumberAnimation { duration: 160 } }
+            speaking: job !== null || Door.unseenErrors > 0 || frame.devOn
             // One band with the rail's foot tile: the same height, the same bottom joint
             height: visible ? rail.footHeight + theme.grout : 0
             open: drawer.open
@@ -1692,9 +1691,12 @@ FocusScope {
     Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
     // The mouse's own back and forward buttons, anywhere in the window. No other area takes
     // these two buttons, so a press reaches this one from under whatever it lands on.
+    // It lies over everything, so it gives up the arrow a MouseArea has by default: the cursor
+    // is for what is under it.
     MouseArea {
         anchors.fill: parent
         acceptedButtons: Qt.BackButton | Qt.ForwardButton
+        cursorShape: undefined
         onPressed: function(m) { if (m.button === Qt.BackButton) frame.back(); else frame.forward() }
     }
     Shortcut { sequence: "Alt+Left"; onActivated: frame.back() }

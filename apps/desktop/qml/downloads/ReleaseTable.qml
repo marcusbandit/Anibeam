@@ -185,8 +185,8 @@ Item {
                 // A ticked row also carries a bar at its left edge, so it reads from across the table
                 Rectangle { visible: row.ticked; x: 0; y: theme.space(2); width: 2; height: parent.height - theme.space(4); radius: 1; color: theme.accent }
                 // The pointer on a row hands it to the frame's right-click menu: copy its link
-                HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor; onHoveredChanged: frame.hoverRelease(row.item, hovered) }
-                MouseArea { anchors.fill: parent; onClicked: root.toggled(row.item); Accessible.role: Accessible.CheckBox; Accessible.name: theme.nameNear(parent); Accessible.checkable: true; Accessible.checked: row.ticked
+                HoverHandler { id: rowHover; onHoveredChanged: frame.hoverRelease(row.item, hovered) }
+                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggled(row.item); Accessible.role: Accessible.CheckBox; Accessible.name: theme.nameNear(parent); Accessible.checkable: true; Accessible.checked: row.ticked
                     Accessible.onPressAction: root.toggled(row.item) }
                 Check { x: (root.wCheck - width) / 2; anchors.verticalCenter: parent.verticalCenter; on: row.ticked; onClicked: root.toggled(row.item) }
 
@@ -298,8 +298,8 @@ Item {
         property real leftPad: 0
         readonly property bool active: root.sortKey === key
         height: head.height
-        HoverHandler { id: hh; cursorShape: Qt.PointingHandCursor }
-        MouseArea { anchors.fill: parent; onClicked: root.sortBy(hc.key); Accessible.role: Accessible.ColumnHeader; Accessible.name: theme.nameNear(parent)
+        HoverHandler { id: hh }
+        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.sortBy(hc.key); Accessible.role: Accessible.ColumnHeader; Accessible.name: theme.nameNear(parent)
             Accessible.onPressAction: root.sortBy(hc.key) }
         Row {
             anchors.verticalCenter: parent.verticalCenter

@@ -24,7 +24,7 @@ Item {
         // hoverEnabled is what keeps hover off the page below: a hovering MouseArea on top
         // takes the hover from every sibling under it, tooltips included.
         hoverEnabled: true
-        cursorShape: root.dismissOnPress ? Qt.PointingHandCursor : Qt.ArrowCursor
+        cursorShape: Qt.ArrowCursor
         onPressed: if (root.dismissOnPress) root.dismissed()
         // Accepted explicitly: the page below must not scroll behind a layer.
         onWheel: function(w) { w.accepted = true }

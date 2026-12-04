@@ -223,6 +223,7 @@ Item {
                     anchors.fill: parent
                     hoverEnabled: true
                     acceptedButtons: Qt.NoButton
+                    cursorShape: undefined
                     onContainsMouseChanged: chart.hovered = containsMouse ? index : (chart.hovered === index ? -1 : chart.hovered)
                 }
             }

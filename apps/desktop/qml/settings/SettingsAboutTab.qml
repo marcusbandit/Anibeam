@@ -124,7 +124,7 @@ SettingsTab {
                         anchors.fill: parent
                         hoverEnabled: true
                         enabled: socialBtn.modelData.url !== ""
-                        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                        cursorShape: enabled ? Qt.PointingHandCursor : undefined
                         onClicked: frame.openLink(socialBtn.modelData.url)
                         Accessible.role: Accessible.Button
                         Accessible.name: socialBtn.modelData.tip

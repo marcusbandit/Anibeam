@@ -74,6 +74,7 @@ Item {
         anchors.fill: parent
         hoverEnabled: true
         preventStealing: true
+        cursorShape: Qt.PointingHandCursor
         onPressed: function(m) { settle.stop(); root.scrub = root.at(m.x); root.hovered(root.scrub) }
         onPositionChanged: function(m) { if (pressed) root.scrub = root.at(m.x); root.hovered(root.at(m.x)) }
         onReleased: function(m) {

@@ -14,6 +14,8 @@ Item {
     property bool running: false
     property real fraction: 0
     property int unseenErrors: 0
+    // It has something to say with no pointer on it
+    property bool speaking: false
     property bool open: false
     // The panel is on screen, opening or on its way back down
     property bool joined: false
@@ -23,19 +25,32 @@ Item {
     readonly property bool up: hovered || open || joined
     signal clicked()
 
-    width: joined ? openWidth : Math.min(maxWidth, line.width + theme.space(8))
+    // The arrow, the surface behind it and the words all follow this one number, so they come
+    // and go together
+    property real rise: up ? 1 : 0
+    Behavior on rise { enabled: !theme.reducedMotion; NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+    property real said: speaking ? 1 : 0
+    Behavior on said { enabled: !theme.reducedMotion; NumberAnimation { duration: 160 } }
+    // Wide at once under the rising panel, and drawn back in once that is gone
+    property real spread: 0
+    onJoinedChanged: {
+        fold.stop()
+        if (joined || theme.reducedMotion) spread = joined ? 1 : 0
+        else fold.start()
+    }
+    NumberAnimation { id: fold; target: root; property: "spread"; to: 0; duration: 140; easing.type: Easing.OutCubic }
+    readonly property real ownWidth: Math.min(maxWidth, line.width + theme.space(8))
+
+    width: joined ? openWidth : ownWidth
 
     // The rail's surface, on into the rail at the left and the window's edge below
     Item {
         x: -1
-        width: root.width + 1
+        width: root.ownWidth + (root.openWidth - root.ownWidth) * root.spread + 1
         height: parent.height
         clip: true
-        opacity: root.up ? 1 : 0
+        opacity: root.rise
         visible: opacity > 0
-        Behavior on opacity { enabled: !theme.reducedMotion; NumberAnimation { duration: 120 } }
-        // Wide at once under the rising panel, and drawn back in once that is gone
-        Behavior on width { enabled: !theme.reducedMotion && !root.joined; NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
         Rectangle { anchors.fill: parent; anchors.leftMargin: -2; anchors.bottomMargin: -2; topRightRadius: root.joined ? 0 : theme.radiusTile; color: theme.bg }
         Rectangle { anchors.fill: parent; anchors.leftMargin: -2; anchors.bottomMargin: -2; anchors.topMargin: root.joined ? -2 : 0
             topRightRadius: root.joined ? 0 : theme.radiusTile; color: theme.tile; border.width: 1; border.color: theme.line }
@@ -49,16 +64,16 @@ Item {
     }
     Row {
         id: line
+        opacity: Math.max(root.rise, root.said)
         x: theme.space(4)
         anchors.verticalCenter: parent.verticalCenter
         Item {
             id: arrow
             objectName: "activity-arrow"
             anchors.verticalCenter: parent.verticalCenter
-            width: root.up ? theme.space(7) : 0
+            width: theme.space(7) * root.rise
             height: theme.space(5)
             clip: true
-            Behavior on width { enabled: !theme.reducedMotion; NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
             Icon { anchors.verticalCenter: parent.verticalCenter; glyph: root.open ? "chevron-down" : "chevron-up" }
         }
         Chip {

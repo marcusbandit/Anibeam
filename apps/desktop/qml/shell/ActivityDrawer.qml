@@ -288,7 +288,7 @@ Item {
                     glyph: "chevron-down"
                     color: headerMouse.containsMouse ? theme.text : theme.textDim
                     // Leans the way the panel goes
-                    transform: Translate { y: headerMouse.containsMouse ? theme.space(0.75) : 0; Behavior on y { enabled: !theme.reducedMotion; NumberAnimation { duration: 120; easing.type: Easing.OutCubic } } }
+                    transform: Translate { y: headerMouse.containsMouse ? 1 : 0; Behavior on y { enabled: !theme.reducedMotion; NumberAnimation { duration: 120; easing.type: Easing.OutCubic } } }
                 }
                 Label { anchors.verticalCenter: parent.verticalCenter; msg: "activity-drawer-title"; role: "title" }
                 Item { width: theme.space(2); height: 1 }

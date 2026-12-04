@@ -218,7 +218,7 @@ Corner {
                                         anchors.fill: parent
                                         enabled: !parent.present && !parent.loading
                                         hoverEnabled: enabled
-                                        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                        cursorShape: enabled ? Qt.PointingHandCursor : undefined
                                         onClicked: { var id = root.seriesId, t = root.title; root.close(); frame.go("downloads", { series: id }) }
                                     }
                                     Tooltip { text: !parent.present && !parent.loading ? words.t("episodes-pane-get-tip", { number: parent.number }) : "" }
