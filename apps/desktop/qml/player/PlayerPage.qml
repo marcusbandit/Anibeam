@@ -647,18 +647,27 @@ FocusScope {
         Player.mprisPosition(timePos)
     }
 
-    // ---- Auto-next and the replay. The pill appears when the outro starts, or with just the
-    // countdown left when there is no outro, and the countdown starts with it.
+    // ---- Auto-next and the replay. The pill and its countdown start together: with the
+    // outro, and again with just the countdown left of the file.
     property bool nextVisible: false
     property bool nextCounting: false
     property bool nextDismissed: false
     property bool replayVisible: false
     readonly property int nextCountMs: 5000
     Timer { id: nextTimer; interval: page.nextCountMs; onTriggered: page.openNeighbour(page.session.next) }
+    function nextDue() {
+        if ((duration - timePos) / Math.max(speed, 0.1) <= nextCountMs / 1000) return true
+        // More than a preview after the outro is story, which plays first; in a room nobody
+        // leaves the others in the outro
+        if (!outro || roomed || duration - outro.end >= 60) return false
+        // A season's last outro gives the trackers time to answer, for the rating prompt. Past
+        // the outro, by Skip outro say, what is left plays.
+        return timePos >= outro.start + (session.is_last_episode ? 10 : 0) && timePos < outro.end
+    }
     function updateNext() {
         if (!session || !session.next || session.is_extra || nextDismissed || !loaded || duration <= 0) { cancelNext(); nextVisible = false; return }
         var remaining = duration - timePos
-        var due = outro ? timePos >= outro.start : remaining <= nextCountMs / 1000
+        var due = nextDue()
         // The rating prompt at the end of a season holds the next one back until it is answered
         // or goes by itself (#1697)
         var count = !rating.visible && (!paused || remaining <= 0.5) && due
