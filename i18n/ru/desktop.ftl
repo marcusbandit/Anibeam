@@ -119,7 +119,6 @@ activity-drawer-empty = Пока не о чем сообщить. Здесь п�
 activity-drawer-watched-one = Просмотрена серия { $episode }
 activity-drawer-watched-run = Просмотрены серии с { $first } по { $last }
 activity-drawer-watched-list = Просмотрены серии { $list }
-activity-drawer-scored = Оценка { $score }
 activity-drawer-moved = Перенесено в «{ $list }»
 activity-drawer-out = Вышла серия { $episode }
 activity-drawer-yesterday = Вчера

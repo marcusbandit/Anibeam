@@ -92,7 +92,6 @@ activity-drawer-empty = まだ報告することはありません。Anibeamの�
 activity-drawer-watched-one = 第{ $episode }話を視聴
 activity-drawer-watched-run = 第{ $first }〜{ $last }話を視聴
 activity-drawer-watched-list = 第{ $list }話を視聴
-activity-drawer-scored = 評価 { $score }
 activity-drawer-moved = 「{ $list }」へ移動
 activity-drawer-out = 第{ $episode }話が公開
 activity-drawer-yesterday = 昨日

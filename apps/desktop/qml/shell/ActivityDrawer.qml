@@ -58,8 +58,13 @@ Item {
     // core's own words, for lines from before the core kept their IDs. Worded only where shown,
     // so 2000 lines of log cost nothing until they are.
     function sayOf(w, said) { return w ? words.t(w.id, w.args) : (said || "") }
-    function toEntry(e) { return { at: e.at, stage: e.stage, level: e.level, msg: e.message, plainWords: e.plain_words || null, said: e.plain || "", seq: e.seq, body: e.body,
-                                    about: !!(e.body && (e.body.Marked || e.body.Scored || e.body.ListStatusSet || e.body.EpisodeOut || e.body.TorrentsAdded)) } }
+    // A kept event names its kind around its fields; a live one has the kind beside them
+    function toEntry(e) {
+        var b = e.kind ? ({ [e.kind]: e.body }) : e.body
+        return { at: e.at, stage: e.stage, level: e.level, msg: e.message, plainWords: e.plain_words || null, said: e.plain || "", seq: e.seq, body: b,
+                 about: !!(b && (b.Marked || b.ProgressSet || b.Scored || b.ListStatusSet || b.EpisodeOut || b.TorrentsAdded)) }
+    }
+    function tells(e) { return e.level === "Info" ? e.about : true }
     Connections {
         target: words
         function onLangChanged() { root.ready = false; if (root.open) root.tell() }
@@ -71,7 +76,12 @@ Item {
         function onEvent(envelope) {
             if (envelope.level === "Debug") return
             if (!root.backfilled) return
-            root.entries = [root.toEntry(envelope)].concat(root.entries).slice(0, 2000)
+            var e = root.toEntry(envelope)
+            root.entries = [e].concat(root.entries).slice(0, 2000)
+            // Only for a line the panel says something about: its rows are made anew
+            if (!root.tells(e)) return
+            root.ready = false
+            if (root.open) { root.readCards(); root.tell() }
         }
     }
 
@@ -86,8 +96,8 @@ Item {
             if (!r.error) r.reply.series.forEach(function(c) { by[c.id] = c; if (c.titles && c.titles.folder) at[c.titles.folder] = c.id })
         })
         entries.forEach(function(e) {
-            var b = e.body || {}, f = b.Marked || b.Scored || b.ListStatusSet
-            if (!f || by[f.series] !== undefined) return
+            var b = e.body || {}, f = b.Marked || b.ProgressSet || b.Scored || b.ListStatusSet || (b.EpisodeOut ? b.EpisodeOut.episode : null)
+            if (!f || f.series === null || by[f.series] !== undefined) return
             if (gone[f.series] === undefined) {
                 var r = Door.getSeries(f.series)
                 gone[f.series] = r.error || !r.reply.detail ? null : r.reply.detail.card
@@ -107,7 +117,7 @@ Item {
         tell()
         ready = true
     }
-    onEntriesChanged: { ready = false; if (open) tell() }
+    onEntriesChanged: if (!entries.length) { ready = false; if (open) tell() }
     function show() { prepare(); ready = false; feed.contentY = 0; open = true; forceActiveFocus(); Door.markLogSeen(); frame.escapeStack.push("drawer", root) }
     function close() { if (!open) return; open = false; frame.escapeStack.pop(root); closed() }
     Component.onDestruction: root.close()
@@ -131,31 +141,38 @@ Item {
              : d.toDateString() === before.toDateString() ? words.t("activity-drawer-yesterday") : Qt.formatDate(d, words.t("home-day-date-format"))
     }
     property var happened: []
+    // Problems from this run stay past midnight, so a counted one can always be read
+    readonly property real started: Date.now() / 1000
+    Label { id: gauge; visible: false; width: feed.width - theme.space(20.5); role: "ui"; wrapMode: Text.Wrap }
     function tell() {
         var out = [], day = "", at = {}, now = new Date(), midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()) / 1000
         for (var i = 0; i < entries.length; i++) {
             var e = entries[i]
-            if (e.level === "Info" ? !e.about : e.at < midnight) continue
+            if (e.level === "Info" ? !e.about : e.at < Math.min(midnight, started)) continue
             var b = e.body || {}, d = new Date(e.at * 1000)
-            var f = e.level === "Info" ? b.Marked || b.Scored || b.ListStatusSet || null : null
+            var f = e.level === "Info" ? b.Marked || b.ProgressSet || b.Scored || b.ListStatusSet || null : null
             var aired = b.EpisodeOut ? b.EpisodeOut.episode : null
             var added = b.TorrentsAdded ? b.TorrentsAdded.result : null
             var id = f ? f.series : aired ? aired.series : added ? folders[String(added.save_path || "").split(/[\\/]/).pop()] : null
-            var show = id !== null && id !== undefined
-            var plain = !show && e.level !== "Info" && !(e.plainWords && e.plainWords.id.indexOf("event-problem-") === 0) ? sayOf(e.plainWords, e.said) : ""
-            var problem = plain !== ""
-            if (!show && !problem) continue
+            var known = id !== null && id !== undefined
+            // A hidden show is hidden here too
+            if (known && cards[id] && cards[id].hidden && !Door.revealHidden) continue
+            // A show not on disk has its episode news under its own title
+            var show = known || !!aired
+            var plain = !show && (added || e.level !== "Info") && !(e.plainWords && e.plainWords.id.indexOf("event-problem-") === 0) ? sayOf(e.plainWords, e.said) : ""
+            if (!show && plain === "") continue
             var name = dayOf(d)
             if (name !== day) { day = name; at = {}; out.push({ day: name }) }
-            var key = show ? "s" + id : "l" + plain
+            var key = known ? "s" + id : show ? "a" + aired.anilist_id : "l" + plain
             var row = at[key]
             if (!row) {
-                row = at[key] = { series: show ? id : null, title: show ? (e.plainWords && e.plainWords.args ? e.plainWords.args.show || e.plainWords.args.title || "" : "") : plain,
-                                  seen: [], score: null, list: "", out: 0, added: 0 }
+                row = at[key] = { series: known ? id : null, show: show, trouble: e.level !== "Info", title: show ? (aired && !known ? aired.title : e.plainWords && e.plainWords.args ? e.plainWords.args.show || e.plainWords.args.title || "" : "") : plain,
+                                  seen: [], score: undefined, list: "", out: 0, added: 0 }
                 out.push(row)
             }
             if (b.Marked && f && row.seen.indexOf(f.episode) < 0) row.seen.push(f.episode)
-            else if (b.Scored && f && row.score === null) row.score = f.score
+            else if (b.ProgressSet && f) { if (f.progress > 0 && row.seen.indexOf(f.progress) < 0) row.seen.push(f.progress) }
+            else if (b.Scored && f && row.score === undefined) row.score = f.score
             else if (b.ListStatusSet && f && row.list === "") row.list = f.status
             else if (aired && !row.out) row.out = aired.episode
             else if (added) row.added += added.count
@@ -163,10 +180,11 @@ Item {
         // Where each row stands, so the scroll knows its whole length from the start
         var y = 0
         out.forEach(function(r, n) {
+            if (r.show === false) gauge.text = r.title
             r.facts = r.seen ? factsOf(r) : []
             r.y = y
             r.h = r.day !== undefined ? theme.textSpace(n === 0 ? 7 : 11)
-                : r.series === null ? theme.textSpace(r.title.length > 48 ? 14 : 9)
+                : !r.show ? Math.max(theme.textSpace(9), gauge.contentHeight + theme.space(4))
                 : theme.space(4) + Math.max(theme.space(17), theme.textSpace(5.5) * (1 + r.facts.length) + theme.space(3))
             y += r.h
         })
@@ -267,7 +285,9 @@ Item {
                 id: headerMouse
                 objectName: "activity-header"
                 anchors.fill: parent
-                anchors.leftMargin: -theme.space(4); anchors.rightMargin: -theme.space(4)
+                // With the log's filters and buttons beside it, only the arrow and the title
+                anchors.leftMargin: -theme.space(4)
+                anchors.rightMargin: root.logging ? parent.width - heading.x - heading.width : -theme.space(4)
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
                 onClicked: root.close()
@@ -290,7 +310,7 @@ Item {
                     // Leans the way the panel goes
                     transform: Translate { y: headerMouse.containsMouse ? 1 : 0; Behavior on y { enabled: !theme.reducedMotion; NumberAnimation { duration: 120; easing.type: Easing.OutCubic } } }
                 }
-                Label { anchors.verticalCenter: parent.verticalCenter; msg: "activity-drawer-title"; role: "title" }
+                Label { id: heading; anchors.verticalCenter: parent.verticalCenter; msg: "activity-drawer-title"; role: "title" }
                 Item { width: theme.space(2); height: 1 }
                 Seg {
                     visible: root.technical
@@ -390,7 +410,7 @@ Item {
                 id: told
                 readonly property var modelData: parent ? parent.modelData : ({ day: "" })
                 readonly property bool heading: modelData.day !== undefined
-                readonly property bool show: !heading && modelData.series !== null
+                readonly property bool show: !heading && modelData.show
                 readonly property var card: show && root.cards[modelData.series] || ({})
                 Label {
                     visible: told.heading
@@ -427,8 +447,8 @@ Item {
                     visible: !told.heading && !told.show
                     anchors.horizontalCenter: art.horizontalCenter
                     anchors.verticalCenter: parent.verticalCenter
-                    glyph: "circle-alert"
-                    color: theme.yellow
+                    glyph: told.modelData.trouble ? "circle-alert" : "download"
+                    color: told.modelData.trouble ? theme.yellow : theme.textDim
                 }
                 Column {
                     id: lines
@@ -454,10 +474,11 @@ Item {
                     // green. A long run folds several episodes into a cell.
                     Row {
                         id: reach
-                        readonly property string codes: told.show && told.modelData.seen.length ? told.card.cubes || "" : ""
+                        readonly property int last: told.show && told.modelData.seen.length ? Math.max.apply(null, told.modelData.seen) : 0
+                        // The core sends the first 400 episodes; past them there is no bar to draw
+                        readonly property string codes: last > 0 && last <= (told.card.cubes || "").length ? told.card.cubes : ""
                         readonly property int fold: Math.max(1, Math.ceil(codes.length / 60))
                         readonly property int cells: Math.ceil(codes.length / fold)
-                        readonly property int last: cells ? Math.max.apply(null, told.modelData.seen) : 0
                         readonly property color green: theme.cubeState("w").fill
                         visible: cells > 0
                         width: lines.width

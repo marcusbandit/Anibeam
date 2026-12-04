@@ -292,6 +292,8 @@ FocusScope {
             joined: drawer.visible
             // Read what the panel says once the arrow is out, before the click
             Timer { interval: 150; running: strip.hovered; onTriggered: drawer.prepare() }
+            // Read for the click that follows, not for a later one
+            onHoveredChanged: if (!hovered) drawer.ready = false
             openWidth: drawer.width - 1
             maxWidth: content.width
             anchors.left: parent.left
@@ -339,7 +341,8 @@ FocusScope {
     }
     // A click beside the panel closes it too
     MouseArea {
-        enabled: drawer.open; visible: enabled
+        // The log stays up beside a page in use
+        enabled: drawer.open && !drawer.logging && !frame.fullWindow; visible: enabled
         anchors.left: content.left; anchors.right: content.right; anchors.top: content.top
         anchors.bottom: content.bottom; anchors.bottomMargin: strip.height
         z: 499

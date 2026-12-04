@@ -109,7 +109,6 @@ activity-drawer-empty = Nothing to report yet. Anibeam's activity will show up h
 activity-drawer-watched-one = Watched episode { $episode }
 activity-drawer-watched-run = Watched episodes { $first } to { $last }
 activity-drawer-watched-list = Watched episodes { $list }
-activity-drawer-scored = Rated { $score }
 activity-drawer-moved = Moved to { $list }
 activity-drawer-out = Episode { $episode } is out
 activity-drawer-yesterday = Yesterday

@@ -117,7 +117,6 @@ activity-drawer-empty = Na razie nic do zgłoszenia. Tu pojawi się aktywność 
 activity-drawer-watched-one = Obejrzano odcinek { $episode }
 activity-drawer-watched-run = Obejrzano odcinki od { $first } do { $last }
 activity-drawer-watched-list = Obejrzano odcinki { $list }
-activity-drawer-scored = Oceniono na { $score }
 activity-drawer-moved = Przeniesiono do: { $list }
 activity-drawer-out = Wyszedł odcinek { $episode }
 activity-drawer-yesterday = Wczoraj
