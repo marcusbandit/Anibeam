@@ -284,13 +284,15 @@ FocusScope {
         StatusStrip {
             id: strip
             visible: !frame.fullWindow
-            readonly property bool speaking: job !== null || Door.unseenErrors > 0 || frame.devOn || drawer.openness > 0.001
+            readonly property bool speaking: job !== null || Door.unseenErrors > 0 || frame.devOn || drawer.openness > 0.001 || hovered
             opacity: speaking ? 1 : 0
             Behavior on opacity { enabled: !theme.reducedMotion; NumberAnimation { duration: 160 } }
             // One band with the rail's foot tile: the same height, the same bottom joint
             height: visible ? rail.footHeight + theme.grout : 0
-            x: content.columnX
-            width: content.column
+            open: drawer.visible
+            openWidth: drawer.width - 1
+            maxWidth: content.width
+            anchors.left: parent.left
             anchors.bottom: parent.bottom
             readonly property var job: Door.runningJobs.length ? Door.runningJobs[0] : null
             // A person reads the plain line; with developer options on, the technical one
@@ -345,10 +347,11 @@ FocusScope {
         id: drawer
         technical: frame.devOn
         visible: !frame.fullWindow && openness > 0.001
-        x: content.x + strip.x + theme.space(3)
-        width: Math.min(strip.width - theme.space(6), logging ? strip.width : theme.space(130))
-        anchors.bottom: content.bottom; anchors.bottomMargin: strip.height + theme.grout
-        maxHeight: Math.round(page.height * 0.6)
+        // Over the rail's hairline, so the two are one surface
+        x: content.x - 1
+        width: logging ? content.width + 1 : Math.min(content.width, theme.space(116))
+        anchors.bottom: content.bottom; anchors.bottomMargin: strip.height
+        maxHeight: Math.round(page.height * 0.66)
         z: 500
         onClosed: frame.focusPage(drawer)
     }

@@ -1,8 +1,9 @@
-// The activity panel: rises over the status strip, which opens and closes it, as its own header
-// does. It says what happened, one row per show and day ("Watched episodes 1 to 7"), and
-// leaves out what nobody can act on. With developer options on (`technical`) a second tab, Log,
-// shows the core's event stream at Info and above in the developer's words, newest first, with
-// the stage and level filters, Copy and Clear, and runs of identical lines folded into one row.
+// The activity panel: grows out of the status strip in the bottom left corner, on the rail's own
+// surface, and the strip, now its foot, closes it again. One row per show and day, with its
+// poster, what was watched and how far that got; whatever is not about a show is left to the
+// log. With developer options on (`technical`) a second tab, Log, shows the core's event stream
+// at Info and above in the developer's words, newest first, with the stage and level filters,
+// Copy and Clear, and runs of identical lines folded into one row.
 import QtQuick
 import QtQuick.Controls.Basic as QC
 import com.marcusrosado.Anibeam
@@ -77,14 +78,22 @@ Item {
         }
     }
 
-    // Titles and posters by series id, read as the panel opens
+    // Cards by series id, read as the panel opens; a show no longer on disk is asked for by id
     property var cards: ({})
+    property var folders: ({})
     function readCards() {
-        var by = {}
+        var by = {}, at = {}
         ;["All", "Watched"].forEach(function(tab) {
             var r = Door.listLibrary(tab, "", "LastViewed", "Desc", false)
-            if (!r.error) r.reply.series.forEach(function(c) { by[c.id] = { title: c.title, poster: c.poster } })
+            if (!r.error) r.reply.series.forEach(function(c) { by[c.id] = c; if (c.titles && c.titles.folder) at[c.titles.folder] = c.id })
         })
+        entries.forEach(function(e) {
+            var b = e.body || {}, f = b.Marked || b.Scored || b.ListStatusSet
+            if (!f || by[f.series] !== undefined) return
+            var r = Door.getSeries(f.series)
+            by[f.series] = r.error || !r.reply.detail ? null : r.reply.detail.card
+        })
+        folders = at
         cards = by
     }
     function toggle() { open ? close() : show() }
@@ -102,11 +111,9 @@ Item {
     function flip(o, k) { var n = {}; for (var j in o) n[j] = o[j]; n[k] = !n[k]; return n }
     function levelColor(l) { return l === "Error" ? theme.red : l === "Warn" ? theme.yellow : theme.text }
 
-    // ---- What happened: the events that name a show, one row per show and day, and the plain
-    // lines worth a row of their own. Newest first.
+    // ---- What happened: one row per show and day, newest first, and today's problems that say
+    // more than "something went wrong".
     readonly property var lists: ({ Watching: "status-watching", Planning: "status-planning", Completed: "status-completed", Paused: "status-on-hold", Dropped: "status-dropped", Repeating: "status-rewatching" })
-    readonly property var told: ["core-library-episodes-removed", "core-library-finished-removed", "core-library-source-back", "core-downloads-added", "core-downloads-added-movie",
-                                 "core-downloads-rolled", "core-downloads-unfollowed", "core-trackers-on-hold-moved", "core-trackers-oauth-connected"]
     function dayOf(d) {
         var now = new Date(), before = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
         return d.toDateString() === now.toDateString() ? words.t("activity-column-today")
@@ -114,30 +121,31 @@ Item {
     }
     readonly property var happened: {
         if (!visible || logging) return []
-        var out = [], day = "", at = {}
+        var out = [], day = "", at = {}, today = new Date().toDateString()
         for (var i = 0; i < entries.length; i++) {
-            var e = entries[i], b = e.body || {}
-            var f = e.level !== "Info" ? null : b.Marked || b.Scored || b.ListStatusSet || null
+            var e = entries[i], b = e.body || {}, d = new Date(e.at * 1000)
+            var f = e.level === "Info" ? b.Marked || b.Scored || b.ListStatusSet || null : null
             var aired = b.EpisodeOut ? b.EpisodeOut.episode : null
-            var id = f ? f.series : aired ? aired.series : null
-            var wordId = e.plainWords ? e.plainWords.id : ""
-            // A problem in general words ("Something went wrong with show info") has nothing to do
-            var line = e.plain !== "" && (e.level === "Info" ? !!aired || told.indexOf(wordId) >= 0 : wordId !== "" && wordId.indexOf("event-problem-") !== 0)
-            if ((id === null || id === undefined) && !line) continue
-            var d = new Date(e.at * 1000), name = dayOf(d)
-            if (name !== day) { day = name; at = {}; out.push({ day: name }) }
+            var added = b.TorrentsAdded ? b.TorrentsAdded.result : null
+            var id = f ? f.series : aired ? aired.series : added ? folders[String(added.save_path || "").split(/[\\/]/).pop()] : null
             var show = id !== null && id !== undefined
+            var problem = !show && e.level !== "Info" && e.plain !== "" && d.toDateString() === today
+                          && !(e.plainWords && e.plainWords.id.indexOf("event-problem-") === 0)
+            if (!show && !problem) continue
+            var name = dayOf(d)
+            if (name !== day) { day = name; at = {}; out.push({ day: name }) }
             var key = show ? "s" + id : "l" + e.plain
             var row = at[key]
             if (!row) {
-                row = at[key] = { series: show ? id : null, title: show ? (aired ? aired.title : e.plainWords && e.plainWords.args ? e.plainWords.args.show || "" : "") : e.plain,
-                                  time: frame.formatTime(d), problem: e.level !== "Info", seen: [], score: null, list: "", out: 0 }
+                row = at[key] = { series: show ? id : null, title: show ? (e.plainWords && e.plainWords.args ? e.plainWords.args.show || e.plainWords.args.title || "" : "") : e.plain,
+                                  seen: [], score: null, list: "", out: 0, added: 0 }
                 out.push(row)
             }
             if (b.Marked && f && row.seen.indexOf(f.episode) < 0) row.seen.push(f.episode)
             else if (b.Scored && f && row.score === null) row.score = f.score
             else if (b.ListStatusSet && f && row.list === "") row.list = f.status
             else if (aired && !row.out) row.out = aired.episode
+            else if (added) row.added += added.count
         }
         return out
     }
@@ -150,10 +158,10 @@ Item {
     function factsOf(r) {
         var out = []
         if (r.seen.length) out.push(seenOf(r.seen))
-        if (r.score) out.push(words.t("activity-drawer-scored", { score: words.score(r.score) }))
         if (lists[r.list]) out.push(words.t("activity-drawer-moved", { list: words.t(lists[r.list]) }))
         if (r.out) out.push(words.t("activity-drawer-out", { episode: r.out }))
-        return out.join("  \u00b7  ")
+        if (r.added) out.push(words.t("activity-column-downloads", { count: r.added }))
+        return out
     }
 
     // Filter, then fold runs of identical consecutive lines; an expanded run is laid out again.
@@ -212,7 +220,9 @@ Item {
         height: root.panelHeight
         anchors.bottom: parent.bottom
 
-        Frost { anchors.fill: parent; radius: theme.radiusTile }
+        // The rail's surface: its left and bottom run on into the rail and the strip
+        Rectangle { anchors.fill: parent; anchors.leftMargin: -2; anchors.bottomMargin: -2; topRightRadius: theme.radiusTile; color: theme.bg }
+        Rectangle { anchors.fill: parent; anchors.leftMargin: -2; anchors.bottomMargin: -2; topRightRadius: theme.radiusTile; color: theme.tile; border.width: 1; border.color: theme.line }
         // Under the header and the list (declared before them), so they keep their buttons
         // and WheelStep; the gaps between them no longer pass a right-click, a wheel or a
         // hover to the page beneath.
@@ -225,7 +235,7 @@ Item {
             anchors.right: parent.right
             anchors.leftMargin: theme.space(4)
             anchors.rightMargin: theme.space(4)
-            height: theme.space(11)
+            height: theme.space(root.logging ? 11 : 14)
             // The header closes it, as the strip under the panel does
             MouseArea {
                 objectName: "activity-header"
@@ -244,18 +254,7 @@ Item {
                 anchors.rightMargin: theme.space(4)
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: theme.space(2)
-                Icon {
-                    anchors.verticalCenter: parent.verticalCenter
-                    glyph: "activity"
-                }
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: words.t("activity-drawer-title")
-                    color: theme.text
-                    font.family: theme.fontSans
-                    font.pointSize: theme.typeNormal
-                    font.weight: Font.Bold
-                }
+                Label { anchors.verticalCenter: parent.verticalCenter; msg: "activity-drawer-title"; role: "title" }
                 Item { width: theme.space(2); height: 1 }
                 Seg {
                     visible: root.technical
@@ -311,7 +310,6 @@ Item {
                     }
                 }
             }
-            Icon { visible: !root.logging; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; glyph: "chevron-down"; color: theme.textDim }
         }
         Rectangle { visible: root.logging; anchors.top: header.bottom; width: parent.width; height: 1; color: theme.line }
 
@@ -335,28 +333,26 @@ Item {
                 readonly property bool heading: modelData.day !== undefined
                 readonly property bool show: !heading && modelData.series !== null
                 readonly property var card: show && root.cards[modelData.series] || ({})
-                readonly property string facts: show ? root.factsOf(modelData) : ""
                 width: feed.width
-                height: heading ? theme.textSpace(index === 0 ? 7 : 10) : show ? theme.space(16) : Math.max(theme.space(11), lineText.implicitHeight + theme.space(4))
+                height: heading ? theme.textSpace(index === 0 ? 7 : 11) : show ? Math.max(art.height, lines.implicitHeight) + theme.space(4) : lines.implicitHeight + theme.space(5)
                 Label {
                     visible: told.heading
                     anchors.left: parent.left; anchors.leftMargin: theme.space(2)
                     anchors.bottom: parent.bottom; anchors.bottomMargin: theme.space(1.5)
                     text: told.heading ? told.modelData.day : ""
                     color: theme.textDim
-                    font.pointSize: theme.typeSmall
                 }
                 Corner {
                     anchors.fill: parent
-                    radius: theme.radiusSm
+                    radius: theme.radiusSm + theme.space(2)
                     color: toldMouse.containsMouse ? theme.tileHover : "transparent"
                 }
                 Corner {
                     id: art
-                    visible: !!told.card.poster
+                    visible: told.show
                     anchors.left: parent.left; anchors.leftMargin: theme.space(2)
                     anchors.verticalCenter: parent.verticalCenter
-                    width: theme.space(9); height: theme.space(12)
+                    width: theme.space(12); height: theme.space(17)
                     radius: theme.radiusSm
                     color: theme.tileSunken
                     fillItem: artImg.status === Image.Ready ? artImg : null
@@ -371,37 +367,61 @@ Item {
                     }
                 }
                 Icon {
-                    id: lineIcon
-                    visible: !told.heading && !art.visible
+                    visible: !told.heading && !told.show
                     anchors.horizontalCenter: art.horizontalCenter
                     anchors.verticalCenter: parent.verticalCenter
-                    glyph: told.modelData.problem ? "circle-alert" : "activity"
-                    color: told.modelData.problem ? theme.yellow : theme.textDim
+                    glyph: "circle-alert"
+                    color: theme.yellow
                 }
                 Column {
+                    id: lines
                     visible: !told.heading
-                    anchors.left: art.right; anchors.leftMargin: theme.space(3)
-                    anchors.right: when.left; anchors.rightMargin: theme.space(3)
+                    anchors.left: art.right; anchors.leftMargin: theme.space(3.5)
+                    anchors.right: rated.visible ? rated.left : parent.right; anchors.rightMargin: theme.space(3)
                     anchors.verticalCenter: parent.verticalCenter
-                    spacing: theme.space(0.5)
+                    spacing: theme.space(1)
                     Label {
                         id: lineText
                         width: parent.width
                         text: told.heading ? "" : told.card.title || told.modelData.title
                         role: "ui"
+                        font.weight: told.show ? Font.DemiBold : Font.Normal
                         wrapMode: told.show ? Text.NoWrap : Text.Wrap
                         elide: told.show ? Text.ElideRight : Text.ElideNone
                     }
-                    Label { visible: told.facts !== ""; width: parent.width; text: told.facts; color: theme.textDim; font.pointSize: theme.typeSmall; elide: Text.ElideRight }
+                    Repeater {
+                        model: told.show ? root.factsOf(told.modelData) : []
+                        Label { required property string modelData; width: lines.width; text: modelData; color: theme.textDim; elide: Text.ElideRight }
+                    }
+                    // How far the show is, this day's episodes lit; a show all seen has no bar
+                    Row {
+                        id: reach
+                        readonly property string codes: told.show && told.modelData.seen.length ? told.card.cubes || "" : ""
+                        visible: codes !== "" && codes.length <= 60 && /[^wl]/.test(codes)
+                        width: lines.width
+                        topPadding: theme.space(1)
+                        spacing: 2
+                        Repeater {
+                            model: reach.visible ? reach.codes.length : 0
+                            Rectangle {
+                                required property int index
+                                readonly property bool lit: told.modelData.seen.indexOf(index + 1) >= 0
+                                width: (reach.width + reach.spacing) / reach.codes.length - reach.spacing
+                                height: theme.space(1)
+                                radius: height / 2
+                                color: lit ? theme.cubeState("w").fill : /[wl]/.test(reach.codes[index]) ? Qt.alpha(theme.cubeState("w").fill, 0.4) : Qt.alpha(theme.text, 0.14)
+                            }
+                        }
+                    }
                 }
-                Label {
-                    id: when
-                    visible: !told.heading
+                Row {
+                    id: rated
+                    visible: told.show && !!told.modelData.score
                     anchors.right: parent.right; anchors.rightMargin: theme.space(3)
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: told.heading ? "" : told.modelData.time
-                    color: theme.textFaint
-                    role: "ledger"
+                    anchors.top: lines.top
+                    spacing: theme.space(1)
+                    Label { anchors.baseline: ratedScore.baseline; text: "\u2605"; color: theme.yellow; font.pointSize: theme.typeSmall }
+                    Label { id: ratedScore; text: rated.visible ? words.score(told.modelData.score) : "" }
                 }
                 MouseArea {
                     id: toldMouse
@@ -498,6 +518,8 @@ Item {
             }
             QC.ScrollBar.vertical: ThinScrollBar {}
         }
+        // The strip is the panel's foot
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.line; z: 1 }
         Label {
             visible: root.logging ? root.rows.length === 0 : root.happened.length === 0
             anchors.top: header.bottom; anchors.topMargin: theme.space(4)
