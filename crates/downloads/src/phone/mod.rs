@@ -353,7 +353,7 @@ pub fn refine(
     op: RefineOp,
 ) -> Result<Reply, CoreError> {
     let native = native(services);
-    let mut refinement = services
+    let (mut refinement, _) = services
         .handle
         .block_on(native.apply(&query, &endpoint, &items, &op))?;
     let (facts, show) = crate::annotate(services, &refinement.query, &refinement.items);

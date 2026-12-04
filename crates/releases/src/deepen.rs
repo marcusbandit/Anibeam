@@ -9,23 +9,32 @@ use std::time::Duration;
 
 use tokio::time::{Instant, timeout_at};
 
+use super::endpoints::split_exclusions;
 use super::refinement::build_refined_query;
 use super::titles::{RES_RE, poster_of};
 use anibeam_contract::{CoreError, Release};
 
 /// An answer this long is taken for a full page. Feeds hand out 50, 75 or 100.
-pub const FULL_PAGE: usize = 50;
+const FULL_PAGE: usize = 50;
 
 /// The most searches one answer may lead to. They go out a pace apart, so each one is a
 /// wait for the person searching.
 const MOST: usize = 8;
 
 /// How long those searches may take together. What was found by then is the answer.
-const LONGEST: Duration = Duration::from_secs(15);
+pub const LONGEST: Duration = Duration::from_secs(15);
 
-/// Searches in a row that add nothing before the page is taken to have held everything. One
-/// is not enough: a group that started late has all its releases on the page.
+/// Group searches in a row that add nothing before the page is suspected to have held
+/// everything. A group that started late has all its releases on the page, so a search by
+/// resolution, which every group is in, then settles it.
 const IDLE: usize = 2;
+
+/// Whether `items` look like a full page of the answer to `query`. Excluded words are taken
+/// out of most answers after they arrive, so with one a page counts as full at half the size.
+pub fn is_full(query: &str, items: &[Release]) -> bool {
+    let excludes = !split_exclusions(query).1.is_empty();
+    items.len() >= if excludes { FULL_PAGE / 2 } else { FULL_PAGE }
+}
 
 /// A first answer with what the narrower searches added after it.
 #[derive(Clone, Debug, Default)]
@@ -68,14 +77,25 @@ fn narrower(query: &str, items: &[Release], grouped: bool) -> Vec<Next> {
             grouped: true,
         })
         .collect();
-    if !RES_RE.is_match(query) && items.iter().any(|it| group(it).is_none()) {
-        let resolution = |it: &Release| RES_RE.find(&it.title).map(|m| m.as_str().to_lowercase());
-        next.extend(common(items, resolution).into_iter().map(|r| Next {
-            query: build_refined_query(query, &[r], items),
-            grouped,
-        }));
+    if items.iter().any(|it| group(it).is_none()) {
+        next.extend(by_resolution(query, items, grouped));
     }
     next
+}
+
+/// The searches that split `items` by resolution, none when `query` names one.
+fn by_resolution(query: &str, items: &[Release], grouped: bool) -> Vec<Next> {
+    if RES_RE.is_match(query) {
+        return Vec::new();
+    }
+    let resolution = |it: &Release| RES_RE.find(&it.title).map(|m| m.as_str().to_lowercase());
+    common(items, resolution)
+        .into_iter()
+        .map(|r| Next {
+            query: build_refined_query(query, &[r], items),
+            grouped,
+        })
+        .collect()
 }
 
 /// What tells releases apart across answers. An indexer may write a new download link into
@@ -115,16 +135,21 @@ where
         items,
         searches: Vec::new(),
     };
-    if out.items.len() < FULL_PAGE {
+    if !is_full(query, &out.items) {
         return out;
     }
     let until = Instant::now() + longest;
     let source = out.items[0].source.clone();
     let mut queue = VecDeque::from(narrower(query, &out.items, false));
     let mut seen: HashSet<(String, String)> = out.items.iter().map(key).collect();
+    let mut by_res = by_resolution(query, &out.items, false);
+    let mut asked: HashSet<String> = HashSet::new();
     let mut idle = 0;
-    for _ in 0..MOST {
+    while asked.len() < MOST {
         let Some(next) = queue.pop_front() else { break };
+        if !asked.insert(next.query.clone()) {
+            continue;
+        }
         let found = match timeout_at(until, search(next.query.clone())).await {
             Ok(Ok(found)) => found,
             Ok(Err(e)) => {
@@ -133,7 +158,7 @@ where
             }
             Err(_) => break,
         };
-        if found.len() >= FULL_PAGE {
+        if is_full(&next.query, &found) {
             queue.extend(narrower(&next.query, &found, next.grouped));
         }
         let before = out.items.len();
@@ -153,8 +178,13 @@ where
             idle = 0;
         } else {
             idle += 1;
-            if idle == IDLE {
+            if idle > IDLE || (idle == IDLE && by_res.is_empty()) {
                 break;
+            }
+            if idle == IDLE {
+                for next in by_res.drain(..).rev() {
+                    queue.push_front(next);
+                }
             }
         }
     }
@@ -315,7 +345,7 @@ mod tests {
             async move { Ok(found) }
         })
         .await;
-        assert_eq!((out.items.len(), *asked.lock().unwrap()), (56, IDLE));
+        assert_eq!((out.items.len(), *asked.lock().unwrap()), (56, IDLE + 1));
         assert!(out.searches.is_empty());
     }
 
@@ -330,5 +360,32 @@ mod tests {
         })
         .await;
         assert_eq!(out.items.len(), FULL_PAGE);
+    }
+
+    #[tokio::test]
+    async fn groups_that_started_late_do_not_hide_the_one_that_did_not() {
+        let versions = ["360p", "480p", "540p", "720p", "1080p"];
+        let mut all = feed(&["Moss", "Tern"], 12, &versions);
+        all.retain(|it| !(1..8).any(|e| it.title.contains(&format!("- {e:02}"))));
+        all.extend(feed(&["Lumen"], 12, &["1080p"]));
+        let mut first = page(&all, "Example Show");
+        first.extend(feed(&["Lumen"], 12, &["1080p"]).into_iter().take(1));
+        let out = deepen("Example Show", first, |q| {
+            let found = page(&all, &q);
+            async move { Ok(found) }
+        })
+        .await;
+        assert!(
+            out.items
+                .iter()
+                .any(|it| it.title.contains("[Lumen] Example Show - 01"))
+        );
+    }
+
+    #[test]
+    fn a_page_with_words_taken_out_of_it_still_counts_as_full() {
+        let items = feed(&["Lumen"], 49, &["1080p"]);
+        assert!(!is_full("Example Show", &items));
+        assert!(is_full("Example Show -batch", &items));
     }
 }

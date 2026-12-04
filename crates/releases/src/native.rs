@@ -303,13 +303,15 @@ impl Native {
 
     /// One refine step and the analysis of where it leaves the results (anirss `refine`,
     /// as its server answers it).
+    /// A refetch reads one page, so the rest of it follows; the searches that added to it
+    /// come back beside the answer.
     pub async fn apply(
         &self,
         query: &str,
         endpoint: &str,
         items: &[Release],
         op: &RefineOp,
-    ) -> Result<Refinement, CoreError> {
+    ) -> Result<(Refinement, Vec<String>), CoreError> {
         let ep = self.step_endpoint(endpoint)?.clone();
         let http = self.http.clone();
         let all_uploads = endpoints::found_unfiltered(items);
@@ -317,17 +319,20 @@ impl Native {
         let fetch: Box<refinement::FetchFn<'_>> = Box::new(move |ep: &Endpoint, q: &str| {
             let http = http.clone();
             let (ep, q) = (ep.clone(), q.to_string());
-            Box::pin(async move {
-                let items = endpoints::refetch(http.as_ref(), &ep, &q, all_uploads).await?;
-                Ok(deepen_on(http.as_ref(), &ep, &q, items).await.items)
-            })
+            Box::pin(async move { endpoints::refetch(http.as_ref(), &ep, &q, all_uploads).await })
         });
-        let outcome =
+        let mut outcome =
             refinement::apply(&ep, query, items, op, &self.bestfit, fetch.as_ref()).await?;
+        let mut searches = Vec::new();
+        if outcome.applied && outcome.mode == "refetch" {
+            let found = deepen_on(self.http.as_ref(), &ep, &outcome.query, outcome.items).await;
+            outcome.items = found.items;
+            searches = found.searches;
+        }
         let groups = refinement::compute_groups(&outcome.items);
         let best_fit = refinement::best_fit_info(&outcome.query, &outcome.items, &self.bestfit);
         let count = outcome.items.len() as i64;
-        Ok(Refinement {
+        let refined = Refinement {
             applied: outcome.applied,
             reason: outcome.reason.clone(),
             mode: outcome.mode.clone(),
@@ -340,7 +345,8 @@ impl Native {
             items: outcome.items,
             facts: Vec::new(),
             show: None,
-        })
+        };
+        Ok((refined, searches))
     }
 
     /// What subscribing to (query, items) would register (anirss `subscription_spec`).

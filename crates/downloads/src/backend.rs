@@ -15,7 +15,7 @@ use anibeam_foundation::services::Services;
 use anibeam_releases::deepen::{self, Deeper};
 use anibeam_releases::endpoints::{ALL_UPLOADS, found_unfiltered};
 use anibeam_releases::native::Native;
-use anibeam_releases::{BestfitConfig, refinement};
+use anibeam_releases::{BestfitConfig, refinement, stats};
 
 use super::anirss::{Analysis, AnirssClient, SearchRaw};
 use super::{endpoint_http, ensure_client, native as on_qbt, settings};
@@ -170,10 +170,11 @@ impl DownloadsBackend {
     /// `raw` with the rest of each group's releases when it is a full page (#1714). It takes
     /// several searches, so a caller after one release that is there already leaves it out.
     pub async fn deepen(&self, owner: &Arc<Downloads>, mut raw: SearchRaw) -> SearchRaw {
-        let first = raw.items.len();
-        if first < deepen::FULL_PAGE {
+        if !deepen::is_full(&raw.query, &raw.items) {
             return raw;
         }
+        let first = raw.items.len();
+        let started = std::time::Instant::now();
         let mut found = match self {
             DownloadsBackend::Anirss(client) => {
                 deepen_anirss(owner, client, &raw.query, &raw.endpoint, raw.items).await
@@ -183,8 +184,11 @@ impl DownloadsBackend {
             }
         };
         if let DownloadsBackend::Native(native, _) = self {
+            // The counts of what was added get what the searches left of their time
             let added = found.items.split_off(first);
-            found.items.extend(native.enrich(added).await);
+            let left = deepen::LONGEST.saturating_sub(started.elapsed());
+            let http = native.http.as_ref();
+            found.items.extend(stats::enrich(http, added, left).await);
         }
         raw.items = found.items;
         raw.searches = found.searches;
@@ -214,7 +218,8 @@ impl DownloadsBackend {
         }
     }
 
-    /// One refine step. The facts and the show are left for the caller.
+    /// One refine step, and the narrower searches that added to it, each with a feed that
+    /// dates what it added. The facts and the show are left for the caller.
     pub async fn apply(
         &self,
         owner: &Arc<Downloads>,
@@ -222,21 +227,28 @@ impl DownloadsBackend {
         endpoint: &str,
         items: &[Release],
         op: &RefineOp,
-    ) -> Result<Refinement, CoreError> {
+    ) -> Result<(Refinement, Vec<String>), CoreError> {
         match self {
             DownloadsBackend::Anirss(client) => {
                 let mut r = client.apply(query, endpoint, items, op).await?;
+                let mut searches = Vec::new();
                 // A refetch reads one page again, as the search did
-                if r.applied && r.mode == "refetch" && r.items.len() >= deepen::FULL_PAGE {
+                if r.applied && r.mode == "refetch" && deepen::is_full(&r.query, &r.items) {
                     let first = r.items.len();
                     let page = std::mem::take(&mut r.items);
-                    r.items = deepen_anirss(owner, client, &r.query, &r.endpoint, page)
+                    let found = deepen_anirss(owner, client, &r.query, &r.endpoint, page).await;
+                    let services = owner.services.clone();
+                    let bestfit = tokio::task::spawn_blocking(move || saved_bestfit(&services))
                         .await
-                        .items;
+                        .map_err(|e| CoreError::internal(e.to_string()))??
+                        .unwrap_or_default();
+                    r.items = found.items;
                     r.delta += (r.items.len() - first) as i64;
                     r.groups = refinement::compute_groups(&r.items);
+                    r.best_fit = refinement::best_fit_info(&r.query, &r.items, &bestfit);
+                    searches = found.searches;
                 }
-                Ok(r)
+                Ok((r, searches))
             }
             DownloadsBackend::Native(native, _) => native.apply(query, endpoint, items, op).await,
         }

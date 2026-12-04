@@ -1500,12 +1500,13 @@ async fn search_anirss(
     let work = async {
         let backend = DownloadsBackend::with(owner, DownloadsEngine::Anirss).await?;
         let listed = owner.state().endpoints.clone();
+        let named = endpoint.is_some();
         let target = default_target(endpoint, &listed);
         let fallback = guard_search(&owner.services, &listed, target.as_deref()).await?;
         let _ = on.set(SearchOn::of(&owner.services, target.as_deref()));
         phase.store(PHASE_FETCHING, Ordering::Relaxed);
         let raw = backend.search(query, target.as_deref(), fallback).await?;
-        let raw = backend.deepen(owner, raw).await;
+        let raw = deepen_own(owner, &backend, raw, named).await;
         phase.store(PHASE_READING, Ordering::Relaxed);
         read_search(&owner.services, backend, raw).await
     };
@@ -1563,7 +1564,7 @@ async fn search_native(
     );
     let raw = backend.search(query, endpoint.as_deref(), true).await?;
     ctx.checkpoint()?;
-    let raw = backend.deepen(downloads, raw).await;
+    let raw = deepen_own(downloads, &backend, raw, endpoint.is_some()).await;
     ctx.checkpoint()?;
     ctx.progress(
         started.elapsed().as_secs(),
@@ -1571,6 +1572,20 @@ async fn search_native(
         &anibeam_contract::i18n::tr("core-downloads-search-reading", &[]),
     );
     read_search(&downloads.services, backend, raw).await
+}
+
+/// `raw` deepened, unless it names one endpoint and another answered: the page leaves that
+/// answer out and searches the other endpoint on its own, at the same pace.
+async fn deepen_own(
+    owner: &Arc<Downloads>,
+    backend: &DownloadsBackend,
+    raw: anirss::SearchRaw,
+    named: bool,
+) -> anirss::SearchRaw {
+    if named && raw.fell_back {
+        return raw;
+    }
+    backend.deepen(owner, raw).await
 }
 
 /// A search's answer as the page reads it: the analysis when there is
@@ -1834,7 +1849,7 @@ pub fn refine(
         .start(JobKind::RefineReleases, move |ctx| async move {
             let backend = DownloadsBackend::open(&owner).await?;
             ctx.checkpoint()?;
-            let mut refinement = backend
+            let (mut refinement, searches) = backend
                 .apply(&owner, &query, &endpoint, &items, &op)
                 .await?;
             if refinement.applied {
@@ -1849,7 +1864,7 @@ pub fn refine(
                         &refinement.query,
                         &refinement.endpoint,
                         &refinement.items,
-                        Vec::new(),
+                        searches,
                     );
                 }
             }
