@@ -192,8 +192,10 @@ impl Library {
                 // A file speaks for the folder it is in: that is the series
                 // the reconcile has to look at, whether the file arrived or
                 // went away.
-                Trigger::Ingest(p) | Trigger::Removed(p) => {
-                    paths.push(watcher::parent_series_path(&p))
+                Trigger::Ingest(p) => paths.push(watcher::parent_series_path(&p)),
+                Trigger::Removed(p) => {
+                    paths.push(watcher::parent_series_path(&p));
+                    recover(&self.state.removed_paths).push(p);
                 }
                 Trigger::NewDirectory(p) => paths.push(p),
                 Trigger::Source(p) => {

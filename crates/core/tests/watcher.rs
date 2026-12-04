@@ -361,44 +361,62 @@ fn a_drive_mounted_on_a_folder_that_is_always_there_comes_back() {
         core.shutdown();
     }
 
-    // Every show is on a drive mounted in a folder of the source: one saved
-    // beside it while it is out does not make them missing.
-    let (dir, core, c) = common::open_core_with_http(canned());
-    let lib = dir.path().canonicalize().unwrap().join("lib");
-    let drive = lib.join("Drive");
-    fs::create_dir_all(&drive).unwrap();
-    run("mount", &["-t", "tmpfs", "drive", drive.to_str().unwrap()]);
-    fs::create_dir(drive.join("Show")).unwrap();
-    for n in 1..=4 {
-        fs::write(drive.join(format!("Show/Show - 0{n}.mkv")), b"x").unwrap();
-    }
-    core.call(Call::AddSource {
-        path: lib.to_string_lossy().into_owned(),
-    })
-    .unwrap();
-    then(&c, 0, "no first scan", |b| {
-        matches!(b, EventBody::ScanFinished { .. })
-    });
-    let from = c.events().len();
-    core.start().unwrap();
-    then(&c, from, "no launch scan", |b| {
-        matches!(b, EventBody::ScanFinished { .. })
-    });
-    let from = c.events().len();
-    run("umount", &["--lazy", drive.to_str().unwrap()]);
-    std::thread::sleep(Duration::from_millis(1500));
-    fs::create_dir(lib.join("New")).unwrap();
-    then(
-        &c,
-        from,
-        "the emptied source stayed available",
-        |b| matches!(b, EventBody::SourceChanged { source } if !source.available),
-    );
-    fs::write(lib.join("New").join("New - 01.mkv"), b"x").unwrap();
-    std::thread::sleep(Duration::from_millis(2500));
-    assert!(
-        !c.events().iter().any(|e| matches!(&e.body, EventBody::SeriesChanged { series } if series.iter().any(|s| s.missing))),
+    // Every show is on a drive mounted in a folder of the source, or linked
+    // to from it: one saved beside it while it is out does not make them
+    // missing.
+    for (linked, local) in [(false, false), (true, false), (true, true)] {
+        let (dir, core, c) = common::open_core_with_http(canned());
+        let root = dir.path().canonicalize().unwrap();
+        let lib = root.join("lib");
+        fs::create_dir(&lib).unwrap();
+        let drive = if linked { &root } else { &lib }.join("Drive");
+        fs::create_dir(&drive).unwrap();
+        if linked {
+            std::os::unix::fs::symlink(&drive, lib.join("Linked")).unwrap();
+        }
+        run("mount", &["-t", "tmpfs", "drive", drive.to_str().unwrap()]);
+        fs::create_dir(drive.join("Show")).unwrap();
+        for n in 1..=4 {
+            fs::write(drive.join(format!("Show/Show - 0{n}.mkv")), b"x").unwrap();
+        }
+        // One show beside the drive, deleted while it is out
+        if local {
+            fs::create_dir(lib.join("Local")).unwrap();
+            fs::write(lib.join("Local").join("Local - 01.mkv"), b"x").unwrap();
+        }
+        core.call(Call::AddSource {
+            path: lib.to_string_lossy().into_owned(),
+        })
+        .unwrap();
+        then(&c, 0, "no first scan", |b| {
+            matches!(b, EventBody::ScanFinished { .. })
+        });
+        let from = c.events().len();
+        core.start().unwrap();
+        then(&c, from, "no launch scan", |b| {
+            matches!(b, EventBody::ScanFinished { .. })
+        });
+        let from = c.events().len();
+        run("umount", &["--lazy", drive.to_str().unwrap()]);
+        std::thread::sleep(Duration::from_millis(1500));
+        if local {
+            fs::remove_dir_all(lib.join("Local")).unwrap();
+        } else {
+            fs::create_dir(lib.join("New")).unwrap();
+        }
+        then(
+            &c,
+            from,
+            "the emptied source stayed available",
+            |b| matches!(b, EventBody::SourceChanged { source } if !source.available),
+        );
+        fs::create_dir_all(lib.join("New")).unwrap();
+        fs::write(lib.join("New").join("New - 01.mkv"), b"x").unwrap();
+        std::thread::sleep(Duration::from_millis(2500));
+        assert!(
+        !c.events().iter().any(|e| matches!(&e.body, EventBody::SeriesChanged { series } if series.iter().any(|s| s.missing && s.title != "Local"))),
         "the shows on the drive read as missing"
     );
-    core.shutdown();
+        core.shutdown();
+    }
 }

@@ -39,6 +39,8 @@ pub struct LibraryState {
     /// one at a time, so a trigger arriving while a scan is walking waits
     /// here and the running job comes back for it.
     pub pending_paths: Mutex<Vec<String>>,
+    /// What the watcher saw go since a scan last looked at its source.
+    pub removed_paths: Mutex<Vec<String>>,
     /// Files a backend without close-write reported, each waiting for its
     /// size to hold still before it is taken in. Empty on Linux.
     pub settling: Mutex<HashSet<String>>,
@@ -86,6 +88,12 @@ impl LibraryState {
 
     fn take_pending(&self) -> Vec<String> {
         std::mem::take(&mut *recover(&self.pending_paths))
+    }
+
+    fn take_removed(&self, source: &str) -> Vec<String> {
+        recover(&self.removed_paths)
+            .extract_if(.., |p| under(p, source))
+            .collect()
     }
 
     fn pending_is_empty(&self) -> bool {
@@ -815,25 +823,26 @@ fn known_shows(conn: &Connection, source: u64) -> Result<Vec<KnownShow>, CoreErr
 }
 
 /// Whether at least as many episodes are there as are not. A show marked
-/// missing has none on record, and only counts for those that are there.
+/// missing has none on record, so its folder counts as one: the videos in it
+/// may all be new.
 fn mostly_there(shows: &[KnownShow]) -> bool {
     let (mut found, mut lost) = (0, 0);
     for (path, files) in shows {
+        if files.is_empty() {
+            found += usize::from(Path::new(path).exists());
+            continue;
+        }
         let there = videos_there(Path::new(path), files);
         found += there;
-        lost += files.len().saturating_sub(there);
+        lost += files.len() - there;
     }
     found >= lost
 }
 
 /// How many of a show's files are there, under their old name or any other: a
-/// renamed file keeps its size, and a new episode has its own. A show with no
-/// files on record counts every video.
+/// renamed file keeps its size, and a new episode has its own.
 fn videos_there(show: &Path, files: &[(String, u64)]) -> usize {
     let mut videos = walk::videos(show);
-    if files.is_empty() {
-        return videos.len();
-    }
     let known = files.iter().filter(|(path, size)| {
         let at = videos
             .iter()
@@ -1487,6 +1496,7 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                     // watch is in, so the rest of a folder still being
                     // filled is an event that asks again.
                     let doubted = (by_watcher || whole) && library.take_doubt(&path);
+                    let gone = library.state.take_removed(&path);
                     if doubted && by_watcher && !holds_its_shows(&library, source_id).await? {
                         library.distrust(&path);
                         if target.available {
@@ -1547,10 +1557,25 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                                 EventBody::Notice,
                             );
                             // It may be a bare mount point, unless the watcher
-                            // saw its files go and no drive with them.
-                            if doubted || !by_watcher || library.holds_mounts(&path) {
+                            // saw its shows go and no drive with them.
+                            let shows = library
+                                .services
+                                .store
+                                .write_async(move |c| known_shows(c, source_id))
+                                .await?;
+                            let deleted = gone.iter().any(|gone| {
+                                let mut held = shows.iter().filter(|(_, files)| !files.is_empty());
+                                held.any(|(show, _)| under(show, gone) || under(gone, show))
+                            });
+                            if doubted
+                                || !by_watcher
+                                || (target.available && !deleted)
+                                || library.holds_mounts(&path)
+                            {
                                 library.distrust(&path);
                             }
+                            // Left for the scan that finds it filled again.
+                            recover(&library.state.removed_paths).extend(gone);
                             if target.available {
                                 set_available(&library, &ctx, source_id, &path, false).await?;
                             }
@@ -1570,8 +1595,8 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                     library.state.set_movie_folders(source_id, movie_folders);
 
                     // A source that is back is read whole, whatever event said so.
-                    let back = doubted || (by_watcher && !target.available);
-                    let only = only_under.clone().filter(|_| !back);
+                    let only = only_under.clone().filter(|_| !doubted);
+                    let only = only.map(|only| [only, gone].concat());
                     let now = time::now_secs();
                     // One source failing to reconcile is one source's
                     // problem: the pass carries on to the next rather than
@@ -2226,8 +2251,12 @@ mod tests {
         let returned = [missing("Short"), missing("Film.mkv")];
         let with = |other: KnownShow| [&returned[..], &[other]].concat();
         assert!(!mostly_there(&with(show("Long", 100..124))));
-        // A stray season does not outweigh as many episodes that are back
-        assert!(mostly_there(&with(show("Stray", 1..3))));
+        assert!(mostly_there(&with(show("Gone", 1..3))));
+        // However many of them there are
+        for size in 300..312 {
+            save(&format!("Again/{size}.mkv"), size);
+        }
+        assert!(!mostly_there(&[missing("Again"), show("Long", 100..112)]));
         // Films deleted elsewhere do not outweigh a show that is there
         for size in 200..224 {
             save(&format!("Kept/{size}.mkv"), size);
