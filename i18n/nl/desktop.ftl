@@ -655,6 +655,7 @@ library-empty-more-folders = { $count ->
     [one] en nog { $count } map
    *[other] en nog { $count } mappen
 }
+library-empty-guide = Aan de slag
 library-empty-add-folder = Map toevoegen
 library-empty-get = Iets zoeken om te kijken
 library-empty-scan-again = Opnieuw scannen

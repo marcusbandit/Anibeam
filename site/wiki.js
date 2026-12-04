@@ -3,6 +3,7 @@
 //    only the article content and "On this page" outline swap, with prefetching and history).
 // 2. Instant topic search on /wiki/ across guide titles, summaries, and section headings.
 // 3. Active-section highlighting in the sticky "On this page" sidebar on guide pages.
+// 4. Tabs inside a guide, opened on the visitor's own system.
 (() => {
   const canSoftNav = location.protocol === "http:" || location.protocol === "https:";
   const scriptSrc = document.currentScript && document.currentScript.src;
@@ -159,6 +160,48 @@
       });
     }
   }
+
+  // ---- Tabs inside a guide. The system's tabs open on the visitor's own, and a phone and a
+  // computer each get their own ways to add a show.
+  function pickTab(tab, focus) {
+    const box = tab.closest(".wiki-tabs");
+    for (const b of box.querySelectorAll('[role="tab"]')) {
+      const on = b === tab;
+      b.setAttribute("aria-selected", String(on));
+      b.tabIndex = on ? 0 : -1;
+      document.getElementById(b.getAttribute("aria-controls")).hidden = !on;
+    }
+    if (focus) tab.focus();
+    const row = tab.parentElement; // on a phone the row scrolls sideways
+    row.scrollLeft = tab.offsetLeft - (row.clientWidth - tab.offsetWidth) / 2;
+    if (box.dataset.pick === "os") showDevice(tab.dataset.device || "computer");
+  }
+  function showDevice(device) {
+    for (const box of document.querySelectorAll(".wiki-tabs")) {
+      const forDevice = [...box.querySelectorAll('[role="tab"][data-on]')];
+      if (!forDevice.length) continue;
+      for (const b of forDevice) b.hidden = b.dataset.on !== device;
+      if (box.querySelector('[aria-selected="true"]').hidden) pickTab(forDevice.find((b) => !b.hidden));
+    }
+  }
+  function initTabs() {
+    const list = document.querySelector('.wiki-tabs[data-pick="os"]');
+    if (!list) return;
+    const own = list.querySelector(`[data-tab="${document.documentElement.dataset.os}"]`);
+    pickTab(own || list.querySelector('[aria-selected="true"]'));
+  }
+  document.addEventListener("click", (e) => {
+    const tab = e.target.closest('.wiki-tabs [role="tab"]');
+    if (tab) pickTab(tab);
+  });
+  document.addEventListener("keydown", (e) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    const tab = step && e.target.closest('.wiki-tabs [role="tab"]');
+    if (!tab) return;
+    e.preventDefault();
+    const shown = [...tab.parentElement.children].filter((b) => !b.hidden);
+    pickTab(shown[(shown.indexOf(tab) + step + shown.length) % shown.length], true);
+  });
 
   // ---- On-this-page scroll spy (re-initialized cleanly on every guide swap)
   let teardownScrollSpy = null;
@@ -430,6 +473,7 @@
 
       updateHead(snap, route);
       currentRoute = route;
+      initTabs();
       initScrollSpy();
       scrollToTarget(route.hash, savedScrollY);
       announce(snap.pageTitle || snap.docTitle);
@@ -452,6 +496,7 @@
     if (route.kind === "index") {
       initSearch();
     } else {
+      initTabs();
       initScrollSpy();
     }
     scrollToTarget(route.hash, savedScrollY);
@@ -488,6 +533,7 @@
 
   // ---- Boot
   initSearch();
+  initTabs();
   initScrollSpy();
 
   if (canSoftNav && currentRoute) {

@@ -34,7 +34,7 @@ Column {
     readonly property string mode: sources.length === 0 ? "none"
         : scanning || settling ? "scanning"
         : allMissing ? "missing" : "nothing"
-    // Get something to watch leads the row only where a folder can take what it fetches
+    // Get something to watch starts the row only where a folder can take what it fetches
     readonly property bool getLeads: canDownload && mode === "nothing"
     // A few folders by name; past that, how many more
     readonly property int shownFolders: 3
@@ -109,21 +109,37 @@ Column {
             color: theme.textFaint
         }
     }
+    // The way in for someone new (#1715): the guide, alone in the middle, over what they can do here
+    Item {
+        visible: root.mode === "none" || root.mode === "nothing"
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: guide.width
+        height: guide.height + theme.space(6)
+        Button {
+            id: guide
+            objectName: "library-empty-guide"
+            anchors.centerIn: parent
+            primary: true
+            large: true
+            msg: "library-empty-guide"; icon: "book-open"
+            onClicked: frame.openLink("https://anibeam.app/wiki/getting-started/") // i18n: none
+        }
+    }
     Row {
         visible: root.mode !== "scanning"
         anchors.horizontalCenter: parent.horizontalCenter
         spacing: theme.space(2)
-        // Something to watch first once a folder is there and Downloads can search
         Button {
             objectName: "library-empty-get"
             visible: root.getLeads
-            primary: true
+            flat: true
             msg: "library-empty-get"; icon: "download"
             onClicked: frame.go("downloads")
         }
         Button {
             objectName: "library-empty-add-folder"
-            primary: !root.getLeads
+            primary: root.mode === "missing"
+            flat: !primary
             msg: "library-empty-add-folder"; icon: "folder-plus"
             onClicked: folderDialog.open()
         }

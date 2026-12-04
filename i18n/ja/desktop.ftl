@@ -539,6 +539,7 @@ library-empty-missing = { $count ->
 library-empty-more-folders = { $count ->
    *[other] ほかフォルダ{ $count }個
 }
+library-empty-guide = スタートガイド
 library-empty-add-folder = フォルダを追加
 library-empty-get = 見るものを探す
 library-empty-scan-again = もう一度スキャン

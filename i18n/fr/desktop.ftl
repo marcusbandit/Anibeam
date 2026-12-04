@@ -655,6 +655,7 @@ library-empty-more-folders = { $count ->
     [one] et { $count } autre dossier
    *[other] et { $count } autres dossiers
 }
+library-empty-guide = Premiers pas
 library-empty-add-folder = Ajouter un dossier
 library-empty-get = Trouver quelque chose à regarder
 library-empty-scan-again = Analyser de nouveau

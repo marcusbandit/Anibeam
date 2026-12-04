@@ -525,6 +525,7 @@ library-empty-missing = { $count ->
 library-empty-more-folders = { $count ->
    *[other] 还有 { $count } 个文件夹
 }
+library-empty-guide = 入门指南
 library-empty-add-folder = 添加文件夹
 library-empty-get = 找点东西看
 library-empty-scan-again = 重新扫描

@@ -655,6 +655,7 @@ library-empty-more-folders = { $count ->
     [one] og { $count } mappe mere
    *[other] og { $count } mapper mere
 }
+library-empty-guide = Kom i gang
 library-empty-add-folder = Tilføj en mappe
 library-empty-get = Find noget at se
 library-empty-scan-again = Scan igen

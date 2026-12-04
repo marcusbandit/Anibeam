@@ -655,6 +655,7 @@ library-empty-more-folders = { $count ->
     [one] e mais { $count } pasta
    *[other] e mais { $count } pastas
 }
+library-empty-guide = Primeiros passos
 library-empty-add-folder = Incluir pasta
 library-empty-get = Achar algo para ver
 library-empty-scan-again = Verificar de novo
