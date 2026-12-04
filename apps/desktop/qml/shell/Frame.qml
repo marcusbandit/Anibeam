@@ -289,7 +289,10 @@ FocusScope {
             Behavior on opacity { enabled: !theme.reducedMotion; NumberAnimation { duration: 160 } }
             // One band with the rail's foot tile: the same height, the same bottom joint
             height: visible ? rail.footHeight + theme.grout : 0
-            open: drawer.visible
+            open: drawer.open
+            joined: drawer.visible
+            // Read what the panel says once the arrow is out, before the click
+            Timer { interval: 150; running: strip.hovered; onTriggered: drawer.prepare() }
             openWidth: drawer.width - 1
             maxWidth: content.width
             anchors.left: parent.left
@@ -341,6 +344,8 @@ FocusScope {
         anchors.left: content.left; anchors.right: content.right; anchors.top: content.top
         anchors.bottom: content.bottom; anchors.bottomMargin: strip.height
         z: 499
+        hoverEnabled: true
+        cursorShape: Qt.ArrowCursor
         onClicked: drawer.close()
     }
     ActivityDrawer {

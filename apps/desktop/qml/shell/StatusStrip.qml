@@ -15,23 +15,30 @@ Item {
     property real fraction: 0
     property int unseenErrors: 0
     property bool open: false
+    // The panel is on screen, opening or on its way back down
+    property bool joined: false
     property real openWidth: 0
     property real maxWidth: 0
     readonly property alias hovered: mouse.containsMouse
-    readonly property bool up: hovered || open
+    readonly property bool up: hovered || open || joined
     signal clicked()
 
-    width: open ? openWidth : Math.min(maxWidth, line.width + theme.space(8))
+    width: joined ? openWidth : Math.min(maxWidth, line.width + theme.space(8))
 
     // The rail's surface, on into the rail at the left and the window's edge below
     Item {
-        anchors.fill: parent
-        anchors.leftMargin: -1
+        x: -1
+        width: root.width + 1
+        height: parent.height
         clip: true
-        visible: root.up
-        Rectangle { anchors.fill: parent; anchors.leftMargin: -2; anchors.bottomMargin: -2; topRightRadius: root.open ? 0 : theme.radiusTile; color: theme.bg }
-        Rectangle { anchors.fill: parent; anchors.leftMargin: -2; anchors.bottomMargin: -2; anchors.topMargin: root.open ? -2 : 0
-            topRightRadius: root.open ? 0 : theme.radiusTile; color: theme.tile; border.width: 1; border.color: theme.line }
+        opacity: root.up ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { enabled: !theme.reducedMotion; NumberAnimation { duration: 120 } }
+        // Wide at once under the rising panel, and drawn back in once that is gone
+        Behavior on width { enabled: !theme.reducedMotion && !root.joined; NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+        Rectangle { anchors.fill: parent; anchors.leftMargin: -2; anchors.bottomMargin: -2; topRightRadius: root.joined ? 0 : theme.radiusTile; color: theme.bg }
+        Rectangle { anchors.fill: parent; anchors.leftMargin: -2; anchors.bottomMargin: -2; anchors.topMargin: root.joined ? -2 : 0
+            topRightRadius: root.joined ? 0 : theme.radiusTile; color: theme.tile; border.width: 1; border.color: theme.line }
     }
     Rectangle {
         visible: root.running
@@ -66,7 +73,7 @@ Item {
         Item { visible: stageChip.visible; width: theme.space(2); height: 1 }
         Label {
             anchors.verticalCenter: parent.verticalCenter
-            width: Math.max(0, Math.min(implicitWidth, (root.open ? root.openWidth : root.maxWidth) - theme.space(17) - stageChip.width * (stageChip.visible ? 1 : 0) - stamp.width - (errors.visible ? errors.width + theme.space(3) : 0)))
+            width: Math.max(0, Math.min(implicitWidth, (root.joined ? root.openWidth : root.maxWidth) - theme.space(17) - stageChip.width * (stageChip.visible ? 1 : 0) - stamp.width - (errors.visible ? errors.width + theme.space(3) : 0)))
             text: root.message
             role: "ui"
             elide: Text.ElideRight

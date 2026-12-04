@@ -18,7 +18,7 @@ Item {
     // The Log tab, across the whole strip
     property bool logTab: false
     readonly property bool logging: technical && logTab
-    readonly property real panelHeight: logging ? maxHeight : Math.min(maxHeight, header.height + 1 + Math.max(theme.space(16), feed.contentHeight + feed.anchors.topMargin + theme.space(3)))
+    readonly property real panelHeight: logging ? maxHeight : Math.min(maxHeight, header.height + 1 + Math.max(theme.space(16), feed.contentHeight))
     signal closed()
 
     readonly property var stages: ["Library", "Metadata", "Trackers", "Franchise", "Playback", "Store", "System", "Downloads"]
@@ -32,13 +32,13 @@ Item {
     property var levelOn: ({})
     property var expanded: ({})
 
-    property real openness: 0
-    readonly property real target: open ? 1 : 0
-    FrameAnimation {
-        running: Math.abs(root.openness - root.target) > 0.001
-        onTriggered: root.openness += (root.target - root.openness) * (1 - Math.exp(-14 * frameTime))
+    // A sheet that slides up from behind the strip and back down behind it
+    property real openness: open ? 1 : 0
+    Behavior on openness {
+        enabled: !theme.reducedMotion
+        NumberAnimation { duration: root.open ? 180 : 140; easing.type: root.open ? Easing.OutCubic : Easing.InCubic }
     }
-    height: Math.round(panelHeight * openness)
+    height: panelHeight
     visible: openness > 0.001
     clip: true
 
@@ -55,19 +55,16 @@ Item {
         return d.toDateString() === now.toDateString() ? frame.formatTime(d) : frame.formatDateTime(d)
     }
     // `plainWords` is the plain line as a message ID and its arguments (#792); `said` is the
-    // core's own words, for lines from before the core kept their IDs. Each entry is worded
-    // once, when it arrives, and again for every entry when the language changes, so a
-    // switch reaches lines already in the log without wording 2000 rows on every event.
+    // core's own words, for lines from before the core kept their IDs. Worded only where shown,
+    // so 2000 lines of log cost nothing until they are.
     function sayOf(w, said) { return w ? words.t(w.id, w.args) : (said || "") }
-    function toEntry(e) { return { at: e.at, time: stampOf(e.at), stage: e.stage, level: e.level, msg: e.message, plain: sayOf(e.plain_words, e.plain), plainWords: e.plain_words || null, said: e.plain || "", seq: e.seq, body: e.body } }
+    function toEntry(e) { return { at: e.at, stage: e.stage, level: e.level, msg: e.message, plainWords: e.plain_words || null, said: e.plain || "", seq: e.seq, body: e.body,
+                                    about: !!(e.body && (e.body.Marked || e.body.Scored || e.body.ListStatusSet || e.body.EpisodeOut || e.body.TorrentsAdded)) } }
     Connections {
         target: words
-        function onLangChanged() { root.reword() }
+        function onLangChanged() { root.ready = false; if (root.open) root.tell() }
         // A translation file saved on disk (#1583)
-        function onGenerationChanged() { root.reword() }
-    }
-    function reword() {
-        root.entries = root.entries.map(function(x) { return Object.assign({}, x, { time: root.stampOf(x.at), plain: root.sayOf(x.plainWords, x.said) }) })
+        function onGenerationChanged() { root.ready = false; if (root.open) root.tell() }
     }
     Connections {
         target: Door
@@ -81,6 +78,7 @@ Item {
     // Cards by series id, read as the panel opens; a show no longer on disk is asked for by id
     property var cards: ({})
     property var folders: ({})
+    property var gone: ({})
     function readCards() {
         var by = {}, at = {}
         ;["All", "Watched"].forEach(function(tab) {
@@ -90,14 +88,27 @@ Item {
         entries.forEach(function(e) {
             var b = e.body || {}, f = b.Marked || b.Scored || b.ListStatusSet
             if (!f || by[f.series] !== undefined) return
-            var r = Door.getSeries(f.series)
-            by[f.series] = r.error || !r.reply.detail ? null : r.reply.detail.card
+            if (gone[f.series] === undefined) {
+                var r = Door.getSeries(f.series)
+                gone[f.series] = r.error || !r.reply.detail ? null : r.reply.detail.card
+            }
+            by[f.series] = gone[f.series]
         })
         folders = at
         cards = by
     }
     function toggle() { open ? close() : show() }
-    function show() { if (!backfilled) backfill(); readCards(); open = true; forceActiveFocus(); Door.markLogSeen(); frame.escapeStack.push("drawer", root) }
+    // Everything the panel says, read while the pointer is on its way to the click
+    property bool ready: false
+    function prepare() {
+        if (open || ready) return
+        if (!backfilled) backfill()
+        readCards()
+        tell()
+        ready = true
+    }
+    onEntriesChanged: { ready = false; if (open) tell() }
+    function show() { prepare(); ready = false; feed.contentY = 0; open = true; forceActiveFocus(); Door.markLogSeen(); frame.escapeStack.push("drawer", root) }
     function close() { if (!open) return; open = false; frame.escapeStack.pop(root); closed() }
     Component.onDestruction: root.close()
 
@@ -119,25 +130,27 @@ Item {
         return d.toDateString() === now.toDateString() ? words.t("activity-column-today")
              : d.toDateString() === before.toDateString() ? words.t("activity-drawer-yesterday") : Qt.formatDate(d, words.t("home-day-date-format"))
     }
-    readonly property var happened: {
-        if (!visible || logging) return []
-        var out = [], day = "", at = {}, today = new Date().toDateString()
+    property var happened: []
+    function tell() {
+        var out = [], day = "", at = {}, now = new Date(), midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()) / 1000
         for (var i = 0; i < entries.length; i++) {
-            var e = entries[i], b = e.body || {}, d = new Date(e.at * 1000)
+            var e = entries[i]
+            if (e.level === "Info" ? !e.about : e.at < midnight) continue
+            var b = e.body || {}, d = new Date(e.at * 1000)
             var f = e.level === "Info" ? b.Marked || b.Scored || b.ListStatusSet || null : null
             var aired = b.EpisodeOut ? b.EpisodeOut.episode : null
             var added = b.TorrentsAdded ? b.TorrentsAdded.result : null
             var id = f ? f.series : aired ? aired.series : added ? folders[String(added.save_path || "").split(/[\\/]/).pop()] : null
             var show = id !== null && id !== undefined
-            var problem = !show && e.level !== "Info" && e.plain !== "" && d.toDateString() === today
-                          && !(e.plainWords && e.plainWords.id.indexOf("event-problem-") === 0)
+            var plain = !show && e.level !== "Info" && !(e.plainWords && e.plainWords.id.indexOf("event-problem-") === 0) ? sayOf(e.plainWords, e.said) : ""
+            var problem = plain !== ""
             if (!show && !problem) continue
             var name = dayOf(d)
             if (name !== day) { day = name; at = {}; out.push({ day: name }) }
-            var key = show ? "s" + id : "l" + e.plain
+            var key = show ? "s" + id : "l" + plain
             var row = at[key]
             if (!row) {
-                row = at[key] = { series: show ? id : null, title: show ? (e.plainWords && e.plainWords.args ? e.plainWords.args.show || e.plainWords.args.title || "" : "") : e.plain,
+                row = at[key] = { series: show ? id : null, title: show ? (e.plainWords && e.plainWords.args ? e.plainWords.args.show || e.plainWords.args.title || "" : "") : plain,
                                   seen: [], score: null, list: "", out: 0, added: 0 }
                 out.push(row)
             }
@@ -147,8 +160,20 @@ Item {
             else if (aired && !row.out) row.out = aired.episode
             else if (added) row.added += added.count
         }
-        return out
+        // Where each row stands, so the scroll knows its whole length from the start
+        var y = 0
+        out.forEach(function(r, n) {
+            r.facts = r.seen ? factsOf(r) : []
+            r.y = y
+            r.h = r.day !== undefined ? theme.textSpace(n === 0 ? 7 : 11)
+                : r.series === null ? theme.textSpace(r.title.length > 48 ? 14 : 9)
+                : theme.space(4) + Math.max(theme.space(17), theme.textSpace(5.5) * (1 + r.facts.length) + theme.space(3))
+            y += r.h
+        })
+        feedHeight = y + theme.space(3)
+        happened = out
     }
+    property real feedHeight: 0
     function seenOf(eps) {
         var n = eps.slice().sort(function(a, b) { return a - b }), last = n[n.length - 1]
         if (n.length === 1) return words.t("activity-drawer-watched-one", { episode: last })
@@ -188,13 +213,13 @@ Item {
                 run.key = e.seq
                 continue
             }
-            run = { time: e.time, stage: e.stage, level: e.level, msg: e.msg, count: 1, key: e.seq, items: [e] }
+            run = { time: stampOf(e.at), stage: e.stage, level: e.level, msg: e.msg, count: 1, key: e.seq, items: [e] }
             out.push(run)
         }
         var flat = []
         out.forEach(function(r) {
             // An unfolded run keeps a fold chip on its first line, to fold it back up
-            if (r.count > 1 && expanded[r.key]) r.items.forEach(function(e, n) { flat.push({ time: e.time, stage: e.stage, level: e.level, msg: e.msg, count: 1, key: -1, foldKey: n === 0 ? r.key : -1 }) })
+            if (r.count > 1 && expanded[r.key]) r.items.forEach(function(e, n) { flat.push({ time: stampOf(e.at), stage: e.stage, level: e.level, msg: e.msg, count: 1, key: -1, foldKey: n === 0 ? r.key : -1 }) })
             else flat.push(r)
         })
         return flat
@@ -218,7 +243,7 @@ Item {
         id: body
         width: parent.width
         height: root.panelHeight
-        anchors.bottom: parent.bottom
+        y: Math.round(height * (1 - root.openness))
 
         // The rail's surface: its left and bottom run on into the rail and the strip
         Rectangle { anchors.fill: parent; anchors.leftMargin: -2; anchors.bottomMargin: -2; topRightRadius: theme.radiusTile; color: theme.bg }
@@ -236,10 +261,14 @@ Item {
             anchors.leftMargin: theme.space(4)
             anchors.rightMargin: theme.space(4)
             height: theme.space(root.logging ? 11 : 14)
+            z: 1
             // The header closes it, as the strip under the panel does
             MouseArea {
+                id: headerMouse
                 objectName: "activity-header"
                 anchors.fill: parent
+                anchors.leftMargin: -theme.space(4); anchors.rightMargin: -theme.space(4)
+                hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
                 onClicked: root.close()
                 Accessible.role: Accessible.Button
@@ -254,6 +283,13 @@ Item {
                 anchors.rightMargin: theme.space(4)
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: theme.space(2)
+                Icon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    glyph: "chevron-down"
+                    color: headerMouse.containsMouse ? theme.text : theme.textDim
+                    // Leans the way the panel goes
+                    transform: Translate { y: headerMouse.containsMouse ? theme.space(0.75) : 0; Behavior on y { enabled: !theme.reducedMotion; NumberAnimation { duration: 120; easing.type: Easing.OutCubic } } }
+                }
                 Label { anchors.verticalCenter: parent.verticalCenter; msg: "activity-drawer-title"; role: "title" }
                 Item { width: theme.space(2); height: 1 }
                 Seg {
@@ -313,28 +349,49 @@ Item {
         }
         Rectangle { visible: root.logging; anchors.top: header.bottom; width: parent.width; height: 1; color: theme.line }
 
-        ListView {
+        Flickable {
             id: feed
             objectName: "activity-feed"
             visible: !root.logging
             anchors.top: header.bottom
-            anchors.topMargin: 1
-            anchors.bottom: parent.bottom
+            anchors.bottom: parent.bottom; anchors.bottomMargin: 1
             anchors.left: parent.left; anchors.leftMargin: theme.space(2)
             anchors.right: parent.right; anchors.rightMargin: theme.space(2)
             clip: true
             boundsBehavior: Flickable.StopAtBounds
-            model: root.happened
+            contentHeight: root.feedHeight
             WheelStep { flick: feed }
-            delegate: Item {
+            // Rows near the view only; the rest are just their place
+            Repeater {
+                model: root.happened
+                Loader {
+                    required property var modelData
+                    required property int index
+                    y: modelData.y
+                    width: feed.width
+                    height: modelData.h
+                    active: y + height > feed.contentY - 300 && y < feed.contentY + root.maxHeight + 300
+                    sourceComponent: toldRow
+                }
+            }
+            // Beside the whole panel, header included, so its ends are the panel's ends
+            QC.ScrollBar.vertical: ThinScrollBar {
+                parent: body
+                z: 2
+                anchors.right: parent.right
+                anchors.top: parent.top; anchors.topMargin: theme.space(2.5)
+                anchors.bottom: parent.bottom
+                visible: size < 1 && !root.logging
+            }
+        }
+        Component {
+            id: toldRow
+            Item {
                 id: told
-                required property var modelData
-                required property int index
+                readonly property var modelData: parent ? parent.modelData : ({ day: "" })
                 readonly property bool heading: modelData.day !== undefined
                 readonly property bool show: !heading && modelData.series !== null
                 readonly property var card: show && root.cards[modelData.series] || ({})
-                width: feed.width
-                height: heading ? theme.textSpace(index === 0 ? 7 : 11) : show ? Math.max(art.height, lines.implicitHeight) + theme.space(4) : lines.implicitHeight + theme.space(5)
                 Label {
                     visible: told.heading
                     anchors.left: parent.left; anchors.leftMargin: theme.space(2)
@@ -377,12 +434,12 @@ Item {
                     id: lines
                     visible: !told.heading
                     anchors.left: art.right; anchors.leftMargin: theme.space(3.5)
-                    anchors.right: rated.visible ? rated.left : parent.right; anchors.rightMargin: theme.space(3)
+                    anchors.right: parent.right; anchors.rightMargin: theme.space(3)
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: theme.space(1)
                     Label {
                         id: lineText
-                        width: parent.width
+                        width: parent.width - (rated.visible ? rated.width + theme.space(3) : 0)
                         text: told.heading ? "" : told.card.title || told.modelData.title
                         role: "ui"
                         font.weight: told.show ? Font.DemiBold : Font.Normal
@@ -390,26 +447,32 @@ Item {
                         elide: told.show ? Text.ElideRight : Text.ElideNone
                     }
                     Repeater {
-                        model: told.show ? root.factsOf(told.modelData) : []
+                        model: told.show ? told.modelData.facts : []
                         Label { required property string modelData; width: lines.width; text: modelData; color: theme.textDim; elide: Text.ElideRight }
                     }
-                    // How far the show is, this day's episodes lit; a show all seen has no bar
+                    // How far the show had come: seen before in green, this day's episodes in light
+                    // green. A long run folds several episodes into a cell.
                     Row {
                         id: reach
                         readonly property string codes: told.show && told.modelData.seen.length ? told.card.cubes || "" : ""
-                        visible: codes !== "" && codes.length <= 60 && /[^wl]/.test(codes)
+                        readonly property int fold: Math.max(1, Math.ceil(codes.length / 60))
+                        readonly property int cells: Math.ceil(codes.length / fold)
+                        readonly property int last: cells ? Math.max.apply(null, told.modelData.seen) : 0
+                        readonly property color green: theme.cubeState("w").fill
+                        visible: cells > 0
                         width: lines.width
                         topPadding: theme.space(1)
                         spacing: 2
                         Repeater {
-                            model: reach.visible ? reach.codes.length : 0
+                            model: reach.cells
                             Rectangle {
                                 required property int index
-                                readonly property bool lit: told.modelData.seen.indexOf(index + 1) >= 0
-                                width: (reach.width + reach.spacing) / reach.codes.length - reach.spacing
+                                readonly property int from: index * reach.fold
+                                readonly property bool lit: told.modelData.seen.some(function(n) { return n > from && n <= from + reach.fold })
+                                width: (reach.width + reach.spacing) / reach.cells - reach.spacing
                                 height: theme.space(1)
                                 radius: height / 2
-                                color: lit ? theme.cubeState("w").fill : /[wl]/.test(reach.codes[index]) ? Qt.alpha(theme.cubeState("w").fill, 0.4) : Qt.alpha(theme.text, 0.14)
+                                color: lit ? Qt.lighter(reach.green, 1.25) : from < reach.last ? Qt.alpha(reach.green, 0.5) : Qt.alpha(theme.text, 0.14)
                             }
                         }
                     }
@@ -428,7 +491,8 @@ Item {
                     anchors.fill: parent
                     enabled: told.show && !!told.card.title
                     hoverEnabled: enabled
-                    cursorShape: Qt.PointingHandCursor
+                    // Qt keeps a disabled area's cursor, so it is unset there
+                    cursorShape: enabled ? Qt.PointingHandCursor : undefined
                     function open() { var id = told.modelData.series, title = told.card.title; root.close(); frame.go("series", { id: id }, title) }
                     onClicked: open()
                     Accessible.role: Accessible.Button
@@ -436,7 +500,6 @@ Item {
                     Accessible.onPressAction: open()
                 }
             }
-            QC.ScrollBar.vertical: ThinScrollBar {}
         }
         ListView {
             id: list
