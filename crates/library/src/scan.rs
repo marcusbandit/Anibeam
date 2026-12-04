@@ -779,14 +779,14 @@ fn all_targets(conn: &Connection) -> Result<Vec<Target>, CoreError> {
     Ok(rows)
 }
 
-/// A show on record: its path, and the path and size of each of its files.
-type KnownShow = (String, Vec<(String, u64)>);
+/// A series on record: its path, and the path and size of each of its files.
+type KnownSeries = (String, Vec<(String, u64)>);
 
 /// Whether a folder that came or went is the source (#1701).
 async fn holds_its_shows(library: &Arc<Library>, source: u64) -> Result<bool, CoreError> {
     let services = library.services.clone();
     let holds = tokio::task::spawn_blocking(move || {
-        let shows = services.store.read(move |c| known_shows(c, source))?;
+        let shows = services.store.read(move |c| known_series(c, source))?;
         Ok(mostly_there(&shows))
     });
     holds
@@ -794,14 +794,14 @@ async fn holds_its_shows(library: &Arc<Library>, source: u64) -> Result<bool, Co
         .map_err(|e| CoreError::internal(e.to_string()))?
 }
 
-fn known_shows(conn: &Connection, source: u64) -> Result<Vec<KnownShow>, CoreError> {
+fn known_series(conn: &Connection, source: u64) -> Result<Vec<KnownSeries>, CoreError> {
     let mut rows = conn.prepare(
         "SELECT s.path, f.path, f.size
          FROM series s LEFT JOIN files f ON f.series_id = s.id
          WHERE s.source_id = ?1 ORDER BY s.id",
     )?;
     let mut rows = rows.query([source as i64])?;
-    let mut shows: Vec<KnownShow> = Vec::new();
+    let mut shows: Vec<KnownSeries> = Vec::new();
     while let Some(row) = rows.next()? {
         let path: String = row.get(0)?;
         if shows.last().is_none_or(|(last, ..)| *last != path) {
@@ -817,7 +817,7 @@ fn known_shows(conn: &Connection, source: u64) -> Result<Vec<KnownShow>, CoreErr
 /// Whether at least as many episodes are there as are not. A show marked
 /// missing has none on record, so its folder counts as one: the videos in it
 /// may all be new.
-fn mostly_there(shows: &[KnownShow]) -> bool {
+fn mostly_there(shows: &[KnownSeries]) -> bool {
     let (mut found, mut lost) = (0, 0);
     for (path, files) in shows {
         if files.is_empty() {
@@ -2195,7 +2195,7 @@ mod tests {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, vec![0; size as usize]).unwrap();
         };
-        let show = |name: &str, sizes: std::ops::Range<u64>| -> KnownShow {
+        let show = |name: &str, sizes: std::ops::Range<u64>| -> KnownSeries {
             let file = |size: u64| (at(&format!("{name}/{size}.mkv")), size);
             (at(name), sizes.map(file).collect())
         };
@@ -2218,10 +2218,10 @@ mod tests {
             show("Long", 100..124)
         ]));
         // Nor are new episodes of shows marked missing
-        let missing = |name: &str| -> KnownShow { (at(name), Vec::new()) };
+        let missing = |name: &str| -> KnownSeries { (at(name), Vec::new()) };
         save("Film.mkv", 5);
         let returned = [missing("Short"), missing("Film.mkv")];
-        let with = |other: KnownShow| [&returned[..], &[other]].concat();
+        let with = |other: KnownSeries| [&returned[..], &[other]].concat();
         assert!(!mostly_there(&with(show("Long", 100..124))));
         assert!(mostly_there(&with(show("Gone", 1..3))));
         // However many of them there are
