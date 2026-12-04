@@ -840,7 +840,7 @@ fn videos_there(show: &Path, files: &[(String, (u64, i64))]) -> usize {
     let known = files.iter().filter(|(path, stamp)| {
         let at = videos
             .iter()
-            .position(|v| v.0 == *path)
+            .position(|v| Path::new(&v.0) == Path::new(path))
             .or_else(|| videos.iter().position(|v| v.1 == *stamp));
         at.map(|i| videos.swap_remove(i)).is_some()
     });
