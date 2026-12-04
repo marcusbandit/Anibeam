@@ -231,6 +231,36 @@ thread_local! {
     static FIND: RefCell<Option<Find>> = const { RefCell::new(None) };
 }
 
+/// Where the posters Find shows are, for a page the platform draws: the lens's, the shows'
+/// under the field, and the open show's.
+#[derive(Default)]
+pub(crate) struct PosterFiles {
+    pub lens: Vec<Option<String>>,
+    pub found: Vec<Option<String>>,
+    pub show: Option<String>,
+}
+
+pub(crate) fn poster_files() -> PosterFiles {
+    read(|f| {
+        let files = |offers: &[Offer]| offers.iter().map(|o| o.poster.clone()).collect();
+        PosterFiles {
+            lens: files(&f.offers),
+            found: files(&f.suggestions),
+            show: f.show.as_ref().and_then(|s| s.offer.poster.clone()),
+        }
+    })
+}
+
+/// The release list was opened from a show, which Back returns to.
+pub(crate) fn list_over_show() -> bool {
+    read(|f| f.list_from_show && f.show.is_some())
+}
+
+fn read<T: Default>(say: impl FnOnce(&Find) -> T) -> T {
+    FIND.with(|f| f.try_borrow().ok()?.as_ref().map(say))
+        .unwrap_or_default()
+}
+
 /// The active source's releases for the show, their facts, how many were dropped, the
 /// query that found them and the source's name.
 type Current = (Vec<Release>, Vec<ReleaseFacts>, usize, String, String);
@@ -1018,6 +1048,10 @@ impl Find {
     /// list made threads, and decoded copies waiting for the UI thread, faster than they
     /// finished, until Android killed the app.
     fn load_posters(&mut self, offers: &[Offer]) {
+        // The platform's page reads the files itself.
+        if crate::own_downloads::on() {
+            return;
+        }
         // Those decoded lately come at once.
         for path in offers.iter().filter_map(|o| o.poster.as_deref()) {
             if !self.posters.contains_key(path)

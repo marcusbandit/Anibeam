@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, Sender};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anibeam_companion::address::HostAddress;
 use anibeam_companion::format;
@@ -221,6 +221,15 @@ struct App {
 
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
+}
+
+/// A show's poster on the phone, for a page the platform draws.
+pub(crate) fn poster_file(series: i32) -> Option<String> {
+    APP.with(|app| {
+        let app = app.try_borrow().ok()?;
+        let cards = &app.as_ref()?.cards;
+        cards.iter().find(|c| c.id as i32 == series)?.poster.clone()
+    })
 }
 
 /// Endpoints were installed, removed or switched: the search page's chips follow.
@@ -2113,23 +2122,32 @@ impl App {
 
 /// A test hook for captures, like the seed list: `/data/local/tmp/anibeam-demo/torrents.json`,
 /// a list of the core's torrents, read once at launch, shows beside the real ones. Their
-/// hashes are marked, so they never keep the service up and their buttons reach nothing.
+/// hashes are marked, so they never keep the service up and their buttons reach nothing. One
+/// with a speed moves.
 fn demo_torrents() -> Vec<Torrent> {
-    static DEMO: std::sync::OnceLock<Vec<Torrent>> = std::sync::OnceLock::new();
-    DEMO.get_or_init(|| {
+    static DEMO: std::sync::OnceLock<(Instant, Vec<Torrent>)> = std::sync::OnceLock::new();
+    let (since, list) = DEMO.get_or_init(|| {
         let list: Vec<Torrent> =
             std::fs::read_to_string("/data/local/tmp/anibeam-demo/torrents.json")
                 .ok()
                 .and_then(|text| serde_json::from_str(&text).ok())
                 .unwrap_or_default();
-        list.into_iter()
-            .map(|t| Torrent {
-                hash: format!("{DEMO_MARK}{}", t.hash),
-                ..t
-            })
-            .collect()
-    })
-    .clone()
+        let marked = list.into_iter().map(|t| Torrent {
+            hash: format!("{DEMO_MARK}{}", t.hash),
+            ..t
+        });
+        (Instant::now(), marked.collect())
+    });
+    let secs = since.elapsed().as_secs();
+    let moved = |t: &Torrent| match t.dlspeed {
+        0 => t.clone(),
+        speed => Torrent {
+            progress: (t.progress + (speed * secs) as f64 / t.size as f64).min(0.99),
+            eta: (t.eta - secs as i64).max(1),
+            ..t.clone()
+        },
+    };
+    list.iter().map(moved).collect()
 }
 
 const DEMO_MARK: &str = "demo:";
@@ -2420,6 +2438,7 @@ pub fn run(
     let window = AppWindow::new()?;
     crate::platform::window_up(&window);
     crate::nav::install(&window);
+    crate::own_downloads::install(&window);
     #[cfg(control)]
     crate::control::install(&window);
     // First, so everything below that words a line already speaks the picked language.

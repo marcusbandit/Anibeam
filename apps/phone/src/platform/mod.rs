@@ -34,6 +34,7 @@ pub use target::{
     give_audio_focus, line_colours, log, menu, multicast, nav, notification_settings,
     notifications_allowed, open_url, own_back, own_nav, pane, pick_file, picture, player_awake, player_screen, relocalize, search, set_app_icon, set_brightness, set_volume, start_service, stop_service, system_colours, system_dark, system_locale, take_audio_focus, take_link, unmetered, update_service, volume, window_up,
 };
+pub use target::{downloads, own_downloads};
 // Only the player calls these, and it links libmpv only where libmpv was fetched.
 #[cfg_attr(not(libmpv), allow(unused_imports))]
 pub use target::{emulator, prepare_mpv};

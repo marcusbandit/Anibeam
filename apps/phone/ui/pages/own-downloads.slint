@@ -1,0 +1,72 @@
+// Downloads as the platform draws it (Downloads.kt on Android, #1698). Its data stays where
+// downloads.slint reads it; this says where the page goes on screen, and passes on each part
+// of it that src/own_downloads.rs puts in words, as the data behind it changes.
+
+import { AppData } from "../core/data.slint";
+import { Area, Fold } from "../core/fold.slint";
+import { FindData } from "find.slint";
+
+export struct DownloadsPlace {
+    shown: bool,
+    // A series page is open over the pane that shows, which folded is all of it.
+    covered: bool,
+    split: bool,
+    // The body in window coordinates, and the two panes in it.
+    x: length,
+    y: length,
+    width: length,
+    height: length,
+    left: length,
+    right-x: length,
+    right: length,
+    view: int,
+    notify-ask: bool,
+}
+
+export global OwnDownloads {
+    in property <bool> on;
+    callback place(DownloadsPlace);
+    // Reads the data itself, so it is asked again whenever any of that changes.
+    pure callback words(int) -> string;
+    callback send(string);
+}
+
+component Part {
+    in property <int> part;
+    in property <bool> shown;
+    property <string> words: root.shown ? OwnDownloads.words(root.part) : "";
+    changed words => {
+        if (root.words != "") {
+            OwnDownloads.send(root.words);
+        }
+    }
+}
+
+export component OwnDownloadsPage {
+    // Downloads is on screen, with nothing of Slint's over it but a series page.
+    in property <bool> shown;
+    property <Area> left: Fold.pick(0.46);
+    property <Area> right: Fold.show(0.46);
+    property <DownloadsPlace> place: {
+        shown: root.shown,
+        covered: AppData.series-open,
+        split: Fold.split,
+        x: Fold.body-x,
+        y: Fold.body-y,
+        width: Fold.body-width,
+        height: Fold.body-height,
+        left: root.left.width,
+        right-x: root.right.x,
+        right: root.right.width,
+        view: FindData.view,
+        notify-ask: AppData.notify-ask,
+    };
+    changed place => { OwnDownloads.place(root.place); }
+    Part { part: 0; shown: root.shown || AppData.notify-ask; }
+    Part { part: 1; shown: root.shown; }
+    Part { part: 2; shown: root.shown; }
+    Part { part: 3; shown: root.shown; }
+    Part { part: 4; shown: root.shown; }
+    Part { part: 5; shown: root.shown; }
+    Part { part: 6; shown: root.shown; }
+}

@@ -41,6 +41,7 @@ pub use super::other::{
     multicast, nav, notification_settings, notifications_allowed, open_url, own_back, own_nav,
     pane, pick_file, picture, relocalize, search, set_brightness, set_volume, start_service, stop_service, system_colours, take_link, unmetered, update_service, volume,
 };
+pub use super::other::{downloads, own_downloads};
 
 /// Called by `main.rs`: runs the app over its data directory in the app's container.
 pub fn ios_main() {

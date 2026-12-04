@@ -15,6 +15,7 @@ import { SeriesPage } from "pages/series.slint";
 import { Onboarding } from "pages/onboarding.slint";
 import { FindData, GridRow, GroupChip, ReleaseRow, SourceChip, Suggestion } from "pages/find.slint";
 import { DownloadsPage } from "pages/downloads.slint";
+import { DownloadsPlace, OwnDownloads, OwnDownloadsPage } from "pages/own-downloads.slint";
 import { AuthRow, EndpointRow, RepoData, RepoRow } from "more/repos.slint";
 import { Band, PickRow, PlayerData, PlayerPage } from "pages/player.slint";
 import { NotesPage } from "more/notes.slint";
@@ -34,6 +35,7 @@ import { DateTile, ScheduleData } from "show/show-dates.slint";
 import { ShowSheets } from "show/show-sheets.slint";
 
 export { Theme, Tr, LangChoice, LangData, MenuAction, MenuState, Menus, RowKind, SettingPane, SettingRow }
+export { DownloadsPlace, OwnDownloads }
 export { ActivityData, LogRow, LookData, LookTheme, MoveData, MoveLine }
 export { Nav, NavState, SearchState, DiskData, HiddenRow, FeedData, AiringPick, SubtitleData, AiringMenu, AppData, AuthRow, BackupData, Band, CalDay, CalItem, CheckRow, DateTile, Fold, SettingHit, Settings, DownloadRow, EpisodeLine, EpisodeVersionLine, FindData, GridRow, GroupChip, Hero, NoteLine, PickRow, PlayerData, ReleaseRow, EndpointRow, RepoData, RepoRow, ScheduleData, SeriesHead, MatchData, MatchRow, Shelf, ShowCard, ShowData, ShowPerson, SourceChip, SourceRow, StatBar, StatRank, StatsData, Suggestion, Tile }
 
@@ -365,7 +367,7 @@ export component AppWindow inherits Window {
 
     // What over() names is a Menu, which the platform draws.
     pure function own-menu() -> bool {
-        return root.own-nav && (root.over() == 3 || root.over() == 5 || root.over() == 6 || root.over() == 8 || root.over() == 10 || root.over() == 16 || root.over() == 18 || root.over() == 23);
+        return root.own-nav && ((root.over() == 4 && OwnDownloads.on) || root.over() == 3 || root.over() == 5 || root.over() == 6 || root.over() == 8 || root.over() == 10 || root.over() == 16 || root.over() == 18 || root.over() == 23);
     }
 
     // Back closes a question, then a series page, then goes Home, and only leaves the
@@ -515,6 +517,8 @@ export component AppWindow inherits Window {
             DownloadsPage {
                 visible: root.page == 2;
             }
+            // As under More: bare ground, with the platform's page over it.
+            if OwnDownloads.on && root.page == 2: Rectangle { background: Theme.ground; }
             MorePage {
                 visible: root.page == 3;
             }
@@ -564,6 +568,12 @@ export component AppWindow inherits Window {
                     }
                 }
             }
+        }
+
+        OwnDownloadsPage {
+            width: 0;
+            height: 0;
+            shown: OwnDownloads.on && root.page == 2 && root.nav-state.shown;
         }
 
         own-settings := OwnSettings {
@@ -628,7 +638,7 @@ export component AppWindow inherits Window {
             inset-bottom: root.inset-bottom;
         }
 
-        if AppData.notify-ask: NotifyQuestion {
+        if AppData.notify-ask && !OwnDownloads.on: NotifyQuestion {
             inset-bottom: root.inset-bottom;
         }
 

@@ -74,11 +74,9 @@ printf '%s' "$shows" | jq -r '.[] as $s
   >> "$STAGE/anibeam-seed"
 echo "Seed list: $(wc -l < "$STAGE/anibeam-seed") files in $STAGE/anibeam-seed"
 
-# Step 4: torrents for the downloads screen, built from the first two shows. Hashes are made up
+# Step 4: torrents for the downloads screen, one for each state it shows. Hashes are made up
 # and tracker fields stay empty.
-a="$(printf '%s' "$shows" | jq -c '.[0]')"
-b="$(printf '%s' "$shows" | jq -c '.[1] // .[0]')"
-torrents="$(jq -n --argjson a "$a" --argjson b "$b" --argjson now "$now" '
+torrents="$(jq -n --argjson shows "$shows" --argjson now "$now" '
   def torrent($hash; $name; $state; $progress; $size; $dl; $eta; $episode; $batch; $files; $done):
     {
       hash: $hash, name: $name, state: $state, progress: $progress, size: $size,
@@ -92,26 +90,37 @@ torrents="$(jq -n --argjson a "$a" --argjson b "$b" --argjson now "$now" '
   def ep($n): if $n < 10 then "0\($n)" else "\($n)" end;
   def file($name; $size; $progress; $episode):
     { name: $name, size: $size, progress: $progress, priority: 1, episode: $episode };
-  ($a.next - 1 | if . < 1 then 1 else . end) as $ea
+  def episode($hash; $show; $n; $state; $progress; $dl; $eta; $done):
+    torrent("1a2b3c4d5e6f708192a3b4c5d6e7f80910111\($hash)";
+      "[Demo] \($show.folder) - \(ep($n)) (1080p) [ABCD1\($hash)].mkv";
+      $state; $progress; 1450000000; $dl; $eta; $n; false; []; $done);
+  def batch($hash; $show; $state; $progress; $dl; $eta; $parts; $done):
+    torrent("1a2b3c4d5e6f708192a3b4c5d6e7f80910111\($hash)";
+      "[Demo] \($show.folder) - 01-\(ep($parts | length)) (1080p) [BATCH]";
+      $state; $progress; ($parts | length * 1100000000); $dl; $eta; null; true;
+      [ range(0; $parts | length) as $i
+        | file("[Demo] \($show.folder) - \(ep($i + 1)) (1080p) [EF01A\($i)].mkv";
+            1100000000; $parts[$i]; $i + 1) ];
+      $done);
+  def show($i): $shows[$i % ($shows | length)];
+  (show(0).next - 1 | if . < 1 then 1 else . end) as $latest
   | [
-      torrent("1a2b3c4d5e6f708192a3b4c5d6e7f80910111201";
-        "[Demo] \($a.folder) - \(ep($ea)) (1080p) [ABCD1234].mkv";
-        "downloading"; 0.42; 1450000000; 3400000; 380; $ea; false; []; -1),
-      torrent("1a2b3c4d5e6f708192a3b4c5d6e7f80910111202";
-        "[Demo] \($b.folder) - 01-06 (1080p) [BATCH]";
-        "downloading"; 0.51; 8700000000; 5200000; 900; null; true;
-        [ range(1; 7) as $i
-          | file("[Demo] \($b.folder) - \(ep($i)) (1080p) [EF01AB2\($i)].mkv";
-              1100000000;
-              ([1.0, 1.0, 0.73, 0.2, 0.0, 0.0][$i - 1]);
-              $i) ];
-        -1),
-      torrent("1a2b3c4d5e6f708192a3b4c5d6e7f80910111203";
-        "[Demo] \($b.folder) - 01 (1080p) [CD56EF78].mkv";
-        "pausedDL"; 0.12; 1320000000; 0; 0; 1; false; []; -1),
-      torrent("1a2b3c4d5e6f708192a3b4c5d6e7f80910111204";
-        "[Demo] \($a.folder) - 01 (1080p) [9A8B7C6D].mkv";
-        "stoppedUP"; 1.0; 1380000000; 0; 0; 1; false; []; ($now - 3600))
+      episode("201"; show(0); $latest; "downloading"; 0.42; 3400000; 380; -1),
+      batch("202"; show(1); "downloading"; 0.51; 5200000; 900; [1, 1, 0.73, 0.2, 0, 0]; -1),
+      # Rolling: the next few episodes at a time.
+      (batch("203"; show(2); "downloading"; 0.18; 1900000; 9100;
+        [1, 1, 0.6, 0, 0, 0, 0, 0, 0, 0, 0, 0]; -1)
+        + { roll: { id: 7, ahead: 3, next: 2, through: 4, total: 12, watched: 1, delete_watched: false } }),
+      episode("204"; show(1); 1; "pausedDL"; 0.12; 0; 8640000; -1),
+      episode("205"; show(3); 1; "stalledDL"; 0; 0; 8640000; -1),
+      episode("206"; show(4); 1; "checkingDL"; 0.64; 0; 8640000; -1),
+      episode("207"; show(5); 1; "error"; 0.33; 0; 8640000; -1),
+      # One that goes with no show in the library.
+      torrent("1a2b3c4d5e6f708192a3b4c5d6e7f80910111208";
+        "[Demo] An unfiled recording (1080p) [A1B2C3D4].mkv";
+        "downloading"; 0.77; 890000000; 800000; 260; null; false; []; -1),
+      episode("209"; show(0); 1; "stoppedUP"; 1; 0; 0; ($now - 3600)),
+      batch("210"; show(2); "stoppedUP"; 1; 0; 0; [1, 1, 1, 1]; ($now - 7200))
     ]')"
 
 printf '%s\n' "$torrents" | jq . > "$STAGE/torrents.json"

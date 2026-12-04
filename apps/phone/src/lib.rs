@@ -41,6 +41,7 @@ mod nav;
 mod newer;
 mod notes;
 mod notify;
+mod own_downloads;
 mod panes;
 mod phone;
 mod platform;

@@ -62,6 +62,7 @@ internal class Panel(val activity: Activity, title: String, content: @Composable
         view.visibility = View.GONE
         params.gravity = Gravity.TOP or Gravity.LEFT
         params.title = title
+        @Suppress("DEPRECATION") // It keeps Android from panning; the page makes the room itself.
         params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         if (Build.VERSION.SDK_INT >= 30) {
             params.fitInsetsTypes = 0
@@ -107,6 +108,13 @@ internal class Panel(val activity: Activity, title: String, content: @Composable
         leaving?.let(to::unregisterOnBackInvokedCallback)
         leaving = if (on) OnBackInvokedCallback(back) else null
         leaving?.let { to.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, it) }
+    }
+
+    /** Takes the keyboard while a field in it is typed in. It is under it the rest of the time. */
+    fun type(on: Boolean) {
+        held = on
+        params.flags = if (on) params.flags and unfocusable.inv() else params.flags or unfocusable
+        if (added) activity.windowManager.updateViewLayout(view, params)
     }
 
     private fun add() {
