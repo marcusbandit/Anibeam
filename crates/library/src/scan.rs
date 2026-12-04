@@ -779,8 +779,9 @@ fn all_targets(conn: &Connection) -> Result<Vec<Target>, CoreError> {
     Ok(rows)
 }
 
-/// A series on record: its path, and the path and size of each of its files.
-type KnownSeries = (String, Vec<(String, u64)>);
+/// A series on record: its path, and the path, and the size and modified time,
+/// of each of its files.
+type KnownSeries = (String, Vec<(String, (u64, i64))>);
 
 /// Whether a folder that came or went is the source (#1701).
 async fn holds_its_shows(library: &Arc<Library>, source: u64) -> Result<bool, CoreError> {
@@ -796,9 +797,10 @@ async fn holds_its_shows(library: &Arc<Library>, source: u64) -> Result<bool, Co
 
 fn known_series(conn: &Connection, source: u64) -> Result<Vec<KnownSeries>, CoreError> {
     let mut rows = conn.prepare(
-        "SELECT s.path, f.path, f.size
+        "SELECT s.path, f.path, f.size, f.mtime
          FROM series s LEFT JOIN files f ON f.series_id = s.id
-         WHERE s.source_id = ?1 ORDER BY s.id",
+         WHERE s.source_id = ?1 AND (f.id IS NOT NULL OR s.missing_since IS NOT NULL)
+         ORDER BY s.id",
     )?;
     let mut rows = rows.query([source as i64])?;
     let mut shows: Vec<KnownSeries> = Vec::new();
@@ -808,7 +810,7 @@ fn known_series(conn: &Connection, source: u64) -> Result<Vec<KnownSeries>, Core
             shows.push((path, Vec::new()));
         }
         if let (Some(file), Some((_, files))) = (row.get(1)?, shows.last_mut()) {
-            files.push((file, row.get::<_, i64>(2)? as u64));
+            files.push((file, (row.get::<_, i64>(2)? as u64, row.get(3)?)));
         }
     }
     Ok(shows)
@@ -832,14 +834,14 @@ fn mostly_there(shows: &[KnownSeries]) -> bool {
 }
 
 /// How many of a show's files are there, under their old name or any other: a
-/// renamed file keeps its size, and a new episode has its own.
-fn videos_there(show: &Path, files: &[(String, u64)]) -> usize {
+/// renamed file keeps its size and modified time, and a download has its own.
+fn videos_there(show: &Path, files: &[(String, (u64, i64))]) -> usize {
     let mut videos = walk::videos(show);
-    let known = files.iter().filter(|(path, size)| {
+    let known = files.iter().filter(|(path, stamp)| {
         let at = videos
             .iter()
             .position(|v| v.0 == *path)
-            .or_else(|| videos.iter().position(|v| v.1 == *size));
+            .or_else(|| videos.iter().position(|v| v.1 == *stamp));
         at.map(|i| videos.swap_remove(i)).is_some()
     });
     known.count()
@@ -2193,10 +2195,17 @@ mod tests {
         let save = |name: &str, size: u64| {
             let path = dir.path().join(name);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, vec![0; size as usize]).unwrap();
+            std::fs::write(&path, vec![0; size as usize]).unwrap();
+            path
+        };
+        // As last read by a scan, at a time of its own
+        let keep = |name: &str, size: u64| {
+            let file = std::fs::File::options().write(true).open(save(name, size));
+            let read = std::time::UNIX_EPOCH + Duration::from_secs(size);
+            file.unwrap().set_modified(read).unwrap();
         };
         let show = |name: &str, sizes: std::ops::Range<u64>| -> KnownSeries {
-            let file = |size: u64| (at(&format!("{name}/{size}.mkv")), size);
+            let file = |size: u64| (at(&format!("{name}/{size}.mkv")), (size, size as i64));
             (at(name), sizes.map(file).collect())
         };
         assert!(mostly_there(&[]));
@@ -2204,12 +2213,16 @@ mod tests {
         // One new episode and its sample, in a bare mount point
         let airing = [show("Airing", 10..12)];
         save("Airing/New.mkv", 50);
-        save("Airing/Sample/New.mkv", 10);
-        save("Airing/New-sample.mkv", 11);
+        keep("Airing/Sample/New.mkv", 10);
+        keep("Airing/New-sample.mkv", 11);
         assert!(!mostly_there(&airing));
         // Renamed, and moved into a season folder
-        save("Airing/Season 1/S01E01.mkv", 10);
+        keep("Airing/Season 1/S01E01.mkv", 10);
         assert!(mostly_there(&airing));
+
+        // The same release downloaded again, under its first names
+        save("Renamed/First.mkv", 30);
+        assert!(!mostly_there(&[show("Renamed", 30..31)]));
 
         // One small show is not the drive a long one is also on
         save("Short/20.mkv", 20);
