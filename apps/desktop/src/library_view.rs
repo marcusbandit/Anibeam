@@ -79,11 +79,30 @@ fn state_of(c: &Value) -> &'static str {
         return "On hold";
     }
     match str_of(c, "watched_state") {
+        "CaughtUp" if completed(c) => "Completed",
         "CaughtUp" => "Caught up",
         "Behind" => "In progress",
         _ if c["watched"].as_f64().unwrap_or(0.0) > 0.0 => "In progress",
         _ => "Not started",
     }
+}
+
+/// Every episode there will be is watched, where caught up is every one so far: on the
+/// list as Completed, no longer coming out, a season whose known count is all seen, or one
+/// over with the next still to start.
+fn completed(c: &Value) -> bool {
+    let coming = matches!(
+        str_of(c, "status"),
+        "Releasing" | "NotYetReleased" | "Hiatus"
+    );
+    let cubes = str_of(c, "cubes");
+    let between = c["next_airing"]["episode"].as_f64() == Some(1.0);
+    let counted = c["total_episodes"].as_f64().unwrap_or(0.0) > 0.0
+        && c["total_is_estimate"] != Value::Bool(true);
+    str_of(c, "list_status") == "Completed"
+        || !coming
+        || between
+        || (counted && !cubes.is_empty() && cubes.chars().all(|x| matches!(x, 'w' | 'l')))
 }
 
 /// The box a series with no genre goes in under Genre.
@@ -103,6 +122,7 @@ fn shown(key: &str) -> String {
         "Unknown" => "library-view-type-unknown",
         "On hold" => "status-on-hold",
         "Caught up" => "library-view-state-caught-up",
+        "Completed" => "status-completed",
         "In progress" => "library-view-state-in-progress",
         "Not started" => "library-view-state-not-started",
         _ => return key.to_string(),
@@ -530,14 +550,15 @@ fn cut<'a>(series: &[&'a Value], ids: &HashSet<u64>, p: &Params) -> Vec<Section<
                 })
                 .push(e);
         }
-        // Watch state order: In progress first, Caught up, Not started, On hold last
+        // Watch state order: what there is to go on with first, Completed last
         if p.arrange == "WatchState" {
             let rank = |k: &str| match k {
                 "In progress" => 0,
                 "Caught up" => 1,
                 "Not started" => 2,
                 "On hold" => 3,
-                _ => 4,
+                "Completed" => 4,
+                _ => 5,
             };
             order.sort_by_key(|k| rank(k));
         } else if let Some(i) = order.iter().position(|k| k == "On hold") {
@@ -757,6 +778,25 @@ mod tests {
         assert_eq!(fact_of(&[&c], 1000.0), "Next episode in 5h 0m");
         let d = card(4, json!({ "watched_state": "CaughtUp" }));
         assert_eq!(fact_of(&[&d], 0.0), "All watched");
+    }
+
+    #[test]
+    fn completed_stands_apart_from_caught_up() {
+        let state = |extra: Value| {
+            let mut c = card(1, extra);
+            c["watched_state"] = json!("CaughtUp");
+            state_of(&c)
+        };
+        assert_eq!(state(json!({ "status": "Finished" })), "Completed");
+        let airing = json!({ "status": "Releasing", "total_episodes": 12, "cubes": "wwwff" });
+        assert_eq!(state(airing), "Caught up");
+        let endless = json!({ "status": "Releasing", "cubes": "www" });
+        assert_eq!(state(endless), "Caught up");
+        let season = json!({ "status": "Releasing", "total_episodes": 3, "cubes": "lll" });
+        assert_eq!(state(season), "Completed");
+        let between =
+            json!({ "status": "Releasing", "cubes": "ll", "next_airing": { "episode": 1 } });
+        assert_eq!(state(between), "Completed");
     }
 
     #[test]

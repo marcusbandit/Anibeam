@@ -451,7 +451,6 @@ void CardFace::updatePolish()
         || it.value(QStringLiteral("format")).toString() == QLatin1String("MOVIE");
     const QString filesText = card_files(isMovie, distinct,
                                          qint64(it.value(QStringLiteral("episodes_on_disk")).toDouble()));
-    const QString ledgerText = !m_meta.isEmpty() ? m_meta : !watchedText.isEmpty() ? watchedText : filesText;
     QVariantMap airing;
     if (present(m_countdown))
         airing = m_countdown.toMap();
@@ -476,21 +475,62 @@ void CardFace::updatePolish()
         : hasScore ? card_score(it.value(QStringLiteral("community_score")).toDouble())
                    : QString();
 
-    // ---- The episode cubes along the foot, one row, folding a long run (EpisodeCubes'
-    // rules at maxRows 1)
+    // ---- Tags along the top right: New, Downloading, On hold, Dropped, Hidden and the ghost's
+    // AniList, in that order from the left
+    struct Tag { QString text; QColor ink; };
+    std::vector<Tag> tags;
+    const int downloading = it.value(QStringLiteral("downloading")).toList().size();
+    if (it.value(QStringLiteral("watched_state")).toString() == QLatin1String("Behind") && !m_ghost && !dropped && !onHold)
+        tags.push_back({st.tagNew, st.accentOnPoster});
+    if (downloading > 0 && !m_ghost)
+        tags.push_back({st.tagDownloading, st.downloadInk});
+    if (onHold && !m_ghost)
+        tags.push_back({st.tagOnHold, st.onPoster});
+    if (dropped)
+        tags.push_back({st.tagDropped, st.onPosterDim});
+    if (it.value(QStringLiteral("hidden")).toBool())
+        tags.push_back({st.tagHidden, st.onPosterDim});
+    if (m_ghost && !it.value(QStringLiteral("site_url")).toString().isEmpty())
+        tags.push_back({QStringLiteral("AniList"), st.onPoster});
+
+    // ---- The episode cubes along the foot: how far a show under way has come, in one row the
+    // width of the card, a long run folded. A show all watched, untouched or dropped has no
+    // progress to show, unless an episode is missing.
     const QString codes = it.value(QStringLiteral("cubes")).toString();
-    const bool strip = !m_ghost && !codes.isEmpty();
+    int seen = 0;
+    bool wrong = false;
+    for (const QChar c : codes) {
+        seen += c == u'w' || c == u'l';
+        wrong = wrong || c == u'm' || c == u'e' || c == u't';
+    }
+    const bool allSeen = seen > 0 && seen == codes.size();
+    const bool strip = !m_ghost && !dropped && !codes.isEmpty() && !allSeen && (seen > 0 || wrong);
+
+    // ---- With no progress to show, the count of episodes goes on the poster, where the tags
+    // leave it room, and the line under the title keeps the score. A show half seen and dropped
+    // still says how far it came.
+    QString countTag;
+    if (!m_ghost && !m_hero && m_meta.isEmpty() && !strip && (seen == 0 || allSeen)) {
+        countTag = isMovie ? st.tagFilm
+            : allSeen && totalKnown ? card_files(false, qint64(std::llround(total)), 0) : filesText;
+        const QFontMetricsF tfm(st.tag);
+        qreal taken = p * 1.6 + m_leftInset + m_rightInset + tfm.horizontalAdvance(countTag) + u * 4;
+        for (const Tag &t : tags)
+            taken += tfm.horizontalAdvance(t.text) + u * 5;
+        if (taken > w)
+            countTag.clear();
+    }
+    const QString ledgerText = !m_meta.isEmpty() ? m_meta : !countTag.isEmpty() ? QString()
+        : !watchedText.isEmpty() ? watchedText : filesText;
     auto addCubes = [&](qreal x0, qreal y0, qreal sw) -> qreal {
-        const qreal cubeSize = u * 1.75, minSize = 2, gap = std::max<qreal>(2, std::round(cubeSize * 0.22));
+        const qreal size = u * 1.75;
         const int n = codes.size();
-        const int perRowFull = std::max(1, int(std::floor((sw + gap) / (cubeSize + gap))));
-        qreal size = cubeSize;
-        if (n > perRowFull && sw > 0) {
-            const qreal s = (sw + gap) / n - gap;
-            size = std::max(minSize, std::min(cubeSize, std::floor(s * 2) / 2));
-        }
-        const int perRow = std::max(1, int(std::floor((sw + gap) / (size + gap))));
-        const int fold = n > perRow ? int(std::ceil(double(n) / perRow)) : 1;
+        const qreal gap = n > 40 ? 1 : std::max<qreal>(2, std::round(size * 0.22));
+        // Cells under two pixels wide fold several episodes into one
+        const int most = std::max(1, int(std::floor((sw + gap) / (2 + gap))));
+        const int fold = n > most ? int(std::ceil(double(n) / most)) : 1;
+        const int cells = int(std::ceil(double(n) / fold));
+        const qreal cellW = std::max<qreal>(1, (sw + gap) / cells - gap);
         static const QHash<QChar, int> urgency{{u'e', 0}, {u'm', 1}, {u't', 2}, {u'p', 3}, {u'g', 4},
                                                {u'a', 5}, {u'd', 6}, {u'l', 7}, {u'w', 8}, {u'f', 9}};
         const auto &cubeMap = m_cubes.isEmpty() ? st.cubes : m_cubes;
@@ -502,8 +542,8 @@ void CardFace::updatePolish()
                 if (urgency.value(codes.at(j), 4) < urgency.value(best, 4))
                     best = codes.at(j);
             const auto colors = cubeMap.value(best, cubeMap.value(u'g'));
-            const QRectF r(x0 + col * (size + gap), y, size, size);
-            const qreal cr = std::max<qreal>(1, size * 0.3);
+            const QRectF r(x0 + col * (cellW + gap), y, cellW, size);
+            const qreal cr = std::max<qreal>(1, std::min(size, cellW) * 0.3);
             if (colors.first.alpha() > 0)
                 m_fills.push_back({r, cr, colors.first, {}, {}, -1});
             if (colors.second.alpha() > 0)
@@ -683,29 +723,14 @@ void CardFace::updatePolish()
         }
     }
 
-    // ---- Tags along the top: the episode code left; New, Downloading, On hold, Dropped,
-    // Hidden and the ghost's AniList right, in that order from the left
+    // ---- The tags: the count of episodes or the episode code left, the rest right
     const qreal ty = p * 0.8;
     const QString code = it.value(QStringLiteral("code")).toString();
     const QString codeLabel = code == QLatin1String("Movie") ? st.tagFilm : code;
     // The comfortable caption counts the episodes itself, so its poster carries no code
-    if (!codeLabel.isEmpty() && !below)
-        addTag(codeLabel, st.onPoster, p * 0.8 + m_leftInset, ty, false, nullptr);
-    struct Tag { QString text; QColor ink; };
-    std::vector<Tag> tags;
-    const int downloading = it.value(QStringLiteral("downloading")).toList().size();
-    if (it.value(QStringLiteral("watched_state")).toString() == QLatin1String("Behind") && !m_ghost && !dropped && !onHold)
-        tags.push_back({st.tagNew, st.accentOnPoster});
-    if (downloading > 0 && !m_ghost)
-        tags.push_back({st.tagDownloading, st.downloadInk});
-    if (onHold && !m_ghost)
-        tags.push_back({st.tagOnHold, st.onPoster});
-    if (dropped)
-        tags.push_back({st.tagDropped, st.onPosterDim});
-    if (it.value(QStringLiteral("hidden")).toBool())
-        tags.push_back({st.tagHidden, st.onPosterDim});
-    if (m_ghost && !it.value(QStringLiteral("site_url")).toString().isEmpty())
-        tags.push_back({QStringLiteral("AniList"), st.onPoster});
+    const QString leftTag = !countTag.isEmpty() ? countTag : below ? QString() : codeLabel;
+    if (!leftTag.isEmpty())
+        addTag(leftTag, st.onPoster, p * 0.8 + m_leftInset, ty, false, nullptr);
     qreal right = w - p * 0.8 - m_rightInset;
     for (auto t = tags.rbegin(); t != tags.rend(); ++t) {
         if (t->text.isEmpty())

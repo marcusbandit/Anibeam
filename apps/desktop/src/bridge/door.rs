@@ -672,6 +672,8 @@ const LEAN_CARD_KEYS: &[&str] = &[
     "total_episodes",
     "total_is_estimate",
     "episodes_on_disk",
+    "distinct_episodes",
+    "status",
     "next_airing",
     "my_score",
     "community_score",
