@@ -92,8 +92,7 @@ fn state_of(c: &Value) -> &'static str {
 }
 
 /// Every episode there will be is watched, where caught up is every one so far: a known
-/// count all seen, a season over with the next still to start, or a show that is over when
-/// there is no count to go by.
+/// count all seen, or a show or season that is over with all that came out seen.
 fn completed(c: &Value) -> bool {
     let cubes = str_of(c, "cubes");
     let total = c["total_episodes"].as_f64().unwrap_or(0.0);
@@ -106,28 +105,26 @@ fn completed(c: &Value) -> bool {
     let row_seen = !cubes.is_empty()
         && cubes.len() as f64 >= total
         && cubes.chars().all(|x| matches!(x, 'w' | 'l'));
-    let all_seen = row_seen || (watched > 0.0 && watched >= total);
+    // A recap or a second season in the folder can lift the count past what has aired
+    let all_seen = row_seen || (watched > 0.0 && watched >= total && !cubes.contains('f'));
     let counted = total > 0.0 && c["total_is_estimate"] != Value::Bool(true);
     let between = c["next_airing"]["episode"].as_f64() == Some(1.0);
-    if counted || between {
-        all_seen
-    } else {
-        matches!(str_of(c, "status"), "Finished" | "Cancelled")
+    let over = between || matches!(str_of(c, "status"), "Finished" | "Cancelled");
+    if total == 0.0 && !between {
+        return over;
     }
+    all_seen && (counted || over)
 }
 
-/// The Watch state box of an entry. A franchise is Completed only when all of it is: until
-/// then it goes with the member there is most to go on with.
+/// The Watch state box of an entry. A franchise goes with the member there is most to go on
+/// with, so it is Completed only when all of it is, and in progress between two seasons.
 fn state_of_entry(e: &Entry) -> &'static str {
-    let lead = state_of(e.lead());
-    if lead != "Completed" {
-        return lead;
+    let states: Vec<_> = e.members().into_iter().map(state_of).collect();
+    match states.iter().min_by_key(|s| state_rank(s)) {
+        Some(&"Not started") if states.contains(&"Completed") => "In progress",
+        Some(state) => state,
+        None => state_of(e.lead()),
     }
-    e.members()
-        .into_iter()
-        .map(state_of)
-        .min_by_key(|s| state_rank(s))
-        .unwrap_or(lead)
 }
 
 /// Watch state order: what there is to go on with first, Completed last.
@@ -840,6 +837,12 @@ mod tests {
         let part_of_season = json!({ "status": "Releasing", "total_episodes": 10, "watched": null,
             "distinct_episodes": 3, "next_airing": { "episode": 1 } });
         assert_eq!(state(part_of_season), "Caught up");
+        let cancelled = json!({ "status": "Cancelled", "total_episodes": 22, "total_is_estimate": true,
+            "watched": null, "distinct_episodes": 3 });
+        assert_eq!(state(cancelled), "Caught up");
+        let recap = json!({ "status": "Releasing", "total_episodes": 12, "watched": null,
+            "distinct_episodes": 12, "cubes": "lllllllllllf" });
+        assert_eq!(state(recap), "Caught up");
         let mut listed = card(1, json!({ "list_status": "Completed" }));
         listed["watched_state"] = json!("Unknown");
         assert_eq!(state_of(&listed), "Completed");
@@ -858,6 +861,13 @@ mod tests {
         };
         assert_eq!(state_of_entry(&stack(vec![&done, &next])), "In progress");
         assert_eq!(state_of_entry(&stack(vec![&done])), "Completed");
+        let mut untouched = card(3, json!({}));
+        untouched["watched_state"] = json!("Unwatched");
+        assert_eq!(state_of(&untouched), "Not started");
+        assert_eq!(
+            state_of_entry(&stack(vec![&done, &untouched])),
+            "In progress"
+        );
     }
 
     #[test]
