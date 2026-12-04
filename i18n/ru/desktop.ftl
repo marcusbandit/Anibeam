@@ -1321,6 +1321,7 @@ series-play-downloading-unnumbered = Скачивается серия
 series-play-continue = Продолжить
 series-play-again = Смотреть снова
 series-play-continue-episode = Продолжить серию { $number }
+series-play-next-season = Продолжить со следующего сезона
 series-play-again-from = Смотреть снова с серии { $number }
 series-play-episode = Смотреть серию { $number }
 series-page-not-tracked = Не отслеживается
@@ -2279,6 +2280,7 @@ player-chrome-replay = Повтор
 
 player-title = Плеер
 player-next = Далее
+player-next-season = Следующий сезон
 player-extra-no-next = У доп. материала нет следующей серии
 player-last-episode = Это последняя серия
 player-extra-no-previous = У доп. материала нет предыдущей серии

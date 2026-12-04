@@ -211,6 +211,11 @@ pub struct Snapshot {
     /// computed over the whole library, scoped load or not, so a job's
     /// `SeriesChanged` card carries the same tag a list does.
     pub franchises: HashMap<u64, FranchiseTag>,
+    /// Series id to its next season in the library (#1697), and for a next
+    /// season when the one before it was finished here. Both over the whole
+    /// library too.
+    pub next_seasons: HashMap<u64, u64>,
+    pub led_into: HashMap<u64, i64>,
     pub images_dir: String,
     /// Series whose media names a cover the image cache has no row for.
     /// The read hands this to the cache, which decides whether it is worth
@@ -468,6 +473,8 @@ impl Snapshot {
             imdb: HashMap::new(),
             mal_scores: HashMap::new(),
             franchises: HashMap::new(),
+            next_seasons: HashMap::new(),
+            led_into: HashMap::new(),
             images_dir: images_dir.to_string_lossy().into_owned(),
             gaps: Vec::new(),
         };
@@ -506,6 +513,8 @@ impl Snapshot {
         snap.imdb = imdb_picks(conn, scoped_series)?;
         snap.mal_scores = mal_scores(conn, scoped_series)?;
         snap.franchises = super::franchises::load(conn, snap.lang)?;
+        snap.next_seasons = super::seasons::load(conn)?;
+        snap.led_into = super::seasons::led_into(conn, profile, &snap.next_seasons)?;
         Ok(snap)
     }
 

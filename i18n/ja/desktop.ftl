@@ -936,6 +936,7 @@ series-play-downloading-unnumbered = エピソードをダウンロード中
 series-play-continue = 続きを再生
 series-play-again = もう一度見る
 series-play-continue-episode = 第{ $number }話の続きを再生
+series-play-next-season = 次のシーズンを続けて再生
 series-play-again-from = 第{ $number }話からもう一度見る
 series-play-episode = 第{ $number }話を再生
 series-page-not-tracked = 未記録
@@ -1616,6 +1617,7 @@ player-chrome-replay = もう一度再生
 
 player-title = プレーヤー
 player-next = 次へ
+player-next-season = 次のシーズン
 player-extra-no-next = 特典映像には次のエピソードがありません
 player-last-episode = これが最後のエピソードです
 player-extra-no-previous = 特典映像には前のエピソードがありません

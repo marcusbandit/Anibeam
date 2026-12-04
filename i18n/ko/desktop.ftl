@@ -1044,6 +1044,7 @@ series-play-downloading-unnumbered = 에피소드 다운로드 중
 series-play-continue = 이어 보기
 series-play-again = 다시 보기
 series-play-continue-episode = { $number }화 이어 보기
+series-play-next-season = 다음 시즌 이어 보기
 series-play-again-from = { $number }화부터 다시 보기
 series-play-episode = { $number }화 재생
 series-page-not-tracked = 추적 안 함
@@ -1863,6 +1864,7 @@ player-chrome-replay = 다시 재생
 
 player-title = 플레이어
 player-next = 다음
+player-next-season = 다음 시즌
 player-extra-no-next = 번외에는 다음 에피소드가 없어요
 player-last-episode = 마지막 에피소드예요
 player-extra-no-previous = 번외에는 이전 에피소드가 없어요

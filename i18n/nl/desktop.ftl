@@ -1175,6 +1175,7 @@ series-play-downloading-unnumbered = Aflevering downloaden
 series-play-continue = Verder kijken
 series-play-again = Opnieuw kijken
 series-play-continue-episode = Verder met aflevering { $number }
+series-play-next-season = Verder naar het volgende seizoen
 series-play-again-from = Opnieuw kijken vanaf aflevering { $number }
 series-play-episode = Speel aflevering { $number }
 series-page-not-tracked = Niet bijgehouden
@@ -2045,6 +2046,7 @@ player-chrome-replay = Opnieuw afspelen
 
 player-title = Speler
 player-next = Volgende
+player-next-season = Volgend seizoen
 player-extra-no-next = Een extra heeft geen volgende aflevering
 player-last-episode = Dit is de laatste aflevering
 player-extra-no-previous = Een extra heeft geen vorige aflevering

@@ -188,6 +188,7 @@ mod tests {
             downloaded_at: None,
             downloading: Vec::new(),
             franchise: None,
+            previous_season_finished_at: None,
             year: None,
             season: None,
             imdb_id: None,

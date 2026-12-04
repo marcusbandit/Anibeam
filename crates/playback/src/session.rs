@@ -457,6 +457,30 @@ fn neighbours(
     })
 }
 
+/// The first episode of the series' next season in the library. None while a
+/// torrent is still writing that episode: the season starts at its start.
+fn next_season_start(
+    conn: &Connection,
+    series: u64,
+    writing: &dyn Fn(&str) -> bool,
+) -> Result<Option<u64>, CoreError> {
+    let Some(next) = anibeam_library::seasons::load(conn)?.get(&series).copied() else {
+        return Ok(None);
+    };
+    let first: Option<(i64, String)> = conn
+        .query_row(
+            "SELECT id, path FROM files WHERE series_id = ?1 AND kind = 'episode' AND number > 0
+               AND COALESCE(season, 1) > 0 AND number = CAST(number AS INTEGER)
+             ORDER BY COALESCE(season, 1), number, path LIMIT 1",
+            params![next as i64],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    Ok(first
+        .filter(|(_, path)| !writing(path))
+        .map(|(id, _)| id as u64))
+}
+
 /// The windows the last session on this episode settled on. A `none` row is
 /// a miss the skip windows job will ask about again, so it reads as absent.
 /// The skip windows found so far for an open session, for a player whose
@@ -680,6 +704,20 @@ pub fn open_for(
         },
     );
 
+    // The end of a season goes on with the next one when that is a series of
+    // its own in the library (#1697). Whether this was the last episode is
+    // settled above, so the rating prompt still comes.
+    let season = match next {
+        None if !f.is_extra && !is_film && is_last_episode => {
+            playback.services.store.read(|c| {
+                next_season_start(c, f.series, &|path| {
+                    anibeam_downloads::is_writing(&playback.downloads, path)
+                })
+            })?
+        }
+        _ => None,
+    };
+
     Ok(PlaybackSession {
         session: id,
         file,
@@ -692,7 +730,8 @@ pub fn open_for(
         is_last_episode,
         resume_from,
         prev,
-        next,
+        next: next.or(season),
+        next_is_season: season.is_some(),
         sidecars: f.sidecars,
         skip_windows,
         artwork: s.poster,

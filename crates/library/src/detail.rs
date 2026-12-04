@@ -432,6 +432,10 @@ impl Snapshot {
                 on_disk,
             },
             next_up: next,
+            next_season: match next {
+                Some(_) => None,
+                None => self.next_seasons.get(&id).copied(),
+            },
             episodes: episodes
                 .iter()
                 .filter(|f| !unmatched.contains(&f.id))
