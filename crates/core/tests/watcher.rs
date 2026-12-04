@@ -118,6 +118,26 @@ fn a_file_landing_in_a_watched_source_is_ingested_once_written() {
             .any(|r| r.series.title == "Other" && r.series.missing),
         "{missing:?}"
     );
+
+    // Emptied by hand, the folder is still the source: a new show saved
+    // there appears without a rescan (#1701).
+    let from = c.events().len();
+    fs::remove_dir_all(lib.join("Show")).unwrap();
+    then(
+        &c,
+        from,
+        "the emptied source stayed available",
+        |b| matches!(b, EventBody::SourceChanged { source } if !source.available),
+    );
+    let from = c.events().len();
+    fs::create_dir_all(lib.join("New")).unwrap();
+    fs::write(lib.join("New").join("New - 01.mkv"), b"x").unwrap();
+    then(
+        &c,
+        from,
+        "the new show never appeared",
+        |b| matches!(b, EventBody::SeriesChanged { series } if series.iter().any(|s| s.title == "New")),
+    );
     core.shutdown();
 }
 
