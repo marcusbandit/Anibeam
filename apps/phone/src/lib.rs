@@ -36,6 +36,7 @@ mod look;
 mod mpv;
 #[cfg(test)]
 mod narrow;
+mod nav;
 mod newer;
 mod notes;
 mod notify;

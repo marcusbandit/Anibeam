@@ -824,6 +824,51 @@ pub fn crease() -> crate::crease::Reading {
     crate::crease::Reading::Silent
 }
 
+/// Android draws the navigation itself, in `Shell.kt`.
+pub fn own_nav() -> bool {
+    static NATIVES: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *NATIVES.get_or_init(|| {
+        let up = register_natives(
+            "Shell",
+            &[("picked", "(I)V", nav_picked as *mut std::ffi::c_void)],
+        );
+        if let Err(e) = &up {
+            crate::local::log(&format!("the navigation stays Slint's: {e}"));
+        }
+        up.is_ok()
+    })
+}
+
+extern "system" fn nav_picked(_env: jni::JNIEnv, _class: jni::objects::JClass, page: i32) {
+    let _ = slint::invoke_from_event_loop(move || crate::nav::picked(page));
+}
+
+/// Shows the navigation as `state` says, the JSON `Shell.kt` reads.
+pub fn nav(state: &str) {
+    let raw = ACTIVITY.load(std::sync::atomic::Ordering::Acquire);
+    if raw == 0 {
+        return;
+    }
+    let r = with_env(|env, _app| {
+        use jni::objects::{JObject, JValue};
+        env.with_local_frame(8, |env| -> Result<(), Box<dyn std::error::Error>> {
+            let activity = &unsafe { JObject::from_raw(raw as jni::sys::jobject) };
+            let class = app_class(env, activity, "Shell")?;
+            let state = env.new_string(state)?;
+            env.call_static_method(
+                &class,
+                "nav",
+                "(Landroid/app/Activity;Ljava/lang/String;)V",
+                &[JValue::Object(activity), JValue::Object(&state)],
+            )?;
+            Ok(())
+        })
+    });
+    if let Err(e) = r {
+        crate::local::log(&format!("navigation: {e}"));
+    }
+}
+
 /// The window's brightness, 0 to 1.
 pub fn brightness() -> f32 {
     match screen_call("brightness", "(Landroid/app/Activity;)F", None) {

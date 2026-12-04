@@ -10,7 +10,7 @@ import java.util.List;
  * Where the crease runs, from the platform's own FoldingFeature rather than a guess from the
  * rotation. The feature comes from the window extensions library the phone ships
  * (androidx.window.extensions, declared as an optional uses-library in the manifest), read
- * by reflection, since the app is built without Gradle and without androidx. A phone without
+ * by reflection, so the app needs no androidx.window. A phone without
  * the library answers -2, one that reports no fold -1, and the layout keeps its guess.
  */
 public final class Crease {

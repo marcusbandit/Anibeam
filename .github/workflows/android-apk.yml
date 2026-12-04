@@ -80,17 +80,11 @@ jobs:
           path: apps/phone/vendor/mpv
           key: mpv-${{ hashFiles('apps/phone/scripts/fetch-mpv.sh') }}
 
-      # The bundletool jar the bundle needs, pinned and hash-checked by fetch-bundletool.sh.
-      - uses: actions/cache@v4
-        with:
-          path: apps/phone/vendor/bundletool
-          key: bundletool-${{ hashFiles('apps/phone/scripts/fetch-bundletool.sh') }}
-
-      # build.sh links against platforms;android-36, which the runner image may not carry yet.
+      # build.sh compiles against platforms;android-37.0, which the runner image may not carry yet.
       - name: Android platform
         run: |
-          if [ ! -f "$ANDROID_HOME/platforms/android-36/android.jar" ]; then
-            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" > /dev/null
+          if [ ! -f "$ANDROID_HOME/platforms/android-37.0/android.jar" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" > /dev/null
           fi
 
       - name: Build

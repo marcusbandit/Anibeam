@@ -75,8 +75,10 @@ export global Fold {
 
     // The navigation: a bar along the bottom when folded, a rail otherwise.
     out property <bool> rail: self.posture != 0;
-    out property <length> bar-height: 72px;
-    out property <length> rail-width: self.posture == 2 ? 84px : 104px;
+    // The platform draws it, at Material's own sizes.
+    in-out property <bool> own-nav;
+    out property <length> bar-height: self.own-nav ? 64px : 72px;
+    out property <length> rail-width: self.own-nav ? 96px : self.posture == 2 ? 84px : 104px;
 
     // The body, in window coordinates.
     out property <length> body-x: self.inset-left + (self.rail ? self.rail-width : 0);

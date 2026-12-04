@@ -107,8 +107,9 @@ Every hardcoded external host in non-test source code belongs to one of these ca
 | File | What to verify |
 | --- | --- |
 | `apps/phone/android/AndroidManifest.xml` | Requests only `INTERNET`, `ACCESS_NETWORK_STATE`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `POST_NOTIFICATIONS`, `ACCESS_WIFI_STATE`, and `CHANGE_WIFI_MULTICAST_STATE`. No contacts, location, camera, microphone, or broad storage permissions. Sets `android:allowBackup="false"`. Note `android:usesCleartextTraffic="true"` is enabled for HTTP streaming over Tailscale (WireGuard-encrypted at the network layer) and local LAN casting/indexers. |
-| `apps/phone/android/java/com/marcusrosado/anibeam/` | Eight small Java helper classes for screen/bars/fold crease, icon aliases, Android's SAF file picker (`PickActivity.java`), download foreground notification (`TorrentService.java`), and `adb` test control (`Control.java`). |
-| `apps/phone/src/control/mod.rs`, `apps/phone/android/java/com/marcusrosado/anibeam/Control.java`, `apps/phone/build.rs` | The `com.marcusrosado.anibeam.CONTROL` broadcast receiver requires `android.permission.DUMP` (held only by `adb` shell and system) and is compiled out of Play Store builds (`cfg(control)`). |
+| `apps/phone/android/java/com/marcusrosado/anibeam/` | Seven small Java helper classes for screen/bars/fold crease, icon aliases, Android's SAF file picker (`PickActivity.java`), download foreground notification (`TorrentService.java`). |
+| `apps/phone/android/kotlin/com/marcusrosado/anibeam/Shell.kt`, `apps/phone/android/build.gradle.kts` | The navigation, drawn in Jetpack Compose. Gradle fetches Compose from Google's Maven repository; nothing else is added. |
+| `apps/phone/src/control/mod.rs`, `apps/phone/android/sideload/com/marcusrosado/anibeam/Control.java`, `apps/phone/build.rs` | The `com.marcusrosado.anibeam.CONTROL` broadcast receiver requires `android.permission.DUMP` (held only by `adb` shell and system) and is compiled out of Play Store builds (`cfg(control)`). |
 | `apps/phone/ios/Info.plist` | Declares only `NSLocalNetworkUsageDescription`, `_googlecast._tcp` Bonjour discovery, and `audio` background mode. |
 
 ## 10. Build scripts, `unsafe` Rust, and tracked binaries

@@ -246,6 +246,33 @@ export global Nav {
     in-out property <int> link-step;
 }
 
+// What the navigation shows and where, for a platform that draws its own (Shell.kt on
+// Android): the bar in window coordinates, and the insets inside it its tabs keep clear of.
+export struct NavState {
+    page: int,
+    shown: bool,
+    rail: bool,
+    x: length,
+    y: length,
+    width: length,
+    height: length,
+    top: length,
+    bottom: length,
+    left: length,
+    // Something new waits behind More.
+    dot: bool,
+    dark: bool,
+    ground: color,
+    text: color,
+    dim: color,
+    // Home, Calendar, Library, Downloads and More, in the bar's order.
+    home: string,
+    calendar: string,
+    library: string,
+    downloads: string,
+    more: string,
+}
+
 export global AppData {
     // Home.
     in property <Hero> hero;

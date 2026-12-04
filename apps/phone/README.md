@@ -5,9 +5,10 @@ library, so what you keep on the phone is the phone's, and only tracking is shar
 AniList and MyAnimeList. It can also show another Anibeam's library over your tailnet, read
 only.
 
-Everything is Rust: the UI is [Slint](https://slint.dev) on its Android backend, behind
-the stock `android.app.NativeActivity`, and the core is `anibeam-core` from `crates/core/`. There
-is no Gradle in the build.
+The app is Rust: the pages are [Slint](https://slint.dev) on its Android backend, behind the
+stock `android.app.NativeActivity`, and the core is `anibeam-core` from `crates/core/`. What
+belongs to the system is Jetpack Compose in Material 3 Expressive, drawn in panel windows over
+the pages (`android/kotlin/`). So far that is the navigation (#1698).
 
 ## What it does
 
@@ -108,7 +109,7 @@ You need:
 
 - rustup. The repo's `rust-toolchain.toml` picks the Rust version, and `build.sh` adds the
   Android targets to it the first time it builds for one
-- the Android SDK (`~/Android/Sdk` or `$ANDROID_HOME`) with `platforms;android-36`, a
+- the Android SDK (`~/Android/Sdk` or `$ANDROID_HOME`) with `platforms;android-37.0`, a
   recent `build-tools`, and the NDK (the newest under `ndk/` is used)
 - curl and unzip: `build.sh` runs `scripts/fetch-mpv.sh` first, which takes libmpv and its
   ffmpeg out of a pinned mpv-android release APK (checked by hash) into `vendor/mpv/`,
@@ -124,9 +125,8 @@ scripts/build.sh --bundle        # App Bundle for Google Play: build/Anibeam-rel
 scripts/build.sh cargo test -p anibeam-companion   # any cargo command, same limits
 ```
 
-`--bundle` builds the Play flavor (`ANIBEAM_FLAVOR=play`) with a pinned bundletool
-(`scripts/fetch-bundletool.sh`) and signs it with jarsigner and the APK's key. To try it on the
-emulator: `java -jar "$(scripts/fetch-bundletool.sh)" build-apks --local-testing --bundle
+`--bundle` builds the Play flavor (`ANIBEAM_FLAVOR=play`) and signs it with
+the APK's key. To try it on the emulator, with a pinned bundletool: `java -jar "$(scripts/fetch-bundletool.sh)" build-apks --local-testing --bundle
 build/Anibeam-release.aab --output build/Anibeam.apks`, then the same `java -jar` with
 `install-apks --apks build/Anibeam.apks`.
 

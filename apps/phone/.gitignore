@@ -4,3 +4,4 @@
 /captures/
 /vendor/
 /ios/*.xcodeproj/
+/android/.gradle/

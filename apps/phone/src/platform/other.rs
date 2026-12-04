@@ -147,6 +147,16 @@ pub fn player_screen(on: bool) {
     let _ = on;
 }
 
+/// Slint draws the navigation here.
+pub fn own_nav() -> bool {
+    false
+}
+
+/// No navigation of the platform's own to show.
+pub fn nav(state: &str) {
+    let _ = state;
+}
+
 /// No Wi-Fi multicast to hold.
 pub fn multicast(on: bool) {
     let _ = on;

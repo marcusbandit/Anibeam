@@ -2322,6 +2322,7 @@ pub fn run(
 
     let window = AppWindow::new()?;
     crate::platform::window_up(&window);
+    crate::nav::install(&window);
     #[cfg(control)]
     crate::control::install(&window);
     // First, so everything below that words a line already speaks the picked language.

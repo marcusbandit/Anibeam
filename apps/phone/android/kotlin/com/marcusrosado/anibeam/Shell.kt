@@ -1,0 +1,255 @@
+package com.marcusrosado.anibeam
+
+import android.app.Activity
+import android.app.Application
+import android.graphics.PixelFormat
+import android.os.Build
+import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.ShortNavigationBar
+import androidx.compose.material3.ShortNavigationBarItem
+import androidx.compose.material3.Text
+import androidx.compose.material3.WideNavigationRail
+import androidx.compose.material3.WideNavigationRailItem
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.savedstate.SavedStateRegistryController
+import androidx.savedstate.SavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import org.json.JSONObject
+
+/**
+ * The navigation in Material 3 Expressive, over the pages Slint draws (#1698). NativeActivity
+ * hands its whole window to the native side, which leaves nowhere in it for a view to draw,
+ * so the bar is a panel window of its own on top. Slint says where it goes, which tab is
+ * picked and the theme's colours; a tap goes back through [picked].
+ */
+object Shell {
+    private class Tab(val page: Int, val icon: Int, val filled: Int)
+
+    private val tabs = listOf(
+        Tab(0, R.drawable.nav_home, R.drawable.nav_home_filled),
+        Tab(4, R.drawable.nav_calendar, R.drawable.nav_calendar_filled),
+        Tab(1, R.drawable.nav_library, R.drawable.nav_library_filled),
+        Tab(2, R.drawable.nav_downloads, R.drawable.nav_downloads_filled),
+        Tab(3, R.drawable.nav_more, R.drawable.nav_more_filled),
+    )
+
+    private class Nav(json: String) {
+        private val o = JSONObject(json)
+        val page = o.getInt("page")
+        val shown = o.getBoolean("shown")
+        val rail = o.getBoolean("rail")
+        val x = o.getInt("x")
+        val y = o.getInt("y")
+        val width = o.getInt("width")
+        val height = o.getInt("height")
+        val top = o.getInt("top")
+        val bottom = o.getInt("bottom")
+        val left = o.getInt("left")
+        val dot = o.getBoolean("dot")
+        val dark = o.getBoolean("dark")
+        val ground = Color(o.getLong("ground"))
+        val text = Color(o.getLong("text"))
+        val dim = Color(o.getLong("dim"))
+        val labels = o.getJSONArray("labels").let { a -> List(a.length(), a::getString) }
+    }
+
+    private var nav by mutableStateOf<Nav?>(null)
+    private var panel: Panel? = null
+
+    /** The tab a tap picked, for the native side. */
+    @JvmStatic
+    external fun picked(page: Int)
+
+    /** Draws the navigation as `json` says. Called from the native side's own thread. */
+    @JvmStatic
+    fun nav(activity: Activity, json: String) {
+        val next = Nav(json)
+        activity.runOnUiThread {
+            nav = next
+            if (panel?.activity !== activity) {
+                panel?.close()
+                panel = Panel(activity)
+            }
+            panel?.place(next)
+        }
+    }
+
+    /** The panel window, and the lifecycle Compose wants, which follows the activity's. */
+    private class Panel(val activity: Activity) :
+        SavedStateRegistryOwner, Application.ActivityLifecycleCallbacks {
+        private val registry = LifecycleRegistry(this)
+        private val saved = SavedStateRegistryController.create(this)
+        override val lifecycle: Lifecycle get() = registry
+        override val savedStateRegistry get() = saved.savedStateRegistry
+
+        private val view = ComposeView(activity)
+        private val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                // With the flag above, this keeps it under the keyboard.
+                WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+            PixelFormat.TRANSLUCENT,
+        )
+        private var added = false
+
+        init {
+            saved.performRestore(null)
+            registry.currentState = Lifecycle.State.RESUMED
+            view.setViewTreeLifecycleOwner(this)
+            view.setViewTreeSavedStateRegistryOwner(this)
+            view.setContent { nav?.let { Navigation(it) } }
+            params.gravity = Gravity.TOP or Gravity.LEFT
+            params.title = "Anibeam navigation"
+            if (Build.VERSION.SDK_INT >= 30) {
+                params.fitInsetsTypes = 0
+                params.layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            }
+            activity.application.registerActivityLifecycleCallbacks(this)
+        }
+
+        fun place(n: Nav) {
+            params.x = n.x
+            params.y = n.y
+            params.width = n.width
+            params.height = n.height
+            view.visibility = if (n.shown) View.VISIBLE else View.GONE
+            if (added) {
+                activity.windowManager.updateViewLayout(view, params)
+                return
+            }
+            // A panel hangs off the activity's window, which has no token until it is attached.
+            val decor = activity.window.decorView
+            if (decor.windowToken == null) {
+                decor.post { if (panel === this) nav?.let(::place) }
+                return
+            }
+            activity.windowManager.addView(view, params)
+            added = true
+        }
+
+        fun close() {
+            activity.application.unregisterActivityLifecycleCallbacks(this)
+            registry.currentState = Lifecycle.State.DESTROYED
+            if (added) activity.windowManager.removeViewImmediate(view)
+            added = false
+        }
+
+        override fun onActivityStarted(a: Activity) {
+            if (a === activity) registry.currentState = Lifecycle.State.RESUMED
+        }
+
+        override fun onActivityStopped(a: Activity) {
+            if (a === activity) registry.currentState = Lifecycle.State.CREATED
+        }
+
+        override fun onActivityDestroyed(a: Activity) {
+            if (a !== activity) return
+            close()
+            if (panel === this) panel = null
+        }
+
+        override fun onActivityCreated(a: Activity, state: Bundle?) {}
+        override fun onActivityResumed(a: Activity) {}
+        override fun onActivityPaused(a: Activity) {}
+        override fun onActivitySaveInstanceState(a: Activity, state: Bundle) {}
+    }
+
+    /** The phone's own Material You colours, on the ground and ink of the theme in use. */
+    @Composable
+    private fun scheme(n: Nav): ColorScheme {
+        val context = LocalContext.current
+        val base = when {
+            Build.VERSION.SDK_INT >= 31 && n.dark -> dynamicDarkColorScheme(context)
+            Build.VERSION.SDK_INT >= 31 -> dynamicLightColorScheme(context)
+            n.dark -> darkColorScheme()
+            else -> lightColorScheme()
+        }
+        return base.copy(
+            surface = n.ground,
+            surfaceContainer = n.ground,
+            onSurface = n.text,
+            onSurfaceVariant = n.dim,
+        )
+    }
+
+    @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+    @Composable
+    private fun Navigation(n: Nav) {
+        MaterialExpressiveTheme(colorScheme = scheme(n)) {
+            val none = WindowInsets(0, 0, 0, 0)
+            val space = with(LocalDensity.current) {
+                Modifier.padding(start = n.left.toDp(), top = n.top.toDp(), bottom = n.bottom.toDp())
+            }
+            // Not a Surface: it would stretch every tab to the panel's own width.
+            Box(Modifier.fillMaxSize().background(n.ground)) {
+                if (n.rail) {
+                    WideNavigationRail(modifier = space, windowInsets = none) {
+                        tabs.forEachIndexed { i, tab ->
+                            WideNavigationRailItem(
+                                selected = n.page == tab.page,
+                                onClick = { picked(tab.page) },
+                                icon = { TabIcon(n, tab) },
+                                label = { Text(n.labels[i]) },
+                                railExpanded = false,
+                            )
+                        }
+                    }
+                } else {
+                    ShortNavigationBar(modifier = space, windowInsets = none) {
+                        tabs.forEachIndexed { i, tab ->
+                            ShortNavigationBarItem(
+                                selected = n.page == tab.page,
+                                onClick = { picked(tab.page) },
+                                icon = { TabIcon(n, tab) },
+                                label = { Text(n.labels[i], maxLines = 1) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** The tab's icon, with a dot on More while an update waits behind it. */
+    @Composable
+    private fun TabIcon(n: Nav, tab: Tab) {
+        BadgedBox(badge = { if (n.dot && tab.page == 3) Badge() }) {
+            Icon(painterResource(if (n.page == tab.page) tab.filled else tab.icon), null)
+        }
+    }
+}

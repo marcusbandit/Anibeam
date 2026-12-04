@@ -1,7 +1,7 @@
 import { Theme } from "core/theme.slint";
 import { Tr } from "core/tr.slint";
 import { LangChoice, LangData } from "more/lang.slint";
-import { AiringMenu, AppData, CalDay, CalItem, CheckRow, DownloadRow, EpisodeLine, EpisodeVersionLine, Hero, Nav, NoteLine, SeriesHead, Shelf, SourceRow, Tile } from "core/data.slint";
+import { AiringMenu, AppData, CalDay, CalItem, CheckRow, DownloadRow, EpisodeLine, EpisodeVersionLine, Hero, Nav, NavState, NoteLine, SeriesHead, Shelf, SourceRow, Tile } from "core/data.slint";
 import { Button, NavItem, Pane } from "core/widgets.slint";
 import { HomePage } from "pages/home.slint";
 import { LibraryPage } from "pages/library.slint";
@@ -33,7 +33,7 @@ import { ShowSheets } from "show/show-sheets.slint";
 
 export { Theme, Tr, LangChoice, LangData }
 export { ActivityData, LogRow, LookData, LookTheme, MoveData, MoveLine }
-export { Nav, DiskData, HiddenRow, FeedData, AiringPick, SubtitleData, AiringMenu, AppData, AuthRow, BackupData, Band, CalDay, CalItem, CheckRow, DateTile, Fold, SettingHit, Settings, DownloadRow, EpisodeLine, EpisodeVersionLine, FindData, GridRow, GroupChip, Hero, NoteLine, PickRow, PlayerData, ReleaseRow, EndpointRow, RepoData, RepoRow, ScheduleData, SeriesHead, MatchData, MatchRow, Shelf, ShowCard, ShowData, ShowPerson, SourceChip, SourceRow, StatBar, StatRank, StatsData, Suggestion, Tile }
+export { Nav, NavState, DiskData, HiddenRow, FeedData, AiringPick, SubtitleData, AiringMenu, AppData, AuthRow, BackupData, Band, CalDay, CalItem, CheckRow, DateTile, Fold, SettingHit, Settings, DownloadRow, EpisodeLine, EpisodeVersionLine, FindData, GridRow, GroupChip, Hero, NoteLine, PickRow, PlayerData, ReleaseRow, EndpointRow, RepoData, RepoRow, ScheduleData, SeriesHead, MatchData, MatchRow, Shelf, ShowCard, ShowData, ShowPerson, SourceChip, SourceRow, StatBar, StatRank, StatsData, Suggestion, Tile }
 
 // "Download over mobile data?": asked before Wi-Fi only goes off, from More or onboarding.
 // A sheet from the foot, the floating glass of the desktop's sheets.
@@ -176,6 +176,34 @@ export component AppWindow inherits Window {
         { icon: @image-url("icons/download.svg"), label: Tr.t("phone-nav-downloads"), page: 2, dot: false },
         { icon: @image-url("icons/ellipsis.svg"), label: Tr.t("nav-more"), page: 3, dot: AppData.update-unseen },
     ];
+
+    // The platform draws the navigation itself, over a ground left bare for it here.
+    in-out property <bool> own-nav <=> Fold.own-nav;
+    callback nav-changed(NavState);
+    out property <NavState> nav-state: {
+        page: root.page,
+        // It sits above everything drawn here, so it steps aside for whatever covers the bar.
+        shown: !AppData.onboarding && (root.over() == 0 || root.over() == 22),
+        rail: Fold.rail,
+        x: 0,
+        y: Fold.rail ? 0 : root.height - Fold.bar-height - root.inset-bottom,
+        width: Fold.rail ? root.inset-left + Fold.rail-width : root.width,
+        height: Fold.rail ? root.height : Fold.bar-height + root.inset-bottom,
+        top: Fold.rail ? root.inset-top : 0,
+        bottom: root.inset-bottom,
+        left: root.inset-left,
+        dot: AppData.update-unseen,
+        dark: Theme.dark,
+        ground: Theme.ground,
+        text: Theme.text,
+        dim: Theme.dim,
+        home: Tr.t("phone-nav-home"),
+        calendar: Tr.t("nav-calendar"),
+        library: Tr.t("phone-nav-library"),
+        downloads: Tr.t("phone-nav-downloads"),
+        more: Tr.t("nav-more"),
+    };
+    changed nav-state => { root.nav-changed(root.nav-state); }
 
     // The system bars draw over the window; keep touch targets out from under them.
     property <length> inset-top: self.safe-area-insets.top;
@@ -511,7 +539,7 @@ export component AppWindow inherits Window {
             // The rail's tabs sit high, where a thumb holding the side reaches them, and
             // clear of the top inset.
             property <length> rail-top: root.inset-top + 6 * Theme.unit;
-            for destination[i] in root.destinations: NavItem {
+            for destination[i] in root.own-nav ? [] : root.destinations: NavItem {
                 x: Fold.rail ? root.inset-left : parent.bar-x + i * parent.item-width;
                 y: Fold.rail ? parent.rail-top + i * parent.item-height : 0;
                 width: parent.item-width;
