@@ -116,6 +116,17 @@ QtObject {
             var at = si + step
             if (at >= 0 && at < all[li].length) return all[li][at].item
             if (across) return null
+            // Lanes wrapped onto more lines: the lane under or over this one
+            var line = null
+            all.forEach(function(l) {
+                var past = step > 0 ? l[0].y >= me.y + me.h : l[l.length - 1].y + l[l.length - 1].h <= me.y
+                if (!past) return
+                var end = step > 0 ? l[0] : l[l.length - 1]
+                var away = step > 0 ? end.y - me.y : me.y - l[0].y, d = Math.abs(end.cx - me.cx)
+                if (!line || away < line.away - me.h / 2 || (Math.abs(away - line.away) <= me.h / 2 && d < line.d))
+                    line = { away: away, d: d, item: end.item }
+            })
+            if (line) return line.item
         } else {
             var to = li + step
             if (to >= 0 && to < all.length) {

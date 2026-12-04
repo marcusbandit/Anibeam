@@ -111,10 +111,56 @@ impl Library {
         // Cloned out of the slot and the guard dropped before the walk:
         // the watcher keeps its own lock around the notify call, so this
         // one is held for a clone and nothing more.
+        let Some(watcher) = self.watcher().clone() else {
+            return Ok(());
+        };
+        // Placed first: a drive mounted during the walk is then an event.
+        let placed = watcher.place(path, false);
+        let watched = watcher.watch(path);
+        self.unwatch_removed(&watcher, path);
+        watched.and(placed.map(|_| ()))
+    }
+
+    /// A source's folder is not there: watch for its return. Called by the
+    /// Scan job like `install_watch`.
+    pub(crate) fn await_source(self: &Arc<Self>, path: &str) -> Result<(), CoreError> {
+        let Some(watcher) = self.watcher().clone() else {
+            return Ok(());
+        };
+        // Whatever comes back, it is not the folder that was watched.
+        watcher.distrust(path);
+        let back = watcher.place(path, true);
+        self.unwatch_removed(&watcher, path);
+        if back? {
+            self.on_watch_triggers(vec![Trigger::Source(path.to_string())]);
+        }
+        Ok(())
+    }
+
+    /// Whether the folder at a source's path came or went since a scan last
+    /// asked.
+    pub(crate) fn take_doubt(&self, path: &str) -> bool {
         let watcher = self.watcher().clone();
-        match watcher {
-            Some(watcher) => watcher.watch(path),
-            None => Ok(()),
+        watcher.is_some_and(|w| w.take_doubt(path))
+    }
+
+    pub(crate) fn distrust(&self, path: &str) {
+        if let Some(watcher) = self.watcher().as_ref() {
+            watcher.distrust(path);
+        }
+    }
+
+    /// A `RemoveSource` can land while a scan is watching its path. It
+    /// deletes the row before it drops the watches, so either that drop came
+    /// after the scan's watches or the row is gone by now.
+    fn unwatch_removed(&self, watcher: &Watcher, path: &str) {
+        let row = path.to_string();
+        let kept = self.services.store.read(move |c| {
+            Ok(c.prepare("SELECT 1 FROM sources WHERE path = ?1")?
+                .exists([row])?)
+        });
+        if matches!(kept, Ok(false)) {
+            watcher.unwatch(path);
         }
     }
 
@@ -145,6 +191,12 @@ impl Library {
                     paths.push(watcher::parent_series_path(&p))
                 }
                 Trigger::NewDirectory(p) => paths.push(p),
+                Trigger::Source(p) => {
+                    if let Some(watcher) = self.watcher().as_ref() {
+                        watcher.distrust(&p);
+                    }
+                    paths.push(p);
+                }
                 // Comes back through here as an Ingest once it is written.
                 Trigger::Settling(p) => self.settle_file(p),
             }

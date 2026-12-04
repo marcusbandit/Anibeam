@@ -1175,6 +1175,7 @@ series-play-downloading-unnumbered = Lade Folge
 series-play-continue = Weiterschauen
 series-play-again = Nochmal schauen
 series-play-continue-episode = Weiter mit Folge { $number }
+series-play-next-season = Weiter zur nächsten Staffel
 series-play-again-from = Nochmal ab Folge { $number }
 series-play-episode = Folge { $number } abspielen
 series-page-not-tracked = Nicht erfasst
@@ -2045,6 +2046,7 @@ player-chrome-replay = Nochmal
 
 player-title = Player
 player-next = Weiter
+player-next-season = Nächste Staffel
 player-extra-no-next = Ein Extra hat keine nächste Folge
 player-last-episode = Das ist die letzte Folge
 player-extra-no-previous = Ein Extra hat keine vorige Folge

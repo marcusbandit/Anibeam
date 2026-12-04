@@ -904,6 +904,7 @@ series-play-downloading-unnumbered = 正在下载
 series-play-continue = 继续
 series-play-again = 重新观看
 series-play-continue-episode = 继续第 { $number } 集
+series-play-next-season = 继续观看下一季
 series-play-again-from = 从第 { $number } 集重新观看
 series-play-episode = 播放第 { $number } 集
 series-page-not-tracked = 未追踪
@@ -1570,6 +1571,7 @@ player-chrome-replay = 重播
 
 player-title = 播放器
 player-next = 下一集
+player-next-season = 下一季
 player-extra-no-next = 附加内容没有下一集
 player-last-episode = 这是最后一集
 player-extra-no-previous = 附加内容没有上一集

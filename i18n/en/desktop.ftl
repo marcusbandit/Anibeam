@@ -1309,6 +1309,7 @@ series-play-downloading-unnumbered = Downloading episode
 series-play-continue = Continue
 series-play-again = Watch again
 series-play-continue-episode = Continue episode { $number }
+series-play-next-season = Continue to next season
 series-play-again-from = Watch again from episode { $number }
 series-play-episode = Play episode { $number }
 series-page-not-tracked = Not tracked
@@ -2340,6 +2341,7 @@ room-gate-waiting = Waiting for everyone
 
 player-title = Player
 player-next = Next
+player-next-season = Next season
 player-extra-no-next = An extra has no next episode
 player-last-episode = This is the last episode
 player-extra-no-previous = An extra has no previous episode

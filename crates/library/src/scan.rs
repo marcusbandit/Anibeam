@@ -779,6 +779,38 @@ fn all_targets(conn: &Connection) -> Result<Vec<Target>, CoreError> {
     Ok(rows)
 }
 
+/// Whether a folder that came or went is the source: at least as many of its
+/// known episode files are there as are not. A torrent client may have made a
+/// show's folder again in a bare mount point, so folders say nothing, except
+/// for a show that was marked missing and has no files on record.
+async fn holds_its_shows(library: &Arc<Library>, source: u64) -> Result<bool, CoreError> {
+    let services = library.services.clone();
+    let holds = tokio::task::spawn_blocking(move || {
+        let known: Vec<(String, bool)> = services.store.read(move |c| {
+            let mut known = c.prepare(
+                "SELECT f.path, 0 FROM files f JOIN series s ON s.id = f.series_id
+                 WHERE s.source_id = ?1 AND s.missing_since IS NULL
+                 UNION ALL
+                 SELECT path, 1 FROM series WHERE source_id = ?1 AND missing_since IS NOT NULL",
+            )?;
+            let known = known.query_map([source as i64], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            Ok(known.collect::<Result<_, _>>()?)
+        })?;
+        let (mut found, mut lost) = (0, 0);
+        for (path, missing) in known {
+            if Path::new(&path).exists() {
+                found += 1;
+            } else if !missing {
+                lost += 1;
+            }
+        }
+        Ok(found >= lost)
+    });
+    holds
+        .await
+        .map_err(|e| CoreError::internal(e.to_string()))?
+}
+
 fn series_count(conn: &Connection, source: u64) -> Result<u64, CoreError> {
     let n: i64 = conn.query_row(
         "SELECT count(*) FROM series WHERE source_id = ?1 AND missing_since IS NULL",
@@ -1338,6 +1370,7 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                     all.dedup();
                     scope = ScanScope::Paths(all);
                 }
+                let by_watcher = matches!(scope, ScanScope::Paths(_));
                 let plan = resolve(&library.services, &scope).await?;
                 // Any other scope takes off the queue only what its own walk
                 // covers anyway, so a scan of a source does not leave a
@@ -1355,6 +1388,7 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                     only_under,
                     ..
                 } = plan;
+                let whole = only_under.is_none();
                 let total = targets.len() as u64;
 
                 for (i, target) in targets.into_iter().enumerate() {
@@ -1375,6 +1409,22 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                         if target.available {
                             set_available(&library, &ctx, source_id, &path, false).await?;
                         }
+                        // A drive plugged in later is seen from here, with no
+                        // restart and no poll (#1191).
+                        let owner = library.clone();
+                        let root = path.clone();
+                        let awaited =
+                            tokio::task::spawn_blocking(move || owner.await_source(&root))
+                                .await
+                                .map_err(|e| CoreError::internal(e.to_string()))?;
+                        if let Err(e) = awaited {
+                            // Nothing the user can act on: a rescan finds it.
+                            ctx.emit(
+                                Level::Info,
+                                format!("cannot watch for {path} to come back: {e}"),
+                                EventBody::Notice,
+                            );
+                        }
                         continue;
                     }
 
@@ -1394,6 +1444,22 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                             format!("cannot watch {path}: {e}"),
                             EventBody::Notice,
                         );
+                    }
+
+                    // A folder that came or went is the source only when its
+                    // shows are there. It may be the bare mount point of an
+                    // unmounted drive, or another drive with the same name,
+                    // and reading that would mark every show missing. A scan
+                    // the user asks for takes what is there. Asked after the
+                    // watch is in, so the rest of a folder still being
+                    // filled is an event that asks again.
+                    let doubted = (by_watcher || whole) && library.take_doubt(&path);
+                    if doubted && by_watcher && !holds_its_shows(&library, source_id).await? {
+                        library.distrust(&path);
+                        if target.available {
+                            set_available(&library, &ctx, source_id, &path, false).await?;
+                        }
+                        continue;
                     }
 
                     // A drive that is not mounted still answers `is_dir`
@@ -1447,6 +1513,8 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                                 format!("{path} read as empty while it holds {held} series"),
                                 EventBody::Notice,
                             );
+                            // Whatever lands in it next is not the source.
+                            library.distrust(&path);
                             if target.available {
                                 set_available(&library, &ctx, source_id, &path, false).await?;
                             }
@@ -1465,7 +1533,8 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                     .map_err(|e| CoreError::internal(e.to_string()))?;
                     library.state.set_movie_folders(source_id, movie_folders);
 
-                    let only = only_under.clone();
+                    // A source that is back is read whole, whatever event said so.
+                    let only = only_under.clone().filter(|_| !doubted);
                     let now = time::now_secs();
                     // One source failing to reconcile is one source's
                     // problem: the pass carries on to the next rather than
@@ -1588,10 +1657,13 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
 /// its scope both ways round, the same test `reconcile_source` applies.
 fn covered_by(plan: &Plan, path: &str) -> bool {
     plan.targets.iter().any(|t| under(path, &t.path))
-        && plan
-            .only_under
-            .as_ref()
-            .is_none_or(|roots| roots.iter().any(|r| under(path, r) || under(r, path)))
+        && plan.only_under.as_ref().is_none_or(|roots| {
+            // Only a scan of the whole source answers for its own path.
+            let whole = plan.targets.iter().any(|t| t.path == path);
+            roots
+                .iter()
+                .any(|r| under(path, r) || (under(r, path) && !whole))
+        })
 }
 
 /// Turns a scope into the sources to walk and the paths to limit the work

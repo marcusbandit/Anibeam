@@ -154,6 +154,10 @@ pub struct SeriesCard {
     /// holds again though the tabs file it away (#1677).
     #[serde(default)]
     pub rewatching: bool,
+    /// When the season before this one, a series of its own in the library,
+    /// was finished here: Home's Continue goes on with this one (#1697).
+    #[serde(default)]
+    pub previous_season_finished_at: Option<SystemTime>,
     pub latest_activity_at: SystemTime,
     /// When the folder was first seen by a scan: when the person decided
     /// to start on it, the order they expect a list in.
@@ -487,6 +491,10 @@ pub struct SeriesDetail {
     pub site_url: Option<String>,
     pub progress: ProgressLine,
     pub next_up: Option<u64>,
+    /// The series that is this one's next season, when the library has it
+    /// and nothing is next up here (#1697).
+    #[serde(default)]
+    pub next_season: Option<u64>,
     pub episodes: Vec<Episode>,
     /// The aired episodes with no file, in number order.
     #[serde(default)]
@@ -1254,6 +1262,9 @@ pub struct PlaybackSession {
     pub resume_from: Option<f64>,
     pub prev: Option<u64>,
     pub next: Option<u64>,
+    /// `next` is the first episode of the next season, another series (#1697).
+    #[serde(default)]
+    pub next_is_season: bool,
     pub sidecars: Vec<Sidecar>,
     pub skip_windows: Vec<SkipWindow>,
     pub artwork: Option<String>,
