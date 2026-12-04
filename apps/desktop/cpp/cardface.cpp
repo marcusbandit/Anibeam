@@ -536,7 +536,15 @@ void CardFace::updatePolish()
         const qreal gap = u * 1.25, starGap = u * 0.75;
         qreal dotW = 0, dotH = 0, starW = 0, sW = 0, sH = 0;
         int dotAt = -1, starAt = -1, sAt = -1;
-        const bool scored = !scoreText.isEmpty(), led = airs || !ledgerText.isEmpty();
+        const bool led = airs || !ledgerText.isEmpty();
+        bool scored = !scoreText.isEmpty();
+        // The countdown comes before the score when a narrow card has no room for both
+        if (scored && airs) {
+            const qreal need = lfm.horizontalAdvance(airingEpisode) + QFontMetricsF(st.ledgerStrong).horizontalAdvance(airingTime)
+                + std::round(ledgerH * 0.85) + u * 2.5 + gap * 2 + starGap
+                + lfm.horizontalAdvance(QStringLiteral("\u00b7\u2605") + scoreText);
+            scored = need <= room;
+        }
         if (scored) {
             if (led)
                 dotAt = addText(QStringLiteral("\u00b7"), st.ledger, 0, &dotW, &dotH);

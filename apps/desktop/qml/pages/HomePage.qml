@@ -763,11 +763,12 @@ Item {
         readonly property bool mine: card.my_score !== null && card.my_score !== undefined
         readonly property var score: mine ? card.my_score : card.community_score
         readonly property string reached: card.watched === null || card.watched === undefined
-            ? words.t("count-episodes", { count: card.distinct_episodes || card.episodes_on_disk || 0 })
+            ? words.t(card.kind === "Movie" ? "card-files" : "count-episodes", { count: card.distinct_episodes || card.episodes_on_disk || 0 })
             : card.total_episodes
                 ? words.t(card.total_is_estimate ? "card-watched-of-estimate" : "card-watched-of", { watched: card.watched, total: card.total_episodes })
                 : words.t("card-watched", { watched: card.watched })
         objectName: "hold-" + (card.id || 0)
+        onActiveFocusChanged: if (!hm.containsMouse) frame.hoverCard(hold, hold.card, activeFocus)
         height: holdArt.height + theme.space(5)
         radius: theme.radiusMd
         smoothing: theme.cornerSmoothing
