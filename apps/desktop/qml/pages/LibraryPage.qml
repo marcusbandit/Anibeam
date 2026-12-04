@@ -254,7 +254,7 @@ Item {
     // Stacked subtitle under each section heading ("7 · Next episode in 8h 11m", "12 series")
     function sectionSubtitle(sec, fact) {
         var total = sec.series_count !== undefined ? sec.series_count : sec.count
-        if (sec.box === "In progress" || sec.box === "Caught up" || sec.box === "Not started" || sec.box === "On hold")
+        if (sec.box === "In progress" || sec.box === "Caught up" || sec.box === "Not started" || sec.box === "On hold" || sec.box === "Completed")
             return words.t("library-count-series", { count: total })
         if (fact && fact !== "") return words.t("library-section-meta", { count: total, fact: fact })
         return words.t("library-count-series", { count: total })

@@ -817,12 +817,34 @@ Item {
                 Label { id: holdStar; anchors.baseline: holdReached.baseline; visible: hold.score !== null && hold.score !== undefined; text: "\u2605"; role: "ledger"; color: theme.yellow }
                 Label { visible: holdStar.visible; text: holdStar.visible ? words.score(hold.score) : ""; role: "ledger"; color: hold.mine ? theme.accent : theme.textDim }
             }
-            EpisodeCubes {
+            // How far it got, the width of the card; nothing when none or all of it was seen
+            // and no episode is missing
+            Row {
+                id: holdBar
+                readonly property string codes: hold.card.cubes || ""
+                readonly property int fold: Math.max(1, Math.ceil(codes.length * 3 / Math.max(1, width)))
+                readonly property int cells: Math.ceil(codes.length / fold)
                 width: parent.width
-                codes: hold.card.cubes || ""
-                cubeSize: theme.space(1.75)
-                maxRows: 1
-                tipLimit: 0
+                spacing: cells > 40 ? 1 : 2
+                visible: /[wlmet]/.test(codes) && /[^wl]/.test(codes)
+                // A folded cell keeps its most urgent episode, so a missing one still shows
+                function cell(i) {
+                    var run = codes.substr(i * fold, fold)
+                    return "emtpgadlwf".split("").find(function (c) { return run.indexOf(c) >= 0 }) || "g"
+                }
+                Repeater {
+                    model: holdBar.visible ? holdBar.cells : 0
+                    Rectangle {
+                        required property int index
+                        readonly property var look: theme.cubeState(holdBar.cell(index))
+                        width: (holdBar.width + holdBar.spacing) / holdBar.cells - holdBar.spacing
+                        height: theme.space(1.75)
+                        radius: Math.max(1, Math.min(width, height) * 0.3)
+                        color: look.fill
+                        border.width: look.edge === "transparent" ? 0 : 1
+                        border.color: look.edge
+                    }
+                }
             }
         }
         MouseArea {
