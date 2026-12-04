@@ -144,6 +144,11 @@ impl Library {
         watcher.is_some_and(|w| w.take_doubt(path))
     }
 
+    pub(crate) fn holds_mounts(&self, path: &str) -> bool {
+        let watcher = self.watcher().clone();
+        watcher.is_some_and(|w| w.holds_mounts(path))
+    }
+
     pub(crate) fn distrust(&self, path: &str) {
         if let Some(watcher) = self.watcher().as_ref() {
             watcher.distrust(path);

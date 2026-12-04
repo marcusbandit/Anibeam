@@ -779,9 +779,8 @@ fn all_targets(conn: &Connection) -> Result<Vec<Target>, CoreError> {
     Ok(rows)
 }
 
-/// A show on record: its path, whether it is marked missing, and the path and
-/// size of each of its files.
-type KnownShow = (String, bool, Vec<(String, u64)>);
+/// A show on record: its path, and the path and size of each of its files.
+type KnownShow = (String, Vec<(String, u64)>);
 
 /// Whether a folder that came or went is the source (#1701).
 async fn holds_its_shows(library: &Arc<Library>, source: u64) -> Result<bool, CoreError> {
@@ -797,7 +796,7 @@ async fn holds_its_shows(library: &Arc<Library>, source: u64) -> Result<bool, Co
 
 fn known_shows(conn: &Connection, source: u64) -> Result<Vec<KnownShow>, CoreError> {
     let mut rows = conn.prepare(
-        "SELECT s.path, s.missing_since IS NOT NULL, f.path, f.size
+        "SELECT s.path, f.path, f.size
          FROM series s LEFT JOIN files f ON f.series_id = s.id
          WHERE s.source_id = ?1 ORDER BY s.id",
     )?;
@@ -806,26 +805,23 @@ fn known_shows(conn: &Connection, source: u64) -> Result<Vec<KnownShow>, CoreErr
     while let Some(row) = rows.next()? {
         let path: String = row.get(0)?;
         if shows.last().is_none_or(|(last, ..)| *last != path) {
-            shows.push((path, row.get(1)?, Vec::new()));
+            shows.push((path, Vec::new()));
         }
-        if let (Some(file), Some((.., files))) = (row.get(2)?, shows.last_mut()) {
-            files.push((file, row.get::<_, i64>(3)? as u64));
+        if let (Some(file), Some((_, files))) = (row.get(1)?, shows.last_mut()) {
+            files.push((file, row.get::<_, i64>(2)? as u64));
         }
     }
     Ok(shows)
 }
 
-/// Whether at least as many shows are there as are not, their episodes
-/// deciding a tie. One marked missing only counts when it is there.
+/// Whether at least as many episodes are there as are not. A show marked
+/// missing has none on record, and only counts for those that are there.
 fn mostly_there(shows: &[KnownShow]) -> bool {
-    let (mut found, mut lost) = ((0, 0), (0, 0));
-    for (path, missing, files) in shows {
+    let (mut found, mut lost) = (0, 0);
+    for (path, files) in shows {
         let there = videos_there(Path::new(path), files);
-        if there > 0 && there * 2 >= files.len() {
-            found = (found.0 + 1, found.1 + there);
-        } else if !missing {
-            lost = (lost.0 + 1, lost.1 + files.len());
-        }
+        found += there;
+        lost += files.len().saturating_sub(there);
     }
     found >= lost
 }
@@ -1552,7 +1548,7 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                             );
                             // It may be a bare mount point, unless the watcher
                             // saw its files go and no drive with them.
-                            if doubted || !by_watcher {
+                            if doubted || !by_watcher || library.holds_mounts(&path) {
                                 library.distrust(&path);
                             }
                             if target.available {
@@ -2197,14 +2193,14 @@ mod tests {
     fn a_source_is_told_by_its_shows_whatever_their_files_are_called() {
         let dir = tempfile::tempdir().unwrap();
         let at = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
-        let save = |name: &str, size: usize| {
+        let save = |name: &str, size: u64| {
             let path = dir.path().join(name);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, vec![0; size]).unwrap();
+            std::fs::write(path, vec![0; size as usize]).unwrap();
         };
         let show = |name: &str, sizes: std::ops::Range<u64>| -> KnownShow {
-            let file = |size| (at(&format!("{name}/{size}.mkv")), size);
-            (at(name), false, sizes.map(file).collect())
+            let file = |size: u64| (at(&format!("{name}/{size}.mkv")), size);
+            (at(name), sizes.map(file).collect())
         };
         assert!(mostly_there(&[]));
 
@@ -2219,19 +2215,27 @@ mod tests {
         assert!(mostly_there(&airing));
 
         // One small show is not the drive a long one is also on
-        let mut library = vec![show("Short", 20..21), show("Long", 100..124)];
         save("Short/20.mkv", 20);
-        assert!(!mostly_there(&library));
-        // A stray season does not outweigh two small shows
-        library.push(show("Airing", 10..12));
-        assert!(mostly_there(&library));
-
-        // Marked missing, with no files on record: a show and a film
+        assert!(!mostly_there(&[
+            show("Short", 20..21),
+            show("Long", 100..124)
+        ]));
+        // Nor are new episodes of shows marked missing
+        let missing = |name: &str| -> KnownShow { (at(name), Vec::new()) };
         save("Film.mkv", 5);
-        for name in ["Short", "Film.mkv"] {
-            let missing = (at(name), true, Vec::new());
-            assert!(mostly_there(&[missing, show("Gone", 1..2)]));
+        let returned = [missing("Short"), missing("Film.mkv")];
+        let with = |other: KnownShow| [&returned[..], &[other]].concat();
+        assert!(!mostly_there(&with(show("Long", 100..124))));
+        // A stray season does not outweigh as many episodes that are back
+        assert!(mostly_there(&with(show("Stray", 1..3))));
+        // Films deleted elsewhere do not outweigh a show that is there
+        for size in 200..224 {
+            save(&format!("Kept/{size}.mkv"), size);
         }
+        let films = ["A", "B", "C"].map(|name| show(name, 1..2));
+        assert!(mostly_there(
+            &[&films[..], &[show("Kept", 200..224)]].concat()
+        ));
     }
 
     fn store_with_source() -> (tempfile::TempDir, Arc<Store>) {

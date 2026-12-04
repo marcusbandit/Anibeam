@@ -360,4 +360,45 @@ fn a_drive_mounted_on_a_folder_that_is_always_there_comes_back() {
         comes_and_goes(&core, &c, &lib, plug, Some(&unplug));
         core.shutdown();
     }
+
+    // Every show is on a drive mounted in a folder of the source: one saved
+    // beside it while it is out does not make them missing.
+    let (dir, core, c) = common::open_core_with_http(canned());
+    let lib = dir.path().canonicalize().unwrap().join("lib");
+    let drive = lib.join("Drive");
+    fs::create_dir_all(&drive).unwrap();
+    run("mount", &["-t", "tmpfs", "drive", drive.to_str().unwrap()]);
+    fs::create_dir(drive.join("Show")).unwrap();
+    for n in 1..=4 {
+        fs::write(drive.join(format!("Show/Show - 0{n}.mkv")), b"x").unwrap();
+    }
+    core.call(Call::AddSource {
+        path: lib.to_string_lossy().into_owned(),
+    })
+    .unwrap();
+    then(&c, 0, "no first scan", |b| {
+        matches!(b, EventBody::ScanFinished { .. })
+    });
+    let from = c.events().len();
+    core.start().unwrap();
+    then(&c, from, "no launch scan", |b| {
+        matches!(b, EventBody::ScanFinished { .. })
+    });
+    let from = c.events().len();
+    run("umount", &["--lazy", drive.to_str().unwrap()]);
+    std::thread::sleep(Duration::from_millis(1500));
+    fs::create_dir(lib.join("New")).unwrap();
+    then(
+        &c,
+        from,
+        "the emptied source stayed available",
+        |b| matches!(b, EventBody::SourceChanged { source } if !source.available),
+    );
+    fs::write(lib.join("New").join("New - 01.mkv"), b"x").unwrap();
+    std::thread::sleep(Duration::from_millis(2500));
+    assert!(
+        !c.events().iter().any(|e| matches!(&e.body, EventBody::SeriesChanged { series } if series.iter().any(|s| s.missing))),
+        "the shows on the drive read as missing"
+    );
+    core.shutdown();
 }

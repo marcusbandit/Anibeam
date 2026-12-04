@@ -310,6 +310,8 @@ struct Place {
     /// directory out of the other's hands.
     above: Vec<PathBuf>,
     watch: Option<WatchAbove>,
+    /// A drive was mounted or unmounted in a folder of it.
+    mounts: bool,
 }
 
 /// One debouncer and the roots it watches. Dropping this stops the watch.
@@ -378,11 +380,18 @@ fn watch_mounts(
     places: Arc<Mutex<HashMap<String, Place>>>,
 ) -> Option<mounts::MountWatch> {
     mounts::MountWatch::new(move |points| {
-        let moved: Vec<Trigger> = recover(&places)
+        let mut places = recover(&places);
+        for place in places.values_mut() {
+            place.mounts |= points
+                .iter()
+                .any(|at| at.starts_with(&place.real) && *at != place.real);
+        }
+        let moved: Vec<Trigger> = places
             .iter()
             .filter(|(_, place)| points.iter().any(|at| place.real.starts_with(at)))
             .map(|(source, _)| Trigger::Source(source.clone()))
             .collect();
+        drop(places);
         if !moved.is_empty()
             && let Some(library) = library.upgrade()
         {
@@ -489,6 +498,12 @@ impl Watcher {
         recover(&self.doubted).remove(path)
     }
 
+    /// Whether a drive came or went in a folder of the source, which empties
+    /// it with no file deleted.
+    pub fn holds_mounts(&self, path: &str) -> bool {
+        recover(&self.places).get(path).is_some_and(|p| p.mounts)
+    }
+
     /// Notes where a source is, and watches above it for that to change.
     /// Called by every scan of it. True when a missing source turned up in
     /// the meantime, which no event is left to say.
@@ -528,6 +543,7 @@ impl Watcher {
                     Vec::new()
                 },
                 watch,
+                mounts: self.holds_mounts(path),
             };
             let old = recover(&self.places).insert(path.to_string(), place);
             drop(old);
