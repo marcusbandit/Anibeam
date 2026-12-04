@@ -1570,6 +1570,7 @@ async fn rest_of_show(
     for query in show_queries(offer, e) {
         match backend.search(&query, None, true).await {
             Ok(raw) => {
+                let raw = backend.deepen(&rooms.downloads, raw).await;
                 found = rest(&raw.items, offer, e, &have, more);
                 if !found.is_empty() {
                     tracing::info!("room: the rest of the show with {query:?}");

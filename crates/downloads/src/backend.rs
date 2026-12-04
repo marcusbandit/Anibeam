@@ -12,11 +12,13 @@ use std::sync::Arc;
 use crate::Downloads;
 use anibeam_contract::*;
 use anibeam_foundation::services::Services;
-use anibeam_releases::BestfitConfig;
+use anibeam_releases::deepen::{self, Deeper};
+use anibeam_releases::endpoints::{ALL_UPLOADS, found_unfiltered};
 use anibeam_releases::native::Native;
+use anibeam_releases::{BestfitConfig, refinement};
 
 use super::anirss::{Analysis, AnirssClient, SearchRaw};
-use super::{ensure_client, native as on_qbt, settings};
+use super::{endpoint_http, ensure_client, native as on_qbt, settings};
 
 /// Native carries the core so its torrent client is fetched only when a
 /// call needs it: search, refine and preview never touch qBittorrent.
@@ -41,6 +43,49 @@ fn saved_bestfit(services: &Services) -> Result<Option<BestfitConfig>, CoreError
         return Ok(None);
     }
     Ok(settings::anirss_config_path(services).and_then(|p| settings::anirss_bestfit(&p)))
+}
+
+/// `deepen` through anirss. anirss sends the requests, so each waits its turn at the source's
+/// pace here. An endpoint started on demand is slow enough to ask once.
+async fn deepen_anirss(
+    owner: &Arc<Downloads>,
+    client: &AnirssClient,
+    query: &str,
+    endpoint: &str,
+    items: Vec<Release>,
+) -> Deeper {
+    let listed = owner.state().endpoints.clone();
+    let on = listed
+        .iter()
+        .find(|e| e.name == endpoint && e.on_demand.is_none());
+    let http = endpoint_http(&owner.services).await;
+    let (Some(on), Ok(http)) = (on, &http) else {
+        return Deeper {
+            items,
+            searches: Vec::new(),
+        };
+    };
+    let all_uploads = found_unfiltered(&items);
+    // A filter that finds nothing has anirss ask a second time with it off.
+    let sent = |found: &[Release]| {
+        if found.is_empty() || found_unfiltered(found) {
+            http.passed(&on.url);
+        }
+    };
+    http.passed(&on.url);
+    sent(&items);
+    let sent = &sent;
+    deepen::deepen(query, items, |q| async move {
+        http.turn(&on.url).await;
+        let mut found = client.search(&q, Some(&on.name), false).await?.items;
+        sent(&found);
+        // The filter was on for the first page, so what only came without it stays out.
+        if !all_uploads {
+            found.retain(|it| !it.source.ends_with(ALL_UPLOADS));
+        }
+        Ok(found)
+    })
+    .await
 }
 
 impl DownloadsBackend {
@@ -116,9 +161,34 @@ impl DownloadsBackend {
                     items,
                     tried: found.tried,
                     fell_back,
+                    searches: Vec::new(),
                 })
             }
         }
+    }
+
+    /// `raw` with the rest of each group's releases when it is a full page (#1714). It takes
+    /// several searches, so a caller after one release that is there already leaves it out.
+    pub async fn deepen(&self, owner: &Arc<Downloads>, mut raw: SearchRaw) -> SearchRaw {
+        let first = raw.items.len();
+        if first < deepen::FULL_PAGE {
+            return raw;
+        }
+        let mut found = match self {
+            DownloadsBackend::Anirss(client) => {
+                deepen_anirss(owner, client, &raw.query, &raw.endpoint, raw.items).await
+            }
+            DownloadsBackend::Native(native, _) => {
+                native.deepen(&raw.query, &raw.endpoint, raw.items).await
+            }
+        };
+        if let DownloadsBackend::Native(native, _) = self {
+            let added = found.items.split_off(first);
+            found.items.extend(native.enrich(added).await);
+        }
+        raw.items = found.items;
+        raw.searches = found.searches;
+        raw
     }
 
     /// The groups and the best fit after auto-resolution.
@@ -147,13 +217,27 @@ impl DownloadsBackend {
     /// One refine step. The facts and the show are left for the caller.
     pub async fn apply(
         &self,
+        owner: &Arc<Downloads>,
         query: &str,
         endpoint: &str,
         items: &[Release],
         op: &RefineOp,
     ) -> Result<Refinement, CoreError> {
         match self {
-            DownloadsBackend::Anirss(client) => client.apply(query, endpoint, items, op).await,
+            DownloadsBackend::Anirss(client) => {
+                let mut r = client.apply(query, endpoint, items, op).await?;
+                // A refetch reads one page again, as the search did
+                if r.applied && r.mode == "refetch" && r.items.len() >= deepen::FULL_PAGE {
+                    let first = r.items.len();
+                    let page = std::mem::take(&mut r.items);
+                    r.items = deepen_anirss(owner, client, &r.query, &r.endpoint, page)
+                        .await
+                        .items;
+                    r.delta += (r.items.len() - first) as i64;
+                    r.groups = refinement::compute_groups(&r.items);
+                }
+                Ok(r)
+            }
             DownloadsBackend::Native(native, _) => native.apply(query, endpoint, items, op).await,
         }
     }

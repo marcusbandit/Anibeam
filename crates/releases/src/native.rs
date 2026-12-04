@@ -9,7 +9,8 @@ use anibeam_contract::*;
 use anibeam_foundation::services::Services;
 use anibeam_net::Http;
 
-use super::{BestfitConfig, Endpoint, deepen, endpoints, refinement, stats};
+use super::deepen::{self, Deeper};
+use super::{BestfitConfig, Endpoint, endpoints, refinement, stats};
 
 /// The release groups `installed` trust, in their order, each once, told apart without case.
 pub fn trusted_groups(installed: &[crate::repos::Runnable]) -> Vec<String> {
@@ -203,11 +204,6 @@ impl Native {
                         error: None,
                     });
                     if !items.is_empty() {
-                        let all_uploads = endpoints::found_unfiltered(&items);
-                        items = deepen::deepen(query, items, |q| async move {
-                            endpoints::refetch(self.http.as_ref(), ep, &q, all_uploads).await
-                        })
-                        .await;
                         if i > 0 {
                             for it in items.iter_mut().filter(|it| it.source.is_empty()) {
                                 it.source = ep.name.clone();
@@ -255,6 +251,17 @@ impl Native {
             items: Vec::new(),
             tried,
         })
+    }
+
+    /// What `endpoint` found for `query`, and past a full page the rest of it (`deepen`).
+    pub async fn deepen(&self, query: &str, endpoint: &str, items: Vec<Release>) -> Deeper {
+        match self.step_endpoint(endpoint) {
+            Ok(ep) => deepen_on(self.http.as_ref(), ep, query, items).await,
+            Err(_) => Deeper {
+                items,
+                searches: Vec::new(),
+            },
+        }
     }
 
     /// Fills seeders and the like where the feed left them out (anirss `enrich`).
@@ -310,7 +317,10 @@ impl Native {
         let fetch: Box<refinement::FetchFn<'_>> = Box::new(move |ep: &Endpoint, q: &str| {
             let http = http.clone();
             let (ep, q) = (ep.clone(), q.to_string());
-            Box::pin(async move { endpoints::refetch(http.as_ref(), &ep, &q, all_uploads).await })
+            Box::pin(async move {
+                let items = endpoints::refetch(http.as_ref(), &ep, &q, all_uploads).await?;
+                Ok(deepen_on(http.as_ref(), &ep, &q, items).await.items)
+            })
         });
         let outcome =
             refinement::apply(&ep, query, items, op, &self.bestfit, fetch.as_ref()).await?;
@@ -355,6 +365,15 @@ impl Native {
         }
         Ok(endpoints::build_subscription(self.http.as_ref(), ep, query, items).await)
     }
+}
+
+/// `items` with the rest of a full page, asked for with the filter they were found with.
+async fn deepen_on(http: &dyn Http, ep: &Endpoint, query: &str, items: Vec<Release>) -> Deeper {
+    let all_uploads = endpoints::found_unfiltered(&items);
+    deepen::deepen(query, items, |q| async move {
+        endpoints::refetch(http, ep, &q, all_uploads).await
+    })
+    .await
 }
 
 /// Why a step after a search cannot go on: its endpoint left the list since.

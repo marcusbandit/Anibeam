@@ -5,6 +5,9 @@
 
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::future::Future;
+use std::time::Duration;
+
+use tokio::time::{Instant, timeout_at};
 
 use super::refinement::build_refined_query;
 use super::titles::{RES_RE, poster_of};
@@ -17,61 +20,145 @@ pub const FULL_PAGE: usize = 50;
 /// wait for the person searching.
 const MOST: usize = 8;
 
-/// The searches that split `items`, the one most of them answer first: by group, or by
-/// resolution when `query` already names a group. None when it names both.
-fn narrower(query: &str, items: &[Release]) -> VecDeque<String> {
-    let named = query.trim_start().starts_with('[');
-    if named && RES_RE.is_match(query) {
-        return VecDeque::new();
-    }
+/// How long those searches may take together. What was found by then is the answer.
+const LONGEST: Duration = Duration::from_secs(15);
+
+/// Searches in a row that add nothing before the page is taken to have held everything. One
+/// is not enough: a group that started late has all its releases on the page.
+const IDLE: usize = 2;
+
+/// A first answer with what the narrower searches added after it.
+#[derive(Clone, Debug, Default)]
+pub struct Deeper {
+    pub items: Vec<Release>,
+    /// The searches that added something.
+    pub searches: Vec<String>,
+}
+
+/// One search still to make. One that names a group already is only split by resolution.
+struct Next {
+    query: String,
+    grouped: bool,
+}
+
+/// The tokens `of` finds on `items`, the one most of them carry first.
+fn common(items: &[Release], of: impl Fn(&Release) -> Option<String>) -> Vec<String> {
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
-    for item in items {
-        let token = if named {
-            RES_RE.find(&item.title).map(|m| m.as_str().to_string())
-        } else {
-            poster_of(&item.title)
-        };
-        if let Some(token) = token {
-            *counts.entry(token).or_default() += 1;
-        }
+    for token in items.iter().filter_map(of) {
+        *counts.entry(token).or_default() += 1;
     }
     let mut tokens: Vec<(String, usize)> = counts.into_iter().collect();
     tokens.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
-    tokens
-        .into_iter()
-        .map(|(token, _)| build_refined_query(query, &[token], items))
-        .collect()
+    tokens.into_iter().map(|(token, _)| token).collect()
 }
 
-/// `items`, and when they are a full page what the narrower searches add to them, each
+/// The searches that split `items`: by group, then by resolution when that leaves releases no
+/// group search covers, which are those with no group in front and those of a group `query`
+/// names already. A show's own name may start with a bracket, so only a bracket that leads
+/// the titles counts as a group.
+fn narrower(query: &str, items: &[Release], grouped: bool) -> Vec<Next> {
+    let asked = query.to_lowercase();
+    let group = |it: &Release| {
+        poster_of(&it.title).filter(|g| !grouped && !asked.contains(&g.to_lowercase()))
+    };
+    let mut next: Vec<Next> = common(items, group)
+        .into_iter()
+        .map(|g| Next {
+            query: format!("{g} {query}"),
+            grouped: true,
+        })
+        .collect();
+    if !RES_RE.is_match(query) && items.iter().any(|it| group(it).is_none()) {
+        let resolution = |it: &Release| RES_RE.find(&it.title).map(|m| m.as_str().to_lowercase());
+        next.extend(common(items, resolution).into_iter().map(|r| Next {
+            query: build_refined_query(query, &[r], items),
+            grouped,
+        }));
+    }
+    next
+}
+
+/// What tells releases apart across answers. An indexer may write a new download link into
+/// every answer, so two links with one title and size are one release. A magnet names its
+/// torrent.
+fn key(it: &Release) -> (String, String) {
+    if it.link.starts_with("magnet:") {
+        (it.link.clone(), String::new())
+    } else {
+        (it.title.clone(), it.size.clone())
+    }
+}
+
+/// `items`, and when they are a full page what the narrower searches add after them, each
 /// release once. `search` asks the source that answered. One that fails ends the asking,
 /// since a source that turns a request away should not be sent more, and what was found
 /// by then stays.
-pub async fn deepen<F, Fut>(query: &str, mut items: Vec<Release>, search: F) -> Vec<Release>
+pub async fn deepen<F, Fut>(query: &str, items: Vec<Release>, search: F) -> Deeper
 where
     F: Fn(String) -> Fut,
     Fut: Future<Output = Result<Vec<Release>, CoreError>>,
 {
-    if items.len() < FULL_PAGE {
-        return items;
+    deepen_within(LONGEST, query, items, search).await
+}
+
+async fn deepen_within<F, Fut>(
+    longest: Duration,
+    query: &str,
+    items: Vec<Release>,
+    search: F,
+) -> Deeper
+where
+    F: Fn(String) -> Fut,
+    Fut: Future<Output = Result<Vec<Release>, CoreError>>,
+{
+    let mut out = Deeper {
+        items,
+        searches: Vec::new(),
+    };
+    if out.items.len() < FULL_PAGE {
+        return out;
     }
-    let mut queue = narrower(query, &items);
-    let mut seen: HashSet<String> = items.iter().map(|it| it.link.clone()).collect();
+    let until = Instant::now() + longest;
+    let source = out.items[0].source.clone();
+    let mut queue = VecDeque::from(narrower(query, &out.items, false));
+    let mut seen: HashSet<(String, String)> = out.items.iter().map(key).collect();
+    let mut idle = 0;
     for _ in 0..MOST {
         let Some(next) = queue.pop_front() else { break };
-        let found = match search(next.clone()).await {
-            Ok(found) => found,
-            Err(e) => {
+        let found = match timeout_at(until, search(next.query.clone())).await {
+            Ok(Ok(found)) => found,
+            Ok(Err(e)) => {
                 tracing::debug!("the rest of a full page was not read: {e}");
                 break;
             }
+            Err(_) => break,
         };
         if found.len() >= FULL_PAGE {
-            queue.extend(narrower(&next, &found));
+            queue.extend(narrower(&next.query, &found, next.grouped));
         }
-        items.extend(found.into_iter().filter(|it| seen.insert(it.link.clone())));
+        let before = out.items.len();
+        out.items.extend(
+            found
+                .into_iter()
+                .filter(|it| seen.insert(key(it)))
+                .map(|mut it| {
+                    if it.source.is_empty() {
+                        it.source.clone_from(&source);
+                    }
+                    it
+                }),
+        );
+        if out.items.len() > before {
+            out.searches.push(next.query);
+            idle = 0;
+        } else {
+            idle += 1;
+            if idle == IDLE {
+                break;
+            }
+        }
     }
-    items
+    out
 }
 
 #[cfg(test)]
@@ -105,7 +192,8 @@ mod tests {
             let found = page(all, &q);
             async move { Ok(found) }
         })
-        .await;
+        .await
+        .items;
         (items, asked.into_inner().unwrap())
     }
 
@@ -164,7 +252,83 @@ mod tests {
             *asked.lock().unwrap() += 1;
             async { Err(CoreError::internal("busy")) }
         })
-        .await;
+        .await
+        .items;
         assert_eq!((items.len(), *asked.lock().unwrap()), (FULL_PAGE, 1));
+    }
+
+    #[tokio::test]
+    async fn a_show_named_in_brackets_is_still_searched_by_group() {
+        let all: Vec<Release> = feed(&["Lumen", "Moss", "Tern"], 9, &["480p", "720p", "1080p"])
+            .into_iter()
+            .map(|mut it| {
+                it.title = it.title.replace("Example Show", "[Example Show]");
+                it
+            })
+            .collect();
+        let (items, asked) = run(&all, "[Example Show]").await;
+        assert_eq!(items.len(), all.len());
+        assert!(asked.contains(&"[Lumen] [Example Show]".to_string()));
+    }
+
+    #[tokio::test]
+    async fn releases_with_no_group_are_searched_by_resolution() {
+        let all: Vec<Release> = feed(&["Lumen"], 24, &["480p", "720p", "1080p"])
+            .into_iter()
+            .map(|mut it| {
+                it.title = it.title.replace("[Lumen] ", "");
+                it
+            })
+            .collect();
+        let (items, _) = run(&all, "Example Show").await;
+        assert_eq!(items.len(), all.len());
+    }
+
+    #[tokio::test]
+    async fn a_release_under_a_new_link_is_the_same_release() {
+        let all = feed(&["Lumen", "Moss", "Tern"], 9, &["480p", "720p", "1080p"]);
+        let answers = Mutex::new(0);
+        let items = deepen("Example Show", page(&all, "Example Show"), |q| {
+            let n = {
+                let mut answers = answers.lock().unwrap();
+                *answers += 1;
+                *answers
+            };
+            let mut found = page(&all, &q);
+            for it in &mut found {
+                it.link = format!("{}?answer={n}", it.link);
+            }
+            async move { Ok(found) }
+        })
+        .await
+        .items;
+        assert_eq!(items.len(), all.len());
+    }
+
+    #[tokio::test]
+    async fn a_page_that_held_everything_is_soon_left_alone() {
+        let first = feed(&["Lumen", "Moss", "Tern", "Wren"], 14, &["1080p"]);
+        let asked = Mutex::new(0);
+        let out = deepen("Example Show", first.clone(), |_| {
+            *asked.lock().unwrap() += 1;
+            let found = first[..10].to_vec();
+            async move { Ok(found) }
+        })
+        .await;
+        assert_eq!((out.items.len(), *asked.lock().unwrap()), (56, IDLE));
+        assert!(out.searches.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_slow_source_is_cut_off_with_what_was_found() {
+        let all = feed(&["Lumen", "Moss", "Tern"], 9, &["480p", "720p", "1080p"]);
+        let short = Duration::from_millis(50);
+        let first = page(&all, "Example Show");
+        let out = deepen_within(short, "Example Show", first, |_| async {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            Ok(Vec::new())
+        })
+        .await;
+        assert_eq!(out.items.len(), FULL_PAGE);
     }
 }

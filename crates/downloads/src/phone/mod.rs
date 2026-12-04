@@ -289,9 +289,14 @@ pub fn search(
     fallback: bool,
 ) -> Result<Reply, CoreError> {
     let native = native(services);
-    let found = services
+    let mut found =
+        services
+            .handle
+            .block_on(native.search(&query, endpoint.as_deref(), fallback))?;
+    found.items = services
         .handle
-        .block_on(native.search(&query, endpoint.as_deref(), fallback))?;
+        .block_on(native.deepen(&found.query, &found.endpoint, found.items))
+        .items;
     let fell_back = found.fell_back();
     let items = if found.items.iter().any(|i| i.seeders.is_none()) {
         services.handle.block_on(native.enrich(found.items.clone()))

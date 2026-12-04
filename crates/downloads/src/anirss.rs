@@ -121,6 +121,8 @@ pub struct SearchRaw {
     pub items: Vec<Release>,
     pub tried: Vec<EndpointTry>,
     pub fell_back: bool,
+    /// The narrower searches that added to `items` (`DownloadsBackend::deepen`).
+    pub searches: Vec<String>,
 }
 
 /// `POST /refine/analyze`.
@@ -227,6 +229,7 @@ impl AnirssClient {
             items: releases(&v["items"]),
             tried: serde_json::from_value(v["tried"].clone()).unwrap_or_default(),
             fell_back: v["fell_back"].as_bool().unwrap_or(false),
+            searches: Vec::new(),
         })
     }
 

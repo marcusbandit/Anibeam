@@ -57,7 +57,7 @@ use anibeam_foundation::services::Services;
 use anibeam_foundation::sync::recover;
 use anibeam_library::trash;
 use anibeam_net::{Http, HttpRequest};
-use anibeam_releases::{AnirssView, EndpointSync, deepen, facts};
+use anibeam_releases::{AnirssView, EndpointSync, facts};
 use anibeam_trackers::accounts::with_secrets;
 use anirss::{AnirssClient, Sidecar, SpawnFailure};
 use backend::DownloadsBackend;
@@ -1504,8 +1504,8 @@ async fn search_anirss(
         let fallback = guard_search(&owner.services, &listed, target.as_deref()).await?;
         let _ = on.set(SearchOn::of(&owner.services, target.as_deref()));
         phase.store(PHASE_FETCHING, Ordering::Relaxed);
-        let mut raw = backend.search(query, target.as_deref(), fallback).await?;
-        raw.items = deepen_anirss(owner, &backend, &listed, &raw).await?;
+        let raw = backend.search(query, target.as_deref(), fallback).await?;
+        let raw = backend.deepen(owner, raw).await;
         phase.store(PHASE_READING, Ordering::Relaxed);
         read_search(&owner.services, backend, raw).await
     };
@@ -1513,38 +1513,6 @@ async fn search_anirss(
         r = work => r,
         _ = watch => unreachable!("the watch never ends"),
     }
-}
-
-/// What anirss found, and past a full page the rest of each group's releases (#1714), as the
-/// native engine's own search reads them. anirss sends the requests, so each waits its turn
-/// at the source's pace here. An endpoint started on demand is slow enough to ask once.
-async fn deepen_anirss(
-    owner: &Arc<Downloads>,
-    backend: &DownloadsBackend,
-    listed: &[SearchEndpoint],
-    raw: &anirss::SearchRaw,
-) -> Result<Vec<Release>, CoreError> {
-    let items = raw.items.clone();
-    let on = listed.iter().find(|e| e.name == raw.endpoint);
-    let Some(on) = on.filter(|e| e.on_demand.is_none()) else {
-        return Ok(items);
-    };
-    if items.len() < deepen::FULL_PAGE {
-        return Ok(items);
-    }
-    let http = &endpoint_http(&owner.services).await?;
-    http.passed(&on.url);
-    let source = items[0].source.clone();
-    let source = &source;
-    Ok(deepen::deepen(&raw.query, items, |q| async move {
-        http.turn(&on.url).await;
-        let mut found = backend.search(&q, Some(&on.name), false).await?.items;
-        for it in found.iter_mut().filter(|it| it.source.is_empty()) {
-            it.source.clone_from(source);
-        }
-        Ok(found)
-    })
-    .await)
 }
 
 /// The endpoint a search through anirss is on, for its progress line: its
@@ -1595,6 +1563,8 @@ async fn search_native(
     );
     let raw = backend.search(query, endpoint.as_deref(), true).await?;
     ctx.checkpoint()?;
+    let raw = backend.deepen(downloads, raw).await;
+    ctx.checkpoint()?;
     ctx.progress(
         started.elapsed().as_secs(),
         None,
@@ -1612,6 +1582,7 @@ async fn read_search(
     raw: anirss::SearchRaw,
 ) -> Result<ReleaseSearch, CoreError> {
     let fetched = raw.query.clone();
+    let searches = raw.searches.clone();
     let mut search = if raw.items.is_empty() {
         ReleaseSearch {
             query: raw.query,
@@ -1662,6 +1633,7 @@ async fn read_search(
             &search.query,
             &search.endpoint,
             &search.items,
+            searches,
         );
     }
     Ok(search)
@@ -1778,12 +1750,15 @@ pub(crate) fn annotate(
 /// it rather than going back to back. On the native engine an endpoint
 /// whose search answers JSON is not read again: there is no feed to parse.
 /// Not a job; a failure is a debug line and the page shows no dates.
+/// `searches` are the narrower ones that added to `items`: each has a feed of its
+/// own, read after the first, and its dates are sent as they come.
 fn enrich(
     services: &Arc<Services>,
     backend: DownloadsBackend,
     query: &str,
     endpoint: &str,
     items: &[Release],
+    searches: Vec<String>,
 ) {
     // An endpoint whose kind answers JSON there (`endpoints::answers_rss`) could never be
     // parsed by this read, so the native engine skips it rather than spend a request.
@@ -1797,40 +1772,50 @@ fn enrich(
     // The native engine's search booked its host through the paced client already.
     let searched_elsewhere = matches!(backend, DownloadsBackend::Anirss(_));
     services.handle.spawn(async move {
-        let outcome = async {
-            let spec = backend.preview(&query, &endpoint, &items).await?;
-            if spec.feed_url.is_empty() {
-                return Err(CoreError::internal("no feed named for this search"));
+        for (n, search) in std::iter::once(&query).chain(&searches).enumerate() {
+            let outcome = async {
+                let spec = backend.preview(search, &endpoint, &items).await?;
+                if spec.feed_url.is_empty() {
+                    return Err(CoreError::internal("no feed named for this search"));
+                }
+                let http = endpoint_http(&owner).await?;
+                if searched_elsewhere && n == 0 {
+                    http.passed(&spec.feed_url);
+                }
+                feed::read(&http, &spec.feed_url).await
             }
-            let http = endpoint_http(&owner).await?;
-            if searched_elsewhere {
-                http.passed(&spec.feed_url);
-            }
-            feed::read(&http, &spec.feed_url).await
-        }
-        .await;
-        match outcome {
-            Ok(entries) => owner.bus.debug(
-                Stage::Downloads,
-                format!(
-                    "{} dated on {endpoint}",
-                    plural(entries.len() as u64, "release", "releases")
+            .await;
+            match outcome {
+                Ok(entries) => owner.bus.debug(
+                    Stage::Downloads,
+                    format!(
+                        "{} dated on {endpoint}",
+                        plural(entries.len() as u64, "release", "releases")
+                    ),
+                    EventBody::ReleasesEnriched {
+                        query: query.clone(),
+                        endpoint: endpoint.clone(),
+                        entries,
+                    },
                 ),
-                EventBody::ReleasesEnriched {
-                    query,
-                    endpoint,
-                    entries,
-                },
-            ),
-            Err(error) => owner.bus.debug(
-                Stage::Downloads,
-                format!("releases not dated: {}", plain(&error)),
-                EventBody::DownloadsUnavailable {
-                    what: "dates".to_string(),
-                    error,
-                },
-            ),
-        };
+                // The page has dates by then; a source that turns one away is left alone.
+                Err(error) if n > 0 => {
+                    tracing::debug!("the older releases were not dated: {}", plain(&error));
+                    return;
+                }
+                Err(error) => {
+                    owner.bus.debug(
+                        Stage::Downloads,
+                        format!("releases not dated: {}", plain(&error)),
+                        EventBody::DownloadsUnavailable {
+                            what: "dates".to_string(),
+                            error,
+                        },
+                    );
+                    return;
+                }
+            };
+        }
     });
 }
 
@@ -1849,7 +1834,9 @@ pub fn refine(
         .start(JobKind::RefineReleases, move |ctx| async move {
             let backend = DownloadsBackend::open(&owner).await?;
             ctx.checkpoint()?;
-            let mut refinement = backend.apply(&query, &endpoint, &items, &op).await?;
+            let mut refinement = backend
+                .apply(&owner, &query, &endpoint, &items, &op)
+                .await?;
             if refinement.applied {
                 let (facts, show) = annotate(&owner.services, &refinement.query, &refinement.items);
                 refinement.facts = facts;
@@ -1862,6 +1849,7 @@ pub fn refine(
                         &refinement.query,
                         &refinement.endpoint,
                         &refinement.items,
+                        Vec::new(),
                     );
                 }
             }
