@@ -181,6 +181,7 @@ internal object Settings {
         val title: String = o.getString("title")
         val back = o.getBoolean("back")
         val lit: String = o.getString("lit")
+        val open = o.getInt("open")
         val search: String = o.getString("search")
         val found = rows(o.getJSONArray("found"))
 
@@ -300,7 +301,7 @@ internal object Settings {
                         list,
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
                     ) {
-                        items(p.lines.size, { p.lines[it].key }) { Item(p.lines[it], p.lines[it].key == lit) }
+                        items(p.lines.size, { p.lines[it].key }) { Item(p.lines[it], p.lines[it].key == lit || p.open >= 0 && p.lines[it].row.id == p.open) }
                     }
                 }
             }
@@ -314,7 +315,7 @@ internal object Settings {
         Image(
             drawn,
             null,
-            Modifier.heightIn(max = most).padding(horizontal = 16.dp).fillMaxWidth().wrapContentWidth()
+            Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp).heightIn(max = most).fillMaxWidth().wrapContentWidth()
                 .aspectRatio(drawn.width / drawn.height.toFloat())
                 .clip(MaterialTheme.shapes.large),
         )

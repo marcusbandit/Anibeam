@@ -32,12 +32,15 @@ use other as target;
 pub use target::{
     app_icon, ask_notifications, bars, brightness, copy_text, crease, episode_ready, fold,
     give_audio_focus, line_colours, log, menu, multicast, nav, notification_settings,
-    notifications_allowed, open_url, own_back, own_nav, pane, pick_file, picture, player_awake, player_screen, relocalize, search, set_app_icon, set_brightness, set_volume, start_service, stop_service, system_colours, system_dark, system_locale, take_audio_focus, take_link, unmetered, update_service, volume, window_up,
+    notifications_allowed, open_url, own_back, own_nav, pane, pick_file, player_awake,
+    player_screen, relocalize, search, set_app_icon, set_brightness, set_volume, start_service,
+    stop_service, system_colours, system_dark, system_locale, take_audio_focus, take_link,
+    unmetered, update_service, volume, window_up,
 };
 pub use target::{downloads, own_downloads};
 // Only the player calls these, and it links libmpv only where libmpv was fetched.
 #[cfg_attr(not(libmpv), allow(unused_imports))]
-pub use target::{emulator, prepare_mpv};
+pub use target::{emulator, picture, prepare_mpv};
 // Android only: the JNI that control over adb shares with the rest (src/control/android.rs).
 #[cfg(all(target_os = "android", control))]
 pub(crate) use android::{java_call, register_natives};

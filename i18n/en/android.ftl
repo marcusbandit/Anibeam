@@ -432,8 +432,10 @@ cal-title = Calendar
 # month, %B month. Reorder them and add the language's own words or marks around them.
 cal-weekday-short = %a
 cal-weekday = %A
+cal-day-full = %A %-d %B
 cal-today = Today
 cal-tomorrow = Tomorrow
+cal-yesterday = Yesterday
 # A badge on the next episode to air.
 cal-next = Next
 # A button on an episode that aired and is not on the phone: go get it.

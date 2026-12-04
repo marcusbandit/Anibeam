@@ -160,7 +160,7 @@ pub fn sections<'a>(cards: &[&'a SeriesCard], group: Group) -> Vec<(String, Vec<
             None => out.push((at, vec![entry])),
         }
     }
-    out.sort_by(|(a, _), (b, _)| a.0.cmp(&b.0));
+    out.sort_by_key(|((at, _), _)| *at);
     out.into_iter().map(|((_, t), e)| (t, e)).collect()
 }
 

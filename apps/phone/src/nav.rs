@@ -6,7 +6,10 @@ use std::cell::{Cell, RefCell};
 
 use slint::{ComponentHandle, Model, Weak};
 
-use crate::{AppWindow, MenuState, Menus, Nav, NavState, RepoData, RowKind, SearchState, SettingPane, Settings};
+use crate::{
+    AppWindow, MenuState, Menus, Nav, NavState, RepoData, RowKind, SearchState, SettingPane,
+    Settings,
+};
 
 thread_local! {
     static WINDOW: RefCell<Option<Weak<AppWindow>>> = const { RefCell::new(None) };
@@ -180,6 +183,7 @@ fn pane_words(window: &AppWindow, pane: i32, s: &SettingPane, scale: f32) -> Str
         "title": &*s.title,
         "back": s.back,
         "lit": lit,
+        "open": s.open,
         "search": &*s.search,
         "found": found,
         "rows": rows,

@@ -176,6 +176,7 @@ mod tests {
             download_to_desk: true,
             desk_name: "computer".into(),
             update_seen: "2.4.3-nightly.20261117.97".into(),
+            connected_at: Some(1_700_000_000),
         };
         save(&dir, &p).unwrap();
         assert_eq!(load(&dir), p);

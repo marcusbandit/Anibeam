@@ -39,7 +39,8 @@ use crate::worker::Command;
 pub use super::other::{
     ask_notifications, bars, brightness, copy_text, episode_ready, line_colours, log, menu,
     multicast, nav, notification_settings, notifications_allowed, open_url, own_back, own_nav,
-    pane, pick_file, picture, relocalize, search, set_brightness, set_volume, start_service, stop_service, system_colours, take_link, unmetered, update_service, volume,
+    pane, pick_file, picture, relocalize, search, set_brightness, set_volume, start_service,
+    stop_service, system_colours, take_link, unmetered, update_service, volume,
 };
 pub use super::other::{downloads, own_downloads};
 

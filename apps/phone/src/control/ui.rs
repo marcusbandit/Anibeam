@@ -1738,18 +1738,18 @@ mod tests {
             say(&format!("go {page}"));
             elapse(1000);
             for line in say("tree").lines() {
-                // text "Thursday" at 468,24 (80x20)
+                // text "Thursday" at 468,24 (80x20), where 468,24 is its centre
                 let Some((_, place)) = line.rsplit_once(" at ") else {
                     continue;
                 };
                 let number = |s: &str| s.trim().parse::<i32>().ok();
-                let left = place.split(',').next().and_then(number);
+                let middle = place.split(',').next().and_then(number);
                 let width = place
                     .split_once('(')
                     .and_then(|(_, size)| size.split('x').next())
                     .and_then(number);
-                if let (Some(left), Some(width)) = (left, width) {
-                    let clear = left + width <= 420 || left >= 420;
+                if let (Some(middle), Some(width)) = (middle, width) {
+                    let clear = middle + width / 2 <= 420 || middle - width / 2 >= 420;
                     assert!(clear, "{page}: {line}");
                 }
             }

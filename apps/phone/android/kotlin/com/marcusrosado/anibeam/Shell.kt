@@ -63,7 +63,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import org.json.JSONObject
 import java.nio.ByteBuffer
 
@@ -299,24 +303,43 @@ object Shell {
         )
     }
 
-    /** Text as large as Appearance says. */
+    /** Anibeam's faces in Material's roles (`theme.slint` has them), as large as Appearance says. */
+    @OptIn(ExperimentalMaterial3ExpressiveApi::class)
     private fun letters(scale: Float) = Typography().run {
-        fun TextStyle.scaled() = copy(fontSize = fontSize * scale, lineHeight = lineHeight * scale)
+        fun TextStyle.of(face: FontFamily, size: Float = fontSize.value) = copy(
+            fontFamily = face,
+            fontWeight = FontWeight.Normal,
+            fontSize = (size * scale).sp,
+            lineHeight = lineHeight * (size / fontSize.value * scale),
+            letterSpacing = 0.sp,
+        )
         copy(
-            displaySmall = displaySmall.scaled(),
-            headlineMedium = headlineMedium.scaled(),
-            headlineSmall = headlineSmall.scaled(),
-            titleLarge = titleLarge.scaled(),
-            titleMedium = titleMedium.scaled(),
-            titleSmall = titleSmall.scaled(),
-            bodyLarge = bodyLarge.scaled(),
-            bodyMedium = bodyMedium.scaled(),
-            bodySmall = bodySmall.scaled(),
-            labelLarge = labelLarge.scaled(),
-            labelMedium = labelMedium.scaled(),
-            labelSmall = labelSmall.scaled(),
+            displaySmall = displaySmall.of(display, 46f),
+            headlineMedium = headlineMedium.of(display, 46f),
+            headlineSmall = headlineSmall.of(display, 31f),
+            titleLarge = titleLarge.of(display, 31f),
+            titleMedium = titleMedium.of(strong),
+            titleSmall = titleSmall.of(strong),
+            bodyLarge = bodyLarge.of(ui),
+            bodyMedium = bodyMedium.of(ui),
+            bodySmall = bodySmall.of(ui),
+            labelLarge = labelLarge.of(strong),
+            labelMedium = labelMedium.of(strong),
+            labelSmall = labelSmall.of(strong),
+            displaySmallEmphasized = displaySmallEmphasized.of(display, 46f),
+            headlineMediumEmphasized = headlineMediumEmphasized.of(display, 46f),
+            headlineSmallEmphasized = headlineSmallEmphasized.of(display, 31f),
+            titleLargeEmphasized = titleLargeEmphasized.of(display, 31f),
+            titleMediumEmphasized = titleMediumEmphasized.of(title),
+            labelLargeEmphasized = labelLargeEmphasized.of(strong),
         )
     }
+
+    private val display = FontFamily(Font(R.font.archivo_display))
+    private val title = FontFamily(Font(R.font.archivo_title))
+    private val ui = FontFamily(Font(R.font.archivo_ui))
+    private val strong = FontFamily(Font(R.font.archivo_strong))
+    internal val figure = FontFamily(Font(R.font.b612))
 
     /** Material's colours out of the theme's few, or the phone's own when that is the theme. */
     @Composable

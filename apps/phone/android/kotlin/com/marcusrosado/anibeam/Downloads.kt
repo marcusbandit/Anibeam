@@ -44,6 +44,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AssistChip
@@ -108,6 +109,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import org.json.JSONObject
 
 /**
@@ -456,7 +458,8 @@ internal object Downloads {
     private fun Figure(value: String, label: String, ground: Color, ink: Color, modifier: Modifier, shape: RoundedCornerShape) {
         Surface(modifier, shape, ground, ink) {
             Column(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
-                Text(value, maxLines = 1, style = MaterialTheme.typography.headlineSmallEmphasized.figures())
+                val style = MaterialTheme.typography.headlineSmallEmphasized.figures()
+                Text(value, maxLines = 1, autoSize = TextAutoSize.StepBased(12.sp, style.fontSize), style = style)
                 Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
             }
         }

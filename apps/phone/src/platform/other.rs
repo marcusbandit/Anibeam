@@ -187,6 +187,7 @@ pub fn menu(state: &str) {
 }
 
 /// The subtitle preview is Slint's here.
+#[cfg_attr(not(libmpv), allow(dead_code))]
 pub fn picture(rgba: &[u8], width: u32, height: u32) {
     let _ = (rgba, width, height);
 }

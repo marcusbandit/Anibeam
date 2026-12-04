@@ -5,3 +5,4 @@
 /vendor/
 /ios/*.xcodeproj/
 /android/.gradle/
+/android/.kotlin/

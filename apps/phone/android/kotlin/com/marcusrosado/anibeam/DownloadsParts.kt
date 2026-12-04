@@ -132,7 +132,7 @@ internal val CardShape = RoundedCornerShape(24.dp)
 internal val Scrim = Brush.verticalGradient(0f to Color.Transparent, 0.45f to Color(0x99000000), 1f to Color(0xE6000000))
 
 /** Figures of one width, so a speed that changes does not push what is beside it. */
-internal fun TextStyle.figures() = copy(fontFeatureSettings = "tnum")
+internal fun TextStyle.figures() = copy(fontFamily = Shell.figure, fontSize = fontSize * 0.85f)
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable

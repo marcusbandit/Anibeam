@@ -80,6 +80,8 @@ export struct SettingPane {
     back: bool,
     // The setting the search landed on.
     lit: string,
+    // The row whose section is open beside it, or -1.
+    open: int,
     // The index's search: its placeholder, and what it found.
     search: string,
     found: [SettingHit],
@@ -143,6 +145,7 @@ export component OwnSettings {
         found: Settings.hits,
         rows: root.index-rows,
         section: -1,
+        open: Fold.split ? root.section : -1,
         language: -2,
     };
     changed index => { root.show(0, root.index); }
@@ -257,6 +260,7 @@ export component OwnSettings {
             : root.section == 12 ? Tr.t("more-subtitles")
             : Tr.t("more-language"),
         back: !Fold.split,
+        open: -1,
         lit: Settings.lit,
         rows: root.section == 0 ? root.accounts
             : root.section == 1 ? root.downloads

@@ -133,6 +133,7 @@ component CalRow inherits Rectangle {
             }
             Text {
                 text: root.item.episode;
+                overflow: elide;
                 color: Theme.dim;
                 font-size: Theme.small;
                 font-family: Theme.figure;
@@ -238,13 +239,13 @@ export component HomePage inherits Rectangle {
         if AppData.coming.length > 0: ComingUp { }
     }
     if Fold.split: Leaf {
-        area: Fold.pick(0.6);
+        area: Fold.pick(0.5);
         Scroll {
             Showcase { }
         }
     }
     if Fold.split: Leaf {
-        area: Fold.show(0.6);
+        area: Fold.show(0.5);
         Scroll {
             ComingUp { }
         }

@@ -264,7 +264,7 @@ export component AppWindow inherits Window {
 
     // Where a series page opens in the fold layouts: over the pane that shows, sized for
     // the page it opened from.
-    property <float> series-share: root.page == 1 ? 0.56 : root.page == 4 ? (AppData.airing-view ? 0.38 : 0.5) : root.page == 0 ? 0.6 : 0.46;
+    property <float> series-share: root.page == 1 ? 0.56 : root.page == 4 ? (AppData.airing-view ? 0.38 : 0.5) : root.page == 0 ? 0.5 : 0.46;
 
     // How far the series page is in, 0 gone to 1 in place. Leaving the tab takes it away at
     // once rather than sliding it over the next one.
