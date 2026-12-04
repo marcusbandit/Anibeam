@@ -647,9 +647,8 @@ FocusScope {
         Player.mprisPosition(timePos)
     }
 
-    // ---- Auto-next and the replay. The pill appears when the outro starts, or eight
-    // seconds from the end when there is no outro, and the countdown starts at the outro's
-    // end when the outro runs to the end of the file, else three seconds from the end.
+    // ---- Auto-next and the replay. The pill appears when the outro starts, or with just the
+    // countdown left when there is no outro, and the countdown starts with it.
     property bool nextVisible: false
     property bool nextCounting: false
     property bool nextDismissed: false
@@ -659,16 +658,17 @@ FocusScope {
     function updateNext() {
         if (!session || !session.next || session.is_extra || nextDismissed || !loaded || duration <= 0) { cancelNext(); nextVisible = false; return }
         var remaining = duration - timePos
+        var due = outro ? timePos >= outro.start : remaining <= nextCountMs / 1000
         // The rating prompt at the end of a season holds the next one back until it is answered
         // or goes by itself (#1697)
-        var count = !rating.visible && (!paused || remaining <= 0.5) && ((outro && (duration - outro.end) < 20 && timePos >= outro.end) || remaining <= 3)
+        var count = !rating.visible && (!paused || remaining <= 0.5) && due
         // A seek back out of the counting zone stops the countdown: someone who rewinds off
         // the end of the episode is not done with it, and it starts again if they play back
-        // into the zone. The pill also stays up for as long as the countdown runs, so the
-        // shell can never switch episodes with no Stay on screen.
+        // into the zone. The pill is up for as long as the countdown runs, so the shell can
+        // never switch episodes with no Stay on screen.
         if (count && !nextCounting) { nextCounting = true; replayVisible = false; nextTimer.restart() }
         else if (!count && nextCounting) cancelNext()
-        nextVisible = nextCounting || (outro ? timePos >= outro.start : remaining <= 8)
+        nextVisible = due
     }
     function cancelNext() { nextCounting = false; nextTimer.stop() }
     function stay() { nextDismissed = true; nextVisible = false; cancelNext() }
