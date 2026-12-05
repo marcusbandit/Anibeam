@@ -1597,6 +1597,13 @@ fn times_asked(endpoint: &str) -> u64 {
     recover(&ASKED).get(endpoint).copied().unwrap_or_default()
 }
 
+/// Ends when `endpoint` has been asked since its count was `asked`.
+async fn asked_again(endpoint: &str, asked: u64) {
+    while times_asked(endpoint) == asked {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+}
+
 /// A search's answer as the page reads it: the analysis when there is
 /// anything to analyze, each release's facts and the library series, and
 /// the dating read started beside it.

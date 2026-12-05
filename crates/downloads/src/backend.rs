@@ -173,6 +173,7 @@ impl DownloadsBackend {
         reader: Reader,
     ) -> Result<SearchRaw, CoreError> {
         let mut raw = self.first_page(query, endpoint, fallback).await?;
+        let first = raw.items.len();
         if !(raw.fell_back && reader == Reader::Page { named: true }) {
             let one = reader != Reader::Room;
             let found = match self {
@@ -188,9 +189,12 @@ impl DownloadsBackend {
             raw.items = found.items;
             raw.searches = found.searches;
         }
-        // After the searches: the `.torrent` files the counts come from may share their host
-        // and its pace.
-        Ok(self.counted(raw).await)
+        // After the searches, since the `.torrent` files the counts come from may share their
+        // host and its pace. They cover the first page, as long a list as their time is for.
+        let added = raw.items.split_off(first);
+        let mut raw = self.counted(raw).await;
+        raw.items.extend(added);
+        Ok(raw)
     }
 
     /// What one search answers, as the source gave it.

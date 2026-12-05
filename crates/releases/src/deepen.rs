@@ -17,6 +17,10 @@ use anibeam_contract::{CoreError, Release};
 /// An answer this long is taken for a full page. Feeds hand out 50, 75 or 100.
 const FULL_PAGE: usize = 50;
 
+/// The biggest page a single feed hands out. A source that joins several feeds answers more,
+/// and how much more says nothing about the next answer.
+const BIG_PAGE: usize = 100;
+
 /// The most searches one answer may lead to. They go out a pace apart, so each one is a
 /// wait for the person searching.
 const MOST: usize = 8;
@@ -193,7 +197,8 @@ where
         };
         // A source that has handed out more than this had more room on the page. Excluded
         // words leave every answer short by its own number.
-        let full = is_full(&next.query, &found) && (excludes || found.len() >= longest);
+        let full =
+            is_full(&next.query, &found) && (excludes || found.len() >= longest.min(BIG_PAGE));
         longest = longest.max(found.len());
         match &auto {
             // Fewer than the first page already had: the source did not take the resolution

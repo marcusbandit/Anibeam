@@ -58,21 +58,40 @@ impl Paced {
 
     /// Waits for a slot on `url`'s host and takes it, for a request about to go out another
     /// way (anirss's own search).
+    ///
+    /// The slot is taken once the wait is over, so a request dropped while it waits leaves
+    /// none behind for the next one to queue after.
     pub async fn turn(&self, url: &str) {
-        let wait = self.book(&super::index::host_of(url), Instant::now());
-        if !wait.is_zero() {
+        let host = super::index::host_of(url);
+        while let Err(wait) = self.take(&host, Instant::now()) {
             tokio::time::sleep(wait).await;
         }
     }
 
-    /// How long a request to `host` at `now` waits, and books its slot.
-    fn book(&self, host: &str, now: Instant) -> Duration {
+    /// Takes `host`'s slot at `now`, or says how long until it is free.
+    fn take(&self, host: &str, now: Instant) -> Result<(), Duration> {
+        let mut next = recover(&NEXT);
+        match next.get(host) {
+            Some(free) if *free > now => Err(*free - now),
+            _ => {
+                next.insert(host.to_string(), now + self.gap(host));
+                Ok(())
+            }
+        }
+    }
+
+    fn gap(&self, host: &str) -> Duration {
         let floor = if is_own_host(host) {
             Duration::ZERO
         } else {
             FLOOR
         };
-        let gap = self.gaps.get(host).copied().unwrap_or_default().max(floor);
+        self.gaps.get(host).copied().unwrap_or_default().max(floor)
+    }
+
+    /// How long a request to `host` at `now` waits, and books its slot.
+    fn book(&self, host: &str, now: Instant) -> Duration {
+        let gap = self.gap(host);
         let mut next = recover(&NEXT);
         let start = next.get(host).copied().unwrap_or(now).max(now);
         next.insert(host.to_string(), start + gap);
@@ -206,5 +225,17 @@ mod tests {
         let now = Instant::now();
         p.book(host, now);
         assert_eq!(p.book(host, now), Duration::from_secs(3));
+    }
+
+    #[test]
+    fn a_request_that_never_goes_out_leaves_no_slot_behind() {
+        let host = "pace-test-unsent.example";
+        let p = Paced::new(FakeHttp::new(), vec![(host.into(), Duration::from_secs(2))]);
+        let now = Instant::now();
+        assert_eq!(p.take(host, now), Ok(()));
+        for _ in 0..8 {
+            assert_eq!(p.take(host, now), Err(Duration::from_secs(2)));
+        }
+        assert_eq!(p.take(host, now + Duration::from_secs(2)), Ok(()));
     }
 }

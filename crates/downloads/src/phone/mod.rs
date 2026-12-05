@@ -288,21 +288,38 @@ pub fn search(
     endpoint: Option<String>,
     fallback: bool,
 ) -> Result<Reply, CoreError> {
+    let asked = endpoint.as_deref().map(|name| {
+        crate::note_asked(name);
+        crate::times_asked(name)
+    });
     let native = native(services);
     let mut found =
         services
             .handle
             .block_on(native.search(&query, endpoint.as_deref(), fallback))?;
-    found.items = services
-        .handle
-        .block_on(native.deepen(&found.query, &found.endpoint, found.items, true))
-        .items;
+    let first = found.items.len();
+    // The app cannot cancel a call: a newer search on the source ends this one's further
+    // searches, which would hold it back, and the first page is the answer.
+    let name = found.endpoint.clone();
+    let asked = asked
+        .filter(|_| !found.fell_back())
+        .unwrap_or_else(|| crate::times_asked(&name));
+    let page = found.items.clone();
+    found.items = services.handle.block_on(async {
+        tokio::select! {
+            deeper = native.deepen(&found.query, &name, page.clone(), true) => deeper.items,
+            _ = crate::asked_again(&name, asked) => page.clone(),
+        }
+    });
     let fell_back = found.fell_back();
-    let items = if found.items.iter().any(|i| i.seeders.is_none()) {
+    // The counts cover the first page, as long a list as their time is for
+    let added = found.items.split_off(first);
+    let mut items = if found.items.iter().any(|i| i.seeders.is_none()) {
         services.handle.block_on(native.enrich(found.items.clone()))
     } else {
         found.items.clone()
     };
+    items.extend(added);
     let search = if items.is_empty() {
         ReleaseSearch {
             query: found.query.clone(),
