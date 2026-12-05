@@ -2,7 +2,7 @@
   <h2 id="install">Install Anibeam</h2>
   <div class="dl-console wiki-tabs" data-pick="os">
     <div class="dl-tabs" role="tablist" aria-labelledby="install">
-      <button type="button" role="tab" id="tab-linux" data-tab="linux" aria-controls="on-linux" aria-selected="true">{{os:linux}}Linux</button>
+      <button type="button" role="tab" id="tab-linux" data-tab="linux" aria-controls="on-linux" aria-selected="true"><span class="dl-tab-icons">{{os:linux}}{{os:mac}}</span>Linux / Mac</button>
       <button type="button" role="tab" id="tab-windows" data-tab="windows" aria-controls="on-windows" aria-selected="false" tabindex="-1">{{os:windows}}Windows</button>
       <button type="button" role="tab" id="tab-mac" data-tab="mac" aria-controls="on-mac" aria-selected="false" tabindex="-1">{{os:mac}}Mac</button>
       <button type="button" role="tab" id="tab-android" data-tab="android" data-device="phone" aria-controls="on-android" aria-selected="false" tabindex="-1">{{os:android}}Android</button>
@@ -12,7 +12,7 @@
       <ol class="steps">
         <li>Run this in a terminal.
           <div class="term"><span class="prompt">$</span><code><span class="sh-cmd">curl</span> <span class="sh-flag">-fsSL</span> <span class="sh-url">https://anibeam.app/install.sh</span> <span class="sh-op">|</span> <span class="sh-cmd">sh</span></code><button type="button" class="copy" data-copy="curl -fsSL https://anibeam.app/install.sh | sh">Copy</button></div></li>
-        <li>Open <b>Anibeam</b> from your app menu.</li>
+        <li>Open <b>Anibeam</b> from your app menu, or from <b>Applications</b> on a Mac.</li>
       </ol>
       <p>Or use <a href="../../download/#terminal">packages for Arch, Debian, Ubuntu and Fedora</a>.</p>
     </div>
@@ -27,9 +27,7 @@
       <ol class="steps">
         <li>Run this in a terminal.
           <div class="term term-lines"><code><span class="prompt">$</span> <span class="sh-cmd">brew</span> tap marcusbandit/anibeam <span class="sh-url">https://github.com/marcusbandit/Anibeam</span>
-<span class="prompt">$</span> <span class="sh-cmd">brew</span> install <span class="sh-flag">--cask</span> marcusbandit/anibeam/anibeam</code><button type="button" class="copy" data-copy="brew tap marcusbandit/anibeam https://github.com/marcusbandit/Anibeam&#10;brew install --cask marcusbandit/anibeam/anibeam">Copy</button></div>
-          No Homebrew? This works too.
-          <div class="term"><span class="prompt">$</span><code><span class="sh-cmd">curl</span> <span class="sh-flag">-fsSL</span> <span class="sh-url">https://anibeam.app/install.sh</span> <span class="sh-op">|</span> <span class="sh-cmd">sh</span></code><button type="button" class="copy" data-copy="curl -fsSL https://anibeam.app/install.sh | sh">Copy</button></div></li>
+<span class="prompt">$</span> <span class="sh-cmd">brew</span> install <span class="sh-flag">--cask</span> marcusbandit/anibeam/anibeam</code><button type="button" class="copy" data-copy="brew tap marcusbandit/anibeam https://github.com/marcusbandit/Anibeam&#10;brew install --cask marcusbandit/anibeam/anibeam">Copy</button></div></li>
         <li>Open <b>Anibeam</b> from <b>Applications</b>.</li>
         <li>If macOS blocks it, open <span class="where"><b>System Settings</b><b>Privacy &amp; Security</b></span>, scroll down and click <b class="ui">Open Anyway</b>.</li>
       </ol>
