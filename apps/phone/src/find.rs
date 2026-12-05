@@ -2016,9 +2016,6 @@ impl Find {
         if text.is_empty() {
             return;
         }
-        self.show = None;
-        self.list_from_show = false;
-        self.history.clear();
         self.probe_desk(false);
         self.draw_targets();
         self.with_data(|d| d.set_busy(true));
@@ -2040,6 +2037,10 @@ impl Find {
                 match answer {
                     Ok(Reply::PhoneSearch { search }) => {
                         let line = Self::search_line(&search);
+                        // What was on screen works until the list takes its place
+                        f.show = None;
+                        f.list_from_show = false;
+                        f.history.clear();
                         f.list = Some(ListState::from(search));
                         f.set_view(2);
                         f.line(&line, "");
@@ -2068,6 +2069,10 @@ impl Find {
     }
 
     fn refine(&mut self, op: RefineOp) {
+        // An unfolded phone keeps the last list beside the field while a search runs
+        if self.list_waits.is_some() {
+            return;
+        }
         let Some(list) = self.list.clone() else {
             return;
         };
@@ -2118,7 +2123,9 @@ impl Find {
     }
 
     fn undo(&mut self) {
-        self.leave_list();
+        if self.list_waits.is_some() {
+            return;
+        }
         if let Some(prev) = self.history.pop() {
             self.list = Some(prev);
             self.line("", "");
