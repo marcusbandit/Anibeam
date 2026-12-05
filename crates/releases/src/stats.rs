@@ -19,7 +19,7 @@
 //! a `stats.json` between runs; the core has no state directory for it, so this port
 //! keeps it for the life of the process only.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{LazyLock, Mutex};
 use std::task::Poll;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -699,16 +699,28 @@ async fn run_bounded<'a, T>(
 /// A URL with the torrent bytes it gave, if any.
 type Fetched<'a> = (&'a str, Option<Vec<u8>>);
 
-/// The .torrent bytes behind each URL, `DOWNLOAD_WORKERS` at a time.
-///
-/// A URL that fails, misses the deadline or is not a torrent is left out. Each attempt's own
-/// timeout shrinks with the time that is left, so even a fully stalled server can only cost
-/// about `deadline` in total.
+/// The .torrent bytes behind each URL (`fetch_torrents_tried`).
 async fn fetch_torrents_with(
     backend: &dyn Backend,
     urls: &[String],
     deadline: Duration,
 ) -> HashMap<String, Vec<u8>> {
+    fetch_torrents_tried(backend, urls, deadline).await.0
+}
+
+/// The .torrent bytes behind each URL, `DOWNLOAD_WORKERS` at a time.
+///
+/// A URL that fails, misses the deadline or is not a torrent is left out. Each attempt's own
+/// timeout shrinks with the time that is left, so even a fully stalled server can only cost
+/// about `deadline` in total.
+///
+/// Beside them, the URLs that got an answer or a failure before the deadline. When none did,
+/// the server is stalled, and those are the ones that were waiting on it.
+async fn fetch_torrents_tried(
+    backend: &dyn Backend,
+    urls: &[String],
+    deadline: Duration,
+) -> (HashMap<String, Vec<u8>>, HashSet<String>) {
     let deadline_at = Instant::now() + deadline;
     let left = || deadline_at.saturating_duration_since(Instant::now());
     let mut seen: Vec<&str> = Vec::new();
@@ -732,6 +744,10 @@ async fn fetch_torrents_with(
         left().max(Duration::from_secs(1)),
     )
     .await;
+    let mut tried: HashSet<String> = finished.iter().map(|(u, _)| u.to_string()).collect();
+    if tried.is_empty() {
+        tried.extend(urls.iter().take(DOWNLOAD_WORKERS).cloned());
+    }
     let mut out = HashMap::new();
     for (url, data) in finished {
         if let Some(data) = data.filter(|d| !d.is_empty())
@@ -740,7 +756,7 @@ async fn fetch_torrents_with(
             out.insert(url.to_string(), data);
         }
     }
-    out
+    (out, tried)
 }
 
 /// `fetch_torrents` over the real network.
@@ -875,7 +891,7 @@ async fn enrich_with(
         .filter(|u| !u.trim_start().starts_with("magnet:"))
         .cloned()
         .collect();
-    let fetched = fetch_torrents_with(
+    let (fetched, fetches) = fetch_torrents_tried(
         backend,
         &torrent_urls,
         deadline.saturating_duration_since(Instant::now()),
@@ -930,8 +946,14 @@ async fn enrich_with(
     let unknown =
         |found: &HashMap<Hash, Stats>, h: &Hash| found.get(h).is_none_or(|s| *s == (0, 0, 0));
     let mut tried = 0;
+    let mut scraped: HashSet<Hash> = HashSet::new();
+    let mut out_of_time = false;
     for announce in tracker_order {
-        if tried == MAX_TRACKERS_TRIED || Instant::now() > deadline {
+        if tried == MAX_TRACKERS_TRIED {
+            break;
+        }
+        if Instant::now() > deadline {
+            out_of_time = true;
             break;
         }
         let todo: Vec<Hash> = pending
@@ -944,6 +966,7 @@ async fn enrich_with(
             continue;
         }
         tried += 1;
+        scraped.extend(&todo);
         for (h, stats) in backend.scrape_tracker(announce, &todo).await {
             if unknown(&found, &h) {
                 // A tracker that does not know the hash answers all zeros; prefer any later
@@ -957,8 +980,15 @@ async fn enrich_with(
     for (url, idxs) in &by_url {
         let stats = facts.get(url).and_then(|(h, _)| found.get(h)).copied();
         // Negative-cache: a dead link or silent tracker stays unknown until the TTL,
-        // instead of being fetched again on every render.
-        cache.put(url, now, stats);
+        // instead of being fetched again on every render. One the deadline left no time to
+        // ask for is neither.
+        let asked = match facts.get(url) {
+            Some((h, _)) => !out_of_time || scraped.contains(h),
+            None => fetches.contains(url),
+        };
+        if stats.is_some() || asked {
+            cache.put(url, now, stats);
+        }
         if let Some(stats) = stats {
             for i in idxs {
                 resolved.insert(*i, stats);

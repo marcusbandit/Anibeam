@@ -172,6 +172,8 @@ where
     let mut asked: HashSet<String> = HashSet::new();
     let mut idle = 0;
     let mut settling = false;
+    let mut longest = out.items.len();
+    let excludes = !split_exclusions(query).1.is_empty();
     while asked.len() < MOST {
         // A queue that ran out on an idle search leaves the resolutions to ask for.
         if queue.is_empty() && idle > 0 {
@@ -189,7 +191,10 @@ where
             }
             Err(_) => break,
         };
-        let full = is_full(&next.query, &found);
+        // A source that has handed out more than this had more room on the page. Excluded
+        // words leave every answer short by its own number.
+        let full = is_full(&next.query, &found) && (excludes || found.len() >= longest);
+        longest = longest.max(found.len());
         match &auto {
             // Fewer than the first page already had: the source did not take the resolution
             // as a word to search for, so its groups are searched without it.
@@ -548,5 +553,28 @@ mod tests {
                 .iter()
                 .any(|it| it.title.contains("[Lumen] Example Show - 01"))
         );
+    }
+
+    #[tokio::test]
+    async fn an_answer_shorter_than_the_first_page_is_all_there_is() {
+        let all = feed(
+            &["Lumen", "Moss", "Tern", "Wren", "Finch"],
+            12,
+            &["720p", "1080p"],
+        );
+        let asked = Mutex::new(0);
+        let out = deepen("Example Show", all[..75].to_vec(), true, |q| {
+            *asked.lock().unwrap() += 1;
+            let found: Vec<Release> = all
+                .iter()
+                .filter(|it| q.split_whitespace().all(|w| it.title.contains(w)))
+                .take(75)
+                .cloned()
+                .collect();
+            async move { Ok(found) }
+        })
+        .await;
+        let shown = auto_resolution("Example Show", &out.items).items.len();
+        assert_eq!((shown, *asked.lock().unwrap()), (60, 1));
     }
 }

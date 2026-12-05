@@ -564,7 +564,11 @@ Item {
     // The sources may arrive after the page opens on a show: the search waits for them. A
     // source switched on also clears the line that said none was
     onEnabledEndpointsChanged: { page.clearAllOff(); page.fetchFirst() }
-    function closeGet() { page.searchFirst = false; page.getShow = null; page.getResults = ({}); page.getActive = ""; page.getJobs = ({}) }
+    function closeGet() {
+        // Left running, they would hold the next search back at the same source's pace
+        for (var job in page.getJobs) Door.cancelJob(Number(job))
+        page.searchFirst = false; page.getShow = null; page.getResults = ({}); page.getActive = ""; page.getJobs = ({})
+    }
     function setResult(name, r) { var m = Object.assign({}, page.getResults); m[name] = r; page.getResults = m }
     function fetchGet(name) {
         if (!page.getShow || !page.sourceOn(name)) return

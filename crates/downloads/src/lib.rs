@@ -1492,6 +1492,7 @@ async fn search_anirss(
     query: &str,
     endpoint: Option<String>,
 ) -> Result<ReleaseSearch, CoreError> {
+    let asked = endpoint.as_deref().map(times_asked);
     let phase = Arc::new(AtomicU8::new(PHASE_CONNECTING));
     let on = Arc::new(OnceLock::new());
     let watch = watch_search(
@@ -1514,7 +1515,7 @@ async fn search_anirss(
             .search_all(owner, query, target.as_deref(), fallback, reader)
             .await?;
         phase.store(PHASE_READING, Ordering::Relaxed);
-        read_search(&owner.services, backend, raw).await
+        read_search(&owner.services, backend, raw, asked).await
     };
     tokio::select! {
         r = work => r,
@@ -1553,6 +1554,7 @@ async fn search_native(
     query: &str,
     endpoint: Option<String>,
 ) -> Result<ReleaseSearch, CoreError> {
+    let asked = endpoint.as_deref().map(times_asked);
     let backend = DownloadsBackend::with(downloads, DownloadsEngine::Native).await?;
     let started = std::time::Instant::now();
     let on = endpoint
@@ -1580,7 +1582,7 @@ async fn search_native(
         None,
         &anibeam_contract::i18n::tr("core-downloads-search-reading", &[]),
     );
-    read_search(&downloads.services, backend, raw).await
+    read_search(&downloads.services, backend, raw, asked).await
 }
 
 /// How many searches and refines each endpoint has had, so the dating of an older one can
@@ -1602,7 +1604,10 @@ async fn read_search(
     services: &Arc<Services>,
     backend: DownloadsBackend,
     raw: anirss::SearchRaw,
+    asked: Option<u64>,
 ) -> Result<ReleaseSearch, CoreError> {
+    // The count is of the endpoint the search named, not of one it fell back to
+    let asked = asked.filter(|_| !raw.fell_back);
     let fetched = raw.query.clone();
     let searches = raw.searches.clone();
     let mut search = if raw.items.is_empty() {
@@ -1656,6 +1661,7 @@ async fn read_search(
             &search.endpoint,
             &search.items,
             searches,
+            asked,
         );
     }
     Ok(search)
@@ -1774,6 +1780,7 @@ pub(crate) fn annotate(
 /// Not a job; a failure is a debug line and the page shows no dates.
 /// `searches` are the narrower ones that added to `items`: each has a feed of its
 /// own, read after the first, and their dates are sent together.
+/// `asked` is the endpoint's count when the search began, None for the count now.
 fn enrich(
     services: &Arc<Services>,
     backend: DownloadsBackend,
@@ -1781,6 +1788,7 @@ fn enrich(
     endpoint: &str,
     items: &[Release],
     searches: Vec<String>,
+    asked: Option<u64>,
 ) {
     // An endpoint whose kind answers JSON there (`endpoints::answers_rss`) could never be
     // parsed by this read, so the native engine skips it rather than spend a request.
@@ -1791,7 +1799,7 @@ fn enrich(
     }
     let owner = services.clone();
     let (query, endpoint, items) = (query.to_string(), endpoint.to_string(), items.to_vec());
-    let asked = times_asked(&endpoint);
+    let asked = asked.unwrap_or_else(|| times_asked(&endpoint));
     // The native engine's search booked its host through the paced client already.
     let searched_elsewhere = matches!(backend, DownloadsBackend::Anirss(_));
     services.handle.spawn(async move {
@@ -1820,8 +1828,11 @@ fn enrich(
                 },
             );
         };
-        match read(&query, true).await {
-            Ok(entries) => dated(entries),
+        let first = match read(&query, true).await {
+            Ok(entries) => {
+                dated(entries.clone());
+                entries
+            }
             Err(error) => {
                 owner.bus.debug(
                     Stage::Downloads,
@@ -1833,7 +1844,7 @@ fn enrich(
                 );
                 return;
             }
-        }
+        };
         // The rest goes out together, so a list sorted by date moves once more, not per feed
         let mut rest = Vec::new();
         for search in searches.iter().filter(|s| **s != query) {
@@ -1842,6 +1853,8 @@ fn enrich(
                 break;
             }
             match read(search, false).await {
+                // A source with one feed per show answers every search with it
+                Ok(entries) if entries == first => break,
                 Ok(entries) => rest.extend(entries),
                 // A source that turns one away is left alone.
                 Err(error) => {
@@ -1863,7 +1876,6 @@ pub fn refine(
     items: Vec<Release>,
     op: RefineOp,
 ) -> Result<u64, CoreError> {
-    note_asked(&endpoint);
     let owner = downloads.clone();
     Ok(owner
         .services
@@ -1881,6 +1893,7 @@ pub fn refine(
                 refinement.show = show;
                 // A refetch read a new feed; a client-side step kept releases already dated
                 if refinement.mode == "refetch" && !refinement.items.is_empty() {
+                    note_asked(&endpoint);
                     enrich(
                         &owner.services,
                         backend,
@@ -1888,6 +1901,7 @@ pub fn refine(
                         &refinement.endpoint,
                         &refinement.items,
                         searches,
+                        None,
                     );
                 }
             }

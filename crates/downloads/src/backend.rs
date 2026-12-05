@@ -219,7 +219,8 @@ impl DownloadsBackend {
         }
     }
 
-    /// `raw` with the seeders its feed left out, which anirss has filled in already.
+    /// `raw` with the seeders its feed left out, on the native engine. anirss's
+    /// own are shown as its answer has them.
     async fn counted(&self, mut raw: SearchRaw) -> SearchRaw {
         if let DownloadsBackend::Native(native, _) = self
             && raw.items.iter().any(|i| i.seeders.is_none())
@@ -275,11 +276,12 @@ impl DownloadsBackend {
                     r.items = found.items;
                     r.delta += (r.items.len() - first) as i64;
                     // anirss ranks by its own config, which a remote one keeps to itself
-                    let a = client
-                        .analyze(&r.query, &r.endpoint, &r.items, false)
-                        .await?;
-                    r.groups = a.groups;
-                    r.best_fit = a.best_fit;
+                    if !found.searches.is_empty()
+                        && let Ok(a) = client.analyze(&r.query, &r.endpoint, &r.items, false).await
+                    {
+                        r.groups = a.groups;
+                        r.best_fit = a.best_fit;
+                    }
                     searches = found.searches;
                 }
                 Ok((r, searches))
