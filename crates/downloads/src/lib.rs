@@ -1437,9 +1437,8 @@ pub fn search(
         ));
     }
     note_search_query(&query);
-    if let Some(endpoint) = &endpoint {
-        note_asked(endpoint);
-    }
+    // Counted here, before a newer search can be: the job may start after one
+    let asked = endpoint.as_deref().map(note_asked);
     let owner = downloads.clone();
     Ok(owner
         .services
@@ -1448,10 +1447,10 @@ pub fn search(
         .start(JobKind::SearchReleases, move |ctx| async move {
             let search = match backend::engine(&owner.services)? {
                 DownloadsEngine::Native => {
-                    search_native(&owner, &ctx, &query, endpoint.clone()).await?
+                    search_native(&owner, &ctx, &query, endpoint.clone(), asked).await?
                 }
                 DownloadsEngine::Anirss => {
-                    search_anirss(&owner, &ctx, &query, endpoint.clone()).await?
+                    search_anirss(&owner, &ctx, &query, endpoint.clone(), asked).await?
                 }
             };
             let message = if search.fell_back {
@@ -1491,8 +1490,8 @@ async fn search_anirss(
     ctx: &Arc<JobCtx>,
     query: &str,
     endpoint: Option<String>,
+    asked: Option<u64>,
 ) -> Result<ReleaseSearch, CoreError> {
-    let asked = endpoint.as_deref().map(times_asked);
     let phase = Arc::new(AtomicU8::new(PHASE_CONNECTING));
     let on = Arc::new(OnceLock::new());
     let watch = watch_search(
@@ -1553,8 +1552,8 @@ async fn search_native(
     ctx: &Arc<JobCtx>,
     query: &str,
     endpoint: Option<String>,
+    asked: Option<u64>,
 ) -> Result<ReleaseSearch, CoreError> {
-    let asked = endpoint.as_deref().map(times_asked);
     let backend = DownloadsBackend::with(downloads, DownloadsEngine::Native).await?;
     let started = std::time::Instant::now();
     let on = endpoint
@@ -1589,8 +1588,12 @@ async fn search_native(
 /// tell that the source is wanted for a newer.
 static ASKED: LazyLock<Mutex<HashMap<String, u64>>> = LazyLock::new(Default::default);
 
-fn note_asked(endpoint: &str) {
-    *recover(&ASKED).entry(endpoint.to_string()).or_default() += 1;
+/// Counts a search of `endpoint` and returns its number.
+fn note_asked(endpoint: &str) -> u64 {
+    let mut asked = recover(&ASKED);
+    let count = asked.entry(endpoint.to_string()).or_default();
+    *count += 1;
+    *count
 }
 
 fn times_asked(endpoint: &str) -> u64 {

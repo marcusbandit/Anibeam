@@ -284,11 +284,18 @@ impl DownloadsBackend {
                     r.items = found.items;
                     r.delta += (r.items.len() - first) as i64;
                     // anirss ranks by its own config, which a remote one keeps to itself
-                    if !found.searches.is_empty()
-                        && let Ok(a) = client.analyze(&r.query, &r.endpoint, &r.items, false).await
-                    {
-                        r.groups = a.groups;
-                        r.best_fit = a.best_fit;
+                    if !found.searches.is_empty() {
+                        match client.analyze(&r.query, &r.endpoint, &r.items, false).await {
+                            Ok(a) => {
+                                r.groups = a.groups;
+                                r.best_fit = a.best_fit;
+                            }
+                            // The groups count what the list shows, the best fit stays the page's
+                            Err(e) => {
+                                tracing::debug!("refine not ranked again: {e}");
+                                r.groups = anibeam_releases::refinement::compute_groups(&r.items);
+                            }
+                        }
                     }
                     searches = found.searches;
                 }

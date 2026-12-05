@@ -111,6 +111,8 @@ enum ListNote {
 struct ShowState {
     /// Which opening this is: an answer to the show's last one is not for this.
     opened: u64,
+    /// The sources a typed search stopped, to search again if it fails.
+    held: Vec<usize>,
     offer: Offer,
     sources: Vec<(String, Answer)>,
     /// The sources with no feed to follow, which answer JSON (#507): no subscription
@@ -1292,6 +1294,7 @@ impl Find {
         let follow = offer.show.airing;
         self.show = Some(ShowState {
             opened: self.next_asked(),
+            held: Vec::new(),
             offer,
             sources,
             no_feed,
@@ -2071,21 +2074,25 @@ impl Find {
             return;
         };
         state.opened = opened;
-        for (_, answer) in &mut state.sources {
+        for (i, (_, answer)) in state.sources.iter_mut().enumerate() {
             if matches!(answer, Answer::Searching { .. }) {
                 *answer = Answer::Idle;
+                state.held.push(i);
             }
         }
         self.draw_show();
     }
 
-    /// The typed search failed, so the source the show was on is searched after all.
+    /// The typed search failed, so the sources it stopped are searched after all.
     fn resume_show(&mut self) {
-        let held = self
-            .show
-            .as_ref()
-            .and_then(|s| s.active.filter(|i| matches!(s.sources[*i].1, Answer::Idle)));
-        if let Some(i) = held {
+        let Some(state) = self.show.as_mut() else {
+            return;
+        };
+        let held: Vec<usize> = std::mem::take(&mut state.held)
+            .into_iter()
+            .filter(|i| matches!(state.sources[*i].1, Answer::Idle))
+            .collect();
+        for i in held {
             self.search_as(i, 0);
         }
     }

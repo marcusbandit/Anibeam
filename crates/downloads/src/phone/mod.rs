@@ -368,8 +368,7 @@ pub fn search(
 
 /// Counts a search of `endpoint`, which ends the further searches of those before it.
 fn ask(endpoint: &str) -> u64 {
-    crate::note_asked(endpoint);
-    crate::times_asked(endpoint)
+    crate::note_asked(endpoint)
 }
 
 /// One refine step (`RefineReleases`).
