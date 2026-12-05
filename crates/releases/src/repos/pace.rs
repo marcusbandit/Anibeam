@@ -104,6 +104,11 @@ impl Paced {
     /// in the line goes with it.
     pub async fn turn(&self, url: &str) {
         let host = super::index::host_of(url);
+        // A host with no gap, a person's own indexer, never makes anyone wait, so its
+        // requests go out together rather than through the line.
+        if self.gap(&host).is_zero() {
+            return;
+        }
         let ticket = Ticket::take(&host);
         while let Err(wait) = self.take(&ticket, Instant::now()) {
             tokio::time::sleep(wait).await;
@@ -241,6 +246,16 @@ mod tests {
         p.turn("http://127.0.0.10/c").await;
         // Held up by the dropped waiter, c would go out a whole gap later.
         assert!(started.elapsed() < gap * 3 / 2);
+    }
+
+    #[tokio::test]
+    async fn requests_to_an_own_host_go_out_together() {
+        let p = Paced::new(FakeHttp::new(), Vec::new());
+        let started = Instant::now();
+        for i in 0..20 {
+            p.turn(&format!("http://127.0.0.11/{i}")).await;
+        }
+        assert!(started.elapsed() < BEHIND * 4);
     }
 
     #[test]
