@@ -27,6 +27,7 @@ ALLOWED_ROOT_DIRS = {
     "Casks",
     "apps",
     "assets",
+    "bucket",
     "crates",
     "docs",
     "i18n",

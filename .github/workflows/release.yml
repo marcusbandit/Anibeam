@@ -14,9 +14,8 @@ name: Release
 #
 # Either way every platform is built, the release starts as a draft, and it goes public as
 # the latest release only once every file is on it, so the app's update notice never finds
-# a version without its download. The AUR packages (anibeam and anibeam-bin) and the brew
-# cask follow by hand: apps/desktop/packaging/aur/publish.sh 2.5.0 and
-# apps/desktop/packaging/brew/bump.sh 2.5.0.
+# a version without its download. The AUR packages (anibeam and anibeam-bin), the brew cask,
+# the Scoop bucket, winget and Chocolatey follow by hand: docs/releasing.md has the commands.
 #
 # The phone ships the same way with app set to phone: its newest nightly,
 # android-v2.4.3-nightly.20261113.41, ships as android-v2.4.3, an APK built from that commit.

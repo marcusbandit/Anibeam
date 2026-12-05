@@ -55,3 +55,5 @@ __pycache__/
 /apps/android/
 /apps/linux/captures/
 /apps/linux/.qmlls.ini
+# The Scoop bucket, one manifest per app (apps/desktop/packaging/scoop/bump.sh)
+!bucket/*.json
