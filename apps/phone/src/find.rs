@@ -538,6 +538,7 @@ impl Find {
     fn leave_list(&mut self) {
         if self.list_waits.take().is_some() {
             self.with_data(|d| d.set_busy(false));
+            self.line("", "");
         }
     }
 
@@ -1412,6 +1413,8 @@ impl Find {
             self.draw_show();
             return;
         }
+        // The show is wanted after all, not the release name being searched for
+        self.leave_list();
         self.search_as(i, 0);
     }
 
@@ -2022,6 +2025,7 @@ impl Find {
         self.line(&tr!("find-searching-for", text = &text), "");
         let asked = self.next_asked();
         self.list_waits = Some(asked);
+        self.hold_show();
         ask(
             Call::PhoneSearch {
                 query: text,
@@ -2047,10 +2051,39 @@ impl Find {
                         f.draw_list();
                     }
                     Ok(_) => {}
-                    Err(e) => f.line("", &words(&e)),
+                    Err(e) => {
+                        f.line("", &words(&e));
+                        f.resume_show();
+                    }
                 }
             },
         );
+    }
+
+    /// Two searches on one source end each other, so the open show's stop for a typed one.
+    fn hold_show(&mut self) {
+        let opened = self.next_asked();
+        let Some(state) = self.show.as_mut() else {
+            return;
+        };
+        state.opened = opened;
+        for (_, answer) in &mut state.sources {
+            if matches!(answer, Answer::Searching { .. }) {
+                *answer = Answer::Idle;
+            }
+        }
+        self.draw_show();
+    }
+
+    /// The typed search failed, so the source the show was on is searched after all.
+    fn resume_show(&mut self) {
+        let held = self
+            .show
+            .as_ref()
+            .and_then(|s| s.active.filter(|i| matches!(s.sources[*i].1, Answer::Idle)));
+        if let Some(i) = held {
+            self.search_as(i, 0);
+        }
     }
 
     fn search_line(s: &ReleaseSearch) -> String {
