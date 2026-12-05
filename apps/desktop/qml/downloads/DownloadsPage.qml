@@ -873,7 +873,8 @@ Item {
     // Cancels what is still out and forgets what came back; the state on screen stays
     function dropSearches() {
         for (var j in page.searchJobs) Door.cancelJob(Number(j))
-        if (page.searchJob >= 0) { var refining = page.searchJob; page.searchJob = -1; page.searching = false; Door.cancelJob(refining) }
+        if (page.searchJob >= 0) { var refining = page.searchJob; page.searchJob = -1; Door.cancelJob(refining) }
+        page.searching = false
         page.searchJobs = ({})
         page.searchResults = ({})
         page.adoptedFrom = ""

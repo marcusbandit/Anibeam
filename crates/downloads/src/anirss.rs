@@ -121,7 +121,7 @@ pub struct SearchRaw {
     pub items: Vec<Release>,
     pub tried: Vec<EndpointTry>,
     pub fell_back: bool,
-    /// The narrower searches that added to `items` (`DownloadsBackend::deepen`).
+    /// The narrower searches that added to `items` (`DownloadsBackend::search_all`).
     pub searches: Vec<String>,
 }
 

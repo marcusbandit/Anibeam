@@ -185,6 +185,8 @@ where
     let mut asked: HashSet<String> = HashSet::new();
     let mut idle = 0;
     let mut settling = false;
+    // The source finds nothing for a resolution, so no search names one.
+    let mut no_resolutions = false;
     let mut longest = out.items.len();
     let shortened = page < FULL_PAGE;
     while asked.len() < MOST {
@@ -214,6 +216,7 @@ where
             Some(auto) if asked.len() == 1 => {
                 if full || found.len() < auto.items.len() {
                     let all = [auto.items.as_slice(), &found].concat();
+                    no_resolutions = !full;
                     let of = if full { &next.query } else { query };
                     queue.extend(narrower(of, &all, false));
                 }
@@ -222,6 +225,9 @@ where
                 queue.extend(narrower(&next.query, &found, next.grouped));
             }
             _ => {}
+        }
+        if no_resolutions {
+            queue.retain(|n| !RES_RE.is_match(&split_exclusions(&n.query).0));
         }
         let picked = |it: &Release| {
             auto.as_ref().is_none_or(|auto| {
@@ -537,6 +543,25 @@ mod tests {
         })
         .await;
         assert_eq!(out.items.len(), all.len());
+    }
+
+    #[tokio::test]
+    async fn a_source_that_finds_no_resolution_is_asked_for_none_again() {
+        let all = feed(&["Lumen", "Moss"], 24, &["480p", "720p", "1080p"]);
+        let asked = Mutex::new(Vec::new());
+        deepen("Example Show", page(&all, "Example Show"), true, |q| {
+            let found = if RES_RE.is_match(&q) {
+                Vec::new()
+            } else {
+                page(&all, &q)
+            };
+            asked.lock().unwrap().push(q);
+            async move { Ok(found) }
+        })
+        .await;
+        let asked = asked.into_inner().unwrap();
+        assert_eq!(asked.iter().filter(|q| RES_RE.is_match(q)).count(), 1);
+        assert_eq!(asked.len(), 3);
     }
 
     #[tokio::test]

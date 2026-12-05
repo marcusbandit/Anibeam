@@ -109,6 +109,8 @@ enum ListNote {
 }
 
 struct ShowState {
+    /// Which opening this is: an answer to the show's last one is not for this.
+    opened: u64,
     offer: Offer,
     sources: Vec<(String, Answer)>,
     /// The sources with no feed to follow, which answer JSON (#507): no subscription
@@ -171,8 +173,10 @@ struct Find {
     show: Option<ShowState>,
     list: Option<ListState>,
     history: Vec<ListState>,
-    /// Counts typed searches and refines; an answer to an older one is dropped.
-    list_asked: u64,
+    /// Numbers the searches, refines and openings of a show.
+    asked: u64,
+    /// The search or refine the release list waits for; an answer to another is dropped.
+    list_waits: Option<u64>,
     /// Whether the list was opened from the show view, so Back returns there.
     list_from_show: bool,
     posters: BTreeMap<String, Image>,
@@ -329,7 +333,8 @@ pub fn install(window: &AppWindow, data_dir: PathBuf) {
             show: None,
             list: None,
             history: Vec::new(),
-            list_asked: 0,
+            asked: 0,
+            list_waits: None,
             list_from_show: false,
             posters: BTreeMap::new(),
             posters_asked: HashSet::new(),
@@ -382,6 +387,7 @@ pub fn install(window: &AppWindow, data_dir: PathBuf) {
             match card {
                 Some(card) => f.open_show(Find::offer_of(&card)),
                 None => {
+                    f.leave_list();
                     f.show = None;
                     f.list = None;
                     f.set_view(0);
@@ -508,6 +514,7 @@ impl Find {
         // AniList is asked only here, and the core skips it when the list is fresh.
         self.load_list(true);
         if text.trim().is_empty() {
+            self.leave_list();
             self.show = None;
             self.list = None;
             self.set_view(0);
@@ -522,7 +529,20 @@ impl Find {
         self.with_data(|d| d.set_shown(false));
     }
 
+    fn next_asked(&mut self) -> u64 {
+        self.asked += 1;
+        self.asked
+    }
+
+    /// The release list's search or refine is left behind: its answer is dropped.
+    fn leave_list(&mut self) {
+        if self.list_waits.take().is_some() {
+            self.with_data(|d| d.set_busy(false));
+        }
+    }
+
     fn back(&mut self) {
+        self.leave_list();
         let view = self
             .data()
             .map(|w| w.global::<FindData>().get_view())
@@ -1250,6 +1270,7 @@ impl Find {
     }
 
     fn open_show(&mut self, offer: Offer) {
+        self.leave_list();
         // A confirm left open on another show never carries over.
         self.with_data(|d| d.set_unfollow_ask(false));
         let listed: Vec<_> = crate::local::core()
@@ -1269,6 +1290,7 @@ impl Find {
         let sources = listed.into_iter().map(|s| (s.name, Answer::Idle)).collect();
         let follow = offer.show.airing;
         self.show = Some(ShowState {
+            opened: self.next_asked(),
             offer,
             sources,
             no_feed,
@@ -1403,7 +1425,7 @@ impl Find {
         };
         let name = state.sources[i].0.clone();
         state.sources[i].1 = Answer::Searching { at };
-        let title = state.offer.show.title.clone();
+        let opened = state.opened;
         self.draw_show();
         ask(
             Call::PhoneSearch {
@@ -1413,7 +1435,7 @@ impl Find {
             },
             move |f, answer| {
                 let Some(state) = f.show.as_mut() else { return };
-                if state.offer.show.title != title || i >= state.sources.len() {
+                if state.opened != opened || i >= state.sources.len() {
                     return;
                 }
                 match answer {
@@ -2001,8 +2023,8 @@ impl Find {
         self.draw_targets();
         self.with_data(|d| d.set_busy(true));
         self.line(&tr!("find-searching-for", text = &text), "");
-        self.list_asked += 1;
-        let asked = self.list_asked;
+        let asked = self.next_asked();
+        self.list_waits = Some(asked);
         ask(
             Call::PhoneSearch {
                 query: text,
@@ -2010,9 +2032,10 @@ impl Find {
                 fallback: true,
             },
             move |f, answer| {
-                if f.list_asked != asked {
+                if f.list_waits != Some(asked) {
                     return;
                 }
+                f.list_waits = None;
                 f.with_data(|d| d.set_busy(false));
                 match answer {
                     Ok(Reply::PhoneSearch { search }) => {
@@ -2049,8 +2072,8 @@ impl Find {
             return;
         };
         self.with_data(|d| d.set_busy(true));
-        self.list_asked += 1;
-        let asked = self.list_asked;
+        let asked = self.next_asked();
+        self.list_waits = Some(asked);
         ask(
             Call::PhoneRefine {
                 query: list.query.clone(),
@@ -2059,9 +2082,10 @@ impl Find {
                 op,
             },
             move |f, answer| {
-                if f.list_asked != asked {
+                if f.list_waits != Some(asked) {
                     return;
                 }
+                f.list_waits = None;
                 f.with_data(|d| d.set_busy(false));
                 match answer {
                     Ok(Reply::PhoneRefined { refinement }) if refinement.applied => {
@@ -2094,6 +2118,7 @@ impl Find {
     }
 
     fn undo(&mut self) {
+        self.leave_list();
         if let Some(prev) = self.history.pop() {
             self.list = Some(prev);
             self.line("", "");
