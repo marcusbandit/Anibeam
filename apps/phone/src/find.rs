@@ -111,8 +111,8 @@ enum ListNote {
 struct ShowState {
     /// Which opening this is: an answer to the show's last one is not for this.
     opened: u64,
-    /// The sources a typed search stopped, to search again if it fails.
-    held: Vec<usize>,
+    /// The sources a typed search stopped and the name each was on, to search again if it fails.
+    held: Vec<(usize, usize)>,
     offer: Offer,
     sources: Vec<(String, Answer)>,
     /// The sources with no feed to follow, which answer JSON (#507): no subscription
@@ -1419,6 +1419,8 @@ impl Find {
             state.sources[i].1,
             Answer::Done(_) | Answer::Searching { .. }
         ) {
+            // The show is wanted after all, not the release name being searched for
+            self.leave_list();
             self.auto_pick();
             self.draw_show();
             return;
@@ -2094,9 +2096,9 @@ impl Find {
         };
         state.opened = opened;
         for (i, (_, answer)) in state.sources.iter_mut().enumerate() {
-            if matches!(answer, Answer::Searching { .. }) {
+            if let Answer::Searching { at } = *answer {
                 *answer = Answer::Idle;
-                state.held.push(i);
+                state.held.push((i, at));
             }
         }
         self.draw_show();
@@ -2107,12 +2109,12 @@ impl Find {
         let Some(state) = self.show.as_mut() else {
             return;
         };
-        let held: Vec<usize> = std::mem::take(&mut state.held)
+        let held: Vec<(usize, usize)> = std::mem::take(&mut state.held)
             .into_iter()
-            .filter(|i| matches!(state.sources[*i].1, Answer::Idle))
+            .filter(|(i, _)| matches!(state.sources[*i].1, Answer::Idle))
             .collect();
-        for i in held {
-            self.search_as(i, 0);
+        for (i, at) in held {
+            self.search_as(i, at);
         }
     }
 

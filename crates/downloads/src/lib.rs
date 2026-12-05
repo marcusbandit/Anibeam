@@ -1848,7 +1848,8 @@ fn enrich(
                 return Err(CoreError::internal("no feed named for this search"));
             }
             let http = endpoint_http(&owner).await?;
-            if searched_elsewhere && first {
+            // A deepened search booked its first page already
+            if searched_elsewhere && first && searches.is_empty() {
                 http.passed(&spec.feed_url);
             }
             feed::read(&http, &spec.feed_url).await
@@ -1899,7 +1900,12 @@ fn enrich(
             if times_asked(&endpoint) != asked {
                 break;
             }
-            match read(search, false).await {
+            // A read still waiting for its turn gives it up to the newer search
+            let answer = tokio::select! {
+                answer = read(search, false) => answer,
+                _ = asked_again(&endpoint, asked) => break,
+            };
+            match answer {
                 // A source with one feed per show answers every search with it
                 Ok(entries) if entries == first => break,
                 Ok(entries) => rest.extend(entries),
