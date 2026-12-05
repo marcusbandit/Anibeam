@@ -194,6 +194,8 @@ where
     let mut settling = false;
     // The source finds nothing for a resolution, so no search names one.
     let mut no_resolutions = false;
+    // The source answers a group's name with other groups, so no search names one.
+    let mut no_groups = false;
     let mut longest = out.items.len();
     let shortened = page < FULL_PAGE;
     while asked.len() < MOST {
@@ -218,7 +220,8 @@ where
         let full = found.len() >= page && (shortened || found.len() >= longest.min(BIG_PAGE));
         longest = longest.max(found.len());
         // Mostly other groups' releases: the source does not search by a group's name, and
-        // each further group would answer the same. What it found is still kept.
+        // each further group would answer the same. What it found is still kept, and the
+        // resolutions are still asked.
         let stray = next.group.as_ref().is_some_and(|group| {
             let its = found
                 .iter()
@@ -226,6 +229,7 @@ where
             its.count() * 2 < found.len()
         });
         match &auto {
+            _ if stray => {}
             // Fewer than the first page already had: the source did not take the resolution
             // as a word to search for, so its groups are searched without it.
             Some(auto) if asked.len() == 1 => {
@@ -244,6 +248,13 @@ where
         if no_resolutions {
             queue.retain(|n| !RES_RE.is_match(&split_exclusions(&n.query).0));
         }
+        if stray && !no_groups {
+            no_groups = true;
+            queue.append(&mut by_res);
+        }
+        if no_groups {
+            queue.retain(|n| !n.grouped);
+        }
         let picked = |it: &Release| {
             auto.as_ref().is_none_or(|auto| {
                 auto_resolution("", std::slice::from_ref(it)).token == auto.token
@@ -257,12 +268,6 @@ where
                 }
                 out.items.push(it);
             }
-        }
-        if stray {
-            if out.items.len() > before {
-                out.searches.push(next.query);
-            }
-            break;
         }
         if out.items.len() > before {
             out.searches.push(next.query);
@@ -593,14 +598,31 @@ mod tests {
     #[tokio::test]
     async fn a_source_that_ignores_a_group_is_not_asked_for_the_others() {
         let all = feed(&["Lumen", "Moss", "Tern"], 9, &["480p", "720p", "1080p"]);
-        let asked = Mutex::new(0);
-        deepen("Example Show", page(&all, "Example Show"), false, |_| {
-            *asked.lock().unwrap() += 1;
+        let asked = Mutex::new(Vec::new());
+        deepen("Example Show", page(&all, "Example Show"), false, |q| {
+            asked.lock().unwrap().push(q);
             let found = page(&all, "Example Show");
             async move { Ok(found) }
         })
         .await;
-        assert_eq!(*asked.lock().unwrap(), 1);
+        let asked = asked.into_inner().unwrap();
+        assert_eq!(asked.iter().filter(|q| q.contains('[')).count(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_source_that_ignores_a_group_is_still_searched_by_resolution() {
+        let all = feed(&["Lumen", "Moss", "Tern"], 9, &["480p", "720p", "1080p"]);
+        let out = deepen("Example Show", page(&all, "Example Show"), false, |q| {
+            let words: String = q
+                .split_whitespace()
+                .filter(|w| !w.starts_with('['))
+                .collect::<Vec<_>>()
+                .join(" ");
+            let found = page(&all, &words);
+            async move { Ok(found) }
+        })
+        .await;
+        assert_eq!(out.items.len(), all.len());
     }
 
     #[tokio::test]
