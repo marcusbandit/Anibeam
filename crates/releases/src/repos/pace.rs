@@ -7,7 +7,8 @@
 //! Endpoints are not in `net::limiter`: that budgets a fixed set of metadata providers known
 //! at build time, where an endpoint is any host a person's repo or their own hand supplies.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
@@ -34,6 +35,45 @@ fn is_own_host(host: &str) -> bool {
 /// Host to the earliest moment its next request may start.
 static NEXT: LazyLock<Mutex<HashMap<String, Instant>>> = LazyLock::new(Default::default);
 
+/// Host to the requests waiting for it, first come first: each takes its slot in turn.
+static WAITING: LazyLock<Mutex<HashMap<String, VecDeque<u64>>>> = LazyLock::new(Default::default);
+static TICKETS: AtomicU64 = AtomicU64::new(0);
+
+/// A place in a host's line, given up when the request is dropped.
+struct Ticket {
+    host: String,
+    id: u64,
+}
+
+impl Ticket {
+    fn take(host: &str) -> Ticket {
+        let id = TICKETS.fetch_add(1, Ordering::Relaxed);
+        recover(&WAITING)
+            .entry(host.to_string())
+            .or_default()
+            .push_back(id);
+        Ticket {
+            host: host.to_string(),
+            id,
+        }
+    }
+}
+
+impl Drop for Ticket {
+    fn drop(&mut self) {
+        let mut waiting = recover(&WAITING);
+        if let Some(line) = waiting.get_mut(&self.host) {
+            line.retain(|id| *id != self.id);
+            if line.is_empty() {
+                waiting.remove(&self.host);
+            }
+        }
+    }
+}
+
+/// How often one behind in a host's line looks again once the slot is free.
+const BEHIND: Duration = Duration::from_millis(5);
+
 pub struct Paced {
     inner: Arc<dyn Http>,
     gaps: HashMap<String, Duration>,
@@ -59,22 +99,38 @@ impl Paced {
     /// Waits for a slot on `url`'s host and takes it, for a request about to go out another
     /// way (anirss's own search).
     ///
-    /// The slot is taken once the wait is over, so a request dropped while it waits leaves
-    /// none behind for the next one to queue after.
+    /// Requests to one host take their slots in the order they asked. The slot is taken once
+    /// the wait is over, so a request dropped while it waits leaves none behind, and its place
+    /// in the line goes with it.
     pub async fn turn(&self, url: &str) {
         let host = super::index::host_of(url);
-        while let Err(wait) = self.take(&host, Instant::now()) {
+        let ticket = Ticket::take(&host);
+        while let Err(wait) = self.take(&ticket, Instant::now()) {
             tokio::time::sleep(wait).await;
         }
     }
 
-    /// Takes `host`'s slot at `now`, or says how long until it is free.
-    fn take(&self, host: &str, now: Instant) -> Result<(), Duration> {
+    /// Takes the slot of `ticket`'s host at `now` when it is first in line, or says how long
+    /// to wait before looking again.
+    fn take(&self, ticket: &Ticket, now: Instant) -> Result<(), Duration> {
+        let host = ticket.host.as_str();
+        let mut waiting = recover(&WAITING);
+        let first = waiting
+            .get(host)
+            .and_then(|line| line.front())
+            .is_none_or(|id| *id == ticket.id);
         let mut next = recover(&NEXT);
-        match next.get(host) {
-            Some(free) if *free > now => Err(*free - now),
-            _ => {
+        let free = next.get(host).copied().filter(|free| *free > now);
+        if !first {
+            return Err(free.map_or(BEHIND, |free| (free - now).max(BEHIND)));
+        }
+        match free {
+            Some(free) => Err(free - now),
+            None => {
                 next.insert(host.to_string(), now + self.gap(host));
+                if let Some(line) = waiting.get_mut(host) {
+                    line.retain(|id| *id != ticket.id);
+                }
                 Ok(())
             }
         }
@@ -150,6 +206,40 @@ mod tests {
         let paced = Paced::new(doors.clone(), Vec::new());
         let _ = paced.send(HttpRequest::get("http://localhost:1/x")).await;
         assert_eq!(*doors.0.lock().unwrap(), ["endpoint"]);
+    }
+
+    #[tokio::test]
+    async fn waiters_on_one_host_go_out_in_the_order_they_came() {
+        let host = "127.0.0.9";
+        let gap = Duration::from_millis(40);
+        let p = Arc::new(Paced::new(FakeHttp::new(), vec![(host.into(), gap)]));
+        let order = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut waiters = Vec::new();
+        for i in 0..5 {
+            let (p, order) = (p.clone(), order.clone());
+            waiters.push(tokio::spawn(async move {
+                p.turn("http://127.0.0.9/order").await;
+                order.lock().unwrap().push(i);
+            }));
+            tokio::task::yield_now().await;
+        }
+        for w in waiters {
+            w.await.unwrap();
+        }
+        assert_eq!(*order.lock().unwrap(), [0, 1, 2, 3, 4]);
+    }
+
+    #[tokio::test]
+    async fn a_waiter_dropped_from_the_line_holds_up_nobody() {
+        let host = "127.0.0.10";
+        let gap = Duration::from_millis(40);
+        let p = Arc::new(Paced::new(FakeHttp::new(), vec![(host.into(), gap)]));
+        p.turn("http://127.0.0.10/a").await;
+        let dropped = tokio::time::timeout(Duration::from_millis(5), p.turn("http://127.0.0.10/b"));
+        assert!(dropped.await.is_err());
+        let started = Instant::now();
+        p.turn("http://127.0.0.10/c").await;
+        assert!(started.elapsed() < gap * 2);
     }
 
     #[test]
@@ -232,10 +322,15 @@ mod tests {
         let host = "pace-test-unsent.example";
         let p = Paced::new(FakeHttp::new(), vec![(host.into(), Duration::from_secs(2))]);
         let now = Instant::now();
-        assert_eq!(p.take(host, now), Ok(()));
+        assert_eq!(p.take(&Ticket::take(host), now), Ok(()));
+        // Each waits, then is dropped with its place in the line
         for _ in 0..8 {
-            assert_eq!(p.take(host, now), Err(Duration::from_secs(2)));
+            assert_eq!(
+                p.take(&Ticket::take(host), now),
+                Err(Duration::from_secs(2))
+            );
         }
-        assert_eq!(p.take(host, now + Duration::from_secs(2)), Ok(()));
+        let last = Ticket::take(host);
+        assert_eq!(p.take(&last, now + Duration::from_secs(2)), Ok(()));
     }
 }

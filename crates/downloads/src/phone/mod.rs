@@ -294,13 +294,13 @@ pub fn search(
         .clone()
         .or_else(|| native.endpoints.first().map(|e| e.name.clone()))
         .unwrap_or_default();
-    let asked = ask(&on);
+    let asked = ask(services, &on);
     // A search that may fall back may land on any source, so it ends the searches on each,
     // before it starts, so it never ends one that starts after it
     let mut counts = std::collections::HashMap::new();
     if endpoint.is_none() && fallback {
         for e in native.endpoints.iter().filter(|e| e.name != on) {
-            counts.insert(e.name.clone(), ask(&e.name));
+            counts.insert(e.name.clone(), ask(services, &e.name));
         }
     }
     let mut found =
@@ -314,14 +314,14 @@ pub fn search(
     let there = match counts.get(&name) {
         _ if name == on => asked,
         Some(count) => *count,
-        None => crate::times_asked(&name),
+        None => crate::times_asked(services, &name),
     };
     let page = found.items.clone();
     let deeper = services.handle.block_on(async {
         tokio::select! {
             deeper = native.deepen(&found.query, &name, page.clone(), true) => Some(deeper.items),
-            _ = crate::asked_again(&on, asked) => None,
-            _ = crate::asked_again(&name, there) => None,
+            _ = crate::asked_again(services, &on, asked) => None,
+            _ = crate::asked_again(services, &name, there) => None,
         }
     });
     // Ended by a newer search: nobody waits for this list's counts either
@@ -378,8 +378,8 @@ pub fn search(
 }
 
 /// Counts a search of `endpoint`, which ends the further searches of those before it.
-fn ask(endpoint: &str) -> u64 {
-    crate::note_asked(endpoint)
+fn ask(services: &Services, endpoint: &str) -> u64 {
+    crate::note_asked(services, endpoint)
 }
 
 /// One refine step (`RefineReleases`).
@@ -393,8 +393,8 @@ pub fn refine(
     let native = native(services);
     // A refine does not end a show's searches, whose answers are still wanted; a newer
     // search ends the refine's
-    let asked = crate::times_asked(&endpoint);
-    let stop = crate::asked_again(&endpoint, asked);
+    let asked = crate::times_asked(services, &endpoint);
+    let stop = crate::asked_again(services, &endpoint, asked);
     let (mut refinement, _) = services
         .handle
         .block_on(native.apply(&query, &endpoint, &items, &op, stop))?;

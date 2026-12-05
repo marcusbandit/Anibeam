@@ -1438,7 +1438,9 @@ pub fn search(
     }
     note_search_query(&query);
     // Counted here, before a newer search can be: the job may start after one
-    let asked = endpoint.as_deref().map(note_asked);
+    let asked = endpoint
+        .as_deref()
+        .map(|e| note_asked(&downloads.services, e));
     let owner = downloads.clone();
     Ok(owner
         .services
@@ -1589,15 +1591,23 @@ async fn search_native(
 static ASKED: LazyLock<Mutex<HashMap<String, u64>>> = LazyLock::new(Default::default);
 
 /// Counts a search of `endpoint` and returns its number.
-fn note_asked(endpoint: &str) -> u64 {
+fn note_asked(services: &Services, endpoint: &str) -> u64 {
     let mut asked = recover(&ASKED);
-    let count = asked.entry(endpoint.to_string()).or_default();
+    let count = asked.entry(counted_as(services, endpoint)).or_default();
     *count += 1;
     *count
 }
 
-fn times_asked(endpoint: &str) -> u64 {
-    recover(&ASKED).get(endpoint).copied().unwrap_or_default()
+fn times_asked(services: &Services, endpoint: &str) -> u64 {
+    recover(&ASKED)
+        .get(&counted_as(services, endpoint))
+        .copied()
+        .unwrap_or_default()
+}
+
+/// An endpoint as the counts know it: one core's, since a process may run several (tests).
+fn counted_as(services: &Services, endpoint: &str) -> String {
+    format!("{:p} {endpoint}", services)
 }
 
 /// The refines running on each endpoint.
@@ -1607,9 +1617,10 @@ static REFINING: LazyLock<Mutex<HashMap<String, u32>>> = LazyLock::new(Default::
 struct Refining(String);
 
 impl Refining {
-    fn on(endpoint: &str) -> Refining {
-        *recover(&REFINING).entry(endpoint.to_string()).or_default() += 1;
-        Refining(endpoint.to_string())
+    fn on(services: &Services, endpoint: &str) -> Refining {
+        let key = counted_as(services, endpoint);
+        *recover(&REFINING).entry(key.clone()).or_default() += 1;
+        Refining(key)
     }
 }
 
@@ -1625,13 +1636,13 @@ impl Drop for Refining {
     }
 }
 
-fn refining(endpoint: &str) -> bool {
-    recover(&REFINING).contains_key(endpoint)
+fn refining(services: &Services, endpoint: &str) -> bool {
+    recover(&REFINING).contains_key(&counted_as(services, endpoint))
 }
 
 /// Ends when `endpoint` has been asked since its count was `asked`.
-async fn asked_again(endpoint: &str, asked: u64) {
-    while times_asked(endpoint) == asked {
+async fn asked_again(services: &Services, endpoint: &str, asked: u64) {
+    while times_asked(services, endpoint) == asked {
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
 }
@@ -1838,7 +1849,7 @@ fn enrich(
     }
     let owner = services.clone();
     let (query, endpoint, items) = (query.to_string(), endpoint.to_string(), items.to_vec());
-    let asked = asked.unwrap_or_else(|| times_asked(&endpoint));
+    let asked = asked.unwrap_or_else(|| times_asked(services, &endpoint));
     // The native engine's search booked its host through the paced client already.
     let searched_elsewhere = matches!(backend, DownloadsBackend::Anirss(_));
     services.handle.spawn(async move {
@@ -1870,10 +1881,10 @@ fn enrich(
         };
         let first = tokio::select! {
             first = read(&query, true) => first,
-            _ = asked_again(&endpoint, asked) => return,
+            _ = asked_again(&owner, &endpoint, asked) => return,
         };
         let first = match first {
-            Ok(entries) if times_asked(&endpoint) != asked => {
+            Ok(entries) if times_asked(&owner, &endpoint) != asked => {
                 tracing::debug!("{} dates dropped: a newer search began", entries.len());
                 return;
             }
@@ -1897,17 +1908,17 @@ fn enrich(
         let mut rest = Vec::new();
         for search in searches.iter().filter(|s| **s != query) {
             // A refine on the source goes first, whether or not it asks the source again
-            while refining(&endpoint) && times_asked(&endpoint) == asked {
+            while refining(&owner, &endpoint) && times_asked(&owner, &endpoint) == asked {
                 tokio::time::sleep(Duration::from_millis(250)).await;
             }
             // A newer search needs the source's pace for itself
-            if times_asked(&endpoint) != asked {
+            if times_asked(&owner, &endpoint) != asked {
                 break;
             }
             // A read still waiting for its turn gives it up to the newer search
             let answer = tokio::select! {
                 answer = read(search, false) => answer,
-                _ = asked_again(&endpoint, asked) => break,
+                _ = asked_again(&owner, &endpoint, asked) => break,
             };
             match answer {
                 // A source with one feed per show answers every search with it
@@ -1921,7 +1932,7 @@ fn enrich(
             }
         }
         // Dates for a list a newer search replaced would pass for the newer one's
-        if !rest.is_empty() && times_asked(&endpoint) == asked {
+        if !rest.is_empty() && times_asked(&owner, &endpoint) == asked {
             dated(rest);
         }
     });
@@ -1941,7 +1952,7 @@ pub fn refine(
         .clone()
         .start(JobKind::RefineReleases, move |ctx| async move {
             // The dating an older search left running waits for this, and goes on after
-            let _refining = Refining::on(&endpoint);
+            let _refining = Refining::on(&owner.services, &endpoint);
             let backend = DownloadsBackend::open(&owner).await?;
             ctx.checkpoint()?;
             let (mut refinement, searches) = backend
