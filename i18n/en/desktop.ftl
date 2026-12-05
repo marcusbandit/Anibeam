@@ -757,6 +757,7 @@ library-empty-more-folders = { $count ->
     [one] and { $count } more folder
    *[other] and { $count } more folders
 }
+library-empty-guide = Getting started
 library-empty-add-folder = Add a folder
 library-empty-get = Get something to watch
 library-empty-airing = Browse airing

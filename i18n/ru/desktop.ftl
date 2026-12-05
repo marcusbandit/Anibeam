@@ -729,6 +729,7 @@ library-empty-more-folders = { $count ->
     [many] и ещё { $count } папок
    *[other] и ещё { $count } папки
 }
+library-empty-guide = Начало работы
 library-empty-add-folder = Добавить папку
 library-empty-get = Найти, что посмотреть
 library-empty-scan-again = Сканировать снова

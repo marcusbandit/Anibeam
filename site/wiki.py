@@ -31,16 +31,16 @@ GROUPS = [
     ("help", "Help"),
 ]
 
-# slug, group, title, lede (shown under h1), summary (cards & meta description), icon (Lucide SVG paths), quick topics
+# slug, group, title, lede (shown under h1, "" for none), summary (cards & meta description), icon (Lucide SVG paths), quick topics
 PAGES = [
     (
         "getting-started",
         "start",
         "Getting started",
-        "Everything you need to install Anibeam, breeze through the one-minute setup, and find your way around the app.",
-        "Install Anibeam, finish the quick first-time setup, and learn what each page does.",
+        "",
+        "Install Anibeam, add your first show and watch it.",
         '<path d="M6 3l14 9-14 9z"/>',
-        [("install", "Install"), ("setup", "First-time setup"), ("find-your-way", "App tour")],
+        [("install", "Install"), ("add", "Add a show"), ("watch", "Watch")],
     ),
     (
         "library",
@@ -221,6 +221,23 @@ def check_and_prepare(slug, text):
     return rendered, headings
 
 
+def fill_icons(slug, text):
+    """{{os:linux}} is a system's logo as the download page draws it, {{page:tracking}} a guide's icon."""
+
+    def one(m):
+        kind, name = m.groups()
+        if kind == "page":
+            found = next((icon(p[5]) for p in PAGES if p[0] == name), None)
+        else:
+            card = re.search(rf'data-os="{name}".*?<span class="dl-glyph">(<svg.*?</svg>)', _dl, re.S)
+            found = card and card.group(1)
+        if not found:
+            sys.exit(f"wiki: site/wiki/{slug}.html asks for an icon that is not there: {m.group(0)}")
+        return found
+
+    return re.sub(r"\{\{(os|page):([\w-]+)\}\}", one, text)
+
+
 fragments = {}
 sections_by_slug = {}
 group_labels = dict(GROUPS)
@@ -231,7 +248,7 @@ for slug, group, title, lede, summary, _, topics in PAGES:
     for field in (title, lede, summary, *(label for _, label in topics)):
         if re.search("[\u2013\u2014]", field):
             sys.exit(f"wiki: metadata for {slug} has an en or em dash")
-    text = (SRC / f"{slug}.html").read_text()
+    text = fill_icons(slug, (SRC / f"{slug}.html").read_text())
     rendered, headings = check_and_prepare(slug, text)
     heading_ids = {hid for hid, _ in headings}
     for tid, _ in topics:
@@ -421,7 +438,7 @@ for i, (slug, group, title, lede, summary, _, _) in enumerate(PAGES):
     <header class="wiki-article-head">
       <div class="wiki-crumb"><a href="../">Wiki</a><span aria-hidden="true">/</span><span>{html.escape(group_labels[group])}</span></div>
       <h1>{html.escape(title)}</h1>
-      <p class="wiki-lede">{html.escape(lede)}</p>
+      {f'<p class="wiki-lede">{html.escape(lede)}</p>' if lede else ""}
     </header>
     {onpage_mobile}
     <article class="wiki-text">

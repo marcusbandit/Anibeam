@@ -593,6 +593,7 @@ library-empty-missing = { $count ->
 library-empty-more-folders = { $count ->
    *[other] 외 폴더 { $count }개
 }
+library-empty-guide = 시작 가이드
 library-empty-add-folder = 폴더 추가
 library-empty-get = 볼 거리 찾기
 library-empty-scan-again = 다시 스캔

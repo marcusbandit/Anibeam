@@ -1202,9 +1202,9 @@ html[data-os="ios"] .dl-page:has(#dl-iphone:not([hidden])) .dl-platforms { displ
 
 /* Numbered step-by-step instructions with a subtle vertical guide line */
 .steps { margin: 16px 0 20px; padding: 0; list-style: none; counter-reset: step; }
-.steps li { position: relative; padding: 4px 0 18px 44px; counter-increment: step; }
-.steps li:last-child { padding-bottom: 2px; }
-.steps li::before {
+.steps > li { position: relative; padding: 4px 0 18px 44px; counter-increment: step; }
+.steps > li:last-child { padding-bottom: 2px; }
+.steps > li::before {
   content: counter(step);
   position: absolute;
   left: 0;
@@ -1220,7 +1220,7 @@ html[data-os="ios"] .dl-page:has(#dl-iphone:not([hidden])) .dl-platforms { displ
   color: var(--brand);
   font: 600 13px/1 var(--mono);
 }
-.steps li:not(:last-child)::after {
+.steps > li:not(:last-child)::after {
   content: "";
   position: absolute;
   left: 13.5px;
@@ -1387,6 +1387,47 @@ html[data-os="ios"] .dl-page:has(#dl-iphone:not([hidden])) .dl-platforms { displ
 .fixes dt { color: var(--fg); font-weight: 620; font-size: 15.5px; }
 .fixes dd { margin: 4px 0 0; font-size: 15px; line-height: 1.6; }
 
+/* Tabs: the download page's console holding steps instead of commands */
+.wiki-tabs { background: var(--card-b); }
+.wiki-tabs .dl-tabs button[hidden] { display: none; }
+.wiki-tabs .dl-panel { padding: 22px 20px; }
+.wiki-tabs .steps { margin: 0; }
+.wiki-tabs .steps li > :is(.term, .tree) { margin: 12px 0 4px; }
+/* A folder layout drawn as folders and files, joined by lines, for people who don't read file trees */
+.files, .files ul { margin: 0; padding: 0; list-style: none; }
+.files { margin: 12px 0 4px; padding: 16px 20px; border: 1px solid var(--hair-2); border-radius: 14px; background: #08090c; font: 500 14px/1 var(--sans); }
+.files ul { padding-left: 10px; }
+.files ul li { position: relative; padding-left: 26px; }
+.files ul li::before { content: ""; position: absolute; left: 0; top: -7px; width: 20px; height: 26px; border: solid rgba(255, 255, 255, 0.24); border-width: 0 0 2px 2px; border-bottom-left-radius: 8px; }
+.files ul li:not(:last-child)::after { content: ""; position: absolute; left: 0; top: -7px; bottom: 0; border-left: 2px solid rgba(255, 255, 255, 0.24); }
+.files :is(.f-dir, .f-file) { display: flex; align-items: center; gap: 10px; min-height: 38px; color: var(--fg); overflow-wrap: anywhere; }
+.files .f-file { color: var(--fg-2); font-family: var(--mono); font-size: 13px; font-weight: 400; }
+.files svg { flex: 0 0 auto; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.files .f-dir svg { fill: rgba(255, 255, 255, 0.08); color: var(--fg-2); }
+.files .f-pick { color: var(--brand); }
+.files .f-pick svg { fill: rgba(253, 201, 1, 0.16); color: var(--brand); }
+.f-name { color: var(--brand); }
+.wiki-tabs .dl-panel .term { padding-left: 14px; background: #050607; box-shadow: inset 0 0 0 1px var(--hair-2); }
+.wiki-tabs .term-lines code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.wiki-tabs .dl-panel > p { margin: 18px 0 0; }
+
+/* Where to go after a guide: one titled link each */
+.wiki-next-steps { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.wiki-text .wiki-next-steps a {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px 20px;
+  border: 1px solid var(--hair);
+  border-radius: 16px;
+  background: linear-gradient(145deg, var(--card-a) 5%, var(--card-b) 85%);
+  font-weight: 600;
+  text-decoration: none;
+  transition: border-color var(--quick);
+}
+.wiki-text .wiki-next-steps a:hover { border-color: rgba(253, 201, 1, 0.35); }
+.wiki-next-steps svg { flex: none; width: 19px; height: 19px; fill: none; stroke: var(--brand); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+
 /* Previous / Next pager */
 .wiki-pager {
   display: grid;
@@ -1489,7 +1530,7 @@ html[data-os="ios"] .dl-page:has(#dl-iphone:not([hidden])) .dl-platforms { displ
   .wiki-article-head { padding-bottom: 30px; }
   .wiki-text section { padding: 34px 0; }
   .wiki-text h2 { font-size: 25px; }
-  .wiki-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .wiki-grid, .wiki-next-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .wiki-pager { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
