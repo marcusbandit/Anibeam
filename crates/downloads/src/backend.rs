@@ -15,6 +15,7 @@ use anibeam_foundation::services::Services;
 use anibeam_releases::BestfitConfig;
 use anibeam_releases::deepen::{self, Deeper};
 use anibeam_releases::endpoints::{ALL_UPLOADS, found_unfiltered};
+use anibeam_releases::kinds::shape_of;
 use anibeam_releases::native::Native;
 
 use super::anirss::{Analysis, AnirssClient, SearchRaw};
@@ -69,15 +70,18 @@ async fn deepen_anirss(
         items,
         searches: Vec::new(),
     };
-    if !deepen::is_full(query, &items) {
-        return none(items);
-    }
     let listed = owner.state().endpoints.clone();
     let on = listed
         .iter()
         .find(|e| e.name == endpoint && e.on_demand.is_none());
-    let http = endpoint_http(&owner.services).await;
-    let (Some(on), Ok(http)) = (on, &http) else {
+    let Some(on) = on else {
+        return none(items);
+    };
+    let page = deepen::full_page(query, shape_of(&on.kind));
+    if items.len() < page {
+        return none(items);
+    }
+    let Ok(http) = &endpoint_http(&owner.services).await else {
         return none(items);
     };
     let all_uploads = found_unfiltered(&items);
@@ -90,7 +94,7 @@ async fn deepen_anirss(
     http.passed(&on.url);
     sent(&items);
     let sent = &sent;
-    deepen::deepen(query, items, one_resolution, |q| async move {
+    deepen::deepen(query, items, page, one_resolution, |q| async move {
         http.turn(&on.url).await;
         let mut found = client.search(&q, Some(&on.name), false).await?.items;
         sent(&found);
@@ -272,7 +276,7 @@ impl DownloadsBackend {
                 let mut r = client.apply(query, endpoint, items, op).await?;
                 let mut searches = Vec::new();
                 // A refetch reads one page again, as the search did
-                if r.applied && r.mode == "refetch" && deepen::is_full(&r.query, &r.items) {
+                if r.applied && r.mode == "refetch" {
                     let first = r.items.len();
                     let page = std::mem::take(&mut r.items);
                     let found =
@@ -290,7 +294,10 @@ impl DownloadsBackend {
                 }
                 Ok((r, searches))
             }
-            DownloadsBackend::Native(native, _) => native.apply(query, endpoint, items, op).await,
+            DownloadsBackend::Native(native, _) => {
+                let stop = std::future::pending();
+                native.apply(query, endpoint, items, op, stop).await
+            }
         }
     }
 

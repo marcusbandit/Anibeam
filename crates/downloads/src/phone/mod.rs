@@ -288,11 +288,13 @@ pub fn search(
     endpoint: Option<String>,
     fallback: bool,
 ) -> Result<Reply, CoreError> {
-    let asked = endpoint.as_deref().map(|name| {
-        crate::note_asked(name);
-        crate::times_asked(name)
-    });
     let native = native(services);
+    // A search that names no source starts on the first
+    let on = endpoint
+        .clone()
+        .or_else(|| native.endpoints.first().map(|e| e.name.clone()))
+        .unwrap_or_default();
+    let asked = ask(&on);
     let mut found =
         services
             .handle
@@ -301,14 +303,13 @@ pub fn search(
     // The app cannot cancel a call: a newer search on the source ends this one's further
     // searches, which would hold it back, and the first page is the answer.
     let name = found.endpoint.clone();
-    let asked = asked
-        .filter(|_| !found.fell_back())
-        .unwrap_or_else(|| crate::times_asked(&name));
+    let there = crate::times_asked(&name);
     let page = found.items.clone();
     found.items = services.handle.block_on(async {
         tokio::select! {
             deeper = native.deepen(&found.query, &name, page.clone(), true) => deeper.items,
-            _ = crate::asked_again(&name, asked) => page.clone(),
+            _ = crate::asked_again(&on, asked) => page.clone(),
+            _ = crate::asked_again(&name, there) => page.clone(),
         }
     });
     let fell_back = found.fell_back();
@@ -361,6 +362,12 @@ pub fn search(
     Ok(Reply::PhoneSearch { search })
 }
 
+/// Counts a search of `endpoint`, which ends the further searches of those before it.
+fn ask(endpoint: &str) -> u64 {
+    crate::note_asked(endpoint);
+    crate::times_asked(endpoint)
+}
+
 /// One refine step (`RefineReleases`).
 pub fn refine(
     services: &Services,
@@ -369,10 +376,12 @@ pub fn refine(
     items: Vec<Release>,
     op: RefineOp,
 ) -> Result<Reply, CoreError> {
+    let asked = ask(&endpoint);
     let native = native(services);
+    let stop = crate::asked_again(&endpoint, asked);
     let (mut refinement, _) = services
         .handle
-        .block_on(native.apply(&query, &endpoint, &items, &op))?;
+        .block_on(native.apply(&query, &endpoint, &items, &op, stop))?;
     let (facts, show) = crate::annotate(services, &refinement.query, &refinement.items);
     refinement.facts = facts;
     refinement.show = show;

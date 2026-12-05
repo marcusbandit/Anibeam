@@ -310,13 +310,14 @@ impl Native {
     /// One refine step and the analysis of where it leaves the results (anirss `refine`,
     /// as its server answers it).
     /// A refetch reads one page, so the rest of it follows; the searches that added to it
-    /// come back beside the answer.
+    /// come back beside the answer. They end when `stop` does, and the page is the answer.
     pub async fn apply(
         &self,
         query: &str,
         endpoint: &str,
         items: &[Release],
         op: &RefineOp,
+        stop: impl Future<Output = ()>,
     ) -> Result<(Refinement, Vec<String>), CoreError> {
         let ep = self.step_endpoint(endpoint)?.clone();
         let http = self.http.clone();
@@ -331,16 +332,14 @@ impl Native {
             refinement::apply(&ep, query, items, op, &self.bestfit, fetch.as_ref()).await?;
         let mut searches = Vec::new();
         if outcome.applied && outcome.mode == "refetch" {
-            let found = deepen_on(
-                self.http.as_ref(),
-                &ep,
-                &outcome.query,
-                outcome.items,
-                false,
-            )
-            .await;
-            outcome.items = found.items;
-            searches = found.searches;
+            let page = outcome.items.clone();
+            tokio::select! {
+                found = deepen_on(self.http.as_ref(), &ep, &outcome.query, page, false) => {
+                    outcome.items = found.items;
+                    searches = found.searches;
+                }
+                _ = stop => {}
+            }
         }
         let groups = refinement::compute_groups(&outcome.items);
         let best_fit = refinement::best_fit_info(&outcome.query, &outcome.items, &self.bestfit);
@@ -403,7 +402,8 @@ async fn deepen_on(
         };
     }
     let all_uploads = endpoints::found_unfiltered(&items);
-    deepen::deepen(query, items, one_resolution, |q| async move {
+    let page = deepen::full_page(query, &ep.kind);
+    deepen::deepen(query, items, page, one_resolution, |q| async move {
         endpoints::refetch(http, ep, &q, all_uploads).await
     })
     .await
@@ -502,7 +502,13 @@ mod tests {
             vec![Endpoint::new("feed", "rss", "https://a/?q={query}")],
         );
         let refine = native
-            .apply("show", "gone", &[], &RefineOp::BestFit)
+            .apply(
+                "show",
+                "gone",
+                &[],
+                &RefineOp::BestFit,
+                std::future::pending(),
+            )
             .await
             .unwrap_err();
         let preview = native.preview("show", "gone", &[]).await.unwrap_err();

@@ -10,6 +10,7 @@ use std::time::Duration;
 use tokio::time::{Instant, timeout_at};
 
 use super::endpoints::split_exclusions;
+use super::kinds::FILTERED_RSS;
 use super::refinement::{auto_resolution, build_refined_query};
 use super::titles::{RES_RE, poster_of};
 use anibeam_contract::{CoreError, Release};
@@ -34,11 +35,15 @@ pub const LONGEST: Duration = Duration::from_secs(15);
 /// groups still queued are searched.
 const IDLE: usize = 2;
 
-/// Whether `items` look like a full page of the answer to `query`. Excluded words are taken
-/// out of most answers after they arrive, so with one a page counts as full at half the size.
-pub fn is_full(query: &str, items: &[Release]) -> bool {
-    let excludes = !split_exclusions(query).1.is_empty();
-    items.len() >= if excludes { FULL_PAGE / 2 } else { FULL_PAGE }
+/// How many releases a full page of `query` has from a source of `kind`. Excluded words are
+/// taken out of most answers after they arrive, so with one a page counts as full at half the
+/// size. A filtered-rss source leaves them out itself.
+pub fn full_page(query: &str, kind: &str) -> usize {
+    if kind == FILTERED_RSS || split_exclusions(query).1.is_empty() {
+        FULL_PAGE
+    } else {
+        FULL_PAGE / 2
+    }
 }
 
 /// A first answer with what the narrower searches added after it.
@@ -119,12 +124,15 @@ fn key(it: &Release) -> (String, String) {
 /// since a source that turns a request away should not be sent more, and what was found
 /// by then stays.
 ///
+/// `page` is what `full_page` says of the query and the source.
+///
 /// `one_resolution` is for a list the auto-resolution step narrows afterwards. The resolution
 /// it would pick on the first page is then the only one searched for, so a lone older release
 /// in a higher one cannot push out the rest.
 pub async fn deepen<F, Fut>(
     query: &str,
     items: Vec<Release>,
+    page: usize,
     one_resolution: bool,
     search: F,
 ) -> Deeper
@@ -132,13 +140,14 @@ where
     F: Fn(String) -> Fut,
     Fut: Future<Output = Result<Vec<Release>, CoreError>>,
 {
-    deepen_within(LONGEST, query, items, one_resolution, search).await
+    deepen_within(LONGEST, query, items, page, one_resolution, search).await
 }
 
 async fn deepen_within<F, Fut>(
     longest: Duration,
     query: &str,
     items: Vec<Release>,
+    page: usize,
     one_resolution: bool,
     search: F,
 ) -> Deeper
@@ -150,7 +159,7 @@ where
         items,
         searches: Vec::new(),
     };
-    if !is_full(query, &out.items) {
+    if out.items.len() < page {
         return out;
     }
     let until = Instant::now() + longest;
@@ -177,7 +186,7 @@ where
     let mut idle = 0;
     let mut settling = false;
     let mut longest = out.items.len();
-    let excludes = !split_exclusions(query).1.is_empty();
+    let shortened = page < FULL_PAGE;
     while asked.len() < MOST {
         // A queue that ran out on an idle search leaves the resolutions to ask for.
         if queue.is_empty() && idle > 0 {
@@ -197,8 +206,7 @@ where
         };
         // A source that has handed out more than this had more room on the page. Excluded
         // words leave every answer short by its own number.
-        let full =
-            is_full(&next.query, &found) && (excludes || found.len() >= longest.min(BIG_PAGE));
+        let full = found.len() >= page && (shortened || found.len() >= longest.min(BIG_PAGE));
         longest = longest.max(found.len());
         match &auto {
             // Fewer than the first page already had: the source did not take the resolution
@@ -253,6 +261,15 @@ where
 mod tests {
     use super::*;
     use std::sync::Mutex;
+
+    /// `deepen` on a source that takes excluded words out after the answer arrives.
+    async fn deepen<F, Fut>(query: &str, items: Vec<Release>, one: bool, search: F) -> Deeper
+    where
+        F: Fn(String) -> Fut,
+        Fut: Future<Output = Result<Vec<Release>, CoreError>>,
+    {
+        super::deepen(query, items, full_page(query, "rss"), one, search).await
+    }
 
     fn release(group: &str, episode: usize, res: &str) -> Release {
         let title = format!("[{group}] Example Show - {episode:02} ({res})");
@@ -412,7 +429,7 @@ mod tests {
         let all = feed(&["Lumen", "Moss", "Tern"], 9, &["480p", "720p", "1080p"]);
         let short = Duration::from_millis(50);
         let first = page(&all, "Example Show");
-        let out = deepen_within(short, "Example Show", first, false, |_| async {
+        let out = deepen_within(short, "Example Show", first, FULL_PAGE, false, |_| async {
             tokio::time::sleep(Duration::from_secs(60)).await;
             Ok(Vec::new())
         })
@@ -442,9 +459,9 @@ mod tests {
 
     #[test]
     fn a_page_with_words_taken_out_of_it_still_counts_as_full() {
-        let items = feed(&["Lumen"], 49, &["1080p"]);
-        assert!(!is_full("Example Show", &items));
-        assert!(is_full("Example Show -batch", &items));
+        assert_eq!(full_page("Example Show", "rss"), FULL_PAGE);
+        assert_eq!(full_page("Example Show -batch", "rss"), FULL_PAGE / 2);
+        assert_eq!(full_page("Example Show -batch", FILTERED_RSS), FULL_PAGE);
     }
 
     /// `run` for a list whose resolution is picked afterwards.

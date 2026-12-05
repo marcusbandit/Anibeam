@@ -1585,7 +1585,7 @@ async fn search_native(
     read_search(&downloads.services, backend, raw, asked).await
 }
 
-/// How many searches and refines each endpoint has had, so the dating of an older one can
+/// How many searches each endpoint has had, so the dating of an older one can
 /// tell that the source is wanted for a newer.
 static ASKED: LazyLock<Mutex<HashMap<String, u64>>> = LazyLock::new(Default::default);
 
@@ -1870,7 +1870,8 @@ fn enrich(
                 }
             }
         }
-        if !rest.is_empty() {
+        // Dates for a list a newer search replaced would pass for the newer one's
+        if !rest.is_empty() && times_asked(&endpoint) == asked {
             dated(rest);
         }
     });
@@ -1900,7 +1901,6 @@ pub fn refine(
                 refinement.show = show;
                 // A refetch read a new feed; a client-side step kept releases already dated
                 if refinement.mode == "refetch" && !refinement.items.is_empty() {
-                    note_asked(&endpoint);
                     enrich(
                         &owner.services,
                         backend,

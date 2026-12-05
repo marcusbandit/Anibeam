@@ -171,6 +171,8 @@ struct Find {
     show: Option<ShowState>,
     list: Option<ListState>,
     history: Vec<ListState>,
+    /// Counts typed searches and refines; an answer to an older one is dropped.
+    list_asked: u64,
     /// Whether the list was opened from the show view, so Back returns there.
     list_from_show: bool,
     posters: BTreeMap<String, Image>,
@@ -327,6 +329,7 @@ pub fn install(window: &AppWindow, data_dir: PathBuf) {
             show: None,
             list: None,
             history: Vec::new(),
+            list_asked: 0,
             list_from_show: false,
             posters: BTreeMap::new(),
             posters_asked: HashSet::new(),
@@ -1998,13 +2001,18 @@ impl Find {
         self.draw_targets();
         self.with_data(|d| d.set_busy(true));
         self.line(&tr!("find-searching-for", text = &text), "");
+        self.list_asked += 1;
+        let asked = self.list_asked;
         ask(
             Call::PhoneSearch {
                 query: text,
                 endpoint: None,
                 fallback: true,
             },
-            |f, answer| {
+            move |f, answer| {
+                if f.list_asked != asked {
+                    return;
+                }
                 f.with_data(|d| d.set_busy(false));
                 match answer {
                     Ok(Reply::PhoneSearch { search }) => {
@@ -2041,6 +2049,8 @@ impl Find {
             return;
         };
         self.with_data(|d| d.set_busy(true));
+        self.list_asked += 1;
+        let asked = self.list_asked;
         ask(
             Call::PhoneRefine {
                 query: list.query.clone(),
@@ -2049,6 +2059,9 @@ impl Find {
                 op,
             },
             move |f, answer| {
+                if f.list_asked != asked {
+                    return;
+                }
                 f.with_data(|d| d.set_busy(false));
                 match answer {
                     Ok(Reply::PhoneRefined { refinement }) if refinement.applied => {
