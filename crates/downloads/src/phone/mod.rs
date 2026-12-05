@@ -379,8 +379,18 @@ pub fn refine(
     items: Vec<Release>,
     op: RefineOp,
 ) -> Result<Reply, CoreError> {
-    let asked = ask(&endpoint);
     let native = native(services);
+    // Only a refine that asks the source again ends what an older search still sends there
+    let refetches = native
+        .endpoints
+        .iter()
+        .find(|e| e.name == endpoint)
+        .is_some_and(|e| !anibeam_releases::refinement::is_client_side(e));
+    let asked = if refetches {
+        ask(&endpoint)
+    } else {
+        crate::times_asked(&endpoint)
+    };
     let stop = crate::asked_again(&endpoint, asked);
     let (mut refinement, _) = services
         .handle

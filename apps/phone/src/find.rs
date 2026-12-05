@@ -1429,7 +1429,7 @@ impl Find {
         let idle = self
             .show
             .as_ref()
-            .is_some_and(|s| matches!(s.sources[i].1, Answer::Idle));
+            .is_some_and(|s| matches!(s.sources[i].1, Answer::Idle | Answer::Failed(_)));
         if idle {
             self.search_as(i, 0);
         } else {
@@ -2070,7 +2070,7 @@ impl Find {
                         f.line(&line, "");
                         f.draw_list();
                     }
-                    Ok(_) => {}
+                    Ok(_) => f.resume_show(),
                     Err(e) => {
                         f.resume_show();
                         // Drawing the show clears the error, so the reason goes in the line

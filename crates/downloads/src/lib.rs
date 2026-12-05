@@ -57,6 +57,7 @@ use anibeam_foundation::services::Services;
 use anibeam_foundation::sync::recover;
 use anibeam_library::trash;
 use anibeam_net::{Http, HttpRequest};
+use anibeam_releases::kinds::{FILTERED_RSS, shape_of};
 use anibeam_releases::{AnirssView, EndpointSync, facts};
 use anibeam_trackers::accounts::with_secrets;
 use anirss::{AnirssClient, Sidecar, SpawnFailure};
@@ -1839,6 +1840,10 @@ fn enrich(
             );
         };
         let first = match read(&query, true).await {
+            Ok(entries) if times_asked(&endpoint) != asked => {
+                tracing::debug!("{} dates dropped: a newer search began", entries.len());
+                return;
+            }
             Ok(entries) => {
                 dated(entries.clone());
                 entries
@@ -1887,8 +1892,15 @@ pub fn refine(
     items: Vec<Release>,
     op: RefineOp,
 ) -> Result<u64, CoreError> {
-    // A refine asks the source too, and the dating an older search left running gives way
-    let asked = note_asked(&endpoint);
+    // A refine that asks the source again counts, so the dating an older search left
+    // running gives way. One filtered here keeps that dating going.
+    let refetches = downloads
+        .state()
+        .endpoints
+        .iter()
+        .find(|e| e.name == endpoint)
+        .is_some_and(|e| shape_of(&e.kind) == FILTERED_RSS);
+    let asked = refetches.then(|| note_asked(&endpoint));
     let owner = downloads.clone();
     Ok(owner
         .services
@@ -1913,7 +1925,7 @@ pub fn refine(
                         &refinement.endpoint,
                         &refinement.items,
                         searches,
-                        Some(asked),
+                        asked,
                     );
                 }
             }
