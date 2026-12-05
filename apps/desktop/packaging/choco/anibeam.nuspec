@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Anibeam's Chocolatey package. publish.sh fills in the version and packs it. -->
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>anibeam</id>
+    <version>@VERSION@</version>
+    <title>Anibeam</title>
+    <authors>Marcus Rosado</authors>
+    <owners>marcusbandit</owners>
+    <projectUrl>https://anibeam.app</projectUrl>
+    <iconUrl>https://anibeam.app/img/icon.png</iconUrl>
+    <licenseUrl>https://github.com/marcusbandit/Anibeam/blob/main/LICENSE</licenseUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <projectSourceUrl>https://github.com/marcusbandit/Anibeam</projectSourceUrl>
+    <packageSourceUrl>https://github.com/marcusbandit/Anibeam/tree/main/apps/desktop/packaging/choco</packageSourceUrl>
+    <docsUrl>https://anibeam.app/wiki/</docsUrl>
+    <bugTrackerUrl>https://github.com/marcusbandit/Anibeam/issues</bugTrackerUrl>
+    <releaseNotes>https://anibeam.app/whats-new/</releaseNotes>
+    <tags>anibeam anime anilist myanimelist video player foss</tags>
+    <summary>Browse, play and track a local anime library</summary>
+    <description>Anibeam turns a folder of anime into a library with posters, plays it, and keeps AniList or MyAnimeList up to date as you watch.</description>
+  </metadata>
+  <files>
+    <file src="tools\**" target="tools" />
+  </files>
+</package>

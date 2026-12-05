@@ -40,11 +40,15 @@ Add the `test build` label to a PR to publish installers on the `pr-builds` pre-
 
 1. Curate the user-facing notes under the newest heading in `apps/desktop/CHANGELOG.md` (use `scripts/changelog-draft.sh desktop` to review commits since the last stable tag).
 2. Run the Release workflow (`release.yml`) on `main` from the Actions tab. It promotes the newest nightly commit (so what ships has already been tested), waits for approval in the `release` environment, builds all desktop targets, publishes the release, and commits the next minor version and changelog heading to `main`. If a workflow file changed on `main` since the last nightly, trigger a forced Nightly first so the commit can be tagged.
-3. Update the AUR packages and Homebrew cask:
+3. Update the AUR packages, the Homebrew cask, the Scoop bucket, winget and Chocolatey:
    ```bash
    apps/desktop/packaging/aur/publish.sh <version>
    apps/desktop/packaging/brew/bump.sh <version>
+   apps/desktop/packaging/scoop/bump.sh <version>
+   apps/desktop/packaging/winget/publish.sh <version> --submit
+   apps/desktop/packaging/choco/publish.sh <version> --push
    ```
+   The cask and the bucket (`bucket/anibeam.json`) live in this repo, so their change goes up as a PR. winget opens a PR to microsoft/winget-pkgs from your fork, and Chocolatey reads its API key from `~/.config/anibeam-release/choco.env`; both are checked by their moderators before `winget install MarcusRosado.Anibeam` and `choco install anibeam` find the new version. `install.ps1` on the site needs nothing: it always fetches the newest release.
    The AUR's `anibeam` is compiled on the user's machine, where CI's secrets do not exist, and the repo holds no app ids. `publish.sh` fills the Discord, AniList and MyAnimeList client ids into the published PKGBUILD from `~/.config/anibeam-release/aur.env` (the same names as in `.env.example`, the same values as CI's secrets) and refuses to publish without them. Anyone can read the published ids on the AUR; `AUR_NO_IDS=1` publishes without them.
 
 ### Phone

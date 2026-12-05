@@ -95,7 +95,7 @@
   }
 
   // The terminal's tabs: one way in per tab, arrow keys move between them. A link to #get-brew (or
-  // the Homebrew row) opens that tab. Nightly has only the script, so it falls back to that.
+  // the Homebrew row) opens that tab. Nightly has only the scripts, so it falls back to install.sh.
   const tabs = (() => {
     const list = document.querySelector(".dl-tabs");
     const all = list ? [...list.querySelectorAll('[role="tab"]')] : [];
@@ -138,7 +138,12 @@
       open(a.dataset.tab);
     });
     if (location.hash.startsWith("#get-")) open(location.hash.slice(5));
-    return { ensure };
+    // A Windows visitor starts on PowerShell, the one tab that works there, unless a link asked for another
+    function first(name) {
+      const tab = all.find((b) => b.dataset.tab === name);
+      if (tab && !location.hash.startsWith("#get-")) pick(tab);
+    }
+    return { ensure, first };
   })();
 
   if (toggle) toggle.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
@@ -170,6 +175,7 @@
       os = iphone && !iphone.hidden ? "ios" : "mac";
     }
     feature(os);
+    if (os === "windows") tabs.first("ps");
     show(page.dataset.channel);
   });
   show(page.dataset.channel);

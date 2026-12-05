@@ -23,6 +23,7 @@ anibeam/
 ├── scripts/                 # Developer & CI scripts (`local-ci.sh`, `ci/*`)
 ├── docs/                    # Living guides, ADRs, safety audit, and README media
 ├── Casks/                   # Homebrew cask (pinned at root for `brew tap`)
+├── bucket/                  # Scoop manifest (pinned at root for `scoop bucket add`)
 ├── build.sh                 # One-command desktop build script
 └── Cargo.toml               # Root Rust workspace manifest
 ```
