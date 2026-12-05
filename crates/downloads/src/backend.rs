@@ -68,7 +68,7 @@ async fn deepen_anirss(
 ) -> Deeper {
     let none = |items| Deeper {
         items,
-        searches: Vec::new(),
+        ..Deeper::default()
     };
     let listed = owner.state().endpoints.clone();
     let on = listed
@@ -95,7 +95,7 @@ async fn deepen_anirss(
     http.passed(&on.url);
     sent(&items);
     let sent = &sent;
-    deepen::deepen(query, items, page, one_resolution, |q| async move {
+    let mut deeper = deepen::deepen(query, items, page, one_resolution, |q| async move {
         http.turn(&on.url).await;
         let mut found = client.search(&q, Some(&on.name), false).await?.items;
         sent(&found);
@@ -105,7 +105,9 @@ async fn deepen_anirss(
         }
         Ok(found)
     })
-    .await
+    .await;
+    deeper.booked = true;
+    deeper
 }
 
 impl DownloadsBackend {
@@ -193,6 +195,7 @@ impl DownloadsBackend {
             };
             raw.items = found.items;
             raw.searches = found.searches;
+            raw.booked = found.booked;
         }
         // After the searches, since the `.torrent` files the counts come from may share their
         // host and its pace. On the page they cover the first page, as long a list as their
@@ -228,6 +231,7 @@ impl DownloadsBackend {
                     items: found.items,
                     tried: found.tried,
                     searches: Vec::new(),
+                    booked: false,
                 })
             }
         }
@@ -276,11 +280,11 @@ impl DownloadsBackend {
         endpoint: &str,
         items: &[Release],
         op: &RefineOp,
-    ) -> Result<(Refinement, Vec<String>), CoreError> {
+    ) -> Result<(Refinement, Deeper), CoreError> {
         match self {
             DownloadsBackend::Anirss(client) => {
                 let mut r = client.apply(query, endpoint, items, op).await?;
-                let mut searches = Vec::new();
+                let mut deeper = Deeper::default();
                 // A refetch reads one page again, as the search did
                 if r.applied && r.mode == "refetch" {
                     let first = r.items.len();
@@ -303,13 +307,23 @@ impl DownloadsBackend {
                             }
                         }
                     }
-                    searches = found.searches;
+                    deeper = Deeper {
+                        items: Vec::new(),
+                        ..found
+                    };
                 }
-                Ok((r, searches))
+                Ok((r, deeper))
             }
             DownloadsBackend::Native(native, _) => {
                 let stop = std::future::pending();
-                native.apply(query, endpoint, items, op, stop).await
+                let (r, searches) = native.apply(query, endpoint, items, op, stop).await?;
+                Ok((
+                    r,
+                    Deeper {
+                        searches,
+                        ..Deeper::default()
+                    },
+                ))
             }
         }
     }

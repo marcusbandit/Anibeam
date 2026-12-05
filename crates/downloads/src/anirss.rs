@@ -123,6 +123,8 @@ pub struct SearchRaw {
     pub fell_back: bool,
     /// The narrower searches that added to `items` (`DownloadsBackend::search_all`).
     pub searches: Vec<String>,
+    /// `deepen_anirss` booked the first page on its source's pace.
+    pub booked: bool,
 }
 
 /// `POST /refine/analyze`.
@@ -230,6 +232,7 @@ impl AnirssClient {
             tried: serde_json::from_value(v["tried"].clone()).unwrap_or_default(),
             fell_back: v["fell_back"].as_bool().unwrap_or(false),
             searches: Vec::new(),
+            booked: false,
         })
     }
 

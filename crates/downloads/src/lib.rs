@@ -1659,7 +1659,11 @@ async fn read_search(
     // The count is of the endpoint the search named, not of one it fell back to
     let asked = asked.filter(|_| !raw.fell_back);
     let fetched = raw.query.clone();
-    let searches = raw.searches.clone();
+    let deeper = anibeam_releases::deepen::Deeper {
+        searches: raw.searches.clone(),
+        booked: raw.booked,
+        ..Default::default()
+    };
     let mut search = if raw.items.is_empty() {
         ReleaseSearch {
             query: raw.query,
@@ -1710,7 +1714,7 @@ async fn read_search(
             &search.query,
             &search.endpoint,
             &search.items,
-            searches,
+            deeper,
             asked,
         );
     }
@@ -1837,9 +1841,12 @@ fn enrich(
     query: &str,
     endpoint: &str,
     items: &[Release],
-    searches: Vec<String>,
+    deeper: anibeam_releases::deepen::Deeper,
     asked: Option<u64>,
 ) {
+    let anibeam_releases::deepen::Deeper {
+        searches, booked, ..
+    } = deeper;
     // An endpoint whose kind answers JSON there (`endpoints::answers_rss`) could never be
     // parsed by this read, so the native engine skips it rather than spend a request.
     if let DownloadsBackend::Native(native, _) = &backend
@@ -1860,7 +1867,7 @@ fn enrich(
             }
             let http = endpoint_http(&owner).await?;
             // A deepened search booked its first page already
-            if searched_elsewhere && first && searches.is_empty() {
+            if searched_elsewhere && first && !booked {
                 http.passed(&spec.feed_url);
             }
             feed::read(&http, &spec.feed_url).await
@@ -1955,7 +1962,7 @@ pub fn refine(
             let _refining = Refining::on(&owner.services, &endpoint);
             let backend = DownloadsBackend::open(&owner).await?;
             ctx.checkpoint()?;
-            let (mut refinement, searches) = backend
+            let (mut refinement, deeper) = backend
                 .apply(&owner, &query, &endpoint, &items, &op)
                 .await?;
             if refinement.applied {
@@ -1970,7 +1977,7 @@ pub fn refine(
                         &refinement.query,
                         &refinement.endpoint,
                         &refinement.items,
-                        searches,
+                        deeper,
                         None,
                     );
                 }

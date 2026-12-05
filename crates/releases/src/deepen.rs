@@ -52,6 +52,8 @@ pub struct Deeper {
     pub items: Vec<Release>,
     /// The searches that added something.
     pub searches: Vec<String>,
+    /// The first page was booked on its source's pace already, so nothing books it again.
+    pub booked: bool,
 }
 
 /// One search still to make. One that names a group already is only split by resolution.
@@ -161,7 +163,7 @@ where
 {
     let mut out = Deeper {
         items,
-        searches: Vec::new(),
+        ..Deeper::default()
     };
     if out.items.len() < page {
         return out;

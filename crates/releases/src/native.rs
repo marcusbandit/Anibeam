@@ -265,7 +265,7 @@ impl Native {
             Ok(ep) => deepen_on(self.http.as_ref(), ep, query, items, one_resolution).await,
             Err(_) => Deeper {
                 items,
-                searches: Vec::new(),
+                ..Deeper::default()
             },
         }
     }
@@ -398,7 +398,7 @@ async fn deepen_on(
     if ep.quirks.quality_local {
         return Deeper {
             items,
-            searches: Vec::new(),
+            ..Deeper::default()
         };
     }
     let all_uploads = endpoints::found_unfiltered(&items);
