@@ -2000,6 +2000,7 @@ impl Find {
     // ---- The release list
 
     fn list_all(&mut self) {
+        self.leave_list();
         let Some(state) = self.show.as_ref() else {
             return;
         };
@@ -2052,8 +2053,11 @@ impl Find {
                     }
                     Ok(_) => {}
                     Err(e) => {
-                        f.line("", &words(&e));
                         f.resume_show();
+                        // Drawing the show clears the error, so the reason goes in the line
+                        let shown = f.show.is_some();
+                        let why = words(&e);
+                        f.line(if shown { &why } else { "" }, if shown { "" } else { &why });
                     }
                 }
             },

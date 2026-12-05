@@ -58,6 +58,8 @@ pub struct Deeper {
 struct Next {
     query: String,
     grouped: bool,
+    /// The group this search adds, as titles carry it.
+    group: Option<String>,
 }
 
 /// The tokens `of` finds on `items`, the one most of them carry first.
@@ -85,6 +87,7 @@ fn narrower(query: &str, items: &[Release], grouped: bool) -> Vec<Next> {
         .map(|g| Next {
             query: format!("{g} {query}"),
             grouped: true,
+            group: Some(g),
         })
         .collect();
     if items.iter().any(|it| group(it).is_none()) {
@@ -104,6 +107,7 @@ fn by_resolution(query: &str, items: &[Release], grouped: bool) -> Vec<Next> {
         .map(|r| Next {
             query: build_refined_query(query, &[r], items),
             grouped,
+            group: None,
         })
         .collect()
 }
@@ -173,6 +177,7 @@ where
             VecDeque::from([Next {
                 query: auto.query.clone(),
                 grouped: false,
+                group: None,
             }]),
             VecDeque::new(),
         ),
@@ -210,6 +215,16 @@ where
         // words leave every answer short by its own number.
         let full = found.len() >= page && (shortened || found.len() >= longest.min(BIG_PAGE));
         longest = longest.max(found.len());
+        // Mostly other groups' releases: the source does not search by a group's name, and
+        // each further group would answer the same.
+        if let Some(group) = &next.group {
+            let its = found
+                .iter()
+                .filter(|it| poster_of(&it.title).as_ref() == Some(group));
+            if its.count() * 2 < found.len() {
+                break;
+            }
+        }
         match &auto {
             // Fewer than the first page already had: the source did not take the resolution
             // as a word to search for, so its groups are searched without it.
@@ -420,9 +435,14 @@ mod tests {
     async fn a_page_that_held_everything_is_soon_left_alone() {
         let first = feed(&["Lumen", "Moss", "Tern", "Wren"], 14, &["1080p"]);
         let asked = Mutex::new(0);
-        let out = deepen("Example Show", first.clone(), false, |_| {
+        let out = deepen("Example Show", first.clone(), false, |q| {
             *asked.lock().unwrap() += 1;
-            let found = first[..10].to_vec();
+            let found: Vec<Release> = first
+                .iter()
+                .filter(|it| q.split_whitespace().all(|w| it.title.contains(w)))
+                .take(10)
+                .cloned()
+                .collect();
             async move { Ok(found) }
         })
         .await;
@@ -562,6 +582,19 @@ mod tests {
         let asked = asked.into_inner().unwrap();
         assert_eq!(asked.iter().filter(|q| RES_RE.is_match(q)).count(), 1);
         assert_eq!(asked.len(), 3);
+    }
+
+    #[tokio::test]
+    async fn a_source_that_ignores_a_group_is_not_asked_for_the_others() {
+        let all = feed(&["Lumen", "Moss", "Tern"], 9, &["480p", "720p", "1080p"]);
+        let asked = Mutex::new(0);
+        deepen("Example Show", page(&all, "Example Show"), false, |_| {
+            *asked.lock().unwrap() += 1;
+            let found = page(&all, "Example Show");
+            async move { Ok(found) }
+        })
+        .await;
+        assert_eq!(*asked.lock().unwrap(), 1);
     }
 
     #[tokio::test]
