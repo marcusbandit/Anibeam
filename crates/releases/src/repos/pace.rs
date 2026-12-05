@@ -211,7 +211,7 @@ mod tests {
     #[tokio::test]
     async fn waiters_on_one_host_go_out_in_the_order_they_came() {
         let host = "127.0.0.9";
-        let gap = Duration::from_millis(40);
+        let gap = Duration::from_millis(200);
         let p = Arc::new(Paced::new(FakeHttp::new(), vec![(host.into(), gap)]));
         let order = Arc::new(std::sync::Mutex::new(Vec::new()));
         let mut waiters = Vec::new();
@@ -232,14 +232,15 @@ mod tests {
     #[tokio::test]
     async fn a_waiter_dropped_from_the_line_holds_up_nobody() {
         let host = "127.0.0.10";
-        let gap = Duration::from_millis(40);
+        let gap = Duration::from_millis(200);
         let p = Arc::new(Paced::new(FakeHttp::new(), vec![(host.into(), gap)]));
         p.turn("http://127.0.0.10/a").await;
         let dropped = tokio::time::timeout(Duration::from_millis(5), p.turn("http://127.0.0.10/b"));
         assert!(dropped.await.is_err());
         let started = Instant::now();
         p.turn("http://127.0.0.10/c").await;
-        assert!(started.elapsed() < gap * 2);
+        // Held up by the dropped waiter, c would go out a whole gap later.
+        assert!(started.elapsed() < gap * 3 / 2);
     }
 
     #[test]

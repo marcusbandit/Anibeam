@@ -15,7 +15,7 @@ use anibeam_foundation::services::Services;
 use anibeam_releases::BestfitConfig;
 use anibeam_releases::deepen::{self, Deeper};
 use anibeam_releases::endpoints::{ALL_UPLOADS, found_unfiltered};
-use anibeam_releases::kinds::shape_of;
+use anibeam_releases::kinds::{FILTERED_RSS, shape_of};
 use anibeam_releases::native::Native;
 
 use super::anirss::{Analysis, AnirssClient, SearchRaw};
@@ -86,8 +86,9 @@ async fn deepen_anirss(
     };
     let all_uploads = found_unfiltered(&items);
     // A filter that finds nothing has anirss ask a second time with it off.
+    let filtered = shape_of(&on.kind) == FILTERED_RSS;
     let sent = |found: &[Release]| {
-        if found.is_empty() || found_unfiltered(found) {
+        if filtered && (found.is_empty() || found_unfiltered(found)) {
             http.passed(&on.url);
         }
     };

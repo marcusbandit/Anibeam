@@ -216,15 +216,13 @@ where
         let full = found.len() >= page && (shortened || found.len() >= longest.min(BIG_PAGE));
         longest = longest.max(found.len());
         // Mostly other groups' releases: the source does not search by a group's name, and
-        // each further group would answer the same.
-        if let Some(group) = &next.group {
+        // each further group would answer the same. What it found is still kept.
+        let stray = next.group.as_ref().is_some_and(|group| {
             let its = found
                 .iter()
                 .filter(|it| poster_of(&it.title).as_ref() == Some(group));
-            if its.count() * 2 < found.len() {
-                break;
-            }
-        }
+            its.count() * 2 < found.len()
+        });
         match &auto {
             // Fewer than the first page already had: the source did not take the resolution
             // as a word to search for, so its groups are searched without it.
@@ -257,6 +255,12 @@ where
                 }
                 out.items.push(it);
             }
+        }
+        if stray {
+            if out.items.len() > before {
+                out.searches.push(next.query);
+            }
+            break;
         }
         if out.items.len() > before {
             out.searches.push(next.query);
