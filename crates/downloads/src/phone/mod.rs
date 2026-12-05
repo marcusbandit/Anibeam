@@ -295,10 +295,12 @@ pub fn search(
         .or_else(|| native.endpoints.first().map(|e| e.name.clone()))
         .unwrap_or_default();
     let asked = ask(&on);
-    // A search that may fall back may land on any source, so it ends the searches on each
+    // A search that may fall back may land on any source, so it ends the searches on each,
+    // before it starts, so it never ends one that starts after it
+    let mut counts = std::collections::HashMap::new();
     if endpoint.is_none() && fallback {
         for e in native.endpoints.iter().filter(|e| e.name != on) {
-            ask(&e.name);
+            counts.insert(e.name.clone(), ask(&e.name));
         }
     }
     let mut found =
@@ -309,8 +311,11 @@ pub fn search(
     // The app cannot cancel a call: a newer search on the source ends this one's further
     // searches, which would hold it back, and the first page is the answer.
     let name = found.endpoint.clone();
-    // A search that fell back is the newest on that source too
-    let there = if name == on { asked } else { ask(&name) };
+    let there = match counts.get(&name) {
+        _ if name == on => asked,
+        Some(count) => *count,
+        None => crate::times_asked(&name),
+    };
     let page = found.items.clone();
     let deeper = services.handle.block_on(async {
         tokio::select! {
