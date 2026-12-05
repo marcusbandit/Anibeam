@@ -12,10 +12,10 @@ use std::sync::Arc;
 use crate::Downloads;
 use anibeam_contract::*;
 use anibeam_foundation::services::Services;
+use anibeam_releases::BestfitConfig;
 use anibeam_releases::deepen::{self, Deeper};
 use anibeam_releases::endpoints::{ALL_UPLOADS, found_unfiltered};
 use anibeam_releases::native::Native;
-use anibeam_releases::{BestfitConfig, refinement};
 
 use super::anirss::{Analysis, AnirssClient, SearchRaw};
 use super::{endpoint_http, ensure_client, native as on_qbt, settings};
@@ -237,7 +237,7 @@ impl DownloadsBackend {
         items: &[Release],
     ) -> Result<Analysis, CoreError> {
         match self {
-            DownloadsBackend::Anirss(client) => client.analyze(query, endpoint, items).await,
+            DownloadsBackend::Anirss(client) => client.analyze(query, endpoint, items, true).await,
             DownloadsBackend::Native(native, _) => {
                 let a = native.analyze(query, endpoint, items, true)?;
                 Ok(Analysis {
@@ -272,15 +272,14 @@ impl DownloadsBackend {
                     let page = std::mem::take(&mut r.items);
                     let found =
                         deepen_anirss(owner, client, &r.query, &r.endpoint, page, false).await;
-                    let services = owner.services.clone();
-                    let bestfit = tokio::task::spawn_blocking(move || saved_bestfit(&services))
-                        .await
-                        .map_err(|e| CoreError::internal(e.to_string()))??
-                        .unwrap_or_default();
                     r.items = found.items;
                     r.delta += (r.items.len() - first) as i64;
-                    r.groups = refinement::compute_groups(&r.items);
-                    r.best_fit = refinement::best_fit_info(&r.query, &r.items, &bestfit);
+                    // anirss ranks by its own config, which a remote one keeps to itself
+                    let a = client
+                        .analyze(&r.query, &r.endpoint, &r.items, false)
+                        .await?;
+                    r.groups = a.groups;
+                    r.best_fit = a.best_fit;
                     searches = found.searches;
                 }
                 Ok((r, searches))

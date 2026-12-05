@@ -1437,6 +1437,9 @@ pub fn search(
         ));
     }
     note_search_query(&query);
+    if let Some(endpoint) = &endpoint {
+        note_asked(endpoint);
+    }
     let owner = downloads.clone();
     Ok(owner
         .services
@@ -1578,6 +1581,18 @@ async fn search_native(
         &anibeam_contract::i18n::tr("core-downloads-search-reading", &[]),
     );
     read_search(&downloads.services, backend, raw).await
+}
+
+/// How many searches and refines each endpoint has had, so the dating of an older one can
+/// tell that the source is wanted for a newer.
+static ASKED: LazyLock<Mutex<HashMap<String, u64>>> = LazyLock::new(Default::default);
+
+fn note_asked(endpoint: &str) {
+    *recover(&ASKED).entry(endpoint.to_string()).or_default() += 1;
+}
+
+fn times_asked(endpoint: &str) -> u64 {
+    recover(&ASKED).get(endpoint).copied().unwrap_or_default()
 }
 
 /// A search's answer as the page reads it: the analysis when there is
@@ -1776,6 +1791,7 @@ fn enrich(
     }
     let owner = services.clone();
     let (query, endpoint, items) = (query.to_string(), endpoint.to_string(), items.to_vec());
+    let asked = times_asked(&endpoint);
     // The native engine's search booked its host through the paced client already.
     let searched_elsewhere = matches!(backend, DownloadsBackend::Anirss(_));
     services.handle.spawn(async move {
@@ -1821,6 +1837,10 @@ fn enrich(
         // The rest goes out together, so a list sorted by date moves once more, not per feed
         let mut rest = Vec::new();
         for search in searches.iter().filter(|s| **s != query) {
+            // A newer search needs the source's pace for itself
+            if times_asked(&endpoint) != asked {
+                break;
+            }
             match read(search, false).await {
                 Ok(entries) => rest.extend(entries),
                 // A source that turns one away is left alone.
@@ -1843,6 +1863,7 @@ pub fn refine(
     items: Vec<Release>,
     op: RefineOp,
 ) -> Result<u64, CoreError> {
+    note_asked(&endpoint);
     let owner = downloads.clone();
     Ok(owner
         .services

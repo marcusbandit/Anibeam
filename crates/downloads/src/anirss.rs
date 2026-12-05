@@ -240,8 +240,14 @@ impl AnirssClient {
         query: &str,
         endpoint: &str,
         items: &[Release],
+        auto_resolution: bool,
     ) -> Result<Analysis, CoreError> {
-        let body = json!({ "query": query, "endpoint": endpoint, "items": items });
+        let body = json!({
+            "query": query,
+            "endpoint": endpoint,
+            "items": items,
+            "auto_resolution": auto_resolution,
+        });
         let v = self
             .post("/refine/analyze", body, Some(STEP_TIMEOUT))
             .await?;

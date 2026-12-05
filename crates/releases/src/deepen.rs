@@ -161,11 +161,11 @@ where
                 query: auto.query.clone(),
                 grouped: false,
             }]),
-            Vec::new(),
+            VecDeque::new(),
         ),
         None => (
             VecDeque::from(narrower(query, &out.items, false)),
-            by_resolution(query, &out.items, false),
+            VecDeque::from(by_resolution(query, &out.items, false)),
         ),
     };
     let mut seen: HashSet<(String, String)> = out.items.iter().map(key).collect();
@@ -173,6 +173,10 @@ where
     let mut idle = 0;
     let mut settling = false;
     while asked.len() < MOST {
+        // A queue that ran out on an idle search leaves the resolutions to ask for.
+        if queue.is_empty() && idle > 0 {
+            queue.append(&mut by_res);
+        }
         let Some(next) = queue.pop_front() else { break };
         if !asked.insert(next.query.clone()) {
             continue;
@@ -185,16 +189,18 @@ where
             }
             Err(_) => break,
         };
+        let full = is_full(&next.query, &found);
         match &auto {
             // Fewer than the first page already had: the source did not take the resolution
-            // as a word to search for, so its groups are searched all the same.
+            // as a word to search for, so its groups are searched without it.
             Some(auto) if asked.len() == 1 => {
-                if is_full(&next.query, &found) || found.len() < auto.items.len() {
+                if full || found.len() < auto.items.len() {
                     let all = [auto.items.as_slice(), &found].concat();
-                    queue.extend(narrower(&next.query, &all, false));
+                    let of = if full { &next.query } else { query };
+                    queue.extend(narrower(of, &all, false));
                 }
             }
-            _ if is_full(&next.query, &found) => {
+            _ if full => {
                 queue.extend(narrower(&next.query, &found, next.grouped));
             }
             _ => {}
@@ -219,7 +225,8 @@ where
             continue;
         }
         idle += 1;
-        if settling && idle > IDLE {
+        // A full page that adds nothing is the first one again, which settles nothing.
+        if settling && idle > IDLE && !full {
             break;
         }
         if idle == IDLE && !by_res.is_empty() {
@@ -488,5 +495,58 @@ mod tests {
     fn an_excluded_resolution_is_not_a_named_one() {
         let items = feed(&["Lumen"], 9, &["720p", "1080p"]);
         assert_eq!(by_resolution("Example Show -480p", &items, true).len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_source_that_finds_no_resolution_is_searched_by_group_without_it() {
+        let all = feed(&["Lumen", "Moss", "Tern"], 24, &["1080p"]);
+        let out = deepen("Example Show", page(&all, "Example Show"), true, |q| {
+            let found = if q.contains("1080p") {
+                Vec::new()
+            } else {
+                page(&all, &q)
+            };
+            async move { Ok(found) }
+        })
+        .await;
+        assert_eq!(out.items.len(), all.len());
+    }
+
+    #[tokio::test]
+    async fn a_source_that_finds_no_group_in_brackets_is_searched_by_resolution() {
+        let all = feed(&["Lumen"], 24, &["480p", "720p", "1080p"]);
+        let out = deepen("Example Show", page(&all, "Example Show"), false, |q| {
+            let found = if q.contains('[') {
+                Vec::new()
+            } else {
+                page(&all, &q)
+            };
+            async move { Ok(found) }
+        })
+        .await;
+        assert_eq!(out.items.len(), all.len());
+    }
+
+    #[tokio::test]
+    async fn the_first_page_again_does_not_end_the_search() {
+        let mut first = feed(&["Moss", "Tern"], 30, &["1080p"]);
+        first.truncate(FULL_PAGE);
+        first.push(release("Lumen", 12, "1080p"));
+        let out = deepen("Example Show", first.clone(), false, |q| {
+            let found = if q.contains("[Lumen]") {
+                feed(&["Lumen"], 12, &["1080p"])
+            } else if q.contains('[') {
+                Vec::new()
+            } else {
+                first.clone()
+            };
+            async move { Ok(found) }
+        })
+        .await;
+        assert!(
+            out.items
+                .iter()
+                .any(|it| it.title.contains("[Lumen] Example Show - 01"))
+        );
     }
 }
