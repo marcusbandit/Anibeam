@@ -1868,7 +1868,11 @@ fn enrich(
                 },
             );
         };
-        let first = match read(&query, true).await {
+        let first = tokio::select! {
+            first = read(&query, true) => first,
+            _ = asked_again(&endpoint, asked) => return,
+        };
+        let first = match first {
             Ok(entries) if times_asked(&endpoint) != asked => {
                 tracing::debug!("{} dates dropped: a newer search began", entries.len());
                 return;

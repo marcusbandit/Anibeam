@@ -540,7 +540,7 @@ impl Find {
     /// open show's sources it stopped are searched again.
     fn leave_list(&mut self) {
         if self.list_waits.take().is_some() {
-            self.with_data(|d| d.set_busy(false));
+            self.with_data(|d| d.set_list_busy(false));
             self.line("", "");
             self.resume_show();
         }
@@ -2043,7 +2043,7 @@ impl Find {
         }
         self.probe_desk(false);
         self.draw_targets();
-        self.with_data(|d| d.set_busy(true));
+        self.with_data(|d| d.set_list_busy(true));
         self.line(&tr!("find-searching-for", text = &text), "");
         let asked = self.next_asked();
         self.list_waits = Some(asked);
@@ -2059,7 +2059,7 @@ impl Find {
                     return;
                 }
                 f.list_waits = None;
-                f.with_data(|d| d.set_busy(false));
+                f.with_data(|d| d.set_list_busy(false));
                 match answer {
                     Ok(Reply::PhoneSearch { search }) => {
                         let line = Self::search_line(&search);
@@ -2141,7 +2141,7 @@ impl Find {
         let Some(list) = self.list.clone() else {
             return;
         };
-        self.with_data(|d| d.set_busy(true));
+        self.with_data(|d| d.set_list_busy(true));
         let asked = self.next_asked();
         self.list_waits = Some(asked);
         ask(
@@ -2156,7 +2156,7 @@ impl Find {
                     return;
                 }
                 f.list_waits = None;
-                f.with_data(|d| d.set_busy(false));
+                f.with_data(|d| d.set_list_busy(false));
                 match answer {
                     Ok(Reply::PhoneRefined { refinement }) if refinement.applied => {
                         f.history.push(list);

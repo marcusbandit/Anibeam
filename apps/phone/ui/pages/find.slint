@@ -70,6 +70,8 @@ export global FindData {
     in property <int> view;
     in-out property <string> text;
     in property <bool> busy;
+    // The release list waits for a typed search or a refine
+    in property <bool> list-busy;
     in property <string> line;
     in property <string> error;
 
@@ -835,7 +837,7 @@ export component ReleaseList inherits VerticalLayout {
             icon: @image-url("../icons/sparkles.svg");
             has-icon: true;
             small: true;
-            enabled: !FindData.busy;
+            enabled: !FindData.list-busy;
             clicked => { FindData.apply-best-fit(); }
         }
         if FindData.can-undo: Button {
@@ -843,7 +845,7 @@ export component ReleaseList inherits VerticalLayout {
             icon: @image-url("../icons/arrow-left.svg");
             has-icon: true;
             small: true;
-            enabled: !FindData.busy;
+            enabled: !FindData.list-busy;
             clicked => { FindData.undo(); }
         }
     }
@@ -863,8 +865,8 @@ export component ReleaseList inherits VerticalLayout {
                 for g[i] in FindData.groups: Chip {
                     text: g.label;
                     hint: "" + g.count;
-                    tappable: !FindData.busy;
-                    dimmed: FindData.busy;
+                    tappable: !FindData.list-busy;
+                    dimmed: FindData.list-busy;
                     clicked => { FindData.apply-group(i); }
                 }
             }
