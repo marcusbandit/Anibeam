@@ -194,8 +194,13 @@ impl DownloadsBackend {
             raw.searches = found.searches;
         }
         // After the searches, since the `.torrent` files the counts come from may share their
-        // host and its pace. They cover the first page, as long a list as their time is for.
-        let added = raw.items.split_off(first);
+        // host and its pace. On the page they cover the first page, as long a list as their
+        // time is for. A room picks one release per episode by its seeders, so it counts all.
+        let added = if reader == Reader::Room {
+            Vec::new()
+        } else {
+            raw.items.split_off(first)
+        };
         let mut raw = self.counted(raw).await;
         raw.items.extend(added);
         Ok(raw)
