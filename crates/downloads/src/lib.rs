@@ -1887,6 +1887,8 @@ pub fn refine(
     items: Vec<Release>,
     op: RefineOp,
 ) -> Result<u64, CoreError> {
+    // A refine asks the source too, and the dating an older search left running gives way
+    let asked = note_asked(&endpoint);
     let owner = downloads.clone();
     Ok(owner
         .services
@@ -1911,7 +1913,7 @@ pub fn refine(
                         &refinement.endpoint,
                         &refinement.items,
                         searches,
-                        None,
+                        Some(asked),
                     );
                 }
             }

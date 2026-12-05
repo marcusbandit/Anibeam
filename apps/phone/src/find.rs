@@ -389,8 +389,8 @@ pub fn install(window: &AppWindow, data_dir: PathBuf) {
             match card {
                 Some(card) => f.open_show(Find::offer_of(&card)),
                 None => {
-                    f.leave_list();
                     f.show = None;
+                    f.leave_list();
                     f.list = None;
                     f.set_view(0);
                     f.show_lens();
@@ -516,8 +516,8 @@ impl Find {
         // AniList is asked only here, and the core skips it when the list is fresh.
         self.load_list(true);
         if text.trim().is_empty() {
-            self.leave_list();
             self.show = None;
+            self.leave_list();
             self.list = None;
             self.set_view(0);
             self.line("", "");
@@ -536,28 +536,31 @@ impl Find {
         self.asked
     }
 
-    /// The release list's search or refine is left behind: its answer is dropped.
+    /// The release list's search or refine is left behind: its answer is dropped, and the
+    /// open show's sources it stopped are searched again.
     fn leave_list(&mut self) {
         if self.list_waits.take().is_some() {
             self.with_data(|d| d.set_busy(false));
             self.line("", "");
+            self.resume_show();
         }
     }
 
     fn back(&mut self) {
-        self.leave_list();
         let view = self
             .data()
             .map(|w| w.global::<FindData>().get_view())
             .unwrap_or(0);
         match view {
             2 if self.list_from_show && self.show.is_some() => {
+                self.leave_list();
                 self.list = None;
                 self.set_view(1);
                 self.draw_show();
             }
             1 | 2 => {
                 self.show = None;
+                self.leave_list();
                 self.list = None;
                 self.history.clear();
                 self.set_view(0);
@@ -570,7 +573,10 @@ impl Find {
                     .unwrap_or_default();
                 self.suggest(typed);
             }
-            _ => self.close(),
+            _ => {
+                self.leave_list();
+                self.close();
+            }
         }
     }
 
@@ -1273,7 +1279,6 @@ impl Find {
     }
 
     fn open_show(&mut self, offer: Offer) {
-        self.leave_list();
         // A confirm left open on another show never carries over.
         self.with_data(|d| d.set_unfollow_ask(false));
         let listed: Vec<_> = crate::local::core()
@@ -1304,6 +1309,8 @@ impl Find {
             replace: false,
             roll: None,
         });
+        // After the new show is in, so the last one's sources are not searched again
+        self.leave_list();
         ask(Call::GetRollingSettings, |f, answer| {
             if let Ok(Reply::RollingSettings { rolling }) = answer {
                 f.rolling = rolling;
@@ -1416,9 +1423,18 @@ impl Find {
             self.draw_show();
             return;
         }
-        // The show is wanted after all, not the release name being searched for
+        // The show is wanted after all, not the release name being searched for, and the
+        // sources that search stopped go on, this one with them
         self.leave_list();
-        self.search_as(i, 0);
+        let idle = self
+            .show
+            .as_ref()
+            .is_some_and(|s| matches!(s.sources[i].1, Answer::Idle));
+        if idle {
+            self.search_as(i, 0);
+        } else {
+            self.draw_show();
+        }
     }
 
     /// One source's search by the show's `at`th name; an empty answer moves on to the next.
@@ -2083,7 +2099,7 @@ impl Find {
         self.draw_show();
     }
 
-    /// The typed search failed, so the sources it stopped are searched after all.
+    /// The typed search failed or was left, so the sources it stopped are searched after all.
     fn resume_show(&mut self) {
         let Some(state) = self.show.as_mut() else {
             return;
