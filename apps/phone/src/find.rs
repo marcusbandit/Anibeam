@@ -2070,7 +2070,10 @@ impl Find {
                         f.line(&line, "");
                         f.draw_list();
                     }
-                    Ok(_) => f.resume_show(),
+                    Ok(_) => {
+                        f.line("", "");
+                        f.resume_show();
+                    }
                     Err(e) => {
                         f.resume_show();
                         // Drawing the show clears the error, so the reason goes in the line

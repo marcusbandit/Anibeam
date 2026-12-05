@@ -57,7 +57,6 @@ use anibeam_foundation::services::Services;
 use anibeam_foundation::sync::recover;
 use anibeam_library::trash;
 use anibeam_net::{Http, HttpRequest};
-use anibeam_releases::kinds::{FILTERED_RSS, shape_of};
 use anibeam_releases::{AnirssView, EndpointSync, facts};
 use anibeam_trackers::accounts::with_secrets;
 use anirss::{AnirssClient, Sidecar, SpawnFailure};
@@ -1601,6 +1600,35 @@ fn times_asked(endpoint: &str) -> u64 {
     recover(&ASKED).get(endpoint).copied().unwrap_or_default()
 }
 
+/// The refines running on each endpoint.
+static REFINING: LazyLock<Mutex<HashMap<String, u32>>> = LazyLock::new(Default::default);
+
+/// A refine running on an endpoint, for as long as it is held.
+struct Refining(String);
+
+impl Refining {
+    fn on(endpoint: &str) -> Refining {
+        *recover(&REFINING).entry(endpoint.to_string()).or_default() += 1;
+        Refining(endpoint.to_string())
+    }
+}
+
+impl Drop for Refining {
+    fn drop(&mut self) {
+        let mut running = recover(&REFINING);
+        if let Some(n) = running.get_mut(&self.0) {
+            *n = n.saturating_sub(1);
+            if *n == 0 {
+                running.remove(&self.0);
+            }
+        }
+    }
+}
+
+fn refining(endpoint: &str) -> bool {
+    recover(&REFINING).contains_key(endpoint)
+}
+
 /// Ends when `endpoint` has been asked since its count was `asked`.
 async fn asked_again(endpoint: &str, asked: u64) {
     while times_asked(endpoint) == asked {
@@ -1863,6 +1891,10 @@ fn enrich(
         // The rest goes out together, so a list sorted by date moves once more, not per feed
         let mut rest = Vec::new();
         for search in searches.iter().filter(|s| **s != query) {
+            // A refine on the source goes first, whether or not it asks the source again
+            while refining(&endpoint) && times_asked(&endpoint) == asked {
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
             // A newer search needs the source's pace for itself
             if times_asked(&endpoint) != asked {
                 break;
@@ -1892,21 +1924,14 @@ pub fn refine(
     items: Vec<Release>,
     op: RefineOp,
 ) -> Result<u64, CoreError> {
-    // A refine that asks the source again counts, so the dating an older search left
-    // running gives way. One filtered here keeps that dating going.
-    let refetches = downloads
-        .state()
-        .endpoints
-        .iter()
-        .find(|e| e.name == endpoint)
-        .is_some_and(|e| shape_of(&e.kind) == FILTERED_RSS);
-    let asked = refetches.then(|| note_asked(&endpoint));
     let owner = downloads.clone();
     Ok(owner
         .services
         .jobs
         .clone()
         .start(JobKind::RefineReleases, move |ctx| async move {
+            // The dating an older search left running waits for this, and goes on after
+            let _refining = Refining::on(&endpoint);
             let backend = DownloadsBackend::open(&owner).await?;
             ctx.checkpoint()?;
             let (mut refinement, searches) = backend
@@ -1925,7 +1950,7 @@ pub fn refine(
                         &refinement.endpoint,
                         &refinement.items,
                         searches,
-                        asked,
+                        None,
                     );
                 }
             }

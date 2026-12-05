@@ -295,6 +295,12 @@ pub fn search(
         .or_else(|| native.endpoints.first().map(|e| e.name.clone()))
         .unwrap_or_default();
     let asked = ask(&on);
+    // A search that may fall back may land on any source, so it ends the searches on each
+    if endpoint.is_none() && fallback {
+        for e in native.endpoints.iter().filter(|e| e.name != on) {
+            ask(&e.name);
+        }
+    }
     let mut found =
         services
             .handle
@@ -380,17 +386,9 @@ pub fn refine(
     op: RefineOp,
 ) -> Result<Reply, CoreError> {
     let native = native(services);
-    // Only a refine that asks the source again ends what an older search still sends there
-    let refetches = native
-        .endpoints
-        .iter()
-        .find(|e| e.name == endpoint)
-        .is_some_and(|e| !anibeam_releases::refinement::is_client_side(e));
-    let asked = if refetches {
-        ask(&endpoint)
-    } else {
-        crate::times_asked(&endpoint)
-    };
+    // A refine does not end a show's searches, whose answers are still wanted; a newer
+    // search ends the refine's
+    let asked = crate::times_asked(&endpoint);
     let stop = crate::asked_again(&endpoint, asked);
     let (mut refinement, _) = services
         .handle
