@@ -539,6 +539,7 @@ Item {
     // `searchAtOnce` (a list entry's click, #734) asks the first source that is on for the
     // releases without a click on it: one source, so the shared limiter sees one search.
     function openGet(show, searchAtOnce) {
+        page.dropGet()
         page.getShow = show
         page.getResults = ({})
         page.getActive = ""
@@ -564,7 +565,14 @@ Item {
     // The sources may arrive after the page opens on a show: the search waits for them. A
     // source switched on also clears the line that said none was
     onEnabledEndpointsChanged: { page.clearAllOff(); page.fetchFirst() }
-    function closeGet() { page.searchFirst = false; page.getShow = null; page.getResults = ({}); page.getActive = ""; page.getJobs = ({}) }
+    function closeGet() { page.dropGet(); page.searchFirst = false; page.getShow = null; page.getResults = ({}); page.getActive = "" }
+    // Left running, they would hold the next search back at the same source's pace
+    function dropGet() {
+        var jobs = page.getJobs
+        page.getJobs = ({})
+        for (var job in jobs) Door.cancelJob(Number(job))
+    }
+    Component.onDestruction: { page.dropGet(); page.dropSearches() }
     function setResult(name, r) { var m = Object.assign({}, page.getResults); m[name] = r; page.getResults = m }
     function fetchGet(name) {
         if (!page.getShow || !page.sourceOn(name)) return
@@ -865,6 +873,8 @@ Item {
     // Cancels what is still out and forgets what came back; the state on screen stays
     function dropSearches() {
         for (var j in page.searchJobs) Door.cancelJob(Number(j))
+        if (page.searchJob >= 0) { var refining = page.searchJob; page.searchJob = -1; Door.cancelJob(refining) }
+        page.searching = false
         page.searchJobs = ({})
         page.searchResults = ({})
         page.adoptedFrom = ""

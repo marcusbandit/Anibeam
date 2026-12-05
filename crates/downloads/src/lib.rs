@@ -60,7 +60,7 @@ use anibeam_net::{Http, HttpRequest};
 use anibeam_releases::{AnirssView, EndpointSync, facts};
 use anibeam_trackers::accounts::with_secrets;
 use anirss::{AnirssClient, Sidecar, SpawnFailure};
-use backend::DownloadsBackend;
+use backend::{DownloadsBackend, Reader};
 use home::AnirssHome;
 use qbt::QbtClient;
 
@@ -1437,6 +1437,10 @@ pub fn search(
         ));
     }
     note_search_query(&query);
+    // Counted here, before a newer search can be: the job may start after one
+    let asked = endpoint
+        .as_deref()
+        .map(|e| note_asked(&downloads.services, e));
     let owner = downloads.clone();
     Ok(owner
         .services
@@ -1445,10 +1449,10 @@ pub fn search(
         .start(JobKind::SearchReleases, move |ctx| async move {
             let search = match backend::engine(&owner.services)? {
                 DownloadsEngine::Native => {
-                    search_native(&owner, &ctx, &query, endpoint.clone()).await?
+                    search_native(&owner, &ctx, &query, endpoint.clone(), asked).await?
                 }
                 DownloadsEngine::Anirss => {
-                    search_anirss(&owner, &ctx, &query, endpoint.clone()).await?
+                    search_anirss(&owner, &ctx, &query, endpoint.clone(), asked).await?
                 }
             };
             let message = if search.fell_back {
@@ -1488,6 +1492,7 @@ async fn search_anirss(
     ctx: &Arc<JobCtx>,
     query: &str,
     endpoint: Option<String>,
+    asked: Option<u64>,
 ) -> Result<ReleaseSearch, CoreError> {
     let phase = Arc::new(AtomicU8::new(PHASE_CONNECTING));
     let on = Arc::new(OnceLock::new());
@@ -1500,13 +1505,18 @@ async fn search_anirss(
     let work = async {
         let backend = DownloadsBackend::with(owner, DownloadsEngine::Anirss).await?;
         let listed = owner.state().endpoints.clone();
+        let reader = Reader::Page {
+            named: endpoint.is_some(),
+        };
         let target = default_target(endpoint, &listed);
         let fallback = guard_search(&owner.services, &listed, target.as_deref()).await?;
         let _ = on.set(SearchOn::of(&owner.services, target.as_deref()));
         phase.store(PHASE_FETCHING, Ordering::Relaxed);
-        let raw = backend.search(query, target.as_deref(), fallback).await?;
+        let raw = backend
+            .search_all(owner, query, target.as_deref(), fallback, reader)
+            .await?;
         phase.store(PHASE_READING, Ordering::Relaxed);
-        read_search(&owner.services, backend, raw).await
+        read_search(&owner.services, backend, raw, asked).await
     };
     tokio::select! {
         r = work => r,
@@ -1544,6 +1554,7 @@ async fn search_native(
     ctx: &Arc<JobCtx>,
     query: &str,
     endpoint: Option<String>,
+    asked: Option<u64>,
 ) -> Result<ReleaseSearch, CoreError> {
     let backend = DownloadsBackend::with(downloads, DownloadsEngine::Native).await?;
     let started = std::time::Instant::now();
@@ -1560,14 +1571,80 @@ async fn search_native(
             &[("endpoint", on.into())],
         ),
     );
-    let raw = backend.search(query, endpoint.as_deref(), true).await?;
+    let reader = Reader::Page {
+        named: endpoint.is_some(),
+    };
+    let raw = backend
+        .search_all(downloads, query, endpoint.as_deref(), true, reader)
+        .await?;
     ctx.checkpoint()?;
     ctx.progress(
         started.elapsed().as_secs(),
         None,
         &anibeam_contract::i18n::tr("core-downloads-search-reading", &[]),
     );
-    read_search(&downloads.services, backend, raw).await
+    read_search(&downloads.services, backend, raw, asked).await
+}
+
+/// How many searches each endpoint has had, so the dating of an older one can
+/// tell that the source is wanted for a newer.
+static ASKED: LazyLock<Mutex<HashMap<String, u64>>> = LazyLock::new(Default::default);
+
+/// Counts a search of `endpoint` and returns its number.
+fn note_asked(services: &Services, endpoint: &str) -> u64 {
+    let mut asked = recover(&ASKED);
+    let count = asked.entry(counted_as(services, endpoint)).or_default();
+    *count += 1;
+    *count
+}
+
+fn times_asked(services: &Services, endpoint: &str) -> u64 {
+    recover(&ASKED)
+        .get(&counted_as(services, endpoint))
+        .copied()
+        .unwrap_or_default()
+}
+
+/// An endpoint as the counts know it: one core's, since a process may run several (tests).
+fn counted_as(services: &Services, endpoint: &str) -> String {
+    format!("{:p} {endpoint}", services)
+}
+
+/// The refines running on each endpoint.
+static REFINING: LazyLock<Mutex<HashMap<String, u32>>> = LazyLock::new(Default::default);
+
+/// A refine running on an endpoint, for as long as it is held.
+struct Refining(String);
+
+impl Refining {
+    fn on(services: &Services, endpoint: &str) -> Refining {
+        let key = counted_as(services, endpoint);
+        *recover(&REFINING).entry(key.clone()).or_default() += 1;
+        Refining(key)
+    }
+}
+
+impl Drop for Refining {
+    fn drop(&mut self) {
+        let mut running = recover(&REFINING);
+        if let Some(n) = running.get_mut(&self.0) {
+            *n = n.saturating_sub(1);
+            if *n == 0 {
+                running.remove(&self.0);
+            }
+        }
+    }
+}
+
+fn refining(services: &Services, endpoint: &str) -> bool {
+    recover(&REFINING).contains_key(&counted_as(services, endpoint))
+}
+
+/// Ends when `endpoint` has been asked since its count was `asked`.
+async fn asked_again(services: &Services, endpoint: &str, asked: u64) {
+    while times_asked(services, endpoint) == asked {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
 }
 
 /// A search's answer as the page reads it: the analysis when there is
@@ -1577,8 +1654,16 @@ async fn read_search(
     services: &Arc<Services>,
     backend: DownloadsBackend,
     raw: anirss::SearchRaw,
+    asked: Option<u64>,
 ) -> Result<ReleaseSearch, CoreError> {
+    // The count is of the endpoint the search named, not of one it fell back to
+    let asked = asked.filter(|_| !raw.fell_back);
     let fetched = raw.query.clone();
+    let deeper = anibeam_releases::deepen::Deeper {
+        searches: raw.searches.clone(),
+        booked: raw.booked,
+        ..Default::default()
+    };
     let mut search = if raw.items.is_empty() {
         ReleaseSearch {
             query: raw.query,
@@ -1629,6 +1714,8 @@ async fn read_search(
             &search.query,
             &search.endpoint,
             &search.items,
+            deeper,
+            asked,
         );
     }
     Ok(search)
@@ -1745,13 +1832,21 @@ pub(crate) fn annotate(
 /// it rather than going back to back. On the native engine an endpoint
 /// whose search answers JSON is not read again: there is no feed to parse.
 /// Not a job; a failure is a debug line and the page shows no dates.
+/// `searches` are the narrower ones that added to `items`: each has a feed of its
+/// own, read after the first, and their dates are sent together.
+/// `asked` is the endpoint's count when the search began, None for the count now.
 fn enrich(
     services: &Arc<Services>,
     backend: DownloadsBackend,
     query: &str,
     endpoint: &str,
     items: &[Release],
+    deeper: anibeam_releases::deepen::Deeper,
+    asked: Option<u64>,
 ) {
+    let anibeam_releases::deepen::Deeper {
+        searches, booked, ..
+    } = deeper;
     // An endpoint whose kind answers JSON there (`endpoints::answers_rss`) could never be
     // parsed by this read, so the native engine skips it rather than spend a request.
     if let DownloadsBackend::Native(native, _) = &backend
@@ -1761,43 +1856,92 @@ fn enrich(
     }
     let owner = services.clone();
     let (query, endpoint, items) = (query.to_string(), endpoint.to_string(), items.to_vec());
+    let asked = asked.unwrap_or_else(|| times_asked(services, &endpoint));
     // The native engine's search booked its host through the paced client already.
     let searched_elsewhere = matches!(backend, DownloadsBackend::Anirss(_));
     services.handle.spawn(async move {
-        let outcome = async {
-            let spec = backend.preview(&query, &endpoint, &items).await?;
+        let read = async |search: &str, first: bool| {
+            let spec = backend.preview(search, &endpoint, &items).await?;
             if spec.feed_url.is_empty() {
                 return Err(CoreError::internal("no feed named for this search"));
             }
             let http = endpoint_http(&owner).await?;
-            if searched_elsewhere {
+            // A deepened search booked its first page already
+            if searched_elsewhere && first && !booked {
                 http.passed(&spec.feed_url);
             }
             feed::read(&http, &spec.feed_url).await
-        }
-        .await;
-        match outcome {
-            Ok(entries) => owner.bus.debug(
+        };
+        let dated = |entries: Vec<FeedEntry>| {
+            owner.bus.debug(
                 Stage::Downloads,
                 format!(
                     "{} dated on {endpoint}",
                     plural(entries.len() as u64, "release", "releases")
                 ),
                 EventBody::ReleasesEnriched {
-                    query,
-                    endpoint,
+                    query: query.clone(),
+                    endpoint: endpoint.clone(),
                     entries,
                 },
-            ),
-            Err(error) => owner.bus.debug(
-                Stage::Downloads,
-                format!("releases not dated: {}", plain(&error)),
-                EventBody::DownloadsUnavailable {
-                    what: "dates".to_string(),
-                    error,
-                },
-            ),
+            );
         };
+        let first = tokio::select! {
+            first = read(&query, true) => first,
+            _ = asked_again(&owner, &endpoint, asked) => return,
+        };
+        let first = match first {
+            Ok(entries) if times_asked(&owner, &endpoint) != asked => {
+                tracing::debug!("{} dates dropped: a newer search began", entries.len());
+                return;
+            }
+            Ok(entries) => {
+                dated(entries.clone());
+                entries
+            }
+            Err(error) => {
+                owner.bus.debug(
+                    Stage::Downloads,
+                    format!("releases not dated: {}", plain(&error)),
+                    EventBody::DownloadsUnavailable {
+                        what: "dates".to_string(),
+                        error,
+                    },
+                );
+                return;
+            }
+        };
+        // The rest goes out together, so a list sorted by date moves once more, not per feed
+        let mut rest = Vec::new();
+        for search in searches.iter().filter(|s| **s != query) {
+            // A refine on the source goes first, whether or not it asks the source again
+            while refining(&owner, &endpoint) && times_asked(&owner, &endpoint) == asked {
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
+            // A newer search needs the source's pace for itself
+            if times_asked(&owner, &endpoint) != asked {
+                break;
+            }
+            // A read still waiting for its turn gives it up to the newer search
+            let answer = tokio::select! {
+                answer = read(search, false) => answer,
+                _ = asked_again(&owner, &endpoint, asked) => break,
+            };
+            match answer {
+                // A source with one feed per show answers every search with it
+                Ok(entries) if entries == first => break,
+                Ok(entries) => rest.extend(entries),
+                // A source that turns one away is left alone.
+                Err(error) => {
+                    tracing::debug!("some older releases were not dated: {}", plain(&error));
+                    break;
+                }
+            }
+        }
+        // Dates for a list a newer search replaced would pass for the newer one's
+        if !rest.is_empty() && times_asked(&owner, &endpoint) == asked {
+            dated(rest);
+        }
     });
 }
 
@@ -1814,9 +1958,13 @@ pub fn refine(
         .jobs
         .clone()
         .start(JobKind::RefineReleases, move |ctx| async move {
+            // The dating an older search left running waits for this, and goes on after
+            let _refining = Refining::on(&owner.services, &endpoint);
             let backend = DownloadsBackend::open(&owner).await?;
             ctx.checkpoint()?;
-            let mut refinement = backend.apply(&query, &endpoint, &items, &op).await?;
+            let (mut refinement, deeper) = backend
+                .apply(&owner, &query, &endpoint, &items, &op)
+                .await?;
             if refinement.applied {
                 let (facts, show) = annotate(&owner.services, &refinement.query, &refinement.items);
                 refinement.facts = facts;
@@ -1829,6 +1977,8 @@ pub fn refine(
                         &refinement.query,
                         &refinement.endpoint,
                         &refinement.items,
+                        deeper,
+                        None,
                     );
                 }
             }

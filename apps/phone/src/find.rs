@@ -109,6 +109,10 @@ enum ListNote {
 }
 
 struct ShowState {
+    /// Which opening this is: an answer to the show's last one is not for this.
+    opened: u64,
+    /// The sources a typed search stopped and the name each was on, to search again if it fails.
+    held: Vec<(usize, usize)>,
     offer: Offer,
     sources: Vec<(String, Answer)>,
     /// The sources with no feed to follow, which answer JSON (#507): no subscription
@@ -171,6 +175,10 @@ struct Find {
     show: Option<ShowState>,
     list: Option<ListState>,
     history: Vec<ListState>,
+    /// Numbers the searches, refines and openings of a show.
+    asked: u64,
+    /// The search or refine the release list waits for; an answer to another is dropped.
+    list_waits: Option<u64>,
     /// Whether the list was opened from the show view, so Back returns there.
     list_from_show: bool,
     posters: BTreeMap<String, Image>,
@@ -327,6 +335,8 @@ pub fn install(window: &AppWindow, data_dir: PathBuf) {
             show: None,
             list: None,
             history: Vec::new(),
+            asked: 0,
+            list_waits: None,
             list_from_show: false,
             posters: BTreeMap::new(),
             posters_asked: HashSet::new(),
@@ -380,6 +390,7 @@ pub fn install(window: &AppWindow, data_dir: PathBuf) {
                 Some(card) => f.open_show(Find::offer_of(&card)),
                 None => {
                     f.show = None;
+                    f.leave_list();
                     f.list = None;
                     f.set_view(0);
                     f.show_lens();
@@ -506,6 +517,7 @@ impl Find {
         self.load_list(true);
         if text.trim().is_empty() {
             self.show = None;
+            self.leave_list();
             self.list = None;
             self.set_view(0);
             self.line("", "");
@@ -519,6 +531,21 @@ impl Find {
         self.with_data(|d| d.set_shown(false));
     }
 
+    fn next_asked(&mut self) -> u64 {
+        self.asked += 1;
+        self.asked
+    }
+
+    /// The release list's search or refine is left behind: its answer is dropped, and the
+    /// open show's sources it stopped are searched again.
+    fn leave_list(&mut self) {
+        if self.list_waits.take().is_some() {
+            self.with_data(|d| d.set_list_busy(false));
+            self.line("", "");
+            self.resume_show();
+        }
+    }
+
     fn back(&mut self) {
         let view = self
             .data()
@@ -526,12 +553,14 @@ impl Find {
             .unwrap_or(0);
         match view {
             2 if self.list_from_show && self.show.is_some() => {
+                self.leave_list();
                 self.list = None;
                 self.set_view(1);
                 self.draw_show();
             }
             1 | 2 => {
                 self.show = None;
+                self.leave_list();
                 self.list = None;
                 self.history.clear();
                 self.set_view(0);
@@ -544,7 +573,10 @@ impl Find {
                     .unwrap_or_default();
                 self.suggest(typed);
             }
-            _ => self.close(),
+            _ => {
+                self.leave_list();
+                self.close();
+            }
         }
     }
 
@@ -1266,6 +1298,8 @@ impl Find {
         let sources = listed.into_iter().map(|s| (s.name, Answer::Idle)).collect();
         let follow = offer.show.airing;
         self.show = Some(ShowState {
+            opened: self.next_asked(),
+            held: Vec::new(),
             offer,
             sources,
             no_feed,
@@ -1275,6 +1309,8 @@ impl Find {
             replace: false,
             roll: None,
         });
+        // After the new show is in, so the last one's sources are not searched again
+        self.leave_list();
         ask(Call::GetRollingSettings, |f, answer| {
             if let Ok(Reply::RollingSettings { rolling }) = answer {
                 f.rolling = rolling;
@@ -1383,11 +1419,24 @@ impl Find {
             state.sources[i].1,
             Answer::Done(_) | Answer::Searching { .. }
         ) {
+            // The show is wanted after all, not the release name being searched for
+            self.leave_list();
             self.auto_pick();
             self.draw_show();
             return;
         }
-        self.search_as(i, 0);
+        // The show is wanted after all, not the release name being searched for, and the
+        // sources that search stopped go on, this one with them
+        self.leave_list();
+        let idle = self
+            .show
+            .as_ref()
+            .is_some_and(|s| matches!(s.sources[i].1, Answer::Idle | Answer::Failed(_)));
+        if idle {
+            self.search_as(i, 0);
+        } else {
+            self.draw_show();
+        }
     }
 
     /// One source's search by the show's `at`th name; an empty answer moves on to the next.
@@ -1400,7 +1449,7 @@ impl Find {
         };
         let name = state.sources[i].0.clone();
         state.sources[i].1 = Answer::Searching { at };
-        let title = state.offer.show.title.clone();
+        let opened = state.opened;
         self.draw_show();
         ask(
             Call::PhoneSearch {
@@ -1410,7 +1459,7 @@ impl Find {
             },
             move |f, answer| {
                 let Some(state) = f.show.as_mut() else { return };
-                if state.offer.show.title != title || i >= state.sources.len() {
+                if state.opened != opened || i >= state.sources.len() {
                     return;
                 }
                 match answer {
@@ -1972,6 +2021,7 @@ impl Find {
     // ---- The release list
 
     fn list_all(&mut self) {
+        self.leave_list();
         let Some(state) = self.show.as_ref() else {
             return;
         };
@@ -1991,34 +2041,81 @@ impl Find {
         if text.is_empty() {
             return;
         }
-        self.show = None;
-        self.list_from_show = false;
-        self.history.clear();
         self.probe_desk(false);
         self.draw_targets();
-        self.with_data(|d| d.set_busy(true));
+        self.with_data(|d| d.set_list_busy(true));
         self.line(&tr!("find-searching-for", text = &text), "");
+        let asked = self.next_asked();
+        self.list_waits = Some(asked);
+        self.hold_show();
         ask(
             Call::PhoneSearch {
                 query: text,
                 endpoint: None,
                 fallback: true,
             },
-            |f, answer| {
-                f.with_data(|d| d.set_busy(false));
+            move |f, answer| {
+                if f.list_waits != Some(asked) {
+                    return;
+                }
+                f.list_waits = None;
+                f.with_data(|d| d.set_list_busy(false));
                 match answer {
                     Ok(Reply::PhoneSearch { search }) => {
                         let line = Self::search_line(&search);
+                        // What was on screen works until the list takes its place
+                        f.show = None;
+                        f.list_from_show = false;
+                        f.history.clear();
                         f.list = Some(ListState::from(search));
                         f.set_view(2);
                         f.line(&line, "");
                         f.draw_list();
                     }
-                    Ok(_) => {}
-                    Err(e) => f.line("", &words(&e)),
+                    Ok(_) => {
+                        f.line("", "");
+                        f.resume_show();
+                    }
+                    Err(e) => {
+                        f.resume_show();
+                        // Drawing the show clears the error, so the reason goes in the line
+                        let shown = f.show.is_some();
+                        let why = words(&e);
+                        f.line(if shown { &why } else { "" }, if shown { "" } else { &why });
+                    }
                 }
             },
         );
+    }
+
+    /// Two searches on one source end each other, so the open show's stop for a typed one.
+    fn hold_show(&mut self) {
+        let opened = self.next_asked();
+        let Some(state) = self.show.as_mut() else {
+            return;
+        };
+        state.opened = opened;
+        for (i, (_, answer)) in state.sources.iter_mut().enumerate() {
+            if let Answer::Searching { at } = *answer {
+                *answer = Answer::Idle;
+                state.held.push((i, at));
+            }
+        }
+        self.draw_show();
+    }
+
+    /// The typed search failed or was left, so the sources it stopped are searched after all.
+    fn resume_show(&mut self) {
+        let Some(state) = self.show.as_mut() else {
+            return;
+        };
+        let held: Vec<(usize, usize)> = std::mem::take(&mut state.held)
+            .into_iter()
+            .filter(|(i, _)| matches!(state.sources[*i].1, Answer::Idle))
+            .collect();
+        for (i, at) in held {
+            self.search_as(i, at);
+        }
     }
 
     fn search_line(s: &ReleaseSearch) -> String {
@@ -2037,10 +2134,16 @@ impl Find {
     }
 
     fn refine(&mut self, op: RefineOp) {
+        // An unfolded phone keeps the last list beside the field while a search runs
+        if self.list_waits.is_some() {
+            return;
+        }
         let Some(list) = self.list.clone() else {
             return;
         };
-        self.with_data(|d| d.set_busy(true));
+        self.with_data(|d| d.set_list_busy(true));
+        let asked = self.next_asked();
+        self.list_waits = Some(asked);
         ask(
             Call::PhoneRefine {
                 query: list.query.clone(),
@@ -2049,7 +2152,11 @@ impl Find {
                 op,
             },
             move |f, answer| {
-                f.with_data(|d| d.set_busy(false));
+                if f.list_waits != Some(asked) {
+                    return;
+                }
+                f.list_waits = None;
+                f.with_data(|d| d.set_list_busy(false));
                 match answer {
                     Ok(Reply::PhoneRefined { refinement }) if refinement.applied => {
                         f.history.push(list);
@@ -2081,6 +2188,9 @@ impl Find {
     }
 
     fn undo(&mut self) {
+        if self.list_waits.is_some() {
+            return;
+        }
         if let Some(prev) = self.history.pop() {
             self.list = Some(prev);
             self.line("", "");

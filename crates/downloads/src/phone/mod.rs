@@ -289,15 +289,53 @@ pub fn search(
     fallback: bool,
 ) -> Result<Reply, CoreError> {
     let native = native(services);
-    let found = services
-        .handle
-        .block_on(native.search(&query, endpoint.as_deref(), fallback))?;
+    // A search that names no source starts on the first
+    let on = endpoint
+        .clone()
+        .or_else(|| native.endpoints.first().map(|e| e.name.clone()))
+        .unwrap_or_default();
+    let asked = ask(services, &on);
+    // A search that may fall back may land on any source, so it ends the searches on each,
+    // before it starts, so it never ends one that starts after it
+    let mut counts = std::collections::HashMap::new();
+    if endpoint.is_none() && fallback {
+        for e in native.endpoints.iter().filter(|e| e.name != on) {
+            counts.insert(e.name.clone(), ask(services, &e.name));
+        }
+    }
+    let mut found =
+        services
+            .handle
+            .block_on(native.search(&query, endpoint.as_deref(), fallback))?;
+    let first = found.items.len();
+    // The app cannot cancel a call: a newer search on the source ends this one's further
+    // searches, which would hold it back, and the first page is the answer.
+    let name = found.endpoint.clone();
+    let there = match counts.get(&name) {
+        _ if name == on => asked,
+        Some(count) => *count,
+        None => crate::times_asked(services, &name),
+    };
+    let page = found.items.clone();
+    let deeper = services.handle.block_on(async {
+        tokio::select! {
+            deeper = native.deepen(&found.query, &name, page.clone(), true) => Some(deeper.items),
+            _ = crate::asked_again(services, &on, asked) => None,
+            _ = crate::asked_again(services, &name, there) => None,
+        }
+    });
+    // Ended by a newer search: nobody waits for this list's counts either
+    let newer = deeper.is_none();
+    found.items = deeper.unwrap_or(page);
     let fell_back = found.fell_back();
-    let items = if found.items.iter().any(|i| i.seeders.is_none()) {
+    // The counts cover the first page, as long a list as their time is for
+    let added = found.items.split_off(first);
+    let mut items = if !newer && found.items.iter().any(|i| i.seeders.is_none()) {
         services.handle.block_on(native.enrich(found.items.clone()))
     } else {
         found.items.clone()
     };
+    items.extend(added);
     let search = if items.is_empty() {
         ReleaseSearch {
             query: found.query.clone(),
@@ -339,6 +377,11 @@ pub fn search(
     Ok(Reply::PhoneSearch { search })
 }
 
+/// Counts a search of `endpoint`, which ends the further searches of those before it.
+fn ask(services: &Services, endpoint: &str) -> u64 {
+    crate::note_asked(services, endpoint)
+}
+
 /// One refine step (`RefineReleases`).
 pub fn refine(
     services: &Services,
@@ -348,9 +391,13 @@ pub fn refine(
     op: RefineOp,
 ) -> Result<Reply, CoreError> {
     let native = native(services);
-    let mut refinement = services
+    // A refine does not end a show's searches, whose answers are still wanted; a newer
+    // search ends the refine's
+    let asked = crate::times_asked(services, &endpoint);
+    let stop = crate::asked_again(services, &endpoint, asked);
+    let (mut refinement, _) = services
         .handle
-        .block_on(native.apply(&query, &endpoint, &items, &op))?;
+        .block_on(native.apply(&query, &endpoint, &items, &op, stop))?;
     let (facts, show) = crate::annotate(services, &refinement.query, &refinement.items);
     refinement.facts = facts;
     refinement.show = show;

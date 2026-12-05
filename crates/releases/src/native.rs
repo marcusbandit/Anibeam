@@ -9,6 +9,7 @@ use anibeam_contract::*;
 use anibeam_foundation::services::Services;
 use anibeam_net::Http;
 
+use super::deepen::{self, Deeper};
 use super::{BestfitConfig, Endpoint, endpoints, refinement, stats};
 
 /// The release groups `installed` trust, in their order, each once, told apart without case.
@@ -252,6 +253,23 @@ impl Native {
         })
     }
 
+    /// What `endpoint` found for `query`, and past a full page the rest of it (`deepen`).
+    pub async fn deepen(
+        &self,
+        query: &str,
+        endpoint: &str,
+        items: Vec<Release>,
+        one_resolution: bool,
+    ) -> Deeper {
+        match self.step_endpoint(endpoint) {
+            Ok(ep) => deepen_on(self.http.as_ref(), ep, query, items, one_resolution).await,
+            Err(_) => Deeper {
+                items,
+                ..Deeper::default()
+            },
+        }
+    }
+
     /// Fills seeders and the like where the feed left them out (anirss `enrich`).
     pub async fn enrich(&self, items: Vec<Release>) -> Vec<Release> {
         stats::enrich(self.http.as_ref(), items, stats::DEFAULT_DEADLINE).await
@@ -291,13 +309,16 @@ impl Native {
 
     /// One refine step and the analysis of where it leaves the results (anirss `refine`,
     /// as its server answers it).
+    /// A refetch reads one page, so the rest of it follows; the searches that added to it
+    /// come back beside the answer. They end when `stop` does, and the page is the answer.
     pub async fn apply(
         &self,
         query: &str,
         endpoint: &str,
         items: &[Release],
         op: &RefineOp,
-    ) -> Result<Refinement, CoreError> {
+        stop: impl Future<Output = ()>,
+    ) -> Result<(Refinement, Vec<String>), CoreError> {
         let ep = self.step_endpoint(endpoint)?.clone();
         let http = self.http.clone();
         let all_uploads = endpoints::found_unfiltered(items);
@@ -307,12 +328,23 @@ impl Native {
             let (ep, q) = (ep.clone(), q.to_string());
             Box::pin(async move { endpoints::refetch(http.as_ref(), &ep, &q, all_uploads).await })
         });
-        let outcome =
+        let mut outcome =
             refinement::apply(&ep, query, items, op, &self.bestfit, fetch.as_ref()).await?;
+        let mut searches = Vec::new();
+        if outcome.applied && outcome.mode == "refetch" {
+            let page = outcome.items.clone();
+            tokio::select! {
+                found = deepen_on(self.http.as_ref(), &ep, &outcome.query, page, false) => {
+                    outcome.items = found.items;
+                    searches = found.searches;
+                }
+                _ = stop => {}
+            }
+        }
         let groups = refinement::compute_groups(&outcome.items);
         let best_fit = refinement::best_fit_info(&outcome.query, &outcome.items, &self.bestfit);
         let count = outcome.items.len() as i64;
-        Ok(Refinement {
+        let refined = Refinement {
             applied: outcome.applied,
             reason: outcome.reason.clone(),
             mode: outcome.mode.clone(),
@@ -325,7 +357,8 @@ impl Native {
             items: outcome.items,
             facts: Vec::new(),
             show: None,
-        })
+        };
+        Ok((refined, searches))
     }
 
     /// What subscribing to (query, items) would register (anirss `subscription_spec`).
@@ -350,6 +383,30 @@ impl Native {
         }
         Ok(endpoints::build_subscription(self.http.as_ref(), ep, query, items).await)
     }
+}
+
+/// `items` with the rest of a full page, asked for with the filter they were found with.
+/// A `quality_local` source is not asked again: its titles name no group and its search takes
+/// no resolution, so every further answer would be the first one.
+async fn deepen_on(
+    http: &dyn Http,
+    ep: &Endpoint,
+    query: &str,
+    items: Vec<Release>,
+    one_resolution: bool,
+) -> Deeper {
+    if ep.quirks.quality_local {
+        return Deeper {
+            items,
+            ..Deeper::default()
+        };
+    }
+    let all_uploads = endpoints::found_unfiltered(&items);
+    let page = deepen::full_page(query, &ep.kind);
+    deepen::deepen(query, items, page, one_resolution, |q| async move {
+        endpoints::refetch(http, ep, &q, all_uploads).await
+    })
+    .await
 }
 
 /// Why a step after a search cannot go on: its endpoint left the list since.
@@ -445,7 +502,13 @@ mod tests {
             vec![Endpoint::new("feed", "rss", "https://a/?q={query}")],
         );
         let refine = native
-            .apply("show", "gone", &[], &RefineOp::BestFit)
+            .apply(
+                "show",
+                "gone",
+                &[],
+                &RefineOp::BestFit,
+                std::future::pending(),
+            )
             .await
             .unwrap_err();
         let preview = native.preview("show", "gone", &[]).await.unwrap_err();

@@ -121,6 +121,10 @@ pub struct SearchRaw {
     pub items: Vec<Release>,
     pub tried: Vec<EndpointTry>,
     pub fell_back: bool,
+    /// The narrower searches that added to `items` (`DownloadsBackend::search_all`).
+    pub searches: Vec<String>,
+    /// `deepen_anirss` booked the first page on its source's pace.
+    pub booked: bool,
 }
 
 /// `POST /refine/analyze`.
@@ -227,6 +231,8 @@ impl AnirssClient {
             items: releases(&v["items"]),
             tried: serde_json::from_value(v["tried"].clone()).unwrap_or_default(),
             fell_back: v["fell_back"].as_bool().unwrap_or(false),
+            searches: Vec::new(),
+            booked: false,
         })
     }
 
@@ -237,8 +243,14 @@ impl AnirssClient {
         query: &str,
         endpoint: &str,
         items: &[Release],
+        auto_resolution: bool,
     ) -> Result<Analysis, CoreError> {
-        let body = json!({ "query": query, "endpoint": endpoint, "items": items });
+        let body = json!({
+            "query": query,
+            "endpoint": endpoint,
+            "items": items,
+            "auto_resolution": auto_resolution,
+        });
         let v = self
             .post("/refine/analyze", body, Some(STEP_TIMEOUT))
             .await?;
