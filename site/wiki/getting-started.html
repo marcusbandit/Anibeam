@@ -25,10 +25,15 @@
     </div>
     <div class="dl-panel" role="tabpanel" id="on-mac" aria-labelledby="tab-mac" hidden>
       <ol class="steps">
-        <li><a href="../../download/">Download the <code>.dmg</code></a> and drag <b>Anibeam</b> into <b>Applications</b>.</li>
-        <li>Open Anibeam once. macOS will block it.</li>
-        <li>Open <span class="where"><b>System Settings</b><b>Privacy &amp; Security</b></span>, scroll down and click <b class="ui">Open Anyway</b>.</li>
+        <li>Run this in a terminal.
+          <div class="term term-lines"><code><span class="prompt">$</span> <span class="sh-cmd">brew</span> tap marcusbandit/anibeam <span class="sh-url">https://github.com/marcusbandit/Anibeam</span>
+<span class="prompt">$</span> <span class="sh-cmd">brew</span> install <span class="sh-flag">--cask</span> marcusbandit/anibeam/anibeam</code><button type="button" class="copy" data-copy="brew tap marcusbandit/anibeam https://github.com/marcusbandit/Anibeam&#10;brew install --cask marcusbandit/anibeam/anibeam">Copy</button></div>
+          No Homebrew? This works too.
+          <div class="term"><span class="prompt">$</span><code><span class="sh-cmd">curl</span> <span class="sh-flag">-fsSL</span> <span class="sh-url">https://anibeam.app/install.sh</span> <span class="sh-op">|</span> <span class="sh-cmd">sh</span></code><button type="button" class="copy" data-copy="curl -fsSL https://anibeam.app/install.sh | sh">Copy</button></div></li>
+        <li>Open <b>Anibeam</b> from <b>Applications</b>.</li>
+        <li>If macOS blocks it, open <span class="where"><b>System Settings</b><b>Privacy &amp; Security</b></span>, scroll down and click <b class="ui">Open Anyway</b>.</li>
       </ol>
+      <p>Or <a href="../../download/">download the <code>.dmg</code></a> and drag <b>Anibeam</b> into <b>Applications</b>.</p>
     </div>
     <div class="dl-panel" role="tabpanel" id="on-android" aria-labelledby="tab-android" hidden>
       <ol class="steps">

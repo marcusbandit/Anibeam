@@ -1393,6 +1393,8 @@ html[data-os="ios"] .dl-page:has(#dl-iphone:not([hidden])) .dl-platforms { displ
 .wiki-tabs .dl-panel { padding: 22px 20px; }
 .wiki-tabs .steps { margin: 0; }
 .wiki-tabs .steps li > :is(.term, .tree) { margin: 12px 0 4px; }
+.wiki-tabs .dl-panel .term { padding-left: 14px; background: #050607; box-shadow: inset 0 0 0 1px var(--hair-2); }
+.wiki-tabs .term-lines code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .wiki-tabs .dl-panel > p { margin: 18px 0 0; }
 
 /* Where to go after a guide: one titled link each */
