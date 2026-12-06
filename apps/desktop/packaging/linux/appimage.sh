@@ -204,13 +204,26 @@ LAUNCHER
 chmod 755 "$anirss/bin/anirss"
 
 echo "== appimage"
-# The plugin linuxdeploy's --output appimage calls, run by hand now the helpers are in.
+# The appimagetool inside the plugin linuxdeploy's --output appimage calls, run by hand now the
+# helpers are in. Called straight rather than through the plugin, which has no way to pass
+# mksquashfs options: 1 MB blocks at zstd level 19 make the image 8% smaller than its default
+# 128 KB at level 15 (#1725), and the type 2 runtime mounts them as before.
 # The file name is set here, not taken from the desktop entry's Name=: the updater and the release
 # workflows match Anibeam-<version>-x86_64.AppImage, and Name= now reads Anibeam.
 rm -f "$out"/*.AppImage
 image="$out/Anibeam-$pkgver-x86_64.AppImage"
-LDAI_OUTPUT="$image" "$tools/linuxdeploy-plugin-appimage-x86_64.AppImage" --appdir "$appdir" > "$out/appimage-plugin.log" 2>&1 \
+rm -rf "$out/squashfs-root" "$out/appimagetool"
+( cd "$out" && "$tools/linuxdeploy-plugin-appimage-x86_64.AppImage" --appimage-extract > /dev/null ) \
+  || { echo "could not unpack the appimage plugin" >&2; exit 1; }
+mv "$out/squashfs-root" "$out/appimagetool"
+VERSION="$pkgver" ARCH=x86_64 "$out/appimagetool/usr/bin/appimagetool" \
+  --mksquashfs-opt -b --mksquashfs-opt 1M \
+  --mksquashfs-opt -Xcompression-level --mksquashfs-opt 19 \
+  "$appdir" "$image" > "$out/appimage-plugin.log" 2>&1 \
   || { tail -40 "$out/appimage-plugin.log"; exit 1; }
+rm -rf "$out/appimagetool"
+grep -q 'block size 1048576' "$out/appimage-plugin.log" \
+  || { echo "mksquashfs did not take the 1 MB block size" >&2; tail -20 "$out/appimage-plugin.log" >&2; exit 1; }
 [ -f "$image" ] || { echo "no $image; the plugin wrote:" >&2; ls -la "$out" >&2; tail -20 "$out/appimage-plugin.log" >&2; exit 1; }
 chmod +x "$image"
 ls -la "$image"
