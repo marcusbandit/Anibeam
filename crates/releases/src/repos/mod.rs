@@ -573,7 +573,7 @@ pub fn attach_repo(releases: &Releases, url: String) -> Result<Reply, CoreError>
         }
         Ok::<(), CoreError>(())
     })();
-    // What did land reaches the search helper even when a later one failed
+    // What did land reaches the search even when a later one failed
     match turned_on {
         Ok(()) => changed(releases),
         Err(e) => {

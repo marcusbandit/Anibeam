@@ -62,6 +62,7 @@ fn open_at(
     let paths = CorePaths::under(root);
     let secrets = Secrets::file_only(paths.secrets_path());
     let core = Core::open_with_http_and_secrets(paths, http, secrets).unwrap();
+    core.use_own_qbittorrent(None);
     let c = Arc::new(Collector::default());
     let sub = core.subscribe(c.clone());
     (core, c, sub)

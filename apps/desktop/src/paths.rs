@@ -97,13 +97,12 @@ pub fn name_bundled_helpers() {
     let beside_exe = std::env::current_exe()
         .ok()
         .and_then(|exe| Some(exe.parent()?.join(nox)));
-    for (name, path) in [("ANIBEAM_QBITTORRENT_NOX", beside_exe)] {
-        if let Some(path) = path.filter(|p| p.is_file())
-            && std::env::var_os(name).is_none()
-        {
-            // SAFETY: called from main before the core's runtime or Qt starts a thread.
-            unsafe { std::env::set_var(name, path) };
-        }
+    let name = "ANIBEAM_QBITTORRENT_NOX";
+    if let Some(path) = beside_exe.filter(|p| p.is_file())
+        && std::env::var_os(name).is_none()
+    {
+        // SAFETY: called from main before the core's runtime or Qt starts a thread.
+        unsafe { std::env::set_var(name, path) };
     }
 }
 

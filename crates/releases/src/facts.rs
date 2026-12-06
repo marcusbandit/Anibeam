@@ -1,4 +1,4 @@
-//! What a release title says that anirss does not split out: the episode
+//! What a release title says that the feed does not split out: the episode
 //! (and season), whether it is a batch, the release group, the resolution,
 //! and the size in bytes for sorting. Release names follow a few house
 //! styles, and this reads the common ones and nothing cleverer:

@@ -1,6 +1,6 @@
 //! The desktop's native engine ranks best fit by what the person saved in an existing
 //! anirss `config.toml` (#545), so a search there picks the release anirss would. The
-//! config is the one in the home the core's root gives anirss.
+//! config is the one in the home a core under a root reads.
 #![cfg(unix)]
 
 mod common;

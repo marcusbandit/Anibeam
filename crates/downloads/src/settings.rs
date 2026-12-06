@@ -535,7 +535,7 @@ mod tests {
     /// shares with this build, and loses the engine choice on the next save (#1418). The
     /// keys a build from before the removal needs to decode it stay.
     #[test]
-    fn an_anirss_blob_reads_as_native_and_a_save_drops_its_keys() {
+    fn an_anirss_blob_reads_as_native_and_a_save_drops_the_engine_choice() {
         let c = store();
         let mut blob = serde_json::to_value(defaults()).unwrap();
         blob["engine"] = serde_json::json!("Anirss");

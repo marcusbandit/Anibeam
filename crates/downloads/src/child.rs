@@ -14,7 +14,7 @@ pub(crate) fn free_port() -> std::io::Result<u16> {
 
 /// `~/.local/bin` ahead of `PATH` when it is not already on it, so a
 /// launch from a `.desktop` entry with a sparse `PATH` still finds a
-/// user-installed helper (qbittorrent-nox, an endpoint's start command). A Mac app opened from Finder gets launchd's
+/// user-installed qbittorrent-nox. A Mac app opened from Finder gets launchd's
 /// `/usr/bin:/bin:/usr/sbin:/sbin`, so there Homebrew's two prefixes join it.
 /// `None` when nothing needs changing, or when a test switched the extra
 /// directories off with `set_child_path_extras`.

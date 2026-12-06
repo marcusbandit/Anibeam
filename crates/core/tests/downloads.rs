@@ -1034,7 +1034,6 @@ fn a_locally_narrowed_subscription_probes_the_words_the_endpoint_answers() {
         |t: &str, n: u32| format!("<item><title>{t}</title><link>http://j/dl/{n}</link></item>");
     let channel = |items: &[String]| format!("<rss><channel>{}</channel></rss>", items.join(""));
     let narrow = "http://127.0.0.1:9117/x?q=Helluva+Boss+S03+TBK+1080p";
-    let wide = "http://127.0.0.1:9117/x?q=Helluva+Boss+S03";
     let tight = "http://127.0.0.1:9117/x?q=Helluva%20Boss%20S03%20TBK";
     // The subscription first goes in as asked, reading the narrow feed
     http.push_for("rss/rules", 200, "{}");
@@ -1092,11 +1091,9 @@ fn a_locally_narrowed_subscription_probes_the_words_the_endpoint_answers() {
     let added = http
         .requests()
         .into_iter()
-        .filter(|r| r.url.contains("rss/addFeed"))
-        .last()
+        .rfind(|r| r.url.contains("rss/addFeed"))
         .unwrap();
     assert_eq!(form_of(&added), format!("url={tight}&path=Helluva Boss"));
-    let _ = wide;
 }
 
 /// A rule whose feed finds nothing: the core shortens the feed's search

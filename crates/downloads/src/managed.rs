@@ -21,7 +21,7 @@ const NAME: &str = "qbittorrent-nox";
 const LOG_TAIL: usize = 3;
 
 /// The binary to run: the package's own copy when the shell named one, else
-/// `qbittorrent-nox` on the PATH the sidecars get.
+/// `qbittorrent-nox` on the PATH a helper program gets.
 pub fn binary() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os(BUNDLED_ENV).map(PathBuf::from)
         && path.is_file()

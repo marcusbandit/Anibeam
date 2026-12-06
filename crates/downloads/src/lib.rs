@@ -39,8 +39,8 @@ pub(crate) mod testing;
 pub mod watch;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
-use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::Duration;
 
 use anibeam_contract::*;
@@ -1224,15 +1224,14 @@ pub fn subscribe(
                     describe_terms(&terms)
                 )
             };
-            // Following a show again replaces what followed it before, on either engine:
-            // the engine names the new rule `Show @endpoint` beside the old one, and two
-            // rules filling one show drew it twice on Following (#1486). The subscription
-            // is made by now, so a failure here leaves both rules and says so.
+            // Following a show again replaces what followed it before: the engine names
+            // the new rule `Show @endpoint` beside the old one, and two rules filling one
+            // show drew it twice on Following (#1486). The subscription is made by now, so
+            // a failure here leaves both rules and says so.
             let asked = paths::name_for(name.as_deref(), &items, &query).ok();
             let before = result.save_path.clone();
             let retired = retire_twins(
                 &owner,
-                &backend,
                 &mut result,
                 asked.as_deref(),
                 series,
