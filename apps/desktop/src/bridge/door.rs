@@ -1,10 +1,11 @@
 //! Door: the shell's one way into the core. `call(name, args)` takes any call by name with
 //! its fields as JSON, the way the CLI does; an invokable of its own is kept only where the
 //! shell's arguments need real work on the way in (a season's spelling, a refine op, the
-//! secrets of a settings write) or the answer is cut here (the library view). One signal
-//! per event body, JSON for anything deep. The listener hops every event to the Qt thread
-//! through CxxQtThread::queue, and the state QML shares (preferences, settings, trackers,
-//! running jobs, the latest line, unseen errors) is kept current here from those events.
+//! secrets of a settings write) or the answer is cut here (the library view, the grid of
+//! a show's releases). One signal per event body, JSON for anything deep. The listener
+//! hops every event to the Qt thread through CxxQtThread::queue, and the state QML shares
+//! (preferences, settings, trackers, running jobs, the latest line, unseen errors) is kept
+//! current here from those events.
 //!
 //! The JSON state properties name their own accessors the Qt way (`preferences()`, not
 //! `getPreferences()`). They carry the event signal as their NOTIFY, which is why
@@ -18,10 +19,11 @@ use std::time::Instant;
 
 use anibeam_core::events::Subscription;
 use anibeam_core::i18n::tr;
+use anibeam_core::releases::grid;
 use anibeam_core::{
     Call, CoreError, Direction, DownloadOptions, DownloadSettings, Event, EventBody,
-    EventListener, JobPhase, Level, MetadataFilter, RefineOp, Release, SeasonName, SeasonPick,
-    Sort, SubtitleChoice, Tab, TorrentAction, TrackRef,
+    EventListener, JobPhase, Level, MetadataFilter, RefineOp, Release, ReleaseFacts, SeasonName,
+    SeasonPick, Sort, SubtitleChoice, Tab, TorrentAction, TrackRef,
 };
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QJsonArray, QJsonObject, QString};
@@ -102,6 +104,19 @@ pub mod qobject {
         /// An empty `endpoint` means anirss's first one. Ends in `releasesFound(job, search)`.
         #[qinvokable]
         fn search_releases(self: &Door, query: &QString, endpoint: &QString) -> QJsonObject;
+        /// The indexes of a provider's releases (`items`, with their `facts`) that name the
+        /// show view's `show` and no other season of it: `releases::grid::kept`, the rule
+        /// the phone's grid reads too.
+        #[qinvokable]
+        fn releases_of_show(
+            self: &Door,
+            show: &QJsonObject,
+            items: &QJsonArray,
+            facts: &QJsonArray,
+        ) -> QJsonArray;
+        /// Whether a release title names a span or a pack of seasons (`Season 1-4`, `S1+S2`).
+        #[qinvokable]
+        fn spans_seasons(self: &Door, title: &QString) -> bool;
         /// `op` is `{ type: "tokens", tokens: [...] }`, `{ type: "term", term }`,
         /// `{ type: "exclude", term }` or `{ type: "best_fit" }`. Ends in
         /// `releasesRefined(job, refinement)`.
@@ -675,6 +690,33 @@ fn releases(items: &QJsonArray) -> Result<Vec<Release>, CoreError> {
         items.iter().map(|i| json::from_qjson(&i)).collect(),
     ))
     .map_err(|e| CoreError::invalid("items", e.to_string()))
+}
+
+/// The show view's `show` (`GetShow.qml`) as the grid reads it. One with no queries was
+/// searched by its `query`, and goes by its title alone.
+fn grid_show(v: &Value) -> grid::Show {
+    let strings = |k: &str| -> Vec<String> {
+        v[k].as_array()
+            .map(|a| a.iter().map(|s| s.as_str().unwrap_or("").to_string()).collect())
+            .unwrap_or_default()
+    };
+    let title = v["title"].as_str().unwrap_or("").to_string();
+    let (mut queries, mut names) = (strings("queries"), strings("names"));
+    if queries.is_empty() {
+        let query = v["query"].as_str().filter(|q| !q.is_empty()).unwrap_or(&title);
+        queries = vec![query.to_string()];
+        if names.is_empty() {
+            names = vec![title.clone()];
+        }
+    }
+    grid::Show {
+        total: v["total"].as_f64().filter(|t| *t > 0.0).map_or(0, |t| t as u32),
+        anilist: v["anilistId"].as_f64().is_some_and(|id| id > 0.0),
+        title,
+        queries,
+        names,
+        ..Default::default()
+    }
 }
 
 /// `{ type, tokens | term }` from QML into the contract's op.
@@ -1509,6 +1551,32 @@ impl qobject::Door {
             endpoint: non_empty(endpoint),
         }))
     }
+    pub fn releases_of_show(
+        &self,
+        show: &QJsonObject,
+        items: &QJsonArray,
+        facts: &QJsonArray,
+    ) -> QJsonArray {
+        let show = grid_show(&from_qjson_object(show));
+        let titles: Vec<String> = items
+            .iter()
+            .map(|i| json::from_qjson(&i)["title"].as_str().unwrap_or("").to_string())
+            .collect();
+        let titles: Vec<&str> = titles.iter().map(String::as_str).collect();
+        // A fact that is not one reads as none: the season then comes off the title
+        let facts: Vec<ReleaseFacts> = facts
+            .iter()
+            .map(|f| serde_json::from_value(json::from_qjson(&f)).unwrap_or_default())
+            .collect();
+        let keep = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            grid::kept(&show, &titles, &facts)
+        }))
+        .unwrap_or_else(|_| (0..titles.len()).collect());
+        to_qjson_array(&json!(keep))
+    }
+    pub fn spans_seasons(&self, title: &QString) -> bool {
+        anibeam_core::releases::facts::spans_seasons(&title.to_string())
+    }
     pub fn refine_releases(
         &self,
         query: &QString,
@@ -1776,6 +1844,21 @@ mod tests {
         assert!(
             !apply_job(&mut jobs, 7, true, &EventBody::JobCancelled),
             "a job that already left is not a change"
+        );
+    }
+
+    #[test]
+    fn a_show_with_no_queries_goes_by_its_query_and_its_title_alone() {
+        let s = grid_show(&json!({"title": "Show", "query": "Show", "total": 12, "anilistId": 5}));
+        assert_eq!(
+            (s.queries, s.names, s.total, s.anilist),
+            (vec!["Show".to_string()], vec!["Show".to_string()], 12, true)
+        );
+        let s = grid_show(&json!({"title": "Show", "queries": ["A", "B"], "total": -1}));
+        assert_eq!(
+            (s.queries.len(), s.names.len(), s.total, s.anilist),
+            (2, 0, 0, false),
+            "with queries, its names stay its own: none here"
         );
     }
 
