@@ -4,11 +4,10 @@
 #   ANIBEAM_BIN   the binary to bundle (default: the workspace's target/release/anibeam)
 #   DEPS_PREFIX   where deps.sh installed libva, FFmpeg, libmpv and MpvQt
 #   QMAKE         the qmake of the Qt the binary was built against
-# Two helpers ride along, each pinned by version and sha256 below:
-#   usr/share/anibeam/anirss/    Python 3.13 (python-build-standalone) and anirss, which needs 3.11
+# One helper rides along, pinned by version and sha256 below:
 #   usr/bin/qbittorrent-nox      the fully static build from userdocs, behind a small launcher
-# linuxdeploy runs first and sees only the shell; the helpers are added after it, so it
-# never rewrites the Python tree's rpaths or goes looking for a static binary's libraries.
+# linuxdeploy runs first and sees only the shell; the helper is added after it, so it never
+# goes looking for a static binary's libraries.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -27,11 +26,6 @@ QT_PLUGIN_TAG=1-alpha-20250213-1
 QT_PLUGIN_SHA=15106be885c1c48a021198e7e1e9a48ce9d02a86dd0a1848f00bdbf3c1c92724
 APPIMAGE_PLUGIN_TAG=1-alpha-20250213-1
 APPIMAGE_PLUGIN_SHA=992d502a248e14ab185448ddf6f6e7d25558cb84d4623c354c3af350c25fccb3
-PYTHON_TAG=20261013
-PYTHON_FILE=cpython-3.13.16+20261013-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz
-PYTHON_SHA=d0080766b6b74aeb81e1949ef0d9a20e6c17f7b160fb295a69b936ccb17660be
-ANIRSS_VERSION=0.7.1
-ANIRSS_SHA=ffa15a2292fa70e134387bd55fadb1188cbcc1baa406d1a8920a6faf6899f6a8
 QBT_TAG=release-5.2.4_v2.0.15
 QBT_SHA=14d29323f1c12c1e8892ac69496f8b51ddebb74b4b590fc13e343aa213fecaf4
 
@@ -174,37 +168,8 @@ exec "$here/libexec/anibeam/qbittorrent-nox" "$@"
 LAUNCHER
 chmod 755 "$appdir/usr/bin/qbittorrent-nox"
 
-echo "== anirss $ANIRSS_VERSION on Python 3.13"
-anirss="$appdir/usr/share/anibeam/anirss"
-mkdir -p "$anirss/app"
-fetch "https://github.com/astral-sh/python-build-standalone/releases/download/$PYTHON_TAG/$PYTHON_FILE" "$PYTHON_SHA" python.tar.gz
-tar -xzf "$downloads/python.tar.gz" -C "$anirss"
-# anirss imports the standard library and nothing else. Leave out what only a developer
-# of Python itself, or a Tk window, would touch.
-py="$anirss/python"
-rm -rf "$py/include" "$py/share" "$py"/lib/tcl* "$py"/lib/tk* "$py"/lib/itcl* "$py"/lib/thread* \
-  "$py"/lib/python3.13/{test,idlelib,tkinter,turtledemo,ensurepip,config-3.13-x86_64-linux-gnu} \
-  "$py"/lib/python3.13/lib-dynload/_tkinter* "$py"/lib/python3.13/turtle.py \
-  "$py"/lib/libpython3.13.a "$py"/bin/idle* "$py"/bin/pip* "$py"/bin/pydoc* "$py"/bin/python3*-config
-find "$py" -name __pycache__ -type d -prune -exec rm -rf {} +
-fetch "https://github.com/marcusbandit/anirss/archive/refs/tags/v$ANIRSS_VERSION.tar.gz" "$ANIRSS_SHA" anirss.tar.gz
-src="$(mktemp -d)"
-trap 'rm -rf "$src"' EXIT
-tar -xzf "$downloads/anirss.tar.gz" -C "$src"
-cp "$src/anirss-$ANIRSS_VERSION/anirss" "$anirss/app/anirss"
-cp -r "$src/anirss-$ANIRSS_VERSION/anirss_lib" "$anirss/app/anirss_lib"
-find "$anirss/app" -name __pycache__ -type d -prune -exec rm -rf {} +
-mkdir -p "$anirss/bin"
-cat > "$anirss/bin/anirss" <<'LAUNCHER'
-#!/bin/sh
-# Anibeam's own anirss: the release it was built with, on the Python beside it.
-here="$(cd "$(dirname "$0")/.." && pwd)"
-exec "$here/python/bin/python3" "$here/app/anirss" "$@"
-LAUNCHER
-chmod 755 "$anirss/bin/anirss"
-
 echo "== appimage"
-# The plugin linuxdeploy's --output appimage calls, run by hand now the helpers are in.
+# The plugin linuxdeploy's --output appimage calls, run by hand now the helper is in.
 # The file name is set here, not taken from the desktop entry's Name=: the updater and the release
 # workflows match Anibeam-<version>-x86_64.AppImage, and Name= now reads Anibeam.
 rm -f "$out"/*.AppImage

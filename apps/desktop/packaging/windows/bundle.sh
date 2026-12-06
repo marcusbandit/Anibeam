@@ -5,13 +5,13 @@
 #   ANIBEAM_BIN   the binary to bundle (default: the workspace's target/release/anibeam.exe)
 #   DEPS_PREFIX   where deps.sh put libmpv, MpvQt and qbittorrent-nox
 # Runs in Git Bash on the runner, with Qt's bin (windeployqt) on PATH. The folder holds the
-# app, Qt, the two Downloads helpers (qbittorrent-nox.exe beside the app, anirss with its own
-# Python under anirss\) and what /usr/share/anibeam holds on Arch: themes\ and mpv.conf.
+# app, Qt, the Downloads helper (qbittorrent-nox.exe beside the app) and what
+# /usr/share/anibeam holds on Arch: themes\ and mpv.conf.
 set -euo pipefail
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
 
 # D:/a/... rather than Git Bash's /d/a/...: path conversion is off, so every path a native
-# tool (windeployqt, python.exe, 7z, ISCC) is handed has to be one Windows reads.
+# tool (windeployqt, 7z, ISCC) is handed has to be one Windows reads.
 mixed() { cygpath -m "$(cd "$1" && pwd)"; }
 here="$(mixed "$(dirname "$0")")"
 shell="$(mixed "$here/../..")"
@@ -72,9 +72,6 @@ test -e "$app/plugins/sqldrivers/qsqlite.dll" || test -e "$app/sqldrivers/qsqlit
 rm -f "$app"/vc_redist*.exe
 redist="$(cygpath -u "${VCToolsRedistDir:?run inside an MSVC developer environment}")"
 cp "$redist"/x64/Microsoft.VC*.CRT/*.dll "$app/"
-
-echo "== anirss and its Python"
-"$here/anirss.sh" "$app"
 
 echo "== the app starts"
 "$app/anibeam.exe" --version

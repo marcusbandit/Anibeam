@@ -1,8 +1,6 @@
 //! Subscribing, adding torrents and removing subscriptions on the core's
 //! own engine (#119), against `FakeHttp`: every rule, feed and torrent goes
-//! to qBittorrent directly, in anirss's own shape, and anirss is never
-//! asked. anirss is set up as a remote server, so a request to it would
-//! show in `FakeHttp`.
+//! to qBittorrent directly, in the shape anirss gave them.
 #![cfg(unix)]
 
 mod common;
@@ -22,11 +20,6 @@ const SAVE_BASE: &str = "/srv/TV";
 
 fn settings(torrent_url: &str) -> DownloadSettings {
     DownloadSettings {
-        anirss_mode: AnirssMode::Remote,
-        anirss_command: "anirss".to_string(),
-        jackett_command: String::new(),
-        anirss_url: "http://anirss.test".to_string(),
-        has_anirss_token: false,
         torrent_client: TorrentClient::Qbittorrent,
         torrent_mode: TorrentMode::Existing,
         torrent_url: torrent_url.to_string(),
@@ -36,7 +29,6 @@ fn settings(torrent_url: &str) -> DownloadSettings {
         active_client: String::new(),
         prune_finished_feeds: true,
         rolling: Default::default(),
-        engine: DownloadsEngine::Native,
     }
 }
 
@@ -55,7 +47,6 @@ fn rig_at(torrent_url: &str, save_base: &str) -> Rig {
     let reply = core
         .call(Call::SetDownloadSettings {
             settings: settings(torrent_url),
-            anirss_token: Some("tok".to_string()),
             torrent_password: Some("pw".to_string()),
         })
         .unwrap();
@@ -117,15 +108,6 @@ fn called<'a>(calls: &'a [(String, HttpRequest)], path: &str) -> &'a HttpRequest
         .find(|(p, _)| p == path)
         .unwrap_or_else(|| panic!("no {path} in {calls:?}"))
         .1
-}
-
-/// anirss was never asked anything.
-fn no_anirss(http: &FakeHttp) {
-    let sent: Vec<String> = http.requests().into_iter().map(|r| r.url).collect();
-    assert!(
-        !sent.iter().any(|u| u.contains("anirss.test")),
-        "anirss was asked: {sent:?}"
-    );
 }
 
 fn failed(event: &Event) -> &CoreError {
@@ -209,7 +191,6 @@ fn subscribe_writes_the_rule_and_feed_through_qbittorrent() {
     let feed_at = order.iter().position(|p| p == "rss/addFeed").unwrap();
     let rule_at = order.iter().position(|p| p == "rss/setRule").unwrap();
     assert!(feed_at < rule_at, "{order:?}");
-    no_anirss(&r.http);
 }
 
 /// A subscription made from a library show's page saves into that show's
@@ -241,7 +222,6 @@ fn a_subscription_for_a_library_show_saves_into_its_folder() {
         serde_json::from_str(&field(called(&calls, "rss/setRule"), "ruleDef").unwrap()).unwrap();
     assert_eq!(def["savePath"], json!(home));
     assert_eq!(def["torrentParams"]["save_path"], json!(home));
-    no_anirss(&r.http);
 }
 
 /// A rule that saves into a library show's folder never takes its files
@@ -288,7 +268,6 @@ fn subscribing_the_same_show_from_another_endpoint_suffixes_the_name() {
         field(called(&calls, "rss/setRule"), "ruleName").as_deref(),
         Some("Show @feed")
     );
-    no_anirss(&r.http);
 }
 
 #[test]
@@ -386,7 +365,6 @@ fn following_a_library_show_again_replaces_its_rule() {
         .filter_map(|(_, req)| field(req, "ruleName"))
         .collect();
     assert_eq!(removed, vec!["Show".to_string()]);
-    no_anirss(&r.http);
 }
 
 /// Followed again from a search, with no library show to save into, the new rule moves
@@ -430,7 +408,6 @@ fn following_a_show_again_from_a_search_keeps_its_folder() {
         field(called(&calls, "rss/removeRule"), "ruleName").as_deref(),
         Some("Show")
     );
-    no_anirss(&r.http);
 }
 
 /// Followed again from the feed its plain-named rule reads, the rule keeps its name and its
@@ -553,7 +530,6 @@ fn keeping_one_of_a_shows_rules_removes_the_others_only() {
             .any(|p| p.starts_with("torrents/") || p == "rss/setRule"),
         "{calls:?}"
     );
-    no_anirss(&r.http);
 }
 
 /// The rule to keep has gone in the meantime: nothing is removed, so the show is never left
@@ -607,7 +583,6 @@ fn a_feed_of_that_name_on_another_address_is_refused() {
         !calls.iter().any(|(p, _)| p == "rss/setRule"),
         "no rule pointed at a feed qBittorrent never took"
     );
-    no_anirss(&r.http);
 }
 
 #[test]
@@ -629,14 +604,11 @@ fn subscribe_name_defaults_to_the_show_name_and_refuses_a_path() {
     r.http.push_for("rss/setRule", 200, "");
     let done = subscribe(&r, "Show", vec![episode(1)], Some("  My Show  "));
     assert_eq!(subscribed(&done).name, "My Show");
-    no_anirss(&r.http);
 }
 
-/// The port of the anirss engine's narrowed subscription: a generic RSS
-/// endpoint cannot answer the refined query, so the rule is pointed at the
-/// feed the search read and keeps the narrowing words. The core's own
-/// endpoints decide that, not the list a connect to anirss would have read,
-/// which here was never read at all.
+/// A narrowed subscription: a generic RSS endpoint cannot answer the refined
+/// query, so the rule is pointed at the feed the search read and keeps the
+/// narrowing words. The core's own endpoints decide that.
 #[test]
 fn a_locally_narrowed_subscription_still_narrows_on_native() {
     let r = rig();
@@ -715,7 +687,6 @@ fn a_locally_narrowed_subscription_still_narrows_on_native() {
             ("path".to_string(), "Show".to_string()),
         ]
     );
-    no_anirss(&r.http);
 }
 
 // Listing ----------------------------------------------------------------------------
@@ -773,7 +744,6 @@ fn list_rules_lists_every_rule_with_counts() {
     assert_eq!(rules[1].query, "Beta Show");
     // Both feeds answer RSS, or belong to no source the core has: either can follow.
     assert!(rules[0].followable && rules[1].followable);
-    no_anirss(&r.http);
 }
 
 /// Installs a source whose search answers JSON (the json-feed kind) from a repo this test signs,
@@ -984,7 +954,6 @@ fn remove_plan_matches_remove() {
         field(called(&calls, "rss/removeRule"), "ruleName").as_deref(),
         Some("Show")
     );
-    no_anirss(&r.http);
 }
 
 #[test]
@@ -998,7 +967,6 @@ fn remove_unknown_name_changes_nothing() {
         "{done:?}"
     );
     assert!(writes(&r.http).is_empty());
-    no_anirss(&r.http);
 }
 
 #[test]
@@ -1054,7 +1022,6 @@ fn remove_with_files_trashes_and_never_deletes() {
         "never the client's own delete with files on this machine"
     );
     assert!(!show.exists(), "the folder went to the trash");
-    no_anirss(&r.http);
 }
 
 /// A client on another machine keeps its files out of the trash's reach:
@@ -1082,7 +1049,6 @@ fn a_remote_client_deletes_the_files_with_its_torrents() {
     assert!(done.is_ok(), "{done:?}");
     let delete = on_remote(&r.http, "torrents/delete").expect("torrents deleted");
     assert_eq!(field(&delete, "deleteFiles").as_deref(), Some("true"));
-    no_anirss(&r.http);
 }
 
 // Adding torrents --------------------------------------------------------------------
@@ -1133,7 +1099,6 @@ fn download_adds_magnets_and_urls_with_savepath_and_tags() {
             ("tags".to_string(), "Anime".to_string()),
         ]
     );
-    no_anirss(&r.http);
 }
 
 #[test]
@@ -1156,7 +1121,6 @@ fn a_failed_add_body_is_an_error() {
         matches!(failed(&done), CoreError::Service { code, .. } if code == "add_failed"),
         "{done:?}"
     );
-    no_anirss(&r.http);
 }
 
 #[test]
@@ -1180,7 +1144,6 @@ fn movie_adds_into_the_movie_path() {
     let add = called(&calls, "torrents/add");
     assert_eq!(field(add, "urls"), Some(link));
     assert_eq!(field(add, "savepath").as_deref(), Some(SAVE_BASE));
-    no_anirss(&r.http);
 }
 
 /// A rolling pick of forty single episodes adds the first twelve now, and
@@ -1218,7 +1181,6 @@ fn download_with_rolling_works_on_native() {
     let calls = qbt_calls(&r.http);
     let urls = field(called(&calls, "torrents/add"), "urls").unwrap();
     assert_eq!(urls.lines().count(), 12);
-    no_anirss(&r.http);
 }
 
 /// A small but whole .torrent file.
@@ -1280,7 +1242,6 @@ fn a_torrent_url_is_fetched_and_uploaded_with_its_hash() {
         1,
         "no second add by URL"
     );
-    no_anirss(&r.http);
 }
 
 #[test]
@@ -1312,7 +1273,6 @@ fn a_duplicate_upload_is_skipped() {
         "qBittorrent already has it: {:?}",
         paths_of(&r.http)
     );
-    no_anirss(&r.http);
 }
 
 /// Regression for #1404: on Linux, `zbus-secret-service-keyring-store` runs
@@ -1340,7 +1300,6 @@ fn native_download_jobs_do_not_panic_with_runtime_blocking_keyring() {
         core.use_own_qbittorrent(None);
         core.call(Call::SetDownloadSettings {
             settings: settings(QBT),
-            anirss_token: Some("tok".to_string()),
             torrent_password: Some("pw".to_string()),
         })
         .unwrap();

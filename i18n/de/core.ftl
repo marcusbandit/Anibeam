@@ -159,11 +159,6 @@ core-repos-put-query = setze {"{"}query{"}"} dort in die Adresse, wo der Suchbeg
 core-repos-name-taken = eine Quelle namens { $id } ist schon installiert
 core-repos-only-by-hand = nur von Hand hinzugefügte Quellen lassen sich bearbeiten
 core-repos-keep-key = lass {"{"}{ $key }{"}"} in der Adresse und ändere den Wert über { $label } ändern, oder entferne die Seite und füge sie ohne neu hinzu
-core-repos-note-kind = anirss kann { $kind }-Quellen nicht durchsuchen, also überspringt der Desktop sie; die Handy-App kann sie durchsuchen
-core-repos-note-by-hand = anirss hat ein eigenes, von Hand eingerichtetes { $id }; der Desktop durchsucht dieses
-core-repos-note-theirs = Diese anirss-Instanz verwaltest du selbst, also ändert { -app-name } ihre Konfiguration nicht: Trag { $id } in die Konfiguration von anirss ein, um es am Desktop zu durchsuchen
-core-repos-note-sandbox = Im Sandbox-Modus wird nicht in die Konfiguration von anirss geschrieben, also durchsucht der Desktop { $id } hier nicht
-core-repos-note-old = anirss { $version } unterstützt keine Quellen von { -app-name }; aktualisiere auf { $min } oder neuer, um das am Desktop zu durchsuchen
 
 ## releases/src/repos/index.rs
 
@@ -1037,21 +1032,9 @@ core-transfer-progress-accounts = Konten
 core-transfer-progress-preferences = Einstellungen
 core-transfer-progress-done = fertig
 
-## downloads/src/anirss.rs
+## downloads/src/child.rs
 
-core-downloads-anirss-no-answer = anirss hat nicht reagiert: { $message }
-core-downloads-anirss-answered = anirss lieferte HTTP { $status }: { $text }
 core-downloads-no-free-port = kein freier Port: { $error }
-core-downloads-anirss-exited = anirss wurde beendet ({ $status })
-core-downloads-anirss-exited-said = anirss wurde beendet ({ $status }): { $said }
-core-downloads-anirss-slow-start = anirss ist nicht innerhalb von { $seconds } Sekunden gestartet
-core-downloads-anirss-slow-start-said = anirss ist nicht innerhalb von { $seconds } Sekunden gestartet: { $said }
-core-downloads-anirss-install-mac = Installiere anirss { $version } oder neuer mit: { $command }
-core-downloads-anirss-install-linux = Installiere anirss { $version } oder neuer: das Paket anirss aus dem AUR, oder { $command }
-core-downloads-anirss-too-old = anirss { $version } ist zu alt für Anibeam, das { $minimum } oder neuer braucht. { $update }.
-core-downloads-anirss-lacks-feature = anirss { $version } kann die Anmeldung jedes Torrent-Clients nicht getrennt halten, was Anibeam zum Wechseln der Clients braucht; anirss { $minimum } und neuer kann das. { $update }.
-core-downloads-anirss-update-mac = Aktualisiere es mit: { $command }
-core-downloads-anirss-update-linux = Aktualisiere das Paket anirss, oder führe aus: { $command }
 
 ## downloads/src/contents.rs
 
@@ -1063,20 +1046,8 @@ core-downloads-torrent-file-answered = die Torrent-Datei lieferte HTTP { $status
 core-downloads-feed-answered = der Feed lieferte HTTP { $status }
 core-downloads-not-a-feed = kein Feed: { $error }
 
-## downloads/src/jackett.rs
-
-core-downloads-jackett-missing = Jackett ist nicht installiert: { $program } wurde nicht gefunden. Installiere es oder ändere den Befehl in den Einstellungen.
-core-downloads-endpoint-start-failed = { $name } konnte nicht starten: { $why }
-core-downloads-endpoint-start-timeout = { $name } ist gestartet, hat aber nicht innerhalb von { $seconds } Sekunden reagiert.
-core-downloads-command-exited = der Befehl endete mit { $status }
-
 ## downloads/src/lib.rs
 
-core-downloads-anirss-stopped = anirss wurde beendet
-core-downloads-anirss-missing = { $install }. Du kannst in den Einstellungen auch einen laufenden Server eintragen.
-core-downloads-anirss-command-missing = { $command } wurde nicht gefunden. { $install }. Du kannst in den Einstellungen auch einen laufenden Server eintragen.
-core-downloads-anirss-start-failed = { $command } konnte nicht starten: { $error }
-core-downloads-anirss-too-old-said = { $tooOld } Es meldete: { $message }
 core-downloads-no-torrent-client = Unter { $address } reagiert kein qBittorrent, und Anibeam hat keinen eingebauten Client zur Verfügung. Installiere qBittorrent und schalte sein Web UI ein, oder installiere qbittorrent-nox, das Anibeam dann automatisch startet
 core-downloads-own-client-gone = Das eingebaute qBittorrent von Anibeam fehlt (qbittorrent-nox ist nicht installiert). Installiere Anibeam neu, oder trag in den Einstellungen dein eigenes qBittorrent ein
 core-downloads-no-port = kein Port in { $address }
@@ -1086,19 +1057,11 @@ core-downloads-own-client-slow-start = Das qBittorrent von Anibeam ist nicht ges
 core-downloads-own-client-slow-start-said = Das qBittorrent von Anibeam ist nicht gestartet: { $said }
 core-downloads-not-ready = Downloads sind nicht bereit. Prüfe Downloads in den Einstellungen.
 core-downloads-ready = Downloads sind bereit.
-core-downloads-helper-sources =
-    { $count ->
-        [one] Downloads suchen jetzt direkt in Anibeam, das die { $count } Quelle aus der Konfiguration des Suchhelfers nicht liest. Füge sie unter Einstellungen > Downloads hinzu, oder wechsle dort zurück zum Suchhelfer.
-       *[other] Downloads suchen jetzt direkt in Anibeam, das die { $count } Quellen aus der Konfiguration des Suchhelfers nicht liest. Füge sie unter Einstellungen > Downloads hinzu, oder wechsle dort zurück zum Suchhelfer.
-    }
 core-downloads-client-connected = Die Download-App ist verbunden.
 core-downloads-client-not-connected = Die Download-App ist nicht verbunden. Prüfe ihre Adresse in den Einstellungen.
 core-downloads-not-on-demand = { $name } ist keine Quelle auf Abruf
-core-downloads-source-running = Die Downloadquelle läuft.
-core-downloads-source-not-running = { $name } läuft nicht. Schalte die Quelle bei deinen Quellen ein und bestätige den Start.
 core-downloads-empty-query = gib etwas zum Suchen ein
 core-downloads-first-endpoint = die erste Quelle
-core-downloads-search-starting = Suche startet
 core-downloads-search-starting-endpoint = Starte { $endpoint }
 core-downloads-search-searching-endpoint = Durchsuche { $endpoint }
 core-downloads-search-reading = Lese die Ergebnisse
@@ -1195,8 +1158,6 @@ core-downloads-episode-missed = Folge { $episode } von { $title } ist drei Tage 
 
 ## downloads/src/settings.rs
 
-core-downloads-settings-command-empty = der anirss-Befehl darf nicht leer sein
-core-downloads-settings-anirss-address = die anirss-Adresse muss mit http:// oder https:// beginnen
 core-downloads-settings-client-address = die Adresse von { $client } muss mit http:// oder https:// beginnen
 core-downloads-settings-bad-id = { $id } ist keine Client-ID: nutze Buchstaben, Ziffern, - und _
 core-downloads-settings-same-id = zwei Clients haben die ID { $id }

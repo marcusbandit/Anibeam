@@ -167,7 +167,6 @@ dependencies = [
  "anibeam-trackers",
  "anyhow",
  "librqbit",
- "rand 0.10.2",
  "regex",
  "reqwest",
  "roxmltree",

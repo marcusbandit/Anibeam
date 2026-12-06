@@ -18,13 +18,13 @@ use std::time::Duration;
 
 use rusqlite::params;
 
-use crate::{AnirssView, EndpointSync, Releases};
+use crate::Releases;
 use anibeam_contract::i18n::tr;
 use anibeam_contract::*;
 use anibeam_foundation::secrets::Secrets;
 use anibeam_foundation::services::Services;
 use anibeam_foundation::sync::recover;
-use anibeam_net::{BoxFuture, HttpRequest};
+use anibeam_net::HttpRequest;
 use index::{Definition, Index, RepoFault};
 
 pub use pace::{FLOOR, Paced};
@@ -392,12 +392,6 @@ pub fn catalog(releases: &Releases) -> Result<EndpointCatalog, CoreError> {
         })
         .collect();
     let secrets = releases.services.secrets();
-    let synced = read_synced(&releases.services);
-    // One engine and one anirss view for the whole catalog, not a read per row. With no
-    // downloads to ask, a core going away, there is nothing to note.
-    let searcher = releases.searcher.get();
-    let engine = searcher.as_ref().map(|s| s.engine()).transpose()?;
-    let view = searcher.and_then(|s| s.anirss_view());
     let installed = installed
         .iter()
         .map(|i| {
@@ -428,7 +422,6 @@ pub fn catalog(releases: &Releases) -> Result<EndpointCatalog, CoreError> {
                 custom: i.repo_url == CUSTOM,
                 address: (i.repo_url == CUSTOM).then(|| i.def.url.clone()),
                 offered: next.is_some() || i.repo_url == CUSTOM,
-                desktop_note: engine.and_then(|e| note_for(e, view.as_ref(), &i.def, &synced)),
                 update: update.map(|d| d.version),
                 update_asks: update.is_some_and(|d| !i.def.keeps_credentials(d)),
                 update_host: update
@@ -462,7 +455,7 @@ fn reply(releases: &Releases) -> Result<Reply, CoreError> {
     })
 }
 
-/// The reply after a change to what is installed: the desktop's anirss follows first.
+/// The reply after a change to what is installed: the downloads read their sources again first.
 fn changed(releases: &Releases) -> Result<Reply, CoreError> {
     if let Some(searcher) = releases.searcher.get() {
         searcher.endpoints_changed();
@@ -885,8 +878,8 @@ pub fn set_enabled(
 pub const CUSTOM: &str = "";
 
 /// An id from a name: lower case, anything but a-z, 0-9, '.', '_' and '-' becomes '-'.
-/// An id of only dots is no id: as the path segment that removes the endpoint from anirss,
-/// `.` and `..` would normalise to another route (#1329).
+/// An id of only dots is no id: as a path segment, `.` and `..` would normalise to another
+/// route (#1329).
 fn id_of(name: &str) -> String {
     let id: String = name
         .trim()
@@ -1266,186 +1259,6 @@ fn lift_one(
     .map(drop)
 }
 
-// The desktop's anirss ------------------------------------------------------------------
-
-/// The kinds anirss itself can search, under their shape names; every other kind is
-/// Anibeam's own. `spec_of` sends each under the name anirss knows it by
-/// (`kinds::anirss_kind`).
-const ANIRSS_KINDS: [&str; 3] = [crate::kinds::FILTERED_RSS, "rss", "torznab"];
-
-/// What Anibeam last wrote into anirss: endpoint name to a hash of the spec it sent. anirss
-/// lists its endpoints with their secrets masked, so a listed address can never be compared
-/// with the one Anibeam holds; the hash says whether anything changed since.
-type Synced = std::collections::BTreeMap<String, String>;
-
-fn read_synced(services: &Services) -> Synced {
-    services
-        .store
-        .read(|c| {
-            anibeam_foundation::store::settings::get(
-                c,
-                anibeam_foundation::store::settings::ANIRSS_SYNCED_ENDPOINTS,
-            )
-        })
-        .ok()
-        .flatten()
-        .unwrap_or_default()
-}
-
-/// Why the desktop does not search an installed endpoint, when it does not: anirss has its own
-/// of that name from its config, cannot search the kind, does not list `endpoint_writes`,
-/// whatever its version says, or is one the desktop never writes into (a server the person
-/// runs, a sandbox run).
-/// None on the phone, and before the desktop has read its anirss.
-///
-/// Only the anirss engine has these limits. Anibeam's own engine searches every installed
-/// endpoint itself (`Native::for_core`), whatever anirss's version, kinds or hand-written
-/// endpoints, so there is nothing to note then. The Downloads page still lists its endpoints
-/// from anirss; that is its own item in #297.
-fn note_for(
-    engine: DownloadsEngine,
-    view: Option<&AnirssView>,
-    def: &Definition,
-    synced: &Synced,
-) -> Option<String> {
-    if engine == DownloadsEngine::Native {
-        return None;
-    }
-    let view = view?;
-    if !ANIRSS_KINDS.contains(&def.kind.as_str()) {
-        return Some(tr(
-            "core-repos-note-kind",
-            &[("kind", def.kind.as_str().into())],
-        ));
-    }
-    let listed = view.endpoints.contains(&def.id);
-    let by_hand = || tr("core-repos-note-by-hand", &[("id", def.id.as_str().into())]);
-    match view.sync {
-        // A server the person runs keeps its own config, and searches what it lists: once
-        // they have added the endpoint there, there is nothing to note (#499).
-        EndpointSync::Theirs => {
-            (!listed).then(|| tr("core-repos-note-theirs", &[("id", def.id.as_str().into())]))
-        }
-        // A sandbox run reads the owner's anirss as it is, notes and all, and adds nothing.
-        EndpointSync::Sandbox if listed => (!synced.contains_key(&def.id)).then(by_hand),
-        EndpointSync::Sandbox => Some(tr(
-            "core-repos-note-sandbox",
-            &[("id", def.id.as_str().into())],
-        )),
-        EndpointSync::Syncs if !view.endpoint_writes => Some(tr(
-            "core-repos-note-old",
-            &[
-                ("version", view.version.to_string().into()),
-                ("min", view.min_version.to_string().into()),
-            ],
-        )),
-        EndpointSync::Syncs => (listed && !synced.contains_key(&def.id)).then(by_hand),
-    }
-}
-
-fn spec_of(e: &crate::Endpoint) -> serde_json::Value {
-    let kind = crate::kinds::anirss_kind(&e.kind);
-    let mut spec = serde_json::json!({"name": e.name, "kind": kind, "url": e.url});
-    if e.kind == crate::kinds::FILTERED_RSS {
-        spec["category"] = e.category.clone().into();
-        spec["filter"] = e.filter.clone().into();
-    }
-    spec
-}
-
-fn hash_of(spec: &serde_json::Value) -> String {
-    use sha2::{Digest, Sha256};
-    Sha256::digest(spec.to_string().as_bytes())[..16]
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
-}
-
-/// The endpoint API of the anirss the desktop runs, which [`sync_anirss`] writes into. The
-/// downloads' anirss client implements it (#854), so the releases name no client above them.
-pub trait AnirssEndpoints: Send + Sync {
-    /// Adds the endpoint `spec` describes, or replaces the one of its name.
-    fn put_endpoint(&self, spec: serde_json::Value) -> BoxFuture<'_, Result<(), CoreError>>;
-    /// Removes the endpoint of this name.
-    fn delete_endpoint<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Result<(), CoreError>>;
-}
-
-/// Puts the installed endpoints into the desktop's anirss, which searches only what its own
-/// config lists: each enabled one with its credentials, under its id. Only names Anibeam
-/// wrote are ever changed or removed; one anirss already had from its config stays as it was.
-/// anirss keeps the address as it is given, so a credential lands in its config.toml, the way
-/// a hand-written one does today; the secret store stays the record Anibeam reads. A kind
-/// anirss cannot search (`json-feed`) stays out, and an anirss whose `/health` does not list
-/// `endpoint_writes` (`writes` false) is left alone, whatever its version says.
-/// `have` is anirss's list as just read; true when anirss was changed and its list needs
-/// reading again.
-pub async fn sync_anirss(
-    services: &Arc<Services>,
-    client: &dyn AnirssEndpoints,
-    writes: bool,
-    have: &[SearchEndpoint],
-) -> bool {
-    if !writes {
-        return false;
-    }
-    let owner = services.clone();
-    let Ok(want) = tokio::task::spawn_blocking(move || {
-        runnable(&owner)
-            .into_iter()
-            .filter(|r| ANIRSS_KINDS.contains(&r.endpoint.kind.as_str()))
-            .collect::<Vec<Runnable>>()
-    })
-    .await
-    else {
-        return false;
-    };
-    let mut synced = read_synced(services);
-    let before = synced.clone();
-    let mut changed = false;
-    for r in &want {
-        let e = &r.endpoint;
-        let listed = have.iter().any(|h| h.name == e.name);
-        if listed && !synced.contains_key(&e.name) {
-            continue;
-        }
-        let spec = spec_of(e);
-        let hash = hash_of(&spec);
-        if listed && synced.get(&e.name) == Some(&hash) {
-            continue;
-        }
-        match client.put_endpoint(spec).await {
-            Ok(()) => {
-                changed = true;
-                synced.insert(e.name.clone(), hash);
-            }
-            Err(err) => tracing::warn!("anirss refused the endpoint {}: {err}", e.name),
-        }
-    }
-    for name in before.keys() {
-        if want.iter().any(|r| &r.endpoint.name == name) {
-            continue;
-        }
-        if have.iter().any(|h| &h.name == name) {
-            if let Err(err) = client.delete_endpoint(name).await {
-                tracing::warn!("anirss kept the endpoint {name}: {err}");
-                continue;
-            }
-            changed = true;
-        }
-        synced.remove(name);
-    }
-    if synced != before {
-        let _ = services.store.write(move |c| {
-            anibeam_foundation::store::settings::set(
-                c,
-                anibeam_foundation::store::settings::ANIRSS_SYNCED_ENDPOINTS,
-                &synced,
-            )
-        });
-    }
-    changed
-}
-
 // For the search --------------------------------------------------------------------------
 
 /// One installed endpoint ready to search: the runnable endpoint with its credentials filled,
@@ -1809,7 +1622,7 @@ fn set_fronts(services: &Services) {
 }
 
 /// The core's client for an endpoint fetch outside the search (a feed read again after
-/// anirss's search, a subscription's feed, a `.torrent`): paced like the search, to every
+/// the search, a subscription's feed, a `.torrent`): paced like the search, to every
 /// installed definition's rate, switched off or not, since the rate is the site's. May read
 /// credentials from the secret store to resolve placeholders like `{host}` in rate-limited
 /// definitions, so async tasks call it through `spawn_blocking`.
@@ -1844,10 +1657,6 @@ mod tests {
 
     use crate::Searcher;
 
-    /// The oldest anirss the views below take endpoints from. A note reads it off the view,
-    /// so this is the tests' own number, not a copy of the downloads' threshold.
-    const MIN_VERSION: &str = "0.6.0";
-
     /// What these tests need of a running core: the services over a store in a temporary
     /// directory, opened as the core opens them, with the fake transport, and the releases
     /// team over them, linked to a searcher that answers as a fresh core's downloads do.
@@ -1858,19 +1667,11 @@ mod tests {
         running: Running,
     }
 
-    /// The downloads of a core that has just opened: the native engine, the default, and
-    /// no anirss read yet. Told that the endpoints changed, it has nothing to tell.
+    /// The downloads of a core that has just opened. Told that the endpoints changed, it
+    /// has nothing to tell.
     struct FreshDownloads;
 
     impl Searcher for FreshDownloads {
-        fn engine(&self) -> Result<DownloadsEngine, CoreError> {
-            Ok(DownloadsEngine::Native)
-        }
-
-        fn anirss_view(&self) -> Option<AnirssView> {
-            None
-        }
-
         fn endpoints_changed(self: Arc<Self>) {}
     }
 
@@ -1895,132 +1696,6 @@ mod tests {
         fn shutdown(self) {
             self.running.shutdown();
         }
-    }
-
-    #[test]
-    fn the_native_engine_leaves_no_endpoint_out() {
-        let def: Definition = serde_json::from_value(
-            serde_json::json!({"id": "feed", "name": "feed", "version": 1,
-                "kind": "json-feed", "url": "https://t.example/json?q={query}"}),
-        )
-        .unwrap();
-        let synced = Synced::new();
-        let current = view("0.6.0", true, &[]);
-        let old = view("0.5.0", false, &[]);
-        let by_hand = view("0.6.0", true, &["feed"]);
-        assert!(
-            note_for(DownloadsEngine::Anirss, Some(&current), &def, &synced)
-                .is_some_and(|n| n.contains("cannot search json-feed sources"))
-        );
-        assert!(note_for(DownloadsEngine::Anirss, Some(&old), &def, &synced).is_some());
-        // The native engine searches the installed endpoint itself, so none of the three
-        // anirss limits applies to it.
-        for view in [&current, &old, &by_hand] {
-            assert_eq!(
-                note_for(DownloadsEngine::Native, Some(view), &def, &synced),
-                None
-            );
-        }
-    }
-
-    fn view(version: &str, endpoint_writes: bool, endpoints: &[&str]) -> AnirssView {
-        AnirssView {
-            version: version.to_string(),
-            endpoint_writes,
-            endpoints: endpoints.iter().map(|e| e.to_string()).collect(),
-            sync: EndpointSync::Syncs,
-            min_version: MIN_VERSION,
-        }
-    }
-
-    /// An anirss the desktop never syncs endpoints into, a server the person runs (Remote)
-    /// or the owner's own behind a sandbox run, is not searched for one it lacks, whatever
-    /// it lists: the note says what to do there instead of asking for an update (#499).
-    #[test]
-    fn the_endpoint_note_says_when_the_desktop_never_syncs_into_that_anirss() {
-        let def: Definition = serde_json::from_value(
-            serde_json::json!({"id": "mine", "name": "mine", "version": 1,
-                "kind": "rss", "url": "https://a.example/rss?q={query}"}),
-        )
-        .unwrap();
-        let synced = Synced::new();
-        let at = |sync, writes, endpoints: &[&str]| AnirssView {
-            sync,
-            ..view("0.7.0", writes, endpoints)
-        };
-        let note = |v: AnirssView| note_for(DownloadsEngine::Anirss, Some(&v), &def, &synced);
-        // A server the person runs: to its own config, whether or not it lists writes.
-        for writes in [true, false] {
-            let n = note(at(EndpointSync::Theirs, writes, &[])).unwrap();
-            assert!(n.contains("add mine to anirss's config"), "{n}");
-            assert!(!n.contains("update"), "{n}");
-        }
-        // Once the person has added it there, it is searched and the note goes.
-        assert_eq!(note(at(EndpointSync::Theirs, false, &["mine"])), None);
-        // A sandbox run leaves the owner's anirss alone: searched only if it is there, and
-        // one there by hand says so, as the owner's own run does.
-        let n = note(at(EndpointSync::Sandbox, true, &[])).unwrap();
-        assert!(n.contains("does not write to anirss's config"), "{n}");
-        let n = note(at(EndpointSync::Sandbox, true, &["mine"])).unwrap();
-        assert!(n.contains("manually configured mine"), "{n}");
-        let mut ours = Synced::new();
-        ours.insert("mine".to_string(), String::new());
-        let v = at(EndpointSync::Sandbox, true, &["mine"]);
-        assert_eq!(
-            note_for(DownloadsEngine::Anirss, Some(&v), &def, &ours),
-            None
-        );
-        // A kind anirss cannot search says so first, wherever anirss runs.
-        let feed: Definition =
-            serde_json::from_value(serde_json::json!({"id": "t", "name": "t", "version": 1,
-                "kind": "json-feed", "url": "https://a.example/json?q={query}"}))
-            .unwrap();
-        let n = note_for(
-            DownloadsEngine::Anirss,
-            Some(&at(EndpointSync::Theirs, true, &[])),
-            &feed,
-            &synced,
-        )
-        .unwrap();
-        assert!(n.contains("cannot search json-feed sources"), "{n}");
-    }
-
-    /// Whether anirss takes endpoints is what it lists, not its version: a checkout that
-    /// reports `dev`, or a version no parser reads, gets them when it lists
-    /// `endpoint_writes`, and a 0.6 that does not list it gets none (#476).
-    #[test]
-    fn the_endpoint_note_follows_the_feature_anirss_lists() {
-        let def: Definition = serde_json::from_value(
-            serde_json::json!({"id": "mine", "name": "mine", "version": 1,
-                "kind": "rss", "url": "https://a.example/rss?q={query}"}),
-        )
-        .unwrap();
-        let synced = Synced::new();
-        for version in ["dev", "0.7.0+local", ""] {
-            assert_eq!(
-                note_for(
-                    DownloadsEngine::Anirss,
-                    Some(&view(version, true, &[])),
-                    &def,
-                    &synced
-                ),
-                None,
-                "{version}"
-            );
-        }
-        let note = note_for(
-            DownloadsEngine::Anirss,
-            Some(&view("0.6.0", false, &[])),
-            &def,
-            &synced,
-        )
-        .unwrap();
-        // It names the anirss running, and no threshold of its own.
-        assert!(
-            note.starts_with("anirss 0.6.0 does not support sources"),
-            "{note}"
-        );
-        assert!(!note.contains("or later"), "{note}");
     }
 
     /// Installs `def` as a repo's endpoint would be, straight into the store.
@@ -2525,34 +2200,6 @@ mod tests {
     }
 
     #[test]
-    fn a_torznab_endpoint_goes_to_anirss_as_rss() {
-        let url = "http://10.0.0.2:9696/1/api?t=search&q={query}&apikey=k";
-        let spec = spec_of(&crate::Endpoint::new("indexer", "torznab", url));
-        assert_eq!(
-            spec,
-            serde_json::json!({"name": "indexer", "kind": "rss", "url": url})
-        );
-        // filtered-rss goes over under anirss's own name for it, with its category and
-        // filter; every other kind goes over as itself.
-        let filtered = spec_of(&crate::Endpoint::new(
-            "example",
-            crate::kinds::FILTERED_RSS,
-            "https://example.org/",
-        ));
-        assert_eq!(
-            filtered,
-            serde_json::json!({"name": "example", "kind": crate::kinds::RENAMED[0].0,
-                "url": "https://example.org/", "category": "1_0", "filter": "0"})
-        );
-        let feed = spec_of(&crate::Endpoint::new(
-            "feed",
-            "rss",
-            "https://example.org/?q={query}",
-        ));
-        assert_eq!(feed["kind"], "rss");
-    }
-
-    #[test]
     fn a_definition_with_an_empty_category_or_filter_searches_as_anirss_would() {
         let mut def = Definition {
             id: "site".to_string(),
@@ -2734,8 +2381,8 @@ mod tests {
         assert_eq!(id_of(".hidden"), ".hidden");
     }
 
-    /// An id of only dots would make the path `/endpoints/..` that removes it from anirss
-    /// normalise to another route, so such a name gets no id (#1329).
+    /// An id of only dots would make a path such as `/endpoints/..` normalise to another
+    /// route, so such a name gets no id (#1329).
     #[test]
     fn ids_are_never_only_dots() {
         for name in [".", "..", "...", " .. ", "-.-", "!.!"] {

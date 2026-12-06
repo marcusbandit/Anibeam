@@ -255,8 +255,8 @@ pub mod qobject {
         fn clear_events(self: &Door) -> QJsonObject;
         #[qinvokable]
         fn cancel_job(self: &Door, job: f64) -> QJsonObject;
-        // Downloads (anirss and the torrent client). Every item list crosses as anirss's
-        // own Item shape; the page sends back what it was given.
+        // Downloads (search and the torrent client). Every item list crosses as `Release`
+        // records; the page sends back what it was given.
         /// The tailnet host's state: whether it is on, the URLs it serves on and one
         /// plain sentence. No network; changes arrive as `hostChanged`.
         #[qinvokable]
@@ -264,11 +264,11 @@ pub mod qobject {
         /// The status as last known, settings and endpoints included. No network.
         #[qinvokable]
         fn get_downloads(self: &Door) -> QJsonObject;
-        /// Starts the sidecar if needed and reads both halves; ends in
+        /// Reads the core's own sources and tries the torrent client; ends in
         /// `downloadsStatusChanged`.
         #[qinvokable]
         fn connect_downloads(self: &Door) -> QJsonObject;
-        /// An empty `endpoint` means anirss's first one. Ends in `releasesFound(job, search)`.
+        /// An empty `endpoint` means the first one. Ends in `releasesFound(job, search)`.
         #[qinvokable]
         fn search_releases(self: &Door, query: &QString, endpoint: &QString) -> QJsonObject;
         /// `op` is `{ type: "tokens", tokens: [...] }`, `{ type: "term", term }`,
@@ -289,7 +289,7 @@ pub mod qobject {
             endpoint: &QString,
             items: &QJsonArray,
         ) -> QJsonObject;
-        /// An empty `name` lets anirss name the rule off the first release.
+        /// An empty `name` names the rule off the first release.
         #[qinvokable]
         fn subscribe(
             self: &Door,
@@ -358,8 +358,8 @@ pub mod qobject {
             keep: &QString,
             others: &QJsonArray,
         ) -> QJsonObject;
-        /// `secrets` carries `anirss_token` and `torrent_password` only when they are to
-        /// change: a key left out keeps what is stored, an empty string removes it.
+        /// `secrets` carries `torrent_password` only when it is to change: a key left out
+        /// keeps what is stored, an empty string removes it.
         #[qinvokable]
         fn set_download_settings(
             self: &Door,
@@ -866,7 +866,7 @@ fn non_empty(s: &QString) -> Option<String> {
     }
 }
 
-/// The page's item list back into anirss's `Item` shape, one bad item failing the call
+/// The page's item list back into `Release` records, one bad item failing the call
 /// rather than vanishing: a list sent back minus an item would shift every group's
 /// member indexes.
 fn releases(items: &QJsonArray) -> Result<Vec<Release>, CoreError> {
@@ -2216,7 +2216,6 @@ impl qobject::Door {
             parse_object::<DownloadSettings>("settings", settings).map(|settings| {
                 Call::SetDownloadSettings {
                     settings,
-                    anirss_token: secret("anirss_token"),
                     torrent_password: secret("torrent_password"),
                 }
             }),

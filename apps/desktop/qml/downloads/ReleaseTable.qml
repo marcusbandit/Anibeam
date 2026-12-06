@@ -8,8 +8,8 @@
 //
 // The column heads sort: the first click sorts highest first (newest, for Released), a
 // second click turns it round, and Release and Group sort by name. Until one is clicked the
-// rows keep anirss's order. Seeders, leechers and downloads come from anirss when its feed
-// carried them, else from the core's own read of the same feed (`extras`, by link), which
+// rows keep the search's order. Seeders, leechers and downloads come from the search when its
+// feed carried them, else from the core's own read of the same feed (`extras`, by link), which
 // is also where the dates come from; until that read lands the Released column waits.
 import QtQuick
 import com.marcusrosado.Anibeam

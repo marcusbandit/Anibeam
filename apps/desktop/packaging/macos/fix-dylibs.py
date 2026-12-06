@@ -13,13 +13,8 @@ exits 1 when anything still leaks out or names an absolute path.
 
 The signatures this invalidates are redone by bundle.sh afterwards.
 
-Two kinds of Mach-O live outside the main executable's reach. qbittorrent-nox sits beside
-anibeam in Contents/MacOS and gets the same treatment as anibeam does. The Python tree under
-Contents/Resources/anirss/python is an island: python-build-standalone ships it with
-@rpath/libpython3.13.dylib and an rpath of @executable_path/../lib, which resolves from its
-own bin/python3.13 and not from anibeam. Its references are judged from that executable, left
-alone when they land inside the tree, and an error when they do not, since copying a stray
-library into Contents/Frameworks would not help a Python that looks for it in its own lib.
+qbittorrent-nox sits beside anibeam in Contents/MacOS and gets the same treatment as anibeam
+does: every reference is read against the anibeam executable.
 """
 
 from __future__ import annotations
@@ -31,7 +26,6 @@ import sys
 from pathlib import Path
 
 SYSTEM = ("/usr/lib/", "/System/Library/")
-PYTHON_HOME = Path("Contents/Resources/anirss/python")
 MAGICS = {
     b"\xcf\xfa\xed\xfe",  # 64-bit, little endian
     b"\xce\xfa\xed\xfe",
@@ -107,14 +101,6 @@ def main_exe(app: Path) -> Path:
     return app / "Contents" / "MacOS" / "anibeam"
 
 
-def exe_for(binary: Path, app: Path) -> Path:
-    """The executable whose @executable_path the binary's references are read against."""
-    home = app / PYTHON_HOME
-    if inside(binary, home):
-        return home / "bin" / "python3.13"
-    return main_exe(app)
-
-
 def inside(path: Path, app: Path) -> bool:
     try:
         path.resolve().relative_to(app.resolve())
@@ -126,8 +112,9 @@ def inside(path: Path, app: Path) -> bool:
 def fix(app: Path) -> None:
     frameworks = app / "Contents" / "Frameworks"
     frameworks.mkdir(parents=True, exist_ok=True)
-    # The executables' rpaths as they were before fix() started deleting.
-    exe_rpaths = {exe: rpaths(exe) for exe in {exe_for(b, app) for b in machos(app)}}
+    # The executable's rpaths as they were before fix() started deleting.
+    exe = main_exe(app)
+    exe_rpaths = rpaths(exe)
     todo = machos(app)
     seen: set[Path] = set()
     while todo:
@@ -138,13 +125,9 @@ def fix(app: Path) -> None:
         for ref in loads(binary):
             if ref.startswith(SYSTEM):
                 continue
-            exe = exe_for(binary, app)
-            target = resolve(ref, binary, exe, exe_rpaths[exe])
+            target = resolve(ref, binary, exe, exe_rpaths)
             if target is not None and inside(target, app):
                 continue
-            if inside(binary, app / PYTHON_HOME):
-                sys.exit(f"fix-dylibs: {binary.relative_to(app)} loads {ref}, which is outside "
-                         "the Python tree it ships in")
             if target is None:
                 sys.exit(f"fix-dylibs: {binary.relative_to(app)} loads {ref}, which is nowhere")
             if ".framework/" in str(target):
@@ -173,12 +156,9 @@ def relative_ids(app: Path) -> None:
     An id is not how dyld finds a library, but it is what anything linked against it
     records, and an absolute one names the build machine's Homebrew. macdeployqt leaves the
     ids of the frameworks the QML imports pull in as it found them, and so it does for a
-    library it reached through @loader_path (libbrotlicommon). The Python tree keeps its
-    own @rpath ids, which resolve from its own executable."""
+    library it reached through @loader_path (libbrotlicommon)."""
     contents = app / "Contents"
     for binary in machos(app):
-        if inside(binary, app / PYTHON_HOME):
-            continue
         own = install_id(binary)
         if own and own.startswith("/"):
             rel = binary.relative_to(contents)
@@ -186,18 +166,18 @@ def relative_ids(app: Path) -> None:
 
 
 def leaks(app: Path) -> list[str]:
-    exe_rpaths = {exe: rpaths(exe) for exe in {exe_for(b, app) for b in machos(app)}}
+    exe = main_exe(app)
+    exe_rpaths = rpaths(exe)
     found = []
     for binary in machos(app):
         rel = binary.relative_to(app)
-        exe = exe_for(binary, app)
         own = install_id(binary)
         if own and own.startswith("/"):
             found.append(f"{rel}: id {own}")
         for ref in loads(binary):
             if ref.startswith(SYSTEM):
                 continue
-            target = resolve(ref, binary, exe, exe_rpaths[exe])
+            target = resolve(ref, binary, exe, exe_rpaths)
             if target is None or not inside(target, app):
                 found.append(f"{rel}: loads {ref} -> {target}")
         for rp in rpaths(binary):

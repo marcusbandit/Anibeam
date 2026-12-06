@@ -32,7 +32,7 @@ mod team;
 pub mod titles;
 
 pub use team::Releases;
-pub use team::{AnirssView, EndpointSync, Searcher};
+pub use team::Searcher;
 
 /// A search endpoint (anirss `endpoints.Endpoint`, without the on-demand start and stop
 /// commands, which the core keeps elsewhere).

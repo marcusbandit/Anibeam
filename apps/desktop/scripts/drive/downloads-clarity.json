@@ -3,7 +3,7 @@
  {"click": "rail-downloads"},
  {"until": "driver.item.pageReady('downloads')", "timeout": 15000},
  {"wait": 1500},
- {"eval": "var p = frame.item.pageItem; var st = JSON.parse(JSON.stringify(p.status || {})); st.settings = Object.assign({}, st.settings || {}, { engine: 'Native' }); st.endpoints = [{ name: 'alpha', kind: 'filtered-rss', on_demand: false, followable: true, url: 'https://alpha.example/rss' }, { name: 'beta', kind: 'torznab', on_demand: false, followable: true, url: 'https://beta.example/api' }, { name: 'gamma', kind: 'json', on_demand: true, running: false, followable: false, url: '' }]; p.status = st; p.endpoints.map(function(e) { return e.name }).join(',')", "as": "sources"},
+ {"eval": "var p = frame.item.pageItem; var st = JSON.parse(JSON.stringify(p.status || {})); st.endpoints = [{ name: 'alpha', kind: 'filtered-rss', on_demand: false, followable: true, url: 'https://alpha.example/rss' }, { name: 'beta', kind: 'torznab', on_demand: false, followable: true, url: 'https://beta.example/api' }, { name: 'gamma', kind: 'json', on_demand: true, running: false, followable: false, url: '' }]; p.status = st; p.endpoints.map(function(e) { return e.name }).join(',')", "as": "sources"},
  {"eval": "var p = frame.item.pageItem; var s = p.showFromHit({ id: 0, title: 'Example Show', romaji: 'Example Show', english: 'Example Show', episodes: 12, format: 'TV', year: 2025, cover_url: '' }, 'Example Show'); s.cubes = 'wwwlddmggggg'; p.openGet(s); p.getShow.title", "as": "show"},
  {"until": "!!driver.item.findItem('downloads-get')", "timeout": 5000},
  {"wait": 800},

@@ -74,14 +74,14 @@ below where they disagree:
   Airing, Episodes waiting, Up to date and Not in the library (the ghosts), and without
   AniList is one empty state with the connect button. `MosaicWall.qml` is gone, and so
   is the read-only Subscriptions page: Downloads took its place.
-- **Downloads is anirss's front, in the same column math.** The head row (the title,
-  one line saying how anirss and the torrent client stand, the two as chips that open
-  the Downloads settings), the search row (the field, the endpoint, Search), and with a
-  search up: the query line (Back, the query, the count, what anirss said); while it runs,
-  a panel naming the phase (Starting <endpoint>, Searching <endpoint>), the seconds, why it takes that
-  long, a bar (filling toward an on-demand endpoint's start ceiling, else a sweep), Cancel
-  and the other endpoints to try; anirss's groups as filter rows (Release group, Quality,
-  the rest behind More filters); Narrow and Best match; the library series the query names,
+- **Downloads is the front of the search and the torrent client, in the same column math.**
+  The head row (the title, one line saying how the search and the torrent client stand, the
+  two as chips that open the Downloads settings), the search row (the field, the endpoint,
+  Search), and with a search up: the query line (Back, the query, the count, what the search
+  said); while it runs, a panel naming the phase (Searching <endpoint>), the seconds, why it
+  takes that long, a sweeping bar, Cancel and the other endpoints to try; the search's groups
+  as filter rows (Release group, Quality, the rest behind More filters); Narrow and Best
+  match; the library series the query names,
   with its poster, what is on disk, and Tick the missing episodes (the best-seeded release
   per episode the library lacks); then the releases as a sortable table (`ReleaseTable.qml`:
   the cleaned name with its group, resolution, episode or Batch and On disk as chips, then
@@ -192,9 +192,7 @@ The killed idioms (below) still hold.
   (4x) and section headings `typeHeading` (2.2x).
 - **Downloads is shows first (#69).** The field suggests shows as you type and searches release
   names on Return, asking every source that is on; a Sources row of chips (lit on, grey off)
-  switches providers, and a site reached through a search proxy is on only while it runs. Clicking it while it is down opens a
-  sheet asking whether to start Jackett, and Anibeam starts it only on that confirm. A release
-  list opened from a show's grid has Back to the grid (and Escape). Four lenses (Gaps, Airing, Following, Downloaded) and
+  switches providers. A release list opened from a show's grid has Back to the grid (and Escape). Four lenses (Gaps, Airing, Following, Downloaded) and
   an Activity column at the right. A show opens `GetShow.qml`: its providers, a click fetches
   one, the releases as a grid of cubes a group to a row under the library's own row, and a plan
   that gets the picks and can follow the group as a feed. Opening a show downloads nothing.

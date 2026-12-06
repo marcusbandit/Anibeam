@@ -160,11 +160,6 @@ core-repos-put-query = zet {"{"}query{"}"} in het adres waar de zoekterm komt
 core-repos-name-taken = er is al een bron { $id } geïnstalleerd
 core-repos-only-by-hand = alleen handmatig toegevoegde bronnen kunnen worden bewerkt
 core-repos-keep-key = laat {"{"}{ $key }{"}"} in het adres staan en wijzig de waarde met { $label } wijzigen, of verwijder de site en voeg hem zonder opnieuw toe
-core-repos-note-kind = anirss kan geen { $kind }-bronnen doorzoeken, dus de desktop slaat het over; de telefoonapp kan het wel doorzoeken
-core-repos-note-by-hand = anirss heeft een eigen, handmatig ingestelde { $id }; de desktop doorzoekt die
-core-repos-note-theirs = Je beheert deze anirss zelf, dus { -app-name } wijzigt de config niet: voeg { $id } toe aan de config van anirss om het op de desktop te doorzoeken
-core-repos-note-sandbox = In sandboxmodus wordt niet in de config van anirss geschreven, dus de desktop doorzoekt { $id } hier niet
-core-repos-note-old = anirss { $version } ondersteunt geen bronnen van { -app-name }; werk bij naar { $min } of nieuwer om dit op de desktop te doorzoeken
 
 ## releases/src/repos/index.rs
 
@@ -1038,21 +1033,9 @@ core-transfer-progress-accounts = accounts
 core-transfer-progress-preferences = voorkeuren
 core-transfer-progress-done = klaar
 
-## downloads/src/anirss.rs
+## downloads/src/child.rs
 
-core-downloads-anirss-no-answer = anirss reageerde niet: { $message }
-core-downloads-anirss-answered = anirss gaf HTTP { $status }: { $text }
 core-downloads-no-free-port = geen vrije poort: { $error }
-core-downloads-anirss-exited = anirss is gestopt ({ $status })
-core-downloads-anirss-exited-said = anirss is gestopt ({ $status }): { $said }
-core-downloads-anirss-slow-start = anirss startte niet binnen { $seconds } seconden
-core-downloads-anirss-slow-start-said = anirss startte niet binnen { $seconds } seconden: { $said }
-core-downloads-anirss-install-mac = Installeer anirss { $version } of nieuwer met: { $command }
-core-downloads-anirss-install-linux = Installeer anirss { $version } of nieuwer: het anirss-pakket in de AUR, of { $command }
-core-downloads-anirss-too-old = anirss { $version } is te oud voor Anibeam, dat { $minimum } of nieuwer nodig heeft. { $update }.
-core-downloads-anirss-lacks-feature = anirss { $version } kan de login van elke torrentclient niet apart houden, en dat heeft Anibeam nodig om van client te wisselen; anirss { $minimum } en nieuwer kunnen dat wel. { $update }.
-core-downloads-anirss-update-mac = Werk het bij met: { $command }
-core-downloads-anirss-update-linux = Werk het anirss-pakket bij, of voer uit: { $command }
 
 ## downloads/src/contents.rs
 
@@ -1064,20 +1047,8 @@ core-downloads-torrent-file-answered = het torrentbestand gaf HTTP { $status }
 core-downloads-feed-answered = de feed gaf HTTP { $status }
 core-downloads-not-a-feed = geen feed: { $error }
 
-## downloads/src/jackett.rs
-
-core-downloads-jackett-missing = Jackett is niet geïnstalleerd: { $program } is niet gevonden. Installeer het, of wijzig het commando in Instellingen.
-core-downloads-endpoint-start-failed = { $name } kon niet starten: { $why }
-core-downloads-endpoint-start-timeout = { $name } is gestart maar reageerde niet binnen { $seconds } seconden.
-core-downloads-command-exited = het commando stopte met { $status }
-
 ## downloads/src/lib.rs
 
-core-downloads-anirss-stopped = anirss is gestopt
-core-downloads-anirss-missing = { $install }. Je kunt Instellingen ook naar een draaiende server laten wijzen.
-core-downloads-anirss-command-missing = { $command } is niet gevonden. { $install }. Je kunt Instellingen ook naar een draaiende server laten wijzen.
-core-downloads-anirss-start-failed = { $command } kon niet starten: { $error }
-core-downloads-anirss-too-old-said = { $tooOld } Het zei: { $message }
 core-downloads-no-torrent-client = Geen qBittorrent reageerde op { $address }, en Anibeam heeft geen ingebouwde client beschikbaar. Installeer qBittorrent en zet de Web UI aan, of installeer qbittorrent-nox, dat Anibeam dan automatisch draait
 core-downloads-own-client-gone = De ingebouwde qBittorrent van Anibeam ontbreekt (qbittorrent-nox is niet geïnstalleerd). Installeer Anibeam opnieuw, of laat Instellingen naar je eigen qBittorrent wijzen
 core-downloads-no-port = geen poort in { $address }
@@ -1087,19 +1058,11 @@ core-downloads-own-client-slow-start = De qBittorrent van Anibeam is niet gestar
 core-downloads-own-client-slow-start-said = De qBittorrent van Anibeam is niet gestart: { $said }
 core-downloads-not-ready = Downloads zijn niet klaar. Controleer Downloads in Instellingen.
 core-downloads-ready = Downloads zijn klaar.
-core-downloads-helper-sources =
-    { $count ->
-        [one] Downloads zoeken nu direct in Anibeam, dat de { $count } bron in de config van de zoekhulp niet leest. Voeg hem toe in Instellingen > Downloads, of schakel daar terug naar de zoekhulp.
-       *[other] Downloads zoeken nu direct in Anibeam, dat de { $count } bronnen in de config van de zoekhulp niet leest. Voeg ze toe in Instellingen > Downloads, of schakel daar terug naar de zoekhulp.
-    }
 core-downloads-client-connected = De downloadapp is gekoppeld.
 core-downloads-client-not-connected = De downloadapp is niet gekoppeld. Controleer het adres in Instellingen.
 core-downloads-not-on-demand = { $name } is geen bron op aanvraag
-core-downloads-source-running = De downloadbron draait.
-core-downloads-source-not-running = { $name } draait niet. Zet het aan bij je bronnen en bevestig om het te starten.
 core-downloads-empty-query = typ iets om te zoeken
 core-downloads-first-endpoint = de eerste bron
-core-downloads-search-starting = Zoeken starten
 core-downloads-search-starting-endpoint = { $endpoint } starten
 core-downloads-search-searching-endpoint = { $endpoint } doorzoeken
 core-downloads-search-reading = Resultaten lezen
@@ -1196,8 +1159,6 @@ core-downloads-episode-missed = Aflevering { $episode } van { $title } is drie d
 
 ## downloads/src/settings.rs
 
-core-downloads-settings-command-empty = het anirss-commando mag niet leeg zijn
-core-downloads-settings-anirss-address = het anirss-adres moet beginnen met http:// of https://
 core-downloads-settings-client-address = het { $client }-adres moet beginnen met http:// of https://
 core-downloads-settings-bad-id = { $id } is geen client-ID: gebruik letters, cijfers, - en _
 core-downloads-settings-same-id = twee clients hebben het ID { $id }

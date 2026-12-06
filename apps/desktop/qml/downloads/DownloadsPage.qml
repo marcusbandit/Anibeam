@@ -1,8 +1,8 @@
-// Downloads: anirss's front, shows first. Two columns: the page, and Activity at the right
+// Downloads: search, subscriptions and the torrent client, shows first. Two columns: the page, and Activity at the right
 // (ActivityColumn: the rate, what is moving, what finished, today's lines of the log), so a
 // click anywhere has somewhere to show its result.
 //
-// The head names the page and says how anirss and the torrent client stand. Under it one
+// The head names the page and says how the search and the torrent client stand. Under it one
 // wide field: typing lists shows (the library's first, then AniList's), Return searches
 // release names the old way (the table, filters, Subscribe), asking every source that is
 // switched on. A magnet link in the field (pasted, typed, or opened from the desktop) searches
@@ -53,14 +53,10 @@ Item {
 
     // ---- The connection
     property var status: null
-    readonly property var anirss: status ? status.anirss : null
     readonly property var torrent: status ? status.torrent : null
-    readonly property bool anirssReady: !!anirss && anirss.state === "Ready"
-    readonly property bool anirssStarting: !!anirss && anirss.state === "Starting"
-    // Anibeam itself searches: nothing waits on the search helper (#549)
-    readonly property bool nativeEngine: !!status && !!status.settings && status.settings.engine === "Native"
-    // Searches, subscriptions and the rules list can go ahead
-    readonly property bool searchReady: nativeEngine || anirssReady
+    // Searches, subscriptions and the rules list can go ahead once the status is read:
+    // Anibeam itself searches, so nothing else has to start first (#549, #1418)
+    readonly property bool searchReady: !!status
     readonly property bool torrentOn: !!torrent && torrent.connected
     readonly property var endpoints: status && status.endpoints ? status.endpoints : []
     // Searches could run and there is nothing to search: no source list added yet. The search
@@ -74,8 +70,6 @@ Item {
     }
     readonly property string clientName: status && status.settings ? (status.settings.torrent_client === "Qbittorrent" ? "qBittorrent" : String(status.settings.torrent_client)) : "qBittorrent"
     readonly property var savedClients: status && status.settings && status.settings.saved_clients ? status.settings.saved_clients : []
-    // A remote anirss keeps the client its own config names, so the chip cannot switch it
-    readonly property bool remoteAnirss: !nativeEngine && !!status && !!status.settings && status.settings.anirss_mode === "Remote"
     // The client in use by the name it was saved under, once there is more than one to
     // tell apart (the saved ones and Anibeam's own); with one, plain "qBittorrent"
     readonly property string activeClientName: {
@@ -656,7 +650,7 @@ Item {
         page.getActive = back.active
     }
 
-    // ---- The search: the state anirss asks the client to hold, and the trail for Back
+    // ---- The search: the state the core asks the page to hold, and the trail for Back
     property var state: null
     property var history: []
     // A release search asks every source that is on, a job each. `searchJobs` is job to
@@ -805,21 +799,6 @@ Item {
         var r = Door.getDownloads()
         if (r.error) { frame.fail(r.error, page.reload); return }
         page.status = r.reply.status
-    }
-    // The helper the settings point at is not the one Anibeam comes with: a remote server, or
-    // a command typed into Settings. When that one does not answer, the fix is going back.
-    readonly property bool helperChanged: !!status && !!status.settings
-        && (status.settings.anirss_mode === "Remote" || status.settings.anirss_command !== "anirss")
-    // The first-open fix (#204): back to the built-in helper, then start it. Saving stops the
-    // old one; the connect starts the new one.
-    function useBuiltInHelper() {
-        var s = JSON.parse(JSON.stringify(page.status.settings))
-        s.anirss_mode = "Sidecar"
-        s.anirss_command = "anirss"
-        var r = Door.setDownloadSettings(s, {})
-        if (r.error) { frame.fail(r.error, page.useBuiltInHelper); return }
-        page.reload()
-        page.connect()
     }
     function connect() {
         var r = Door.connectDownloads()
@@ -1010,7 +989,7 @@ Item {
         else refine({ type: "term", term: t })
     }
     // `wire` is the query the endpoint itself was last asked: a search's own, a refetch's,
-    // and a step anirss took on its side keeps the one before it
+    // and a step the engine took on its side keeps the one before it
     function adopt(s, wire) {
         page.state = { query: s.query, endpoint: s.endpoint, items: s.items || [], groups: s.groups || [], bestFit: s.best_fit || { available: false }, clientSide: !!s.client_side,
                        facts: s.facts || [], show: s.show || null, wireQuery: wire || s.query }
@@ -1027,7 +1006,7 @@ Item {
         page.preview = null
         page.notice = ""
     }
-    // The anirss endpoint a feed belongs to, by its host; empty when none matches
+    // The endpoint a feed belongs to, by its host; empty when none matches
     function endpointFor(url) {
         var host = page.feedHost(url)
         for (var i = 0; i < page.endpoints.length; i++) if (page.feedHost(page.endpoints[i].url) === host) return page.endpoints[i].name
@@ -1084,7 +1063,7 @@ Item {
         for (var i = 0; i < page.missingPicks.length; i++) s[page.items[page.missingPicks[i]].link] = true
         page.selected = s
     }
-    // anirss's groups, sorted into what a person picks by: release groups, quality, the rest
+    // The search's groups, sorted into what a person picks by: release groups, quality, the rest
     property bool moreFilters: false
     readonly property var facets: {
         var out = { groups: [], quality: [], other: [] }
@@ -1711,13 +1690,7 @@ Item {
         if (!page.status) return words.t("downloads-summary-connecting")
         var t = page.torrentOn ? words.t("downloads-summary-client-on", { client: page.activeClientName, version: page.torrent.version }) : words.t("downloads-summary-client-off", { client: page.activeClientName })
         // Until the first connect has asked the client, there is nothing to say about it
-        if (page.nativeEngine) return page.connecting ? words.t("downloads-summary-native") : words.t("downloads-summary-native-with", { client: t })
-        // Until it runs, the line is in plain words: the helper's name means nothing yet
-        if (page.connecting && !page.anirssReady) return words.t("downloads-summary-starting")
-        var a = page.anirss
-        if (a.state === "Missing" || a.state === "Failed") return words.t("downloads-summary-not-running")
-        if (a.state === "Off") return words.t("downloads-summary-not-started")
-        return words.t("downloads-summary-helper-ready", { version: a.version, client: t })
+        return page.connecting ? words.t("downloads-summary-native") : words.t("downloads-summary-native-with", { client: t })
     }
 
     Connections {
@@ -2109,17 +2082,15 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: theme.space(4)
                 Label {
-                    objectName: "downloads-anirss-chip"
+                    objectName: "downloads-search-chip"
                     anchors.verticalCenter: parent.verticalCenter
                     text: page.searchReady ? words.t("downloads-chip-search-ready") : page.connecting ? words.t("downloads-chip-search-starting") : words.t("downloads-chip-search-off")
                     role: "ledger"; font.pointSize: theme.typeNormal
-                    color: page.searchReady || page.connecting ? (anirssChipMouse.containsMouse ? theme.text : theme.textFaint) : theme.red
-                    font.underline: anirssChipMouse.containsMouse
-                    MouseArea { id: anirssChipMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: frame.go("settings", { tab: "downloads" }); Accessible.role: Accessible.Button; Accessible.name: theme.nameNear(parent)
+                    color: page.searchReady || page.connecting ? (searchChipMouse.containsMouse ? theme.text : theme.textFaint) : theme.red
+                    font.underline: searchChipMouse.containsMouse
+                    MouseArea { id: searchChipMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: frame.go("settings", { tab: "downloads" }); Accessible.role: Accessible.Button; Accessible.name: theme.nameNear(parent)
                         Accessible.onPressAction: frame.go("settings", { tab: "downloads" }) }
-                    Tooltip { text: page.nativeEngine ? page.summary : page.anirssReady ? words.t("downloads-chip-answers-at", { summary: page.summary, url: page.anirss.url }) : (page.anirss && page.anirss.state === "Missing" ? words.t("downloads-chip-helper-missing")
-                        : page.anirss && page.anirss.state === "Failed" ? words.t("downloads-chip-helper-failed")
-                        : words.t("downloads-chip-open-settings")) }
+                    Tooltip { text: page.summary }
                 }
                 Label {
                     objectName: "downloads-client-chip"
@@ -2135,11 +2106,10 @@ Item {
                         anchors.fill: parent
                         cursorShape: Qt.PointingHandCursor
                         onClicked: {
-                            if (page.remoteAnirss) { frame.go("settings", { tab: "downloads" }); return }
                             var p = parent.mapToItem(frame, 0, parent.height); frame.openMenu(p.x, p.y, page.clientMenu())
                         }
                     }
-                    Tooltip { text: (page.torrentOn ? (frame.prefs.privacyMode ? words.t("downloads-chip-client-private") : page.status.settings.torrent_url.replace(/\/\/[^\/@]*@/, "//")) : words.t("downloads-chip-client-not-connected", { client: page.activeClientName })) + "\n" + (page.remoteAnirss ? words.t("downloads-chip-client-remote") : words.t("downloads-chip-client-switch")) }
+                    Tooltip { text: (page.torrentOn ? (frame.prefs.privacyMode ? words.t("downloads-chip-client-private") : page.status.settings.torrent_url.replace(/\/\/[^\/@]*@/, "//")) : words.t("downloads-chip-client-not-connected", { client: page.activeClientName })) + "\n" + words.t("downloads-chip-client-switch") }
                 }
                 Button {
                     text: page.connecting ? words.t("downloads-connecting") : words.t("downloads-reconnect")
@@ -2483,7 +2453,7 @@ Item {
                     Tooltip { msg: "downloads-check.tip" }
                 }
             }
-            // anirss's groups as filters, by kind: a click narrows to one
+            // The search's groups as filters, by kind: a click narrows to one
             Column {
                 visible: page.groups.length > 0
                 width: parent.width
@@ -2755,45 +2725,6 @@ Item {
                             action: page.actionFix.act || null
                         }
                     }
-                }
-            }
-        }
-
-        // ---- Nothing to search with: the helper is not running. Plain words and one button
-        // that fixes it (#204); the helper's own message waits in Settings, Downloads.
-        Item {
-            id: helperDown
-            objectName: "downloads-helper-down"
-            visible: !!page.status && !page.searchReady && !page.connecting && page.state === null && page.detail === null
-            width: parent.width
-            height: visible ? theme.space(50) : 0
-            readonly property bool missing: !!page.anirss && page.anirss.state === "Missing"
-            EmptyState {
-                objectName: "downloads-helper-state"
-                icon: page.helperChanged ? "rotate-ccw" : helperDown.missing ? "download" : "circle-alert"
-                title: page.helperChanged ? words.t("downloads-helper-changed")
-                     : helperDown.missing ? words.t("downloads-helper-missing")
-                     : words.t("downloads-helper-failed")
-                body: page.helperChanged
-                    ? words.t("downloads-helper-changed-body")
-                    : helperDown.missing
-                    ? words.t("downloads-helper-missing-body")
-                    : words.t("downloads-helper-failed-body")
-                Button {
-                    objectName: "downloads-helper-fix"
-                    visible: page.helperChanged || !helperDown.missing
-                    primary: true
-                    text: page.helperChanged ? words.t("downloads-helper-use-own") : words.t("downloads-helper-start-again")
-                    icon: page.helperChanged ? "rotate-ccw" : "refresh-cw"
-                    onClicked: page.helperChanged ? page.useBuiltInHelper() : page.connect()
-                }
-                Button {
-                    objectName: "downloads-helper-settings"
-                    text: helperDown.missing && !page.helperChanged ? words.t("downloads-helper-show-how") : words.t("downloads-helper-what-went-wrong")
-                    icon: helperDown.missing && !page.helperChanged ? "arrow-right" : "info"
-                    primary: helperDown.missing && !page.helperChanged
-                    flat: !(helperDown.missing && !page.helperChanged)
-                    onClicked: frame.go("settings", { tab: "downloads" })
                 }
             }
         }

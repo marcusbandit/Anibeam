@@ -1,9 +1,9 @@
 //! The tailnet host end to end: the preference starts a real server on a
 //! loopback port (`set_host_bind`, standing in for `ANIBEAM_HOST_BIND`), and
 //! the three routes are read back over HTTP as the `anibeam-host-api` types
-//! the phone app deserialises. Downloads is wired to `FakeHttp` and a
-//! command that does not exist, so a snapshot sees a working qBittorrent and
-//! a missing anirss.
+//! the phone app deserialises. Downloads is wired to `FakeHttp`, which lists
+//! qBittorrent's torrents and refuses its rules, so a snapshot sees the
+//! torrents and says why the subscriptions are missing.
 
 mod common;
 mod fixtures;
@@ -67,29 +67,21 @@ fn block_on<T>(f: impl std::future::Future<Output = T>) -> T {
 fn the_preference_starts_and_stops_a_server_that_serves_the_library() {
     let http = FakeHttp::new();
     let (dir, core, _c) = common::open_core_with_http(http.clone());
-    // Saved settings leave nothing to default from the machine: a command
-    // that does not exist, and a client that only FakeHttp answers.
+    // Saved settings leave nothing to default from the machine: a client that
+    // only FakeHttp answers.
     let settings = DownloadSettings {
-        anirss_mode: AnirssMode::Sidecar,
-        anirss_command: "/nonexistent/anirss-for-the-host-test".to_string(),
-        anirss_url: "http://127.0.0.1:1".to_string(),
-        has_anirss_token: false,
         torrent_client: TorrentClient::Qbittorrent,
         torrent_mode: TorrentMode::Existing,
         torrent_url: "http://localhost:9090".to_string(),
         torrent_username: "me".to_string(),
         has_torrent_password: false,
-        jackett_command: String::new(),
         saved_clients: Vec::new(),
         active_client: String::new(),
         prune_finished_feeds: true,
         rolling: Default::default(),
-        // These run on anirss, which is no longer the default (#552)
-        engine: DownloadsEngine::Anirss,
     };
     core.call(Call::SetDownloadSettings {
         settings,
-        anirss_token: None,
         torrent_password: None,
     })
     .unwrap();
@@ -295,7 +287,7 @@ fn the_preference_starts_and_stops_a_server_that_serves_the_library() {
         assert_eq!(pb.poster, None);
         assert!(f.added_at > 0 && f.latest_activity_at > 0);
 
-        // Downloads: qBittorrent answered, anirss is a command that is not there.
+        // Downloads: qBittorrent listed its torrents and refused its rules.
         let torrents = snapshot.torrents.as_ref().expect("the client answered");
         assert_eq!(torrents.len(), 1);
         assert_eq!(torrents[0].hash, "a1b2c3");
@@ -303,7 +295,10 @@ fn the_preference_starts_and_stops_a_server_that_serves_the_library() {
         assert_eq!(torrents[0].eta, Some(600));
         assert_eq!(torrents[0].completed_on, None);
         assert!(snapshot.subscriptions.is_empty());
-        assert_eq!(snapshot.problems, vec!["anirss is not running".to_string()]);
+        assert_eq!(
+            snapshot.problems,
+            vec!["qBittorrent is not running".to_string()]
+        );
 
         // The poster: bytes, type, tag and a day of cache.
         let url = format!("{base}{}", wire::poster_path(frieren));

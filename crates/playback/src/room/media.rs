@@ -1572,10 +1572,7 @@ async fn rest_of_show(
     };
     let mut found = Vec::new();
     for query in show_queries(offer, e) {
-        match backend
-            .search_all(&rooms.downloads, &query, None, true, Reader::Room)
-            .await
-        {
+        match backend.search_all(&query, None, true, Reader::Room).await {
             Ok(raw) => {
                 found = rest(&raw.items, offer, e, &have, more);
                 if !found.is_empty() {

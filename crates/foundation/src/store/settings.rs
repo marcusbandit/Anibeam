@@ -24,9 +24,6 @@ pub const IMDB_RATINGS_LAST_MODIFIED: &str = "imdb_ratings_last_modified";
 pub const IMDB_LINKS_FETCHED_AT: &str = "imdb_links_fetched_at";
 /// The downloads settings (`downloads::settings`), secrets left out.
 pub const DOWNLOADS: &str = "downloads";
-/// The endpoint names Anibeam wrote into anirss from repos (#143), so a sync only ever
-/// changes its own and never one written by hand.
-pub const ANIRSS_SYNCED_ENDPOINTS: &str = "anirss_synced_endpoints";
 /// Set once the phone's subscriptions kept before #149 have had their secrets swapped for
 /// placeholders (`repos::rekeep_old_rules`), so the rewrite runs once.
 pub const PHONE_RULES_REKEPT: &str = "phone_rules_rekept";

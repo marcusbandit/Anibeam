@@ -43,6 +43,7 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 ; An update starts from a clean folder, so a file the new version no longer ships is not left
 ; behind to be loaded by mistake.
 Type: filesandordirs; Name: "{app}\qml"
+; Older builds carried anirss and its Python here.
 Type: filesandordirs; Name: "{app}\anirss"
 ; Shortcuts from before the name was spelled Anibeam. NTFS ignores case, so an update would
 ; overwrite Anibeam.lnk in place and keep the old name; deleting them first lets [Icons] make new ones.
@@ -58,7 +59,7 @@ Filename: "{app}\anibeam.exe"; Description: "{cm:LaunchProgram,Anibeam}"; Flags:
 
 [Code]
 // Before any file is replaced, nothing may hold one. The managed qBittorrent outlives the app on
-// purpose and loads the DLLs in this folder, anirss runs its Python from anirss\, and neither
+// purpose and loads the DLLs in this folder, an older build's anirss runs Python from anirss\, and neither
 // has a window, so Restart Manager cannot close them: an update stopped at "DeleteFile failed;
 // code 5" on msvcp140.dll. This stops every process running from the folder, Anibeam included,
 // waits for them to go, then moves any file still locked out of the way (Windows lets an in-use

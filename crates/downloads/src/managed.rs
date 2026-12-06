@@ -9,7 +9,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 /// The Web UI user the profile names. Loopback needs no login, so this is
-/// only what anirss and the settings page show.
+/// only what the settings page shows.
 pub const USERNAME: &str = "anibeam";
 /// How long a fresh start gets to answer on its Web UI.
 pub const READY_TIMEOUT: Duration = Duration::from_secs(30);
@@ -28,7 +28,7 @@ pub fn binary() -> Option<PathBuf> {
     {
         return Some(path);
     }
-    let path = super::anirss::child_path()
+    let path = super::child::child_path()
         .or_else(|| std::env::var("PATH").ok())
         .unwrap_or_default();
     which(NAME, &path)
@@ -94,7 +94,7 @@ pub fn write_config(profile: &Path, port: u16, save: Option<&Path>) -> std::io::
         ("Preferences", "WebUI\\Port", port.as_str()),
         ("Preferences", "WebUI\\LocalHostAuth", "false"),
         ("Preferences", "WebUI\\Username", USERNAME),
-        // anirss's subscriptions are qBittorrent RSS rules: without these
+        // Subscriptions are qBittorrent RSS rules: without these
         // the feeds are never read and nothing downloads by itself.
         ("RSS", "Session\\EnableProcessing", "true"),
         ("RSS", "AutoDownloader\\EnableProcessing", "true"),

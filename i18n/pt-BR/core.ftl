@@ -157,11 +157,6 @@ core-repos-put-query = inclua {"{"}query{"}"} no endereço onde vai o termo de b
 core-repos-name-taken = já existe uma fonte chamada { $id } instalada
 core-repos-only-by-hand = só fontes incluídas manualmente podem ser editadas
 core-repos-keep-key = mantenha {"{"}{ $key }{"}"} no endereço e atualize o valor em Mudar { $label }, ou remova e inclua o site de novo sem ele
-core-repos-note-kind = o anirss não busca em fontes do tipo { $kind }, então o desktop a ignora; o app do celular consegue buscar nela
-core-repos-note-by-hand = o anirss tem o próprio { $id } configurado manualmente; o desktop busca nesse
-core-repos-note-theirs = Você gerencia esta instância do anirss, então o { -app-name } não edita a config dela: inclua { $id } na config do anirss para buscar nela pelo desktop
-core-repos-note-sandbox = O modo sandbox não grava na config do anirss, então o desktop não vai buscar em { $id } aqui
-core-repos-note-old = o anirss { $version } não aceita fontes do { -app-name }; atualize para { $min } ou mais novo para buscar aqui pelo desktop
 
 ## releases/src/repos/index.rs
 
@@ -1055,21 +1050,9 @@ core-transfer-progress-accounts = contas
 core-transfer-progress-preferences = preferências
 core-transfer-progress-done = pronto
 
-## downloads/src/anirss.rs
+## downloads/src/child.rs
 
-core-downloads-anirss-no-answer = o anirss não respondeu: { $message }
-core-downloads-anirss-answered = o anirss retornou HTTP { $status }: { $text }
 core-downloads-no-free-port = nenhuma porta livre: { $error }
-core-downloads-anirss-exited = o anirss fechou ({ $status })
-core-downloads-anirss-exited-said = o anirss fechou ({ $status }): { $said }
-core-downloads-anirss-slow-start = o anirss não iniciou em { $seconds } segundos
-core-downloads-anirss-slow-start-said = o anirss não iniciou em { $seconds } segundos: { $said }
-core-downloads-anirss-install-mac = Instale o anirss { $version } ou mais novo com: { $command }
-core-downloads-anirss-install-linux = Instale o anirss { $version } ou mais novo: o pacote anirss no AUR, ou { $command }
-core-downloads-anirss-too-old = O anirss { $version } é antigo demais para o Anibeam, que precisa da { $minimum } ou mais nova. { $update }.
-core-downloads-anirss-lacks-feature = O anirss { $version } não consegue guardar o login de cada cliente de torrent separado, o que o Anibeam precisa para trocar de cliente; o anirss { $minimum } e mais novos conseguem. { $update }.
-core-downloads-anirss-update-mac = Atualize com: { $command }
-core-downloads-anirss-update-linux = Atualize o pacote anirss, ou rode: { $command }
 
 ## downloads/src/contents.rs
 
@@ -1081,20 +1064,8 @@ core-downloads-torrent-file-answered = o arquivo torrent retornou HTTP { $status
 core-downloads-feed-answered = o feed retornou HTTP { $status }
 core-downloads-not-a-feed = não é um feed: { $error }
 
-## downloads/src/jackett.rs
-
-core-downloads-jackett-missing = O Jackett não está instalado: { $program } não foi encontrado. Instale-o, ou mude o comando nas Configurações.
-core-downloads-endpoint-start-failed = { $name } não pôde iniciar: { $why }
-core-downloads-endpoint-start-timeout = { $name } iniciou mas não respondeu em { $seconds } segundos.
-core-downloads-command-exited = o comando terminou com { $status }
-
 ## downloads/src/lib.rs
 
-core-downloads-anirss-stopped = o anirss parou
-core-downloads-anirss-missing = { $install }. Você também pode apontar as Configurações para um servidor em execução.
-core-downloads-anirss-command-missing = { $command } não foi encontrado. { $install }. Você também pode apontar as Configurações para um servidor em execução.
-core-downloads-anirss-start-failed = { $command } não pôde iniciar: { $error }
-core-downloads-anirss-too-old-said = { $tooOld } Ele disse: { $message }
 core-downloads-no-torrent-client = Nenhum qBittorrent respondeu em { $address }, e o Anibeam não tem um cliente embutido disponível. Instale o qBittorrent e ative a Web UI dele, ou instale o qbittorrent-nox para o Anibeam rodá-lo automaticamente
 core-downloads-own-client-gone = O qBittorrent embutido do Anibeam está faltando (o qbittorrent-nox não está instalado). Reinstale o Anibeam, ou aponte as Configurações para o seu próprio qBittorrent
 core-downloads-no-port = nenhuma porta em { $address }
@@ -1104,19 +1075,11 @@ core-downloads-own-client-slow-start = O qBittorrent do Anibeam não iniciou
 core-downloads-own-client-slow-start-said = O qBittorrent do Anibeam não iniciou: { $said }
 core-downloads-not-ready = Os downloads não estão prontos. Confira Downloads nas Configurações.
 core-downloads-ready = Os downloads estão prontos.
-core-downloads-helper-sources =
-    { $count ->
-        [one] Os downloads agora buscam direto no Anibeam, que não lê a { $count } fonte na config do ajudante de busca. Inclua-a em Configurações > Downloads, ou volte para o ajudante de busca lá.
-       *[other] Os downloads agora buscam direto no Anibeam, que não lê as { $count } fontes na config do ajudante de busca. Inclua-as em Configurações > Downloads, ou volte para o ajudante de busca lá.
-    }
 core-downloads-client-connected = O app de download está conectado.
 core-downloads-client-not-connected = O app de download não está conectado. Confira o endereço dele nas Configurações.
 core-downloads-not-on-demand = { $name } não é uma fonte sob demanda
-core-downloads-source-running = A fonte de download está rodando.
-core-downloads-source-not-running = { $name } não está rodando. Ative-a nas suas fontes e confirme para iniciá-la.
 core-downloads-empty-query = digite algo para buscar
 core-downloads-first-endpoint = a primeira fonte
-core-downloads-search-starting = Iniciando a busca
 core-downloads-search-starting-endpoint = Iniciando { $endpoint }
 core-downloads-search-searching-endpoint = Buscando em { $endpoint }
 core-downloads-search-reading = Lendo os resultados
@@ -1213,8 +1176,6 @@ core-downloads-episode-missed = O episódio { $episode } de { $title } ainda nã
 
 ## downloads/src/settings.rs
 
-core-downloads-settings-command-empty = o comando do anirss não pode ficar vazio
-core-downloads-settings-anirss-address = o endereço do anirss precisa começar com http:// ou https://
 core-downloads-settings-client-address = o endereço do { $client } precisa começar com http:// ou https://
 core-downloads-settings-bad-id = { $id } não é um ID de cliente: use letras, números, - e _
 core-downloads-settings-same-id = dois clientes têm o ID { $id }

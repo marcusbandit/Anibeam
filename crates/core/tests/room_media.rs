@@ -61,11 +61,6 @@ struct Person {
 
 fn settings() -> DownloadSettings {
     DownloadSettings {
-        anirss_mode: AnirssMode::Remote,
-        anirss_command: "anirss".to_string(),
-        jackett_command: String::new(),
-        anirss_url: "http://anirss.test".to_string(),
-        has_anirss_token: false,
         torrent_client: TorrentClient::Qbittorrent,
         torrent_mode: TorrentMode::Existing,
         torrent_url: QBT.to_string(),
@@ -75,7 +70,6 @@ fn settings() -> DownloadSettings {
         active_client: String::new(),
         prune_finished_feeds: true,
         rolling: Default::default(),
-        engine: DownloadsEngine::Native,
     }
 }
 
@@ -91,7 +85,6 @@ fn person(relay: &Relay, name: &str, episodes: &[f64]) -> Person {
     let reply = core
         .call(Call::SetDownloadSettings {
             settings: settings(),
-            anirss_token: None,
             torrent_password: Some("pw".to_string()),
         })
         .unwrap();

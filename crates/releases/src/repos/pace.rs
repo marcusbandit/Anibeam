@@ -90,14 +90,7 @@ impl Paced {
         Paced { inner, gaps: map }
     }
 
-    /// A request to `url`'s host that went out another way (anirss's own search) takes its
-    /// slot here too, so the next one through this client waits its gap after it.
-    pub fn passed(&self, url: &str) {
-        self.book(&super::index::host_of(url), Instant::now());
-    }
-
-    /// Waits for a slot on `url`'s host and takes it, for a request about to go out another
-    /// way (anirss's own search).
+    /// Waits for a slot on `url`'s host and takes it, for a request about to go out.
     ///
     /// Requests to one host take their slots in the order they asked. The slot is taken once
     /// the wait is over, so a request dropped while it waits leaves none behind, and its place
@@ -307,15 +300,6 @@ mod tests {
         assert_eq!(p.book(fast, now), FLOOR);
         p.book(slow, now);
         assert_eq!(p.book(slow, now), FLOOR * 6);
-    }
-
-    #[test]
-    fn a_request_that_went_out_another_way_holds_back_the_next() {
-        let url = "https://pace-test-f.example/?page=rss&q=x";
-        let p = Paced::new(FakeHttp::new(), Vec::new());
-        p.passed(url);
-        let wait = p.book("pace-test-f.example", Instant::now());
-        assert!(wait > Duration::ZERO && wait <= FLOOR, "{wait:?}");
     }
 
     #[test]

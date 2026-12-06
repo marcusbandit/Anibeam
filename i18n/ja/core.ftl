@@ -158,11 +158,6 @@ core-repos-name-taken = { $id }という名前のソースがすでにインス�
 core-repos-only-by-hand = 編集できるのは手動で追加したソースだけです
 # $key is a placeholder's name; it stays in braces in the address.
 core-repos-keep-key = アドレスの{"{"}{ $key }{"}"}は残し、値は「{ $label }を変更」で更新してください。または、サイトを削除してそれなしで追加し直してください
-core-repos-note-kind = anirssは{ $kind }のソースを検索できないため、デスクトップ版では除外します。スマホアプリでは検索できます
-core-repos-note-by-hand = anirssには手動で設定した独自の{ $id }があり、デスクトップ版はそちらを検索します
-core-repos-note-theirs = このanirssはご自身で管理しているため、{ -app-name }はその設定を編集しません。デスクトップ版で検索するには、anirssの設定に{ $id }を追加してください
-core-repos-note-sandbox = サンドボックスモードではanirssの設定に書き込まないため、デスクトップ版はここで{ $id }を検索しません
-core-repos-note-old = anirss { $version }は{ -app-name }からのソースに対応していません。デスクトップ版でこれを検索するには、{ $min }以降に更新してください
 
 ## releases/src/repos/index.rs
 
@@ -974,27 +969,9 @@ core-transfer-progress-accounts = アカウント
 core-transfer-progress-preferences = 設定
 core-transfer-progress-done = 完了
 
-## downloads/src/anirss.rs
+## downloads/src/child.rs
 
-# $message is what the connection said
-core-downloads-anirss-no-answer = anirssが応答しませんでした: { $message }
-# $status is the HTTP status code, $text the body anirss sent
-core-downloads-anirss-answered = anirssがHTTP { $status }を返しました: { $text }
 core-downloads-no-free-port = 空いているポートがありません: { $error }
-# $status is how the process ended, as the system words it
-core-downloads-anirss-exited = anirssが終了しました（{ $status }）
-# $said is the last lines anirss printed
-core-downloads-anirss-exited-said = anirssが終了しました（{ $status }）: { $said }
-core-downloads-anirss-slow-start = anirssが{ $seconds }秒以内に起動しませんでした
-core-downloads-anirss-slow-start-said = anirssが{ $seconds }秒以内に起動しませんでした: { $said }
-# $command is a command to type, kept as it is
-core-downloads-anirss-install-mac = anirss { $version }以降をインストールしてください: { $command }
-core-downloads-anirss-install-linux = anirss { $version }以降をインストールしてください: AURのanirssパッケージ、または{ $command }
-# $update is core-downloads-anirss-update-mac or -linux
-core-downloads-anirss-too-old = anirss { $version }はAnibeamには古すぎます。{ $minimum }以降が必要です。{ $update }。
-core-downloads-anirss-lacks-feature = anirss { $version }はトレントクライアントごとのログイン情報を分けて保持できません。Anibeamがクライアントを切り替えるにはこれが必要で、anirss { $minimum }以降なら対応しています。{ $update }。
-core-downloads-anirss-update-mac = 次のコマンドで更新してください: { $command }
-core-downloads-anirss-update-linux = anirssパッケージを更新するか、次を実行してください: { $command }
 
 ## downloads/src/contents.rs
 
@@ -1006,25 +983,8 @@ core-downloads-torrent-file-answered = トレントファイルの取得でHTTP 
 core-downloads-feed-answered = フィードがHTTP { $status }を返しました
 core-downloads-not-a-feed = フィードではありません: { $error }
 
-## downloads/src/jackett.rs
-
-# $program is the command that was not found
-core-downloads-jackett-missing = Jackettがインストールされていません: { $program }が見つかりませんでした。インストールするか、設定でコマンドを変更してください。
-# $name is the endpoint, $why what went wrong
-core-downloads-endpoint-start-failed = { $name }を起動できませんでした: { $why }
-core-downloads-endpoint-start-timeout = { $name }は起動しましたが、{ $seconds }秒以内に応答しませんでした。
-core-downloads-command-exited = コマンドが{ $status }で終了しました
-
 ## downloads/src/lib.rs
 
-core-downloads-anirss-stopped = anirssが停止しました
-# $install is core-downloads-anirss-install-mac or -linux
-core-downloads-anirss-missing = { $install }。設定で起動中のサーバーを指定することもできます。
-# $command is the anirss command set in Settings
-core-downloads-anirss-command-missing = { $command }が見つかりませんでした。{ $install }。設定で起動中のサーバーを指定することもできます。
-core-downloads-anirss-start-failed = { $command }を起動できませんでした: { $error }
-# $tooOld is core-downloads-anirss-too-old; $message is what anirss said
-core-downloads-anirss-too-old-said = { $tooOld }応答: { $message }
 core-downloads-no-torrent-client = { $address }でqBittorrentが応答せず、Anibeamで使える内蔵クライアントもありません。qBittorrentをインストールしてWeb UIを有効にするか、qbittorrent-noxをインストールしてください。Anibeamが自動で起動します
 core-downloads-own-client-gone = Anibeam内蔵のqBittorrentが見つかりません（qbittorrent-noxがインストールされていません）。Anibeamを再インストールするか、設定で自分のqBittorrentを指定してください
 core-downloads-no-port = { $address }にポートがありません
@@ -1035,19 +995,14 @@ core-downloads-own-client-slow-start = AnibeamのqBittorrentが起動しませ�
 core-downloads-own-client-slow-start-said = AnibeamのqBittorrentが起動しませんでした: { $said }
 core-downloads-not-ready = ダウンロードの準備ができていません。設定の「ダウンロード」を確認してください。
 core-downloads-ready = ダウンロードの準備ができました。
-# $count is how many sources anirss's own config names
-core-downloads-helper-sources = ダウンロードの検索はAnibeamで直接行うようになりました。検索ヘルパーの設定にある{ $count }件のソースは読み込みません。設定の「ダウンロード」で追加するか、そこで検索ヘルパーに戻してください。
 core-downloads-client-connected = ダウンロードアプリに接続しました。
 core-downloads-client-not-connected = ダウンロードアプリに接続していません。設定でアドレスを確認してください。
 core-downloads-not-on-demand = { $name }はオンデマンドのソースではありません
-core-downloads-source-running = ダウンロードソースが動作中です。
-core-downloads-source-not-running = { $name }が動作していません。ソースの一覧でオンにし、確認して起動してください。
 core-downloads-empty-query = 検索語を入力してください
 # What a search's progress line names when it was given no source
 core-downloads-first-endpoint = 最初のソース
 # A search's progress line. The desktop's search card compares the line with these, so
 # keep the name in core-downloads-search-starting-endpoint a whole placeable.
-core-downloads-search-starting = 検索を開始中
 core-downloads-search-starting-endpoint = { $endpoint }を起動中
 core-downloads-search-searching-endpoint = { $endpoint }を検索中
 core-downloads-search-reading = 結果を読み込み中
@@ -1083,7 +1038,7 @@ core-downloads-repair-failed = 検索語を短くしても結果がありませ�
 # $id is the client's id, in quotes
 core-downloads-no-saved-client = 保存されたトレントクライアント{ $id }はありません
 core-downloads-client-switched = ダウンロードに別のダウンロードアプリを使うようにしました。
-# After the name of anirss or qBittorrent and a colon
+# After the name of qBittorrent and a colon
 core-downloads-host-not-running = ホストで動作していません
 core-downloads-host-late = 時間内に応答しませんでした
 
@@ -1140,8 +1095,6 @@ core-downloads-episode-missed = { $title }の第{ $episode }話が、放送か�
 
 ## downloads/src/settings.rs
 
-core-downloads-settings-command-empty = anirssのコマンドを空にはできません
-core-downloads-settings-anirss-address = anirssのアドレスはhttp://かhttps://で始めてください
 # $client is the torrent client's name, such as qBittorrent
 core-downloads-settings-client-address = { $client }のアドレスはhttp://かhttps://で始めてください
 # $id is the id given, in quotes

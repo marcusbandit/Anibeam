@@ -286,7 +286,7 @@ fn open_core(hold_host: bool) {
             .iter()
             .find_map(|v| anibeam_core::changelog::version_of(v)),
     });
-    // A drive or a shot runs against the owner's real anirss and qBittorrent, so nothing may
+    // A drive or a shot runs against the owner's real qBittorrent, so nothing may
     // change there on its own: no unsubscribing, no replacing. A sandbox root is covered by
     // `open_core`.
     let args = runtime::args();

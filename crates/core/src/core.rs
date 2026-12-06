@@ -413,7 +413,7 @@ impl Core {
     /// Turns off, for this core's life, every change the downloads code
     /// makes on its own: pruning finished feeds, and the replace followups
     /// that trash old files and cancel or tidy torrents. A shell calls it
-    /// when it runs a library copy against the owner's real anirss and
+    /// when it runs a library copy against the owner's real
     /// qBittorrent, such as a drive script or a sandbox root.
     pub fn disable_unattended_changes(&self) {
         self.downloads.disable_unattended();
@@ -888,7 +888,7 @@ impl Core {
             Call::RefreshWatching { force } => watching::refresh_call(&self.trackers, force),
 
             // Downloads: the status is a read off the state, the rest are
-            // jobs over anirss or the torrent client, except the list reads
+            // jobs over the engine or the torrent client, except the list reads
             // the page polls, which answer through events
             Call::GetDownloads => {
                 downloads::status(&self.downloads).map(|status| Reply::Downloads { status })
@@ -986,14 +986,8 @@ impl Core {
             }
             Call::SetDownloadSettings {
                 settings,
-                anirss_token,
                 torrent_password,
-            } => downloads::set_settings(
-                &self.downloads,
-                settings,
-                anirss_token.as_deref(),
-                torrent_password.as_deref(),
-            ),
+            } => downloads::set_settings(&self.downloads, settings, torrent_password.as_deref()),
             Call::UseTorrentClient { id } => downloads::use_client(&self.downloads, id),
             Call::SetSaveFolder { folder } => downloads::set_save_folder(&self.downloads, folder),
             Call::TestTorrentClient => downloads::test_torrent_client(&self.downloads).map(started),
@@ -1202,8 +1196,6 @@ impl Core {
         launch::take(&self.launch);
         crate::calendar::stop(&self.metadata);
         crate::aired::stop(&self.metadata);
-        // The anirss sidecar goes with the core that started it.
-        self.downloads.stop();
         self.host.stop();
         // Discord drops the activity when the socket closes anyway; this
         // clears it first and ends the worker.

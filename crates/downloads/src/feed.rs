@@ -10,7 +10,7 @@ use anibeam_contract::*;
 use anibeam_net::{Http, HttpRequest};
 
 const FEED_TIMEOUT: Duration = Duration::from_secs(30);
-/// More than any feed anirss registers holds; a broad one is cut here.
+/// More than any subscription feed holds; a broad one is cut here.
 const MAX_ENTRIES: usize = 200;
 
 /// Fetches and reads one feed. A non-2xx answer or a body that is not
