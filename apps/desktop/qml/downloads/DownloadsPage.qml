@@ -135,11 +135,11 @@ Item {
         var jobs = Object.assign({}, page.searchJobs), stop = []
         for (var j in jobs) if (jobs[j] === name) { stop.push(Number(j)); delete jobs[j] }
         page.searchJobs = jobs
-        stop.forEach(function(job) { Door.cancelJob(job) })
+        stop.forEach(function(job) { Door.call("CancelJob", { job }) })
         var res = Object.assign({}, page.searchResults); delete res[name]; page.searchResults = res
         if (page.adoptedFrom === name) {
             // A Narrow still running on it goes too, or its answer lands on no state
-            if (page.searchJob >= 0) { var refining = page.searchJob; page.searchJob = -1; Door.cancelJob(refining) }
+            if (page.searchJob >= 0) { var refining = page.searchJob; page.searchJob = -1; Door.call("CancelJob", { job: refining }) }
             page.adoptedFrom = ""
             page.state = null
             page.history = []
@@ -203,7 +203,7 @@ Item {
     // All tab leaves out: what Downloaded lists and the usage line counts
     property var diskCards: []
     function loadLibrary() {
-        var r = Door.listLibrary("All", "", "LastViewed", "Desc", false)
+        var r = Door.call("ListLibrary", { tab: "All", query: "", sort: "LastViewed", direction: "Desc", reveal_hidden: false })
         if (!r.error) page.libCards = r.reply.series || []
         page.diskCards = frame.diskCards(r)
     }
@@ -358,7 +358,7 @@ Item {
         interval: 300
         onTriggered: {
             if (page.matchText.length < 2) { page.aniHits = []; return }
-            var r = Door.searchOn("Anilist", page.matchText, 8)
+            var r = Door.call("SearchProvider", { provider: "Anilist", query: page.matchText, limit: 8 })
             if (!r.error) page.aniJob = r.reply.job
         }
     }
@@ -570,7 +570,7 @@ Item {
     function dropGet() {
         var jobs = page.getJobs
         page.getJobs = ({})
-        for (var job in jobs) Door.cancelJob(Number(job))
+        for (var job in jobs) Door.call("CancelJob", { job: Number(job) })
     }
     Component.onDestruction: { page.dropGet(); page.dropSearches() }
     function setResult(name, r) { var m = Object.assign({}, page.getResults); m[name] = r; page.getResults = m }
@@ -802,7 +802,7 @@ Item {
     property var feed: null
 
     function reload() {
-        var r = Door.getDownloads()
+        var r = Door.call("GetDownloads", {})
         if (r.error) { frame.fail(r.error, page.reload); return }
         page.status = r.reply.status
     }
@@ -822,7 +822,7 @@ Item {
         page.connect()
     }
     function connect() {
-        var r = Door.connectDownloads()
+        var r = Door.call("ConnectDownloads", {})
         if (r.error) { frame.fail(r.error, page.connect); return }
         page.connectJob = r.reply.job !== undefined ? r.reply.job : -1
         page.connecting = true
@@ -844,7 +844,7 @@ Item {
         return items
     }
     function useClient(id) {
-        var r = Door.useTorrentClient(id)
+        var r = Door.call("UseTorrentClient", { id: id || null })
         if (r.error) { frame.fail(r.error, function() { page.useClient(id) }); return }
         frame.forgetDownloadsRules()
         page.torrents = []
@@ -852,7 +852,7 @@ Item {
         page.connect()
     }
     function pollTorrents() {
-        var r = Door.listTorrents()
+        var r = Door.call("ListTorrents", {})
         if (r.error) page.failTorrents(r.error)
     }
     // A call error in plain words with what to do next (#538): the bridge's own sentences,
@@ -872,8 +872,8 @@ Item {
     function pendingNames() { var out = []; for (var k in page.searchResults) if (page.searchResults[k].state === "searching") out.push(k); return out }
     // Cancels what is still out and forgets what came back; the state on screen stays
     function dropSearches() {
-        for (var j in page.searchJobs) Door.cancelJob(Number(j))
-        if (page.searchJob >= 0) { var refining = page.searchJob; page.searchJob = -1; Door.cancelJob(refining) }
+        for (var j in page.searchJobs) Door.call("CancelJob", { job: Number(j) })
+        if (page.searchJob >= 0) { var refining = page.searchJob; page.searchJob = -1; Door.call("CancelJob", { job: refining }) }
         page.searching = false
         page.searchJobs = ({})
         page.searchResults = ({})
@@ -1038,8 +1038,8 @@ Item {
     function cancelSearch() {
         // A source asked with results already up runs without the progress card
         if (!page.searching && !page.pendingNames().length) return
-        for (var j in page.searchJobs) Door.cancelJob(Number(j))
-        if (page.searchJob >= 0) Door.cancelJob(page.searchJob)
+        for (var j in page.searchJobs) Door.call("CancelJob", { job: Number(j) })
+        if (page.searchJob >= 0) Door.call("CancelJob", { job: page.searchJob })
     }
     // One more source asked with the search on screen: what the others found stays
     function searchMore(name) {
@@ -1134,11 +1134,11 @@ Item {
         var one = selectedItems()
         if (one.length !== 1) { page.actionRetry = null; page.failAction(null); page.actionError = words.t("downloads-movie-tick-one"); return }
         page.actionRetry = page.movie
-        act(Door.downloadMovie(one[0].link))
+        act(Door.call("DownloadMovie", { link: one[0].link }))
     }
     function previewSubscription() {
         if (!page.state) return
-        var r = Door.previewSubscription(page.state.query, page.state.endpoint, page.state.items)
+        var r = Door.call("PreviewSubscription", { query: page.state.query, endpoint: page.state.endpoint, items: page.state.items })
         if (r.error) { page.failAction(r.error, page.previewSubscription); return }
         page.previewJob = r.reply.job
     }
@@ -1329,7 +1329,7 @@ Item {
         page.feedAfterRules = false
         page.detail = { key: page.ruleKey(r), rule: r.name, folder: page.folderOf(r.save_path), seriesId: r.show ? r.show.series_id : -1, title: page.titleOf(r) }
         page.ruleView = null
-        Door.readRule(r.name)
+        Door.call("ReadRule", { name: r.name })
         page.readFeed()
         scroll.contentY = 0
     }
@@ -1349,7 +1349,7 @@ Item {
     property string repairLabel: ""
     function repairRule() {
         if (page.detail === null || !page.detail.rule) return
-        var r = Door.repairSubscription(page.detail.rule)
+        var r = Door.call("RepairSubscription", { name: page.detail.rule })
         if (r.error) { frame.fail(r.error, page.repairRule); return }
         page.repairJob = r.reply.job
         page.repairLabel = words.t("downloads-repair-trying")
@@ -1358,7 +1358,7 @@ Item {
     property real subscribedAt: 0
     readonly property bool watching: watchUntil > nowTick
     property real nowTick: Date.now()
-    Timer { interval: 2000; repeat: true; running: page.watchUntil > Date.now() || page.watching; onTriggered: { page.nowTick = Date.now(); if (page.watching && page.detail && page.detail.rule) Door.readRule(page.detail.rule) } }
+    Timer { interval: 2000; repeat: true; running: page.watchUntil > Date.now() || page.watching; onTriggered: { page.nowTick = Date.now(); if (page.watching && page.detail && page.detail.rule) Door.call("ReadRule", { name: page.detail.rule }) } }
     function watchSubscription(result) {
         page.feed = null
         page.feedAfterRules = false
@@ -1375,7 +1375,7 @@ Item {
         page.subscribedAt = Date.now()
         page.watchUntil = Date.now() + 90000
         page.nowTick = Date.now()
-        Door.readRule(result.name)
+        Door.call("ReadRule", { name: result.name })
         page.loadRules()
         page.pollTorrents()
         scroll.contentY = 0
@@ -1407,7 +1407,7 @@ Item {
         page.feedAsks += 1
         var tag = page.feedEpoch + "." + page.feedAsks
         page.feed = { url: url, tag: tag, entries: entries, loading: true, error: "" }
-        var res = Door.readFeed(url, tag)
+        var res = Door.call("ReadFeed", { url, tag })
         if (res.error) page.feed = { url: url, tag: tag, entries: [], loading: false, error: page.errorWords(res.error), detail: page.detailOf(res.error) }
     }
     // A rule whose feed changed under the open show, a repair's shorter search say, is
@@ -1447,7 +1447,7 @@ Item {
         var p = Object.assign({}, page.pending), now = Date.now()
         hashes.forEach(function(h) { p[h] = { action: action, at: now } })
         page.pending = p
-        Door.listTorrents()
+        Door.call("ListTorrents", {})
     }
     // ---- Torrent actions on their way: hash -> { action, at }, cleared by the read that
     // shows them done, or after 20 s so a button never spins forever
@@ -1472,7 +1472,7 @@ Item {
     // What a torrent's buttons wait on: "Stop", "Start", "Cancel" (its removal is queued or
     // running), or nothing
     function busyOf(hash) { return page.pending[hash] ? page.pending[hash].action : page.isRemoving("t:" + hash) ? "Cancel" : "" }
-    Timer { interval: 700; repeat: true; running: Object.keys(page.pending).length > 0 && page.visible; onTriggered: Door.listTorrents() }
+    Timer { interval: 700; repeat: true; running: Object.keys(page.pending).length > 0 && page.visible; onTriggered: Door.call("ListTorrents", {}) }
 
     // ---- Removals: one sheet asks, a queue runs them one at a time
     function sumSize(list) { var n = 0; for (var i = 0; i < list.length; i++) n += list[i].size || 0; return n }
@@ -1816,7 +1816,7 @@ Item {
                 // The feed is read once the rule list after the repair arrives, from the rule.
                 page.feedAfterRules = true
                 if (page.feed) page.feed = { url: page.feed.url, tag: "", entries: [], loading: true, error: "" }
-                Door.readRule(name)
+                Door.call("ReadRule", { name })
                 page.subscribedAt = Date.now()
                 page.watchUntil = Date.now() + 90000
                 page.nowTick = Date.now()
@@ -1968,7 +1968,7 @@ Item {
         else if (props.hit) page.openGet(page.showFromHit(props.hit), props.search === true)
     }
     function openSeries(id, searchAtOnce) {
-        var r = Door.getSeries(id)
+        var r = Door.call("GetSeries", { series: id })
         if (r.error || !r.reply || !r.reply.detail) { frame.toast(words.t("downloads-show-gone")); return }
         page.openGet(page.showFromCard(r.reply.detail.card), searchAtOnce)
     }

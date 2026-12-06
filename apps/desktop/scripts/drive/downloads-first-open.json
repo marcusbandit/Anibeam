@@ -3,7 +3,7 @@
   "log": "Run against an empty ANIBEAM_ROOT with XDG_CONFIG_HOME, XDG_DATA_HOME, XDG_STATE_HOME and XDG_CACHE_HOME in the sandbox too, so the helper it starts keeps its own config and state there. Needs the helper (anirss) on PATH. The torrent client points at a port nothing answers on, so no real qBittorrent is touched."
  },
  {
-  "eval": "var d = Door.getDownloads(); var s = JSON.parse(JSON.stringify(d.reply.status.settings)); s.torrent_mode = 'Existing'; s.torrent_url = 'http://127.0.0.1:9'; s.anirss_command = 'anibeam-no-such-helper'; var r = Door.setDownloadSettings(s, {}); r.error ? JSON.stringify(r.error) : 'ok'",
+  "eval": "var d = Door.call('GetDownloads', {}); var s = JSON.parse(JSON.stringify(d.reply.status.settings)); s.torrent_mode = 'Existing'; s.torrent_url = 'http://127.0.0.1:9'; s.anirss_command = 'anibeam-no-such-helper'; var r = Door.setDownloadSettings(s, {}); r.error ? JSON.stringify(r.error) : 'ok'",
   "expect": "ok"
  },
  {
@@ -34,7 +34,7 @@
   "timeout": 60000
  },
  {
-  "eval": "Door.getDownloads().reply.status.settings.anirss_command",
+  "eval": "Door.call('GetDownloads', {}).reply.status.settings.anirss_command",
   "expect": "anirss"
  },
  {

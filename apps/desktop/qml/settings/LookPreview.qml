@@ -29,10 +29,10 @@ Item {
     function reload() {
         // Samples describe the library, so the Watched tab rides along:
         // a finished-heavy library still has posters to preview with.
-        var r = Door.listSeries("All", "", "LastViewed", "Desc", false)
+        var r = Door.call("ListSeries", { tab: "All", query: "", sort: "LastViewed", direction: "Desc", reveal_hidden: false })
         if (r.error) return
         var list = r.reply.series
-        var w = Door.listSeries("Watched", "", "LastViewed", "Desc", false)
+        var w = Door.call("ListSeries", { tab: "Watched", query: "", sort: "LastViewed", direction: "Desc", reveal_hidden: false })
         if (!w.error) list = list.concat(w.reply.series)
         list = list.filter(function(i) { return !!i.poster })
         var going = list.filter(function(i) { return i.watched !== null && i.watched !== undefined && i.total_episodes && i.watched < i.total_episodes })

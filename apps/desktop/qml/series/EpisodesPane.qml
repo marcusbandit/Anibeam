@@ -42,7 +42,7 @@ Corner {
     }
     Component.onDestruction: if (visible) frame.escapeStack.pop(root)
     function load() {
-        var r = Door.getSeries(root.seriesId)
+        var r = Door.call("GetSeries", { series: root.seriesId })
         if (r.error) { frame.fail(r.error, root.load); return }
         root.detail = r.reply.detail
     }
@@ -270,7 +270,7 @@ Corner {
                 Button {
                     objectName: "episodes-refresh"
                     flat: true; small: true; icon: "refresh-cw"; msg: "action-refresh"
-                    onClicked: { var r = Door.refreshSeries(root.seriesId); r.error ? frame.fail(r.error, clicked) : frame.toast(words.t("episodes-pane-refreshing", { title: root.title })) }
+                    onClicked: { var r = Door.call("RefreshSeries", { series: root.seriesId }); r.error ? frame.fail(r.error, clicked) : frame.toast(words.t("episodes-pane-refreshing", { title: root.title })) }
                 }
             }
         }

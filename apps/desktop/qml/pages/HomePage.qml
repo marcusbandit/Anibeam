@@ -92,7 +92,7 @@ Item {
         var started = pool.filter(page.startedOf).sort(function(a, b) { return page.continueAt(b) - page.continueAt(a) })
         for (var i = 0; i < started.length && out.length < 16 && i < 32; i++) {
             var c = started[i]
-            var r = Door.getSeries(c.id)
+            var r = Door.call("GetSeries", { series: c.id })
             if (r.error) continue
             var d = r.reply.detail
             var eps = d.episodes || []
@@ -147,7 +147,7 @@ Item {
     }
 
     function reload() {
-        var r = Door.listLibrary("All", "", "LastViewed", "Desc", false)
+        var r = Door.call("ListLibrary", { tab: "All", query: "", sort: "LastViewed", direction: "Desc", reveal_hidden: false })
         loadFailed = !!r.error && shelf.length === 0
         // A failed read is not an empty library, whatever the last read said
         if (r.error) { if (loadFailed) libraryEmpty = false; frame.fail(r.error, page.reload); return }

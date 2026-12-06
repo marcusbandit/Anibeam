@@ -121,7 +121,7 @@ Item {
         return e.at * 1000 >= since.getTime()
     }
     Component.onCompleted: {
-        var r = Door.recentEvents(400)
+        var r = Door.call("RecentEvents", { limit: 400 })
         if (r.error) return
         lines = r.reply.events.filter(keep).reverse().slice(0, 30).map(toLine)
     }

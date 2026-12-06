@@ -39,7 +39,7 @@ Item {
     // A read that failed says so with Try again; before #540 it left the page blank
     property bool loadFailed: false
     property bool hasFolders: false
-    function scanAll() { var r = Door.scan(-1); r.error ? frame.fail(r.error, page.scanAll) : frame.toast(words.t("metadata-scan-started")) }
+    function scanAll() { var r = Door.call("Scan", { source: null }); r.error ? frame.fail(r.error, page.scanAll) : frame.toast(words.t("metadata-scan-started")) }
     function clearQuery() { search.text = ""; queryDebounce.stop(); page.query = ""; page.reload() }
     property string query: props.q || ""
     property var counts: ({ all: 0, series: 0, movies: 0, missing_files: 0 })
@@ -56,16 +56,16 @@ Item {
 
     function reload() {
         var keep = scroll.contentY
-        var r = Door.listMetadata(page.filter, page.query, Door.revealHidden)
+        var r = Door.call("ListMetadata", { filter: page.filter, query: page.query, reveal_hidden: Door.revealHidden })
         page.loadFailed = !!r.error && !page.loaded
         if (r.error) { frame.fail(r.error, page.reload); return }
         page.counts = r.reply.counts
-        if (r.reply.counts.all === 0) { var src = Door.listSources(); page.hasFolders = !src.error && src.reply.sources.length > 0 }
+        if (r.reply.counts.all === 0) { var src = Door.call("ListSources", {}); page.hasFolders = !src.error && src.reply.sources.length > 0 }
         page.rows = r.reply.rows
         // The figures are the library's, whatever the filter: one more read only when the
         // filtered list is not already the whole library
         if (page.filter === "All" && page.query === "") page.allRows = r.reply.rows
-        else { var a = Door.listMetadata("All", "", Door.revealHidden); page.allRows = a.error ? r.reply.rows : a.reply.rows }
+        else { var a = Door.call("ListMetadata", { filter: "All", query: "", reveal_hidden: Door.revealHidden }); page.allRows = a.error ? r.reply.rows : a.reply.rows }
         page.nowMs = Date.now()
         page.loaded = true
         page.revision++
@@ -149,7 +149,7 @@ Item {
     property int walkAt: -1
     function walkOpen() {
         while (page.walkAt < page.walkIds.length) {
-            var r = Door.getSeries(page.walkIds[page.walkAt])
+            var r = Door.call("GetSeries", { series: page.walkIds[page.walkAt] })
             if (!r.error) {
                 var c = r.reply.detail.card
                 matchPanel.walkLine = words.t("metadata-walk-position", { at: page.walkAt + 1, total: page.walkIds.length })
@@ -299,7 +299,7 @@ Item {
         return null
     }
     function forget(card) {
-        var r = Door.forgetSeries(card.id)
+        var r = Door.call("ForgetSeries", { series: card.id })
         r.error ? frame.fail(r.error) : frame.toast(words.t("metadata-forgot", { title: card.title || card.titles.folder }))
     }
     Timer { id: debounce; interval: 250; onTriggered: page.reload() }
@@ -390,7 +390,7 @@ Item {
                 flat: true
                 msg: "metadata-find-rest"
                 icon: "link"
-                onClicked: { var r = Door.autoMatch(); r.error ? frame.fail(r.error, clicked) : frame.toast(words.t("metadata-find-rest-started")) }
+                onClicked: { var r = Door.call("AutoMatch", {}); r.error ? frame.fail(r.error, clicked) : frame.toast(words.t("metadata-find-rest-started")) }
                 Tooltip { msg: "metadata-find-rest-tip" }
             }
             Button {
@@ -398,7 +398,7 @@ Item {
                 flat: true
                 msg: "metadata-refresh-all"
                 icon: "refresh-cw"
-                onClicked: { var r = Door.refreshAll(); r.error ? frame.fail(r.error, clicked) : frame.toast(words.t("metadata-refresh-all-started")) }
+                onClicked: { var r = Door.call("RefreshAll", {}); r.error ? frame.fail(r.error, clicked) : frame.toast(words.t("metadata-refresh-all-started")) }
                 Tooltip { msg: "metadata-refresh-all-tip" }
             }
             // The franchise crawl's own line, only while it runs
@@ -636,7 +636,7 @@ Item {
                 readonly property bool hovered: lift > 0.5
                 objectName: String(tile.card.id) === page.firstRefreshId ? "row-refresh" : ""
                 icon: "refresh-cw"; small: true
-                onClicked: { var r = Door.refreshSeries(tile.card.id); r.error ? frame.fail(r.error) : frame.toast(words.t("metadata-refreshing", { title: tile.card.title || "" })) }
+                onClicked: { var r = Door.call("RefreshSeries", { series: tile.card.id }); r.error ? frame.fail(r.error) : frame.toast(words.t("metadata-refreshing", { title: tile.card.title || "" })) }
                 Tooltip { msg: "metadata-refresh-tip" }
             }
         }

@@ -698,7 +698,7 @@ Item {
     readonly property var rollDefaults: rollSettings || ({ big: true, ahead: 12, over: 30, delete_watched: true })
     readonly property bool rollAuto: rollDefaults.big !== false && planList.length > rollDefaults.over
     readonly property bool rolling: rollChoice === null ? rollAuto : rollChoice
-    Component.onCompleted: { var r = Door.getDownloads(); if (!r.error && r.reply.status.settings.rolling) rollSettings = r.reply.status.settings.rolling }
+    Component.onCompleted: { var r = Door.call("GetDownloads", {}); if (!r.error && r.reply.status.settings.rolling) rollSettings = r.reply.status.settings.rolling }
     // Get was clicked with a download of this show to cancel: waiting for a yes
     property bool confirming: false
     function clearPicks() { picks = ({}); chosen = ""; autoPick = false; wholeBatches = ({}); replaceOn = false; confirming = false; rollChoice = null }

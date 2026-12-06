@@ -83,7 +83,7 @@ QtObject {
             if (!hostFrame.item.pages[page]) throw new Error("no page " + page + "; pages: " + Object.keys(hostFrame.item.pages).join(", "))
             var props = Object.assign({}, s.props || {})
             if (page === "series" && props.id === undefined && props.find !== undefined) {
-                var r = Door.listSeries("All", String(props.find), "Alpha", "Asc", false)
+                var r = Door.call("ListSeries", { tab: "All", query: String(props.find), sort: "Alpha", direction: "Asc", reveal_hidden: false })
                 if (r.error || !r.reply.series.length) throw new Error("no series in the library matches " + JSON.stringify(props.find))
                 props = { id: r.reply.series[0].id }
             }

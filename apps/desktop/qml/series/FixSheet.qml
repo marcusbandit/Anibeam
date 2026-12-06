@@ -220,7 +220,7 @@ Corner {
                 objectName: "fix-rescan"
                 anchors.right: closeBtn.left; anchors.rightMargin: theme.space(2); anchors.top: parent.top
                 small: true; flat: true; icon: "refresh-cw"; msg: "fix-rescan"
-                onClicked: { var r = Door.rescanSeries(root.seriesId); r.error ? frame.fail(r.error, clicked) : frame.toast(words.t("fix-rescan-started")) }
+                onClicked: { var r = Door.call("RescanSeries", { series: root.seriesId }); r.error ? frame.fail(r.error, clicked) : frame.toast(words.t("fix-rescan-started")) }
             }
             Button {
                 id: closeBtn

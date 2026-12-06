@@ -43,7 +43,7 @@ Item {
     clip: true
 
     function backfill() {
-        var r = Door.recentEvents(2000)
+        var r = Door.call("RecentEvents", { limit: 2000 })
         if (r.error) return
         entries = r.reply.events.slice().reverse().map(toEntry)
         backfilled = true
@@ -99,14 +99,14 @@ Item {
     function readCards() {
         var by = {}, at = {}
         ;["All", "Watched"].forEach(function(tab) {
-            var r = Door.listLibrary(tab, "", "LastViewed", "Desc", false)
+            var r = Door.call("ListLibrary", { tab, query: "", sort: "LastViewed", direction: "Desc", reveal_hidden: false })
             if (!r.error) r.reply.series.forEach(function(c) { by[c.id] = c; if (c.titles && c.titles.folder) at[c.titles.folder] = c.id })
         })
         entries.forEach(function(e) {
             var b = e.body || {}, f = b.Marked || b.ProgressSet || b.Scored || b.ListStatusSet || (b.EpisodeOut ? b.EpisodeOut.episode : null)
             if (!f || f.series === null || by[f.series] !== undefined) return
             if (gone[f.series] === undefined) {
-                var r = Door.getSeries(f.series)
+                var r = Door.call("GetSeries", { series: f.series })
                 gone[f.series] = r.error || !r.reply.detail ? null : r.reply.detail.card
             }
             by[f.series] = gone[f.series]
@@ -386,7 +386,7 @@ Item {
                     onClicked: {
                         if (!root.clearArmed) { root.clearArmed = true; clearDisarm.restart(); return }
                         root.clearArmed = false
-                        Door.clearEvents(); root.entries = []; root.expanded = ({})
+                        Door.call("ClearEvents", {}); root.entries = []; root.expanded = ({})
                     }
                 }
             }

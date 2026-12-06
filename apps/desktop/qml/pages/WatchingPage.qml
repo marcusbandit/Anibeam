@@ -138,11 +138,11 @@ Item {
     }
 
     function reload() {
-        var t = Door.getTrackers()
+        var t = Door.call("GetTrackers", {})
         // A failed read keeps what the frame last knew, rather than calling AniList not connected
         page.anilistConnected = !t.error ? !!(t.reply.state.anilist.connected) : !!(Door.trackers.anilist && Door.trackers.anilist.connected)
         if (!page.anilistConnected) { page.entries = []; return }
-        var r = Door.listWatching()
+        var r = Door.call("ListWatching", {})
         if (r.error) { page.loadFailed = true; frame.fail(r.error, page.reload); return }
         page.loadFailed = false
         page.cutAt = Date.now()
@@ -200,14 +200,14 @@ Item {
     property int refreshAsked: 0   // for a --drive eval: the open asked once
     function refresh(force) {
         refreshAsked++
-        var r = Door.refreshWatching(force === true)
+        var r = Door.call("RefreshWatching", { force: force === true })
         if (r.error) { page.loadFailed = page.entries.length === 0; frame.fail(r.error, function() { page.refresh(force) }); return }
         if (r.reply && r.reply.job !== undefined) page.refreshing = true
     }
     // Unlike frame.playNext, a movie with nothing next up opens its page here instead of
     // playing again from the start
     function playSeries(id, title) {
-        var r = Door.getSeries(id)
+        var r = Door.call("GetSeries", { series: id })
         var d = !r.error ? r.reply.detail : null
         if (d && d.next_up) frame.go("player", { file: d.next_up }, title)
         else frame.go("series", { id: id }, title)

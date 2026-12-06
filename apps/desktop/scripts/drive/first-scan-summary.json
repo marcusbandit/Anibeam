@@ -1,7 +1,7 @@
 [
   {"log": "Run against an empty ANIBEAM_ROOT with the network up. Pass the folder to add as --props '{\"folder\":\"...\"}': show folders with dummy .mkv files, two of them named so no provider knows them."},
   {"until": "frame.item.knownSources !== null", "timeout": 10000},
-  {"eval": "var r = Door.addSource(JSON.parse(Shell.props).folder); r.error ? JSON.stringify(r.error) : 'ok'", "expect": "ok"},
+  {"eval": "var r = Door.call('AddSource', { path: JSON.parse(Shell.props).folder }); r.error ? JSON.stringify(r.error) : 'ok'", "expect": "ok"},
   {"until": "frame.item.scanSummaryPanel.visible", "timeout": 300000},
   {"wait": 600},
   {"eval": "var s = frame.item.scanSummaryPanel.summary; JSON.stringify([s.shows, s.recognised, s.need_you.length, s.episodes])"},

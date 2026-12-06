@@ -18,9 +18,9 @@ SettingsTab {
     function saveDays() {
         frame.setPrefs({ on_hold_days: tab.pendingDays }, tab.saveDays)
     }
-    function disconnect(t) { var r = Door.disconnectTracker(t); if (r.error) frame.fail(r.error, function() { tab.disconnect(t) }) }
-    function setMain(t) { var r = Door.setMainTracker(t); if (r.error) frame.fail(r.error, function() { tab.setMain(t) }) }
-    function sync() { var r = Door.refreshProgress(""); r.error ? frame.fail(r.error, tab.sync) : frame.toast(words.t("settings-accounts-syncing")) }
+    function disconnect(t) { var r = Door.call("DisconnectTracker", { tracker: t }); if (r.error) frame.fail(r.error, function() { tab.disconnect(t) }) }
+    function setMain(t) { var r = Door.call("SetMainTracker", { tracker: t }); if (r.error) frame.fail(r.error, function() { tab.setMain(t) }) }
+    function sync() { var r = Door.call("RefreshProgress", { tracker: null }); r.error ? frame.fail(r.error, tab.sync) : frame.toast(words.t("settings-accounts-syncing")) }
     Timer { id: daysDebounce; interval: 400; onTriggered: tab.saveDays() }
     Component.onDestruction: if (daysDebounce.running) tab.saveDays()
     // The list kept on this computer that a connected tracker could take (#580)

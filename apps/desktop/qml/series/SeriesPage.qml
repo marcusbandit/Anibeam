@@ -181,10 +181,10 @@ Item {
         var hide = !card.hidden
         // The id is kept here: Undo can come after the page is gone
         var id = props.id
-        var r = Door.setHidden(id, hide)
+        var r = Door.call("SetHidden", { series: id, hidden: hide })
         var said = hide ? words.t("series-hidden-toast", { title: page.title }) : words.t("series-unhidden-toast", { title: page.title })
-        if (r.error) { frame.fail(r.error, page.retry(function() { return Door.setHidden(id, hide) }, said)); return }
-        frame.toast(said, 6, words.t("series-undo"), function() { Door.setHidden(id, !hide) })
+        if (r.error) { frame.fail(r.error, page.retry(function() { return Door.call("SetHidden", { series: id, hidden: hide }) }, said)); return }
+        frame.toast(said, 6, words.t("series-undo"), function() { Door.call("SetHidden", { series: id, hidden: !hide }) })
     }
     function contextItems() {
         return [
@@ -270,7 +270,7 @@ Item {
     function openFix(suggested, fill) { fixSheet.openFor(page.props.id, page.title, page.fixRows(), suggested || null, !!fill) }
     function rescan() {
         var id = page.props.id
-        var run = function() { return Door.rescanSeries(id) }
+        var run = function() { return Door.call("RescanSeries", { series: id }) }
         var r = run()
         r.error ? frame.fail(r.error, page.retry(run, words.t("series-rescan-started"))) : frame.toast(words.t("series-rescan-started"))
     }
@@ -282,7 +282,7 @@ Item {
     function withoutFrames(d) { return JSON.stringify(d, function(k, v) { return k === "frame" ? undefined : v }) }
     function load() {
         // The page's own read: it also frames the episodes with no still (#1653)
-        var r = Door.getSeriesPage(props.id)
+        var r = Door.call("GetSeriesPage", { series: props.id })
         if (r.error) { frame.fail(r.error, page.load); return }
         var next = r.reply.detail
         var fresh = framesOf(next)
@@ -295,10 +295,10 @@ Item {
     }
     function loadGraph() {
         if (!detail || !detail.has_graph) { graph = null; return }
-        var g = Door.getFranchiseGraph(props.id)
+        var g = Door.call("GetFranchiseGraph", { series: props.id })
         graph = g.error ? null : g.reply.layout
     }
-    Component.onCompleted: { load(); Door.refreshAiring(props.id) }
+    Component.onCompleted: { load(); Door.call("RefreshAiring", { series: props.id }) }
     Timer { interval: 1000; running: !!card.next_airing && card.next_airing.at * 1000 > page.nowMs; repeat: true; onTriggered: page.nowMs = Date.now() }
     Timer { id: reloadDebounce; interval: 200; onTriggered: page.load() }
     Timer { id: graphDebounce; interval: 400; onTriggered: page.loadGraph() }
@@ -316,7 +316,7 @@ Item {
             if (series !== page.props.id) return
             reloadDebounce.restart()
             if (outcomes.every(function(o) { return o.ok })) frame.toast(score < 0 ? words.t("series-rated-cleared") : words.t("series-rated", { score: words.score(score) }))
-            else frame.toast(words.t("series-score-not-saved"), 8, words.t("action-try-again"), page.retry(function() { return Door.setScore(series, score) }, ""))
+            else frame.toast(words.t("series-score-not-saved"), 8, words.t("action-try-again"), page.retry(function() { return Door.call("SetScore", { series, score: score < 0 ? null : score }) }, ""))
         }
         function onMarked(series, episode, outcomes) {
             if (series !== page.props.id) return
@@ -430,7 +430,7 @@ Item {
     // A score kept on this device has no job to report back, so it says so here (#213)
     function saveScore(v) {
         var id = page.props.id
-        var run = function() { return Door.setScore(id, v) }
+        var run = function() { return Door.call("SetScore", { series: id, score: v < 0 ? null : v }) }
         var done = v < 0 ? words.t("series-score-cleared") : words.t("series-score-saved")
         var said = function(r) { return !r.reply || r.reply.job === undefined ? done : "" }
         var r = run()
@@ -447,12 +447,12 @@ Item {
         optimisticWatched = !watched
         // The season goes along for a show with no tracker, whose marks are kept per season
         var id = props.id, season = ep.season || 1
-        var r = Door.setProgress(id, target, season)
-        if (r.error) { optimisticProgress = -1; optimisticFile = -1; frame.fail(r.error, page.retry(function() { return Door.setProgress(id, target, season) }, "")); return }
+        var r = Door.call("SetProgress", { series: id, progress: Math.max(0, target), season: season > 0 ? season : null })
+        if (r.error) { optimisticProgress = -1; optimisticFile = -1; frame.fail(r.error, page.retry(function() { return Door.call("SetProgress", { series: id, progress: Math.max(0, target), season: season > 0 ? season : null }) }, "")); return }
         // A mark that moves more than one episode says so, with the way back
         if (before >= 0 && Math.abs(target - before) > 1)
             frame.toast(target > before ? words.t("series-watched-up-to", { episode: words.episodeName("", target) }) : words.t("series-unwatched-from", { episode: words.episodeName("", target + 1) }), 8, words.t("series-undo"),
-                        function() { Door.setProgress(id, before, season); optimisticProgress = -1; optimisticFile = -1 })
+                        function() { Door.call("SetProgress", { series: id, progress: Math.max(0, before), season: season > 0 ? season : null }); optimisticProgress = -1; optimisticFile = -1 })
     }
     function watchedWithOptimism(ep) {
         if (optimisticProgress < 0) return !!ep.watched
@@ -544,7 +544,7 @@ Item {
     // goes on there. A next season with nothing next up has been watched too.
     readonly property var nextSeason: {
         if (!caughtUp || waitingOnDownload || !detail.next_season) return null
-        var r = Door.getSeries(detail.next_season)
+        var r = Door.call("GetSeries", { series: detail.next_season })
         return !r.error && r.reply.detail.next_up ? { file: r.reply.detail.next_up, title: r.reply.detail.card.title } : null
     }
     readonly property string playVerb: nextEpisode && anyWatched ? "resume" : caughtUp ? "again" : "play"

@@ -88,7 +88,7 @@ FocusScope {
 
     // ---- Which index entries want attention, read live
     property var srcs: []
-    function readSources() { var s = Door.listSources(); if (!s.error) srcs = s.reply.sources }
+    function readSources() { var s = Door.call("ListSources", {}); if (!s.error) srcs = s.reply.sources }
     Timer { id: sourcesDebounce; interval: 300; onTriggered: page.readSources() }
     Connections {
         target: Door
@@ -100,7 +100,7 @@ FocusScope {
     // Downloads' state, for its dot: searches can run and there is nothing to search, no source
     // list added yet (#1003)
     property var downloads: null
-    function readDownloads() { var d = Door.getDownloads(); if (!d.error) downloads = d.reply.status }
+    function readDownloads() { var d = Door.call("GetDownloads", {}); if (!d.error) downloads = d.reply.status }
     Timer { interval: 0; running: true; onTriggered: page.readDownloads() }
     Connections { target: Door; function onDownloadsStatusChanged(status) { page.downloads = status } }
     // An entry that wants attention: a folder gone, no source list to search, an update

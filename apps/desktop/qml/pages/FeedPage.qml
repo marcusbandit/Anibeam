@@ -102,10 +102,10 @@ Item {
 
     function reload() {
         var keep = scroll.contentY
-        var r = Door.listFeed(page.sort)
+        var r = Door.call("ListFeed", { sort: page.sort })
         page.loadFailed = !!r.error && page.cards.length === 0
         if (r.error) { frame.fail(r.error, page.reload); return }
-        if (r.reply.cards.length === 0) { var src = Door.listSources(); page.hasFolders = !src.error && src.reply.sources.length > 0 }
+        if (r.reply.cards.length === 0) { var src = Door.call("ListSources", {}); page.hasFolders = !src.error && src.reply.sources.length > 0 }
         page.cutAt = Date.now()
         page.nowMs = page.cutAt
         page.cards = r.reply.cards

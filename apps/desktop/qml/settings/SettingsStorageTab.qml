@@ -16,8 +16,8 @@ SettingsTab {
     property var storage: ({ image_count: 0, image_bytes: 0 })
     property bool confirmingClear: false
     property bool storageFailed: false
-    function loadStorage() { var r = Door.getStorage(); storageFailed = !!r.error; if (!r.error) storage = r.reply }
-    function clearImages() { var r = Door.clearImages(); if (r.error) frame.fail(r.error, tab.clearImages) }
+    function loadStorage() { var r = Door.call("GetStorage", {}); storageFailed = !!r.error; if (!r.error) storage = r.reply }
+    function clearImages() { var r = Door.call("ClearImages", {}); if (r.error) frame.fail(r.error, tab.clearImages) }
     function path(url) { return Fmt.localPath(String(url)) }
     function dir(p) { var i = Math.max(String(p || "").lastIndexOf("/"), String(p || "").lastIndexOf("\\")); return i > 0 ? p.slice(0, i) : p }
     Connections {
@@ -103,12 +103,12 @@ SettingsTab {
         defaultSuffix: "json"
         currentFile: Fmt.fileUrl((tab.about.data_dir ? tab.dir(tab.about.data_dir) : "") + "/anibeam-export.json")
         nameFilters: [words.t("settings-data-backup-filter")]
-        onAccepted: { var r = Door.exportLibrary(tab.path(selectedFile), tab.includePrivate); r.error ? frame.fail(r.error, exportDialog.open) : frame.toast(words.t("settings-data-backing-up")) }
+        onAccepted: { var r = Door.call("Export", { path: tab.path(selectedFile), private: tab.includePrivate }); r.error ? frame.fail(r.error, exportDialog.open) : frame.toast(words.t("settings-data-backing-up")) }
     }
     FileDialog {
         id: importDialog
         title: words.t("settings-data-restore-from")
         nameFilters: [words.t("settings-data-backup-filter"), words.t("settings-data-all-files-filter")]
-        onAccepted: { var r = Door.importLibrary(tab.path(selectedFile)); r.error ? frame.fail(r.error, importDialog.open) : frame.toast(words.t("settings-data-restoring")) }
+        onAccepted: { var r = Door.call("Import", { path: tab.path(selectedFile) }); r.error ? frame.fail(r.error, importDialog.open) : frame.toast(words.t("settings-data-restoring")) }
     }
 }

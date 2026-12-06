@@ -58,7 +58,7 @@ Item {
     // The guided step 3, and the retry after a missing secret: whatever was typed is saved
     // first, so a kill mid-flow does not lose it, then the flow starts over.
     function saveAndConnect(clientId, secret) {
-        var c = Door.setTrackerCredentials(root.tracker, clientId, secret)
+        var c = Door.call("SetTrackerCredentials", { tracker: root.tracker, client_id: clientId, client_secret: secret || null })
         if (c.error) { frame.connectFailed(root.tracker, c.error); return }
         frame.connectTracker(root.tracker)
     }

@@ -65,7 +65,7 @@ Corner {
     function runSearch(q) {
         q = String(q || "").trim()
         if (q.length < 2) { root.searching = false; root.results = []; root.searchJob = -1; return }
-        var r = Door.searchOn(root.provider, q, 12)
+        var r = Door.call("SearchProvider", { provider: root.provider, query: q, limit: 12 })
         if (r.error) { frame.fail(r.error, function() { root.runSearch(q) }); return }
         root.searchJob = r.reply.job
         root.searching = true
@@ -75,8 +75,8 @@ Corner {
     function apply(target, title) {
         var id = root.seriesId, fr = frame
         var said = title ? words.t("match-matched-to", { title: title }) : words.t("match-applied")
-        var again = function() { var a = Door.applyMatch(id, target); if (a.error) fr.fail(a.error, again); else fr.toast(said) }
-        var r = Door.applyMatch(id, target)
+        var again = function() { var a = Door.call("ApplyMatch", { series: id, target }); if (a.error) fr.fail(a.error, again); else fr.toast(said) }
+        var r = Door.call("ApplyMatch", { series: id, target })
         if (r.error) { frame.fail(r.error, again); return }
         frame.toast(said)
         root.close("applied")
@@ -86,8 +86,8 @@ Corner {
     function applyResult(r) {
         if (r.provider === "Tvmaze") {
             var id = root.seriesId, fr = frame, said = words.t("match-matched-to", { title: r.title })
-            var again = function() { var a = Door.applyTvmaze(id, r.id); if (a.error) fr.fail(a.error, again); else fr.toast(said) }
-            var out = Door.applyTvmaze(id, r.id)
+            var again = function() { var a = Door.call("ApplyMatch", { series: id, target: { Tvmaze: { id: r.id } } }); if (a.error) fr.fail(a.error, again); else fr.toast(said) }
+            var out = Door.call("ApplyMatch", { series: id, target: { Tvmaze: { id: r.id } } })
             if (out.error) { frame.fail(out.error, again); return }
             frame.toast(said)
             root.close("applied")
@@ -212,7 +212,7 @@ Corner {
                 small: true
                 icon: "refresh-cw"
                 msg: "match-refresh-info"
-                onClicked: { var r = Door.refreshSeries(root.seriesId); r.error ? frame.fail(r.error, clicked) : frame.toast(words.t("match-refreshing", { title: root.seriesTitle })) }
+                onClicked: { var r = Door.call("RefreshSeries", { series: root.seriesId }); r.error ? frame.fail(r.error, clicked) : frame.toast(words.t("match-refreshing", { title: root.seriesTitle })) }
             }
             // Two steps: it drops the tracker link and a hand-set episode count, and the
             // series is then left alone by the automatic match
@@ -227,8 +227,8 @@ Corner {
                     armed = false
                     var id = root.seriesId
                     var fr = frame, cleared = words.t("match-cleared")
-                    var again = function() { var c = Door.clearMatch(id); if (c.error) fr.fail(c.error, again); else fr.toast(cleared) }
-                    var r = Door.clearMatch(id)
+                    var again = function() { var c = Door.call("ClearMatch", { series: id }); if (c.error) fr.fail(c.error, again); else fr.toast(cleared) }
+                    var r = Door.call("ClearMatch", { series: id })
                     if (r.error) frame.fail(r.error, again)
                     else frame.toast(words.t("match-cleared"))
                     root.close()
@@ -280,7 +280,7 @@ Corner {
                 anchors.verticalCenter: parent.verticalCenter
                 msg: "match-look-up"
                 onClicked: {
-                    var r = Door.resolveLink(linkField.text)
+                    var r = Door.call("ResolveLink", { url: linkField.text })
                     if (r.error) { frame.fail(r.error, clicked); return }
                     root.resolveJob = r.reply && r.reply.job !== undefined ? r.reply.job : -1
                 }

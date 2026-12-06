@@ -27,7 +27,7 @@
   {"click": "onboarding-mode-None"},
   {"wait": 300},
   {"click": "onboarding-mode-Auto"},
-  {"until": "Door.getDownloads().reply.status.settings.torrent_mode", "expect": "Auto", "timeout": 5000},
+  {"until": "Door.call('GetDownloads', {}).reply.status.settings.torrent_mode", "expect": "Auto", "timeout": 5000},
   {"click": "onboarding-continue"},
   {"wait": 300},
   {"shot": "ob-9-together"},

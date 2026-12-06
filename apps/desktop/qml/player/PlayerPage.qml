@@ -77,7 +77,7 @@ FocusScope {
     Component.onCompleted: {
         carriedCast = frame.castCarry
         frame.castCarry = null
-        var r = Door.openPlayback(props.file)
+        var r = Door.call("OpenPlayback", { file: props.file })
         if (r.error) { frame.fail(r.error); Qt.callLater(frame.nav.back); return }
         session = r.reply.session
         readSeries()
@@ -117,7 +117,7 @@ FocusScope {
         : Fmt.baseName(session.path)
     readonly property bool canMark: trackerKnown && !!session && !session.is_extra && episodeNumber >= 0
     function readSeries() {
-        var d = Door.getSeries(session.series)
+        var d = Door.call("GetSeries", { series: session.series })
         if (d.error) { page.sayError(d.error, page.readSeries); return }
         var card = d.reply.detail.card
         isMovie = card.kind === "Movie"
@@ -161,7 +161,7 @@ FocusScope {
         // The auto-next countdown is deliberately not stopped here: the end of the file
         // closes the session and the countdown is what carries us into the next episode.
         // Every other caller destroys the page, and the timer goes with it.
-        Door.closePlayback(session.session, timePos, reason)
+        Door.call("ClosePlayback", { session: session.session, position: timePos, reason })
     }
     function leave() { close("Stopped"); frame.nav.back() }
     // The speed goes along: someone watching at 1.5x wants the next episode at 1.5x too
@@ -294,7 +294,7 @@ FocusScope {
             page.chapters = list
             page.duration = Number(getProperty("duration") || 0)
             if (page.session && page.duration > 0) {
-                var rc = Door.reportChapters(page.session.session, list, page.duration)
+                var rc = Door.call("ReportChapters", { session: page.session.session, chapters: list, duration: page.duration })
                 if (rc.error) console.warn("anibeam: chapters:", rc.error.message)
             }
             page.onFileLoaded()
@@ -379,7 +379,7 @@ FocusScope {
     // Back from the end, by a seek or Home: the core closed the session at the end, so a
     // fresh one opens and the rewatch keeps its own place, and the replay button goes.
     function reopen() {
-        var r = Door.openPlayback(props.file)
+        var r = Door.call("OpenPlayback", { file: props.file })
         // Tried once: a file gone since the end would otherwise be asked for every frame
         ended = false
         if (r.error) { page.sayError(r.error, page.reopen); return }
@@ -485,7 +485,7 @@ FocusScope {
     // close. The timer never asks mpv for anything: it sends the last observed time-pos,
     // which arrives on every frame, so this is the sampler, not a poll.
     Timer { id: tickTimer; interval: 1000; repeat: true; running: false; onTriggered: if (!page.paused) page.tick() }
-    function tick() { if (session && !closed) Door.tick(session.session, timePos, paused) }
+    function tick() { if (session && !closed) Door.call("Tick", { session: session.session, position: timePos, paused }) }
 
     // ---- Transport
     // The resume the viewer asked for ends the step here rather than waiting on the pause
@@ -738,14 +738,14 @@ FocusScope {
     // The series and episode are kept, so a retry marks the one that failed, not the one
     // playing by the time it is pressed
     function markEpisode(series, episode) {
-        var r = Door.markEpisode(series, episode)
+        var r = Door.call("MarkEpisode", { series, episode })
         if (r.error) page.sayError(r.error, function() { page.markEpisode(series, episode) })
         else if (page.session && series === page.session.series && episode === page.episodeNumber) markJob = r.reply.job
     }
     // A score kept on this device has no job to report back, so it says so here (#213)
     function saveScore(v) {
         var series = page.session.series
-        var r = Door.setScore(series, v)
+        var r = Door.call("SetScore", { series, score: v < 0 ? null : v })
         if (r.error) page.sayError(r.error, function() { page.saveScore(v) })
         else if (!r.reply || r.reply.job === undefined) page.say(words.t("player-rated", { score: words.score(v) }))
     }

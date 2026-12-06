@@ -57,7 +57,7 @@ SettingsTab {
     property string service: ""
     property var devices: []
     property var people: []
-    function reloadHost() { var r = Door.getHost(); if (r.error) frame.fail(r.error, tab.reloadHost); else host = r.reply.status }
+    function reloadHost() { var r = Door.call("GetHost", {}); if (r.error) frame.fail(r.error, tab.reloadHost); else host = r.reply.status }
     function reloadDevices() {
         var r = Door.call("ListTailnetDevices", {})
         if (r.error) return

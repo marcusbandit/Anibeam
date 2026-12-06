@@ -104,12 +104,12 @@ Item {
         else if (s === "open" && Shell.shoot === "" && Shell.driveOut === "") open()
     }
     readonly property bool starterOnly: starterPath !== "" && sources.length === 1 && sources[0].path === starterPath
-    function hasLibrary() { var r = Door.listSources(); return !r.error && r.reply.sources.length > 0 }
+    function hasLibrary() { var r = Door.call("ListSources", {}); return !r.error && r.reply.sources.length > 0 }
     function open(at) {
         step = at || 0
         skipped = ({})
         reload()
-        var d = Door.getDownloads()
+        var d = Door.call("GetDownloads", {})
         if (!d.error) torrentMode = d.reply.status.settings.torrent_mode === "Existing" ? "Existing" : "Auto"
         visible = true
         frame.escapeStack.push("onboarding", root)
@@ -150,11 +150,11 @@ Item {
     }
 
     function reload() {
-        var r = Door.listSources()
+        var r = Door.call("ListSources", {})
         if (!r.error) sources = r.reply.sources
         var e = Door.call("ListRepoEndpoints", {})
         if (e && e.kind === "EndpointCatalog") endpointCount = e.reply.catalog.installed.length
-        var l = Door.listLibrary("All", "", "Alpha", "Asc", false)
+        var l = Door.call("ListLibrary", { tab: "All", query: "", sort: "Alpha", direction: "Asc", reveal_hidden: false })
         if (l.error) return
         seriesCount = l.reply.series.length
         // Those with a poster first, so the shelf fills with pictures as they arrive
@@ -174,14 +174,14 @@ Item {
         function onSeriesChanged(c) { debounce.restart() }
     }
     function addFolder(path) {
-        var r = Door.addSource(path)
+        var r = Door.call("AddSource", { path })
         if (r.error) { frame.fail(r.error); return false }
         settling.restart()
         reload()
         return true
     }
     function removeFolder(id, path) {
-        var r = Door.removeSource(id)
+        var r = Door.call("RemoveSource", { source: id })
         if (r.error) { frame.fail(r.error); return }
         if (path === starterPath) starterPath = ""
         settling.stop()
@@ -197,7 +197,7 @@ Item {
     }
     function saveTorrentMode() {
         if (torrentMode === "None") return
-        var d = Door.getDownloads()
+        var d = Door.call("GetDownloads", {})
         if (d.error) return
         // Written on every pick: the status read here is the last one the core sent, which
         // still holds the previous pick for a moment after a write, so comparing with it

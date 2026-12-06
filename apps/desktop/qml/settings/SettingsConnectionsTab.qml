@@ -40,7 +40,7 @@ SettingsTab {
     property var host: ({ enabled: false, urls: [], message: "" })
     property string service: ""
     readonly property bool sharing: !!Door.preferences.share_over_tailscale
-    function reloadHost() { var r = Door.getHost(); if (r.error) frame.fail(r.error, tab.reloadHost); else host = r.reply.status }
+    function reloadHost() { var r = Door.call("GetHost", {}); if (r.error) frame.fail(r.error, tab.reloadHost); else host = r.reply.status }
     function setSharing(on) {
         frame.setPrefs({ share_over_tailscale: on }, true)
     }

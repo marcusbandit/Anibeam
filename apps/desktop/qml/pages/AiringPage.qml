@@ -323,7 +323,7 @@ Item {
     function dismissAll(list) {
         var ids = []
         for (var i = 0; i < list.length; i++) {
-            var r = Door.setNotInterested(list[i].anilist_id, true)
+            var r = Door.call("SetNotInterested", { anilist_id: list[i].anilist_id, not_interested: true })
             if (r.error) { frame.fail(r.error); break }
             ids.push(list[i].anilist_id)
         }
@@ -336,7 +336,7 @@ Item {
     function takeBack() {
         if (!page.undo) return
         for (var i = 0; i < page.undo.ids.length; i++) {
-            var r = Door.setNotInterested(page.undo.ids[i], false)
+            var r = Door.call("SetNotInterested", { anilist_id: page.undo.ids[i], not_interested: false })
             if (r.error) { frame.fail(r.error); return }
         }
         page.undo = null
@@ -348,7 +348,7 @@ Item {
         var sent = 0, already = 0
         for (var i = 0; i < list.length; i++) {
             if (list[i].list_status) { already++; continue }
-            var r = Door.planToWatch(list[i].anilist_id)
+            var r = Door.call("PlanToWatch", { anilist_id: list[i].anilist_id })
             if (r.error) { frame.fail(r.error); return }
             if (r.reply && r.reply.job !== undefined) sent++
             else already++

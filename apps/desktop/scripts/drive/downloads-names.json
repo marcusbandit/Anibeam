@@ -2,7 +2,7 @@
  { "log": "names and busy buttons: the app in English, a search typed in romaji keeps the romaji name, a search typed in English finds the show and searches its romaji; Stop and Cancel spin while pending (injected, nothing is sent to the client); warm tooltips" },
  { "click": "rail-downloads" },
  { "wait": 6000 },
- { "eval": "var p = JSON.parse(JSON.stringify(Door.preferences)); p.title_language = 'English'; Door.setPreferences(p); 'English'", "as": "lang" },
+ { "eval": "var p = JSON.parse(JSON.stringify(Door.preferences)); p.title_language = 'English'; Door.call('SetPreferences', { preferences: p }); 'English'", "as": "lang" },
  { "click": "downloads-search" },
  { "type": "Kino no Tabi" },
  { "wait": 2500 },
