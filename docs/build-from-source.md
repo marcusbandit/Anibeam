@@ -38,7 +38,9 @@ ANIBEAM_THEMES_DIR=apps/desktop/themes ANIBEAM_MPV_CONF=apps/desktop/mpv.conf \
 ```
 
 A build from source finds anirss and qbittorrent-nox on your PATH (anirss 0.6.0 or newer,
-`yay -S anirss qbittorrent-nox` on Arch). With anirss 0.7.1 or newer, subscribing to a show
+`yay -S anirss qbittorrent-nox` on Arch). On x86_64 Linux with no qbittorrent-nox there,
+Anibeam's own torrent client downloads a pinned static build into its data folder the first
+time it is set up, as the AppImage does. With anirss 0.7.1 or newer, subscribing to a show
 you already have saves straight into its folder; an older one saves under its own folder
 first and Anibeam moves the rule after.
 

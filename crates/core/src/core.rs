@@ -428,9 +428,10 @@ impl Core {
     }
 
     /// Pins the qbittorrent-nox Anibeam's own torrent client runs to `binary`, or to none,
-    /// in place of the one on the PATH. Anibeam's own keeps running after the app quits, so
-    /// a test must never start the real one (#1489): the tests' cores pin `None`, and a test
-    /// of the start pins a fake. Not part of the contract and not exported to any shell.
+    /// in place of the one on the PATH or the one it would fetch (#1726). Anibeam's own
+    /// keeps running after the app quits, so a test must never start the real one (#1489):
+    /// the tests' cores pin `None`, and a test of the start pins a fake. Not part of the
+    /// contract and not exported to any shell.
     #[doc(hidden)]
     pub fn use_own_qbittorrent(&self, binary: Option<std::path::PathBuf>) {
         self.downloads.use_own_qbittorrent(binary);
