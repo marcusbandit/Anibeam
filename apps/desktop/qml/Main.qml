@@ -302,7 +302,7 @@ Window {
     function loadFrame() {
         window.reloadError = ""
         if (window.pageName === "tokens")
-            frame.setSource(Qt.resolvedUrl("ui/TokensPage.qml"))
+            frame.setSource(Qt.resolvedUrl("dev/TokensPage.qml"))
         else
             frame.setSource(Qt.resolvedUrl("shell/Frame.qml"), { hostWindow: window })
     }
