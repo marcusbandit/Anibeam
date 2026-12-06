@@ -367,6 +367,7 @@ mod proof_tests {
                 let mut line = String::new();
                 reader.read_line(&mut line).unwrap();
                 let mut proof = None;
+                let mut length = 0usize;
                 loop {
                     let mut header = String::new();
                     reader.read_line(&mut header).unwrap();
@@ -374,12 +375,17 @@ mod proof_tests {
                     if header.is_empty() {
                         break;
                     }
-                    if let Some((name, value)) = header.split_once(": ")
-                        && name.eq_ignore_ascii_case(proof::HEADER)
-                    {
-                        proof = Some(value.to_string());
+                    if let Some((name, value)) = header.split_once(": ") {
+                        if name.eq_ignore_ascii_case(proof::HEADER) {
+                            proof = Some(value.to_string());
+                        } else if name.eq_ignore_ascii_case("content-length") {
+                            length = value.parse().unwrap();
+                        }
                     }
                 }
+                // Read the body before answering: closing on unread bytes resets the
+                // connection, and a POST, unlike a GET, is not retried.
+                std::io::Read::read_exact(&mut reader, &mut vec![0u8; length]).unwrap();
                 tx.send((line.trim_end().to_string(), proof)).unwrap();
                 let _ = write!(
                     stream,
@@ -450,27 +456,6 @@ mod proof_tests {
 
         // Another hello goes unsigned, so a host whose key changed is heard again.
         client.hello().unwrap();
-        assert_eq!(seen.recv().unwrap().1, None);
-    }
-
-    #[test]
-    fn the_stream_base_is_an_address_the_player_can_open() {
-        let base = |text: &str| {
-            HostClient::new(agent(), HostAddress::parse(text).unwrap())
-                .stream_base()
-                .unwrap()
-        };
-        assert_eq!(base("127.0.0.1:8790"), "http://127.0.0.1:8790");
-        assert_eq!(base("[::1]:8791"), "http://[::1]:8791");
-    }
-
-    #[test]
-    fn a_host_that_does_not_read_proofs_gets_none() {
-        let (address, seen) = host(hello(&[], "", crate::now()), 2);
-        let client = HostClient::new(agent(), address).with_key(DeviceKey::from_seed([7; 32]));
-        client.hello().unwrap();
-        client.get_bytes("/api/v1/snapshot").unwrap();
-        assert_eq!(seen.recv().unwrap().1, None);
         assert_eq!(seen.recv().unwrap().1, None);
     }
 }

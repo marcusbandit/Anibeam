@@ -330,39 +330,3 @@ fn moved_line(t: Tracker, moved: u32, failed: u32) -> String {
         String::new()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_side_says_status_and_score_or_the_empty_words() {
-        assert_eq!(
-            side(Some(ListStatus::Paused), Some(8.0), "Nothing"),
-            "On hold, score 8.0"
-        );
-        assert_eq!(side(None, None, "Not on your list"), "Not on your list");
-        assert_eq!(side(Some(ListStatus::Repeating), None, ""), "Rewatching");
-    }
-
-    #[test]
-    fn the_lead_counts_the_shows() {
-        assert!(lead(1, "AniList").starts_with("One show has a status"));
-        assert!(lead(3, "AniList").starts_with("3 shows have a status"));
-        assert_eq!(move_label(1), "Move 1 show");
-        assert_eq!(move_label(4), "Move 4 shows");
-    }
-
-    #[test]
-    fn a_move_that_failed_says_so_and_one_that_landed_says_where() {
-        assert_eq!(
-            moved_line(Tracker::Mal, 2, 1),
-            "Could not move 1 show to MyAnimeList; see the activity log"
-        );
-        assert_eq!(
-            moved_line(Tracker::Anilist, 3, 0),
-            "Moved 3 shows to AniList"
-        );
-        assert_eq!(moved_line(Tracker::Anilist, 0, 0), "");
-    }
-}

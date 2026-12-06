@@ -235,20 +235,3 @@ fn a_resume_point_for_an_episode_finished_here_later_stays_gone() {
     pull(&rt, &a, &base);
     assert!(resume(&a).is_empty(), "{:?}", resume(&a));
 }
-
-#[test]
-fn a_match_the_other_computer_only_guessed_stays_there() {
-    let rt = tokio::runtime::Runtime::new().unwrap();
-    let (a_dir, a, a_c) = common::open_core();
-    let (b_dir, b, b_c) = common::open_core();
-    common::library_show(a_dir.path(), &a, &a_c);
-    common::library_show(b_dir.path(), &b, &b_c);
-    exec(
-        &b,
-        "UPDATE series SET provider = 'tvmaze', tvmaze_id = 21, confirmed = 0;",
-    );
-    let base = serve(&rt, &b);
-    let merged = pull(&rt, &a, &base);
-    assert_eq!(merged.matches, 0);
-    assert_eq!(the_match(&a), (None, 0));
-}

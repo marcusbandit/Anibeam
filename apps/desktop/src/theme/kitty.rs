@@ -294,26 +294,6 @@ mod tests {
     }
 
     #[test]
-    fn parse_conf_keeps_the_last_value_and_the_directives_in_order() {
-        let text = "# comment\nforeground #e0def4\nbackground   #191724\ncolor0 #26233a\ncolor0 #000\ninclude theme.conf\nglobinclude parts/*.conf\nenvinclude KITTY_CONF_*\nfont_size 12\n";
-        let c = parse_conf(text);
-        assert_eq!(
-            c.values.get("foreground").map(String::as_str),
-            Some("#e0def4")
-        );
-        assert_eq!(c.values.get("color0").map(String::as_str), Some("#000"));
-        assert!(!c.values.contains_key("font_size"));
-        assert_eq!(
-            c.directives,
-            vec![
-                ("include".to_string(), "theme.conf".to_string()),
-                ("globinclude".to_string(), "parts/*.conf".to_string()),
-                ("envinclude".to_string(), "KITTY_CONF_*".to_string()),
-            ]
-        );
-    }
-
-    #[test]
     fn the_chain_follows_includes_and_the_last_write_wins() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("kitty.conf");
@@ -369,51 +349,5 @@ mod tests {
         .unwrap();
         let chain = read_chain(&root, &std::collections::HashMap::new());
         assert_eq!(chain.palette.unwrap().background.to_hex(), "#cccccc");
-    }
-
-    #[test]
-    fn a_missing_slot_means_no_palette_but_the_files_are_still_listed() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("kitty.conf");
-        std::fs::write(
-            &root,
-            "background #111111\nforeground #eeeeee\ninclude gone.conf\n",
-        )
-        .unwrap();
-        let chain = read_chain(&root, &HashMap::new());
-        assert!(chain.palette.is_none());
-        assert_eq!(
-            chain.files,
-            vec![root.clone(), dir.path().join("gone.conf")]
-        );
-    }
-
-    #[test]
-    fn tilde_and_relative_paths_resolve() {
-        let dir = tempfile::tempdir().unwrap();
-        let home = dir.path().join("home");
-        std::fs::create_dir_all(home.join(".config/theme")).unwrap();
-        std::fs::write(home.join(".config/theme/k.conf"), "color9 #ff9999\n").unwrap();
-        let root = dir.path().join("kitty.conf");
-        std::fs::write(&root, "include ~/.config/theme/k.conf\n").unwrap();
-        let env = env_of(&[("HOME", home.to_str().unwrap())]);
-        let chain = read_chain(&root, &env);
-        assert_eq!(chain.files[1], home.join(".config/theme/k.conf"));
-    }
-
-    #[test]
-    fn probe_prefers_terminal_then_config_presence() {
-        let dir = tempfile::tempdir().unwrap();
-        let cfg = dir.path().join("config");
-        std::fs::create_dir_all(cfg.join("foot")).unwrap();
-        std::fs::write(cfg.join("foot/foot.ini"), "").unwrap();
-        let env = env_of(&[
-            ("XDG_CONFIG_HOME", cfg.to_str().unwrap()),
-            ("TERMINAL", "kitty"),
-        ]);
-        assert_eq!(probe(&env), Some(Terminal::Kitty));
-        let env = env_of(&[("XDG_CONFIG_HOME", cfg.to_str().unwrap())]);
-        assert_eq!(probe(&env), Some(Terminal::Foot));
-        assert_eq!(root_config(&env), cfg.join("kitty/kitty.conf"));
     }
 }

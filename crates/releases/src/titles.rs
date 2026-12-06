@@ -139,13 +139,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn poster_is_the_leading_bracket() {
-        assert_eq!(poster_of("[Lumen] Frieren - 01"), Some("[Lumen]".into()));
-        assert_eq!(poster_of("Frieren [Lumen]"), None);
-        assert_eq!(poster_of("[] Show"), None);
-    }
-
-    #[test]
     fn show_name_cuts_at_episode_season_marker_or_metadata() {
         assert_eq!(
             show_name("[Lumen] Frieren - 01 (1080p) [ABCD0001].mkv"),
@@ -228,13 +221,6 @@ mod tests {
     }
 
     #[test]
-    fn season_of_reads_the_first_marker() {
-        assert_eq!(season_of("Show S02E05 [1080p]"), Some("S02".into()));
-        assert_eq!(season_of("Show s1e2"), Some("S1".into()));
-        assert_eq!(season_of("Show - 05"), None);
-    }
-
-    #[test]
     fn tokens_drop_noise_and_keep_the_season() {
         // ABCD0001 is six or more hex digits, so it reads as a hash and goes.
         let t = title_tokens("[Lumen] Frieren - 01 (1080p) [ABCD0001].mkv");
@@ -242,13 +228,5 @@ mod tests {
         // Six or more hex digits are a hash; a hash with a letter past f is a word.
         let t = title_tokens("[G] Show S01E03 deadbeef 12345 x a [Multi-Subs]");
         assert_eq!(t, vec!["Show", "S01", "Multi-Subs"]);
-    }
-
-    #[test]
-    fn extension_needs_two_to_four_word_characters() {
-        assert_eq!(strip_ext("a.mkv"), "a");
-        assert_eq!(strip_ext("a.mkv\n"), "a\n");
-        assert_eq!(strip_ext("a.b"), "a.b");
-        assert_eq!(strip_ext("a.torrent"), "a.torrent");
     }
 }

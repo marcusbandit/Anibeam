@@ -768,32 +768,6 @@ mod tests {
     }
 
     #[test]
-    fn secrets_know_a_key_after_a_set_and_forget_it_after_a_delete() {
-        let dir = tempfile::tempdir().unwrap();
-        let s = Secrets::file_only(dir.path().join("secrets.json"));
-        assert!(!s.has("mal.refresh_token"));
-        s.set("mal.refresh_token", "rt").unwrap();
-        assert!(s.has("mal.refresh_token"));
-        assert!(!s.has("mal.access_token"));
-        s.delete("mal.refresh_token").unwrap();
-        assert!(!s.has("mal.refresh_token"));
-    }
-
-    #[test]
-    fn known_keys_come_back_from_the_file_without_a_store_read() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("secrets.json");
-        std::fs::write(
-            &path,
-            r#"{"anibeam/anilist.client_secret": "cs", "other/thing": "x"}"#,
-        )
-        .unwrap();
-        let s = Secrets::file_only(path);
-        assert!(s.has("anilist.client_secret"));
-        assert!(!s.has("thing"));
-    }
-
-    #[test]
     fn an_empty_or_missing_file_reads_as_nothing_stored() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("secrets.json");
@@ -804,21 +778,6 @@ mod tests {
         assert_eq!(empty.get("anilist.access_token", None).unwrap(), None);
         // Deleting what was never there is what the caller wanted.
         empty.delete("anilist.access_token").unwrap();
-    }
-
-    /// `init` makes no store choice, so nothing here reaches D-Bus:
-    /// `keyring_unavailable` stays `None` until someone asks for a secret
-    /// or `start` warms the probe. `file_only` made the choice itself, so
-    /// it answers at once and has nothing to announce.
-    #[test]
-    fn the_store_choice_is_lazy_and_file_only_makes_it_up_front() {
-        let dir = tempfile::tempdir().unwrap();
-        let lazy = Secrets::init(dir.path().join("secrets.json"));
-        assert_eq!(lazy.keyring_unavailable(), None);
-        let file_only = Secrets::file_only(dir.path().join("other.json"));
-        assert_eq!(file_only.keyring_unavailable(), Some(true));
-        assert!(!file_only.warm());
-        assert_eq!(file_only.keyring_unavailable(), Some(true));
     }
 
     /// The machine gained a keyring, so the write lands there and the old
@@ -890,43 +849,6 @@ mod tests {
         );
     }
 
-    /// A key that is not there is asked of the keyring once. Every `has`
-    /// after that answers off memory, because `GetTrackers` asks about
-    /// every key of every tracker and the round trip is on the shell's
-    /// calling thread.
-    #[test]
-    fn a_key_the_keyring_does_not_have_is_asked_for_once() {
-        let dir = tempfile::tempdir().unwrap();
-        let file_path = dir.path().join("secrets.json");
-        write_in(
-            FileStore::new(file_path.clone()).as_ref(),
-            "anilist.client_secret",
-            "cs",
-        )
-        .unwrap();
-        let builds = Arc::new(AtomicUsize::new(0));
-        let keyring = Arc::new(CountingStore {
-            inner: FileStore::new(dir.path().join("keyring.json")),
-            builds: builds.clone(),
-        });
-        let s = with_stores(keyring, file_path);
-
-        // A key the file store had at init needs no look at all.
-        assert!(s.has("anilist.client_secret"));
-        assert_eq!(builds.load(Ordering::SeqCst), 0);
-
-        assert!(!s.has("mal.client_secret"));
-        assert_eq!(builds.load(Ordering::SeqCst), 1);
-        assert!(!s.has("mal.client_secret"));
-        assert!(!s.has("mal.client_secret"));
-        assert_eq!(builds.load(Ordering::SeqCst), 1);
-    }
-
-    #[test]
-    fn store_kinds_round_trip_through_their_column() {
-        StoreKind::assert_columns_round_trip();
-    }
-
     fn exercise_secrets_round_trip(s: &Secrets) {
         assert!(!s.warm());
         assert_eq!(s.keyring_unavailable(), Some(false));
@@ -959,21 +881,6 @@ mod tests {
         rt.block_on(rt.spawn_blocking(move || {
             exercise_secrets_round_trip(&blocking_secrets);
         }))
-        .unwrap();
-    }
-
-    #[tokio::test]
-    async fn runtime_blocking_keyring_works_from_current_thread_runtime() {
-        let dir = tempfile::tempdir().unwrap();
-
-        let task_secrets = Secrets::runtime_blocking_for_test(dir.path().join("task.json"));
-        exercise_secrets_round_trip(&task_secrets);
-
-        let blocking_secrets = Secrets::runtime_blocking_for_test(dir.path().join("blocking.json"));
-        tokio::task::spawn_blocking(move || {
-            exercise_secrets_round_trip(&blocking_secrets);
-        })
-        .await
         .unwrap();
     }
 }

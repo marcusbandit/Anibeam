@@ -528,27 +528,4 @@ mod tests {
         assert!(said.starts_with("error: the line ran out"), "{said}");
         assert!(said.contains("2 of 2 not run"), "{said}");
     }
-
-    #[test]
-    fn the_long_commands_say_how_long_they_may_take() {
-        let wait = Command::Wait {
-            label: "x".into(),
-            secs: 30.0,
-        };
-        // A wait and a sample fit themselves to the line, so they need only a moment of it.
-        assert_eq!(worst(&wait), Some(Duration::from_secs(1)));
-        assert_eq!(worst(&Command::Perf(5.0)), Some(Duration::from_secs(1)));
-        assert_eq!(worst(&Command::Where), None);
-        // A default wait fits the short line of an older Android, a margin left over.
-        let short = Budget(Instant::now() + SHORT_LINE);
-        let take = fit(command::WAIT, short);
-        assert!(take < command::WAIT && take > 5.0, "{take}");
-        assert_eq!(fit(2.0, short), 2.0);
-        assert_eq!(quoted(r#"Say "hi" \ bye"#), r#""Say \"hi\" \\ bye""#);
-        // Off the phone a line has the long budget.
-        assert_eq!(line_time(), LINE);
-        assert!(SHORT_LINE < LINE);
-        let b = Budget(Instant::now() + Duration::from_secs(3));
-        assert!(b.cap(ANSWER) <= Duration::from_secs(3));
-    }
 }

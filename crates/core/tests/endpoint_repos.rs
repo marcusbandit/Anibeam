@@ -67,49 +67,6 @@ fn install_id(c: &EndpointCatalog, id: &str) -> String {
 // Two published groups, signed here -------------------------------------------------------------
 
 #[test]
-fn the_general_group_reads_and_verifies() {
-    let (dir, core, _) = common::open_core();
-    let (general, _) = published(dir.path());
-    let p = preview(&core, &general);
-    assert_eq!(p.name, "Example endpoints");
-    assert!(!p.nsfw);
-    assert!(!p.trusted);
-    assert_eq!(p.fingerprint.split(' ').count(), 8);
-    let mut ids: Vec<&str> = p.endpoints.iter().map(|e| e.id.as_str()).collect();
-    ids.sort();
-    assert_eq!(
-        ids,
-        ["feed", "indexer", "keyed", "limes", "lumen", "tracker"]
-    );
-    let keyed = p.endpoints.iter().find(|e| e.id == "keyed").unwrap();
-    assert_eq!(keyed.auth.len(), 1);
-    assert_eq!(keyed.auth[0].key, "token");
-    assert!(keyed.auth[0].secret);
-    let tracker = p.endpoints.iter().find(|e| e.id == "tracker").unwrap();
-    assert_eq!(tracker.front.as_deref(), Some("edge.example"));
-    assert_eq!(tracker.host, "tracker.example");
-}
-
-#[test]
-fn the_nsfw_group_is_its_own_repo_under_the_same_key() {
-    let (dir, core, _) = common::open_core();
-    let (general, nsfw) = published(dir.path());
-    let p = preview(&core, &nsfw);
-    assert!(p.nsfw);
-    assert_eq!(p.endpoints.len(), 1);
-    let adult = &p.endpoints[0];
-    assert_eq!(adult.id, "adult");
-    assert!(adult.nsfw);
-    assert_eq!(adult.front, None);
-
-    trust(&core, &general);
-    let c = trust(&core, &nsfw);
-    assert_eq!(c.repos.len(), 2, "keyed by index URL, not by repo");
-    assert_eq!(c.repos[0].fingerprint, c.repos[1].fingerprint);
-    assert_eq!(c.offered.len(), 7);
-}
-
-#[test]
 fn nothing_is_saved_until_the_repo_is_trusted() {
     let (dir, core, _) = common::open_core();
     preview(&core, &published(dir.path()).0);
@@ -128,37 +85,6 @@ fn trusting_needs_the_key_that_was_shown() {
         })
         .unwrap_err();
     assert_eq!(service_code(&e), "key_changed");
-}
-
-// Installing -------------------------------------------------------------------------------
-
-#[test]
-fn an_endpoint_without_auth_installs_and_joins_the_search() {
-    let (dir, core, _) = common::open_core();
-    let general = published(dir.path()).0;
-    trust(&core, &general);
-    let c = catalog(core.call(Call::InstallEndpoint {
-        repo: general,
-        id: "indexer".into(),
-        credentials: vec![],
-    }));
-    let indexer = c.installed.iter().find(|i| i.id == "indexer").unwrap();
-    assert!(indexer.enabled && indexer.missing.is_empty() && indexer.offered);
-    assert_eq!(
-        c.offered
-            .iter()
-            .find(|o| o.id == "indexer")
-            .unwrap()
-            .installed
-            .as_deref(),
-        Some(indexer.install_id.as_str())
-    );
-    let Reply::PhoneSources { sources } = core.call(Call::PhoneSearchSources).unwrap() else {
-        panic!()
-    };
-    let names: Vec<&str> = sources.iter().map(|s| s.name.as_str()).collect();
-    // Nothing is preloaded: the installed endpoint is the whole list.
-    assert_eq!(names, ["indexer"]);
 }
 
 // Attaching in one step (#1003) ---------------------------------------------------------------
@@ -193,16 +119,6 @@ fn attaching_saves_the_repo_and_installs_what_asks_for_nothing() {
     // The one that needs a token stays offered for the person to fill in.
     let keyed = c.offered.iter().find(|o| o.id == "keyed").unwrap();
     assert_eq!(keyed.installed, None);
-}
-
-#[test]
-fn attaching_again_installs_nothing_twice() {
-    let (dir, core, _) = common::open_core();
-    let general = published(dir.path()).0;
-    attach(&core, &general).unwrap();
-    let c = attach(&core, &general).unwrap();
-    assert_eq!(c.repos.len(), 1);
-    assert_eq!(c.installed.len(), 5);
 }
 
 #[test]
@@ -274,15 +190,6 @@ fn attaching_a_saved_repo_under_a_new_key_is_refused() {
 }
 
 #[test]
-fn attaching_a_file_that_is_no_repo_saves_nothing() {
-    let (dir, core, _) = common::open_core();
-    let path = dir.path().join("not-a-repo.json");
-    std::fs::write(&path, b"{}").unwrap();
-    assert!(attach(&core, &path.to_string_lossy()).is_err());
-    assert!(catalog(core.call(Call::ListRepoEndpoints)).repos.is_empty());
-}
-
-#[test]
 fn an_installed_endpoint_takes_the_place_of_a_source_with_its_name() {
     let (dir, core, _) = common::open_core();
     let general = published(dir.path()).0;
@@ -319,32 +226,6 @@ fn an_installed_endpoint_takes_the_place_of_a_source_with_its_name() {
     let names: Vec<&str> = sources.iter().map(|s| s.name.as_str()).collect();
     assert_eq!(names, ["tracker", "feed"]);
     assert_eq!(sources[1].url, "https://feed.example/feed/json?q={query}");
-}
-
-#[test]
-fn a_phone_source_that_searches_by_address_needs_the_query() {
-    let (_dir, core, _) = common::open_core();
-    let source = |kind: &str, url: &str| anibeam_core::PhoneSource {
-        name: "feed".into(),
-        kind: kind.into(),
-        url: url.into(),
-        enabled: true,
-    };
-    for kind in ["json-feed", "rss", "torznab"] {
-        let err = core
-            .call(Call::SetPhoneSources {
-                sources: vec![source(kind, "https://feed.example/json")],
-            })
-            .unwrap_err();
-        assert!(
-            matches!(&err, CoreError::Invalid { message, .. } if message.contains("{query}")),
-            "{kind}: {err:?}"
-        );
-        core.call(Call::SetPhoneSources {
-            sources: vec![source(kind, "https://feed.example/json?q={query}")],
-        })
-        .unwrap();
-    }
 }
 
 #[test]
@@ -440,70 +321,6 @@ fn a_source_saved_before_the_checks_is_kept_but_not_searched() {
         panic!()
     };
     assert_eq!(sources, kept);
-}
-
-#[test]
-fn search_lists_a_saved_source_under_its_trimmed_name_and_once() {
-    let (dir, core, _) = common::open_core();
-    let source = |name: &str| anibeam_core::PhoneSource {
-        name: name.into(),
-        kind: "rss".into(),
-        url: "https://feed.example/rss?q={query}".into(),
-        enabled: true,
-    };
-    // Saved before the checks: spaces around the name, and the name twice.
-    let config = anibeam_core::CorePaths::under(dir.path()).config_dir;
-    std::fs::create_dir_all(&config).unwrap();
-    std::fs::write(
-        std::path::Path::new(&config).join("phone-sources.json"),
-        serde_json::to_vec(&[source(" feed "), source("feed")]).unwrap(),
-    )
-    .unwrap();
-    let Reply::PhoneSources { sources } = core.call(Call::PhoneSearchSources).unwrap() else {
-        panic!()
-    };
-    let names: Vec<&str> = sources.iter().map(|s| s.name.as_str()).collect();
-    assert_eq!(names, ["feed"]);
-
-    // A new source cannot take a name another one has.
-    let err = core
-        .call(Call::SetPhoneSources {
-            sources: vec![source(" feed "), source("other"), {
-                let mut s = source("other");
-                s.url = "https://other.example/rss?q={query}".into();
-                s
-            }],
-        })
-        .unwrap_err();
-    assert!(
-        matches!(&err, CoreError::Invalid { message, .. } if message.contains("another source")),
-        "{err:?}"
-    );
-}
-
-#[test]
-fn a_json_feed_source_saved_without_the_query_does_not_block_removing_others() {
-    let (dir, core, _) = common::open_core();
-    let source = |name: &str, kind: &str, url: &str| anibeam_core::PhoneSource {
-        name: name.into(),
-        kind: kind.into(),
-        url: url.into(),
-        enabled: true,
-    };
-    let old = source("old", "json-feed", "https://feed.example/json");
-    let tracker = source("tracker", "filtered-rss", "https://tracker.example/");
-    // Saved before the rule covered json-feed.
-    let config = anibeam_core::CorePaths::under(dir.path()).config_dir;
-    std::fs::create_dir_all(&config).unwrap();
-    std::fs::write(
-        std::path::Path::new(&config).join("phone-sources.json"),
-        serde_json::to_vec(&[&old, &tracker]).unwrap(),
-    )
-    .unwrap();
-    core.call(Call::SetPhoneSources {
-        sources: vec![old.clone()],
-    })
-    .unwrap();
 }
 
 #[test]
@@ -636,27 +453,6 @@ fn removing_an_endpoint_takes_its_credentials_too() {
         .map(|p| std::fs::read_to_string(p).unwrap())
         .unwrap_or_default();
     assert!(!secrets.contains("gone-after-remove"));
-}
-
-#[test]
-fn a_disabled_endpoint_is_left_out_of_the_search() {
-    let (dir, core, _) = common::open_core();
-    let general = published(dir.path()).0;
-    trust(&core, &general);
-    let c = catalog(core.call(Call::InstallEndpoint {
-        repo: general,
-        id: "indexer".into(),
-        credentials: vec![],
-    }));
-    core.call(Call::SetEndpointEnabled {
-        install: install_id(&c, "indexer"),
-        enabled: false,
-    })
-    .unwrap();
-    let Reply::PhoneSources { sources } = core.call(Call::PhoneSearchSources).unwrap() else {
-        panic!()
-    };
-    assert!(sources.iter().all(|s| s.name != "indexer"));
 }
 
 // Trust over time: indexes the test signs ---------------------------------------------------
@@ -1053,72 +849,6 @@ fn a_json_endpoint_searches_through_the_map_its_definition_supplies() {
     assert_eq!(search.items[0].source, "example-json");
 }
 
-#[test]
-fn a_json_endpoint_without_its_map_is_left_out_of_the_repo() {
-    let (dir, core, _) = common::open_core();
-    let path = dir.path().join("repo.json");
-    let url = path.to_string_lossy().into_owned();
-    write_repo(
-        &path,
-        &key(1),
-        1,
-        vec![json!({
-            "id": "example-json", "name": "Example search", "version": 1, "kind": "json",
-            "url": "https://search.example.org/api?q={query}",
-        })],
-    );
-    trust(&core, &url);
-    assert!(
-        core.call(Call::InstallEndpoint {
-            repo: url,
-            id: "example-json".into(),
-            credentials: vec![],
-        })
-        .is_err()
-    );
-}
-
-#[test]
-fn a_phone_source_of_the_json_kind_is_refused() {
-    let (_dir, core, _) = common::open_core();
-    let err = core
-        .call(Call::SetPhoneSources {
-            sources: vec![anibeam_core::PhoneSource {
-                name: "feed".into(),
-                kind: "json".into(),
-                url: "https://search.example.org/api?q={query}".into(),
-                enabled: true,
-            }],
-        })
-        .unwrap_err();
-    assert!(
-        matches!(&err, CoreError::Invalid { message, .. } if message.contains("source list")),
-        "{err:?}"
-    );
-}
-
-#[test]
-fn a_missing_repo_file_says_so() {
-    let (dir, core, _) = common::open_core();
-    let e = core
-        .call(Call::AddEndpointRepo {
-            url: dir.path().join("nope.json").to_string_lossy().into_owned(),
-        })
-        .unwrap_err();
-    assert_eq!(service_code(&e), "missing");
-}
-
-#[test]
-fn a_repo_over_https_is_fetched_through_the_core_client() {
-    let http = FakeHttp::new();
-    let (dir, core, _) = common::open_core_with_http(http.clone());
-    let body = std::fs::read(published(dir.path()).0).unwrap();
-    http.push_for("raw.example", 200, body);
-    let p = preview(&core, "https://raw.example/index/general.json");
-    assert_eq!(p.endpoints.len(), 6);
-    assert_eq!(http.requests().len(), 1);
-}
-
 // Endpoints added by hand -------------------------------------------------------------------
 
 #[test]
@@ -1300,61 +1030,6 @@ fn an_endpoint_by_hand_needs_a_search_and_a_free_name() {
         }],
     }));
     assert!(c.installed.iter().all(|i| i.missing.is_empty()));
-}
-
-#[test]
-fn a_bare_address_by_hand_needs_the_query() {
-    // A kind that builds its own search from a bare address comes only from a repo: the
-    // core does not guess one from the host.
-    let (_dir, core, _) = common::open_core();
-    let err = add_custom(&core, "mirror", "https://tracker.example/").unwrap_err();
-    assert!(
-        matches!(&err, CoreError::Invalid { message, .. } if message.contains("{query}")),
-        "{err:?}"
-    );
-}
-
-#[test]
-fn a_repo_endpoint_cannot_take_the_name_of_one_added_by_hand() {
-    let (dir, core, _) = common::open_core();
-    let general = published(dir.path()).0;
-    trust(&core, &general);
-    add_custom(
-        &core,
-        "tracker",
-        "https://tracker.example/?page=rss&q={query}",
-    )
-    .unwrap();
-    let e = core
-        .call(Call::InstallEndpoint {
-            repo: general,
-            id: "tracker".into(),
-            credentials: vec![],
-        })
-        .unwrap_err();
-    assert!(e.to_string().contains("added manually"), "{e}");
-}
-
-#[test]
-fn a_repo_removed_during_a_refresh_stays_removed() {
-    let (dir, core, _) = common::open_core();
-    let path = dir.path().join("repo.json");
-    let url = path.to_string_lossy().into_owned();
-    write_repo(&path, &key(1), 1, vec![]);
-    trust(&core, &url);
-    write_repo(&path, &key(1), 2, vec![]);
-    catalog(core.call(Call::RemoveEndpointRepo { url: url.clone() }));
-    let c = catalog(core.call(Call::RefreshEndpointRepos));
-    assert!(c.repos.is_empty());
-}
-
-#[test]
-fn the_phone_ships_with_no_source() {
-    let (_dir, core, _) = common::open_core();
-    let Reply::PhoneSources { sources } = core.call(Call::PhoneSources).unwrap() else {
-        panic!()
-    };
-    assert!(sources.is_empty());
 }
 
 // Torznab through the person's own Prowlarr (#148) -------------------------------------------

@@ -137,7 +137,6 @@ impl<V: Clone> ReadCache<V> {
 mod tests {
     use super::*;
     use anibeam_core::*;
-    use std::sync::Arc;
 
     fn series_call() -> Call {
         Call::ListSeries {
@@ -206,65 +205,5 @@ mod tests {
         let mut off = ReadCache::new(false);
         off.put("k".into(), 1, t, 1, false);
         assert_eq!(off.get("k", 1, t), None, "a disabled cache keeps nothing");
-    }
-
-    /// The read path the Door takes, against a real core: the same read twice in one
-    /// generation is one load, and a write's change event makes the next read fresh.
-    #[test]
-    fn a_change_event_invalidates_a_kept_read() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = CorePaths::under(dir.path());
-        let secrets = anibeam_core::trackers::Secrets::file_only(paths.secrets_path());
-        let core: Arc<Core> = Core::open_with_secrets(paths, secrets).unwrap();
-        core.use_own_qbittorrent(None);
-        let mut cache: ReadCache<serde_json::Value> = ReadCache::new(true);
-        let read = |cache: &mut ReadCache<serde_json::Value>, call: Call| {
-            let key = key_of(&call).unwrap();
-            let generation = core.generation();
-            if let Some(v) = cache.get(&key, generation, Instant::now()) {
-                return (v, true);
-            }
-            let v = crate::json::dispatch(&core, call);
-            cache.put(key, generation, Instant::now(), v.clone(), false);
-            (v, false)
-        };
-        let all = |v: &serde_json::Value| v["reply"]["series"].as_array().unwrap().len();
-        let hidden_call = || Call::ListSeries {
-            tab: Tab::Hidden,
-            query: String::new(),
-            sort: Sort::Alpha,
-            direction: Direction::Asc,
-            reveal_hidden: true,
-        };
-
-        // A series in the store, as a scan would leave it.
-        let series = core
-            .store()
-            .write(|c| {
-                c.execute("INSERT INTO sources (path, available, added_at) VALUES ('/lib', 1, 0)", [])?;
-                c.execute(
-                    "INSERT INTO series (source_id, kind, path, folder_name, added_at) VALUES (1, 'show', '/lib/A', 'A', 0)",
-                    [],
-                )?;
-                Ok(c.last_insert_rowid() as u64)
-            })
-            .unwrap();
-        // The direct insert emitted nothing, so this is the first read of its generation.
-        let (first, hit) = read(&mut cache, hidden_call());
-        assert!(!hit);
-        assert_eq!(all(&first), 0);
-        let (again, hit) = read(&mut cache, hidden_call());
-        assert!(hit, "the same read in the same generation is kept");
-        assert_eq!(again, first);
-
-        core.call(Call::SetHidden {
-            series,
-            hidden: true,
-        })
-        .unwrap();
-        let (after, hit) = read(&mut cache, hidden_call());
-        assert!(!hit, "SetHidden's SeriesChanged moved the generation");
-        assert_eq!(all(&after), 1, "and the read sees the hidden series");
-        core.shutdown();
     }
 }

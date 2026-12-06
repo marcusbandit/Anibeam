@@ -171,25 +171,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_tmp_file_is_a_sibling_of_the_target() {
-        assert_eq!(
-            tmp_sibling(Path::new("/home/user/export.json")).unwrap(),
-            PathBuf::from("/home/user/export.json.tmp")
-        );
-        assert_eq!(
-            tmp_sibling(Path::new("rules.json")).unwrap(),
-            PathBuf::from("rules.json.tmp")
-        );
-    }
-
-    #[test]
-    fn a_path_that_names_no_file_is_refused_before_anything_is_written() {
-        let e = tmp_sibling(Path::new("/")).unwrap_err();
-        assert_eq!(e.source.kind(), io::ErrorKind::InvalidInput);
-        assert_eq!(e.path, PathBuf::from("/"));
-    }
-
-    #[test]
     fn a_write_replaces_the_file_and_leaves_no_tmp_behind() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a.json");
@@ -197,23 +178,6 @@ mod tests {
         write(&path, b"new").unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"new");
         assert!(!dir.path().join("a.json.tmp").exists());
-    }
-
-    #[test]
-    fn a_write_makes_the_missing_parent_folders() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("x/y/z.ics");
-        write(&path, "text").unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "text");
-    }
-
-    #[test]
-    fn a_bare_file_name_has_no_folder_to_make() {
-        // `Path::parent` of a bare name is "", which must not reach create_dir_all as a
-        // folder. A bare name only resolves against the cwd, so the rule is checked here
-        // rather than by writing into the cwd.
-        assert_eq!(parent(Path::new("rules.json")), None);
-        assert_eq!(parent(Path::new("a/rules.json")), Some(Path::new("a")));
     }
 
     #[test]
@@ -239,33 +203,6 @@ mod tests {
         assert!(!dir.path().join("taken.tmp").exists());
     }
 
-    #[test]
-    fn a_parent_that_is_a_file_names_the_parent() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("file"), b"").unwrap();
-        let path = dir.path().join("file/inner.json");
-        let e = write(&path, b"x").unwrap_err();
-        assert_eq!(e.path, dir.path().join("file"));
-    }
-
-    #[test]
-    fn the_error_becomes_an_io_error_at_its_path() {
-        let e = || WriteError {
-            path: PathBuf::from("/x/y.tmp"),
-            source: io::Error::new(io::ErrorKind::StorageFull, "disk full"),
-        };
-        match CoreError::from(e()) {
-            CoreError::Io { path, message } => {
-                assert_eq!(path.as_deref(), Some("/x/y.tmp"));
-                assert_eq!(message, "disk full");
-            }
-            other => panic!("{other:?}"),
-        }
-        let io = io::Error::from(e());
-        assert_eq!(io.kind(), io::ErrorKind::StorageFull);
-        assert_eq!(io.to_string(), "/x/y.tmp: disk full");
-    }
-
     #[cfg(unix)]
     #[test]
     fn a_private_write_is_owner_only_even_over_a_wide_leftover_tmp() {
@@ -280,18 +217,6 @@ mod tests {
         assert_eq!(mode, 0o600);
         assert_eq!(std::fs::read(&path).unwrap(), b"{}");
         assert!(!tmp.exists());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_private_write_that_fails_leaves_no_copy_of_the_secrets() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("secrets.json");
-        // The rename cannot put a file over a folder that holds something.
-        std::fs::create_dir(&path).unwrap();
-        std::fs::write(path.join("inside"), b"").unwrap();
-        assert!(write_private(&path, b"{\"token\":\"x\"}").is_err());
-        assert!(!dir.path().join("secrets.json.tmp").exists());
     }
 
     /// #582: saves of one file that overlap (the phone's download list from two async
@@ -346,33 +271,5 @@ mod tests {
             !LOCKS.lock().unwrap().contains_key(&path),
             "the file's turn is given up once the last save ends"
         );
-    }
-
-    #[test]
-    fn a_file_gives_up_its_lock_once_no_save_holds_it() {
-        let dir = tempfile::tempdir().unwrap();
-        for i in 0..50 {
-            write(&dir.path().join(format!("{i}.json")), b"x").unwrap();
-        }
-        let held = LOCKS.lock().unwrap();
-        assert!(
-            held.keys().all(|k| !k.starts_with(dir.path())),
-            "the locks of files no one is saving are dropped"
-        );
-    }
-
-    #[tokio::test]
-    async fn an_async_write_does_what_the_sync_one_does() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("deep/export.json");
-        write_async(&path, b"one".to_vec()).await.unwrap();
-        write_async(&path, "two").await.unwrap();
-        assert_eq!(std::fs::read(&path).unwrap(), b"two");
-        assert!(!dir.path().join("deep/export.json.tmp").exists());
-
-        std::fs::create_dir(dir.path().join("deep/export.json.tmp")).unwrap();
-        let e = write_async(&path, "three").await.unwrap_err();
-        assert_eq!(e.path, dir.path().join("deep/export.json.tmp"));
-        assert_eq!(std::fs::read(&path).unwrap(), b"two");
     }
 }

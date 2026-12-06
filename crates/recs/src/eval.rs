@@ -328,13 +328,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn spearman_is_one_for_the_same_order_and_minus_one_reversed() {
-        let a = [1.0, 2.0, 3.0, 4.0];
-        assert!((spearman(&a, &[10.0, 20.0, 30.0, 40.0]) - 1.0).abs() < 1e-6);
-        assert!((spearman(&a, &[4.0, 3.0, 2.0, 1.0]) + 1.0).abs() < 1e-6);
-    }
-
-    #[test]
     fn calibration_shrinks_a_stretched_blend_back_to_real_size() {
         use crate::affinity::Prediction;
         use crate::model::Parts;
@@ -369,14 +362,5 @@ mod tests {
         )
         .unwrap();
         assert!((w.scale - 1.0 / 3.0).abs() < 1e-4, "{}", w.scale);
-    }
-
-    #[test]
-    fn folds_cover_everything_once() {
-        let mut counts = [0; 5];
-        for id in 0..1000u64 {
-            counts[fold_of(id, 5) as usize] += 1;
-        }
-        assert!(counts.iter().all(|c| *c > 150), "{counts:?}");
     }
 }

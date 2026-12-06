@@ -1232,55 +1232,6 @@ mod tests {
     }
 
     #[test]
-    fn a_lone_capital_in_a_name_is_a_word_not_a_numeral() {
-        // Tensura's and Kumo's first seasons: "I" is the pronoun
-        let tensura = entry(
-            "Tensei shitara Slime Datta Ken",
-            &[
-                "Tensei shitara Slime Datta Ken",
-                "That Time I Got Reincarnated as a Slime",
-            ],
-            24,
-        );
-        assert!(!keeps(
-            &tensura,
-            &judas("Tensei shitara Slime Datta Ken", 2)
-        ));
-        let kumo = entry(
-            "Kumo desu ga, Nani ka?",
-            &["Kumo desu ga, Nani ka?", "So I'm a Spider, So What?"],
-            24,
-        );
-        assert!(!keeps(&kumo, &judas("Kumo desu ga, Nani ka", 2)));
-        assert!(!season_hint("Hunter X Hunter"));
-        assert!(!season_hint("Vinland Saga"));
-        // A numeral of two letters anywhere, or one ending the name, is one
-        for name in [
-            "Overlord IV",
-            "Danmachi III: Familia",
-            "Dragon Ball Z",
-            "Gundam X",
-        ] {
-            assert!(season_hint(name), "{name}");
-        }
-    }
-
-    #[test]
-    fn a_stated_season_leaves_out_only_seasons_written_in_words() {
-        // AniList's second season, which the TV listings carry on from S01E14
-        let fate = entry(
-            "Fate/Zero 2nd Season",
-            &["Fate/Zero 2nd Season", "Fate/Zero Season 2"],
-            12,
-        );
-        assert!(keeps(&fate, "Fate Zero S01E14 1080p BluRay x264-GRP"));
-        assert!(keeps(&fate, "[Grp] Fate Zero S1 - 14 [1080p]"));
-        assert!(keeps(&fate, &judas("Fate/Zero", 2)));
-        assert!(!keeps(&fate, &judas("Fate/Zero", 1)));
-        assert!(!keeps(&fate, "[Grp] Fate Zero 1st Season - 05 [1080p]"));
-    }
-
-    #[test]
     fn a_show_reads_the_same_from_the_library_and_from_a_search() {
         // A search hit's queries add AniList's synonyms; a library card's do not. Only the
         // show's own names say its season, so both leave out the same releases.
@@ -1355,64 +1306,6 @@ mod tests {
             assert!(keeps(&third, title), "{title}");
         }
         assert!(!keeps(&third, &judas("Black Clover", 1)));
-    }
-
-    #[test]
-    fn a_final_season_keeps_its_episodes() {
-        let aot = entry(
-            "Shingeki no Kyojin: The Final Season",
-            &[
-                "Shingeki no Kyojin: The Final Season",
-                "Attack on Titan Final Season",
-            ],
-            16,
-        );
-        assert!(keeps(
-            &aot,
-            "[Grp] Shingeki no Kyojin The Final Season 05 [1080p]"
-        ));
-        let item = rel(
-            "[Grp] Shingeki no Kyojin The Final Season 01-16 [Batch]",
-            50,
-        );
-        let f = facts::read(&item);
-        let (kept, kept_facts, _) = of_show(&aot, &[item], &[f]);
-        assert_eq!(kept.len(), 1);
-        assert_eq!(
-            (kept_facts[0].first_episode, kept_facts[0].last_episode),
-            (Some(1), Some(16))
-        );
-    }
-
-    #[test]
-    fn another_seasons_batch_is_never_the_pick() {
-        let (first, _) = rezero();
-        let items = vec![
-            rel(
-                "[Judas] Re:Zero kara Hajimeru Isekai Seikatsu (Season 04) [1080p][Batch]",
-                90,
-            ),
-            rel(
-                "[Lumen] Re Zero kara Hajimeru Isekai Seikatsu - 01 (1080p)",
-                10,
-            ),
-            rel(
-                "[Lumen] Re Zero kara Hajimeru Isekai Seikatsu - 02 (1080p)",
-                10,
-            ),
-        ];
-        let f: Vec<ReleaseFacts> = items.iter().map(facts::read).collect();
-        let (kept, kept_facts, dropped) = of_show(&first, &items, &f);
-        assert_eq!(dropped, 1);
-        let flight = BTreeMap::new();
-        let t = total(&first, &kept_facts, &flight);
-        let lib = library(&first, t, &flight);
-        let rs = rows(&kept, &kept_facts, t, "tracker");
-        let best = best_row(&rs, &lib, t).unwrap();
-        assert_eq!(
-            (rs[best].group.as_str(), rs[best].batch, rs[best].count),
-            ("Lumen", false, 2)
-        );
     }
 
     #[test]

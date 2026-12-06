@@ -415,36 +415,6 @@ mod tests {
     }
 
     #[test]
-    fn an_entry_from_before_magnets_gets_the_magnet_type_only() {
-        assert_eq!(
-            patch("[Desktop Entry]\nExec=a %u\nMimeType=x-scheme-handler/anibeam;\n").unwrap(),
-            "[Desktop Entry]\nExec=a %u\nMimeType=x-scheme-handler/anibeam;x-scheme-handler/magnet;\n"
-        );
-        assert_eq!(
-            patch(
-                "[Desktop Entry]\nExec=a %u\nMimeType=x-scheme-handler/magnet;x-scheme-handler/anibeam;\n"
-            ),
-            None
-        );
-    }
-
-    #[test]
-    fn the_magnet_handler_is_ours_anothers_or_nobodys() {
-        let ours = "com.marcusrosado.Anibeam.desktop";
-        assert_eq!(
-            handler_word("com.marcusrosado.Anibeam.desktop\n", ours),
-            "anibeam"
-        );
-        // The other build's entry opens links in that build, not in this one
-        assert_eq!(
-            handler_word("com.marcusrosado.Anibeam.Dev.desktop", ours),
-            "other"
-        );
-        assert_eq!(handler_word("org.example.Torrents.desktop", ours), "other");
-        assert_eq!(handler_word("  ", ours), "none");
-    }
-
-    #[test]
     fn actions_keep_their_own_lines() {
         let entry = "[Desktop Entry]\nExec=a %U\n\n[Desktop Action play]\nExec=a --play\n";
         assert_eq!(

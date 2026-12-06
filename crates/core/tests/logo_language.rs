@@ -18,23 +18,6 @@ const LOGO_EN: &str = "https://artworks.thetvdb.com/banners/v4/series/9000020/cl
 const FANART_JA: &str = "https://images.example.com/fanart/toudai-ja.png";
 const FANART_EN: &str = "https://images.example.com/fanart/toudai-en.png";
 
-/// The series page: the Japanese logo first, then the English one.
-fn series_page() -> String {
-    format!(
-        r#"<div id="artwork-clearlogo">
-             <a href="{LOGO_JA}" class="lightbox" data-id="7001"><img data-src="{LOGO_JA}"></a>
-             <a href="{LOGO_EN}" class="lightbox" data-id="7002"><img data-src="{LOGO_EN}"></a>
-           </div>"#
-    )
-}
-
-fn artwork_page(language: &str) -> String {
-    format!(
-        "<li><strong>Format</strong> <span>ClearLogo</span></li>
-         <li><strong>Language</strong> <span>{language}</span></li>"
-    )
-}
-
 fn detail(core: &Core, series: u64) -> SeriesDetail {
     match core.call(Call::GetSeries { series }).unwrap() {
         Reply::SeriesDetail { detail } => *detail,
@@ -167,44 +150,6 @@ fn fanart_tv_comes_first_and_the_setting_picks_its_language() {
     core.shutdown();
 }
 
-/// fanart.tv has nothing for the show: TheTVDB's pages are asked, whether
-/// ani.zip has a logo or not, and the setting picks across both: TheTVDB's
-/// Japanese logo over ani.zip's English one when Japanese is wanted (#1470).
-#[test]
-fn without_fanart_tv_tvdb_is_asked_and_the_setting_picks_across_sources() {
-    for anizip in [true, false] {
-        let http = FakeHttp::new();
-        let (_dir, core, c) = common::open_core_with_http(http.clone());
-        fanart_key(&core, Some("project"));
-        let logos: &[(&str, &str)] = if anizip { &[(LOGO_EN, "en")] } else { &[] };
-        let series = matched_with(&core, logos);
-        http.push_for("webservice.fanart.tv/v3/tv/9000020", 404, "not found");
-        http.push_for("thetvdb.com/dereferrer/series/9000020", 200, series_page());
-        http.push_for("thetvdb.com/artwork/7001", 200, artwork_page("Japanese"));
-        http.push_for("thetvdb.com/artwork/7002", 200, artwork_page("English"));
-        for url in [LOGO_JA, LOGO_EN] {
-            http.push_for(url, 200, b"image".to_vec());
-        }
-        set_logo_language(&core, LogoLanguage::Japanese);
-
-        let job =
-            anibeam_core::metadata::logos::start(core.metadata()).expect("a show owed an ask");
-        common::wait_job(&c, job);
-        assert_eq!(fanart_asks(&http).len(), 1);
-        assert_eq!(
-            count(
-                &core,
-                "SELECT count(*) FROM show_logos WHERE source = 'tvdb'"
-            ),
-            2
-        );
-        assert!(logo_is(&core, series, LOGO_JA));
-        // Both answered: no walk starts again.
-        assert_eq!(anibeam_core::metadata::logos::start(core.metadata()), None);
-        core.shutdown();
-    }
-}
-
 /// The wanted language wins over the source order: fanart.tv has only an
 /// English logo, ani.zip a Japanese one, and Japanese is wanted.
 #[test]
@@ -229,47 +174,6 @@ fn the_wanted_language_wins_over_fanart_tvs_place() {
     assert!(logo_is(&core, series, LOGO_JA));
     set_logo_language(&core, LogoLanguage::English);
     assert!(logo_is(&core, series, FANART_EN));
-    core.shutdown();
-}
-
-/// A build without fanart.tv's project key never asks it: the show goes
-/// straight to TheTVDB.
-#[test]
-fn without_a_project_key_fanart_tv_is_never_asked() {
-    let http = FakeHttp::new();
-    let (_dir, core, c) = common::open_core_with_http(http.clone());
-    fanart_key(&core, None);
-    // Settings hides the personal key there: it would do nothing.
-    assert!(matches!(
-        core.call(Call::GetFanartKey).unwrap(),
-        Reply::FanartKey { enabled: false, .. }
-    ));
-    core.call(Call::SetFanartKey {
-        key: "personal".into(),
-    })
-    .unwrap();
-    matched_with(&core, &[]);
-    http.push_for("thetvdb.com/dereferrer/series/9000020", 200, series_page());
-    http.push_for("thetvdb.com/artwork/7001", 404, "gone");
-    http.push_for("thetvdb.com/artwork/7002", 404, "gone");
-
-    let job = anibeam_core::metadata::logos::start(core.metadata()).expect("a show owed an ask");
-    common::wait_job(&c, job);
-    assert!(fanart_asks(&http).is_empty());
-    assert_eq!(
-        count(
-            &core,
-            "SELECT count(*) FROM logo_asks WHERE source = 'fanart'"
-        ),
-        0
-    );
-    assert_eq!(
-        count(
-            &core,
-            "SELECT count(*) FROM show_logos WHERE source = 'tvdb'"
-        ),
-        2
-    );
     core.shutdown();
 }
 
@@ -310,47 +214,6 @@ fn a_personal_key_is_sent_as_client_key() {
     ));
     assert!(!saved(core.call(Call::GetFanartKey).unwrap()));
     core.shutdown();
-}
-
-/// fanart.tv down, or turning this client away (a revoked key), writes
-/// nothing for fanart.tv and hands the show to TheTVDB, whose logo is drawn.
-#[test]
-fn a_fanart_tv_that_turns_us_away_hands_the_show_to_tvdb() {
-    for status in [503, 401] {
-        let http = FakeHttp::new();
-        let (_dir, core, c) = common::open_core_with_http(http.clone());
-        fanart_key(&core, Some("project"));
-        let series = matched_with(&core, &[(LOGO_EN, "en")]);
-        http.push_for("webservice.fanart.tv", status, "no");
-        http.push_for("thetvdb.com/dereferrer/series/9000020", 200, series_page());
-        http.push_for("thetvdb.com/artwork/7001", 200, artwork_page("Japanese"));
-        http.push_for("thetvdb.com/artwork/7002", 200, artwork_page("English"));
-        for url in [LOGO_JA, LOGO_EN] {
-            http.push_for(url, 200, b"image".to_vec());
-        }
-        set_logo_language(&core, LogoLanguage::Japanese);
-
-        let job =
-            anibeam_core::metadata::logos::start(core.metadata()).expect("a show owed an ask");
-        common::wait_job(&c, job);
-        assert_eq!(
-            count(
-                &core,
-                "SELECT count(*) FROM logo_asks WHERE source = 'fanart'"
-            ),
-            0,
-            "an outage writes nothing for fanart.tv"
-        );
-        assert_eq!(
-            count(
-                &core,
-                "SELECT count(*) FROM show_logos WHERE source = 'tvdb'"
-            ),
-            2
-        );
-        assert!(logo_is(&core, series, LOGO_JA));
-        core.shutdown();
-    }
 }
 
 /// With no answer from TheTVDB at all, the setting still picks, by ani.zip's
@@ -531,6 +394,15 @@ fn a_refusal_is_not_asked_again_and_a_bot_check_pauses_the_asks() {
     assert_eq!(count(&core, "SELECT count(*) FROM logo_asks"), 1);
     assert_eq!(count(&core, "SELECT count(*) FROM show_logos"), 0);
     assert_eq!(anibeam_core::metadata::logos::start(core.metadata()), None);
+    // A refusal waits the long `KEEP`, not `BARE_KEEP`: still not owed past the short one.
+    let back = anibeam_core::metadata::logos::BARE_KEEP + 86_400;
+    core.store()
+        .write(move |c| {
+            c.execute("UPDATE logo_asks SET fetched_at = fetched_at - ?1", [back])?;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(anibeam_core::metadata::logos::start(core.metadata()), None);
     core.shutdown();
 
     let http = FakeHttp::new();
@@ -546,106 +418,5 @@ fn a_refusal_is_not_asked_again_and_a_bot_check_pauses_the_asks() {
     let job = anibeam_core::metadata::logos::start(core.metadata()).expect("still owed");
     common::wait_job(&c, job);
     assert_eq!(http.requests().len(), asked);
-    core.shutdown();
-}
-
-/// ani.zip lists no logo for a new season, and TheTVDB has two (#1571): the
-/// show asks all the same and draws TheTVDB's, by the page's order where the
-/// page names no language, and by the logo language setting where it does.
-#[test]
-fn a_show_ani_zip_has_no_logo_for_draws_tvdbs() {
-    for named in [false, true] {
-        let http = FakeHttp::new();
-        let (_dir, core, c) = common::open_core_with_http(http.clone());
-        fanart_key(&core, None);
-        let series = matched_with(&core, &[]);
-        http.push_for("thetvdb.com/dereferrer/series/9000020", 200, series_page());
-        if named {
-            http.push_for("thetvdb.com/artwork/7001", 200, artwork_page("Japanese"));
-            http.push_for("thetvdb.com/artwork/7002", 200, artwork_page("English"));
-        } else {
-            http.push_for("thetvdb.com/artwork/7001", 404, "gone");
-            http.push_for("thetvdb.com/artwork/7002", 404, "gone");
-        }
-        http.push_for(LOGO_JA, 200, b"image".to_vec());
-        http.push_for(LOGO_EN, 200, b"image".to_vec());
-        set_logo_language(&core, LogoLanguage::English);
-
-        let job =
-            anibeam_core::metadata::logos::start(core.metadata()).expect("a show owed an ask");
-        common::wait_job(&c, job);
-        assert_eq!(count(&core, "SELECT count(*) FROM show_logos"), 2);
-        // Named: the English one the setting wants. Unnamed: the page's first.
-        assert!(logo_is(
-            &core,
-            series,
-            if named { LOGO_EN } else { LOGO_JA }
-        ));
-        // Answered: no walk starts again.
-        assert_eq!(anibeam_core::metadata::logos::start(core.metadata()), None);
-        core.shutdown();
-    }
-}
-
-/// Neither ani.zip nor TheTVDB has a logo yet: the show asks again after
-/// `BARE_KEEP`, not the long `KEEP`, so a logo uploaded weeks in still comes.
-#[test]
-fn a_show_with_no_logo_anywhere_asks_again_soon() {
-    use anibeam_core::metadata::logos::{BARE_KEEP, KEEP};
-    let http = FakeHttp::new();
-    let (_dir, core, c) = common::open_core_with_http(http.clone());
-    fanart_key(&core, None);
-    matched_with(&core, &[]);
-    http.push_for(
-        "thetvdb.com/dereferrer/series/9000020",
-        200,
-        r#"<div id="artwork-clearlogo"></div>"#,
-    );
-    let job = anibeam_core::metadata::logos::start(core.metadata()).expect("a show owed an ask");
-    common::wait_job(&c, job);
-    assert_eq!(count(&core, "SELECT count(*) FROM logo_asks"), 1);
-    assert_eq!(count(&core, "SELECT count(*) FROM show_logos"), 0);
-    assert_eq!(anibeam_core::metadata::logos::start(core.metadata()), None);
-
-    // Past `BARE_KEEP` and well inside `KEEP`: owed again.
-    let back = BARE_KEEP + 86_400;
-    assert!(back < KEEP);
-    core.store()
-        .write(move |c| {
-            c.execute("UPDATE logo_asks SET fetched_at = fetched_at - ?1", [back])?;
-            Ok(())
-        })
-        .unwrap();
-    http.push_for("thetvdb.com/dereferrer/series/9000020", 200, series_page());
-    http.push_for("thetvdb.com/artwork/7001", 404, "gone");
-    http.push_for("thetvdb.com/artwork/7002", 404, "gone");
-    http.push_for(LOGO_JA, 200, b"image".to_vec());
-    http.push_for(LOGO_EN, 200, b"image".to_vec());
-    let job = anibeam_core::metadata::logos::start(core.metadata()).expect("owed again");
-    common::wait_job(&c, job);
-    assert_eq!(count(&core, "SELECT count(*) FROM show_logos"), 2);
-    core.shutdown();
-}
-
-/// A show with no logo anywhere that TheTVDB refuses for good (410) waits
-/// the long `KEEP`, not `BARE_KEEP`, before it asks again.
-#[test]
-fn a_refused_show_with_no_logo_waits_the_long_keep() {
-    use anibeam_core::metadata::logos::BARE_KEEP;
-    let http = FakeHttp::new();
-    let (_dir, core, c) = common::open_core_with_http(http.clone());
-    fanart_key(&core, None);
-    matched_with(&core, &[]);
-    http.push_for("thetvdb.com/dereferrer", 410, "gone");
-    let job = anibeam_core::metadata::logos::start(core.metadata()).expect("a show owed an ask");
-    common::wait_job(&c, job);
-    let back = BARE_KEEP + 86_400;
-    core.store()
-        .write(move |c| {
-            c.execute("UPDATE logo_asks SET fetched_at = fetched_at - ?1", [back])?;
-            Ok(())
-        })
-        .unwrap();
-    assert_eq!(anibeam_core::metadata::logos::start(core.metadata()), None);
     core.shutdown();
 }

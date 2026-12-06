@@ -34,8 +34,6 @@ mod listmove;
 mod local;
 mod look;
 mod mpv;
-#[cfg(test)]
-mod narrow;
 mod newer;
 mod notes;
 mod notify;

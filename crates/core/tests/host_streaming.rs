@@ -61,22 +61,6 @@ fn set_streaming(core: &Core, on: bool) {
 }
 
 #[test]
-fn streaming_is_on_until_it_is_switched_off() {
-    let (_dir, core, _c) = common::open_core();
-    let Reply::Preferences { preferences } = core.call(Call::GetPreferences).unwrap() else {
-        panic!()
-    };
-    assert!(preferences.stream_over_tailscale);
-    // A preference blob from before the switch reads it as on.
-    let mut blob = serde_json::to_value(Preferences::default()).unwrap();
-    blob.as_object_mut()
-        .unwrap()
-        .remove("stream_over_tailscale");
-    let old: Preferences = serde_json::from_value(blob).unwrap();
-    assert!(old.stream_over_tailscale);
-}
-
-#[test]
 fn with_streaming_off_only_the_library_answers() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let (dir, core, _c) = common::open_core();

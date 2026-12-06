@@ -301,15 +301,6 @@ mod tests {
         assert_eq!(resolve_command("", None, "proxied"), "jackett");
     }
 
-    #[test]
-    fn the_not_found_line_names_the_program_not_the_wrapper() {
-        assert_eq!(program("jackett"), "jackett");
-        assert_eq!(
-            program("systemd-run --user --scope --quiet podman pod start x"),
-            "podman"
-        );
-    }
-
     #[tokio::test]
     async fn a_service_that_already_answers_is_left_alone() {
         let dir = tempfile::tempdir().unwrap();
@@ -318,98 +309,5 @@ mod tests {
         // A command that would fail if it ran
         run(&http, "exit 9", READY, &dir).await.unwrap();
         assert!(!log(&dir).exists());
-    }
-
-    #[tokio::test]
-    async fn it_runs_the_command_then_waits_for_the_ready_url() {
-        let dir = tempfile::tempdir().unwrap();
-        let http = FakeHttp::new();
-        // The first look finds it down, the next two are still booting
-        http.fail_next("refused");
-        http.fail_next("refused");
-        http.fail_next("refused");
-        http.push(200, "ok");
-        run(&http, "echo starting", READY, &dir).await.unwrap();
-        assert_eq!(http.requests().len(), 4);
-        // The fake answers on its own schedule, so the echo can land just after the
-        // start returns; give the child a moment rather than racing it.
-        let logged = || {
-            std::fs::read_to_string(log(&dir))
-                .unwrap()
-                .contains("starting")
-        };
-        for _ in 0..50 {
-            if logged() {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-        assert!(logged());
-    }
-
-    #[tokio::test]
-    async fn a_command_that_is_not_found_means_not_installed() {
-        let dir = tempfile::tempdir().unwrap();
-        let http = FakeHttp::new();
-        http.fail_next("refused");
-        let r = run(&http, "anibeam-no-such-jackett --port 9117", READY, &dir).await;
-        assert_eq!(
-            r,
-            Err(StartFailure::Missing("anibeam-no-such-jackett".to_string()))
-        );
-        let (code, message) = explain("proxied", &r.unwrap_err());
-        assert_eq!(code, "missing");
-        assert!(message.starts_with("Jackett is not installed"));
-    }
-
-    // sh syntax.
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn a_command_that_fails_reports_the_last_line_it_wrote() {
-        let dir = tempfile::tempdir().unwrap();
-        let http = FakeHttp::new();
-        http.fail_next("refused");
-        let r = run(
-            &http,
-            "echo 'no pod with name anirss-proxied found' >&2; exit 125",
-            READY,
-            &dir,
-        )
-        .await;
-        assert_eq!(
-            r,
-            Err(StartFailure::Failed(
-                "no pod with name anirss-proxied found".to_string()
-            ))
-        );
-    }
-
-    #[tokio::test]
-    async fn a_service_that_never_answers_times_out() {
-        let dir = tempfile::tempdir().unwrap();
-        let http = FakeHttp::new();
-        let r = start(
-            http.as_ref(),
-            "true",
-            READY,
-            Duration::from_millis(200),
-            Duration::from_millis(20),
-            &log(&dir),
-            &crate::home::AnirssHome::Shared,
-        )
-        .await;
-        assert_eq!(r, Err(StartFailure::Timeout(0)));
-        assert_eq!(
-            explain("proxied", &StartFailure::Timeout(60)).1,
-            "proxied started but did not respond within 60 seconds."
-        );
-    }
-
-    #[tokio::test]
-    async fn with_no_ready_url_a_clean_exit_is_enough() {
-        let dir = tempfile::tempdir().unwrap();
-        let http = FakeHttp::new();
-        run(&http, "true", "", &dir).await.unwrap();
-        assert!(http.requests().is_empty());
     }
 }

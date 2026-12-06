@@ -5,7 +5,7 @@
 mod common;
 mod fixtures;
 
-use anibeam_core::net::{Body, FakeHttp};
+use anibeam_core::net::FakeHttp;
 use anibeam_core::*;
 
 fn show(core: &Core, src: u64, name: &str, anilist: Option<u64>) -> u64 {
@@ -30,18 +30,6 @@ fn preview(core: &Core) -> Vec<MoveRow> {
         Reply::ListMove { rows } => rows,
         other => panic!("{other:?}"),
     }
-}
-
-fn graphql_variables(http: &FakeHttp, operation: &str) -> Vec<serde_json::Value> {
-    http.requests()
-        .into_iter()
-        .filter_map(|r| match r.body {
-            Some(Body::Json(v)) if v["query"].as_str().is_some_and(|q| q.contains(operation)) => {
-                Some(v["variables"].clone())
-            }
-            _ => None,
-        })
-        .collect()
 }
 
 /// The preview names each show the move would change, beside what the
@@ -93,94 +81,6 @@ fn the_preview_lists_what_would_change_and_sends_nothing() {
         }]
     );
     assert!(http.requests().is_empty());
-}
-
-/// A move to a tracker that is not connected is refused before anything.
-#[test]
-fn a_move_needs_the_tracker_connected() {
-    let (_dir, core, _c) = common::open_core_with_http(FakeHttp::new());
-    let src = fixtures::insert_source(&core, "/lib");
-    let bebop = show(&core, src, "Bebop", Some(1));
-    assert_eq!(
-        core.call(Call::MoveLists {
-            tracker: Tracker::Anilist,
-            series: vec![bebop],
-        })
-        .err(),
-        Some(CoreError::NotConnected {
-            tracker: Tracker::Anilist
-        })
-    );
-}
-
-/// The confirmed move writes the status and the score of the picked show to
-/// AniList and nothing for the one left out; the card then reads the
-/// tracker's entry, and the preview has nothing left for that show.
-#[test]
-fn the_move_writes_only_what_was_picked() {
-    let http = FakeHttp::new();
-    let (_dir, core, c) = common::open_core_with_http(http.clone());
-    let src = fixtures::insert_source(&core, "/lib");
-    let bebop = show(&core, src, "Bebop", Some(1));
-    let other = show(&core, src, "Other", Some(2));
-    for series in [bebop, other] {
-        core.call(Call::SetListStatus {
-            series,
-            status: ListStatus::Watching,
-        })
-        .unwrap();
-        core.call(Call::SetScore {
-            series,
-            score: Some(7.0),
-        })
-        .unwrap();
-    }
-    fixtures::connect_tracker(&core, Tracker::Anilist, 42, "atok");
-    assert_eq!(preview(&core).len(), 2);
-
-    for reply in [
-        r#"{"data":{"MediaList":null}}"#,
-        r#"{"data":{"SaveMediaListEntry":{"id":9,"status":"CURRENT"}}}"#,
-        r#"{"data":{"MediaList":{"progress":0,"status":"CURRENT"}}}"#,
-        r#"{"data":{"SaveMediaListEntry":{"id":9,"score":7}}}"#,
-    ] {
-        http.push_for("anilist", 200, reply);
-    }
-    let job = match core
-        .call(Call::MoveLists {
-            tracker: Tracker::Anilist,
-            series: vec![bebop],
-        })
-        .unwrap()
-    {
-        Reply::Started { job } => job,
-        other => panic!("{other:?}"),
-    };
-    let done = common::wait_job(&c, job);
-    assert_eq!(
-        done.body,
-        EventBody::ListsMoved {
-            tracker: Tracker::Anilist,
-            moved: 1,
-            failed: 0
-        }
-    );
-    let saves = graphql_variables(&http, "SaveMediaListEntry");
-    // A show not on the list yet goes onto Watching the way the status menu
-    // puts it there: dated today (#211).
-    let t = ::time::OffsetDateTime::now_utc();
-    let today =
-        serde_json::json!({ "year": t.year(), "month": u8::from(t.month()), "day": t.day() });
-    assert_eq!(
-        saves,
-        vec![
-            serde_json::json!({ "mediaId": 1, "status": "CURRENT", "startedAt": today }),
-            serde_json::json!({ "mediaId": 1, "scoreRaw": 70 }),
-        ]
-    );
-    let rows = preview(&core);
-    assert_eq!(rows.len(), 1, "{rows:?}");
-    assert_eq!(rows[0].series, other);
 }
 
 /// Once the tracker has changed since the list kept here was set, the

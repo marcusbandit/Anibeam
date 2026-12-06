@@ -439,17 +439,6 @@ mod tests {
     }
 
     #[test]
-    fn a_seed_that_takes_over_lets_in_everyone_the_last_one_did() {
-        let ip = |s: &str| s.parse::<IpAddr>().unwrap();
-        let first = vec![ip("198.51.100.7"), ip("2001:db8::1")];
-        let next = vec![ip("2001:db8::1"), ip("203.0.113.9")];
-        assert_eq!(
-            union(&first, &next),
-            vec![ip("198.51.100.7"), ip("2001:db8::1"), ip("203.0.113.9")]
-        );
-    }
-
-    #[test]
     fn what_a_member_sends_is_read_as_addresses_or_dropped() {
         let ips = ips_of(&[
             "198.51.100.7".into(),

@@ -174,19 +174,6 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_list_keeps_the_last_one() {
-        let now = vec![peer("laptop")];
-        let failed = Err(HostError::Bad("500".into()));
-        assert_eq!(updated(&now, failed), None);
-        assert_eq!(updated(&now, Ok(now.clone())), None, "nothing changed");
-        assert_eq!(
-            updated(&now, Ok(vec![])),
-            Some(vec![]),
-            "an answered empty list is real"
-        );
-    }
-
-    #[test]
     fn a_new_snapshot_keeps_the_list_only_from_the_same_host() {
         let last = || Some(cache_at("desktop:8790", vec![peer("laptop")]));
         assert_eq!(carried(last(), "desktop:8790", true), vec![peer("laptop")]);

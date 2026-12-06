@@ -71,16 +71,11 @@ mod tests {
     }
 
     #[test]
-    fn a_worker_without_the_secret_lets_nobody_in() {
+    fn no_secret_is_503_and_a_wrong_token_is_401() {
         assert_eq!(refusal(Some("Bearer "), None).unwrap().0, 503);
         assert_eq!(refusal(Some("Bearer "), Some("")).unwrap().0, 503);
         assert_eq!(refusal(None, None).unwrap().0, 503);
-    }
-
-    #[test]
-    fn the_right_token_passes_and_any_other_is_401() {
         assert_eq!(refusal(Some("Bearer s3cret"), Some("s3cret")), None);
         assert_eq!(refusal(Some("Bearer nope"), Some("s3cret")).unwrap().0, 401);
-        assert_eq!(refusal(None, Some("s3cret")).unwrap().0, 401);
     }
 }

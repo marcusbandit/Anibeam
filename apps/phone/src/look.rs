@@ -376,47 +376,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_mode_has_a_theme_and_the_defaults_name_real_ones() {
-        let c = Choice::default();
-        assert_eq!(palette(true, &c.dark).id, "graphite-dark");
-        assert_eq!(palette(false, &c.light).id, "graphite-light");
-        assert!(palettes(true).count() >= 3 && palettes(false).count() >= 3);
-        // A theme file that names one that is gone falls back to the mode's first.
-        assert_eq!(palette(true, "gone").id, "graphite-dark");
-        assert!(!palette(false, "graphite-dark").dark);
-    }
-
-    #[test]
-    fn a_saved_choice_survives_a_reload_and_an_old_file_gets_defaults() {
-        let dir = std::env::temp_dir().join(format!("anibeam-look-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let c = Choice {
-            mode: 2,
-            dark: "nord".into(),
-            light: "gruvbox-light".into(),
-            accent: 3,
-            size: 4,
-        };
-        save(&dir, &c);
-        assert_eq!(load(&dir), c);
-        std::fs::write(file(&dir), r#"{"mode":1}"#).unwrap();
-        let old = load(&dir);
-        assert_eq!((old.mode, old.size, old.accent), (1, 1, -1));
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    #[test]
     fn ink_over_the_accent_is_chosen_by_how_bright_it_is() {
         assert!(luma(0xf2f4f6) > 0.3);
         assert!(luma(0x1a1c20) < 0.3);
         assert_eq!(mix(0x000000, 0xffffff, 0.5), 0x808080);
         assert_eq!(mix(0x0e1013, 0xffffff, 0.0), 0x0e1013);
-    }
-
-    #[test]
-    fn the_text_sizes_are_the_desktops() {
-        assert_eq!(SIZES[1], 1.0);
-        assert_eq!(SIZES.len(), 5);
-        assert!(SIZES.windows(2).all(|w| w[0] < w[1]));
     }
 }

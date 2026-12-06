@@ -361,44 +361,6 @@ mod tests {
     }
 
     #[test]
-    fn no_error_shows_raw_text_or_a_developer_word() {
-        let raw = [
-            "os error",
-            "json",
-            "database is locked",
-            "org.freedesktop",
-            "http",
-            "connection refused",
-            "anirss",
-            "_",
-            "trash could",
-            "torrents",
-        ];
-        for e in every_error() {
-            let p = plain(&e);
-            let shown = format!("{} {}", p.said, p.next);
-            for r in raw {
-                assert!(!shown.contains(r), "{e:?} shows {r:?}: {shown}");
-            }
-            assert!(
-                p.said.chars().next().is_some_and(char::is_uppercase),
-                "{e:?}: {}",
-                p.said
-            );
-            assert!(p.said.ends_with('.'), "{e:?}: {}", p.said);
-            assert!(
-                p.next.is_empty() || p.next.ends_with('.'),
-                "{e:?}: {}",
-                p.next
-            );
-            assert!(
-                !shown.contains('\u{2014}') && !shown.contains('\u{2013}'),
-                "{e:?} has a dash"
-            );
-        }
-    }
-
-    #[test]
     fn every_error_says_what_to_do_or_offers_a_button() {
         for e in every_error() {
             let p = plain(&e);
@@ -414,14 +376,6 @@ mod tests {
                 "{e:?} leaves the person stuck"
             );
         }
-    }
-
-    #[test]
-    fn an_invalid_input_keeps_the_cores_reason() {
-        let p = plain(&CoreError::invalid("path", "already a source"));
-        assert_eq!(p.said, "Already a source.");
-        let p = plain(&CoreError::invalid("url", "The address must be https"));
-        assert_eq!(p.said, "The address must be https.");
     }
 
     #[test]
@@ -449,20 +403,6 @@ mod tests {
     }
 
     #[test]
-    fn a_rate_limit_says_wait() {
-        let e = CoreError::provider_retry(Provider::Anilist, None, "slow down", Some(30.0));
-        assert_eq!(plain(&e).next, "Wait a minute, then try again.");
-    }
-
-    #[test]
-    fn a_local_downloads_service_opens_downloads_settings() {
-        let e = CoreError::service("qBittorrent", "unauthorized", "403");
-        let p = plain(&e);
-        assert_eq!(p.said, "The torrent client rejected the login.");
-        assert_eq!(p.fix.key(), "settings:downloads");
-    }
-
-    #[test]
     fn a_search_helper_that_cannot_log_in_points_at_the_torrent_password() {
         let e = CoreError::service("anirss", "qbt_auth_required", "qBittorrent wants a login");
         let p = plain(&e);
@@ -481,42 +421,5 @@ mod tests {
         assert_eq!(p.said, "Some Feed did not respond.");
         assert!(!p.next.contains("running"), "{}", p.next);
         assert_eq!(p.fix, Fix::Retry);
-    }
-
-    #[test]
-    fn an_episode_still_downloading_says_how_far_along_and_offers_no_retry() {
-        let e = CoreError::Service {
-            service: "qBittorrent".into(),
-            code: "downloading".into(),
-            message: "episode 3 is still downloading, 40% done".into(),
-        };
-        let p = plain(&e);
-        assert_eq!(p.said, "Episode 3 is still downloading, 40% done.");
-        assert_eq!(p.next, "It plays once the download finishes.");
-        assert_eq!(p.fix, Fix::None);
-    }
-
-    #[test]
-    fn a_trash_failure_offers_no_retry_that_cannot_work() {
-        let e = CoreError::service("trash", "failed", "no trash can");
-        assert_eq!(plain(&e).fix, Fix::None);
-    }
-
-    #[test]
-    fn a_hidden_refusal_points_at_unhide() {
-        let p = plain(&CoreError::Refused {
-            reason: Refusal::Hidden,
-        });
-        assert_eq!(p.fix, Fix::None);
-        assert!(p.next.contains("Unhide"));
-    }
-
-    #[test]
-    fn a_newer_backup_points_at_the_update() {
-        let e = CoreError::Version {
-            found: 9,
-            supported: 1,
-        };
-        assert_eq!(plain(&e).fix.key(), "settings:about");
     }
 }

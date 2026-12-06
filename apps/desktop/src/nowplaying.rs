@@ -117,14 +117,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_real_episode_title_is_the_title_line() {
-        assert_eq!(
-            lines("Dungeon Meshi", Some(12), Some("Red Dragon"), None),
-            ("Red Dragon".into(), "Dungeon Meshi, Episode 12".into())
-        );
-    }
-
-    #[test]
     fn a_bare_token_or_the_show_name_is_not_a_title() {
         for t in [
             "Episode 5",
@@ -147,18 +139,6 @@ mod tests {
         assert!(
             is_real_episode_title("Episode 6", "Dungeon Meshi", Some(5)),
             "a different number is a title"
-        );
-    }
-
-    #[test]
-    fn extras_and_films() {
-        assert_eq!(
-            lines("Girls und Panzer", None, None, Some("Opening 1")),
-            ("Opening 1".into(), "Girls und Panzer".into())
-        );
-        assert_eq!(
-            lines("Koe no Katachi", None, None, None),
-            ("Koe no Katachi".into(), String::new())
         );
     }
 

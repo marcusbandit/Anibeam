@@ -381,27 +381,14 @@ mod tests {
         }
     }
 
-    /// A chapter's span runs to the next chapter's start, and to the
-    /// duration for the last one.
-    #[test]
-    fn a_chapters_span_runs_to_the_next_one() {
-        let chapters = vec![
-            chapter("Opening", 0.0),
-            chapter("Part A", 90.0),
-            chapter("Ending", 1300.0),
-        ];
-        assert_eq!(
-            from_chapters(&chapters, 1400.0),
-            vec![intro(0.0, 90.0), outro(1300.0, 1400.0)]
-        );
-    }
-
     /// The match is anchored and closed on a word boundary, so a numbered
     /// episode or chapter never reads as an opening, and neither does a
-    /// word that merely starts with op.
+    /// word that merely starts with op. A Prologue is the cold open, which
+    /// is story (#328).
     #[test]
     fn numbers_and_longer_words_never_match() {
         for title in [
+            "Prologue",
             "Episode 1",
             "Chapter 1",
             "Operations",
@@ -424,26 +411,6 @@ mod tests {
         assert_eq!(
             from_chapters(&chapters, 1400.0),
             vec![intro(0.0, 90.0), outro(1300.0, 1400.0)]
-        );
-    }
-
-    /// The cold open is story: a Prologue before the Opening never takes
-    /// the intro's place (#328, a release group's Netflix chapters)
-    #[test]
-    fn a_prologue_is_story_and_the_opening_after_it_is_the_intro() {
-        let chapters = [
-            chapter("Prologue", 0.0),
-            chapter("Opening", 71.94),
-            chapter("Episode", 161.953),
-            chapter("Ending", 1291.99),
-            chapter("Epilogue", 1382.004),
-        ];
-        assert_eq!(
-            from_chapters(&chapters, 1450.199),
-            vec![intro(71.94, 161.953), outro(1291.99, 1382.004)]
-        );
-        assert!(
-            from_chapters(&[chapter("Prologue", 0.0), chapter("Part A", 60.0)], 1400.0).is_empty()
         );
     }
 

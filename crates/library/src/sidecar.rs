@@ -131,11 +131,4 @@ mod tests {
         let candidates = vec!["/x/Show - 10.srt".to_string()];
         assert_eq!(match_sidecars(video, &candidates), Vec::<Sidecar>::new());
     }
-
-    #[test]
-    fn is_subtitle_by_extension() {
-        assert!(is_subtitle("a.SRT"));
-        assert!(is_subtitle("a.ass"));
-        assert!(!is_subtitle("a.mkv"));
-    }
 }

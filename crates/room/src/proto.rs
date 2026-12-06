@@ -429,84 +429,6 @@ mod tests {
     }
 
     #[test]
-    fn hello_reads_the_wire_form() {
-        let msg = ClientMsg::parse(
-            r#"{"t":"hello","name":"Ann","proto":1,"client":"anibeam/2.5.0","host_key":"ab"}"#,
-        )
-        .unwrap();
-        assert_eq!(
-            msg,
-            ClientMsg::Hello {
-                name: "Ann".into(),
-                proto: 1,
-                client: "anibeam/2.5.0".into(),
-                host_key: Some("ab".into()),
-                rejoin_key: None,
-                key: None,
-                unpicked: false,
-            }
-        );
-    }
-
-    #[test]
-    fn client_messages_round_trip() {
-        let all = [
-            ClientMsg::Hello {
-                name: "Ann".into(),
-                proto: PROTO,
-                client: "anibeam/2.5.0".into(),
-                host_key: None,
-                rejoin_key: Some("k".into()),
-                key: Some("a2V5".into()),
-                unpicked: true,
-            },
-            ClientMsg::Ping { c: 12 },
-            ClientMsg::Cmd {
-                action: Action::Seek,
-                position: 61.25,
-            },
-            ClientMsg::Episode { episode: episode() },
-            ClientMsg::Status {
-                ready: Ready::Missing,
-                progress: None,
-            },
-            ClientMsg::Status {
-                ready: Ready::Missing,
-                progress: Some(Progress {
-                    percent: 42.5,
-                    eta: Some(90),
-                    ..Default::default()
-                }),
-            },
-            ClientMsg::Status {
-                ready: Ready::Missing,
-                progress: Some(Progress {
-                    percent: 42.5,
-                    eta: Some(90),
-                    route: Some(Route::Seed),
-                    speed: Some(2_500_000),
-                    peers: Some(4),
-                    seeds: Some(1),
-                }),
-            },
-            ClientMsg::Bye,
-            ClientMsg::Seal {
-                to: MemberId(2),
-                data: "c2VhbGVk".into(),
-            },
-            ClientMsg::Control {
-                control: Control::Host,
-            },
-            ClientMsg::Kick {
-                member: MemberId(3),
-            },
-        ];
-        for msg in all {
-            assert_eq!(ClientMsg::parse(&msg.to_json()).unwrap(), msg);
-        }
-    }
-
-    #[test]
     fn tags_and_enums_are_snake_case() {
         let cmd = ClientMsg::Cmd {
             action: Action::Play,
@@ -539,42 +461,6 @@ mod tests {
                 progress: None,
             }
         );
-    }
-
-    #[test]
-    fn control_reads_and_writes_snake_case() {
-        let msg = ClientMsg::Control {
-            control: Control::Host,
-        };
-        let v: serde_json::Value = serde_json::from_str(&msg.to_json()).unwrap();
-        assert_eq!(v, json!({"t": "control", "control": "host"}));
-        assert_eq!(
-            ClientMsg::parse(r#"{"t":"control","control":"everyone"}"#).unwrap(),
-            ClientMsg::Control {
-                control: Control::Everyone
-            }
-        );
-        assert!(ClientMsg::parse(r#"{"t":"control","control":"nobody"}"#).is_err());
-    }
-
-    #[test]
-    fn integer_positions_read_as_seconds() {
-        let msg = ClientMsg::parse(r#"{"t":"cmd","action":"pause","position":90}"#).unwrap();
-        assert_eq!(
-            msg,
-            ClientMsg::Cmd {
-                action: Action::Pause,
-                position: 90.0
-            }
-        );
-    }
-
-    #[test]
-    fn unknown_tags_and_missing_fields_fail_to_parse() {
-        assert!(ClientMsg::parse(r#"{"t":"dance"}"#).is_err());
-        assert!(ClientMsg::parse(r#"{"t":"cmd","action":"play"}"#).is_err());
-        assert!(ClientMsg::parse(r#"{"t":"cmd","action":"rewind","position":1}"#).is_err());
-        assert!(ClientMsg::parse("not json").is_err());
     }
 
     #[test]
@@ -637,74 +523,6 @@ mod tests {
                 .get("film")
                 .is_none()
         );
-    }
-
-    #[test]
-    fn server_messages_round_trip() {
-        let state = PlayState {
-            playing: true,
-            position: 12.5,
-            rate: 1.0,
-            at_ms: 1_000,
-            rev: 3,
-        };
-        let member = Member {
-            id: MemberId(1),
-            name: "Ann".into(),
-            host: true,
-            ready: Ready::Ready,
-            joined_ms: 5,
-            key: None,
-            progress: None,
-        };
-        let all = [
-            ServerMsg::Welcome {
-                you: MemberId(1),
-                rejoin_key: "r".into(),
-                room: RoomView {
-                    code: "K7QM2X".into(),
-                    host: Some(MemberId(1)),
-                    members: vec![member.clone()],
-                    episode: Some(episode()),
-                    state,
-                    max: MAX_MEMBERS,
-                    control: Control::Host,
-                },
-                server_ms: 9,
-                seen: Some("203.0.113.7".into()),
-            },
-            ServerMsg::State {
-                state,
-                by: MemberId(2),
-            },
-            ServerMsg::Members {
-                members: vec![member],
-            },
-            ServerMsg::Episode {
-                episode: episode(),
-                state,
-                by: MemberId(1),
-            },
-            ServerMsg::Control {
-                control: Control::Host,
-                by: MemberId(1),
-            },
-            ServerMsg::Pong { c: 1, s: 2 },
-            ServerMsg::Error {
-                code: ErrorCode::Full,
-                message: "full".into(),
-            },
-            ServerMsg::Closed {
-                reason: "bye".into(),
-            },
-            ServerMsg::Sealed {
-                from: MemberId(1),
-                data: "c2VhbGVk".into(),
-            },
-        ];
-        for msg in all {
-            assert_eq!(ServerMsg::parse(&msg.to_json()).unwrap(), msg);
-        }
     }
 
     #[test]

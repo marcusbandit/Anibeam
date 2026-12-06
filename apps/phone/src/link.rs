@@ -101,10 +101,7 @@ mod tests {
                 .as_deref(),
             Ok("https://example.com/a/index.json?v=2")
         );
-    }
-
-    #[test]
-    fn a_plus_in_the_address_stays_a_plus() {
+        // A plus stays a plus, as the desktop's decoder reads it, never a space.
         assert_eq!(
             parse("anibeam://add-repo?url=https%3A%2F%2Fexample.com%2Fa+b.json").as_deref(),
             Ok("https://example.com/a+b.json")

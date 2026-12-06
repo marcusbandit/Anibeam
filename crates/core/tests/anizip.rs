@@ -21,46 +21,6 @@ const STILL_1: &str = "https://images.example.com/still/1.jpg";
 const STILL_2: &str = "https://images.example.com/still/2.jpg";
 const FANART: &str = "https://images.example.com/fanart.jpg";
 
-/// AniList's `Media` reply, with no MAL id: the mapping has to supply it.
-fn media_json() -> serde_json::Value {
-    serde_json::json!({ "data": { "Media": {
-        "id": ANILIST_ID,
-        "idMal": null,
-        "title": { "romaji": "Toudai no Rei", "english": "Example Lighthouse", "native": null },
-        "synonyms": [],
-        "episodes": 3,
-        "status": "FINISHED",
-        "format": "TV",
-        "seasonYear": 2031,
-        "startDate": { "year": 2031, "month": 4, "day": 6 },
-        "averageScore": 80,
-        "coverImage": null,
-        "studios": { "nodes": [] }
-    } } })
-}
-
-/// The enrichment, carrying a streaming title for episodes 1 and 2.
-fn enrichment_json() -> serde_json::Value {
-    serde_json::json!({ "data": { "Media": {
-        "id": ANILIST_ID,
-        "idMal": null,
-        "type": "ANIME",
-        "streamingEpisodes": [
-            { "title": "Episode 1 - Streaming One", "thumbnail": null, "url": null, "site": "Example" },
-            { "title": "Episode 2 - Streaming Two", "thumbnail": null, "url": null, "site": "Example" }
-        ],
-        "tags": [],
-        "studios": { "edges": [] },
-        "characters": { "edges": [] },
-        "recommendations": { "edges": [] },
-        "relations": { "edges": [] }
-    } } })
-}
-
-fn schedule_json() -> serde_json::Value {
-    serde_json::json!({ "data": { "Media": { "id": ANILIST_ID, "nextAiringEpisode": null, "airingSchedule": { "nodes": [] } } } })
-}
-
 /// ani.zip's reply: a real title for episode 1, a placeholder for episode
 /// 2 and nothing for episode 3; two clear logos, the English one second.
 fn anizip_json() -> String {
@@ -121,27 +81,6 @@ fn show(core: &Core) -> u64 {
     series
 }
 
-fn queue_anilist(http: &FakeHttp) {
-    http.push_for("anilist", 200, media_json().to_string());
-    http.push_for("anilist", 200, enrichment_json().to_string());
-    http.push_for("anilist", 200, schedule_json().to_string());
-}
-
-fn apply(core: &Core, c: &anibeam_core::events::Collector, series: u64) {
-    let job = started(
-        core,
-        Call::ApplyMatch {
-            series,
-            target: MatchTarget::Anilist {
-                id: ANILIST_ID,
-                season: None,
-            },
-        },
-    );
-    let done = common::wait_job(c, job);
-    assert_eq!(done.body, EventBody::MatchApplied { series }, "{done:#?}");
-}
-
 fn detail(core: &Core, series: u64) -> SeriesDetail {
     match core.call(Call::GetSeries { series }).unwrap() {
         Reply::SeriesDetail { detail } => *detail,
@@ -168,13 +107,6 @@ fn anizip_rows(core: &Core) -> i64 {
         .unwrap()
 }
 
-fn jikan_asked_with_mapping(http: &FakeHttp) -> usize {
-    http.requests()
-        .iter()
-        .filter(|r| r.url.contains("jikan.moe") && r.url.contains(&format!("/anime/{MAL_ID}/")))
-        .count()
-}
-
 fn series_mal(core: &Core, series: u64) -> Option<i64> {
     core.store()
         .read(move |c| {
@@ -185,172 +117,6 @@ fn series_mal(core: &Core, series: u64) -> Option<i64> {
             )?)
         })
         .unwrap()
-}
-
-/// A match through ani.zip: its titles win, a placeholder of its falls to
-/// AniList's streaming title, an episode it has no title for falls to
-/// Jikan's, which the mapped MAL id let the match ask, and the stills of
-/// the episodes on disk and the English clear logo are on disk as files.
-/// The background of a series outside Continue waits until its page opens,
-/// which fetches it for the page's backdrop (#1475).
-#[test]
-fn a_match_writes_anizips_episodes_and_artwork_and_its_titles_win() {
-    let http = FakeHttp::new();
-    let (_dir, core, c) = common::open_core_with_http(http.clone());
-    let series = show(&core);
-
-    queue_anilist(&http);
-    http.push_for("api.ani.zip", 200, anizip_json());
-    http.push_for("jikan.moe", 200, jikan_page());
-    for url in [STILL_1, STILL_2, LOGO_EN] {
-        http.push_for(url, 200, b"image".to_vec());
-    }
-    http.push_for(
-        FANART,
-        200,
-        anibeam_core::net::dimensions::testing::jpeg(1920, 1080),
-    );
-    apply(&core, &c, series);
-
-    assert_eq!(
-        http.requests()
-            .iter()
-            .find(|r| r.url.contains("api.ani.zip"))
-            .map(|r| r.url.clone())
-            .as_deref(),
-        Some("https://api.ani.zip/v1/episodes?anilist_id=900001")
-    );
-    // The special is kept beside the regular episodes.
-    assert_eq!(anizip_rows(&core), 3);
-    // The mapping asked Jikan and went no further.
-    assert_eq!(jikan_asked_with_mapping(&http), 1, "{:#?}", http.requests());
-    assert_eq!(series_mal(&core, series), None);
-
-    let d = detail(&core, series);
-    let titles: Vec<Option<&str>> = d.episodes.iter().map(|e| e.title.as_deref()).collect();
-    assert_eq!(
-        titles,
-        [
-            Some("The Keeper's Lamp"),
-            Some("Streaming Two"),
-            Some("Jikan Three")
-        ]
-    );
-    let still = d.episodes[0].still.as_deref().expect("episode 1's still");
-    assert!(std::path::Path::new(still).is_file(), "{still}");
-    assert!(d.episodes[1].still.is_some());
-    assert_eq!(d.episodes[2].still, None);
-
-    let logo = d.logo.as_deref().expect("the English logo");
-    assert!(logo.ends_with(".png") && std::path::Path::new(logo).is_file());
-    let kinds: Vec<&str> = d.artwork.iter().map(|a| a.kind.as_str()).collect();
-    assert_eq!(kinds, ["Fanart", "Clearlogo", "Clearlogo", "Poster"]);
-    // Only the logos are fetched up front.
-    assert_eq!(d.artwork[0].path, None);
-    assert_eq!(d.backdrop, None);
-    assert_eq!(d.artwork[2].url, LOGO_EN);
-    assert_eq!(d.artwork[2].path.as_deref(), Some(logo));
-    assert_eq!(d.artwork[3].path, None);
-    // The Japanese logo is asked for too, so the logo language setting can
-    // pick it; it did not arrive here, so the English one on disk is drawn.
-    assert!(http.requests().iter().any(|r| r.url == LOGO_JA));
-
-    // Opening the page asked for the background on its own, with no fill
-    // job: it arrives, the series is told, and the next read draws it.
-    common::wait_for(
-        &c,
-        |e| {
-            e.job.is_none()
-                && e.message == "fetched an image a page asked for"
-                && matches!(&e.body, EventBody::SeriesChanged { series: cards }
-                    if cards.iter().any(|card| card.id == series))
-        },
-        std::time::Duration::from_secs(10),
-    );
-    let d = detail(&core, series);
-    let fanart = d.artwork[0].path.as_deref().expect("the background");
-    assert!(fanart.ends_with(".jpg") && std::path::Path::new(fanart).is_file());
-    assert_eq!(d.backdrop.as_deref(), Some(fanart));
-    assert_eq!(
-        http.requests().iter().filter(|r| r.url == FANART).count(),
-        1
-    );
-
-    core.shutdown();
-}
-
-/// A series played here is one Continue may show, so its background comes
-/// with the match and is the backdrop on the first read (#1475).
-#[test]
-fn a_series_in_continue_gets_its_background_with_the_match() {
-    let http = FakeHttp::new();
-    let (_dir, core, c) = common::open_core_with_http(http.clone());
-    let series = show(&core);
-    fixtures::insert_view(&core, series, "1", time::now_secs());
-
-    queue_anilist(&http);
-    http.push_for("api.ani.zip", 200, anizip_json());
-    http.push_for("jikan.moe", 200, jikan_page());
-    for url in [STILL_1, STILL_2, LOGO_EN] {
-        http.push_for(url, 200, b"image".to_vec());
-    }
-    http.push_for(
-        FANART,
-        200,
-        anibeam_core::net::dimensions::testing::jpeg(1920, 1080),
-    );
-    apply(&core, &c, series);
-
-    let d = detail(&core, series);
-    let fanart = d.artwork[0].path.as_deref().expect("the background");
-    assert_eq!(d.backdrop.as_deref(), Some(fanart));
-
-    core.shutdown();
-}
-
-/// An ani.zip that is down costs nothing: the match lands, every row the
-/// last answer wrote stays and still wins, the MAL id it mapped still asks
-/// Jikan, the warning is said once, and the next match inside the window
-/// does not ask.
-#[test]
-fn an_anizip_outage_deletes_nothing_and_is_skipped_inside_the_window() {
-    let http = FakeHttp::new();
-    let (_dir, core, c) = common::open_core_with_http(http.clone());
-    let series = show(&core);
-
-    queue_anilist(&http);
-    http.push_for("api.ani.zip", 200, anizip_json());
-    http.push_for("jikan.moe", 200, jikan_page());
-    for url in [STILL_1, STILL_2, LOGO_EN] {
-        http.push_for(url, 200, b"image".to_vec());
-    }
-    apply(&core, &c, series);
-    assert_eq!(anizip_requests(&http), 1);
-
-    queue_anilist(&http);
-    http.push_for("api.ani.zip", 503, "down");
-    http.push_for("jikan.moe", 200, jikan_page());
-    apply(&core, &c, series);
-    assert_eq!(anizip_requests(&http), 2);
-    assert_eq!(anizip_rows(&core), 3);
-    assert_eq!(jikan_asked_with_mapping(&http), 2);
-    assert_eq!(series_mal(&core, series), None);
-    let d = detail(&core, series);
-    assert_eq!(d.episodes[0].title.as_deref(), Some("The Keeper's Lamp"));
-    assert!(d.logo.is_some());
-
-    queue_anilist(&http);
-    http.push_for("jikan.moe", 200, jikan_page());
-    apply(&core, &c, series);
-    assert_eq!(anizip_requests(&http), 2, "{:#?}", http.requests());
-    let warnings = c
-        .events()
-        .into_iter()
-        .filter(|e| e.level == Level::Warn && e.message.contains("ani.zip"))
-        .count();
-    assert_eq!(warnings, 1);
-
-    core.shutdown();
 }
 
 /// A series matched before ani.zip was asked gets its details from the

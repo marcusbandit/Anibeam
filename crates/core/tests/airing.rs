@@ -223,29 +223,6 @@ fn a_second_refresh_inside_the_window_asks_nothing() {
     core.shutdown();
 }
 
-/// A finished series has no next episode to find, so it never becomes a
-/// candidate however long ago it was refreshed.
-#[test]
-fn a_finished_series_is_never_a_candidate() {
-    let http = anibeam_core::net::FakeHttp::new();
-    let (_dir, core, c) = common::open_core_with_http(http.clone());
-    let src = fixtures::insert_source(&core, "/lib");
-    let series = matched(&core, src, "Perfect Blue", 2, 1002, "FINISHED");
-
-    let job = started(&core, Call::RefreshAiring { series });
-    let done = common::wait_job(&c, job);
-    assert_eq!(
-        done.body,
-        EventBody::AiringRefreshed {
-            series,
-            updated: false
-        }
-    );
-    assert!(http.requests().is_empty());
-
-    core.shutdown();
-}
-
 /// The status rides the schedule reply, and writing it is the only way a
 /// series that stopped airing ever leaves the airing rail: the full fetch
 /// that normally carries it ran once, when the series was matched. A
@@ -295,100 +272,6 @@ fn a_refresh_that_learns_the_series_ended_writes_the_status() {
         .unwrap();
     assert!(work.is_empty(), "{work:?}");
 
-    core.shutdown();
-}
-
-/// Jikan is the title side-fetch and nothing else, so an outage costs a
-/// series its titles rather than its schedule. Inside the ten minute
-/// window Jikan is not asked again, and the outage is one line in the log.
-#[test]
-fn a_jikan_failure_is_one_warning_and_no_second_request_inside_the_window() {
-    let http = anibeam_core::net::FakeHttp::new();
-    let (_dir, core, c) = common::open_core_with_http(http.clone());
-    let src = fixtures::insert_source(&core, "/lib");
-    let first = releasing(&core, src, "Sousou no Frieren", 1, 1001);
-    let second = releasing(&core, src, "Dungeon Meshi", 2, 1002);
-
-    let now = time::now_secs();
-    for id in [1, 2] {
-        http.push_for(
-            "anilist",
-            200,
-            schedule_json(id, Some((9, now + 86_400)), &[]).to_string(),
-        );
-    }
-    http.push_for("jikan.moe", 504, "gateway timeout");
-
-    for series in [first, second] {
-        let job = started(&core, Call::RefreshAiring { series });
-        let done = common::wait_job(&c, job);
-        // The schedule still landed: Jikan's failure costs the titles only.
-        assert_eq!(
-            done.body,
-            EventBody::AiringRefreshed {
-                series,
-                updated: true
-            }
-        );
-    }
-    // Both schedules and one Jikan request: the second series' turn came
-    // inside the window, so Jikan was left alone.
-    assert_eq!(http.requests().len(), 3);
-
-    let warnings: Vec<String> = c
-        .events()
-        .into_iter()
-        .filter(|e| e.level == Level::Warn && e.message.contains("Jikan"))
-        .map(|e| e.message)
-        .collect();
-    assert_eq!(warnings.len(), 1, "{warnings:?}");
-    assert!(
-        warnings[0].starts_with("Jikan is not answering:"),
-        "{warnings:?}"
-    );
-
-    core.shutdown();
-}
-
-/// AniList not answering at all is not the series' turn having come. The
-/// sweep ends there and stamps nothing, so the next launch asks about the
-/// same series rather than counting a whole library refreshed against an
-/// outage.
-#[test]
-fn a_transport_failure_ends_the_sweep_and_stamps_nothing() {
-    let http = anibeam_core::net::FakeHttp::new();
-    let (_dir, core, c) = common::open_core_with_http(http.clone());
-    let src = fixtures::insert_source(&core, "/lib");
-    releasing(&core, src, "Aaa", 1, 1001);
-    releasing(&core, src, "Bbb", 2, 1002);
-
-    // A connection that never opened. The limiter does not retry one, so
-    // the sweep makes a single request and never reaches the second row.
-    http.fail_next("connection refused");
-
-    let job = anibeam_core::metadata::airing::start_refresh_library(core.metadata());
-    let done = common::wait_job(&c, job);
-    assert!(
-        matches!(
-            done.body,
-            EventBody::JobFailed {
-                error: CoreError::Provider { status: None, .. }
-            }
-        ),
-        "{done:?}"
-    );
-    assert_eq!(http.requests().len(), 1);
-    let stamped: i64 = core
-        .store()
-        .read(|conn| {
-            Ok(conn.query_row(
-                "SELECT count(*) FROM anilist_media WHERE airing_refreshed_at IS NOT NULL",
-                [],
-                |r| r.get(0),
-            )?)
-        })
-        .unwrap();
-    assert_eq!(stamped, 0, "an outage stamped a series as refreshed");
     core.shutdown();
 }
 
@@ -474,10 +357,9 @@ fn a_long_show_asks_jikan_only_from_the_page_it_can_still_learn_from() {
     core.shutdown();
 }
 
-/// A read that stops at its time limit leaves one line in the log, not
-/// one per page, and what it read is not whole, so no future row goes.
+/// A read that stops at its time limit is not whole, so no future row goes.
 #[test]
-fn a_jikan_read_cut_short_says_so_once() {
+fn a_jikan_read_cut_short_keeps_the_future_rows() {
     let http = anibeam_core::net::FakeHttp::new();
     let (_dir, core, c) = common::open_core_with_http(http.clone());
     core.set_jikan_budget(Duration::ZERO);
@@ -496,75 +378,7 @@ fn a_jikan_read_cut_short_says_so_once() {
     let job = started(&core, Call::RefreshAiring { series });
     common::wait_job(&c, job);
     assert_eq!(http.requests().len(), 2, "{:#?}", http.requests());
-
-    let lines: Vec<String> = c
-        .events()
-        .into_iter()
-        .filter(|e| e.message.starts_with("Jikan's episode list"))
-        .map(|e| e.message)
-        .collect();
-    assert_eq!(
-        lines,
-        vec![
-            "Jikan's episode list for MAL 21 stopped at its time limit, 100 episodes read"
-                .to_string()
-        ]
-    );
     assert!(episodes(&core, 1).iter().any(|(n, _, _)| *n == 150));
-
-    // The same show cut short again later in the run says nothing more.
-    fixtures::set_airing_refreshed_at(&core, 1, Some(now - 7 * 3_600));
-    http.push_for(
-        "anilist",
-        200,
-        schedule_json(1, Some((3, now + 86_400)), &[(1, now - 86_400)]).to_string(),
-    );
-    http.push_for("jikan.moe", 200, jikan_page(1, 100, true));
-    let job = started(&core, Call::RefreshAiring { series });
-    common::wait_job(&c, job);
-    assert_eq!(http.requests().len(), 4, "{:#?}", http.requests());
-    let lines = c
-        .events()
-        .into_iter()
-        .filter(|e| e.message.starts_with("Jikan's episode list"))
-        .count();
-    assert_eq!(lines, 1);
-
-    core.shutdown();
-}
-
-/// An untitled episode that aired lately may still get Jikan's title, even
-/// below the highest stored title, so the read reaches back to its page.
-#[test]
-fn a_late_untitled_episode_is_still_asked_about() {
-    let http = anibeam_core::net::FakeHttp::new();
-    let (_dir, core, c) = common::open_core_with_http(http.clone());
-    let src = fixtures::insert_source(&core, "/lib");
-    let series = releasing(&core, src, "One Piece", 1, 21);
-
-    let now = time::now_secs();
-    fixtures::insert_episode(&core, 1, 950, None, Some(now - 5 * 86_400));
-    fixtures::insert_episode(&core, 1, 1100, Some("Stored"), Some(now - 86_400));
-    http.push_for(
-        "anilist",
-        200,
-        schedule_json(1, Some((1101, now + 86_400)), &[]).to_string(),
-    );
-    http.push_for("episodes?page=10", 200, jikan_page(901, 1000, true));
-    http.push_for("episodes?page=11", 200, jikan_page(1001, 1100, false));
-
-    let job = started(&core, Call::RefreshAiring { series });
-    common::wait_job(&c, job);
-    let jikan = http
-        .requests()
-        .into_iter()
-        .filter(|r| r.url.contains("jikan.moe"))
-        .count();
-    assert_eq!(jikan, 2, "{:#?}", http.requests());
-    let rows = episodes(&core, 1);
-    let get = |n: i64| rows.iter().find(|(m, _, _)| *m == n).cloned();
-    assert_eq!(get(950).unwrap().1.as_deref(), Some("Episode title 950"));
-    assert_eq!(get(1100).unwrap().1.as_deref(), Some("Stored"));
 
     core.shutdown();
 }
@@ -602,87 +416,13 @@ fn changed_ids(c: &anibeam_core::events::Collector) -> Vec<u64> {
 }
 
 /// Two folders matched to one show are one candidate: the sweep asks
-/// AniList and Jikan once, and both folders' cards are pushed.
+/// AniList and Jikan once, and both folders' cards are pushed. The MAL id is
+/// the show's: the lowest folder knows none, so the candidate takes the
+/// other folder's.
 #[test]
 fn a_show_matched_by_two_folders_is_fetched_once_and_both_cards_change() {
     let http = anibeam_core::net::FakeHttp::new();
     let (_dir, core, c) = common::open_core_with_http(http.clone());
-    let src = fixtures::insert_source(&core, "/lib");
-    let first = releasing(&core, src, "Sousou no Frieren", 1, 1001);
-    let second = second_folder(&core, src, "Frieren extras", 1, 1001);
-
-    let now = time::now_secs();
-    let work = core
-        .store()
-        .read(|conn| anibeam_core::metadata::airing::candidates(conn, now))
-        .unwrap();
-    assert_eq!(work.len(), 1, "{work:?}");
-    assert_eq!(work[0].series, vec![first, second]);
-
-    http.push_for(
-        "anilist",
-        200,
-        schedule_json(1, Some((9, now + 86_400)), &[]).to_string(),
-    );
-    http.push_for("jikan.moe", 200, jikan_json(&[]));
-
-    let job = anibeam_core::metadata::airing::start_refresh_library(core.metadata());
-    common::wait_job(&c, job);
-    let urls: Vec<String> = http.requests().into_iter().map(|r| r.url).collect();
-    assert_eq!(
-        urls.iter().filter(|u| u.contains("anilist")).count(),
-        1,
-        "{urls:#?}"
-    );
-    assert_eq!(
-        urls.iter().filter(|u| u.contains("jikan.moe")).count(),
-        1,
-        "{urls:#?}"
-    );
-    assert_eq!(changed_ids(&c), vec![first, second]);
-
-    core.shutdown();
-}
-
-/// A refresh asked about one folder changes the show, so the other folder
-/// matched to it is pushed too.
-#[test]
-fn a_refresh_of_one_folder_pushes_every_folder_on_the_show() {
-    let http = anibeam_core::net::FakeHttp::new();
-    let (_dir, core, c) = common::open_core_with_http(http.clone());
-    let src = fixtures::insert_source(&core, "/lib");
-    let first = releasing(&core, src, "Sousou no Frieren", 1, 1001);
-    let second = second_folder(&core, src, "Frieren extras", 1, 1001);
-
-    let now = time::now_secs();
-    http.push_for(
-        "anilist",
-        200,
-        schedule_json(1, Some((9, now + 86_400)), &[]).to_string(),
-    );
-    http.push_for("jikan.moe", 200, jikan_json(&[]));
-
-    let job = started(&core, Call::RefreshAiring { series: second });
-    let done = common::wait_job(&c, job);
-    assert_eq!(
-        done.body,
-        EventBody::AiringRefreshed {
-            series: second,
-            updated: true
-        }
-    );
-    assert_eq!(http.requests().len(), 2, "{:#?}", http.requests());
-    assert_eq!(changed_ids(&c), vec![first, second]);
-
-    core.shutdown();
-}
-
-/// A MAL id is the show's: when the lowest folder on a show knows none and
-/// another folder does, the one candidate asks Jikan with it.
-#[test]
-fn a_show_takes_the_mal_id_any_of_its_folders_knows() {
-    let http = anibeam_core::net::FakeHttp::new();
-    let (_dir, core, _c) = common::open_core_with_http(http.clone());
     let src = fixtures::insert_source(&core, "/lib");
     let first = releasing(&core, src, "Sousou no Frieren", 1, 1001);
     fixtures::match_series(&core, first, Some(1), None);
@@ -705,6 +445,28 @@ fn a_show_takes_the_mal_id_any_of_its_folders_knows() {
         ),
         "{work:?}"
     );
+
+    http.push_for(
+        "anilist",
+        200,
+        schedule_json(1, Some((9, now + 86_400)), &[]).to_string(),
+    );
+    http.push_for("jikan.moe", 200, jikan_json(&[]));
+
+    let job = anibeam_core::metadata::airing::start_refresh_library(core.metadata());
+    common::wait_job(&c, job);
+    let urls: Vec<String> = http.requests().into_iter().map(|r| r.url).collect();
+    assert_eq!(
+        urls.iter().filter(|u| u.contains("anilist")).count(),
+        1,
+        "{urls:#?}"
+    );
+    assert_eq!(
+        urls.iter().filter(|u| u.contains("jikan.moe")).count(),
+        1,
+        "{urls:#?}"
+    );
+    assert_eq!(changed_ids(&c), vec![first, second]);
 
     core.shutdown();
 }

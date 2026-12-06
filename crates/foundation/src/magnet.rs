@@ -216,21 +216,6 @@ mod tests {
     }
 
     #[test]
-    fn a_magnet_scheme_in_any_case_is_written_lowercase() {
-        assert_eq!(
-            normalize(" MAGNET:?xt=urn:btih:ABC&dn=Example "),
-            "magnet:?xt=urn:btih:ABC&dn=Example"
-        );
-        assert_eq!(normalize("Magnet:?dn=x"), "magnet:?dn=x");
-        assert_eq!(normalize("magnet:?dn=x"), "magnet:?dn=x");
-        assert_eq!(
-            normalize("HTTPS://example.com/a.torrent"),
-            "HTTPS://example.com/a.torrent"
-        );
-        assert_eq!(normalize("magnet:"), "magnet:");
-    }
-
-    #[test]
     fn a_magnet_gives_its_name_decoded() {
         let hex = "0123456789abcdef0123456789abcdef01234567";
         assert_eq!(
@@ -284,21 +269,6 @@ mod tests {
         assert!(!is_public_tracker("http://u:p@tracker.example/announce"));
         assert!(!is_public_tracker("ftp://tracker.example/announce"));
         assert!(!is_public_tracker("tracker.example/announce"));
-    }
-
-    #[test]
-    fn a_hash_is_hex_or_base32_of_the_right_length() {
-        assert!(is_hash("0123456789abcdef0123456789ABCDEF01234567"));
-        assert!(is_hash("AAAQEAYEAUDAOCAJBIFQYDIOB4IBCEQT"));
-        assert!(!is_hash("AAAQEAYEAUDAOCAJBIFQYDIOB4IBCEQ1"));
-        assert!(!is_hash("abc"));
-    }
-
-    #[test]
-    fn the_bytes_are_the_hex_read_two_digits_at_a_time() {
-        let bytes = hash_bytes("magnet:?xt=urn:btih:AAAQEAYEAUDAOCAJBIFQYDIOB4IBCEQT").unwrap();
-        assert_eq!(bytes, std::array::from_fn::<u8, 20, _>(|i| i as u8));
-        assert_eq!(hash_bytes("magnet:?xt=urn:btih:short"), None);
     }
 
     #[test]

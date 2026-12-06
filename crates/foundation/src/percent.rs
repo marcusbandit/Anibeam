@@ -73,6 +73,7 @@ mod tests {
         assert_eq!(decode("%zz"), "%zz");
         assert_eq!(decode("%2"), "%2");
         assert_eq!(decode("%41%42"), "AB");
+        assert_eq!(decode("%5Bsubs%5D+show"), "[subs] show");
     }
 
     #[test]
@@ -81,12 +82,5 @@ mod tests {
         assert_eq!(encode("a-b_c.d~e"), "a-b_c.d~e");
         assert_eq!(encode("Shōgun & co"), "Sh%C5%8Dgun%20%26%20co");
         assert_eq!(decode(&encode("Shōgun & co+1")), "Shōgun & co+1");
-    }
-
-    #[test]
-    fn a_plus_is_a_space_and_a_pair_of_hex_digits_is_a_byte() {
-        assert_eq!(decode("one+two"), "one two");
-        assert_eq!(decode("%5Bsubs%5D+show"), "[subs] show");
-        assert_eq!(decode("plain"), "plain");
     }
 }

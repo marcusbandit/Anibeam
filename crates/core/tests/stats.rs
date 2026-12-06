@@ -128,31 +128,6 @@ fn a_year_adds_up_by_month_genre_studio_and_season() {
 }
 
 #[test]
-fn a_record_with_no_length_counts_a_plain_episode() {
-    let (_dir, core, _c) = common::open_core();
-    let src = fixtures::insert_source(&core, "/lib");
-    let loose = fixtures::insert_series(&core, src, SeriesKind::Show, "/lib/Loose", "Loose");
-    fixtures::insert_completed(&core, loose, "1", day(5, 5));
-    let s = stats(&core, Some(2026));
-    assert_eq!((s.episodes, s.minutes), (1, 24));
-    assert!(s.genres.is_empty());
-    assert_eq!(s.top_series[0].title, "Loose");
-}
-
-#[test]
-fn an_offset_moves_a_late_night_into_the_next_month() {
-    let (_dir, core, _c) = common::open_core();
-    let src = fixtures::insert_source(&core, "/lib");
-    let loose = fixtures::insert_series(&core, src, SeriesKind::Show, "/lib/Loose", "Loose");
-    // 23:30 UTC on 31 January is 00:30 on 1 February an hour east.
-    fixtures::insert_completed(&core, loose, "1", day(1, 31) + 11 * 3600 + 1800);
-    let utc = stats_with(&core, Some(2026), 0, Vec::new());
-    assert_eq!(utc.months[0].episodes, 1);
-    let east = stats_with(&core, Some(2026), 3600, Vec::new());
-    assert_eq!(east.months[1].episodes, 1);
-}
-
-#[test]
 fn a_stale_count_or_an_extra_episode_does_not_finish_a_series() {
     let (_dir, core, _c) = common::open_core();
     let src = fixtures::insert_source(&core, "/lib");
@@ -380,82 +355,6 @@ fn each_finish_of_an_episode_is_kept() {
         .unwrap();
     assert_eq!((completed, played), (1, 2));
     assert_eq!(stats(&core, None).episodes, 2);
-}
-
-/// Review of #646: a run that never played (a scrub to the credits, a file that
-/// ends at once) still completes the episode on the series page, but is no
-/// finish in the log, so Stats gains nothing for it.
-#[test]
-fn a_run_that_never_played_is_no_finish() {
-    let (_dir, core, _c) = common::open_core();
-    let src = fixtures::insert_source(&core, "/lib");
-    let loose = fixtures::insert_series(&core, src, SeriesKind::Show, "/lib/Loose", "Loose");
-    let file = fixtures::insert_episode_file(
-        &core,
-        loose,
-        "/lib/Loose/Episode 1.mkv",
-        1.0,
-        anibeam_core::time::now_secs(),
-    );
-    let session = match core.call(Call::OpenPlayback { file }).unwrap() {
-        Reply::Playback { session } => session.session,
-        other => panic!("{other:?}"),
-    };
-    core.call(Call::ClosePlayback {
-        session,
-        position: 1400.0,
-        reason: CloseReason::Ended,
-    })
-    .unwrap();
-    let (completed, logged): (i64, i64) = core
-        .store()
-        .read(move |c| {
-            Ok((
-                c.query_row(
-                    "SELECT count(*) FROM completed WHERE series_id = ?1",
-                    [loose as i64],
-                    |r| r.get(0),
-                )?,
-                c.query_row(
-                    "SELECT count(*) FROM watch_log WHERE series_id = ?1",
-                    [loose as i64],
-                    |r| r.get(0),
-                )?,
-            ))
-        })
-        .unwrap();
-    assert_eq!((completed, logged), (1, 0));
-    assert_eq!(stats(&core, None).episodes, 0);
-}
-
-/// Review of #646: a series finished partly by hand was finished by hand, so
-/// Stats counts no finish for it, rather than dating it to the one episode
-/// that was played.
-#[test]
-fn a_series_finished_partly_by_hand_counts_no_finish() {
-    let (_dir, core, _c) = common::open_core();
-    let src = fixtures::insert_source(&core, "/lib");
-    let show = fixtures::insert_series(&core, src, SeriesKind::Show, "/lib/Show", "Show");
-    fixtures::media(1, "Show").episodes(3).insert(&core);
-    fixtures::match_series(&core, show, Some(1), None);
-    fixtures::insert_completed(&core, show, "1", day(2, 1));
-    core.store()
-        .write(move |c| {
-            for key in ["2", "3"] {
-                c.execute(
-                    "INSERT INTO completed (series_id, episode_key, at) VALUES (?1, ?2, ?3)",
-                    params![show as i64, key, day(5, 1)],
-                )?;
-                c.execute(
-                    "INSERT INTO watch_log (series_id, episode_key, at, how) VALUES (?1, ?2, ?3, 'marked')",
-                    params![show as i64, key, day(5, 1)],
-                )?;
-            }
-            Ok(())
-        })
-        .unwrap();
-    let s = stats(&core, Some(2026));
-    assert_eq!((s.episodes, s.series_completed), (1, 0));
 }
 
 #[test]

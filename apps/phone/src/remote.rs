@@ -420,17 +420,17 @@ mod tests {
         assert_eq!(missing_season(&files, None), 3);
         assert_eq!(missing_season(&[on_disk(None, 1.0)], None), 1);
         assert_eq!(missing_season(&[], None), 1);
-    }
-
-    #[test]
-    fn a_next_airing_without_a_season_is_the_first() {
-        let files = [on_disk(Some(3), 1.0)];
-        let next = Airing {
-            episode: 16,
+        // A next airing that names no season is the first.
+        let unnamed = Airing {
             season: None,
-            at: 0,
+            ..next
         };
-        assert_eq!(missing_season(&files, Some(&next)), 1);
+        assert_eq!(missing_season(&files, Some(&unnamed)), 1);
+        // Several seasons, or only specials, leave the first.
+        let mixed = [on_disk(Some(1), 10.0), on_disk(Some(2), 5.0)];
+        assert_eq!(missing_season(&mixed, None), 1);
+        let specials = [on_disk(None, 1.0), on_disk(Some(0), 1.0)];
+        assert_eq!(missing_season(&specials, None), 1);
     }
 
     fn rule(missing: Vec<u32>, missing_season: Option<u32>) -> library::SubscriptionInfo {
@@ -471,13 +471,5 @@ mod tests {
         // an older host names no season: the guess decides, as before
         let sub = rule(vec![5], None);
         assert_eq!(missing_episodes(Some(&sub), &files, None), (1, Vec::new()));
-    }
-
-    #[test]
-    fn several_seasons_or_only_specials_leave_the_first() {
-        let mixed = [on_disk(Some(1), 10.0), on_disk(Some(2), 5.0)];
-        assert_eq!(missing_season(&mixed, None), 1);
-        let specials = [on_disk(None, 1.0), on_disk(Some(0), 1.0)];
-        assert_eq!(missing_season(&specials, None), 1);
     }
 }

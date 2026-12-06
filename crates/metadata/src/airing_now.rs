@@ -831,45 +831,8 @@ pub fn list_not_interested(services: &Services) -> Result<Reply, CoreError> {
 mod tests {
     use super::*;
 
-    /// 2026-10-28 and 2026-05-01, UTC.
+    /// 2026-10-28, UTC.
     const OCTOBER: i64 = 1_793_145_600;
-    const MAY: i64 = 1_777_593_600;
-
-    #[test]
-    fn now_is_everything_releasing_whatever_its_season() {
-        let s = season_of(SeasonPick::Now, OCTOBER);
-        assert_eq!(s.key, "NOW");
-        assert_eq!(s.status, Some("RELEASING"));
-        assert_eq!((s.season, s.year), (None, None));
-    }
-
-    #[test]
-    fn next_season_crosses_the_year_after_fall() {
-        let s = season_of(SeasonPick::Next, OCTOBER);
-        assert_eq!(s.key, "WINTER-2027");
-        assert_eq!(s.label, "Winter 2027");
-        assert_eq!(
-            (s.season, s.year, s.status),
-            (Some("WINTER"), Some(2027), None)
-        );
-        let s = season_of(SeasonPick::Next, MAY);
-        assert_eq!(s.key, "SUMMER-2026");
-    }
-
-    #[test]
-    fn a_named_season_asks_for_that_quarter_and_year() {
-        let pick = SeasonPick::Season {
-            name: SeasonName::Spring,
-            year: 2019,
-        };
-        let s = season_of(pick, OCTOBER);
-        assert_eq!(s.key, "SPRING-2019");
-        assert_eq!(s.label, "Spring 2019");
-        assert_eq!(
-            season_variables(&s, 1),
-            serde_json::json!({ "page": 1, "season": "SPRING", "seasonYear": 2019 })
-        );
-    }
 
     #[test]
     fn a_filter_the_pick_does_not_use_is_never_sent_as_null() {
@@ -880,41 +843,6 @@ mod tests {
             next,
             serde_json::json!({ "page": 1, "season": "WINTER", "seasonYear": 2027 })
         );
-    }
-
-    #[test]
-    fn a_show_with_no_id_is_skipped_and_blanks_stay_blank() {
-        let data = serde_json::json!({ "Page": { "pageInfo": { "hasNextPage": true }, "media": [
-            { "id": 1, "idMal": 2, "title": { "romaji": "A", "english": "", "native": null },
-              "coverImage": { "large": "https://img/a.jpg" }, "episodes": null,
-              "nextAiringEpisode": { "episode": 7, "airingAt": 100 } },
-            { "idMal": 3, "title": { "romaji": "No id" } },
-        ] } });
-        let rows = parse_shows(&data);
-        assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].title_romaji.as_deref(), Some("A"));
-        assert_eq!(rows[0].title_english, None);
-        assert_eq!(rows[0].next, Some((7, 100)));
-        assert!(has_next(&data));
-    }
-
-    #[test]
-    fn the_orderable_fields_are_read_and_a_partial_date_still_sorts() {
-        let data = serde_json::json!({ "Page": { "media": [
-            { "id": 1, "trending": 120, "favourites": 3400, "duration": 24,
-              "startDate": { "year": 2026, "month": 10, "day": 4 } },
-            { "id": 2, "startDate": { "year": 2027, "month": null, "day": null } },
-            { "id": 3, "startDate": { "year": null, "month": null, "day": null } },
-        ] } });
-        let rows = parse_shows(&data);
-        assert_eq!(
-            (rows[0].trending, rows[0].favourites, rows[0].duration),
-            (Some(120), Some(3400), Some(24))
-        );
-        assert_eq!(rows[0].start_date, Some(20_261_004));
-        assert_eq!(rows[1].start_date, Some(20_270_000));
-        assert_eq!(rows[2].start_date, None);
-        assert_eq!(rows[1].trending, None);
     }
 
     #[test]

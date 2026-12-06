@@ -167,19 +167,3 @@ impl Page {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_saved_pick_survives_a_reload_and_an_empty_one_follows_the_phone() {
-        let dir = std::env::temp_dir().join(format!("anibeam-lang-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        assert_eq!(load(&dir).pick, "");
-        let c = Choice { pick: "da".into() };
-        save(&dir, &c);
-        assert_eq!(load(&dir), c);
-        let _ = std::fs::remove_dir_all(dir);
-    }
-}

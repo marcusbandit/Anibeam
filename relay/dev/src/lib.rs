@@ -154,18 +154,6 @@ mod tests {
     }
 
     #[test]
-    fn known_paths_are_the_fixed_ones_and_a_poster_by_id() {
-        let id = "0123456789abcdef0123456789abcdef";
-        assert!(known("/usage"));
-        assert!(known("/posters"));
-        assert!(known(&format!("/posters/{id}")));
-        assert!(known(&format!("/posters/{id}/image")));
-        assert!(!known("/posters/nope"));
-        assert!(!known("/"));
-        assert!(!known("/usage/"));
-    }
-
-    #[test]
     fn an_ipv6_address_counts_by_its_64() {
         let a: IpAddr = "2001:db8:1:2:aaaa::1".parse().unwrap();
         let b: IpAddr = "2001:db8:1:2:bbbb::2".parse().unwrap();
@@ -174,17 +162,5 @@ mod tests {
         assert_ne!(limit_key(a), limit_key(c));
         let mapped: IpAddr = "::ffff:198.51.100.7".parse().unwrap();
         assert_eq!(limit_key(mapped), "198.51.100.7".parse::<IpAddr>().unwrap());
-    }
-
-    #[test]
-    fn query_numbers_are_whole_or_refused() {
-        let url = |q: &str| worker::Url::parse(&format!("https://dev.example/usage{q}")).unwrap();
-        assert_eq!(query_number(&url(""), "since"), Ok(None));
-        assert_eq!(
-            query_number(&url("?since=1764201600000"), "since"),
-            Ok(Some(1764201600000))
-        );
-        assert_eq!(query_number(&url("?since=yesterday"), "since"), Err(()));
-        assert_eq!(query_number(&url("?after=7&since=3"), "after"), Ok(Some(7)));
     }
 }

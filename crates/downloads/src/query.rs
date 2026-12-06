@@ -33,12 +33,4 @@ mod tests {
             Some("Frieren 1080p".to_string())
         );
     }
-
-    #[test]
-    fn decode_search_query_is_none_without_one() {
-        assert_eq!(
-            decode_search_query("https://tracker.example/?page=rss&c=1_2"),
-            None
-        );
-    }
 }

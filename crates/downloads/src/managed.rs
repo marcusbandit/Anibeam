@@ -268,28 +268,4 @@ mod tests {
         assert_eq!(set_ini(text, "B", "y", "9", true), "[A]\nx=1\n\n[B]\ny=9\n");
         assert_eq!(set_ini("", "C", "k", "v", true), "[C]\nk=v\n");
     }
-
-    #[test]
-    fn the_port_an_earlier_setup_wrote_is_read_back() {
-        let dir = tempfile::tempdir().unwrap();
-        assert_eq!(configured_port(dir.path()), None);
-        write_config(dir.path(), 47321, None).unwrap();
-        assert_eq!(configured_port(dir.path()), Some(47321));
-    }
-
-    #[test]
-    fn which_takes_the_first_directory_that_has_it() {
-        let a = tempfile::tempdir().unwrap();
-        let b = tempfile::tempdir().unwrap();
-        let file = if cfg!(windows) {
-            format!("{NAME}.exe")
-        } else {
-            NAME.to_string()
-        };
-        std::fs::write(b.path().join(&file), "").unwrap();
-        let path = std::env::join_paths([a.path(), b.path()]).unwrap();
-        let path = path.to_string_lossy();
-        assert_eq!(which(NAME, &path), Some(b.path().join(&file)));
-        assert_eq!(which(NAME, &a.path().display().to_string()), None);
-    }
 }

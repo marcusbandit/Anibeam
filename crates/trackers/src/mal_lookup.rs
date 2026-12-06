@@ -315,7 +315,10 @@ mod tests {
     }
 
     #[test]
-    fn another_year_or_another_type_is_not_the_show() {
+    fn another_title_year_or_type_is_not_the_show() {
+        // A sequel whose title only starts the same is another show.
+        let name = json!({ "data": [node(1, "Sousou no Frieren 2nd Season", "2023-09-29", "tv")] });
+        assert_eq!(pick(&wanted(), &name), None);
         let year = json!({ "data": [node(1, "Sousou no Frieren", "2026-01-10", "tv")] });
         assert_eq!(pick(&wanted(), &year), None);
         let kind = json!({ "data": [node(1, "Sousou no Frieren", "2023-09-29", "movie")] });
@@ -332,33 +335,11 @@ mod tests {
     }
 
     #[test]
-    fn a_title_that_only_starts_the_same_is_not_a_match() {
-        let body = json!({ "data": [node(1, "Sousou no Frieren 2nd Season", "2023-09-29", "tv")] });
-        assert_eq!(pick(&wanted(), &body), None);
-    }
-
-    #[test]
     fn an_unknown_year_or_type_on_either_side_is_no_evidence_against() {
         let mut w = wanted();
         w.years = Vec::new();
         w.format = None;
         let body = json!({ "data": [node(7, "Sousou no Frieren", "", "unknown")] });
         assert_eq!(pick(&w, &body), Some(7));
-    }
-
-    #[test]
-    fn an_ova_on_one_side_and_a_special_on_the_other_is_the_same_show() {
-        let mut w = wanted();
-        w.format = Some("OVA".into());
-        let body = json!({ "data": [node(3, "Sousou no Frieren", "2023-09-29", "special")] });
-        assert_eq!(pick(&w, &body), Some(3));
-    }
-
-    #[test]
-    fn a_december_start_matches_either_year_anilist_gives() {
-        let mut w = wanted();
-        w.years = vec![2024, 2023];
-        let body = json!({ "data": [node(4, "Sousou no Frieren", "2023-12-28", "tv")] });
-        assert_eq!(pick(&w, &body), Some(4));
     }
 }

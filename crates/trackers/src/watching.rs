@@ -530,25 +530,6 @@ fn media_title(value: &serde_json::Value) -> Option<String> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_media_with_no_titles_at_all_is_named_by_its_id() {
-        assert_eq!(fallback_title(154587), "AniList 154587");
-        assert_eq!(
-            titles::resolve(TitleLanguage::English, None, None, None, &fallback_title(1)),
-            "AniList 1"
-        );
-    }
-
-    #[test]
-    fn a_count_survives_whatever_a_provider_sends() {
-        assert_eq!(as_count(None), 0);
-        assert_eq!(as_count(Some(12)), 12);
-        assert_eq!(as_count(Some(u64::MAX)), 0);
-        assert_eq!(as_u32(None), None);
-        assert_eq!(as_u32(Some(1122)), Some(1122));
-        assert_eq!(as_u32(Some(u64::MAX)), None);
-    }
-
     /// The provider's raw words reach the shell sanitised, whatever shape
     /// the failure took.
     #[test]

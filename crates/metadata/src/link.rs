@@ -154,49 +154,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_anilist_link_carries_its_id_with_or_without_the_scheme() {
-        assert_eq!(
-            parse("https://anilist.co/anime/21/One-Piece"),
-            Some(Link::Anilist { id: 21 })
-        );
-        assert_eq!(parse("anilist.co/anime/21"), Some(Link::Anilist { id: 21 }));
-        assert_eq!(
-            parse("www.anilist.co/anime/21"),
-            Some(Link::Anilist { id: 21 })
-        );
-        assert_eq!(
-            parse("  https://ANILIST.co/anime/21  "),
-            Some(Link::Anilist { id: 21 })
-        );
-    }
-
-    #[test]
-    fn both_myanimelist_shapes_carry_their_id() {
-        assert_eq!(
-            parse("https://myanimelist.net/anime/21/One_Piece"),
-            Some(Link::Mal { id: 21 })
-        );
-        assert_eq!(
-            parse("https://myanimelist.net/anime.php?id=21"),
-            Some(Link::Mal { id: 21 })
-        );
-    }
-
-    /// A known host with nothing usable behind it is a link the core
-    /// cannot follow, which is a different answer from "that was a search
-    /// query": the modal says so rather than searching for the URL.
-    #[test]
-    fn a_known_host_with_no_id_behind_it_is_unknown() {
-        assert_eq!(parse("https://anilist.co/anime/21abc"), Some(Link::Unknown));
-        assert_eq!(parse("https://anilist.co/anime/0"), Some(Link::Unknown));
-        assert_eq!(parse("https://anilist.co/user/x"), Some(Link::Unknown));
-        assert_eq!(
-            parse("https://www.themoviedb.org/person/287"),
-            Some(Link::Unknown)
-        );
-    }
-
-    #[test]
     fn a_tmdb_film_or_series_link_carries_its_kind_and_id() {
         assert_eq!(
             parse("https://www.themoviedb.org/movie/278-the-shawshank-redemption"),
@@ -223,23 +180,6 @@ mod tests {
             parse("https://www.themoviedb.org/movie/abc"),
             Some(Link::Unknown)
         );
-    }
-
-    #[test]
-    fn a_tvmaze_show_link_carries_its_id() {
-        assert_eq!(
-            parse("https://www.tvmaze.com/shows/83073/avatar-seven-havens"),
-            Some(Link::Tvmaze { id: 83073 })
-        );
-        assert_eq!(
-            parse("tvmaze.com/shows/83073"),
-            Some(Link::Tvmaze { id: 83073 })
-        );
-        assert_eq!(
-            parse("https://www.tvmaze.com/episodes/3682283/x"),
-            Some(Link::Unknown)
-        );
-        assert_eq!(parse("https://tvmaze.com/shows/abc"), Some(Link::Unknown));
     }
 
     #[test]

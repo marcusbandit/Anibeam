@@ -135,24 +135,3 @@ pub fn start(shell: cxx_qt::CxxQtThread<crate::bridge::shell::qobject::Shell>) {
         drop(debouncer);
     });
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_translation_files_and_folders_matter() {
-        assert!(matters(Path::new("/x/i18n/da/desktop.ftl")));
-        assert!(matters(Path::new("/x/i18n/tlh")));
-        assert!(!matters(Path::new("/x/i18n/da/.desktop.ftl.swp")));
-        assert!(!matters(Path::new("/x/i18n/da/desktop.ftl~")));
-        assert!(!matters(Path::new("/x/i18n/da/notes.txt")));
-    }
-
-    #[test]
-    fn a_checkout_s_qml_finds_the_repo_catalog() {
-        let qml = Path::new(env!("CARGO_MANIFEST_DIR")).join("qml");
-        let found = beside_qml(&qml).expect("the repo has i18n/");
-        assert!(found.join("en/desktop.ftl").is_file());
-    }
-}

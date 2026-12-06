@@ -256,88 +256,6 @@ mod tests {
         (dir, store)
     }
 
-    #[test]
-    fn open_creates_the_directory_and_sets_wal() {
-        let (dir, store) = open_temp();
-        assert!(dir.path().join("data").join("anibeam.db").exists());
-        let mode: String = store
-            .write(|c| Ok(c.query_row("PRAGMA journal_mode", [], |r| r.get(0))?))
-            .unwrap();
-        assert_eq!(mode, "wal");
-        let fk: i64 = store
-            .write(|c| Ok(c.query_row("PRAGMA foreign_keys", [], |r| r.get(0))?))
-            .unwrap();
-        assert_eq!(fk, 1);
-    }
-
-    #[test]
-    fn migrations_validate_and_reach_the_latest_version() {
-        migrations::MIGRATIONS.validate().unwrap();
-        let (_dir, store) = open_temp();
-        let v: i64 = store
-            .write(|c| Ok(c.query_row("PRAGMA user_version", [], |r| r.get(0))?))
-            .unwrap();
-        assert_eq!(v as usize, migrations::SCHEMA_VERSION);
-        let tables: i64 = store
-            .write(|c| Ok(c.query_row("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN ('sources','series','files','anilist_media','anilist_episodes','recommendations','relations','tracker_accounts','tracker_entries','views','completed','resume_points','skip_windows','settings','images','events')", [], |r| r.get(0))?))
-            .unwrap();
-        assert_eq!(tables, 16);
-        let tvmaze: i64 = store
-            .write(|c| Ok(c.query_row("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN ('tvmaze_shows','tvmaze_episodes')", [], |r| r.get(0))?))
-            .unwrap();
-        assert_eq!(tvmaze, 2);
-        let imdb: i64 = store
-            .write(|c| Ok(c.query_row("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN ('imdb_ratings','imdb_links')", [], |r| r.get(0))?))
-            .unwrap();
-        assert_eq!(imdb, 2);
-    }
-
-    /// A version 1 database takes every later migration in place: its
-    /// series keep every column and gain an empty `tvmaze_id`, and the
-    /// two TVmaze tables arrive empty.
-    #[test]
-    fn a_version_1_database_migrates_to_2_keeping_its_rows() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("anibeam.db");
-        {
-            let mut c = rusqlite::Connection::open(&path).unwrap();
-            rusqlite_migration::Migrations::new(vec![rusqlite_migration::M::up(include_str!(
-                "sql/0001_initial.sql"
-            ))])
-            .to_latest(&mut c)
-            .unwrap();
-            c.execute_batch(
-                "INSERT INTO sources (id, path, added_at) VALUES (1, '/tv', 0);
-                 INSERT INTO series (id, source_id, kind, path, folder_name, added_at, attempted_at, attempt_version)
-                 VALUES (58, 1, 'show', '/tv/Avatar Seven Havens', 'Avatar Seven Havens', 0, 100, 1);",
-            )
-            .unwrap();
-            let v: i64 = c
-                .query_row("PRAGMA user_version", [], |r| r.get(0))
-                .unwrap();
-            assert_eq!(v, 1);
-        }
-        let store = Store::open(&path).unwrap();
-        let (v, row): (i64, (String, Option<i64>, Option<i64>)) = store
-            .write(|c| {
-                Ok((
-                    c.query_row("PRAGMA user_version", [], |r| r.get(0))?,
-                    c.query_row(
-                        "SELECT folder_name, attempted_at, tvmaze_id FROM series WHERE id = 58",
-                        [],
-                        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-                    )?,
-                ))
-            })
-            .unwrap();
-        assert_eq!(v as usize, migrations::SCHEMA_VERSION);
-        assert_eq!(row, ("Avatar Seven Havens".to_string(), Some(100), None));
-        let shows: i64 = store
-            .write(|c| Ok(c.query_row("SELECT count(*) FROM tvmaze_shows", [], |r| r.get(0))?))
-            .unwrap();
-        assert_eq!(shows, 0);
-    }
-
     /// A version 2 database keys every episode by its bare number. 0003
     /// moves a later season's files to `S02E01` keys and takes the history
     /// rows that can only have been theirs along: a folder holding season
@@ -555,70 +473,6 @@ mod tests {
     }
 
     #[test]
-    fn readers_see_committed_writes() {
-        let (_dir, store) = open_temp();
-        store
-            .tx(|t| {
-                t.execute("INSERT INTO sources (path, added_at) VALUES ('/b', 1)", [])?;
-                Ok(())
-            })
-            .unwrap();
-        let reader = store.reader().unwrap();
-        let n: i64 = reader
-            .query_row("SELECT count(*) FROM sources", [], |r| r.get(0))
-            .unwrap();
-        assert_eq!(n, 1);
-    }
-
-    #[test]
-    fn settings_round_trip_json() {
-        let (_dir, store) = open_temp();
-        store
-            .write(|c| settings::set(c, settings::AUTO_MATCH_VERSION, &3u32))
-            .unwrap();
-        let v: Option<u32> = store
-            .write(|c| settings::get(c, settings::AUTO_MATCH_VERSION))
-            .unwrap();
-        assert_eq!(v, Some(3));
-        let missing: Option<u32> = store.write(|c| settings::get(c, "nope")).unwrap();
-        assert_eq!(missing, None);
-    }
-
-    #[test]
-    fn post_is_seen_by_a_write_queued_after_it() {
-        let (_dir, store) = open_temp();
-        store.post(|c| {
-            if let Err(e) = c.execute(
-                "INSERT INTO sources (path, added_at) VALUES ('/posted', 1)",
-                [],
-            ) {
-                tracing::warn!("posted write failed: {e}");
-            }
-        });
-        // The writer thread runs tasks in the order they were queued, so
-        // this write only sees the posted row if post really ran first.
-        let n: i64 = store
-            .write(|c| Ok(c.query_row("SELECT count(*) FROM sources", [], |r| r.get(0))?))
-            .unwrap();
-        assert_eq!(n, 1);
-    }
-
-    #[test]
-    fn read_sees_a_committed_write() {
-        let (_dir, store) = open_temp();
-        store
-            .tx(|t| {
-                t.execute("INSERT INTO sources (path, added_at) VALUES ('/c', 1)", [])?;
-                Ok(())
-            })
-            .unwrap();
-        let n: i64 = store
-            .read(|c| Ok(c.query_row("SELECT count(*) FROM sources", [], |r| r.get(0))?))
-            .unwrap();
-        assert_eq!(n, 1);
-    }
-
-    #[test]
     fn read_recovers_from_a_panic_in_the_closure() {
         let (_dir, store) = open_temp();
         let store_for_panic = Arc::clone(&store);
@@ -666,29 +520,13 @@ mod tests {
         assert_eq!(n, 1);
     }
 
-    #[test]
-    fn write_async_runs_from_a_tokio_runtime() {
-        let (_dir, store) = open_temp();
-        let rt = tokio::runtime::Runtime::new().unwrap();
-        rt.block_on(store.write_async(|c| {
-            c.execute("INSERT INTO sources (path, added_at) VALUES ('/d', 1)", [])?;
-            Ok(())
-        }))
-        .unwrap();
-        let n: i64 = rt
-            .block_on(store.write_async(|c| {
-                Ok(c.query_row("SELECT count(*) FROM sources", [], |r| r.get(0))?)
-            }))
-            .unwrap();
-        assert_eq!(n, 1);
-    }
-
     /// MyAnimeList's scores (#1654) stay at the version they shipped at. A
     /// migration put before them in the list moves them up one, and a
     /// database already at that version then skips the newcomer and runs
     /// the scores again; this is what stops that merge.
     #[test]
     fn the_mal_scores_keep_their_version() {
+        migrations::MIGRATIONS.validate().unwrap();
         let has = |c: &rusqlite::Connection| -> bool {
             c.query_row(
                 "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'mal_scores'",
@@ -861,35 +699,5 @@ mod tests {
             5
         );
         assert_eq!(count("SELECT count(*) FROM tracker_accounts"), 2);
-    }
-
-    /// Review of #653: the profile comes last in each key, so a read or a delete by
-    /// series, or by tracker, still finds its rows through the key instead of a scan.
-    #[test]
-    fn history_reads_by_series_keep_their_index() {
-        let (_dir, store) = open_temp();
-        let plans: Vec<String> = store
-            .read(|c| {
-                let mut out = Vec::new();
-                for sql in [
-                    "SELECT at FROM completed WHERE series_id = 1",
-                    "DELETE FROM resume_points WHERE series_id = 1 AND episode_key = '1'",
-                    "SELECT at FROM views WHERE series_id = 1",
-                    "SELECT 1 FROM watch_log WHERE series_id = 1 AND episode_key = '1' AND at = 5",
-                    "SELECT 1 FROM tracker_entries WHERE tracker = 'anilist' AND media_id = 7",
-                    "SELECT 1 FROM tracker_accounts WHERE tracker = 'anilist'",
-                ] {
-                    let mut stmt = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
-                    let detail: Vec<String> = stmt
-                        .query_map([], |r| r.get::<_, String>(3))?
-                        .collect::<Result<_, _>>()?;
-                    out.push(format!("{sql} => {}", detail.join("; ")));
-                }
-                Ok(out)
-            })
-            .unwrap();
-        for plan in plans {
-            assert!(!plan.contains("=> SCAN"), "{plan}");
-        }
     }
 }

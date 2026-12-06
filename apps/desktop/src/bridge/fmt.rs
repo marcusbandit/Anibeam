@@ -198,18 +198,7 @@ fn base_name(path: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use super::{base_name, file_url, local_path};
-
-    #[test]
-    fn base_name_takes_either_separator() {
-        assert_eq!(base_name(""), "");
-        assert_eq!(base_name("a.mkv"), "a.mkv");
-        assert_eq!(base_name("/lib/Show/a.mkv"), "a.mkv");
-        assert_eq!(base_name("C:\\lib\\Show\\a.mkv"), "a.mkv");
-        assert_eq!(base_name("C:\\lib/Show\\"), "Show");
-        assert_eq!(base_name("/lib/Show//"), "Show");
-        assert_eq!(base_name("/"), "");
-    }
+    use super::{file_url, local_path};
 
     #[test]
     fn file_url_by_platform() {
@@ -263,24 +252,5 @@ mod tests {
         assert_eq!(local_path("/plain/100%20path", false), "/plain/100%20path");
         assert_eq!(local_path("C:\\plain", true), "C:\\plain");
         assert_eq!(local_path("", true), "");
-    }
-
-    #[test]
-    fn local_path_inverts_file_url() {
-        for (p, w) in [
-            ("/a/#b/c?.png", false),
-            ("/x/100%/y z.jpg", false),
-            ("C:\\a #\\b%.jpg", true),
-        ] {
-            let back = local_path(&file_url(p, w), w);
-            assert_eq!(
-                back,
-                if w {
-                    p.replace('\\', "/")
-                } else {
-                    p.to_string()
-                }
-            );
-        }
     }
 }

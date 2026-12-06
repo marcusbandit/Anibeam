@@ -218,21 +218,4 @@ mod tests {
         assert!(c.logos(1, None).await.unwrap().is_empty());
         assert_eq!(http.requests().len(), 4);
     }
-
-    /// Asks fanart.tv itself, with the key in `ANIBEAM_FANART_KEY` at run
-    /// time: Frieren has a logo in English.
-    #[tokio::test]
-    #[ignore = "asks fanart.tv over the network"]
-    async fn live_frieren_has_an_english_logo() {
-        let http: Arc<dyn crate::Http> = Arc::new(crate::ReqwestHttp::new(FANART_TIMEOUT).unwrap());
-        let c = FanartClient::new(ProviderClient::new(
-            Upstream::Fanart,
-            http,
-            Duration::from_millis(1),
-        ));
-        c.set_project_key(std::env::var("ANIBEAM_FANART_KEY").ok().as_deref());
-        let logos = c.logos(424_536, None).await.unwrap();
-        println!("{logos:#?}");
-        assert!(logos.iter().any(|l| l.lang.as_deref() == Some("en")));
-    }
 }

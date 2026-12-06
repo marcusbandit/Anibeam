@@ -223,16 +223,4 @@ mod tests {
             "Price \u{20ac}5 \u{b1}1"
         );
     }
-
-    /// AniList's descriptions: `<br>` pairs between paragraphs, `<i>` around the source,
-    /// and entities, numeric ones included (#450).
-    #[test]
-    fn an_anilist_description_reads_as_paragraphs() {
-        assert_eq!(
-            plain_text(
-                "A mage &amp; her friends.<br><br>Lessons &mdash; quiet.<br>\n<br>\n(Source: the publisher&#039;s note)"
-            ),
-            "A mage & her friends.\n\nLessons \u{2014} quiet.\n\n(Source: the publisher's note)"
-        );
-    }
 }

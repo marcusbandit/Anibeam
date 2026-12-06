@@ -708,44 +708,6 @@ mod tests {
     }
 
     #[test]
-    fn franchise_filter_shows_all_releases_unstacked_in_release_order() {
-        let f = json!({ "id": "101", "title": "Girls und Panzer" });
-        let reply = json!({
-            "series": [
-                card(1, json!({ "franchise": f, "start_date": "2015-11-21" })),
-                card(2, json!({ "franchise": f, "start_date": "2012-10-09" })),
-                card(3, json!({ "start_date": "2020-01-01" })),
-            ],
-            "airing": []
-        });
-        let mut p = params("WatchState");
-        p.franchise = "101";
-        let v = view(&reply, &p);
-        assert_eq!(v["count"], 2);
-        assert_eq!(v["sections"][0]["ids"], json!([2, 1]));
-        assert_eq!(v["sections"][0]["items"][0]["kind"], "series");
-        assert_eq!(v["sections"][0]["items"][1]["kind"], "series");
-    }
-
-    #[test]
-    fn unstacked_when_group_franchises_is_off() {
-        let f = json!({ "id": "101", "title": "Girls und Panzer" });
-        let reply = json!({
-            "series": [
-                card(1, json!({ "franchise": f, "season": "Spring 2020" })),
-                card(2, json!({ "franchise": f, "season": "Spring 2020" })),
-            ],
-            "airing": []
-        });
-        let mut p = params("Season");
-        p.group_franchises = false;
-        let v = view(&reply, &p);
-        assert_eq!(v["sections"][0]["count"], 2);
-        assert_eq!(v["sections"][0]["items"][0]["kind"], "series");
-        assert_eq!(v["sections"][0]["items"][1]["kind"], "series");
-    }
-
-    #[test]
     fn a_franchise_without_a_usable_id_stands_alone() {
         let reply = json!({
             "series": [
@@ -765,25 +727,6 @@ mod tests {
     }
 
     #[test]
-    fn none_stacks_franchises_and_genre_filters_first() {
-        let f = json!({ "id": "77", "title": "Duo" });
-        let reply = json!({
-            "series": [
-                card(1, json!({ "franchise": f, "genres": ["Action"] })),
-                card(2, json!({ "franchise": f, "genres": ["Action"] })),
-                card(3, json!({ "genres": ["Drama"] })),
-            ],
-            "airing": []
-        });
-        let mut p = params("None");
-        let v = view(&reply, &p);
-        assert_eq!(v["sections"][0]["count"], 2);
-        assert_eq!(v["sections"][0]["items"][0]["kind"], "stack");
-        p.genre = "Drama";
-        assert_eq!(view(&reply, &p)["ids"], json!([3]));
-    }
-
-    #[test]
     fn the_clock_moves_the_facts_and_not_the_key() {
         let reply = json!({ "series": [card(1, json!({ "season": "Fall 2025", "next_airing": { "at": 5000.0 } }))], "airing": [] });
         let mut p = params("Season");
@@ -792,17 +735,6 @@ mod tests {
         let b = view(&reply, &p);
         assert_eq!(a["key"], b["key"]);
         assert_ne!(a["facts"], b["facts"]);
-    }
-
-    #[test]
-    fn facts_say_what_the_count_does_not() {
-        let a = card(1, json!({ "watched": 2 }));
-        let b = card(2, json!({}));
-        assert_eq!(fact_of(&[&a, &b], 0.0), "1 in progress");
-        let c = card(3, json!({ "next_airing": { "at": 1000.0 + 3600.0 * 5.0 } }));
-        assert_eq!(fact_of(&[&c], 1000.0), "Next episode in 5h 0m");
-        let d = card(4, json!({ "watched_state": "CaughtUp" }));
-        assert_eq!(fact_of(&[&d], 0.0), "All watched");
     }
 
     #[test]

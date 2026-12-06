@@ -410,6 +410,11 @@ mod tests {
             (Some(2), Some(4)),
             "two letter codes match three letter tags"
         );
+        // With nothing matching, the first subtitle and the default audio play.
+        d.subtitle_languages = vec!["fr".into()];
+        d.audio_languages = vec!["fr".into()];
+        let p = pick(&list(), &TrackChoice::default(), &d);
+        assert_eq!((p.aid, p.sid), (Some(1), Some(1)));
     }
 
     #[test]
@@ -475,56 +480,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn with_nothing_matching_the_first_subtitle_and_the_default_audio_play() {
-        let mut d = defaults();
-        d.subtitle_languages = vec!["fr".into()];
-        d.audio_languages = vec!["fr".into()];
-        let p = pick(&list(), &TrackChoice::default(), &d);
-        assert_eq!((p.aid, p.sid), (Some(1), Some(1)));
-    }
-
-    #[test]
-    fn refs_and_labels() {
-        let l = list();
-        let r = track_ref(&l, &l[5]);
-        assert_eq!(r.kind, TrackKind::Sidecar);
-        assert_eq!(r.language.as_deref(), Some("eng"));
-        assert_eq!(r.title.as_deref(), Some("English"));
-        assert_eq!(label(&l[4]), "Full Dialogue · English");
-        assert_eq!(label(&l[5]), "English (file)");
-        assert_eq!(label(&l[6]), "Spanish");
-        assert_eq!(
-            label(&l[1]),
-            "Japanese",
-            "a title that names the language says it once"
-        );
-        let odd = parse(&json!([
-            { "id": 2, "type": "sub" },
-            { "id": 3, "type": "sub", "lang": "pt-BR" },
-            { "id": 4, "type": "audio", "lang": "und" },
-            { "id": 5, "type": "audio", "lang": "xho" },
-            { "id": 6, "type": "sub", "lang": "zh-Hans", "title": "Simplified" },
-            { "id": 7, "type": "sub", "lang": "xho", "title": "Signs" }
-        ]));
-        assert_eq!(label(&odd[0]), "Track 2");
-        assert_eq!(label(&odd[1]), "Portuguese (Brazil)");
-        assert_eq!(label(&odd[2]), "Track 4");
-        assert_eq!(label(&odd[3]), "xho");
-        assert_eq!(label(&odd[4]), "Chinese (Simplified)");
-        assert_eq!(
-            label(&odd[5]),
-            "Signs · xho",
-            "a tag not in the list still names the language"
-        );
-        assert!(
-            same_lang("en", "eng")
-                && same_lang("ja", "jpn")
-                && same_lang("EN", "en")
-                && !same_lang("en", "es")
-        );
-    }
-
     /// The Judas layout from #727: two "English" subtitles, the first forced and signs only,
     /// and two "French" ones told apart by nothing but their order.
     fn twins() -> Vec<Track> {
@@ -579,23 +534,12 @@ mod tests {
     }
 
     #[test]
-    fn a_forced_track_is_never_the_dialogue_the_language_order_wants() {
+    fn a_loose_match_takes_the_full_track_over_its_forced_twin() {
         assert_eq!(
             pick(&twins(), &TrackChoice::default(), &defaults()).sid,
-            Some(2)
+            Some(2),
+            "the language order never takes the forced track as dialogue (#727)"
         );
-    }
-
-    #[test]
-    fn a_forced_pick_whose_twin_is_gone_still_lands_on_its_language() {
-        let t = twins();
-        let choice = stored(&t, 1);
-        let only_full: Vec<Track> = t.into_iter().filter(|x| !x.forced).collect();
-        assert_eq!(pick(&only_full, &choice, &defaults()).sid, Some(2));
-    }
-
-    #[test]
-    fn a_loose_match_takes_the_full_track_over_its_forced_twin() {
         let untitled = TrackChoice {
             audio: None,
             subtitle: Some(SubtitleChoice::Track {

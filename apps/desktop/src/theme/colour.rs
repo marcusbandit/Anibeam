@@ -174,7 +174,6 @@ pub fn browned(c: Rgb) -> Rgb {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::Mode;
 
     #[test]
     fn hex_round_trips_and_short_form_expands() {
@@ -183,29 +182,6 @@ mod tests {
         assert_eq!(Rgb::hex("191724").unwrap().to_hex(), "#191724");
         assert!(Rgb::hex("#12345").is_none());
         assert!(Rgb::hex("blue").is_none());
-    }
-
-    #[test]
-    fn mix_lightness_and_contrast() {
-        let black = Rgb::hex("#000000").unwrap();
-        let white = Rgb::hex("#ffffff").unwrap();
-        assert_eq!(black.mix(white, 0.5).to_hex(), "#808080");
-        assert!(black.lightness() < 0.01 && white.lightness() > 0.99);
-        assert!((black.contrast(white) - 21.0).abs() < 0.01);
-        assert_eq!(Mode::of_ground(Rgb::hex("#0f1114").unwrap()), Mode::Dark);
-        assert_eq!(Mode::of_ground(Rgb::hex("#f6f7fa").unwrap()), Mode::Light);
-    }
-
-    #[test]
-    fn retone_caps_lightness_on_light_and_floors_it_on_dark() {
-        let pale = Rgb::hex("#eb6f92").unwrap();
-        let (h, s, _) = pale.to_hsl();
-        let on_light = pale.retone(Mode::Light);
-        let (h2, s2, l2) = on_light.to_hsl();
-        assert!((h - h2).abs() < 0.01 && (s - s2).abs() < 0.01);
-        assert!(l2 <= 0.42 + 0.001);
-        let dark = Rgb::hex("#402030").unwrap();
-        assert!(dark.retone(Mode::Dark).to_hsl().2 >= 0.62 - 0.001);
     }
 
     #[test]

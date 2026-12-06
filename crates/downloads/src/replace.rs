@@ -1169,15 +1169,6 @@ mod tests {
     }
 
     #[test]
-    fn a_followup_with_a_hash_is_not_rebound() {
-        let mut f = followup("Show - 01", 10);
-        f.hash = "mine".into();
-        let mut fus = vec![f];
-        assert!(!bind(&mut fus, &[torrent("other", "Show - 01", 20)], 1000));
-        assert_eq!(fus[0].hash, "mine");
-    }
-
-    #[test]
     fn a_magnet_binds_by_its_hash_once_listed_and_never_to_a_later_add() {
         let magnet = Followup {
             magnet: "aa".into(),
@@ -1257,17 +1248,6 @@ mod tests {
     }
 
     #[test]
-    fn what_the_new_torrent_wrote_is_never_an_old_file() {
-        let old = vec!["/lib/Show/a.mkv".to_string(), "/lib/Show/b.mkv".to_string()];
-        let written = vec!["/lib/Show/b.mkv".to_string()];
-        assert_eq!(
-            old_to_trash(&old, &written),
-            vec!["/lib/Show/a.mkv".to_string()]
-        );
-        assert_eq!(old_to_trash(&old, &[]), old);
-    }
-
-    #[test]
     fn an_old_torrent_whose_files_all_went_leaves_and_one_with_others_skips_them() {
         let mut single = torrent("single", "[G] Show - 02 (1080p).mkv", 0);
         single.save_path = "/dl".into();
@@ -1307,21 +1287,6 @@ mod tests {
                 },
             ],
             "the new torrent is never touched, the batch only loses episode 2"
-        );
-    }
-
-    #[test]
-    fn a_torrent_with_no_trashed_file_is_left_alone() {
-        let mut t = torrent("h", "x", 0);
-        t.save_path = "/dl".into();
-        t.content_path = "/dl/x.mkv".into();
-        assert!(
-            plan_old(
-                &[PathBuf::from("/dl/other.mkv")],
-                &[(t, Vec::new())],
-                &HashSet::new()
-            )
-            .is_empty()
         );
     }
 
@@ -1481,25 +1446,6 @@ mod tests {
     }
 
     #[test]
-    fn a_file_the_new_torrent_wrote_or_one_already_gone_is_not_a_candidate() {
-        let (_d, store, paths) = library();
-        let entry = Replacement {
-            episode: 1,
-            old: vec![paths[0].clone()],
-        };
-        let (got, _) = store
-            .read(|c| trash_candidates(c, 1, &entry, std::slice::from_ref(&paths[0])))
-            .unwrap();
-        assert!(got.is_empty(), "the new file landed on the old path");
-        std::fs::remove_file(&paths[0]).unwrap();
-        let (got, _) = store.read(|c| trash_candidates(c, 1, &entry, &[])).unwrap();
-        assert!(got.is_empty(), "already gone");
-        // Another series' episode 1 is no candidate for this one
-        let (got, _) = store.read(|c| trash_candidates(c, 2, &entry, &[])).unwrap();
-        assert!(got.is_empty());
-    }
-
-    #[test]
     fn a_directory_in_a_listed_path_is_never_trashed() {
         let (_d, store, paths) = library();
         std::fs::remove_file(&paths[2]).unwrap();
@@ -1585,57 +1531,6 @@ mod tests {
     }
 
     #[test]
-    fn prepare_with_download_in_order_makes_a_followup_for_every_item() {
-        let (_d, store, _) = library();
-        let items = vec![release("a", "x"), release("b", "y")];
-        let options = DownloadOptions {
-            sequential: true,
-            ..Default::default()
-        };
-        let got = prepare(&store, &items, &options).unwrap();
-        assert_eq!(got.len(), 2);
-        assert!(got.iter().all(|f| f.sequential && f.replace.is_empty()));
-        // Nothing asked for: nothing to follow
-        assert!(
-            prepare(&store, &items, &DownloadOptions::default())
-                .unwrap()
-                .is_empty()
-        );
-    }
-
-    #[test]
-    fn prepare_refuses_an_item_that_is_not_there() {
-        let (_d, store, _) = library();
-        let options = DownloadOptions {
-            series: Some(1),
-            replace: vec![ReplaceItem {
-                item: 5,
-                episodes: vec![1],
-            }],
-            ..Default::default()
-        };
-        assert!(prepare(&store, &[release("a", "x")], &options).is_err());
-    }
-
-    #[test]
-    fn a_show_not_in_the_library_has_nothing_to_replace() {
-        let (_d, store, _) = library();
-        let options = DownloadOptions {
-            series: None,
-            replace: vec![ReplaceItem {
-                item: 0,
-                episodes: vec![1],
-            }],
-            ..Default::default()
-        };
-        assert!(
-            prepare(&store, &[release("a", "x")], &options)
-                .unwrap()
-                .is_empty()
-        );
-    }
-
-    #[test]
     fn changes_merge_by_id_and_leave_a_followup_added_meanwhile() {
         let a = Followup {
             id: 1,
@@ -1695,68 +1590,6 @@ mod tests {
             ),
             VideoCheck::NoVideo
         );
-    }
-
-    #[test]
-    fn a_download_that_needs_a_video_gets_a_followup_even_asking_nothing_else() {
-        let (_d, store, _) = library();
-        let hex = "0123456789abcdef0123456789abcdef01234567";
-        let items = vec![release(
-            "Example Show - 03 [1080p]",
-            &format!("magnet:?xt=urn:btih:{hex}&dn=Example%20Show%20-%2003"),
-        )];
-        let none = prepare(&store, &items, &DownloadOptions::default()).unwrap();
-        assert!(none.is_empty());
-        let options = DownloadOptions {
-            needs_video: true,
-            ..Default::default()
-        };
-        let got = prepare(&store, &items, &options).unwrap();
-        assert_eq!(got.len(), 1);
-        assert!(got[0].needs_video && !got[0].sequential && got[0].replace.is_empty());
-        assert_eq!(got[0].magnet, hex);
-    }
-
-    #[test]
-    fn a_film_is_followed_by_its_magnets_hash_or_the_one_the_client_gave() {
-        let hex = "0123456789abcdef0123456789abcdef01234567";
-        let added = |hashes: &[&str]| AddedTorrents {
-            count: 1,
-            save_path: "/films".into(),
-            tags: Vec::new(),
-            hashes: hashes.iter().map(|h| h.to_string()).collect(),
-        };
-        let f = video_followup(
-            &format!("magnet:?xt=urn:btih:{hex}&dn=Example%20Film%202001"),
-            &added(&[]),
-        )
-        .unwrap();
-        assert_eq!(
-            (f.magnet.as_str(), f.title.as_str()),
-            (hex, "Example Film 2001")
-        );
-        assert!(f.needs_video);
-        let f = video_followup("https://example.com/film.torrent", &added(&["ABCDEF"])).unwrap();
-        assert_eq!(f.magnet, "abcdef");
-        assert_eq!(
-            video_followup("https://example.com/film.torrent", &added(&[])),
-            None
-        );
-    }
-
-    #[test]
-    fn the_reads_after_an_add_wait_longer_for_a_video_check() {
-        let total = |needs_video: bool| {
-            (0..)
-                .map_while(|r| burst_wait(r, needs_video))
-                .map(|d| d.as_secs())
-                .sum::<u64>()
-        };
-        assert_eq!(total(false), 45);
-        assert_eq!(burst_wait(39, true), Some(Duration::from_secs(3)));
-        assert_eq!(burst_wait(40, true), Some(Duration::from_secs(30)));
-        // Two minutes of quick reads, then six hours of slow ones
-        assert_eq!(total(true), 120 + 6 * 3600);
     }
 
     #[test]

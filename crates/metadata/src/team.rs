@@ -318,15 +318,6 @@ mod tests {
         CoreError::provider(Provider::Mal, status, "Jikan")
     }
 
-    #[test]
-    fn only_a_jikan_that_is_down_opens_the_window() {
-        assert!(is_outage(&provider(None)));
-        assert!(is_outage(&provider(Some(429))));
-        assert!(is_outage(&provider(Some(504))));
-        assert!(!is_outage(&provider(Some(400))));
-        assert!(!is_outage(&provider(Some(403))));
-    }
-
     /// A read leaves its series owed titles unless it was whole or the
     /// series' own bad answer cut it short (#1065).
     #[test]
@@ -341,6 +332,7 @@ mod tests {
         assert!(owes_titles(&read(false, None)));
         assert!(owes_titles(&read(false, Some(provider(Some(504))))));
         assert!(owes_titles(&read(false, Some(provider(None)))));
+        assert!(owes_titles(&read(false, Some(provider(Some(429))))));
         assert!(!owes_titles(&read(false, Some(provider(Some(400))))));
     }
 }

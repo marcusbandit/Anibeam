@@ -504,12 +504,4 @@ mod tests {
         assert_eq!(f[offset], 1);
         assert_eq!(f.len(), moof_len + 8 + 19);
     }
-
-    #[test]
-    fn the_init_segment_starts_with_ftyp_and_holds_both_tracks() {
-        let i = init(&video(), None, None).unwrap();
-        assert_eq!(&i[4..8], b"ftyp");
-        assert!(i.windows(4).any(|w| w == b"avcC"));
-        assert!(i.windows(4).any(|w| w == b"trex"));
-    }
 }

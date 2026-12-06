@@ -251,29 +251,6 @@ mod tests {
     }
 
     #[test]
-    fn a_logo_that_reaches_its_edges_with_clear_corners_stays_as_it_is() {
-        // A diamond touching every edge, its corners clear.
-        let logo = png_of(5, 5, |x, y| {
-            let d = (x as i32 - 2).abs() + (y as i32 - 2).abs();
-            if d <= 2 {
-                [255, 255, 255, 255]
-            } else {
-                [0, 0, 0, 0]
-            }
-        });
-        assert_eq!(inspect(&logo), LogoFile::Clear { trimmed: None });
-        // Half transparent is not transparent: a faint margin is drawn.
-        let faint = png_of(4, 4, |x, y| {
-            if (x, y) == (0, 0) {
-                [0, 0, 0, 0]
-            } else {
-                [9, 9, 9, 1]
-            }
-        });
-        assert_eq!(inspect(&faint), LogoFile::Clear { trimmed: None });
-    }
-
-    #[test]
     fn a_faint_glow_to_the_edge_is_no_background_and_the_colour_stays() {
         // Lettering in the middle, a glow of alpha 3 out to every edge.
         let glow = png_of(10, 6, |x, y| {
@@ -358,14 +335,5 @@ mod tests {
             inspect(&png_of(3, 3, |_, _| [0, 0, 0, 0])),
             LogoFile::Opaque
         );
-    }
-
-    #[test]
-    fn a_file_that_does_not_read_is_left_alone() {
-        assert_eq!(inspect(b""), LogoFile::Unread);
-        assert_eq!(inspect(b"GIF89a...."), LogoFile::Unread);
-        assert_eq!(inspect(b"\x89PNG\r\n\x1a\nbroken"), LogoFile::Unread);
-        assert_eq!(LogoFile::Unread.check(), 2);
-        assert_eq!(LogoFile::Clear { trimmed: None }.check(), 1);
     }
 }

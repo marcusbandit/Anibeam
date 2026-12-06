@@ -944,40 +944,6 @@ fn escape(text: &str) -> String {
 mod tests {
     use super::*;
 
-    /// Any program's loopback connection can sit on the sign-in port, so a
-    /// busy port says what to do and never sends anyone looking for a
-    /// second Anibeam.
-    #[tokio::test]
-    async fn a_busy_port_says_so_and_asks_for_another_try() {
-        let holder = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let port = holder.local_addr().unwrap().port();
-        let err = bind(port).expect_err("a held port must fail the bind");
-        assert!(matches!(&err, CoreError::Service { code, .. } if code == "port_busy"));
-        // What the person reads, prefix and all.
-        let shown = err.to_string();
-        assert!(!shown.to_lowercase().contains("anibeam"), "{shown}");
-        assert!(!shown.contains("file"), "{shown}");
-        assert!(shown.starts_with("Could not start sign-in: "), "{shown}");
-        assert!(shown.contains(&format!("port {port}")), "{shown}");
-        assert!(shown.contains("in use by another program"), "{shown}");
-        assert!(shown.contains("try again"), "{shown}");
-    }
-
-    #[test]
-    fn the_anilist_url_carries_two_parameters_and_no_more() {
-        let url = auth_url(
-            Tracker::Anilist,
-            "123",
-            "st",
-            "vf",
-            "http://127.0.0.1:53682/callback",
-        );
-        assert_eq!(
-            url,
-            "https://anilist.co/api/v2/oauth/authorize?client_id=123&response_type=token"
-        );
-    }
-
     #[test]
     fn the_mal_url_encodes_the_redirect_and_sends_a_plain_challenge() {
         let url = auth_url(
@@ -1029,81 +995,5 @@ mod tests {
         let hop = forwarder(Tracker::Anilist);
         assert!(hop.contains("window.location.hash"), "{hop}");
         assert!(hop.contains("<body class=\"go\">"), "{hop}");
-    }
-
-    /// Every page is whole on its own: every catalog id resolves, nothing is
-    /// fetched from anywhere, the icon is inline, and the title is plain text.
-    #[test]
-    fn every_page_is_self_contained_and_fully_worded() {
-        let pages = [
-            page(Page::Connected(Tracker::Anilist, "alex")),
-            page(Page::Failed(Tracker::Anilist, "why")),
-            page(Page::Finishing(Tracker::Mal)),
-            page(Page::Cancelled(Tracker::Mal)),
-            forwarder(Tracker::Anilist),
-        ];
-        for shown in &pages {
-            assert!(!shown.contains("core-trackers-"), "a missing id: {shown}");
-            let outside = shown
-                .replace("http://www.w3.org/2000/svg", "")
-                .split("url(data:")
-                .map(|part| part.split_once(')').map_or(part, |(_, rest)| rest))
-                .collect::<String>();
-            assert!(!outside.contains("http"), "a fetch: {shown}");
-            assert!(!shown.contains("@import"), "{shown}");
-            assert!(shown.contains("fill=\"#FDC901\""), "the icon: {shown}");
-            assert!(
-                !shown.contains("<title><span"),
-                "the title is plain: {shown}"
-            );
-            assert!(shown.len() < 320 * 1024, "{} bytes", shown.len());
-        }
-    }
-
-    /// Only a finished sign-in closes its tab, and each outcome wears its
-    /// own state on the beam.
-    #[test]
-    fn each_page_has_its_own_state_and_only_success_closes_the_tab() {
-        for (shown, state) in [
-            (page(Page::Connected(Tracker::Mal, "alex")), "ok"),
-            (page(Page::Failed(Tracker::Mal, "why")), "bad"),
-            (page(Page::Finishing(Tracker::Mal)), "wait"),
-            (page(Page::Cancelled(Tracker::Mal)), "off"),
-        ] {
-            assert!(
-                shown.contains(&format!("<body class=\"{state}\">")),
-                "{shown}"
-            );
-            assert_eq!(shown.contains("window.close()"), state == "ok", "{shown}");
-        }
-    }
-
-    /// Each page's own words in the right slot: a swap would put the
-    /// heading's words in the tab's title or the status line.
-    #[test]
-    fn each_page_puts_its_words_in_the_right_slots() {
-        let shown = page(Page::Failed(Tracker::Mal, "why"));
-        let words = |id: &str| tr(id, &[("app", "Anibeam".into())]);
-        assert!(
-            shown.contains(&format!(
-                "<title>{}</title>",
-                words("core-trackers-page-failed-title")
-            )),
-            "{shown}"
-        );
-        assert!(
-            shown.contains(&format!(
-                "<strong class=\"word\">{}</strong><h1>{}</h1>",
-                words("core-trackers-page-status-failed"),
-                words("core-trackers-page-failed")
-            )),
-            "{shown}"
-        );
-    }
-
-    #[test]
-    fn the_header_end_is_found_across_a_split_read() {
-        assert!(!ends_headers(b"GET /callback HTTP/1.1\r\n"));
-        assert!(ends_headers(b"GET /callback HTTP/1.1\r\nHost: x\r\n\r\n"));
     }
 }

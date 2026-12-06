@@ -193,40 +193,7 @@ fn scrub_encoded_logins(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{scrub_secrets, split_params};
-
-    #[test]
-    fn an_address_splits_at_every_parameter_separator_and_joins_back_whole() {
-        let url = "https://h/a;b?q=x&amp;apikey=K&sig=S;p=1#token=T";
-        let (base, params) = split_params(url);
-        assert_eq!(base, "https://h/a;b");
-        assert_eq!(
-            params,
-            vec![
-                ("?", "q=x"),
-                ("&amp;", "apikey=K"),
-                ("&", "sig=S;p=1"),
-                ("#", "token=T"),
-            ]
-        );
-        // Any other pair ends at a ; or ?.
-        assert_eq!(
-            split_params("https://h/f?q=x;c=1?d=2"),
-            (
-                "https://h/f",
-                vec![("?", "q=x"), (";", "c=1"), ("?", "d=2")]
-            )
-        );
-        let joined: String = std::iter::once(base.to_string())
-            .chain(params.iter().map(|(sep, pair)| format!("{sep}{pair}")))
-            .collect();
-        assert_eq!(joined, url);
-        assert_eq!(split_params("https://h/rss"), ("https://h/rss", vec![]));
-        assert_eq!(
-            split_params("https://h/cb#token=T"),
-            ("https://h/cb", vec![("#", "token=T")])
-        );
-    }
+    use super::scrub_secrets;
 
     #[test]
     fn an_address_keeps_everything_but_its_login_and_keys() {

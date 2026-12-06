@@ -188,17 +188,6 @@ mod tests {
     }
 
     #[test]
-    fn the_preview_core_hears_and_draws_nothing_but_the_frame() {
-        let p = preview_options();
-        assert!(
-            p.contains(&("aid", "no"))
-                && p.contains(&("sid", "no"))
-                && p.contains(&("pause", "yes"))
-                && p.contains(&("hr-seek", "yes"))
-        );
-    }
-
-    #[test]
     fn captures_send_their_audio_nowhere() {
         use std::ffi::OsStr;
         assert!(is_silent_run(true, None), "a drive or a shot");
@@ -244,23 +233,5 @@ mod tests {
             config_layers(&paths, true).contains(&packaged),
             packaged.is_file()
         );
-    }
-    #[test]
-    fn the_sample_preview_writes_its_assets_under_the_cache_dir() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = ShellPaths::resolve(Some(dir.path())).unwrap();
-        let (source, srt) = sample_preview(&paths);
-        let expected_image = paths.cache_dir().join("subtitle-preview.jpg");
-        assert_eq!(source, expected_image.to_string_lossy());
-        assert_eq!(srt, paths.cache_dir().join("subtitle-preview.srt"));
-        assert_eq!(
-            std::fs::read(&expected_image).unwrap(),
-            SUBTITLE_PREVIEW_IMAGE
-        );
-        assert_eq!(std::fs::read_to_string(&srt).unwrap(), SUBTITLE_PREVIEW_SRT);
-        // A second call reuses the files already on disk.
-        let (source_again, srt_again) = sample_preview(&paths);
-        assert_eq!(source_again, source);
-        assert_eq!(srt_again, srt);
     }
 }

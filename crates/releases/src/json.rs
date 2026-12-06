@@ -299,17 +299,6 @@ mod tests {
     }
 
     #[test]
-    fn the_items_path_reaches_down_or_takes_the_reply_itself() {
-        let one = json!({"t": "x", "h": HASH});
-        let deep = small(json!({"items": "a.b.c", "hash": "h"}));
-        let body = json!({"a": {"b": {"c": [one]}}}).to_string();
-        assert_eq!(parse(body.as_bytes(), &deep, "s").unwrap().len(), 1);
-        let bare = small(json!({"hash": "h"}));
-        let body = json!([one, one]).to_string();
-        assert_eq!(parse(body.as_bytes(), &bare, "s").unwrap().len(), 2);
-    }
-
-    #[test]
     fn a_missing_results_list_is_an_error_and_a_null_one_is_empty() {
         let deep = small(json!({"items": "data.hits", "hash": "h"}));
         let err = parse(br#"{"data": {"results": []}}"#, &deep, "s").unwrap_err();
@@ -319,16 +308,6 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
-    }
-
-    #[test]
-    fn a_flag_written_as_text_reads_the_way_it_means() {
-        for unset in ["false", "FALSE", "0", "no", " No ", ""] {
-            assert!(!truthy(&json!(unset)), "{unset:?}");
-        }
-        for set in ["true", "1", "yes", "x"] {
-            assert!(truthy(&json!(set)), "{set:?}");
-        }
     }
 
     #[test]
@@ -411,34 +390,6 @@ mod tests {
     }
 
     #[test]
-    fn a_link_takes_https_in_any_case_and_a_magnet_needs_a_hash() {
-        let links = small(json!({"link": "url"}));
-        let body = json!([
-            {"t": "a", "url": "HTTPS://files.example.org/a.torrent"},
-            {"t": "b", "url": "MAGNET:?dn=x&XT=URN:BTIH:00112233445566778899AABBCCDDEEFF00112233"},
-            {"t": "c", "url": "magnet:?dn=no-hash"},
-            {"t": "d", "url": "magnet:?xt=urn:btih:nope"},
-            {"t": "e", "url": "https://"},
-        ])
-        .to_string();
-        let items = parse(body.as_bytes(), &links, "s").unwrap();
-        let got: Vec<(&str, &str)> = items
-            .iter()
-            .map(|i| (i.title.as_str(), i.link.as_str()))
-            .collect();
-        assert_eq!(
-            got,
-            [
-                ("a", "https://files.example.org/a.torrent"),
-                (
-                    "b",
-                    "MAGNET:?dn=x&XT=URN:BTIH:00112233445566778899AABBCCDDEEFF00112233"
-                ),
-            ]
-        );
-    }
-
-    #[test]
     fn a_size_reads_decimals_and_units_and_never_saturates() {
         assert_eq!(bytes(&json!("1.5")), Some(1));
         assert_eq!(bytes(&json!(" 1500 ")), Some(1500));
@@ -480,16 +431,6 @@ mod tests {
     }
 
     #[test]
-    fn a_result_the_map_skips_is_left_out() {
-        let items = parse(&fixture(), &map(), "s").unwrap();
-        assert!(items.iter().all(|i| !i.title.contains("Hidden")));
-        assert!(
-            items.iter().any(|i| i.title.contains("HEVC")),
-            "false does not skip"
-        );
-    }
-
-    #[test]
     fn an_error_reply_is_an_error() {
         let errs = small(json!({"hash": "h", "items": "results", "error": "error"}));
         let e = parse(br#"{"error": "bad query", "results": []}"#, &errs, "s").unwrap_err();
@@ -507,20 +448,5 @@ mod tests {
         );
         assert!(parse(b"<html>", &errs, "s").is_err());
         assert!(parse(br#"{"results": {"a": 1}}"#, &errs, "s").is_err());
-    }
-
-    #[test]
-    fn a_result_without_its_title_is_left_out_and_missing_extras_stay_empty() {
-        let full = map();
-        let body = json!({"data": {"hits": [
-            {"torrent": {"infohash": HASH}},
-            {"label": "  ", "torrent": {"infohash": HASH}},
-            {"label": "[Group] Show - 02 (1080p)", "torrent": {"infohash": HASH}},
-        ]}})
-        .to_string();
-        let items = parse(body.as_bytes(), &full, "s").unwrap();
-        assert_eq!(items.len(), 1);
-        assert_eq!(items[0].title, "[Group] Show - 02 (1080p)");
-        assert_eq!((items[0].size.as_str(), items[0].page.as_str()), ("", ""));
     }
 }

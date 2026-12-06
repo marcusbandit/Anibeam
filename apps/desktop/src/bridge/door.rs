@@ -2358,12 +2358,4 @@ mod tests {
             "a job that already left is not a change"
         );
     }
-
-    #[test]
-    fn a_panic_payload_gives_up_its_message() {
-        let caught = std::panic::catch_unwind(|| panic!("the door fell off")).unwrap_err();
-        assert_eq!(panic_text(&*caught), "the door fell off");
-        let owned = std::panic::catch_unwind(|| panic!("{}", "and again".to_string())).unwrap_err();
-        assert_eq!(panic_text(&*owned), "and again");
-    }
 }

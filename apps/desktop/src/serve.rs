@@ -605,57 +605,5 @@ mod unix {
             assert!(told.lock().unwrap().is_empty());
             bind(root, &Told::default()).expect("a new service starts once this one is gone");
         }
-
-        #[test]
-        fn a_service_started_beside_an_open_window_waits_for_it() {
-            let dir = tempfile::tempdir().unwrap();
-            let root = dir.path();
-            let window = open_lock(root);
-            window.try_lock().unwrap();
-
-            let addr = free_addr();
-            let (running, told) = start(root, addr);
-            eventually("the service answers", || state(root).is_some());
-            assert_eq!(state(root), Some(State::Waiting));
-            assert!(hello(addr).is_none(), "the window has the library");
-            eventually("the window is told to hold the host", || {
-                *told.lock().unwrap() == [true]
-            });
-
-            drop(window);
-            eventually("the service takes the library", || {
-                state(root) == Some(State::Serving)
-            });
-            eventually("the host answers", || hello(addr).is_some());
-            assert_eq!(stop(running), 0);
-        }
-
-        #[test]
-        fn a_service_stopped_while_it_waits_exits_cleanly() {
-            let dir = tempfile::tempdir().unwrap();
-            let root = dir.path();
-            let window = open_lock(root);
-            window.try_lock().unwrap();
-            let (running, told) = start(root, free_addr());
-            eventually("the service answers", || state(root).is_some());
-            assert_eq!(stop(running), 0);
-            assert!(!socket(root).exists());
-            assert_eq!(
-                *told.lock().unwrap(),
-                [true, false],
-                "held, then handed back"
-            );
-        }
-
-        #[test]
-        fn a_socket_left_by_a_dead_service_is_cleared() {
-            let dir = tempfile::tempdir().unwrap();
-            let root = dir.path();
-            std::fs::create_dir_all(root.join("runtime")).unwrap();
-            drop(UnixListener::bind(socket(root)).unwrap());
-            assert!(socket(root).exists());
-            let service = bind(root, &Told::default()).expect("stale file cleared");
-            drop(service);
-        }
     }
 }

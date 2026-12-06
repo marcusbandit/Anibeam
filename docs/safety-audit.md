@@ -73,7 +73,7 @@ Every hardcoded external host in non-test source code belongs to one of these ca
 | `crates/host/src/lib.rs`, `crates/host/src/convert.rs` | Calls `tailscale status --json` (when Tailscale sharing is on) and `ffmpeg` (when transcoding streams to a phone). |
 | `apps/desktop/packaging/linux/anibeam-host.service`, `apps/desktop/src/serve.rs` | Optional Linux headless host service (`anibeam serve`). Never auto-enabled on install; requires manual `systemctl --user enable --now anibeam-host`. |
 | `apps/desktop/src/scheme.rs`, `apps/desktop/src/discord_link.rs`, `apps/desktop/src/old_name.rs` | On Linux (skipped under `--root`), updates only the user's own `.desktop` files in `$XDG_DATA_HOME/applications` via `update-desktop-database` / `xdg-mime` to register `anibeam://`, `magnet:`, and `discord-<id>://` handlers (and migrate older launcher names). |
-| `apps/desktop/src/control.rs`, `apps/desktop/src/dbus/testbus.rs` | `anibeam ctl open` starts the Anibeam binary itself if no window is running; `testbus.rs` spawns `dbus-daemon` in tests only. |
+| `apps/desktop/src/control.rs` | `anibeam ctl open` starts the Anibeam binary itself if no window is running. |
 
 ## 6. Local servers and IPC sockets
 

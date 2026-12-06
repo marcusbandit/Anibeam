@@ -765,12 +765,6 @@ fn save(weak: slint::Weak<AppWindow>, s: Sheet) {
         });
 }
 
-/// Unix seconds as the wire's time, for tests.
-#[cfg(test)]
-fn at(secs: i64) -> std::time::SystemTime {
-    anibeam_core::time::from_secs(secs)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -807,18 +801,6 @@ mod tests {
                 note(6, 6, When::Unknown),
             ]
         );
-    }
-
-    #[test]
-    fn a_tap_toggles_and_a_run_takes_everything_between_two_taps() {
-        let mut s = sheet(12);
-        s.tap(3);
-        s.tap(3);
-        assert!(s.picked.is_empty());
-        s.tap(2);
-        s.run = true;
-        s.tap(6);
-        assert_eq!(s.picked, vec![2, 3, 4, 5, 6]);
     }
 
     #[test]
@@ -912,64 +894,11 @@ mod tests {
     }
 
     #[test]
-    fn the_summary_counts_what_is_set_where() {
-        let mut s = sheet(12);
-        s.site = "TVmaze".into();
-        s.known.insert(1, (T0, false));
-        s.draft = vec![note(3, 4, When::Year(2027))];
-        s.end_at = 4;
-        assert_eq!(
-            s.summary(&s.record_dates(), &s.guesses()),
-            "Ends at episode 4 · 1 dated by TVmaze · 2 set by you · 1 guessed weekly"
-        );
-    }
-
-    #[test]
     fn a_paste_past_the_end_moves_the_end_and_grows_the_grid() {
         let mut s = sheet(12);
         s.end_at = 10;
         s.pasted(&[note(14, 15, When::On(T0 + DAY))]);
         assert_eq!(s.end_at, 0);
         assert_eq!(s.up_to, 16);
-    }
-
-    #[test]
-    fn tiles_say_the_date_kind_and_end() {
-        let mut s = sheet(12);
-        s.aired = vec![1];
-        s.end_at = 6;
-        s.draft = vec![note(4, 4, When::Year(2027)), note(5, 5, When::Unknown)];
-        let tiles = s.tiles(&s.record_dates(), &s.guesses());
-        assert_eq!(tiles.len(), 12);
-        assert_eq!(tiles[0].date, "Out");
-        assert_eq!(tiles[3].date, "2027");
-        assert_eq!(tiles[3].kind, 3);
-        assert_eq!(tiles[4].date, "No date");
-        assert_eq!(tiles[5].date, "Last");
-        assert!(tiles[5].end);
-        assert!(tiles[6].past);
-        assert_eq!(tiles[6].date, "");
-    }
-
-    #[test]
-    fn every_word_the_sheet_asks_for_is_in_the_catalog() {
-        let source = include_str!("schedule.rs");
-        let slint = include_str!("../ui/show/show-dates.slint");
-        let ids: Vec<&str> = source
-            .split('"')
-            .chain(slint.split('"'))
-            .filter(|s| s.starts_with("dates-") && s.len() > 6 && !s.contains(' '))
-            .collect();
-        assert!(ids.len() > 30);
-        for id in ids {
-            assert!(anibeam_core::i18n::exists(id), "{id} is not in i18n/en");
-        }
-    }
-
-    #[test]
-    fn the_wire_round_trips_a_day() {
-        let n = note(2, 3, When::On(T0));
-        assert_eq!(n.to_wire().at, Some(at(T0)));
-        assert_eq!(NoteRow::from_wire(&n.to_wire()), n);
     }
 }

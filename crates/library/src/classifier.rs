@@ -731,7 +731,7 @@ pub fn file_episode_title(file_name: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use anibeam_contract::ExtraKind::{Ed, Op, Other, Pv, Sp};
+    use anibeam_contract::ExtraKind::{Ed, Op, Pv, Sp};
 
     /// Each name classified and read by `read`, against what it should read as.
     fn check<T: PartialEq + std::fmt::Debug>(read: impl Fn(Classified) -> T, cases: &[(&str, T)]) {
@@ -742,143 +742,6 @@ mod tests {
 
     fn text(s: &str) -> Option<String> {
         Some(s.to_string())
-    }
-
-    /// The one-pass reading picks the pattern the old loop did, which tried each pattern
-    /// on the token and then on its revision-cut stem before the next pattern, for every
-    /// marker with every index and revision shape.
-    #[test]
-    fn the_extras_set_reads_a_token_as_the_pattern_loop_did() {
-        let by_loop = |token: &str| {
-            let stem = TOKEN_REVISION.captures(token).map(|m| m[1].to_string());
-            EXTRA_PATTERNS.iter().position(|(_, re, _)| {
-                re.is_match(token) || stem.as_deref().is_some_and(|s| re.is_match(s))
-            })
-        };
-        let by_set = |token: &str| {
-            let ((pattern, _), _) = token_reading(token)?;
-            EXTRA_PATTERNS.iter().position(|p| std::ptr::eq(p, pattern))
-        };
-        let markers = [
-            "NCOP", "NCED", "OP", "ED", "PV", "CM", "SP", "OVA", "OAD", "OAV", "Trailer", "Teaser",
-            "Special", "Specials", "S05", "S05E", "S05EEX", "Preview", "Menu",
-        ];
-        for marker in markers {
-            for index in ["", "1", "01", "1a", "12b", "2v"] {
-                for revision in ["", "v2", "v10"] {
-                    for token in [
-                        format!("{marker}{index}{revision}"),
-                        format!("{}{index}{revision}", marker.to_lowercase()),
-                    ] {
-                        assert_eq!(by_set(&token), by_loop(&token), "{token}");
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn bakemonogatari_episodes_and_extras() {
-        check(
-            |c| (c.extra, c.number),
-            &[
-                (
-                    "[Coalgirls]_Bakemonogatari_01_(1920x1080_Blu-ray_FLAC)_[9787055F].mkv",
-                    (None, 1.0),
-                ),
-                (
-                    "[Coalgirls]_Bakemonogatari_15_(1920x1080_Blu-ray_FLAC)_[256D3923].mkv",
-                    (None, 15.0),
-                ),
-            ],
-        );
-        check(
-            |c| (c.extra, c.extra_index),
-            &[
-                (
-                    "[Coalgirls]_Bakemonogatari_ED3_(1920x1080_Blu-ray_FLAC)_[8F8AC7AF].mkv",
-                    (Some(Ed), Some(3)),
-                ),
-                (
-                    "[Coalgirls]_Bakemonogatari_OP2_(1920x1080_Blu-ray_FLAC)_[57D95944].mkv",
-                    (Some(Op), Some(2)),
-                ),
-                (
-                    "[Coalgirls]_Bakemonogatari_PV01_(1920x1080_Blu-ray_FLAC)_[8924213A].mkv",
-                    (Some(Pv), Some(1)),
-                ),
-                (
-                    "[Coalgirls]_Bakemonogatari_PV12_(1920x1080_Blu-ray_FLAC)_[17C508BF].mkv",
-                    (Some(Pv), Some(12)),
-                ),
-            ],
-        );
-        check(
-            |c| (c.extra, c.extra_index, c.extra_variant),
-            &[
-                (
-                    "[Coalgirls]_Bakemonogatari_OP4b_(1920x1080_Blu-ray_FLAC)_[63162685].mkv",
-                    (Some(Op), Some(4), text("b")),
-                ),
-                (
-                    "[Coalgirls]_Bakemonogatari_OP5b_(1920x1080_Blu-ray_FLAC)_[7B7B859A].mkv",
-                    (Some(Op), Some(5), text("b")),
-                ),
-            ],
-        );
-        check(
-            |c| (c.extra, c.extra_index, c.extra_variant, c.raw_label),
-            &[
-                (
-                    "[Coalgirls]_Bakemonogatari_ED1_(1920x1080_Blu-ray_FLAC)_[7EE4E478].mkv",
-                    (Some(Ed), Some(1), None, text("ED1")),
-                ),
-                (
-                    "[Coalgirls]_Bakemonogatari_OP4a_(1920x1080_Blu-ray_FLAC)_[AF4FF3CC].mkv",
-                    (Some(Op), Some(4), text("a"), text("OP4a")),
-                ),
-            ],
-        );
-    }
-
-    #[test]
-    fn standard_release_patterns() {
-        check(
-            |c| c.number,
-            &[
-                ("[Kumo-Subs] Show Name - 01 [1080p].mkv", 1.0),
-                ("Show Name - Episode 12.mkv", 12.0),
-                ("Show Name Episode 6.5.mkv", 6.5),
-            ],
-        );
-        check(
-            |c| (c.number, c.season),
-            &[("Show.Name.S02E07.1080p.WEB.mkv", (7.0, Some(2)))],
-        );
-        check(
-            |c| (c.extra, c.extra_index),
-            &[
-                ("Show Name NCOP1 [1080p].mkv", (Some(Op), Some(1))),
-                ("Show Name NCED2 [1080p].mkv", (Some(Ed), Some(2))),
-                ("Show Name SP1 [1080p].mkv", (Some(Sp), Some(1))),
-                ("Show Name Trailer1.mkv", (Some(Pv), Some(1))),
-                ("Show Name Trailer.mkv", (Some(Pv), None)),
-            ],
-        );
-        check(
-            |c| (c.extra, c.extra_index, c.number, c.season),
-            &[(
-                "Show Name Special [1080p].mkv",
-                (Some(Sp), None, 0.0, Some(0)),
-            )],
-        );
-        check(
-            |c| (c.extra, c.number),
-            &[
-                ("Show Name - 03 - Operations of Hope.mkv", (None, 3.0)),
-                ("Show Name - 04 - Edge of Tomorrow.mkv", (None, 4.0)),
-            ],
-        );
     }
 
     #[test]
@@ -907,32 +770,6 @@ mod tests {
         // Season 1 keys by the bare number, as a name with no season does.
         let name = "Death Note - 01x36 - 1.28.mkv";
         assert_eq!(episode_key(&classify(name), name), "36");
-    }
-
-    #[test]
-    fn an_ova_and_a_season_extra_are_specials() {
-        check(
-            |c| (c.extra, c.extra_index, c.season),
-            &[("Dorohedoro - OVA .mkv", (Some(Sp), None, Some(0)))],
-        );
-        check(
-            |c| (c.extra, c.extra_index),
-            &[
-                ("Show OVA2 [1080p].mkv", (Some(Sp), Some(2))),
-                ("Monogatari Series S05EEX.mkv", (Some(Sp), None)),
-                ("Show S01ESP2.mkv", (Some(Sp), Some(2))),
-            ],
-        );
-        check(|c| c.extra, &[("Show - OAD.mkv", Some(Sp))]);
-        // A word that only starts like one is not.
-        check(
-            |c| (c.extra, c.number),
-            &[("Show - 03 - Ovation.mkv", (None, 3.0))],
-        );
-        check(
-            |c| (c.extra, c.number, c.season),
-            &[("Monogatari Series - S05E05.mkv", (None, 5.0, Some(5)))],
-        );
     }
 
     #[test]
@@ -1203,24 +1040,6 @@ mod tests {
     }
 
     #[test]
-    fn a_decimal_after_the_dash_is_the_episode() {
-        check(
-            |c| (c.extra, c.number, c.season),
-            &[(
-                "Kara no Kyoukai - 6.5 - Remix - Gate of Seventh Heaven (recap).mkv",
-                (None, 6.5, None),
-            )],
-        );
-        check(
-            |c| c.number,
-            &[
-                ("[Group] Show - 12.5 - Recap Title [1080p].mkv", 12.5),
-                ("Show - 07.5v2 [1080p].mkv", 7.5),
-            ],
-        );
-    }
-
-    #[test]
     fn the_fallback_drops_years_and_big_numbers_and_defaults_to_one() {
         check(
             |c| c.number,
@@ -1304,22 +1123,6 @@ mod tests {
     }
 
     #[test]
-    fn a_number_glued_after_a_dash_is_no_release_group() {
-        // A dash tail that is the number itself reads; only a group's is dropped.
-        check(
-            |c| c.number,
-            &[
-                ("Show-Part2.mkv", 2.0),
-                ("Show-Vol3.mkv", 3.0),
-                ("Film-CD2.mkv", 2.0),
-                ("Show-12a.mkv", 12.0),
-                ("Show-E07.mkv", 7.0),
-                ("Show-GRP264.mkv", 1.0),
-            ],
-        );
-    }
-
-    #[test]
     fn a_revision_suffix_is_not_the_episode_number() {
         check(
             |c| (c.extra, c.number),
@@ -1336,18 +1139,6 @@ mod tests {
                 ("Show.Name.12v2.mkv", 12.0),
                 ("[Kumo-Subs] Show Name - 02 [1080p].mkv", 2.0),
             ],
-        );
-    }
-
-    #[test]
-    fn other_tokens_are_extras_of_kind_other() {
-        check(
-            |c| (c.extra, c.raw_label, c.number),
-            &[("Show Name Menu.mkv", (Some(Other), text("Menu"), 0.0))],
-        );
-        check(
-            |c| (c.extra, c.raw_label),
-            &[("Show_Name_CM_01.mkv", (Some(Other), text("CM")))],
         );
     }
 

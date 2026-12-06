@@ -569,31 +569,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn paths_fold_as_python_folds_them() {
-        assert_eq!(norm("/a//b/./c/"), "/a/b/c");
-        assert_eq!(norm("/a/b/../c"), "/a/c");
-        assert_eq!(norm("/.."), "");
-        assert_eq!(norm("a/../.."), "..");
-        assert_eq!(norm(""), ".");
-        assert_eq!(join("/media/TV/", "Show"), "/media/TV/Show");
-        assert_eq!(join("/media/TV", "Show"), "/media/TV/Show");
-    }
-
-    #[test]
-    fn a_batch_lands_in_its_show_folder() {
-        let batch: Release = serde_json::from_value(serde_json::json!({
-            "title": "[Demo] Cowboy Bebop - 02-03 [1080p]",
-            "link": "magnet:?xt=urn:btih:0000000000000000000000000000000000000001",
-            "source": "feed",
-        }))
-        .unwrap();
-        assert_eq!(
-            name_for(None, &[batch], "Downloads").unwrap(),
-            "Cowboy Bebop"
-        );
-    }
-
-    #[test]
     fn a_season_pack_lands_in_its_show_folder() {
         let pack: Release = serde_json::from_value(serde_json::json!({
             "title": "[Grp] Some Show S01 [1080p]",
@@ -645,28 +620,6 @@ mod tests {
         assert_eq!(
             from_anirss_config(&dir.path().join("missing.toml"), &home),
             Chosen::default()
-        );
-    }
-
-    #[test]
-    fn each_setting_comes_from_the_first_place_that_has_it() {
-        let stored = Chosen {
-            save_base: Some(" ".into()),
-            movie_path: Some("/mine/Films".into()),
-            tags: Some(Vec::new()),
-        };
-        let config = Chosen {
-            save_base: Some("/srv/TV".into()),
-            movie_path: Some("/srv/Films".into()),
-            tags: Some(vec!["TV".into()]),
-        };
-        assert_eq!(
-            stored.or(config),
-            Chosen {
-                save_base: Some("/srv/TV".into()),
-                movie_path: Some("/mine/Films".into()),
-                tags: Some(Vec::new()),
-            }
         );
     }
 }

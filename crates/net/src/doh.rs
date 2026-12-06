@@ -309,6 +309,16 @@ mod tests {
         ] {
             assert!(is_home_name(name), "{name} should be a home name");
         }
+        // A home suffix inside a public name is still a public name.
+        for name in [
+            "tracker.example",
+            "example.com",
+            "one.one.one.one",
+            "lan.example.com",
+            "fritz.box.example.com",
+        ] {
+            assert!(!is_home_name(name), "{name} should be public");
+        }
     }
 
     /// A resolver that takes connections and never answers, counting them.
@@ -346,19 +356,6 @@ mod tests {
         let name: Name = "public.example.invalid".parse().unwrap();
         let _ = doh.resolve(name).await;
         assert!(asked() > 0);
-    }
-
-    #[test]
-    fn public_names_are_not_home_names() {
-        for name in [
-            "tracker.example",
-            "example.com",
-            "one.one.one.one",
-            "lan.example.com",
-            "fritz.box.example.com",
-        ] {
-            assert!(!is_home_name(name), "{name} should be public");
-        }
     }
 
     #[test]
@@ -513,11 +510,8 @@ mod tests {
                 .unwrap()
                 .is_some_and(|until| until > Instant::now())
         );
-    }
-
-    #[tokio::test]
-    async fn the_first_resolver_that_replies_is_the_answer() {
-        let (dead, _held) = nobody();
+        // One that answers after an unreachable one is the answer, and DoH stays on.
+        let (dead, _dead_held) = nobody();
         let (url, _) = resolver(ONE_A, NO_AAAA).await;
         let doh = local(vec![dead, url]);
         assert_eq!(

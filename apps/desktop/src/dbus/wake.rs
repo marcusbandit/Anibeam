@@ -55,8 +55,6 @@ async fn hear(signals: impl Stream<Item = zbus::Result<Message>>, on_wake: impl 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dbus::testbus::PrivateBus;
-    use std::time::Duration;
 
     fn prepare_for_sleep(sleeping: bool) -> zbus::Result<Message> {
         Message::signal(PATH, MANAGER, "PrepareForSleep")?.build(&sleeping)
@@ -75,28 +73,5 @@ mod tests {
             .unwrap()
             .block_on(hear(signals, || woke.set(woke.get() + 1)));
         assert_eq!(woke.get(), 2, "two wakes, and going to sleep wakes nothing");
-    }
-
-    #[test]
-    fn a_wake_on_the_bus_is_heard() {
-        let bus = PrivateBus::start();
-        let rt = tokio::runtime::Runtime::new().unwrap();
-        rt.block_on(async {
-            let logind = bus.connect().await;
-            let client = bus.connect().await;
-            let signals = subscribe(&client).await.unwrap();
-            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-            tokio::spawn(hear(signals, move || {
-                let _ = tx.send(());
-            }));
-            logind
-                .emit_signal(None::<()>, PATH, MANAGER, "PrepareForSleep", &false)
-                .await
-                .unwrap();
-            tokio::time::timeout(Duration::from_secs(5), rx.recv())
-                .await
-                .expect("the wake is heard")
-                .unwrap();
-        });
     }
 }

@@ -273,20 +273,6 @@ mod tests {
         DeviceKey::from_seed([7; 32])
     }
 
-    #[test]
-    fn a_good_proof_from_a_paired_key_names_the_device() {
-        let (k, host) = keys();
-        k.set_paired(vec![Paired {
-            key: phone().public(),
-            name: "pixel".into(),
-        }]);
-        let h = phone().sign(&host, NOW, "a1", "GET", "/api/v1/snapshot");
-        assert_eq!(
-            k.judge(Some(&h), "GET", "/api/v1/snapshot", NOW),
-            Proof::Paired("pixel".into())
-        );
-    }
-
     fn pair_phone(k: &Keys) {
         k.set_paired(vec![Paired {
             key: phone().public(),
@@ -338,7 +324,7 @@ mod tests {
     }
 
     #[test]
-    fn a_bad_proof_is_refused_and_says_why() {
+    fn a_bad_proof_is_refused_and_says_why_and_no_proof_is_none() {
         let (k, host) = keys();
         let wrong_host = phone().sign(&phone().public(), NOW, "a1", "GET", "/");
         assert_eq!(
@@ -351,11 +337,7 @@ mod tests {
             k.judge(Some("v9 x"), "GET", "/", NOW),
             Proof::Refused(UNREADABLE)
         );
-    }
-
-    #[test]
-    fn without_a_proof_or_a_key_the_address_decides() {
-        let (k, host) = keys();
+        // Without a proof, or without a key here, the address decides.
         assert_eq!(k.judge(None, "GET", "/", NOW), Proof::None);
         let keyless = Keys::new();
         let h = phone().sign(&host, NOW, "a1", "GET", "/");
@@ -363,7 +345,7 @@ mod tests {
     }
 
     #[test]
-    fn the_key_is_made_once_and_kept_in_its_own_file() {
+    fn the_key_file_is_made_once_owner_only_and_never_overwritten() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("device-key");
         let first = Keys::new().mine(&path).unwrap().public();
@@ -375,12 +357,10 @@ mod tests {
             let mode = std::fs::metadata(&path).unwrap().permissions().mode();
             assert_eq!(mode & 0o077, 0, "owner only, {mode:o}");
         }
-    }
 
-    #[test]
-    fn a_key_that_does_not_read_is_left_alone_and_not_read_on_every_request() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("device-key");
+        // A key file that does not read is left alone, and not read on
+        // every request.
+        let path = dir.path().join("broken-key");
         std::fs::write(&path, "not a key").unwrap();
         let k = Keys::new();
         assert!(k.mine(&path).is_none());

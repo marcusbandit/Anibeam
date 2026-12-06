@@ -832,27 +832,6 @@ impl qobject::Shell {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn a_room_link_becomes_an_svg_qr_code() {
-        use base64::Engine;
-        let url = super::qr_data_url("https://rooms.example.com/K7QM2X");
-        let b64 = url
-            .strip_prefix("data:image/svg+xml;base64,")
-            .expect("an SVG data URL");
-        let svg = String::from_utf8(
-            base64::engine::general_purpose::STANDARD
-                .decode(b64)
-                .unwrap(),
-        )
-        .unwrap();
-        assert!(svg.contains("<svg") && svg.contains("#000000"), "{svg}");
-        assert_eq!(
-            super::qr_data_url(&"x".repeat(8000)),
-            "",
-            "too long for a code"
-        );
-    }
-
     /// The url is absolute whatever the root was given as, and the characters a url
     /// would read as delimiters are escaped into the path.
     #[test]

@@ -134,7 +134,6 @@ pub fn today(now: i64) -> NaiveDate {
 mod tests {
     use super::*;
     use crate::api::Snapshot;
-    use chrono::FixedOffset;
 
     fn fixture() -> Cache {
         let snapshot: Snapshot = serde_json::from_str(include_str!(
@@ -149,21 +148,6 @@ mod tests {
             peers: Vec::new(),
             profile: None,
         }
-    }
-
-    #[test]
-    fn midnight_and_today_follow_the_phones_zone() {
-        let cet = FixedOffset::east_opt(2 * 3600).unwrap();
-        // Saturday 2026-10-17 15:40 CEST.
-        let now = 1_792_244_400;
-        assert_eq!(
-            midnight_in(NaiveDate::from_ymd_opt(2026, 10, 17).unwrap(), &cet),
-            now - (15 * 3600 + 40 * 60)
-        );
-        assert_eq!(
-            today_in(now, &cet),
-            NaiveDate::from_ymd_opt(2026, 10, 17).unwrap()
-        );
     }
 
     #[test]

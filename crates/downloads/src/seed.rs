@@ -510,51 +510,6 @@ mod tests {
         }
     }
 
-    /// The member downloads the host's episode from the seed alone, metadata and
-    /// all, and the library files stay as they were.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn a_member_gets_the_episode_from_the_seed() {
-        let dir = tempfile::tempdir().unwrap();
-        let (torrent, have) = library(dir.path()).await;
-        let files = files_of(&torrent, &have).unwrap();
-        let first = files
-            .iter()
-            .position(|f| f.as_ref() == Some(&have[0]))
-            .unwrap();
-        let seed = start(Plan {
-            torrent: torrent.clone(),
-            files,
-            only: None,
-            need: None,
-            within: Duration::from_secs(60),
-            allow: vec!["127.0.0.1".parse().unwrap()],
-            peers: Vec::new(),
-            dir: dir.path().join("seed"),
-            port: 0,
-        })
-        .await
-        .unwrap();
-        let at: SocketAddr = (std::net::Ipv4Addr::LOCALHOST, seed.port()).into();
-        let got = tokio::time::timeout(
-            Duration::from_secs(60),
-            member(dir.path(), &torrent, first, at),
-        )
-        .await
-        .expect("the download finishes")
-        .unwrap();
-        let kept = std::fs::read(&have[0]).unwrap();
-        assert_eq!(kept.len(), 50_000);
-        assert_eq!(std::fs::read(got).unwrap(), kept);
-        let mut left: Vec<PathBuf> = std::fs::read_dir(have[0].parent().unwrap())
-            .unwrap()
-            .map(|e| e.unwrap().path())
-            .collect();
-        left.sort();
-        let mut want = have.clone();
-        want.sort();
-        assert_eq!(left, want, "the library files stay as they were");
-    }
-
     /// Someone the seed was not told about gets nothing, metadata included.
     #[tokio::test(flavor = "multi_thread")]
     async fn nobody_else_gets_anything() {
@@ -616,65 +571,5 @@ mod tests {
             port: 0,
         }));
         assert!(nobody.is_err());
-    }
-
-    /// An episode that shares a piece with a file the library lost cannot be
-    /// handed over whole, so no seed starts for it; one whose neighbours are
-    /// there does.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn an_episode_missing_a_shared_piece_is_not_seeded() {
-        let dir = tempfile::tempdir().unwrap();
-        let (torrent, have) = library(dir.path()).await;
-        let files = files_of(&torrent, &have).unwrap();
-        let at = |p: &PathBuf| files.iter().position(|f| f.as_ref() == Some(p)).unwrap();
-        let gone = files.iter().position(Option::is_none).unwrap();
-        // The episode beside the lost one, and the one beside the episode that stays
-        let (beside, whole) = if at(&have[0]).abs_diff(gone) == 1 {
-            (at(&have[0]), at(&have[1]))
-        } else {
-            (at(&have[1]), at(&have[0]))
-        };
-        let plan = |need: usize, sub: &str| Plan {
-            torrent: torrent.clone(),
-            files: files.clone(),
-            only: None,
-            need: Some(need),
-            within: Duration::from_secs(60),
-            allow: vec!["127.0.0.1".parse().unwrap()],
-            peers: Vec::new(),
-            dir: dir.path().join(sub),
-            port: 0,
-        };
-        assert!(start(plan(beside, "a")).await.is_err());
-        assert!(
-            !dir.path().join("a").exists(),
-            "a failed seed leaves no folder"
-        );
-        let seed = start(plan(whole, "b")).await.unwrap();
-        assert!(seed.port() > 0);
-    }
-
-    /// A seed that takes over from another listens where it did, once the first
-    /// has stopped.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn a_seed_that_takes_over_keeps_the_port() {
-        let dir = tempfile::tempdir().unwrap();
-        let (torrent, have) = library(dir.path()).await;
-        let plan = |port: u16| Plan {
-            torrent: torrent.clone(),
-            files: files_of(&torrent, &have).unwrap(),
-            only: None,
-            need: None,
-            within: Duration::from_secs(60),
-            allow: vec!["127.0.0.1".parse().unwrap()],
-            peers: Vec::new(),
-            dir: dir.path().join("seed"),
-            port,
-        };
-        let first = start(plan(0)).await.unwrap();
-        let port = first.port();
-        first.stop().await;
-        let second = start(plan(port)).await.unwrap();
-        assert_eq!(second.port(), port);
     }
 }

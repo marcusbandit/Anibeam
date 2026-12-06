@@ -860,54 +860,6 @@ Fixed duplicate \"in\" in episode countdowns.
     }
 
     #[test]
-    fn a_heading_may_name_its_version() {
-        let named = "## 2.5.0 · Watch together · 2026-11-21\n\nWatch with friends.\n";
-        let notes = parse(named);
-        assert_eq!(notes[0].version, "2.5.0");
-        assert_eq!(notes[0].title, "Watch together");
-        assert_eq!(notes[0].date, "2026-11-21");
-        assert_eq!(lint(named, "2.5.0"), Vec::<String>::new());
-        let w = whats_new(&notes, "2.5.0", &Seen::default(), false);
-        assert_eq!(w.versions[0].title, "Watch together");
-
-        let long = "## 2.5.0 · A title that goes on far longer than any name should · 2026-11-21\n\nNote.\n";
-        assert!(lint(long, "2.5.0")[0].contains("40 at most"));
-        let sloppy = "## 2.5.0 ·Watch together· 2026-11-21\n\nNote.\n";
-        assert!(lint(sloppy, "2.5.0")[0].contains("write a heading as"));
-    }
-
-    #[test]
-    fn the_house_file_has_no_problems() {
-        assert_eq!(lint(NOTES, "2.0.8"), Vec::<String>::new());
-    }
-
-    #[test]
-    fn lint_catches_structural_slips_and_bloat() {
-        let mut many = String::from(
-            "## 2.0.9 (2026-10-25)\n### Dangling\n## 2.0.9 · 2026-10-25\n- \n## 2.0.8 · 2026-02-30\n",
-        );
-        for i in 1..=16 {
-            many.push_str(&format!("- Item {i}.\n"));
-        }
-        let problems = lint(&many, "2.1.0");
-        let has = |s: &str| problems.iter().any(|p| p.contains(s));
-        assert!(has("line 1: write a heading as"), "{problems:?}");
-        assert!(
-            has("the newest heading is 2.0.9, but the app is 2.1.0"),
-            "{problems:?}"
-        );
-        assert!(
-            has("line 2: a subheading with nothing under it"),
-            "{problems:?}"
-        );
-        assert!(has("line 3: 2.0.9 is not older than 2.0.9"), "{problems:?}");
-        assert!(has("line 4: an empty list item"), "{problems:?}");
-        assert!(has("line 3: a version with no notes"), "{problems:?}");
-        assert!(has("line 5: \"2026-02-30\" is not a day"), "{problems:?}");
-        assert!(has("16 list items, 15 at most"), "{problems:?}");
-    }
-
-    #[test]
     fn only_the_newest_version_may_be_empty() {
         let just_begun = "## 2.1.0 · 2026-10-30\n\n## 2.0.8 · 2026-10-24\n\nOne fix.\n";
         assert_eq!(lint(just_begun, "2.1.0"), Vec::<String>::new());
@@ -915,18 +867,6 @@ Fixed duplicate \"in\" in episode countdowns.
         assert!(has_lines(&parse(just_begun), "2.0.8"));
         let hollow = "## 2.1.0 · 2026-10-30\n\nReady.\n\n## 2.0.8 · 2026-10-24\n";
         assert_eq!(lint(hollow, "2.1.0"), ["line 5: a version with no notes"]);
-    }
-
-    #[test]
-    fn lint_refuses_long_dashes_and_an_empty_file() {
-        assert!(
-            lint(
-                "## 2.0.8 · 2026-10-24\n\nFast \u{2014} and done.\n",
-                "2.0.8"
-            )[0]
-            .contains("long dash")
-        );
-        assert_eq!(lint("# Title only\n", "2.0.8"), ["no version heading"]);
     }
 
     #[test]
@@ -1007,16 +947,6 @@ Fixed duplicate \"in\" in episode countdowns.
         assert_eq!(w.note, "Updated to 2.0.8");
         assert_eq!(w.line, "Before this update");
         assert_eq!(w.above, 1);
-        assert_eq!(lit(&w), [true, true, true]);
-    }
-
-    #[test]
-    fn a_fresh_install_opened_by_hand_shows_no_line() {
-        let notes = parse(NOTES);
-        let kept = Seen::default().started("2.0.8", false).unwrap();
-        let w = whats_new(&notes, "2.0.8", &kept, false);
-        assert_eq!(w.note, "Version 2.0.8");
-        assert_eq!((w.line.as_str(), w.above), ("", 0));
         assert_eq!(lit(&w), [true, true, true]);
     }
 

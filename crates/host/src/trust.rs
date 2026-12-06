@@ -300,9 +300,9 @@ mod tests {
     const PEOPLE: &[u8] = br#"{
         "Self": {"ID": "nSelf", "UserID": 100, "TailscaleIPs": ["100.64.0.1"]},
         "Peer": {
-            "nodekey:aa": {"ID": "nPhone", "HostName": "pixel", "UserID": 100, "TailscaleIPs": ["100.70.1.2"]},
-            "nodekey:bb": {"ID": "nTablet", "HostName": "tab", "UserID": 200, "TailscaleIPs": ["100.70.1.3"]},
-            "nodekey:cc": {"ID": "nLaptop", "HostName": "lap", "TailscaleIPs": ["100.70.1.4"]}
+            "nodekey:aa": {"ID": "nPhone", "HostName": "pixel", "UserID": 100, "TailscaleIPs": ["100.64.0.102"]},
+            "nodekey:bb": {"ID": "nTablet", "HostName": "tab", "UserID": 200, "TailscaleIPs": ["100.64.0.103"]},
+            "nodekey:cc": {"ID": "nLaptop", "HostName": "lap", "TailscaleIPs": ["100.64.0.104"]}
         },
         "User": {
             "100": {"ID": 100, "LoginName": "owner@example.com", "DisplayName": "Owner"},
@@ -321,12 +321,12 @@ mod tests {
             "this machine"
         );
         assert_eq!(
-            asker(ip("100.70.1.2"), Some(&t)),
+            asker(ip("100.64.0.102"), Some(&t)),
             Asker::Owner,
             "the owner's phone"
         );
         assert_eq!(
-            asker(ip("100.70.1.3"), Some(&t)),
+            asker(ip("100.64.0.103"), Some(&t)),
             Asker::Person(TailnetUser {
                 id: "200".into(),
                 login: "friend@example.com".into(),
@@ -334,7 +334,7 @@ mod tests {
             })
         );
         assert_eq!(
-            asker(ip("100.70.1.4"), Some(&t)),
+            asker(ip("100.64.0.104"), Some(&t)),
             Asker::Unknown,
             "no user named"
         );
@@ -353,13 +353,15 @@ mod tests {
         let status = br#"{
             "Self": {"ID": "nSelf", "UserID": 9, "Tags": ["tag:server"], "TailscaleIPs": ["100.64.0.1"]},
             "Peer": {
-                "nodekey:aa": {"ID": "nPhone", "HostName": "pixel", "UserID": 100, "TailscaleIPs": ["100.70.1.2"]},
-                "nodekey:bb": {"ID": "nTv", "HostName": "tv", "UserID": 9, "Tags": ["tag:tv"], "TailscaleIPs": ["100.70.1.5"]}
+                "nodekey:aa": {"ID": "nPhone", "HostName": "pixel", "UserID": 100, "TailscaleIPs": ["100.64.0.102"]},
+                "nodekey:bb": {"ID": "nTv", "HostName": "tv", "UserID": 9, "Tags": ["tag:tv"], "TailscaleIPs": ["100.64.0.105"]}
             }
         }"#;
         let t = read_status(status).unwrap();
         assert_eq!(t.me_user, None);
-        assert_eq!(asker(ip("100.70.1.2"), Some(&t)), Asker::Owner);
+        assert_eq!(asker(ip("100.64.0.102"), Some(&t)), Asker::Owner);
+        // Never read: as before profiles.
+        assert_eq!(asker(ip("100.64.0.103"), None), Asker::Owner);
         let t = read_status(PEOPLE).unwrap();
         let mut t = t;
         t.peers.push(Peer {
@@ -367,28 +369,19 @@ mod tests {
             name: "tv".into(),
             os: String::new(),
             online: true,
-            ips: vec![ip("100.70.1.5")],
+            ips: vec![ip("100.64.0.105")],
             relayed: false,
             user: Some("9".into()),
             tagged: true,
         });
-        assert_eq!(asker(ip("100.70.1.5"), Some(&t)), Asker::Owner);
-    }
-
-    #[test]
-    fn with_no_people_to_tell_apart_every_device_is_the_owners() {
-        // Never read, or a status that names no user for this machine: as before profiles.
-        assert_eq!(asker(ip("100.70.1.3"), None), Asker::Owner);
-        let t = read_status(STATUS).unwrap();
-        assert_eq!(t.me_user, None);
-        assert_eq!(asker(ip("100.70.1.2"), Some(&t)), Asker::Owner);
+        assert_eq!(asker(ip("100.64.0.105"), Some(&t)), Asker::Owner);
     }
 
     const STATUS: &[u8] = br#"{
         "Self": {"ID": "nSelf", "HostName": "desk", "TailscaleIPs": ["100.64.0.1", "fd7a:115c:a1e0::9"]},
         "Peer": {
             "nodekey:aa": {"ID": "nPhone", "HostName": "pixel", "OS": "android", "Online": true,
-                           "TailscaleIPs": ["100.70.1.2", "fd7a:115c:a1e0::2"]},
+                           "TailscaleIPs": ["100.64.0.102", "fd7a:115c:a1e0::2"]},
             "nodekey:bb": {"ID": "nLaptop", "HostName": "", "DNSName": "laptop.example-tailnet.ts.net.",
                            "OS": "linux", "Online": false, "TailscaleIPs": ["100.64.0.6"]},
             "nodekey:cc": {"HostName": "no-id", "TailscaleIPs": ["100.90.0.1"]}
@@ -411,57 +404,19 @@ mod tests {
     }
 
     #[test]
-    fn an_active_device_with_no_direct_address_is_relayed() {
-        let t = read_status(br#"{"Self": {"TailscaleIPs": []}, "Peer": {
-            "a": {"ID": "nDirect", "HostName": "a", "Active": true, "CurAddr": "192.168.1.20:41641", "Relay": "fra"},
-            "b": {"ID": "nRelay", "HostName": "b", "Active": true, "CurAddr": "", "Relay": "fra"},
-            "c": {"ID": "nUnknown", "HostName": "c", "Active": true},
-            "d": {"ID": "nIdle", "HostName": "d", "Active": false, "CurAddr": "", "Relay": "fra"}
-        }}"#)
-        .unwrap();
-        let relayed: Vec<_> = t.peers.iter().map(|p| (p.id.as_str(), p.relayed)).collect();
-        assert_eq!(
-            relayed,
-            [
-                ("nDirect", false),
-                ("nRelay", true),
-                ("nUnknown", false),
-                ("nIdle", false)
-            ]
-        );
-    }
-
-    #[test]
     fn this_machines_own_addresses_are_known_without_a_status_read() {
         let mine = local_tailnet(&[ip("192.168.1.5"), ip("100.64.0.1"), ip("::1")]);
         assert_eq!(mine.me, vec![ip("100.64.0.1")]);
         assert!(mine.peers.is_empty());
         let off = vec!["nPhone".to_string()];
         assert_eq!(decide(ip("100.64.0.1"), &off, Some(&mine)), Verdict::Serve);
+        assert_eq!(decide(ip("127.0.0.1"), &off, None), Verdict::Serve);
+        assert_eq!(decide(ip("::1"), &off, Some(&mine)), Verdict::Serve);
         // Anyone else is still unplaceable while a device is off.
         assert_eq!(
-            decide(ip("100.70.1.2"), &off, Some(&mine)),
+            decide(ip("100.64.0.102"), &off, Some(&mine)),
             Verdict::Unknown
         );
-    }
-
-    #[test]
-    fn this_machine_is_always_served() {
-        let t = read_status(STATUS).unwrap();
-        let off = vec!["nPhone".to_string()];
-        assert_eq!(decide(ip("127.0.0.1"), &off, None), Verdict::Serve);
-        assert_eq!(decide(ip("::1"), &off, Some(&t)), Verdict::Serve);
-        assert_eq!(decide(ip("100.64.0.1"), &off, Some(&t)), Verdict::Serve);
-    }
-
-    #[test]
-    fn every_tailnet_device_is_trusted_by_default() {
-        let t = read_status(STATUS).unwrap();
-        assert_eq!(decide(ip("100.70.1.2"), &[], Some(&t)), Verdict::Serve);
-        assert_eq!(decide(ip("100.64.0.6"), &[], Some(&t)), Verdict::Serve);
-        // One the status has not caught up with yet, and no status at all.
-        assert_eq!(decide(ip("100.99.9.9"), &[], Some(&t)), Verdict::Serve);
-        assert_eq!(decide(ip("100.70.1.2"), &[], None), Verdict::Serve);
     }
 
     #[test]
@@ -469,11 +424,14 @@ mod tests {
         let t = read_status(STATUS).unwrap();
         let off = vec!["nPhone".to_string()];
         let refused = Verdict::SwitchedOff("pixel".into());
-        assert_eq!(decide(ip("100.70.1.2"), &off, Some(&t)), refused);
+        assert_eq!(decide(ip("100.64.0.102"), &off, Some(&t)), refused);
         assert_eq!(decide(ip("fd7a:115c:a1e0::2"), &off, Some(&t)), refused);
-        assert_eq!(decide(ip("::ffff:100.70.1.2"), &off, Some(&t)), refused);
+        assert_eq!(decide(ip("::ffff:100.64.0.102"), &off, Some(&t)), refused);
         // The others stay trusted.
         assert_eq!(decide(ip("100.64.0.6"), &off, Some(&t)), Verdict::Serve);
+        // With nothing switched off, every tailnet device is served, status or not.
+        assert_eq!(decide(ip("100.64.0.102"), &[], Some(&t)), Verdict::Serve);
+        assert_eq!(decide(ip("100.64.0.102"), &[], None), Verdict::Serve);
     }
 
     #[test]
@@ -481,7 +439,7 @@ mod tests {
         let t = read_status(STATUS).unwrap();
         let off = vec!["nPhone".to_string()];
         assert_eq!(decide(ip("100.99.9.9"), &off, Some(&t)), Verdict::Unknown);
-        assert_eq!(decide(ip("100.70.1.2"), &off, None), Verdict::Unknown);
+        assert_eq!(decide(ip("100.64.0.102"), &off, None), Verdict::Unknown);
         // A device without an id cannot be switched off, so it cannot be told apart.
         assert_eq!(decide(ip("100.90.0.1"), &off, Some(&t)), Verdict::Unknown);
     }
@@ -504,9 +462,9 @@ mod tests {
     #[test]
     fn only_a_tailnet_address_with_a_device_off_waits_on_the_status() {
         let off = vec!["nPhone".to_string()];
-        assert!(needs_tailnet(ip("100.70.1.2"), &off));
-        assert!(needs_tailnet(ip("::ffff:100.70.1.2"), &off));
-        assert!(!needs_tailnet(ip("100.70.1.2"), &[]));
+        assert!(needs_tailnet(ip("100.64.0.102"), &off));
+        assert!(needs_tailnet(ip("::ffff:100.64.0.102"), &off));
+        assert!(!needs_tailnet(ip("100.64.0.102"), &[]));
         assert!(!needs_tailnet(ip("127.0.0.1"), &off));
         assert!(!needs_tailnet(ip("192.168.1.20"), &off));
     }

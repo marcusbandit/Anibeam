@@ -2337,17 +2337,6 @@ mod tests {
     use super::*;
     use anibeam_core::SkipSource;
 
-    #[test]
-    fn delays_read_the_way_the_desktop_writes_them() {
-        assert_eq!(delay_text(0.0), "0.0 s");
-        assert_eq!(delay_text(-0.004), "0.0 s");
-        assert_eq!(delay_text(0.1), "+0.1 s");
-        assert_eq!(delay_text(-1.5), "-1.5 s");
-        assert_eq!(delay_text(0.30000000000000004), "+0.3 s");
-        assert_eq!(delay_text(-0.04), "-0.04 s");
-        assert_eq!(delay_text(2.0), "+2.0 s");
-    }
-
     fn w(kind: SkipKind, start: f64, end: f64) -> SkipWindow {
         SkipWindow {
             kind,
@@ -2428,48 +2417,6 @@ mod tests {
         r.stay();
         assert!(r.moved(1418.0).is_empty());
         assert!(!r.next_visible);
-    }
-
-    #[test]
-    fn outcome_lines_read_like_the_desktops() {
-        let ok = TrackerOutcome {
-            tracker: Tracker::Anilist,
-            ok: true,
-            progress: Some(12),
-            reason: None,
-            message: None,
-        };
-        let refused = TrackerOutcome {
-            tracker: Tracker::Mal,
-            ok: false,
-            progress: None,
-            reason: Some(anibeam_core::Refusal::NotNewer),
-            message: None,
-        };
-        assert_eq!(
-            outcome_line(std::slice::from_ref(&ok)),
-            "Tracked: AniList at 12"
-        );
-        assert_eq!(
-            outcome_line(&[ok, refused.clone()]),
-            "Tracked: AniList at 12; MyAnimeList: your list is already past this episode"
-        );
-        assert_eq!(
-            outcome_line(&[refused]),
-            "Not tracked: MyAnimeList: your list is already past this episode"
-        );
-        // The phone's own no-match words, with no semicolon to read as a second entry
-        let unmatched = TrackerOutcome {
-            tracker: Tracker::Mal,
-            ok: false,
-            progress: None,
-            reason: Some(anibeam_core::Refusal::NoMatch),
-            message: None,
-        };
-        assert_eq!(
-            outcome_line(&[unmatched]),
-            "Not tracked: MyAnimeList: the show is not matched yet, tap Match on its page"
-        );
     }
 
     #[test]

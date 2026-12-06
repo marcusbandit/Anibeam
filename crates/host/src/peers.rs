@@ -129,7 +129,7 @@ mod tests {
     }
 
     #[test]
-    fn only_what_answers_as_anibeam_is_handed_over() {
+    fn only_what_answers_as_anibeam_itself_is_handed_over() {
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
             let anibeam =
@@ -139,6 +139,15 @@ mod tests {
                 answer(r#"{"app":"something-else","api":1,"version":"1","host":"x","now":0}"#)
                     .await;
             let junk = answer("not json").await;
+            // A device that sends the host elsewhere is not followed.
+            let sly = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let sly_at = sly.local_addr().unwrap();
+            let to = format!("{anibeam}{}", wire::HELLO);
+            let app = axum::Router::new().route(
+                wire::HELLO,
+                axum::routing::get(move || async move { axum::response::Redirect::to(&to) }),
+            );
+            tokio::spawn(async move { axum::serve(sly, app).await });
             // A port nothing listens on: bound, then let go.
             let closed = {
                 let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -149,6 +158,7 @@ mod tests {
                 ("b".into(), other),
                 ("laptop-name".into(), anibeam.clone()),
                 ("d".into(), junk),
+                ("sly".into(), format!("http://{sly_at}")),
             ])
             .await;
             assert_eq!(
@@ -159,26 +169,6 @@ mod tests {
                     version: "2.4.0".into(),
                 }]
             );
-        });
-    }
-
-    #[test]
-    fn a_device_that_sends_the_host_elsewhere_is_not_followed() {
-        let rt = tokio::runtime::Runtime::new().unwrap();
-        rt.block_on(async {
-            let anibeam =
-                answer(r#"{"app":"anibeam","api":1,"version":"2.4.0","host":"laptop","now":0}"#)
-                    .await;
-            let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let at = l.local_addr().unwrap();
-            let to = format!("{anibeam}{}", wire::HELLO);
-            let app = axum::Router::new().route(
-                wire::HELLO,
-                axum::routing::get(move || async move { axum::response::Redirect::to(&to) }),
-            );
-            tokio::spawn(async move { axum::serve(l, app).await });
-            let found = find(vec![("sly".into(), format!("http://{at}"))]).await;
-            assert!(found.is_empty(), "{found:?}");
         });
     }
 

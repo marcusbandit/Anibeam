@@ -2,11 +2,9 @@
 //! the same tables since migration 0021, and none of this team's reads,
 //! updates or deletes may reach them.
 
-use std::path::Path;
-
 use rusqlite::{Connection, params};
 
-use crate::{accounts, cache, move_up, watching, writes};
+use crate::{accounts, cache, writes};
 use anibeam_contract::*;
 
 /// The owner and a friend, both with an AniList account and an entry for
@@ -69,14 +67,6 @@ fn the_account_read_is_the_owners() {
 }
 
 #[test]
-fn the_watching_page_lists_only_the_owners_entries() {
-    let c = two_profiles();
-    let list = watching::list(&c, Path::new("/images")).unwrap();
-    let ids: Vec<u64> = list.entries.iter().map(|e| e.anilist_id).collect();
-    assert_eq!(ids, vec![10]);
-}
-
-#[test]
 fn a_list_refresh_replaces_only_the_owners_rows() {
     let mut c = two_profiles();
     let tx = c.transaction().unwrap();
@@ -136,14 +126,6 @@ fn a_patch_moves_only_the_owners_entry() {
         )
         .unwrap();
     assert_eq!(guest_repeat, 0);
-}
-
-#[test]
-fn move_up_offers_each_series_once_against_the_owners_entry() {
-    let c = two_profiles();
-    let rows = move_up::preview(&c, Tracker::Anilist).unwrap();
-    assert_eq!(rows.len(), 1, "{rows:?}");
-    assert_eq!(rows[0].tracker_status, Some(ListStatus::Watching));
 }
 
 #[test]

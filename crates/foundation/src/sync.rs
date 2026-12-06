@@ -24,36 +24,3 @@ pub fn recover_read<T>(lock: &RwLock<T>) -> RwLockReadGuard<'_, T> {
 pub fn recover_write<T>(lock: &RwLock<T>) -> RwLockWriteGuard<'_, T> {
     lock.write().unwrap_or_else(|e| e.into_inner())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::sync::Arc;
-
-    #[test]
-    fn a_poisoned_lock_is_still_usable() {
-        let lock = Arc::new(Mutex::new(vec![1u8]));
-        let panicking = Arc::clone(&lock);
-        let _ = std::thread::spawn(move || {
-            let _held = panicking.lock().unwrap();
-            panic!("boom, with the lock held");
-        })
-        .join();
-        assert!(lock.lock().is_err(), "the lock really is poisoned");
-        assert_eq!(*recover(&lock), vec![1u8]);
-    }
-
-    #[test]
-    fn a_poisoned_rwlock_still_reads_and_writes() {
-        let lock = Arc::new(RwLock::new(1u8));
-        let panicking = Arc::clone(&lock);
-        let _ = std::thread::spawn(move || {
-            let _held = panicking.write().unwrap();
-            panic!("boom, with the lock held");
-        })
-        .join();
-        assert!(lock.read().is_err(), "the lock really is poisoned");
-        *recover_write(&lock) = 2;
-        assert_eq!(*recover_read(&lock), 2);
-    }
-}

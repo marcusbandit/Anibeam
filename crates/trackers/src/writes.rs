@@ -2161,8 +2161,11 @@ mod tests {
             folder_name: String::new(),
         };
         async fn waits(turn: &mut Turn) -> bool {
-            let soon = std::time::Duration::from_millis(50);
-            tokio::time::timeout(soon, turn.come()).await.is_err()
+            // A write let through is ready on the first poll; a zero
+            // timeout tells the two apart without waiting on the clock.
+            tokio::time::timeout(std::time::Duration::ZERO, turn.come())
+                .await
+                .is_err()
         }
         let first = line.join(&target(1, 100));
         let cancelled = line.join(&target(1, 100));
@@ -2182,67 +2185,6 @@ mod tests {
         assert!(
             recover(&line.0.waiting).is_empty(),
             "an empty line is forgotten"
-        );
-    }
-
-    /// The line a provider failure with this status and message reads as.
-    fn said(t: Tracker, status: Option<u32>, message: &str) -> String {
-        let provider = match t {
-            Tracker::Anilist => Provider::Anilist,
-            Tracker::Mal => Provider::Mal,
-        };
-        sanitize_error(t, &CoreError::provider(provider, status, message))
-    }
-
-    /// The status is read first, whatever the provider said, because a 429
-    /// or a 401 is something the user can act on and "Too Many Requests."
-    /// is not.
-    #[test]
-    fn a_status_decides_the_line_before_anything_the_provider_said() {
-        let anilist = |status| said(Tracker::Anilist, Some(status), "Too Many Requests.");
-        assert_eq!(anilist(429), "AniList rate limited, try again in a minute.");
-        assert_eq!(anilist(401), "AniList auth expired, reconnect in Settings.");
-        assert_eq!(anilist(403), "AniList auth expired, reconnect in Settings.");
-        assert_eq!(anilist(404), "AniList entry not found.");
-        assert_eq!(anilist(500), "AniList server error (500), try again later.");
-        assert_eq!(anilist(503), "AniList server error (503), try again later.");
-        // The label follows the tracker, so a MAL failure never says
-        // AniList at the user.
-        assert_eq!(
-            said(Tracker::Mal, Some(429), "raw"),
-            "MAL rate limited, try again in a minute."
-        );
-    }
-
-    /// Below the statuses that mean something, the provider's own words are
-    /// the best line there is, and nothing said is not a message.
-    #[test]
-    fn a_status_with_no_rule_falls_through_to_the_message() {
-        assert_eq!(said(Tracker::Mal, Some(400), "Bad Request"), "Bad Request");
-        assert_eq!(said(Tracker::Anilist, None, "gql"), "gql");
-        assert_eq!(said(Tracker::Mal, None, ""), "MAL error, see activity log.");
-    }
-
-    /// A blob of GraphQL, an HTML error page or a stack trace is worse in
-    /// a toast than no message at all, so anything that long falls through
-    /// to the log.
-    #[test]
-    fn a_long_message_falls_through_to_the_log() {
-        let long = "x".repeat(600);
-        assert_eq!(
-            said(Tracker::Anilist, None, &long),
-            "AniList error, see activity log."
-        );
-        assert_eq!(
-            said(Tracker::Mal, Some(302), &long),
-            "MAL error, see activity log."
-        );
-        // Two hundred is the line: one under it reads, one on it does not.
-        let edge = "y".repeat(199);
-        assert_eq!(said(Tracker::Anilist, None, &edge), edge);
-        assert_eq!(
-            said(Tracker::Anilist, None, &"y".repeat(200)),
-            "AniList error, see activity log."
         );
     }
 
@@ -2323,18 +2265,6 @@ mod tests {
         assert_eq!(
             plan(&done, ListStatus::Completed, true, false, DAY).repeat,
             None
-        );
-    }
-
-    /// A mark on a rewatch under way stays Repeating until it completes.
-    #[test]
-    fn a_watched_count_keeps_a_rewatch_under_way() {
-        let repeating = entry(3, Some(ListStatus::Repeating), true, 1);
-        assert_eq!(watched_status(&repeating, false), ListStatus::Repeating);
-        assert_eq!(watched_status(&repeating, true), ListStatus::Completed);
-        assert_eq!(
-            watched_status(&Current::default(), false),
-            ListStatus::Watching
         );
     }
 

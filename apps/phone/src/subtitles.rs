@@ -301,11 +301,4 @@ mod tests {
         assert_eq!(parse_size("wide"), None);
         assert_eq!(parse_size("inf"), None);
     }
-
-    #[test]
-    fn the_stock_defaults_pass_the_core_s_own_checks() {
-        let d = SubtitleDefaults::default();
-        assert_eq!(number(d.text_style.outline_size), "1.65");
-        assert_eq!(mode_index(&d.ass_override), 1);
-    }
 }

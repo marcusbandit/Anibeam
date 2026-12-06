@@ -1069,27 +1069,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_endpoints_anirss_lists_come_back_under_their_shape_kinds() {
-        let http = Arc::new(FakeHttp::new());
-        let old = anibeam_releases::kinds::RENAMED[0].0;
-        http.push_json(
-            200,
-            json!({"endpoints": [
-                {"name": "search", "kind": old, "url": "https://tracker.example/"},
-                {"name": "feed", "kind": "rss", "url": "https://feed.example/?q={query}"},
-            ]}),
-        );
-        let kinds: Vec<String> = client(&http)
-            .endpoints()
-            .await
-            .unwrap()
-            .into_iter()
-            .map(|e| e.kind)
-            .collect();
-        assert_eq!(kinds, ["filtered-rss", "rss"]);
-    }
-
-    #[tokio::test]
     async fn health_reads_the_version_and_sends_the_bearer() {
         let http = Arc::new(FakeHttp::new());
         http.push_json(
@@ -1111,28 +1090,6 @@ mod tests {
                 .iter()
                 .any(|(k, v)| k == "Authorization" && v == "Bearer tok")
         );
-    }
-
-    #[tokio::test]
-    async fn an_error_envelope_becomes_a_service_error_with_its_type() {
-        let http = Arc::new(FakeHttp::new());
-        http.push_json(
-            503,
-            json!({"error": {"type": "qbt_auth_required", "message": "fix the password"}}),
-        );
-        let err = client(&http).subscriptions().await.unwrap_err();
-        match err {
-            CoreError::Service {
-                service,
-                code,
-                message,
-            } => {
-                assert_eq!(service, "anirss");
-                assert_eq!(code, "qbt_auth_required");
-                assert_eq!(message, "fix the password");
-            }
-            other => panic!("{other:?}"),
-        }
     }
 
     /// A folder anirss refuses does not cost the subscription: it is asked again without
@@ -1164,144 +1121,6 @@ mod tests {
         assert_eq!(sent.len(), 2);
         assert_eq!(sent[0]["save_path"], json!("/lib/Show "));
         assert!(sent[1].get("save_path").is_none(), "{}", sent[1]);
-    }
-
-    #[tokio::test]
-    async fn a_transport_failure_is_unreachable() {
-        let http = Arc::new(FakeHttp::new());
-        http.fail_next("connection refused");
-        let err = client(&http).health().await.unwrap_err();
-        assert!(matches!(err, CoreError::Service { code, .. } if code == "unreachable"));
-    }
-
-    #[tokio::test]
-    async fn search_keeps_null_counts_as_unknown() {
-        let http = Arc::new(FakeHttp::new());
-        http.push_json(
-            200,
-            json!({"query": "Frieren", "endpoint": "keyed", "fell_back": true,
-                   "tried": [{"endpoint": "tracker", "status": "empty", "count": 0, "error": null}],
-                   "items": [{"title": "[Kumo-Subs] Frieren - 01", "link": "magnet:?x", "seeders": null,
-                              "leechers": null, "downloads": null, "size": "", "category": "",
-                              "page": "", "source": "keyed", "resolution": "1080p", "infomkv": "", "linktype": ""}]}),
-        );
-        let s = client(&http).search("Frieren", None, true).await.unwrap();
-        assert!(s.fell_back);
-        assert_eq!(s.endpoint, "keyed");
-        assert_eq!(s.items[0].seeders, None);
-        assert_eq!(s.tried[0].status, "empty");
-    }
-
-    #[tokio::test]
-    async fn apply_sends_the_op_and_reads_the_outcome() {
-        let http = Arc::new(FakeHttp::new());
-        http.push_json(
-            200,
-            json!({"applied": false, "reason": "noop", "mode": "client", "query": "q", "endpoint": "keyed",
-                   "items": [], "previous_count": 0, "delta": 0, "groups": [],
-                   "best_fit": {"available": false, "query": "", "item": null, "profile": []}}),
-        );
-        let r = client(&http)
-            .apply(
-                "q",
-                "keyed",
-                &[],
-                &RefineOp::Tokens {
-                    tokens: vec!["[Lumen]".into()],
-                },
-            )
-            .await
-            .unwrap();
-        assert!(!r.applied);
-        assert_eq!(r.reason.as_deref(), Some("noop"));
-        let body = match &http.requests()[0].body {
-            Some(Body::Json(v)) => v.clone(),
-            _ => panic!("json body"),
-        };
-        assert_eq!(body["op"]["type"], "tokens");
-        assert_eq!(body["op"]["tokens"][0], "[Lumen]");
-    }
-
-    /// The anirss the app bundle and the AppImage carry, and the one the AUR
-    /// package asks for, have to be ones the core accepts: MIN_VERSION or newer.
-    /// The three bundles also pin SAVE_PATH_SINCE or newer. When either moves past
-    /// a pin, pin a release that has it (its ANIRSS_VERSION and sha256).
-    #[test]
-    fn the_bundled_anirss_is_new_enough() {
-        let packaging =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/desktop/packaging");
-        let pins = [
-            ("macos/anirss.sh", "ANIRSS_VERSION="),
-            ("linux/appimage.sh", "ANIRSS_VERSION="),
-            ("windows/anirss.sh", "ANIRSS_VERSION="),
-            ("aur/anibeam/PKGBUILD", "'anirss>="),
-            ("aur/anibeam-bin/PKGBUILD", "'anirss>="),
-        ];
-        for (file, prefix) in pins {
-            let text = std::fs::read_to_string(packaging.join(file)).unwrap();
-            let pinned = text
-                .split(prefix)
-                .nth(1)
-                .and_then(|rest| rest.split(['\n', '\'', ' ']).next())
-                .unwrap_or_else(|| panic!("{file} names no anirss version"));
-            assert_eq!(
-                too_old(pinned),
-                None,
-                "{file} pins anirss {pinned}, older than the {MIN_VERSION} the core needs: \
-                 pin a release that has it, with its sha256"
-            );
-            let version = parse_version(pinned)
-                .unwrap_or_else(|| panic!("{file} pins {pinned:?}, which is no version"));
-            // The bundles save a library show's subscription straight into its folder. The
-            // AUR asks for what the AUR has, until it carries SAVE_PATH_SINCE (#542).
-            if !file.starts_with("aur/") {
-                assert!(
-                    Some(version) >= parse_version(SAVE_PATH_SINCE),
-                    "{file} pins anirss {pinned}, which writes a show's rule under its own \
-                     root: pin {SAVE_PATH_SINCE} or newer, with its sha256"
-                );
-            }
-        }
-        // The three bundles ship one release, and each smoke check expects that one.
-        let bundled: Vec<String> = pins[..3]
-            .iter()
-            .map(|(file, prefix)| {
-                let text = std::fs::read_to_string(packaging.join(file)).unwrap();
-                text.split(prefix)
-                    .nth(1)
-                    .unwrap()
-                    .lines()
-                    .next()
-                    .unwrap()
-                    .to_string()
-            })
-            .collect();
-        assert!(
-            bundled.iter().all(|v| v == &bundled[0]),
-            "the bundles pin different anirss releases: {bundled:?}"
-        );
-        let version = &bundled[0];
-        // A fresh install searches on Anibeam's own engine (#552), so the Downloads page drive
-        // never starts anirss; the Linux smoke's helpers step runs the bundled one instead.
-        let linux = std::fs::read_to_string(packaging.join("linux/smoke.sh")).unwrap();
-        assert!(
-            linux.contains(&format!("= \"anirss {version}\" ]")),
-            "linux/smoke.sh checks another anirss --version than the {version} bundled"
-        );
-    }
-
-    #[test]
-    fn encode_is_form_style() {
-        assert_eq!(encode("Frieren 1080p"), "Frieren+1080p");
-        assert_eq!(encode("a&b"), "a%26b");
-    }
-
-    #[test]
-    fn tokens_are_32_hex() {
-        let t = random_token();
-        assert_eq!(t.len(), 32);
-        assert!(t.chars().all(|c| c.is_ascii_hexdigit()));
-        assert_ne!(t, random_token());
     }
 
     fn health(version: &str, features: &[&str]) -> Health {

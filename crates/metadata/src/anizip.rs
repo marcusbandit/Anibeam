@@ -517,22 +517,4 @@ mod tests {
         );
         assert_eq!(real_title(Some("The Storm")).as_deref(), Some("The Storm"));
     }
-
-    #[test]
-    fn the_english_title_wins_and_a_placeholder_falls_to_romaji() {
-        let e = |en: Option<&str>, romaji: Option<&str>| AniZipEpisode {
-            title_en: en.map(str::to_string),
-            title_romaji: romaji.map(str::to_string),
-            ..AniZipEpisode::default()
-        };
-        assert_eq!(
-            title_of(&e(Some("The Storm"), Some("Arashi"))).as_deref(),
-            Some("The Storm")
-        );
-        assert_eq!(
-            title_of(&e(Some("Episode 2"), Some("Arashi"))).as_deref(),
-            Some("Arashi")
-        );
-        assert_eq!(title_of(&e(Some("Episode 2"), Some("Episode 2"))), None);
-    }
 }

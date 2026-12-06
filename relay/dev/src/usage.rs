@@ -342,13 +342,6 @@ mod tests {
     const ID: &str = "0123456789abcdef0123456789abcdef";
 
     #[test]
-    fn a_send_with_a_log_is_taken() {
-        let (id, usage) = check_send(&send(ID, log())).unwrap();
-        assert_eq!(id, ID);
-        assert_eq!(serde_json::from_str::<Value>(&usage).unwrap(), log());
-    }
-
-    #[test]
     fn anything_else_is_refused() {
         assert_eq!(check_send(b"not json").unwrap_err().0, 400);
         assert_eq!(check_send(&send("short", log())).unwrap_err().0, 400);

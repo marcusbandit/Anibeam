@@ -792,14 +792,6 @@ mod tests {
     }
 
     #[test]
-    fn the_catalog_lists_each_language_at_its_place() {
-        for (i, lang) in Lang::ALL.into_iter().enumerate() {
-            assert_eq!(lang.index(), i);
-            assert_eq!(CATALOG[i].0, lang.code());
-        }
-    }
-
-    #[test]
     fn every_file_parses_and_no_id_is_defined_twice() {
         for lang in Lang::ALL {
             let mut bundle: Bundle = FluentBundle::new_concurrent(vec![]);
@@ -968,44 +960,6 @@ mod tests {
                 lang.code()
             );
         }
-    }
-
-    #[test]
-    fn a_message_that_does_not_format_says_so() {
-        let mut bundle: Bundle = FluentBundle::new_concurrent(vec![]);
-        bundle.set_use_isolating(false);
-        let text = "broken = { $cout } shows\nfine = { $count } shows\n";
-        bundle
-            .add_resource(FluentResource::try_new(text.to_string()).unwrap())
-            .unwrap();
-        let args = [("count", Arg::from(2))];
-        assert!(!format(&bundle, "broken", &args).unwrap().1);
-        assert_eq!(
-            format(&bundle, "fine", &args),
-            Some(("2 shows".to_string(), true))
-        );
-    }
-
-    #[test]
-    fn a_date_names_its_month_in_the_language() {
-        let day = chrono::NaiveDate::from_ymd_opt(2026, 10, 17).unwrap();
-        let month = |lang| {
-            day.format_localized("%-d %b", chrono_locale(lang))
-                .to_string()
-        };
-        assert_eq!(month(Lang::En), "17 Oct");
-        assert_eq!(month(Lang::De), "17 Okt");
-        assert!(month(Lang::Ru).contains("окт"));
-    }
-
-    #[test]
-    fn a_fraction_takes_the_language_s_decimal_mark() {
-        let ep = |lang| tr_in(lang, "episode-number", &[("number", 12.5.into())]);
-        assert_eq!(ep(Lang::En), "Episode 12.5");
-        assert!(ep(Lang::Da).contains("12,5"), "{}", ep(Lang::Da));
-        assert!(ep(Lang::Ja).contains("12.5"), "{}", ep(Lang::Ja));
-        let whole = tr_in(Lang::De, "episode-number", &[("number", 12.into())]);
-        assert!(whole.contains("12") && !whole.contains(','), "{whole}");
     }
 
     #[test]

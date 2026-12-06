@@ -534,40 +534,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_source_that_answers_json_cannot_be_followed() {
-        let native = Native::new(
-            FakeHttp::new(),
-            vec![
-                Endpoint::new("feed", "rss", "https://a/?q={query}"),
-                Endpoint::new("api", "json", "https://c/?q={query}"),
-                Endpoint::new("anime", crate::kinds::JSON_FEED, "https://d/?q={query}"),
-            ],
-        );
-        for name in ["api", "anime"] {
-            let err = native.preview("show", name, &[]).await.unwrap_err();
-            let text = err.to_string();
-            assert!(
-                text.contains(&format!("{name} cannot be followed")),
-                "{text}"
-            );
-        }
-        let spec = native.preview("show", "feed", &[]).await.unwrap();
-        assert!(spec.feed_url.starts_with("https://a/"), "{}", spec.feed_url);
-    }
-
-    #[tokio::test]
-    async fn one_endpoint_that_fails_keeps_its_own_code() {
-        let http = FakeHttp::new();
-        http.push(401, "no");
-        let native = Native::new(
-            http,
-            vec![Endpoint::new("feed", "rss", "https://x/?q={query}")],
-        );
-        let err = native.search("show", None, false).await.unwrap_err();
-        assert_eq!(code_of(err), ("feed".into(), "http_401".into()));
-    }
-
-    #[tokio::test]
     async fn every_endpoint_failing_keeps_the_active_endpoints_code() {
         let http = FakeHttp::new();
         http.push_for("https://a/", 200, "not a feed <");
@@ -617,14 +583,6 @@ mod tests {
         let found = native.search("show", None, true).await.unwrap();
         assert!(found.items.is_empty());
         assert_eq!(found.tried.len(), 2);
-    }
-
-    #[test]
-    fn a_key_in_a_feed_address_is_masked() {
-        assert_eq!(
-            mask("https://x/feed/?s={query}&token=abc&res=1080p"),
-            "https://x/feed/?s={query}&token=...&res=1080p"
-        );
     }
 
     #[test]

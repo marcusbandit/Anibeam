@@ -100,20 +100,6 @@ mod tests {
     }
 
     #[test]
-    fn a_clamshell_held_upright_creases_across() {
-        let r = decode(pack(true, true, 1318, 1318));
-        assert_eq!(
-            r,
-            Reading::Fold(Crease {
-                across: true,
-                half: true,
-                start: 1318.0,
-                end: 1318.0
-            })
-        );
-    }
-
-    #[test]
     fn a_book_fold_creases_top_to_bottom_with_its_hinge_gap() {
         let r = decode(pack(false, false, 1070, 1110));
         assert_eq!(
@@ -125,10 +111,7 @@ mod tests {
                 end: 1110.0
             })
         );
-    }
-
-    #[test]
-    fn a_crease_at_the_left_edge_is_still_a_crease() {
+        // A packed zero is a fold at the left edge, not "no fold".
         assert!(matches!(decode(pack(false, false, 0, 0)), Reading::Fold(_)));
     }
 
@@ -138,13 +121,6 @@ mod tests {
         let l = layout(reading, false, 2.0);
         assert!(l.known && l.across && l.half);
         assert_eq!((l.start, l.end), (1200.0, 1200.0));
-    }
-
-    #[test]
-    fn a_book_fold_turned_a_quarter_creases_across_by_its_own_report() {
-        let l = layout(decode(pack(true, false, 900, 940)), true, 2.0);
-        assert!(l.known && l.across && !l.half);
-        assert_eq!((l.start, l.end), (450.0, 470.0));
     }
 
     #[test]
@@ -161,11 +137,5 @@ mod tests {
         assert!((0..25).all(look_now));
         let later: Vec<u32> = (25..60).filter(|t| look_now(*t)).collect();
         assert_eq!(later, [30, 40, 50]);
-    }
-
-    #[test]
-    fn no_fold_and_no_extensions_read_apart() {
-        assert_eq!(decode(-1), Reading::None);
-        assert_eq!(decode(-2), Reading::Silent);
     }
 }

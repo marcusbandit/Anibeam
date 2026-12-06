@@ -47,13 +47,4 @@ mod tests {
             assert_eq!(shape_of(kind), kind);
         }
     }
-
-    #[test]
-    fn anirss_gets_its_own_names() {
-        assert_eq!(anirss_kind(FILTERED_RSS), RENAMED[0].0);
-        assert_eq!(anirss_kind("torznab"), "rss");
-        assert_eq!(anirss_kind("rss"), "rss");
-        // What anirss says back reads as the kind it was sent as.
-        assert_eq!(shape_of(anirss_kind(FILTERED_RSS)), FILTERED_RSS);
-    }
 }

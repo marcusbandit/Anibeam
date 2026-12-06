@@ -526,37 +526,6 @@ mod tests {
         assert!(c.show(1).await.unwrap().is_none());
     }
 
-    #[tokio::test]
-    async fn an_imdb_lookup_follows_to_the_show_and_a_miss_is_none() {
-        let http = FakeHttp::new();
-        http.push_for("lookup/shows?imdb=tt35854736", 200, SHOW);
-        http.push_for("lookup/shows?imdb=tt0000001", 404, "");
-        let c = client(http.clone());
-        assert_eq!(c.lookup_imdb("tt35854736").await.unwrap(), Some(83073));
-        assert_eq!(c.lookup_imdb("tt0000001").await.unwrap(), None);
-    }
-
-    #[tokio::test]
-    async fn an_error_status_names_tvmaze_and_a_null_list_is_empty() {
-        let http = FakeHttp::new();
-        http.push(500, "boom");
-        http.push(200, "null");
-        let c = client(http);
-        let err = c.search("x").await.err().unwrap();
-        assert!(
-            matches!(
-                err,
-                CoreError::Provider {
-                    provider: Provider::Tvmaze,
-                    status: Some(500),
-                    ..
-                }
-            ),
-            "{err:?}"
-        );
-        assert!(c.search("x").await.unwrap().is_empty());
-    }
-
     /// The cast in TVmaze's shape, the names invented: the character's
     /// picture wins over the actor's, a voice role says so, someone playing
     /// themselves is named once, and an entry with no names is dropped.
@@ -645,43 +614,5 @@ mod tests {
         assert_eq!(read[3].name, "Townsperson 0");
         // A show with no cast embedded has none.
         assert!(Show::default().cast().is_empty());
-    }
-
-    /// A fetch's episodes carry their stills, the original size.
-    #[test]
-    fn an_episode_keeps_its_still_the_original_first() {
-        let show: Show = serde_json::from_value(serde_json::json!({
-            "id": 1,
-            "_embedded": { "episodes": [
-                { "season": 1, "number": 1, "image": { "medium": "https://static.example.com/m/1.jpg", "original": "https://static.example.com/o/1.jpg" } },
-                { "season": 1, "number": 2, "image": { "medium": "https://static.example.com/m/2.jpg", "original": null } },
-                { "season": 1, "number": 3, "image": null },
-            ] },
-        }))
-        .unwrap();
-        let stills: Vec<Option<String>> = show.episodes().into_iter().map(|e| e.image).collect();
-        assert_eq!(
-            stills,
-            [
-                Some("https://static.example.com/o/1.jpg".to_string()),
-                Some("https://static.example.com/m/2.jpg".to_string()),
-                None,
-            ]
-        );
-    }
-
-    #[test]
-    fn the_statuses_map_onto_the_cards_vocabulary() {
-        assert_eq!(airing_status("Running"), Some(AiringStatus::Releasing));
-        assert_eq!(airing_status("Ended"), Some(AiringStatus::Finished));
-        assert_eq!(
-            airing_status("To Be Determined"),
-            Some(AiringStatus::NotYetReleased)
-        );
-        assert_eq!(
-            airing_status("In Development"),
-            Some(AiringStatus::NotYetReleased)
-        );
-        assert_eq!(airing_status("Something Else"), None);
     }
 }

@@ -332,6 +332,17 @@ mod tests {
         );
         assert_eq!(season_of("Frieren S01"), 1);
         assert_eq!(season_of("Frieren Part 2"), 2);
+        // Only a rule linked to its finished series is due.
+        let linked = rule(Some(show(Some(AiringStatus::Finished))));
+        assert_eq!(
+            due(&linked, aired(20), NOW),
+            Some(Due {
+                rule: "Frieren".to_string(),
+                title: "Frieren".to_string(),
+                days: 20
+            })
+        );
+        assert_eq!(due(&rule(None), aired(20), NOW), None, "unlinked");
     }
 
     fn aired(days_ago: i64) -> RunEnd {
@@ -341,7 +352,7 @@ mod tests {
         }
     }
 
-    /// A cancelled show counts as finished.
+    /// A cancelled show counts as finished; one not over, or a film, is never due.
     #[test]
     fn a_finished_show_waits_out_the_sixteen_days() {
         for status in [AiringStatus::Finished, AiringStatus::Cancelled] {
@@ -359,10 +370,7 @@ mod tests {
             assert_eq!(finished_days(&s, aired(16), NOW), Some(16), "{status:?}");
             assert_eq!(finished_days(&s, aired(40), NOW), Some(40), "{status:?}");
         }
-    }
-
-    #[test]
-    fn a_show_that_is_not_over_keeps_its_feed() {
+        // A show that is not over keeps its feed, and a film is left alone.
         for status in [
             Some(AiringStatus::Releasing),
             Some(AiringStatus::NotYetReleased),
@@ -375,13 +383,9 @@ mod tests {
                 "{status:?}"
             );
         }
-    }
-
-    #[test]
-    fn a_film_is_left_alone() {
-        let mut s = show(Some(AiringStatus::Finished));
-        s.kind = SeriesKind::Movie;
-        assert_eq!(finished_days(&s, aired(100), NOW), None);
+        let mut film = show(Some(AiringStatus::Finished));
+        film.kind = SeriesKind::Movie;
+        assert_eq!(finished_days(&film, aired(100), NOW), None);
     }
 
     #[test]
@@ -401,21 +405,6 @@ mod tests {
         assert_eq!(finished_days(&s, both, NOW), None);
         // With no date at all the show is never pruned
         assert_eq!(finished_days(&s, RunEnd::default(), NOW), None);
-    }
-
-    #[test]
-    fn a_rule_needs_a_linked_series() {
-        let linked = rule(Some(show(Some(AiringStatus::Finished))));
-        let d = due(&linked, aired(20), NOW).expect("due");
-        assert_eq!(
-            d,
-            Due {
-                rule: "Frieren".to_string(),
-                title: "Frieren".to_string(),
-                days: 20
-            }
-        );
-        assert_eq!(due(&rule(None), aired(20), NOW), None, "unlinked");
     }
 
     /// The run's end comes off whichever provider the series is matched to,

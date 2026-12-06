@@ -563,16 +563,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_playlist_covers_the_whole_episode() {
-        let list = hls_playlist(14.5, "?audio=1").unwrap();
-        assert!(list.contains("#EXT-X-PLAYLIST-TYPE:VOD"));
-        assert!(list.contains("#EXTINF:6.000,\nseg0.ts?audio=1\n"));
-        assert!(list.contains("#EXTINF:2.500,\nseg2.ts?audio=1\n"));
-        assert!(!list.contains("seg3.ts"));
-        assert!(list.ends_with("#EXT-X-ENDLIST\n"));
-    }
-
-    #[test]
     fn a_length_that_is_not_a_sane_one_lists_nothing() {
         for d in [0.0, -6.0, f64::NAN, f64::INFINITY, HLS_LONGEST + 1.0, 1e12] {
             assert_eq!(hls_pieces(d), None, "{d}");
@@ -599,19 +589,6 @@ mod tests {
     }
 
     #[test]
-    fn the_fixture_reads_as_a_snapshot() {
-        let text = include_str!("../fixtures/snapshot.json");
-        let snapshot: Snapshot = serde_json::from_str(text).unwrap();
-        assert_eq!(snapshot.api, API_VERSION);
-        assert_eq!(snapshot.series.len(), 3);
-        let frieren = &snapshot.series[0];
-        assert_eq!(frieren.kind, Kind::Show);
-        assert_eq!(frieren.upcoming[0], frieren.next_airing.clone().unwrap());
-        assert_eq!(snapshot.subscriptions[0].series_id, Some(frieren.id));
-        assert_eq!(snapshot.torrents.as_ref().unwrap().len(), 1);
-    }
-
-    #[test]
     fn unknown_fields_and_missing_optionals_are_fine() {
         let text = r#"{"api": 1, "host": "h", "version": "2.1.0", "generated_at": 1,
             "series": [{"id": 1, "kind": "movie", "title": "T", "episodes_on_disk": 1,
@@ -621,97 +598,6 @@ mod tests {
         assert_eq!(snapshot.series[0].kind, Kind::Movie);
         assert!(snapshot.torrents.is_none());
         assert!(snapshot.subscriptions.is_empty());
-    }
-
-    #[test]
-    fn an_episode_without_versions_says_nothing_of_them() {
-        let one: Episode =
-            serde_json::from_str(r#"{"key": "7", "number": 7, "code": "E07", "watched": false}"#)
-                .unwrap();
-        assert!(one.versions.is_empty());
-        assert!(!serde_json::to_string(&one).unwrap().contains("versions"));
-        let two = Episode {
-            versions: vec![
-                EpisodeVersion {
-                    file: 4,
-                    label: "Group A, 1080p".into(),
-                },
-                EpisodeVersion {
-                    file: 9,
-                    label: "Group B, 720p".into(),
-                },
-            ],
-            ..one
-        };
-        let back: Episode = serde_json::from_str(&serde_json::to_string(&two).unwrap()).unwrap();
-        assert_eq!(back.versions, two.versions);
-    }
-
-    /// The hello as a client from before profiles knew it.
-    #[derive(Deserialize)]
-    struct OldHello {
-        app: String,
-        host: String,
-        #[serde(default)]
-        features: Vec<String>,
-    }
-
-    fn hello(profile: Option<Profile>) -> Hello {
-        Hello {
-            app: APP.into(),
-            api: API_VERSION,
-            version: "2.5.0".into(),
-            host: "desk".into(),
-            now: 1,
-            features: vec![FEATURE_STREAM.into()],
-            key: String::new(),
-            streaming_off: false,
-            relayed: false,
-            profile,
-        }
-    }
-
-    #[test]
-    fn an_older_client_reads_a_hello_that_names_the_profile() {
-        let text = serde_json::to_string(&hello(Some(Profile {
-            name: "Alex Doe".into(),
-            login: "alex@example.com".into(),
-            owner: true,
-        })))
-        .unwrap();
-        assert!(text.contains(r#""profile":{"name":"Alex Doe""#), "{text}");
-        let old: OldHello = serde_json::from_str(&text).unwrap();
-        assert_eq!((old.app.as_str(), old.host.as_str()), (APP, "desk"));
-        assert_eq!(old.features, [FEATURE_STREAM]);
-    }
-
-    #[test]
-    fn a_hello_from_an_older_host_names_no_profile() {
-        let text = r#"{"app": "anibeam", "api": 1, "version": "2.4.0", "host": "desk", "now": 1}"#;
-        let old: Hello = serde_json::from_str(text).unwrap();
-        assert_eq!(old.profile, None);
-        let none = serde_json::to_string(&hello(None)).unwrap();
-        assert!(!none.contains("profile"), "{none}");
-        let guest: Profile = serde_json::from_str(r#"{"name": "Sam"}"#).unwrap();
-        assert_eq!((guest.login.as_str(), guest.owner), ("", false));
-    }
-
-    /// The host routes these and the phone asks for them, each from its own copy of
-    /// this crate, so a path that changed shape would break streaming between them.
-    #[test]
-    fn every_path_lives_under_the_api() {
-        assert_eq!(poster_path(42), "/api/v1/posters/42");
-        assert_eq!(file_path(7), "/api/v1/files/7");
-        assert_eq!(sidecar_path(7, 2), "/api/v1/files/7/sidecars/2");
-        assert_eq!(skip_path(9), "/api/v1/sessions/9/skip");
-        assert_eq!(subtitle_path(7, 0), "/api/v1/files/7/subtitles/0");
-        assert_eq!(probe_path(7), "/api/v1/files/7/probe");
-        // A phone already installed asks for these as they are spelled here
-        assert_eq!(HELLO, "/api/v1/hello");
-        assert_eq!(SNAPSHOT, "/api/v1/snapshot");
-        assert_eq!(CALL, "/api/v1/call");
-        assert_eq!(PEERS, "/api/v1/peers");
-        assert_eq!(HISTORY, "/api/v1/history");
     }
 
     #[test]

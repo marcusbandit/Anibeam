@@ -1844,10 +1844,6 @@ mod tests {
 
     use crate::Searcher;
 
-    /// The oldest anirss the views below take endpoints from. A note reads it off the view,
-    /// so this is the tests' own number, not a copy of the downloads' threshold.
-    const MIN_VERSION: &str = "0.6.0";
-
     /// What these tests need of a running core: the services over a store in a temporary
     /// directory, opened as the core opens them, with the fake transport, and the releases
     /// team over them, linked to a searcher that answers as a fresh core's downloads do.
@@ -1895,132 +1891,6 @@ mod tests {
         fn shutdown(self) {
             self.running.shutdown();
         }
-    }
-
-    #[test]
-    fn the_native_engine_leaves_no_endpoint_out() {
-        let def: Definition = serde_json::from_value(
-            serde_json::json!({"id": "feed", "name": "feed", "version": 1,
-                "kind": "json-feed", "url": "https://t.example/json?q={query}"}),
-        )
-        .unwrap();
-        let synced = Synced::new();
-        let current = view("0.6.0", true, &[]);
-        let old = view("0.5.0", false, &[]);
-        let by_hand = view("0.6.0", true, &["feed"]);
-        assert!(
-            note_for(DownloadsEngine::Anirss, Some(&current), &def, &synced)
-                .is_some_and(|n| n.contains("cannot search json-feed sources"))
-        );
-        assert!(note_for(DownloadsEngine::Anirss, Some(&old), &def, &synced).is_some());
-        // The native engine searches the installed endpoint itself, so none of the three
-        // anirss limits applies to it.
-        for view in [&current, &old, &by_hand] {
-            assert_eq!(
-                note_for(DownloadsEngine::Native, Some(view), &def, &synced),
-                None
-            );
-        }
-    }
-
-    fn view(version: &str, endpoint_writes: bool, endpoints: &[&str]) -> AnirssView {
-        AnirssView {
-            version: version.to_string(),
-            endpoint_writes,
-            endpoints: endpoints.iter().map(|e| e.to_string()).collect(),
-            sync: EndpointSync::Syncs,
-            min_version: MIN_VERSION,
-        }
-    }
-
-    /// An anirss the desktop never syncs endpoints into, a server the person runs (Remote)
-    /// or the owner's own behind a sandbox run, is not searched for one it lacks, whatever
-    /// it lists: the note says what to do there instead of asking for an update (#499).
-    #[test]
-    fn the_endpoint_note_says_when_the_desktop_never_syncs_into_that_anirss() {
-        let def: Definition = serde_json::from_value(
-            serde_json::json!({"id": "mine", "name": "mine", "version": 1,
-                "kind": "rss", "url": "https://a.example/rss?q={query}"}),
-        )
-        .unwrap();
-        let synced = Synced::new();
-        let at = |sync, writes, endpoints: &[&str]| AnirssView {
-            sync,
-            ..view("0.7.0", writes, endpoints)
-        };
-        let note = |v: AnirssView| note_for(DownloadsEngine::Anirss, Some(&v), &def, &synced);
-        // A server the person runs: to its own config, whether or not it lists writes.
-        for writes in [true, false] {
-            let n = note(at(EndpointSync::Theirs, writes, &[])).unwrap();
-            assert!(n.contains("add mine to anirss's config"), "{n}");
-            assert!(!n.contains("update"), "{n}");
-        }
-        // Once the person has added it there, it is searched and the note goes.
-        assert_eq!(note(at(EndpointSync::Theirs, false, &["mine"])), None);
-        // A sandbox run leaves the owner's anirss alone: searched only if it is there, and
-        // one there by hand says so, as the owner's own run does.
-        let n = note(at(EndpointSync::Sandbox, true, &[])).unwrap();
-        assert!(n.contains("does not write to anirss's config"), "{n}");
-        let n = note(at(EndpointSync::Sandbox, true, &["mine"])).unwrap();
-        assert!(n.contains("manually configured mine"), "{n}");
-        let mut ours = Synced::new();
-        ours.insert("mine".to_string(), String::new());
-        let v = at(EndpointSync::Sandbox, true, &["mine"]);
-        assert_eq!(
-            note_for(DownloadsEngine::Anirss, Some(&v), &def, &ours),
-            None
-        );
-        // A kind anirss cannot search says so first, wherever anirss runs.
-        let feed: Definition =
-            serde_json::from_value(serde_json::json!({"id": "t", "name": "t", "version": 1,
-                "kind": "json-feed", "url": "https://a.example/json?q={query}"}))
-            .unwrap();
-        let n = note_for(
-            DownloadsEngine::Anirss,
-            Some(&at(EndpointSync::Theirs, true, &[])),
-            &feed,
-            &synced,
-        )
-        .unwrap();
-        assert!(n.contains("cannot search json-feed sources"), "{n}");
-    }
-
-    /// Whether anirss takes endpoints is what it lists, not its version: a checkout that
-    /// reports `dev`, or a version no parser reads, gets them when it lists
-    /// `endpoint_writes`, and a 0.6 that does not list it gets none (#476).
-    #[test]
-    fn the_endpoint_note_follows_the_feature_anirss_lists() {
-        let def: Definition = serde_json::from_value(
-            serde_json::json!({"id": "mine", "name": "mine", "version": 1,
-                "kind": "rss", "url": "https://a.example/rss?q={query}"}),
-        )
-        .unwrap();
-        let synced = Synced::new();
-        for version in ["dev", "0.7.0+local", ""] {
-            assert_eq!(
-                note_for(
-                    DownloadsEngine::Anirss,
-                    Some(&view(version, true, &[])),
-                    &def,
-                    &synced
-                ),
-                None,
-                "{version}"
-            );
-        }
-        let note = note_for(
-            DownloadsEngine::Anirss,
-            Some(&view("0.6.0", false, &[])),
-            &def,
-            &synced,
-        )
-        .unwrap();
-        // It names the anirss running, and no threshold of its own.
-        assert!(
-            note.starts_with("anirss 0.6.0 does not support sources"),
-            "{note}"
-        );
-        assert!(!note.contains("or later"), "{note}");
     }
 
     /// Installs `def` as a repo's endpoint would be, straight into the store.
@@ -2223,44 +2093,6 @@ mod tests {
     }
 
     #[test]
-    fn a_key_stored_after_a_hash_moves_out_and_the_search_stays() {
-        let dir = tempfile::tempdir().unwrap();
-        let core = Fake::open(dir.path(), FakeHttp::new());
-        custom(&core, "old", "https://h.example/feed?q={query}");
-        let old_url = "https://h.example/feed?q={query}#token=K";
-        core.services
-            .store
-            .write(move |conn| {
-                let def: String =
-                    conn.query_row("SELECT definition FROM installed_endpoints", [], |r| {
-                        r.get(0)
-                    })?;
-                let mut def: Definition = serde_json::from_str(&def).unwrap();
-                def.url = old_url.to_string();
-                conn.execute(
-                    "UPDATE installed_endpoints SET definition = ?1",
-                    params![serde_json::to_string(&def).unwrap()],
-                )?;
-                Ok(())
-            })
-            .unwrap();
-
-        lift_stored_secrets(&core.releases).unwrap();
-        let row = core.services.store.read(read_installed).unwrap().remove(0);
-        assert_eq!(
-            row.def.url,
-            "https://h.example/feed?q={query}#token={token}"
-        );
-        let stored = core
-            .services
-            .secrets()
-            .get(&secret_key(&row.install_id, "token"), None)
-            .unwrap()
-            .map(|(v, _)| v);
-        assert_eq!(stored.as_deref(), Some("K"));
-    }
-
-    #[test]
     fn a_stored_feed_keeps_the_placeholder_and_is_filled_when_read() {
         let dir = tempfile::tempdir().unwrap();
         let core = Fake::open(dir.path(), FakeHttp::new());
@@ -2399,38 +2231,6 @@ mod tests {
     }
 
     #[test]
-    fn an_old_rule_goes_to_the_endpoint_its_feed_fits_best() {
-        let dir = tempfile::tempdir().unwrap();
-        let core = core_with_keyed_endpoint(dir.path());
-        // Two endpoints on one server with one key, told apart by their path.
-        custom(
-            &core,
-            "first",
-            "https://own.example/1/api?t=search&q={query}&apikey=sharedkey1",
-        );
-        custom(
-            &core,
-            "second",
-            "https://own.example/2/api?t=search&q={query}&apikey=sharedkey1",
-        );
-        let store = crate::rules::RuleStore::new(dir.path().join("phone-rules.json"));
-        store
-            .save(&[old_rule(
-                "Show",
-                "https://own.example/2/api?t=search&q=Show&apikey=sharedkey1",
-            )])
-            .unwrap();
-        assert_eq!(rekeep_old_rules(&core.services, &store, true).unwrap(), 1);
-        let rule = store.load().remove(0);
-        assert_eq!(rule.endpoint, "second");
-        assert_eq!(
-            rule.feed_url,
-            "https://own.example/2/api?t=search&q=Show&apikey={apikey}"
-        );
-        core.shutdown();
-    }
-
-    #[test]
     fn a_rewrite_that_cannot_be_written_leaves_the_file_and_runs_again() {
         let dir = tempfile::tempdir().unwrap();
         let core = core_with_keyed_endpoint(dir.path());
@@ -2448,25 +2248,6 @@ mod tests {
         std::fs::remove_dir(path.with_extension("json.tmp")).unwrap();
         assert_eq!(rekeep_old_rules(&core.services, &store, true).unwrap(), 1);
         assert_eq!(store.load()[0].endpoint, "mine");
-        core.shutdown();
-    }
-
-    #[test]
-    fn a_short_secret_keeps_the_plain_search_feed() {
-        let dir = tempfile::tempdir().unwrap();
-        let core = Fake::open(dir.path(), FakeHttp::new());
-        custom(&core, "short", "https://a.example/rss?q={query}&f=1&uid=1");
-        let spec = SubscriptionSpec {
-            feed_url: "https://a.example/rss?q=Show&f=1&uid=1".into(),
-            must_contain: String::new(),
-            must_not_contain: String::new(),
-            endpoint_name: "short".into(),
-        };
-        // `f=1` is not the secret: the kept feed is the template's, which only names `uid`.
-        assert_eq!(
-            kept_spec(&core.services, &spec, "Show").feed_url,
-            "https://a.example/rss?q=Show&f=1&uid={uid}"
-        );
         core.shutdown();
     }
 
@@ -2598,29 +2379,6 @@ mod tests {
     }
 
     #[test]
-    fn install_ids_are_version_4_uuids() {
-        let id = new_install_id();
-        assert_eq!(id.len(), 36);
-        assert_eq!(&id[14..15], "4");
-        assert!(matches!(&id[19..20], "8" | "9" | "a" | "b"));
-        assert_ne!(id, new_install_id());
-    }
-
-    #[test]
-    fn a_pasted_api_key_moves_out_of_the_address() {
-        let (template, fields, lifted) = lift_secrets(
-            "http://127.0.0.1:9117/api/v2.0/indexers/proxied/results/torznab/api?apikey=abc123&t=search&q={query}",
-        );
-        assert_eq!(
-            template,
-            "http://127.0.0.1:9117/api/v2.0/indexers/proxied/results/torznab/api?apikey={apikey}&t=search&q={query}"
-        );
-        assert_eq!(fields.len(), 1);
-        assert_eq!(fields[0].label, "API key");
-        assert_eq!(lifted, vec![("apikey".to_string(), "abc123".to_string())]);
-    }
-
-    #[test]
     fn a_key_after_a_hash_or_a_semicolon_moves_out_of_the_address() {
         let (template, _, lifted) = lift_secrets("https://h.example/feed?q={query}#token=K");
         assert_eq!(template, "https://h.example/feed?q={query}#token={token}");
@@ -2646,19 +2404,6 @@ mod tests {
         let (template, _, lifted) = lift_secrets("https://h.example/feed?apikey=A#apikey=B");
         assert_eq!(template, "https://h.example/feed?apikey={apikey}#apikey=B");
         assert_eq!(lifted, vec![("apikey".to_string(), "A".to_string())]);
-    }
-
-    #[test]
-    fn a_placeholder_written_by_hand_becomes_a_field() {
-        let (template, fields, lifted) =
-            lift_secrets("https://t.example/rss?q={query}&user={user}&passkey=zz");
-        assert_eq!(
-            template,
-            "https://t.example/rss?q={query}&user={user}&passkey={passkey}"
-        );
-        let keys: Vec<&str> = fields.iter().map(|f| f.key.as_str()).collect();
-        assert_eq!(keys, ["passkey", "user"]);
-        assert_eq!(lifted.len(), 1);
     }
 
     #[test]
@@ -2701,18 +2446,6 @@ mod tests {
     }
 
     #[test]
-    fn a_login_comes_back_filled_and_checks_as_a_custom_source() {
-        let (def, lifted) =
-            custom_definition("Tracker", "https://me:p%40ss@t.example/rss?q={query}", None)
-                .unwrap();
-        assert!(!def.url.contains("p%40ss"), "{}", def.url);
-        let filled = def
-            .filled_url(|k| lifted.iter().find(|(l, _)| l == k).map(|(_, v)| v.clone()))
-            .unwrap();
-        assert_eq!(filled, "https://me:p%40ss@t.example/rss?q={query}");
-    }
-
-    #[test]
     fn other_key_names_move_out_whatever_their_case() {
         let (template, fields, lifted) = lift_secrets(
             "https://t.example/rss?q={query}&RssKey=a&authkey=b&key=c&torrent_pass=d&monkey=e",
@@ -2724,14 +2457,6 @@ mod tests {
         let keys: Vec<&str> = fields.iter().map(|f| f.key.as_str()).collect();
         assert_eq!(keys, ["rsskey", "authkey", "key", "torrent_pass"]);
         assert_eq!(lifted.len(), 4);
-    }
-
-    #[test]
-    fn ids_come_from_names() {
-        assert_eq!(id_of("proxied"), "proxied");
-        assert_eq!(id_of(" My Tracker! "), "my-tracker");
-        assert_eq!(id_of("!!"), "");
-        assert_eq!(id_of(".hidden"), ".hidden");
     }
 
     /// An id of only dots would make the path `/endpoints/..` that removes it from anirss

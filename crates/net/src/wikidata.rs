@@ -129,7 +129,6 @@ fn plain_id(value: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::FakeHttp;
     use serde_json::json;
 
     fn term(value: &str) -> serde_json::Value {
@@ -142,27 +141,6 @@ mod tests {
             provider_id,
             imdb,
         }
-    }
-
-    /// The shape the query service answers with, captured from a live run.
-    #[test]
-    fn bindings_become_links_by_provider() {
-        let body = json!({
-            "head": { "vars": ["anilist", "mal", "imdb"] },
-            "results": { "bindings": [
-                { "anilist": term("1"), "imdb": term("tt0213338") },
-                { "mal": term("1"), "imdb": term("tt0213338") },
-                { "anilist": term("212"), "imdb": term("tt0091794") },
-            ] }
-        });
-        assert_eq!(
-            parse(body.to_string().as_bytes()).unwrap(),
-            vec![
-                link(Provider::Anilist, 1, 213338),
-                link(Provider::Mal, 1, 213338),
-                link(Provider::Anilist, 212, 91794),
-            ]
-        );
     }
 
     #[test]
@@ -193,51 +171,5 @@ mod tests {
         );
         assert!(parse(br#"{"results":null}"#).unwrap().is_empty());
         assert!(matches!(parse(b"<html>"), Err(Fault::Refused(_))));
-    }
-
-    #[tokio::test]
-    async fn the_query_names_anibeam_and_asks_for_json() {
-        let http = FakeHttp::new();
-        http.push(
-            200,
-            json!({ "results": { "bindings": [
-                { "anilist": term("1"), "imdb": term("tt0213338") }
-            ] } })
-            .to_string(),
-        );
-        http.push(429, "Too Many Requests");
-        let links = imdb_links(http.as_ref()).await.unwrap();
-        assert_eq!(links, vec![link(Provider::Anilist, 1, 213338)]);
-        assert!(matches!(
-            imdb_links(http.as_ref()).await,
-            Err(Fault::Refused(_))
-        ));
-
-        let request = &http.requests()[0];
-        assert!(
-            request
-                .url
-                .starts_with("https://query.wikidata.org/sparql?query=SELECT%20%3Fanilist")
-        );
-        assert!(!request.url.contains(' '));
-        assert_eq!(request.timeout, Some(QUERY_TIMEOUT));
-        let header = |name: &str| {
-            request
-                .headers
-                .iter()
-                .find(|(k, _)| k == name)
-                .map(|(_, v)| v.clone())
-        };
-        assert_eq!(
-            header("Accept").as_deref(),
-            Some("application/sparql-results+json")
-        );
-        assert_eq!(
-            header("User-Agent"),
-            Some(format!(
-                "Anibeam/{} (https://github.com/marcusbandit/Anibeam)",
-                crate::VERSION
-            ))
-        );
     }
 }

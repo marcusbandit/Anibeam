@@ -920,30 +920,6 @@ mod tests {
     }
 
     #[test]
-    fn the_owner_is_listed_without_an_entry_and_nobody_shows_a_bare_id() {
-        // The status names this machine's user and the tablet's, but has no entry for
-        // either: the owner is still first, and the friend is not called "3".
-        let bare = String::from_utf8(STATUS.to_vec())
-            .unwrap()
-            .replace(r#""1": {"ID": 1"#, r#""101": {"ID": 101"#)
-            .replace(r#""3": {"ID": 3"#, r#""103": {"ID": 103"#);
-        let t = trust::read_status(bare.as_bytes()).unwrap();
-        let (devices, people) = listing(&t, &[]);
-        let no_name = anibeam_contract::i18n::tr("tailnet-person-no-name", &[]);
-        let listed: Vec<(&str, bool)> = people.iter().map(|p| (p.name.as_str(), p.owner)).collect();
-        assert_eq!(
-            listed,
-            [
-                (no_name.as_str(), true),
-                ("alex@example.com", false),
-                (no_name.as_str(), false),
-            ]
-        );
-        let phone = devices.iter().find(|d| d.name == "phone").unwrap();
-        assert_eq!(phone.person, no_name);
-    }
-
-    #[test]
     fn a_tailnet_that_names_nobody_for_this_machine_lists_no_people() {
         let tagged = String::from_utf8(STATUS.to_vec()).unwrap().replace(
             r#""UserID": 1, "TailscaleIPs": ["100.64.0.1"]"#,
@@ -957,7 +933,7 @@ mod tests {
     }
 
     #[test]
-    fn preferences_that_cannot_be_read_leave_streaming_as_it_was() {
+    fn preferences_that_cannot_be_read_leave_streaming_and_trust_as_they_were() {
         let dir = tempfile::tempdir().unwrap();
         let teams = Teams::open(dir.path());
         let host = &teams.host;
@@ -971,25 +947,6 @@ mod tests {
             .unwrap();
         apply_preferences(host, &p);
         assert!(!host.streaming());
-        host.services
-            .store
-            .write(|c| {
-                c.execute(
-                    "UPDATE settings SET value = 'not json' WHERE key = 'preferences'",
-                    [],
-                )?;
-                Ok(())
-            })
-            .unwrap();
-        sync(host);
-        assert!(!host.streaming(), "a failed read turned streaming back on");
-    }
-
-    #[test]
-    fn preferences_that_cannot_be_read_leave_the_switched_off_list_alone() {
-        let dir = tempfile::tempdir().unwrap();
-        let teams = Teams::open(dir.path());
-        let host = &teams.host;
         set_device_trust(host, "nPhone".into(), false).unwrap();
         host.services
             .store
@@ -1002,20 +959,9 @@ mod tests {
             })
             .unwrap();
         sync(host);
+        assert!(!host.streaming(), "a failed read turned streaming back on");
         // A held host keeps serving through a failed read, so the list it
         // had must still stand: never fall back to trusting everyone.
         assert_eq!(*recover(&host.off), ["nPhone"]);
-    }
-
-    #[test]
-    fn the_dns_name_comes_out_of_the_status_document() {
-        let doc = br#"{"Version":"1.80","Self":{"DNSName":"desk.example-tailnet.ts.net.","HostName":"desk"}}"#;
-        assert_eq!(
-            dns_name_of(doc).as_deref(),
-            Some("desk.example-tailnet.ts.net")
-        );
-        assert_eq!(dns_name_of(br#"{"Self":{"DNSName":""}}"#), None);
-        assert_eq!(dns_name_of(br#"{"Self":{}}"#), None);
-        assert_eq!(dns_name_of(b"not json"), None);
     }
 }

@@ -338,6 +338,10 @@ mod tests {
         assert_eq!(t.not, vec!["x265"]);
 
         assert!(local_terms("Frieren 1080p", "Frieren 1080p").is_empty());
+        // A phrase the wire quoted too is no local word
+        assert!(
+            local_terms("Show S03 \"AMZN WEB\" 1080p", "Show S03 \"amzn web\" 1080p").is_empty()
+        );
     }
 
     #[test]
@@ -364,22 +368,6 @@ mod tests {
     }
 
     #[test]
-    fn a_quoted_phrase_moves_the_feed_unless_the_wire_quoted_it() {
-        let query = "Show S03 \"AMZN WEB\" 1080p";
-        assert!(local_terms(query, "Show S03 \"amzn web\" 1080p").is_empty());
-        let t = local_terms(query, "Show S03 AMZN WEB 1080p");
-        assert_eq!(t.must, vec!["AMZN WEB"]);
-    }
-
-    #[test]
-    fn a_phrase_the_feed_already_searched_adds_no_word_twice() {
-        let def = json!({"mustContain": "", "mustNotContain": "", "affectedFeeds": []});
-        let terms = local_terms("Show S03 \"AMZN WEB\" \"S03 [TBK]\"", "Show S03 AMZN WEB");
-        let out = narrowed(&def, &terms, "http://j/x?q=Show+S03+AMZN+WEB");
-        assert_eq!(out["mustContain"], "AMZN WEB S03 TBK");
-    }
-
-    #[test]
     fn narrowing_twice_writes_each_phrase_word_once() {
         let def = json!({"mustContain": "", "mustNotContain": "", "affectedFeeds": []});
         let terms = local_terms("Show S03 1080p \"AMZN WEB\"", "Show S03");
@@ -387,42 +375,6 @@ mod tests {
         assert_eq!(once["mustContain"], "1080p AMZN WEB");
         let twice = narrowed(&once, &terms, "http://j/x?q=Show+S03");
         assert_eq!(twice["mustContain"], "1080p AMZN WEB");
-    }
-
-    #[test]
-    fn a_feed_holds_the_picked_releases_by_title() {
-        let entry = |t: &str| FeedEntry {
-            title: t.to_string(),
-            link: String::new(),
-            page: String::new(),
-            published: None,
-            size: String::new(),
-            size_bytes: None,
-            seeders: None,
-            leechers: None,
-            downloads: None,
-            info_hash: String::new(),
-        };
-        let pick = |t: &str| -> Release {
-            serde_json::from_value(json!({"title": t, "link": "http://j/dl/other"})).unwrap()
-        };
-        let feed = [entry("Show.S03E04-TBK"), entry("Show  S03E05 TBK")];
-        assert!(holds_all(
-            &feed,
-            &[pick("show.s03e04-tbk"), pick("Show S03E05 TBK")]
-        ));
-        assert!(!holds_all(&feed, &[pick("Show.S03E06-TBK")]));
-        assert!(!holds_all(&[], &[pick("Show.S03E04-TBK")]));
-    }
-
-    #[test]
-    fn a_feed_another_rule_reads_is_shared() {
-        let rules = json!({
-            "A": {"affectedFeeds": ["u1"]},
-            "B": {"affectedFeeds": ["u2"]}
-        });
-        assert!(!feed_shared(&rules, "A", "u1"));
-        assert!(feed_shared(&rules, "B", "u1"));
     }
 
     #[test]

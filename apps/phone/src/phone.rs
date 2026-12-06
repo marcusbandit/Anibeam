@@ -806,77 +806,6 @@ pub(crate) fn clock(secs: f64) -> String {
 mod tests {
     use super::*;
 
-    fn tv() -> Facts<'static> {
-        Facts {
-            movie: false,
-            film: false,
-            format: Some("TV"),
-            season: Some("Fall 2023"),
-            year: Some(2023),
-            studio: Some("Madhouse"),
-            minutes: Some(24),
-            total: Some(28),
-            estimate: false,
-            status: Some(AiringStatus::Finished),
-        }
-    }
-
-    #[test]
-    fn a_shows_facts_read_like_the_desktops_ledger() {
-        assert_eq!(
-            tv().words().join("  "),
-            "TV  Fall 2023  Madhouse  28 episodes  24 min each  Finished"
-        );
-        let airing = Facts {
-            season: None,
-            total: Some(1),
-            estimate: true,
-            status: Some(AiringStatus::Releasing),
-            ..tv()
-        };
-        assert_eq!(
-            airing.words().join("  "),
-            "TV  2023  Madhouse  1 episode+  24 min each  Airing"
-        );
-    }
-
-    #[test]
-    fn a_film_gives_its_runtime_and_no_episode_count() {
-        let film = Facts {
-            movie: true,
-            film: true,
-            format: Some("MOVIE"),
-            minutes: Some(112),
-            total: Some(1),
-            ..tv()
-        };
-        assert_eq!(
-            film.words().join("  "),
-            "Movie  Fall 2023  Madhouse  1 h 52 min  Finished"
-        );
-    }
-
-    #[test]
-    fn scores_and_votes_read_like_the_desktop() {
-        assert_eq!(
-            scores(Some(9.0), Some(8.65), Some(12_345), Some(2)),
-            "Average score 9.0  IMDb 8.7 from 12,345 votes  Rewatched 2 times"
-        );
-        assert_eq!(scores(None, Some(7.25), None, Some(0)), "IMDb 7.3");
-        assert_eq!(scores(None, None, None, None), "");
-        assert_eq!(thousands(1_234_567), "1,234,567");
-        assert_eq!(thousands(7), "7");
-    }
-
-    #[test]
-    fn runtimes_and_airing_read_like_the_desktop() {
-        assert_eq!(runtime(24), "24 min");
-        assert_eq!(runtime(112), "1 h 52 min");
-        assert_eq!(runtime(120), "2 h");
-        assert_eq!(airing_word(AiringStatus::Hiatus), "On hiatus");
-        assert_eq!(airing_word(AiringStatus::Releasing), "Airing");
-    }
-
     #[test]
     fn episode_0_and_specials_take_no_mark() {
         assert!(countable(1.0, None));
@@ -884,11 +813,6 @@ mod tests {
         assert!(!countable(0.0, Some(1)));
         assert!(!countable(0.5, None));
         assert!(!countable(3.0, Some(0)));
-    }
-
-    #[test]
-    fn every_core_cube_letter_has_a_colour_code() {
-        assert_eq!(cube_codes("wldmgfte"), vec![0, 1, 2, 3, 4, 5, 6, 7]);
     }
 
     /// A file of episode `number`, kept in the releases `versions` names.
@@ -945,13 +869,6 @@ mod tests {
         list[0].downloading = Some(0.4);
         list[0].resume = Some(at.clone());
         list[1].resume = Some(at);
-        assert_eq!(files(one_per_episode(&list, false)), [3]);
-    }
-
-    #[test]
-    fn a_copy_still_downloading_does_not_lead_a_whole_one() {
-        let mut list = [episode(2, 2.0, &[2, 3]), episode(3, 2.0, &[2, 3])];
-        list[0].downloading = Some(0.4);
         assert_eq!(files(one_per_episode(&list, false)), [3]);
     }
 

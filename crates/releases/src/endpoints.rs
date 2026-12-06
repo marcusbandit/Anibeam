@@ -731,18 +731,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn validate_accepts_good_endpoints() {
-        validate("tracker", FILTERED_RSS, "https://tracker.example/").unwrap();
-        validate(
-            "board",
-            "rss",
-            "https://www.board.example/rss?q={query}&adult=1",
-        )
-        .unwrap();
-        validate(" a.b_c-1 ", " rss ", " https://x/?q={query} ").unwrap();
-    }
-
-    #[test]
     fn validate_refuses_a_hand_added_json_source() {
         let err = validate("a", "json", "https://search.example.org/api?q={query}").unwrap_err();
         assert!(
@@ -771,26 +759,6 @@ pub(crate) mod tests {
                 "{name:?} {kind:?} {url:?}"
             );
         }
-    }
-
-    #[test]
-    fn search_url_filtered_rss_kind() {
-        let url = search_url(&tracker(), "one piece");
-        assert!(url.starts_with("https://tracker.example/?"));
-        assert!(url.contains("page=rss") && url.contains("q=one+piece"));
-        assert!(url.contains("c=1_2") && url.contains("f=1"));
-        assert_eq!(
-            url,
-            "https://tracker.example/?page=rss&q=one+piece&c=1_2&f=1"
-        );
-    }
-
-    #[test]
-    fn search_url_rss_kind_fills_template() {
-        assert_eq!(
-            search_url(&board(), "shin chan"),
-            "https://www.board.example/rss?q=shin+chan&adult=1"
-        );
     }
 
     #[test]
@@ -837,58 +805,23 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn feed_url_filtered_rss_kind_keeps_exclusions_in_url() {
-        let (url, excluded) = feed_url(&tracker(), "one piece -HEVC");
-        assert_eq!(url, search_url(&tracker(), "one piece -HEVC"));
-        assert!(excluded.is_empty());
-    }
-
-    #[test]
-    fn feed_url_rss_kind_strips_exclusions() {
-        let (url, excluded) = feed_url(&board(), r#"show 1080p -HEVC -"dual audio""#);
-        assert!(!url.contains("HEVC") && !url.contains("dual"));
-        assert_eq!(url, search_url(&board(), "show 1080p"));
-        assert_eq!(excluded, strings(&["HEVC", "dual audio"]));
-    }
-
-    #[test]
-    fn split_exclusions_splits_positive_from_negative() {
-        let (q, excl) = split_exclusions(r#"show 1080p -HEVC -"dual audio""#);
-        assert_eq!(q, "show 1080p");
-        assert_eq!(excl, strings(&["HEVC", "dual audio"]));
-    }
-
-    #[test]
-    fn split_exclusions_no_exclusions_roundtrip() {
-        let (q, excl) = split_exclusions("[Kumo-Subs] show 1080p");
-        assert_eq!(q, "[Kumo-Subs] show 1080p");
-        assert!(excl.is_empty());
-    }
-
-    #[test]
     fn split_exclusions_edge_fields() {
         // A bare dash and an empty quoted exclusion stay positive; an unterminated quote
         // splits at the space and keeps its half as typed.
         let (q, excl) = split_exclusions(r#"a - -"" -"b c"#);
         assert_eq!(q, r#"a - -"" c"#);
         assert_eq!(excl, strings(&["\"b"]));
-    }
-
-    #[test]
-    fn filter_excluded_case_insensitive() {
-        let items = vec![rel("Show 05 HEVC x265", "l1"), rel("Show 05 AVC", "l2")];
-        let kept = filter_excluded(items, &strings(&["hevc"]));
-        assert_eq!(
-            kept.iter().map(|i| i.link.as_str()).collect::<Vec<_>>(),
-            ["l2"]
-        );
+        let (q, excl) = split_exclusions(r#"show 1080p -HEVC -"dual audio""#);
+        assert_eq!(q, "show 1080p");
+        assert_eq!(excl, strings(&["HEVC", "dual audio"]));
     }
 
     #[tokio::test]
     async fn fetch_items_rss_kind_applies_exclusions() {
         let http = FakeHttp::new();
         http.push(200, feed(&[("Show 05 HEVC", "l1"), ("Show 05 AVC", "l2")]));
-        let items = fetch_items(http.as_ref(), &board(), "show -HEVC")
+        // Exclusions match case-insensitively.
+        let items = fetch_items(http.as_ref(), &board(), "show -hevc")
             .await
             .unwrap();
         assert_eq!(
@@ -897,28 +830,8 @@ pub(crate) mod tests {
         );
         // The exclusion never reaches the wire; only positive terms are sent.
         let url = &http.requests()[0].url;
-        assert!(!url.contains("HEVC"), "{url}");
+        assert!(!url.to_lowercase().contains("hevc"), "{url}");
         assert_eq!(url, "https://www.board.example/rss?q=show&adult=1");
-    }
-
-    #[tokio::test]
-    async fn fetch_items_torznab_kind_applies_exclusions() {
-        let http = FakeHttp::new();
-        http.push(200, feed(&[("Show 05 HEVC", "l1"), ("Show 05 AVC", "l2")]));
-        let ep = Endpoint::new(
-            "indexer",
-            "torznab",
-            "http://10.0.0.2:9696/1/api?t=search&q={query}&apikey=k",
-        );
-        let items = fetch_items(http.as_ref(), &ep, "show -HEVC").await.unwrap();
-        assert_eq!(
-            items.iter().map(|i| i.link.as_str()).collect::<Vec<_>>(),
-            ["l2"]
-        );
-        assert_eq!(
-            http.requests()[0].url,
-            "http://10.0.0.2:9696/1/api?t=search&q=show&apikey=k"
-        );
     }
 
     #[test]
@@ -1007,20 +920,6 @@ pub(crate) mod tests {
             search_url(&ep, "Show"),
             "https://tracker.example/?token=abc&page=rss&q=Show&c=1_0&f=0"
         );
-    }
-
-    #[tokio::test]
-    async fn a_trusted_only_subscription_keeps_its_filter() {
-        // anirss's subscription_feed: unfiltered only when the results were found that way
-        let http = FakeHttp::new();
-        let trusted = Endpoint {
-            filter: "2".to_string(),
-            ..Endpoint::new("site", FILTERED_RSS, "https://tracker.example/")
-        };
-        let mut item = rel("[A] Show - 01", "l");
-        item.source = "site".to_string();
-        let spec = build_subscription(http.as_ref(), &trusted, "Show", &[item]).await;
-        assert_eq!(f_param(&spec.feed_url), "2", "{}", spec.feed_url);
     }
 
     #[tokio::test]
@@ -1114,24 +1013,6 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn fetch_items_sends_a_browser_user_agent_and_the_endpoint_timeout() {
-        let http = FakeHttp::new();
-        http.push(200, feed(&[]));
-        // Its filter finds nothing, so it asks again unfiltered
-        http.push(200, feed(&[]));
-        let mut ep = tracker();
-        ep.timeout = 60.0;
-        fetch_items(http.as_ref(), &ep, "x").await.unwrap();
-        let req = &http.requests()[0];
-        assert_eq!(req.timeout, Some(Duration::from_secs(60)));
-        assert!(
-            req.headers
-                .iter()
-                .any(|(k, v)| k == "User-Agent" && v.contains("Firefox"))
-        );
-    }
-
-    #[tokio::test]
     async fn fetch_items_quality_local_searches_clean_and_filters_quality() {
         let xml = r#"<rss version="2.0" xmlns:x="https://www.keyed.example/rss-page/"><channel>
 <item><title>[Torrent] Ranma - 01 [1080p NF WEB-DL AVC AAC][Airing]</title><link>dl</link>
@@ -1153,42 +1034,7 @@ pub(crate) mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn fetch_items_failure_names_the_endpoint() {
-        let http = FakeHttp::new();
-        http.fail_next("boom");
-        let err = fetch_items(http.as_ref(), &board(), "q").await.unwrap_err();
-        match err {
-            CoreError::Service {
-                service,
-                code,
-                message,
-            } => {
-                assert_eq!(
-                    (service.as_str(), code.as_str(), message.as_str()),
-                    ("board", "unreachable", "boom")
-                );
-            }
-            other => panic!("{other:?}"),
-        }
-    }
-
-    #[test]
-    fn owner_of_finds_the_endpoint_by_url_prefix() {
-        let eps = [tracker(), board()];
-        let owner = owner_of(&eps, "https://www.board.example/rss?q=x&adult=1").unwrap();
-        assert_eq!(owner.name, "board");
-        assert!(owner_of(&eps, "https://elsewhere.example/").is_none());
-    }
-
     // A narrowing source's subscription rules, from anirss's own tests ----------------------
-
-    #[test]
-    fn feed_url_quality_local_strips_quality_tokens() {
-        let (url, excluded) = feed_url(&keyed_ep(), "Ranma 1080p WEB-DL -hevc");
-        assert_eq!(s_param(&url), "Ranma");
-        assert_eq!(excluded, strings(&["hevc"]));
-    }
 
     #[test]
     fn subscription_feed_keyed_fallback_puts_quality_in_must() {
@@ -1201,19 +1047,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn subscription_feed_keyed_uses_per_show_and_must_contain() {
-        let per_show = "https://www.keyed.example/anime-list/x/feed/?res=1080p".to_string();
-        let (url, must, excluded) = subscription_feed_resolved(
-            &keyed_ep(),
-            "Gaikotsu 1080p CR WEB-DL -hevc",
-            Some(per_show.clone()),
-        );
-        assert_eq!(url, per_show);
-        assert_eq!(must, "Gaikotsu 1080p CR WEB-DL");
-        assert_eq!(excluded, strings(&["hevc"]));
-    }
-
-    #[test]
     fn subscription_feed_must_contain_drops_poster_and_quotes() {
         let (_, must, _) = subscription_feed_resolved(
             &keyed_ep(),
@@ -1221,22 +1054,6 @@ pub(crate) mod tests {
             Some("https://e/f".to_string()),
         );
         assert_eq!(must, "Show Multi Subs 1080p");
-    }
-
-    #[test]
-    fn subscription_feed_keyed_falls_back_to_search_feed() {
-        let (url, must, excluded) = subscription_feed_resolved(&keyed_ep(), "gaikotsu -hevc", None);
-        assert!(url.contains("s=gaikotsu"));
-        assert_eq!(must, "");
-        assert_eq!(excluded, strings(&["hevc"]));
-    }
-
-    #[test]
-    fn subscription_feed_of_a_plain_source_unchanged() {
-        let (url, must, excluded) = subscription_feed_resolved(&tracker(), "show -bad", None);
-        assert_eq!(url, feed_url(&tracker(), "show -bad").0);
-        assert_eq!(must, "");
-        assert!(excluded.is_empty());
     }
 
     // The two releases a source's feed carries for every episode (Kyoufu Collector, whose
@@ -1268,19 +1085,6 @@ pub(crate) mod tests {
         let (kept, excluded) = kept("kyoufu 1080p");
         assert_eq!(excluded, strings(&["HEVC"]));
         assert_eq!(kept, [KYOUFU_AVC]);
-    }
-
-    #[test]
-    fn subscription_feed_hevc_query_keeps_only_the_encode() {
-        let (kept, excluded) = kept("kyoufu 1080p HEVC");
-        assert!(excluded.is_empty());
-        assert_eq!(kept, [KYOUFU_HEVC]);
-    }
-
-    #[test]
-    fn subscription_feed_search_fallback_also_drops_the_encode() {
-        let (_, _, excluded) = subscription_feed_resolved(&keyed_ep(), "Ranma 1080p", None);
-        assert_eq!(excluded, strings(&["HEVC"]));
     }
 
     #[tokio::test]

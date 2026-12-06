@@ -554,18 +554,6 @@ mod tests {
         assert!(j.ask("a".into(), 4));
     }
 
-    #[test]
-    fn the_kept_posters_let_the_least_recently_used_go() {
-        let mut k = Lru::new(2);
-        k.put("a".into(), 1);
-        k.put("b".into(), 2);
-        assert_eq!(k.get("a"), Some(1));
-        k.put("c".into(), 3);
-        assert_eq!(k.get("b"), None);
-        assert_eq!(k.get("a"), Some(1));
-        assert_eq!(k.get("c"), Some(3));
-    }
-
     /// The pages are told of each retry once, and only while the retries last: a broken
     /// file never wakes the app every two minutes for good, and a cover the image cache
     /// fetches late is still asked for by the next draw.

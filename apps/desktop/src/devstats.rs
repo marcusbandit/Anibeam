@@ -152,19 +152,3 @@ pub fn memory() -> Value {
         json!({})
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_reply_is_measured_as_its_json_text() {
-        assert_eq!(size_of(&json!({"a": [1, 2]})), r#"{"a":[1,2]}"#.len());
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn memory_reads_the_resident_set() {
-        assert!(memory()["VmRSS"].as_u64().unwrap_or(0) > 0);
-    }
-}

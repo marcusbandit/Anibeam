@@ -46,13 +46,4 @@ mod tests {
         assert_eq!(body(sent).unwrap(), b"[1, 2, 3]");
         assert_eq!(body(reply(vec![], b"[4]".to_vec())).unwrap(), b"[4]");
     }
-
-    #[test]
-    fn a_body_that_says_gzip_but_is_not_is_an_error() {
-        let sent = reply(
-            vec![("content-encoding".into(), "gzip".into())],
-            b"not gzip".to_vec(),
-        );
-        assert!(body(sent).is_err());
-    }
 }

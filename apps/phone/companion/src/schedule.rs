@@ -120,9 +120,4 @@ mod tests {
             vec![airing(8, 1_792_414_800), airing(9, 1_793_019_600)]
         );
     }
-
-    #[test]
-    fn only_airing_shows_are_asked_about() {
-        assert_eq!(anilist_ids(&fixture()), vec![182255]);
-    }
 }

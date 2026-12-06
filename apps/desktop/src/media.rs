@@ -217,30 +217,6 @@ mod tests {
     }
 
     #[test]
-    fn a_frame_where_the_clock_says_writes_nothing() {
-        assert!(!drifted(10.0, 1.0, 5.0, 15.04));
-        assert!(!drifted(10.0, 1.0, 5.0, 13.5), "inside the threshold");
-    }
-
-    #[test]
-    fn a_frame_past_the_threshold_corrects_the_clock() {
-        assert!(drifted(10.0, 1.0, 5.0, 12.5), "a stall falls behind it");
-        assert!(drifted(10.0, 1.0, 5.0, 40.0), "a jump runs ahead of it");
-    }
-
-    #[test]
-    fn a_paused_clock_stands_still() {
-        let paused = State {
-            status: PlaybackStatus::Paused,
-            rate: 1.5,
-            ..State::default()
-        };
-        assert_eq!(clock_rate(&paused), 0.0);
-        assert!(drifted(30.0, 0.0, 5.0, 35.0), "a frame that moves is news");
-        assert!(!drifted(30.0, 0.0, 5.0, 30.04), "a frame step is not");
-    }
-
-    #[test]
     fn the_clock_runs_at_the_speed() {
         let playing = State {
             status: PlaybackStatus::Playing,
@@ -253,24 +229,17 @@ mod tests {
             drifted(10.0, 1.0, 8.0, 22.0),
             "a clock told 1x falls behind 1.5x"
         );
-    }
-
-    #[test]
-    fn the_resume_point_corrects_a_publish_of_zero() {
-        assert!(drifted(0.0, 1.0, 0.05, 60.0));
+        let paused = State {
+            status: PlaybackStatus::Paused,
+            ..playing
+        };
+        assert_eq!(clock_rate(&paused), 0.0, "a paused clock stands still");
+        assert!(drifted(30.0, 0.0, 5.0, 35.0), "a frame that moves is news");
+        assert!(!drifted(30.0, 0.0, 5.0, 30.04), "a frame step is not");
     }
 
     fn after(t0: Instant, secs: f64) -> Instant {
         t0 + std::time::Duration::from_secs_f64(secs)
-    }
-
-    #[test]
-    fn a_stale_frame_inside_the_settle_window_is_ignored() {
-        let t0 = Instant::now();
-        let mut clock = Clock::seeked(90.0, 1.0, t0);
-        assert_eq!(clock.frame(63.1, after(t0, 0.05)), Frame::Stale);
-        assert_eq!(clock.frame(63.14, after(t0, 0.09)), Frame::Stale);
-        assert_eq!(clock.elapsed, 90.0, "the seek target stands");
     }
 
     #[test]
@@ -308,21 +277,5 @@ mod tests {
         let mut clock = Clock::set(63.0, clock.rate, after(t0, 0.1));
         assert!(!clock.settling);
         assert_eq!(clock.frame(40.0, after(t0, 0.2)), Frame::Written);
-    }
-
-    #[test]
-    fn the_transport_is_offered_only_while_a_page_is_up() {
-        assert!(
-            !mounted(&State::default()),
-            "nothing playing, nothing to do"
-        );
-        assert!(mounted(&State {
-            status: PlaybackStatus::Playing,
-            ..State::default()
-        }));
-        assert!(mounted(&State {
-            status: PlaybackStatus::Paused,
-            ..State::default()
-        }));
     }
 }

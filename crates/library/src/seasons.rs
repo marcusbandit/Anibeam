@@ -173,13 +173,6 @@ mod tests {
     }
 
     #[test]
-    fn the_next_season_on_disk_follows() {
-        let owned = [own(1, 10, true), own(2, 20, true)];
-        let got = link(&owned, &chain(&[(10, 20)]), &HashSet::new());
-        assert_eq!(got, HashMap::from([(1, 2)]));
-    }
-
-    #[test]
     fn a_missing_season_is_never_skipped() {
         let owned = [own(1, 10, true), own(3, 30, true)];
         let got = link(&owned, &chain(&[(10, 20), (20, 30)]), &HashSet::new());

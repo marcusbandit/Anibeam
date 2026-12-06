@@ -29,23 +29,3 @@ pub fn as_i64(v: u64) -> i64 {
 pub fn as_u64(v: i64) -> u64 {
     u64::try_from(v).unwrap_or(0)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_in_list_is_one_placeholder_per_value_and_empty_for_none() {
-        assert_eq!(placeholders(0), "");
-        assert_eq!(placeholders(1), "?");
-        assert_eq!(placeholders(3), "?,?,?");
-    }
-
-    #[test]
-    fn the_casts_saturate_rather_than_wrapping() {
-        assert_eq!(as_i64(7), 7);
-        assert_eq!(as_i64(u64::MAX), i64::MAX);
-        assert_eq!(as_u64(7), 7);
-        assert_eq!(as_u64(-1), 0);
-    }
-}

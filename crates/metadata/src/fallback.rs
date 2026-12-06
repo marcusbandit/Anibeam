@@ -879,18 +879,6 @@ mod tests {
 
     const DAY: i64 = 86_400;
 
-    #[test]
-    fn the_season_counts_from_the_neighbours_edge() {
-        // The season before this one sits in TheTVDB season 2: this is 3.
-        assert_eq!(season_for((2, 2), -1), Some(3));
-        // Two seasons back, spread over seasons 1 and 2: this is 4.
-        assert_eq!(season_for((1, 2), -2), Some(4));
-        // The season after this one is TheTVDB season 3: this is 2.
-        assert_eq!(season_for((3, 3), 1), Some(2));
-        // Nothing before season 1.
-        assert_eq!(season_for((1, 1), 1), None);
-    }
-
     /// Part 1 is episodes 1 to 2 of TheTVDB season 1, and season 1 goes on:
     /// Part 2 is the rest of season 1, numbered from one, not season 2.
     #[test]

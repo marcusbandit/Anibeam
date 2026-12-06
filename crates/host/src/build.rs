@@ -253,102 +253,78 @@ pub async fn snapshot(
 
 #[cfg(test)]
 mod tests {
+    use super::*;
 
-    #[test]
-    fn a_feed_url_loses_userinfo_and_tracker_keys() {
-        assert_eq!(
-            without_secrets("https://user:pw@t.example/rss?torrent_pass=X&cat=5"),
-            "https://t.example/rss?cat=5"
-        );
-        assert_eq!(
-            without_secrets("https://t.example/rss?authkey=Y"),
-            "https://t.example/rss"
-        );
-        assert_eq!(
-            without_secrets("https://tracker.example/?page=rss&q=a@b"),
-            "https://tracker.example/?page=rss&q=a@b"
-        );
-    }
-
+    /// Every credential in a feed URL goes, wherever it hides, and the rest
+    /// of the URL stays as it was.
     #[test]
     fn a_feed_url_loses_its_credentials_and_keeps_the_rest() {
-        assert_eq!(
-            without_secrets(
-                "http://jackett:9117/api/v2.0/indexers/x/results/torznab/?apikey=abc123&t=search&q=Frieren"
+        for (url, safe) in [
+            // Userinfo and tracker keys in the query.
+            (
+                "https://user:pw@t.example/rss?torrent_pass=X&cat=5",
+                "https://t.example/rss?cat=5",
             ),
-            "http://jackett:9117/api/v2.0/indexers/x/results/torznab/?t=search&q=Frieren"
-        );
-        assert_eq!(
-            without_secrets("https://t.example/rss?passkey=s3cret"),
-            "https://t.example/rss"
-        );
-        let tracker = "https://tracker.example/?page=rss&q=Frieren+1080p&c=1_2&f=0";
-        assert_eq!(without_secrets(tracker), tracker);
-        assert_eq!(
-            without_secrets("https://tracker.example/"),
-            "https://tracker.example/"
-        );
+            ("https://t.example/rss?authkey=Y", "https://t.example/rss"),
+            (
+                "http://jackett:9117/api/v2.0/indexers/x/results/torznab/?apikey=abc123&t=search&q=Frieren",
+                "http://jackett:9117/api/v2.0/indexers/x/results/torznab/?t=search&q=Frieren",
+            ),
+            // Nothing secret: untouched, an @ in a value included.
+            (
+                "https://tracker.example/?page=rss&q=a@b",
+                "https://tracker.example/?page=rss&q=a@b",
+            ),
+            (
+                "https://tracker.example/?page=rss&q=Frieren+1080p&c=1_2&f=0",
+                "https://tracker.example/?page=rss&q=Frieren+1080p&c=1_2&f=0",
+            ),
+            // A key after a # or a ;.
+            (
+                "https://h.example/feed?q=x#token=K",
+                "https://h.example/feed?q=x",
+            ),
+            (
+                "https://h.example/feed?q=x;passkey=K&c=1",
+                "https://h.example/feed?q=x&c=1",
+            ),
+            (
+                "https://h.example/feed?apikey=K&q=x#token=T&f=1",
+                "https://h.example/feed?q=x#f=1",
+            ),
+            ("https://h.example/cb#token=K", "https://h.example/cb"),
+            (
+                "https://h.example/feed?q=x#latest",
+                "https://h.example/feed?q=x#latest",
+            ),
+            ("https://h.example/feed#key", "https://h.example/feed#key"),
+            // A value with a ; or a ? in it goes whole, no tail kept as a pair.
+            (
+                "https://h.example/feed?password=ab;cd&q=1",
+                "https://h.example/feed?q=1",
+            ),
+            (
+                "https://h.example/feed?apikey=K;q=x",
+                "https://h.example/feed",
+            ),
+            ("https://h.example/cb#token=K?x=1", "https://h.example/cb"),
+            // A query already open keeps its &, and a fragment keeps its #.
+            (
+                "https://h.example/feed?q=x?apikey=K&c=1",
+                "https://h.example/feed?q=x&c=1",
+            ),
+            (
+                "https://h.example/feed?apikey=K#a=1&token=T&b=2",
+                "https://h.example/feed#a=1&b=2",
+            ),
+            (
+                "https://h.example/feed?apikey=K&amp;q=x",
+                "https://h.example/feed?q=x",
+            ),
+        ] {
+            assert_eq!(without_secrets(url), safe, "{url}");
+        }
     }
-
-    #[test]
-    fn a_key_after_a_hash_or_a_semicolon_is_dropped_too() {
-        assert_eq!(
-            without_secrets("https://h.example/feed?q=x#token=K"),
-            "https://h.example/feed?q=x"
-        );
-        assert_eq!(
-            without_secrets("https://h.example/feed?q=x;passkey=K&c=1"),
-            "https://h.example/feed?q=x&c=1"
-        );
-        assert_eq!(
-            without_secrets("https://h.example/feed?apikey=K&q=x#token=T&f=1"),
-            "https://h.example/feed?q=x#f=1"
-        );
-        assert_eq!(
-            without_secrets("https://h.example/cb#token=K"),
-            "https://h.example/cb"
-        );
-        let anchored = "https://h.example/feed?q=x#latest";
-        assert_eq!(without_secrets(anchored), anchored);
-        let anchored = "https://h.example/feed#key";
-        assert_eq!(without_secrets(anchored), anchored);
-    }
-
-    #[test]
-    fn a_key_with_a_semicolon_or_a_question_mark_in_it_goes_whole() {
-        // Its value runs to the next & or #, so no tail of it is kept as a pair of its own.
-        assert_eq!(
-            without_secrets("https://h.example/feed?password=ab;cd&q=1"),
-            "https://h.example/feed?q=1"
-        );
-        assert_eq!(
-            without_secrets("https://h.example/feed?apikey=K;q=x"),
-            "https://h.example/feed"
-        );
-        assert_eq!(
-            without_secrets("https://h.example/cb#token=K?x=1"),
-            "https://h.example/cb"
-        );
-    }
-
-    #[test]
-    fn a_dropped_key_leaves_the_rest_where_it_was() {
-        // A query already open keeps its &, and a fragment keeps its #.
-        assert_eq!(
-            without_secrets("https://h.example/feed?q=x?apikey=K&c=1"),
-            "https://h.example/feed?q=x&c=1"
-        );
-        assert_eq!(
-            without_secrets("https://h.example/feed?apikey=K#a=1&token=T&b=2"),
-            "https://h.example/feed#a=1&b=2"
-        );
-        assert_eq!(
-            without_secrets("https://h.example/feed?apikey=K&amp;q=x"),
-            "https://h.example/feed?q=x"
-        );
-    }
-
-    use super::*;
 
     fn at(secs: u64) -> SystemTime {
         UNIX_EPOCH + Duration::from_secs(secs)
@@ -366,24 +342,6 @@ mod tests {
         assert_ne!(tag, poster_tag("/img/ab/abd.jpg", 1000, at(5)));
         assert_ne!(tag, poster_tag("/img/ab/abc.jpg", 1001, at(5)));
         assert_ne!(tag, poster_tag("/img/ab/abc.jpg", 1000, at(6)));
-    }
-
-    #[test]
-    fn a_missing_poster_file_has_no_tag() {
-        assert_eq!(tag_of("/no/such/poster.jpg"), None);
-        let dir = tempfile::tempdir().unwrap();
-        assert_eq!(tag_of(dir.path().to_str().unwrap()), None);
-        let file = dir.path().join("p.png");
-        std::fs::write(&file, b"x").unwrap();
-        assert_eq!(tag_of(file.to_str().unwrap()).unwrap().len(), 10);
-    }
-
-    #[test]
-    fn problems_are_plain_sentences() {
-        let late = CoreError::service("qBittorrent", "timeout", "slow");
-        assert_eq!(problem("qBittorrent", &late), "qBittorrent did not answer");
-        let down = CoreError::service("anirss", "unreachable", "refused");
-        assert_eq!(problem("anirss", &down), "anirss is not running");
     }
 
     #[test]

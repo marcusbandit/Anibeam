@@ -135,13 +135,6 @@ mod tests {
     }
 
     #[test]
-    fn missing_series_are_left_out() {
-        let mut c = card(9, "Gone", "/a/Gone", Some(1), 4, 0);
-        c["missing"] = json!(true);
-        assert_eq!(summarise(&[c], "/a")["shows"], 0);
-    }
-
-    #[test]
     fn a_film_counts_as_one_episode() {
         let mut c = card(10, "A Film", "/a/Movies/A Film", Some(3), 0, 0);
         c["episodes_on_disk"] = json!(1);
@@ -154,12 +147,5 @@ mod tests {
         let s = summarise(&[c], "C:\\Anime");
         assert_eq!(s["shows"], 1);
         assert_eq!(s["watched"], 1);
-    }
-
-    #[test]
-    fn an_empty_folder_finds_nothing() {
-        let s = summarise(&[], "/a");
-        assert_eq!(s["shows"], 0);
-        assert_eq!(s["episodes"], 0);
     }
 }

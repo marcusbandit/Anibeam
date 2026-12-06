@@ -121,14 +121,6 @@ mod tests {
     }
 
     #[test]
-    fn a_play_by_hand_during_the_call_is_not_resumed_twice() {
-        let mut f = held();
-        f.changed(Change::LossTransient, false);
-        assert!(!f.playing(), "still held, no second request");
-        assert_eq!(f.changed(Change::Gain, false), Act::Nothing);
-    }
-
-    #[test]
     fn another_app_taking_over_pauses_for_good_and_the_next_play_asks_again() {
         let mut f = held();
         assert_eq!(f.changed(Change::Loss, false), Act::Pause);

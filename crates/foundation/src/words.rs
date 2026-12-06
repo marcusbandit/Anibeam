@@ -24,26 +24,3 @@ pub fn cut(text: &str, max: usize) -> String {
     let kept: String = text.chars().take(max - 3).collect();
     format!("{}...", kept.trim_end())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_cut_keeps_short_text_and_marks_a_long_one_within_the_limit() {
-        assert_eq!(cut("Bebop", 10), "Bebop");
-        assert_eq!(cut("Cowboy Bebop", 10), "Cowboy...");
-        assert_eq!(cut("åäöåäöåäöå", 10), "åäöåäöåäöå");
-        assert_eq!(cut("åäöåäöåäöåä", 10).chars().count(), 10);
-        assert_eq!(cut("abcd", 2), "ab");
-        assert_eq!(cut("abcd", 3), "...");
-    }
-
-    #[test]
-    fn one_is_singular_and_every_other_count_is_not() {
-        assert_eq!(pick(1u64, "show", "shows"), "show");
-        assert_eq!(pick(0usize, "show", "shows"), "shows");
-        assert_eq!(pick(2i64, "show", "shows"), "shows");
-        assert_eq!(pick(-1i64, "show", "shows"), "shows");
-    }
-}

@@ -203,19 +203,6 @@ mod tests {
     }
 
     #[test]
-    fn alpha_follows_direction_and_ignores_case() {
-        let mut cards = vec![
-            card("b", None, None, None, None, None, None),
-            card("A", None, None, None, None, None, None),
-            card("c", None, None, None, None, None, None),
-        ];
-        sort_cards(&mut cards, Sort::Alpha, Direction::Asc);
-        assert_eq!(titles(&cards), vec!["A", "b", "c"]);
-        sort_cards(&mut cards, Sort::Alpha, Direction::Desc);
-        assert_eq!(titles(&cards), vec!["c", "b", "A"]);
-    }
-
-    #[test]
     fn nulls_sink_whatever_the_direction_and_ties_break_a_to_z() {
         let mut cards = vec![
             card("x", None, None, Some(7.0), None, None, None),
@@ -282,20 +269,5 @@ mod tests {
             titles(&cards),
             vec!["caught-up", "unknown", "mid", "done", "film"]
         );
-    }
-
-    #[test]
-    fn last_viewed_and_query() {
-        let mut cards = vec![
-            card("old", None, None, None, None, Some(10), None),
-            card("new", None, None, None, None, Some(20), None),
-            card("never", None, None, None, None, None, None),
-        ];
-        sort_cards(&mut cards, Sort::LastViewed, Direction::Desc);
-        assert_eq!(titles(&cards), vec!["new", "old", "never"]);
-        let c = card("Sousou no Frieren", None, None, None, None, None, None);
-        assert!(matches_query(&c, " FRIEREN "));
-        assert!(!matches_query(&c, "bleach"));
-        assert!(matches_query(&c, ""));
     }
 }

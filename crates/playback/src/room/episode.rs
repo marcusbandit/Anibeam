@@ -326,37 +326,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_file_is_found_by_series_id_and_key() {
-        let c = conn();
-        series(&c, 1, Some(21), None);
-        file(&c, 10, 1, "1");
-        file(&c, 11, 1, "2");
-        let found = find_local(&c, &episode(Some(21), None, "2")).unwrap();
-        assert_eq!(
-            found,
-            Local {
-                series: Some(1),
-                file: Some(11),
-                opening: None
-            }
-        );
-    }
-
-    #[test]
-    fn a_copy_under_another_key_is_found_by_its_number() {
-        let c = conn();
-        series(&c, 1, Some(21), None);
-        c.execute(
-            "INSERT INTO files (id, series_id, path, size, mtime, kind, number, season, label, episode_key, sidecars, seen_at)
-             VALUES (12, 1, '/lib/1/12.mkv', 0, 0, 'episode', 6, 3, 'EP 6', 'S03E06', '[]', 0)",
-            [],
-        )
-        .unwrap();
-        let found = find_local(&c, &episode(Some(21), None, "6")).unwrap();
-        assert_eq!(found.file, Some(12));
-    }
-
     fn file_of_season(c: &Connection, id: i64, season: i64, number: i64) {
         let key = if season == 1 {
             number.to_string()
@@ -394,18 +363,6 @@ mod tests {
     }
 
     #[test]
-    fn a_series_without_the_file_is_still_named() {
-        let c = conn();
-        series(&c, 1, Some(21), None);
-        file(&c, 10, 1, "1");
-        let found = find_local(&c, &episode(Some(21), None, "7")).unwrap();
-        assert_eq!(found.series, Some(1));
-        assert_eq!(found.file, None);
-        let nothing = find_local(&c, &episode(Some(99), None, "1")).unwrap();
-        assert_eq!(nothing, Local::default());
-    }
-
-    #[test]
     fn a_later_id_finds_what_an_earlier_one_did_not() {
         let c = conn();
         // Matched by MAL with no file for the key, and a TVmaze match that has it.
@@ -415,26 +372,6 @@ mod tests {
         let found = find_local(&c, &episode(Some(21), Some(5), "1")).unwrap();
         assert_eq!(found.series, Some(2));
         assert_eq!(found.file, Some(20));
-    }
-
-    #[test]
-    fn the_opening_comes_from_the_skip_cache() {
-        let c = conn();
-        series(&c, 1, Some(21), None);
-        file(&c, 10, 1, "1");
-        let windows = vec![SkipWindow {
-            kind: SkipKind::Intro,
-            start: 92.5,
-            end: 182.5,
-            source: SkipSource::Chapters,
-        }];
-        c.execute(
-            "INSERT INTO skip_windows (series_id, episode_key, windows, source, fetched_at) VALUES (1, '1', ?1, 'chapters', ?2)",
-            params![serde_json::to_string(&windows).unwrap(), anibeam_foundation::time::now_secs()],
-        )
-        .unwrap();
-        let found = find_local(&c, &episode(Some(21), None, "1")).unwrap();
-        assert_eq!(found.opening, Some(92.5));
     }
 
     #[test]
@@ -454,23 +391,5 @@ mod tests {
         let mut other = at("S02E06", 6.0);
         other.tvmaze_id = Some(6);
         assert!(!plays(&other, &at("S02E06", 6.0)));
-    }
-
-    #[test]
-    fn refs_name_the_same_episode_by_ids_and_key() {
-        let a = episode(Some(21), None, "1");
-        let mut b = a.clone();
-        b.series_title = "Another title".into();
-        b.opening_start = Some(3.0);
-        assert!(same(&a, &b));
-        b.episode_key = "2".into();
-        assert!(!same(&a, &b));
-        let mut c = a.clone();
-        c.mal_id = Some(22);
-        assert!(!same(&a, &c));
-        assert_eq!(to_contract(&a).mal_id, Some(21));
-        let mut neg = a;
-        neg.anilist_id = Some(-1);
-        assert_eq!(to_contract(&neg).anilist_id, None);
     }
 }

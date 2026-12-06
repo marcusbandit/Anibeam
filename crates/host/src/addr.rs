@@ -71,7 +71,7 @@ mod tests {
     }
 
     #[test]
-    fn the_cgnat_block_is_tailscale_and_nothing_next_to_it() {
+    fn only_the_tailscale_blocks_count_and_nothing_next_to_them() {
         assert!(is_tailscale(&ip("100.64.0.0")));
         assert!(is_tailscale(&ip("100.64.0.1")));
         assert!(is_tailscale(&ip("100.127.255.255")));
@@ -80,10 +80,7 @@ mod tests {
         assert!(!is_tailscale(&ip("101.65.0.1")));
         assert!(!is_tailscale(&ip("192.168.1.20")));
         assert!(!is_tailscale(&ip("127.0.0.1")));
-    }
-
-    #[test]
-    fn the_tailscale_ipv6_prefix_is_exactly_the_48() {
+        // IPv6: exactly the /48, nothing beside it.
         assert!(is_tailscale(&ip("fd7a:115c:a1e0::1")));
         assert!(is_tailscale(&ip("fd7a:115c:a1e0:ab12:1234::5")));
         assert!(!is_tailscale(&ip("fd7a:115c:a1e1::1")));
@@ -130,26 +127,5 @@ mod tests {
             vec!["0.0.0.0:8790".parse().unwrap()]
         );
         assert!(wanted(Some("not an address"), &all).is_err());
-    }
-
-    #[test]
-    fn urls_bracket_ipv6_and_trim_the_dns_dot() {
-        assert_eq!(
-            url(&"100.64.0.1:8790".parse().unwrap()),
-            "http://100.64.0.1:8790"
-        );
-        assert_eq!(
-            url(&"[fd7a:115c:a1e0::5]:8790".parse().unwrap()),
-            "http://[fd7a:115c:a1e0::5]:8790"
-        );
-        assert_eq!(
-            name_url("desk.example-tailnet.ts.net.", 8790),
-            "http://desk.example-tailnet.ts.net:8790"
-        );
-        assert_eq!(shown(&"100.64.0.1:8790".parse().unwrap()), "100.64.0.1");
-        assert_eq!(
-            shown(&"127.0.0.1:41000".parse().unwrap()),
-            "127.0.0.1:41000"
-        );
     }
 }

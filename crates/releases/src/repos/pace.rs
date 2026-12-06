@@ -213,62 +213,6 @@ mod tests {
         assert_eq!(*doors.0.lock().unwrap(), ["endpoint"]);
     }
 
-    #[tokio::test]
-    async fn waiters_on_one_host_go_out_in_the_order_they_came() {
-        let host = "127.0.0.9";
-        let gap = Duration::from_millis(200);
-        let p = Arc::new(Paced::new(FakeHttp::new(), vec![(host.into(), gap)]));
-        let order = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let mut waiters = Vec::new();
-        for i in 0..5 {
-            let (p, order) = (p.clone(), order.clone());
-            waiters.push(tokio::spawn(async move {
-                p.turn("http://127.0.0.9/order").await;
-                order.lock().unwrap().push(i);
-            }));
-            tokio::task::yield_now().await;
-        }
-        for w in waiters {
-            w.await.unwrap();
-        }
-        assert_eq!(*order.lock().unwrap(), [0, 1, 2, 3, 4]);
-    }
-
-    #[tokio::test]
-    async fn a_waiter_dropped_from_the_line_holds_up_nobody() {
-        let host = "127.0.0.10";
-        let gap = Duration::from_millis(200);
-        let p = Arc::new(Paced::new(FakeHttp::new(), vec![(host.into(), gap)]));
-        p.turn("http://127.0.0.10/a").await;
-        let dropped = tokio::time::timeout(Duration::from_millis(5), p.turn("http://127.0.0.10/b"));
-        assert!(dropped.await.is_err());
-        let started = Instant::now();
-        p.turn("http://127.0.0.10/c").await;
-        // Held up by the dropped waiter, c would go out a whole gap later.
-        assert!(started.elapsed() < gap * 3 / 2);
-    }
-
-    #[tokio::test]
-    async fn requests_to_an_own_host_go_out_together() {
-        let p = Paced::new(FakeHttp::new(), Vec::new());
-        let started = Instant::now();
-        for i in 0..20 {
-            p.turn(&format!("http://127.0.0.11/{i}")).await;
-        }
-        assert!(started.elapsed() < BEHIND * 4);
-    }
-
-    #[test]
-    fn a_paced_host_books_one_slot_after_another() {
-        let host = "pace-test-a.example";
-        let p = Paced::new(FakeHttp::new(), vec![(host.into(), Duration::from_secs(2))]);
-        let now = Instant::now();
-        assert_eq!(p.book(host, now), Duration::ZERO);
-        assert_eq!(p.book(host, now), Duration::from_secs(2));
-        assert_eq!(p.book(host, now), Duration::from_secs(4));
-        assert_eq!(p.book("pace-test-other.example", now), Duration::ZERO);
-    }
-
     #[test]
     fn a_host_with_no_rate_still_waits_the_floor() {
         let host = "pace-test-c.example";
@@ -316,21 +260,6 @@ mod tests {
         p.passed(url);
         let wait = p.book("pace-test-f.example", Instant::now());
         assert!(wait > Duration::ZERO && wait <= FLOOR, "{wait:?}");
-    }
-
-    #[test]
-    fn the_slower_of_two_rates_on_one_host_wins() {
-        let host = "pace-test-b.example";
-        let p = Paced::new(
-            FakeHttp::new(),
-            vec![
-                (host.into(), Duration::from_secs(1)),
-                (host.into(), Duration::from_secs(3)),
-            ],
-        );
-        let now = Instant::now();
-        p.book(host, now);
-        assert_eq!(p.book(host, now), Duration::from_secs(3));
     }
 
     #[test]

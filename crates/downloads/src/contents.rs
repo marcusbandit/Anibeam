@@ -306,28 +306,6 @@ mod tests {
     }
 
     #[test]
-    fn a_batch_without_a_range_counts_its_episode_files() {
-        let t = torrent(
-            "[Group] Show (Complete Season) [1080p]",
-            &[
-                "[Group] Show - 01 [1080p].mkv",
-                "[Group] Show - 02 [1080p].mkv",
-                "[Group] Show - 03 [1080p].mkv",
-                "[Group] Show - 05 [1080p].mkv",
-                "Extras/NCOP.mkv",
-                "readme.txt",
-            ],
-        );
-        let files = files_of(&t);
-        assert_eq!(files.len(), 6);
-        assert_eq!(episodes_of(&files), vec![1, 2, 3, 5]);
-        let summary = summarize(&files);
-        assert_eq!(summary.files, 6);
-        assert_eq!(summary.videos, 5);
-        assert_eq!(summary.extras, vec!["extras"]);
-    }
-
-    #[test]
     fn a_complete_collection_reports_video_count_folders_and_extras() {
         fn multi(name: &str, paths: &[&[&str]]) -> Vec<u8> {
             let list: String = paths

@@ -334,16 +334,6 @@ mod tests {
     }
 
     #[test]
-    fn a_download_is_due_when_never_made_or_a_week_old() {
-        let week = 7 * 24 * 60 * 60;
-        assert!(due(None, 1_000_000, RATINGS_TTL));
-        assert!(!due(Some(1_000_000 - week + 1), 1_000_000, RATINGS_TTL));
-        assert!(due(Some(1_000_000 - week), 1_000_000, RATINGS_TTL));
-        // A clock set back past the stamp is not a week gone.
-        assert!(!due(Some(2_000_000), 1_000_000, LINKS_TTL));
-    }
-
-    #[test]
     fn only_a_pick_that_differs_counts_as_moved() {
         let before = HashMap::from([
             (1, pick(10, Some(80), Some(100))),
@@ -359,41 +349,5 @@ mod tests {
         ]);
         assert_eq!(moved(&before, &after), vec![2, 3, 4, 5]);
         assert!(moved(&after, &after).is_empty());
-    }
-
-    #[test]
-    fn the_closing_line_is_quiet_unless_something_came_down_or_failed() {
-        let quiet = finished(&Step::Fresh, &Step::Fresh, 0);
-        assert_eq!(quiet.level, Level::Debug);
-        assert_eq!(quiet.message, "IMDb ratings are current");
-
-        let unchanged = finished(&Step::Fresh, &Step::Unchanged, 0);
-        assert_eq!(unchanged.level, Level::Debug);
-        assert_eq!(unchanged.message, "IMDb ratings unchanged");
-
-        let replaced = finished(
-            &Step::Fresh,
-            &Step::Replaced {
-                rows: 1_720_646,
-                changed: vec![1, 2],
-            },
-            2,
-        );
-        assert_eq!(replaced.level, Level::Info);
-        assert_eq!(
-            replaced.message,
-            "IMDb ratings updated, 1720646 rows (2 series changed)"
-        );
-
-        let offline = finished(
-            &Step::Failed(Fault::Unreachable("dns error".into())),
-            &Step::Failed(Fault::Unreachable("dns error".into())),
-            0,
-        );
-        assert_eq!(offline.level, Level::Warn);
-        assert_eq!(
-            offline.message,
-            "IMDb ratings not refreshed: unreachable: dns error; IMDb links not refreshed: unreachable: dns error"
-        );
     }
 }

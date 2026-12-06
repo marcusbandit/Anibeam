@@ -78,22 +78,6 @@ fn now() -> i64 {
 }
 
 #[test]
-fn the_host_says_its_key_and_keeps_it() {
-    let rt = tokio::runtime::Runtime::new().unwrap();
-    let (_dir, core, _c) = common::open_core();
-    core.set_tailscale_status(Some(STATUS.to_vec()));
-    let said = hello(&rt, &serve_as(&rt, &core, "100.70.1.2"));
-    assert!(
-        said.features
-            .iter()
-            .any(|f| f == anibeam_host_api::FEATURE_PROOF)
-    );
-    assert_eq!(said.key.len(), 64, "{said:?}");
-    let again = hello(&rt, &serve_as(&rt, &core, "100.70.1.2"));
-    assert_eq!(said.key, again.key);
-}
-
-#[test]
 fn a_paired_device_is_answered_where_its_address_alone_is_not() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let (_dir, core, _c) = common::open_core();

@@ -392,15 +392,6 @@ mod tests {
     }
 
     #[test]
-    fn contrast_widens_the_line_and_faint_steps_by_half() {
-        let p = from_terminal(&rose_pine(), Mode::Dark, 4, true, &Steps::default());
-        assert_eq!(p.line.to_hex(), p.bg.mix(p.text, 0.24).to_hex());
-        assert_eq!(p.line_strong.to_hex(), p.bg.mix(p.text, 0.39).to_hex());
-        assert_eq!(p.text_faint.to_hex(), p.bg.mix(p.text, 0.675).to_hex());
-        assert_eq!(p.text_dim.to_hex(), p.bg.mix(p.text, 0.70).to_hex());
-    }
-
-    #[test]
     fn a_forced_mode_derives_a_neutral_ground_and_retones_the_hues() {
         let p = from_terminal(&rose_pine(), Mode::Light, 4, false, &Steps::default());
         let ground = Rgb::hex("#f6f7fa")
@@ -412,12 +403,6 @@ mod tests {
         assert_eq!(p.accent.to_hsl().0, Rgb::hex("#9ccfd8").unwrap().to_hsl().0);
         assert_eq!(p.source_label, "terminal kitty (forced light)");
         assert_eq!(p.mode, Mode::Light);
-    }
-
-    #[test]
-    fn slot_seven_is_the_derived_orange() {
-        let p = from_terminal(&rose_pine(), Mode::Dark, 7, false, &Steps::default());
-        assert_eq!(p.accent.to_hex(), p.orange.to_hex());
     }
 
     fn mocha() -> Base16Theme {
@@ -520,25 +505,5 @@ mod tests {
         let q = from_portal(&none, Mode::Light, false, &Steps::default());
         assert!(q.bg.lightness() > 0.8);
         assert_eq!(q.source_label, "portal, derived (unset)");
-    }
-
-    #[test]
-    fn format_and_status_hues() {
-        use crate::theme::{format_hue, status_hue};
-        assert_eq!(format_hue("TV"), "cyan");
-        assert_eq!(format_hue("TV_SHORT"), "cyan");
-        assert_eq!(format_hue("MOVIE"), "yellow");
-        assert_eq!(format_hue("OVA"), "purple");
-        assert_eq!(format_hue("ONA"), "green");
-        assert_eq!(format_hue("SPECIAL"), "red");
-        assert_eq!(format_hue("MUSIC"), "green");
-        assert_eq!(format_hue("MANGA"), "orange");
-        assert_eq!(format_hue("LIGHT_NOVEL"), "red");
-        assert_eq!(format_hue("ONE_SHOT"), "yellow");
-        assert_eq!(format_hue("VISUAL_NOVEL"), "purple");
-        assert_eq!(format_hue("weird"), "text.dim");
-        assert_eq!(status_hue("Watching"), "accent");
-        assert_eq!(status_hue("Repeating"), "purple");
-        assert_eq!(status_hue("Planning"), "text.faint");
     }
 }

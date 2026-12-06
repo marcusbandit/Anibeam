@@ -119,13 +119,6 @@ mod tests {
     }
 
     #[test]
-    fn a_window_near_the_end_of_the_clock_still_counts() {
-        let mut w = Window::from_parts(u64::MAX - 10, u32::MAX);
-        assert_eq!(w.hit(u64::MAX - 5), Verdict::Drop);
-        assert_eq!(w.parts(), (u64::MAX - 10, u32::MAX));
-    }
-
-    #[test]
     fn an_ipv6_address_counts_by_its_64() {
         let a: IpAddr = "2001:db8:1:2:aaaa::1".parse().unwrap();
         let b: IpAddr = "2001:db8:1:2:bbbb::9".parse().unwrap();

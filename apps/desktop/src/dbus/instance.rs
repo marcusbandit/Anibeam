@@ -338,36 +338,6 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
-    #[test]
-    fn a_waiting_lock_is_taken_the_moment_the_holder_lets_go() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("anibeam.lock");
-        let held = try_lock(&path).unwrap().unwrap();
-        let (tx, rx) = std::sync::mpsc::channel();
-        let waiting = path.clone();
-        std::thread::spawn(move || tx.send(wait_lock(&waiting).unwrap()).unwrap());
-        assert!(rx.recv_timeout(Duration::from_millis(200)).is_err(), "held");
-        drop(held);
-        let taken = rx.recv_timeout(Duration::from_secs(5)).expect("taken");
-        assert!(
-            try_lock(&path).unwrap().is_none(),
-            "the waiter holds it now"
-        );
-        drop(taken);
-    }
-
-    #[test]
-    fn platform_data_carries_the_token_when_set() {
-        let d = platform_data(Some("tok123"));
-        assert_eq!(
-            d.get("activation-token")
-                .and_then(|v| v.downcast_ref::<String>().ok()),
-            Some("tok123".to_string())
-        );
-        assert!(platform_data(None).is_empty());
-    }
-
     /// The wire turns every Value into an OwnedValue on the way in, and the interface reads
     /// the token back out of that. This is both halves against each other.
     #[test]

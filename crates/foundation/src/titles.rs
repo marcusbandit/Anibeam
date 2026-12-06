@@ -67,44 +67,23 @@ mod tests {
             resolve(TitleLanguage::Romaji, None, e, None, "folder"),
             "Frieren: Beyond Journey's End"
         );
-    }
-
-    #[test]
-    fn native_goes_first_and_falls_back_to_romaji() {
-        let (r, e, n) = (
-            Some("Kino no Tabi"),
-            Some("Kino's Journey"),
-            Some("キノの旅"),
-        );
+        // Native goes first and falls back to romaji, then english; blank is absent.
         assert_eq!(
-            resolve(TitleLanguage::Native, r, e, n, "folder"),
-            "キノの旅"
+            resolve(TitleLanguage::Native, r, e, Some("フリーレン"), "folder"),
+            "フリーレン"
         );
         assert_eq!(
             resolve(TitleLanguage::Native, r, e, None, "folder"),
-            "Kino no Tabi"
+            "Sousou no Frieren"
         );
         assert_eq!(
             resolve(TitleLanguage::Native, None, e, Some(" "), "folder"),
-            "Kino's Journey"
+            "Frieren: Beyond Journey's End"
         );
-    }
-
-    #[test]
-    fn the_folder_name_is_the_title_of_last_resort() {
+        // The folder name is the title of last resort.
         assert_eq!(
-            resolve(TitleLanguage::Romaji, None, None, None, "Some Folder"),
-            "Some Folder"
-        );
-        assert_eq!(
-            resolve(
-                TitleLanguage::English,
-                Some(""),
-                Some("  "),
-                None,
-                "Some Folder"
-            ),
-            "Some Folder"
+            resolve(TitleLanguage::English, Some(""), Some("  "), None, "folder"),
+            "folder"
         );
     }
 }

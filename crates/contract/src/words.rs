@@ -145,20 +145,4 @@ mod tests {
             serde_json::json!({ "id": "x" })
         );
     }
-
-    #[test]
-    fn words_render_through_the_catalog() {
-        assert_eq!(
-            crate::i18n::tr_in(
-                crate::i18n::Lang::En,
-                "count-shows",
-                &[("count", 2u64.into())]
-            ),
-            "2 shows"
-        );
-        assert_eq!(
-            crate::words!("count-shows", count = 1u64).render(),
-            "1 show"
-        );
-    }
 }

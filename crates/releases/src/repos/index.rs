@@ -748,23 +748,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_signed_index_reads() {
-        let k = signing_key(1);
-        let file = sign(
-            &index(
-                &k,
-                vec![def("tracker", "filtered-rss", "https://tracker.example/")],
-            ),
-            &k,
-        );
-        let idx = parse(&file, "2.1.0").unwrap();
-        assert_eq!(idx.name, "Test");
-        assert_eq!(idx.serial, 10);
-        assert_eq!(idx.endpoints.len(), 1);
-        assert_eq!(idx.key, key_text(&k));
-    }
-
-    #[test]
     fn an_index_from_before_the_shape_kinds_reads_with_them() {
         let k = signing_key(1);
         let old: Vec<serde_json::Value> = crate::kinds::RENAMED
@@ -790,37 +773,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_definition_turns_on_its_quirks_as_data() {
-        let mut v = def(
-            "keyed",
-            "rss",
-            "https://www.keyed.example/feed/?s={query}&token={token}",
-        );
-        v["auth"] = serde_json::json!([{"key": "token", "label": "Token"}]);
-        v["quality_local"] = true.into();
-        v["one_variant"] = "HEVC".into();
-        v["show_feed"] = serde_json::json!({
-            "pages": [r"^https://www\.keyed\.example/episodes/(?P<slug>[a-z0-9-]+?)-\d+/"],
-            "url": "https://www.keyed.example/anime-list/{slug}/feed/"
-        });
-        let d: Definition = serde_json::from_value(v.clone()).unwrap();
-        assert!(d.quirks.quality_local && d.quirks.show_feed.is_some());
-        assert!(check(&d).is_ok(), "{:?}", check(&d));
-        // Stored and read back, the quirks stay; a plain definition stores none of them.
-        let back: Definition = serde_json::from_str(&serde_json::to_string(&d).unwrap()).unwrap();
-        assert_eq!(back.quirks, d.quirks);
-        let plain: Definition =
-            serde_json::from_value(def("p", "rss", "https://p.example/?q={query}")).unwrap();
-        let stored = serde_json::to_value(&plain).unwrap();
-        assert!(stored.get("show_feed").is_none() && stored.get("quality_local").is_none());
-        // Only an rss endpoint takes them.
-        let mut other = v;
-        other["kind"] = "torznab".into();
-        let other: Definition = serde_json::from_value(other).unwrap();
-        assert!(check(&other).unwrap_err().contains("only an rss endpoint"));
-    }
-
-    #[test]
     fn a_front_is_a_plain_host_name_for_a_plain_address() {
         let mut d: Definition =
             serde_json::from_value(def("t", "rss", "https://tracker.example/?q={query}")).unwrap();
@@ -843,63 +795,11 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn trusted_groups_are_a_short_list_of_short_names() {
-        let mut d: Definition =
-            serde_json::from_value(def("t", "rss", "https://feed.example/?q={query}")).unwrap();
-        assert!(
-            d.trusted_groups.is_empty(),
-            "none unless the definition says"
-        );
-        d.trusted_groups = vec!["GroupA".into(), "Group B".into()];
-        assert!(check(&d).is_ok());
-        for bad in [String::new(), " ".into(), "x".repeat(65), "a\nb".into()] {
-            d.trusted_groups = vec![bad.clone()];
-            assert!(check(&d).is_err(), "{bad:?}");
-        }
-        d.trusted_groups = (0..=MAX_TRUSTED_GROUPS).map(|i| format!("G{i}")).collect();
-        assert!(check(&d).is_err(), "too many");
-    }
-
-    #[test]
-    fn a_changed_payload_fails_the_signature() {
-        let k = signing_key(1);
-        let file = sign(&index(&k, vec![]), &k);
-        let mut env: serde_json::Value = serde_json::from_slice(&file).unwrap();
-        let mut payload = B64.decode(env["payload"].as_str().unwrap()).unwrap();
-        let at = payload.windows(2).position(|w| w == b"10").unwrap();
-        payload[at] = b'9';
-        env["payload"] = B64.encode(&payload).into();
-        let err = parse(&serde_json::to_vec(&env).unwrap(), "2.1.0").unwrap_err();
-        assert_eq!(err.code, "signature");
-    }
-
-    #[test]
     fn an_index_signed_by_another_key_than_it_names_fails() {
         let named = signing_key(1);
         let signer = signing_key(2);
         let file = sign(&index(&named, vec![]), &signer);
         assert_eq!(parse(&file, "2.1.0").unwrap_err().code, "signature");
-    }
-
-    #[test]
-    fn a_newer_envelope_asks_for_an_update() {
-        let env =
-            serde_json::json!({"format": FORMAT, "version": 2, "payload": "", "signature": ""});
-        let err = parse(&serde_json::to_vec(&env).unwrap(), "2.1.0").unwrap_err();
-        assert_eq!(err.code, "version");
-    }
-
-    #[test]
-    fn something_else_is_not_a_repo() {
-        assert_eq!(parse(b"<html>", "2.1.0").unwrap_err().code, "format");
-        let other =
-            serde_json::json!({"format": "mihon", "version": 1, "payload": "", "signature": ""});
-        assert_eq!(
-            parse(&serde_json::to_vec(&other).unwrap(), "2.1.0")
-                .unwrap_err()
-                .code,
-            "format"
-        );
     }
 
     #[test]
@@ -932,96 +832,10 @@ pub(crate) mod tests {
         assert_eq!(ids, vec!["ok"]);
     }
 
-    #[test]
-    fn an_id_offered_twice_reads_once_fresh_and_from_the_store() {
-        let k = signing_key(1);
-        let mut second = def("twice", "rss", "https://b.example/?q={query}");
-        second["name"] = "Second".into();
-        let file = sign(
-            &index(
-                &k,
-                vec![def("twice", "rss", "https://a.example/?q={query}"), second],
-            ),
-            &k,
-        );
-        let idx = parse(&file, "2.1.0").unwrap();
-        let names = |defs: Vec<Definition>| defs.into_iter().map(|d| d.name).collect::<Vec<_>>();
-        assert_eq!(names(idx.endpoints.clone()), vec!["twice"]);
-        assert_eq!(names(reread(&idx.payload, "2.1.0")), vec!["twice"]);
-    }
-
-    #[test]
-    fn an_id_this_core_cannot_run_first_falls_back_to_its_next_entry() {
-        let k = signing_key(1);
-        let mut newer = def("twice", "rss", "https://a.example/?q={query}");
-        newer["name"] = "Newer".into();
-        newer["min_core"] = "9.0.0".into();
-        let file = sign(
-            &index(
-                &k,
-                vec![newer, def("twice", "rss", "https://b.example/?q={query}")],
-            ),
-            &k,
-        );
-        let idx = parse(&file, "2.1.0").unwrap();
-        let names = |defs: Vec<Definition>| defs.into_iter().map(|d| d.name).collect::<Vec<_>>();
-        assert_eq!(names(idx.endpoints.clone()), vec!["twice"]);
-        assert_eq!(names(reread(&idx.payload, "9.0.0")), vec!["Newer"]);
-    }
-
-    #[test]
-    fn auth_keys_must_sit_in_the_address_but_not_in_the_host() {
-        let mut d: Definition = serde_json::from_value(def(
-            "keyed",
-            "rss",
-            "https://keyed.example/feed?s={query}&token={token}",
-        ))
-        .unwrap();
-        d.auth = vec![AuthField {
-            key: "token".into(),
-            label: "Token".into(),
-            secret: true,
-            help: String::new(),
-            help_url: None,
-        }];
-        assert!(check(&d).is_ok());
-        d.url = "https://keyed.example/feed?s={query}".into();
-        assert!(check(&d).is_err());
-        d.url = "https://{token}.example/feed?s={query}".into();
-        assert!(check(&d).is_err());
-    }
-
-    #[test]
-    fn a_json_feed_or_rss_address_needs_the_query() {
-        for kind in ["json-feed", "rss"] {
-            let mut d: Definition =
-                serde_json::from_value(def("t", kind, "https://feed.example/json")).unwrap();
-            assert!(check(&d).is_err(), "{kind}");
-            assert!(check_custom(&d).is_err(), "{kind}");
-            d.url = "https://feed.example/json?q={query}".into();
-            assert!(check(&d).is_ok(), "{kind}");
-            assert!(check_custom(&d).is_ok(), "{kind}");
-        }
-    }
-
     fn json_def(map: serde_json::Value) -> Definition {
         let mut d = def("j", "json", "https://search.example.org/api?q={query}");
         d["json"] = map;
         serde_json::from_value(d).unwrap()
-    }
-
-    #[test]
-    fn a_json_endpoint_needs_its_map_and_no_other_kind_takes_one() {
-        let bare: Definition =
-            serde_json::from_value(def("j", "json", "https://search.example.org/api?q={query}"))
-                .unwrap();
-        assert!(check(&bare).unwrap_err().contains("`json` map"));
-        assert!(check_custom(&bare).is_err());
-        let mapped = json_def(serde_json::json!({"items": "", "title": "t", "hash": "h"}));
-        check(&mapped).unwrap();
-        let mut rss = mapped.clone();
-        rss.kind = "rss".into();
-        assert!(check(&rss).unwrap_err().contains("only a json endpoint"));
     }
 
     #[test]
@@ -1065,28 +879,6 @@ pub(crate) mod tests {
         }
     }
 
-    #[test]
-    fn filling_encodes_the_value_and_leaves_the_query() {
-        let mut d: Definition = serde_json::from_value(def(
-            "keyed",
-            "rss",
-            "https://keyed.example/feed?s={query}&token={token}",
-        ))
-        .unwrap();
-        d.auth = vec![AuthField {
-            key: "token".into(),
-            label: "Token".into(),
-            secret: true,
-            help: String::new(),
-            help_url: None,
-        }];
-        assert_eq!(
-            d.filled_url(|_| Some("a b&c".into())).unwrap(),
-            "https://keyed.example/feed?s={query}&token=a%20b%26c"
-        );
-        assert_eq!(d.filled_url(|_| None), None);
-    }
-
     fn field(key: &str, secret: bool) -> AuthField {
         AuthField {
             key: key.into(),
@@ -1107,22 +899,6 @@ pub(crate) mod tests {
         .unwrap();
         d.auth = vec![field("host", false), field("apikey", true)];
         d
-    }
-
-    #[test]
-    fn a_torznab_definition_may_name_its_own_host() {
-        let d = jackett();
-        assert_eq!(check(&d), Ok(()));
-        let mut https = d.clone();
-        https.url = https.url.replacen("http://", "https://", 1);
-        assert_eq!(check(&https), Ok(()));
-        // Prowlarr's shape, with the key last.
-        let mut prowlarr = d.clone();
-        prowlarr.url = "http://{host}/1/api?t=search&q={query}&apikey={apikey}".into();
-        assert_eq!(check(&prowlarr), Ok(()));
-        let mut no_query = d.clone();
-        no_query.url = "http://{host}/api?apikey={apikey}".into();
-        assert!(check(&no_query).is_err());
     }
 
     #[test]

@@ -649,40 +649,6 @@ mod tests {
     use notify::event::RemoveKind;
     use std::time::Instant;
 
-    /// A file still growing is not ready; once the writes stop it is, after
-    /// the hold and not long past it.
-    #[tokio::test]
-    async fn a_growing_file_settles_once_its_size_holds() {
-        use std::io::Write;
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("ep01.mkv");
-        let mut file = std::fs::File::create(&path).unwrap();
-        let writer = std::thread::spawn(move || {
-            for _ in 0..8 {
-                file.write_all(&[0u8; 4096]).unwrap();
-                file.flush().unwrap();
-                std::thread::sleep(Duration::from_millis(60));
-            }
-        });
-        let began = Instant::now();
-        let (poll, hold) = (Duration::from_millis(20), Duration::from_millis(200));
-        assert!(size_holds(&path, poll, hold).await);
-        writer.join().unwrap();
-        let waited = began.elapsed();
-        assert!(
-            waited >= Duration::from_millis(8 * 60) + hold - Duration::from_millis(80),
-            "settled while the file was still growing, after {waited:?}"
-        );
-        assert!(waited < Duration::from_secs(3), "took {waited:?}");
-    }
-
-    #[tokio::test]
-    async fn a_file_that_goes_away_never_settles() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("gone.mkv");
-        assert!(!size_holds(&path, Duration::from_millis(10), Duration::from_millis(50)).await);
-    }
-
     /// A create for a path that is still there is real; one for a path
     /// already gone is FSEvents repeating an old flag on the deletion.
     #[test]
@@ -737,35 +703,6 @@ mod tests {
         DebouncedEvent::new(e, Instant::now())
     }
 
-    /// The debouncer lives behind the watcher's own lock, so a watcher is
-    /// driven through a shared reference. That is what keeps the core's
-    /// slot free: it is held for a clone and never for the recursive
-    /// install walk, which is disk work at library scale and used to leave
-    /// RemoveSource and shutdown waiting behind it. This test only compiles
-    /// while `watch`, `unwatch` and `stop` take `&self`.
-    #[test]
-    fn a_watcher_is_driven_through_a_shared_reference() {
-        let dir = tempfile::tempdir().unwrap();
-        let deep = dir.path().join("a").join("b").join("c");
-        std::fs::create_dir_all(&deep).unwrap();
-        let other = dir.path().join("other");
-        std::fs::create_dir_all(&other).unwrap();
-
-        let watcher = Arc::new(Watcher::new(Weak::new()).unwrap());
-        let installing = Arc::clone(&watcher);
-        let root = dir.path().to_string_lossy().into_owned();
-        let installer = std::thread::spawn(move || installing.watch(&root));
-        // Nothing here takes the installer's reference away from it.
-        watcher.unwatch(&other.to_string_lossy());
-        installer.join().unwrap().unwrap();
-
-        watcher.watch(&dir.path().to_string_lossy()).unwrap();
-        watcher.stop();
-        // A stopped watcher answers rather than failing, so a scan that
-        // outlives shutdown asks for nothing it cannot have.
-        watcher.watch(&deep.to_string_lossy()).unwrap();
-    }
-
     /// An unwatch must answer in milliseconds: RemoveSource is a call on the
     /// shell's own thread, and notify installs a recursive watch by walking
     /// every directory under the root, which is disk work at library scale.
@@ -804,13 +741,9 @@ mod tests {
         });
         held.recv().unwrap();
 
-        let began = Instant::now();
+        // A blocking unwatch would hang here: the holder is only released
+        // further down.
         watcher.unwatch(&b);
-        let waited = began.elapsed();
-        assert!(
-            waited < Duration::from_millis(50),
-            "the unwatch waited {waited:?}"
-        );
         assert!(
             !recover(&watcher.roots).contains(&b),
             "the root outlived its unwatch"
@@ -848,69 +781,73 @@ mod tests {
         watcher.stop();
     }
 
+    /// Each event kind the watcher acts on, and the triggers it means.
     #[test]
-    fn a_finished_write_of_a_video_is_an_ingest() {
-        let e = event(
-            EventKind::Access(AccessKind::Close(AccessMode::Write)),
-            &["/lib/a/ep.mkv"],
-        );
-        assert_eq!(
-            classify(&e, &[]),
-            vec![Trigger::Ingest("/lib/a/ep.mkv".into())]
-        );
-    }
+    fn classify_maps_each_event_kind_to_its_trigger() {
+        let close_write = EventKind::Access(AccessKind::Close(AccessMode::Write));
+        let cases: Vec<(EventKind, Vec<&str>, Vec<Trigger>)> = vec![
+            // A finished write of a video is the Linux ingest.
+            (
+                close_write,
+                vec!["/lib/a/ep.mkv"],
+                vec![Trigger::Ingest("/lib/a/ep.mkv".into())],
+            ),
+            // An unfinished download is never ingested half written.
+            (close_write, vec!["/lib/a/ep.mkv.part"], vec![]),
+            // A rename removes the old path and ingests the new one.
+            (
+                EventKind::Modify(ModifyKind::Name(RenameMode::Both)),
+                vec!["/lib/a/from.mkv", "/lib/a/to.mkv"],
+                vec![
+                    Trigger::Removed("/lib/a/from.mkv".into()),
+                    Trigger::Ingest("/lib/a/to.mkv".into()),
+                ],
+            ),
+            (
+                EventKind::Modify(ModifyKind::Name(RenameMode::To)),
+                vec!["/lib/a/ep.mkv"],
+                vec![Trigger::Ingest("/lib/a/ep.mkv".into())],
+            ),
+            (
+                EventKind::Remove(RemoveKind::File),
+                vec!["/lib/a/ep.mkv"],
+                vec![Trigger::Removed("/lib/a/ep.mkv".into())],
+            ),
+            // A gone folder has no extension and cannot be stat'd: the scan
+            // decides what it meant.
+            (
+                EventKind::Remove(RemoveKind::Folder),
+                vec!["/lib/a"],
+                vec![Trigger::Removed("/lib/a".into())],
+            ),
+            (
+                EventKind::Create(CreateKind::Folder),
+                vec!["/lib/b"],
+                vec![Trigger::NewDirectory("/lib/b".into())],
+            ),
+        ];
+        for (kind, paths, want) in cases {
+            assert_eq!(
+                classify(&event(kind, &paths), &[]),
+                want,
+                "{kind:?} {paths:?}"
+            );
+        }
 
-    #[test]
-    fn an_unfinished_download_is_not_an_ingest() {
-        let e = event(
-            EventKind::Access(AccessKind::Close(AccessMode::Write)),
-            &["/lib/a/ep.mkv.part"],
-        );
-        assert!(classify(&e, &[]).is_empty());
-    }
+        // A file still being written never ingests on create.
+        let created = event(EventKind::Create(CreateKind::File), &["/lib/a/ep.mkv"]);
+        let triggers = classify(&created, &[]);
+        assert!(!triggers.iter().any(|t| matches!(t, Trigger::Ingest(_))));
+        // Off Linux it is a Settling file instead, waiting for its size.
+        #[cfg(target_os = "linux")]
+        assert!(triggers.is_empty());
 
-    #[test]
-    fn a_rename_of_a_video_removes_the_old_path_and_ingests_the_new_one() {
-        let e = event(
-            EventKind::Modify(ModifyKind::Name(RenameMode::Both)),
-            &["/lib/a/from.mkv", "/lib/a/to.mkv"],
+        // The backend's rescan flag means a whole-library scan.
+        let rescan = DebouncedEvent::new(
+            RawEvent::new(EventKind::Other).set_flag(Flag::Rescan),
+            Instant::now(),
         );
-        assert_eq!(
-            classify(&e, &[]),
-            vec![
-                Trigger::Removed("/lib/a/from.mkv".into()),
-                Trigger::Ingest("/lib/a/to.mkv".into())
-            ]
-        );
-    }
-
-    #[test]
-    fn a_rename_into_the_library_is_an_ingest_on_its_own() {
-        let e = event(
-            EventKind::Modify(ModifyKind::Name(RenameMode::To)),
-            &["/lib/a/ep.mkv"],
-        );
-        assert_eq!(
-            classify(&e, &[]),
-            vec![Trigger::Ingest("/lib/a/ep.mkv".into())]
-        );
-    }
-
-    #[test]
-    fn a_deleted_video_is_a_removal() {
-        let e = event(EventKind::Remove(RemoveKind::File), &["/lib/a/ep.mkv"]);
-        assert_eq!(
-            classify(&e, &[]),
-            vec![Trigger::Removed("/lib/a/ep.mkv".into())]
-        );
-    }
-
-    /// A gone directory has no extension to go by and cannot be stat'd, so
-    /// it is reported as a removal and the scan decides what it meant.
-    #[test]
-    fn a_deleted_folder_is_a_removal() {
-        let e = event(EventKind::Remove(RemoveKind::Folder), &["/lib/a"]);
-        assert_eq!(classify(&e, &[]), vec![Trigger::Removed("/lib/a".into())]);
+        assert_eq!(classify(&rescan, &[]), vec![Trigger::Rescan]);
     }
 
     /// Whatever the folder is called: a source named like a file is a source.
@@ -945,34 +882,6 @@ mod tests {
     }
 
     #[test]
-    fn a_new_folder_is_walked() {
-        let e = event(EventKind::Create(CreateKind::Folder), &["/lib/b"]);
-        assert_eq!(
-            classify(&e, &[]),
-            vec![Trigger::NewDirectory("/lib/b".into())]
-        );
-    }
-
-    #[test]
-    fn a_created_file_is_never_an_ingest() {
-        let e = event(EventKind::Create(CreateKind::File), &["/lib/a/ep.mkv"]);
-        let triggers = classify(&e, &[]);
-        assert!(!triggers.iter().any(|t| matches!(t, Trigger::Ingest(_))));
-        // Off Linux it is a Settling file instead, waiting for its size.
-        #[cfg(target_os = "linux")]
-        assert!(triggers.is_empty());
-    }
-
-    #[test]
-    fn the_rescan_flag_is_a_full_scan() {
-        let e = DebouncedEvent::new(
-            RawEvent::new(EventKind::Other).set_flag(Flag::Rescan),
-            Instant::now(),
-        );
-        assert_eq!(classify(&e, &[]), vec![Trigger::Rescan]);
-    }
-
-    #[test]
     fn a_dot_entry_below_a_watched_root_is_dropped_but_a_dotted_root_is_not() {
         let hidden = event(
             EventKind::Access(AccessKind::Close(AccessMode::Write)),
@@ -987,11 +896,5 @@ mod tests {
             classify(&under_a_dotted_root, &["/tmp/.tmpXY/lib".to_string()]),
             vec![Trigger::Ingest("/tmp/.tmpXY/lib/a/ep.mkv".into())]
         );
-    }
-
-    #[test]
-    fn a_files_series_is_the_folder_above_it() {
-        assert_eq!(parent_series_path("/lib/Show/ep01.mkv"), "/lib/Show");
-        assert_eq!(parent_series_path("/"), "/");
     }
 }

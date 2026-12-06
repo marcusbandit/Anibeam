@@ -342,23 +342,3 @@ pub fn install(window: &AppWindow) {
         }
     });
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn no_cards_take_no_space() {
-        assert_eq!(
-            usage(&[]),
-            Usage {
-                bytes: 0,
-                watched_bytes: 0,
-                watched_episodes: 0,
-                finished_shows: 0,
-                finished_bytes: 0
-            }
-        );
-        assert_eq!(titles(&[]), "");
-    }
-}

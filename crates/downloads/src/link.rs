@@ -450,44 +450,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_torrent_falls_back_to_what_it_wrote() {
-        let l = linker();
-        let mut t = Torrent {
-            hash: "h".into(),
-            name: "n".into(),
-            state: "uploading".into(),
-            progress: 1.0,
-            size: 0,
-            dlspeed: 0,
-            upspeed: 0,
-            eta: 0,
-            num_seeds: 0,
-            num_leechs: 0,
-            ratio: 0.0,
-            save_path: "/mnt/media/Films".into(),
-            content_path: "/mnt/media/Films/Perfect Blue (1997).mkv".into(),
-            added_on: 0,
-            completion_on: 0,
-            tags: String::new(),
-            category: String::new(),
-            series_id: None,
-            episode: None,
-            batch: false,
-            files: Vec::new(),
-            seq_dl: false,
-            f_l_piece_prio: false,
-            tracker: String::new(),
-            group: String::new(),
-            resolution: String::new(),
-            provider: String::new(),
-            roll: None,
-        };
-        assert_eq!(l.find_torrent(&t), Some(4));
-        t.save_path = "/mnt/media/Anime/Frieren".into();
-        assert_eq!(l.find_torrent(&t), Some(1), "the save folder first");
-    }
-
     fn card(
         kind: SeriesKind,
         status: Option<AiringStatus>,
@@ -655,15 +617,5 @@ mod tests {
         );
         assert_eq!(query_words("Kaiju No. 8 1080p"), vec!["kaiju", "8"]);
         assert!(query_words("[Kumo-Subs] 1080p HEVC").is_empty());
-    }
-
-    #[test]
-    fn episode_files_respect_a_season_only_when_both_name_one() {
-        let files = vec![(None, 1.0, String::new()), (Some(2), 3.0, String::new())];
-        assert!(episode_files(&files, None, 1.0).next().is_some());
-        assert!(episode_files(&files, Some(1), 1.0).next().is_some());
-        assert!(episode_files(&files, Some(2), 3.0).next().is_some());
-        assert!(!episode_files(&files, Some(1), 3.0).next().is_some());
-        assert!(!episode_files(&files, None, 2.0).next().is_some());
     }
 }

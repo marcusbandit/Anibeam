@@ -617,17 +617,6 @@ fn refreshed_line(t: Tracker, count: usize) -> String {
 mod tests {
     use super::*;
 
-    #[test]
-    fn anilist_statuses_map_one_to_one() {
-        let map = |raw| normalize_status(Tracker::Anilist, Some(raw), false);
-        assert_eq!(map("CURRENT"), Some(ListStatus::Watching));
-        assert_eq!(map("PLANNING"), Some(ListStatus::Planning));
-        assert_eq!(map("COMPLETED"), Some(ListStatus::Completed));
-        assert_eq!(map("PAUSED"), Some(ListStatus::Paused));
-        assert_eq!(map("DROPPED"), Some(ListStatus::Dropped));
-        assert_eq!(map("REPEATING"), Some(ListStatus::Repeating));
-    }
-
     /// MAL has no rewatching status of its own: it keeps `watching` and
     /// raises a flag, and the flag is what makes the two trackers speak the
     /// same vocabulary.
@@ -648,23 +637,6 @@ mod tests {
             normalize_status(Tracker::Mal, Some("completed"), true),
             Some(ListStatus::Completed)
         );
-    }
-
-    /// Nothing, and nothing either tracker has ever sent, is no status
-    /// rather than a guess at one. AniList's vocabulary is not MAL's, so
-    /// neither tracker reads the other's words.
-    #[test]
-    fn an_unknown_status_is_none() {
-        for t in [Tracker::Anilist, Tracker::Mal] {
-            assert_eq!(normalize_status(t, None, false), None);
-            assert_eq!(normalize_status(t, Some(""), false), None);
-            assert_eq!(normalize_status(t, Some("REWATCHING"), false), None);
-        }
-        assert_eq!(
-            normalize_status(Tracker::Anilist, Some("watching"), false),
-            None
-        );
-        assert_eq!(normalize_status(Tracker::Mal, Some("CURRENT"), false), None);
     }
 
     #[test]

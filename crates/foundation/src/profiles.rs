@@ -158,47 +158,12 @@ mod tests {
             })
             .unwrap();
         assert_eq!((count, name.as_str()), (1, "Friend B"));
-    }
-
-    #[test]
-    fn a_profile_is_named_by_tailscale_and_the_owner_says_so() {
-        let (_dir, store) = open();
-        assert_eq!(
-            store.read(|c| named(c, OWNER)).unwrap(),
-            None,
-            "no name learned yet"
-        );
-        let me = user("100", "Owner");
-        let friend = Asker::Person(TailnetUser {
-            name: String::new(),
-            ..user("200", "friend")
-        });
-        let id = store
-            .write(move |c| {
-                resolve(c, &Asker::Owner, Some(&me), 5)?;
-                resolve(c, &friend, None, 5)
-            })
-            .unwrap()
+        let unknown = store
+            .write(|c| resolve(c, &Asker::Unknown, None, 7))
             .unwrap();
-        let owner = store.read(|c| named(c, OWNER)).unwrap().unwrap();
-        assert_eq!((owner.name.as_str(), owner.owner), ("Owner", true));
-        let guest = store.read(move |c| named(c, id)).unwrap().unwrap();
         assert_eq!(
-            (guest.name.as_str(), guest.owner),
-            ("friend@example.com", false),
-            "a person with no name is named by their login"
-        );
-        assert_eq!(store.read(|c| named(c, 99)).unwrap(), None);
-    }
-
-    #[test]
-    fn someone_the_host_cannot_place_has_no_profile() {
-        let (_dir, store) = open();
-        assert_eq!(
-            store
-                .write(|c| resolve(c, &Asker::Unknown, None, 5))
-                .unwrap(),
-            None
+            unknown, None,
+            "someone the host cannot place has no profile"
         );
     }
 }

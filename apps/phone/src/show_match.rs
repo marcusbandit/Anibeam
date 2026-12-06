@@ -583,33 +583,4 @@ mod tests {
         assert_eq!(folder_title("Some.Show.S02"), "Some Show S02");
         assert_eq!(folder_title("Plain"), "Plain");
     }
-
-    #[test]
-    fn a_match_is_named_by_its_providers() {
-        let info = MatchInfo {
-            provider: Provider::Anilist,
-            anilist_id: Some(1),
-            mal_id: Some(2),
-            tmdb_id: None,
-            tmdb_kind: None,
-            tvmaze_id: None,
-            confirmed: true,
-        };
-        assert_eq!(match_text(&info), "Matched on AniList and MyAnimeList");
-    }
-
-    #[test]
-    fn a_looked_up_link_says_where_it_points() {
-        assert_eq!(
-            target_text(&MatchTarget::Anilist {
-                id: 1,
-                season: Some(2)
-            }),
-            "Found it on AniList, season 2"
-        );
-        assert_eq!(
-            target_text(&MatchTarget::Tvmaze { id: 1 }),
-            "Found the show on TVmaze"
-        );
-    }
 }

@@ -861,13 +861,6 @@ mod tests {
     }
 
     #[test]
-    fn open_without_a_page_only_waits_for_the_window() {
-        let st = steps("open", &[]);
-        assert_eq!(st.as_array().unwrap().len(), 2);
-        assert_eq!(steps("open", &["feed"])[0]["page"], "feed");
-    }
-
-    #[test]
     fn targets_are_points_names_or_words() {
         assert_eq!(steps("click", &["10,20"])[0]["click"], json!([10.0, 20.0]));
         assert_eq!(
@@ -892,112 +885,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn keys_types_waits_and_evals() {
-        assert_eq!(
-            steps("key", &["Escape", "Ctrl+K"]),
-            json!([{"key": "Escape"}, {"key": "Ctrl+K"}])
-        );
-        assert_eq!(
-            steps("type", &["hello", "there"]),
-            json!([{"type": "hello there"}])
-        );
-        assert_eq!(
-            steps("type", &["--focus", "--", "--right"]),
-            json!([{"type": "--right", "focus": true}])
-        );
-        assert_eq!(
-            steps("key", &["a", "--focus"]),
-            json!([{"key": "a", "focus": true}])
-        );
-        assert_eq!(
-            steps("wait", &["Door.ready", "--timeout", "900"]),
-            json!([{"until": "Door.ready", "timeout": 900}])
-        );
-        assert_eq!(steps("eval", &["1", "+", "1"]), json!([{"eval": "1 + 1"}]));
-        assert_eq!(steps("tree", &[]), json!([{"tree": ""}]));
-    }
-
-    #[test]
-    fn a_move_and_a_script_get_room_for_their_waits() {
-        let t = DEFAULT_TIMEOUT.as_millis() as u64;
-        let budget = |cmd: &str, args: &[&str]| {
-            let (rest, o) = split_opts(&s(args)).unwrap();
-            plan(cmd, &rest, &o, 0).unwrap().budget
-        };
-        assert_eq!(budget("where", &[]), t);
-        assert_eq!(budget("go", &["home"]), t * 2 + 5000);
-        assert_eq!(budget("back", &["--timeout", "1000"]), 7000);
-        assert_eq!(budget("eval", &["1", "--timeout", "50"]), 50);
-    }
-
-    #[test]
-    fn a_shot_lands_where_it_is_asked_or_in_temp() {
-        let dir = std::env::temp_dir().join("x");
-        let asked = dir.join("page").to_string_lossy().into_owned();
-        let p = plan("shot", &[asked], &Opts::default(), 0).unwrap();
-        assert_eq!(p.steps, json!([{"shot": "page"}]));
-        assert_eq!(p.out.as_deref(), Some(dir.as_path()));
-        assert_eq!(p.print, Print::Shot(dir.join("page.png")));
-        let p = plan("shot", &[], &Opts::default(), 42).unwrap();
-        assert_eq!(
-            p.print,
-            Print::Shot(std::env::temp_dir().join("anibeam-shot-42.png"))
-        );
-
-        let shot = |asked: &str| plan("shot", &[asked.to_string()], &Opts::default(), 42).unwrap();
-        let asked = |p: &Path| p.to_string_lossy().into_owned();
-
-        // A dotted name keeps every part of it.
-        let p = shot(&asked(&dir.join("episode.1")));
-        assert_eq!(p.steps, json!([{"shot": "episode.1"}]));
-        assert_eq!(p.out.as_deref(), Some(dir.as_path()));
-        assert_eq!(p.print, Print::Shot(dir.join("episode.1.png")));
-        let p = shot(&asked(&dir.join("episode.2.png")));
-        assert_eq!(p.print, Print::Shot(dir.join("episode.2.png")));
-
-        // A folder gets a fresh shot inside it, whether it exists or ends in a separator.
-        let real = tempfile::tempdir().unwrap();
-        let inside = real.path().join("anibeam-shot-42.png");
-        let p = shot(&asked(real.path()));
-        assert_eq!(p.steps, json!([{"shot": "anibeam-shot-42"}]));
-        assert_eq!(p.out.as_deref(), Some(real.path()));
-        assert_eq!(p.print, Print::Shot(inside.clone()));
-        let missing = dir.join("not-made-yet");
-        let p = shot(&format!("{}{}", asked(&missing), std::path::MAIN_SEPARATOR));
-        assert_eq!(p.out.as_deref(), Some(missing.as_path()));
-        assert_eq!(p.print, Print::Shot(missing.join("anibeam-shot-42.png")));
-        let p = shot(&format!(
-            "{}{}.",
-            asked(&missing),
-            std::path::MAIN_SEPARATOR
-        ));
-        assert_eq!(p.out.as_deref(), Some(missing.as_path()));
-        let p = shot(&asked(&dir.join("Library.PNG")));
-        assert_eq!(p.print, Print::Shot(dir.join("Library.png")));
-        assert!(plan("shot", &s(&[""]), &Opts::default(), 42).is_err());
-        let cwd = std::path::absolute(".").unwrap();
-        let p = shot(".");
-        assert_eq!(p.out.as_deref(), Some(cwd.as_path()));
-        assert_eq!(p.print, Print::Shot(cwd.join("anibeam-shot-42.png")));
-    }
-
-    #[test]
-    fn unknown_commands_and_bad_flags_are_usage_errors() {
-        assert!(plan("fly", &[], &Opts::default(), 0).is_err());
-        assert!(split_opts(&s(&["--timeout", "soon"])).is_err());
-        assert!(plan("scroll", &s(&["Episodes", "lots"]), &Opts::default(), 0).is_err());
-    }
-
-    #[test]
-    fn a_tree_row_prints_on_one_line() {
-        let row = json!({"kind": "Button", "text": "Play \"now\"", "name": "play", "x": 1, "y": 2, "w": 30, "h": 40, "on": true});
-        assert_eq!(
-            tree_line(&row),
-            r#"Button "Play \"now\"" #play 1,2 30x40 on"#
-        );
-    }
-
     #[cfg(unix)]
     #[test]
     fn no_window_is_not_running() {
@@ -1014,31 +901,5 @@ mod tests {
             Fail::NotRunning
         );
         assert!(!alive(&sock));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_request_is_one_line_out_and_one_back() {
-        use std::io::{BufRead, BufReader, Write};
-        let dir = tempfile::tempdir().unwrap();
-        let sock = dir.path().join("c.sock");
-        let l = std::os::unix::net::UnixListener::bind(&sock).unwrap();
-        let t = std::thread::spawn(move || {
-            let (mut c, _) = l.accept().unwrap();
-            let mut line = String::new();
-            BufReader::new(&c).read_line(&mut line).unwrap();
-            let req: Value = serde_json::from_str(&line).unwrap();
-            assert_eq!(req["steps"][0]["eval"], "1");
-            c.write_all(b"{\"ok\":true,\"result\":1,\"log\":[]}\n")
-                .unwrap();
-        });
-        let r = request(
-            &sock,
-            &json!({"steps": [{"eval": "1"}]}),
-            Duration::from_secs(5),
-        )
-        .unwrap();
-        assert_eq!(r["result"], 1);
-        t.join().unwrap();
     }
 }

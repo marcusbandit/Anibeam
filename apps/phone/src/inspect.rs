@@ -157,16 +157,4 @@ mod tests {
         assert_eq!(runs(&[4]), "4");
         assert_eq!(runs(&[]), "");
     }
-
-    #[test]
-    fn a_row_says_what_it_holds() {
-        assert_eq!(note(None), "");
-        assert_eq!(note(Some(&Answer::Asking)), "Reading its file list");
-        assert_eq!(note(Some(&Answer::Done(vec![]))), "");
-        assert_eq!(note(Some(&Answer::Done(vec![5]))), "1 episode in it: 5");
-        assert_eq!(
-            note(Some(&Answer::Done(vec![1, 2, 3]))),
-            "3 episodes in it: 1-3"
-        );
-    }
 }

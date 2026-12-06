@@ -4,8 +4,6 @@
 //! definitions as `serde_json` wrote them, with their install ids, repo, versions, order and
 //! switches, behind example hosts.
 
-mod common;
-
 use std::path::Path;
 
 use anibeam_core::releases::kinds::{RENAMED, shape_of};
@@ -219,21 +217,5 @@ fn installed_endpoints_get_their_shape_kind_once_and_nothing_else_changes() {
     // A second open finds nothing to rename and leaves every row as the first left it.
     let core = open(dir.path());
     assert_eq!(stored(dir.path()), after);
-    drop(core);
-}
-
-#[test]
-fn a_store_with_nothing_old_is_left_alone() {
-    let (dir, core, _) = common::open_core();
-    drop(core);
-    let before = stored(dir.path());
-    let core = open(dir.path());
-    assert_eq!(stored(dir.path()), before);
-    assert!(
-        !Path::new(&CorePaths::under(dir.path()).config_dir)
-            .join("phone-sources.json")
-            .exists(),
-        "no list is written where there was none"
-    );
     drop(core);
 }

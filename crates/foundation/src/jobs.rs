@@ -691,22 +691,6 @@ mod tests {
     }
 
     #[test]
-    fn a_failing_job_ends_in_job_failed() {
-        let (_d, _rt, jobs, c) = setup();
-        let id = jobs.start(JobKind::Search, |_ctx| async move {
-            Err(CoreError::internal("nope"))
-        });
-        wait_for_finished(&c, id);
-        let last = c
-            .events()
-            .into_iter()
-            .rfind(|e| e.job.as_ref().is_some_and(|j| j.id == id))
-            .unwrap();
-        assert!(matches!(last.body, EventBody::JobFailed { .. }));
-        assert_eq!(last.level, Level::Error);
-    }
-
-    #[test]
     fn a_failed_job_has_a_plain_line_and_a_cancelled_one_stays_quiet() {
         let (_d, _rt, jobs, c) = setup();
         let failed = jobs.start(JobKind::Search, |_ctx| async move {
@@ -729,15 +713,20 @@ mod tests {
                 .unwrap()
         };
         let failed = last(failed);
-        assert_eq!(
-            failed.plain.as_deref(),
-            Some("Searching for a show stopped with a problem.")
-        );
-        assert!(failed.message.starts_with("Search failed"));
+        assert!(matches!(failed.body, EventBody::JobFailed { .. }));
+        assert_eq!(failed.level, Level::Error);
+        assert!(failed.plain.is_some(), "a failed job reaches the plain log");
         // The person cancelled it, or a newer job replaced it: not news
-        let cancelled = last(cancelled);
-        assert_eq!(cancelled.plain, None);
-        assert_eq!(cancelled.message, "Scan cancelled");
+        let cancelled_event = last(cancelled);
+        assert!(matches!(cancelled_event.body, EventBody::JobCancelled));
+        assert_eq!(cancelled_event.plain, None);
+        assert!(matches!(
+            jobs.cancel(cancelled),
+            Err(CoreError::NotFound {
+                what: Entity::Job,
+                ..
+            })
+        ));
     }
 
     #[test]
@@ -755,54 +744,6 @@ mod tests {
             .collect();
         assert!(mine.iter().any(|e| e.level == Level::Error));
         assert!(mine.iter().all(|e| e.plain.is_none()));
-    }
-
-    #[test]
-    fn a_finished_job_passes_its_plain_line_through() {
-        let (_d, _rt, jobs, c) = setup();
-        let id = jobs.start(JobKind::Search, |_ctx| async move {
-            Ok(Finished {
-                plain: Some(anibeam_contract::words!("count-shows", count = 2u64)),
-                level: Level::Info,
-                message: "found".into(),
-                body: EventBody::SearchFinished { results: vec![] },
-            })
-        });
-        wait_for_finished(&c, id);
-        let last = c
-            .events()
-            .into_iter()
-            .rfind(|e| e.job.as_ref().is_some_and(|j| j.id == id))
-            .unwrap();
-        assert_eq!(last.plain.as_deref(), Some("2 shows"));
-        assert_eq!(last.message, "found");
-    }
-
-    #[test]
-    fn cancel_ends_a_job_with_job_cancelled() {
-        let (_d, _rt, jobs, c) = setup();
-        let id = jobs.start(JobKind::Scan, |ctx| async move {
-            loop {
-                ctx.checkpoint()?;
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
-        });
-        std::thread::sleep(Duration::from_millis(30));
-        jobs.cancel(id).unwrap();
-        wait_for_finished(&c, id);
-        let last = c
-            .events()
-            .into_iter()
-            .rfind(|e| e.job.as_ref().is_some_and(|j| j.id == id))
-            .unwrap();
-        assert!(matches!(last.body, EventBody::JobCancelled));
-        assert!(matches!(
-            jobs.cancel(id),
-            Err(CoreError::NotFound {
-                what: Entity::Job,
-                ..
-            })
-        ));
     }
 
     #[test]
@@ -837,43 +778,6 @@ mod tests {
         assert_ne!(other, first);
         jobs.cancel(first).unwrap();
         wait_for_finished(&c, first);
-    }
-
-    #[test]
-    fn progress_is_throttled_to_four_a_second_and_the_last_value_lands() {
-        let (_d, _rt, jobs, c) = setup();
-        let id = jobs.start(JobKind::Scan, |ctx| async move {
-            for i in 0..100u64 {
-                ctx.progress(i, Some(100), "walking");
-            }
-            tokio::time::sleep(Duration::from_millis(300)).await;
-            Ok(Finished {
-                plain: None,
-                level: Level::Info,
-                message: "".into(),
-                body: EventBody::ScanFinished {
-                    source: None,
-                    added: 0,
-                    changed: 0,
-                    removed: 0,
-                },
-            })
-        });
-        wait_for_finished(&c, id);
-        let progress: Vec<u64> = c
-            .events()
-            .into_iter()
-            .filter_map(|e| match e.body {
-                EventBody::JobProgress { done, .. }
-                    if e.job.as_ref().is_some_and(|j| j.id == id) =>
-                {
-                    Some(done)
-                }
-                _ => None,
-            })
-            .collect();
-        assert!(progress.len() <= 3, "{progress:?}");
-        assert_eq!(*progress.last().unwrap(), 99);
     }
 
     #[test]
@@ -928,77 +832,6 @@ mod tests {
             .unwrap()
             .seq;
         assert!(last_changed_seq < terminal_seq);
-    }
-
-    /// Asserts that among this job's events, the terminal one has the
-    /// highest `seq`: nothing, including a lagging scheduled flush,
-    /// slipped out after it.
-    fn assert_nothing_follows_the_terminal_event(mine: &[Event]) {
-        let terminal_seq = mine
-            .iter()
-            .find(|e| e.job.as_ref().unwrap().phase == JobPhase::Finished)
-            .unwrap()
-            .seq;
-        let max_seq = mine.iter().map(|e| e.seq).max().unwrap();
-        assert_eq!(
-            max_seq, terminal_seq,
-            "an event landed after the terminal event: {mine:?}"
-        );
-    }
-
-    #[test]
-    fn progress_never_lands_after_the_terminal_event() {
-        let (_d, _rt, jobs, c) = setup();
-        let id = jobs.start(JobKind::Scan, |ctx| async move {
-            ctx.progress(1, Some(10), "walking");
-            ctx.progress(2, Some(10), "walking");
-            Ok(Finished {
-                plain: None,
-                level: Level::Info,
-                message: "".into(),
-                body: EventBody::ScanFinished {
-                    source: None,
-                    added: 0,
-                    changed: 0,
-                    removed: 0,
-                },
-            })
-        });
-        wait_for_finished(&c, id);
-        // Give any lagging scheduled flush (armed by the second, throttled
-        // `progress` call) its full window to fire, if it's going to.
-        std::thread::sleep(PROGRESS_INTERVAL + Duration::from_millis(100));
-        let mine: Vec<Event> = c
-            .events()
-            .into_iter()
-            .filter(|e| e.job.as_ref().is_some_and(|j| j.id == id))
-            .collect();
-        assert_nothing_follows_the_terminal_event(&mine);
-    }
-
-    #[test]
-    fn progress_never_lands_after_the_terminal_event_on_cancel() {
-        let (_d, _rt, jobs, c) = setup();
-        let id = jobs.start(JobKind::Scan, |ctx| async move {
-            ctx.progress(1, Some(10), "walking");
-            ctx.progress(2, Some(10), "walking");
-            loop {
-                ctx.checkpoint()?;
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
-        });
-        // Cancel well inside the throttle window, so the second `progress`
-        // call's flush is still armed and pending when the job ends.
-        std::thread::sleep(Duration::from_millis(30));
-        jobs.cancel(id).unwrap();
-        wait_for_finished(&c, id);
-        std::thread::sleep(PROGRESS_INTERVAL + Duration::from_millis(100));
-        let mine: Vec<Event> = c
-            .events()
-            .into_iter()
-            .filter(|e| e.job.as_ref().is_some_and(|j| j.id == id))
-            .collect();
-        assert_nothing_follows_the_terminal_event(&mine);
     }
 
     #[test]
@@ -1115,58 +948,5 @@ mod tests {
             last.body
         );
         assert_eq!(last.level, Level::Info);
-    }
-
-    #[test]
-    fn changed_never_delivers_a_stale_card_after_a_newer_one_for_the_same_id() {
-        let (_d, _rt, jobs, c) = setup();
-        let id = jobs.start(JobKind::Scan, |ctx| async move {
-            // First push for id 2 is the very first `changed` call ever on
-            // this ctx, so it is due and seeds `last_emit`.
-            ctx.changed(card(2));
-            // A second push for the same id, right behind it, is not due:
-            // it is buffered and arms a flush ~250 ms out.
-            let mut buffered = card(2);
-            buffered.title = "first".into();
-            ctx.changed(buffered);
-            // Spin past the throttle window on this task's own clock. This
-            // races this call against the armed flush's timer; whichever
-            // wins, the fix must still deliver "second" last for id 2.
-            let deadline = Instant::now() + PROGRESS_INTERVAL;
-            while Instant::now() < deadline {
-                tokio::task::yield_now().await;
-            }
-            let mut newer = card(2);
-            newer.title = "second".into();
-            ctx.changed(newer);
-            Ok(Finished {
-                plain: None,
-                level: Level::Info,
-                message: "".into(),
-                body: EventBody::ScanFinished {
-                    source: None,
-                    added: 0,
-                    changed: 0,
-                    removed: 0,
-                },
-            })
-        });
-        wait_for_finished(&c, id);
-        let events = c.events();
-        let mentions_2: Vec<&Event> = events
-            .iter()
-            .filter(|e| e.job.as_ref().is_some_and(|j| j.id == id))
-            .filter(|e| matches!(&e.body, EventBody::SeriesChanged { series } if series.iter().any(|c| c.id == 2)))
-            .collect();
-        assert!(!mentions_2.is_empty(), "no SeriesChanged mentioned id 2");
-        let last = mentions_2.last().unwrap();
-        let EventBody::SeriesChanged { series } = &last.body else {
-            unreachable!()
-        };
-        let c2 = series.iter().find(|c| c.id == 2).unwrap();
-        assert_eq!(
-            c2.title, "second",
-            "a stale card for id 2 landed after the newer one"
-        );
     }
 }

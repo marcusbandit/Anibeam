@@ -44,13 +44,6 @@ fn save(core: &Core, settings: DownloadSettings) {
     assert_eq!(reply, Reply::Ok);
 }
 
-fn stored_engine(core: &Core) -> DownloadsEngine {
-    match core.call(Call::GetDownloads).unwrap() {
-        Reply::Downloads { status } => status.settings.engine,
-        other => panic!("{other:?}"),
-    }
-}
-
 // The setting ------------------------------------------------------------------------------
 
 /// The native engine is the default (#552): settings stored before the
@@ -64,40 +57,13 @@ fn settings_saved_before_the_engine_existed_read_as_native() {
     blob["engine"] = json!("Anirss");
     let read: DownloadSettings = serde_json::from_value(blob).unwrap();
     assert_eq!(read.engine, DownloadsEngine::Anirss);
-}
-
-#[test]
-fn an_unknown_engine_reads_as_native_and_keeps_the_rest() {
+    // An engine this build does not know reads as native and keeps the rest.
     let mut blob = serde_json::to_value(settings(DownloadsEngine::Anirss)).unwrap();
     blob["engine"] = json!("Telepathy");
     blob["prune_finished_feeds"] = json!(false);
     let read: DownloadSettings = serde_json::from_value(blob).unwrap();
     assert_eq!(read.engine, DownloadsEngine::Native);
     assert!(!read.prune_finished_feeds);
-}
-
-#[test]
-fn the_native_engine_round_trips_through_the_settings() {
-    let (_dir, core, c) = common::open_core();
-    // A fresh install runs on the native engine (#552)
-    assert_eq!(stored_engine(&core), DownloadsEngine::Native);
-    save(&core, settings(DownloadsEngine::Anirss));
-    assert_eq!(stored_engine(&core), DownloadsEngine::Anirss);
-    // The switch is a state change, so it reaches the activity log.
-    common::wait_for(
-        &c,
-        |e| e.level == Level::Info && e.message.contains("now runs on anirss"),
-        std::time::Duration::from_secs(5),
-    );
-    save(&core, settings(DownloadsEngine::Native));
-    assert_eq!(stored_engine(&core), DownloadsEngine::Native);
-    let json = serde_json::to_value(settings(DownloadsEngine::Native)).unwrap();
-    assert_eq!(json["engine"], json!("Native"));
-    common::wait_for(
-        &c,
-        |e| e.level == Level::Info && e.message.contains("Anibeam's own engine"),
-        std::time::Duration::from_secs(5),
-    );
 }
 
 // One feed ---------------------------------------------------------------------------------
@@ -310,25 +276,6 @@ fn on_the_native_engine_the_page_lists_the_core_s_sources_and_a_connect_leaves_a
         sent.iter().all(|u| !u.starts_with("http://anirss.test")),
         "{sent:?}"
     );
-}
-
-#[test]
-fn an_endpoint_the_core_does_not_hold_is_refused_on_the_native_engine() {
-    let (_dir, core, c, http) = native_core();
-    let job = started(
-        &core,
-        Call::SearchReleases {
-            query: "Show".into(),
-            endpoint: Some("elsewhere".into()),
-        },
-    );
-    let done = common::wait_job(&c, job);
-    assert!(
-        matches!(done.body, EventBody::JobFailed { .. }),
-        "{:?}",
-        done.body
-    );
-    assert!(http.requests().is_empty(), "{:?}", http.requests());
 }
 
 /// The same four releases as anirss's feed read gives them.

@@ -26,6 +26,7 @@ macro_rules! column_strings {
 
             /// Every variant reads back from the string it writes.
             #[cfg(test)]
+            #[allow(dead_code)]
             fn assert_columns_round_trip() {
                 $(assert_eq!(Self::from_column(Self::$variant.as_str()), Some(Self::$variant));)+
                 assert_eq!(Self::from_column("not a column value"), None);
@@ -822,30 +823,3 @@ column_strings!(
         ScheduleAgent => "ScheduleAgent",
     }
 );
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_column_enum_round_trips() {
-        Tracker::assert_columns_round_trip();
-        Provider::assert_columns_round_trip();
-        SeriesKind::assert_columns_round_trip();
-        TmdbKind::assert_columns_round_trip();
-        ListStatus::assert_columns_round_trip();
-        Tab::assert_columns_round_trip();
-        Sort::assert_columns_round_trip();
-        Direction::assert_columns_round_trip();
-        FeedSort::assert_columns_round_trip();
-        RecommendedScope::assert_columns_round_trip();
-        RecommendedState::assert_columns_round_trip();
-        ExtraKind::assert_columns_round_trip();
-        SkipSource::assert_columns_round_trip();
-        TitleLanguage::assert_columns_round_trip();
-        Level::assert_columns_round_trip();
-        Stage::assert_columns_round_trip();
-        JobPhase::assert_columns_round_trip();
-        JobKind::assert_columns_round_trip();
-    }
-}

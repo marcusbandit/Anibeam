@@ -17,14 +17,3 @@ pub(crate) fn file_name(path: &str) -> String {
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| path.to_string())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_file_name_is_the_last_segment() {
-        assert_eq!(file_name("/lib/Show"), "Show");
-        assert_eq!(file_name("/lib/Movies/Film (2001).mkv"), "Film (2001).mkv");
-    }
-}

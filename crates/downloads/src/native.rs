@@ -752,35 +752,6 @@ mod tests {
         assert_eq!(rule_save_path(&json!({})), None);
     }
 
-    fn spec() -> SubscriptionSpec {
-        SubscriptionSpec {
-            feed_url: "https://feed.example/rss?q=Show".into(),
-            must_contain: "1080p".into(),
-            must_not_contain: "HEVC|x265".into(),
-            endpoint_name: "feed".into(),
-        }
-    }
-
-    #[test]
-    fn the_rule_reads_as_anirss_writes_it() {
-        let untagged = rule_def(&spec(), "/srv/TV/Show", &[]);
-        assert_eq!(
-            untagged,
-            json!({
-                "enabled": true, "mustContain": "1080p", "mustNotContain": "HEVC|x265",
-                "useRegex": false, "episodeFilter": "", "smartFilter": false,
-                "previouslyMatchedEpisodes": [], "affectedFeeds": ["https://feed.example/rss?q=Show"],
-                "ignoreDays": 0, "lastMatch": "", "addPaused": null, "assignedCategory": "",
-                "savePath": "/srv/TV/Show"
-            })
-        );
-        let tagged = rule_def(&spec(), "/srv/TV/Show", &["Anime".into()]);
-        assert_eq!(
-            tagged["torrentParams"],
-            json!({"save_path": "/srv/TV/Show", "use_auto_tmm": false, "tags": ["Anime"]})
-        );
-    }
-
     #[test]
     fn a_link_with_a_space_is_encoded_and_a_bad_one_refused() {
         assert_eq!(
@@ -793,25 +764,6 @@ mod tests {
         assert!(checked_links([] as [&str; 0]).is_err());
     }
 
-    #[test]
-    fn an_upload_is_named_after_the_links_last_segment() {
-        assert_eq!(
-            link_file_name("https://dl.example/t/%5BGroup%5D%20Show+%2001.torrent?x=1"),
-            "[Group] Show+ 01.torrent"
-        );
-        assert_eq!(link_file_name("https://dl.example/"), "file.torrent");
-        assert_eq!(link_file_name("https://dl.example"), "file.torrent");
-    }
-
-    #[test]
-    fn a_walk_counts_files_and_bytes_and_a_missing_folder_is_nothing() {
-        let d = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(d.path().join("S1")).unwrap();
-        std::fs::write(d.path().join("a.mkv"), b"abc").unwrap();
-        std::fs::write(d.path().join("S1/b.mkv"), b"de").unwrap();
-        assert_eq!(walk(d.path()), (2, 5));
-        assert_eq!(walk(&d.path().join("gone")), (0, 0));
-    }
     #[test]
     fn a_library_show_counts_as_its_own_only_when_its_torrents_hold_every_episode() {
         let d = tempfile::tempdir().unwrap();

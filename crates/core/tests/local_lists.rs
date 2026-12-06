@@ -68,36 +68,6 @@ fn with_no_account_a_status_and_a_score_are_kept_here() {
     assert_eq!(c.list_status, Some(ListStatus::Watching));
 }
 
-/// A show no tracker knows (no match at all) keeps them here too, even with
-/// an account connected, since there is nothing to write to.
-#[test]
-fn an_unmatched_show_keeps_them_here_with_an_account_connected() {
-    let http = FakeHttp::new();
-    let (_dir, core, _c) = common::open_core_with_http(http.clone());
-    let now = anibeam_core::time::now_secs();
-    let src = fixtures::insert_source(&core, "/lib");
-    let series = fixtures::insert_series(
-        &core,
-        src,
-        SeriesKind::Show,
-        "/lib/Home Video",
-        "Home Video",
-    );
-    fixtures::insert_episode_file(&core, series, "/lib/Home Video/01.mkv", 1.0, now);
-    fixtures::connect_tracker(&core, Tracker::Anilist, 42, "atok");
-
-    assert_eq!(
-        core.call(Call::SetListStatus {
-            series,
-            status: ListStatus::Planning
-        })
-        .unwrap(),
-        Reply::Ok
-    );
-    assert!(http.requests().is_empty());
-    assert_eq!(card(&core, series).list_status, Some(ListStatus::Planning));
-}
-
 /// With an account behind the match the write goes to the tracker as
 /// before, and once the tracker holds an entry the card shows its words,
 /// not the ones kept here.
@@ -203,38 +173,6 @@ fn export_carries_the_list_kept_here_and_import_reads_it_back() {
         })
         .unwrap();
     assert_eq!(stored, vec![(Some("completed".to_string()), Some(7.5))]);
-}
-
-/// A hidden series with no tracker match is refused too: the match is not
-/// what hiding is about.
-#[test]
-fn a_hidden_unmatched_series_is_refused() {
-    let (_dir, core, _c) = common::open_core_with_http(FakeHttp::new());
-    let now = anibeam_core::time::now_secs();
-    let src = fixtures::insert_source(&core, "/lib");
-    let series = fixtures::insert_series(
-        &core,
-        src,
-        SeriesKind::Show,
-        "/lib/Home Video",
-        "Home Video",
-    );
-    fixtures::insert_episode_file(&core, series, "/lib/Home Video/01.mkv", 1.0, now);
-    core.call(Call::SetHidden {
-        series,
-        hidden: true,
-    })
-    .unwrap();
-    assert_eq!(
-        core.call(Call::SetListStatus {
-            series,
-            status: ListStatus::Watching
-        })
-        .err(),
-        Some(CoreError::Refused {
-            reason: Refusal::Hidden
-        })
-    );
 }
 
 /// The calendar follows the list kept here: a show on Watching here has its

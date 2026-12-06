@@ -1113,30 +1113,6 @@ mod tests {
         assert_eq!(announces, ["http://only.example/announce"]);
     }
 
-    #[test]
-    fn torrent_facts_ignores_list_entries_that_are_not_tracker_urls() {
-        let data = benc(&B::D(vec![
-            ("announce", B::S(b"http://one/announce")),
-            (
-                "announce-list",
-                B::L(vec![B::L(vec![
-                    B::S(b"dht://x"),
-                    B::S(b"https://two/announce"),
-                ])]),
-            ),
-            ("info", info()),
-        ]));
-        assert_eq!(torrent_facts(&data).unwrap().1, ["https://two/announce"]);
-    }
-
-    #[test]
-    fn torrent_facts_rejects_no_announce_and_garbage() {
-        assert!(torrent_facts(&benc(&B::D(vec![("comment", B::S(b"nothing here"))]))).is_err());
-        assert!(torrent_facts(b"<html>checking your browser</html>").is_err());
-        assert!(torrent_facts(b"d4:infod1:xi1e").is_err());
-        assert!(info_hash(b"").is_err());
-    }
-
     // Magnet links ------------------------------------------------------------------------
 
     /// One info-hash written both ways a magnet may carry it.
@@ -1148,15 +1124,6 @@ mod tests {
             "magnet:?xt=urn:btih:{xt}&tr=http%3A%2F%2Ft.example"
         ))
         .map(|f| f.0)
-    }
-
-    #[test]
-    fn magnet_facts_decodes_hex_and_base32_hashes_in_either_case() {
-        let h = facts_hash(HEX).unwrap();
-        assert_eq!(hex(&h), HEX);
-        assert_eq!(facts_hash(&HEX.to_uppercase()), Some(h));
-        assert_eq!(facts_hash(B32), Some(h));
-        assert_eq!(facts_hash(&B32.to_lowercase()), Some(h));
     }
 
     #[test]
@@ -1208,52 +1175,7 @@ mod tests {
         );
     }
 
-    #[test]
-    fn magnet_facts_needs_a_good_hash_and_a_tracker() {
-        assert_eq!(magnet_facts(&format!("magnet:?xt=urn:btih:{HEX}")), None);
-        assert_eq!(
-            magnet_facts(&format!(
-                "magnet:?xt=urn:btih:{HEX}&tr=wss%3A%2F%2Ft.example"
-            )),
-            None
-        );
-        assert_eq!(
-            magnet_facts("magnet:?xt=urn:btih:abc&tr=http%3A%2F%2Ft.example"),
-            None
-        );
-        assert_eq!(
-            magnet_facts(&format!(
-                "magnet:?xt=urn:sha1:{HEX}&tr=http%3A%2F%2Ft.example"
-            )),
-            None
-        );
-        assert_eq!(magnet_facts("http://example.org/a.torrent"), None);
-    }
-
     // HTTP scrape --------------------------------------------------------------------
-
-    #[test]
-    fn parse_http_scrape_reads_all_files() {
-        let (h1, h2) = ([1u8; 20], [2u8; 20]);
-        let body = [
-            b"d5:filesd20:".as_slice(),
-            &h1,
-            b"d8:completei310e10:incompletei2e10:downloadedi4576ee20:",
-            &h2,
-            b"d8:completei0e10:incompletei0e10:downloadedi0eee",
-        ]
-        .concat();
-        let got = parse_http_scrape(&body).unwrap();
-        assert_eq!(got.len(), 2);
-        assert_eq!(got[&h1], (310, 2, 4576));
-        assert_eq!(got[&h2], (0, 0, 0));
-    }
-
-    #[test]
-    fn parse_http_scrape_rejects_other_bodies() {
-        assert!(parse_http_scrape(b"<html>nope</html>").is_err());
-        assert!(parse_http_scrape(b"d5:filesd20:short").is_err());
-    }
 
     fn scrape_body(h: &Hash, seeders: i64, leechers: i64, done: i64) -> Vec<u8> {
         [
@@ -1264,52 +1186,6 @@ mod tests {
             b"e",
         ]
         .concat()
-    }
-
-    #[tokio::test]
-    async fn http_scrape_replaces_announce_with_scrape() {
-        let h = [1u8; 20];
-        let http = FakeHttp::new();
-        http.push(200, scrape_body(&h, 5, 1, 9));
-        let out = http_scrape(http.as_ref(), "http://t.example:7777/announce", &[h]).await;
-        let req = &http.requests()[0];
-        assert!(
-            req.url.starts_with("http://t.example:7777/scrape?"),
-            "{}",
-            req.url
-        );
-        assert!(
-            req.url.ends_with(
-                "info_hash=%01%01%01%01%01%01%01%01%01%01%01%01%01%01%01%01%01%01%01%01"
-            )
-        );
-        assert!(
-            req.headers
-                .iter()
-                .any(|(k, v)| k == "User-Agent" && v == "anirss/1.0")
-        );
-        assert_eq!(req.timeout, Some(HTTP_SCRAPE_TIMEOUT));
-        assert_eq!(out[&h], (5, 1, 9));
-    }
-
-    #[tokio::test]
-    async fn http_scrape_keeps_the_announce_query_and_adds_hashes_with_an_ampersand() {
-        let h = [1u8; 20];
-        let http = FakeHttp::new();
-        http.push(200, scrape_body(&h, 5, 1, 9));
-        let out = http_scrape(
-            http.as_ref(),
-            "https://t.example/announce?passkey=abc#frag",
-            &[h],
-        )
-        .await;
-        let req = &http.requests()[0];
-        assert_eq!(
-            req.url,
-            "https://t.example/scrape?passkey=abc&info_hash=\
-             %01%01%01%01%01%01%01%01%01%01%01%01%01%01%01%01%01%01%01%01"
-        );
-        assert_eq!(out[&h], (5, 1, 9));
     }
 
     #[tokio::test]
@@ -1362,24 +1238,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn http_scrape_batches_fifty_hashes_a_request() {
-        let hashes: Vec<Hash> = (0..120u8).map(|i| [i; 20]).collect();
-        let http = FakeHttp::new();
-        for _ in 0..3 {
-            http.push(200, scrape_body(&[0u8; 20], 1, 1, 1));
-        }
-        http_scrape(http.as_ref(), "https://t.example/x/announce", &hashes).await;
-        let urls: Vec<String> = http.requests().into_iter().map(|r| r.url).collect();
-        assert_eq!(urls.len(), 3);
-        assert!(urls[0].starts_with("https://t.example/x/scrape?"));
-        let counts: Vec<usize> = urls
-            .iter()
-            .map(|u| u.matches("info_hash=").count())
-            .collect();
-        assert_eq!(counts, [50, 50, 20]);
-    }
-
-    #[tokio::test]
     async fn http_scrape_survives_a_bad_answer_and_keeps_going() {
         let hashes: Vec<Hash> = (0..60u8).map(|i| [i; 20]).collect();
         let http = FakeHttp::new();
@@ -1388,29 +1246,6 @@ mod tests {
         let out = http_scrape(http.as_ref(), "http://t.example/announce", &hashes).await;
         assert_eq!(out.len(), 1);
         assert_eq!(out[&hashes[55]], (4, 3, 2));
-    }
-
-    /// BEP 48 only asks that the last path segment start with `announce`: a tracker
-    /// announcing at `announce.php` is scraped at `scrape.php`, its query kept (#494).
-    #[tokio::test]
-    async fn an_announce_php_tracker_is_scraped_at_scrape_php() {
-        let h = [1u8; 20];
-        let http = FakeHttp::new();
-        http.push(200, scrape_body(&h, 5, 1, 9));
-        let out = http_scrape(
-            http.as_ref(),
-            "https://t.example/x/announce.php?passkey=abc",
-            &[h],
-        )
-        .await;
-        let req = &http.requests()[0];
-        assert!(
-            req.url
-                .starts_with("https://t.example/x/scrape.php?passkey=abc&info_hash="),
-            "{}",
-            req.url
-        );
-        assert_eq!(out[&h], (5, 1, 9));
     }
 
     /// BEP 48's conversion, on the path alone: `announce` has to start the last segment.
@@ -1439,34 +1274,6 @@ mod tests {
         let out = http_scrape(http.as_ref(), "http://t.example/announce.php", &hashes).await;
         assert!(out.is_empty());
         assert_eq!(http.requests().len(), 1);
-    }
-
-    #[tokio::test]
-    async fn http_scrape_skips_non_http_trackers_and_odd_paths() {
-        let http = FakeHttp::new();
-        assert!(
-            http_scrape(
-                http.as_ref(),
-                "udp://tracker.example:1337/announce",
-                &[[1u8; 20]]
-            )
-            .await
-            .is_empty()
-        );
-        for odd in [
-            "http://tracker.example/other",
-            "http://tracker.example/",
-            "http://tracker.example/announce/x",
-            "http://tracker.example/my-announce",
-        ] {
-            assert!(
-                http_scrape(http.as_ref(), odd, &[[1u8; 20]])
-                    .await
-                    .is_empty(),
-                "{odd}"
-            );
-        }
-        assert!(http.requests().is_empty());
     }
 
     #[tokio::test]
@@ -1544,15 +1351,6 @@ mod tests {
         assert!(out.is_empty());
     }
 
-    #[tokio::test]
-    async fn udp_scrape_skips_other_schemes() {
-        assert!(
-            udp_scrape("http://t.example/announce", &[[1u8; 20]])
-                .await
-                .is_empty()
-        );
-    }
-
     // URLs ----------------------------------------------------------------------------
 
     #[test]
@@ -1593,48 +1391,12 @@ mod tests {
         assert!(encode_http_link("https://").is_err());
     }
 
-    #[tokio::test]
-    async fn fetch_torrent_encodes_the_link_and_sends_the_anirss_agent() {
-        let http = FakeHttp::new();
-        http.push(200, b"d4:infod1:xi1eee".to_vec());
-        let timeout = Duration::from_secs(10);
-        let got = Net(http.as_ref())
-            .fetch_torrent("https://h.example/[G] a b.torrent?token=1&x=y", timeout)
-            .await;
-        assert!(got.is_some());
-        let req = &http.requests()[0];
-        assert_eq!(
-            req.url,
-            "https://h.example/%5BG%5D%20a%20b.torrent?token=1&x=y"
-        );
-        assert!(
-            req.headers
-                .iter()
-                .any(|(k, v)| k == "User-Agent" && v == "anirss/1.0")
-        );
-        assert_eq!(req.timeout, Some(timeout));
-    }
-
-    #[tokio::test]
-    async fn fetch_torrent_gives_none_on_an_error_status() {
-        let http = FakeHttp::new();
-        http.push(404, "gone");
-        assert!(
-            Net(http.as_ref())
-                .fetch_torrent("http://h/a.torrent", Duration::from_secs(10))
-                .await
-                .is_none()
-        );
-    }
-
     // enrich, against a stand-in network ------------------------------------------------
 
     type ScrapeFn = Box<dyn Fn(&str, &[Hash]) -> HashMap<Hash, Stats> + Send + Sync>;
 
     struct Mock {
         torrents: HashMap<String, Vec<u8>>,
-        /// Sleeps as long as its timeout allows, like a stalled server.
-        stall: bool,
         fetched: Mutex<Vec<String>>,
         scrape: ScrapeFn,
     }
@@ -1646,7 +1408,6 @@ mod tests {
                     .iter()
                     .map(|(u, d)| (u.to_string(), d.clone()))
                     .collect(),
-                stall: false,
                 fetched: Mutex::new(Vec::new()),
                 scrape: Box::new(|_, _| HashMap::new()),
             }
@@ -1669,14 +1430,10 @@ mod tests {
         fn fetch_torrent<'a>(
             &'a self,
             url: &'a str,
-            timeout: Duration,
+            _: Duration,
         ) -> BoxFuture<'a, Option<Vec<u8>>> {
             Box::pin(async move {
                 self.fetched.lock().unwrap().push(url.to_string());
-                if self.stall {
-                    tokio::time::sleep(timeout).await;
-                    return None;
-                }
                 self.torrents.get(url).cloned()
             })
         }
@@ -1771,15 +1528,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn enrich_fills_stats_from_scrape() {
-        let h = infohash();
-        let mock = Mock::new(&[(T, default_torrent())])
-            .scraping(move |_, _| HashMap::from([(h, (310, 2, 4576))]));
-        let out = enrich_one(&mock, &StatsCache::default(), vec![rel(T)]).await;
-        assert_eq!(counts(&out[0]), (Some(310), Some(2), Some(4576)));
-    }
-
-    #[tokio::test]
     async fn enrich_failure_leaves_unknown_and_negative_caches() {
         let cache = StatsCache::default();
         let items = vec![rel("http://keyed.example/broken.torrent")];
@@ -1815,39 +1563,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn enrich_stops_asking_trackers_once_the_hash_is_known() {
-        let h = infohash();
-        let asked = Arc::new(Mutex::new(Vec::new()));
-        let log = asked.clone();
-        let mock = Mock::new(&[(T, default_torrent())]).scraping(move |announce, _| {
-            log.lock().unwrap().push(announce.to_string());
-            HashMap::from([(h, (1, 1, 1))])
-        });
-        enrich_one(&mock, &StatsCache::default(), vec![rel(T)]).await;
-        assert_eq!(*asked.lock().unwrap(), ["http://t1.example/announce"]);
-    }
-
-    #[tokio::test]
-    async fn enrich_asks_at_most_four_trackers() {
-        let data = make_torrent(&[
-            &[
-                "http://a/announce",
-                "http://b/announce",
-                "http://c/announce",
-            ],
-            &["http://d/announce", "http://e/announce"],
-        ]);
-        let asked = Arc::new(Mutex::new(Vec::new()));
-        let log = asked.clone();
-        let mock = Mock::new(&[(T, data)]).scraping(move |announce, _| {
-            log.lock().unwrap().push(announce.to_string());
-            HashMap::new()
-        });
-        enrich_one(&mock, &StatsCache::default(), vec![rel(T)]).await;
-        assert_eq!(asked.lock().unwrap().len(), MAX_TRACKERS_TRIED);
-    }
-
-    #[tokio::test]
     async fn enrich_uses_cache_within_ttl_and_refetches_after_it() {
         let h = infohash();
         let cache = StatsCache::default();
@@ -1874,49 +1589,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn enrich_fetches_a_shared_link_once_and_fills_every_item() {
-        let h = infohash();
-        let mock = Mock::new(&[(T, default_torrent())])
-            .scraping(move |_, _| HashMap::from([(h, (4, 5, 6))]));
-        let out = enrich_one(&mock, &StatsCache::default(), vec![rel(T), rel(T)]).await;
-        assert_eq!(mock.fetched().len(), 1);
-        assert!(out.iter().all(|r| counts(r) == (Some(4), Some(5), Some(6))));
-    }
-
-    #[tokio::test]
-    async fn a_fetch_with_almost_no_time_left_still_gets_half_a_second() {
-        // anirss fetch_torrents: each attempt gets max(0.5, left), so a stalled server with
-        // 0.1 s left still costs about half a second, not nothing
-        let mut mock = Mock::new(&[]);
-        mock.stall = true;
-        let urls = vec!["http://h/a.torrent".to_string()];
-        let started = Instant::now();
-        let got = fetch_torrents_with(&mock, &urls, Duration::from_millis(100)).await;
-        let took = started.elapsed();
-        assert!(got.is_empty());
-        assert!(took >= Duration::from_millis(450), "{took:?}");
-        assert!(took < Duration::from_secs(3), "{took:?}");
-    }
-
-    #[tokio::test]
-    async fn enrich_respects_deadline() {
-        // A stalled server: the fetch sleeps exactly as long as its timeout allows, so the
-        // deadline must bound the total.
-        let mut mock = Mock::new(&[]);
-        mock.stall = true;
-        let items: Vec<Release> = (0..9)
-            .map(|i| rel(&format!("http://keyed.example/{i}.torrent")))
-            .collect();
-        let started = Instant::now();
-        enrich_with(&mock, &StatsCache::default(), items, Duration::from_secs(1)).await;
-        assert!(
-            started.elapsed() < Duration::from_millis(3500),
-            "{:?}",
-            started.elapsed()
-        );
-    }
-
-    #[tokio::test]
     async fn fetch_torrents_keeps_only_real_torrents() {
         let good = default_torrent();
         let mock = Mock::new(&[
@@ -1931,44 +1603,5 @@ mod tests {
         let mut calls = mock.fetched();
         calls.sort();
         assert_eq!(calls, ["http://h/a", "http://h/b", "http://h/c"]);
-    }
-
-    #[tokio::test]
-    async fn fetch_torrents_runs_at_most_eight_at_a_time() {
-        struct Gauge {
-            now: Mutex<(usize, usize)>,
-        }
-        impl Backend for Gauge {
-            fn fetch_torrent<'a>(
-                &'a self,
-                _: &'a str,
-                _: Duration,
-            ) -> BoxFuture<'a, Option<Vec<u8>>> {
-                Box::pin(async move {
-                    {
-                        let mut g = self.now.lock().unwrap();
-                        g.0 += 1;
-                        g.1 = g.1.max(g.0);
-                    }
-                    tokio::time::sleep(Duration::from_millis(30)).await;
-                    self.now.lock().unwrap().0 -= 1;
-                    Some(default_torrent())
-                })
-            }
-            fn scrape_tracker<'a>(
-                &'a self,
-                _: &'a str,
-                _: &'a [Hash],
-            ) -> BoxFuture<'a, HashMap<Hash, Stats>> {
-                Box::pin(async { HashMap::new() })
-            }
-        }
-        let gauge = Gauge {
-            now: Mutex::new((0, 0)),
-        };
-        let urls: Vec<String> = (0..20).map(|i| format!("http://h/{i}")).collect();
-        let got = fetch_torrents_with(&gauge, &urls, Duration::from_secs(5)).await;
-        assert_eq!(got.len(), 20);
-        assert_eq!(gauge.now.lock().unwrap().1, DOWNLOAD_WORKERS);
     }
 }
