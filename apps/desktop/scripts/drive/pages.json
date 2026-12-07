@@ -114,7 +114,7 @@
   {"shot": "pages-06-settings-library"},
   {"log": "the metadata providers: the default order, a move down rewrites it, a move up restores it"},
   {"eval": "driver.item.findItem('settings-providers') !== null", "expect": true},
-  {"eval": "!Door.setProviderOrder(['Anilist', 'Tvmaze']).error", "expect": true},
+  {"eval": "!Door.call('SetProviderOrder', { order: ['Anilist', 'Tvmaze'] }).error", "expect": true},
   {"until": "Door.settings.provider_order.join(',') === 'Anilist,Tvmaze'"},
   {"eval": "Door.settings.provider_order.join(',')", "expect": "Anilist,Tvmaze"},
   {"eval": "driver.item.findItem('provider-up-anilist') === null && driver.item.findItem('provider-up-tvmaze') !== null", "expect": true},

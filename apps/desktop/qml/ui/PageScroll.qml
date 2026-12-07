@@ -5,7 +5,8 @@
 // lands on its first card. The Flickable spans the page's whole width, so the wheel
 // scrolls it from anywhere, while the content sits in a centred column no wider than
 // theme.contentMax; `gutter` is the column's distance from the left edge, for a band that
-// should bleed out to the edges.
+// should bleed out to the edges, and `innerWidth` the column less its side margins, which
+// the pages size their grids to (theme.gridCols, theme.cellWidth).
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls.Basic as QC
@@ -18,6 +19,7 @@ Flickable {
     property real footInset: theme.space(10)
     readonly property real column: Math.min(width, theme.contentMax)
     readonly property real gutter: inner.x
+    readonly property real innerWidth: column - theme.space(16)
     contentWidth: width
     contentHeight: inner.implicitHeight + footInset
     clip: true
@@ -205,7 +207,7 @@ Flickable {
         id: inner
         x: Math.round((root.width - root.column) / 2) + theme.space(8)
         y: theme.space(7)
-        width: root.column - theme.space(16)
+        width: root.innerWidth
         spacing: theme.space(4)
     }
 }

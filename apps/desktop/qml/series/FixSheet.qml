@@ -12,9 +12,12 @@ import QtQuick
 import QtQuick.Controls.Basic as QC
 import com.marcusrosado.Anibeam
 
-Corner {
+Sheet {
     id: root
     objectName: "fix-sheet"
+    shield: false
+    // A sheet, not a popover: tooltips stay on, so an elided file name can be read whole
+    kind: "sheet"
     property real seriesId: 0
     property string seriesTitle: ""
     // { file, name, reading: { Episode: { number, season } } or { Extra: { kind, index } }, fixed }
@@ -122,26 +125,17 @@ Corner {
         root.agent = !r.error && r.reply && r.reply.name ? r.reply.name : ""
         if (root.suggestion && fill) root.useSuggestion()
         list.contentY = 0
-        visible = true
-        // A sheet, not a popover: tooltips stay on, so an elided file name can be read whole
-        frame.escapeStack.push("sheet", root)
+        root.present()
         panelFocus.forceActiveFocus()
     }
     // Every way out (Cancel, the x, Escape, the shield) comes here: with fixes typed and not
     // applied it asks first, once, in the foot; a second try goes
     property bool confirmingClose: false
-    function close() {
-        if (!visible) return
-        if (root.changes.length > 0 && !root.applying && !root.confirmingClose) { root.confirmingClose = true; return }
-        shut()
+    closeGate: function() {
+        if (root.changes.length > 0 && !root.applying && !root.confirmingClose) { root.confirmingClose = true; return false }
+        return true
     }
-    function shut() {
-        if (!visible) return
-        root.confirmingClose = false
-        visible = false
-        frame.escapeStack.pop(root)
-    }
-    Component.onDestruction: if (visible) frame.escapeStack.pop(root)
+    onClosed: root.confirmingClose = false
     function useSuggestion() {
         if (!root.suggestion) return
         var next = Object.assign({}, root.edits)
@@ -176,19 +170,10 @@ Corner {
     readonly property real kindWidth: theme.space(34)
     readonly property real numberWidth: theme.space(16)
     readonly property real undoWidth: theme.space(9)
-    width: Math.min(theme.space(210), (parent ? parent.width : theme.space(210)) - theme.space(16))
-    height: Math.min(head.height + theme.space(3) + listHeight + foot.height + root.pad * 2 + theme.space(3),
-                     (parent ? parent.height : theme.space(170)) - theme.space(16))
+    width: fitWidth(theme.space(210))
+    height: fitHeight(head.height + theme.space(3) + listHeight + foot.height + root.pad * 2 + theme.space(3))
     readonly property real rowHeight: theme.controlHeight + theme.space(2)
     readonly property real listHeight: Math.max(rowHeight, rows.length * (rowHeight + list.spacing) + theme.space(7))
-    visible: false
-    color: theme.glassFloat
-    borderColor: theme.lineStrong
-    borderWidth: 1
-    highlight: theme.glassHighlight
-
-    // The panel's own press sink: a press on its padding never reaches the shield under it
-    MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; hoverEnabled: true; onWheel: function(w) { w.accepted = true } }
     Item {
         id: panelFocus
         focus: true
@@ -220,7 +205,7 @@ Corner {
                 objectName: "fix-rescan"
                 anchors.right: closeBtn.left; anchors.rightMargin: theme.space(2); anchors.top: parent.top
                 small: true; flat: true; icon: "refresh-cw"; msg: "fix-rescan"
-                onClicked: { var r = Door.rescanSeries(root.seriesId); r.error ? frame.fail(r.error, clicked) : frame.toast(words.t("fix-rescan-started")) }
+                onClicked: { var r = Door.call("RescanSeries", { series: root.seriesId }); r.error ? frame.fail(r.error, clicked) : frame.toast(words.t("fix-rescan-started")) }
             }
             Button {
                 id: closeBtn

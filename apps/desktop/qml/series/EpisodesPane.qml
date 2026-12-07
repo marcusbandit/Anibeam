@@ -42,7 +42,7 @@ Corner {
     }
     Component.onDestruction: if (visible) frame.escapeStack.pop(root)
     function load() {
-        var r = Door.getSeries(root.seriesId)
+        var r = Door.call("GetSeries", { series: root.seriesId })
         if (r.error) { frame.fail(r.error, root.load); return }
         root.detail = r.reply.detail
     }
@@ -210,16 +210,14 @@ Corner {
                                         color: parent.present ? theme.bg : chipMouse.containsMouse ? theme.text : theme.textFaint
                                     }
                                     // A missing one opens Downloads on the series, to get it
-                                    MouseArea {
-                                        Accessible.role: Accessible.Button
-                                        Accessible.onPressAction: { var id = root.seriesId, t = root.title; root.close(); frame.go("downloads", { series: id }) }
+                                    PressArea {
                                         Accessible.name: theme.nameNear(parent)
                                         id: chipMouse
                                         anchors.fill: parent
                                         enabled: !parent.present && !parent.loading
                                         hoverEnabled: enabled
                                         cursorShape: enabled ? Qt.PointingHandCursor : undefined
-                                        onClicked: { var id = root.seriesId, t = root.title; root.close(); frame.go("downloads", { series: id }) }
+                                        onActivated: { var id = root.seriesId, t = root.title; root.close(); frame.go("downloads", { series: id }) }
                                     }
                                     Tooltip { text: !parent.present && !parent.loading ? words.t("episodes-pane-get-tip", { number: parent.number }) : "" }
                                 }
@@ -270,7 +268,7 @@ Corner {
                 Button {
                     objectName: "episodes-refresh"
                     flat: true; small: true; icon: "refresh-cw"; msg: "action-refresh"
-                    onClicked: { var r = Door.refreshSeries(root.seriesId); r.error ? frame.fail(r.error, clicked) : frame.toast(words.t("episodes-pane-refreshing", { title: root.title })) }
+                    onClicked: { var r = Door.call("RefreshSeries", { series: root.seriesId }); r.error ? frame.fail(r.error, clicked) : frame.toast(words.t("episodes-pane-refreshing", { title: root.title })) }
                 }
             }
         }

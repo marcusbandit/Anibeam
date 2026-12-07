@@ -360,33 +360,42 @@ pub fn of_show(
     items: &[Release],
     facts: &[ReleaseFacts],
 ) -> (Vec<Release>, Vec<ReleaseFacts>, usize) {
+    let titles: Vec<&str> = items.iter().map(|i| i.title.as_str()).collect();
     let mut out_items = Vec::new();
     let mut out_facts = Vec::new();
-    let names = numeral_names(show);
-    let ours = own_season(show).unwrap_or(1);
-    for (i, item) in items.iter().enumerate() {
-        let season = facts
-            .get(i)
-            .and_then(|f| f.season)
-            .or_else(|| facts::season_word(&item.title));
-        // A numeral right after the show's name is AniList's own way of naming a sequel,
-        // which keeps it an entry of its own: the first season, naming none, is season 1
-        let numbered =
-            show.anilist && release_numeral(&names, &item.title).is_some_and(|n| n != ours);
-        if names_show(show, &item.title)
-            && !numbered
-            && !season.is_some_and(|s| {
-                another_season(show, &item.title, s, facts::season_in_words(&item.title))
-            })
-        {
-            out_items.push(item.clone());
-            if let Some(f) = facts.get(i) {
-                out_facts.push(f.clone());
-            }
+    for i in kept(show, &titles, facts) {
+        out_items.push(items[i].clone());
+        if let Some(f) = facts.get(i) {
+            out_facts.push(f.clone());
         }
     }
     let dropped = items.len() - out_items.len();
     (out_items, out_facts, dropped)
+}
+
+/// `of_show` by the releases' titles alone: the indexes of those it keeps, in order. The
+/// desktop's show view reads its grid's releases through this.
+pub fn kept(show: &Show, titles: &[&str], facts: &[ReleaseFacts]) -> Vec<usize> {
+    let names = numeral_names(show);
+    let ours = own_season(show).unwrap_or(1);
+    (0..titles.len())
+        .filter(|&i| {
+            let title = titles[i];
+            let season = facts
+                .get(i)
+                .and_then(|f| f.season)
+                .or_else(|| facts::season_word(title));
+            // A numeral right after the show's name is AniList's own way of naming a
+            // sequel, which keeps it an entry of its own: the first season, naming none,
+            // is season 1
+            let numbered =
+                show.anilist && release_numeral(&names, title).is_some_and(|n| n != ours);
+            names_show(show, title)
+                && !numbered
+                && !season
+                    .is_some_and(|s| another_season(show, title, s, facts::season_in_words(title)))
+        })
+        .collect()
 }
 
 fn whole(n: f64) -> Option<u32> {
@@ -1402,6 +1411,13 @@ mod tests {
             ),
         ];
         let f: Vec<ReleaseFacts> = items.iter().map(facts::read).collect();
+        let titles: Vec<&str> = items.iter().map(|i| i.title.as_str()).collect();
+        assert_eq!(super::kept(&first, &titles, &f), vec![1, 2]);
+        assert_eq!(
+            super::kept(&first, &titles, &[]),
+            vec![1, 2],
+            "with no facts, the season is read off the title"
+        );
         let (kept, kept_facts, dropped) = of_show(&first, &items, &f);
         assert_eq!(dropped, 1);
         let flight = BTreeMap::new();

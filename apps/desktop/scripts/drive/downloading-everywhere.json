@@ -1,6 +1,6 @@
 [
   {"log": "the series page of a show with a batch still downloading, then fake non-watched state, a click on a downloading row, Home and Library"},
-  {"eval": "(function(){ var s = Door.listLibrary('All', '', 'LastViewed', 'Desc', false).reply.series.filter(function(c) { return /kino/i.test(c.title) })[0]; frame.item.go('series', { id: s.id }, s.title); return s.id + ' ' + s.title + ' ' + JSON.stringify(s.downloading) })()", "as": "kino"},
+  {"eval": "(function(){ var s = Door.call('ListLibrary', { tab: 'All', query: '', sort: 'LastViewed', direction: 'Desc', reveal_hidden: false }).reply.series.filter(function(c) { return /kino/i.test(c.title) })[0]; frame.item.go('series', { id: s.id }, s.title); return s.id + ' ' + s.title + ' ' + JSON.stringify(s.downloading) })()", "as": "kino"},
   {"wait": 6000},
   {"eval": "(function(){ var p = frame.item.pageItem; return JSON.stringify({ down: p.card.downloading, rows: p.episodes.map(function(e) { return [e.number, e.downloading, e.watched, e.next_up] }), next: p.detail.next_up, play: p.playText }) })()", "as": "real"},
   {"shot": "dl-00-series-real"},

@@ -6,9 +6,10 @@ import QtQuick
 import QtQuick.Controls.Basic as QC
 import com.marcusrosado.Anibeam
 
-Corner {
+Sheet {
     id: root
     objectName: "usage-preview"
+    shield: false
     property string text: ""
     property bool sending: false
     signal send()
@@ -17,28 +18,13 @@ Corner {
         root.text = text
         textFlick.contentY = 0
         if (visible) return
-        visible = true
-        frame.escapeStack.push("popover", root)
+        root.present()
         root.forceActiveFocus()
     }
-    function close() {
-        if (!visible) return
-        visible = false
-        frame.escapeStack.pop(root)
-    }
-    Component.onDestruction: if (visible) frame.escapeStack.pop(root)
 
     readonly property real pad: theme.space(6)
-    width: Math.min(theme.space(170), (parent ? parent.width : theme.space(170)) - theme.space(16))
-    height: Math.min(theme.space(170), (parent ? parent.height : theme.space(170)) - theme.space(16))
-    visible: false
-    color: theme.glassFloat
-    borderColor: theme.lineStrong
-    borderWidth: 1
-    highlight: theme.glassHighlight
-
-    // The panel's own press sink: a press on its padding never reaches the shield under it
-    MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; hoverEnabled: true; onWheel: function(w) { w.accepted = true } }
+    width: fitWidth(theme.space(170))
+    height: fitHeight(theme.space(170))
 
     // The keys scroll through the wheel's target, so they glide as a notch does
     Keys.onPressed: function(event) {

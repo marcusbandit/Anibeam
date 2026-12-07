@@ -181,10 +181,10 @@ Item {
         var hide = !card.hidden
         // The id is kept here: Undo can come after the page is gone
         var id = props.id
-        var r = Door.setHidden(id, hide)
+        var r = Door.call("SetHidden", { series: id, hidden: hide })
         var said = hide ? words.t("series-hidden-toast", { title: page.title }) : words.t("series-unhidden-toast", { title: page.title })
-        if (r.error) { frame.fail(r.error, page.retry(function() { return Door.setHidden(id, hide) }, said)); return }
-        frame.toast(said, 6, words.t("series-undo"), function() { Door.setHidden(id, !hide) })
+        if (r.error) { frame.fail(r.error, page.retry(function() { return Door.call("SetHidden", { series: id, hidden: hide }) }, said)); return }
+        frame.toast(said, 6, words.t("series-undo"), function() { Door.call("SetHidden", { series: id, hidden: !hide }) })
     }
     function contextItems() {
         return [
@@ -228,18 +228,13 @@ Item {
         if (deleteToken >= 0 || deletePicked.length === 0) return
         page.deleteError = ""
         page.deleteSent = page.pickArgs(deletePicked.length)
-        deleteToken = Door.callAsync("DeleteEpisodes", { series: page.props.id, files: deletePicked.slice() })
-    }
-    Connections {
-        target: Door
-        function onCallDone(token, reply) {
-            if (token !== page.deleteToken) return
+        deleteToken = frame.callAsync("DeleteEpisodes", { series: page.props.id, files: deletePicked.slice() }, function(reply) {
             page.deleteToken = -1
             if (reply.error) { page.deleteError = frame.plainText(reply.error); return }
             page.deleting = false
             page.deletePicked = []
             frame.toast(words.t("series-delete-done", page.deleteSent))
-        }
+        }, page)
     }
     // Get episodes (#169): the Downloads page's show view for this series
     function getEpisodes() { frame.go("downloads", { series: page.props.id }) }
@@ -270,7 +265,7 @@ Item {
     function openFix(suggested, fill) { fixSheet.openFor(page.props.id, page.title, page.fixRows(), suggested || null, !!fill) }
     function rescan() {
         var id = page.props.id
-        var run = function() { return Door.rescanSeries(id) }
+        var run = function() { return Door.call("RescanSeries", { series: id }) }
         var r = run()
         r.error ? frame.fail(r.error, page.retry(run, words.t("series-rescan-started"))) : frame.toast(words.t("series-rescan-started"))
     }
@@ -282,7 +277,7 @@ Item {
     function withoutFrames(d) { return JSON.stringify(d, function(k, v) { return k === "frame" ? undefined : v }) }
     function load() {
         // The page's own read: it also frames the episodes with no still (#1653)
-        var r = Door.getSeriesPage(props.id)
+        var r = Door.call("GetSeriesPage", { series: props.id })
         if (r.error) { frame.fail(r.error, page.load); return }
         var next = r.reply.detail
         var fresh = framesOf(next)
@@ -295,10 +290,10 @@ Item {
     }
     function loadGraph() {
         if (!detail || !detail.has_graph) { graph = null; return }
-        var g = Door.getFranchiseGraph(props.id)
+        var g = Door.call("GetFranchiseGraph", { series: props.id })
         graph = g.error ? null : g.reply.layout
     }
-    Component.onCompleted: { load(); Door.refreshAiring(props.id) }
+    Component.onCompleted: { load(); Door.call("RefreshAiring", { series: props.id }) }
     Timer { interval: 1000; running: !!card.next_airing && card.next_airing.at * 1000 > page.nowMs; repeat: true; onTriggered: page.nowMs = Date.now() }
     Timer { id: reloadDebounce; interval: 200; onTriggered: page.load() }
     Timer { id: graphDebounce; interval: 400; onTriggered: page.loadGraph() }
@@ -316,7 +311,7 @@ Item {
             if (series !== page.props.id) return
             reloadDebounce.restart()
             if (outcomes.every(function(o) { return o.ok })) frame.toast(score < 0 ? words.t("series-rated-cleared") : words.t("series-rated", { score: words.score(score) }))
-            else frame.toast(words.t("series-score-not-saved"), 8, words.t("action-try-again"), page.retry(function() { return Door.setScore(series, score) }, ""))
+            else frame.toast(words.t("series-score-not-saved"), 8, words.t("action-try-again"), page.retry(function() { return Door.call("SetScore", { series, score: score < 0 ? null : score }) }, ""))
         }
         function onMarked(series, episode, outcomes) {
             if (series !== page.props.id) return
@@ -393,15 +388,14 @@ Item {
     // comparison; every other row still reads the integral target normally.
     // "AniList did not take it: ..." for each tracker that refused a write, "" when all did
     function failedOutcomes(outcomes) {
-        var names = { Anilist: "AniList", Mal: "MyAnimeList" }
         var list = []
         for (var i = 0; i < outcomes.length; i++) {
             var o = outcomes[i]
             if (o.ok) continue
             // A refusal says why, in the shared refusal words; a list that did not answer keeps
             // its own message under Details
-            var tracker = names[o.tracker] || o.tracker
-            list.push(o.reason ? words.t("series-tracker-refused-why", { tracker: tracker, why: page.refusalWord(o.reason) }) : words.t("series-tracker-refused", { tracker: tracker }))
+            var tracker = frame.trackerName(o.tracker)
+            list.push(o.reason ? words.t("series-tracker-refused-why", { tracker: tracker, why: frame.refusalWord(o.reason) }) : words.t("series-tracker-refused", { tracker: tracker }))
         }
         return list.join("; ")
     }
@@ -415,22 +409,10 @@ Item {
         if (outcomes.every(function(o) { return o.ok || !!o.reason })) fr.toast(bad, 8)
         else fr.toast(words.t("series-tracker-check-accounts", { list: bad }), 8, words.t("action-open-settings"), function() { fr.go("settings", { tab: "accounts" }) }, raw)
     }
-    // Each ID spelled out in a words.t call, so the strings check sees every one
-    function refusalWord(r) {
-        switch (r) {
-        case "Hidden": return words.t("refusal-hidden")
-        case "NoMatch": return words.t("refusal-no-match")
-        case "NotNewer": return words.t("refusal-not-newer")
-        case "Extra": return words.t("refusal-extra")
-        case "Unmatched": return words.t("refusal-unmatched")
-        case "OnDisk": return words.t("refusal-on-disk")
-        default: return String(r)
-        }
-    }
     // A score kept on this device has no job to report back, so it says so here (#213)
     function saveScore(v) {
         var id = page.props.id
-        var run = function() { return Door.setScore(id, v) }
+        var run = function() { return Door.call("SetScore", { series: id, score: v < 0 ? null : v }) }
         var done = v < 0 ? words.t("series-score-cleared") : words.t("series-score-saved")
         var said = function(r) { return !r.reply || r.reply.job === undefined ? done : "" }
         var r = run()
@@ -447,12 +429,12 @@ Item {
         optimisticWatched = !watched
         // The season goes along for a show with no tracker, whose marks are kept per season
         var id = props.id, season = ep.season || 1
-        var r = Door.setProgress(id, target, season)
-        if (r.error) { optimisticProgress = -1; optimisticFile = -1; frame.fail(r.error, page.retry(function() { return Door.setProgress(id, target, season) }, "")); return }
+        var r = Door.call("SetProgress", { series: id, progress: Math.max(0, target), season: season > 0 ? season : null })
+        if (r.error) { optimisticProgress = -1; optimisticFile = -1; frame.fail(r.error, page.retry(function() { return Door.call("SetProgress", { series: id, progress: Math.max(0, target), season: season > 0 ? season : null }) }, "")); return }
         // A mark that moves more than one episode says so, with the way back
         if (before >= 0 && Math.abs(target - before) > 1)
             frame.toast(target > before ? words.t("series-watched-up-to", { episode: words.episodeName("", target) }) : words.t("series-unwatched-from", { episode: words.episodeName("", target + 1) }), 8, words.t("series-undo"),
-                        function() { Door.setProgress(id, before, season); optimisticProgress = -1; optimisticFile = -1 })
+                        function() { Door.call("SetProgress", { series: id, progress: Math.max(0, before), season: season > 0 ? season : null }); optimisticProgress = -1; optimisticFile = -1 })
     }
     function watchedWithOptimism(ep) {
         if (optimisticProgress < 0) return !!ep.watched
@@ -544,7 +526,7 @@ Item {
     // goes on there. A next season with nothing next up has been watched too.
     readonly property var nextSeason: {
         if (!caughtUp || waitingOnDownload || !detail.next_season) return null
-        var r = Door.getSeries(detail.next_season)
+        var r = Door.call("GetSeries", { series: detail.next_season })
         return !r.error && r.reply.detail.next_up ? { file: r.reply.detail.next_up, title: r.reply.detail.card.title } : null
     }
     readonly property string playVerb: nextEpisode && anyWatched ? "resume" : caughtUp ? "again" : "play"
@@ -604,7 +586,6 @@ Item {
     readonly property bool hasAverage: card.community_score !== null && card.community_score !== undefined
     readonly property bool hasImdb: card.imdb_score !== null && card.imdb_score !== undefined
     readonly property bool hasMal: card.mal_score !== null && card.mal_score !== undefined
-    function listIcon(s) { return { Watching: "play", Repeating: "rotate-ccw", Completed: "circle-check", Paused: "pause", Dropped: "ban", Planning: "bookmark" }[s] || "bookmark" }
 
     readonly property string episodesFact: {
         if (!detail) return ""
@@ -679,24 +660,13 @@ Item {
         readonly property real frameW: wide ? Math.round(Math.min(width * 0.5, theme.space(110))) : width
         height: wide ? Math.max(filmFrame.height, filmWords.implicitHeight) : filmFrame.height + theme.space(5) + filmWords.implicitHeight
 
-        Corner {
+        PosterImage {
             id: filmFrame
             width: filmPanel.frameW
             height: Math.round(width * 9 / 16)
-            radius: theme.radiusTile
             smoothing: theme.cornerSmoothing
-            color: theme.tileSunken
-            fillItem: filmArt.status === Image.Ready ? filmArt : null
-            Image {
-                id: filmArt
-                visible: false
-                width: parent.width; height: parent.height
-                source: filmPanel.art ? Fmt.fileUrl(filmPanel.art) : ""
-                sourceSize: Qt.size(Math.ceil(width * theme.devicePixelRatio), Math.ceil(height * theme.devicePixelRatio))
-                fillMode: Image.PreserveAspectCrop
-                asynchronous: true
-                cache: true
-            }
+            source: filmPanel.art ? Fmt.fileUrl(filmPanel.art) : ""
+            sourceSize: Qt.size(Math.ceil(width * theme.devicePixelRatio), Math.ceil(height * theme.devicePixelRatio))
             // Corner draws a plain circular corner of `reach`, so the dim takes the same one
             Rectangle {
                 anchors.fill: parent
@@ -737,15 +707,11 @@ Item {
                 color: Qt.rgba(1, 1, 1, 0.25)
                 Rectangle { width: Math.max(parent.height, parent.width * filmPanel.fraction); height: parent.height; radius: height / 2; color: theme.accent }
             }
-            MouseArea {
+            PressArea {
                 id: filmMouse
                 anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: if (page.filmRow) page.openFile(page.filmRow.file)
-                Accessible.role: Accessible.Button
+                onActivated: if (page.filmRow) page.openFile(page.filmRow.file)
                 Accessible.name: page.title
-                Accessible.onPressAction: if (page.filmRow) page.openFile(page.filmRow.file)
             }
         }
 
@@ -830,26 +796,8 @@ Item {
             }
         }
     }
-    // ---- A section heading: the name in the display cut, its count and one fact beside
-    // it, and an action at the right
-    component Heading: Item {
-        property string text: ""
-        property string fact: ""
-        property int count: -1
-        property alias action: actionSlot.data
-        width: parent ? parent.width : 0
-        height: theme.space(10)
-        Row {
-            anchors.left: parent.left
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: theme.space(1)
-            spacing: theme.space(3)
-            Label { id: headingText; text: parent.parent.text; role: "display"; font.pointSize: theme.typeHeading; font.variableAxes: ({ "wdth": 70, "wght": 420 }) }
-            Label { visible: parent.parent.count >= 0; anchors.baseline: headingText.baseline; text: String(parent.parent.count); role: "ledger"; color: theme.textFaint }
-            Label { anchors.baseline: headingText.baseline; text: parent.parent.fact; role: "ui"; color: theme.textDim }
-        }
-        Item { id: actionSlot; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.bottomMargin: theme.space(1); width: childrenRect.width; height: childrenRect.height }
-    }
+    // ---- A section heading, a step tighter than the pages' own
+    component Heading: SectionHead { height: theme.space(10); inset: theme.space(1) }
     // A fact on the head: a glass pill over the art, one height for all of them; `quiet`
     // drops the fill for the genres
     component Pill: Corner {
@@ -912,16 +860,12 @@ Item {
             }
             Label { visible: pill.text !== ""; anchors.verticalCenter: parent.verticalCenter; text: pill.text; role: "ui"; font.pointSize: theme.typeSmall; color: pill.ink }
         }
-        MouseArea {
+        PressArea {
             id: pillMouse
             visible: pill.clickable
             anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            Accessible.role: Accessible.Button
             Accessible.name: pill.Accessible.name
-            Accessible.onPressAction: pill.clicked()
-            onClicked: pill.clicked()
+            onActivated: pill.clicked()
         }
         states: State {
             when: pill.clickable && pillMouse.containsMouse
@@ -1113,22 +1057,15 @@ Item {
             }
 
             // The poster
-            Corner {
+            PosterImage {
                 id: posterBox
                 x: 0
                 y: band.topPad + Math.max(0, band.contentH - band.posterH)
                 height: band.posterH
                 width: Math.round(height * 2 / 3)
-                radius: theme.radiusTile
                 color: Qt.rgba(0, 0, 0, 0.3)
-                fillItem: card.poster ? (poster.status === Image.Ready ? poster : null) : null
-                Image {
-                    id: poster; visible: false
-                    anchors.fill: parent
-                    source: card.poster ? Fmt.fileUrl(card.poster) : ""
-                    sourceSize: Qt.size(theme.posterDecodeSize.width * 2, theme.posterDecodeSize.height * 2)
-                    fillMode: Image.PreserveAspectCrop; asynchronous: true
-                }
+                source: card.poster ? Fmt.fileUrl(card.poster) : ""
+                sourceSize: Qt.size(theme.posterDecodeSize.width * 2, theme.posterDecodeSize.height * 2)
                 Label { visible: !card.poster; anchors.centerIn: parent; msg: "series-no-poster"; color: page.inkDim; role: "ui"; font.pointSize: theme.typeSmall }
             }
 
@@ -1392,7 +1329,7 @@ Item {
                         readonly property bool settable: frame.canSetListStatus(card)
                         visible: settable
                         ghost: true
-                        icon: card.list_status ? page.listIcon(card.list_status) : "bookmark"
+                        icon: card.list_status ? frame.listIcon(card.list_status) : "bookmark"
                         text: card.list_status ? page.listStatus(card.list_status) : words.t("series-add-to-list")
                         onClicked: { var p = mapToItem(frame, 0, height + theme.space(1)); frame.openMenu(p.x, p.y, frame.listStatusItems(page.props.id, card.list_status)) }
                         Tooltip { text: statusButton.settable ? frame.listHome(card) : "" }
@@ -1402,7 +1339,7 @@ Item {
                         objectName: "fact-list"
                         visible: !statusButton.settable && !!card.list_status
                         height: statusButton.implicitHeight
-                        icon: page.listIcon(card.list_status)
+                        icon: frame.listIcon(card.list_status)
                         text: card.list_status ? page.listStatus(card.list_status) : ""
                     }
                     // The phone's Get episodes: primary when there is nothing to play
@@ -1857,13 +1794,13 @@ Item {
                     // else two even rows; a column too narrow for two rows wraps at the
                     // smallest readable card instead of shrinking past it
                     readonly property int count: page.detail ? page.detail.recommendations.length : 0
-                    readonly property int fit: Math.max(1, Math.floor((width + gap) / (theme.space(22) + gap)))
+                    readonly property int fit: theme.gridCols(width, theme.space(22), gap)
                     readonly property int cols: count < 1 ? 1
-                        : (width - (count - 1) * gap) / count >= theme.space(28) ? count
+                        : theme.cellWidth(width, count, gap) >= theme.space(28) ? count
                         : Math.min(Math.ceil(count / 2), fit)
                     // Never wider than a poster in a full row of eight on a wide window, so three
                     // stay poster-sized at the left instead of filling the column
-                    readonly property real cardW: Math.max(0, Math.min(theme.space(44), Math.floor((width - (cols - 1) * gap) / cols)))
+                    readonly property real cardW: Math.max(0, Math.min(theme.space(44), Math.floor(theme.cellWidth(width, cols, gap))))
                     Heading { text: words.t("series-recommendations"); count: page.detail ? page.detail.recommendations.length : 0 }
                     Grid { columns: recCol.cols; spacing: recCol.gap
                         Repeater { model: page.detail ? page.detail.recommendations : []
@@ -1883,9 +1820,9 @@ Item {
         spacing: theme.space(8)
         // The gap between two seasons carries the line that joins them
         readonly property real gap: theme.space(8)
-        readonly property int fit: Math.max(1, Math.floor((width + gap) / (theme.space(62) + gap)))
+        readonly property int fit: theme.gridCols(width, theme.space(62), gap)
         readonly property int cols: Math.max(1, Math.min(page.seasonNodes.length, fit))
-        readonly property real seasonW: Math.min(theme.space(110), Math.floor((width - (cols - 1) * gap) / cols))
+        readonly property real seasonW: Math.min(theme.space(110), Math.floor(theme.cellWidth(width, cols, gap)))
         readonly property bool empty: page.seasonNodes.length === 0 && page.relationNodes.length === 0
 
         Column {
@@ -1922,10 +1859,10 @@ Item {
                 id: relationGrid
                 objectName: "series-relations"
                 readonly property real gap: theme.space(4)
-                columns: Math.max(1, Math.floor((st.width + gap) / (theme.space(84) + gap)))
+                columns: theme.gridCols(st.width, theme.space(84), gap)
                 columnSpacing: gap
                 rowSpacing: gap
-                readonly property real cardW: Math.floor((st.width - (columns - 1) * gap) / columns)
+                readonly property real cardW: Math.floor(theme.cellWidth(st.width, columns, gap))
                 Repeater {
                     model: page.relationNodes
                     RelationCard { required property var modelData; node: modelData; width: relationGrid.cardW }
@@ -2107,16 +2044,13 @@ Item {
             border.color: sc.activeFocus ? theme.focusRing : theme.accent
             border.width: sc.here || sc.activeFocus ? 2 : 1
         }
-        MouseArea {
+        PressArea {
             id: scMouse
             anchors.fill: parent
             enabled: !sc.here
-            hoverEnabled: true
             cursorShape: enabled ? Qt.PointingHandCursor : undefined
-            onClicked: page.openNode(sc.node)
-            Accessible.role: Accessible.Button
+            onActivated: page.openNode(sc.node)
             Accessible.name: theme.nameNear(parent)
-            Accessible.onPressAction: page.openNode(sc.node)
         }
     }
 
@@ -2139,23 +2073,14 @@ Item {
         Keys.onReturnPressed: page.openNode(node)
         Keys.onSpacePressed: page.openNode(node)
 
-        Corner {
+        PosterImage {
             id: rcThumb
             width: Math.round(height * 2 / 3)
             height: parent.height
             radius: parent.radius
             smoothing: theme.cornerSmoothing
-            color: theme.tileSunken
-            fillItem: rcArt.status === Image.Ready ? rcArt : null
-            Image {
-                id: rcArt
-                visible: false
-                width: parent.width; height: parent.height
-                source: rc.node.poster ? Fmt.fileUrl(rc.node.poster) : ""
-                sourceSize: Qt.size(Math.ceil(parent.width * theme.devicePixelRatio), Math.ceil(parent.height * theme.devicePixelRatio))
-                fillMode: Image.PreserveAspectCrop
-                asynchronous: true
-            }
+            source: rc.node.poster ? Fmt.fileUrl(rc.node.poster) : ""
+            sourceSize: Qt.size(Math.ceil(width * theme.devicePixelRatio), Math.ceil(height * theme.devicePixelRatio))
         }
         Column {
             x: rcThumb.width + theme.space(4)
@@ -2224,15 +2149,11 @@ Item {
             border.color: theme.focusRing
             border.width: 2
         }
-        MouseArea {
+        PressArea {
             id: rcMouse
             anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: page.openNode(rc.node)
-            Accessible.role: Accessible.Button
+            onActivated: page.openNode(rc.node)
             Accessible.name: theme.nameNear(parent)
-            Accessible.onPressAction: page.openNode(rc.node)
         }
     }
     ScorePicker { id: scorePicker; parent: frame.overlay

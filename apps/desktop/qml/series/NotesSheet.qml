@@ -4,9 +4,10 @@
 import QtQuick
 import com.marcusrosado.Anibeam
 
-Corner {
+Sheet {
     id: root
     objectName: "notes-sheet"
+    shield: false
     property real seriesId: 0
     property string seriesTitle: ""
     property string saved: ""
@@ -23,17 +24,10 @@ Corner {
         root.saved = notes || ""
         root.sites = sites || ""
         input.text = root.saved
-        visible = true
-        frame.escapeStack.push("popover", root)
+        root.present()
         input.forceActiveFocus()
         input.cursorPosition = input.text.length
     }
-    function close() {
-        if (!visible) return
-        visible = false
-        frame.escapeStack.pop(root)
-    }
-    Component.onDestruction: if (visible) frame.escapeStack.pop(root)
     function save() {
         // The series and the words are kept, so a retry after the sheet is gone, or open on
         // another series, still saves these
@@ -45,16 +39,8 @@ Corner {
     }
 
     readonly property real pad: theme.space(6)
-    width: Math.min(theme.space(150), (parent ? parent.width : theme.space(150)) - theme.space(16))
-    height: Math.min(body.implicitHeight + pad * 2, (parent ? parent.height : theme.space(120)) - theme.space(16))
-    visible: false
-    color: theme.glassFloat
-    borderColor: theme.lineStrong
-    borderWidth: 1
-    highlight: theme.glassHighlight
-
-    // The panel's own press sink: a press on its padding never reaches the shield under it
-    MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; hoverEnabled: true; onWheel: function(w) { w.accepted = true } }
+    width: fitWidth(theme.space(150))
+    height: fitHeight(body.implicitHeight + pad * 2)
 
     Column {
         id: body

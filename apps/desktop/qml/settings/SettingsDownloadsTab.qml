@@ -48,7 +48,7 @@ SettingsTab {
     readonly property bool hasPassword: activeEntry ? !!activeEntry.has_password : !!(settings && settings.has_torrent_password)
 
     function reload() {
-        var r = Door.getDownloads()
+        var r = Door.call("GetDownloads", {})
         if (r.error) { frame.fail(r.error, tab.reload); return }
         tab.status = r.reply.status
         if (!tab.dirty) tab.draft = JSON.parse(JSON.stringify(r.reply.status.settings))
@@ -95,14 +95,14 @@ SettingsTab {
         dirty = false
         passwordText = ""; passwordTouched = false
         // Bring the client back up on the new settings
-        var c = Door.connectDownloads()
+        var c = Door.call("ConnectDownloads", {})
         if (c.error) frame.fail(c.error, tab.connect)
     }
     function discard() { dirty = false; passwordText = ""; passwordTouched = false; reload() }
     // Unsaved edits are saved first, then the test runs on them
     function test() {
         if (dirty) { save(); if (dirty) return }
-        var r = Door.testTorrentClient()
+        var r = Door.call("TestTorrentClient", {})
         if (r.error) { frame.fail(r.error, tab.test); return }
         tab.testJob = r.reply.job
         tab.testing = true
@@ -110,7 +110,7 @@ SettingsTab {
     // A helper's or client's own words, one click away: the toast's Details opens and copies them
     function details(said, raw) { frame.toast(said, 10, "", null, raw) }
     function connect() {
-        var r = Door.connectDownloads()
+        var r = Door.call("ConnectDownloads", {})
         if (r.error) frame.fail(r.error, tab.connect)
     }
     // What Delete watched would take, read from the series on disk as Downloaded reads it

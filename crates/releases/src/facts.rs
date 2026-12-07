@@ -197,6 +197,12 @@ pub(crate) fn season_word(title: &str) -> Option<u32> {
     }
 }
 
+/// Whether a title names a span or a pack of seasons (`Season 1-4`, `S01 - S04`, `S1+S2`)
+/// rather than one season: the desktop's show view calls such a batch more than one season.
+pub fn spans_seasons(title: &str) -> bool {
+    season_said(title) == SeasonSaid::Span
+}
+
 /// Whether the season a release title states is written out in words (`Season 04`,
 /// `4th Season`), as AniList's names number seasons, rather than as a code (`S04E01`,
 /// `S2`), which follows the TV listings and may number them otherwise.
@@ -525,6 +531,7 @@ mod tests {
             "Show Season 1 and 2 [1080p]",
         ] {
             assert_eq!(season_said(t), SeasonSaid::Span, "{t}");
+            assert!(spans_seasons(t), "{t}");
             let f = read(&release(t, ""));
             assert_eq!((f.season, f.batch, f.episode), (None, true, None), "{t}");
         }

@@ -96,7 +96,7 @@ Window {
     // the Door keeps the answer until the library changes, so a page reading the same
     // thing in the same beat pays nothing.
     function fillPool() {
-        var r = Door.listLibrary("All", "", "LastViewed", "Desc", false)
+        var r = Door.call("ListLibrary", { tab: "All", query: "", sort: "LastViewed", direction: "Desc", reveal_hidden: false })
         if (r.error) return
         var out = [], seen = {}
         function push(c) { if (c.poster && !seen[c.poster]) { seen[c.poster] = true; out.push(c.poster) } }
@@ -302,7 +302,7 @@ Window {
     function loadFrame() {
         window.reloadError = ""
         if (window.pageName === "tokens")
-            frame.setSource(Qt.resolvedUrl("ui/TokensPage.qml"))
+            frame.setSource(Qt.resolvedUrl("dev/TokensPage.qml"))
         else
             frame.setSource(Qt.resolvedUrl("shell/Frame.qml"), { hostWindow: window })
     }
@@ -380,7 +380,7 @@ Window {
                 // A --shoot of the series page with no id in --props opens the first
                 // series alphabetically, so the page has something real to draw.
                 if (window.pageName === "series" && props.id === undefined) {
-                    var r = Door.listSeries("All", "", "Alpha", "Asc", false)
+                    var r = Door.call("ListSeries", { tab: "All", query: "", sort: "Alpha", direction: "Asc", reveal_hidden: false })
                     if (!r.error && r.reply.series.length) props = { id: r.reply.series[0].id }
                 }
                 item.nav.replace(window.pageName, props, undefined)

@@ -19,13 +19,13 @@ SettingsTab {
     // A folder list that did not load says so, with Try again, rather than reading as none
     property bool loadFailed: false
     function reload() {
-        var r = Door.listSources()
+        var r = Door.call("ListSources", {})
         loadFailed = !!r.error
         if (r.error) frame.fail(r.error, tab.reload)
         else sources = r.reply.sources
         // Source carries no last-scan time of its own, so this reads it off the event
         // history: recentEvents serialises each body externally tagged, { ScanFinished: {...} }
-        var ev = Door.recentEvents(2000)
+        var ev = Door.call("RecentEvents", { limit: 2000 })
         var newest = null
         if (!ev.error) ev.reply.events.forEach(function(e) {
             if (e.body && e.body.ScanFinished !== undefined && (!newest || e.at > newest.at)) newest = { at: e.at, scan: e.body.ScanFinished }
@@ -51,7 +51,7 @@ SettingsTab {
         var o = providerOrder.slice()
         var p = o.splice(from, 1)[0]
         o.splice(to, 0, p)
-        var r = Door.setProviderOrder(o)
+        var r = Door.call("SetProviderOrder", { order: o })
         if (r.error) frame.fail(r.error, function() { tab.moveProvider(from, to) })
     }
     Timer { id: debounce; interval: 250; onTriggered: tab.reload() }
@@ -71,9 +71,9 @@ SettingsTab {
                 required property var modelData
                 source: modelData
                 onOpen: frame.openLink(Fmt.fileUrl(modelData.path))
-                onRescan: { var id = modelData.id, again = function() { var r = Door.scan(id); r.error ? frame.fail(r.error, again) : frame.toast(words.t("settings-library-rescan-started")) }; again() }
+                onRescan: { var id = modelData.id, again = function() { var r = Door.call("Scan", { source: id }); r.error ? frame.fail(r.error, again) : frame.toast(words.t("settings-library-rescan-started")) }; again() }
                 onRemove: confirming = true
-                onRemoveAccepted: { var r = Door.removeSource(modelData.id); if (r.error) frame.fail(r.error) }
+                onRemoveAccepted: { var r = Door.call("RemoveSource", { source: modelData.id }); if (r.error) frame.fail(r.error) }
             }
         }
         SettingRow {
@@ -91,7 +91,7 @@ SettingsTab {
             line: tab.sources.length && tab.lastScan ? tab.scanLine : ""
             Row {
                 spacing: theme.space(2)
-                Button { visible: tab.sources.length > 0; msg: "settings-library-scan-all"; icon: "refresh-cw"; flat: true; onClicked: { var r = Door.scan(-1); r.error ? frame.fail(r.error, clicked) : frame.toast(words.t("settings-library-scan-started")) } }
+                Button { visible: tab.sources.length > 0; msg: "settings-library-scan-all"; icon: "refresh-cw"; flat: true; onClicked: { var r = Door.call("Scan", { source: null }); r.error ? frame.fail(r.error, clicked) : frame.toast(words.t("settings-library-scan-started")) } }
                 Button { objectName: "settings-add-folder"; msg: "settings-library-add-folder"; icon: "folder-plus"; primary: tab.sources.length === 0; onClicked: folderDialog.open() }
             }
         }
@@ -167,6 +167,6 @@ SettingsTab {
     FolderDialog {
         id: folderDialog
         title: words.t("settings-library-add-a-folder")
-        onAccepted: { var r = Door.addSource(Fmt.localPath(String(selectedFolder))); r.error ? frame.fail(r.error, folderDialog.open) : frame.toast(words.t("settings-library-folder-added")) }
+        onAccepted: { var r = Door.call("AddSource", { path: Fmt.localPath(String(selectedFolder)) }); r.error ? frame.fail(r.error, folderDialog.open) : frame.toast(words.t("settings-library-folder-added")) }
     }
 }

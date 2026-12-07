@@ -288,21 +288,13 @@ Item {
         scale: theme.reducedMotion ? 1 : (hit.pressed ? 0.98 : 1 + 0.02 * lift)
         z: lift > 0.01 ? 1 : 0
 
-        Corner {
+        PosterImage {
             anchors.fill: parent
-            radius: theme.radiusTile; smoothing: 0
+            smoothing: 0
             color: theme.raised
-            borderColor: topArt.status === Image.Ready ? "transparent" : theme.line
-            borderWidth: topArt.status === Image.Ready ? 0 : 1
-            fillItem: topArt.status === Image.Ready ? topArt : null
-            Image {
-                id: topArt
-                visible: false
-                width: parent.width; height: parent.height
-                source: top.modelData.poster ? Fmt.fileUrl(top.modelData.poster) : ""
-                fillMode: Image.PreserveAspectCrop; asynchronous: true; smooth: true
-                sourceSize: theme.posterDecodeSize
-            }
+            borderColor: ready ? "transparent" : theme.line
+            borderWidth: ready ? 0 : 1
+            source: top.modelData.poster ? Fmt.fileUrl(top.modelData.poster) : ""
         }
         Rectangle {
             radius: theme.radiusTile; antialiasing: true

@@ -8,9 +8,10 @@
 import QtQuick
 import com.marcusrosado.Anibeam
 
-Corner {
+Sheet {
     id: root
     objectName: "schedule-sheet"
+    shield: false
     property real seriesId: 0
     property string seriesTitle: ""
     // The season the notes are for: the card's own for a TVmaze show, else none
@@ -268,16 +269,9 @@ Corner {
         root.agentError = ""
         var a = Door.call("ScheduleAgent", {})
         root.agentName = !a.error && a.reply && a.reply.name ? a.reply.name : ""
-        visible = true
-        frame.escapeStack.push("popover", root)
+        root.present()
     }
-    function close() {
-        if (!visible) return
-        root.stopAgent()
-        visible = false
-        frame.escapeStack.pop(root)
-    }
-    Component.onDestruction: if (visible) frame.escapeStack.pop(root)
+    onClosed: root.stopAgent()
     // A paste replaces the draft with what it reads; Pick then fixes what it missed
     function parse() {
         if (!input.text.trim()) return
@@ -320,19 +314,11 @@ Corner {
     readonly property real pad: theme.space(6)
     readonly property real gap: theme.space(4)
     readonly property real tileSize: theme.space(16)
-    width: Math.min(theme.space(200), (parent ? parent.width : theme.space(200)) - theme.space(16))
-    height: Math.min(body.implicitHeight + pad * 2, (parent ? parent.height : theme.space(160)) - theme.space(16))
-    visible: false
-    color: theme.glassFloat
-    borderColor: theme.lineStrong
-    borderWidth: 1
-    highlight: theme.glassHighlight
+    width: fitWidth(theme.space(200))
+    height: fitHeight(body.implicitHeight + pad * 2)
 
     Timer { id: debounce; interval: 150; onTriggered: root.parse() }
     Timer { id: typedDebounce; interval: 120; onTriggered: root.readTyped(dateField.text) }
-
-    // The panel's own press sink: a press on its padding never reaches the shield under it
-    MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; hoverEnabled: true; onWheel: function(w) { w.accepted = true } }
 
     Flickable {
         id: bodyFlick
@@ -585,8 +571,7 @@ Corner {
                     color: moreMouse.containsMouse ? theme.raisedHover : "transparent"
                     borderColor: theme.line; borderWidth: 1; dashed: 1
                     Icon { anchors.centerIn: parent; glyph: "plus"; size: theme.space(5); color: theme.textDim }
-                    MouseArea { id: moreMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.upTo = Math.min(root.upTo + 12, 200); Accessible.role: Accessible.Button; Accessible.name: words.t("schedule-show-more")
-                        Accessible.onPressAction: root.upTo = Math.min(root.upTo + 12, 200) }
+                    PressArea { id: moreMouse; anchors.fill: parent; onActivated: root.upTo = Math.min(root.upTo + 12, 200); Accessible.name: words.t("schedule-show-more") }
                 }
             }
 
