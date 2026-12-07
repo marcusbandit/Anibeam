@@ -280,7 +280,7 @@ ln -s "$PWD/scripts/completions/ctl.sh.bash" ~/.local/share/bash-completion/comp
 android/            AndroidManifest.xml (package, version, NativeActivity), icons, theme,
                     java/ with the one download service
 companion/          the logic, no UI: client, store, AniList, Next up rows, On disk rows,
-                    sync. Tests run on the desktop; tests/mock_host.rs syncs with the mock.
+                    sync. Tests run on the desktop.
 src/                the app: the UI thread (app.rs), the phone's core (local.rs, phone.rs),
                     the other device (remote.rs, worker.rs), the phone's settings (prefs.rs)
 src/platform/       everything that differs by platform: android.rs holds android_main and

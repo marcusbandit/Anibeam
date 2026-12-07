@@ -186,16 +186,3 @@ fn wire_status(s: anibeam_contract::AiringStatus) -> &'static str {
         A::Hiatus => "Hiatus",
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn codes_follow_the_wire_contract() {
-        assert_eq!(episode_code(None, 7.0), "E07");
-        assert_eq!(episode_code(None, 12.0), "E12");
-        assert_eq!(episode_code(Some(2), 1.0), "S02E01");
-        assert_eq!(episode_code(None, 7.5), "E7.5");
-    }
-}

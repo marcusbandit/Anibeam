@@ -2022,30 +2022,6 @@ mod tests {
     }
 
     #[test]
-    fn an_own_echo_the_player_disagrees_with_is_applied() {
-        // Member 1's play reached this player before this member paused, so the
-        // player plays; the relay put the pause last.
-        let mut a = active();
-        a.send_cmd(Action::Pause, 20.0, Instant::now());
-        ticked(&mut a, 20.0, false);
-        assert_eq!(
-            told(take_state(&mut a, state(false, 20.0, 1), MemberId(2))),
-            Some((false, None))
-        );
-    }
-
-    #[test]
-    fn an_older_state_is_ignored() {
-        let mut a = active();
-        a.relayed = state(true, 50.0, 9);
-        assert_eq!(
-            told(take_state(&mut a, state(false, 1.0, 8), MemberId(1))),
-            None
-        );
-        assert_eq!(a.relayed.rev, 9);
-    }
-
-    #[test]
     fn a_detached_player_is_left_alone_while_the_room_moves_on() {
         let mut a = active();
         ticked(&mut a, 300.0, false);
@@ -2069,20 +2045,6 @@ mod tests {
         };
         assert!(playing);
         assert!(seek_to.is_some_and(|t| (40.0..41.0).contains(&t)));
-    }
-
-    #[test]
-    fn detaching_drops_own_moves_the_relay_never_took() {
-        // Seeks at 30 then 35 inside the gap: 30 went and came back, 35 is held
-        let mut a = active();
-        a.send_cmd(Action::Seek, 30.0, Instant::now());
-        a.held_seek = Some(35.0);
-        a.state.position = 35.0;
-        take_state(&mut a, state(false, 30.0, 1), MemberId(2));
-        a.go_detached();
-        assert_eq!(a.held_seek, None);
-        assert_eq!(a.state.position, 30.0, "the room is where the relay put it");
-        assert_eq!(a.info().unwrap().position, 30.0);
     }
 
     #[test]

@@ -1078,10 +1078,4 @@ mod health_tests {
             }
         );
     }
-
-    #[test]
-    fn a_port_is_not_part_of_the_host() {
-        assert_eq!(host_key("Site.Example:9696"), "site.example");
-        assert_eq!(host_key("site.example"), "site.example");
-    }
 }

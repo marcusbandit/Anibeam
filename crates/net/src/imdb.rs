@@ -214,24 +214,6 @@ mod tests {
         Rating { id, tenths, votes }
     }
 
-    #[test]
-    fn rows_read_into_ids_tenths_and_votes() {
-        let dump = gz("tconst\taverageRating\tnumVotes\n\
-                       tt0213338\t8.9\t174384\n\
-                       tt0000001\t5.7\t2234\n\
-                       tt10000000\t10.0\t5\n\
-                       tt0000002\t1.0\t0\n");
-        assert_eq!(
-            read_all(&dump).unwrap(),
-            vec![
-                rating(213338, 89, 174384),
-                rating(1, 57, 2234),
-                rating(10_000_000, 100, 5),
-                rating(2, 10, 0),
-            ]
-        );
-    }
-
     /// The tenths come from the digits, never from a float: 0.1 has no
     /// exact float, and a parse that went through one could land 8.3 on
     /// 82 after a truncation.

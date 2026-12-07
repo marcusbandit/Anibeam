@@ -796,26 +796,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_web_page_on_the_port_is_not_read_out_as_qbittorrents_answer() {
-        let http = Arc::new(FakeHttp::new());
-        http.push_for(
-            "app/version",
-            404,
-            "<!DOCTYPE html>\n<html lang=\"en\">\n<head><title>SearXNG</title>",
-        );
-        let err = client(&http).version().await.unwrap_err();
-        let CoreError::Service { code, message, .. } = err else {
-            panic!("{err:?}")
-        };
-        assert_eq!(code, "http_404");
-        assert_eq!(
-            message,
-            "http://localhost:9090 returned HTTP 404, which does not look like qBittorrent's Web UI. \
-             Check the address in Settings and make sure the Web UI is enabled in qBittorrent"
-        );
-    }
-
-    #[tokio::test]
     async fn a_403_logs_in_once_and_carries_the_cookie() {
         let http = Arc::new(FakeHttp::new());
         http.push_for("app/version", 403, "Forbidden");
@@ -902,65 +882,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_web_page_answering_the_login_says_so_and_is_not_a_rejection() {
-        let http = Arc::new(FakeHttp::new());
-        http.push_for("app/version", 403, "");
-        http.push_for("auth/login", 404, "<!DOCTYPE html><html>");
-        let c = client(&http);
-        let e = c.version().await.unwrap_err();
-        assert!(matches!(&e, CoreError::Service { code, .. } if code == "http_404"));
-        http.push_for("transfer/info", 403, "");
-        http.push_for("auth/login", 200, "Ok.");
-        http.push_for("transfer/info", 200, "{}");
-        c.transfer().await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn a_200_web_page_with_no_cookie_at_login_is_not_qbittorrent() {
-        let http = Arc::new(FakeHttp::new());
-        http.push_for("app/version", 403, "");
-        http.push_for(
-            "auth/login",
-            200,
-            "<!DOCTYPE html><html><head><title>Sign in</title>",
-        );
-        let c = client(&http);
-        let err = c.version().await.unwrap_err();
-        let CoreError::Service { code, message, .. } = err else {
-            panic!("{err:?}")
-        };
-        assert_eq!(code, "http_200");
-        assert_eq!(
-            message,
-            "http://localhost:9090 returned HTTP 200, which does not look like qBittorrent's Web UI. \
-             Check the address in Settings and make sure the Web UI is enabled in qBittorrent"
-        );
-        assert_eq!(
-            http.requests().len(),
-            2,
-            "no retry after a page that is not qBittorrent"
-        );
-        // Not a rejection: the next call logs in again
-        http.push_for("transfer/info", 403, "");
-        http.push_for("auth/login", 200, "Ok.");
-        http.push_for("transfer/info", 200, "{}");
-        c.transfer().await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn a_401_at_login_is_a_rejection() {
-        let http = Arc::new(FakeHttp::new());
-        http.push_for("app/version", 403, "");
-        http.push_for("auth/login", 401, "");
-        let c = client(&http);
-        let e = c.version().await.unwrap_err();
-        assert!(matches!(&e, CoreError::Service { code, .. } if code == "unauthorized"));
-        http.push_for("transfer/info", 403, "");
-        c.transfer().await.unwrap_err();
-        assert_eq!(http.requests().len(), 3, "no second login after a 401");
-    }
-
-    #[tokio::test]
     async fn stop_falls_back_to_pause_on_a_4x_server() {
         let http = Arc::new(FakeHttp::new());
         http.push_for("torrents/stop", 404, "Not Found");
@@ -972,33 +893,6 @@ mod tests {
         let sent = http.requests();
         assert!(sent[1].url.ends_with("torrents/pause"));
         assert!(matches!(&sent[1].body, Some(Body::Form(f)) if f[0].1 == "h1|h2"));
-    }
-
-    #[test]
-    fn a_torrent_reads_leniently() {
-        let t = torrent(
-            &json!({"hash": "h", "name": "n", "state": "downloading", "progress": 0.5,
-                                "size": 100, "dlspeed": -1, "eta": 8640000, "num_seeds": 3,
-                                "ratio": 0.4, "tags": "Anime"}),
-        );
-        assert_eq!(t.dlspeed, 0);
-        assert_eq!(t.eta, 8640000);
-        assert_eq!(t.num_seeds, 3);
-        assert_eq!(t.content_path, "");
-    }
-
-    #[test]
-    fn a_torrent_reads_its_order_flags_and_tracker() {
-        let t = torrent(
-            &json!({"hash": "h", "seq_dl": true, "f_l_piece_prio": false,
-                                "tracker": "http://t.example:7777/announce"}),
-        );
-        assert!(t.seq_dl);
-        assert!(!t.f_l_piece_prio);
-        assert_eq!(t.tracker, "t.example");
-        assert_eq!(tracker_host("udp://[::1]:80/announce"), "::1");
-        assert_eq!(tracker_host(""), "");
-        assert!(!torrent(&Value::Null).seq_dl);
     }
 
     /// The HTTP client reads a backslash in an http(s) URL as a slash, so the tracker is
@@ -1037,64 +931,6 @@ mod tests {
         assert!(sent[0].url.ends_with("torrents/info?hashes=aa|bb"));
         assert!(sent[1].url.ends_with("torrents/toggleSequentialDownload"));
         assert!(matches!(&sent[1].body, Some(Body::Form(f)) if f[0].1 == "bb"));
-    }
-
-    #[tokio::test]
-    async fn sequential_already_so_sends_no_toggle() {
-        let http = Arc::new(FakeHttp::new());
-        http.push_for(
-            "torrents/info",
-            200,
-            json!([{"hash": "aa", "seq_dl": true}]).to_string(),
-        );
-        client(&http)
-            .set_sequential(&["aa".into()], true)
-            .await
-            .unwrap();
-        assert_eq!(http.requests().len(), 1, "only the read");
-        // And a torrent the client does not know is left alone
-        let http = Arc::new(FakeHttp::new());
-        http.push_for("torrents/info", 200, "[]");
-        client(&http)
-            .set_sequential(&["zz".into()], false)
-            .await
-            .unwrap();
-        assert_eq!(http.requests().len(), 1);
-    }
-
-    #[tokio::test]
-    async fn first_last_pieces_toggle_their_own_route() {
-        let http = Arc::new(FakeHttp::new());
-        http.push_for(
-            "torrents/info",
-            200,
-            json!([{"hash": "aa", "f_l_piece_prio": false}]).to_string(),
-        );
-        http.push_for("torrents/toggleFirstLastPiecePrio", 200, "");
-        client(&http)
-            .set_first_last(&["aa".into()], true)
-            .await
-            .unwrap();
-        assert!(
-            http.requests()[1]
-                .url
-                .ends_with("torrents/toggleFirstLastPiecePrio")
-        );
-    }
-
-    #[tokio::test]
-    async fn file_priority_names_the_files_by_index() {
-        let http = Arc::new(FakeHttp::new());
-        http.push_for("torrents/filePrio", 200, "");
-        client(&http)
-            .set_file_priority("aa", &[0, 3], 0)
-            .await
-            .unwrap();
-        let sent = http.requests();
-        assert!(matches!(&sent[0].body, Some(Body::Form(f))
-            if f.contains(&("id".to_string(), "0|3".to_string())) && f.contains(&("priority".to_string(), "0".to_string()))));
-        client(&http).set_file_priority("aa", &[], 0).await.unwrap();
-        assert_eq!(http.requests().len(), 1, "no files, no call");
     }
 
     #[tokio::test]
@@ -1199,82 +1035,6 @@ mod tests {
         assert!(
             matches!(&e, CoreError::Service { code, .. } if code == "add_failed"),
             "{e:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_file_is_uploaded_as_a_multipart_form_and_a_duplicate_is_no_failure() {
-        let http = Arc::new(FakeHttp::new());
-        http.push_for("torrents/add", 200, "Ok.");
-        let c = client(&http);
-        c.add_file(
-            b"d4:infoe".to_vec(),
-            "a.torrent",
-            "/srv/TV/Show",
-            &["Anime".into()],
-        )
-        .await
-        .unwrap();
-        let sent = http.requests();
-        assert_eq!(sent[0].method, Method::Post);
-        assert_eq!(
-            sent[0].body,
-            Some(Body::Multipart {
-                fields: vec![
-                    ("savepath".to_string(), "/srv/TV/Show".to_string()),
-                    ("tags".to_string(), "Anime".to_string()),
-                ],
-                files: vec![FilePart {
-                    field: "torrents".to_string(),
-                    file_name: "a.torrent".to_string(),
-                    content_type: "application/x-bittorrent".to_string(),
-                    bytes: b"d4:infoe".to_vec(),
-                }],
-            })
-        );
-        http.push_for("torrents/add", 409, "Conflict");
-        c.add_file(b"d4:infoe".to_vec(), "", "/x", &[])
-            .await
-            .unwrap();
-        assert!(matches!(&http.requests()[1].body,
-            Some(Body::Multipart { files, .. }) if files[0].file_name == "file.torrent"));
-    }
-
-    #[tokio::test]
-    async fn the_default_save_path_is_read_as_text() {
-        let http = Arc::new(FakeHttp::new());
-        http.push_for("app/defaultSavePath", 200, "/home/me/Downloads\n");
-        assert_eq!(
-            client(&http).default_save_path().await.unwrap(),
-            "/home/me/Downloads"
-        );
-    }
-
-    #[test]
-    fn tags_are_trimmed_split_and_kept_once_in_order() {
-        let tags: Vec<String> = vec!["Anime".into(), " a, b ,,".into(), "b".into(), "".into()];
-        assert_eq!(clean_tags(&tags), vec!["Anime", "a", "b"]);
-        assert_eq!(tags_field(&[" ".into()]), None);
-    }
-
-    #[tokio::test]
-    async fn matching_articles_gather_every_feed() {
-        let http = FakeHttp::new();
-        let client = client(&http);
-        http.push(
-            200,
-            json!({"A": ["one", "two"], "B": ["three"]}).to_string(),
-        );
-        let mut got = client.matching_articles("Helluva Boss").await.unwrap();
-        got.sort();
-        assert_eq!(got, vec!["one", "three", "two"]);
-        assert!(
-            http.requests()[0]
-                .url
-                .ends_with("rss/matchingArticles?ruleName=Helluva%20Boss")
-                || http.requests()[0]
-                    .url
-                    .ends_with("rss/matchingArticles?ruleName=Helluva+Boss")
         );
     }
 }

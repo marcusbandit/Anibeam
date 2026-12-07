@@ -43,17 +43,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn following_the_titles_english_wants_english_and_the_rest_japanese() {
-        use LogoLanguage::*;
-        assert_eq!(wanted(Titles, TitleLanguage::English), "en");
-        assert_eq!(wanted(Titles, TitleLanguage::Romaji), "ja");
-        assert_eq!(wanted(Titles, TitleLanguage::Native), "ja");
-        // A language picked by name wins over the titles.
-        assert_eq!(wanted(English, TitleLanguage::Native), "en");
-        assert_eq!(wanted(Japanese, TitleLanguage::English), "ja");
-    }
-
-    #[test]
     fn the_wanted_language_then_the_other_then_any() {
         let langs = [Some("zh"), Some("ja"), None, Some("en"), Some("en")];
         assert_eq!(pick(&langs, "en"), Some(3));

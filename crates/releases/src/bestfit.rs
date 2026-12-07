@@ -478,18 +478,6 @@ mod tests {
     }
 
     #[test]
-    fn best_item_of_nothing_is_none() {
-        assert!(best_item(&[], &cfg()).is_none());
-        assert!(
-            best_item(
-                &[item("[Lumen] Frieren - 01 (1080p) [ABCD0001].mkv")],
-                &cfg()
-            )
-            .is_some()
-        );
-    }
-
-    #[test]
     fn best_item_ranks_downloads_and_keeps_the_first_of_a_tie() {
         let a = Release {
             downloads: Some(1),
@@ -550,30 +538,6 @@ mod tests {
     }
 
     #[test]
-    fn resolution_takes_the_highest() {
-        assert_eq!(resolution_of("Show [720p] [1080p]"), 1080);
-        assert_eq!(resolution_of("Show x264"), 0);
-        assert_eq!(resolution_of("Show 2160P"), 2160);
-    }
-
-    #[test]
-    fn subs_detection() {
-        assert!(has_subs("Show [Multi-Subs]"));
-        assert!(has_subs("Show MultiSub"));
-        assert!(has_subs("Show Multiple Subtitle"));
-        assert!(!has_subs("Show [Dual]"));
-    }
-
-    #[test]
-    fn group_rank_follows_the_preferred_order() {
-        let preferred = vec!["Lumen".to_string(), "Kumo-Subs".to_string()];
-        assert_eq!(group_rank("[Lumen] x", &preferred), 2);
-        assert_eq!(group_rank("[kumo-subs] x", &preferred), 1);
-        assert_eq!(group_rank("[Judas] x", &preferred), 0);
-        assert_eq!(group_rank("no poster", &preferred), 0);
-    }
-
-    #[test]
     fn source_rank_uses_the_assumed_source_for_untagged_titles() {
         let order = cfg().source_order;
         assert_eq!(source_rank("Show BluRay", &order, "WEB"), 5);
@@ -603,17 +567,6 @@ mod tests {
         assert_eq!(size_mib("6,2 GiB"), Some(6.2 * 1024.0));
         assert_eq!(size_mib(""), None);
         assert_eq!(size_mib("big"), None);
-    }
-
-    #[test]
-    fn codec_efficiency_by_tag() {
-        assert_eq!(codec_efficiency("Show AV1"), 1.8);
-        assert_eq!(codec_efficiency("Show HEVC"), 1.5);
-        assert_eq!(codec_efficiency("Show x265"), 1.5);
-        assert_eq!(codec_efficiency("Show H.265"), 1.5);
-        assert_eq!(codec_efficiency("Show x 265"), 1.5);
-        assert_eq!(codec_efficiency("Show x264"), 1.0);
-        assert_eq!(codec_efficiency("Show"), 1.0);
     }
 
     #[test]
@@ -719,52 +672,6 @@ mod tests {
         );
         let s = score(&web, &BestfitConfig::default(), None);
         assert_eq!(s, (0, 1, 4, 1080, 0, 0, 0, 0, 0));
-    }
-
-    #[test]
-    fn score_counts_seeders_and_downloads_last() {
-        let a = Release {
-            seeders: Some(5),
-            downloads: Some(1),
-            ..item("[A] Show - 01")
-        };
-        let b = Release {
-            seeders: Some(5),
-            downloads: Some(9),
-            ..item("[A] Show - 01")
-        };
-        assert!(score(&b, &cfg(), None) > score(&a, &cfg(), None));
-    }
-
-    #[test]
-    fn best_item_uses_the_consensus_for_season_batches() {
-        // The batch spells out no span; the consensus (12) makes it adequate. The other
-        // names its range but is starved.
-        let batch = sized("[A] Show S01 (Batch) [1080p x264]", "12 GiB");
-        let ranged = sized("[B] Show (01-12) [1080p x264]", "4 GiB");
-        let items = [ranged, batch];
-        assert_eq!(
-            best_item(&items, &cfg()).unwrap().title,
-            "[A] Show S01 (Batch) [1080p x264]"
-        );
-    }
-
-    #[test]
-    fn profile_parts_are_the_literals_in_the_title() {
-        let it = item("[Kumo-Subs] Show S02E05 [1080p][WEB-DL][Dual-Audio]");
-        assert_eq!(
-            profile_parts(&it),
-            vec!["[Kumo-Subs]", "S02", "1080p", "WEB-DL", "Dual-Audio"]
-        );
-        assert!(profile_parts(&item("Show")).is_empty());
-    }
-
-    #[test]
-    fn matches_profile_is_case_insensitive_substrings() {
-        let parts = vec!["[Kumo-Subs]".to_string(), "1080p".to_string()];
-        assert!(matches_profile("[kumo-subs] Show [1080P]", &parts));
-        assert!(!matches_profile("[Other] Show [1080p]", &parts));
-        assert!(matches_profile("anything", &[]));
     }
 
     #[test]

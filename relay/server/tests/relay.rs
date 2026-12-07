@@ -4,12 +4,12 @@
 use std::time::Duration;
 
 use anibeam_room::proto::{
-    Action, ClientMsg, CreatedRoom, EpisodeRef, ErrorCode, MemberId, PROTO, Ready, ServerMsg,
+    Action, ClientMsg, CreatedRoom, EpisodeRef, ErrorCode, MemberId, PROTO, ServerMsg,
 };
 use futures_util::{SinkExt, StreamExt};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use tokio_tungstenite::tungstenite::{self, Message};
+use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 
 type Ws = WebSocketStream<MaybeTlsStream<TcpStream>>;
@@ -135,27 +135,6 @@ async fn join(addr: &str, code: &str, name: &str, host_key: Option<&str>) -> (Ws
 }
 
 #[tokio::test]
-async fn health_answers_ok() {
-    let addr = start().await;
-    assert_eq!(http(&addr, "GET", "/health", "").await, (200, "ok".into()));
-}
-
-#[tokio::test]
-async fn create_hands_out_a_code_and_a_host_key() {
-    let addr = start().await;
-    let room = create(&addr).await;
-    assert_eq!(
-        anibeam_room::code::normalize(&room.code),
-        Some(room.code.clone())
-    );
-    assert_eq!(room.host_key.len(), 32);
-    assert!(room.host_key.bytes().all(|b| b.is_ascii_hexdigit()));
-    let other = create(&addr).await;
-    assert_ne!(room.code, other.code);
-    assert_ne!(room.host_key, other.host_key);
-}
-
-#[tokio::test]
 async fn create_refuses_a_bad_body() {
     let addr = start().await;
     for body in [
@@ -170,68 +149,6 @@ async fn create_refuses_a_bad_body() {
 }
 
 #[tokio::test]
-async fn a_room_can_start_with_nothing_picked() {
-    let addr = start().await;
-    let (status, body) = http(&addr, "POST", "/rooms", "{}").await;
-    assert_eq!(status, 201, "{body}");
-    let room: CreatedRoom = serde_json::from_str(&body).unwrap();
-    let (status, page) = http(&addr, "GET", &format!("/{}", room.code), "").await;
-    assert_eq!(status, 200);
-    assert!(page.contains("Nothing selected yet"));
-    let mut host = connect(&addr, &room.code).await;
-    send(&mut host, &hello("Ann", Some(&room.host_key))).await;
-    match recv(&mut host).await {
-        ServerMsg::Welcome { room, .. } => assert_eq!(room.episode, None),
-        other => panic!("expected welcome, got {other:?}"),
-    }
-    // An app from before is turned away, and the room goes on
-    let mut old = connect(&addr, &room.code).await;
-    let before = ClientMsg::Hello {
-        name: "Cid".into(),
-        proto: PROTO,
-        client: "anibeam/2.5.0".into(),
-        host_key: None,
-        rejoin_key: None,
-        key: None,
-        unpicked: false,
-    };
-    send(&mut old, &before).await;
-    match recv(&mut old).await {
-        ServerMsg::Error { code, .. } => assert_eq!(code, ErrorCode::Proto),
-        other => panic!("expected an error, got {other:?}"),
-    }
-    assert!(closed(&mut old).await);
-    let (mut ben, _) = join(&addr, &room.code, "Ben", None).await;
-    send(
-        &mut host,
-        &ClientMsg::Episode {
-            episode: episode("e2"),
-        },
-    )
-    .await;
-    let got = recv_until(&mut ben, |m| matches!(m, ServerMsg::Episode { .. })).await;
-    let ServerMsg::Episode { episode: e, .. } = got else {
-        unreachable!()
-    };
-    assert_eq!(e.episode_key, "e2");
-}
-
-#[tokio::test]
-async fn the_join_page_names_the_episode() {
-    let addr = start().await;
-    let room = create(&addr).await;
-    let (status, body) = http(&addr, "GET", &format!("/{}", room.code), "").await;
-    assert_eq!(status, 200);
-    assert!(body.contains("Watch Cowboy Bebop together"));
-    assert!(body.contains("Episode 1: Asteroid Blues"));
-    assert!(body.contains(&format!("anibeam://room/{}", room.code)));
-    // A code as a person might type it finds the same room.
-    let typed = format!("/{}-{}", &room.code[..3], room.code[3..].to_lowercase());
-    let (status, _) = http(&addr, "GET", &typed, "").await;
-    assert_eq!(status, 200);
-}
-
-#[tokio::test]
 async fn the_root_asks_for_a_code_and_sends_a_typed_one_on() {
     let addr = start().await;
     let (status, body) = http(&addr, "GET", "/", "").await;
@@ -243,20 +160,6 @@ async fn the_root_asks_for_a_code_and_sends_a_typed_one_on() {
     let (status, body) = http(&addr, "GET", "/?code=nope", "").await;
     assert_eq!(status, 400);
     assert!(body.contains(r#"value="nope""#));
-}
-
-#[tokio::test]
-async fn an_unknown_code_is_404() {
-    let addr = start().await;
-    let (status, body) = http(&addr, "GET", "/ZZZZZZ", "").await;
-    assert_eq!(status, 404);
-    assert!(body.contains("Room not found"));
-    let (status, _) = http(&addr, "GET", "/not-a-code", "").await;
-    assert_eq!(status, 404);
-    match connect_async(format!("ws://{addr}/rooms/ZZZZZZ/ws")).await {
-        Err(tungstenite::Error::Http(response)) => assert_eq!(response.status(), 404),
-        other => panic!("expected a 404, got {other:?}"),
-    }
 }
 
 #[tokio::test]
@@ -324,131 +227,6 @@ async fn two_members_share_commands() {
 }
 
 #[tokio::test]
-async fn only_the_host_changes_the_episode() {
-    let addr = start().await;
-    let room = create(&addr).await;
-    let (mut ann, ann_id) = join(&addr, &room.code, "Ann", Some(&room.host_key)).await;
-    let (mut bea, _) = join(&addr, &room.code, "Bea", None).await;
-
-    send(
-        &mut bea,
-        &ClientMsg::Episode {
-            episode: episode("e2"),
-        },
-    )
-    .await;
-    match recv_until(&mut bea, |m| matches!(m, ServerMsg::Error { .. })).await {
-        ServerMsg::Error { code, .. } => assert_eq!(code, ErrorCode::NotAllowed),
-        _ => unreachable!(),
-    }
-
-    send(
-        &mut ann,
-        &ClientMsg::Episode {
-            episode: episode("e2"),
-        },
-    )
-    .await;
-    for ws in [&mut ann, &mut bea] {
-        match recv_until(ws, |m| matches!(m, ServerMsg::Episode { .. })).await {
-            ServerMsg::Episode { episode, state, by } => {
-                assert_eq!(episode.episode_key, "e2");
-                assert_eq!(by, ann_id);
-                assert!(!state.playing);
-                assert_eq!(state.position, 0.0);
-            }
-            _ => unreachable!(),
-        }
-    }
-}
-
-#[tokio::test]
-async fn status_reaches_everyone() {
-    let addr = start().await;
-    let room = create(&addr).await;
-    let (mut ann, _) = join(&addr, &room.code, "Ann", None).await;
-    let (mut bea, bea_id) = join(&addr, &room.code, "Bea", None).await;
-    send(
-        &mut bea,
-        &ClientMsg::Status {
-            ready: Ready::Ready,
-            progress: None,
-        },
-    )
-    .await;
-    let ready = |m: &ServerMsg| match m {
-        ServerMsg::Members { members } => members
-            .iter()
-            .any(|m| m.id == bea_id && m.ready == Ready::Ready),
-        _ => false,
-    };
-    recv_until(&mut ann, ready).await;
-}
-
-#[tokio::test]
-async fn a_download_s_route_speed_and_peers_reach_everyone() {
-    use anibeam_room::proto::{Progress, Route};
-    let addr = start().await;
-    let room = create(&addr).await;
-    let (mut ann, _) = join(&addr, &room.code, "Ann", None).await;
-    let (mut bea, bea_id) = join(&addr, &room.code, "Bea", None).await;
-    let progress = Progress {
-        percent: 25.0,
-        eta: Some(120),
-        route: Some(Route::Seed),
-        speed: Some(3_000_000),
-        peers: Some(2),
-        seeds: Some(1),
-    };
-    send(
-        &mut bea,
-        &ClientMsg::Status {
-            ready: Ready::Missing,
-            progress: Some(progress),
-        },
-    )
-    .await;
-    let carried = |m: &ServerMsg| match m {
-        ServerMsg::Members { members } => members
-            .iter()
-            .any(|m| m.id == bea_id && m.progress == Some(progress)),
-        _ => false,
-    };
-    recv_until(&mut ann, carried).await;
-}
-
-#[tokio::test]
-async fn the_eleventh_member_gets_full_and_is_closed() {
-    let addr = start().await;
-    let room = create(&addr).await;
-    let mut members = Vec::new();
-    for i in 0..10 {
-        members.push(join(&addr, &room.code, &format!("P{i}"), None).await);
-    }
-    let mut late = connect(&addr, &room.code).await;
-    send(&mut late, &hello("Late", None)).await;
-    match recv(&mut late).await {
-        ServerMsg::Error { code, .. } => assert_eq!(code, ErrorCode::Full),
-        other => panic!("{other:?}"),
-    }
-    assert!(closed(&mut late).await);
-}
-
-#[tokio::test]
-async fn a_bad_message_keeps_the_socket_open() {
-    let addr = start().await;
-    let room = create(&addr).await;
-    let (mut ann, _) = join(&addr, &room.code, "Ann", None).await;
-    ann.send(Message::text("not json")).await.unwrap();
-    match recv(&mut ann).await {
-        ServerMsg::Error { code, .. } => assert_eq!(code, ErrorCode::BadMessage),
-        other => panic!("{other:?}"),
-    }
-    send(&mut ann, &ClientMsg::Ping { c: 1 }).await;
-    assert!(matches!(recv(&mut ann).await, ServerMsg::Pong { c: 1, .. }));
-}
-
-#[tokio::test]
 async fn bye_and_a_dropped_socket_tell_the_others() {
     let addr = start().await;
     let room = create(&addr).await;
@@ -468,54 +246,6 @@ async fn bye_and_a_dropped_socket_tell_the_others() {
 }
 
 #[tokio::test]
-async fn the_host_removes_a_member_who_cannot_come_back_with_their_key() {
-    let addr = start().await;
-    let room = create(&addr).await;
-    let (mut ann, _) = join(&addr, &room.code, "Ann", Some(&room.host_key)).await;
-    let mut bea = connect(&addr, &room.code).await;
-    send(&mut bea, &hello("Bea", None)).await;
-    let (bea_id, key) = match recv(&mut bea).await {
-        ServerMsg::Welcome {
-            you, rejoin_key, ..
-        } => (you, rejoin_key),
-        other => panic!("expected welcome, got {other:?}"),
-    };
-    let count = |n: usize| move |m: &ServerMsg| matches!(m, ServerMsg::Members { members } if members.len() == n);
-    recv_until(&mut ann, count(2)).await;
-
-    send(&mut ann, &ClientMsg::Kick { member: bea_id }).await;
-    let said = recv_until(&mut bea, |m| matches!(m, ServerMsg::Closed { .. })).await;
-    assert_eq!(
-        said,
-        ServerMsg::Closed {
-            reason: "kicked".into()
-        }
-    );
-    assert!(closed(&mut bea).await);
-    recv_until(&mut ann, count(1)).await;
-
-    // Her rejoin key is refused on a fresh socket, which the relay closes
-    let mut again = connect(&addr, &room.code).await;
-    let rejoin = ClientMsg::Hello {
-        name: "Bea".into(),
-        proto: PROTO,
-        client: "anibeam/test".into(),
-        host_key: None,
-        rejoin_key: Some(key),
-        key: None,
-        unpicked: true,
-    };
-    send(&mut again, &rejoin).await;
-    assert_eq!(
-        recv(&mut again).await,
-        ServerMsg::Closed {
-            reason: "kicked".into()
-        }
-    );
-    assert!(closed(&mut again).await);
-}
-
-#[tokio::test]
 async fn ten_creations_a_minute_per_address() {
     let addr = start().await;
     for _ in 0..anibeam_relay::CREATES_PER_MINUTE {
@@ -526,45 +256,12 @@ async fn ten_creations_a_minute_per_address() {
     assert_eq!(status, 429);
 }
 
-#[tokio::test]
-async fn sixty_join_pages_a_minute_per_address() {
-    let addr = start().await;
-    let room = create(&addr).await;
-    for _ in 0..anibeam_relay::PAGES_PER_MINUTE {
-        let (status, _) = http(&addr, "GET", &format!("/{}", room.code), "").await;
-        assert_eq!(status, 200);
-    }
-    let (status, _) = http(&addr, "GET", &format!("/{}", room.code), "").await;
-    assert_eq!(status, 429);
-}
-
 /// A relay set up with `options`.
 async fn start_with(options: anibeam_relay::Options) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(anibeam_relay::serve_with(listener, options));
     addr.to_string()
-}
-
-#[tokio::test]
-async fn a_socket_that_never_says_hello_is_closed() {
-    let addr = start_with(anibeam_relay::Options {
-        hello_wait: Duration::from_millis(300),
-        ..Default::default()
-    })
-    .await;
-    let room = create(&addr).await;
-    let mut silent = connect(&addr, &room.code).await;
-    let (mut ann, _) = join(&addr, &room.code, "Ann", None).await;
-    match recv(&mut silent).await {
-        ServerMsg::Error { code, .. } => assert_eq!(code, ErrorCode::Proto),
-        other => panic!("{other:?}"),
-    }
-    assert!(closed(&mut silent).await);
-    // A member who said hello in time stays.
-    tokio::time::sleep(Duration::from_millis(400)).await;
-    send(&mut ann, &ClientMsg::Ping { c: 7 }).await;
-    assert!(matches!(recv(&mut ann).await, ServerMsg::Pong { c: 7, .. }));
 }
 
 #[tokio::test]

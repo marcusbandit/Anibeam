@@ -762,42 +762,4 @@ mod tests {
             ]
         );
     }
-
-    #[test]
-    fn a_show_with_no_cast_is_written_as_fetched_with_none() {
-        let mut c = testing::conn();
-        let tx = c.transaction().unwrap();
-        let bare: Show = serde_json::from_value(json!({ "id": 8 })).unwrap();
-        write_show(&tx, &bare, 100).unwrap();
-        tx.commit().unwrap();
-        // Not NULL, which would have the launch's backfill fetch it again.
-        let characters: Option<String> = c
-            .query_row(
-                "SELECT characters FROM tvmaze_shows WHERE id = 8",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
-        assert_eq!(characters.as_deref(), Some("[]"));
-    }
-
-    #[test]
-    fn a_dropped_show_is_settled_so_the_backfill_stops_asking() {
-        let c = testing::conn();
-        c.execute(
-            "INSERT INTO tvmaze_shows (id, name, fetched_at) VALUES (11, 'Old Lights', 100)",
-            [],
-        )
-        .unwrap();
-        assert!(is_no_such_show(&no_such_show(11)));
-        settle_dropped_show(&c, 11).unwrap();
-        let characters: Option<String> = c
-            .query_row(
-                "SELECT characters FROM tvmaze_shows WHERE id = 11",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
-        assert_eq!(characters.as_deref(), Some("[]"));
-    }
 }

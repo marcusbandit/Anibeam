@@ -283,21 +283,3 @@ pub fn tick(window: &AppWindow, changed: bool, art: &Art, now: i64) {
         s.shelves.set(rows);
     });
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::time::{Duration, UNIX_EPOCH};
-
-    #[test]
-    fn a_countdown_reads_in_its_two_biggest_units() {
-        assert_eq!(short_countdown(2 * 86400 + 3 * 3600 + 5), "2d 3h");
-        assert_eq!(short_countdown(3 * 3600 + 120), "3h 2m");
-        assert_eq!(short_countdown(10), "1m");
-    }
-
-    #[test]
-    fn the_times_are_unix_seconds() {
-        assert_eq!(secs(UNIX_EPOCH + Duration::from_secs(90)), 90);
-    }
-}

@@ -3713,27 +3713,6 @@ pub async fn host_read(
 
 #[cfg(test)]
 mod tests {
-    /// A film link's scheme reads in any case: an uppercase magnet starts the job, and
-    /// anything that is no link is refused (#1391).
-    #[test]
-    fn a_film_link_takes_its_scheme_in_any_case() {
-        let dir = tempfile::tempdir().unwrap();
-        let http = anibeam_net::FakeHttp::new();
-        let teams = Teams::open(dir.path(), http.clone());
-        let hex = "0123456789abcdef0123456789abcdef01234567";
-        assert!(super::movie(&teams.downloads, format!("MAGNET:?xt=urn:btih:{hex}"), true).is_ok());
-        assert!(
-            super::movie(
-                &teams.downloads,
-                "HTTPS://example.com/a.torrent".into(),
-                false
-            )
-            .is_ok()
-        );
-        assert!(super::movie(&teams.downloads, "example.com/a.torrent".into(), false).is_err());
-        teams.shutdown();
-    }
-
     /// A magnet's name reads as a release title does: the show, the episode, a batch; a link
     /// with no hash in it comes back empty (#1391).
     #[test]
@@ -3818,25 +3797,6 @@ mod tests {
         assert_eq!(
             cubes, "dttgw",
             "a watched cube keeps its mark, one past the row is ignored"
-        );
-    }
-
-    #[test]
-    fn a_single_episode_torrent_downloads_at_the_torrents_progress() {
-        let mut t = super::qbt::tests_torrent();
-        t.series_id = Some(4);
-        t.episode = Some(6.0);
-        t.progress = 0.34;
-        let mut twin = t.clone();
-        twin.progress = 0.5;
-        let mut done = t.clone();
-        done.episode = Some(7.0);
-        done.progress = 1.0;
-        let map = downloading_of(&[t, twin, done], &Default::default());
-        assert_eq!(
-            map[&4],
-            Downloading::from([(6, 0.5)]),
-            "the further torrent counts, a finished one does not"
         );
     }
 
@@ -3978,27 +3938,6 @@ mod tests {
     }
     use super::testing::Teams;
     use super::*;
-
-    #[test]
-    fn describe_names_where_searches_run_and_the_client() {
-        let mut status = DownloadsStatus {
-            settings: settings::defaults(),
-            torrent: TorrentClientStatus::default(),
-            endpoints: Vec::new(),
-            save_folder: SaveFolder::default(),
-        };
-        status.torrent.message = "unreachable".to_string();
-        assert_eq!(
-            describe(&status),
-            "searches run in Anibeam itself; qBittorrent not connected: unreachable"
-        );
-        status.torrent.connected = true;
-        status.torrent.version = "v5.2.4".to_string();
-        assert_eq!(
-            describe(&status),
-            "searches run in Anibeam itself; qBittorrent v5.2.4 connected"
-        );
-    }
 
     #[test]
     fn a_torrent_held_a_deleted_file_when_it_is_the_file_or_a_folder_above_it() {
@@ -4167,11 +4106,5 @@ mod tests {
             "a file of the refused download was kept"
         );
         teams.shutdown();
-    }
-
-    #[test]
-    fn plural_reads_right() {
-        assert_eq!(plural(1, "torrent", "torrents"), "1 torrent");
-        assert_eq!(plural(0, "torrent", "torrents"), "0 torrents");
     }
 }

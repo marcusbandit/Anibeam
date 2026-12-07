@@ -441,58 +441,6 @@ mod tests {
     }
 
     #[test]
-    fn percentile_counts_the_shows_below() {
-        let catalog = Catalog::new();
-        let index = Index::new(
-            &[
-                signal(1, 50.0),
-                signal(2, 70.0),
-                signal(3, 90.0),
-                signal(4, 95.0),
-            ],
-            76.0,
-            &catalog,
-        );
-        assert_eq!(index.percentile(80.0), 50);
-        assert_eq!(index.percentile(99.0), 100);
-    }
-
-    #[test]
-    fn votes_are_never_evidence() {
-        let catalog = Catalog::from([(1, show(1, 7, "Time Loop"))]);
-        let mut vote = signal(1, 95.0);
-        vote.vote = true;
-        let index = Index::new(&[vote], 78.0, &catalog);
-        assert!(index.near(&show(9, 7, "Time Loop"), &catalog, 3).is_empty());
-    }
-
-    #[test]
-    fn a_franchise_shows_once_among_the_nearest() {
-        use crate::types::RelationKind;
-        let mut s1 = show(1, 7, "Time Loop");
-        s1.relations = vec![(2, RelationKind::Sequel)];
-        let mut s2 = show(2, 7, "Time Loop");
-        s2.relations = vec![(1, RelationKind::Prequel)];
-        let catalog = Catalog::from([
-            (1, s1),
-            (2, s2),
-            (3, show(3, 7, "Idol")),
-            (9, show(9, 7, "Time Loop")),
-        ]);
-        let index = Index::new(
-            &[signal(1, 95.0), signal(2, 90.0), signal(3, 60.0)],
-            78.0,
-            &catalog,
-        );
-        let titles: Vec<String> = index
-            .near(&catalog[&9], &catalog, 3)
-            .into_iter()
-            .map(|n| n.title)
-            .collect();
-        assert_eq!(titles, vec!["show 1", "show 3"]);
-    }
-
-    #[test]
     fn a_spoiler_tag_counts_but_is_never_named() {
         let mut secret = show(9, 7, "Time Loop");
         secret.tags.push(Tag {

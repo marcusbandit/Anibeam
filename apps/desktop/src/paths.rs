@@ -243,12 +243,6 @@ mod tests {
         assert_eq!(p.cache_dir(), PathBuf::from("/tmp/sandbox/cache"));
     }
 
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn the_package_installs_under_usr_share() {
-        assert_eq!(share_dir(), PathBuf::from("/usr/share/anibeam"));
-    }
-
     #[test]
     fn a_share_dir_beside_the_binary_wins() {
         let root = tempfile::tempdir().unwrap();

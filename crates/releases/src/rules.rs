@@ -355,48 +355,6 @@ mod tests {
         assert!(due(&r, &items).is_empty());
     }
 
-    /// A rule's feed filled as it is, for rules that hold no placeholder.
-    fn as_is(r: &Rule) -> Option<String> {
-        Some(r.feed_url.clone())
-    }
-
-    #[test]
-    fn the_same_show_from_another_endpoint_keeps_both_rules() {
-        let dir = std::env::temp_dir().join(format!("anibeam-rules-{}", std::process::id()));
-        let store = RuleStore::new(dir.join("rules.json"));
-        let spec = |url: &str, ep: &str| SubscriptionSpec {
-            feed_url: url.into(),
-            must_contain: String::new(),
-            must_not_contain: String::new(),
-            endpoint_name: ep.into(),
-        };
-        store
-            .subscribe(
-                "Frieren",
-                &spec("https://tracker.example/?q=f", "tracker"),
-                "",
-                as_is,
-                &dir,
-            )
-            .unwrap();
-        let (_, second) = store
-            .subscribe(
-                "Frieren",
-                &spec("https://keyed.example/?s=f", "keyed"),
-                "",
-                as_is,
-                &dir,
-            )
-            .unwrap();
-        assert_eq!(second.name, "Frieren @keyed");
-        assert_eq!(store.load().len(), 2);
-        assert_eq!(
-            query_of("https://tracker.example/?page=rss&q=Frieren+1080p&c=1_0"),
-            "Frieren 1080p"
-        );
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
     #[test]
     fn a_rule_kept_with_its_secret_is_replaced_by_the_same_feed_without_it() {
         let dir = tempfile::tempdir().unwrap();

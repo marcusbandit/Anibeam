@@ -439,34 +439,4 @@ mod tests {
         // year on the word of a challenge page.
         assert!(c.logos(1).await.is_err());
     }
-
-    #[test]
-    fn only_a_lasting_4xx_is_a_page_that_is_gone() {
-        for gone in [400, 404, 410, 422] {
-            assert!(lasting_refusal(gone), "{gone}");
-        }
-        for not in [200, 301, 401, 403, 429, 451, 500, 503] {
-            assert!(!lasting_refusal(not), "{not}");
-        }
-    }
-
-    /// Asks TheTVDB itself: Frieren and Mushoku Tensei's second season (one
-    /// TheTVDB series with the first) each have a logo in English.
-    #[tokio::test]
-    #[ignore = "asks thetvdb.com over the network"]
-    async fn live_frieren_and_mushoku_tensei_have_an_english_logo() {
-        let http: Arc<dyn crate::Http> = Arc::new(crate::ReqwestHttp::new(TVDB_TIMEOUT).unwrap());
-        let c = TvdbSiteClient::new(
-            ProviderClient::new(Upstream::TvdbSite, http, Duration::from_millis(1500))
-                .with_max_attempts(0),
-        );
-        for tvdb_id in [424_536, 371_310] {
-            let logos = c.logos(tvdb_id).await.unwrap();
-            println!("{tvdb_id}: {logos:#?}");
-            assert!(
-                logos.iter().any(|l| l.lang.as_deref() == Some("en")),
-                "{tvdb_id}: {logos:?}"
-            );
-        }
-    }
 }

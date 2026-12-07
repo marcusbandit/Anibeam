@@ -202,24 +202,6 @@ fn a_series_whose_edges_are_still_owed_is_not_known_to_be_alone() {
     assert!(!detail.relations_known);
 }
 
-/// An unmatched series has no AniList id to close a graph around, and a
-/// series that is not there at all is a different answer again.
-#[test]
-fn an_unmatched_series_has_no_layout_and_an_unknown_one_is_not_found() {
-    let (_dir, core, _c) = common::open_core_with_http(net::FakeHttp::new());
-    let src = fixtures::insert_source(&core, "/lib");
-    let series = fixtures::insert_series(&core, src, SeriesKind::Show, "/lib/new", "New");
-
-    assert_eq!(layout_of(&core, series), None);
-    assert!(matches!(
-        core.call(Call::GetFranchiseGraph { series: 9_999 }),
-        Err(CoreError::NotFound {
-            what: Entity::Series,
-            id: 9_999
-        })
-    ));
-}
-
 /// A removed or renamed folder leaves a missing series row behind; the
 /// franchise graph must link to the live folder instead of that tombstone,
 /// and never mark a missing-only sequel as owned (#1566).

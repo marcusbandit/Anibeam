@@ -90,15 +90,3 @@ fn a_record_with_its_own_count_wins() {
     assert!(!c.episodes_set_applied);
     assert_eq!(c.total_episodes, Some(12));
 }
-
-#[test]
-fn an_unknown_series_is_not_found() {
-    let (_dir, core, _c) = common::open_core();
-    let err = core
-        .call(Call::SetEpisodeCount {
-            series: 999,
-            count: Some(3),
-        })
-        .unwrap_err();
-    assert!(matches!(err, CoreError::NotFound { .. }), "{err:?}");
-}

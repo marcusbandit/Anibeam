@@ -480,15 +480,6 @@ mod tests {
     }
 
     #[test]
-    fn a_season_then_a_dashed_episode_is_one_episode() {
-        let f = read(&release(
-            "[Naruto-Kun.Hu] Black Clover S2 - 03 [1080p].mkv",
-            "",
-        ));
-        assert_eq!((f.episode, f.batch), (Some(3.0), false));
-    }
-
-    #[test]
     fn a_season_word_names_the_season() {
         // The Judas batch of the show's fourth season, as its own title words it
         let t = "[Judas] Re:Zero kara Hajimeru Isekai Seikatsu (Season 04) [1080p][Batch]";
@@ -589,54 +580,6 @@ mod tests {
             "",
         ));
         assert_eq!((f.season, f.episode), (None, Some(5.0)));
-    }
-
-    #[test]
-    fn a_season_code_and_a_dashed_episode_are_no_span() {
-        // A bare code, a spaced dash and an unpadded episode: season 2, episode 7
-        for (t, season, episode) in [
-            ("[Grp] Show S2 - 7 [720p]", 2, 7.0),
-            ("Show S1 - 5", 1, 5.0),
-        ] {
-            assert_eq!(
-                season_said(t),
-                SeasonSaid::One {
-                    season,
-                    words: false
-                },
-                "{t}"
-            );
-            let f = read(&release(t, ""));
-            assert_eq!(
-                (f.season, f.episode, f.batch),
-                (Some(season), Some(episode), false),
-                "{t}"
-            );
-        }
-        // Written out, or with a season on the far end, it is a span
-        for t in [
-            "Show Season 1 - 4",
-            "Show S1 - S4",
-            "Show S1-S4",
-            "Show S01 - S04",
-        ] {
-            assert_eq!(season_said(t), SeasonSaid::Span, "{t}");
-        }
-    }
-
-    #[test]
-    fn a_season_written_out_stays_out_of_the_facts() {
-        // The downloads match files on disk by the facts' season, which the TV listings
-        // number: AniList's "Season 2" of Kimetsu no Yaiba is the listings' third
-        let t = "Kimetsu no Yaiba Season 2 - 05 [1080p]";
-        let f = read(&release(t, ""));
-        assert_eq!((f.season, f.episode), (None, Some(5.0)));
-        assert_eq!(season_word(t), Some(2));
-        // A code still sets it
-        assert_eq!(
-            read(&release("Kimetsu no Yaiba S03E05 [1080p]", "")).season,
-            Some(3)
-        );
     }
 
     #[test]

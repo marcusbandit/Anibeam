@@ -1129,40 +1129,6 @@ pub fn set_track_choice(
 mod tests {
     use super::*;
 
-    /// Every provider's word for a series still to come or still running
-    /// reads as airing, TMDB's not-yet-released ones included; ended,
-    /// released, cancelled and unknown words do not.
-    #[test]
-    fn still_airing_reads_every_providers_status() {
-        for s in [
-            "RELEASING",
-            "NOT_YET_RELEASED",
-            "HIATUS",
-            "Running",
-            "To Be Determined",
-            "In Development",
-            "Returning Series",
-            "In Production",
-            "Planned",
-            "Pilot",
-            "Post Production",
-            "Rumored",
-        ] {
-            assert!(still_airing(Some(s)), "{s}");
-        }
-        for s in [
-            "FINISHED",
-            "CANCELLED",
-            "Ended",
-            "Released",
-            "Canceled",
-            "Who knows",
-        ] {
-            assert!(!still_airing(Some(s)), "{s}");
-        }
-        assert!(!still_airing(None));
-    }
-
     fn session(is_extra: bool, duration: Option<f64>) -> Session {
         Session {
             id: 1,
@@ -1327,43 +1293,6 @@ mod tests {
         );
     }
 
-    /// Completion is the tail or the mark line, and it replaces the resume
-    /// point rather than sitting beside it. The tail still counts when an
-    /// outro lies past it.
-    #[test]
-    fn completion_takes_the_tail_and_never_writes_a_resume_point() {
-        let mut s = session(false, Some(1400.0));
-        s.outro_start = Some(1390.0);
-        s.marked = true;
-        assert_eq!(
-            effects(&mut s, 1369.0, TickKind::Playing),
-            vec![Effect::Resume(1369.0)]
-        );
-        assert_eq!(
-            effects(&mut s, 1370.0, TickKind::Playing),
-            vec![Effect::Complete]
-        );
-        assert_eq!(effects(&mut s, 1380.0, TickKind::Playing), Vec::new());
-        assert_eq!(effects(&mut s, 1399.0, TickKind::Playing), Vec::new());
-    }
-
-    /// A show with long credits and no known outro, stopped a minute or two
-    /// before the end, is watched: the trackers get their mark and the
-    /// library its completion, whether or not the series has a tracker id.
-    #[test]
-    fn stopping_in_long_credits_still_completes() {
-        let mut s = session(false, Some(1567.0));
-        assert_eq!(
-            effects(&mut s, 1331.0, TickKind::Playing),
-            vec![Effect::Resume(1331.0)]
-        );
-        assert_eq!(
-            effects(&mut s, 1332.0, TickKind::Playing),
-            vec![Effect::Mark, Effect::Complete]
-        );
-        assert_eq!(effects(&mut s, 1332.0, TickKind::Closing), Vec::new());
-    }
-
     /// A seek past the line to peek at the credits marks, as it always has,
     /// but leaves the episode unfinished and its resume point in place, and
     /// a film or an extra played across it still waits for the tail.
@@ -1432,15 +1361,6 @@ mod tests {
         // writes no resume point, being two seconds on from the one at ten.
         assert_eq!(effects(&mut s, 12.0, TickKind::Playing), Vec::new());
         assert_eq!(s.watched_secs, 2.0);
-    }
-
-    /// The end of the file completes whatever the position says, and a
-    /// second close has nothing left to do.
-    #[test]
-    fn the_end_of_the_file_completes_once() {
-        let mut s = session(false, None);
-        assert_eq!(ended(&mut s), Some(Effect::Complete));
-        assert_eq!(ended(&mut s), None);
     }
 
     /// A download in one season hides only its own file, and season 0

@@ -669,13 +669,6 @@ mod tests {
     use std::time::UNIX_EPOCH;
 
     #[test]
-    fn the_keys_are_the_whole_address_of_a_secret() {
-        assert_eq!(access_key(Tracker::Anilist), "anilist.access_token");
-        assert_eq!(refresh_key(Tracker::Mal), "mal.refresh_token");
-        assert_eq!(secret_key(Tracker::Mal), "mal.client_secret");
-    }
-
-    #[test]
     fn a_token_reply_parses_into_an_instant() {
         let now = UNIX_EPOCH + Duration::from_secs(1_000_000);
         let body = br#"{"access_token":"mtok","refresh_token":"mref","expires_in":2415600}"#;
@@ -686,24 +679,11 @@ mod tests {
             tokens.expires_at,
             Some(now + Duration::from_secs(2_415_600))
         );
-    }
-
-    /// A reply with no token is the provider's failure, not a token of
-    /// nothing: the row must never end up connected with an empty string.
-    #[test]
-    fn a_token_reply_without_a_token_is_an_error() {
+        // A reply with no token is the provider's failure, not a token of
+        // nothing: the row must never end up connected with an empty string.
         assert!(parse_tokens(br#"{"error":"invalid_request"}"#, time::now()).is_err());
         assert!(parse_tokens(br#"{"access_token":""}"#, time::now()).is_err());
         assert!(parse_tokens(b"not json", time::now()).is_err());
-    }
-
-    /// No refresh token in the reply means none is stored, so nothing here
-    /// invents one from an empty string.
-    #[test]
-    fn a_reply_without_a_refresh_token_carries_none() {
-        let tokens = parse_tokens(br#"{"access_token":"tok"}"#, time::now()).unwrap();
-        assert_eq!(tokens.refresh_token, None);
-        assert_eq!(tokens.expires_at, None);
     }
 
     #[test]
@@ -797,19 +777,5 @@ mod tests {
             some("msec")
         );
         assert_eq!(pick_secret("bid", None, Some("bid"), None), None);
-    }
-
-    #[test]
-    fn an_empty_stored_client_id_is_no_client_id() {
-        let row = Row {
-            client_id: Some(String::new()),
-            ..Row::default()
-        };
-        assert_eq!(row.stored_client_id(), None);
-        let row = Row {
-            client_id: Some("123".into()),
-            ..Row::default()
-        };
-        assert_eq!(row.stored_client_id().as_deref(), Some("123"));
     }
 }

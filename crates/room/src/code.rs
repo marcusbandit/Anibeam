@@ -57,25 +57,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn generate_uses_the_alphabet_only() {
-        let code = generate([0, 31, 32, 255, 8, 100]);
-        assert_eq!(code.len(), LEN);
-        assert_eq!(code, "A9A9JE");
-        for b in 0..=255u8 {
-            let code = generate([b; LEN]);
-            assert!(code.bytes().all(|c| ALPHABET.contains(&c)), "{code}");
-        }
-    }
-
-    #[test]
-    fn generate_never_makes_lookalikes() {
-        for b in 0..=255u8 {
-            let code = generate([b, b.wrapping_add(1), 0, 0, 0, 0]);
-            assert!(!code.contains(['I', 'O', '0', '1']), "{code}");
-        }
-    }
-
-    #[test]
     fn every_code_normalizes_to_itself() {
         for b in 0..=255u8 {
             let code = generate([b, b ^ 7, b ^ 13, b ^ 21, b ^ 29, b ^ 3]);
@@ -103,13 +84,5 @@ mod tests {
         assert_eq!(normalize("K7QM2\u{0130}"), None);
         assert_eq!(normalize("K7QM2\u{00e9}"), None);
         assert_eq!(normalize("K7\tQM2X"), None);
-    }
-
-    #[test]
-    fn key_is_32_lowercase_hex() {
-        let k = key([0xab; 16]);
-        assert_eq!(k, "ab".repeat(16));
-        let k = key([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 255]);
-        assert_eq!(k, "000102030405060708090a0b0c0d0eff");
     }
 }

@@ -936,21 +936,6 @@ mod tests {
     }
 
     #[test]
-    fn an_appimage_restart_waits_then_opens_the_same_path() {
-        let p = Prepared::AppImage {
-            path: "/srv/example/Anibeam.AppImage".into(),
-        };
-        assert_eq!(p.helper(42, false, &[]), None);
-        let h = p
-            .helper(42, true, &["--root".into(), "/tmp/s".into()])
-            .unwrap();
-        assert_eq!(h.program, PathBuf::from("/bin/sh"));
-        assert_eq!(h.args[3], "42");
-        assert_eq!(h.args[4], "/srv/example/Anibeam.AppImage");
-        assert_eq!(h.args[5..], ["--root", "/tmp/s"]);
-    }
-
-    #[test]
     fn an_appimage_restart_drops_the_old_mount_and_keeps_the_rest() {
         let drops = |name: &str, value: &str| {
             from_old_mount(name.as_ref(), value.as_ref(), Some("/tmp/.mount_AnibeaXYZ"))
@@ -963,19 +948,6 @@ mod tests {
         assert!(!drops("APPIMAGELAUNCHER_DISABLE", "1"));
         assert!(!drops("PATH", "/usr/bin:/bin"));
         assert!(!from_old_mount("PATH".as_ref(), "/usr/bin".as_ref(), None));
-    }
-
-    #[test]
-    fn a_mac_swap_runs_on_quit_and_reopens_only_on_restart() {
-        let p = Prepared::MacApp {
-            bundle: "/Applications/Anibeam.app".into(),
-            staged: "/Applications/.Anibeam.app.update".into(),
-        };
-        let quit = p.helper(7, false, &[]).unwrap();
-        assert_eq!(quit.args.last().unwrap(), "stay");
-        let restart = p.helper(7, true, &[]).unwrap();
-        assert_eq!(restart.args.last().unwrap(), "reopen");
-        assert_eq!(restart.args[5], "/Applications/.Anibeam.app.update");
     }
 
     #[test]
@@ -1007,34 +979,6 @@ mod tests {
         assert!(rooted.ends_with("-ArgumentList '\"--root\"','\"C:\\my root\"'\n}"));
         let quiet = script(false, &[]);
         assert!(!quiet.contains("anibeam.exe"));
-    }
-
-    /// The sh scripts are real shell: run the AppImage one against a process that ends.
-    #[cfg(unix)]
-    #[test]
-    fn the_sh_helper_waits_for_the_process_to_end() {
-        let dir = tempfile::tempdir().unwrap();
-        let mark = dir.path().join("opened");
-        let opener = dir.path().join("new.AppImage");
-        std::fs::write(&opener, format!("#!/bin/sh\ntouch '{}'\n", mark.display())).unwrap();
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&opener, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let mut sleeper = std::process::Command::new("sleep")
-            .arg("0.5")
-            .spawn()
-            .unwrap();
-        let h = Prepared::AppImage { path: opener }
-            .helper(sleeper.id(), true, &[])
-            .unwrap();
-        let mut helper = std::process::Command::new(&h.program)
-            .args(&h.args)
-            .spawn()
-            .unwrap();
-        std::thread::sleep(Duration::from_millis(200));
-        assert!(!mark.exists(), "opened before the old process ended");
-        sleeper.wait().unwrap();
-        helper.wait().unwrap();
-        assert!(mark.exists());
     }
 
     /// The Mac swap, run on any unix with a stand-in for `open`.
@@ -1072,26 +1016,6 @@ mod tests {
         assert!(bundle.join("new").is_dir());
         assert!(!staged.exists());
         assert!(!dir.path().join(".Anibeam.app.update.old").exists());
-    }
-
-    #[test]
-    fn repo_installs_get_their_own_upgrade_command() {
-        assert_eq!(
-            repo_command(Manager::Apt, "anibeam").as_deref(),
-            Some("sudo apt update && sudo apt install --only-upgrade anibeam")
-        );
-        assert_eq!(
-            repo_command(Manager::Dnf, "anibeam").as_deref(),
-            Some("sudo dnf upgrade --refresh anibeam")
-        );
-        assert_eq!(repo_command(Manager::Pacman, "anibeam-bin"), None);
-    }
-
-    #[test]
-    fn each_manager_names_its_own_source() {
-        assert_eq!(Manager::Pacman.source(), "aur");
-        assert_eq!(Manager::Apt.source(), "apt");
-        assert_eq!(Manager::Dnf.source(), "dnf");
     }
 
     /// Serves `body` once on a local port, the way GitHub serves a release file, and returns

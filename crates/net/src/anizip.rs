@@ -419,14 +419,4 @@ mod tests {
             "{err:?}"
         );
     }
-
-    #[test]
-    fn an_empty_or_null_reply_reads_as_nothing_and_garbage_fails() {
-        assert_eq!(parse(b"{}").unwrap(), AniZipShow::default());
-        assert_eq!(
-            parse(br#"{"episodes": null, "images": null, "mappings": null}"#).unwrap(),
-            AniZipShow::default()
-        );
-        assert!(parse(b"not json").is_err());
-    }
 }

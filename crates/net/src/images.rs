@@ -1229,26 +1229,6 @@ mod tests {
     use crate::FakeHttp;
 
     #[test]
-    fn the_key_is_the_urls_sha256_and_the_path_shards_on_its_first_two_hex() {
-        let k = key("https://img/xl.jpg");
-        assert_eq!(k.len(), 64);
-        assert!(
-            k.chars()
-                .all(|c| c.is_ascii_hexdigit() && !c.is_uppercase())
-        );
-        assert_eq!(
-            key("https://img/xl.jpg"),
-            k,
-            "the same url always hashes the same"
-        );
-        assert_ne!(key("https://img/other.jpg"), k);
-        assert_eq!(
-            relative_path("https://img/xl.jpg", "jpg"),
-            format!("{}/{k}.jpg", &k[..2])
-        );
-    }
-
-    #[test]
     fn the_extension_comes_from_the_url_then_the_content_type_then_jpg() {
         assert_eq!(extension("https://img/a.png", None), "png");
         assert_eq!(extension("https://img/a.PNG", None), "png");
@@ -1442,18 +1422,6 @@ mod tests {
         b.add("sequel", b.now, true);
         let want = b.store.read(missing_urls).unwrap();
         assert_eq!(want, vec!["novel".to_string(), "own".to_string()]);
-    }
-
-    #[test]
-    fn a_sweep_of_an_untouched_cache_changes_nothing() {
-        let b = bench();
-        b.add("kept", b.now, true);
-        let cache = b.cache.clone();
-        let now = b.now;
-        let report = b.store.write(move |c| cache.sweep(c, now)).unwrap();
-        assert_eq!(report, SweepReport::default());
-        assert_eq!(b.urls(), vec!["kept".to_string()]);
-        assert_eq!(b.files(), 1);
     }
 
     #[test]

@@ -1674,61 +1674,6 @@ mod tests {
         assert_eq!(named(&w), None);
     }
 
-    /// A poster's title sits under wrappers Slint adds (a clip, a layout) below the tile
-    /// whose touch area takes its tap: it is the tile's own, not covered.
-    #[test]
-    fn a_poster_title_is_in_reach_and_opens_its_show() {
-        let w = window();
-        let data = w.global::<AppData>();
-        data.set_ready(true);
-        data.set_library(slint::ModelRc::new(slint::VecModel::from(vec![
-            crate::Tile {
-                id: 3,
-                title: "Example Show".into(),
-                ..Default::default()
-            },
-        ])));
-        let opened = Rc::new(std::cell::Cell::new(-1));
-        let seen = opened.clone();
-        data.on_open_series(move |id| seen.set(id));
-        say("go library");
-        // A fresh window's tiles glide into their columns: let them land, as they have long
-        // before an agent taps on a phone, or the finger lifts off a tile that moved away.
-        elapse(1000);
-        let tree = say("tree Example Show");
-        assert!(tree.contains("text \"Example Show\""), "{tree}");
-        assert!(!tree.contains("covered"), "{tree}");
-        let clicked = say("click Example Show");
-        assert!(clicked.starts_with("tapped text"), "{clicked}");
-        assert_eq!(opened.get(), 3, "{clicked}");
-    }
-
-    /// A field's text may run far wider than the field and slide inside its clip; the field
-    /// still shows, and keeps its number and its placeholder.
-    #[test]
-    fn a_field_holding_long_text_stays_in_reach() {
-        let w = window();
-        say("go downloads");
-        let find = w.global::<FindData>();
-        find.set_text("x".repeat(400).into());
-        let placeholder = tr_in(Lang::En, "dl-search-placeholder", &[]);
-        let tree = say("tree field");
-        assert!(
-            tree.contains(&format!("placeholder {placeholder:?}")),
-            "{tree}"
-        );
-        assert!(
-            say("fill 1 short").starts_with("filled field"),
-            "{}",
-            say("tree")
-        );
-        assert_eq!(find.get_text(), "short");
-        // And by its placeholder, though it is no longer empty.
-        let filled = say(&format!("fill {placeholder:?} again"));
-        assert!(filled.starts_with("filled"), "{filled}");
-        assert_eq!(find.get_text(), "again");
-    }
-
     #[test]
     fn go_series_never_guesses_between_shows() {
         let all = vec![

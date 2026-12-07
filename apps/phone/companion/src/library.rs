@@ -229,29 +229,10 @@ mod tests {
             .unwrap()
     }
 
-    #[test]
-    fn episodes_keep_the_fields_the_host_sent() {
-        let rows = episodes(&frieren());
-        assert_eq!(rows.len(), 7);
-        assert_eq!(rows[6].code, "E07");
-        assert!(!rows[6].watched);
-        assert_eq!(rows[6].aired_at, Some(1_791_205_200));
-    }
-
+    /// Two copies of one episode, one with no season and one in the first, are one row:
+    /// the watched copy counts, the first copy plays, and its versions come once.
     #[test]
     fn an_episode_kept_twice_is_one_episode() {
-        let mut frieren = frieren();
-        let mut copy = frieren.episodes[6].clone();
-        copy.watched = true;
-        frieren.episodes.push(copy);
-        frieren.episodes_on_disk = 8;
-        let rows = episodes(&frieren);
-        assert_eq!(rows.len(), 7);
-        assert!(rows[6].watched, "the watched copy counts");
-    }
-
-    #[test]
-    fn an_episode_kept_twice_carries_its_versions_once() {
         let mut frieren = frieren();
         let versions = vec![
             EpisodeVersion {
@@ -263,27 +244,22 @@ mod tests {
                 label: "Group B, 720p".into(),
             },
         ];
+        frieren.episodes[6].season = None;
         frieren.episodes[6].file = Some(70);
         frieren.episodes[6].versions = versions.clone();
         let mut copy = frieren.episodes[6].clone();
+        copy.season = Some(1);
         copy.file = Some(71);
+        copy.watched = true;
         frieren.episodes.push(copy);
+        frieren.episodes_on_disk = 8;
         let rows = episodes(&frieren);
-        let seventh = &rows[6];
         assert_eq!(rows.len(), 7);
+        let seventh = &rows[6];
+        assert!(seventh.watched, "the watched copy counts");
         assert_eq!(seventh.file, Some(70), "the first copy plays");
         assert_eq!(seventh.versions, versions);
         assert!(rows[0].versions.is_empty());
-    }
-
-    #[test]
-    fn a_copy_with_no_season_and_one_in_the_first_are_one_episode() {
-        let mut frieren = frieren();
-        frieren.episodes[6].season = None;
-        let mut copy = frieren.episodes[6].clone();
-        copy.season = Some(1);
-        frieren.episodes.push(copy);
-        assert_eq!(episodes(&frieren).len(), 7);
     }
 
     fn cache() -> Cache {

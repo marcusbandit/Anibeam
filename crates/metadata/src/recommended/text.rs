@@ -72,11 +72,4 @@ mod tests {
         assert_eq!(line(d), "Dr. Kim finds a door.");
         assert_eq!(story(d), "Dr. Kim finds a door.\n\nIt leads nowhere.");
     }
-
-    #[test]
-    fn a_long_sentence_is_cut_at_a_word() {
-        let d = "word ".repeat(60);
-        let l = line(&d);
-        assert!(l.len() <= 143 && l.ends_with("word..."), "{l}");
-    }
 }

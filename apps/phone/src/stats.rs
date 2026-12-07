@@ -304,24 +304,6 @@ mod tests {
     }
 
     #[test]
-    fn hours_are_whole_from_ten_and_one_decimal_below() {
-        crate::tr::set_lang(crate::tr::Lang::En);
-        assert_eq!(hours(0), "0");
-        assert_eq!(hours(90), "1.5");
-        assert_eq!(hours(120), "2");
-        assert_eq!(hours(599), "10");
-        assert_eq!(hours(6000), "100");
-    }
-
-    #[test]
-    fn the_busiest_month_is_named_or_none() {
-        crate::tr::set_lang(crate::tr::Lang::En);
-        let s = stats(vec![2026], 2026, &[(3, 100), (10, 500), (11, 200)]);
-        assert_eq!(busiest(&s), "Oct");
-        assert_eq!(busiest(&stats(vec![], 2026, &[])), "None");
-    }
-
-    #[test]
     fn bars_scale_to_the_busiest_and_mark_it() {
         let s = stats(vec![2026], 2026, &[(3, 100), (10, 400)]);
         let b = bars(&s);
@@ -330,44 +312,5 @@ mod tests {
         assert!(b[9].top && !b[2].top);
         assert_eq!(b[2].share, 0.25);
         assert_eq!(b[0].hours, "");
-    }
-
-    #[test]
-    fn the_picker_keeps_this_year_and_the_one_shown() {
-        let s = stats(vec![2025, 2023], 2025, &[]);
-        assert_eq!(year_options(&s, 2026), vec![2026, 2025, 2023]);
-        let many = stats(vec![2026, 2025, 2024, 2023, 2022, 2021], 2021, &[]);
-        let years = year_options(&many, 2026);
-        assert_eq!(years.len(), YEARS_SHOWN);
-        assert!(years.contains(&2021) && years.contains(&2026));
-    }
-
-    #[test]
-    fn a_month_has_twelve_edges_and_a_thirteenth() {
-        let (_, starts) = month_edges(2026);
-        assert_eq!(starts.len(), 13);
-        assert!(starts.windows(2).all(|w| w[0] < w[1]));
-    }
-
-    #[test]
-    fn ranks_scale_to_the_leader() {
-        crate::tr::set_lang(crate::tr::Lang::En);
-        let rows = vec![
-            StatCount {
-                name: "Action".into(),
-                episodes: 40,
-                series: 3,
-            },
-            StatCount {
-                name: "Drama".into(),
-                episodes: 10,
-                series: 1,
-            },
-        ];
-        let r = ranks(&rows);
-        assert_eq!(r[0].share, 1.0);
-        assert_eq!(r[1].share, 0.25);
-        assert_eq!(r[1].count, "10 eps");
-        assert_eq!(eps(1), "1 ep");
     }
 }

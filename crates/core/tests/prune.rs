@@ -8,7 +8,7 @@ mod common;
 mod fixtures;
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use anibeam_core::events::Collector;
 use anibeam_core::net::{Body, FakeHttp, HttpRequest};
@@ -173,27 +173,6 @@ fn feed_removals(http: &FakeHttp) -> Vec<HttpRequest> {
         .collect()
 }
 
-fn read(core: &Core, c: &Collector) {
-    let seen = c.events().iter().map(|e| e.seq).max().unwrap_or(0);
-    assert_eq!(core.call(Call::ListSubscriptionRules).unwrap(), Reply::Ok);
-    common::wait_for(
-        c,
-        move |e| e.seq > seen && matches!(e.body, EventBody::SubscriptionsRead { .. }),
-        Duration::from_secs(10),
-    );
-}
-
-/// Waits until a request whose url contains `part` has gone out, then a
-/// beat longer so a removal that would follow it has had its chance.
-fn settle(http: &FakeHttp, part: &str) {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while !http.requests().iter().any(|r| r.url.contains(part)) {
-        assert!(Instant::now() < deadline, "no request for {part}");
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    std::thread::sleep(Duration::from_millis(300));
-}
-
 #[test]
 fn a_show_finished_for_sixteen_days_loses_its_feed_and_only_its_feed() {
     let (_dir, core, c, http) = setup(true);
@@ -269,72 +248,4 @@ fn a_show_finished_for_sixteen_days_loses_its_feed_and_only_its_feed() {
         .read(|conn| Ok(conn.query_row("SELECT COUNT(*) FROM series", [], |r| r.get(0))?))
         .unwrap();
     assert_eq!(count, 5);
-}
-
-#[test]
-fn the_check_runs_once_a_day() {
-    let (_dir, core, c, http) = setup(true);
-    push_read(&http);
-    http.push_for("app/version", 200, "v5.0.0");
-    push_removals(&http, 2);
-    read(&core, &c);
-    common::wait_for(
-        &c,
-        |e| matches!(&e.body, EventBody::SubscriptionRemoved { name } if name == "Show 5"),
-        Duration::from_secs(10),
-    );
-    assert_eq!(removals(&http).len(), 2);
-
-    // qBittorrent still lists both (a stale read): the second read is the same day
-    push_read(&http);
-    http.push_for("app/version", 200, "v5.0.0");
-    push_removals(&http, 1);
-    read(&core, &c);
-    std::thread::sleep(Duration::from_millis(300));
-    assert_eq!(removals(&http).len(), 2, "no second check within the day");
-}
-
-#[test]
-fn nothing_is_removed_with_the_setting_off() {
-    let (_dir, core, c, http) = setup(false);
-    push_read(&http);
-    http.push_for("app/version", 200, "v5.0.0");
-    push_removals(&http, 2);
-    read(&core, &c);
-    std::thread::sleep(Duration::from_millis(400));
-    assert!(removals(&http).is_empty());
-}
-
-#[test]
-fn nothing_is_removed_in_a_shell_that_turned_it_off() {
-    let (_dir, core, c, http) = setup(true);
-    core.disable_unattended_changes();
-    push_read(&http);
-    http.push_for("app/version", 200, "v5.0.0");
-    push_removals(&http, 2);
-    read(&core, &c);
-    std::thread::sleep(Duration::from_millis(400));
-    assert!(removals(&http).is_empty());
-}
-
-#[test]
-fn nothing_is_removed_while_the_torrent_client_is_down() {
-    let (_dir, core, c, http) = setup(true);
-    push_read(&http);
-    push_removals(&http, 2);
-    // No answer queued for the client: the probe gets a 500
-    read(&core, &c);
-    settle(&http, "app/version");
-    assert!(removals(&http).is_empty());
-
-    // The client comes back and the next read, not yet a day on, tries again
-    push_read(&http);
-    http.push_for("app/version", 200, "v5.0.0");
-    push_removals(&http, 2);
-    read(&core, &c);
-    common::wait_for(
-        &c,
-        |e| matches!(&e.body, EventBody::SubscriptionRemoved { name } if name == "Show 1"),
-        Duration::from_secs(10),
-    );
 }

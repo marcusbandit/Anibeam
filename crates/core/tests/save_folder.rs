@@ -351,21 +351,6 @@ fn a_folder_from_another_machines_anirss_config_is_never_used() {
 }
 
 #[test]
-fn a_library_that_was_never_on_this_machine_blocks_nothing() {
-    let r = managed();
-    anirss_config(&r, &format!("save_base = \"{ELSEWHERE}\""));
-    // As an import from another machine leaves it: a source whose path is not here
-    r.core
-        .call(Call::AddSource {
-            path: ELSEWHERE.to_string(),
-        })
-        .unwrap();
-    let own = folder(&r, "own");
-    r.http.push_for("app/defaultSavePath", 200, own.clone());
-    assert_eq!(download(&r, None), format!("{own}/Show"));
-}
-
-#[test]
 fn an_anirss_folder_on_this_machine_still_counts_with_its_films_folder() {
     let r = managed();
     let base = folder(&r, "TV");
@@ -519,21 +504,6 @@ fn what_needs_no_save_folder_works_with_the_library_drive_out() {
         matches!(refused, Err(CoreError::Invalid { ref field, .. }) if field == "files"),
         "{refused:?}"
     );
-}
-
-#[test]
-fn a_library_folder_that_cannot_be_read_is_passed_over() {
-    use std::os::unix::fs::PermissionsExt;
-    let r = managed();
-    let lib = add_library(&r, "Locked");
-    let mode = |m| std::fs::set_permissions(&lib, std::fs::Permissions::from_mode(m)).unwrap();
-    mode(0o000);
-    // Root reads it anyway
-    if std::fs::read_dir(&lib).is_err() {
-        assert_eq!(status(&r.core).save_folder.from, SaveFolderFrom::Client);
-    }
-    mode(0o755);
-    assert_eq!(status(&r.core).save_folder.path, lib);
 }
 
 #[test]

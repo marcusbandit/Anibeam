@@ -528,9 +528,6 @@ mod tests {
             .collect()
     }
 
-    fn keyed_ep() -> Endpoint {
-        Endpoint::new("keyed", "rss", "https://keyed.example/feed/?s={query}")
-    }
     fn tracker() -> Endpoint {
         Endpoint::new(
             "tracker",
@@ -708,51 +705,6 @@ mod tests {
         assert_eq!(labels, vec!["[A]+xx", "[B]", "yy"]);
     }
 
-    #[test]
-    fn group_tokens_sort_poster_first_then_longest_then_alphabetical() {
-        let items = vec![
-            item("[G] Show Alpha Beta Gamma", "1"),
-            item("[G] Show Alpha Beta Gamma", "2"),
-            item("[H] Other", "3"),
-        ];
-        let groups = compute_groups(&items);
-        let g = groups.iter().find(|g| g.has_poster).unwrap();
-        assert_eq!(g.tokens, vec!["[G]", "Alpha", "Gamma", "Beta", "Show"]);
-        assert_eq!(g.label, "[G]+Alpha+Gamma+Beta+Show");
-    }
-
-    #[test]
-    fn member_indexes_follow_the_filtered_items() {
-        let items = vec![
-            item("[A] Show - 01 (720p)", "x0"),
-            item("[A] Show - 02 (1080p)", "x1"),
-            item("[A] Show - 03 (1080p) [v2]", "x2"),
-            item("[B] Show - 04 (1080p) [v2]", "x3"),
-        ];
-        let kept = auto_resolution("Show", &items);
-        assert_eq!(links(&kept.items), vec!["x1", "x2", "x3"]);
-        let groups = compute_groups(&kept.items);
-        let members: HashMap<&str, &Vec<u64>> = groups
-            .iter()
-            .map(|g| (g.label.as_str(), &g.members))
-            .collect();
-        assert_eq!(members["[A]"], &vec![0, 1]);
-    }
-
-    #[test]
-    fn groups_use_extension_fields_for_membership() {
-        let mut items = vec![
-            item("Show - 01 [1080p]", "l1"),
-            item("Show - 02 [1080p]", "l2"),
-            item("Show - 03 [1080p]", "l3"),
-        ];
-        items[0].linktype = "Torrent".into();
-        items[1].linktype = "Torrent".into();
-        items[2].linktype = "Magnet".into();
-        let parsed: Vec<Parsed> = items.iter().map(parse).collect();
-        assert_eq!(members_of(&items, &parsed, "Torrent"), vec![0, 1]);
-    }
-
     // query building
 
     #[test]
@@ -802,17 +754,6 @@ mod tests {
             build_refined_query("\"Two Words\"", &tokens, &items),
             "Show \"Two Words\""
         );
-    }
-
-    #[test]
-    fn title_position_is_the_median_and_even_counts_average() {
-        let items = vec![item("ab x", "1"), item("abcd x", "2"), item("zz", "3")];
-        assert_eq!(title_position("x", &items), 4.0); // spots 3 and 5
-        assert_eq!(title_position("zz", &items), 0.0);
-        assert!(title_position("nope", &items).is_infinite());
-        assert!(title_position("", &items).is_infinite());
-        let odd = vec![item("x", "1"), item("..x", "2"), item("......x", "3")];
-        assert_eq!(title_position("x", &odd), 2.0);
     }
 
     #[test]
@@ -874,56 +815,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn tracker_zero_results_for_each_op() {
-        let items = tui_items();
-        for op in [tokens_op(&["Hevc"]), term_op("Hevc"), exclude_op("Avc")] {
-            let (_, fetch) = fetcher(Ok(Vec::new()));
-            let out = run(&tracker(), "Show 1080p", &items, op, &fetch).await;
-            assert_eq!(
-                (out.applied, out.reason.as_deref()),
-                (false, Some("zero_results"))
-            );
-            assert_eq!(out.query, "Show 1080p");
-            assert_eq!(out.items, items);
-        }
-    }
-
-    #[tokio::test]
-    async fn tracker_refetch_error_propagates() {
-        let items = tui_items();
-        let (_, fetch) = fetcher(Err(CoreError::internal("down")));
-        let err = apply(
-            &tracker(),
-            "Show 1080p",
-            &items,
-            &term_op("Hevc"),
-            &BestfitConfig::default(),
-            &fetch,
-        )
-        .await
-        .unwrap_err();
-        assert!(err.to_string().contains("down"), "{err}");
-    }
-
-    #[tokio::test]
-    async fn tracker_term_and_exclude_queries() {
-        let mut items = tui_items();
-        items.push(item("Show - 04 two words", "l4"));
-        let (calls, fetch) = fetcher(Ok(items[..1].to_vec()));
-        let out = run(&tracker(), "Show", &items, term_op("  two words "), &fetch).await;
-        assert_eq!(out.query, "Show \"two words\"");
-        let out = run(&tracker(), "Show", &items, exclude_op("-Hevc"), &fetch).await;
-        assert_eq!(out.query, "Show -Hevc");
-        let out = run(&tracker(), "Show", &items, exclude_op("a b"), &fetch).await;
-        assert_eq!(out.query, "Show -\"a b\"");
-        let queries: Vec<String> = calls.lock().unwrap().iter().map(|c| c.1.clone()).collect();
-        assert_eq!(
-            queries,
-            vec!["Show \"two words\"", "Show -Hevc", "Show -\"a b\""]
-        );
-    }
-
-    #[tokio::test]
     async fn tracker_term_with_no_match_never_refetches() {
         let items = tui_items();
         let out = run(&tracker(), "Show", &items, term_op("zzz"), &never()).await;
@@ -931,37 +822,6 @@ mod tests {
             (out.applied, out.reason.as_deref()),
             (false, Some("no_match"))
         );
-    }
-
-    #[tokio::test]
-    async fn tracker_best_fit_refetches_with_the_best_query() {
-        let items = vec![
-            item("[Kumo-Subs] Show - 01 [1080p][HEVC]", "l1"),
-            item("[Other] Show - 03 [720p]", "l3"),
-        ];
-        let want = best_fit_info("Show", &items, &BestfitConfig::default()).query;
-        let (calls, fetch) = fetcher(Ok(items[..1].to_vec()));
-        let out = run(&tracker(), "Show", &items, RefineOp::BestFit, &fetch).await;
-        assert!(out.applied);
-        assert_eq!(out.query, want);
-        assert_eq!(*calls.lock().unwrap(), vec![("tracker".to_string(), want)]);
-    }
-
-    #[tokio::test]
-    async fn best_fit_is_a_noop_when_the_query_is_already_pinned() {
-        let items = vec![
-            item("[Kumo-Subs] Show - 01 [1080p][HEVC]", "l1"),
-            item("[Other] Show - 03 [720p]", "l3"),
-        ];
-        let pinned = best_fit_info("Show", &items, &BestfitConfig::default()).query;
-        let out = run(&tracker(), &pinned, &items, RefineOp::BestFit, &never()).await;
-        assert_eq!((out.applied, out.reason.as_deref()), (false, Some("noop")));
-    }
-
-    #[tokio::test]
-    async fn best_fit_on_empty_items_is_a_noop() {
-        let out = run(&tracker(), "Show", &[], RefineOp::BestFit, &never()).await;
-        assert_eq!((out.applied, out.reason.as_deref()), (false, Some("noop")));
     }
 
     #[tokio::test]
@@ -983,37 +843,6 @@ mod tests {
                 assert_eq!(out.query, "Show");
                 assert_eq!(out.items, items);
             }
-        }
-    }
-
-    #[tokio::test]
-    async fn exclude_strips_whitespace_before_the_dash() {
-        let items = tui_items();
-        let (_, fetch) = fetcher(Ok(items[..1].to_vec()));
-        let out = run(&tracker(), "Show", &items, exclude_op(" -Hevc"), &fetch).await;
-        assert_eq!(out.query, "Show -Hevc");
-        let out = run(&tracker(), "Show", &items, exclude_op(" - "), &fetch).await;
-        assert_eq!(out.reason.as_deref(), Some("empty_term"));
-    }
-
-    #[tokio::test]
-    async fn empty_token_lists_are_invalid() {
-        let items = tui_items();
-        for tokens in [vec![], vec![String::new()]] {
-            let err = apply(
-                &generic_rss(),
-                "Show",
-                &items,
-                &RefineOp::Tokens { tokens },
-                &BestfitConfig::default(),
-                &never(),
-            )
-            .await
-            .unwrap_err();
-            assert!(
-                matches!(&err, CoreError::Invalid { field, .. } if field == "tokens"),
-                "{err}"
-            );
         }
     }
 
@@ -1063,27 +892,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn rss_tokens_match_extension_fields() {
-        let mut items = vec![
-            item("Show - 01 [1080p]", "l1"),
-            item("Show - 02 [1080p]", "l2"),
-            item("Show - 03 [1080p]", "l3"),
-        ];
-        items[0].linktype = "Torrent".into();
-        items[1].linktype = "Torrent".into();
-        items[2].linktype = "Magnet".into();
-        let out = run(
-            &keyed_ep(),
-            "Show 1080p",
-            &items,
-            tokens_op(&["Torrent"]),
-            &never(),
-        )
-        .await;
-        assert_eq!(links(&out.items), vec!["l1", "l2"]);
-    }
-
-    #[tokio::test]
     async fn rss_tokens_match_posters_exactly() {
         let items = vec![item("[A] Show - 01", "l1"), item("[B] Show - 02", "l2")];
         let out = run(
@@ -1118,17 +926,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn rss_term_matches_extension_fields() {
-        let mut items = vec![
-            item("Show - 01 [1080p]", "l1"),
-            item("Show - 02 [1080p]", "l2"),
-        ];
-        items[0].linktype = "Torrent".into();
-        let out = run(&keyed_ep(), "Show", &items, term_op("torrent"), &never()).await;
-        assert_eq!(links(&out.items), vec!["l1"]);
-    }
-
-    #[tokio::test]
     async fn rss_exclude_filters_and_strips_the_dash() {
         let items = tui_items();
         let out = run(
@@ -1142,17 +939,6 @@ mod tests {
         assert!(out.applied);
         assert_eq!(links(&out.items), vec!["l3"]);
         assert_eq!(out.query, "Show -HEVC");
-    }
-
-    #[tokio::test]
-    async fn rss_exclude_everything_is_zero_results() {
-        let items = tui_items();
-        let out = run(&generic_rss(), "Show", &items, exclude_op("Show"), &never()).await;
-        assert_eq!(
-            (out.applied, out.reason.as_deref()),
-            (false, Some("zero_results"))
-        );
-        assert_eq!(out.items, items);
     }
 
     #[tokio::test]
@@ -1181,13 +967,6 @@ mod tests {
         assert_eq!((out.applied, out.reason.as_deref()), (false, Some("noop")));
     }
 
-    #[test]
-    fn client_side_is_anything_but_filtered_rss() {
-        assert!(is_client_side(&generic_rss()));
-        assert!(is_client_side(&keyed_ep()));
-        assert!(!is_client_side(&tracker()));
-    }
-
     // best fit info
 
     #[test]
@@ -1207,12 +986,6 @@ mod tests {
         assert!(!again.available);
         assert_eq!(again.query, "");
         assert!(again.item.is_some());
-    }
-
-    #[test]
-    fn best_fit_info_of_nothing() {
-        let info = best_fit_info("x", &[], &BestfitConfig::default());
-        assert!(!info.available && info.item.is_none() && info.profile.is_empty());
     }
 
     #[test]

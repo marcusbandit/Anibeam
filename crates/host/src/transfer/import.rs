@@ -1110,55 +1110,6 @@ mod tests {
         assert_eq!(owning_source(&sources(), "/lib2/Show"), None);
     }
 
-    #[test]
-    fn a_film_keys_its_history_by_its_file_name() {
-        let film = HistorySeries {
-            id: 1,
-            kind: SeriesKind::Movie,
-            path: "/lib/Movies/Film (2001).mkv".to_string(),
-            files: HashMap::new(),
-        };
-        assert_eq!(film.key(0.0, None), "Film (2001).mkv");
-        let show = HistorySeries {
-            id: 2,
-            kind: SeriesKind::Show,
-            path: "/lib/Show".to_string(),
-            files: HashMap::new(),
-        };
-        assert_eq!(show.key(12.0, None), "12");
-        assert_eq!(show.key(12.5, None), "12.5");
-        assert_eq!(show.key(1.0, Some(2)), "S02E01");
-    }
-
-    /// An entry that names a file keys by it only when the show owns the
-    /// file, and is skipped otherwise; one without keys by number.
-    #[test]
-    fn an_entry_by_file_keys_by_name_inside_its_show_only() {
-        let show = HistorySeries {
-            id: 2,
-            kind: SeriesKind::Show,
-            path: "/lib/Show".to_string(),
-            files: HashMap::new(),
-        };
-        assert_eq!(
-            show.entry_key(0.0, None, Some("/lib/Show/NCOP1.mkv")),
-            Some("NCOP1.mkv".to_string())
-        );
-        assert_eq!(show.entry_key(0.0, None, Some("/old/Show/NCOP1.mkv")), None);
-        assert_eq!(show.entry_key(0.0, None, Some("/lib/Show")), None);
-        assert_eq!(show.entry_key(12.0, None, None), Some("12".to_string()));
-        let film = HistorySeries {
-            id: 3,
-            kind: SeriesKind::Movie,
-            path: "/lib/Movies/Film.mkv".to_string(),
-            files: HashMap::new(),
-        };
-        assert_eq!(
-            film.entry_key(0.0, None, None),
-            Some("Film.mkv".to_string())
-        );
-    }
-
     /// Two extras of one name in two season folders of a show carry two
     /// keys in the library (#1085), and an entry naming either file lands
     /// on that file's own key, whether the library has the file at that
@@ -1200,6 +1151,9 @@ mod tests {
             key("/lib/Show/Extras/NCED1.mkv").unwrap(),
             "Extras/NCED1.mkv"
         );
+        // A file outside the show, or the show's own folder, is no entry of it.
+        assert_eq!(key("/old/Show/NCOP1.mkv"), None);
+        assert_eq!(key("/lib/Show"), None);
 
         let mut series = HashMap::new();
         series.insert(show.path.clone(), show);

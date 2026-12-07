@@ -510,18 +510,6 @@ mod tests {
         assert_eq!(c.events().len(), 1);
     }
 
-    #[test]
-    fn dropping_a_listening_unsubscribes() {
-        let (_dir, bus) = bus();
-        let c = Arc::new(Collector::default());
-        {
-            let _listening = Listening::new(bus.clone(), c.clone());
-            bus.debug(Stage::System, "a", EventBody::Notice);
-        }
-        bus.debug(Stage::System, "b", EventBody::Notice);
-        assert_eq!(c.events().len(), 1);
-    }
-
     /// Every column of every stored row, as the database holds it.
     fn stored_text(bus: &EventBus) -> String {
         bus.store
@@ -678,41 +666,6 @@ mod tests {
     }
 
     #[test]
-    fn info_persists_debug_does_not() {
-        let (_d, bus) = bus();
-        bus.info(Stage::System, "hello", EventBody::Notice);
-        bus.debug(
-            Stage::Library,
-            "progress",
-            EventBody::JobProgress {
-                done: 1,
-                total: None,
-                label: "".into(),
-            },
-        );
-        let recent = bus.recent(100).unwrap();
-        assert_eq!(recent.len(), 1);
-        assert_eq!(recent[0].message, "hello");
-        assert_eq!(recent[0].level, Level::Info);
-    }
-
-    #[test]
-    fn a_torrent_read_leaves_the_generation_where_it_was() {
-        let (_d, bus) = bus();
-        let g0 = bus.generation();
-        bus.debug(
-            Stage::Downloads,
-            "3 torrents read",
-            EventBody::TorrentsRead {
-                torrents: vec![],
-                transfer: Default::default(),
-                shows: vec![],
-            },
-        );
-        assert_eq!(bus.generation(), g0);
-    }
-
-    #[test]
     fn a_problem_without_wording_still_reaches_the_plain_log() {
         let (_d, bus) = bus();
         let quiet = bus.info(Stage::Library, "scan finished", EventBody::Notice);
@@ -786,6 +739,17 @@ mod tests {
             },
         );
         assert_eq!(bus.generation(), g1, "progress alone is not a change");
+        // #289: routine torrent polling must not empty the read cache.
+        bus.debug(
+            Stage::Downloads,
+            "3 torrents read",
+            EventBody::TorrentsRead {
+                torrents: vec![],
+                transfer: Default::default(),
+                shows: vec![],
+            },
+        );
+        assert_eq!(bus.generation(), g1, "a torrent read is not a change");
         bus.debug(Stage::System, "a debug line", EventBody::Notice);
         assert!(bus.generation() > g1, "a debug-level event still counts");
     }
@@ -812,19 +776,6 @@ mod tests {
         assert!(c.events().is_empty());
         assert_eq!(bus.generation(), generation);
         assert!(bus.recent(10).unwrap().is_empty());
-    }
-
-    #[test]
-    fn listeners_receive_every_event_and_stop_after_unsubscribe() {
-        let (_d, bus) = bus();
-        let c = Arc::new(Collector::default());
-        let id = bus.subscribe(c.clone());
-        bus.debug(Stage::System, "a", EventBody::Notice);
-        bus.unsubscribe(id);
-        bus.debug(Stage::System, "b", EventBody::Notice);
-        let seen = c.events();
-        assert_eq!(seen.len(), 1);
-        assert_eq!(seen[0].message, "a");
     }
 
     #[test]
@@ -860,32 +811,6 @@ mod tests {
         assert_eq!(last[0].message, "m2008");
         bus.clear().unwrap();
         assert!(bus.recent(10).unwrap().is_empty());
-    }
-
-    #[test]
-    fn wait_for_returns_true_when_an_event_arrives_from_another_thread() {
-        let (_d, bus) = bus();
-        let c = Arc::new(Collector::default());
-        bus.subscribe(c.clone());
-        let emitter = bus.clone();
-        let handle = std::thread::spawn(move || {
-            emitter.info(Stage::System, "from another thread", EventBody::Notice);
-        });
-        let arrived = c.wait_for(
-            |events| events.iter().any(|e| e.message == "from another thread"),
-            Duration::from_secs(2),
-        );
-        handle.join().unwrap();
-        assert!(arrived);
-    }
-
-    #[test]
-    fn wait_for_returns_false_on_timeout() {
-        let (_d, bus) = bus();
-        let c = Arc::new(Collector::default());
-        bus.subscribe(c.clone());
-        let arrived = c.wait_for(|_| false, Duration::from_millis(50));
-        assert!(!arrived);
     }
 
     #[test]

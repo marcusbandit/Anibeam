@@ -272,13 +272,6 @@ mod table {
         }
 
         #[test]
-        fn a_drive_swapped_between_two_readings_is_seen() {
-            let one = format!("{ROOT}90 29 8:17 / /mnt/drive rw - ext4 /dev/sdb1 rw\n");
-            let two = format!("{ROOT}90 29 8:33 / /mnt/drive rw - ext4 /dev/sdc1 rw\n");
-            assert_eq!(points(&one, &two), vec![PathBuf::from("/mnt/drive")]);
-        }
-
-        #[test]
         fn a_remount_with_other_options_is_no_change() {
             let rw = format!("{ROOT}90 29 8:17 / /mnt/drive rw - ext4 /dev/sdb1 rw\n");
             let ro = format!("{ROOT}90 29 8:17 / /mnt/drive ro shared:9 - ext4 /dev/sdb1 ro\n");

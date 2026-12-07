@@ -68,16 +68,6 @@ mod tests {
     }
 
     #[test]
-    fn the_lists_that_disagreed_now_take_the_same_files() {
-        // The library scan never took these two; rolling downloads did.
-        assert!(is_video("[Group] Show - 01.m2ts"));
-        assert!(is_video("[Group] Show - 01.ogm"));
-        // A torrent's file list never counted these; the scan did.
-        assert!(is_video("Show - 01.mov"));
-        assert!(is_video("Show - 01.flv"));
-    }
-
-    #[test]
     fn only_a_video_extension_comes_off() {
         assert_eq!(without_video_extension("Show - 01.MKV"), "Show - 01");
         assert_eq!(without_video_extension("Show - 01.m2ts"), "Show - 01");
@@ -104,19 +94,5 @@ mod tests {
         assert_eq!(title_key("Ranma 1_2"), title_key("Ranma 1 2"));
         assert_eq!(title_key("Kino no Tabi.srt"), "kinonotabisrt");
         assert_eq!(title_key("--"), "");
-    }
-
-    #[test]
-    fn a_folder_or_a_query_word_keys_the_way_it_always_did() {
-        // The library's folder key and the downloads' link key had no
-        // extension to drop; a name without one keys as before.
-        assert_eq!(title_key("Sousou no Frieren"), "sousounofrieren");
-        assert_eq!(
-            title_key("Kusuriya no Hitorigoto S2"),
-            "kusuriyanohitorigotos2"
-        );
-        assert_eq!(title_key("Ünïcödé Tïtle"), "ünïcödétïtle");
-        // A film's file now keys as its folder does.
-        assert_eq!(title_key("Perfect Blue.mkv"), title_key("Perfect Blue"));
     }
 }

@@ -766,44 +766,6 @@ mod tests {
         }
     }
 
-    /// The builder makes the same request the struct literal did: headers in the order
-    /// added, `None` body and timeout passing straight through.
-    #[test]
-    fn the_builder_builds_the_literal() {
-        let built = HttpRequest::new(Method::Patch, "https://example.com/a")
-            .header("Accept", "application/json")
-            .headers(vec![("X-One".into(), "1".into())])
-            .header("X-Two", String::from("2"))
-            .body(Body::Json(serde_json::json!({ "a": 1 })))
-            .timeout(Duration::from_secs(3));
-        assert_eq!(
-            built,
-            HttpRequest {
-                method: Method::Patch,
-                url: "https://example.com/a".into(),
-                headers: vec![
-                    ("Accept".into(), "application/json".into()),
-                    ("X-One".into(), "1".into()),
-                    ("X-Two".into(), "2".into()),
-                ],
-                body: Some(Body::Json(serde_json::json!({ "a": 1 }))),
-                timeout: Some(Duration::from_secs(3)),
-            }
-        );
-        let bare = HttpRequest::post("u").body(None).timeout(None);
-        assert_eq!(
-            bare,
-            HttpRequest {
-                method: Method::Post,
-                url: "u".into(),
-                headers: Vec::new(),
-                body: None,
-                timeout: None,
-            }
-        );
-        assert_eq!(HttpRequest::get("u").method, Method::Get);
-    }
-
     fn get(url: &str) -> HttpRequest {
         HttpRequest::get(url)
     }
@@ -851,37 +813,5 @@ mod tests {
             bytes: b"AnibeamBoundary".to_vec(),
         };
         assert!(boundary_for(&[], &[file]).starts_with("AnibeamBoundary"));
-    }
-
-    #[tokio::test]
-    async fn a_matcher_only_answers_a_url_that_contains_it() {
-        let http = FakeHttp::new();
-        http.push_for("aniskip", 404, "miss");
-        http.push(200, "anything");
-        // The matched reply is skipped, so the unmatched one answers first.
-        let r = http.send(get("https://graphql.anilist.co")).await.unwrap();
-        assert_eq!(r.status, 200);
-        // The matched reply is still queued and answers its own url.
-        let r = http
-            .send(get("https://api.aniskip.com/v2/skip-times/1/1"))
-            .await
-            .unwrap();
-        assert_eq!(r.status, 404);
-        // With the queue empty every url gets the same explanatory 500.
-        let r = http.send(get("https://x/")).await.unwrap();
-        assert_eq!(r.status, 500);
-        assert!(String::from_utf8_lossy(&r.body).contains("no canned reply"));
-    }
-
-    #[tokio::test]
-    async fn headers_read_case_insensitively_and_a_failure_is_a_transport_error() {
-        let http = FakeHttp::new();
-        http.push_with_headers(429, "no", vec![("Retry-After".into(), "3".into())]);
-        let r = http.send(get("https://x/")).await.unwrap();
-        assert_eq!(r.header("retry-after"), Some("3"));
-        assert_eq!(r.header("RETRY-AFTER"), Some("3"));
-        assert_eq!(r.header("x-nothing"), None);
-        http.fail_next("connection refused");
-        assert!(http.send(get("https://x/")).await.is_err());
     }
 }

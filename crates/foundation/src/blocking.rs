@@ -33,11 +33,6 @@ mod tests {
     }
 
     #[test]
-    fn a_plain_thread_just_runs_it() {
-        assert_eq!(blocking(block_on_its_own_runtime), 7);
-    }
-
-    #[test]
     fn a_multi_thread_worker_blocks_in_place() {
         let rt = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)

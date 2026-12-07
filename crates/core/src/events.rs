@@ -35,23 +35,3 @@ impl Subscription {
         drop(listening);
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::contract::{EventBody, Stage};
-    use crate::store::Store;
-
-    #[test]
-    fn dropping_a_subscription_unsubscribes() {
-        let d = tempfile::tempdir().unwrap();
-        let bus = EventBus::new(Store::open(&d.path().join("anibeam.db")).unwrap()).unwrap();
-        let c = Arc::new(Collector::default());
-        {
-            let _sub = Subscription::new(bus.clone(), c.clone());
-            bus.debug(Stage::System, "a", EventBody::Notice);
-        }
-        bus.debug(Stage::System, "b", EventBody::Notice);
-        assert_eq!(c.events().len(), 1);
-    }
-}

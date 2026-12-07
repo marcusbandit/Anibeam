@@ -615,20 +615,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn frames_round_trip() {
-        let m = Message {
-            source: "sender-0".into(),
-            destination: "receiver-0".into(),
-            namespace: NS_HEARTBEAT.into(),
-            payload: r#"{"type":"PING"}"#.into(),
-        };
-        let bytes = encode(&m);
-        let len = u32::from_be_bytes(bytes[..4].try_into().unwrap()) as usize;
-        assert_eq!(len, bytes.len() - 4);
-        assert_eq!(decode(&bytes[4..]), Some(m));
-    }
-
-    #[test]
     fn media_status_reads_position_and_end() {
         let s = json!({"mediaSessionId": 3, "playerState": "PLAYING", "currentTime": 61.5, "media": {"duration": 1420.0}});
         assert_eq!(

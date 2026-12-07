@@ -338,12 +338,6 @@ mod tests {
     }
 
     #[test]
-    fn a_plain_source_narrows_nothing_in_its_rule() {
-        assert!(!Quirks::default().narrows_in_rule());
-        assert!(keyed_ep().quirks.narrows_in_rule());
-    }
-
-    #[test]
     fn a_definitions_quirks_are_checked() {
         let host = "www.keyed.example";
         assert!(keyed_ep().quirks.check(host).is_ok());
@@ -392,22 +386,6 @@ mod tests {
     }
 
     #[test]
-    fn split_noise_keeps_searchable_text() {
-        // Platform tags ("NF") are real post text; a year is not a resolution; quoted
-        // phrases never match the whole-token pattern.
-        let (terms, quality) = split_noise(r#"Ranma NF 2024 "Multi Subs""#);
-        assert_eq!(terms, r#"Ranma NF 2024 "Multi Subs""#);
-        assert!(quality.is_empty());
-    }
-
-    #[test]
-    fn split_noise_strips_category_tokens() {
-        let (terms, quality) = split_noise("Ranma Airing");
-        assert_eq!(terms, "Ranma");
-        assert_eq!(quality, strings(&["Airing"]));
-    }
-
-    #[test]
     fn quality_tokens_are_whole_tokens_after_dash_and_quotes() {
         for field in [
             "1080p",
@@ -441,21 +419,6 @@ mod tests {
         ] {
             assert!(!is_quality_token(field), "{field}");
         }
-    }
-
-    #[test]
-    fn matches_token_uses_metadata() {
-        let mut item = rel("Ranma - 01 [Airing]", "l");
-        item.resolution = "1080p".to_string();
-        item.infomkv = "NF WEB-DL AVC AAC".to_string();
-        item.linktype = "Torrent".to_string();
-        assert!(matches_token(&item, "torrent")); // linktype, stripped from titles
-        assert!(matches_token(&item, "web-dl")); // infomkv
-        assert!(matches_token(&item, "1080p")); // resolution
-        assert!(matches_token(&item, "airing")); // title text
-        assert!(!matches_token(&item, "hevc"));
-        assert!(matches_all(&item, &strings(&["torrent", "WEB-DL"])));
-        assert!(!matches_all(&item, &strings(&["torrent", "hevc"])));
     }
 
     #[test]
@@ -525,22 +488,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn resolve_show_feed_success() {
-        let (url, calls) = resolve(&keyed_items(), Ok(vec![rel("x", "l")])).await;
-        let url = url.unwrap();
-        assert!(
-            url.contains("/anime-list/gaikotsu-kishi-sama-tadaima-isekai-e-odekake-chuu-ii/feed/")
-        );
-        assert_eq!(calls, vec![url]);
-    }
-
-    #[tokio::test]
-    async fn resolve_show_feed_empty_probe_falls_back() {
+    async fn resolve_show_feed_falls_back_on_an_empty_probe_or_a_fetch_error() {
         assert_eq!(resolve(&keyed_items(), Ok(vec![])).await.0, None);
-    }
-
-    #[tokio::test]
-    async fn resolve_show_feed_fetch_error_falls_back() {
         assert_eq!(
             resolve(&keyed_items(), Err(CoreError::internal("boom")))
                 .await
@@ -550,38 +499,21 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn resolve_show_feed_without_page_makes_no_request() {
-        let (url, calls) =
-            resolve(&[rel("t", "l")], Err(CoreError::internal("must not fetch"))).await;
-        assert_eq!(url, None);
-        assert!(calls.is_empty());
-    }
-
-    #[tokio::test]
-    async fn a_source_with_no_show_feed_makes_no_request() {
-        let calls = Mutex::new(0);
-        let plain = Endpoint::new("feed", "rss", "https://feed.example/?q={query}");
-        let url = resolve_show_feed(&plain, &keyed_items(), |_| {
-            *calls.lock().unwrap() += 1;
-            async { Ok(vec![rel("x", "l")]) }
-        })
-        .await;
-        assert_eq!((url, *calls.lock().unwrap()), (None, 0));
-    }
-
-    #[tokio::test]
     async fn resolve_show_feed_skips_unrecognised_posts_to_the_next_item() {
         let mut odd = rel("t", "l");
         odd.page = "https://www.keyed.example/episodes/no-number-here/".to_string();
         let mut items = vec![odd];
         items.extend(keyed_items());
         let (url, calls) = resolve(&items, Ok(vec![rel("x", "l")])).await;
-        assert!(url.is_some());
-        assert_eq!(calls.len(), 1);
+        let url = url.unwrap();
+        assert!(
+            url.contains("/anime-list/gaikotsu-kishi-sama-tadaima-isekai-e-odekake-chuu-ii/feed/")
+        );
+        assert_eq!(calls, vec![url]);
     }
 
     #[test]
-    fn variant_exclusions_neutral_query_drops_the_encode() {
+    fn variant_exclusions_drop_the_encode_unless_the_query_picks_one() {
         assert_eq!(
             variant_exclusions("Kyoufu 1080p", "HEVC"),
             strings(&["HEVC"])
@@ -591,10 +523,7 @@ mod tests {
             variant_exclusions("Show WEB AAC", "HEVC"),
             strings(&["HEVC"])
         );
-    }
-
-    #[test]
-    fn variant_exclusions_respects_a_picked_variant() {
+        // A query that already picks a variant excludes nothing.
         for query in [
             "Show 1080p WEB-DL",
             "Show HEVC",

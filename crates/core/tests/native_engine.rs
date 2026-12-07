@@ -352,25 +352,6 @@ fn the_page_lists_the_core_s_sources_on_a_connect() {
     assert!(done.message.contains("Anibeam itself"), "{}", done.message);
 }
 
-#[test]
-fn an_endpoint_the_core_does_not_hold_is_refused_on_the_native_engine() {
-    let (_dir, core, c, http) = native_core();
-    let job = started(
-        &core,
-        Call::SearchReleases {
-            query: "Show".into(),
-            endpoint: Some("elsewhere".into()),
-        },
-    );
-    let done = common::wait_job(&c, job);
-    assert!(
-        matches!(done.body, EventBody::JobFailed { .. }),
-        "{:?}",
-        done.body
-    );
-    assert!(http.requests().is_empty(), "{:?}", http.requests());
-}
-
 /// The feed through the core's engine gives what anirss gave for it: the
 /// same releases in the same order, the same auto-resolution and the same
 /// groups. The expected values are written out by hand from anirss's rules

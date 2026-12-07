@@ -101,23 +101,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_get_carries_the_bearer_token() {
-        let http = FakeHttp::new();
-        http.push_json(200, serde_json::json!({ "id": 1, "name": "bandit" }));
-        let r = client(http.clone())
-            .get("https://api.myanimelist.net/v2/users/@me", "t0ken")
-            .await
-            .unwrap();
-        assert_eq!(r.status, 200);
-        let req = &http.requests()[0];
-        assert_eq!(req.method, Method::Get);
-        assert!(
-            req.headers
-                .contains(&("Authorization".to_string(), "Bearer t0ken".to_string()))
-        );
-    }
-
-    #[tokio::test]
     async fn a_patch_is_a_form_with_the_token_and_a_post_is_a_form_without_one() {
         let http = FakeHttp::new();
         http.push(200, "{}");

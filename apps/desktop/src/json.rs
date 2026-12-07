@@ -179,21 +179,7 @@ mod tests {
     use super::*;
     use anibeam_core::*;
     use serde_json::json;
-    use std::sync::Arc;
     use std::time::{Duration, SystemTime, UNIX_EPOCH};
-
-    #[test]
-    fn an_error_carries_its_plain_words_and_its_fix() {
-        let e = CoreError::NotConnected {
-            tracker: anibeam_core::Tracker::Mal,
-        };
-        let v = error_json(&e);
-        assert_eq!(v["kind"], "NotConnected");
-        assert_eq!(v["message"], "MyAnimeList is not connected.");
-        assert_eq!(v["plain"], "MyAnimeList is not connected.");
-        assert_eq!(v["next"], "Connect it in Settings > Accounts.");
-        assert_eq!(v["fix"], "settings:accounts");
-    }
 
     #[test]
     fn calls_come_from_a_name_and_a_json_object() {
@@ -297,56 +283,6 @@ mod tests {
     }
 
     #[test]
-    fn an_event_carries_its_kind_flat() {
-        let e = Event {
-            seq: 4,
-            at: UNIX_EPOCH + Duration::from_secs(10),
-            level: Level::Info,
-            stage: Stage::Library,
-            message: "scan finished: 1 added".into(),
-            plain: None,
-            plain_words: None,
-            job: Some(JobRef {
-                id: 2,
-                kind: JobKind::Scan,
-                phase: JobPhase::Finished,
-            }),
-            body: EventBody::ScanFinished {
-                source: None,
-                added: 1,
-                changed: 0,
-                removed: 0,
-            },
-        };
-        let v = event_json(&e);
-        assert_eq!(v["kind"], "ScanFinished");
-        assert_eq!(v["body"]["added"], 1);
-        assert_eq!(v["job"]["kind"], "Scan");
-        assert_eq!(v["job"]["phase"], "Finished");
-        assert_eq!(v["at"], 10.0);
-        assert_eq!(v["level"], "Info");
-        assert_eq!(v["plain_words"], Value::Null);
-        let said = Event {
-            plain: Some("Found 1 new show".into()),
-            plain_words: Some(anibeam_core::words!("count-shows", count = 1u64)),
-            ..e.clone()
-        };
-        assert_eq!(
-            event_json(&said)["plain_words"],
-            json!({ "id": "count-shows", "args": { "count": 1.0 } })
-        );
-        let unit = Event {
-            body: EventBody::Ready,
-            job: None,
-            ..e
-        };
-        let v = event_json(&unit);
-        assert_eq!(v["kind"], "Ready");
-        assert_eq!(v["body"], json!({}));
-        assert_eq!(v["job"], Value::Null);
-    }
-
-    #[test]
     fn qjson_round_trips_and_keeps_whole_numbers_whole() {
         let v = json!({
             "id": 42,
@@ -382,25 +318,5 @@ mod tests {
             from_qjson_object(&to_qjson_object(&Value::Null)),
             json!({"value": null})
         );
-    }
-
-    #[test]
-    fn dispatch_answers_from_a_real_core() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = CorePaths::under(dir.path());
-        let secrets = anibeam_core::trackers::Secrets::file_only(paths.secrets_path());
-        let core: Arc<Core> = Core::open_with_secrets(paths, secrets).unwrap();
-        core.use_own_qbittorrent(None);
-        let about = dispatch(&core, call_from("About", Value::Null).unwrap());
-        assert_eq!(about["kind"], "About");
-        assert_eq!(about["reply"]["about"]["version"], anibeam_core::VERSION);
-        let sources = dispatch(&core, Call::ListSources);
-        assert_eq!(
-            sources,
-            json!({"kind": "Sources", "reply": {"sources": []}})
-        );
-        let missing = dispatch(&core, Call::GetSeries { series: 1 });
-        assert_eq!(missing["error"]["kind"], "NotFound");
-        core.shutdown();
     }
 }

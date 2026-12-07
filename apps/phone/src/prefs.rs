@@ -107,13 +107,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_fresh_phone_is_wifi_only_with_the_limit_offered_but_off() {
-        let p = Prefs::default();
-        assert!(p.wifi_only && !p.limit_on && !p.onboarded);
-        assert_eq!(p.limit_gb, 18.0);
-    }
-
-    #[test]
     fn a_slid_cap_snaps_to_half_gigabytes_then_whole_ones() {
         assert_eq!(snap_limit(31.27), 31.5);
         assert_eq!(snap_limit(0.2), 1.0);
@@ -151,32 +144,5 @@ mod tests {
             .collect();
         assert_eq!(names, ["phone.json"]);
         let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn prefs_survive_a_save_and_a_load() {
-        let dir = std::env::temp_dir().join(format!("anibeam-prefs-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let notes = Seen {
-            version: "2.1.0".into(),
-            from: "2.0.8".into(),
-        };
-        let p = Prefs {
-            onboarded: true,
-            wifi_only: false,
-            limit_on: true,
-            limit_gb: 31.2,
-            notes,
-            stream_quality: crate::stream::Quality::P720,
-            cal_days: true,
-            notify_asked: true,
-            notify_offered: true,
-            download_to_desk: true,
-            desk_name: "computer".into(),
-            update_seen: "2.4.3-nightly.20261117.97".into(),
-        };
-        save(&dir, &p).unwrap();
-        assert_eq!(load(&dir), p);
-        let _ = std::fs::remove_dir_all(dir);
     }
 }

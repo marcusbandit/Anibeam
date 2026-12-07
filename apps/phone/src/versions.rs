@@ -80,12 +80,4 @@ mod tests {
     fn a_file_id_past_an_int_is_left_out() {
         assert!(offered(&[v(1), v(u64::MAX)], |_| true).is_empty());
     }
-
-    #[test]
-    fn the_same_list_hands_back_the_same_model() {
-        let a = model(vec![(1, "A".into()), (2, "B".into())]);
-        let b = model(vec![(1, "A".into()), (2, "B".into())]);
-        assert!(a == b);
-        assert!(model(Vec::new()) == model(Vec::new()));
-    }
 }

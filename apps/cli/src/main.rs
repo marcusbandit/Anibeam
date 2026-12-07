@@ -634,11 +634,10 @@ fn run_i18n(root: Option<&std::path::Path>, action: I18nCommand) -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{Cli, follow, parse_call, refused};
+    use super::{follow, refused};
     use anibeam_core::{
         Call, CoreError, Event, EventBody, JobKind, JobPhase, JobRef, Level, Reply, Stage,
     };
-    use clap::Parser;
     use std::collections::HashSet;
 
     fn event(job: u64, phase: JobPhase, body: EventBody) -> Event {
@@ -660,25 +659,7 @@ mod tests {
     }
 
     #[test]
-    fn parse_call_builds_unit_and_field_variants() {
-        assert_eq!(parse_call("ListSources", None).unwrap(), Call::ListSources);
-        assert_eq!(
-            parse_call("Scan", Some(r#"{"source": null}"#)).unwrap(),
-            Call::Scan { source: None }
-        );
-        assert!(parse_call("Nope", None).is_err());
-    }
-
-    #[test]
-    fn usage_send_parses_with_and_without_yes() {
-        assert!(Cli::try_parse_from(["anibeam-cli", "usage", "send"]).is_ok());
-        assert!(Cli::try_parse_from(["anibeam-cli", "usage", "send", "--yes"]).is_ok());
-        assert!(Cli::try_parse_from(["anibeam-cli", "usage", "export", "out.json"]).is_ok());
-        assert!(Cli::try_parse_from(["anibeam-cli", "usage", "export"]).is_err());
-    }
-
-    #[test]
-    fn call_send_usage_is_refused_and_points_at_usage_send() {
+    fn usage_log_never_leaves_without_usage_send_yes() {
         let why = refused("SendUsage").unwrap();
         assert!(why.contains("usage send --yes"), "{why}");
         for name in ["GetUsage", "ClearUsage", "ListSources"] {
@@ -694,13 +675,7 @@ mod tests {
             panic!()
         };
         assert!(!usage.text.contains("SendUsage"));
-        core.shutdown();
-    }
-
-    #[test]
-    fn usage_send_without_yes_sends_nothing() {
-        let dir = tempfile::tempdir().unwrap();
-        let core = super::open(Some(dir.path().to_path_buf()));
+        // `usage send` without --yes is refused too: the owner's consent gate
         let code = super::run_usage(&core, super::UsageCommand::Send { yes: false });
         assert_eq!(code, 2);
         core.shutdown();

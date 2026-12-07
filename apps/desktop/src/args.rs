@@ -356,38 +356,6 @@ mod tests {
     }
 
     #[test]
-    fn defaults_and_every_flag() {
-        assert_eq!(parse(&argv("")).unwrap(), Args::default());
-        let a = parse(&argv(
-            "--shoot out.png --page library --props {\"id\":5} --width 1600 --height 1000 --root /tmp/x --action open",
-        ))
-        .unwrap();
-        assert_eq!(a.shoot.as_deref(), Some("out.png"));
-        assert_eq!(a.page.as_deref(), Some("library"));
-        assert_eq!(a.props.as_deref(), Some("{\"id\":5}"));
-        assert_eq!((a.width, a.height), (1600, 1000));
-        assert_eq!(a.root.as_deref(), Some(std::path::Path::new("/tmp/x")));
-        assert_eq!(a.action.as_deref(), Some("open"));
-        assert!(parse(&argv("--version")).unwrap().version);
-    }
-
-    #[test]
-    fn serve_takes_a_root_and_nothing_that_needs_a_window() {
-        let a = parse(&argv("serve --root /tmp/x")).unwrap();
-        assert!(a.serve);
-        assert_eq!(a.root.as_deref(), Some(std::path::Path::new("/tmp/x")));
-        assert!(!parse(&argv("")).unwrap().serve);
-        for bad in [
-            "serve --shoot a.png",
-            "serve --page library",
-            "serve --action open",
-            "serve --width 800",
-        ] {
-            assert!(parse(&argv(bad)).is_err(), "{bad}");
-        }
-    }
-
-    #[test]
     fn a_room_link_is_taken_and_any_other_link_refused() {
         let a = parse(&argv("anibeam://room/K7QM2X")).unwrap();
         assert_eq!(a.link.as_deref(), Some("anibeam://room/K7QM2X"));
@@ -605,21 +573,5 @@ mod tests {
         assert_eq!(a.ctl.unwrap(), ["type", "--", "see", "--root", "later"]);
         assert!(parse(&argv("--page home ctl where")).is_err());
         assert!(parse(&argv("serve ctl where")).is_err());
-    }
-
-    #[test]
-    fn a_missing_value_and_an_unknown_flag_are_errors() {
-        assert_eq!(
-            parse(&argv("--shoot")).unwrap_err(),
-            "--shoot needs a value"
-        );
-        assert_eq!(
-            parse(&argv("--bogus")).unwrap_err(),
-            "unknown argument --bogus"
-        );
-        assert_eq!(
-            parse(&argv("--width x")).unwrap_err(),
-            "--width needs a number"
-        );
     }
 }

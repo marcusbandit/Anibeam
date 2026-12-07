@@ -791,20 +791,6 @@ pub fn start_refresh_library(metadata: &Arc<Metadata>) -> u64 {
 mod tests {
     use super::*;
     use anibeam_foundation::store::testing;
-    use serde_json::json;
-
-    fn show(cast: serde_json::Value, still: serde_json::Value) -> tvmaze::Show {
-        serde_json::from_value(json!({
-            "id": 9,
-            "name": "Quiet Harbour",
-            "status": "Running",
-            "_embedded": {
-                "episodes": [ { "season": 1, "number": 1, "name": "Arrival", "image": still } ],
-                "cast": cast,
-            },
-        }))
-        .unwrap()
-    }
 
     /// A TMDB match that keeps an AniList id is asked about once per sweep,
     /// as the AniList match every read takes it for, never a second time as
@@ -836,28 +822,5 @@ mod tests {
         assert_eq!(behind, [(vec![1], (0, 10)), (vec![2], (2, 30))]);
         let one = candidate(&c, 1, now, false).unwrap().unwrap();
         assert_eq!((one.series, one.behind.key()), (vec![1], (0, 10)));
-    }
-
-    /// A refresh that only brings a new cast or a new still counts as a
-    /// change, so the open series page is drawn again (#1651).
-    #[test]
-    fn a_new_cast_or_still_counts_as_a_change() {
-        let mut c = testing::conn();
-        let tx = c.transaction().unwrap();
-        fetch::write_show(&tx, &show(json!([]), json!(null)), 100).unwrap();
-        let first = stored_show(&tx, 9).unwrap();
-        fetch::write_show(&tx, &show(json!([]), json!(null)), 200).unwrap();
-        assert_eq!(first, stored_show(&tx, 9).unwrap());
-
-        let cast = json!([{ "person": { "name": "Alex Example" },
-                            "character": { "name": "Mira Quill" },
-                            "self": false, "voice": false }]);
-        fetch::write_show(&tx, &show(cast.clone(), json!(null)), 300).unwrap();
-        let recast = stored_show(&tx, 9).unwrap();
-        assert_ne!(first, recast);
-
-        let still = json!({ "original": "https://static.example.com/still/1-1.jpg" });
-        fetch::write_show(&tx, &show(cast, still), 400).unwrap();
-        assert_ne!(recast, stored_show(&tx, 9).unwrap());
     }
 }

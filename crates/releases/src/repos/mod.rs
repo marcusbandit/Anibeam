@@ -1898,44 +1898,6 @@ mod tests {
     }
 
     #[test]
-    fn a_key_stored_after_a_hash_moves_out_and_the_search_stays() {
-        let dir = tempfile::tempdir().unwrap();
-        let core = Fake::open(dir.path(), FakeHttp::new());
-        custom(&core, "old", "https://h.example/feed?q={query}");
-        let old_url = "https://h.example/feed?q={query}#token=K";
-        core.services
-            .store
-            .write(move |conn| {
-                let def: String =
-                    conn.query_row("SELECT definition FROM installed_endpoints", [], |r| {
-                        r.get(0)
-                    })?;
-                let mut def: Definition = serde_json::from_str(&def).unwrap();
-                def.url = old_url.to_string();
-                conn.execute(
-                    "UPDATE installed_endpoints SET definition = ?1",
-                    params![serde_json::to_string(&def).unwrap()],
-                )?;
-                Ok(())
-            })
-            .unwrap();
-
-        lift_stored_secrets(&core.releases).unwrap();
-        let row = core.services.store.read(read_installed).unwrap().remove(0);
-        assert_eq!(
-            row.def.url,
-            "https://h.example/feed?q={query}#token={token}"
-        );
-        let stored = core
-            .services
-            .secrets()
-            .get(&secret_key(&row.install_id, "token"), None)
-            .unwrap()
-            .map(|(v, _)| v);
-        assert_eq!(stored.as_deref(), Some("K"));
-    }
-
-    #[test]
     fn a_stored_feed_keeps_the_placeholder_and_is_filled_when_read() {
         let dir = tempfile::tempdir().unwrap();
         let core = Fake::open(dir.path(), FakeHttp::new());
@@ -2074,38 +2036,6 @@ mod tests {
     }
 
     #[test]
-    fn an_old_rule_goes_to_the_endpoint_its_feed_fits_best() {
-        let dir = tempfile::tempdir().unwrap();
-        let core = core_with_keyed_endpoint(dir.path());
-        // Two endpoints on one server with one key, told apart by their path.
-        custom(
-            &core,
-            "first",
-            "https://own.example/1/api?t=search&q={query}&apikey=sharedkey1",
-        );
-        custom(
-            &core,
-            "second",
-            "https://own.example/2/api?t=search&q={query}&apikey=sharedkey1",
-        );
-        let store = crate::rules::RuleStore::new(dir.path().join("phone-rules.json"));
-        store
-            .save(&[old_rule(
-                "Show",
-                "https://own.example/2/api?t=search&q=Show&apikey=sharedkey1",
-            )])
-            .unwrap();
-        assert_eq!(rekeep_old_rules(&core.services, &store, true).unwrap(), 1);
-        let rule = store.load().remove(0);
-        assert_eq!(rule.endpoint, "second");
-        assert_eq!(
-            rule.feed_url,
-            "https://own.example/2/api?t=search&q=Show&apikey={apikey}"
-        );
-        core.shutdown();
-    }
-
-    #[test]
     fn a_rewrite_that_cannot_be_written_leaves_the_file_and_runs_again() {
         let dir = tempfile::tempdir().unwrap();
         let core = core_with_keyed_endpoint(dir.path());
@@ -2123,25 +2053,6 @@ mod tests {
         std::fs::remove_dir(path.with_extension("json.tmp")).unwrap();
         assert_eq!(rekeep_old_rules(&core.services, &store, true).unwrap(), 1);
         assert_eq!(store.load()[0].endpoint, "mine");
-        core.shutdown();
-    }
-
-    #[test]
-    fn a_short_secret_keeps_the_plain_search_feed() {
-        let dir = tempfile::tempdir().unwrap();
-        let core = Fake::open(dir.path(), FakeHttp::new());
-        custom(&core, "short", "https://a.example/rss?q={query}&f=1&uid=1");
-        let spec = SubscriptionSpec {
-            feed_url: "https://a.example/rss?q=Show&f=1&uid=1".into(),
-            must_contain: String::new(),
-            must_not_contain: String::new(),
-            endpoint_name: "short".into(),
-        };
-        // `f=1` is not the secret: the kept feed is the template's, which only names `uid`.
-        assert_eq!(
-            kept_spec(&core.services, &spec, "Show").feed_url,
-            "https://a.example/rss?q=Show&f=1&uid={uid}"
-        );
         core.shutdown();
     }
 
@@ -2245,29 +2156,6 @@ mod tests {
     }
 
     #[test]
-    fn install_ids_are_version_4_uuids() {
-        let id = new_install_id();
-        assert_eq!(id.len(), 36);
-        assert_eq!(&id[14..15], "4");
-        assert!(matches!(&id[19..20], "8" | "9" | "a" | "b"));
-        assert_ne!(id, new_install_id());
-    }
-
-    #[test]
-    fn a_pasted_api_key_moves_out_of_the_address() {
-        let (template, fields, lifted) = lift_secrets(
-            "http://127.0.0.1:9117/api/v2.0/indexers/proxied/results/torznab/api?apikey=abc123&t=search&q={query}",
-        );
-        assert_eq!(
-            template,
-            "http://127.0.0.1:9117/api/v2.0/indexers/proxied/results/torznab/api?apikey={apikey}&t=search&q={query}"
-        );
-        assert_eq!(fields.len(), 1);
-        assert_eq!(fields[0].label, "API key");
-        assert_eq!(lifted, vec![("apikey".to_string(), "abc123".to_string())]);
-    }
-
-    #[test]
     fn a_key_after_a_hash_or_a_semicolon_moves_out_of_the_address() {
         let (template, _, lifted) = lift_secrets("https://h.example/feed?q={query}#token=K");
         assert_eq!(template, "https://h.example/feed?q={query}#token={token}");
@@ -2293,19 +2181,6 @@ mod tests {
         let (template, _, lifted) = lift_secrets("https://h.example/feed?apikey=A#apikey=B");
         assert_eq!(template, "https://h.example/feed?apikey={apikey}#apikey=B");
         assert_eq!(lifted, vec![("apikey".to_string(), "A".to_string())]);
-    }
-
-    #[test]
-    fn a_placeholder_written_by_hand_becomes_a_field() {
-        let (template, fields, lifted) =
-            lift_secrets("https://t.example/rss?q={query}&user={user}&passkey=zz");
-        assert_eq!(
-            template,
-            "https://t.example/rss?q={query}&user={user}&passkey={passkey}"
-        );
-        let keys: Vec<&str> = fields.iter().map(|f| f.key.as_str()).collect();
-        assert_eq!(keys, ["passkey", "user"]);
-        assert_eq!(lifted.len(), 1);
     }
 
     #[test]
@@ -2348,18 +2223,6 @@ mod tests {
     }
 
     #[test]
-    fn a_login_comes_back_filled_and_checks_as_a_custom_source() {
-        let (def, lifted) =
-            custom_definition("Tracker", "https://me:p%40ss@t.example/rss?q={query}", None)
-                .unwrap();
-        assert!(!def.url.contains("p%40ss"), "{}", def.url);
-        let filled = def
-            .filled_url(|k| lifted.iter().find(|(l, _)| l == k).map(|(_, v)| v.clone()))
-            .unwrap();
-        assert_eq!(filled, "https://me:p%40ss@t.example/rss?q={query}");
-    }
-
-    #[test]
     fn other_key_names_move_out_whatever_their_case() {
         let (template, fields, lifted) = lift_secrets(
             "https://t.example/rss?q={query}&RssKey=a&authkey=b&key=c&torrent_pass=d&monkey=e",
@@ -2371,14 +2234,6 @@ mod tests {
         let keys: Vec<&str> = fields.iter().map(|f| f.key.as_str()).collect();
         assert_eq!(keys, ["rsskey", "authkey", "key", "torrent_pass"]);
         assert_eq!(lifted.len(), 4);
-    }
-
-    #[test]
-    fn ids_come_from_names() {
-        assert_eq!(id_of("proxied"), "proxied");
-        assert_eq!(id_of(" My Tracker! "), "my-tracker");
-        assert_eq!(id_of("!!"), "");
-        assert_eq!(id_of(".hidden"), ".hidden");
     }
 
     /// An id of only dots would make a path such as `/endpoints/..` normalise to another

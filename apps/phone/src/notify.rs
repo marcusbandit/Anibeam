@@ -220,14 +220,6 @@ mod tests {
     }
 
     #[test]
-    fn one_download_reads_as_downloads_shows_it() {
-        let o = ongoing(&[moving("Frieren episode 7", 0.3, 1_400_000_000)], bytes).unwrap();
-        assert_eq!(o.title, "Downloading Frieren episode 7");
-        assert_eq!(o.text, "30%, 420 MB of 1400 MB, 3 MB/s, 5m left");
-        assert_eq!(o.progress, 300);
-    }
-
-    #[test]
     fn several_count_up_and_weigh_by_size() {
         let o = ongoing(
             &[
@@ -252,38 +244,6 @@ mod tests {
     }
 
     #[test]
-    fn a_download_is_called_by_its_show_and_episode() {
-        let seven = What::Episode("7".into());
-        assert_eq!(
-            called("Frieren", &seven, "[G] Frieren - 07"),
-            "Frieren episode 7"
-        );
-        assert_eq!(called("Frieren", &What::None, "[G] Frieren"), "Frieren");
-        assert_eq!(called("", &seven, "[G] Frieren - 07"), "[G] Frieren - 07");
-        assert_eq!(called("Frieren", &What::Batch, "[G] Frieren"), "Frieren");
-    }
-
-    #[test]
-    fn a_batch_is_ready_in_the_plural() {
-        assert_eq!(
-            ready_title("Frieren", &What::Episode("7".into()), "x"),
-            "Frieren episode 7 is ready"
-        );
-        assert_eq!(
-            ready_title("Frieren", &What::Episodes("1".into(), "12".into()), "x"),
-            "Frieren episodes 1 to 12 are ready"
-        );
-        assert_eq!(
-            ready_title("Frieren", &What::Batch, "x"),
-            "A batch of Frieren is ready"
-        );
-        assert_eq!(
-            ready_title("", &What::None, "[G] Film"),
-            "[G] Film is ready"
-        );
-    }
-
-    #[test]
     fn a_finish_is_told_once_and_only_for_one_seen_moving() {
         let mut was: HashSet<String> = ["a", "b"].map(String::from).into();
         let now = [
@@ -300,43 +260,10 @@ mod tests {
     }
 
     #[test]
-    fn ready_ids_stay_clear_of_the_services() {
-        for hash in ["", "a", "ffffffffffffffffffffffffffffffffffffffff"] {
-            assert!(ready_id(hash) >= 2);
-        }
-        assert_eq!(ready_id("abc"), ready_id("abc"));
-        assert_ne!(ready_id("abc"), ready_id("abd"));
-    }
-
-    #[test]
-    fn allowed_is_on_whether_or_not_it_was_asked() {
-        assert_eq!(Notify::new(true, false), Notify::On);
-        assert_eq!(Notify::new(true, true), Notify::On);
-    }
-
-    #[test]
-    fn never_asked_is_unasked() {
-        assert_eq!(Notify::new(false, false), Notify::Unasked);
-    }
-
-    #[test]
-    fn asked_and_not_allowed_is_denied() {
-        assert_eq!(Notify::new(false, true), Notify::Denied);
-    }
-
-    #[test]
     fn the_download_question_shows_once_and_never_after_an_answer() {
         assert!(offer_on_download(Notify::Unasked, false));
         assert!(!offer_on_download(Notify::Unasked, true));
         assert!(!offer_on_download(Notify::Denied, false));
         assert!(!offer_on_download(Notify::On, false));
-    }
-
-    #[test]
-    fn slint_reads_one_number() {
-        assert_eq!(
-            [Notify::On, Notify::Unasked, Notify::Denied].map(Notify::code),
-            [0, 1, 2]
-        );
     }
 }

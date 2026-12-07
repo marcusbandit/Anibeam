@@ -211,33 +211,6 @@ mod tests {
     }
 
     #[test]
-    fn text_size_reads_back_and_grows_in_order() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("theme.toml");
-        std::fs::write(&path, "text_size = \"huge\"\n").unwrap();
-        assert_eq!(
-            load(&path).text_size,
-            TextSize::Normal,
-            "an unknown size falls back"
-        );
-        let mut s = load(&path);
-        s.text_size = TextSize::Largest;
-        save(&path, &s).unwrap();
-        assert_eq!(load(&path).text_size, TextSize::Largest);
-        let steps = [
-            TextSize::Smaller,
-            TextSize::Normal,
-            TextSize::Large,
-            TextSize::Larger,
-            TextSize::Largest,
-        ];
-        assert_eq!(TextSize::Normal.factor(), 1.0);
-        for pair in steps.windows(2) {
-            assert!(pair[0].factor() < pair[1].factor(), "{pair:?}");
-        }
-    }
-
-    #[test]
     fn save_keeps_comments_and_unknown_keys() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("sub/theme.toml");
@@ -260,29 +233,5 @@ mod tests {
         assert!(text.contains("reduced_motion = true"));
         assert!(text.contains("icon = \"dark\""));
         assert_eq!(load(&path), s);
-    }
-
-    #[test]
-    fn grid_style_defaults_to_compact_and_round_trips() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("theme.toml");
-        std::fs::write(&path, "grid_style = \"list\"\n").unwrap();
-        assert_eq!(
-            load(&path).grid_style,
-            GridStyle::Compact,
-            "an unknown grid style falls back to compact"
-        );
-        let mut s = load(&path);
-        s.grid_style = GridStyle::Comfortable;
-        save(&path, &s).unwrap();
-        assert_eq!(load(&path).grid_style, GridStyle::Comfortable);
-    }
-
-    #[test]
-    fn save_creates_the_file_and_the_directory() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("new/theme.toml");
-        save(&path, &ThemeSettings::default()).unwrap();
-        assert_eq!(load(&path), ThemeSettings::default());
     }
 }

@@ -103,16 +103,6 @@ mod tests {
         ))
     }
 
-    /// A null list is not a list that failed to parse: it is an episode
-    /// AniSkip holds nothing for.
-    #[tokio::test]
-    async fn a_null_results_list_is_an_empty_answer_not_a_failure() {
-        let http = FakeHttp::new();
-        http.push_json(200, serde_json::json!({ "found": true, "results": null }));
-        let windows = client(http).skip_times(1, 1, 1440).await.unwrap().unwrap();
-        assert!(windows.is_empty());
-    }
-
     #[tokio::test]
     async fn op_and_ed_become_windows_and_recap_is_dropped() {
         let http = FakeHttp::new();

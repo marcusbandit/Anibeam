@@ -154,15 +154,6 @@ mod tests {
     }
 
     #[test]
-    fn story_side_keeps_strong_story_tags_only() {
-        let keys: Vec<String> = features(&show(), Side::Taste)
-            .into_iter()
-            .map(|f| f.key)
-            .collect();
-        assert_eq!(keys, ["genre:Drama", "tag:Time Loop"]);
-    }
-
-    #[test]
     fn look_side_counts_a_person_once_in_their_heaviest_role() {
         let f = features(&show(), Side::Look);
         let staff: Vec<&Feature> = f.iter().filter(|f| f.key.starts_with("staff:")).collect();

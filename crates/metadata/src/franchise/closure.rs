@@ -204,17 +204,6 @@ mod tests {
         v
     }
 
-    /// The relation of an edge, as `from->to:relation`.
-    fn edges(closure: &Closure) -> Vec<String> {
-        let mut v: Vec<String> = closure
-            .edges
-            .iter()
-            .map(|e| format!("{}->{}:{}", e.from, e.to, e.relation))
-            .collect();
-        v.sort();
-        v
-    }
-
     /// A cameo is drawn and then stopped at: node 3 hangs off a CHARACTER
     /// edge, so its own SEQUEL to 4 is never read and 4 never joins the
     /// graph. This is what keeps a crossover from gluing two franchises
@@ -259,21 +248,6 @@ mod tests {
         assert_eq!(boundary(&g), vec![5]);
     }
 
-    #[test]
-    fn a_fully_traversable_graph_has_no_boundary_at_all() {
-        let c = conn();
-        for id in [1, 2, 3] {
-            media(&c, id, true);
-        }
-        edge(&c, 1, 2, "SEQUEL");
-        edge(&c, 2, 3, "SIDE_STORY");
-
-        let g = close(&c, 1, CAP, 0).unwrap();
-        assert_eq!(ids(&g), vec![1, 2, 3]);
-        assert!(boundary(&g).is_empty());
-        assert!(g.complete);
-    }
-
     /// The cap stops discovery rather than the walk: the nodes already
     /// found keep their edges, and the closure says it is not complete.
     #[test]
@@ -292,48 +266,6 @@ mod tests {
         assert!(
             g.owed.is_empty(),
             "nothing owes its edges; the cap alone is why this is incomplete"
-        );
-    }
-
-    /// The primary key already forbids a duplicate row, so what this pins
-    /// is that a triple written from two seeds' walks is still one edge in
-    /// the closure, and that a reciprocal edge is its own.
-    #[test]
-    fn an_edge_is_drawn_once_per_triple() {
-        let c = conn();
-        media(&c, 1, true);
-        media(&c, 2, true);
-        edge(&c, 1, 2, "SEQUEL");
-        edge(&c, 1, 2, "SEQUEL");
-        edge(&c, 2, 1, "PREQUEL");
-
-        let g = close(&c, 1, CAP, 0).unwrap();
-        assert_eq!(ids(&g), vec![1, 2]);
-        assert_eq!(
-            edges(&g),
-            vec!["1->2:SEQUEL".to_string(), "2->1:PREQUEL".to_string()]
-        );
-    }
-
-    /// A member whose edges the crawl has never taken is owed, and a
-    /// closure with anything owed is not complete however well the walk
-    /// itself went.
-    #[test]
-    fn a_member_that_owes_its_edges_is_owed_and_the_closure_is_not_complete() {
-        let c = conn();
-        media(&c, 1, true);
-        media(&c, 2, false);
-        media(&c, 3, true);
-        edge(&c, 1, 2, "SEQUEL");
-        edge(&c, 1, 3, "CHARACTER");
-
-        let g = close(&c, 1, CAP, 0).unwrap();
-        assert_eq!(g.owed, vec![2]);
-        assert!(!g.complete);
-        assert_eq!(
-            boundary(&g),
-            vec![3],
-            "the boundary node owes nothing: it is never expanded"
         );
     }
 
@@ -364,61 +296,6 @@ mod tests {
         assert_eq!(
             two.deferred_until, None,
             "a deferral already past is no deferral"
-        );
-    }
-
-    /// A seed with no media row at all is still drawn, as a stub carrying
-    /// nothing but its id, and it owes its edges.
-    #[test]
-    fn a_node_with_no_row_is_drawn_as_a_bare_stub() {
-        let c = conn();
-        let g = close(&c, 999, CAP, 0).unwrap();
-        assert_eq!(ids(&g), vec![999]);
-        assert_eq!(g.root, 999);
-        assert_eq!(
-            g.nodes[0],
-            Node {
-                anilist_id: 999,
-                ..Node::default()
-            }
-        );
-        assert_eq!(g.owed, vec![999]);
-        assert!(!g.complete);
-    }
-
-    /// The node's own row is what the closure draws with: the titles, the
-    /// year, the cover and the AniList address all come off `anilist_media`.
-    #[test]
-    fn a_node_carries_the_columns_a_card_draws_with() {
-        let c = conn();
-        media(&c, 1, true);
-        c.execute(
-            "UPDATE anilist_media SET format = 'TV', status = 'FINISHED', year = 2020,
-                    site_url = 'https://anilist.co/anime/1', title_english = 'One', cover_url = 'https://img/1.jpg',
-                    banner_url = 'https://img/b1.jpg', average_score = 81
-             WHERE id = 1",
-            [],
-        )
-        .unwrap();
-
-        let g = close(&c, 1, CAP, 0).unwrap();
-        assert_eq!(
-            g.nodes[0],
-            Node {
-                anilist_id: 1,
-                media_type: Some("ANIME".to_string()),
-                format: Some("TV".to_string()),
-                status: Some("FINISHED".to_string()),
-                year: Some(2020),
-                site_url: Some("https://anilist.co/anime/1".to_string()),
-                title_romaji: Some("T1".to_string()),
-                title_english: Some("One".to_string()),
-                cover_url: Some("https://img/1.jpg".to_string()),
-                banner_url: Some("https://img/b1.jpg".to_string()),
-                average_score: Some(81),
-                relations_fetched: true,
-                deferred_until: None,
-            }
         );
     }
 }

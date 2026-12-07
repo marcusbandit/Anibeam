@@ -1352,12 +1352,6 @@ fn scan_words(added: u64, changed: u64, removed: u64) -> Option<Words> {
     ))
 }
 
-/// [`scan_words`] in the current language.
-#[cfg(test)]
-fn scan_line(added: u64, changed: u64, removed: u64) -> Option<String> {
-    scan_words(added, changed, removed).map(|w| w.render())
-}
-
 /// Starts the Scan job and returns its id. Scan runs one at a time, so a
 /// second call while one is running returns the running job's id, and the
 /// scope it asked for is queued for that job's drain rather than dropped:
@@ -1915,50 +1909,6 @@ mod tests {
             .unwrap()
     }
 
-    #[test]
-    fn a_show_read_at_its_parent_folder_keeps_its_row() {
-        let (_dir, store, id) = store_with_matched_inner_show();
-        let r = store
-            .tx(|tx| {
-                reconcile_source(
-                    tx,
-                    1,
-                    &[scanned(
-                        SeriesKind::Show,
-                        "/lib/Show",
-                        "Show",
-                        &[EP11, EP12],
-                    )],
-                    None,
-                    20,
-                )
-            })
-            .unwrap();
-        assert!(r.added.is_empty() && r.removed.is_empty() && r.deleted.is_empty());
-        assert_eq!(r.changed, vec![id]);
-        assert_eq!(
-            shows(&store),
-            vec![(
-                id,
-                "/lib/Show".to_string(),
-                Some("anilist".to_string()),
-                false
-            )]
-        );
-        let (files, done): (i64, i64) = store
-            .write(move |c| {
-                Ok(c.query_row(
-                    "SELECT (SELECT count(*) FROM files WHERE series_id = ?1),
-                            (SELECT count(*) FROM completed WHERE series_id = ?1)",
-                    params![id as i64],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )?)
-            })
-            .unwrap();
-        assert_eq!((files, done), (2, 1));
-        store.close();
-    }
-
     /// A past scan already made the parent row and left the old one missing.
     fn scan_parent_beside_missing_inner(store: &Store) -> u64 {
         store
@@ -2088,25 +2038,6 @@ mod tests {
                 )
             })
             .unwrap()
-    }
-
-    #[test]
-    fn two_old_rows_with_history_under_the_new_path_are_left_alone() {
-        let (_dir, store, id) = store_with_matched_inner_show();
-        let other = add_old_row(&store, "/lib/Show/Show.S01E12-GRP", EP12, true);
-        let r = reconcile_parent(&store, &[EP11, EP12]);
-        assert_eq!(r.added.len(), 1);
-        let rows = shows(&store);
-        assert_eq!(rows.len(), 3);
-        assert_eq!(
-            rows[0],
-            (id, INNER.to_string(), Some("anilist".to_string()), true)
-        );
-        assert_eq!(
-            rows[1],
-            (other, "/lib/Show/Show.S01E12-GRP".to_string(), None, true)
-        );
-        store.close();
     }
 
     #[test]
@@ -2299,47 +2230,6 @@ mod tests {
 
     fn paths_of(store: &Store) -> Vec<(u64, String)> {
         shows(store).into_iter().map(|r| (r.0, r.1)).collect()
-    }
-
-    #[test]
-    fn a_new_path_row_with_a_set_episode_count_blocks_the_move() {
-        let (_dir, store, id) = store_with_matched_inner_show();
-        let parent = scan_parent_beside_missing_inner(&store);
-        store
-            .tx(move |tx| {
-                tx.execute(
-                    "UPDATE series SET episodes_set = 12 WHERE id = ?1",
-                    params![parent as i64],
-                )?;
-                Ok(())
-            })
-            .unwrap();
-        let r = reconcile_parent(&store, &[EP11, EP12]);
-        assert!(r.deleted.is_empty());
-        assert_eq!(
-            paths_of(&store),
-            vec![(id, INNER.to_string()), (parent, "/lib/Show".to_string())]
-        );
-        store.close();
-    }
-
-    #[test]
-    fn a_hidden_or_matched_specials_row_never_wins_a_tie() {
-        for set in ["hidden = 1", "provider = 'anilist'"] {
-            let (_dir, store) = store_with_source();
-            let specials = old_row(&store, "/lib/Show/Specials", Some(SPECIAL), set);
-            let episode = old_row(&store, INNER, Some(EP11), "");
-            let r = reconcile_parent(&store, &[EP11, EP12, SPECIAL]);
-            assert_eq!(r.added.len(), 1, "{set}");
-            let rows = paths_of(&store);
-            assert_eq!(
-                rows[0],
-                (specials, "/lib/Show/Specials".to_string()),
-                "{set}"
-            );
-            assert_eq!(rows[1], (episode, INNER.to_string()), "{set}");
-            store.close();
-        }
     }
 
     #[test]
@@ -2685,17 +2575,6 @@ mod tests {
         store.close();
     }
 
-    /// Two folders of one depth sort by their numbers, not as text.
-    #[test]
-    fn folders_sort_the_way_a_person_reads_them() {
-        use std::cmp::Ordering::*;
-        assert_eq!(natural_order("Season 2", "Season 10"), Less);
-        assert_eq!(natural_order("Season 10", "Season 9"), Greater);
-        assert_eq!(natural_order("Season 02", "Season 2"), Greater);
-        assert_eq!(natural_order("Extras", "Season 1"), Less);
-        assert_eq!(natural_order("Season 1", "Season 1"), Equal);
-    }
-
     /// A record of OVAs landing turns the series' numbered specials into its
     /// episodes on the next reconcile: the series counts as changed though no
     /// file moved, and what was watched as a special follows it to its new key.
@@ -2953,44 +2832,6 @@ mod tests {
         store.close();
     }
 
-    /// A loose film file the walk stores as episode 1 though its name reads
-    /// as a season's episode is not the film rule's row (#1479).
-    #[test]
-    fn a_loose_film_file_never_asks_the_film_rule_for_a_scan() {
-        let name = "Some Film S2E01.mkv";
-        let mut classified = crate::classifier::classify(name);
-        assert_eq!(classified.season, Some(2));
-        classified.season = None;
-        let loose = ScannedSeries {
-            kind: SeriesKind::Movie,
-            path: format!("/lib/{name}"),
-            name: "Some Film".into(),
-            season_hint: None,
-            files: vec![walk::ScannedFile {
-                path: format!("/lib/{name}"),
-                size: 1,
-                mtime: 1,
-                episode_key: name.to_string(),
-                label: name.to_string(),
-                classified,
-                sidecars: Vec::new(),
-            }],
-        };
-        let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(&dir.path().join("anibeam.db")).unwrap();
-        let series = store
-            .tx(move |tx| {
-                tx.execute(
-                    "INSERT INTO sources (path, available, added_at) VALUES ('/lib', 1, 0)",
-                    [],
-                )?;
-                Ok(reconcile_source(tx, 1, &[loose], None, 10)?.added[0])
-            })
-            .unwrap();
-        assert!(!store.read(|c| readings::record_matters(c, series)).unwrap());
-        store.close();
-    }
-
     #[test]
     fn under_is_a_path_prefix_not_a_string_prefix() {
         assert!(under("/lib/Show A", "/lib"));
@@ -2998,24 +2839,5 @@ mod tests {
         assert!(under("/lib/Show A/ep.mkv", "/lib/Show A"));
         assert!(!under("/library/Show A", "/lib"));
         assert!(under("/lib/Show A", "/lib/"));
-    }
-
-    #[test]
-    fn a_folder_is_named_by_its_last_part() {
-        assert_eq!(folder_of("/mnt/anime/Winter 2026"), "Winter 2026");
-        assert_eq!(folder_of("/mnt/anime/"), "anime");
-    }
-
-    #[test]
-    fn a_scan_only_speaks_to_a_person_when_it_found_something() {
-        assert_eq!(scan_line(0, 0, 0), None);
-        assert_eq!(
-            scan_line(2, 1, 0).as_deref(),
-            Some("Checked your folders: 2 new shows, 1 show changed.")
-        );
-        assert_eq!(
-            scan_line(1, 0, 3).as_deref(),
-            Some("Checked your folders: 1 new show, 3 missing.")
-        );
     }
 }

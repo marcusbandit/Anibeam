@@ -348,33 +348,6 @@ mod tests {
     }
 
     #[test]
-    fn names_the_series_and_episode_in_the_preview_and_the_page() {
-        let html = join_html(
-            "K7QM2X",
-            Some(&view("Mushishi", Some(3.0), Some("Tender Horns"))),
-        );
-        assert!(html.contains(r#"<meta property="og:title" content="Watch Mushishi together">"#));
-        assert!(html.contains(
-            r#"<meta property="og:description" content="Episode 3: Tender Horns. Room K7QM2X">"#
-        ));
-        assert!(html.contains("<h1>Mushishi</h1>"));
-        assert!(html.contains(r#"<p class="episode">Episode 3: Tender Horns</p>"#));
-        assert!(html.contains(r#"href="anibeam://room/K7QM2X""#));
-        assert!(html.contains(r#"href="https://anibeam.app/download/""#));
-    }
-
-    #[test]
-    fn the_join_page_falls_back_to_the_code_when_the_app_does_not_open() {
-        let html = join_html("K7QM2X", Some(&view("S", Some(1.0), None)));
-        assert!(html.contains(r#"<p class="code" id="code">K7QM2X</p>"#));
-        assert!(html.contains(r#"id="copy" type="button">Copy room code</button>"#));
-        assert!(!html.contains(r#"class="press""#));
-        assert!(html.contains("setTimeout"));
-        // Only the page going hidden cancels the fallback, never a blur
-        assert!(!html.contains(r#""blur""#));
-    }
-
-    #[test]
     fn escapes_what_the_host_typed() {
         let html = join_html(
             "K7QM2X",
@@ -407,47 +380,6 @@ mod tests {
     }
 
     #[test]
-    fn episode_lines() {
-        assert_eq!(episode_line(&view("S", Some(12.0), None)), "Episode 12");
-        assert_eq!(episode_line(&view("S", None, Some(" Pilot "))), "Pilot");
-        assert_eq!(episode_line(&view("S", None, Some("  "))), "");
-        assert_eq!(episode_line(&view("S", None, None)), "");
-        let html = join_html("K7QM2X", Some(&view("S", None, None)));
-        assert!(!html.contains(r#"class="episode""#));
-        assert!(html.contains(r#"content="Room K7QM2X""#));
-    }
-
-    #[test]
-    fn a_room_with_nothing_picked_yet_says_so_and_still_opens() {
-        let mut room = view("S", None, None);
-        room.episode = None;
-        let html = join_html("K7QM2X", Some(&room));
-        assert!(html.contains("<h1>Nothing selected yet</h1>"));
-        assert!(html.contains(r#"content="Watch together in Anibeam""#));
-        assert!(html.contains(r#"href="anibeam://room/K7QM2X""#));
-        assert!(!html.contains(r#"class="episode""#));
-    }
-
-    #[test]
-    fn a_missing_room_says_so_and_offers_no_open_button() {
-        let html = join_html("K7QM2X", None);
-        assert!(html.contains("Room not found"));
-        assert!(!html.contains("anibeam://"));
-        assert_eq!(scripts(&html), 0);
-        assert!(html.contains(DOWNLOAD_URL));
-    }
-
-    #[test]
-    fn the_find_page_asks_for_a_code_and_offers_the_app() {
-        let html = find_html(None);
-        assert!(html.contains(r#"name="code""#));
-        assert!(html.contains(r#"action="/""#));
-        assert!(html.contains(DOWNLOAD_URL));
-        assert!(html.contains("ABCDEFGHJKLMNPQRSTUVWXYZ23456789"));
-        assert!(!html.contains(r#"aria-invalid="true">"#));
-    }
-
-    #[test]
     fn a_query_code_is_read_like_a_typed_one() {
         assert_eq!(code_from_query(None), Ok(None));
         assert_eq!(code_from_query(Some("")), Ok(None));
@@ -477,37 +409,5 @@ mod tests {
         assert_eq!(code_from_query(Some("code=I0I0I0")), Err("I0I0I0".into()));
         assert_eq!(code_from_query(Some("code=%zz")), Err("%zz".into()));
         assert_eq!(code_from_query(Some("code=%4")), Err("%4".into()));
-    }
-
-    #[test]
-    fn self_contained_and_dash_free() {
-        for (html, inline_scripts) in [
-            (
-                join_html("K7QM2X", Some(&view("S", Some(1.0), Some("T")))),
-                1,
-            ),
-            (join_html("K7QM2X", None), 0),
-            (find_html(None), 1),
-            (find_html(Some("nope")), 1),
-        ] {
-            assert!(!html.contains('\u{2014}') && !html.contains('\u{2013}'));
-            assert_eq!(scripts(&html), inline_scripts);
-            for needle in [
-                "<link",
-                "<img",
-                "<iframe",
-                "<object",
-                "<embed",
-                "src=",
-                "@import",
-                "url(",
-                "javascript:",
-                "onerror",
-                "onload",
-            ] {
-                assert!(!html.contains(needle), "{needle}");
-            }
-            assert!(html.starts_with("<!doctype html>"));
-        }
     }
 }

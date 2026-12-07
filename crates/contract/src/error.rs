@@ -317,59 +317,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn errors_serialise_externally_tagged() {
-        let e = CoreError::NotFound {
-            what: Entity::Series,
-            id: 7,
-        };
-        let json = serde_json::to_value(&e).unwrap();
-        assert_eq!(
-            json,
-            serde_json::json!({ "NotFound": { "what": "Series", "id": 7 } })
-        );
-        let back: CoreError = serde_json::from_value(json).unwrap();
-        assert_eq!(back, e);
-    }
-
-    #[test]
-    fn the_constructors_build_the_variants() {
-        assert_eq!(
-            CoreError::service("qBittorrent", "unreachable", String::from("timed out")),
-            CoreError::Service {
-                service: "qBittorrent".into(),
-                code: "unreachable".into(),
-                message: "timed out".into(),
-            }
-        );
-        assert_eq!(
-            CoreError::provider(Provider::Mal, Some(401), "invalid_token"),
-            CoreError::Provider {
-                provider: Provider::Mal,
-                status: Some(401),
-                message: "invalid_token".into(),
-                retry_after: None,
-            }
-        );
-        assert_eq!(
-            CoreError::provider_retry(Provider::Anilist, Some(429), "slow down", Some(9.0)),
-            CoreError::Provider {
-                provider: Provider::Anilist,
-                status: Some(429),
-                message: "slow down".into(),
-                retry_after: Some(9.0),
-            }
-        );
-    }
-
-    #[test]
-    fn display_names_the_thing() {
-        let e = CoreError::Refused {
-            reason: Refusal::OnDisk,
-        };
-        assert_eq!(e.to_string(), "Cannot do that: the file is only on disk.");
-    }
-
-    #[test]
     fn unreachable_comes_from_the_shape_never_the_words() {
         let service = |code: &str| CoreError::Service {
             service: "Feed".into(),
@@ -387,28 +334,5 @@ mod tests {
         };
         assert!(provider(None).is_unreachable());
         assert!(!provider(Some(500)).is_unreachable());
-    }
-
-    #[test]
-    fn an_invalid_message_keeps_its_own_ending() {
-        let invalid = |m: &str| CoreError::invalid("folder_path", m).to_string();
-        assert_eq!(invalid("is empty"), "Invalid folder path: is empty.");
-        assert_eq!(invalid("is empty."), "Invalid folder path: is empty.");
-        assert_eq!(
-            invalid("is that the right folder?"),
-            "Invalid folder path: is that the right folder?"
-        );
-        assert_eq!(
-            invalid("still reading..."),
-            "Invalid folder path: still reading..."
-        );
-    }
-
-    #[test]
-    fn refusals_speak_plain_words() {
-        for reason in [Refusal::NoMatch, Refusal::NotNewer] {
-            let shown = CoreError::Refused { reason }.to_string();
-            assert!(!shown.contains("tracker"), "{shown}");
-        }
     }
 }

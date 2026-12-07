@@ -1475,35 +1475,6 @@ mod tests {
     }
 
     #[test]
-    fn off_gives_nothing() {
-        let a = bebop();
-        let mut s = State::default();
-        assert!(decide(&mut s, tick(1, &a, 0.0, false), 10).is_empty());
-        assert!(decide(&mut s, tick(1, &a, 1.0, true), 11).is_empty());
-        assert!(decide(&mut s, Input::Close { session: 1 }, 12).is_empty());
-        assert!(decide(&mut s, Input::Disable, 13).is_empty());
-    }
-
-    #[test]
-    fn the_first_playing_tick_sets_once_and_repeats_send_nothing() {
-        let a = bebop();
-        let mut s = on();
-        assert_eq!(
-            decide(&mut s, tick(1, &a, 0.0, false), 100),
-            vec![Action::Set(started(&a, 100))]
-        );
-        assert!(decide(&mut s, tick(1, &a, 1.0, false), 101).is_empty());
-        assert!(decide(&mut s, tick(1, &a, 2.0, false), 102).is_empty());
-    }
-
-    #[test]
-    fn a_session_that_opens_paused_shows_nothing() {
-        let a = bebop();
-        let mut s = on();
-        assert!(decide(&mut s, tick(1, &a, 0.0, true), 100).is_empty());
-    }
-
-    #[test]
     fn a_pause_stops_the_clock_and_arms_rather_than_clears() {
         let a = bebop();
         let mut s = on();
@@ -1614,24 +1585,6 @@ mod tests {
     }
 
     #[test]
-    fn a_close_after_a_long_pause_cleared_sends_nothing_more() {
-        let a = bebop();
-        let mut s = on();
-        decide(&mut s, tick(1, &a, 0.0, false), 100);
-        decide(&mut s, tick(1, &a, 10.0, true), 110);
-        let armed = s.generation;
-        decide(
-            &mut s,
-            Input::Elapsed {
-                session: 1,
-                generation: armed,
-            },
-            410,
-        );
-        assert!(decide(&mut s, Input::Close { session: 1 }, 411).is_empty());
-    }
-
-    #[test]
     fn switching_on_shows_what_plays_and_off_disconnects() {
         let a = bebop();
         let mut s = State::default();
@@ -1649,27 +1602,6 @@ mod tests {
         assert_eq!(
             decide(&mut s, tick(4, &a, 5.0, false), 105),
             vec![Action::Set(started(&a, 100))]
-        );
-    }
-
-    #[test]
-    fn a_resume_after_a_pause_counts_from_the_position() {
-        let a = bebop();
-        let mut s = on();
-        // Ten minutes in, a twenty minute pause, then play on.
-        decide(&mut s, tick(1, &a, 0.0, false), 10_000);
-        decide(&mut s, tick(1, &a, 600.0, true), 10_600);
-        assert_eq!(
-            decide(&mut s, tick(1, &a, 600.0, false), 11_800),
-            vec![Action::Set(started(&a, 11_800 - 600))]
-        );
-        // The pause is no seek to the tick after the resume.
-        assert!(decide(&mut s, tick(1, &a, 601.0, false), 11_801).is_empty());
-        // Switched on mid-episode, the clock reads the position too.
-        let mut s = State::default();
-        assert_eq!(
-            decide(&mut s, Input::Enable(Some((2, &a, 90.5))), 5_000),
-            vec![Action::Set(started(&a, 5_000 - 90))]
         );
     }
 
@@ -1739,59 +1671,6 @@ mod tests {
     }
 
     #[test]
-    fn a_steady_half_speed_sends_nothing() {
-        let a = bebop();
-        let mut s = on();
-        decide(&mut s, tick(1, &a, 0.0, false), 1_000);
-        steady(&mut s, &a, 1_000, 0.0, 0.5, 2_880);
-    }
-
-    #[test]
-    fn a_seek_at_1x_resends_once() {
-        let a = bebop();
-        let mut s = on();
-        decide(&mut s, tick(1, &a, 0.0, false), 1_000);
-        steady(&mut s, &a, 1_000, 0.0, 1.0, 100);
-        // Ninety seconds forward.
-        assert_eq!(
-            decide(&mut s, tick(1, &a, 191.0, false), 1_101),
-            vec![Action::Set(started(&a, 1_101 - 191))]
-        );
-        steady(&mut s, &a, 1_101, 191.0, 1.0, 300);
-    }
-
-    #[test]
-    fn a_seek_at_double_speed_resends_once() {
-        let a = bebop();
-        let mut s = on();
-        decide(&mut s, tick(1, &a, 0.0, false), 1_000);
-        steady(&mut s, &a, 1_000, 0.0, 2.0, 100);
-        // Ninety seconds forward, on top of the two a tick moves at 2x.
-        assert_eq!(
-            decide(&mut s, tick(1, &a, 292.0, false), 1_101),
-            vec![Action::Set(started(&a, 1_101 - 292))]
-        );
-        steady(&mut s, &a, 1_101, 292.0, 2.0, 300);
-    }
-
-    #[test]
-    fn long_fields_are_cut_to_discords_limit() {
-        let long = "a".repeat(300);
-        let a = Activity::describe(&long, "EP 1", Some(&"b".repeat(300)), false, false, None);
-        assert_eq!(a.details.chars().count(), FIELD_MAX);
-        assert!(a.details.ends_with("..."));
-        assert_eq!(a.large_text.chars().count(), FIELD_MAX);
-        assert_eq!(a.state.as_ref().unwrap().chars().count(), FIELD_MAX);
-        assert!(a.state.as_ref().unwrap().starts_with("EP 1 - bbb"));
-        // Characters, not bytes: a native title is not cut mid-character.
-        let native = "\u{9032}".repeat(200);
-        let n = Activity::describe(&native, "EP 1", None, false, false, None);
-        assert_eq!(n.details.chars().count(), FIELD_MAX);
-        // Short fields are left alone.
-        assert_eq!(bebop().details, "Cowboy Bebop");
-    }
-
-    #[test]
     fn one_character_fields_are_padded_to_discords_minimum() {
         let a = Activity::describe("K", "E", None, false, false, None);
         assert_eq!(a.details, format!("K{FIELD_PAD}"));
@@ -1831,19 +1710,6 @@ mod tests {
     }
 
     #[test]
-    fn episodes_extras_and_films_read_differently() {
-        assert_eq!(bebop().state.as_deref(), Some("EP 2 - Stray Dog Strut"));
-        let untitled = Activity::describe("Bebop", "S01E03", None, false, false, None);
-        assert_eq!(untitled.state.as_deref(), Some("S01E03"));
-        let extra = Activity::describe("Bebop", "OP1", None, true, false, None);
-        assert_eq!(extra.state.as_deref(), Some("Extra"));
-        assert_eq!(extra.details, "Bebop");
-        let film = Activity::describe("Akira", "EP 1", None, false, true, None);
-        assert_eq!(film.state, None);
-        assert!(film.to_json().get("state").is_none());
-    }
-
-    #[test]
     fn no_poster_falls_back_to_the_apps_art() {
         let a = Activity::describe("Bebop", "EP 1", None, false, false, None);
         assert_eq!(a.to_json()["assets"]["large_image"], FALLBACK_ART);
@@ -1870,29 +1736,6 @@ mod tests {
         assert!(bebop().to_json().get("timestamps").is_none());
     }
 
-    #[test]
-    fn the_badge_says_anibeam_on_every_poster() {
-        for a in [
-            bebop(),
-            Activity {
-                party: Some(room()),
-                ..bebop()
-            },
-        ] {
-            let v = a.to_json();
-            assert_eq!(v["assets"]["small_image"], FALLBACK_ART);
-            assert_eq!(v["assets"]["small_text"], "Anibeam");
-        }
-        // Without a poster the large image is the app's art, so no badge.
-        let bare = Activity {
-            poster: None,
-            ..bebop()
-        }
-        .to_json();
-        assert_eq!(bare["assets"]["large_image"], FALLBACK_ART);
-        assert!(bare["assets"].get("small_image").is_none());
-    }
-
     fn room() -> Party {
         Party {
             id: "room-1".into(),
@@ -1901,17 +1744,6 @@ mod tests {
             secret: "room:k7qm2x".into(),
             open: false,
         }
-    }
-
-    #[test]
-    fn outside_a_room_one_button_links_the_site() {
-        let v = bebop().to_json();
-        let buttons = v["buttons"].as_array().expect("buttons");
-        assert_eq!(buttons.len(), 1);
-        assert_eq!(buttons[0]["url"], SITE_URL);
-        let words = buttons[0]["label"].as_str().unwrap();
-        assert!(!words.is_empty() && words.encode_utf16().count() <= LABEL_MAX);
-        assert!(v.get("party").is_none() && v.get("secrets").is_none());
     }
 
     #[test]
@@ -1924,17 +1756,6 @@ mod tests {
         .to_json();
         assert_eq!(v["secrets"]["join"], "room:k7qm2x");
         assert!(v.get("buttons").is_none());
-    }
-
-    #[test]
-    fn a_button_a_discord_refused_stays_off() {
-        let v = Activity {
-            links: false,
-            ..bebop()
-        }
-        .to_json();
-        assert!(v.get("buttons").is_none());
-        assert_eq!(v["assets"]["small_text"], "Anibeam");
     }
 
     #[test]

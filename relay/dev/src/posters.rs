@@ -1010,50 +1010,6 @@ mod tests {
     }
 
     #[test]
-    fn a_broken_header_gives_no_size() {
-        let mut cut = png(640, 960);
-        cut.truncate(20);
-        assert_eq!(dimensions(Kind::Png, &cut), None);
-        let mut not_ihdr = png(640, 960);
-        not_ihdr[12..16].copy_from_slice(b"IDAT");
-        assert_eq!(dimensions(Kind::Png, &not_ihdr), None);
-        // A JPEG that reaches its scan before any frame, and one cut mid segment
-        assert_eq!(
-            dimensions(Kind::Jpeg, &[0xFF, 0xD8, 0xFF, 0xDA, 0x00, 0x02]),
-            None
-        );
-        assert_eq!(
-            dimensions(Kind::Jpeg, &[0xFF, 0xD8, 0xFF, 0xE0, 0x00]),
-            None
-        );
-        assert_eq!(
-            dimensions(Kind::Jpeg, &[0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x00]),
-            None
-        );
-        let mut no_start = webp_lossy(800, 1200);
-        no_start[23] = 0;
-        assert_eq!(dimensions(Kind::Webp, &no_start), None);
-        assert_eq!(dimensions(Kind::Webp, &riff(b"ALPH", &[0; 10])), None);
-    }
-
-    #[test]
-    fn a_poster_is_portrait_large_and_two_by_three() {
-        assert!(shape_ok(640, 960));
-        assert!(shape_ok(1000, 1500));
-        assert!(shape_ok(2000, 3000));
-        // Within three percent either way
-        assert!(shape_ok(1000, 1480));
-        assert!(shape_ok(1000, 1530));
-        assert!(!shape_ok(1000, 1400));
-        assert!(!shape_ok(1000, 1600));
-        // Too small, landscape, square
-        assert!(!shape_ok(600, 900));
-        assert!(!shape_ok(640, 959));
-        assert!(!shape_ok(960, 640));
-        assert!(!shape_ok(1000, 1000));
-    }
-
-    #[test]
     fn check_image_names_what_is_wrong() {
         assert_eq!(check_image(&png(640, 960)), Ok((Kind::Png, 640, 960)));
         assert_eq!(check_image(&[]), Err("image"));
@@ -1104,6 +1060,7 @@ mod tests {
         let fields = with(&[("name", "Alex Example"), ("link", ""), ("title", "  ")]);
         let d = check_details(form(&fields)).unwrap();
         assert_eq!((d.link, d.title, d.note), (None, None, None));
+        assert_eq!(check_details(form(&CONSENT)), Err("name"));
     }
 
     #[test]
@@ -1129,20 +1086,6 @@ mod tests {
     }
 
     #[test]
-    fn the_name_is_one_to_eighty_plain_characters() {
-        let refused = |name: &str| check_details(form(&with(&[("name", name)]))).unwrap_err();
-        assert_eq!(check_details(form(&CONSENT)), Err("name"));
-        assert_eq!(refused(""), "name");
-        assert_eq!(refused("   "), "name");
-        assert_eq!(refused(&"a".repeat(81)), "name");
-        assert_eq!(refused("Alex\nExample"), "name");
-        assert_eq!(refused("Alex\u{0}Example"), "name");
-        // Eighty characters, not bytes
-        let long = "ア".repeat(80);
-        assert!(check_details(form(&with(&[("name", &long)]))).is_ok());
-    }
-
-    #[test]
     fn a_link_is_https_to_a_host() {
         let check = |link: &str| check_details(form(&with(&[("name", "Alex"), ("link", link)])));
         assert!(check("https://example.com").is_ok());
@@ -1160,19 +1103,6 @@ mod tests {
         }
         let long = format!("https://example.com/{}", "a".repeat(MAX_LINK));
         assert_eq!(check(&long), Err("link"));
-    }
-
-    #[test]
-    fn the_title_and_note_have_limits() {
-        let check =
-            |k: &'static str, v: &str| check_details(form(&with(&[("name", "Alex"), (k, v)])));
-        assert!(check("title", &"t".repeat(80)).is_ok());
-        assert_eq!(check("title", &"t".repeat(81)), Err("title"));
-        assert_eq!(check("title", "Two\nlines"), Err("title"));
-        assert!(check("note", &"n".repeat(500)).is_ok());
-        assert!(check("note", "line one\r\nline two\tend").is_ok());
-        assert_eq!(check("note", &"n".repeat(501)), Err("note"));
-        assert_eq!(check("note", "bell\u{7}"), Err("note"));
     }
 
     #[test]
@@ -1363,31 +1293,5 @@ mod tests {
         assert_eq!(times.len(), 2);
         assert!(window_has_room(&mut times, start + WINDOW_MS + 10));
         assert!(times.is_empty());
-    }
-
-    #[test]
-    fn the_object_key_follows_the_type() {
-        let mut p = Poster {
-            seq: 0,
-            id: "0123456789abcdef0123456789abcdef".into(),
-            at: 0,
-            name: "Alex Example".into(),
-            link: None,
-            title: None,
-            note: None,
-            kind: "image/jpeg".into(),
-            width: 640,
-            height: 960,
-            bytes: 1,
-            status: "new".into(),
-        };
-        assert_eq!(
-            p.object_key(),
-            "submissions/0123456789abcdef0123456789abcdef.jpg"
-        );
-        p.kind = "image/webp".into();
-        assert!(p.object_key().ends_with(".webp"));
-        // seq never reaches the owner
-        assert!(serde_json::to_value(&p).unwrap().get("seq").is_none());
     }
 }

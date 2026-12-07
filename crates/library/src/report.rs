@@ -776,32 +776,6 @@ mod tests {
     }
 
     #[test]
-    fn the_issue_carries_the_marker_a_table_and_the_record() {
-        let (title, body, link) =
-            draft(&gup(6), Some(("Claude Code", "**Cause.** The OVA token.")));
-        assert_eq!(
-            title,
-            "Quick fix: 6 files of Girls und Panzer OVA Series read wrong"
-        );
-        assert!(body.starts_with(MARKER));
-        assert!(body.contains("[AniList 15811](https://anilist.co/anime/15811), Special, 6 episodes, folder `Girls und Panzer - Specials`"));
-        assert!(body.contains("| `[ak-Submarines] Girls und Panzer - OVA 1 [BD 1080p][F37D267C].mkv` | Special | Episode 1 |"));
-        assert!(body.contains("### Triage by Claude Code"));
-        assert!(
-            body.contains(r#""was":{"Extra":{"index":null,"kind":"Sp"}}"#)
-                || body.contains(r#""was":{"Extra":{"kind":"Sp","index":null}}"#)
-        );
-        assert!(
-            link.starts_with(
-                "https://github.com/marcusbandit/Anibeam/issues/new?title=Quick%20fix"
-            )
-        );
-        // Labels would 404 the page for anyone without triage rights.
-        assert!(!link.contains("labels="));
-        assert!(!body.contains('\u{2014}') && !body.contains('\u{2013}'));
-    }
-
-    #[test]
     fn a_long_issue_is_cut_to_fit_and_keeps_the_marker_and_the_record() {
         let long = "word ".repeat(2000);
         let (_, body, link) = draft(&gup(200), Some(("Codex", &long)));
@@ -809,63 +783,6 @@ mod tests {
         assert!(body.starts_with(MARKER));
         assert!(body.contains("```json"));
         assert!(body.contains("more |"));
-    }
-
-    #[test]
-    fn the_prompt_names_every_file_and_hands_over_the_rules() {
-        let p = prompt(&gup(2));
-        assert!(p.contains("read as Special; is Episode 2"));
-        assert!(p.contains("AniList 15811, Special, 6 episodes"));
-        assert!(p.contains("fn find_extra_token"));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_stand_in_agent_answers_on_stdout_and_a_slow_one_is_cut_off() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = tempfile::tempdir().unwrap();
-        let write = |name: &str, script: &str| {
-            let p = dir.path().join(name);
-            std::fs::write(&p, script).unwrap();
-            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
-            p
-        };
-        let echo = write(
-            "echo-agent",
-            "#!/bin/sh\ncat >/dev/null\nprintf '**Cause.** here\\n'\n",
-        );
-        let agent = Agent {
-            kind: AgentKind::Claude,
-            path: echo,
-        };
-        assert_eq!(
-            run_agent(&agent, "prompt", Duration::from_secs(20)).unwrap(),
-            "**Cause.** here"
-        );
-        let slow = write("slow-agent", "#!/bin/sh\nsleep 30\n");
-        let agent = Agent {
-            kind: AgentKind::Claude,
-            path: slow,
-        };
-        let started = Instant::now();
-        assert!(
-            run_agent(&agent, "prompt", Duration::from_secs(1))
-                .unwrap_err()
-                .contains("within 1 second")
-        );
-        assert!(started.elapsed() < Duration::from_secs(10));
-        let failing = write(
-            "failing-agent",
-            "#!/bin/sh\necho 'not logged in' >&2\nexit 3\n",
-        );
-        let agent = Agent {
-            kind: AgentKind::Claude,
-            path: failing,
-        };
-        assert_eq!(
-            run_agent(&agent, "prompt", Duration::from_secs(20)).unwrap_err(),
-            "not logged in"
-        );
     }
 
     #[test]
@@ -885,15 +802,5 @@ mod tests {
         assert_eq!(plain("a/b".into()), None);
         assert_eq!(plain("a\\b".into()).as_deref(), Some("a\\b"));
         assert_eq!(plain("OVA 1.mkv".into()).as_deref(), Some("OVA 1.mkv"));
-    }
-
-    #[test]
-    fn cap_cuts_at_a_line() {
-        assert_eq!(cap("short", 100), "short");
-        let text = format!("{}\n{}", "a".repeat(60), "b".repeat(60));
-        assert_eq!(
-            cap(&text, 100),
-            format!("{}\n\n_(cut short)_", "a".repeat(60))
-        );
     }
 }

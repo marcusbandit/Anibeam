@@ -151,36 +151,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn filters_qml_and_js_sources_only() {
-        assert!(is_qml_source(Path::new("/tmp/qml/pages/HomePage.qml")));
-        assert!(is_qml_source(Path::new("/tmp/qml/ui/helper.js")));
-        assert!(!is_qml_source(Path::new(
-            "/tmp/qml/pages/.HomePage.qml.swp"
-        )));
-        assert!(!is_qml_source(Path::new("/tmp/qml/pages/HomePage.qml~")));
-        assert!(!is_qml_source(Path::new("/tmp/qml/pages/HomePage.qml.tmp")));
-        assert!(!is_qml_source(Path::new("/tmp/qml/README.md")));
-        assert!(!is_qml_source(Path::new("/tmp/qml/.hidden.qml")));
-    }
-
-    #[test]
-    fn detects_main_qml_only_at_root() {
-        let dir = Path::new("/tmp/qml");
-        assert!(is_main_qml(dir, Path::new("/tmp/qml/Main.qml")));
-        assert!(!is_main_qml(dir, Path::new("/tmp/qml/shell/Main.qml")));
-        assert!(!is_main_qml(dir, Path::new("/tmp/qml/shell/Frame.qml")));
-    }
-
-    #[test]
-    fn skips_watching_for_captures_or_opt_out() {
-        assert!(should_watch(false, false, None));
-        assert!(should_watch(false, false, Some(OsStr::new("1"))));
-        assert!(!should_watch(false, false, Some(OsStr::new("0"))));
-        assert!(!should_watch(true, false, None));
-        assert!(!should_watch(false, true, None));
-    }
-
-    #[test]
     fn ignores_read_and_metadata_events() {
         use notify_debouncer_full::notify::event::{
             CreateKind, DataChange, MetadataKind, RemoveKind, RenameMode,

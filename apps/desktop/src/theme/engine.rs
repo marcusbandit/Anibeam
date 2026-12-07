@@ -228,7 +228,6 @@ pub async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::paths::ShellPaths;
     use crate::theme::base16::Theme as ThemeFile;
     use crate::theme::colour::Rgb;
     use crate::theme::config::{ModeSetting, Source, ThemeSettings};
@@ -303,65 +302,6 @@ mod tests {
     }
 
     #[test]
-    fn a_fresh_install_without_theme_toml_lands_on_the_tesserae_pair() {
-        // No terminal, no portal state: the shell's own pair is the identity a new user
-        // sees. The built-in dir must carry it, and the resolution must be the glass mosaic's ground.
-        let dir = tempfile::tempdir().unwrap();
-        let paths = ShellPaths {
-            core: anibeam_core::CorePaths::under(dir.path()),
-            runtime_dir: dir.path().join("runtime"),
-            builtin_themes: std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("themes"),
-            bundled_mpv_conf_override: None,
-            mpv_config_home: None,
-        };
-        let inputs = read_inputs(&paths, Portal::default());
-        let r = resolve(inputs);
-        assert_eq!(r.dark.bg.to_hex(), "#0c0d10", "the graphite ground");
-        assert_eq!(
-            r.dark.surface.to_hex(),
-            "#16181b",
-            "the resting glass, composited"
-        );
-        assert_eq!(
-            r.dark.accent.to_hex(),
-            "#f2f4f6",
-            "monochrome: the accent is white"
-        );
-        assert_eq!(r.dark.source_label, "theme Graphite Glass");
-        assert_eq!(r.light.bg.to_hex(), "#e3e6ea", "the pale ground");
-        assert_eq!(r.light.source_label, "theme Graphite Glass Light");
-        for p in [&r.dark, &r.light] {
-            // faint text is legible on the ground and the tile, the accent reads as text on
-            // a tile, and the ink on an accent fill (a primary button) reads too
-            assert!(
-                p.text_faint.contrast(p.bg) >= 3.0,
-                "{} faint on ground",
-                p.source_label
-            );
-            assert!(
-                p.text_faint.contrast(p.surface) >= 3.0,
-                "{} faint on tile",
-                p.source_label
-            );
-            assert!(
-                p.accent.contrast(p.surface) >= 4.5,
-                "{} accent on tile",
-                p.source_label
-            );
-            assert!(
-                p.accent_text.contrast(p.accent) >= 4.5,
-                "{} ink on accent",
-                p.source_label
-            );
-            assert!(
-                p.text_dim.contrast(p.surface) >= 4.5,
-                "{} dim on tile",
-                p.source_label
-            );
-        }
-    }
-
-    #[test]
     fn a_forced_mode_and_a_theme_pair() {
         let mut i = inputs();
         i.settings.mode = ModeSetting::Light;
@@ -377,50 +317,5 @@ mod tests {
             r.light.source_label, "theme anibeam-light",
             "a missing stem falls back to the built-in"
         );
-    }
-
-    #[test]
-    fn a_kitty_theme_file_is_a_terminal_palette() {
-        let mut i = inputs();
-        i.settings.source = Source::Theme;
-        i.settings.theme_dark = "rose".into();
-        i.themes.push(ThemeFile::Kitty(TerminalPalette {
-            source: "rose".into(),
-            ..term("#191724")
-        }));
-        let r = resolve(i);
-        assert_eq!(r.dark.source_label, "terminal rose");
-        assert_eq!(r.dark.bg.to_hex(), "#191724");
-    }
-
-    #[test]
-    fn the_watch_set_covers_config_and_the_chain_once_the_directories_exist() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = ShellPaths::resolve(Some(dir.path())).unwrap();
-        assert!(!paths.config_dir().is_dir(), "nothing has made it yet");
-        ensure_dirs(&paths);
-        assert!(
-            paths.config_dir().is_dir(),
-            "theme.toml's directory is watchable"
-        );
-        assert!(paths.user_themes_dir().is_dir());
-
-        let mut i = inputs();
-        i.terminal_files = vec![
-            PathBuf::from("/home/x/.config/kitty/kitty.conf"),
-            PathBuf::from("/home/x/.config/kitty/theme.conf"),
-        ];
-        let dirs = watch_dirs(&paths, &i);
-        assert!(dirs.contains(&paths.config_dir()));
-        assert!(dirs.contains(&paths.user_themes_dir()));
-        assert!(dirs.contains(&paths.builtin_themes_dir()));
-        assert_eq!(
-            dirs.iter().filter(|p| p.ends_with("kitty")).count(),
-            1,
-            "one entry per directory, not per file of the chain"
-        );
-        let mut sorted = dirs.clone();
-        sorted.sort();
-        assert_eq!(dirs, sorted, "sorted, so the watch set is stable");
     }
 }

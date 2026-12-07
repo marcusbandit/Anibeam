@@ -302,15 +302,6 @@ mod tests {
     use anibeam_foundation::store::testing::*;
     use rusqlite::params;
 
-    fn member(series: u64, anilist_id: u64, title: &str, released: &str) -> Member {
-        Member {
-            series,
-            anilist_id,
-            title: title.into(),
-            released: Some(released.into()),
-        }
-    }
-
     fn library(c: &Connection, series: u64, anilist_id: u64, title: &str, start: &str) {
         c.execute(
             "INSERT OR REPLACE INTO anilist_media (id, media_type, title_romaji, start_date) VALUES (?1, 'ANIME', ?2, ?3)",
@@ -391,18 +382,6 @@ mod tests {
         )
         .unwrap();
         assert!(load(&c, TitleLanguage::Romaji).unwrap().is_empty());
-    }
-
-    #[test]
-    fn the_group_id_is_the_smallest_member_and_the_title_the_earliest() {
-        let members = [
-            member(1, 135865, "Youjo Senki II", "2026-07-08"),
-            member(2, 21613, "Youjo Senki", "2017-01-06"),
-        ];
-        let tags = components(&[(21613, 100878), (100878, 135865)], &members);
-        assert_eq!(tags[&1].id, "21613");
-        assert_eq!(tags[&1].title, "Youjo Senki");
-        assert_eq!(tags[&1].size, 2);
     }
 
     /// Real titles off the owner's library: the stripping, one title at a

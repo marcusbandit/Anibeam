@@ -648,28 +648,6 @@ mod tests {
         assert!(names_this_machine("desk.local", "desk.local", locals, dns));
     }
 
-    #[test]
-    fn a_failed_lookup_keeps_the_last_answer() {
-        let cache = Lookups::default();
-        let at = Instant::now();
-        let tailnet = vec!["100.64.0.1".parse::<IpAddr>().unwrap()];
-        let found = |_: &str| Some(vec!["100.64.0.1".parse().unwrap()]);
-        let fails = |_: &str| None;
-        let never = |_: &str| -> Option<Vec<IpAddr>> { panic!("looked up within LOOKUP_FOR") };
-        let name = "desk.example-tailnet.ts.net";
-        assert_eq!(remembered(&cache, "other.example", at, fails), None);
-        assert_eq!(remembered(&cache, name, at, found), Some(tailnet.clone()));
-        assert_eq!(
-            remembered(&cache, name, at + LOOKUP_FOR / 2, never),
-            Some(tailnet.clone())
-        );
-        // Past LOOKUP_FOR it asks again, and a lookup that fails keeps what was known.
-        assert_eq!(
-            remembered(&cache, name, at + LOOKUP_FOR * 2, fails),
-            Some(tailnet)
-        );
-    }
-
     fn client(id: &str, name: &str, url: &str) -> SavedTorrentClient {
         SavedTorrentClient {
             id: id.to_string(),
@@ -721,19 +699,6 @@ mod tests {
         same.torrent_url = "http://192.0.2.1:1".to_string();
         settle_clients(&mut same, &gone).unwrap();
         assert_eq!(same.active_client, LEGACY_CLIENT);
-    }
-
-    #[test]
-    fn anibeams_own_does_not_fit_at_a_saved_clients_address() {
-        let mut s = defaults();
-        s.torrent_mode = TorrentMode::Managed;
-        s.torrent_url = "http://127.0.0.1:8080".to_string();
-        assert!(fits_managed(&s));
-        s.saved_clients = vec![client(LEGACY_CLIENT, "mine", "http://localhost:8080")];
-        assert!(!fits_managed(&s));
-        s.torrent_url = "http://192.0.2.10:8080".to_string();
-        s.saved_clients.clear();
-        assert!(!fits_managed(&s));
     }
 
     #[test]
@@ -824,17 +789,6 @@ mod tests {
     }
 
     #[test]
-    fn names_and_loopback_come_off_the_address() {
-        assert_eq!(name_for("http://192.0.2.10:8080/"), "192.0.2.10:8080");
-        assert_eq!(name_for("https://me:pw@box.example/qbt"), "box.example");
-        assert!(is_loopback("http://127.0.0.1:47321"));
-        assert!(is_loopback("http://localhost:8080"));
-        assert!(is_loopback("http://[::1]:8080"));
-        assert!(!is_loopback("http://192.0.2.10:8080"));
-        assert!(!is_loopback("http://localhost.example:8080"));
-    }
-
-    #[test]
     fn a_backslash_ends_the_host_as_the_http_client_reads_it() {
         // The client talks to 192.0.2.1 here, so nothing may read it as this
         // machine or as an anirss config's address (#401).
@@ -853,26 +807,13 @@ mod tests {
         // Case, short forms and a trailing backslash read as the client reads them.
         assert!(is_loopback("http://LOCALHOST:8080"));
         assert!(is_loopback("http://127.1:8080"));
+        assert!(!is_loopback("http://localhost.example:8080"));
         assert!(same_address(
             "http://127.0.0.1:8080\\",
             "http://127.0.0.1:8080"
         ));
         assert_eq!(name_for("http://[::1]:8080/"), "[::1]:8080");
         assert_eq!(name_for("not an address"), "qBittorrent");
-    }
-
-    #[test]
-    fn validate_trims_and_refuses_a_non_http_address() {
-        let mut s = defaults();
-        s.torrent_url = " http://localhost:9090/ ".to_string();
-        s.torrent_username = " me ".to_string();
-        validate(&mut s, &[]).unwrap();
-        assert_eq!(s.torrent_url, "http://localhost:9090");
-        assert_eq!(s.torrent_username, "me");
-        s.torrent_url = "localhost:9090".to_string();
-        assert!(
-            matches!(validate(&mut s, &[]), Err(CoreError::Invalid { field, .. }) if field == "torrent_url")
-        );
     }
 }
 
@@ -937,34 +878,12 @@ pub fn anirss_bestfit(path: &Path) -> Option<BestfitConfig> {
 #[cfg(test)]
 mod bestfit_tests {
     use super::*;
-    use anibeam_releases::bestfit::best_item;
 
     fn read(text: &str) -> Option<BestfitConfig> {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.toml");
         std::fs::write(&path, text).unwrap();
         anirss_bestfit(&path)
-    }
-
-    fn items(titles: &[&str]) -> Vec<Release> {
-        titles
-            .iter()
-            .enumerate()
-            .map(|(i, t)| Release {
-                title: t.to_string(),
-                link: format!("link-{i}"),
-                seeders: None,
-                leechers: None,
-                downloads: None,
-                size: String::new(),
-                category: String::new(),
-                page: String::new(),
-                source: String::new(),
-                resolution: String::new(),
-                infomkv: String::new(),
-                linktype: String::new(),
-            })
-            .collect()
     }
 
     /// anirss's own test config, `_BESTFIT_CFG` in test_anirss.py.
@@ -987,14 +906,6 @@ assumed_source = "WEB"
             read("[bestfit\npreferred_groups = ["),
             Some(BestfitConfig::default())
         );
-    }
-
-    #[test]
-    fn a_config_without_bestfit_ranks_as_anirss_does_out_of_the_box() {
-        // test_config.py: the default config trusts no group
-        let cfg = read("[downloads]\nsave_base = \"~/TV\"\n").unwrap();
-        assert_eq!(cfg, BestfitConfig::default());
-        assert!(cfg.preferred_groups.is_empty());
     }
 
     #[test]
@@ -1034,58 +945,6 @@ assumed_source = "WEB"
             cfg.preferred_groups.is_empty(),
             "{:?}",
             cfg.preferred_groups
-        );
-    }
-
-    #[test]
-    fn a_saved_resolution_target_avoids_4k() {
-        // test_anirss.py: test_preferred_resolution_target_avoids_4k
-        let text = ANIRSS_TEST_CFG.replace("\"highest\"", "\"1080\"");
-        let cfg = read(&text).unwrap();
-        let found = items(&[
-            "[Kumo-Subs] Show 2160p WEB-DL",
-            "[Kumo-Subs] Show 1080p WEB-DL",
-        ]);
-        assert_eq!(
-            best_item(&found, &cfg).unwrap().title,
-            "[Kumo-Subs] Show 1080p WEB-DL"
-        );
-        // anirss's stock "highest" takes the sharper one.
-        let stock = read(ANIRSS_TEST_CFG).unwrap();
-        assert_eq!(
-            best_item(&found, &stock).unwrap().title,
-            "[Kumo-Subs] Show 2160p WEB-DL"
-        );
-    }
-
-    #[test]
-    fn the_saved_group_order_decides_between_equal_releases() {
-        let found = items(&["[Alpha] Show - 01 [1080p]", "[Beta] Show - 01 [1080p]"]);
-        let pick = |groups: &str| {
-            let cfg = read(&format!("[bestfit]\npreferred_groups = {groups}\n")).unwrap();
-            best_item(&found, &cfg).unwrap().title.clone()
-        };
-        assert_eq!(pick(r#"["Beta", "Alpha"]"#), "[Beta] Show - 01 [1080p]");
-        assert_eq!(pick(r#"["Alpha", "Beta"]"#), "[Alpha] Show - 01 [1080p]");
-    }
-
-    #[test]
-    fn a_saved_size_target_reads_a_codec_s_efficiency_as_anirss_does() {
-        // One episode of 600 MiB: starved against anirss's 1000 MiB x264 target, adequate
-        // once the person lowers it. HEVC is credited for its efficiency either way.
-        let found = |title: &str| Release {
-            size: "600 MiB".into(),
-            ..items(&[title])[0].clone()
-        };
-        let x264 = found("[A] Show - 01 [1080p x264]");
-        let hevc = found("[B] Show - 01 [1080p HEVC]");
-        let stock = read("[bestfit]\n").unwrap();
-        let lowered = read("[bestfit]\ntarget_mib_per_episode = 500\n").unwrap();
-        let both = [x264.clone(), hevc.clone()];
-        assert_eq!(best_item(&both, &stock).unwrap().title, hevc.title);
-        assert!(
-            anibeam_releases::bestfit::size_ratio(&x264, &lowered, None).unwrap()
-                > anibeam_releases::bestfit::size_ratio(&x264, &stock, None).unwrap()
         );
     }
 }

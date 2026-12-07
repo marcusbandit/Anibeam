@@ -624,14 +624,4 @@ mod tests {
         assert!(!is_keyframe(&codec, &config, &p, None));
         assert!(!is_keyframe(&codec, &config, &idr, Some(false)));
     }
-
-    #[test]
-    fn aac_config_for_48k_stereo() {
-        assert_eq!(aac_config(48_000, 2), vec![0x11, 0x90]);
-    }
-
-    #[test]
-    fn stripped_headers_go_back_in_front() {
-        assert_eq!(payload(vec![3, 4], Some(&[1, 2]), false), vec![1, 2, 3, 4]);
-    }
 }

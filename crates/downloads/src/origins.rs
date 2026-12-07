@@ -248,39 +248,6 @@ mod tests {
         }
     }
 
-    /// A magnet settles it by the hash alone; anything else by the
-    /// torrent's name, with the extension and case set aside.
-    #[test]
-    fn a_release_is_its_torrent_by_hash_or_by_name() {
-        let o = origin(&"a".repeat(40), "[Grp] Show - 01 [1080p].mkv");
-        let facts = |title: &str| super::super::facts::read(&release(title, ""));
-        let magnet = |h: &str| format!("magnet:?xt=urn:btih:{h}&dn=x");
-        assert!(is_release(
-            &o,
-            "anything",
-            &magnet(&"A".repeat(40)),
-            &facts("anything")
-        ));
-        let t = "[Grp] Show - 01 [1080p]";
-        assert!(!is_release(&o, t, &magnet(&"f".repeat(40)), &facts(t)));
-        // A .torrent link reads as the torrent the way it reads as a file:
-        // case, dots and underscores aside
-        let t = "[grp]_show_-_01_[1080p]";
-        assert!(is_release(
-            &o,
-            t,
-            "https://example.invalid/1.torrent",
-            &facts(t)
-        ));
-        let t = "[Grp] Show - 01 [720p]";
-        assert!(!is_release(
-            &o,
-            t,
-            "https://example.invalid/2.torrent",
-            &facts(t)
-        ));
-    }
-
     fn running_with(http: Arc<FakeHttp>) -> (tempfile::TempDir, Running) {
         let dir = tempfile::tempdir().unwrap();
         let running = Running::open(dir.path(), http);

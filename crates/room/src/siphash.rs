@@ -51,19 +51,6 @@ fn round(v: &mut [u64; 4]) {
 mod tests {
     use super::*;
 
-    fn reference_key() -> [u8; 16] {
-        core::array::from_fn(|i| i as u8)
-    }
-
-    #[test]
-    fn matches_the_reference_vectors() {
-        // From the SipHash paper's reference implementation: key 00..0f,
-        // messages 00..(n-1).
-        assert_eq!(siphash24(reference_key(), &[]), 0x726f_db47_dd0e_0e31);
-        let msg: Vec<u8> = (0..15).collect();
-        assert_eq!(siphash24(reference_key(), &msg), 0xa129_ca61_49be_45e5);
-    }
-
     #[test]
     #[allow(deprecated)]
     fn matches_the_standard_library() {

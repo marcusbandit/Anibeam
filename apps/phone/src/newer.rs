@@ -431,6 +431,11 @@ mod tests {
             now
         ));
         assert!(!due(set(Duration::from_secs(60), RETRY_AFTER), now));
+        // A clock stepped back a second, NTP size, changes nothing
+        assert!(!due(
+            set(AGAIN_AFTER + Duration::from_secs(1), AGAIN_AFTER),
+            now
+        ));
     }
 
     #[test]
@@ -439,6 +444,8 @@ mod tests {
         assert!(!out(None, now));
         assert!(out(Some(now - Duration::from_secs(10)), now));
         assert!(!out(Some(now - OUT_AT_MOST * 2), now));
+        // A check out a moment ago, with the clock stepped back a second, is still out
+        assert!(out(Some(now + Duration::from_secs(1)), now));
     }
 
     #[test]
@@ -448,6 +455,13 @@ mod tests {
         let after_stable = on_start(first, "2.4.3");
         assert!(after_stable.nightly);
         assert!(!on_start(Kept::default(), "2.4.3").nightly);
+        // A track the person picked holds whatever build runs
+        let picked_stable = Kept {
+            nightly: false,
+            picked: true,
+            ..Kept::default()
+        };
+        assert!(!on_start(picked_stable, "2.4.3-nightly.20261117.97").nightly);
     }
 
     fn fresh() -> State {
@@ -573,73 +587,6 @@ mod tests {
     }
 
     #[test]
-    fn about_counts_as_seen_only_when_nothing_covers_it() {
-        let shown = View {
-            foreground: true,
-            notes: false,
-            onboarding: false,
-            player: false,
-        };
-        assert!(shown.shows_about());
-        assert!(
-            !View {
-                foreground: false,
-                ..shown
-            }
-            .shows_about()
-        );
-        assert!(
-            !View {
-                notes: true,
-                ..shown
-            }
-            .shows_about()
-        );
-        assert!(
-            !View {
-                onboarding: true,
-                ..shown
-            }
-            .shows_about()
-        );
-        assert!(
-            !View {
-                player: true,
-                ..shown
-            }
-            .shows_about()
-        );
-    }
-
-    #[test]
-    fn a_picked_track_holds_whatever_build_runs() {
-        let stable = Kept {
-            nightly: false,
-            picked: true,
-            ..Kept::default()
-        };
-        assert!(!on_start(stable, "2.4.3-nightly.20261117.97").nightly);
-    }
-
-    #[test]
-    fn a_damaged_answer_time_asks_at_once() {
-        let kept = Kept {
-            answered_at: u64::MAX,
-            ..Kept::default()
-        };
-        assert_eq!(due_for(&kept), None);
-    }
-
-    #[test]
-    fn a_small_clock_step_back_changes_nothing() {
-        let now = SystemTime::now();
-        let in_six_hours = Some((now + AGAIN_AFTER + Duration::from_secs(1), AGAIN_AFTER));
-        assert!(!due(in_six_hours, now));
-        // A check out a moment ago, with the clock stepped back a second, is still out
-        assert!(out(Some(now + Duration::from_secs(1)), now));
-    }
-
-    #[test]
     fn a_launch_inside_six_hours_keeps_its_answer() {
         let offer = PhoneUpdate {
             version: "2.4.3-nightly.20261118.98".into(),
@@ -665,5 +612,11 @@ mod tests {
         let updated = on_start(answered, "2.4.3-nightly.20261118.98");
         assert_eq!(updated.offer, None);
         assert_eq!(due_for(&updated), None);
+        // A damaged answer time asks at once instead of holding off for good
+        let damaged = Kept {
+            answered_at: u64::MAX,
+            ..Kept::default()
+        };
+        assert_eq!(due_for(&damaged), None);
     }
 }

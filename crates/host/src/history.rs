@@ -588,12 +588,12 @@ mod tests {
     }
 
     #[test]
-    fn a_series_there_is_found_here_by_its_id_then_by_its_folder() {
+    fn a_series_there_is_found_here_by_its_id_then_by_its_folder_never_by_a_guess() {
         let here = vec![
-            local(1, "/home/a/anime/Frieren", Some(154587), true),
-            local(2, "/home/a/anime/Show", None, false),
-            local(3, "/home/a/anime/Twice", None, false),
-            local(4, "/home/a/other/Twice", None, false),
+            local(1, "/home/user/anime/Frieren", Some(154587), true),
+            local(2, "/home/user/anime/Show", None, false),
+            local(3, "/home/user/anime/Twice", None, false),
+            local(4, "/home/user/other/Twice", None, false),
         ];
         let there = vec![
             entry("series", "D:\\Anime\\Sousou no Frieren", Some(154587)),
@@ -608,25 +608,43 @@ mod tests {
         assert!(!found.contains_key("/mnt/media/Twice"), "two folders here");
         assert!(!found.contains_key("/mnt/media/Elsewhere"));
         assert_eq!(found.len(), 2, "{found:?}");
-    }
 
-    #[test]
-    fn two_confirmed_matches_that_differ_are_two_shows() {
-        let here = vec![local(1, "/a/Show", Some(10), true)];
-        assert!(map(&[entry("series", "/b/Show", Some(20))], &here).is_empty());
-        // Unconfirmed here: the folder still finds it, and its match can come over.
+        // Two confirmed matches that differ are two shows; unconfirmed here,
+        // the folder still finds it and its match can come over.
+        let confirmed = vec![local(1, "/a/Show", Some(10), true)];
+        assert!(map(&[entry("series", "/b/Show", Some(20))], &confirmed).is_empty());
         let unsure = vec![local(1, "/a/Show", Some(10), false)];
         assert_eq!(
             map(&[entry("series", "/b/Show", Some(20))], &unsure).len(),
             1
         );
+
+        // A folder name two series there share decides nothing.
+        let twice = vec![local(1, "/home/user/Twice", None, false)];
+        let there = vec![
+            entry("series", "/mnt/a/Twice", None),
+            entry("series", "/mnt/b/Twice", None),
+        ];
+        assert!(map(&there, &twice).is_empty());
+
+        // An id only finds a series of the same kind.
+        let show = vec![local(1, "/srv/anime/Show", Some(7), true)];
+        assert!(map(&[entry("movie", "/m/Film.mkv", Some(7))], &show).is_empty());
+
+        // Two series here with the id are told apart by the folder.
+        let two = vec![
+            local(1, "/srv/anime/Show", Some(7), true),
+            local(2, "/home/user/Show [BD]", Some(7), true),
+        ];
+        let found = map(&[entry("series", "/mnt/Show [BD]", Some(7))], &two);
+        assert_eq!(found.get("/mnt/Show [BD]"), Some(&1));
     }
 
     #[test]
     fn history_lands_on_the_paths_here() {
         let paths = HashMap::from([
-            ("C:\\Anime\\Show".to_string(), "/home/a/Show".to_string()),
-            ("/m/Film.mkv".to_string(), "/home/a/Film.mkv".to_string()),
+            ("C:\\Anime\\Show".to_string(), "/home/user/Show".to_string()),
+            ("/m/Film.mkv".to_string(), "/home/user/Film.mkv".to_string()),
         ]);
         let at = json!("2026-11-01T10:00:00Z");
         let history = History {
@@ -674,11 +692,11 @@ mod tests {
         };
         let here = translate(history, &paths);
         assert_eq!(here.views.len(), 1);
-        assert_eq!(here.views[0].series, "/home/a/Show");
+        assert_eq!(here.views[0].series, "/home/user/Show");
         // The scanner here joins with the separator of the system here, so
         // a file moved onto a series path here does the same.
         let in_show = |name: &str| {
-            Path::new("/home/a/Show")
+            Path::new("/home/user/Show")
                 .join(name)
                 .to_string_lossy()
                 .into_owned()
@@ -695,11 +713,14 @@ mod tests {
                 ResumeEntry::Series { series, .. } => series.clone(),
             })
             .collect();
-        assert_eq!(files, [in_show("Show - SP.mkv"), "/home/a/Film.mkv".into()]);
+        assert_eq!(
+            files,
+            [in_show("Show - SP.mkv"), "/home/user/Film.mkv".into()]
+        );
     }
 
     #[test]
-    fn a_file_in_a_season_folder_keeps_its_folder_here() {
+    fn a_file_keeps_its_season_folder_here_and_never_climbs_out() {
         let here = Path::new("/srv/anime/Show")
             .join("Season 1")
             .join("Show - 01.mkv")
@@ -742,10 +763,8 @@ mod tests {
             "{:?}",
             landed.resume_points
         );
-    }
 
-    #[test]
-    fn a_file_that_climbs_out_of_the_series_lands_nowhere() {
+        // A file that climbs out of the series lands nowhere.
         assert_eq!(
             moved("/m/Show/../Other/x.mkv", "/m/Show", "/srv/anime/Show"),
             None
@@ -755,43 +774,5 @@ mod tests {
             moved("/m/Show/D:/Anime/Other/x.mkv", "/m/Show", "C:\\Anime\\Show"),
             None
         );
-    }
-
-    #[test]
-    fn a_dot_in_the_path_stays_in_the_same_folder() {
-        let here = Path::new("/srv/anime/Show")
-            .join("Show - 01.mkv")
-            .to_string_lossy()
-            .into_owned();
-        assert_eq!(
-            moved("/m/Show/./Show - 01.mkv", "/m/Show", "/srv/anime/Show").as_deref(),
-            Some(here.as_str())
-        );
-    }
-
-    #[test]
-    fn a_folder_name_two_series_there_share_decides_nothing() {
-        let here = vec![local(1, "/home/a/Twice", None, false)];
-        let there = vec![
-            entry("series", "/mnt/a/Twice", None),
-            entry("series", "/mnt/b/Twice", None),
-        ];
-        assert!(map(&there, &here).is_empty());
-    }
-
-    #[test]
-    fn an_id_only_finds_a_series_of_the_same_kind() {
-        let here = vec![local(1, "/srv/anime/Show", Some(7), true)];
-        assert!(map(&[entry("movie", "/m/Film.mkv", Some(7))], &here).is_empty());
-    }
-
-    #[test]
-    fn two_series_here_with_the_id_are_told_apart_by_the_folder() {
-        let here = vec![
-            local(1, "/srv/anime/Show", Some(7), true),
-            local(2, "/home/a/Show [BD]", Some(7), true),
-        ];
-        let found = map(&[entry("series", "/mnt/Show [BD]", Some(7))], &here);
-        assert_eq!(found.get("/mnt/Show [BD]"), Some(&1));
     }
 }

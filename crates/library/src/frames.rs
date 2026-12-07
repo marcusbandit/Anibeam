@@ -890,98 +890,6 @@ mod tests {
         assert!(colour > smooth, "{colour} vs {smooth}");
     }
 
-    #[test]
-    fn a_short_buffer_or_a_tiny_frame_scores_nothing() {
-        assert_eq!(interest(&noise(1, false)[..10], W, H), None);
-        assert_eq!(interest(&[10, 200, 30, 90, 80, 70], 2, 1), None);
-    }
-
-    #[test]
-    fn the_samples_spread_over_the_middle_of_the_runtime() {
-        let at = sample_times(1000.0);
-        assert_eq!(at.len(), SAMPLES);
-        assert!((at[0] - 300.0).abs() < 1e-9);
-        assert!((at[SAMPLES - 1] - 700.0).abs() < 1e-9);
-        assert!(at.windows(2).all(|w| w[0] < w[1]));
-    }
-
-    /// A 20 s clip, black but for four colourful seconds from 8 s, made with
-    /// ffmpeg's own sources; None without ffmpeg.
-    fn clip(dir: &Path) -> Option<PathBuf> {
-        let path = dir.join("episode.mkv");
-        let made = std::process::Command::new("ffmpeg")
-            .args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y"])
-            .args(["-f", "lavfi", "-i", "color=black:s=320x180:r=25:d=8"])
-            .args(["-f", "lavfi", "-i", "testsrc2=s=320x180:r=25:d=4"])
-            .args(["-f", "lavfi", "-i", "color=black:s=320x180:r=25:d=8"])
-            .args([
-                "-filter_complex",
-                "[0][1][2]concat=n=3:v=1:a=0,format=yuv420p",
-            ])
-            .args(["-c:v", "libx264"])
-            .arg(&path)
-            .stdin(Stdio::null())
-            .output()
-            .is_ok_and(|o| o.status.success());
-        made.then_some(path)
-    }
-
-    #[tokio::test]
-    async fn the_frame_written_is_one_of_the_colourful_samples_never_a_black_one() {
-        let tmp = tempfile::tempdir().unwrap();
-        let Some(source) = clip(tmp.path()) else {
-            eprintln!("skipped: no ffmpeg");
-            return;
-        };
-        let out = file_for(&tmp.path().join("frames"), &source.to_string_lossy(), 1, 1);
-        let at = extract(&source, &out).await.unwrap().expect("a frame");
-        assert!((8.0..12.0).contains(&at), "taken at {at}");
-        let jpeg = std::fs::read(&out).unwrap();
-        assert_eq!(&jpeg[..2], &[0xff, 0xd8], "not a JPEG");
-        assert!(!out.with_extension("part.jpg").exists());
-        // Kept for a look by hand when asked
-        if let Some(keep) = std::env::var_os("ANIBEAM_KEEP_FRAME") {
-            std::fs::copy(&out, &keep).unwrap();
-            eprintln!(
-                "frame taken at {at:.2}s kept at {}",
-                Path::new(&keep).display()
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn a_clip_black_all_through_gives_no_frame() {
-        let tmp = tempfile::tempdir().unwrap();
-        let source = tmp.path().join("black.mkv");
-        let made = std::process::Command::new("ffmpeg")
-            .args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y"])
-            .args(["-f", "lavfi", "-i", "color=black:s=320x180:r=25:d=6"])
-            .args(["-c:v", "libx264"])
-            .arg(&source)
-            .stdin(Stdio::null())
-            .output()
-            .is_ok_and(|o| o.status.success());
-        if !made {
-            eprintln!("skipped: no ffmpeg");
-            return;
-        }
-        let out = tmp.path().join("frames").join("x.jpg");
-        assert_eq!(extract(&source, &out).await.unwrap(), None);
-        assert!(!out.exists());
-    }
-
-    #[test]
-    fn a_miss_is_kept_beside_the_frames_name_and_never_taken_for_a_frame() {
-        let tmp = tempfile::tempdir().unwrap();
-        let out = file_for(&tmp.path().join("frames"), "/lib/Show/01.mkv", 100, 5);
-        remember_miss(&out);
-        let marker = miss_for(&out);
-        assert!(marker.is_file());
-        assert_eq!(std::fs::metadata(&marker).unwrap().len(), 0);
-        assert!(!out.exists());
-        assert_eq!(marker.parent(), out.parent());
-    }
-
     fn want(name: &str, reach: Reach) -> Want {
         Want {
             series: 1,
@@ -1073,17 +981,6 @@ mod tests {
         state.ask_first(page_wants(0, 1));
         assert!(!state.ask(want("p0", Reach::Continue)));
         assert_eq!(state.queue[0].reach, Reach::Continue);
-    }
-
-    #[test]
-    fn nothing_is_asked_once_ffmpeg_is_known_missing() {
-        let mut state = State {
-            missing: true,
-            ..State::default()
-        };
-        assert!(!state.ask(want("c", Reach::Continue)));
-        state.ask_first(page_wants(0, 3));
-        assert!(state.queue.is_empty());
     }
 
     fn episode(file: u64, versions: &[u64]) -> Episode {

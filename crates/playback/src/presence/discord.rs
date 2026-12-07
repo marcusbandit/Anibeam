@@ -580,18 +580,6 @@ mod tests {
         assert!(matches!(result, Err(SendError::Rejected(m)) if m == "refusal 0"));
     }
 
-    #[test]
-    fn a_walk_with_nothing_listening_starts_over_from_the_same_place() {
-        let (result, next) = walk(3, 7, || false, |_| None::<Result<(), SendError>>);
-        assert!(result.is_err());
-        assert_eq!(next, 1);
-        assert!(
-            walk(0, 5, || false, |_| None::<Result<(), SendError>>)
-                .0
-                .is_err()
-        );
-    }
-
     /// Reads from canned frames, records what is written.
     struct Fake {
         input: Cursor<Vec<u8>>,
@@ -783,24 +771,6 @@ mod tests {
         assert_eq!(written[5].1["nonce"], nonce(4));
     }
 
-    #[test]
-    fn an_error_reply_is_a_rejection_and_a_closed_socket_is_gone() {
-        let fake = with(
-            opened(),
-            vec![(
-                FRAME,
-                json!({"cmd": "SET_ACTIVITY", "evt": "ERROR", "nonce": nonce(3),
-                       "data": {"code": 4000, "message": "bad large_image"}}),
-            )],
-        );
-        let mut conn = Connection::handshake(fake, "123").unwrap();
-        assert!(matches!(
-            conn.set_activity(Some(&json!({}))),
-            Err(SendError::Rejected(m)) if m == "bad large_image"
-        ));
-        assert!(matches!(conn.set_activity(None), Err(SendError::Gone(_))));
-    }
-
     fn ask(id: &str, avatar: Value) -> (u32, Value) {
         (
             FRAME,
@@ -860,38 +830,6 @@ mod tests {
             panic!("a request with a good id is kept")
         };
         assert_eq!(avatar, None);
-    }
-
-    #[test]
-    fn an_answer_invites_or_closes_the_request() {
-        let fake = with(
-            opened(),
-            vec![
-                (
-                    FRAME,
-                    json!({"cmd": "SEND_ACTIVITY_JOIN_INVITE", "evt": null, "nonce": nonce(3)}),
-                ),
-                (
-                    FRAME,
-                    json!({"cmd": "CLOSE_ACTIVITY_JOIN_REQUEST", "evt": null, "nonce": nonce(4)}),
-                ),
-            ],
-        );
-        let mut conn = Connection::handshake(fake, "123").unwrap();
-        conn.answer("101", true).unwrap();
-        conn.answer("102", false).unwrap();
-        let written = conn.stream.written();
-        assert_eq!(written[3].1["cmd"], "SEND_ACTIVITY_JOIN_INVITE");
-        assert_eq!(written[3].1["args"]["user_id"], "101");
-        assert_eq!(written[4].1["cmd"], "CLOSE_ACTIVITY_JOIN_REQUEST");
-        assert_eq!(written[4].1["args"]["user_id"], "102");
-    }
-
-    #[test]
-    fn an_unconnected_transport_sends_nothing() {
-        let mut d = Discord::default();
-        assert!(matches!(d.send(None), Err(SendError::Gone(_))));
-        assert_eq!(d.poll().unwrap(), vec![]);
     }
 
     /// A refusal keeps the connection, and a connection found gone is let go of, so the

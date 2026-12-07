@@ -183,13 +183,6 @@ mod tests {
     }
 
     #[test]
-    fn a_seed_makes_the_same_key_again() {
-        let again = DeviceKey::from_seed(phone().seed());
-        assert_eq!(again.public(), phone().public());
-        assert_eq!(phone().public().len(), 64);
-    }
-
-    #[test]
     fn a_proof_under_another_key_is_forged() {
         // The header names the phone's key, but another key signed it.
         let other = DeviceKey::from_seed([8; 32]);

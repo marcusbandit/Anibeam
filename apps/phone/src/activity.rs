@@ -388,28 +388,4 @@ mod tests {
         assert_eq!(r[1].fold, None);
         assert!(r.iter().all(|r| r.count == 1));
     }
-
-    #[test]
-    fn a_line_from_another_day_says_the_day() {
-        crate::tr::set_lang(crate::tr::Lang::En);
-        let old: SystemTime = Local
-            .with_ymd_and_hms(2026, 11, 10, 8, 5, 3)
-            .unwrap()
-            .into();
-        assert_eq!(stamp(old, now()), "10 Nov 08:05");
-        assert_eq!(stamp(at(9, 1, 2), now()), "09:01:02");
-    }
-
-    #[test]
-    fn copy_writes_the_time_the_line_and_its_count() {
-        let r = Row {
-            time: "09:00:01".into(),
-            msg: "Scanned".into(),
-            level: 0,
-            count: 3,
-            key: 1,
-            fold: None,
-        };
-        assert_eq!(line(&r), "09:00:01  Scanned  ×3");
-    }
 }

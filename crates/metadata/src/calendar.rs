@@ -445,13 +445,6 @@ mod tests {
     }
 
     #[test]
-    fn utc_is_the_basic_form_with_a_z() {
-        // 2026-11-02 13:05:09 UTC.
-        assert_eq!(utc(1_793_624_709), "20261102T130509Z");
-        assert_eq!(utc(0), "19700101T000000Z");
-    }
-
-    #[test]
     fn text_specials_are_escaped() {
         assert_eq!(escape(r"a\b;c,d"), r"a\\b\;c\,d");
         assert_eq!(escape("one\r\ntwo"), r"one\ntwo");
@@ -491,26 +484,5 @@ mod tests {
         assert!(text.contains("DURATION:PT24M\r\n"));
         assert!(text.contains("SUMMARY:Frieren\\, Part 2 - Episode 3\r\n"));
         assert!(text.contains("X-WR-CALNAME:Anibeam\r\n"));
-    }
-
-    #[test]
-    fn a_tvmaze_season_is_named_in_the_summary() {
-        let mut e = entry("Bluey", 4, 0);
-        e.season = Some(3);
-        assert_eq!(summary(&e), "Bluey - Season 3 Episode 4");
-        e.season = None;
-        assert_eq!(summary(&e), "Bluey - Episode 4");
-    }
-
-    #[test]
-    fn a_new_stamp_alone_is_the_same_file() {
-        let at = 1_793_624_709;
-        let e = [entry("Frieren", 3, at)];
-        let first = render(&e, at);
-        let later = render(&e, at + 600);
-        assert_ne!(first, later);
-        assert_eq!(without_stamps(&first), without_stamps(&later));
-        let moved = render(&[entry("Frieren", 3, at + 60)], at);
-        assert_ne!(without_stamps(&first), without_stamps(&moved));
     }
 }

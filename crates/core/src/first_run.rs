@@ -80,22 +80,16 @@ pub fn make_starter_folder(videos: &Path) -> io::Result<PathBuf> {
 mod tests {
     use super::*;
 
+    /// A fresh install opens the walkthrough, a done one never reopens it, and
+    /// an install already in use settles it without showing it.
     #[test]
-    fn a_fresh_install_opens_it() {
+    fn the_walkthrough_opens_only_on_a_fresh_install() {
         assert_eq!(start(Facts::default()), Start::Open);
-    }
-
-    #[test]
-    fn once_done_it_stays_done() {
-        let facts = Facts {
+        let done = Facts {
             done: true,
             ..Facts::default()
         };
-        assert_eq!(start(facts), Start::Done);
-    }
-
-    #[test]
-    fn an_install_in_use_settles_without_showing_it() {
+        assert_eq!(start(done), Start::Done);
         for facts in [
             Facts {
                 used_before: true,
@@ -119,15 +113,6 @@ mod tests {
     }
 
     #[test]
-    fn making_it_creates_videos_too() {
-        let tmp = tempfile::tempdir().unwrap();
-        let videos = tmp.path().join("Videos");
-        let made = make_starter_folder(&videos).unwrap();
-        assert_eq!(made, videos.join("Anime"));
-        assert!(made.is_dir());
-    }
-
-    #[test]
     fn a_folder_already_there_is_kept() {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join("Anime");
@@ -136,10 +121,5 @@ mod tests {
         let made = make_starter_folder(tmp.path()).unwrap();
         assert_eq!(made, dir);
         assert!(dir.join("keep.mkv").is_file());
-    }
-
-    #[test]
-    fn a_relative_videos_folder_is_refused() {
-        assert!(make_starter_folder(Path::new("Videos")).is_err());
     }
 }

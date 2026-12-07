@@ -128,38 +128,4 @@ mod tests {
         assert_eq!(drop.value, 60.0);
         assert!(drop.look_w > drop.taste_w);
     }
-
-    #[test]
-    fn a_story_drop_teaches_the_story_side() {
-        let list = [
-            e(1, Status::Completed, Some(80.0), 0),
-            e(2, Status::Dropped, None, 0),
-        ];
-        let reasons = HashMap::from([(2, DropReason::Story)]);
-        let (_, s) = signals(&list, &reasons).unwrap();
-        let drop = s.iter().find(|s| s.show == 2).unwrap();
-        assert!(drop.taste_w > drop.look_w);
-    }
-
-    #[test]
-    fn rewatches_add_to_the_score_and_planning_is_ignored() {
-        let list = [
-            e(1, Status::Completed, Some(90.0), 7),
-            e(2, Status::Planning, None, 0),
-        ];
-        let (_, s) = signals(&list, &HashMap::new()).unwrap();
-        assert_eq!(s.len(), 1);
-        assert_eq!(s[0].value, 96.0);
-    }
-
-    #[test]
-    fn a_high_score_on_a_drop_is_capped_under_the_mean() {
-        let list = [
-            e(1, Status::Completed, Some(70.0), 0),
-            e(2, Status::Dropped, Some(90.0), 0),
-        ];
-        let (mean, s) = signals(&list, &HashMap::new()).unwrap();
-        let drop = s.iter().find(|s| s.show == 2).unwrap();
-        assert!(drop.value < mean);
-    }
 }

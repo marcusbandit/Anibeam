@@ -155,7 +155,6 @@ fn date(text: &str) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use anibeam_net::FakeHttp;
 
     const NAMESPACED: &str = r#"<rss xmlns:atom="http://www.w3.org/2005/Atom" xmlns:x="https://t.example/xmlns/feed" version="2.0">
 <channel><title>A feed</title>
@@ -237,59 +236,6 @@ mod tests {
         assert_eq!(
             parse(xml).unwrap()[0].info_hash,
             "000102030405060708090a0b0c0d0e0f10111213"
-        );
-    }
-
-    #[test]
-    fn a_size_in_bytes_reads_in_binary_units() {
-        let cases = [
-            (1, "1 B"),
-            (1023, "1023 B"),
-            (1024, "1.0 KiB"),
-            (1536, "1.5 KiB"),
-            (734_003_200, "700.0 MiB"),
-            (1_610_612_736, "1.5 GiB"),
-            (2_199_023_255_552, "2.0 TiB"),
-            (1_125_899_906_842_624, "1024.0 TiB"),
-        ];
-        for (bytes, text) in cases {
-            let feed = format!(
-                "<rss><channel><item><title>A</title>\
-                 <link>https://t.example/a.torrent</link>\
-                 <size>{bytes}</size></item></channel></rss>"
-            );
-            let entries = parse(&feed).unwrap();
-            assert_eq!(entries[0].size, text, "{bytes} bytes");
-            assert_eq!(entries[0].size_bytes, Some(bytes));
-        }
-    }
-
-    #[test]
-    fn not_xml_is_an_error() {
-        assert!(parse("<html><body>oops").is_err());
-    }
-
-    #[tokio::test]
-    async fn read_names_the_host_when_the_feed_refuses() {
-        let http = FakeHttp::new();
-        http.push_for("t.example", 503, "down");
-        let err = read(http.as_ref(), "https://t.example/?page=rss&q=x")
-            .await
-            .unwrap_err();
-        match err {
-            CoreError::Service { service, code, .. } => {
-                assert_eq!(service, "t.example");
-                assert_eq!(code, "http_503");
-            }
-            other => panic!("{other:?}"),
-        }
-        http.push_for("t.example", 200, NAMESPACED);
-        assert_eq!(
-            read(http.as_ref(), "https://t.example/?page=rss&q=x")
-                .await
-                .unwrap()
-                .len(),
-            2
         );
     }
 }

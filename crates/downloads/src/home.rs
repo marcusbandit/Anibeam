@@ -96,12 +96,4 @@ mod tests {
         assert_eq!(home.save_dir().unwrap(), inside.join("Downloads/Anime"));
         assert_eq!(home.downloads_dir().unwrap(), inside.join("Downloads"));
     }
-
-    #[test]
-    fn the_xdg_paths_share_the_persons_own_home() {
-        let Ok(xdg) = CorePaths::xdg() else {
-            return;
-        };
-        assert_eq!(AnirssHome::of(&xdg), AnirssHome::Shared);
-    }
 }

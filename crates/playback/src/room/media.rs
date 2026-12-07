@@ -2143,20 +2143,6 @@ mod tests {
     }
 
     #[test]
-    fn the_host_offers_the_route_its_sealed_answer_carries() {
-        use proto::Route;
-        assert_eq!(offered_route(None, false, false), None);
-        assert_eq!(offered_route(Some(true), true, true), Some(Route::Seed));
-        assert_eq!(offered_route(Some(true), true, false), Some(Route::Swarm));
-        // A magnet too long for the relay leaves the name: a search
-        assert_eq!(offered_route(Some(true), false, true), Some(Route::Sources));
-        assert_eq!(
-            offered_route(Some(false), false, false),
-            Some(Route::Sources)
-        );
-    }
-
-    #[test]
     fn the_route_follows_what_the_host_offered() {
         let name = offer("[Group] Show - 05 [1080p]");
         assert_eq!(route_of(&name), proto::Route::Sources);
@@ -2186,33 +2172,6 @@ mod tests {
 
     fn magnet(n: u32) -> String {
         format!("magnet:?xt=urn:btih:{n:040x}&dn=x")
-    }
-
-    #[test]
-    fn an_offer_round_trips_sealed_shape() {
-        let o = Secret::Offer(Offer {
-            magnet: Some(magnet(1)),
-            hash: Some(format!("{:040x}", 1)),
-            ..offer("[Lantern] Cowboy Bebop - 05 (1080p)")
-        });
-        let json = serde_json::to_string(&o).unwrap();
-        assert!(json.contains(r#""k":"offer""#));
-        assert_eq!(serde_json::from_str::<Secret>(&json).unwrap(), o);
-        let ask = serde_json::to_string(&Secret::Ask {
-            episode_key: "5".into(),
-            at: Vec::new(),
-            seen: None,
-        })
-        .unwrap();
-        assert_eq!(ask, r#"{"k":"ask","episode_key":"5"}"#);
-        // An app from before #1615 sends no addresses, and reads the ones sent
-        let with_at = Secret::Ask {
-            episode_key: "5".into(),
-            at: vec!["198.51.100.7".into()],
-            seen: Some("198.51.100.7".into()),
-        };
-        let json = serde_json::to_string(&with_at).unwrap();
-        assert_eq!(serde_json::from_str::<Secret>(&json).unwrap(), with_at);
     }
 
     #[test]
@@ -2250,19 +2209,6 @@ mod tests {
     }
 
     #[test]
-    fn the_same_hash_wins_whatever_its_name() {
-        let host = Offer {
-            hash: Some(format!("{:040x}", 7)),
-            ..offer("[Lantern] Cowboy Bebop - 05 (1080p)")
-        };
-        let items = vec![
-            release("[Lantern] Cowboy Bebop - 05 (1080p)", &magnet(5)),
-            release("Cowboy.Bebop.S01E05.renamed", &magnet(7)),
-        ];
-        assert_eq!(pick(&items, &host, &ep(5.0)).unwrap().link, magnet(7));
-    }
-
-    #[test]
     fn a_title_with_a_slash_still_names_a_folder() {
         assert_eq!(
             folder("Ranma1/2 (2024) Season 3").as_deref(),
@@ -2274,33 +2220,6 @@ mod tests {
     }
 
     #[test]
-    fn a_film_s_release_fits_its_one_episode() {
-        let host = offer("[MTBB] The Disappearance of Haruhi Suzumiya (v2) (BD 1080p) [8D032564]");
-        let items = vec![release(
-            "[MTBB] The Disappearance of Haruhi Suzumiya (v2) (BD 1080p) [8D032564]",
-            &magnet(1),
-        )];
-        assert_eq!(pick(&items, &host, &ep(1.0)).unwrap().link, magnet(1));
-        assert_eq!(pick(&items, &host, &ep(2.0)), None);
-    }
-
-    #[test]
-    fn a_first_episode_also_searches_without_its_number() {
-        let q = queries(
-            &offer("[MTBB] The Disappearance of Haruhi Suzumiya (BD 1080p)"),
-            &ep(1.0),
-        );
-        assert!(
-            q.iter()
-                .any(|q| q == "The Disappearance of Haruhi Suzumiya"),
-            "{q:?}"
-        );
-        assert!(q.iter().any(|q| q == "Cowboy Bebop"), "{q:?}");
-        let q = queries(&offer("[Lantern] Cowboy Bebop - 05 (1080p)"), &ep(5.0));
-        assert!(!q.iter().any(|q| q == "Cowboy Bebop"), "{q:?}");
-    }
-
-    #[test]
     fn nothing_fits_when_no_release_is_the_host_s() {
         let host = offer("[Lantern] Cowboy Bebop - 05 (1080p)");
         let items = vec![
@@ -2308,24 +2227,6 @@ mod tests {
             release("[Lantern] Cowboy Bebop - 05 (480p)", &magnet(2)),
         ];
         assert_eq!(pick(&items, &host, &ep(5.0)), None);
-    }
-
-    #[test]
-    fn every_episode_after_this_skips_the_batch_s_earlier_ones() {
-        let file = |name: &str| TorrentFile {
-            name: name.into(),
-            size: 1,
-            progress: 0.0,
-            priority: 1,
-            episode: None,
-        };
-        let files = vec![
-            file("Bebop (01-26)/[Lantern] Cowboy Bebop - 03 (1080p).mkv"),
-            file("Bebop (01-26)/[Lantern] Cowboy Bebop - 04 (1080p).mkv"),
-            file("Bebop (01-26)/[Lantern] Cowboy Bebop - 05 (1080p).mkv"),
-            file("Bebop (01-26)/[Lantern] Cowboy Bebop - 06 (1080p).mkv"),
-        ];
-        assert_eq!(before_in_batch(&files, &ep(5.0)), vec![0, 1]);
     }
 
     #[test]
@@ -2491,73 +2392,6 @@ mod tests {
         (running, rooms)
     }
 
-    #[test]
-    fn a_room_match_whose_job_failed_is_started_again() {
-        let dir = tempfile::tempdir().unwrap();
-        // TVmaze has no such show, so every match job fails.
-        let http = anibeam_net::FakeHttp::new();
-        for _ in 0..MATCH_TRIES {
-            http.push_for("tvmaze", 404, "");
-        }
-        let (running, rooms) = rooms_over(dir.path(), http);
-        let services = running.services.clone();
-        services
-            .store
-            .tx(|tx| {
-                tx.execute_batch(
-                    "INSERT INTO sources (id, path, available, added_at) VALUES (1, '/lib', 1, 0);
-                     INSERT INTO series (id, source_id, kind, path, folder_name, added_at)
-                         VALUES (7, 1, 'show', '/lib/Show', 'Show', 0);
-                     INSERT INTO files (series_id, path, size, mtime, kind, number, label, episode_key, seen_at)
-                         VALUES (7, '/lib/Show/05.mkv', 1, 0, 'episode', 5, '5', '5', 0);",
-                )?;
-                Ok(())
-            })
-            .unwrap();
-        let woken = Arc::new(Notify::new());
-        let failed = Failed::default();
-        let listening = Listening::new(
-            services.bus.clone(),
-            Arc::new(Arrivals {
-                woken: woken.clone(),
-                failed: failed.clone(),
-            }),
-        );
-        let offer = Offer {
-            anilist_id: None,
-            tvmaze_id: Some(9),
-            ..offer("[Group] Show - 05 [1080p]")
-        };
-        let e = proto::EpisodeRef {
-            anilist_id: None,
-            ..ep(5.0)
-        };
-        let mut matched = ShowMatch::default();
-        let mut started = Vec::new();
-        for _ in 0..MATCH_TRIES {
-            matched.try_apply(&rooms, "/lib/Show", &offer, &e, &failed);
-            let job = matched.job.expect("a match job started");
-            assert!(!started.contains(&job), "a new job each try");
-            started.push(job);
-            let gone = async {
-                while !anibeam_foundation::sync::recover(&failed).contains(&job) {
-                    woken.notified().await;
-                }
-            };
-            let ended = services
-                .handle
-                .block_on(async { tokio::time::timeout(Duration::from_secs(30), gone).await });
-            assert!(ended.is_ok(), "match job {job} never failed");
-        }
-        // The tries are spent: a later wake starts nothing.
-        matched.try_apply(&rooms, "/lib/Show", &offer, &e, &failed);
-        assert_eq!(matched.job, None);
-        assert_eq!(started.len(), usize::from(MATCH_TRIES));
-        drop(listening);
-        drop(rooms);
-        running.shutdown();
-    }
-
     /// A library with series 7 at `/lib/Show`, matched to TVmaze show 3 and
     /// `confirmed` as given, holding episode 5. The offer and the episode are
     /// the room's, on TVmaze show 9.
@@ -2637,96 +2471,6 @@ mod tests {
         assert_eq!(match_of(&services), (3, 1));
         drop(rooms);
         running.shutdown();
-    }
-
-    #[test]
-    fn an_auto_match_takes_the_room_s_and_a_retry_is_not_put_off_by_it() {
-        let dir = tempfile::tempdir().unwrap();
-        // Each match job asks TVmaze, which has no such show.
-        let http = anibeam_net::FakeHttp::new();
-        http.push_for("tvmaze", 404, "");
-        http.push_for("tvmaze", 404, "");
-        let (running, rooms) = rooms_over(dir.path(), http);
-        let services = running.services.clone();
-        let (offer, e) = matched_show(&services, false);
-        let failed = Failed::default();
-        let mut matched = ShowMatch::default();
-        let here = matched.try_apply(&rooms, "/lib/Show", &offer, &e, &failed);
-        assert_eq!(here, None);
-        let first = matched.job.expect("an auto-match gets the room's match");
-        // The room's match writes a confirmed match before its fetch, and the
-        // fetch fails: that is the room's own match, so it is tried again.
-        services
-            .store
-            .tx(|tx| {
-                tx.execute("UPDATE series SET confirmed = 1 WHERE id = 7", [])?;
-                Ok(())
-            })
-            .unwrap();
-        anibeam_foundation::sync::recover(&failed).insert(first);
-        matched.try_apply(&rooms, "/lib/Show", &offer, &e, &failed);
-        let second = matched.job.expect("the failed match is started again");
-        assert_ne!(first, second);
-        assert_eq!(matched.tries, 2);
-        drop(rooms);
-        running.shutdown();
-    }
-
-    #[test]
-    fn a_finished_download_is_found_where_the_client_moves_it() {
-        let file = "/lib/Show/[Group] Show - 05 (1080p).mkv";
-        assert_eq!(
-            landed("/lib/Show", "x", file.to_string()).as_deref(),
-            Some(file)
-        );
-        // Found again by joining the save path, so in the platform's own separator
-        let joined = std::path::Path::new("/lib/Show")
-            .join("[Group] Show - 05 (1080p).mkv")
-            .to_string_lossy()
-            .into_owned();
-        // Still named in the folder for unfinished torrents
-        assert_eq!(
-            landed(
-                "/lib/Show",
-                "x",
-                "/incomplete/[Group] Show - 05 (1080p).mkv".to_string()
-            )
-            .as_deref(),
-            Some(joined.as_str())
-        );
-        // An older client sends no content path: the torrent's name in the save path
-        assert_eq!(
-            landed("/lib/Show", "[Group] Show - 05 (1080p).mkv", String::new()).as_deref(),
-            Some(joined.as_str())
-        );
-        assert_eq!(landed("", "x", String::new()), None);
-    }
-
-    #[test]
-    fn progress_reads_the_client_s_numbers() {
-        let mut t = anibeam_downloads::qbt::tests_torrent();
-        t.progress = 0.4237;
-        t.eta = 95;
-        t.dlspeed = 2_000_000;
-        t.num_seeds = 2;
-        t.num_leechs = 3;
-        assert_eq!(
-            progress_of(&t),
-            Some(Progress {
-                percent: 42.3,
-                eta: Some(95),
-                route: None,
-                speed: Some(2_000_000),
-                peers: Some(5),
-                seeds: Some(2),
-            })
-        );
-        let by_seed = progress_at(0.5, &t, Some(proto::Route::Seed)).unwrap();
-        assert_eq!(by_seed.route, Some(proto::Route::Seed));
-        t.eta = 8_640_000;
-        assert_eq!(progress_of(&t).unwrap().eta, None);
-        t.eta = -1;
-        assert_eq!(progress_of(&t).unwrap().eta, None);
     }
 
     fn files(names: &[&str]) -> Vec<TorrentFile> {

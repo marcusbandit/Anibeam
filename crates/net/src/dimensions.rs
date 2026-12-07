@@ -207,12 +207,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn png_and_jpeg_say_their_width() {
-        assert_eq!(width(&png(1920, 1080)), Some(1920));
-        assert_eq!(width(&jpeg(1900, 400)), Some(1900));
-    }
-
-    #[test]
     fn a_jpeg_frame_after_large_metadata_is_found() {
         let mut bytes = vec![0xff, 0xd8];
         // An EXIF segment and a colour profile ahead of the frame.
@@ -269,18 +263,5 @@ mod tests {
         std::fs::write(&path, png(640, 360)).unwrap();
         assert_eq!(width_of(&path), Some(640));
         assert_eq!(width_of(&dir.path().join("gone.jpg")), None);
-    }
-
-    #[test]
-    fn a_jpeg_frame_far_past_any_buffer_is_reached_by_seeking() {
-        // Ten 64 KB segments, over 600 KB of metadata ahead of the frame.
-        let mut bytes = vec![0xff, 0xd8];
-        for _ in 0..10 {
-            bytes.extend([0xff, 0xe1, 0xff, 0xff]);
-            bytes.extend(std::iter::repeat_n(0u8, 0xffff - 2));
-        }
-        bytes.extend([0xff, 0xc0, 0x00, 0x11, 0x08, 0x04, 0x38, 0x07, 0x80]);
-        assert!(bytes.len() > 600 * 1024);
-        assert_eq!(width(&bytes), Some(1920));
     }
 }

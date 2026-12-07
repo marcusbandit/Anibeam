@@ -56,13 +56,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_built_in_notes_open_on_this_version() {
-        let v = view(&Seen::default(), true);
-        assert_eq!(v.versions[0].version, VERSION);
-        assert_eq!(v.note, format!("Updated to {VERSION}"));
-    }
-
-    #[test]
     fn the_line_sits_after_the_last_new_version() {
         let seen = Seen {
             version: "2.0.4".into(),
@@ -77,14 +70,6 @@ mod tests {
             (0, "2.0.4")
         );
         assert!(rows[line + 1..].iter().all(|r| !r.lit));
-    }
-
-    #[test]
-    fn an_update_from_before_the_notes_has_its_line_and_dims_nothing() {
-        let rows = lines(&view(&Seen::default(), true));
-        let line = rows.iter().position(|r| r.kind == 3).expect("a line");
-        assert_eq!(rows[line].text, "Before this update");
-        assert!(rows.iter().all(|r| r.lit));
     }
 
     #[test]

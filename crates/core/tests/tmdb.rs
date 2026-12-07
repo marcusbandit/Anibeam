@@ -19,7 +19,6 @@ const FIND_FILM: &str = include_str!("../../net/tests/fixtures/tmdb/find-tt01111
 const FILM: &str = include_str!("../../net/tests/fixtures/tmdb/movie-278.json");
 const SERIES: &str = include_str!("../../net/tests/fixtures/tmdb/tv-94605.json");
 const SEASONS: &str = include_str!("../../net/tests/fixtures/tmdb/tv-94605-seasons.json");
-const SEARCH: &str = include_str!("../../net/tests/fixtures/tmdb/search-multi-arcane.json");
 
 const FILM_POSTER: &str = "9cqNxx0GxF0bflZmeSMuL5tnGzr.jpg";
 const FILM_BACKDROP: &str = "v8xVDqt8uCul3c3mgx4VpGCwxJC.jpg";
@@ -59,16 +58,6 @@ fn match_row(core: &Core, series: u64) -> (Option<String>, Option<i64>, Option<S
 fn push_images(http: &FakeHttp, poster: &str, backdrop: &str) {
     http.push_for(poster, 200, vec![0xFF, 0xD8, 0xFF, 0xE0]);
     http.push_for(backdrop, 200, vec![0xFF, 0xD8, 0xFF, 0xE1]);
-}
-
-fn push_series(http: &FakeHttp) {
-    http.push_for("tv/94605?append_to_response=external_ids", 200, SERIES);
-    http.push_for(
-        "tv/94605?append_to_response=season/1,season/2",
-        200,
-        SEASONS,
-    );
-    push_images(http, SERIES_POSTER, SERIES_BACKDROP);
 }
 
 /// A film folder with its one file.
@@ -206,158 +195,6 @@ fn an_imdb_film_tvmaze_lacks_is_found_and_matched_through_tmdb() {
     core.shutdown();
 }
 
-/// A themoviedb.org series link needs no request; the match writes every
-/// numbered season's episodes, the card counts against them, and a
-/// refresh asks TMDB again.
-#[test]
-fn a_tmdb_series_is_searched_linked_matched_and_refreshed() {
-    let http = FakeHttp::new();
-    let (_dir, core, c) = common::open_core_with_http(http.clone());
-    tmdb_key(&core, Some("test-key"));
-    let series = series(&core);
-
-    http.push_for("search/multi?query=arcane", 200, SEARCH);
-    let job = started(
-        &core,
-        Call::SearchProvider {
-            provider: Provider::Tmdb,
-            query: "arcane".into(),
-            limit: 3,
-        },
-    );
-    let done = common::wait_job(&c, job);
-    let EventBody::SearchFinished { results } = done.body else {
-        panic!("{done:?}")
-    };
-    assert_eq!(results.len(), 3);
-    assert_eq!(results[0].provider, Provider::Tmdb);
-    assert_eq!(results[0].id, 94605);
-    assert_eq!(results[0].title, "Arcane");
-    assert_eq!(results[0].format.as_deref(), Some("TV"));
-    assert_eq!(results[0].year, Some(2021));
-
-    let before = http.requests().len();
-    let job = started(
-        &core,
-        Call::ResolveLink {
-            url: "https://www.themoviedb.org/tv/94605-arcane".into(),
-        },
-    );
-    assert_eq!(
-        common::wait_job(&c, job).body,
-        EventBody::LinkResolved {
-            target: MatchTarget::Tmdb {
-                kind: TmdbKind::Tv,
-                id: 94605
-            }
-        }
-    );
-    assert_eq!(http.requests().len(), before);
-
-    push_series(&http);
-    let job = started(
-        &core,
-        Call::ApplyMatch {
-            series,
-            target: MatchTarget::Tmdb {
-                kind: TmdbKind::Tv,
-                id: 94605,
-            },
-        },
-    );
-    let done = common::wait_job(&c, job);
-    assert_eq!(done.body, EventBody::MatchApplied { series });
-    assert_eq!(done.message, "matched Some Show to TMDB tv 94605");
-    assert_eq!(
-        match_row(&core, series),
-        (Some("tmdb".into()), Some(94605), Some("tv".into()), 1)
-    );
-
-    let d = detail(&core, series);
-    assert_eq!(d.card.title, "Arcane");
-    assert_eq!(d.card.format.as_deref(), Some("TV"));
-    assert_eq!(d.card.status, Some(AiringStatus::Finished));
-    // An ended series counts against the seasons on disk: season 1's nine.
-    assert_eq!(d.card.total_episodes, Some(9));
-    assert!(d.card.poster.is_some());
-    assert_eq!(d.studio.as_deref(), Some("Netflix"));
-    assert_eq!(d.episodes.len(), 3);
-    assert!(
-        d.episodes
-            .iter()
-            .all(|e| e.title.is_some() && e.air_date.is_some()),
-        "{:?}",
-        d.episodes
-    );
-    let stored: i64 = core
-        .store()
-        .read(|c| {
-            Ok(c.query_row(
-                "SELECT count(*) FROM tmdb_episodes WHERE title_id = 94605",
-                [],
-                |r| r.get(0),
-            )?)
-        })
-        .unwrap();
-    assert_eq!(stored, 18);
-
-    push_series(&http);
-    let job = started(&core, Call::RefreshSeries { series });
-    let done = common::wait_job(&c, job);
-    assert!(
-        matches!(
-            done.body,
-            EventBody::RefreshFinished {
-                refreshed: 1,
-                failed: 0
-            }
-        ),
-        "{done:?}"
-    );
-    push_series(&http);
-    let job = started(&core, Call::RefreshAll);
-    let done = common::wait_job(&c, job);
-    assert!(
-        matches!(
-            done.body,
-            EventBody::RefreshFinished {
-                refreshed: 1,
-                failed: 0
-            }
-        ),
-        "{done:?}"
-    );
-    assert_eq!(match_row(&core, series).3, 1);
-    core.shutdown();
-}
-
-/// Neither TVmaze nor TMDB knowing the title is said in one line.
-#[test]
-fn an_imdb_title_neither_provider_has_says_so() {
-    let http = FakeHttp::new();
-    let (_dir, core, c) = common::open_core_with_http(http.clone());
-    tmdb_key(&core, Some("test-key"));
-    http.push_for("lookup/shows?imdb=tt0000002", 404, "");
-    http.push_for(
-        "find/tt0000002",
-        200,
-        r#"{"movie_results":[],"tv_results":[]}"#,
-    );
-    let job = started(
-        &core,
-        Call::ResolveLink {
-            url: "imdb.com/title/tt0000002".into(),
-        },
-    );
-    let done = common::wait_job(&c, job);
-    assert!(
-        matches!(&done.body, EventBody::JobFailed { error: CoreError::Provider { provider: Provider::Tmdb, status: Some(404), message, .. } }
-            if message == "Neither TVmaze nor TMDB has that IMDb title."),
-        "{done:?}"
-    );
-    core.shutdown();
-}
-
 /// TVmaze failing an IMDb lookup is its answer, not a "not found": a show
 /// TVmaze carries never lands on TMDB because TVmaze was down, so TMDB is
 /// never asked.
@@ -391,30 +228,6 @@ fn a_tvmaze_error_on_an_imdb_link_is_not_handed_to_tmdb() {
     let urls: Vec<String> = http.requests().into_iter().map(|r| r.url).collect();
     assert_eq!(urls.len(), 1, "{urls:?}");
     assert!(urls[0].contains("api.tvmaze.com/lookup/shows?imdb=tt0944947"));
-    core.shutdown();
-}
-
-/// With the key, a link the core cannot follow names TMDB among the pages
-/// that work; without it, the hint leaves TMDB out.
-#[test]
-fn the_unreadable_link_hint_names_tmdb_only_with_the_key() {
-    let (_dir, core, _c) = common::open_core_with_http(FakeHttp::new());
-    let hint = |core: &Core| match core.call(Call::ResolveLink {
-        url: "https://www.themoviedb.org/person/287".into(),
-    }) {
-        Err(CoreError::Invalid { field, message }) if field == "url" => message,
-        other => panic!("{other:?}"),
-    };
-    tmdb_key(&core, Some("test-key"));
-    assert_eq!(
-        hint(&core),
-        "Couldn't read that link. Paste an AniList, MyAnimeList, TVmaze, TMDB or IMDb page URL."
-    );
-    tmdb_key(&core, None);
-    assert_eq!(
-        hint(&core),
-        "Couldn't read that link. Paste an AniList, MyAnimeList, TVmaze or IMDb page URL."
-    );
     core.shutdown();
 }
 

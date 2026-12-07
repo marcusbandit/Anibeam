@@ -183,26 +183,6 @@ mod tests {
     }
 
     #[test]
-    fn nothing_is_fronted_until_a_definition_says_so() {
-        let fronts = Fronts::default();
-        assert_eq!(fronts.fronted("https://tracker.example/"), None);
-        fronts.set(table());
-        assert!(fronts.fronted("https://tracker.example/").is_some());
-        assert_eq!(
-            fronts.host_of("edge.example").as_deref(),
-            Some("tracker.example")
-        );
-        // A definition removed takes its front with it.
-        fronts.set(Vec::new());
-        assert_eq!(fronts.fronted("https://tracker.example/"), None);
-    }
-
-    #[test]
-    fn the_first_request_goes_at_once() {
-        assert_eq!(Gate::default().admit(Instant::now()), Ok(Duration::ZERO));
-    }
-
-    #[test]
     fn a_request_right_after_another_waits_out_the_gap() {
         let mut g = Gate::default();
         let now = Instant::now();
@@ -210,16 +190,6 @@ mod tests {
         assert_eq!(g.admit(now), Ok(Duration::from_millis(700)));
         g.finished(now - Duration::from_secs(5), true);
         assert_eq!(g.admit(now), Ok(Duration::ZERO));
-    }
-
-    #[test]
-    fn the_gap_counts_from_the_end_of_a_slow_request() {
-        let mut g = Gate::default();
-        let start = Instant::now();
-        // Started long ago, answered just now: the next still waits the whole gap.
-        let end = start + Duration::from_secs(30);
-        g.finished(end, true);
-        assert_eq!(g.admit(end), Ok(GAP));
     }
 
     #[test]

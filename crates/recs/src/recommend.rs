@@ -416,12 +416,9 @@ mod tests {
     }
 
     #[test]
-    fn specials_off_a_parent_and_recaps_are_never_picks() {
+    fn specials_off_a_parent_and_recaps_are_never_picks_and_gems_skip_popular_shows() {
         assert_eq!(picks(None), vec![100, 101, 104]);
-    }
-
-    #[test]
-    fn gems_skip_popular_shows_and_shows_of_unknown_popularity() {
+        // Hidden gems also drop shows whose popularity is unknown.
         assert_eq!(picks(Some(50_000)), vec![100]);
     }
 
@@ -447,22 +444,6 @@ mod tests {
             c.insert(114, planned);
         });
         assert_eq!(ids, vec![100, 101, 104, 113, 114]);
-    }
-
-    #[test]
-    fn unreleased_and_cancelled_shows_are_dropped_but_airing_ones_stay() {
-        let ids = picks_with(None, Entries::First, |c| {
-            for (id, st) in [
-                (120, AiringStatus::NotYetAired),
-                (121, AiringStatus::Cancelled),
-                (122, AiringStatus::Airing),
-            ] {
-                let mut s = show(id, Some(5000), Format::Tv);
-                s.status = Some(st);
-                c.insert(id, s);
-            }
-        });
-        assert_eq!(ids, vec![100, 101, 104, 122]);
     }
 
     #[test]

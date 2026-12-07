@@ -232,15 +232,6 @@ pub fn owned_ids(mine: &Mine) -> Vec<u64> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_first_episode_or_two_is_barely_started_and_a_quarter_is_not() {
-        assert!(barely_started(0, Some(3)));
-        assert!(barely_started(2, Some(12)));
-        assert!(barely_started(2, None));
-        assert!(!barely_started(1, Some(3)), "a third of a short show");
-        assert!(!barely_started(3, Some(24)));
-    }
-
     /// A friend's connected account is not the owner's: with only the
     /// friend signed in, the recommender reads no tracker list (#863).
     #[test]

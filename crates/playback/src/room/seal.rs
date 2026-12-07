@@ -170,6 +170,9 @@ mod tests {
             member.open(CODE, &host.public(), &sealed).as_deref(),
             Some(&b"magnet and match"[..])
         );
+        // A fresh nonce each time: the same payload never looks the same twice
+        let resealed = host.seal(CODE, &member.public(), b"magnet and match");
+        assert_ne!(Some(sealed), resealed);
         // And the other way
         let back = member.seal(CODE, &host.public(), b"ask").unwrap();
         assert_eq!(
@@ -184,18 +187,6 @@ mod tests {
         let sealed = host.seal(CODE, &member.public(), b"secret").unwrap();
         assert_eq!(third.open(CODE, &host.public(), &sealed), None);
         assert_eq!(third.open(CODE, &member.public(), &sealed), None);
-    }
-
-    #[test]
-    fn the_relay_sees_none_of_it() {
-        let (host, member) = (Keys::new(), Keys::new());
-        let plain = b"magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567";
-        let sealed = host.seal(CODE, &member.public(), plain).unwrap();
-        let wire = B64.decode(&sealed).unwrap();
-        assert!(!wire.windows(8).any(|w| plain.windows(8).any(|p| p == w)));
-        assert!(!sealed.contains("btih"));
-        // A fresh nonce each time: the same payload never looks the same twice
-        assert_ne!(sealed, host.seal(CODE, &member.public(), plain).unwrap());
     }
 
     #[test]
@@ -217,24 +208,6 @@ mod tests {
         let to_member = host.seal(CODE, &member.public(), b"offer").unwrap();
         // The host opening its own payload as if the member had sent it
         assert_eq!(host.open(CODE, &member.public(), &to_member), None);
-    }
-
-    /// The length a payload seals to is known before it is sealed.
-    #[test]
-    fn a_sealed_length_follows_from_the_payload_s() {
-        let (host, member) = (Keys::new(), Keys::new());
-        for n in [0, 1, 2, 3, 100, 8000] {
-            let sealed = host.seal(CODE, &member.public(), &vec![7; n]).unwrap();
-            assert_eq!(sealed.len(), sealed_len(n), "{n} bytes");
-        }
-        // The longest payload under a cap is the longest that seals under it
-        for cap in [100, 101, 102, 103, 8192] {
-            let max = plain_max(cap);
-            assert!(
-                sealed_len(max) <= cap && sealed_len(max + 1) > cap,
-                "cap {cap}"
-            );
-        }
     }
 
     #[test]

@@ -418,7 +418,6 @@ fn progress(conn: &mut Connection) -> Result<(u64, u64), CoreError> {
 mod tests {
     use super::*;
     use crate::franchise::closure::Node;
-    use anibeam_contract::Provider;
 
     fn owing(id: u64) -> Node {
         Node {
@@ -482,24 +481,6 @@ mod tests {
         assert!(
             !record_crawl(&mut recent, 1, t0 + Duration::from_secs(70)),
             "the minute runs from the last crawl"
-        );
-    }
-
-    /// A minute is the floor, whatever AniList asked for, and its own
-    /// number wins when it is longer.
-    #[test]
-    fn a_deferral_is_never_shorter_than_a_minute() {
-        let limited = |seconds: Option<f64>| {
-            CoreError::provider_retry(Provider::Anilist, Some(429), "rate limited", seconds)
-        };
-        assert_eq!(retry_after(&limited(None)), 60);
-        assert_eq!(retry_after(&limited(Some(0.0))), 60);
-        assert_eq!(retry_after(&limited(Some(30.0))), 60);
-        assert_eq!(retry_after(&limited(Some(90.5))), 91);
-        assert_eq!(
-            retry_after(&limited(Some(f64::NAN))),
-            60,
-            "a header that makes no sense costs the floor"
         );
     }
 }

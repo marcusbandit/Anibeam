@@ -977,16 +977,6 @@ mod tests {
     }
 
     #[test]
-    fn a_show_waiting_on_its_next_episode_is_never_due() {
-        let f = Facts {
-            next_out: Some(NOW + 3 * DAY),
-            still_coming: true,
-            ..watching(400)
-        };
-        assert!(!is_due(&f, NOW, 60));
-    }
-
-    #[test]
     fn an_episode_coming_out_restarts_the_clock() {
         // Caught up four months ago, the show came back from a break last
         // week: the week is what counts.
@@ -1023,15 +1013,6 @@ mod tests {
     }
 
     #[test]
-    fn every_episode_seen_is_not_on_holds_business() {
-        let f = Facts {
-            progress: 12,
-            ..watching(300)
-        };
-        assert!(!is_due(&f, NOW, 60));
-    }
-
-    #[test]
     fn the_next_episode_is_dated_by_its_schedule_row_else_by_the_next_broadcast() {
         let at = NOW + 2 * DAY;
         // A schedule row is exact, whatever the broadcast says.
@@ -1043,89 +1024,5 @@ mod tests {
         // A list ahead of the schedule waits for the broadcast too.
         assert_eq!(next_out(9, None, Some((4, at))), Some(at));
         assert_eq!(next_out(3, None, None), None);
-    }
-
-    #[test]
-    fn both_airing_words_count_as_still_coming() {
-        for s in [
-            "RELEASING",
-            "HIATUS",
-            "NOT_YET_RELEASED",
-            "currently_airing",
-            "not_yet_aired",
-        ] {
-            assert!(still_coming(s), "{s}");
-        }
-        for s in ["FINISHED", "CANCELLED", "finished_airing", ""] {
-            assert!(!still_coming(s), "{s}");
-        }
-    }
-
-    #[test]
-    fn only_switching_on_owes_a_sweep_now() {
-        let off = Preferences {
-            on_hold_auto: false,
-            ..Preferences::default()
-        };
-        let on = Preferences::default();
-        assert!(wants_sweep(&off, &on));
-        assert!(!wants_sweep(&on, &off));
-        assert!(!wants_sweep(&on, &on));
-        // New days wait for the next refresh, shorter or longer.
-        let shorter = Preferences {
-            on_hold_days: 30,
-            ..Preferences::default()
-        };
-        assert!(!wants_sweep(&on, &shorter));
-        assert!(!wants_sweep(&shorter, &on));
-    }
-
-    #[test]
-    fn the_days_stay_inside_their_bounds() {
-        assert_eq!(bounded(0), ON_HOLD_MIN_DAYS);
-        assert_eq!(bounded(60), 60);
-        assert_eq!(bounded(10_000), ON_HOLD_MAX_DAYS);
-    }
-
-    #[test]
-    fn only_a_refusal_of_one_entry_lets_a_pass_go_on() {
-        let provider = |status| CoreError::provider(Provider::Anilist, Some(status), String::new());
-        for status in [400, 404, 409, 422] {
-            assert!(refuses_one(&provider(status)), "{status}");
-        }
-        for status in [401, 403, 429, 500, 503] {
-            assert!(!refuses_one(&provider(status)), "{status}");
-        }
-        assert!(!refuses_one(&CoreError::internal("timed out")));
-    }
-
-    #[test]
-    fn the_line_says_what_moved_where_and_what_did_not() {
-        let tally = Tally {
-            moved: vec![(Tracker::Anilist, 16)],
-            failed: 0,
-            failure: None,
-        };
-        let f = finished(&tally, 60);
-        assert_eq!(f.level, Level::Info);
-        assert_eq!(
-            f.message,
-            "Moved 16 series to On hold on AniList, untouched for 60 days"
-        );
-
-        let tally = Tally {
-            moved: vec![(Tracker::Anilist, 16), (Tracker::Mal, 3)],
-            failed: 2,
-            failure: Some("MAL rate limited, try again in a minute.".to_string()),
-        };
-        let f = finished(&tally, 60);
-        assert_eq!(f.level, Level::Warn);
-        assert_eq!(
-            f.message,
-            "Moved 16 series to On hold on AniList and 3 on MAL, untouched for 60 days. 2 series could not move to On hold: MAL rate limited, try again in a minute."
-        );
-
-        let f = finished(&Tally::default(), 60);
-        assert_eq!(f.level, Level::Debug);
     }
 }

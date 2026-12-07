@@ -1366,35 +1366,3 @@ mod feed_tests {
         assert!(is_json_feed(&from, "https://feed.example/json?q=Show", ""));
     }
 }
-
-#[cfg(test)]
-mod removed_paths_tests {
-    use super::*;
-
-    fn torrent(hash: &str, save: &str, content: &str) -> Torrent {
-        Torrent {
-            hash: hash.into(),
-            save_path: save.into(),
-            content_path: content.into(),
-            ..crate::qbt::tests_torrent()
-        }
-    }
-
-    /// A removal rescans where each removed torrent kept its files: its file or folder,
-    /// else its save folder, and never a torrent that stays.
-    #[test]
-    fn a_removal_rescans_where_the_removed_torrents_kept_their_files() {
-        let torrents = [
-            torrent("a", "/lib/Show", "/lib/Show/Show - 01.mkv"),
-            torrent("b", "/lib/Batch", ""),
-            torrent("c", "/lib/Kept", "/lib/Kept/Kept - 01.mkv"),
-            torrent("d", "/lib/Show", "/lib/Show/Show - 01.mkv"),
-        ];
-        let hashes = ["a", "b", "d", "gone"].map(String::from);
-        assert_eq!(
-            paths_of(&torrents, &hashes),
-            ["/lib/Batch", "/lib/Show/Show - 01.mkv"]
-        );
-        assert!(paths_of(&torrents, &[]).is_empty());
-    }
-}

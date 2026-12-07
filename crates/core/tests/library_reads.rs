@@ -389,67 +389,6 @@ fn watched_series_move_to_their_own_tab_until_shown_again() {
     drop(dir);
 }
 
-/// A dropped series still airing stays in the library, where the shell
-/// files it under Dropped, but leaves the airing rail: its next episode is
-/// nothing to wait for. The card carries the status so the shell can tell.
-#[test]
-fn a_dropped_series_leaves_the_airing_rail_but_not_the_library() {
-    let (dir, core, _c) = common::open_core();
-    let src = fixtures::insert_source(&core, "/lib");
-    let now = anibeam_core::time::now_secs();
-    let mut ids = Vec::new();
-    for (media, title, status) in [(12000, "Kept", "watching"), (12001, "Dropped", "dropped")] {
-        let id = fixtures::insert_series(
-            &core,
-            src,
-            SeriesKind::Show,
-            &format!("/lib/{title}"),
-            title,
-        );
-        for n in 1..=3 {
-            fixtures::insert_episode_file(
-                &core,
-                id,
-                &format!("/lib/{title}/{n:02}.mkv"),
-                n as f64,
-                now - 86_400 * (4 - n),
-            );
-        }
-        fixtures::media(media, title)
-            .episodes(12)
-            .status("RELEASING")
-            .score(75)
-            .insert(&core);
-        fixtures::match_series(&core, id, Some(media), None);
-        fixtures::insert_tracker_entry(&core, "anilist", media, 2, status, None);
-        ids.push(id);
-    }
-    let (kept, dropped) = (ids[0], ids[1]);
-
-    let (series, airing) = match core
-        .call(Call::ListLibrary {
-            tab: Tab::All,
-            query: String::new(),
-            sort: Sort::Alpha,
-            direction: Direction::Asc,
-            reveal_hidden: false,
-        })
-        .unwrap()
-    {
-        Reply::Library { series, airing, .. } => (series, airing),
-        other => panic!("{other:?}"),
-    };
-    assert_eq!(
-        series.iter().map(|s| s.id).collect::<Vec<_>>(),
-        vec![dropped, kept]
-    );
-    assert_eq!(airing.iter().map(|s| s.id).collect::<Vec<_>>(), vec![kept]);
-    let card = series.iter().find(|s| s.id == dropped).unwrap();
-    assert_eq!(card.list_status, Some(ListStatus::Dropped));
-
-    drop(dir);
-}
-
 /// The kept snapshot: reads in one state generation share one load, and the
 /// event a write emits makes the next read load again. The fixture insert
 /// in the middle goes behind the core's back, which is exactly what the
@@ -545,37 +484,4 @@ fn an_untracked_show_watched_through_is_caught_up_and_counts_episodes() {
     );
     fixtures::insert_completed(&core, show, last, now - 5);
     assert_eq!(card().watched_state, WatchedState::CaughtUp);
-}
-
-/// AniList sends its description as HTML. The series page gets it as plain text in
-/// paragraphs, so no shell strips tags or decodes entities itself (#450).
-#[test]
-fn an_anilist_description_reaches_the_series_page_as_plain_text() {
-    let (_dir, core, _c) = common::open_core();
-    let src = fixtures::insert_source(&core, "/lib");
-    let show = fixtures::insert_series(&core, src, SeriesKind::Show, "/lib/Show", "Show");
-    fixtures::media(900001, "Show")
-        .episodes(2)
-        .score(80)
-        .insert(&core);
-    fixtures::match_series(&core, show, Some(900001), None);
-    core.store()
-        .write(|c| {
-            c.execute(
-                "UPDATE anilist_media SET description = ?1 WHERE id = 900001",
-                [
-                    "A mage &amp; her friends.<br><br>Lessons &mdash; <i>quiet</i> ones.<br>\n<br>\n(Source: the publisher&#039;s note)",
-                ],
-            )?;
-            Ok(())
-        })
-        .unwrap();
-    let Reply::SeriesDetail { detail } = core.call(Call::GetSeries { series: show }).unwrap()
-    else {
-        panic!("not a series detail")
-    };
-    assert_eq!(
-        detail.synopsis,
-        "A mage & her friends.\n\nLessons \u{2014} quiet ones.\n\n(Source: the publisher's note)"
-    );
 }

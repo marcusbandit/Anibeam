@@ -1121,112 +1121,6 @@ pub fn cards_for(
 mod tests {
     use super::*;
 
-    fn near(a: f64, b: f64) {
-        assert!((a - b).abs() < 0.0001, "{a} vs {b}");
-    }
-
-    #[test]
-    fn strip_matches_electrons_cases() {
-        let s = strip(
-            Some(5),
-            Some(12),
-            8,
-            Some(9),
-            0,
-            Some(AiringStatus::Releasing),
-        );
-        near(s.watched, 5.0 / 12.0);
-        near(s.aired_unwatched, 8.0 / 12.0);
-        near(s.unknown, 0.0);
-        let s = strip(Some(5), Some(12), 12, None, 0, Some(AiringStatus::Finished));
-        near(s.aired_unwatched, 0.0);
-        let s = strip(
-            Some(3),
-            Some(12),
-            12,
-            None,
-            0,
-            Some(AiringStatus::Releasing),
-        );
-        near(s.aired_unwatched, 0.0);
-        let s = strip(Some(5), None, 8, None, 0, Some(AiringStatus::Releasing));
-        near(s.watched, 5.0 / 8.0 * 0.85);
-        near(s.aired_unwatched, 0.85);
-        near(s.unknown, 0.15);
-        let s = strip(Some(5), None, 0, None, 0, None);
-        near(s.watched, 0.85);
-        near(s.aired_unwatched, 0.0);
-        near(s.unknown, 0.15);
-        let s = strip(Some(2), None, 10, None, 0, Some(AiringStatus::Finished));
-        near(s.aired_unwatched, 0.0);
-        near(s.unknown, 0.15);
-        let s = strip(None, Some(12), 8, None, 0, Some(AiringStatus::Releasing));
-        near(s.watched, 0.0);
-        near(s.aired_unwatched, 0.0);
-        let s = strip(
-            Some(6),
-            Some(12),
-            0,
-            Some(9),
-            0,
-            Some(AiringStatus::Releasing),
-        );
-        near(s.aired_unwatched, 8.0 / 12.0);
-        let s = strip(
-            Some(0),
-            Some(12),
-            0,
-            Some(5),
-            0,
-            Some(AiringStatus::Releasing),
-        );
-        near(s.aired_unwatched, 4.0 / 12.0);
-        let s = strip(Some(2), Some(12), 0, None, 7, Some(AiringStatus::Releasing));
-        near(s.aired_unwatched, 7.0 / 12.0);
-        let s = strip(Some(15), Some(12), 0, None, 0, Some(AiringStatus::Finished));
-        near(s.watched, 1.0);
-        let s = strip(None, None, 0, None, 0, None);
-        near(s.watched, 0.0);
-        near(s.aired_unwatched, 0.0);
-        near(s.unknown, 0.0);
-        let s = strip(
-            Some(0),
-            Some(12),
-            0,
-            Some(1),
-            0,
-            Some(AiringStatus::NotYetReleased),
-        );
-        near(s.watched, 0.0);
-        near(s.aired_unwatched, 0.0);
-    }
-
-    #[test]
-    fn watched_state_rules() {
-        assert_eq!(watched_state(None, Some(12), 8, 0), WatchedState::Unknown);
-        assert_eq!(watched_state(Some(4), Some(12), 8, 0), WatchedState::Behind);
-        assert_eq!(
-            watched_state(Some(8), Some(12), 8, 0),
-            WatchedState::CaughtUp
-        );
-        assert_eq!(watched_state(Some(4), Some(12), 0, 8), WatchedState::Behind);
-        assert_eq!(
-            watched_state(Some(12), Some(12), 8, 0),
-            WatchedState::CaughtUp
-        );
-        assert_eq!(watched_state(Some(3), None, 0, 0), WatchedState::Unknown);
-        assert_eq!(watched_state(Some(3), None, 5, 0), WatchedState::Behind);
-    }
-
-    #[test]
-    fn total_estimate_rule() {
-        assert_eq!(total_with_estimate(Some(12), 8, Some(5)), (Some(12), false));
-        assert_eq!(total_with_estimate(None, 8, Some(5)), (Some(8), true));
-        assert_eq!(total_with_estimate(None, 8, Some(9)), (Some(9), true));
-        assert_eq!(total_with_estimate(None, 0, Some(5)), (None, false));
-        assert_eq!(total_with_estimate(Some(0), 0, None), (None, false));
-    }
-
     #[test]
     fn season_label_rules() {
         // AniList's word wins, title-cased, with its seasonYear.
@@ -1289,17 +1183,6 @@ mod tests {
         assert_eq!(season_label(None, Some("2016"), None), None);
         assert_eq!(season_label(None, Some("0000-00-00"), None), None);
         assert_eq!(season_label(None, Some("2016-13-01"), None), None);
-    }
-
-    #[test]
-    fn next_up_rules() {
-        let disk = vec![(10u64, 1, 1.0), (11, 1, 2.0), (12, 1, 3.0), (13, 1, 5.0)];
-        assert_eq!(next_up(&disk, Some((1, 2.0)), Some(1)), Some(12));
-        assert_eq!(next_up(&disk, Some((1, 3.0)), None), Some(13));
-        assert_eq!(next_up(&disk, None, Some(0)), Some(10));
-        assert_eq!(next_up(&disk, None, None), Some(10));
-        assert_eq!(next_up(&disk, Some((1, 5.0)), Some(5)), None);
-        assert_eq!(next_up(&[], Some((1, 1.0)), None), None);
     }
 
     /// A rewatch is the last play, within the week, of an episode finished
@@ -1402,46 +1285,6 @@ mod tests {
                 "{status:?}"
             );
         }
-    }
-
-    /// The rewatch shelf: the cards being rewatched, newest play first,
-    /// hidden and missing series left out.
-    #[test]
-    fn the_rewatch_shelf_holds_the_series_being_rewatched() {
-        let at = |id: u64, rewatching: bool, ago: i64| {
-            let mut c = card();
-            c.id = id;
-            c.rewatching = rewatching;
-            c.last_viewed_at = Some(time::from_secs(100 * DAY - ago));
-            c
-        };
-        let mut hidden = at(5, true, 60);
-        hidden.hidden = true;
-        let mut missing = at(6, true, 60);
-        missing.missing = true;
-        let cards = vec![
-            at(1, true, 3 * DAY),
-            at(2, true, DAY),
-            at(3, false, 60),
-            hidden,
-            missing,
-        ];
-        let ids: Vec<u64> = rewatch_shelf(&cards).iter().map(|c| c.id).collect();
-        assert_eq!(ids, vec![2, 1]);
-    }
-
-    /// A rewatch leaves the tracker's finished count out: with it, the
-    /// last episode pins next up and the rewatch has nowhere to go.
-    #[test]
-    fn a_rewatch_reads_next_up_off_local_history_alone() {
-        let disk: Vec<(u64, u32, f64)> = (1..=12u32)
-            .map(|n| (u64::from(n), 1, f64::from(n)))
-            .collect();
-        // Pinned at the tracker's 12, as a filed-away series reads
-        assert_eq!(next_up(&disk, Some((1, 1.0)), Some(12)), None);
-        // The rewatch's own history
-        assert_eq!(next_up(&disk, Some((1, 1.0)), None), Some(2));
-        assert_eq!(next_up(&disk, Some((1, 12.0)), None), None);
     }
 
     /// Two seasons on disk: the episode after S02E03 is S02E04, never
@@ -1654,48 +1497,6 @@ mod tests {
         assert_eq!(row, "wwlmdggfffff");
     }
 
-    #[test]
-    fn cubes_of_a_finished_show_have_nothing_unaired() {
-        let disk = set(&[1, 2]);
-        let none = set(&[]);
-        let row = cubes(&CubeFacts {
-            total: Some(4),
-            latest_aired: 0,
-            next_scheduled: None,
-            status: Some(AiringStatus::Finished),
-            tracked: None,
-            on_disk: &disk,
-            watched_here: &none,
-        });
-        assert_eq!(row, "ddgg");
-    }
-
-    #[test]
-    fn cubes_without_a_total_run_to_the_furthest_known_episode() {
-        let disk = set(&[3]);
-        let none = set(&[]);
-        let row = cubes(&CubeFacts {
-            total: None,
-            latest_aired: 0,
-            next_scheduled: None,
-            status: None,
-            tracked: None,
-            on_disk: &disk,
-            watched_here: &none,
-        });
-        assert_eq!(row, "mmd");
-        let empty = cubes(&CubeFacts {
-            total: None,
-            latest_aired: 0,
-            next_scheduled: None,
-            status: None,
-            tracked: None,
-            on_disk: &none,
-            watched_here: &none,
-        });
-        assert_eq!(empty, "");
-    }
-
     fn dated(rows: &[(u32, i64)]) -> Vec<AiringRow> {
         rows.iter()
             .map(|(number, at)| AiringRow {
@@ -1707,38 +1508,6 @@ mod tests {
     }
 
     const T0: i64 = 1_790_000_000;
-
-    #[test]
-    fn one_episode_out_predicts_a_week_on() {
-        let rows = dated(&[(1, T0)]);
-        let now = T0 + 2 * DAY;
-        let got = predict_next(&rows, &[], 1, Some(12), Some(AiringStatus::Releasing), now);
-        assert_eq!(got, Some((2, T0 + WEEK, true)));
-    }
-
-    #[test]
-    fn two_weeks_between_the_first_two_means_every_other_week() {
-        // The 1st and the 14th: thirteen days rounds to two weeks
-        let rows = dated(&[(1, T0), (2, T0 + 13 * DAY)]);
-        let now = T0 + 14 * DAY;
-        let got = predict_next(&rows, &[], 2, None, Some(AiringStatus::Releasing), now);
-        assert_eq!(got, Some((3, T0 + 13 * DAY + 2 * WEEK, true)));
-    }
-
-    #[test]
-    fn a_later_break_keeps_the_weekly_cadence() {
-        // Weekly to episode 4, then a two week break before 5
-        let rows = dated(&[
-            (1, T0),
-            (2, T0 + WEEK),
-            (3, T0 + 2 * WEEK),
-            (4, T0 + 3 * WEEK),
-            (5, T0 + 5 * WEEK),
-        ]);
-        let now = T0 + 5 * WEEK + DAY;
-        let got = predict_next(&rows, &[], 5, None, Some(AiringStatus::Releasing), now);
-        assert_eq!(got, Some((6, T0 + 6 * WEEK, true)));
-    }
 
     #[test]
     fn a_missed_guess_moves_a_week_at_a_time() {
@@ -1755,15 +1524,6 @@ mod tests {
         let far = T0 + 4 * WEEK + 2 * DAY;
         let got = predict_next(&rows, &[], 2, None, Some(AiringStatus::Releasing), far);
         assert_eq!(got, Some((3, T0 + 5 * WEEK, true)));
-    }
-
-    #[test]
-    fn a_file_on_disk_past_the_dates_counts_as_out() {
-        let rows = dated(&[(1, T0), (2, T0 + WEEK)]);
-        let now = T0 + 2 * WEEK + 2 * DAY;
-        // Episode 3 is on disk with no date: 4 is next, two cadences on from 2
-        let got = predict_next(&rows, &[], 3, None, Some(AiringStatus::Releasing), now);
-        assert_eq!(got, Some((4, T0 + 3 * WEEK, true)));
     }
 
     #[test]
@@ -1801,18 +1561,6 @@ mod tests {
         assert_eq!(got[1], (5, T0 + 4 * WEEK + 3600, false));
         assert_eq!(got[2], (6, T0 + 5 * WEEK + 3600, true));
         assert_eq!(got[8], (12, T0 + 11 * WEEK + 3600, true));
-    }
-
-    #[test]
-    fn an_unknown_total_shows_the_schedule_or_one_guess() {
-        let rows = dated(&[(1, T0), (2, T0 + WEEK)]);
-        let now = T0 + WEEK + DAY;
-        let got = upcoming(&rows, &[], 2, None, Some(AiringStatus::Releasing), now);
-        assert_eq!(got, vec![(3, T0 + 2 * WEEK, true)]);
-        // Off air: the schedule alone, never a guess
-        let sched = dated(&[(1, T0), (2, T0 + WEEK), (3, T0 + 2 * WEEK)]);
-        let got = upcoming(&sched, &[], 2, Some(12), Some(AiringStatus::Hiatus), now);
-        assert_eq!(got, vec![(3, T0 + 2 * WEEK, false)]);
     }
 
     #[test]

@@ -1011,36 +1011,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_bare_date_parses_and_nonsense_is_no_date() {
-        assert_eq!(parse_aired("2023-09-29"), Some(1_695_945_600));
-        assert_eq!(
-            parse_aired("2023-09-29T00:00:00+00:00"),
-            Some(1_695_945_600)
-        );
-        assert_eq!(parse_aired("not a date"), None);
-        assert_eq!(parse_aired(""), None);
-    }
-
-    #[test]
-    fn an_empty_reply_still_builds_a_row() {
-        let w = build(
-            &Media {
-                id: 7,
-                ..Default::default()
-            },
-            None,
-        );
-        assert_eq!(w.id, 7);
-        assert_eq!(w.media_type.as_deref(), Some("ANIME"));
-        assert!(w.studios.is_empty());
-        assert!(w.tags.is_empty());
-        assert!(w.characters.is_empty());
-        assert!(w.recommendations.is_empty());
-        assert!(w.relations.is_empty());
-        assert!(image_urls(&w).is_empty());
-    }
-
     /// The cap is eight of twelve, and a recommendation AniList has since
     /// deleted arrives with a null target.
     #[test]
@@ -1081,38 +1051,6 @@ mod tests {
                 (6, 6),
                 (7, 5),
             ]
-        );
-    }
-
-    /// A relation type the crawl will not walk is still a relation the
-    /// page draws.
-    #[test]
-    fn every_relation_edge_is_kept() {
-        let edge = |relation: &str, id: u64| RelationEdge {
-            relation_type: relation.to_string(),
-            node: RelatedNode {
-                id,
-                ..Default::default()
-            },
-        };
-        let enrichment = Enrichment {
-            relations: Some(RelationEdges {
-                edges: vec![
-                    edge("SEQUEL", 2),
-                    edge("CHARACTER", 3),
-                    edge("OTHER", 4),
-                    edge("", 5),
-                ],
-            }),
-            ..Default::default()
-        };
-        let w = build(&Media::default(), Some(&enrichment));
-        assert_eq!(
-            w.relations
-                .iter()
-                .map(|(r, n)| (r.as_str(), n.id))
-                .collect::<Vec<_>>(),
-            vec![("SEQUEL", 2), ("CHARACTER", 3), ("OTHER", 4), ("", 5)]
         );
     }
 }

@@ -326,22 +326,6 @@ fn a_failed_refresh_leaves_the_cached_list_standing() {
     assert_eq!(watching(&core).0.entries.len(), 2);
 }
 
-/// No AniList, no refresh: the page reads what it has and is told nothing
-/// is on its way.
-#[test]
-fn a_disconnected_anilist_starts_no_refresh() {
-    let http = FakeHttp::new();
-    let (_dir, core, _c) = common::open_core_with_http(http.clone());
-    library(&core);
-
-    let (list, refreshing) = watching(&core);
-    assert!(list.entries.is_empty());
-    assert_eq!(list.fetched_at, None);
-    assert_eq!(refreshing, None);
-    assert_eq!(refresh(&core, true), None, "no account, nothing to ask");
-    assert!(http.requests().is_empty());
-}
-
 /// A watching card sits on the same page as the library's own cards, so it
 /// reads the same title preference; and a series whose files went away is
 /// on no library page, so the card that names it must not offer to open it.

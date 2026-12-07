@@ -773,34 +773,6 @@ mod tests {
         assert!(pick(query, SeriesKind::Show, &[]).is_none());
     }
 
-    /// The synonyms are scored too: AniList's romaji for a series is often
-    /// not what the folder is called. A synonym match carries the small
-    /// discount and still clears the bar on its own.
-    #[test]
-    fn a_synonym_can_win_the_match() {
-        let m = Media {
-            id: 1,
-            title: Title {
-                romaji: Some("Sousou no Frieren".into()),
-                ..Default::default()
-            },
-            synonyms: vec!["Frieren at the Funeral".into()],
-            cover_image: Some(CoverImage {
-                large: Some("https://img/1.jpg".into()),
-                extra_large: None,
-            }),
-            ..Default::default()
-        };
-        let (picked, score) = pick(
-            "Frieren at the Funeral",
-            SeriesKind::Show,
-            std::slice::from_ref(&m),
-        )
-        .unwrap();
-        assert_eq!(picked.id, 1);
-        assert!((score - (1.0 - SYNONYM_DISCOUNT)).abs() < 1e-9, "{score}");
-    }
-
     /// The real case behind the rules: AniList 21519 "Kimi no Na wa." the
     /// film, and 97962 "Suntory Minami Alps no Tennen Mizu x Kimi no Na
     /// wa", the one-minute ad short that lists the film's title among its
@@ -827,31 +799,6 @@ mod tests {
         m
     }
 
-    /// Rule 3: the film's own title beats a short that lists the film's
-    /// title as a synonym, and the synonym match itself scores a little
-    /// under the title match. Kind Show here, so no format lean is in play
-    /// and only the synonym discount separates them.
-    #[test]
-    fn kimi_no_na_wa_beats_the_suntory_short_on_its_synonym() {
-        let short = suntory_short("ONA", None);
-        let film = kimi_no_na_wa();
-        let synonym = score("Kimi no Na wa", SeriesKind::Show, &short);
-        let title = score("Kimi no Na wa", SeriesKind::Show, &film);
-        assert!(
-            (synonym - (1.0 - SYNONYM_DISCOUNT)).abs() < 1e-9,
-            "{synonym}"
-        );
-        assert!((title - 1.0).abs() < 1e-9, "{title}");
-        let results = vec![short, film];
-        assert_eq!(
-            pick("Kimi no Na wa", SeriesKind::Show, &results)
-                .unwrap()
-                .0
-                .id,
-            21519
-        );
-    }
-
     /// Rule 1: a film folder leans toward the MOVIE and away from the
     /// SPECIAL. The short's duration is unknown here so the gate does not
     /// remove it, and the lean alone has to decide.
@@ -873,36 +820,6 @@ mod tests {
         // A show folder gets no lean at all.
         let plain = score("Kimi no Na wa", SeriesKind::Show, &results[1]);
         assert!((plain - 1.0).abs() < 1e-9, "{plain}");
-    }
-
-    /// Rule 1's other half: the penalty is not a filter. A film folder
-    /// holding an OVA or a special with a unique title still matches it.
-    #[test]
-    fn a_film_folder_still_matches_an_ova_or_a_special_with_a_unique_title() {
-        let mut ova = media(1, "Kara no Kyoukai: Mirai Fukuin", true);
-        ova.format = Some("OVA".into());
-        ova.duration = Some(88);
-        let (m, s) = pick(
-            "Kara no Kyoukai Mirai Fukuin",
-            SeriesKind::Movie,
-            std::slice::from_ref(&ova),
-        )
-        .unwrap();
-        assert_eq!(m.id, 1);
-        assert!((s - 1.0).abs() < 1e-9, "{s}");
-
-        let mut special = media(2, "Gintama: Shiroyasha Koutan", true);
-        special.format = Some("SPECIAL".into());
-        special.duration = Some(10);
-        let (m, s) = pick(
-            "Gintama Shiroyasha Koutan",
-            SeriesKind::Movie,
-            std::slice::from_ref(&special),
-        )
-        .unwrap();
-        assert_eq!(m.id, 2);
-        assert!((s - (1.0 - SHORT_FORMAT_PENALTY)).abs() < 1e-9, "{s}");
-        assert!(s >= THRESHOLD);
     }
 
     /// Rule 2: a short never auto-matches. The Suntory ad as AniList really

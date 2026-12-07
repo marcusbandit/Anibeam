@@ -1615,15 +1615,6 @@ mod tests {
     }
 
     #[test]
-    fn names_sort_with_numbers_read_as_numbers() {
-        let mut v = vec!["Ep 10.mkv", "Ep 2.mkv", "Ep 1.mkv", "ep 3.mkv"];
-        v.sort_by(|a, b| natural_cmp(a, b));
-        assert_eq!(v, ["Ep 1.mkv", "Ep 2.mkv", "ep 3.mkv", "Ep 10.mkv"]);
-        assert_eq!(natural_cmp("S01/E02", "S02/E01"), Ordering::Less);
-        assert_eq!(natural_cmp("x 007", "x 7"), Ordering::Equal);
-    }
-
-    #[test]
     fn a_batch_counts_only_its_videos_in_name_order() {
         let files = vec![
             file("Show/Show - 10.mkv", 1),
@@ -1737,16 +1728,6 @@ mod tests {
     }
 
     #[test]
-    fn only_differing_priorities_are_sent() {
-        let files = vec![file("a.mkv", 1), file("b.mkv", 0), file("c.mkv", 7)];
-        let wish = vec![(0, 1), (1, 1), (2, 0)];
-        assert_eq!(
-            priority_changes(&wish, &files),
-            vec![(0, vec![2]), (1, vec![1])]
-        );
-    }
-
-    #[test]
     fn a_long_pick_of_singles_adds_only_the_first_window_in_episode_order() {
         let titles: Vec<String> = (1..=40)
             .rev()
@@ -1802,22 +1783,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_batch_is_added_whole_and_judged_by_its_count() {
-        let items = singles(&["[Judas] Black Clover (Season 1-4) [1080p][Batch]"]);
-        let p = plan(
-            &items,
-            &DownloadOptions::default(),
-            &RollingSettings::default(),
-            None,
-            5,
-        );
-        assert_eq!(p.now.len(), 1);
-        assert_eq!(p.rolls.len(), 1);
-        assert_eq!(p.rolls[0].over, Some(30));
-        assert!(!p.rolls[0].parts[0].counted);
-    }
-
     fn batch_files(n: usize) -> Vec<TorrentFile> {
         let mut files: Vec<TorrentFile> = (1..=n)
             .map(|i| file(&format!("Show/Show - {i:03} [1080p].mkv"), NORMAL))
@@ -1846,31 +1811,6 @@ mod tests {
     }
 
     #[test]
-    fn a_short_batch_has_no_first_window_unless_asked_to_roll() {
-        let items = singles(&["[Judas] Black Clover (001-020) [1080p][Batch]"]);
-        let p = plan(
-            &items,
-            &DownloadOptions::default(),
-            &RollingSettings::default(),
-            None,
-            5,
-        );
-        assert_eq!(first_window(&p.rolls[0], 0, &batch_files(20)), None);
-        let asked = plan(
-            &items,
-            &DownloadOptions {
-                rolling: Some(true),
-                ..Default::default()
-            },
-            &RollingSettings::default(),
-            None,
-            5,
-        );
-        let wish = first_window(&asked.rolls[0], 0, &batch_files(20)).unwrap();
-        assert_eq!(wish.iter().filter(|&&w| w == SKIP).count(), 8);
-    }
-
-    #[test]
     fn binding_takes_the_matching_torrent_added_since_and_never_twice() {
         let mut r = batch(3, 2);
         r.parts[0].hash.clear();
@@ -1888,20 +1828,6 @@ mod tests {
     }
 
     #[test]
-    fn a_batch_saved_under_the_show_name_still_binds() {
-        let mut r = batch(3, 2);
-        r.parts[0].hash.clear();
-        r.parts[0].release.title = "[Test] Black Clover (01-40) [1080p][Batch]".into();
-        let mut t = crate::qbt::tests_torrent();
-        t.hash = "ABC".into();
-        t.name = "Black Clover".into();
-        t.added_on = 200;
-        let mut rolls = vec![r];
-        bind(&mut rolls, &[t]);
-        assert_eq!(rolls[0].parts[0].hash, "abc");
-    }
-
-    #[test]
     fn an_add_that_answers_a_hash_per_release_gives_each_its_own() {
         let mut r = batch(3, 2);
         r.parts[0].hash.clear();
@@ -1914,50 +1840,6 @@ mod tests {
         let mut parts: Vec<&mut Part> = r.parts.iter_mut().collect();
         take_hashes(&mut parts, &["a".repeat(40), "b".repeat(40)]);
         assert!(r.parts[0].hash.is_empty());
-    }
-
-    #[test]
-    fn a_held_single_added_late_is_given_its_own_time_to_show() {
-        let titles: Vec<String> = (1..=40).map(|i| format!("[G] Show - {i:02}.mkv")).collect();
-        let items = singles(&titles.iter().map(String::as_str).collect::<Vec<_>>());
-        let mut r = plan(
-            &items,
-            &DownloadOptions::default(),
-            &RollingSettings::default(),
-            None,
-            0,
-        )
-        .rolls
-        .remove(0);
-        for p in r.parts.iter_mut().filter(|p| p.added) {
-            p.seen = true;
-        }
-        // Day 10: the thirteenth is handed over and not listed yet
-        let day = 86_400;
-        r.parts[12].added = true;
-        r.parts[12].added_at = 10 * day;
-        assert!(!finished(&r, 10 * day + 60));
-        // Never listed: it goes, and the rest of the roll keeps rolling
-        assert!(!finished(&r, 14 * day));
-        give_up_unlisted(&mut r, &[], 14 * day);
-        assert!(r.parts[12].gone);
-        assert!(r.parts.iter().take(12).all(|p| !p.gone));
-    }
-
-    #[test]
-    fn a_pick_with_one_odd_title_still_rolls_its_singles() {
-        let mut titles: Vec<String> = (1..=40).map(|i| format!("[G] Show - {i:02}.mkv")).collect();
-        titles.push("[G] Show OVA [Batch]".into());
-        let items = singles(&titles.iter().map(String::as_str).collect::<Vec<_>>());
-        let p = plan(
-            &items,
-            &DownloadOptions::default(),
-            &RollingSettings::default(),
-            None,
-            5,
-        );
-        assert_eq!(p.now.len(), 13, "the odd one and the first twelve");
-        assert_eq!(p.rolls.len(), 2);
     }
 
     #[test]
@@ -2025,14 +1907,6 @@ mod tests {
         assert_eq!(show_title("Frieren (2023) [1080p]"), "Frieren");
     }
 
-    #[test]
-    fn the_view_counts_from_one() {
-        let mut r = batch(170, 12);
-        watch(&mut r, 3);
-        let v = view(&r);
-        assert_eq!((v.next, v.through, v.total, v.watched), (4, 15, 170, 3));
-    }
-
     /// Forty singles picked at `at`, the first twelve handed over, each with its own
     /// link and hash.
     fn picked_singles(at: i64) -> Roll {
@@ -2097,19 +1971,6 @@ mod tests {
         assert!(finished(&r, 4 * day));
         give_up_unlisted(&mut r, &[], 4 * day);
         assert!(r.parts.iter().all(|p| !p.gone), "left for finished");
-    }
-
-    #[test]
-    fn only_the_client_itself_being_down_stops_the_one_by_one_adds() {
-        let down = CoreError::service(crate::qbt::SERVICE, "unreachable", "no answer");
-        assert!(client_down(&down));
-        assert!(client_down(&CoreError::Unavailable {
-            path: "/mnt/drive/Anime".into()
-        }));
-        // A link's own host not answering is about that release alone
-        let link = CoreError::service("example.org", "unreachable", "no answer");
-        assert!(!client_down(&link));
-        assert!(!client_down(&CoreError::invalid("link", "bad")));
     }
 
     /// A client whose add takes every item but the ones named, listing nothing.

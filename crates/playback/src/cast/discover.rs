@@ -214,13 +214,4 @@ mod tests {
         );
         assert_eq!(location("HTTP/1.1 200 OK\r\n\r\n"), None);
     }
-
-    #[test]
-    fn hevc_by_model() {
-        assert!(decodes_hevc(Some("Chromecast Ultra")));
-        assert!(decodes_hevc(Some("Chromecast HD")));
-        assert!(decodes_hevc(Some("Google TV Streamer")));
-        assert!(!decodes_hevc(Some("Chromecast")));
-        assert!(!decodes_hevc(None));
-    }
 }

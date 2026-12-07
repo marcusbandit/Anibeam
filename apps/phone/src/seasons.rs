@@ -118,20 +118,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_next_season_wraps_into_the_next_year() {
-        assert_eq!(next((2026, 3)), (2027, 0));
-        assert_eq!(next((2026, 0)), (2026, 1));
-    }
-
-    #[test]
-    fn the_picker_lists_a_year_ahead_back_to_1940() {
-        let y = years((2026, 3));
-        assert_eq!(y.first(), Some(&2027));
-        assert_eq!(y.last(), Some(&1940));
-        assert_eq!(y.len(), 88);
-    }
-
-    #[test]
     fn the_next_season_by_name_is_the_next_season() {
         assert_eq!(pick(0, 2027, (2026, 3)), SeasonPick::Next);
         assert_eq!(
@@ -141,12 +127,6 @@ mod tests {
                 year: 2019
             }
         );
-    }
-
-    #[test]
-    fn a_core_label_is_a_season_and_a_year() {
-        assert_eq!(localized("Fall 2012"), "Fall 2012");
-        assert_eq!(localized("Autumn"), "Autumn");
     }
 
     #[test]

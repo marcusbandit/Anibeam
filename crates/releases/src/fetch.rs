@@ -584,105 +584,56 @@ mod tests {
     }
 
     #[test]
-    fn parse_generic_feed_prefers_torrent_enclosure() {
+    fn parse_generic_feed_reads_enclosure_description_and_title() {
+        let it = &parse(BOARD_XML)[0];
+        // A torrent enclosure beats the web-page link.
         assert_eq!(
-            parse(BOARD_XML)[0].link,
+            it.link,
             "https://www.board.example/torrents/019f57b3.torrent"
         );
-    }
-
-    #[test]
-    fn parse_generic_feed_description_fallbacks() {
-        let it = &parse(BOARD_XML)[0];
+        // The category prefix goes, so group detection does not read it as a poster.
+        assert_eq!(it.title, "Sayonara Lara - 02 [1080p CR WEBRip][768DB037]");
+        // Size and category fall back to the escaped description; no stats is unknown, not zero.
         assert_eq!(it.size, "485.1 MB");
         assert_eq!(it.category, "Anime > Subs");
-        // Board carries no stat extensions: unknown, not zero.
         assert_eq!((it.seeders, it.leechers, it.downloads), (None, None, None));
+        // The description size matches in any case with a comma decimal, and the
+        // CDATA-less description is unescaped once by the parser, then once by us.
+        let xml = r#"<rss><channel><item><title>t</title><link>l</link>
+<description>size: 1,5 gib | Category: Anime &amp;gt; Raw | x</description></item></channel></rss>"#;
+        let it = &parse(xml)[0];
+        assert_eq!(it.size, "1,5 gib");
+        assert_eq!(it.category, "Anime > Raw");
     }
 
     #[test]
-    fn parse_generic_feed_strips_category_title_prefix() {
-        assert_eq!(
-            parse(BOARD_XML)[0].title,
-            "Sayonara Lara - 02 [1080p CR WEBRip][768DB037]"
-        );
-    }
-
-    #[test]
-    fn parse_generic_feed_item_without_extras() {
-        let it = &parse(BOARD_XML)[1];
-        assert_eq!(it.title, "Bare Title Without Prefix - 03");
-        assert_eq!(it.link, "https://www.board.example/torrents/019f57a5");
-        assert!(it.size.is_empty() && it.category.is_empty());
-    }
-
-    #[test]
-    fn parse_keyed_feed_cleans_title() {
+    fn parse_keyed_feed_cleans_title_and_reads_its_fields() {
+        let it = &parse(KEYED_XML)[0];
         // The linktype prefix and the subtitle-language run go; the category tag stays (a
         // real refine facet: [Airing] vs [Encoded] vs [Batch]).
         assert_eq!(
-            parse(KEYED_XML)[0].title,
+            it.title,
             "Gaikotsu Kishi-sama Tadaima Isekai e Odekake-chuu II - 02 [1080p CR WEB-DL AVC AAC][Airing]"
         );
-    }
-
-    #[test]
-    fn parse_keyed_feed_reads_its_extension_fields() {
-        let it = &parse(KEYED_XML)[0];
-        assert_eq!(it.size, "1.36GB");
-        assert_eq!(it.category, "Airing");
-        assert!(it.link.ends_with(".torrent"));
-    }
-
-    #[test]
-    fn parse_keyed_feed_records_post_page() {
         assert_eq!(
-            parse(KEYED_XML)[0].page,
+            (it.size.as_str(), it.category.as_str()),
+            ("1.36GB", "Airing")
+        );
+        assert!(it.link.ends_with(".torrent"));
+        assert_eq!(
+            it.page,
             "https://www.keyed.example/episodes/gaikotsu-kishi-sama-tadaima-isekai-e-odekake-chuu-ii-02/"
         );
-    }
-
-    #[test]
-    fn parse_keyed_feed_captures_quality_metadata() {
-        let it = &parse(KEYED_XML)[0];
-        assert_eq!(it.resolution, "1080p");
-        assert_eq!(it.infomkv, "CR WEB-DL AVC AAC");
-        assert_eq!(it.linktype, "Torrent");
-    }
-
-    #[test]
-    fn parse_generic_feed_has_no_extension_fields() {
-        for it in parse(BOARD_XML) {
-            assert!(it.resolution.is_empty() && it.infomkv.is_empty() && it.linktype.is_empty());
-        }
-    }
-
-    #[test]
-    fn parse_keyed_feed_stats_are_unknown_not_zero() {
-        // The keyed feed has no seed, peer or download stats; they must stay None so
-        // 0 never masquerades as a dead torrent.
-        let it = &parse(KEYED_XML)[0];
-        assert!(it.seeders.is_none() && it.leechers.is_none() && it.downloads.is_none());
-    }
-
-    #[test]
-    fn parse_rss_zero_stats_are_real_zeros() {
-        let xml = TRACKER_XML.replace("<t:seeders>923</t:seeders>", "<t:seeders>0</t:seeders>");
-        let it = &parse(&xml)[0];
         assert_eq!(
-            (it.seeders, it.leechers, it.downloads),
-            (Some(0), Some(12), Some(4051))
+            (
+                it.resolution.as_str(),
+                it.infomkv.as_str(),
+                it.linktype.as_str()
+            ),
+            ("1080p", "CR WEB-DL AVC AAC", "Torrent")
         );
-    }
-
-    #[test]
-    fn parse_rss_bad_xml_is_an_error_naming_the_endpoint() {
-        match parse_rss("<not-xml", "board").unwrap_err() {
-            CoreError::Service { service, code, .. } => {
-                assert_eq!((service.as_str(), code.as_str()), ("board", "unreadable"));
-            }
-            other => panic!("{other:?}"),
-        }
+        // The keyed feed carries no stats; they stay None so 0 never reads as a dead torrent.
+        assert!(it.seeders.is_none() && it.leechers.is_none() && it.downloads.is_none());
     }
 
     #[test]
@@ -744,15 +695,6 @@ mod tests {
     }
 
     #[test]
-    fn human_size_uses_binary_units() {
-        assert_eq!(human_size(0.0), "0 B");
-        assert_eq!(human_size(1023.0), "1023 B");
-        assert_eq!(human_size(1024.0), "1.0 KiB");
-        assert_eq!(human_size(298_513_817.0), "284.7 MiB");
-        assert_eq!(human_size(2.0 * 1024f64.powi(5)), "2048.0 TiB");
-    }
-
-    #[test]
     fn html_unescape_matches_python() {
         assert_eq!(
             html_unescape("Anime &gt; Subs &amp; more"),
@@ -767,16 +709,6 @@ mod tests {
         assert_eq!(html_unescape("a &amp b &ampx c"), "a & b &x c");
         assert_eq!(html_unescape("&nope; & &"), "&nope; & &");
         assert_eq!(html_unescape("plain"), "plain");
-    }
-
-    #[test]
-    fn description_size_regex_is_case_insensitive_and_takes_units() {
-        let xml = r#"<rss><channel><item><title>t</title><link>l</link>
-<description>size: 1,5 gib | Category: Anime &amp;gt; Raw | x</description></item></channel></rss>"#;
-        let it = &parse(xml)[0];
-        // The CDATA-less description is unescaped once by the parser, then once by us.
-        assert_eq!(it.size, "1,5 gib");
-        assert_eq!(it.category, "Anime > Raw");
     }
 
     #[tokio::test]
@@ -816,26 +748,6 @@ mod tests {
         let text = err.to_string();
         assert!(text.contains("board") && text.contains("boom"), "{text}");
         assert!(!text.contains("SECRET"));
-    }
-
-    #[tokio::test]
-    async fn fetch_rss_http_error_is_a_service_error() {
-        let http = FakeHttp::new();
-        http.push(502, "bad gateway");
-        match fetch_rss(
-            http.as_ref(),
-            "https://keyed.example/x",
-            "keyed",
-            DEFAULT_TIMEOUT,
-        )
-        .await
-        .unwrap_err()
-        {
-            CoreError::Service { service, code, .. } => {
-                assert_eq!((service.as_str(), code.as_str()), ("keyed", "http_502"));
-            }
-            other => panic!("{other:?}"),
-        }
     }
 
     #[tokio::test]

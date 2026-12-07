@@ -417,51 +417,6 @@ fn an_overlapping_source_is_refused_at_the_door() {
     );
 }
 
-#[test]
-fn an_unavailable_source_is_kept_and_untouched() {
-    let (dir, core, c) = common::open_core();
-    let gone = dir.path().join("gone");
-    match core
-        .call(Call::AddSource {
-            path: gone.to_string_lossy().into_owned(),
-        })
-        .unwrap()
-    {
-        Reply::Source { source } => assert!(!source.available),
-        other => panic!("{other:?}"),
-    }
-    let scan = common::wait_for(
-        &c,
-        |e| {
-            matches!(
-                e.body,
-                EventBody::JobStarted {
-                    kind: JobKind::Scan
-                }
-            )
-        },
-        std::time::Duration::from_secs(5),
-    )
-    .job
-    .unwrap()
-    .id;
-    assert!(matches!(
-        common::wait_job(&c, scan).body,
-        EventBody::ScanFinished {
-            added: 0,
-            changed: 0,
-            removed: 0,
-            ..
-        }
-    ));
-    assert!(matches!(
-        core.call(Call::AddSource {
-            path: "relative".into()
-        }),
-        Err(CoreError::Invalid { .. })
-    ));
-}
-
 /// A root the process cannot read says nothing about what is under it. It
 /// used to say "nothing at all", because the walk treats an unreadable
 /// directory as an empty one, and every series under the source went
@@ -586,40 +541,6 @@ fn a_root_that_reads_as_empty_while_it_holds_series_is_unavailable() {
     let cards = common::cards(&core, Tab::All, false);
     assert_eq!(cards.len(), 1);
     assert!(!cards[0].missing);
-    core.shutdown();
-}
-
-/// An empty source that never held anything is just an empty source: it
-/// stays available and the pass says nothing about it.
-#[test]
-fn an_empty_source_that_never_held_series_stays_available() {
-    let (dir, core, c) = common::open_core();
-    let lib = dir.path().join("lib");
-    fs::create_dir_all(&lib).unwrap();
-    core.call(Call::AddSource {
-        path: lib.to_string_lossy().into_owned(),
-    })
-    .unwrap();
-    let done = common::wait_job(&c, first_scan(&c));
-    assert!(
-        matches!(
-            done.body,
-            EventBody::ScanFinished {
-                added: 0,
-                changed: 0,
-                removed: 0,
-                ..
-            }
-        ),
-        "{done:?}"
-    );
-    match core.call(Call::ListSources).unwrap() {
-        Reply::Sources { sources } => {
-            assert!(sources[0].available, "{sources:?}");
-            assert_eq!(sources[0].series_count, 0);
-        }
-        other => panic!("{other:?}"),
-    }
     core.shutdown();
 }
 

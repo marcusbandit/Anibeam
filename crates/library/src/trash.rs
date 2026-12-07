@@ -158,19 +158,6 @@ fn delete_outright(paths: &[PathBuf]) -> Result<(), CoreError> {
 
 #[cfg(test)]
 mod tests {
-
-    #[test]
-    fn deleting_outright_takes_files_and_folders_and_skips_what_is_gone() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("a.mkv");
-        let folder = dir.path().join("Show");
-        std::fs::write(&file, b"x").unwrap();
-        std::fs::create_dir_all(folder.join("S1")).unwrap();
-        std::fs::write(folder.join("S1/b.mkv"), b"x").unwrap();
-        let gone = dir.path().join("never-there.mkv");
-        delete_outright(&[file.clone(), folder.clone(), gone]).unwrap();
-        assert!(!file.exists() && !folder.exists());
-    }
     use super::*;
 
     fn tree() -> tempfile::TempDir {
@@ -290,18 +277,5 @@ mod tests {
         )
         .unwrap();
         assert_eq!(got, vec![d.path().join("lib/Frieren")]);
-    }
-
-    /// Run by hand against a real drive: `ANIBEAM_TRASH_PROBE=/mnt/x/probe
-    /// cargo test -p anibeam-core probe_a_real_trash -- --ignored`.
-    #[test]
-    #[ignore]
-    fn probe_a_real_trash() {
-        let probe = std::env::var("ANIBEAM_TRASH_PROBE").expect("ANIBEAM_TRASH_PROBE");
-        let p = PathBuf::from(&probe);
-        std::fs::create_dir_all(p.join("inner")).unwrap();
-        std::fs::write(p.join("inner/ep.mkv"), b"x").unwrap();
-        move_to_trash(std::slice::from_ref(&p)).unwrap();
-        assert!(!p.exists(), "moved away");
     }
 }

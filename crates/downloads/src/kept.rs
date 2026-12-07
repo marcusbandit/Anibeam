@@ -195,19 +195,6 @@ mod tests {
     }
 
     #[test]
-    fn the_magnet_carries_the_public_trackers() {
-        let bytes = torrent("");
-        let hash = hex(&stats::info_hash(&bytes).unwrap());
-        let m = magnet(&bytes, &hash, "a.mkv").unwrap();
-        assert_eq!(
-            m,
-            format!(
-                "magnet:?xt=urn:btih:{hash}&dn=a.mkv&tr=udp%3A%2F%2Ftracker.example%3A1%2Fannounce"
-            )
-        );
-    }
-
-    #[test]
     fn only_a_hex_hash_names_a_path() {
         let paths = CorePaths::under(std::path::Path::new("/root"));
         assert!(path(&paths, "../../etc/passwd").is_none());

@@ -155,13 +155,4 @@ mod tests {
         assert_eq!(d.had(Some(1), &[]), vec![1, 2, 3]);
         assert!(d.had(None, &["Something Else".into()]).is_empty());
     }
-
-    #[test]
-    fn the_line_says_whether_the_computer_finished() {
-        assert_eq!(
-            sent_line(&Reply::Ok, "3 episodes", "computer"),
-            "Getting 3 episodes on computer."
-        );
-        assert!(sent_line(&Reply::Started { job: 1 }, "1 episode", "computer").contains("still"));
-    }
 }

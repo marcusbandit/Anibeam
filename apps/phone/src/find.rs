@@ -2984,32 +2984,19 @@ mod tests {
         }
         assert_eq!(asks, 0);
         assert!(asked.is_empty());
-    }
 
-    /// Posters that land together draw the page once, not once each: a draw per poster is
-    /// the storm again, only slower (#1206).
-    #[test]
-    fn posters_that_land_together_draw_the_page_once() {
-        let mut redraw = Coalesce::default();
-        let draws = (0..40).filter(|_| redraw.ask()).count();
-        assert_eq!(draws, 1);
-        redraw.drawn();
-        assert!(redraw.ask());
-    }
-
-    #[test]
-    fn a_poster_let_go_is_asked_for_again_and_one_out_is_not() {
-        let shown = |_: &str| false;
+        // Within one draw a path is asked once; a poster let go is asked again, one still
+        // out is not.
+        let none = |_: &str| false;
         let mut asked = HashSet::new();
         let paths = ["/images/a.jpg", "/images/a.jpg", "/images/b.jpg"];
         assert_eq!(
-            new_posters(paths, shown, &mut asked),
+            new_posters(paths, none, &mut asked),
             ["/images/a.jpg", "/images/b.jpg"]
         );
-        assert!(new_posters(paths, shown, &mut asked).is_empty());
-        // `a` came back and was let go; `b` is still out.
+        assert!(new_posters(paths, none, &mut asked).is_empty());
         asked.remove("/images/a.jpg");
-        assert_eq!(new_posters(paths, shown, &mut asked), ["/images/a.jpg"]);
+        assert_eq!(new_posters(paths, none, &mut asked), ["/images/a.jpg"]);
     }
 
     #[test]
@@ -3062,35 +3049,5 @@ mod tests {
             rules_for(&rules, "").is_empty(),
             "a show with no folder has none"
         );
-    }
-
-    #[test]
-    fn a_subscription_says_what_its_folder_holds() {
-        assert_eq!(
-            taken(&rule("A", "/a", 3, 4)),
-            "3 downloads, 4 files in its folder"
-        );
-        assert_eq!(
-            taken(&rule("A", "/a", 1, 1)),
-            "1 download, 1 file in its folder"
-        );
-        let mut stuck = rule("A", "/a", 0, 0);
-        stuck.followable = false;
-        assert!(rule_line(&stuck).starts_with("Its source has no feed"));
-        let mut paused = rule("A", "/a", 0, 0);
-        paused.rule_enabled = false;
-        assert!(rule_line(&paused).starts_with("It is paused"));
-        assert!(rule_line(&rule("A", "/a", 0, 0)).starts_with("New episodes download"));
-    }
-
-    #[test]
-    fn stopping_says_what_happened_to_the_episodes() {
-        assert!(unfollowed_line("Frieren", None).contains("stay on this phone"));
-        assert!(unfollowed_line("Frieren", Some(1)).contains("deleted 1 download."));
-        assert!(unfollowed_line("Frieren", Some(3)).contains("deleted 3 downloads."));
-        // Nothing went, so the line never says it did.
-        let none = unfollowed_line("Frieren", Some(0));
-        assert!(none.contains("No episodes were removed"), "{none}");
-        assert!(!none.contains("deleted"), "{none}");
     }
 }

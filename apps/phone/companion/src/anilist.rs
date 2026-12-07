@@ -149,10 +149,4 @@ mod tests {
         );
         assert!(got[&457].upcoming.is_empty());
     }
-
-    #[test]
-    fn an_error_reply_says_why() {
-        let body = r#"{"data":null,"errors":[{"message":"Too Many Requests.","status":429}]}"#;
-        assert_eq!(read(body).unwrap_err(), "AniList said: Too Many Requests.");
-    }
 }

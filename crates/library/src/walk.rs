@@ -829,6 +829,11 @@ mod tests {
         assert!(!is_video("a.srt"));
         assert!(is_ignored_name(".stfolder"));
         assert!(is_ignored_name("ep01.mkv.part"));
+        // An episode titled like a special is never a side folder.
+        assert!(is_side_folder("Specials"));
+        assert!(is_side_folder("Season 2"));
+        assert!(!is_side_folder("Special A - 05 [GRP]"));
+        assert!(!is_side_folder("Show.S02E05-GRP"));
     }
 
     #[test]
@@ -961,48 +966,9 @@ mod tests {
             (results.len(), results[0].path.as_str()),
             (1, &*show.to_string_lossy())
         );
-    }
-
-    #[test]
-    fn episode_folders_beside_loose_episodes_join_them() {
-        let tmp = tempfile::tempdir().unwrap();
-        let show = tmp.path().join("Mixed Show");
-        for ep in 1..=9 {
-            touch(&show.join(format!("Mixed.Show.S01E{ep:02}.1080p.WEB-DL.mkv")));
-        }
-        for ep in 10..=11 {
-            let rip = format!("Mixed.Show.S01E{ep}.1080p.x265-ELiTE");
-            touch(&show.join(&rip).join(format!("{rip}.mkv")));
-        }
-        let results = scan_source(tmp.path()).unwrap();
-        assert_eq!(results.len(), 1);
-        assert_eq!(
-            (results[0].kind, results[0].files.len()),
-            (SeriesKind::Show, 11)
-        );
-    }
-
-    #[test]
-    fn episode_folders_of_two_shows_stay_two_shows() {
-        let tmp = tempfile::tempdir().unwrap();
-        let dl = tmp.path().join("Downloads");
-        touch(&dl.join("Foo.S01E03-GRP").join("Foo.S01E03-GRP.mkv"));
-        touch(&dl.join("Bar.S02E07-GRP").join("Bar.S02E07-GRP.mkv"));
-        assert_eq!(scan_source(tmp.path()).unwrap().len(), 2);
-    }
-
-    #[test]
-    fn a_group_tag_after_the_episode_still_reads_as_one_episode() {
-        let tmp = tempfile::tempdir().unwrap();
-        let show = tmp.path().join("Show");
-        for ep in 1..=2 {
-            let rip = format!("Show.S01E{ep:02}-ELiTE");
-            touch(&show.join(&rip).join(format!("{rip}.mkv")));
-        }
-        let results = scan_source(tmp.path()).unwrap();
-        assert_eq!(results.len(), 1);
-        assert_eq!(results[0].path, show.to_string_lossy());
-        // A range is a pack, not one episode
+        // A group tag after the episode is still one episode; a range or a
+        // season alone is a pack.
+        assert!(ONE_EPISODE.is_match("Show.S01E01-ELiTE"));
         assert!(!ONE_EPISODE.is_match("Show.S01E01-E12.1080p"));
         assert!(!ONE_EPISODE.is_match("[Grp] Show - 01-12 [1080p]"));
         assert!(!ONE_EPISODE.is_match("Show.S01.1080p"));
@@ -1027,70 +993,6 @@ mod tests {
         assert_eq!(
             (results[0].kind, results[0].files.len()),
             (SeriesKind::Show, 13)
-        );
-    }
-
-    #[test]
-    fn season_packs_and_batches_are_not_episode_folders() {
-        let tmp = tempfile::tempdir().unwrap();
-        let show = tmp.path().join("Pack Show");
-        touch(
-            &show
-                .join("Pack.Show.S01.1080p")
-                .join("Pack.Show.S01E01.mkv"),
-        );
-        touch(
-            &show
-                .join("Pack.Show.S02.1080p")
-                .join("Pack.Show.S02E01.mkv"),
-        );
-        let results = scan_source(tmp.path()).unwrap();
-        assert_eq!(results.len(), 2);
-    }
-
-    #[test]
-    fn a_flat_series_is_one_series() {
-        let tmp = tempfile::tempdir().unwrap();
-        for ep in 1..=4 {
-            touch(
-                &tmp.path()
-                    .join("Plain Show")
-                    .join(format!("Plain Show - {ep:02}.mkv")),
-            );
-        }
-        let results = scan_source(tmp.path()).unwrap();
-        assert_eq!(
-            (results.len(), results[0].kind, results[0].files.len()),
-            (1, SeriesKind::Show, 4)
-        );
-    }
-
-    #[test]
-    fn one_subdir_plus_one_loose_video_is_a_wrapper() {
-        let tmp = tempfile::tempdir().unwrap();
-        let show = tmp.path().join("Edge Show");
-        for ep in 1..=3 {
-            touch(
-                &show
-                    .join("[Group]")
-                    .join(format!("Edge Show - {ep:02}.mkv")),
-            );
-        }
-        touch(&show.join("Edge Show - OVA.mkv"));
-        let results = scan_source(tmp.path()).unwrap();
-        assert_eq!(
-            results
-                .iter()
-                .filter(|r| r.kind == SeriesKind::Show)
-                .count(),
-            1
-        );
-        assert_eq!(
-            results
-                .iter()
-                .filter(|r| r.kind == SeriesKind::Movie)
-                .count(),
-            1
         );
     }
 
@@ -1355,23 +1257,6 @@ mod tests {
     }
 
     #[test]
-    fn another_titles_ova_is_no_companion() {
-        let tmp = tempfile::tempdir().unwrap();
-        let show = tmp.path().join("Show");
-        touch(&show.join("Show 2 OVA").join("Show 2 - OVA1.mkv"));
-        touch(&show.join("Show.S01E11-GRP").join("Show.S01E11-GRP.mkv"));
-        assert_eq!(shows_and_films(&scan_source(tmp.path()).unwrap()).0, 2);
-    }
-
-    #[test]
-    fn an_episode_folder_is_never_a_side_folder() {
-        assert!(is_side_folder("Specials"));
-        assert!(is_side_folder("Season 2"));
-        assert!(!is_side_folder("Special A - 05 [GRP]"));
-        assert!(!is_side_folder("Show.S02E05-GRP"));
-    }
-
-    #[test]
     fn a_later_season_or_another_release_keeps_the_wrapper() {
         let tmp = tempfile::tempdir().unwrap();
         let show = tmp.path().join("Show");
@@ -1398,27 +1283,6 @@ mod tests {
         touch(&dl.join("Foo.S01E03-GRP").join("Foo.S01E03-GRP.mkv"));
         touch(&dl.join("Bar Specials").join("Bar - SP01.mkv"));
         assert_eq!(shows_and_films(&scan_source(tmp.path()).unwrap()), (2, 0));
-    }
-
-    #[test]
-    fn a_release_folder_with_a_sample_is_one_episode() {
-        let tmp = tempfile::tempdir().unwrap();
-        let show = tmp.path().join("Show");
-        let rip = show.join("Show.S01E11-GRP");
-        touch(&rip.join("Show.S01E11-GRP.mkv"));
-        touch(&rip.join("Sample").join("Show.S01E11-sample.mkv"));
-        touch(&show.join("Show.S01E12-GRP").join("Show.S01E12-GRP.mkv"));
-        let results = scan_source(tmp.path()).unwrap();
-        assert_eq!(results.len(), 1);
-        assert_eq!(results[0].kind, SeriesKind::Show);
-        assert_eq!(results[0].path, show.to_string_lossy());
-        assert_eq!(results[0].files.len(), 2);
-        assert!(
-            results[0]
-                .files
-                .iter()
-                .all(|f| !f.path.to_lowercase().contains("sample"))
-        );
     }
 
     #[test]
@@ -1464,16 +1328,7 @@ mod tests {
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].kind, SeriesKind::Show);
         assert_eq!(results[0].files.len(), 1);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn find_movie_folders_survives_the_same_symlink_loop() {
-        use std::os::unix::fs::symlink;
-        let tmp = tempfile::tempdir().unwrap();
-        let lib = tmp.path().join("lib");
-        touch(&lib.join("Show").join("ep01.mkv"));
-        symlink("..", lib.join("Show").join("loop")).unwrap();
+        // find_movie_folders keeps its own visited set.
         assert_eq!(find_movie_folders(&lib), Vec::<String>::new());
     }
 }

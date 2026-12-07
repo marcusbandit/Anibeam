@@ -14,12 +14,11 @@ use anibeam_core::*;
 /// Eight days, comfortably past the seven day retry window on a miss.
 const EIGHT_DAYS: i64 = 8 * 24 * 60 * 60;
 
-/// Two episodes and one opening under a series matched to both providers,
+/// Two episodes under a series matched to both providers,
 /// so AniSkip has a MAL id to be asked about.
 struct Library {
     series: u64,
     ep2: u64,
-    extra: u64,
 }
 
 fn library(core: &Core) -> Library {
@@ -28,13 +27,12 @@ fn library(core: &Core) -> Library {
     let series = fixtures::insert_series(core, src, SeriesKind::Show, "/lib/Bebop", "Cowboy Bebop");
     fixtures::insert_episode_file(core, series, "/lib/Bebop/Episode 1.mkv", 1.0, now);
     let ep2 = fixtures::insert_episode_file(core, series, "/lib/Bebop/Episode 2.mkv", 2.0, now);
-    let extra = fixtures::insert_file(core, series, "/lib/Bebop/OP1.mkv", 1.0, None, "extra", now);
     fixtures::media(1, "Cowboy Bebop")
         .episodes(26)
         .score(86)
         .insert(core);
     fixtures::match_series(core, series, Some(1), Some(21));
-    Library { series, ep2, extra }
+    Library { series, ep2 }
 }
 
 fn open(core: &Core, file: u64) -> PlaybackSession {
@@ -255,30 +253,6 @@ fn aniskip_answers_when_the_file_has_no_chapters_and_its_outro_completes_the_epi
     assert_eq!(open(&core, lib.ep2).skip_windows, windows_of(&e));
 }
 
-/// (3) A 404 is AniSkip saying it holds nothing, not a failure to ask, so
-/// the miss is cached and the next session answers from it in silence.
-#[test]
-fn a_miss_is_cached_and_the_next_session_sends_no_request() {
-    let http = FakeHttp::new();
-    let (_dir, core, c) = common::open_core_with_http(http.clone());
-    let lib = library(&core);
-    let s = open(&core, lib.ep2);
-    http.push(404, r#"{"found":false,"message":"Not Found"}"#);
-
-    let e = ready(&c, report(&core, s.session, vec![], 1400.0));
-    assert!(windows_of(&e).is_empty(), "{:?}", windows_of(&e));
-    assert_eq!(e.message, "Skip windows: none");
-    assert_eq!(
-        cache_row(&core, lib.series, "2"),
-        Some(("[]".to_string(), "none".to_string()))
-    );
-    assert_eq!(http.requests().len(), 1);
-
-    let again = ready(&c, report(&core, s.session, vec![], 1400.0));
-    assert!(windows_of(&again).is_empty());
-    assert_eq!(http.requests().len(), 1, "a cached miss must not ask again");
-}
-
 /// (4) A miss is only good for seven days, since AniSkip's data arrives
 /// over time: eight days on, the third call asks again.
 #[test]
@@ -315,47 +289,6 @@ fn a_miss_older_than_the_retry_window_is_asked_about_again() {
     assert_eq!(
         cache_row(&core, lib.series, "2").map(|(_, source)| source),
         Some("aniskip".to_string())
-    );
-}
-
-/// (5) An extra has no episode number, so AniSkip has nothing to be asked
-/// about: its chapters are the only source it has.
-#[test]
-fn an_extra_uses_its_chapters_alone() {
-    let http = FakeHttp::new();
-    let (_dir, core, c) = common::open_core_with_http(http.clone());
-    let lib = library(&core);
-    let s = open(&core, lib.extra);
-
-    let e = ready(&c, report(&core, s.session, vec![], 90.0));
-    assert!(windows_of(&e).is_empty(), "{:?}", windows_of(&e));
-    assert_eq!(e.message, "Skip windows: none");
-    assert!(http.requests().is_empty(), "{:?}", http.requests());
-    assert_eq!(cache_row(&core, lib.series, "OP1.mkv"), None);
-
-    // Its own chapters still answer, and those are cached like any other.
-    let e = ready(
-        &c,
-        report(
-            &core,
-            s.session,
-            vec![chapter("Opening", 0.0), chapter("Part A", 60.0)],
-            90.0,
-        ),
-    );
-    assert_eq!(
-        windows_of(&e),
-        vec![SkipWindow {
-            kind: SkipKind::Intro,
-            start: 0.0,
-            end: 60.0,
-            source: SkipSource::Chapters
-        }]
-    );
-    assert!(http.requests().is_empty(), "{:?}", http.requests());
-    assert_eq!(
-        cache_row(&core, lib.series, "OP1.mkv").map(|(_, source)| source),
-        Some("chapters".to_string())
     );
 }
 

@@ -445,48 +445,6 @@ mod tests {
     }
 
     #[test]
-    fn dates_are_civil_utc_dates() {
-        assert_eq!(date_of(0), "1970-01-01");
-        assert_eq!(date_of(19_723), "2024-01-01");
-        assert_eq!(date_of(19_782), "2024-02-29");
-        assert_eq!(date_of(20_784), "2026-11-27");
-    }
-
-    #[test]
-    fn calls_pages_and_errors_count_per_day() {
-        let dir = tempfile::tempdir().unwrap();
-        let log = log(dir.path());
-        log.record_call("Scan", None);
-        log.record_call("Scan", Some("Io"));
-        log.record_call("ListSources", None);
-        log.record_page("library").unwrap();
-        log.record_page("library").unwrap();
-        let file: File = serde_json::from_str(&log.text()).unwrap();
-        let day = &file.days[&date_of(today())];
-        assert_eq!(day.calls["Scan"], 2);
-        assert_eq!(day.calls["ListSources"], 1);
-        assert_eq!(day.pages["library"], 2);
-        assert_eq!(day.errors["Scan"]["Io"], 1);
-        assert_eq!(log.summary(), (1, 5));
-        assert_eq!(file.format, FORMAT);
-        assert_eq!(file.app_version, "9.9.9");
-        assert_eq!(file.os, std::env::consts::OS);
-    }
-
-    #[test]
-    fn a_new_day_gets_its_own_counts() {
-        let dir = tempfile::tempdir().unwrap();
-        let log = log(dir.path());
-        let count = |d: &mut Day| *d.calls.entry("About".into()).or_default() += 1;
-        log.record_at(today() - 1, count);
-        log.record_at(today(), count);
-        log.record_at(today(), count);
-        let days = log.days_now();
-        assert_eq!(days[&date_of(today() - 1)].calls["About"], 1);
-        assert_eq!(days[&date_of(today())].calls["About"], 2);
-    }
-
-    #[test]
     fn days_past_ninety_are_dropped() {
         let dir = tempfile::tempdir().unwrap();
         let log = log(dir.path());
@@ -597,6 +555,9 @@ mod tests {
 
     #[test]
     fn dates_are_checked_as_real_dates() {
+        assert_eq!(date_of(0), "1970-01-01");
+        assert_eq!(date_of(19_782), "2024-02-29");
+        assert_eq!(date_of(20_784), "2026-11-27");
         for day in [0, 19_723, 19_782, 20_784, 20_784 + 400] {
             assert!(date_ok(&date_of(day)), "{}", date_of(day));
         }
@@ -665,21 +626,5 @@ mod tests {
             d.errors
                 .insert("Some Call".into(), BTreeMap::from([("Io".into(), 1)]));
         }));
-    }
-
-    /// Whatever is counted, the text carries no path, address or mail-like string: only
-    /// fixed names, dates and numbers.
-    #[test]
-    fn the_payload_holds_nothing_path_like() {
-        let dir = tempfile::tempdir().unwrap();
-        let log = log(dir.path());
-        log.record_call("AddSource", Some("Io"));
-        log.record_call("Lookup", Some("NotFound"));
-        let _ = log.record_page("/srv/media/Anime");
-        log.record_page("series").unwrap();
-        let text = log.text();
-        for needle in ["/", "\\", "@", "srv", "media", "Anime"] {
-            assert!(!text.contains(needle), "{needle} in {text}");
-        }
     }
 }

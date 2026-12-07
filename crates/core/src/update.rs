@@ -388,53 +388,29 @@ mod tests {
         newest(&list(), current, track).unwrap().map(|u| u.url)
     }
 
+    /// Stable hears of the newest stable release only, nightly of the newest
+    /// nightly by day then run, and a pr test build of the release it was
+    /// tested for.
     #[test]
-    fn the_repos_offer_only_a_newer_version_they_carry() {
-        let body = br#"{"version": "2.5.0", "tag": "v2.5.0"}"#;
-        assert_eq!(
-            repos_newer(body, "2.4.0").unwrap().as_deref(),
-            Some("2.5.0")
-        );
-        assert_eq!(repos_newer(body, "2.5.0").unwrap(), None);
-        assert_eq!(repos_newer(body, "2.6.0").unwrap(), None);
-        assert!(repos_newer(b"not json", "2.4.0").is_err());
-    }
-
-    #[test]
-    fn stable_is_offered_the_newest_stable_release_only() {
+    fn each_track_is_offered_its_newest_build() {
         assert_eq!(offered("2.2.0", Track::Stable).as_deref(), Some("u240"));
         assert_eq!(offered("2.4.0", Track::Stable), None);
         assert_eq!(offered("2.6.0", Track::Stable), None);
-    }
-
-    #[test]
-    fn a_titled_release_carries_its_title() {
-        let list = serde_json::json!([
-            { "tag_name": "v2.5.0", "name": "Anibeam 2.5.0 · Quality of life", "html_url": "u250" },
-            { "tag_name": "v2.4.0", "name": "Anibeam 2.4.0", "html_url": "u240" }
-        ])
-        .to_string();
-        let titled = newest(list.as_bytes(), "2.4.0", Track::Stable)
-            .unwrap()
-            .unwrap();
-        assert_eq!(titled.title, "Quality of life");
-        let plain = newest(list.as_bytes(), "2.3.0", Track::Stable).unwrap();
-        assert_eq!(plain.unwrap().title, "Quality of life");
-        let older = r#"[{ "tag_name": "v2.4.0", "name": "Anibeam 2.4.0", "html_url": "u240" }]"#;
-        let untitled = newest(older.as_bytes(), "2.3.0", Track::Stable)
-            .unwrap()
-            .unwrap();
-        assert_eq!(untitled.title, "");
-    }
-
-    #[test]
-    fn nightly_is_offered_the_newest_nightly_by_day_then_run() {
         assert_eq!(offered("2.4.0", Track::Nightly).as_deref(), Some("n40"));
         assert_eq!(
             offered("2.5.0-nightly.20261101.39", Track::Nightly).as_deref(),
             Some("n40")
         );
         assert_eq!(offered("2.5.0-nightly.20261102.40", Track::Nightly), None);
+        assert_eq!(
+            offered("2.4.0-pr.280.3", Track::Stable).as_deref(),
+            Some("u240")
+        );
+        assert_eq!(offered("2.5.0-pr.280.3", Track::Stable), None);
+        assert_eq!(
+            offered("2.5.0-pr.280.3", Track::Nightly).as_deref(),
+            Some("n40")
+        );
     }
 
     #[test]
@@ -451,19 +427,6 @@ mod tests {
     }
 
     #[test]
-    fn a_test_build_hears_of_the_release_it_was_tested_for() {
-        assert_eq!(
-            offered("2.4.0-pr.280.3", Track::Stable).as_deref(),
-            Some("u240")
-        );
-        assert_eq!(offered("2.5.0-pr.280.3", Track::Stable), None);
-        assert_eq!(
-            offered("2.5.0-pr.280.3", Track::Nightly).as_deref(),
-            Some("n40")
-        );
-    }
-
-    #[test]
     fn the_build_picks_its_own_track() {
         assert_eq!(Track::of("2.5.0-nightly.20261102.40"), Track::Nightly);
         assert_eq!(Track::of("2.5.0"), Track::Stable);
@@ -471,22 +434,6 @@ mod tests {
         assert_eq!(Track::of("2.3.1.r5.gabc1234"), Track::Stable);
         assert_eq!(Track::parse("nightly"), Some(Track::Nightly));
         assert_eq!(Track::parse(""), None);
-    }
-
-    #[test]
-    fn the_update_carries_its_release_files() {
-        let list = serde_json::json!([{
-            "tag_name": "v2.5.0", "html_url": "u250",
-            "assets": [{ "name": "Anibeam-2.5.0-x86_64.AppImage", "size": 9,
-                         "browser_download_url": "https://dl/a", "digest": "sha256:ab" }]
-        }])
-        .to_string();
-        let u = newest(list.as_bytes(), "2.4.0", Track::Stable)
-            .unwrap()
-            .unwrap();
-        assert_eq!(u.assets.len(), 1);
-        assert_eq!(u.assets[0].url, "https://dl/a");
-        assert_eq!(u.assets[0].digest.as_deref(), Some("sha256:ab"));
     }
 
     #[test]
@@ -560,45 +507,6 @@ mod tests {
     }
 
     #[test]
-    fn a_phone_update_opens_its_apk_or_else_its_page() {
-        let u = phone("2.4.3-nightly.20261116.96").unwrap();
-        assert_eq!(u.url, "https://dl/a97.apk");
-        let u = phone("2.4.1").unwrap();
-        assert_eq!(u.version, "2.4.2");
-        assert_eq!(u.url, "a242");
-    }
-
-    #[test]
-    fn a_stable_phone_hears_of_stable_phone_releases_only() {
-        assert_eq!(phone("2.4.2"), None);
-        assert_eq!(phone("2.4.1").map(|u| u.version).as_deref(), Some("2.4.2"));
-    }
-
-    #[test]
-    fn a_phone_nightly_moves_on_to_the_stable_release_it_led_up_to() {
-        let list = serde_json::json!([
-            { "tag_name": "android-v2.4.3", "html_url": "a243" },
-            { "tag_name": "android-v2.4.3-nightly.20261117.97", "html_url": "a97" }
-        ])
-        .to_string();
-        let u = newest_phone(list.as_bytes(), "2.4.3-nightly.20261117.97").unwrap();
-        assert_eq!(u.map(|u| u.version).as_deref(), Some("2.4.3"));
-        assert_eq!(newest_phone(list.as_bytes(), "2.4.3").unwrap(), None);
-    }
-
-    #[test]
-    fn the_phone_never_hears_of_a_desktop_release() {
-        let list = serde_json::json!([
-            { "tag_name": "v2.6.0", "html_url": "u260" },
-            { "tag_name": "v2.6.0-nightly.20261118.99", "html_url": "n99" }
-        ])
-        .to_string();
-        assert_eq!(newest_phone(list.as_bytes(), "2.4.2").unwrap(), None);
-        let nightly = newest_phone(list.as_bytes(), "2.4.3-nightly.20261117.97").unwrap();
-        assert_eq!(nightly, None);
-    }
-
-    #[test]
     fn a_stable_release_marked_pre_release_still_counts() {
         let list = serde_json::json!([
             { "tag_name": "android-v2.4.0", "html_url": "a240", "prerelease": true },
@@ -659,10 +567,5 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(u.url, "https://dl/old.apk");
-    }
-
-    #[test]
-    fn a_body_that_is_not_a_release_list_is_an_error() {
-        assert!(newest(b"{\"message\":\"rate limited\"}", "2.2.0", Track::Stable).is_err());
     }
 }

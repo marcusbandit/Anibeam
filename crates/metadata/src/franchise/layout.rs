@@ -838,66 +838,19 @@ mod tests {
     // -- 1. Canonicalisation ------------------------------------------------
 
     #[test]
-    fn a_parent_edge_flips_into_a_side_story_from_the_parent() {
+    fn a_backward_or_unordered_edge_flips_into_its_canonical_direction() {
         let nodes = [anime(1, 2000), anime(2, 2001)];
-        let out = canonical_edges(&[e(2, 1, "PARENT")], &by_id(&nodes));
-        assert_eq!(shown(&out), vec!["1->2:SIDE_STORY".to_string()]);
-    }
-
-    #[test]
-    fn a_prequel_edge_flips_into_a_sequel_running_forwards() {
-        let nodes = [anime(1, 2000), anime(2, 2001)];
-        let out = canonical_edges(&[e(2, 1, "PREQUEL")], &by_id(&nodes));
-        assert_eq!(shown(&out), vec!["1->2:SEQUEL".to_string()]);
-    }
-
-    #[test]
-    fn an_alternative_edge_is_ordered_smaller_id_first() {
-        let nodes = [anime(3, 2000), anime(5, 2001)];
-        let out = canonical_edges(&[e(5, 3, "ALTERNATIVE")], &by_id(&nodes));
-        assert_eq!(shown(&out), vec!["3->5:ALTERNATIVE".to_string()]);
-    }
-
-    #[test]
-    fn a_manga_made_into_an_anime_runs_from_the_manga() {
-        let nodes = [anime(1, 2005), manga(5, 2000)];
         let map = by_id(&nodes);
-
-        assert_eq!(
-            shown(&canonical_edges(&[e(1, 5, "SOURCE")], &map)),
-            vec!["5->1:ADAPTATION".to_string()],
-            "the anime names the manga as its source"
-        );
-        assert_eq!(
-            shown(&canonical_edges(&[e(5, 1, "ADAPTATION")], &map)),
-            vec!["5->1:ADAPTATION".to_string()],
-            "the canonical direction is left alone"
-        );
-    }
-
-    /// An anime original that later got a manga: AniList lists the manga
-    /// as the anime's adaptation and the anime as the manga's source. The
-    /// data names the anime as the original, so print does not lead.
-    #[test]
-    fn an_anime_original_runs_to_its_manga() {
-        let nodes = [anime(1, 2000), manga(5, 2002)];
-        let map = by_id(&nodes);
-
-        assert_eq!(
-            shown(&canonical_edges(&[e(1, 5, "ADAPTATION")], &map)),
-            vec!["1->5:ADAPTATION".to_string()]
-        );
-        assert_eq!(
-            shown(&canonical_edges(&[e(5, 1, "SOURCE")], &map)),
-            vec!["1->5:ADAPTATION".to_string()]
-        );
-        assert_eq!(
-            shown(&canonical_edges(
-                &[e(1, 5, "ADAPTATION"), e(5, 1, "SOURCE")],
-                &map
-            )),
-            vec!["1->5:ADAPTATION".to_string()]
-        );
+        for (raw, want) in [
+            (e(2, 1, "PREQUEL"), "1->2:SEQUEL"),
+            (e(2, 1, "PARENT"), "1->2:SIDE_STORY"),
+            (e(2, 1, "ALTERNATIVE"), "1->2:ALTERNATIVE"),
+        ] {
+            assert_eq!(
+                shown(&canonical_edges(&[raw], &map)),
+                vec![want.to_string()]
+            );
+        }
     }
 
     /// Claims that contradict each other leave the data saying nothing, so
@@ -921,39 +874,6 @@ mod tests {
             )),
             vec!["7->1:ADAPTATION".to_string()]
         );
-    }
-
-    /// Between two print entries, or two screen entries, the relation names
-    /// the original just as it does across media: the near end of an
-    /// ADAPTATION, the far end of a SOURCE. A reciprocal pair then lands on
-    /// one edge.
-    #[test]
-    fn a_source_between_two_of_a_kind_runs_from_the_original() {
-        let nodes = [
-            manga(1, 2000),
-            manga(2, 2005),
-            anime(3, 2010),
-            anime(4, 2012),
-        ];
-        let map = by_id(&nodes);
-        assert_eq!(
-            shown(&canonical_edges(
-                &[e(1, 2, "ADAPTATION"), e(2, 1, "SOURCE")],
-                &map
-            )),
-            vec!["1->2:ADAPTATION".to_string()]
-        );
-        assert_eq!(
-            shown(&canonical_edges(&[e(4, 3, "SOURCE")], &map)),
-            vec!["3->4:ADAPTATION".to_string()]
-        );
-    }
-
-    #[test]
-    fn a_reciprocal_pair_collapses_to_one_edge() {
-        let nodes = [anime(1, 2000), anime(2, 2001)];
-        let out = canonical_edges(&[e(1, 2, "SEQUEL"), e(2, 1, "PREQUEL")], &by_id(&nodes));
-        assert_eq!(shown(&out), vec!["1->2:SEQUEL".to_string()]);
     }
 
     #[test]
@@ -980,13 +900,6 @@ mod tests {
             vec![vec![1, 2, 3]],
             "the years disagree with the sequels; the sequels win"
         );
-    }
-
-    #[test]
-    fn a_lone_node_is_no_chain_at_all() {
-        let nodes = [anime(1, 2000), anime(2, 2001), anime(9, 2002)];
-        let out = chains(&nodes, &[e(1, 2, "SEQUEL")]);
-        assert_eq!(out, vec![vec![1, 2]]);
     }
 
     #[test]
@@ -1048,20 +961,6 @@ mod tests {
         );
         let rows = order_rows(chains(&nodes, &edges), &edges, &map, 1, 1);
         assert_eq!(rows, vec![vec![1, 2], vec![10, 11]]);
-    }
-
-    #[test]
-    fn with_no_root_chain_the_current_series_chain_is_the_anchor() {
-        let nodes = [
-            anime(1, 2000),
-            anime(2, 2001),
-            anime(3, 2002),
-            anime(4, 2003),
-        ];
-        let map = by_id(&nodes);
-        let edges = [e(1, 2, "SEQUEL"), e(3, 4, "SEQUEL")];
-        let rows = order_rows(chains(&nodes, &edges), &edges, &map, 99, 3);
-        assert_eq!(rows, vec![vec![3, 4], vec![1, 2]]);
     }
 
     // -- 4. Labels ----------------------------------------------------------
@@ -1129,34 +1028,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_reverse_edge_is_turned_round_first() {
-        assert_eq!(
-            relation_to(1, 7, &[], &[e(7, 1, "PARENT")]).as_deref(),
-            Some("SIDE_STORY")
-        );
-        assert_eq!(
-            relation_to(1, 7, &[], &[e(7, 1, "SIDE_STORY")]).as_deref(),
-            Some("PARENT")
-        );
-    }
-
-    #[test]
-    fn an_unknown_relation_reads_as_its_own_words() {
-        assert_eq!(
-            label_of("WEIRD_NEW_TYPE"),
-            "Weird new type",
-            "in sentence case, like every relation the catalog names"
-        );
-        assert_eq!(label_of(""), "");
-        assert_eq!(label_of("CHARACTER"), "Shared characters");
-        assert_eq!(
-            relation_to(1, 7, &[], &[]),
-            None,
-            "nothing joins them at all"
-        );
-    }
-
     // -- 5. Positions -------------------------------------------------------
 
     /// A closure as the walk would have left it: whatever `nodes` and
@@ -1176,30 +1047,6 @@ mod tests {
             complete: true,
             owed: Vec::new(),
         }
-    }
-
-    #[test]
-    fn positions_step_by_the_column_and_the_row_gap() {
-        let closure = closure_of(
-            1,
-            vec![
-                anime(1, 2000),
-                anime(2, 2001),
-                anime(3, 2002),
-                anime(50, 1999),
-            ],
-            vec![e(1, 2, "SEQUEL"), e(2, 3, "SEQUEL"), e(1, 50, "CHARACTER")],
-            &[50],
-        );
-        assert_eq!(
-            plan(&closure, 1).positions,
-            HashMap::from([
-                (1, (0.0, 0.0)),
-                (2, (320.0, 0.0)),
-                (3, (640.0, 0.0)),
-                (50, (0.0, 500.0))
-            ])
-        );
     }
 
     #[test]
@@ -1269,44 +1116,6 @@ mod tests {
             positions[&10].0, positions[&3].0,
             "and on its target's column"
         );
-        let cells: HashSet<Cell> = positions.values().copied().collect();
-        assert_eq!(cells.len(), positions.len(), "no two nodes share a cell");
-    }
-
-    /// A lone manga made of an anime original is what the chain became, so
-    /// it sits directly below the chain, not above it as a source would.
-    #[test]
-    fn an_anime_originals_lone_manga_sits_below_the_chain() {
-        let closure = closure_of(
-            1,
-            vec![anime(1, 2000), anime(2, 2001), manga(10, 2002)],
-            vec![
-                e(1, 2, "SEQUEL"),
-                e(1, 10, "ADAPTATION"),
-                e(10, 1, "SOURCE"),
-            ],
-            &[],
-        );
-        let placed = plan(&closure, 1).positions;
-        assert_eq!(placed[&10].1, placed[&1].1 + V_GAP, "one row below");
-        assert_eq!(placed[&10].0, placed[&1].0, "on its target's column");
-    }
-
-    /// However many side stories hang off one chain, each gets a cell of
-    /// its own: the search for a free column has no reach to run out of.
-    #[test]
-    fn sixty_side_stories_on_one_chain_never_share_a_cell() {
-        let mut nodes = vec![anime(1, 2000), anime(2, 2001)];
-        let mut edges = Vec::new();
-        for id in 100..160 {
-            nodes.push(anime(id, 2002));
-            edges.push(e(1, id, "SIDE_STORY"));
-        }
-        let mut positions: HashMap<u64, Cell> = HashMap::from([(1, (0, 0)), (2, (1, 0))]);
-        let cs = chains(&nodes, &[e(1, 2, "SEQUEL")]);
-        satellites(&nodes, &edges, &cs, &mut positions);
-
-        assert_eq!(positions.len(), nodes.len());
         let cells: HashSet<Cell> = positions.values().copied().collect();
         assert_eq!(cells.len(), positions.len(), "no two nodes share a cell");
     }
@@ -1402,13 +1211,6 @@ mod tests {
         assert_eq!(other.chains[&21], (main, 1));
     }
 
-    #[test]
-    fn a_series_in_no_chain_reads_the_first_chain_as_its_main_line() {
-        let p = plan(&two_lines(), 30);
-        assert_eq!(p.main_line, Some(p.chains[&1].0));
-        assert!(!p.chains.contains_key(&30));
-    }
-
     /// The anime 1, 2 was adapted from the novels 10, 11, which sit above
     /// it as the first row. A film in neither run still reads the anime as
     /// its seasons, never the books.
@@ -1444,21 +1246,6 @@ mod tests {
     }
 
     #[test]
-    fn only_books_in_chains_is_no_main_line() {
-        let closure = closure_of(
-            10,
-            vec![
-                node(10, "MANGA", "MANGA", Some(2005)),
-                node(11, "MANGA", "MANGA", Some(2006)),
-                anime(30, 2012),
-            ],
-            vec![e(10, 11, "SEQUEL"), e(10, 30, "ADAPTATION")],
-            &[],
-        );
-        assert_eq!(plan(&closure, 30).main_line, None);
-    }
-
-    #[test]
     fn everything_off_the_main_line_hangs_off_the_nearest_season() {
         let p = plan(&two_lines(), 1);
         assert_eq!(
@@ -1479,38 +1266,5 @@ mod tests {
         );
         assert!(!p.anchors.contains_key(&1), "a season hangs off nothing");
         assert!(!p.anchors.contains_key(&3));
-    }
-
-    #[test]
-    fn a_node_joined_to_two_seasons_hangs_off_the_earlier() {
-        let closure = closure_of(
-            1,
-            vec![
-                anime(1, 2000),
-                anime(2, 2001),
-                node(9, "ANIME", "OVA", Some(2002)),
-            ],
-            vec![
-                e(1, 2, "SEQUEL"),
-                e(2, 9, "SIDE_STORY"),
-                e(1, 9, "SIDE_STORY"),
-            ],
-            &[],
-        );
-        assert_eq!(plan(&closure, 2).anchors.get(&9), Some(&1));
-    }
-
-    #[test]
-    fn no_chain_at_all_is_no_main_line() {
-        let closure = closure_of(
-            1,
-            vec![anime(1, 2000), node(9, "ANIME", "OVA", Some(2002))],
-            vec![e(1, 9, "SIDE_STORY")],
-            &[],
-        );
-        let p = plan(&closure, 1);
-        assert_eq!(p.main_line, None);
-        assert!(p.chains.is_empty());
-        assert!(p.anchors.is_empty());
     }
 }

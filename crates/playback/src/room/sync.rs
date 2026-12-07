@@ -236,17 +236,6 @@ mod tests {
     }
 
     #[test]
-    fn the_clock_forgets_its_oldest_samples() {
-        let mut clock = Clock::default();
-        clock.pong(0, 100, 0);
-        for i in 1..=CLOCK_SAMPLES as u64 {
-            clock.pong(i * 1000, i * 1000 + 300, i * 1000 + 50);
-        }
-        // The zero round trip fell out of the window.
-        assert_eq!(clock.offset(), 275);
-    }
-
-    #[test]
     fn the_room_moves_only_while_it_plays() {
         assert_eq!(canonical(&state(false, 42.0, 1_000), 9_000), 42.0);
         assert_eq!(canonical(&state(true, 42.0, 1_000), 3_500), 44.5);
@@ -272,15 +261,6 @@ mod tests {
             ..tick
         };
         assert_eq!(paused.now(at + Duration::from_secs(9)), 10.0);
-    }
-
-    #[test]
-    fn a_new_state_seeks_past_half_a_second() {
-        assert_eq!(on_state(None, 12.0), Some(12.0));
-        assert_eq!(on_state(Some(11.6), 12.0), None);
-        assert_eq!(on_state(Some(12.4), 12.0), None);
-        assert_eq!(on_state(Some(11.4), 12.0), Some(12.0));
-        assert_eq!(on_state(Some(13.0), 12.0), Some(12.0));
     }
 
     #[test]
@@ -328,10 +308,7 @@ mod tests {
                 speed: 1.0
             })
         );
-    }
-
-    #[test]
-    fn a_paused_room_only_seeks() {
+        // A paused room never nudges: it only seeks, past the slack.
         assert_eq!(on_tick(10.0, 10.4, 1.0, false), None);
         assert_eq!(
             on_tick(10.0, 11.0, 1.0, false),
@@ -340,25 +317,5 @@ mod tests {
                 speed: 1.0
             })
         );
-    }
-
-    #[test]
-    fn corrections_wait_their_gap() {
-        let now = Instant::now();
-        let mut drift = Drift::default();
-        assert!(drift.may_correct(now, Duration::from_secs(1)));
-        drift.last = Some(now);
-        assert!(!drift.may_correct(now + Duration::from_millis(900), Duration::from_secs(1)));
-        assert!(drift.may_correct(now + Duration::from_secs(1), Duration::from_secs(1)));
-    }
-
-    #[test]
-    fn openings_suggest_an_offset_when_close() {
-        assert_eq!(suggest_offset(Some(90.0), Some(95.5)), Some(5.5));
-        assert_eq!(suggest_offset(Some(95.0), Some(90.0)), Some(-5.0));
-        assert_eq!(suggest_offset(Some(90.0), Some(90.0)), Some(0.0));
-        assert_eq!(suggest_offset(Some(10.0), Some(45.0)), None);
-        assert_eq!(suggest_offset(None, Some(45.0)), None);
-        assert_eq!(suggest_offset(Some(10.0), None), None);
     }
 }

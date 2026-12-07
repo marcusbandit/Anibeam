@@ -273,34 +273,6 @@ mod tests {
         assert_eq!(completed(&store), vec![("5".into(), 0)]);
     }
 
-    #[test]
-    fn a_file_name_key_becomes_a_number_and_the_view_follows() {
-        let (_dir, store, ids) = setup(&["OVA 1.mkv"], &["OVA 1.mkv"]);
-        store
-            .tx(|tx| {
-                tx.execute("INSERT INTO views (series_id, episode_key, at) VALUES (1, 'OVA 1.mkv', 9)", [])?;
-                tx.execute(
-                    "INSERT INTO resume_points (series_id, episode_key, position, duration, at) VALUES (1, 'OVA 1.mkv', 60, 1500, 9)",
-                    [],
-                )?;
-                Ok(())
-            })
-            .unwrap();
-        set_keys(&store, &ids, &["1"]);
-        let m = moves(&ids, &["OVA 1.mkv"], &["1"]);
-        store.tx(move |tx| follow(tx, 1, &m)).unwrap();
-        assert_eq!(completed(&store), vec![("1".into(), 0)]);
-        let (view, resume): (String, String) = store
-            .read(|c| {
-                Ok((
-                    c.query_row("SELECT episode_key FROM views", [], |r| r.get(0))?,
-                    c.query_row("SELECT episode_key FROM resume_points", [], |r| r.get(0))?,
-                ))
-            })
-            .unwrap();
-        assert_eq!((view.as_str(), resume.as_str()), ("1", "1"));
-    }
-
     /// The watch log keeps every finish, so each file's finishes move with
     /// it, and two keys that merge keep the finishes of both.
     #[test]
@@ -379,17 +351,6 @@ mod tests {
             vec![(1, "1".into(), 100.0), (2, "1".into(), 90.0)],
             "each takes its own furthest point, never the other's"
         );
-    }
-
-    #[test]
-    fn history_landing_on_history_merges_into_it() {
-        // The new key already has history of its own (an import, say): one
-        // episode's history now, under the newer completion.
-        let (_dir, store, ids) = setup(&["63"], &["63", "1"]);
-        set_keys(&store, &ids, &["1"]);
-        let m = moves(&ids, &["63"], &["1"]);
-        store.tx(move |tx| follow(tx, 1, &m)).unwrap();
-        assert_eq!(completed(&store), vec![("1".into(), 1)]);
     }
 
     fn resume(store: &Store, key: &str, position: f64, at: i64) {

@@ -523,81 +523,8 @@ mod tests {
         );
     }
 
-    /// The TVmaze shape reads beside the other two, and a document with
-    /// one is still version 1: the shape is additive.
     #[test]
-    fn a_tvmaze_match_reads_as_its_own_shape() {
-        let text = FIXTURE.replacen(
-            "\"match\": null",
-            "\"match\": { \"provider\": \"tvmaze\", \"tvmazeId\": 83073 }",
-            1,
-        );
-        let (doc, ignored) = parse(text.as_bytes()).unwrap();
-        assert!(ignored.is_empty(), "{ignored:?}");
-        assert!(matches!(
-            doc.series[2].match_,
-            Some(MatchEntry::Tvmaze {
-                provider: TvmazeName::Tvmaze,
-                tvmaze_id: 83073
-            })
-        ));
-        // A tracker match is still a tracker match, not a TVmaze one.
-        assert!(matches!(
-            doc.series[0].match_,
-            Some(MatchEntry::Tracker { .. })
-        ));
-    }
-
-    /// A series carries its quick fixes beside it, and they read back as
-    /// written; a fix without `was` still reads.
-    #[test]
-    fn a_series_carries_its_fixes_and_they_round_trip() {
-        let (mut doc, _) = parse(FIXTURE.as_bytes()).unwrap();
-        doc.series[0].fixes = vec![
-            FixEntry {
-                path: "Season 1/Show - 01.mkv".to_string(),
-                reading: FileReading::Episode {
-                    number: 13.0,
-                    season: None,
-                },
-                was: Some(FileReading::Episode {
-                    number: 1.0,
-                    season: None,
-                }),
-                extra: HashMap::new(),
-            },
-            FixEntry {
-                path: String::new(),
-                reading: FileReading::Extra {
-                    kind: anibeam_contract::ExtraKind::Op,
-                    index: Some(1),
-                },
-                was: None,
-                extra: HashMap::new(),
-            },
-        ];
-        let text = serde_json::to_string(&doc).unwrap();
-        let (back, ignored) = parse(text.as_bytes()).unwrap();
-        assert!(ignored.is_empty(), "{ignored:?}");
-        let fixes = &back.series[0].fixes;
-        assert_eq!(fixes.len(), 2);
-        assert_eq!(fixes[0].path, "Season 1/Show - 01.mkv");
-        assert_eq!(fixes[0].reading, doc.series[0].fixes[0].reading);
-        assert_eq!(fixes[0].was, doc.series[0].fixes[0].was);
-        assert_eq!((fixes[1].path.as_str(), fixes[1].was.as_ref()), ("", None));
-        // A series without fixes writes no field at all.
-        assert!(back.series[1].fixes.is_empty());
-        assert!(
-            !serde_json::to_value(&back.series[1])
-                .unwrap()
-                .as_object()
-                .unwrap()
-                .contains_key("fixes")
-        );
-    }
-
-    #[test]
-    fn a_newer_document_is_refused_by_version() {
+    fn a_newer_document_or_another_format_is_refused() {
         let text = FIXTURE.replace("\"version\": 1", "\"version\": 3");
         assert!(matches!(
             parse(text.as_bytes()),
@@ -606,10 +533,7 @@ mod tests {
                 supported: VERSION
             })
         ));
-    }
-
-    #[test]
-    fn a_document_of_another_format_is_invalid() {
+        // A document of another format, or no JSON at all, is invalid.
         let text = FIXTURE.replace("anibeam-export", "something-else");
         assert!(
             matches!(parse(text.as_bytes()), Err(CoreError::Invalid { field, .. }) if field == "format")

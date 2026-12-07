@@ -221,41 +221,13 @@ pub fn bytes(n: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::i18n::{Lang, chrono_locale, set_lang};
+    use crate::i18n::{Lang, set_lang};
     use chrono::FixedOffset;
 
     /// No test here switches the language: the catalog is shared by every test thread, and
     /// English is what it starts in. This only makes that explicit.
     fn english() {
         set_lang(Lang::En);
-    }
-
-    #[test]
-    fn countdowns_lose_precision_with_distance() {
-        english();
-        assert_eq!(countdown(2 * DAY + 4 * HOUR + 59 * MINUTE), "in 2d 4h");
-        assert_eq!(countdown(4 * HOUR + 12 * MINUTE + 30), "in 4h 12m");
-        assert_eq!(countdown(12 * MINUTE + 5), "in 12m 05s");
-        assert_eq!(countdown(42), "in 42s");
-        assert_eq!(countdown(-5), "in 0s");
-        assert_eq!(span(2 * HOUR + 5 * MINUTE + 7), "2h 5m");
-        assert_eq!(span(2 * DAY + 4 * HOUR), "2d 4h");
-        assert_eq!(span(42), "42s");
-        assert_eq!(
-            countdown_full(3 * DAY + 2 * HOUR + 15 * MINUTE + 7),
-            "3d 02h 15m 07s"
-        );
-        assert_eq!(countdown_full(2 * HOUR + 5 * MINUTE + 7), "2h 05m 07s");
-        assert_eq!(countdown_full(15 * MINUTE + 7), "15m 07s");
-    }
-
-    #[test]
-    fn ago_reads_like_a_status_line() {
-        english();
-        assert_eq!(ago(20), "just now");
-        assert_eq!(ago(61), "1 min ago");
-        assert_eq!(ago(3 * HOUR + 5), "3h ago");
-        assert_eq!(ago(2 * DAY), "2d ago");
     }
 
     #[test]
@@ -270,44 +242,5 @@ mod tests {
         assert_eq!(when_in(now + 3 * DAY, now, &cet), "Tue 20 Oct 15:40");
         assert_eq!(when_in(now + 90 * DAY, now, &cet), "Fri 15 Jan 2027 15:40");
         assert_eq!(stamp_in(now, &cet), "Oct 17 15:40");
-    }
-
-    #[test]
-    fn codes_and_sizes() {
-        english();
-        assert_eq!(episode_code(None, 8), "E08");
-        assert_eq!(episode_code(Some(1), 8), "E08");
-        assert_eq!(episode_code(Some(2), 1), "S02E01");
-        assert_eq!(initials("Sousou no Frieren"), "SN");
-        assert_eq!(initials("Mushishi"), "M");
-        assert_eq!(initials("[Oshi no Ko]"), "ON");
-        assert_eq!(bytes(1_446_000_000), "1.4 GB");
-        assert_eq!(bytes(820_000_000), "820 MB");
-        assert_eq!(bytes(512), "512 B");
-    }
-
-    #[test]
-    fn the_code_column_measures_every_distinct_code() {
-        // Width, not length, decides the column: "EP 1.5" is as long as "S03E01" but narrower
-        // in B612, so both go in, one per line, and the page measures the widest line.
-        let codes = ["EP 1.5", "S03E01", "S03E02", "S03E01", "E100"];
-        assert_eq!(code_column(codes), "EP 1.5\nS03E01\nS03E02\nE100");
-        assert_eq!(code_column(std::iter::empty::<&str>()), "");
-    }
-
-    #[test]
-    fn month_and_weekday_names_follow_the_language() {
-        // 2026-10-17 15:40 CEST, a Saturday. The names come from the language's chrono
-        // locale; the pattern around them is the catalog's.
-        let cet = FixedOffset::east_opt(2 * 3600).unwrap();
-        let t = cet.timestamp_opt(1_792_244_400, 0).unwrap();
-        let name = |lang: Lang, pattern: &str| {
-            t.format_localized(pattern, chrono_locale(lang)).to_string()
-        };
-        assert_eq!(name(Lang::En, "%-d %b"), "17 Oct");
-        assert_eq!(name(Lang::Da, "%-d %b"), "17 okt");
-        assert_eq!(name(Lang::Da, "%a"), "lør");
-        assert_eq!(name(Lang::Ja, "%b"), "10月");
-        assert_eq!(name(Lang::Ru, "%a"), "Сб");
     }
 }

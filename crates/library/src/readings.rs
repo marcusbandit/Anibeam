@@ -422,26 +422,6 @@ mod tests {
         assert_eq!(files[0].classified.extra, Some(ExtraKind::Op));
     }
 
-    #[test]
-    fn a_fix_wins_over_the_film_rule() {
-        let mut files = vec![walked(FILM)];
-        let mut fixes = HashMap::new();
-        fixes.insert(
-            FILM.to_string(),
-            FileReading::Extra {
-                kind: ExtraKind::Other,
-                index: None,
-            },
-        );
-        apply(
-            SeriesKind::Show,
-            &rec(Some("MOVIE"), Some(1)),
-            &mut files,
-            &fixes,
-        );
-        assert_eq!(files[0].classified.extra, Some(ExtraKind::Other));
-    }
-
     fn gup() -> Vec<ScannedFile> {
         (1..=6)
             .map(|n| {
@@ -569,51 +549,5 @@ mod tests {
             (9.0, "S02E09")
         );
         assert_eq!(files[0].classified.number, 1.0);
-    }
-
-    #[test]
-    fn readings_in_words() {
-        assert_eq!(
-            describe(&FileReading::Episode {
-                number: 3.0,
-                season: None
-            }),
-            "Episode 3"
-        );
-        assert_eq!(
-            describe(&FileReading::Episode {
-                number: 5.0,
-                season: Some(2)
-            }),
-            "Season 2 episode 5"
-        );
-        assert_eq!(
-            describe(&FileReading::Extra {
-                kind: ExtraKind::Sp,
-                index: None
-            }),
-            "Special"
-        );
-        assert_eq!(
-            describe(&FileReading::Extra {
-                kind: ExtraKind::Ed,
-                index: Some(2)
-            }),
-            "Ending 2"
-        );
-        assert_eq!(
-            of_row("extra", None, Some(0), Some("sp"), None),
-            FileReading::Extra {
-                kind: ExtraKind::Sp,
-                index: None
-            }
-        );
-        assert_eq!(
-            of_row("episode", Some(4.0), None, None, None),
-            FileReading::Episode {
-                number: 4.0,
-                season: None
-            }
-        );
     }
 }

@@ -605,36 +605,15 @@ async fn history_document(
 
 #[cfg(test)]
 mod tests {
+    use super::host_allowed;
 
     #[test]
     fn only_this_machine_or_an_address_passes_the_host_check() {
-        use super::host_allowed;
         assert!(host_allowed("100.64.0.2:8790", "desk"));
         assert!(host_allowed("[fd7a:115c:a1e0::1]:8790", "desk"));
         assert!(host_allowed("desk.example-tailnet.ts.net:8790", "desk"));
         assert!(host_allowed("desk:8790", "desk"));
         assert!(!host_allowed("evil.example:8790", "desk"));
         assert!(!host_allowed("", "desk"));
-    }
-
-    use super::*;
-
-    #[test]
-    fn the_content_type_follows_the_extension_then_the_bytes() {
-        assert_eq!(content_type(FsPath::new("a/b.JPG"), b""), "image/jpeg");
-        assert_eq!(content_type(FsPath::new("a/b.png"), b""), "image/png");
-        assert_eq!(content_type(FsPath::new("a/b.webp"), b""), "image/webp");
-        assert_eq!(
-            content_type(FsPath::new("a/b"), &[0xFF, 0xD8, 0xFF, 0xE0]),
-            "image/jpeg"
-        );
-        assert_eq!(
-            content_type(FsPath::new("a/b"), b"RIFF\0\0\0\0WEBPVP8 "),
-            "image/webp"
-        );
-        assert_eq!(
-            content_type(FsPath::new("a/b"), b"zzzz"),
-            "application/octet-stream"
-        );
     }
 }

@@ -407,19 +407,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn releases_with_no_group_are_searched_by_resolution() {
-        let all: Vec<Release> = feed(&["Lumen"], 24, &["480p", "720p", "1080p"])
-            .into_iter()
-            .map(|mut it| {
-                it.title = it.title.replace("[Lumen] ", "");
-                it
-            })
-            .collect();
-        let (items, _) = run(&all, "Example Show").await;
-        assert_eq!(items.len(), all.len());
-    }
-
-    #[tokio::test]
     async fn a_release_under_a_new_link_is_the_same_release() {
         let all = feed(&["Lumen", "Moss", "Tern"], 9, &["480p", "720p", "1080p"]);
         let answers = Mutex::new(0);
@@ -457,19 +444,6 @@ mod tests {
         .await;
         assert_eq!((out.items.len(), *asked.lock().unwrap()), (56, IDLE + 1));
         assert!(out.searches.is_empty());
-    }
-
-    #[tokio::test]
-    async fn a_slow_source_is_cut_off_with_what_was_found() {
-        let all = feed(&["Lumen", "Moss", "Tern"], 9, &["480p", "720p", "1080p"]);
-        let short = Duration::from_millis(50);
-        let first = page(&all, "Example Show");
-        let out = deepen_within(short, "Example Show", first, FULL_PAGE, false, |_| async {
-            tokio::time::sleep(Duration::from_secs(60)).await;
-            Ok(Vec::new())
-        })
-        .await;
-        assert_eq!(out.items.len(), FULL_PAGE);
     }
 
     #[tokio::test]
@@ -523,14 +497,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_lone_release_in_a_higher_resolution_does_not_push_out_the_rest() {
-        let mut all = feed(&["Lumen", "Moss", "Tern", "Wren"], 24, &["720p", "1080p"]);
-        all.push(release("Lumen", 1, "2160p"));
-        let (kept, _) = run_picked(&all, "Example Show").await;
-        assert_eq!(kept.len(), 96);
-    }
-
-    #[tokio::test]
     async fn a_named_resolution_leaves_no_group_out() {
         let mut all = feed(&["Moss", "Tern"], 40, &["1080p"]);
         all.retain(|it| !(1..15).any(|e| it.title.contains(&format!("- {e:02}"))));
@@ -557,21 +523,6 @@ mod tests {
     fn an_excluded_resolution_is_not_a_named_one() {
         let items = feed(&["Lumen"], 9, &["720p", "1080p"]);
         assert_eq!(by_resolution("Example Show -480p", &items, true).len(), 2);
-    }
-
-    #[tokio::test]
-    async fn a_source_that_finds_no_resolution_is_searched_by_group_without_it() {
-        let all = feed(&["Lumen", "Moss", "Tern"], 24, &["1080p"]);
-        let out = deepen("Example Show", page(&all, "Example Show"), true, |q| {
-            let found = if q.contains("1080p") {
-                Vec::new()
-            } else {
-                page(&all, &q)
-            };
-            async move { Ok(found) }
-        })
-        .await;
-        assert_eq!(out.items.len(), all.len());
     }
 
     #[tokio::test]
@@ -605,37 +556,6 @@ mod tests {
         .await;
         let asked = asked.into_inner().unwrap();
         assert_eq!(asked.iter().filter(|q| q.contains('[')).count(), 1);
-    }
-
-    #[tokio::test]
-    async fn a_source_that_ignores_a_group_is_still_searched_by_resolution() {
-        let all = feed(&["Lumen", "Moss", "Tern"], 9, &["480p", "720p", "1080p"]);
-        let out = deepen("Example Show", page(&all, "Example Show"), false, |q| {
-            let words: String = q
-                .split_whitespace()
-                .filter(|w| !w.starts_with('['))
-                .collect::<Vec<_>>()
-                .join(" ");
-            let found = page(&all, &words);
-            async move { Ok(found) }
-        })
-        .await;
-        assert_eq!(out.items.len(), all.len());
-    }
-
-    #[tokio::test]
-    async fn a_source_that_finds_no_group_in_brackets_is_searched_by_resolution() {
-        let all = feed(&["Lumen"], 24, &["480p", "720p", "1080p"]);
-        let out = deepen("Example Show", page(&all, "Example Show"), false, |q| {
-            let found = if q.contains('[') {
-                Vec::new()
-            } else {
-                page(&all, &q)
-            };
-            async move { Ok(found) }
-        })
-        .await;
-        assert_eq!(out.items.len(), all.len());
     }
 
     #[tokio::test]

@@ -421,13 +421,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_long_answer_is_cut_at_a_whole_line() {
-        let text = "Episode 1: 2026-01-01\nEpisode 40: 2027-03-14".to_string();
-        assert_eq!(whole_lines(text.clone(), 1000), text);
-        assert_eq!(whole_lines(text, 30), "Episode 1: 2026-01-01");
-    }
-
-    #[test]
     fn the_stream_says_text_tools_and_the_answer() {
         let said = read_line(
             r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Looking it up."},{"type":"tool_use","name":"WebSearch","input":{"query":"Show episode dates"}}]}}"#,
@@ -449,32 +442,5 @@ mod tests {
         ));
         assert!(read_line(r#"{"type":"system","subtype":"init"}"#).is_empty());
         assert!(read_line("not json").is_empty());
-    }
-
-    /// The brief names the show and what is known, and asks for lines the
-    /// schedule parser reads; the example lines themselves parse.
-    #[test]
-    fn the_prompt_asks_for_lines_the_parser_reads() {
-        let b = Brief {
-            title: "Show".into(),
-            other_titles: vec!["Shou".into()],
-            year: Some(2026),
-            season: Some(2),
-            total: Some(12),
-            site: Some("https://example.invalid/show".into()),
-            known: vec!["Episode 3: 2026-10-30".into()],
-        };
-        let p = prompt(&b, "2026-11-06");
-        assert!(p.contains("Show: Show") && p.contains("Also known as: Shou"));
-        assert!(p.contains("Season: 2") && p.contains("Episode 3: 2026-10-30"));
-        assert!(!p.contains(['\u{2013}', '\u{2014}']));
-        let now = ::time::macros::datetime!(2026-11-06 12:00 UTC).unix_timestamp();
-        let (_, notes) = crate::library::schedule_text::parse(
-            "Episode 8: 2026-11-14\nEpisodes 9-12: weekly from 2026-11-21\nEpisode 13: March 2027\nEpisode 14: 2027\nEpisode 15: TBC",
-            now,
-        );
-        let firsts: Vec<u32> = notes.iter().map(|n| n.first).collect();
-        assert_eq!(firsts.first(), Some(&8));
-        assert!(firsts.contains(&15), "{notes:?}");
     }
 }

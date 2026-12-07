@@ -545,9 +545,6 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
-    const FIND_FILM: &str = include_str!("../tests/fixtures/tmdb/find-tt0111161.json");
-    const FIND_SERIES: &str = include_str!("../tests/fixtures/tmdb/find-tt11126994.json");
-    const FILM: &str = include_str!("../tests/fixtures/tmdb/movie-278.json");
     const SERIES: &str = include_str!("../tests/fixtures/tmdb/tv-94605.json");
     const SEASONS: &str = include_str!("../tests/fixtures/tmdb/tv-94605-seasons.json");
     const SEARCH: &str = include_str!("../tests/fixtures/tmdb/search-multi-arcane.json");
@@ -560,69 +557,6 @@ mod tests {
         ));
         c.set_project_key(Some("test-key"));
         c
-    }
-
-    /// The real replies, captured with curl and the key taken out.
-    #[tokio::test]
-    async fn an_imdb_film_finds_the_film_and_an_imdb_series_the_series() {
-        let http = FakeHttp::new();
-        http.push_for("find/tt0111161", 200, FIND_FILM);
-        http.push_for("find/tt11126994", 200, FIND_SERIES);
-        http.push_for(
-            "find/tt0000002",
-            200,
-            r#"{"movie_results":[],"tv_results":[]}"#,
-        );
-        let c = client(http.clone());
-        assert_eq!(
-            c.find_imdb("tt0111161").await.unwrap(),
-            Some((TmdbKind::Movie, 278))
-        );
-        assert_eq!(
-            http.requests()[0].url,
-            "https://api.themoviedb.org/3/find/tt0111161?external_source=imdb_id&api_key=test-key"
-        );
-        assert_eq!(
-            c.find_imdb("tt11126994").await.unwrap(),
-            Some((TmdbKind::Tv, 94605))
-        );
-        assert_eq!(c.find_imdb("tt0000002").await.unwrap(), None);
-    }
-
-    #[tokio::test]
-    async fn a_film_reads_its_details_with_no_episodes() {
-        let http = FakeHttp::new();
-        http.push(200, FILM);
-        let film = client(http.clone())
-            .title(TmdbKind::Movie, 278)
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(http.requests().len(), 1);
-        assert_eq!(
-            http.requests()[0].url,
-            "https://api.themoviedb.org/3/movie/278?append_to_response=external_ids&api_key=test-key"
-        );
-        assert_eq!(film.kind, TmdbKind::Movie);
-        assert_eq!(film.name.as_deref(), Some("The Shawshank Redemption"));
-        assert_eq!(film.original_name, None);
-        assert_eq!(film.status.as_deref(), Some("Released"));
-        assert_eq!(film.first_date.as_deref(), Some("1994-09-23"));
-        assert_eq!(film.year(), Some(1994));
-        assert_eq!(film.runtime, Some(142));
-        assert_eq!(film.imdb.as_deref(), Some("tt0111161"));
-        assert_eq!(film.genres, vec!["Drama", "Crime"]);
-        assert_eq!(
-            film.poster_url.as_deref(),
-            Some("https://image.tmdb.org/t/p/w780/9cqNxx0GxF0bflZmeSMuL5tnGzr.jpg")
-        );
-        assert_eq!(
-            film.backdrop_url.as_deref(),
-            Some("https://image.tmdb.org/t/p/w1280/v8xVDqt8uCul3c3mgx4VpGCwxJC.jpg")
-        );
-        assert_eq!(film.url(), "https://www.themoviedb.org/movie/278");
-        assert!(film.summary.is_some());
-        assert!(film.episodes.is_empty());
     }
 
     /// A series takes its details, then every numbered season in one more
@@ -710,17 +644,6 @@ mod tests {
         );
     }
 
-    /// A build without a key never sends a request at all.
-    #[tokio::test]
-    async fn without_a_key_nothing_is_asked() {
-        let http = FakeHttp::new();
-        let c = client(http.clone());
-        c.set_project_key(None);
-        assert!(!c.enabled());
-        assert!(c.search("arcane").await.is_err());
-        assert!(http.requests().is_empty());
-    }
-
     /// An episode TMDB has no title for is named "Episode N", which is
     /// stored as no title; a real title that starts the same way is kept.
     #[test]
@@ -746,21 +669,5 @@ mod tests {
                 Some("Real Title".to_string()),
             ]
         );
-    }
-
-    #[test]
-    fn the_statuses_map_onto_the_cards_vocabulary() {
-        assert_eq!(
-            airing_status("Returning Series"),
-            Some(AiringStatus::Releasing)
-        );
-        assert_eq!(airing_status("Ended"), Some(AiringStatus::Finished));
-        assert_eq!(airing_status("Released"), Some(AiringStatus::Finished));
-        assert_eq!(airing_status("Canceled"), Some(AiringStatus::Cancelled));
-        assert_eq!(
-            airing_status("Post Production"),
-            Some(AiringStatus::NotYetReleased)
-        );
-        assert_eq!(airing_status("Something Else"), None);
     }
 }

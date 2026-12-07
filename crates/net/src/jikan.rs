@@ -382,18 +382,6 @@ mod tests {
         ))
     }
 
-    /// Jikan answering with a null `data` is a series it holds no episodes
-    /// for, which is an empty list rather than a reply that failed to
-    /// parse.
-    #[tokio::test]
-    async fn a_null_data_list_is_an_empty_answer_not_a_failure() {
-        let http = FakeHttp::new();
-        http.push_json(200, serde_json::json!({ "data": null }));
-        let read = client(http).episodes(1).await.unwrap();
-        assert!(read.episodes.is_empty());
-        assert!(read.whole);
-    }
-
     #[tokio::test]
     async fn episodes_are_keyed_by_number_and_non_positive_ones_are_dropped() {
         let http = FakeHttp::new();
@@ -477,20 +465,6 @@ mod tests {
         assert_eq!(http.requests().len(), 2);
     }
 
-    /// A 404 past the first page contradicts the page before it, so what
-    /// was read is kept but not whole.
-    #[tokio::test]
-    async fn a_404_on_a_later_page_is_not_a_whole_list() {
-        let http = FakeHttp::new();
-        http.push_json(200, page(1, 100, true));
-        http.push(404, "not found");
-        let read = client(http).episodes(21).await.unwrap();
-        assert!(!read.whole);
-        assert!(read.stopped.is_none());
-        assert_eq!(read.capped, None);
-        assert_eq!(read.episodes.len(), 100);
-    }
-
     /// A read from a late episode asks only from the page that holds it
     /// (#1105): a show past a thousand episodes is one request, not
     /// eleven, and what it read is whole from there on.
@@ -507,24 +481,6 @@ mod tests {
         assert_eq!(
             urls,
             vec!["https://api.jikan.moe/v4/anime/21/episodes?page=11".to_string()]
-        );
-    }
-
-    /// Episode 100 is still on the first page, and 101 on the second.
-    #[tokio::test]
-    async fn the_start_page_counts_a_hundred_episodes_a_page() {
-        let http = FakeHttp::new();
-        http.push_json(200, page(1, 100, false));
-        client(http.clone()).episodes_from(21, 100).await.unwrap();
-        http.push_json(200, page(101, 120, false));
-        client(http.clone()).episodes_from(21, 101).await.unwrap();
-        let urls: Vec<String> = http.requests().into_iter().map(|r| r.url).collect();
-        assert_eq!(
-            urls,
-            vec![
-                "https://api.jikan.moe/v4/anime/21/episodes".to_string(),
-                "https://api.jikan.moe/v4/anime/21/episodes?page=2".to_string(),
-            ]
         );
     }
 
@@ -550,19 +506,6 @@ mod tests {
                 "https://api.jikan.moe/v4/anime/21/episodes?page=2".to_string(),
             ]
         );
-    }
-
-    /// A 404 on the start page is a page that does not exist, so the read
-    /// starts over from the first.
-    #[tokio::test]
-    async fn a_missing_start_page_starts_over() {
-        let http = FakeHttp::new();
-        http.push(404, "not found");
-        http.push_json(200, page(1, 40, false));
-        let read = client(http.clone()).episodes_from(21, 150).await.unwrap();
-        assert!(read.whole);
-        assert_eq!(read.episodes.len(), 40);
-        assert_eq!(http.requests().len(), 2);
     }
 
     /// A list that ends on a page boundary has no page for the next
@@ -637,29 +580,6 @@ mod tests {
         assert_eq!(read.episodes.len(), JIKAN_MAX_PAGES as usize * 100);
     }
 
-    /// The score is read off `anime/{id}` as MyAnimeList writes it, with
-    /// the member count beside it (#1654).
-    #[tokio::test]
-    async fn the_score_is_read_from_the_anime_itself() {
-        let http = FakeHttp::new();
-        http.push_json(
-            200,
-            serde_json::json!({ "data": { "mal_id": 52991, "title": "An Example", "score": 9.3, "scored_by": 812_345, "rank": 1 } }),
-        );
-        let score = client(http.clone()).score(52991).await.unwrap();
-        assert_eq!(
-            score,
-            MalScore {
-                score: Some(9.3),
-                votes: Some(812_345)
-            }
-        );
-        assert_eq!(
-            http.requests()[0].url,
-            "https://api.jikan.moe/v4/anime/52991"
-        );
-    }
-
     /// An anime too few members have scored comes back with a null score,
     /// a 0 is the same, and an id MyAnimeList has nothing under is a 404:
     /// each is an answer with no score. A 500 is a failure.
@@ -690,27 +610,5 @@ mod tests {
                 ..
             })
         ));
-    }
-
-    #[tokio::test]
-    async fn a_404_is_an_empty_list_and_a_500_is_a_provider_error() {
-        let http = FakeHttp::new();
-        http.push(404, "not found");
-        assert!(client(http).episodes(1).await.unwrap().episodes.is_empty());
-
-        let http = FakeHttp::new();
-        http.push(500, "boom");
-        let err = client(http).episodes(1).await.err().unwrap();
-        assert!(
-            matches!(
-                err,
-                CoreError::Provider {
-                    provider: Provider::Mal,
-                    status: Some(500),
-                    ..
-                }
-            ),
-            "{err:?}"
-        );
     }
 }

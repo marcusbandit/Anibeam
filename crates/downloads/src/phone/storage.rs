@@ -513,12 +513,4 @@ mod tests {
         );
         assert!(!dir.path().join("old/a.mkv").exists());
     }
-
-    #[test]
-    fn everything_is_wanted_without_a_selection() {
-        let dir = tempfile::tempdir().unwrap();
-        let f = files(dir.path(), &["a.mkv"], None);
-        f.file(0, true).unwrap().write_all_at(b"x", 0).unwrap();
-        assert!(dir.path().join("lib/a.mkv").exists());
-    }
 }

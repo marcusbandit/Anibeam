@@ -293,20 +293,6 @@ impl Core {
         self.playback.presence.set_transport(transport);
     }
 
-    /// Clears Discord presence after a pause of `wait` instead of
-    /// `presence::PAUSE_CLEAR`. Not part of the contract.
-    #[doc(hidden)]
-    pub fn set_presence_pause_clear(&self, wait: std::time::Duration) {
-        self.playback.presence.set_pause_clear(wait);
-    }
-
-    /// Looks at a quiet Discord connection after `wait` instead of
-    /// `presence::CHECK`. Not part of the contract.
-    #[doc(hidden)]
-    pub fn set_presence_check(&self, wait: std::time::Duration) {
-        self.playback.presence.set_check(wait);
-    }
-
     /// Feeds Discord presence one tick of `session` directly, as a tick
     /// that lost the race with its session's close would arrive. Not part
     /// of the contract.
@@ -328,13 +314,6 @@ impl Core {
         self.rooms.set_correction_gap(gap);
     }
 
-    /// Drops the room's connection without a goodbye, as a lost network would.
-    /// Not part of the contract.
-    #[doc(hidden)]
-    pub fn room_drop_connection(&self) {
-        self.rooms.drop_connection();
-    }
-
     /// Returns once every Discord presence send asked for so far has been
     /// handled. Not part of the contract.
     #[doc(hidden)]
@@ -351,41 +330,12 @@ impl Core {
         self.trackers.oauth_port.store(port, Ordering::SeqCst);
     }
 
-    /// Shortens the recommender's own wait between two AniList requests, so
-    /// a test of its whole read takes no minutes. Not part of the contract.
-    #[doc(hidden)]
-    pub fn set_recommender_gap(&self, gap: std::time::Duration) {
-        self.metadata
-            .recommender_gap_ms
-            .store(gap.as_millis() as u64, Ordering::SeqCst);
-    }
-
-    /// Shortens how long Jikan is left alone after it failed, so a test can
-    /// reach the reply that ends an outage without ten minutes' wait. Not
-    /// part of the contract either.
-    #[doc(hidden)]
-    pub fn set_jikan_window(&self, window: std::time::Duration) {
-        self.metadata
-            .jikan_window_ms
-            .store(window.as_millis() as u64, Ordering::SeqCst);
-    }
-
     /// Shortens how long one Jikan episode read may spend asking for pages,
     /// so a test can reach a read cut short without thirty seconds of
     /// pages. Not part of the contract either.
     #[doc(hidden)]
     pub fn set_jikan_budget(&self, budget: std::time::Duration) {
         self.metadata.net.jikan.set_budget(budget);
-    }
-
-    /// Shortens how long the browser's callback is held for a sign-in to
-    /// finish, so a test can reach the "still finishing" page without a
-    /// minute's wait. Not part of the contract either.
-    #[doc(hidden)]
-    pub fn set_sign_in_hold(&self, hold: std::time::Duration) {
-        self.trackers
-            .sign_in_hold_ms
-            .store(hold.as_millis() as u64, Ordering::SeqCst);
     }
 
     /// The version each earlier start logged, newest first, while the

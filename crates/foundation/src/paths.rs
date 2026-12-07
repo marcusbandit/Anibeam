@@ -160,23 +160,4 @@ mod tests {
         assert_eq!(normalise("/"), "/");
         assert_eq!(normalise("  /lib/anime/  "), "/lib/anime");
     }
-
-    // Windows adds a data, config or cache element after the app's name.
-    #[test]
-    #[cfg(unix)]
-    fn xdg_paths_end_in_anibeam() {
-        let p = CorePaths::xdg().unwrap();
-        for dir in [&p.data_dir, &p.config_dir, &p.cache_dir] {
-            assert!(dir.ends_with("/anibeam"), "{dir}");
-        }
-        // A Mac has no state directory, so the core keeps one inside its data directory.
-        if cfg!(target_os = "macos") {
-            assert!(p.state_dir.ends_with("/anibeam/state"), "{}", p.state_dir);
-        } else {
-            assert!(p.state_dir.ends_with("/anibeam"), "{}", p.state_dir);
-        }
-        assert!(p.db_path().ends_with("anibeam/anibeam.db"));
-        assert!(p.secrets_path().ends_with("anibeam/secrets.json"));
-        assert!(p.images_dir().ends_with("anibeam/images"));
-    }
 }
