@@ -338,8 +338,8 @@ Item {
     // theme.space(24) each, widened to fill the line (the library's column math)
     readonly property real tileGap: theme.space(4)
     readonly property real tileMin: theme.textSpace(24)
-    readonly property int tileCols: Math.max(1, Math.floor((scroll.innerWidth + tileGap) / (tileMin + tileGap)))
-    readonly property real tileWidth: Math.floor((scroll.innerWidth - tileGap * (tileCols - 1)) / tileCols)
+    readonly property int tileCols: theme.gridCols(scroll.innerWidth, tileMin, tileGap)
+    readonly property real tileWidth: Math.floor(theme.cellWidth(scroll.innerWidth, tileCols, tileGap))
     // A tile's height before it is built, so the unbuilt ones lay out as the built ones will
     // (#612): the poster at 2:3, the title line, the state line, and the note line when the
     // series has one. MetaTile sizes those lines from these same metrics, so the two agree.
@@ -353,7 +353,6 @@ Item {
     PageScroll {
         id: scroll
         anchors.fill: parent
-        readonly property real innerWidth: column - theme.space(16)
 
         // ---- The shared Library header: title, count, centred LibraryTabs, and search
         LibraryHeader {
@@ -442,31 +441,15 @@ Item {
                 objectName: "meta-section-" + modelData.key
                 width: parent.width
                 spacing: theme.space(2)
-                Item {
-                    width: parent.width
+                SectionHead {
                     height: theme.textSpace(12)
-                    Row {
-                        anchors.left: parent.left
-                        anchors.bottom: parent.bottom
-                        anchors.bottomMargin: theme.space(2)
-                        spacing: theme.space(3)
-                        Label {
-                            id: sectionTitle
-                            text: section.modelData.title
-                            role: "display"
-                            font.pointSize: theme.typeHeading
-                            font.variableAxes: ({ "wdth": 70, "wght": 420 })
-                            color: section.modelData.key === "missing" ? theme.red : section.modelData.key === "airing" ? theme.accent : theme.text
-                        }
-                        Label { anchors.baseline: sectionTitle.baseline; text: section.modelData.rows.length; role: "ledger"; color: theme.textFaint }
-                    }
+                    text: section.modelData.title
+                    textColor: section.modelData.key === "missing" ? theme.red : section.modelData.key === "airing" ? theme.accent : theme.text
+                    count: section.modelData.rows.length
                     // Complete's sort, at the heading's right
-                    Seg {
+                    action: Seg {
                         visible: section.modelData.key === "complete"
                         objectName: visible ? "complete-sort" : ""
-                        anchors.right: parent.right
-                        anchors.bottom: parent.bottom
-                        anchors.bottomMargin: theme.space(2)
                         small: true
                         options: page.completeSorts.map(function(s) { return { text: words.t(page.completeSortLabels[s]), name: s.replace(/ /g, "").toLowerCase() } })
                         index: Math.max(0, page.completeSorts.indexOf(page.completeSort))
@@ -568,43 +551,25 @@ Item {
             opacity: tile.lift
         }
         // Under the glyph, so it takes its own click
-        MouseArea {
-            Accessible.role: Accessible.Button
-            Accessible.onPressAction: page.openTile(tile.d)
+        PressArea {
             Accessible.name: theme.nameNear(parent)
             id: m
             anchors.fill: parent
             anchors.margins: -tile.pad
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: page.openTile(tile.d)
+            onActivated: page.openTile(tile.d)
         }
 
         // The poster, decoded at its displayed size and shown only once it is Ready
-        Corner {
+        PosterImage {
             id: poster
             width: parent.width
             height: Math.round(width * 1.5)
             radius: theme.radiusSm; smoothing: theme.cornerSmoothing
             color: theme.tile
-            fillItem: art.status === Image.Ready ? art : null
-            Image {
-                id: art
-                visible: false
-                width: poster.width; height: poster.height
-                source: tile.card.poster ? Fmt.fileUrl(tile.card.poster) : ""
-                sourceSize: Qt.size(Math.ceil(poster.width * theme.devicePixelRatio), Math.ceil(poster.height * theme.devicePixelRatio))
-                fillMode: Image.PreserveAspectCrop
-                smooth: true
-                asynchronous: true
-            }
-            Icon {
-                visible: art.status !== Image.Ready
-                anchors.centerIn: parent
-                glyph: tile.card.film ? "film" : "tv"
-                size: theme.space(5)
-                color: theme.textDim
-            }
+            source: tile.card.poster ? Fmt.fileUrl(tile.card.poster) : ""
+            sourceSize: Qt.size(Math.ceil(poster.width * theme.devicePixelRatio), Math.ceil(poster.height * theme.devicePixelRatio))
+            glyph: tile.card.film ? "film" : "tv"
+            glyphColor: theme.textDim
         }
         // The drive's row-match: a plain Item over the first tile's poster that takes no
         // input, so a click at its centre falls through to the tile's MouseArea

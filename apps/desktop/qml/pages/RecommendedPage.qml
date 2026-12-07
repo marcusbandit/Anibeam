@@ -22,7 +22,15 @@ Item {
     readonly property var counts: recommended ? recommended.counts : ({ all: 0, in_library: 0, on_list: 0 })
     // Read off the Qt thread: the read parses the whole ranking
     property int token: -1
-    function load() { page.token = Door.callAsync("ListRecommended", { scope: page.scope }) }
+    function load() {
+        var t = page.token = frame.callAsync("ListRecommended", { scope: page.scope }, function(reply) {
+            if (t !== page.token) return
+            page.token = -1
+            if (reply.error) { frame.fail(reply.error, page.load); return }
+            page.recommended = reply.reply.recommended
+            page.refreshing = reply.reply.refreshing === undefined ? null : reply.reply.refreshing
+        }, page)
+    }
     Timer { id: debounce; interval: 500; onTriggered: page.load() }
     function setScope(s) {
         frame.setPrefs({ home_recommended: s })
@@ -46,13 +54,6 @@ Item {
         // A fit that failed or was stopped says nothing else; Rank again comes back
         function onJobFailed(job) { if (job === page.refreshing) page.refreshing = null }
         function onJobCancelled(job) { if (job === page.refreshing) page.refreshing = null }
-        function onCallDone(token, reply) {
-            if (token !== page.token) return
-            page.token = -1
-            if (reply.error) { frame.fail(reply.error, page.load); return }
-            page.recommended = reply.reply.recommended
-            page.refreshing = reply.reply.refreshing === undefined ? null : reply.reply.refreshing
-        }
     }
     readonly property string fittedFact: {
         if (!recommended || !recommended.fitted_at) return ""
@@ -81,21 +82,11 @@ Item {
             onClicked: frame.nav.back()
         }
 
-        Item {
-            width: parent.width
+        SectionHead {
             height: theme.space(14)
-            Row {
-                anchors.left: parent.left
-                anchors.bottom: parent.bottom
-                anchors.bottomMargin: theme.space(2)
-                spacing: theme.space(3)
-                Label { id: heading; msg: "recommended-title"; role: "display"; font.pointSize: theme.typeHeading; font.variableAxes: ({ "wdth": 70, "wght": 420 }) }
-                Label { anchors.baseline: heading.baseline; text: page.fittedFact; role: "ui"; color: theme.textDim }
-            }
-            Row {
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                anchors.bottomMargin: theme.space(2)
+            text: words.t("recommended-title")
+            fact: page.fittedFact
+            action: Row {
                 spacing: theme.space(3)
                 Seg {
                     objectName: "recommended-scope"
@@ -138,8 +129,8 @@ Item {
             id: grid
             width: parent.width
             spacing: page.gap
-            readonly property int cols: Math.max(1, Math.floor((width + page.gap) / (theme.posterWidth + page.gap)))
-            readonly property real cardWidth: Math.floor((width - page.gap * (cols - 1)) / cols)
+            readonly property int cols: theme.gridCols(width, theme.posterWidth, page.gap)
+            readonly property real cardWidth: Math.floor(theme.cellWidth(width, cols, page.gap))
             Repeater {
                 model: page.list
                 RecommendedCard {

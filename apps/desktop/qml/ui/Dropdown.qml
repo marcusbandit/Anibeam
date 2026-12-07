@@ -282,17 +282,14 @@ Corner {
                             role: "ui"
                             color: slot.index === root.index ? theme.accent : theme.text
                         }
-                        MouseArea {
+                        PressArea {
                             Accessible.role: Accessible.MenuItem
                             Accessible.name: String(slot.modelData)
                             Accessible.checkable: true
                             Accessible.checked: slot.index === root.index
-                            Accessible.onPressAction: root.pick(slot.index)
                             anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
                             onEntered: pop.hi = slot.index
-                            onClicked: root.pick(slot.index)
+                            onActivated: root.pick(slot.index)
                         }
                     }
                 }

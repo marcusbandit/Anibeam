@@ -15,9 +15,10 @@ import QtQuick
 import QtQuick.Controls.Basic as QC
 import com.marcusrosado.Anibeam
 
-Corner {
+Sheet {
     id: root
     objectName: "match-panel"
+    shield: false
     property real seriesId: 0
     property string walkLine: ""
     signal ended(string how)
@@ -50,18 +51,11 @@ Corner {
         // without its release brackets and episode range
         search.text = matchInfo ? title : Fmt.folderTitle(title)
         searchDebounce.stop()
-        visible = true
-        frame.escapeStack.push("popover", root)
+        root.present()
         search.focusInput()
         runSearch(search.text)
     }
-    function close(how) {
-        if (!visible) return
-        visible = false
-        frame.escapeStack.pop(root)
-        root.ended(how || "closed")
-    }
-    Component.onDestruction: if (visible) frame.escapeStack.pop(root)
+    onClosed: function(how) { root.ended(how || "closed") }
     function runSearch(q) {
         q = String(q || "").trim()
         if (q.length < 2) { root.searching = false; root.results = []; root.searchJob = -1; return }
@@ -134,14 +128,8 @@ Corner {
     }
 
     readonly property real pad: theme.space(5)
-    width: Math.min(theme.space(170), (parent ? parent.width : theme.space(170)) - theme.space(16))
-    height: Math.min(theme.space(160), (parent ? parent.height : theme.space(160)) - theme.space(16))
-    visible: false
-    // A floating pane of glass over the metadata wall
-    color: theme.glassFloat
-    borderColor: theme.lineStrong
-    borderWidth: 1
-    highlight: theme.glassHighlight
+    width: fitWidth(theme.space(170))
+    height: fitHeight(theme.space(160))
 
     onVisibleChanged: if (!visible) { results = []; resolved = null; searching = false; searchDebounce.stop() }
 
@@ -162,9 +150,6 @@ Corner {
             else frame.toast(words.t("match-provider-silent", { provider: root.providerName }), 8, words.t("action-try-again"), again)
         }
     }
-
-    // The panel's own press sink: a press on its padding never reaches the shield under it
-    MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; hoverEnabled: true; onWheel: function(w) { w.accepted = true } }
 
     Column {
         id: head
@@ -332,24 +317,15 @@ Corner {
             color: resultMouse.pressed ? theme.surfacePressed : resultMouse.containsMouse || ListView.isCurrentItem ? theme.floatHover : "transparent"
             borderColor: ListView.isCurrentItem ? theme.focusRing : "transparent"; borderWidth: ListView.isCurrentItem ? 1 : 0
             // The whole row applies, not only its button
-            MouseArea { id: resultMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.applyResult(result.modelData); Accessible.role: Accessible.Button; Accessible.name: theme.nameNear(parent)
-                Accessible.onPressAction: root.applyResult(result.modelData) }
-            Corner {
+            PressArea { id: resultMouse; anchors.fill: parent; onActivated: root.applyResult(result.modelData); Accessible.name: theme.nameNear(parent) }
+            PosterImage {
                 id: cover
                 x: theme.space(2)
                 anchors.verticalCenter: parent.verticalCenter
                 height: parent.height - theme.space(2); width: Math.round(height / 1.5)
                 radius: theme.radiusSm; smoothing: theme.cornerSmoothing
-                color: theme.tileSunken
-                fillItem: coverArt.status === Image.Ready ? coverArt : null
-                Image {
-                    id: coverArt; visible: false
-                    width: cover.width; height: cover.height
-                    source: result.modelData.cover_url || ""
-                    sourceSize: Qt.size(Math.ceil(cover.width * theme.devicePixelRatio), Math.ceil(cover.height * theme.devicePixelRatio))
-                    fillMode: Image.PreserveAspectCrop
-                    asynchronous: true
-                }
+                source: result.modelData.cover_url || ""
+                sourceSize: Qt.size(Math.ceil(cover.width * theme.devicePixelRatio), Math.ceil(cover.height * theme.devicePixelRatio))
             }
             Column {
                 anchors.left: cover.right; anchors.leftMargin: theme.space(3)

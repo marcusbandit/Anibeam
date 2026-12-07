@@ -90,8 +90,7 @@ Corner {
         width: theme.space(7); height: width; radius: width / 2
         color: clearArea.pressed ? theme.surfacePressed : clearArea.containsMouse ? theme.tileHover : "transparent"
         Icon { anchors.centerIn: parent; glyph: "x"; size: theme.space(4); color: clearArea.containsMouse ? theme.text : theme.textDim }
-        MouseArea { id: clearArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { input.text = ""; root.cleared(); input.forceActiveFocus() }
-            Accessible.role: Accessible.Button; Accessible.name: words.t("search-field-clear"); Accessible.onPressAction: clearArea.clicked(null) }
+        PressArea { id: clearArea; anchors.fill: parent; Accessible.name: words.t("search-field-clear"); onActivated: { input.text = ""; root.cleared(); input.forceActiveFocus() } }
         Tooltip { msg: "search-field-clear" }
     }
 }

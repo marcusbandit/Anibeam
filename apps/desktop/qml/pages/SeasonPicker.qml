@@ -163,16 +163,12 @@ Item {
                                         color: cell.on ? theme.accent : cell.lit ? theme.text : theme.textDim
                                     }
                                 }
-                                MouseArea {
-                                    Accessible.role: Accessible.Button
-                                    Accessible.onPressAction: { pop.close(); root.picked(root.names[cell.index], yearRow.year) }
+                                PressArea {
                                     Accessible.name: theme.nameNear(parent)
                                     id: cm
                                     anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
                                     onEntered: { pop.hiYear = yearRow.year; pop.hiQuarter = cell.index }
-                                    onClicked: { pop.close(); root.picked(root.names[cell.index], yearRow.year) }
+                                    onActivated: { pop.close(); root.picked(root.names[cell.index], yearRow.year) }
                                 }
                             }
                         }

@@ -327,17 +327,13 @@ FocusScope {
                             width: theme.space(2); height: width; radius: width / 2
                             color: theme.red
                         }
-                        MouseArea {
-                            Accessible.role: Accessible.Button
-                            Accessible.onPressAction: page.open(entry.modelData.id)
+                        PressArea {
                             Accessible.name: theme.nameNear(parent)
                             // The red dot, said aloud: the section wants attention
                             Accessible.description: page.warns(entry.modelData.id) ? words.t("settings-needs-attention") : ""
                             id: hover
                             anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: page.open(entry.modelData.id)
+                            onActivated: page.open(entry.modelData.id)
                         }
                         // Folded to its glyph, or its name cut short by a large text size, the
                         // entry is named by its tip
@@ -442,8 +438,7 @@ FocusScope {
                                     size: theme.space(4)
                                     color: theme.textFaint
                                 }
-                                MouseArea { id: hitMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.openResult(hit.modelData); Accessible.role: Accessible.Button; Accessible.name: theme.nameNear(parent)
-                                    Accessible.onPressAction: page.openResult(hit.modelData) }
+                                PressArea { id: hitMouse; anchors.fill: parent; onActivated: page.openResult(hit.modelData); Accessible.name: theme.nameNear(parent) }
                             }
                         }
                     }

@@ -5,12 +5,12 @@
 import QtQuick
 import com.marcusrosado.Anibeam
 
-Item {
+Sheet {
     id: root
-    property bool open: false
-    anchors.fill: parent
-    visible: open
+    property alias open: root.shown
     z: 900
+    scrim: false
+    centred: false
 
     // Kept and placed again on every size change while open, as TrackPicker's anchor is.
     property var anchorItem: null
@@ -32,41 +32,34 @@ Item {
         if (open) return
         anchorItem = anchor
         place()
-        open = true
+        root.present()
         page.openMenus++
-        frame.escapeStack.push("popover", root)
     }
-    function close() { if (!open) return; open = false; page.openMenus--; frame.escapeStack.pop(root); page.showChrome() }
+    onClosed: { page.openMenus--; page.showChrome() }
     Component.onDestruction: root.close()
 
-    Blocker { anchors.fill: parent; scrim: false; dismissOnPress: true; onDismissed: root.close() }
-    Corner {
-        id: panel
-        objectName: "player-delays-panel"
-        width: column.implicitWidth + theme.space(4) * 2; height: column.implicitHeight + theme.space(2) * 2
-        color: theme.glassFloat; borderColor: theme.lineStrong; borderWidth: 1; highlight: theme.glassHighlight
-        MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
-        Column {
-            id: column
-            anchors.centerIn: parent
-            Text { text: words.t("player-delays-title"); color: theme.textDim; font.family: theme.fontSans; font.pointSize: theme.typeSmall; font.weight: Font.DemiBold; height: theme.textSpace(6); verticalAlignment: Text.AlignVCenter }
-            Repeater {
-                model: [{ prop: "sub-delay", key: "sub", label: "player-delays-subtitles", earlier: "player-delays-subtitles-earlier", later: "player-delays-subtitles-later" },
-                        { prop: "audio-delay", key: "audio", label: "player-delays-audio", earlier: "player-delays-audio-earlier", later: "player-delays-audio-later" }]
-                Row {
-                    id: delayRow
-                    required property var modelData
-                    readonly property real value: modelData.prop === "audio-delay" ? page.audioDelay : page.subDelay
-                    spacing: theme.space(1)
-                    Label { anchors.verticalCenter: parent.verticalCenter; width: theme.textSpace(20); role: "ui"; text: words.t(delayRow.modelData.label) }
-                    PlayerButton { objectName: "player-" + delayRow.modelData.key + "-delay-down"; glyph: "minus"; tip: words.t(delayRow.modelData.earlier)
-                        onClicked: page.nudgeDelay(delayRow.modelData.prop, -0.1) }
-                    Label { anchors.verticalCenter: parent.verticalCenter; width: theme.space(16); horizontalAlignment: Text.AlignHCenter; role: "ledger"; text: page.delayText(delayRow.value) }
-                    PlayerButton { objectName: "player-" + delayRow.modelData.key + "-delay-up"; glyph: "plus"; tip: words.t(delayRow.modelData.later)
-                        onClicked: page.nudgeDelay(delayRow.modelData.prop, 0.1) }
-                    PlayerButton { objectName: "player-" + delayRow.modelData.key + "-delay-reset"; glyph: "rotate-ccw"; interactive: delayRow.value !== 0
-                        tip: interactive ? words.t("player-delays-reset") : words.t("player-delays-none"); onClicked: page.resetDelay(delayRow.modelData.prop) }
-                }
+    panel.objectName: "player-delays-panel"
+    panelWidth: column.implicitWidth + theme.space(4) * 2; panelHeight: column.implicitHeight + theme.space(2) * 2
+    Column {
+        id: column
+        anchors.centerIn: parent
+        Text { text: words.t("player-delays-title"); color: theme.textDim; font.family: theme.fontSans; font.pointSize: theme.typeSmall; font.weight: Font.DemiBold; height: theme.textSpace(6); verticalAlignment: Text.AlignVCenter }
+        Repeater {
+            model: [{ prop: "sub-delay", key: "sub", label: "player-delays-subtitles", earlier: "player-delays-subtitles-earlier", later: "player-delays-subtitles-later" },
+                    { prop: "audio-delay", key: "audio", label: "player-delays-audio", earlier: "player-delays-audio-earlier", later: "player-delays-audio-later" }]
+            Row {
+                id: delayRow
+                required property var modelData
+                readonly property real value: modelData.prop === "audio-delay" ? page.audioDelay : page.subDelay
+                spacing: theme.space(1)
+                Label { anchors.verticalCenter: parent.verticalCenter; width: theme.textSpace(20); role: "ui"; text: words.t(delayRow.modelData.label) }
+                PlayerButton { objectName: "player-" + delayRow.modelData.key + "-delay-down"; glyph: "minus"; tip: words.t(delayRow.modelData.earlier)
+                    onClicked: page.nudgeDelay(delayRow.modelData.prop, -0.1) }
+                Label { anchors.verticalCenter: parent.verticalCenter; width: theme.space(16); horizontalAlignment: Text.AlignHCenter; role: "ledger"; text: page.delayText(delayRow.value) }
+                PlayerButton { objectName: "player-" + delayRow.modelData.key + "-delay-up"; glyph: "plus"; tip: words.t(delayRow.modelData.later)
+                    onClicked: page.nudgeDelay(delayRow.modelData.prop, 0.1) }
+                PlayerButton { objectName: "player-" + delayRow.modelData.key + "-delay-reset"; glyph: "rotate-ccw"; interactive: delayRow.value !== 0
+                    tip: interactive ? words.t("player-delays-reset") : words.t("player-delays-none"); onClicked: page.resetDelay(delayRow.modelData.prop) }
             }
         }
     }

@@ -37,7 +37,15 @@ SettingsTab {
         var path = tab.usageFile()
         var shown = usagePreview.text
         if (!tab.saveUsage(path, shown)) return
-        var t = Door.callAsync("SendUsage", { text: shown })
+        var t = frame.callAsync("SendUsage", { text: shown }, function(reply) {
+            if (t !== tab.usageToken) return
+            tab.usageToken = -1
+            tab.sendingUsage = false
+            usagePreview.close()
+            tab.loadUsage()
+            if (reply.error) frame.toast(words.t("settings-usage-send-failed", { error: reply.error.plain || reply.error.message || "" }))
+            else frame.toast(words.t("settings-usage-sent"), 0, "", null, words.t("settings-usage-saved", { path: tab.lastUsageFile }))
+        }, tab)
         if (t < 0) { frame.toast(words.t("settings-usage-send-not-started", { path: path })); return }
         tab.usageToken = t
         tab.sendingUsage = true
@@ -91,15 +99,6 @@ SettingsTab {
     Component.onCompleted: { loadUsage(); Qt.callLater(tab.readPhone) }
     Connections {
         target: Door
-        function onCallDone(token, reply) {
-            if (token !== tab.usageToken) return
-            tab.usageToken = -1
-            tab.sendingUsage = false
-            usagePreview.close()
-            tab.loadUsage()
-            if (reply.error) frame.toast(words.t("settings-usage-send-failed", { error: reply.error.plain || reply.error.message || "" }))
-            else frame.toast(words.t("settings-usage-sent"), 0, "", null, words.t("settings-usage-saved", { path: tab.lastUsageFile }))
-        }
         function onTailnetDevicesChanged(devices, people) { tab.devices = devices; tab.people = people }
         function onHostChanged(status) { tab.host = status }
     }

@@ -693,27 +693,11 @@ FocusScope {
     // ---- The tracker: Mark watched, the outcomes, and the rating prompt on the last
     // episode. The mark the core fires by itself at the outro or 85 percent arrives on the
     // same signal, so the notice and the prompt read the same either way.
-    readonly property var trackerNames: ({ Anilist: "AniList", Mal: "MyAnimeList" })
-    function trackerName(t) { return trackerNames[t] || t }
-    // A refusal is a rule the core applied, not something that went wrong, so it reads as a
-    // sentence and the line it lands in does not say error. The bare enum name is what the
-    // core sends and is not for anyone to read.
-    // Each ID spelled out in a words.t call, so the strings check sees every one
-    function refusalWord(r) {
-        switch (r) {
-        case "Hidden": return words.t("refusal-hidden")
-        case "NoMatch": return words.t("refusal-no-match")
-        case "NotNewer": return words.t("refusal-not-newer")
-        case "Extra": return words.t("refusal-extra")
-        case "Unmatched": return words.t("refusal-unmatched")
-        case "OnDisk": return words.t("refusal-on-disk")
-        default: return String(r)
-        }
-    }
-    // An error on the picture in plain words: a refusal says why, anything else is the
-    // bridge's sentence and what to do, never the core's message alone
+    // An error on the picture in plain words: a refusal says why, and the line it lands in
+    // does not say error; anything else is the bridge's sentence and what to do, never the
+    // core's message alone
     function errorLine(e) {
-        if (e.kind === "Refused") return words.t("player-not-tracked-because", { reason: refusalWord(e.reason) })
+        if (e.kind === "Refused") return words.t("player-not-tracked-because", { reason: frame.refusalWord(e.reason) })
         return frame.plainText(e)
     }
     // A notice with the button that does the fix; the notice's button runs `act`
@@ -750,13 +734,13 @@ FocusScope {
         else if (!r.reply || r.reply.job === undefined) page.say(words.t("player-rated", { score: words.score(v) }))
     }
     function outcomeText(o) {
-        if (o.reason) return words.t("player-outcome-said", { tracker: trackerName(o.tracker), words: refusalWord(o.reason) })
-        return o.message ? words.t("player-outcome-said", { tracker: trackerName(o.tracker), words: o.message }) : words.t("player-outcome-failed", { tracker: trackerName(o.tracker) })
+        if (o.reason) return words.t("player-outcome-said", { tracker: frame.trackerName(o.tracker), words: frame.refusalWord(o.reason) })
+        return o.message ? words.t("player-outcome-said", { tracker: frame.trackerName(o.tracker), words: o.message }) : words.t("player-outcome-failed", { tracker: frame.trackerName(o.tracker) })
     }
     function outcomeLine(outcomes) {
         var ok = outcomes.filter(function(o) { return o.ok }).map(function(o) {
-            return o.progress === null || o.progress === undefined ? words.t("player-outcome-ok", { tracker: trackerName(o.tracker) })
-                 : words.t("player-outcome-at", { tracker: trackerName(o.tracker), progress: o.progress })
+            return o.progress === null || o.progress === undefined ? words.t("player-outcome-ok", { tracker: frame.trackerName(o.tracker) })
+                 : words.t("player-outcome-at", { tracker: frame.trackerName(o.tracker), progress: o.progress })
         })
         var bad = outcomes.filter(function(o) { return !o.ok })
         var head = ok.length ? "tracked" : (bad.every(function(o) { return !!o.reason }) ? "not-tracked" : "failed")
@@ -917,21 +901,15 @@ FocusScope {
     property string castState: ""
     readonly property bool casting: castDevice !== null
     // The core's calls that wait on a device run off the Qt thread
-    property var castPending: ({})
     function castCall(name, args, done, quiet) {
-        var t = Door.callAsync(name, args)
-        if (t < 0) { if (!quiet) notice.show(words.t("player-cast-unreachable")); return }
-        castPending[t] = { done: done || null, quiet: !!quiet }
+        var t = frame.callAsync(name, args, function(reply) {
+            if (reply.error && !quiet) page.castFailed(reply.error)
+            if (done) done(reply)
+        }, page)
+        if (t < 0 && !quiet) notice.show(words.t("player-cast-unreachable"))
     }
     Connections {
         target: Door
-        function onCallDone(token, reply) {
-            if (!(token in page.castPending)) return
-            var p = page.castPending[token]
-            delete page.castPending[token]
-            if (reply.error && !p.quiet) page.castFailed(reply.error)
-            if (p.done) p.done(reply)
-        }
         function onEvent(envelope) {
             if (envelope.kind === "CastDevicesChanged") page.castDevices = page.asArray(envelope.body.devices)
             else if (envelope.kind === "CastChanged") page.onCast(envelope.body.state)

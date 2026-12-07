@@ -72,7 +72,6 @@ Item {
     readonly property bool tracked: !!Door.trackers && ((!!Door.trackers.anilist && Door.trackers.anilist.connected === true)
                                                       || (!!Door.trackers.mal && Door.trackers.mal.connected === true))
     readonly property bool hasScore: s.score !== null && s.score !== undefined
-    function listIcon(st) { return { Watching: "play", Repeating: "rotate-ccw", Completed: "circle-check", Paused: "pause", Dropped: "ban", Planning: "bookmark" }[st] || "bookmark" }
     function listText(st) {
         var id = { Watching: "status-watching", Repeating: "status-rewatching", Completed: "status-completed", Paused: "status-on-hold",
                    Dropped: "status-dropped", Planning: "status-planning" }[st]
@@ -121,20 +120,7 @@ Item {
     readonly property color inkDim: Qt.rgba(1, 1, 1, 0.68)
     readonly property bool showArt: !!page.s.banner && band.width >= theme.space(275)
 
-    component Heading: Item {
-        property string text: ""
-        property string fact: ""
-        width: parent ? parent.width : 0
-        height: theme.space(10)
-        Row {
-            anchors.left: parent.left
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: theme.space(1)
-            spacing: theme.space(3)
-            Label { id: headingText; text: parent.parent.text; role: "display"; font.pointSize: theme.typeHeading; font.variableAxes: ({ "wdth": 70, "wght": 420 }) }
-            Label { anchors.baseline: headingText.baseline; text: parent.parent.fact; role: "ui"; color: theme.textDim }
-        }
-    }
+    component Heading: SectionHead { height: theme.space(10); inset: theme.space(1) }
     // A fact in the band's quiet row, outlined since it reads rather than acts; `menu` adds
     // the chevron of a pill that opens one
     component Fact: Corner {
@@ -252,22 +238,15 @@ Item {
                 }
             }
 
-            Corner {
+            PosterImage {
                 id: posterBox
                 x: band.pad
                 anchors.verticalCenter: parent.verticalCenter
                 height: band.posterH
                 width: Math.round(height * 2 / 3)
-                radius: theme.radiusTile
                 color: Qt.rgba(0, 0, 0, 0.3)
-                fillItem: page.s.poster && poster.status === Image.Ready ? poster : null
-                Image {
-                    id: poster; visible: false
-                    anchors.fill: parent
-                    source: page.s.poster ? Fmt.fileUrl(page.s.poster) : ""
-                    sourceSize: Qt.size(theme.posterDecodeSize.width * 2, theme.posterDecodeSize.height * 2)
-                    fillMode: Image.PreserveAspectCrop; asynchronous: true
-                }
+                source: page.s.poster ? Fmt.fileUrl(page.s.poster) : ""
+                sourceSize: Qt.size(theme.posterDecodeSize.width * 2, theme.posterDecodeSize.height * 2)
                 Label { visible: !page.s.poster; anchors.centerIn: parent; msg: "show-no-poster"; color: page.inkDim; role: "ui"; font.pointSize: theme.typeSmall }
             }
 
@@ -348,7 +327,7 @@ Item {
                     Fact {
                         id: listFact
                         objectName: "show-list"
-                        icon: page.listIcon(page.s.list_status)
+                        icon: frame.listIcon(page.s.list_status)
                         text: page.listText(page.s.list_status)
                         menu: true
                         onClicked: {

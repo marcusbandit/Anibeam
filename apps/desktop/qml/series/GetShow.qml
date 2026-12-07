@@ -876,22 +876,12 @@ Item {
         Item {
             width: parent.width
             height: Math.max(poster.height, foot.y + foot.height) + theme.space(2)
-            Corner {
+            PosterImage {
                 id: poster
                 width: theme.space(34); height: width * 1.5
                 radius: theme.radiusMd
                 smoothing: theme.cornerSmoothing
-                color: theme.tileSunken
-                Image {
-                    id: posterImage
-                    visible: false
-                    anchors.fill: parent
-                    source: !root.show || !root.show.poster ? "" : String(root.show.poster).indexOf("://") > 0 ? root.show.poster : Fmt.fileUrl(root.show.poster)
-                    sourceSize: theme.posterDecodeSize
-                    fillMode: Image.PreserveAspectCrop
-                    asynchronous: true
-                }
-                fillItem: posterImage.status === Image.Ready ? posterImage : null
+                source: !root.show || !root.show.poster ? "" : String(root.show.poster).indexOf("://") > 0 ? root.show.poster : Fmt.fileUrl(root.show.poster)
             }
             // The title and its facts at the poster's top; where the show stands, and its
             // episodes, at its foot
@@ -995,16 +985,12 @@ Item {
             visible: root.activeTorrents.length > 0
             width: parent.width
             spacing: theme.space(2)
-            Item {
-                width: parent.width
+            SectionHead {
                 height: theme.space(14)
-                Label { id: dlTitle; anchors.left: parent.left; anchors.bottom: parent.bottom; anchors.bottomMargin: theme.space(2); msg: "get-show-downloading"; role: "display"; font.pointSize: theme.typeHeading; font.variableAxes: ({ "wdth": 70, "wght": 420 }) }
+                text: words.t("get-show-downloading")
                 // Every torrent at once, when there is more than one
-                Row {
+                action: Row {
                     visible: root.activeTorrents.length > 1
-                    anchors.right: parent.right
-                    anchors.bottom: parent.bottom
-                    anchors.bottomMargin: theme.space(2)
                     spacing: theme.space(2)
                     Button {
                         objectName: "get-all-toggle"
@@ -1045,11 +1031,10 @@ Item {
                 width: root.wide ? parent.width - root.planWidth - root.colGap : parent.width
                 spacing: theme.space(5)
 
-                Item {
-                    width: parent.width
-                    height: theme.space(12)
-                    Label { id: whereTitle; anchors.left: parent.left; anchors.bottom: parent.bottom; anchors.bottomMargin: theme.space(2); msg: "get-show-sources"; role: "display"; font.pointSize: theme.typeHeading; font.variableAxes: ({ "wdth": 70, "wght": 420 }) }
-                    Button { id: checkButton; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.bottomMargin: theme.space(1); msg: "get-show-check-again"; icon: "refresh-cw"; flat: true; small: true; onClicked: root.checkSources(); Tooltip { msg: "get-show-check-again-tip" } }
+                SectionHead {
+                    text: words.t("get-show-sources")
+                    actionInset: theme.space(1)
+                    action: Button { msg: "get-show-check-again"; icon: "refresh-cw"; flat: true; small: true; onClicked: root.checkSources(); Tooltip { msg: "get-show-check-again-tip" } }
                 }
 
                 Tile {
@@ -1078,16 +1063,13 @@ Item {
                                     radius: theme.radiusMd
                                     color: prow.isActive ? theme.accentSoft : rowMouse.containsMouse && prow.on ? theme.glassFloat : "transparent"
                                 }
-                                MouseArea {
-                                    Accessible.role: Accessible.Button
-                                    Accessible.onPressAction: root.fetch(prow.modelData.name)
+                                PressArea {
                                     Accessible.name: theme.nameNear(parent)
                                     id: rowMouse
                                     anchors.fill: parent
-                                    hoverEnabled: true
                                     enabled: prow.on
                                     cursorShape: enabled ? Qt.PointingHandCursor : undefined
-                                    onClicked: root.fetch(prow.modelData.name)
+                                    onActivated: root.fetch(prow.modelData.name)
                                 }
                                 // Ready, running or not: a dot in its colour
                                 Rectangle {
@@ -1166,11 +1148,11 @@ Item {
                     spacing: theme.space(2)
                     readonly property real whoWidth: theme.space(66)
                     readonly property real cubeWidth: width - whoWidth - theme.space(4)
-                    Item {
-                        width: parent.width
+                    SectionHead {
                         height: theme.space(14)
-                        Label { id: gridTitle; anchors.left: parent.left; anchors.bottom: parent.bottom; anchors.bottomMargin: theme.space(2); text: root.active; role: "display"; font.pointSize: theme.typeHeading; font.variableAxes: ({ "wdth": 70, "wght": 420 }) }
-                        Button { id: listButton; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.bottomMargin: theme.space(1); msg: "get-show-release-list"; icon: "list"; flat: true; small: true; onClicked: root.openList(root.active) }
+                        text: root.active
+                        actionInset: theme.space(1)
+                        action: Button { msg: "get-show-release-list"; icon: "list"; flat: true; small: true; onClicked: root.openList(root.active) }
                     }
                     // The library's own row first, so the gaps line up
                     GridRow {
@@ -1478,8 +1460,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             width: Math.min(implicitWidth, parent.width - optSwitch.width - info.width - theme.space(6))
             text: opt.title; role: "title"; font.pointSize: theme.typeNormal; elide: Text.ElideRight
-            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: optSwitch.toggle(); Accessible.role: Accessible.Button; Accessible.name: theme.nameNear(parent)
-                Accessible.onPressAction: optSwitch.toggle() }
+            PressArea { anchors.fill: parent; hoverEnabled: false; onActivated: optSwitch.toggle(); Accessible.name: theme.nameNear(parent) }
         }
         Item {
             id: info

@@ -84,13 +84,20 @@ QtObject {
     }
 
     // ---- The calls that wait on the relay, off the Qt thread
-    property var pending: ({})   // token -> kind
     function callAsync(kind, name, args) {
-        var t = Door.callAsync(name, args)
+        var t = frame.callAsync(name, args, function(reply) {
+            root.busy = ""
+            if (reply.error) {
+                // A name the core will not take: ask again rather than fail
+                if (reply.error.kind === "Invalid" && reply.error.field === "room_name") { root.error = words.t("room-name-bad"); return }
+                root.error = root.errorText(reply.error)
+                return
+            }
+            if (reply.reply && reply.reply.room) { root.info = reply.reply.room; root.settle() }
+            // A new room starts paused at nought: it starts where the host's player is instead
+            if (kind === "create" && root.drivesPlayer) root.command(root.player.paused ? "Pause" : "Play", root.player.timePos)
+        })
         if (t < 0) { busy = ""; error = words.t("room-error-unreachable"); return }
-        var p = Object.assign({}, pending)
-        p[t] = kind
-        pending = p
         busy = kind
     }
     // `session` is the player's, or null for a room with nothing picked yet
@@ -293,23 +300,6 @@ QtObject {
         function onRoomEpisode(ep, series, file) {
             root.episode = { episode: ep, series: series, file: file }
             if (file >= 0) root.openEpisode()
-        }
-        function onCallDone(token, reply) {
-            if (!(token in root.pending)) return
-            var kind = root.pending[token]
-            var p = Object.assign({}, root.pending)
-            delete p[token]
-            root.pending = p
-            root.busy = ""
-            if (reply.error) {
-                // A name the core will not take: ask again rather than fail
-                if (reply.error.kind === "Invalid" && reply.error.field === "room_name") { root.error = words.t("room-name-bad"); return }
-                root.error = root.errorText(reply.error)
-                return
-            }
-            if (reply.reply && reply.reply.room) { root.info = reply.reply.room; root.settle() }
-            // A new room starts paused at nought: it starts where the host's player is instead
-            if (kind === "create" && root.drivesPlayer) root.command(root.player.paused ? "Pause" : "Play", root.player.timePos)
         }
     }
 }

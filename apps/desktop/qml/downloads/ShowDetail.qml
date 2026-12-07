@@ -183,26 +183,17 @@ Column {
             id: posterCol
             width: theme.space(52)
             spacing: theme.space(3)
-            Corner {
+            PosterImage {
                 id: posterTile
                 width: parent.width
                 height: width * 1.5
-                radius: theme.radiusTile
                 color: theme.tile
                 borderColor: theme.line
                 borderWidth: 1
-                Image {
-                    id: posterImage
-                    visible: false
-                    anchors.fill: parent
-                    source: root.show && root.show.poster ? Fmt.fileUrl(root.show.poster) : ""
-                    sourceSize: Qt.size(theme.posterDecodeSize.width * 2, theme.posterDecodeSize.height * 2)
-                    fillMode: Image.PreserveAspectCrop
-                    smooth: true
-                    asynchronous: true
-                }
-                fillItem: posterImage.status === Image.Ready ? posterImage : null
-                Icon { visible: posterImage.status !== Image.Ready; anchors.centerIn: parent; glyph: root.rule ? "rss" : "folder"; size: theme.space(12); color: theme.textFaint }
+                source: root.show && root.show.poster ? Fmt.fileUrl(root.show.poster) : ""
+                sourceSize: Qt.size(theme.posterDecodeSize.width * 2, theme.posterDecodeSize.height * 2)
+                glyph: root.rule ? "rss" : "folder"
+                glyphSize: theme.space(12)
             }
             Button {
                 visible: !!root.show
@@ -244,7 +235,7 @@ Column {
                     Label {
                         width: parent.width
                         text: {
-                            var asked = { source: root.source !== "" ? root.source : root.feedHost(root.rule ? root.rule.feed_url : ""), query: root.feedQuery }
+                            var asked = { source: root.source !== "" ? root.source : frame.feedHost(root.rule ? root.rule.feed_url : ""), query: root.feedQuery }
                             var line = words.t(root.feedQuery ? "show-detail-feed-empty-query" : "show-detail-feed-empty", asked)
                             return root.ruleView && root.ruleView.matching && root.ruleView.matching.length ? [line, words.t("show-detail-feed-empty-earlier")].join(" ") : line
                         }
@@ -348,7 +339,7 @@ Column {
                 Label { msg: "show-detail-searches"; role: "ledger"; color: theme.textFaint }
                 Label { text: root.rule && root.rule.query ? words.t("show-detail-quoted", { words: root.rule.query }) : words.t("show-detail-whole-feed"); role: "ui"; color: theme.text; elide: Text.ElideRight; width: Math.min(implicitWidth, info.width - theme.space(40)) }
                 Label { msg: "show-detail-from"; role: "ledger"; color: theme.textFaint }
-                Label { text: root.rule ? (root.source !== "" ? root.source + " (" + root.feedHost(root.rule.feed_url) + ")" : root.feedHost(root.rule.feed_url)) : ""; role: "ui"; color: theme.textDim }
+                Label { text: root.rule ? (root.source !== "" ? root.source + " (" + frame.feedHost(root.rule.feed_url) + ")" : frame.feedHost(root.rule.feed_url)) : ""; role: "ui"; color: theme.textDim }
                 Label { msg: "show-detail-rule"; role: "ledger"; color: theme.textFaint }
                 Label { text: root.rule && root.rule.followable === false ? words.t("show-detail-rule-unfollowable") : root.rule && root.rule.rule_enabled === false ? words.t("status-paused") : words.t("show-detail-rule-active"); role: "ui"; color: root.rule && root.rule.followable === false ? theme.red : root.rule && root.rule.rule_enabled === false ? theme.textFaint : theme.text; elide: Text.ElideRight; width: Math.min(implicitWidth, info.width - theme.space(40)) }
                 Label { visible: !!root.ruleView && root.ruleView.must_contain !== ""; msg: "show-detail-keeps"; role: "ledger"; color: theme.textFaint }
@@ -368,11 +359,6 @@ Column {
                 Label { text: root.folder; role: "ledger"; color: theme.textDim; elide: Text.ElideMiddle; width: Math.min(implicitWidth, info.width - theme.space(40)) }
             }
         }
-    }
-    function feedHost(url) {
-        var u = String(url || "")
-        var m = u.match(/^[a-z]+:\/\/([^\/?#]+)/i)
-        return m ? m[1] : u
     }
 
     // ---- The feed and the torrents
