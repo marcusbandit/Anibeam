@@ -2,7 +2,10 @@
 //! own: `qbittorrent-nox` with a profile under Anibeam's data, its Web UI on
 //! loopback only and open to loopback without a login. It keeps running when
 //! Anibeam quits, because the subscriptions download through its RSS rules;
-//! the next start finds it up and uses it as it is.
+//! the next start finds it up and uses it as it is. A Linux build carries no
+//! qbittorrent-nox and fetches a pinned one the first time it needs it (`fetch`).
+
+pub mod fetch;
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -20,18 +23,38 @@ const NAME: &str = "qbittorrent-nox";
 /// Lines of the log kept for a failure message.
 const LOG_TAIL: usize = 3;
 
-/// The binary to run: the package's own copy when the shell named one, else
-/// `qbittorrent-nox` on the PATH the sidecars get.
-pub fn binary() -> Option<PathBuf> {
+/// Where Anibeam's own qbittorrent-nox comes from.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Own {
+    /// A build on disk: the package's, one fetched before, or one on the PATH.
+    At(PathBuf),
+    /// None on disk, and a pinned build this system can fetch (`fetch::PINNED`).
+    Fetch(fetch::Pin),
+    /// Neither: Anibeam cannot run a client of its own here.
+    Missing,
+}
+
+/// The binary to run: the package's own copy when the shell named one, else a
+/// build fetched before into `data_dir`, else `qbittorrent-nox` on the PATH the
+/// sidecars get, else the pinned build to fetch, where there is one.
+pub fn own(data_dir: &Path) -> Own {
     if let Some(path) = std::env::var_os(BUNDLED_ENV).map(PathBuf::from)
         && path.is_file()
     {
-        return Some(path);
+        return Own::At(path);
+    }
+    let pin = fetch::PINNED;
+    if let Some(path) = pin.and_then(|p| fetch::present(data_dir, &p)) {
+        return Own::At(path);
     }
     let path = super::anirss::child_path()
         .or_else(|| std::env::var("PATH").ok())
         .unwrap_or_default();
-    which(NAME, &path)
+    match (which(NAME, &path), pin) {
+        (Some(path), _) => Own::At(path),
+        (None, Some(pin)) => Own::Fetch(pin),
+        (None, None) => Own::Missing,
+    }
 }
 
 /// `name` in the first directory of `path` that has it as a file, with
@@ -167,8 +190,9 @@ fn set_ini(text: &str, section: &str, key: &str, value: &str, overwrite: bool) -
 
 /// Starts it on its own, outside Anibeam's process group, so it outlives
 /// the app. Its output goes to a log in the profile. A task reaps it if it
-/// exits while Anibeam still runs.
-pub fn spawn(binary: &Path, profile: &Path, port: u16) -> std::io::Result<()> {
+/// exits while Anibeam still runs. A `fetched` build runs with no OpenSSL
+/// config, which its own OpenSSL may not read (`fetch::is_fetched`).
+pub fn spawn(binary: &Path, profile: &Path, port: u16, fetched: bool) -> std::io::Result<()> {
     std::fs::create_dir_all(profile)?;
     let log = std::fs::OpenOptions::new()
         .create(true)
@@ -182,6 +206,9 @@ pub fn spawn(binary: &Path, profile: &Path, port: u16) -> std::io::Result<()> {
         .stdout(log.try_clone()?)
         .stderr(log)
         .kill_on_drop(false);
+    if fetched {
+        cmd.env("OPENSSL_CONF", "/dev/null");
+    }
     #[cfg(unix)]
     cmd.process_group(0);
     // CREATE_NEW_PROCESS_GROUP, so a console Ctrl+C never reaches it either.

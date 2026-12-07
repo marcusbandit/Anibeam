@@ -88,6 +88,11 @@ Item {
     }
     property real connectJob: -1
     property bool connecting: false
+    // How far the download of Anibeam's own qBittorrent is, while a connect or a test sets
+    // it up the first time (#1726): the only progress those two jobs report
+    property string setupLabel: ""
+    readonly property bool settingUp: setupLabel !== ""
+    function isSetup(kind) { return kind === "ConnectDownloads" || kind === "TestTorrentClient" }
     // Set by a switch of client: the list is the new client's once it answers, not at the
     // poll timer's next turn
     property bool repoll: false
@@ -1734,6 +1739,7 @@ Item {
             if (page.repoll && page.torrentOn) { page.repoll = false; page.pollTorrents() }
         }
         function onJobProgress(job, kind, done, total, label) {
+            if (page.isSetup(kind)) { page.setupLabel = label; return }
             if (job === page.repairJob) { page.repairLabel = label; return }
             if (page.getJobs[job] !== undefined) {
                 var n = page.getJobs[job], cur = page.getResults[n]
@@ -1746,6 +1752,7 @@ Item {
             page.searchLabel = label
         }
         function onJobFinished(job, kind, ok) {
+            if (page.isSetup(kind)) page.setupLabel = ""
             if (job === page.startJob && ok) page.startDone(true, null)
             if (ok) page.keepDone(job)
         }
@@ -1889,6 +1896,7 @@ Item {
         }
         function onTorrentsControlled(hashes, action) { page.pollTorrents() }
         function onJobFailed(job, kind, error) {
+            if (page.isSetup(kind)) page.setupLabel = ""
             if (page.getJobs[job] !== undefined) {
                 var gn = page.getJobs[job]
                 var gj = Object.assign({}, page.getJobs); delete gj[job]; page.getJobs = gj
@@ -1928,6 +1936,7 @@ Item {
             } else if (kind === "ControlTorrents") frame.fail(error)
         }
         function onJobCancelled(job, kind) {
+            if (page.isSetup(kind)) page.setupLabel = ""
             page.takeMagnetJob(job)
             if (page.getJobs[job] !== undefined) { var cn = page.getJobs[job]; var cj = Object.assign({}, page.getJobs); delete cj[job]; page.getJobs = cj; page.setResult(cn, { state: "idle" }) }
             if (job === page.runningJob) { page.queue.forEach(function(q) { page.mark(q.keys, false) }); page.queue = []; page.finishRunning(false) }
@@ -2124,9 +2133,9 @@ Item {
                 Label {
                     objectName: "downloads-client-chip"
                     anchors.verticalCenter: parent.verticalCenter
-                    text: page.torrentOn ? words.t("downloads-chip-client-on", { client: page.activeClientName, version: page.torrent.version }) : words.t("downloads-chip-client-off", { client: page.activeClientName })
+                    text: page.settingUp ? page.setupLabel : page.torrentOn ? words.t("downloads-chip-client-on", { client: page.activeClientName, version: page.torrent.version }) : words.t("downloads-chip-client-off", { client: page.activeClientName })
                     role: "ledger"; font.pointSize: theme.typeNormal
-                    color: page.torrentOn ? theme.textFaint : theme.red
+                    color: page.torrentOn || page.settingUp ? theme.textFaint : theme.red
                     MouseArea {
                         id: clientChipMouse
                         Accessible.role: Accessible.Button
@@ -2142,10 +2151,10 @@ Item {
                     Tooltip { text: (page.torrentOn ? (frame.prefs.privacyMode ? words.t("downloads-chip-client-private") : page.status.settings.torrent_url.replace(/\/\/[^\/@]*@/, "//")) : words.t("downloads-chip-client-not-connected", { client: page.activeClientName })) + "\n" + (page.remoteAnirss ? words.t("downloads-chip-client-remote") : words.t("downloads-chip-client-switch")) }
                 }
                 Button {
-                    text: page.connecting ? words.t("downloads-connecting") : words.t("downloads-reconnect")
+                    text: page.connecting || page.settingUp ? words.t("downloads-connecting") : words.t("downloads-reconnect")
                     icon: "refresh-cw"
                     flat: true
-                    enabled: !page.connecting
+                    enabled: !page.connecting && !page.settingUp
                     onClicked: page.connect()
                 }
             }
@@ -3217,7 +3226,7 @@ Item {
                     icon: page.torrentOn ? "download" : "circle-alert"
                     title: page.torrentOn ? words.t("downloads-nothing-downloaded") : words.t("downloads-client-off-title", { client: page.clientName })
                     body: page.torrentOn ? words.t("downloads-nothing-downloaded-body") : words.t("downloads-client-off-body")
-                    Button { objectName: "downloads-client-reconnect"; visible: !page.torrentOn; msg: "downloads-connect-again"; icon: "refresh-cw"; primary: true; busy: page.connecting; onClicked: page.connect() }
+                    Button { objectName: "downloads-client-reconnect"; visible: !page.torrentOn; msg: "downloads-connect-again"; icon: "refresh-cw"; primary: true; busy: page.connecting || page.settingUp; onClicked: page.connect() }
                     Button { visible: !page.torrentOn; msg: "action-open-settings"; icon: "settings"; flat: true; onClicked: frame.go("settings", { tab: "downloads" }) }
                 }
             }

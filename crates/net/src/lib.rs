@@ -355,6 +355,27 @@ pub fn room_client(connect_timeout: Duration) -> Result<reqwest::Client, CoreErr
         .map_err(|e| CoreError::internal(format!("room client: {e}")))
 }
 
+/// A client for one large file the core fetches and writes as it arrives, such as a helper
+/// program off a release page (#1726). No overall timeout, which would cut a slow line off
+/// partway; a stall is caught by the timeouts on connecting and on each read instead. The
+/// same user agent and TLS as every other client.
+pub fn download_client(
+    connect_timeout: Duration,
+    read_timeout: Duration,
+) -> Result<reqwest::Client, CoreError> {
+    plain_builder()?
+        .connect_timeout(connect_timeout)
+        .read_timeout(read_timeout)
+        .build()
+        .map_err(|e| CoreError::internal(format!("download client: {e}")))
+}
+
+/// A transport error as a person reads it, the host and what went wrong without the rest
+/// of the URL: [`describe`] for a client built here.
+pub fn error_shown(e: reqwest::Error) -> String {
+    describe(e)
+}
+
 /// A client builder with the user agent and, on Android, the bundled Mozilla roots.
 fn plain_builder() -> Result<reqwest::ClientBuilder, CoreError> {
     let builder = reqwest::Client::builder().user_agent(format!("Anibeam/{}", crate::VERSION));

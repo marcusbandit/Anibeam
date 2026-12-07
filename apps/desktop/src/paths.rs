@@ -85,8 +85,9 @@ pub fn share_dir() -> PathBuf {
 }
 
 /// Names the Downloads helpers a package carries to the core, which looks for them in these
-/// variables: anirss under the share dir, qbittorrent-nox beside the binary (the Mac app, the
-/// AppImage and the Windows install carry both). On Windows anirss is the bare script and
+/// variables: anirss under the share dir, qbittorrent-nox beside the binary (the Mac app and
+/// the Windows install carry both; the AppImage carries anirss, and the core fetches its
+/// qbittorrent-nox on first need, #1726). On Windows anirss is the bare script and
 /// ANIBEAM_PYTHON names the Python that runs it. A variable already set is left alone, so a
 /// run can point at another copy. A setenv, so it has to run before any thread exists.
 pub fn name_bundled_helpers() {
