@@ -24,11 +24,6 @@ const WAIT: Duration = Duration::from_secs(25);
 
 fn settings() -> DownloadSettings {
     DownloadSettings {
-        anirss_mode: AnirssMode::Remote,
-        anirss_url: "http://anirss.test".to_string(),
-        anirss_command: "anirss".to_string(),
-        jackett_command: String::new(),
-        has_anirss_token: false,
         torrent_client: TorrentClient::Qbittorrent,
         torrent_mode: TorrentMode::Existing,
         torrent_url: "http://localhost:9090".to_string(),
@@ -38,8 +33,6 @@ fn settings() -> DownloadSettings {
         active_client: String::new(),
         prune_finished_feeds: true,
         rolling: Default::default(),
-        // These run on anirss, which is no longer the default (#552)
-        engine: DownloadsEngine::Anirss,
     }
 }
 
@@ -47,7 +40,6 @@ fn save_settings(core: &Core) {
     let reply = core
         .call(Call::SetDownloadSettings {
             settings: settings(),
-            anirss_token: Some("tok".to_string()),
             torrent_password: Some("pw".to_string()),
         })
         .unwrap();
@@ -215,11 +207,9 @@ fn batch_rig() -> Rig {
     save_settings(&core);
 
     let hash = "ab".repeat(20);
-    http.push_for(
-        "/downloads",
-        200,
-        json!({"count": 1, "save_path": "/dl/Black Clover", "hashes": [hash]}).to_string(),
-    );
+    // qBittorrent takes the magnet into its default folder; the hash is the magnet's own.
+    http.push_for("app/defaultSavePath", 200, "/dl");
+    http.push_for("torrents/add", 200, "Ok.");
     // The burst after the add: one read of the client, one file list, all
     // files at normal priority as a fresh batch has them.
     http.push_for("torrents/info", 200, torrent_json(&hash, "/dl/save"));
@@ -295,12 +285,8 @@ fn a_pick_of_forty_single_episodes_adds_only_twelve_now() {
             )
         })
         .collect();
-    let hashes: Vec<String> = (1..=12).map(|n| format!("{n:040x}")).collect();
-    http.push_for(
-        "/downloads",
-        200,
-        json!({"count": 12, "save_path": "/dl/Black Clover", "hashes": hashes}).to_string(),
-    );
+    http.push_for("app/defaultSavePath", 200, "/dl");
+    http.push_for("torrents/add", 200, "Ok.");
     let job = started(
         &core,
         Call::DownloadReleasesWith {
@@ -319,20 +305,17 @@ fn a_pick_of_forty_single_episodes_adds_only_twelve_now() {
     let adds: Vec<HttpRequest> = http
         .requests()
         .into_iter()
-        .filter(|r| r.url.ends_with("/downloads"))
+        .filter(|r| r.url.ends_with("torrents/add"))
         .collect();
     assert_eq!(adds.len(), 1, "one add call");
-    let Some(Body::Json(body)) = &adds[0].body else {
-        panic!("{:?}", adds[0].body)
-    };
-    let sent: Vec<&str> = body["items"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|i| i["title"].as_str().unwrap())
-        .collect();
+    let urls = form_pairs(&adds[0])
+        .into_iter()
+        .find(|(k, _)| k == "urls")
+        .map(|(_, v)| v)
+        .expect("the add names its links");
+    let sent: Vec<&str> = urls.lines().collect();
     let want: Vec<String> = (1..=12)
-        .map(|n| format!("[Kumo-Subs] Black Clover - {n:03} [1080p].mkv"))
+        .map(|n| format!("magnet:?xt=urn:btih:{n:040x}"))
         .collect();
     assert_eq!(sent, want, "episodes 1 to 12, in episode order");
     core.shutdown();
@@ -471,11 +454,8 @@ fn a_watched_episode_moves_the_window_and_leaves_the_disk_once_two_later_ones_ar
     fixtures::insert_completed(&core, series, &key(4), 1);
 
     let hash = "cd".repeat(20);
-    http.push_for(
-        "/downloads",
-        200,
-        json!({"count": 1, "save_path": save, "hashes": [hash]}).to_string(),
-    );
+    http.push_for("app/defaultSavePath", 200, save.clone());
+    http.push_for("torrents/add", 200, "Ok.");
     http.push_for("torrents/info", 200, torrent_json(&hash, &save));
     http.push_for(
         "torrents/files",

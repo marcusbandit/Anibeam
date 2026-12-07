@@ -1,14 +1,12 @@
 //! The downloads domain's records: what a search endpoint returns, what a
-//! refine step does to it, what anirss registers in qBittorrent, and what
-//! qBittorrent is doing right now. The release shapes are anirss's own
-//! `Item` and the objects beside it, field for field, so a release the core
-//! received from anirss goes back to it unchanged (anirss keeps no search
-//! state; the caller sends `{endpoint, query, items}` with every step).
+//! refine step does to it, what a subscription registers in qBittorrent, and
+//! what qBittorrent is doing right now. The core keeps no search state: the
+//! caller sends `{endpoint, query, items}` with every step.
 
 use super::{Airing, AiringStatus, SeriesKind};
 use serde::{Deserialize, Serialize};
 
-/// One release from a feed: anirss's `Item`. The three counts are `None`
+/// One release from a feed. The three counts are `None`
 /// when the feed did not carry them, which is unknown rather than zero;
 /// A keyed source and most plain RSS feeds carry none.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
@@ -77,8 +75,8 @@ pub struct EndpointTry {
     pub error: Option<String>,
 }
 
-/// A search endpoint as anirss lists it. `url` is display-safe: anirss
-/// masks any token or API key in it, so it is not a usable feed URL.
+/// A search endpoint as the downloads page lists it. `url` is display-safe: any
+/// token or API key in it is masked, so it is not a usable feed URL.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
 pub struct SearchEndpoint {
     pub name: String,
@@ -86,9 +84,8 @@ pub struct SearchEndpoint {
     pub url: String,
     #[serde(default)]
     pub client_side_refine: bool,
-    /// For an endpoint anirss starts on demand (a pod behind Jackett), the
-    /// seconds anirss gives it to come up; None for one that is always
-    /// there. Read from anirss's own config by the core.
+    /// For an endpoint started on demand (a pod behind Jackett), the
+    /// seconds it gets to come up; None for one that is always there.
     #[serde(default)]
     pub on_demand: Option<u64>,
     /// For an on-demand endpoint, whether its ready URL answered the last
@@ -98,7 +95,7 @@ pub struct SearchEndpoint {
     pub running: Option<bool>,
     /// Whether a subscription can follow this source: its search answers a feed a client
     /// can read. A source that answers JSON cannot be followed (#507), so the shells
-    /// offer no subscription on it. anirss lists only feed kinds, so true when missing.
+    /// offer no subscription on it. True when missing.
     #[serde(default = "default_true")]
     pub followable: bool,
 }
@@ -125,7 +122,7 @@ pub struct ReleaseSearch {
     /// The library series the query names, when one fits.
     #[serde(default)]
     pub show: Option<ShowLink>,
-    /// The query the endpoint itself was asked, before anirss narrowed the
+    /// The query the endpoint itself was asked, before the engine narrowed the
     /// result on its own side (an auto-resolution on a generic RSS
     /// endpoint): what a subscription's feed should search.
     #[serde(default)]
@@ -162,7 +159,7 @@ pub struct Refinement {
     pub previous_count: u64,
     #[serde(default)]
     pub delta: i64,
-    /// Index for index with `items`; the core fills these, anirss does not.
+    /// Index for index with `items`.
     #[serde(default)]
     pub facts: Vec<ReleaseFacts>,
     #[serde(default)]
@@ -227,7 +224,7 @@ pub struct SubscriptionRule {
     #[serde(default)]
     pub query: String,
     /// The library series the rule's folder fills, when the library holds
-    /// it: the core fills this in, anirss knows nothing of it.
+    /// it.
     #[serde(default)]
     pub show: Option<ShowLink>,
     /// Whether the rule can fetch new episodes. False when its feed belongs to a source
@@ -296,7 +293,7 @@ pub struct RemovePlan {
     pub torrents: Vec<String>,
 }
 
-/// What the core reads off a release beyond anirss's fields, index for
+/// What the core reads off a release beyond the feed's fields, index for
 /// index with the items it came with. `episode` is None for a batch and
 /// for a title naming none; `on_disk` is true when the library series the
 /// search names has that episode from this very release, `other_on_disk`
@@ -409,7 +406,7 @@ pub struct Torrent {
     /// The resolution in the torrent's name.
     #[serde(default)]
     pub resolution: String,
-    /// The anirss endpoint (a keyed source or a filtered-rss one) this torrent was picked on, when
+    /// The endpoint (a keyed source or a filtered-rss one) this torrent was picked on, when
     /// Anibeam added it; qBittorrent keeps no such thing, so older
     /// torrents carry none.
     #[serde(default)]
@@ -541,32 +538,6 @@ pub struct ReplaceItem {
     pub episodes: Vec<u32>,
 }
 
-/// How the core reaches anirss: as a sidecar it starts itself and talks to
-/// over a port and token it chose, or as a server somebody else runs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
-pub enum AnirssMode {
-    Sidecar,
-    Remote,
-}
-
-/// What the desktop's downloads run on: anirss (the sidecar or a remote
-/// server), or the core's own engine. On the native engine, search, refine
-/// and the subscription preview run on the core's port of anirss
-/// (`releases::native`), and subscribing, listing and removing
-/// subscriptions and adding torrents go to qBittorrent's Web API directly.
-/// The endpoint list is then the core's own sources, and `ConnectDownloads`
-/// never starts or asks anirss.
-///
-/// The native engine is the default (#552): fresh settings pick it, and so
-/// do settings stored before the choice existed or naming an engine this
-/// build does not know. Settings that name anirss keep it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
-pub enum DownloadsEngine {
-    Anirss,
-    #[default]
-    Native,
-}
-
 /// The torrent clients the downloads page can drive. One for now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
 pub enum TorrentClient {
@@ -612,23 +583,16 @@ pub struct SavedTorrentClient {
     pub has_password: bool,
 }
 
-/// The downloads settings, secrets left out. The anirss token (remote mode)
-/// and the torrent clients' passwords live in the secret store; the `has_*`
-/// flags say whether one is held.
+/// The downloads settings, secrets left out. The torrent clients' passwords
+/// live in the secret store; the `has_*` flags say whether one is held.
+///
+/// Settings stored by a build that still had the anirss engine carry its
+/// fields (`engine`, `anirss_mode`, `anirss_command`, `anirss_url`,
+/// `has_anirss_token`), and the on-demand start's `jackett_command`. They are
+/// ignored on read, so a stored anirss engine
+/// reads as the core's own, and the next save drops them (#1418).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
 pub struct DownloadSettings {
-    pub anirss_mode: AnirssMode,
-    /// The command a sidecar is started with: a name on PATH or a path.
-    pub anirss_command: String,
-    /// The command that starts the service behind an on-demand endpoint
-    /// (Jackett for a site behind a search proxy), run through `sh -c` when the shell asks for it.
-    /// Empty means anirss's own `start` for that endpoint, else `jackett`.
-    #[serde(default)]
-    pub jackett_command: String,
-    /// The server's base URL in remote mode, without `/api/v1`.
-    pub anirss_url: String,
-    #[serde(default)]
-    pub has_anirss_token: bool,
     pub torrent_client: TorrentClient,
     /// A blob saved before the mode existed belongs to someone who had set
     /// up a client by hand, so it reads as `Existing`; fresh settings start
@@ -656,18 +620,6 @@ pub struct DownloadSettings {
     /// How long downloads roll (`downloads::rolling`).
     #[serde(default)]
     pub rolling: RollingSettings,
-    /// Settings saved before the choice existed, and a value this build
-    /// does not know, read as the native engine (#552); a stored anirss
-    /// stays anirss.
-    #[serde(default, deserialize_with = "lenient_engine")]
-    pub engine: DownloadsEngine,
-}
-
-/// A stored engine this build does not know falls back to the default
-/// instead of failing the whole blob.
-fn lenient_engine<'de, D: serde::Deserializer<'de>>(d: D) -> Result<DownloadsEngine, D::Error> {
-    let v = serde_json::Value::deserialize(d)?;
-    Ok(serde_json::from_value(v).unwrap_or_default())
 }
 
 /// Rolling download: a long show is fetched a window of episodes at a
@@ -736,53 +688,6 @@ fn existing_mode() -> TorrentMode {
     TorrentMode::Existing
 }
 
-/// Where the sidecar is in its life.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
-pub enum AnirssState {
-    /// Not started, or stopped.
-    Off,
-    Starting,
-    Ready,
-    /// The command was not found.
-    Missing,
-    /// It started and then failed, or never answered.
-    Failed,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
-pub struct AnirssStatus {
-    pub state: AnirssState,
-    pub version: String,
-    pub url: String,
-    /// What went wrong, when `state` is `Missing` or `Failed`.
-    pub message: String,
-    /// qBittorrent as anirss sees it, from its own config.
-    pub qbt_url: String,
-    pub qbt_reachable: bool,
-    pub qbt_authenticated: bool,
-    pub qbt_login_failed: bool,
-    /// Where anirss's own `config.toml` is expected, so a shell can offer
-    /// to open it: the endpoints and the save folders live there.
-    #[serde(default)]
-    pub config_path: String,
-}
-
-impl Default for AnirssStatus {
-    fn default() -> Self {
-        AnirssStatus {
-            state: AnirssState::Off,
-            version: String::new(),
-            url: String::new(),
-            message: String::new(),
-            qbt_url: String::new(),
-            qbt_reachable: false,
-            qbt_authenticated: false,
-            qbt_login_failed: false,
-            config_path: String::new(),
-        }
-    }
-}
-
 /// The torrent client as the core reaches it directly.
 #[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize, uniffi::Record)]
 pub struct TorrentClientStatus {
@@ -798,7 +703,6 @@ pub struct TorrentClientStatus {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
 pub struct DownloadsStatus {
     pub settings: DownloadSettings,
-    pub anirss: AnirssStatus,
     pub torrent: TorrentClientStatus,
     pub endpoints: Vec<SearchEndpoint>,
     /// Where a new show's folder goes on the core's own engine.
@@ -824,7 +728,7 @@ pub enum SaveFolderFrom {
     Chosen,
     /// The first library folder, for Anibeam's own qBittorrent with nothing picked (#1005).
     Library,
-    /// The search helper's own `config.toml`.
+    /// An anirss `config.toml` left from a setup that ran anirss, which the core still reads.
     Helper,
     /// The torrent client's own default folder.
     #[default]
@@ -926,8 +830,6 @@ pub struct InstalledEndpoint {
     /// editing it. None for one from a repo.
     #[serde(default)]
     pub address: Option<String>,
-    /// On the desktop: why anirss searches its own endpoint of this name instead.
-    pub desktop_note: Option<String>,
     /// `auth` keys with no value stored; the endpoint is left out of searches until they
     /// are filled.
     pub missing: Vec<String>,

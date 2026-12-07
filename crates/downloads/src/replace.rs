@@ -1,8 +1,8 @@
 //! What happens to a download after qBittorrent has it: download in order,
 //! and replacing episodes the library already has.
 //!
-//! anirss adds torrents and takes no flags, so anything that has to be
-//! true of a new torrent is applied after the add. Each such wish is a
+//! A torrent is added the same way whatever it is for, so anything that has
+//! to be true of a new torrent is applied after the add. Each such wish is a
 //! `Followup`, one per new torrent, saved in the settings table so it
 //! survives a restart. Every torrent read (and a short burst of reads right
 //! after the add) binds a followup to its torrent once the client lists it,

@@ -155,11 +155,6 @@ core-repos-put-query = 주소에서 검색어가 들어갈 자리에 {"{"}query{
 core-repos-name-taken = { $id }(이)라는 소스가 이미 설치돼 있어요
 core-repos-only-by-hand = 직접 추가한 소스만 편집할 수 있어요
 core-repos-keep-key = 주소의 {"{"}{ $key }{"}"}는 그대로 두고 { $label } 변경에서 값을 바꾸거나, 사이트를 제거하고 그 부분 없이 다시 추가하세요
-core-repos-note-kind = anirss는 { $kind } 소스를 검색할 수 없어서 데스크톱에서는 건너뛰어요. 휴대전화 앱에서는 검색할 수 있어요
-core-repos-note-by-hand = anirss에 직접 설정한 { $id }이(가) 따로 있어요. 데스크톱은 그것을 검색해요
-core-repos-note-theirs = 이 anirss는 직접 관리하는 것이라 { -app-name }은(는) 설정을 편집하지 않아요. 데스크톱에서 검색하려면 anirss 설정에 { $id }을(를) 추가하세요
-core-repos-note-sandbox = 샌드박스 모드에서는 anirss 설정에 쓰지 않으므로 여기서 데스크톱은 { $id }을(를) 검색하지 않아요
-core-repos-note-old = anirss { $version }은(는) { -app-name }의 소스를 지원하지 않아요. 데스크톱에서 검색하려면 { $min } 이상으로 업데이트하세요
 
 ## releases/src/repos/index.rs
 
@@ -949,21 +944,9 @@ core-transfer-progress-accounts = 계정
 core-transfer-progress-preferences = 환경설정
 core-transfer-progress-done = 완료
 
-## downloads/src/anirss.rs
+## downloads/src/child.rs
 
-core-downloads-anirss-no-answer = anirss가 응답하지 않았어요: { $message }
-core-downloads-anirss-answered = anirss 응답 HTTP { $status }: { $text }
 core-downloads-no-free-port = 빈 포트가 없어요: { $error }
-core-downloads-anirss-exited = anirss가 종료됐어요({ $status })
-core-downloads-anirss-exited-said = anirss가 종료됐어요({ $status }): { $said }
-core-downloads-anirss-slow-start = anirss가 { $seconds }초 안에 시작되지 않았어요
-core-downloads-anirss-slow-start-said = anirss가 { $seconds }초 안에 시작되지 않았어요: { $said }
-core-downloads-anirss-install-mac = anirss { $version } 이상을 설치하세요: { $command }
-core-downloads-anirss-install-linux = anirss { $version } 이상을 설치하세요: AUR의 anirss 패키지 또는 { $command }
-core-downloads-anirss-too-old = anirss { $version }은(는) 너무 오래됐어요. Anibeam에는 { $minimum } 이상이 필요해요. { $update }.
-core-downloads-anirss-lacks-feature = anirss { $version }은(는) 토렌트 클라이언트별 로그인을 따로 보관할 수 없어서, Anibeam이 클라이언트를 전환할 수 없어요. anirss { $minimum } 이상은 가능해요. { $update }.
-core-downloads-anirss-update-mac = 다음 명령으로 업데이트하세요: { $command }
-core-downloads-anirss-update-linux = anirss 패키지를 업데이트하거나 다음을 실행하세요: { $command }
 
 ## downloads/src/contents.rs
 
@@ -975,20 +958,8 @@ core-downloads-torrent-file-answered = 토렌트 파일 응답 HTTP { $status }
 core-downloads-feed-answered = 피드 응답 HTTP { $status }
 core-downloads-not-a-feed = 피드가 아니에요: { $error }
 
-## downloads/src/jackett.rs
-
-core-downloads-jackett-missing = Jackett가 설치되지 않았어요: { $program }을(를) 찾지 못했어요. 설치하거나 설정에서 명령을 바꾸세요.
-core-downloads-endpoint-start-failed = { $name }을(를) 시작하지 못했어요: { $why }
-core-downloads-endpoint-start-timeout = { $name }이(가) 시작됐지만 { $seconds }초 안에 응답하지 않았어요.
-core-downloads-command-exited = 명령이 { $status }(으)로 종료됐어요
-
 ## downloads/src/lib.rs
 
-core-downloads-anirss-stopped = anirss가 멈췄어요
-core-downloads-anirss-missing = { $install }. 설정에서 실행 중인 서버를 지정할 수도 있어요.
-core-downloads-anirss-command-missing = { $command }을(를) 찾지 못했어요. { $install }. 설정에서 실행 중인 서버를 지정할 수도 있어요.
-core-downloads-anirss-start-failed = { $command }을(를) 시작하지 못했어요: { $error }
-core-downloads-anirss-too-old-said = { $tooOld } 응답 내용: { $message }
 core-downloads-no-torrent-client = { $address }에서 응답한 qBittorrent가 없고, Anibeam에서 쓸 수 있는 내장 클라이언트도 없어요. qBittorrent를 설치하고 Web UI를 켜거나, qbittorrent-nox를 설치하면 Anibeam이 자동으로 실행해요
 core-downloads-own-client-gone = Anibeam 내장 qBittorrent가 없어요(qbittorrent-nox가 설치돼 있지 않아요). Anibeam을 다시 설치하거나 설정에서 직접 쓰는 qBittorrent를 지정하세요
 core-downloads-no-port = { $address }에 포트가 없어요
@@ -998,18 +969,11 @@ core-downloads-own-client-slow-start = Anibeam의 qBittorrent가 시작되지 �
 core-downloads-own-client-slow-start-said = Anibeam의 qBittorrent가 시작되지 않았어요: { $said }
 core-downloads-not-ready = 다운로드를 사용할 준비가 안 됐어요. 설정의 다운로드를 확인하세요.
 core-downloads-ready = 다운로드를 사용할 준비가 됐어요.
-core-downloads-helper-sources =
-    { $count ->
-       *[other] 이제 다운로드 검색을 Anibeam이 직접 해요. 검색 도우미 설정에 있는 소스 { $count }개는 읽지 않아요. 설정의 다운로드에서 추가하거나, 그곳에서 검색 도우미로 되돌리세요.
-    }
 core-downloads-client-connected = 다운로드 앱이 연결됐어요.
 core-downloads-client-not-connected = 다운로드 앱이 연결되지 않았어요. 설정에서 주소를 확인하세요.
 core-downloads-not-on-demand = { $name }은(는) 필요할 때 시작하는 소스가 아니에요
-core-downloads-source-running = 다운로드 소스가 실행 중이에요.
-core-downloads-source-not-running = { $name }이(가) 실행 중이 아니에요. 소스에서 켜고 확인을 눌러 시작하세요.
 core-downloads-empty-query = 검색어를 입력하세요
 core-downloads-first-endpoint = 첫 번째 소스
-core-downloads-search-starting = 검색 시작 중
 core-downloads-search-starting-endpoint = { $endpoint } 시작 중
 core-downloads-search-searching-endpoint = { $endpoint } 검색 중
 core-downloads-search-reading = 결과 읽는 중
@@ -1101,8 +1065,6 @@ core-downloads-episode-missed = { $title } { $episode }화가 방영 후 3일이
 
 ## downloads/src/settings.rs
 
-core-downloads-settings-command-empty = anirss 명령은 비워 둘 수 없어요
-core-downloads-settings-anirss-address = anirss 주소는 http:// 또는 https://로 시작해야 해요
 core-downloads-settings-client-address = { $client } 주소는 http:// 또는 https://로 시작해야 해요
 core-downloads-settings-bad-id = { $id }은(는) 클라이언트 ID가 아니에요. 영문자, 숫자, -, _만 쓰세요
 core-downloads-settings-same-id = 두 클라이언트의 ID가 { $id }(으)로 같아요

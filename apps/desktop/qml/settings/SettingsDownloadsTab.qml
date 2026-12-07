@@ -1,10 +1,7 @@
 // Downloads: the source lists first, since nothing searches without one (#1003), then the
 // torrent client (which one, which of the person's saved clients, where, the login, a test),
-// then how searches run (the search helper, anirss, or Anibeam itself) and, for the helper,
-// how Anibeam reaches it and its state, Rolling downloads and finished shows. The search
-// helper's own sources show among the source lists, locked (#1434). Edits sit in a draft until Save: the secrets only cross
-// once, and saving stops a running sidecar (its environment carries the password), so a save
-// is one deliberate act followed by a reconnect. While the draft differs, a bar floats at the
+// then Rolling downloads and finished shows. Edits sit in a draft until Save: the password
+// only crosses once, so a save is one deliberate act followed by a reconnect. While the draft differs, a bar floats at the
 // foot of the section with Discard and Save, so the way to keep a change is never a scroll away from it.
 // The password row says under it whether one is saved; no row explains itself further.
 import QtQuick
@@ -17,8 +14,6 @@ SettingsTab {
     footInset: theme.space(36)
     property var status: null
     property var draft: null
-    property string tokenText: ""
-    property bool tokenTouched: false
     property string passwordText: ""
     property bool passwordTouched: false
     property bool dirty: false
@@ -30,7 +25,6 @@ SettingsTab {
     property string setupLabel: ""
     function isSetup(kind) { return kind === "ConnectDownloads" || kind === "TestTorrentClient" }
     readonly property var settings: status ? status.settings : null
-    readonly property var anirss: status ? status.anirss : null
     readonly property var torrent: status ? status.torrent : null
     // Where a show not in the library yet downloads to (#1005): applied at once, not drafted
     readonly property var saveFolder: status && status.save_folder ? status.save_folder : ({ path: "", from: "Client", here: false })
@@ -39,13 +33,6 @@ SettingsTab {
         if (r.error) frame.fail(r.error, function() { tab.setSaveFolder(folder) })
     }
     readonly property var roll: draft && draft.rolling ? draft.rolling : ({ big: true, ahead: 12, over: 30, delete_watched: true, keep_watched: 1 })
-    readonly property bool sidecar: !!draft && draft.anirss_mode === "Sidecar"
-    // The engine the draft picks. A stored engine this build does not know comes in as
-    // Anibeam itself, the default (#552), and the core keeps it stored until the search
-    // helper is picked here (#515)
-    readonly property bool nativeEngine: !!draft && draft.engine === "Native"
-    // The saved engine, as the Save to row applies at once and reads the saved client's folder
-    readonly property bool savedNative: !!settings && settings.engine === "Native"
     readonly property var clients: [{ name: "qBittorrent", id: "Qbittorrent" }]
     readonly property string clientName: {
         for (var i = 0; i < clients.length; i++) if (draft && clients[i].id === draft.torrent_client) return clients[i].name
@@ -99,21 +86,19 @@ SettingsTab {
     function save() {
         if (!draft) return
         var secrets = {}
-        if (tokenTouched) secrets.anirss_token = tokenText
         if (passwordTouched) secrets.torrent_password = passwordText
-        // Another client, or another engine reading the rules, makes the subscriptions read so far stale
-        var switched = !settings || settings.torrent_url !== draft.torrent_url || settings.torrent_mode !== draft.torrent_mode || settings.engine !== draft.engine
+        // Another client makes the subscriptions read so far stale
+        var switched = !settings || settings.torrent_url !== draft.torrent_url || settings.torrent_mode !== draft.torrent_mode
         var r = Door.setDownloadSettings(draft, secrets)
         if (r.error) { frame.fail(r.error, tab.save); return }
         if (switched) frame.forgetDownloadsRules()
         dirty = false
-        tokenText = ""; tokenTouched = false
         passwordText = ""; passwordTouched = false
-        // The sidecar was stopped by the save; bring both halves back up on the new settings
+        // Bring the client back up on the new settings
         var c = Door.call("ConnectDownloads", {})
         if (c.error) frame.fail(c.error, tab.connect)
     }
-    function discard() { dirty = false; tokenText = ""; tokenTouched = false; passwordText = ""; passwordTouched = false; reload() }
+    function discard() { dirty = false; passwordText = ""; passwordTouched = false; reload() }
     // Unsaved edits are saved first, then the test runs on them
     function test() {
         if (dirty) { save(); if (dirty) return }
@@ -157,7 +142,6 @@ SettingsTab {
         var kept = frame.settingsDrafts.downloads
         if (!kept) return
         draft = kept.draft
-        tokenText = kept.tokenText; tokenTouched = kept.tokenTouched
         passwordText = kept.passwordText; passwordTouched = kept.passwordTouched
         dirty = true
         frame.settingsDrafts = Object.assign({}, frame.settingsDrafts, { downloads: null })
@@ -165,17 +149,9 @@ SettingsTab {
     Component.onDestruction: {
         if (!dirty) return
         frame.settingsDrafts = Object.assign({}, frame.settingsDrafts, { downloads: {
-            draft: draft, tokenText: tokenText, tokenTouched: tokenTouched, passwordText: passwordText, passwordTouched: passwordTouched } })
+            draft: draft, passwordText: passwordText, passwordTouched: passwordTouched } })
     }
 
-    readonly property string anirssLine: {
-        if (!anirss) return ""
-        if (anirss.state === "Ready") return words.t("settings-downloads-anirss-ready", { version: anirss.version, url: anirss.url })
-        if (anirss.state === "Starting") return words.t("settings-downloads-anirss-starting")
-        if (anirss.state === "Missing") return words.t("settings-downloads-anirss-missing")
-        if (anirss.state === "Failed") return words.t("settings-downloads-anirss-failed")
-        return words.t("settings-downloads-anirss-idle")
-    }
     readonly property string torrentLine: {
         if (!torrent) return ""
         if (tab.setupLabel !== "") return tab.setupLabel
@@ -190,16 +166,9 @@ SettingsTab {
         if (torrent && torrent.password_source === "anirss") return words.t("settings-downloads-password-anirss")
         return words.t("settings-downloads-password-none")
     }
-    // anirss and this app each have their own idea of where the client is; say so when they differ
-    readonly property string mismatch: {
-        if (tab.nativeEngine || !anirss || !settings || anirss.state !== "Ready" || !anirss.qbt_url) return ""
-        var a = String(anirss.qbt_url).replace(/\/+$/, ""), b = String(settings.torrent_url).replace(/\/+$/, "")
-        if (a === b) return ""
-        return words.t("settings-downloads-mismatch", { helperUrl: a, url: b })
-    }
 
     // The source lists first: nothing searches without one (#1003)
-    EndpointReposPanel { grows: false; helper: tab.status; warns: frame.wantsSourceList(tab.status) }
+    EndpointReposPanel { grows: false; warns: frame.wantsSourceList(tab.status) }
     Panel {
         title: words.t("settings-downloads-torrent-title")
         SettingRow { label: words.t("settings-downloads-which-client")
@@ -248,42 +217,16 @@ SettingsTab {
         SettingRow { visible: !tab.managed; label: words.t("settings-downloads-password"); status: tab.passwordLine
             Field { objectName: "downloads-client-password"; text: tab.passwordText; secret: true; mono: true; width: theme.space(48); placeholder: tab.hasPassword ? words.t("settings-downloads-secret-saved") : words.t("settings-downloads-secret-unset")
                     onEdited: function(t) { tab.passwordText = t; tab.passwordTouched = true; tab.dirty = true } } }
-        SettingRow { objectName: "downloads-save-to"; visible: tab.savedNative && tab.saveFolder.here; label: words.t("settings-downloads-save-to")
+        SettingRow { objectName: "downloads-save-to"; visible: tab.saveFolder.here; label: words.t("settings-downloads-save-to")
             status: tab.saveFolder.path || words.t("settings-downloads-save-to-client")
             redactStatus: !!tab.saveFolder.path
             Row { spacing: theme.space(2)
                 Button { visible: tab.saveFolder.from === "Chosen"; msg: "settings-downloads-save-to-reset"; icon: "rotate-ccw"; flat: true; onClicked: tab.setSaveFolder(null) }
                 Button { objectName: "downloads-save-to-choose"; msg: "settings-downloads-save-to-choose"; icon: "folder-open"; flat: true; onClicked: saveFolderDialog.open() } } }
-        SettingRow { label: words.t("settings-downloads-connection"); line: tab.torrentLine; status: tab.mismatch; redactStatus: tab.mismatch !== ""
+        SettingRow { label: words.t("settings-downloads-connection"); line: tab.torrentLine
             Row { spacing: theme.space(2)
-                Button { visible: tab.mismatch !== "" && !!(tab.anirss && tab.anirss.config_path); msg: "settings-downloads-open-config"; icon: "external-link"; flat: true; onClicked: frame.openLink(Fmt.fileUrl(tab.anirss.config_path)) }
                 Button { visible: !!tab.torrent && !tab.torrent.connected && !tab.testing && !!tab.torrent.message; msg: "settings-downloads-details"; icon: "info"; flat: true; onClicked: tab.details(words.t("settings-downloads-details-torrent", { client: tab.clientName }), tab.torrent.message) }
                 Button { text: tab.testing ? words.t("settings-downloads-test-trying") : tab.dirty ? words.t("settings-downloads-test-save") : words.t("settings-downloads-test"); icon: "check-check"; flat: true; enabled: !tab.testing; onClicked: tab.test() } } }
-    }
-    Panel {
-        title: tab.nativeEngine ? words.t("settings-downloads-searching") : words.t("settings-downloads-search-helper")
-        SettingRow { label: words.t("settings-downloads-runs-in")
-            Seg { objectName: "downloads-engine"; options: [{ text: words.t("settings-downloads-search-helper"), icon: "wrench", name: "helper" }, { text: words.t("settings-downloads-engine-native"), icon: "sparkles", name: "anibeam" }]; index: tab.nativeEngine ? 1 : 0
-                  onPicked: function(i) { tab.edit(function(d) { d.engine = i === 1 ? "Native" : "Anirss" }) } } }
-        SettingRow { visible: !tab.nativeEngine; label: words.t("settings-downloads-how-runs")
-            Seg { options: [{ text: words.t("settings-downloads-runs-sidecar"), icon: "play" }, { text: words.t("settings-downloads-runs-remote"), icon: "radio" }]; index: tab.sidecar ? 0 : 1
-                  onPicked: function(i) { tab.edit(function(d) { d.anirss_mode = i === 0 ? "Sidecar" : "Remote" }) } } }
-        SettingRow { visible: !tab.nativeEngine && tab.sidecar; label: words.t("settings-downloads-command")
-            Field { objectName: "downloads-anirss-command"; text: tab.draft ? tab.draft.anirss_command : ""; mono: true; width: theme.space(48); onEdited: function(t) { tab.edit(function(d) { d.anirss_command = t }) } } }
-        SettingRow { visible: !tab.nativeEngine && !tab.sidecar; label: words.t("settings-downloads-address")
-            PrivacyBlur {
-                id: anirssUrlBlur
-                width: anirssUrlField.width; height: anirssUrlField.height
-                Field { id: anirssUrlField; text: anirssUrlBlur.blurred ? anirssUrlBlur.mask(tab.draft ? tab.draft.anirss_url : "") : (tab.draft ? tab.draft.anirss_url : ""); mono: true; width: theme.space(48); onEdited: function(t) { tab.edit(function(d) { d.anirss_url = t }) } }
-            } }
-        SettingRow { visible: !tab.nativeEngine && !tab.sidecar; label: words.t("settings-downloads-key")
-            Field { text: tab.tokenText; secret: true; mono: true; width: theme.space(48); placeholder: tab.settings && tab.settings.has_anirss_token ? words.t("settings-downloads-secret-saved") : words.t("settings-downloads-secret-unset")
-                    onEdited: function(t) { tab.tokenText = t; tab.tokenTouched = true; tab.dirty = true } } }
-        SettingRow { visible: !tab.nativeEngine; label: words.t("settings-downloads-connection"); line: tab.anirssLine; redactLine: !!tab.anirss && tab.anirss.state === "Ready"
-            Row { spacing: theme.space(2)
-                Button { visible: !!tab.anirss && (tab.anirss.state === "Missing" || tab.anirss.state === "Failed") && !!tab.anirss.message; msg: "settings-downloads-details"; icon: "info"; flat: true; onClicked: tab.details(words.t("settings-downloads-details-anirss"), tab.anirss.message) }
-                Button { text: tab.anirss && tab.anirss.state === "Starting" ? words.t("settings-downloads-starting") : tab.anirss && tab.anirss.state === "Ready" ? words.t("settings-downloads-reconnect") : tab.anirss && tab.anirss.state === "Failed" ? words.t("action-try-again") : words.t("action-connect"); icon: "refresh-cw"; flat: true; enabled: !tab.dirty && !(tab.anirss && tab.anirss.state === "Starting"); onClicked: tab.connect()
-                    Tooltip { text: tab.dirty ? words.t("settings-downloads-save-first") : "" } } } }
     }
     Panel {
         title: words.t("settings-downloads-roll-title")

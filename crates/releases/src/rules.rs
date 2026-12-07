@@ -1,4 +1,4 @@
-//! Subscriptions without qBittorrent: what anirss registers with qBittorrent's RSS
+//! Subscriptions without qBittorrent: what anirss registered with qBittorrent's RSS
 //! auto-downloader (`qbt/actions.py` `subscribe_rule`), kept by the core, and the
 //! auto-downloader itself, matching qBittorrent's rules: `mustContain` and
 //! `mustNotContain` in its wildcard mode, each matching article taken once.

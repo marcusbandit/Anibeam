@@ -553,10 +553,8 @@ def undeclared_reads(ws, root):
 DESKTOP_APPS = ["apps/desktop", "apps/cli"]
 PHONE_APP = "apps/phone"
 # A crate's declared read that only its own tests make, which no app build compiles in.
-TEST_ONLY_READS = {
-    ("anibeam-downloads", "apps/desktop/packaging/"): "downloads/src/anirss.rs checks the "
-                                                    "packaging scripts in a test",
-}
+# {(crate, read): why}. None at the moment.
+TEST_ONLY_READS: dict[tuple[str, str], str] = {}
 # Root files each app's build reads besides the crates. The phone has its own Cargo.lock.
 ROOT_FILES = {"desktop": ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml"],
               "phone": ["Cargo.toml", "rust-toolchain.toml"]}

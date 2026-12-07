@@ -462,15 +462,12 @@ pub enum Call {
     CancelJob {
         job: u64,
     },
-    // Downloads (anirss and the torrent client)
+    // Downloads (search and the torrent client)
     /// The status as last known, settings and endpoints included. Never
     /// touches the network; `ConnectDownloads` is what moves it.
     GetDownloads,
-    /// Starts anirss when it is the core's sidecar, reads its health,
-    /// endpoints and qBittorrent view, and tries the torrent client
-    /// directly. On the native engine it reads the core's own sources as the
-    /// endpoints and tries the torrent client, and never starts or asks
-    /// anirss. Ends in `DownloadsStatusChanged`.
+    /// Reads the core's own sources as the endpoints and tries the torrent
+    /// client. Ends in `DownloadsStatusChanged`.
     ConnectDownloads,
     /// Searches an endpoint (the first one when `None`), falling through
     /// to the others when it is empty or unreachable, and analyses the
@@ -495,8 +492,7 @@ pub enum Call {
         items: Vec<Release>,
     },
     /// Registers an RSS feed and an auto-download rule in qBittorrent,
-    /// through anirss or, on the native engine, through qBittorrent's Web
-    /// API directly. `name` defaults to the show name parsed off the first
+    /// through its Web API. `name` defaults to the show name parsed off the first
     /// item. `wire_query` is the query the endpoint itself was last asked,
     /// when the page narrowed past it on the engine's side: the
     /// subscription then reads that query's feed and keeps the narrowing
@@ -514,8 +510,7 @@ pub enum Call {
         series: Option<u64>,
     },
     /// Hands these releases to qBittorrent now, under `<save_base>/<name>`,
-    /// through anirss or, on the native engine, through qBittorrent's Web
-    /// API directly. Ends in `TorrentsAdded`.
+    /// through its Web API. Ends in `TorrentsAdded`.
     DownloadReleases {
         items: Vec<Release>,
         name: Option<String>,
@@ -540,8 +535,7 @@ pub enum Call {
     ReadMagnet {
         link: String,
     },
-    /// Reads the subscriptions from anirss, or from qBittorrent's rules on
-    /// the native engine. Replies `Ok` at once; the list arrives as
+    /// Reads the subscriptions from qBittorrent's rules. Replies `Ok` at once; the list arrives as
     /// `SubscriptionsRead`, or `DownloadsUnavailable` when it could not be
     /// read. Not a job: the page asks on open and after every change, and a
     /// read is not work worth a line in the log.
@@ -679,20 +673,17 @@ pub enum Call {
     SetRollingSettings {
         rolling: RollingSettings,
     },
-    /// Saves the downloads settings. The two secrets have three answers
-    /// each: `None` keeps what is stored, `Some("")` removes it, anything
-    /// else replaces it. A running sidecar is stopped, since its
-    /// environment is built from these; `ConnectDownloads` starts it
-    /// again. Emits `DownloadsStatusChanged`.
+    /// Saves the downloads settings. The password has three answers: `None`
+    /// keeps what is stored, `Some("")` removes it, anything else replaces
+    /// it. Emits `DownloadsStatusChanged`.
     SetDownloadSettings {
         settings: DownloadSettings,
-        anirss_token: Option<String>,
         torrent_password: Option<String>,
     },
     /// Where a show that is not in the library yet downloads to on the core's own engine:
     /// a folder of its own under `folder`, which must be absolute. `None` or an empty folder
     /// goes back to the default, the first library folder for Anibeam's own qBittorrent.
-    /// The search helper keeps its own folders. Emits `DownloadsStatusChanged`.
+    /// Emits `DownloadsStatusChanged`.
     SetSaveFolder {
         folder: Option<String>,
     },
@@ -700,20 +691,17 @@ pub enum Call {
     /// `DownloadsStatusChanged`.
     TestTorrentClient,
     /// Switches the downloads to another torrent client: the saved client
-    /// `id`, or Anibeam's own when `id` is `None`. A running sidecar is
-    /// stopped, as a save stops it; `ConnectDownloads` starts it again on
-    /// the new client. Emits `DownloadsStatusChanged`.
+    /// `id`, or Anibeam's own when `id` is `None`. Emits
+    /// `DownloadsStatusChanged`.
     UseTorrentClient {
         id: Option<String>,
     },
-    /// Asks every on-demand endpoint's ready URL whether it is up, and
-    /// nothing else: it never starts one. Ends in `DownloadsStatusChanged`.
+    /// Asks every on-demand endpoint whether it is up. No source starts on
+    /// demand since the anirss engine went (#1418), so there is nothing to
+    /// ask. Ends in `DownloadsStatusChanged`.
     CheckEndpoints,
-    /// Starts the service behind the named on-demand endpoint (Jackett for a site
-    /// behind a search proxy) with the saved command, waits for its ready URL to answer and
-    /// probes it again. Only the shell's confirmed click makes this call.
-    /// Ends in `DownloadsStatusChanged`, or fails with a `Service` error
-    /// whose code is `missing`, `failed` or `timeout`.
+    /// Started the service behind an on-demand endpoint. No source starts on
+    /// demand any more (#1418), so every name is refused as `Invalid`.
     StartEndpoint {
         name: String,
     },
@@ -724,7 +712,7 @@ pub enum Call {
         link: String,
     },
     // The phone's own downloads: search and a torrent engine inside the
-    // core, no anirss and no qBittorrent. Built with the `phone` feature;
+    // core, no qBittorrent. Built with the `phone` feature;
     // without it each answers `Unsupported`. Not jobs: they block the
     // calling thread, so a shell calls them off its UI thread.
     /// The sources the phone searches, in order.
@@ -740,7 +728,7 @@ pub enum Call {
     },
     /// The desktop's search on the phone: one source (else the first) with fallback
     /// to the others, auto-resolution, the refine groups and best fit, as
-    /// `SearchReleases` gives them, from the core's own port of anirss.
+    /// `SearchReleases` gives them, from the core's own engine.
     PhoneSearch {
         query: String,
         endpoint: Option<String>,

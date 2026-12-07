@@ -398,8 +398,6 @@ impl Repos {
                     tr!("repos-needs-before-search", labels = labels.join(", ")),
                     true,
                 )
-            } else if let Some(note) = &i.desktop_note {
-                (note.clone(), true)
             } else if !i.offered {
                 (tr!("repos-no-longer-offered"), true)
             } else if let Some(host) = &i.update_host {

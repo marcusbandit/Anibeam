@@ -37,12 +37,10 @@ ANIBEAM_THEMES_DIR=apps/desktop/themes ANIBEAM_MPV_CONF=apps/desktop/mpv.conf \
   target/release/anibeam --root /tmp/anibeam-dev
 ```
 
-A build from source finds anirss and qbittorrent-nox on your PATH (anirss 0.6.0 or newer,
-`yay -S anirss qbittorrent-nox` on Arch). On x86_64 Linux with no qbittorrent-nox there,
-Anibeam's own torrent client downloads a pinned static build into its data folder the first
-time it is set up, as the AppImage does. With anirss 0.7.1 or newer, subscribing to a show
-you already have saves straight into its folder; an older one saves under its own folder
-first and Anibeam moves the rule after.
+A build from source finds qbittorrent-nox on your PATH (`pacman -S qbittorrent-nox` on Arch),
+or uses a qBittorrent you already run when its Web UI answers. On x86_64 Linux with no
+qbittorrent-nox there, Anibeam's own torrent client downloads a pinned static build into its
+data folder the first time it is set up, as the AppImage does.
 
 It also has no AniList or MyAnimeList app registration of its own, so the Trackers tab asks
 for a client ID the first time you connect. To bundle your own, copy `.env.example` to

@@ -112,8 +112,8 @@ frame is up it runs a JSON array of steps against the offscreen window and exits
 like `shoot.sh` does (same `ANIBEAM_ROOT`, `W`/`H`; shots land in `captures/` unless
 `ANIBEAM_CAPTURES` or `--out <dir>` says otherwise) and prints the `DRIVE STEP <n>: ...` log.
 `scripts/drive/smoke.json` is the worked example. `scripts/drive/downloads.json` drives the Downloads
-page against the real anirss and qBittorrent on the machine (a search, Best fit, the rule preview; it
-adds nothing), so it needs both installed and skips nothing when they are not.
+page against the real qBittorrent and sources on the machine (a search, Best fit, the rule preview; it
+adds nothing), so it needs them set up and skips nothing when they are not.
 
     {"wait": ms}                     {"until": "js", "timeout": ms, "expect": <json>, "as": "k"}
     {"click": [x, y] | "objectName", "button": "right", "double": true}

@@ -11,9 +11,9 @@ pkgdesc="Browse, play and track a local anime library (Qt 6 and libmpv), prebuil
 arch=(x86_64)
 url="https://github.com/marcusbandit/Anibeam"
 license=(GPL-3.0-or-later)
-# The same runtime as anibeam: anirss and qbittorrent-nox are the Downloads page's.
+# The same runtime as anibeam: qbittorrent-nox is the Downloads page's.
 depends=(qt6-base qt6-declarative qt6-svg mpvqt mpv gcc-libs glibc hicolor-icon-theme
-         'anirss>=0.6.0' qbittorrent-nox)
+         qbittorrent-nox)
 optdepends=(
   'org.freedesktop.secrets: tracker sign-ins kept in the keyring rather than a file'
 )

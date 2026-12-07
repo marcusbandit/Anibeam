@@ -361,7 +361,7 @@ pub struct Snapshot {
     pub generated_at: i64,
     /// The library as its Home page shows it, hidden series left out.
     pub series: Vec<Series>,
-    /// The anirss subscriptions. Empty when there are none, and also when the
+    /// The subscriptions. Empty when there are none, and also when the
     /// Downloads half could not be read: [`Snapshot::problems`] says which.
     #[serde(default)]
     pub subscriptions: Vec<Subscription>,
@@ -498,7 +498,7 @@ pub struct EpisodeVersion {
     pub label: String,
 }
 
-/// One anirss subscription: a feed qBittorrent downloads from by itself.
+/// One subscription: a feed qBittorrent downloads from by itself.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Subscription {
     /// The rule's name in qBittorrent.

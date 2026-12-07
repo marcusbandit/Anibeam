@@ -86,9 +86,9 @@ pub enum CoreError {
         message: String,
     },
     /// A service outside the metadata providers would not do what was
-    /// asked: anirss or the torrent client. `code` is a fixed word a shell
-    /// branches on (anirss's `error.type`, or `unreachable`, `unauthorized`,
-    /// `not_running`, `missing`), `message` is for people.
+    /// asked: the torrent client or an endpoint. `code` is a fixed word a shell
+    /// branches on (`unreachable`, `unauthorized`, `not_running`, `missing`
+    /// and the like), `message` is for people.
     Service {
         service: String,
         code: String,
@@ -334,9 +334,9 @@ mod tests {
     #[test]
     fn the_constructors_build_the_variants() {
         assert_eq!(
-            CoreError::service("anirss", "unreachable", String::from("timed out")),
+            CoreError::service("qBittorrent", "unreachable", String::from("timed out")),
             CoreError::Service {
-                service: "anirss".into(),
+                service: "qBittorrent".into(),
                 code: "unreachable".into(),
                 message: "timed out".into(),
             }

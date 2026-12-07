@@ -1,6 +1,6 @@
 // The show view on the Downloads page: how a show, or a feed for it, gets added. Opening a
 // show never downloads anything. The band says what the show is and what the library has;
-// "Available sources" lists the providers (anirss's endpoints), each saying whether it can
+// "Available sources" lists the providers (the installed endpoints), each saying whether it can
 // answer now without asking it anything; clicking one fetches what it has for this show.
 // Its releases open as a grid: one row per release group and quality, one cube per episode,
 // under the library's own row so the gaps line up. Clicking a group picks its releases for

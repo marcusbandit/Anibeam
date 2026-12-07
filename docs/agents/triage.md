@@ -86,7 +86,7 @@ issues and PRs that carried it, so a PR held by `risky` needs the label added ag
 
   The best red is a test: `crates/core/tests/` for whole flows, a unit test beside the code otherwise
   (`crates/library/src/classifier.rs` reads episode numbers from file names).
-- Downloads: a `--root` run still talks to the owner's real anirss and qBittorrent. Reproduce
+- Downloads: a `--root` run can still reach the owner's real qBittorrent. Reproduce
   downloads bugs with tests and with calls that only read, such as a search; calls that add,
   remove or control torrents or subscriptions change the owner's real client.
 - Network: AniList, MAL, Jikan, AniSkip and TVmaze calls go through the limiter in

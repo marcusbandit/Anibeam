@@ -447,9 +447,7 @@ FocusScope {
     // so the page says what the index meant (#1426)
     function wantsSourceList(status) {
         if (!status) return false
-        var native = !!status.settings && status.settings.engine === "Native"
-        var ready = native || (!!status.anirss && status.anirss.state === "Ready")
-        return ready && (status.endpoints || []).length === 0
+        return (status.endpoints || []).length === 0
     }
     // A call error on one line of a page: the bridge's plain words and what to do next, else
     // the core's message trimmed for a person
@@ -1586,7 +1584,7 @@ FocusScope {
     }
 
     // ---- Downloads: the subscriptions as last read, shared by the rail's badge and the
-    // page. Read once a little after start (anirss is a sidecar the core starts), then
+    // page. Read once a little after start, then
     // again when the library has settled after a change, since a new episode on disk can
     // finish a show. No poll: a read follows something that happened.
     property var downloadsRules: []

@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # usage: smoke.sh <Anibeam.AppImage> <out-dir>
 # Runs the AppImage the way a user gets it and leaves PNGs and logs in <out-dir>: the
-# version, the home and settings pages on an empty sandbox root, and the helper program it
-# carries. Needs xvfb and a Mesa that draws on the CPU.
+# version, the home and settings pages on an empty sandbox root, and that it carries no
+# helper programs. Needs xvfb and a Mesa that draws on the CPU.
 #   SMOKE_CLI   the anibeam-cli to seed a library with. When set, the script also plays a
 #               generated clip through libmpv (needs ffmpeg), the check that the picture
 #               reaches the window.
-#   SMOKE_DOWNLOADS   set to 1 to open the Downloads page on a fresh install: no anirss on
-#               PATH, no qBittorrent running, so the image has to fetch and start its own
-#               qbittorrent-nox (#1726). Needs the network.
+#   SMOKE_DOWNLOADS   set to 1 to open the Downloads page on a fresh install: no qBittorrent
+#               running, so the image has to fetch and start its own qbittorrent-nox
+#               (#1726). Needs the network.
 #   SMOKE_INSTALLED_DIR   where an installed .deb or .rpm put the bundle (/opt/anibeam). Set it
 #               and pass /usr/bin/anibeam as the first argument to smoke-test a package the way
 #               apt or dnf left it, instead of an AppImage (#788).
@@ -47,9 +47,9 @@ for page in home settings; do
   fi
 done
 
-echo "== the helpers"
-# Straight out of the unpacked image: no AppRun, no environment, so each one has to stand
-# on what the bundle holds.
+echo "== the helper"
+# Straight out of the unpacked image: no AppRun, no environment, so it has to stand on what
+# the bundle holds.
 helpers="$(mktemp -d)"
 if [ -n "${SMOKE_INSTALLED_DIR:-}" ]; then
   unpacked="$SMOKE_INSTALLED_DIR"
@@ -57,10 +57,6 @@ else
   ( cd "$helpers" && "$img" --appimage-extract > /dev/null ) || { echo "could not unpack the image"; exit 1; }
   unpacked="$helpers/squashfs-root"
 fi
-# A scratch HOME: anirss writes a default config on its first run.
-anirss="$(env -i HOME="$helpers" "$unpacked/usr/share/anibeam/anirss/bin/anirss" --version 2>/dev/null)"
-echo "anirss: $anirss"
-[ "$anirss" = "anirss 0.7.1" ] || { echo "anirss did not report 0.7.1"; status=1; }
 # qbittorrent-nox is fetched on first need, never carried (#1726)
 if [ -n "$(find "$unpacked" -name 'qbittorrent-nox*' -print -quit)" ]; then
   echo "the image carries qbittorrent-nox again, which #1726 left out"; status=1
@@ -118,16 +114,13 @@ if [ -n "${SMOKE_DOWNLOADS:-}" ]; then
   {"until": "frame.item.pageItem.torrentOn", "timeout": 180000},
   {"wait": 2000},
   {"shot": "downloads"},
-  {"eval": "frame.item.pageItem.nativeEngine", "expect": true},
   {"eval": "frame.item.pageItem.searchReady", "expect": true},
   {"eval": "frame.item.pageItem.torrentOn", "expect": true},
   {"eval": "frame.item.pageItem.status.settings.torrent_mode", "expect": "Managed"}
 ]
 JSON
-  # A fresh HOME and a PATH that holds no anirss and no qbittorrent-nox: whatever answers
-  # on the page came out of the image, or was fetched by it. A fresh install searches on
-  # Anibeam's own engine (#552), so anirss stays off here; "the helpers" above already ran
-  # the bundled one.
+  # A fresh HOME and a PATH that holds no qbittorrent-nox: whatever answers on the page came
+  # out of the image, or was fetched by it.
   QT_FORCE_STDERR_LOGGING=1 xvfb-run -a -s "-screen 0 1920x1080x24" \
     env -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_CACHE_HOME HOME="$dhome" PATH=/usr/bin:/bin \
     "$img" --root "$droot" --drive "$out/downloads.json" --out "$out/downloads" --width 1600 --height 1000 \

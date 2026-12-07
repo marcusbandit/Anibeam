@@ -1,6 +1,6 @@
-//! The desktop's native engine ranks best fit by what the person saved in anirss's
-//! `config.toml` (#545), so a search there picks the release anirss would. The config is
-//! the one in the home the core's root gives anirss.
+//! The desktop's native engine ranks best fit by what the person saved in an existing
+//! anirss `config.toml` (#545), so a search there picks the release anirss would. The
+//! config is the one in the home a core under a root reads.
 #![cfg(unix)]
 
 mod common;
@@ -29,15 +29,8 @@ fn feed(titles: &[&str]) -> String {
     )
 }
 
-/// Anibeam runs anirss itself (`mode` Sidecar), so its config is the one on this machine.
-/// The native engine never starts it.
-fn settings(mode: AnirssMode) -> DownloadSettings {
+fn settings() -> DownloadSettings {
     DownloadSettings {
-        anirss_mode: mode,
-        anirss_command: "anirss".to_string(),
-        jackett_command: String::new(),
-        anirss_url: "http://anirss.test".to_string(),
-        has_anirss_token: false,
         torrent_client: TorrentClient::Qbittorrent,
         torrent_mode: TorrentMode::Existing,
         torrent_url: "http://localhost:9090".to_string(),
@@ -47,7 +40,6 @@ fn settings(mode: AnirssMode) -> DownloadSettings {
         active_client: String::new(),
         prune_finished_feeds: true,
         rolling: Default::default(),
-        engine: DownloadsEngine::Native,
     }
 }
 
@@ -82,8 +74,7 @@ fn a_search_on_the_native_engine_picks_by_the_groups_saved_in_anirss_s_config() 
     .unwrap();
     let reply = core
         .call(Call::SetDownloadSettings {
-            settings: settings(AnirssMode::Sidecar),
-            anirss_token: Some("tok".to_string()),
+            settings: settings(),
             torrent_password: None,
         })
         .unwrap();
@@ -108,19 +99,4 @@ fn a_search_on_the_native_engine_picks_by_the_groups_saved_in_anirss_s_config() 
         Some("[Beta] Show - 01 (1080p).mkv")
     );
     assert!(best.query.contains("[Beta]"), "{}", best.query);
-
-    // An anirss the person runs elsewhere keeps its config there: this machine's file is not
-    // its preferences, so the core ranks as it does out of the box (neither group trusted,
-    // the first of equals).
-    core.call(Call::SetDownloadSettings {
-        settings: settings(AnirssMode::Remote),
-        anirss_token: Some("tok".to_string()),
-        torrent_password: None,
-    })
-    .unwrap();
-    let best = best_fit_of(&core, &c);
-    assert_eq!(
-        best.item.map(|i| i.title).as_deref(),
-        Some("[Alpha] Show - 01 (1080p).mkv")
-    );
 }

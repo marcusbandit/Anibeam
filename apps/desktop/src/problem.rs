@@ -78,7 +78,6 @@ fn as_sentence(message: &str) -> String {
 /// person knows them under. Anything else named in a `Service` error is a search source
 /// or a site, which keeps its own name.
 enum Service {
-    SearchHelper,
     TorrentClient,
     Trash,
     SourceList,
@@ -87,7 +86,6 @@ enum Service {
 
 fn service_of(name: &str) -> Service {
     match name.to_ascii_lowercase().as_str() {
-        "anirss" => Service::SearchHelper,
         "qbittorrent" | "torrent" | "torrents" => Service::TorrentClient,
         "trash" => Service::Trash,
         "endpoint repo" => Service::SourceList,
@@ -96,9 +94,8 @@ fn service_of(name: &str) -> Service {
 }
 
 fn service_problem(service: &str, code: &str) -> Problem {
-    // One message per service and code, so a language can say "the search helper" in
-    // whatever form its sentence needs; `who` is the start of the IDs, `problem-helper` or
-    // `problem-torrent`.
+    // One message per service and code, so a language can say "the torrent client" in
+    // whatever form its sentence needs; `who` is the start of the IDs, `problem-torrent`.
     let local = |who: &str| {
         let said = |what: &str| t(&format!("{who}-{what}"));
         match code {
@@ -126,13 +123,6 @@ fn service_problem(service: &str, code: &str) -> Problem {
         }
     };
     match service_of(service) {
-        // anirss's own word for a qBittorrent that wants the password it was not given
-        Service::SearchHelper if code == "qbt_auth_required" => problem(
-            t("problem-helper-no-login"),
-            t("problem-helper-no-login-next"),
-            Fix::Settings("downloads"),
-        ),
-        Service::SearchHelper => local("problem-helper"),
         Service::TorrentClient => local("problem-torrent"),
         Service::Trash => problem(t("problem-trash"), t("problem-trash-next"), Fix::None),
         Service::SourceList => problem(
@@ -241,7 +231,7 @@ pub fn plain(e: &CoreError) -> Problem {
         CoreError::Keyring { .. } => {
             problem(t("problem-keyring"), t("problem-keyring-next"), Fix::Retry)
         }
-        // `what` names the feature the way the code does ("anirss on this platform"), so
+        // `what` names the feature the way the code does ("casting on this platform"), so
         // it stays in the details
         CoreError::Unsupported { .. } => problem(t("problem-unsupported"), "", Fix::None),
         CoreError::Version { .. } => problem(
@@ -311,7 +301,7 @@ mod tests {
                 message: "org.freedesktop.Secret: no such object".into(),
             },
             CoreError::Unsupported {
-                what: "anirss on this platform".into(),
+                what: "casting on this platform".into(),
             },
             CoreError::Version {
                 found: 3,
@@ -329,7 +319,6 @@ mod tests {
             }
         }
         for service in [
-            "anirss",
             "qBittorrent",
             "torrents",
             "trash",
@@ -459,18 +448,6 @@ mod tests {
         let e = CoreError::service("qBittorrent", "unauthorized", "403");
         let p = plain(&e);
         assert_eq!(p.said, "The torrent client rejected the login.");
-        assert_eq!(p.fix.key(), "settings:downloads");
-    }
-
-    #[test]
-    fn a_search_helper_that_cannot_log_in_points_at_the_torrent_password() {
-        let e = CoreError::service("anirss", "qbt_auth_required", "qBittorrent wants a login");
-        let p = plain(&e);
-        assert_eq!(
-            p.said,
-            "The search helper cannot log in to the torrent client."
-        );
-        assert!(p.next.contains("password"), "{}", p.next);
         assert_eq!(p.fix.key(), "settings:downloads");
     }
 

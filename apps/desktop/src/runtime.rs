@@ -41,7 +41,7 @@ pub fn runtime() -> &'static tokio::runtime::Runtime {
 /// Opens the core over the paths `main` installed. A run under --root keeps its secrets in
 /// that root's own secrets.json and never probes the machine's keyring: a sandbox is asked
 /// for precisely so it touches nothing outside itself. It also runs a copy of the library
-/// against the owner's real anirss and qBittorrent, so nothing may change there on its own.
+/// against the owner's real qBittorrent, so nothing may change there on its own.
 pub fn open_core() -> Result<Arc<Core>, anibeam_core::CoreError> {
     let core_paths = paths().core.clone();
     match args().root.as_deref() {

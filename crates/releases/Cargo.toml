@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Anibeam's releases team: anirss's release logic, what a release title says, the endpoint repos and the Feed page"
+description = "Anibeam's releases team: the release logic, what a release title says, the endpoint repos and the Feed page"
 
 [lib]
 name = "anibeam_releases"

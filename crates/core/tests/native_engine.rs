@@ -1,25 +1,24 @@
 //! The desktop's search, refine and subscription preview on the core's own
-//! engine (#119), against `FakeHttp`: the setting that picks it and reads
-//! anything it does not know as anirss, the three calls answered without
-//! anirss, and one feed through both engines giving the same releases and
-//! groups.
+//! engine (#119), against `FakeHttp`: settings the retired anirss engine
+//! stored read as working settings (#1418), the three calls answered off the
+//! feed alone, and one feed giving the releases and groups anirss's rules
+//! give.
 
 mod common;
 use common::started;
 
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use anibeam_core::events::Collector;
 use anibeam_core::net::FakeHttp;
+use anibeam_core::trackers::Secrets;
 use anibeam_core::*;
 use serde_json::{Value, json};
 
-/// anirss reached as a remote server, so a request to it would show in
-/// `FakeHttp` rather than start a process.
-fn settings(engine: DownloadsEngine) -> DownloadSettings {
+fn settings() -> DownloadSettings {
     DownloadSettings {
-        anirss_mode: AnirssMode::Remote,
-        anirss_command: "anirss".to_string(),
-        jackett_command: String::new(),
-        anirss_url: "http://anirss.test".to_string(),
-        has_anirss_token: false,
         torrent_client: TorrentClient::Qbittorrent,
         torrent_mode: TorrentMode::Existing,
         torrent_url: "http://localhost:9090".to_string(),
@@ -29,75 +28,155 @@ fn settings(engine: DownloadsEngine) -> DownloadSettings {
         active_client: String::new(),
         prune_finished_feeds: true,
         rolling: Default::default(),
-        engine,
     }
 }
 
 fn save(core: &Core, settings: DownloadSettings) {
+    save_with(core, settings, None);
+}
+
+fn save_with(core: &Core, settings: DownloadSettings, password: Option<&str>) {
     let reply = core
         .call(Call::SetDownloadSettings {
             settings,
-            anirss_token: Some("tok".to_string()),
-            torrent_password: None,
+            torrent_password: password.map(str::to_string),
         })
         .unwrap();
     assert_eq!(reply, Reply::Ok);
 }
 
-fn stored_engine(core: &Core) -> DownloadsEngine {
+fn status(core: &Core) -> DownloadsStatus {
     match core.call(Call::GetDownloads).unwrap() {
-        Reply::Downloads { status } => status.settings.engine,
+        Reply::Downloads { status } => status,
         other => panic!("{other:?}"),
     }
 }
 
 // The setting ------------------------------------------------------------------------------
 
-/// The native engine is the default (#552): settings stored before the
-/// choice existed run on it, and settings that name anirss keep anirss.
-#[test]
-fn settings_saved_before_the_engine_existed_read_as_native() {
-    let mut blob = serde_json::to_value(settings(DownloadsEngine::Anirss)).unwrap();
-    blob.as_object_mut().unwrap().remove("engine");
-    let read: DownloadSettings = serde_json::from_value(blob.clone()).unwrap();
-    assert_eq!(read.engine, DownloadsEngine::Native);
-    blob["engine"] = json!("Anirss");
-    let read: DownloadSettings = serde_json::from_value(blob).unwrap();
-    assert_eq!(read.engine, DownloadsEngine::Anirss);
+/// A core over `root`, its network the given fake and its secrets in the root's own file.
+fn open_at(
+    root: &Path,
+    http: Arc<FakeHttp>,
+) -> (Arc<Core>, Arc<Collector>, Arc<events::Subscription>) {
+    let paths = CorePaths::under(root);
+    let secrets = Secrets::file_only(paths.secrets_path());
+    let core = Core::open_with_http_and_secrets(paths, http, secrets).unwrap();
+    core.use_own_qbittorrent(None);
+    let c = Arc::new(Collector::default());
+    let sub = core.subscribe(c.clone());
+    (core, c, sub)
 }
 
+/// The downloads blob as the store holds it.
+fn stored_blob(root: &Path) -> Value {
+    let conn = rusqlite::Connection::open(CorePaths::under(root).db_path()).unwrap();
+    anibeam_core::store::settings::get::<Value>(&conn, anibeam_core::store::settings::DOWNLOADS)
+        .unwrap()
+        .expect("a stored downloads blob")
+}
+
+/// Settings a build with the anirss engine stored, engine choice and every anirss key with
+/// it, read as working settings on the core's own engine (#1418): the person's torrent
+/// client and its password, their subscriptions in qBittorrent and their installed sources
+/// are all still there, and the next save drops the engine choice.
 #[test]
-fn an_unknown_engine_reads_as_native_and_keeps_the_rest() {
-    let mut blob = serde_json::to_value(settings(DownloadsEngine::Anirss)).unwrap();
-    blob["engine"] = json!("Telepathy");
-    blob["prune_finished_feeds"] = json!(false);
-    let read: DownloadSettings = serde_json::from_value(blob).unwrap();
-    assert_eq!(read.engine, DownloadsEngine::Native);
+fn settings_the_anirss_engine_stored_read_as_working_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    let http = FakeHttp::new();
+    {
+        let (core, _c, _sub) = open_at(dir.path(), http.clone());
+        let mut mine = settings();
+        mine.torrent_url = "http://192.0.2.10:8080".to_string();
+        mine.torrent_username = "someone".to_string();
+        mine.prune_finished_feeds = false;
+        save_with(&core, mine, Some("pw"));
+        core.call(Call::AddCustomEndpoint {
+            name: "feed".into(),
+            url: FEED_URL.into(),
+            credentials: vec![],
+        })
+        .unwrap();
+        core.shutdown();
+    }
+    // What that build left: the same blob with its engine and its anirss keys
+    let mut blob = stored_blob(dir.path());
+    for (key, value) in [
+        ("engine", json!("Anirss")),
+        ("anirss_mode", json!("Remote")),
+        ("anirss_command", json!("anirss")),
+        ("anirss_url", json!("http://192.0.2.20:8787")),
+        ("has_anirss_token", json!(true)),
+        ("jackett_command", json!("jackett")),
+    ] {
+        blob[key] = value;
+    }
+    {
+        let conn = rusqlite::Connection::open(CorePaths::under(dir.path()).db_path()).unwrap();
+        anibeam_core::store::settings::set(&conn, anibeam_core::store::settings::DOWNLOADS, &blob)
+            .unwrap();
+    }
+
+    let (core, c, _sub) = open_at(dir.path(), http.clone());
+    let read = status(&core).settings;
+    assert_eq!(read.torrent_mode, TorrentMode::Existing);
+    assert_eq!(read.torrent_url, "http://192.0.2.10:8080");
+    assert_eq!(read.torrent_username, "someone");
+    assert!(read.has_torrent_password, "the client's password is kept");
     assert!(!read.prune_finished_feeds);
-}
 
-#[test]
-fn the_native_engine_round_trips_through_the_settings() {
-    let (_dir, core, c) = common::open_core();
-    // A fresh install runs on the native engine (#552)
-    assert_eq!(stored_engine(&core), DownloadsEngine::Native);
-    save(&core, settings(DownloadsEngine::Anirss));
-    assert_eq!(stored_engine(&core), DownloadsEngine::Anirss);
-    // The switch is a state change, so it reaches the activity log.
-    common::wait_for(
-        &c,
-        |e| e.level == Level::Info && e.message.contains("now runs on anirss"),
-        std::time::Duration::from_secs(5),
+    // The installed source is still there, listed on a connect
+    let done = common::wait_job(&c, started(&core, Call::ConnectDownloads));
+    let EventBody::DownloadsStatusChanged { status: connected } = done.body else {
+        panic!("{:?}", done.body)
+    };
+    let names: Vec<&str> = connected
+        .endpoints
+        .iter()
+        .map(|e| e.name.as_str())
+        .collect();
+    assert_eq!(names, ["feed"]);
+
+    // The subscriptions are qBittorrent's rules, read straight from the client
+    http.push_for(
+        "rss/rules",
+        200,
+        json!({"Show": {"affectedFeeds": ["https://feed.example/rss?q=Show"], "savePath": "/srv/TV/Show"}})
+            .to_string(),
     );
-    save(&core, settings(DownloadsEngine::Native));
-    assert_eq!(stored_engine(&core), DownloadsEngine::Native);
-    let json = serde_json::to_value(settings(DownloadsEngine::Native)).unwrap();
-    assert_eq!(json["engine"], json!("Native"));
-    common::wait_for(
+    http.push_for("torrents/info", 200, "[]".to_string());
+    assert_eq!(core.call(Call::ListSubscriptionRules).unwrap(), Reply::Ok);
+    let event = common::wait_for(
         &c,
-        |e| e.level == Level::Info && e.message.contains("Anibeam's own engine"),
-        std::time::Duration::from_secs(5),
+        |e| matches!(e.body, EventBody::SubscriptionsRead { .. }),
+        Duration::from_secs(10),
     );
+    let EventBody::SubscriptionsRead { rules } = event.body else {
+        unreachable!()
+    };
+    let rules: Vec<&str> = rules.iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(rules, ["Show"]);
+    assert!(
+        http.requests()
+            .iter()
+            .any(|r| r.url.starts_with("http://192.0.2.10:8080/api/v2/rss/rules")),
+        "{:?}",
+        http.requests()
+    );
+    assert!(
+        http.requests()
+            .iter()
+            .all(|r| !r.url.contains("192.0.2.20")),
+        "the old anirss address was asked: {:?}",
+        http.requests()
+    );
+
+    // The next save drops the engine choice and keeps the person's settings
+    save(&core, read.clone());
+    let after = stored_blob(dir.path());
+    assert!(after.get("engine").is_none(), "{after}");
+    assert_eq!(after["torrent_url"], json!("http://192.0.2.10:8080"));
+    assert_eq!(status(&core).settings, read);
 }
 
 // One feed ---------------------------------------------------------------------------------
@@ -148,7 +227,7 @@ fn native_core() -> (
 ) {
     let http = FakeHttp::new();
     let (dir, core, c) = common::open_core_with_http(http.clone());
-    save(&core, settings(DownloadsEngine::Native));
+    save(&core, settings());
     core.call(Call::AddCustomEndpoint {
         name: "feed".into(),
         url: FEED_URL.into(),
@@ -180,8 +259,8 @@ fn titles(items: &[Release]) -> Vec<&str> {
     items.iter().map(|i| i.title.as_str()).collect()
 }
 
-/// Every request went to the feed: anirss was never asked, and no sidecar
-/// or torrent client was started for it.
+/// Every request went to the feed: no torrent client was asked or started
+/// for it.
 fn only_the_feed(http: &FakeHttp) {
     let sent: Vec<String> = http.requests().into_iter().map(|r| r.url).collect();
     assert!(!sent.is_empty());
@@ -192,7 +271,7 @@ fn only_the_feed(http: &FakeHttp) {
 }
 
 #[test]
-fn the_native_engine_searches_refines_and_previews_without_anirss() {
+fn the_native_engine_searches_refines_and_previews_off_the_feed_alone() {
     let (_dir, core, c, http) = native_core();
 
     let found = search(&core, &c, "Show");
@@ -254,62 +333,23 @@ fn the_native_engine_searches_refines_and_previews_without_anirss() {
     );
 
     only_the_feed(&http);
-    match core.call(Call::GetDownloads).unwrap() {
-        Reply::Downloads { status } => assert_ne!(status.anirss.state, AnirssState::Ready),
-        other => panic!("{other:?}"),
-    }
 }
 
-#[cfg(unix)]
 #[test]
-fn on_the_native_engine_the_page_lists_the_core_s_sources_and_a_connect_leaves_anirss_alone() {
-    let (dir, core, c, http) = native_core();
-    // Anibeam runs anirss itself, through a command that leaves a mark if it is ever
-    // started: the case "never starts anirss" is about.
-    let mark = dir.path().join("anirss-started");
-    let command = dir.path().join("anirss");
-    std::fs::write(
-        &command,
-        format!("#!/bin/sh\ntouch '{}'\nexit 1\n", mark.display()),
-    )
-    .unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&command, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let mut sidecar = settings(DownloadsEngine::Native);
-    sidecar.anirss_mode = AnirssMode::Sidecar;
-    sidecar.anirss_command = command.to_string_lossy().into_owned();
-    save(&core, sidecar);
-
+fn the_page_lists_the_core_s_sources_on_a_connect() {
+    let (_dir, core, c, _http) = native_core();
     let job = started(&core, Call::ConnectDownloads);
     let done = common::wait_job(&c, job);
     let EventBody::DownloadsStatusChanged { status } = done.body else {
         panic!("{:?}", done.body)
     };
     let names: Vec<&str> = status.endpoints.iter().map(|e| e.name.as_str()).collect();
-    assert_eq!(names, ["feed"], "the core's own sources, not anirss's");
+    assert_eq!(names, ["feed"]);
     match core.call(Call::GetDownloads).unwrap() {
         Reply::Downloads { status } => assert_eq!(status.endpoints.len(), 1),
         other => panic!("{other:?}"),
     }
     assert!(done.message.contains("Anibeam itself"), "{}", done.message);
-    assert_eq!(status.endpoints.len(), 1);
-    assert!(
-        !matches!(
-            status.anirss.state,
-            AnirssState::Ready | AnirssState::Starting | AnirssState::Failed
-        ),
-        "{:?}",
-        status.anirss.state
-    );
-    let job = started(&core, Call::CheckEndpoints);
-    common::wait_job(&c, job);
-    assert!(!mark.exists(), "the anirss sidecar was started");
-    // Nothing went to anirss: no connect, no read, no endpoint sync, no probe.
-    let sent: Vec<String> = http.requests().into_iter().map(|r| r.url).collect();
-    assert!(
-        sent.iter().all(|u| !u.starts_with("http://anirss.test")),
-        "{sent:?}"
-    );
 }
 
 #[test]
@@ -331,82 +371,48 @@ fn an_endpoint_the_core_does_not_hold_is_refused_on_the_native_engine() {
     assert!(http.requests().is_empty(), "{:?}", http.requests());
 }
 
-/// The same four releases as anirss's feed read gives them.
-fn release_json(n: usize) -> Value {
-    json!({
-        "title": TITLES[n],
-        "link": link(n),
-        "seeders": 10 + n,
-        "leechers": 1,
-        "size": "1.4 GiB",
-        "source": "feed",
-        "resolution": "1080p"
-    })
-}
-
-/// The feed through the fake anirss and through the core's engine: the
+/// The feed through the core's engine gives what anirss gave for it: the
 /// same releases in the same order, the same auto-resolution and the same
-/// groups. The anirss side's replies are written out by hand from anirss's
-/// rules (`titles.title_tokens`, `refinement.compute_groups` and
+/// groups. The expected values are written out by hand from anirss's rules
+/// (`titles.title_tokens`, `refinement.compute_groups` and
 /// `auto_resolution`): the poster is a token of its own, a token every
 /// release shares is no group, and releases with the same tokens share one
 /// group, labelled poster first, then longest. Best fit is left out: it
-/// follows each side's own trusted groups.
+/// follows the person's own trusted groups.
 #[test]
-fn the_same_feed_gives_the_same_releases_and_groups_on_either_engine() {
-    let (_ndir, ncore, nc, _nhttp) = native_core();
-    let native = search(&ncore, &nc, "Show");
+fn the_feed_gives_the_releases_and_groups_anirss_s_rules_give() {
+    let (_dir, core, c, _http) = native_core();
+    let native = search(&core, &c, "Show");
 
-    let http = FakeHttp::new();
-    let (_adir, acore, ac) = common::open_core_with_http(http.clone());
-    save(&acore, settings(DownloadsEngine::Anirss));
-    let items: Vec<Value> = (0..4).map(release_json).collect();
-    http.push_for(
-        "/search",
-        200,
-        json!({
-            "query": "Show",
-            "endpoint": "feed",
-            "fell_back": false,
-            "tried": [{"endpoint": "feed", "status": "ok", "count": 4, "error": null}],
-            "items": items
-        })
-        .to_string(),
+    assert_eq!(titles(&native.items), TITLES);
+    assert_eq!(native.endpoint, "feed");
+    assert_eq!(native.query, "Show 1080p");
+    assert_eq!(native.fetched_query, "Show");
+    assert_eq!(native.auto_resolution.as_deref(), Some("1080p"));
+    assert!(native.client_side);
+    assert!(!native.fell_back);
+    assert_eq!(
+        native.tried,
+        vec![EndpointTry {
+            endpoint: "feed".into(),
+            status: "ok".into(),
+            count: 4,
+            error: None,
+        }]
     );
-    http.push_for(
-        "/refine/analyze",
-        200,
-        json!({
-            "query": "Show 1080p",
-            "client_side": true,
-            "auto_resolution": {"applied": true, "token": "1080p"},
-            "items": items,
-            "groups": [
-                {"label": "[Group]", "tokens": ["[Group]"],
-                 "member_count": 2, "has_poster": true, "members": [0, 1]},
-                {"label": "[Other]+Multiple+Subtitle",
-                 "tokens": ["[Other]", "Multiple", "Subtitle"],
-                 "member_count": 2, "has_poster": true, "members": [2, 3]}
-            ],
-            "best_fit": {"available": false, "query": "", "item": null, "profile": []}
-        })
-        .to_string(),
+    let groups: Vec<Value> = native
+        .groups
+        .iter()
+        .map(|g| serde_json::to_value(g).unwrap())
+        .collect();
+    assert_eq!(
+        groups,
+        vec![
+            json!({"label": "[Group]", "tokens": ["[Group]"],
+                   "member_count": 2, "has_poster": true, "members": [0, 1]}),
+            json!({"label": "[Other]+Multiple+Subtitle",
+                   "tokens": ["[Other]", "Multiple", "Subtitle"],
+                   "member_count": 2, "has_poster": true, "members": [2, 3]}),
+        ]
     );
-    let anirss = search(&acore, &ac, "Show");
-    assert!(
-        http.requests()[0].url.starts_with("http://anirss.test/"),
-        "{:?}",
-        http.requests()[0].url
-    );
-
-    assert_eq!(titles(&native.items), titles(&anirss.items));
-    assert_eq!(native.endpoint, anirss.endpoint);
-    assert_eq!(native.query, anirss.query);
-    assert_eq!(native.fetched_query, anirss.fetched_query);
-    assert_eq!(native.auto_resolution, anirss.auto_resolution);
-    assert_eq!(native.client_side, anirss.client_side);
-    assert_eq!(native.tried, anirss.tried);
-    assert_eq!(native.fell_back, anirss.fell_back);
-    assert_eq!(native.groups, anirss.groups);
-    assert_eq!(native.facts, anirss.facts);
 }

@@ -1,18 +1,18 @@
-//! Keeping a subscription to what the search showed, on an endpoint anirss
+//! Keeping a subscription to what the search showed, on an endpoint the engine
 //! narrows on its own side.
 //!
-//! anirss refines a generic RSS endpoint (a site behind a search proxy) by fetching
-//! the broader query and filtering the releases itself; the endpoint never
-//! sees the narrowing words. Subscribing hands anirss the narrowed query,
-//! and anirss builds the feed from all of it, so the feed searches the
+//! The engine, ported from anirss, refines a generic RSS endpoint (a site behind a
+//! search proxy) by fetching the broader query and filtering the releases itself; the
+//! endpoint never sees the narrowing words. Subscribing hands the engine the narrowed
+//! query, and it builds the feed from all of it, so the feed searches the
 //! endpoint for words it cannot match ("Helluva Boss S03 1080p WEB-DL"
 //! finds nothing behind the proxy where "Helluva Boss S03" finds six) and the rule
-//! never fires. The fix keeps anirss's rule and moves it: the feed becomes
+//! never fires. The fix keeps the engine's rule and moves it: the feed becomes
 //! the one the search actually read, and the words narrowed away from it
 //! go into the rule's own filters, which qBittorrent applies to every
 //! article. Words the endpoint can answer after all ("TBK" behind the proxy) are
 //! probed back into the feed's search, so the feed holds what was picked
-//! and not every release of the show. A show feed is left alone: anirss
+//! and not every release of the show. A show feed is left alone: the engine
 //! already moves its terms into the rule (its per-show feed), and a
 //! filtered-rss endpoint searches server-side.
 
@@ -26,7 +26,7 @@ use anibeam_contract::{FeedEntry, Release};
 /// anirss's own field split: a `-"quoted phrase"`, a `"quoted"` or a word.
 static FIELDS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"-?"[^"]*"|\S+"#).unwrap());
 
-/// What the search narrowed on anirss's side, past the query the endpoint
+/// What the search narrowed on the engine's side, past the query the endpoint
 /// was asked: words every release must hold, and words none may.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LocalTerms {
@@ -86,7 +86,7 @@ fn words(fields: &[String]) -> Vec<String> {
 
 /// The words in `query` that `wire` (the query the endpoint was asked)
 /// does not carry. A quoted phrase counts as carried only when the wire
-/// holds the same phrase: anirss's own feed searches it quoted, which the
+/// holds the same phrase: the engine's own feed searches it quoted, which the
 /// endpoint may answer otherwise than the loose words it was asked.
 pub fn local_terms(query: &str, wire: &str) -> LocalTerms {
     let (q_pos, q_not) = split(query);
@@ -108,7 +108,7 @@ pub fn local_terms(query: &str, wire: &str) -> LocalTerms {
 /// The rule as qBittorrent holds it, reading `feed_url` and keeping the
 /// local terms: each must-word added to `mustContain` (space is qBittorrent's
 /// AND), each not-word to `mustNotContain` (`|` is its OR). Everything else
-/// in the rule (save path, tags, episode filter) stays as anirss wrote it.
+/// in the rule (save path, tags, episode filter) stays as the engine wrote it.
 pub fn narrowed(def: &Value, terms: &LocalTerms, feed_url: &str) -> Value {
     let mut out = def.clone();
     let must_now = def

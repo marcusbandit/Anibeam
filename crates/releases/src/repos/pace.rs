@@ -90,14 +90,7 @@ impl Paced {
         Paced { inner, gaps: map }
     }
 
-    /// A request to `url`'s host that went out another way (anirss's own search) takes its
-    /// slot here too, so the next one through this client waits its gap after it.
-    pub fn passed(&self, url: &str) {
-        self.book(&super::index::host_of(url), Instant::now());
-    }
-
-    /// Waits for a slot on `url`'s host and takes it, for a request about to go out another
-    /// way (anirss's own search).
+    /// Waits for a slot on `url`'s host and takes it, for a request about to go out.
     ///
     /// Requests to one host take their slots in the order they asked. The slot is taken once
     /// the wait is over, so a request dropped while it waits leaves none behind, and its place
@@ -148,15 +141,6 @@ impl Paced {
             FLOOR
         };
         self.gaps.get(host).copied().unwrap_or_default().max(floor)
-    }
-
-    /// How long a request to `host` at `now` waits, and books its slot.
-    fn book(&self, host: &str, now: Instant) -> Duration {
-        let gap = self.gap(host);
-        let mut next = recover(&NEXT);
-        let start = next.get(host).copied().unwrap_or(now).max(now);
-        next.insert(host.to_string(), start + gap);
-        start - now
     }
 }
 
@@ -259,24 +243,23 @@ mod tests {
     }
 
     #[test]
-    fn a_paced_host_books_one_slot_after_another() {
+    fn a_paced_host_takes_one_slot_after_another() {
         let host = "pace-test-a.example";
         let p = Paced::new(FakeHttp::new(), vec![(host.into(), Duration::from_secs(2))]);
         let now = Instant::now();
-        assert_eq!(p.book(host, now), Duration::ZERO);
-        assert_eq!(p.book(host, now), Duration::from_secs(2));
-        assert_eq!(p.book(host, now), Duration::from_secs(4));
-        assert_eq!(p.book("pace-test-other.example", now), Duration::ZERO);
+        assert_eq!(p.take(&Ticket::take(host), now), Ok(()));
+        assert_eq!(
+            p.take(&Ticket::take(host), now),
+            Err(Duration::from_secs(2))
+        );
+        let other = "pace-test-other.example";
+        assert_eq!(p.take(&Ticket::take(other), now), Ok(()));
     }
 
     #[test]
     fn a_host_with_no_rate_still_waits_the_floor() {
-        let host = "pace-test-c.example";
         let p = Paced::new(FakeHttp::new(), Vec::new());
-        let now = Instant::now();
-        assert_eq!(p.book(host, now), Duration::ZERO);
-        assert_eq!(p.book(host, now), FLOOR);
-        assert_eq!(p.book(host, now + FLOOR * 3), Duration::ZERO);
+        assert_eq!(p.gap("pace-test-c.example"), FLOOR);
     }
 
     #[test]
@@ -285,13 +268,10 @@ mod tests {
             FakeHttp::new(),
             vec![("192.168.1.10".into(), Duration::from_secs(2))],
         );
-        let now = Instant::now();
         for host in ["localhost", "127.0.0.1", "10.0.0.5", "[::1]"] {
-            p.book(host, now);
-            assert_eq!(p.book(host, now), Duration::ZERO, "{host}");
+            assert_eq!(p.gap(host), Duration::ZERO, "{host}");
         }
-        p.book("192.168.1.10", now);
-        assert_eq!(p.book("192.168.1.10", now), Duration::from_secs(2));
+        assert_eq!(p.gap("192.168.1.10"), Duration::from_secs(2));
         assert!(!is_own_host("8.8.8.8") && !is_own_host("tracker.example"));
     }
 
@@ -302,20 +282,8 @@ mod tests {
             FakeHttp::new(),
             vec![(fast.into(), FLOOR / 4), (slow.into(), FLOOR * 6)],
         );
-        let now = Instant::now();
-        p.book(fast, now);
-        assert_eq!(p.book(fast, now), FLOOR);
-        p.book(slow, now);
-        assert_eq!(p.book(slow, now), FLOOR * 6);
-    }
-
-    #[test]
-    fn a_request_that_went_out_another_way_holds_back_the_next() {
-        let url = "https://pace-test-f.example/?page=rss&q=x";
-        let p = Paced::new(FakeHttp::new(), Vec::new());
-        p.passed(url);
-        let wait = p.book("pace-test-f.example", Instant::now());
-        assert!(wait > Duration::ZERO && wait <= FLOOR, "{wait:?}");
+        assert_eq!(p.gap(fast), FLOOR);
+        assert_eq!(p.gap(slow), FLOOR * 6);
     }
 
     #[test]
@@ -328,9 +296,7 @@ mod tests {
                 (host.into(), Duration::from_secs(3)),
             ],
         );
-        let now = Instant::now();
-        p.book(host, now);
-        assert_eq!(p.book(host, now), Duration::from_secs(3));
+        assert_eq!(p.gap(host), Duration::from_secs(3));
     }
 
     #[test]

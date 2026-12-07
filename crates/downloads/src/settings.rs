@@ -1,7 +1,9 @@
-//! The downloads settings: one JSON blob in the settings table, the two
-//! secrets in the secret store. Fresh defaults are borrowed from anirss's
-//! own `config.toml` where it has one, so a machine that already runs
-//! anirss points at the same qBittorrent without retyping anything.
+//! The downloads settings: one JSON blob in the settings table, the
+//! passwords in the secret store. Fresh defaults are borrowed from an
+//! existing anirss `config.toml` where there is one, so a machine that ran
+//! anirss points at the same qBittorrent without retyping anything. The
+//! anirss engine itself is gone (#1418): a stored anirss engine reads as the
+//! core's own, and the next save drops the engine choice.
 
 use std::collections::HashMap;
 use std::net::IpAddr;
@@ -10,7 +12,6 @@ use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use rusqlite::Connection;
-use serde::Deserialize;
 
 use super::home::AnirssHome;
 use anibeam_contract::*;
@@ -22,8 +23,6 @@ use anibeam_trackers::Secrets;
 
 /// The settings-table key.
 pub const KEY: &str = settings::DOWNLOADS;
-/// The anirss bearer token, remote mode only.
-pub const ANIRSS_TOKEN: &str = "anirss.token";
 /// The torrent client's WebUI password: the key of the client a
 /// single-client install had. Every other saved client's has its id after it.
 pub const TORRENT_PASSWORD: &str = "qbittorrent.password";
@@ -54,18 +53,11 @@ pub fn load_stored(conn: &Connection, home: &AnirssHome) -> Result<DownloadSetti
         Ok(None) => fresh(home),
         Err(e) if e.is_decode_failure() => {
             tracing::warn!("reading the downloads settings as the defaults: {e}");
-            // A stored anirss outlives a blob this build cannot read: the defaults
-            // would move the person onto the native engine without a word (#552).
-            let mut d = fresh(home);
-            if stored_engine_value(conn) == Some(DownloadsEngine::Anirss) {
-                d.engine = DownloadsEngine::Anirss;
-            }
-            d
+            fresh(home)
         }
         Err(e) => return Err(e),
     };
     adopt_client(&mut s);
-    s.has_anirss_token = false;
     s.has_torrent_password = false;
     for c in &mut s.saved_clients {
         c.has_password = false;
@@ -91,7 +83,6 @@ pub fn load(
 
 /// Sets every `has_*` flag from `has`, which asks the secret store.
 pub fn fill_secret_flags(s: &mut DownloadSettings, has: impl Fn(&str) -> bool) {
-    s.has_anirss_token = has(ANIRSS_TOKEN);
     s.has_torrent_password = active_password_key(s).is_some_and(|k| has(&k));
     for c in &mut s.saved_clients {
         c.has_password = has(&password_key(&c.id));
@@ -113,11 +104,14 @@ fn adopt_client(s: &mut DownloadSettings) {
     }
 }
 
+/// The engine choice the retired anirss engine stored in the blob (#1418). Nothing reads it,
+/// and a save drops it, so a build from before the removal reads the blob back as its own
+/// default, the core's engine. The other anirss keys (`anirss_mode`, `anirss_command`,
+/// `anirss_url`) stay where they are, unread: such a build needs them to decode the blob at all.
+pub const RETIRED_KEYS: [&str; 1] = ["engine"];
+
 /// Writes the settings over what is stored, so a key a newer build added survives a save
-/// here. An engine this build does not know reads as the native engine, the default (a newer
-/// build wrote it), so a save that still says native keeps the stored value rather than undo
-/// the newer build's choice; picking anirss replaces it. This build cannot tell a native
-/// engine read that way from one picked on purpose, and in this build both mean native.
+/// here. The anirss engine choice is dropped (`RETIRED_KEYS`).
 pub fn save(conn: &Connection, s: &DownloadSettings) -> Result<(), CoreError> {
     let serde_json::Value::Object(fields) = serde_json::to_value(s)? else {
         return Err(CoreError::internal(
@@ -130,42 +124,22 @@ pub fn save(conn: &Connection, s: &DownloadSettings) -> Result<(), CoreError> {
         Err(e) if e.is_decode_failure() => serde_json::Map::new(),
         Err(e) => return Err(e),
     };
-    let unknown = blob
-        .get("engine")
-        .is_some_and(|e| !e.is_null() && DownloadsEngine::deserialize(e).is_err());
-    let keep = unknown && s.engine == DownloadsEngine::default();
-    for (k, v) in fields {
-        if !(keep && k == "engine") {
-            blob.insert(k, v);
-        }
+    for key in RETIRED_KEYS {
+        blob.remove(key);
     }
+    blob.extend(fields);
     settings::set(conn, KEY, &blob)
 }
 
-/// Trims every field and refuses what cannot work: an empty command, a
-/// URL that is not http(s).
+/// Trims every field and refuses what cannot work: a URL that is not
+/// http(s).
 ///
 /// `retired` are the clients saved before this change. A new client never
 /// gets one of their ids: the id names a password, and a removed client's
 /// must not come back as a new client's.
 pub fn validate(s: &mut DownloadSettings, retired: &[SavedTorrentClient]) -> Result<(), CoreError> {
-    s.anirss_command = s.anirss_command.trim().to_string();
-    s.anirss_url = s.anirss_url.trim().trim_end_matches('/').to_string();
     s.torrent_url = s.torrent_url.trim().trim_end_matches('/').to_string();
     s.torrent_username = s.torrent_username.trim().to_string();
-    s.jackett_command = s.jackett_command.trim().to_string();
-    if s.anirss_mode == AnirssMode::Sidecar && s.anirss_command.is_empty() {
-        return Err(CoreError::invalid(
-            "anirss_command",
-            anibeam_contract::i18n::tr("core-downloads-settings-command-empty", &[]),
-        ));
-    }
-    if s.anirss_mode == AnirssMode::Remote && !is_http(&s.anirss_url) {
-        return Err(CoreError::invalid(
-            "anirss_url",
-            anibeam_contract::i18n::tr("core-downloads-settings-anirss-address", &[]),
-        ));
-    }
     if !is_http(&s.torrent_url) {
         return Err(CoreError::invalid(
             "torrent_url",
@@ -485,27 +459,6 @@ fn is_http(url: &str) -> bool {
     url.starts_with("http://") || url.starts_with("https://")
 }
 
-/// The engine the stored blob names, read on its own, so a blob the rest of
-/// which this build cannot decode still says which engine it picked.
-fn stored_engine_value(conn: &Connection) -> Option<DownloadsEngine> {
-    let blob = settings::get::<serde_json::Value>(conn, KEY).ok()??;
-    serde_json::from_value(blob.get("engine")?.clone()).ok()
-}
-
-/// How many endpoints anirss's own `config.toml` names, nought when there is
-/// no file or none it can read. Anibeam itself does not read them (#552).
-pub fn anirss_config_endpoints(path: &Path) -> usize {
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return 0;
-    };
-    let Ok(doc) = toml::from_str::<toml::Table>(&text) else {
-        return 0;
-    };
-    doc.get("endpoint")
-        .and_then(|e| e.as_array())
-        .map_or(0, |a| a.len())
-}
-
 /// Fresh settings: [`defaults`], with qBittorrent where the config of the
 /// anirss in `home` says it is.
 pub fn fresh(home: &AnirssHome) -> DownloadSettings {
@@ -517,18 +470,11 @@ pub fn fresh(home: &AnirssHome) -> DownloadSettings {
     s
 }
 
-/// The stock settings: the native engine (#552), with the search helper's own
-/// sidecar off `anirss` on PATH ready for whoever picks it, and qBittorrent at
-/// its own stock address.
+/// The stock settings: qBittorrent at its own stock address, picked for the
+/// person on the first connect.
 pub fn defaults() -> DownloadSettings {
     let (url, username) = ("http://localhost:8080".to_string(), "admin".to_string());
     DownloadSettings {
-        anirss_mode: AnirssMode::Sidecar,
-        anirss_command: "anirss".to_string(),
-        // Empty: each endpoint's own start in anirss's config is found when it is started
-        jackett_command: String::new(),
-        anirss_url: "http://127.0.0.1:8787".to_string(),
-        has_anirss_token: false,
         torrent_client: TorrentClient::Qbittorrent,
         torrent_mode: TorrentMode::Auto,
         torrent_url: url,
@@ -538,7 +484,6 @@ pub fn defaults() -> DownloadSettings {
         active_client: String::new(),
         prune_finished_feeds: true,
         rolling: RollingSettings::default(),
-        engine: DownloadsEngine::Native,
     }
 }
 
@@ -560,8 +505,8 @@ pub fn anirss_config_qbt(path: &Path) -> Option<(String, String)> {
     Some((url.to_string(), username.to_string()))
 }
 
-/// The config of the anirss `core` runs: in the person's own home, or in a
-/// sandboxed run's own (`AnirssHome`).
+/// An existing anirss config: in the person's own home, or in a sandboxed
+/// run's own (`AnirssHome`).
 pub fn anirss_config_path(services: &Services) -> Option<PathBuf> {
     AnirssHome::of(&services.paths).config_path()
 }
@@ -586,27 +531,50 @@ mod tests {
         AnirssHome::Sandbox(PathBuf::from("/nonexistent/anibeam-test-home"))
     }
 
-    fn stored_engine(c: &Connection) -> serde_json::Value {
-        settings::get::<serde_json::Value>(c, KEY).unwrap().unwrap()["engine"].clone()
-    }
-
+    /// A blob the anirss engine saved reads as the core's own engine, keeps everything it
+    /// shares with this build, and loses the engine choice on the next save (#1418). The
+    /// keys a build from before the removal needs to decode it stay.
     #[test]
-    fn a_save_keeps_an_engine_this_build_does_not_know() {
+    fn an_anirss_blob_reads_as_native_and_a_save_drops_the_engine_choice() {
         let c = store();
         let mut blob = serde_json::to_value(defaults()).unwrap();
-        blob["engine"] = serde_json::json!("Telepathy");
+        blob["engine"] = serde_json::json!("Anirss");
+        blob["anirss_mode"] = serde_json::json!("Remote");
+        blob["anirss_command"] = serde_json::json!("anirss");
+        blob["anirss_url"] = serde_json::json!("http://192.0.2.4:8787");
+        blob["has_anirss_token"] = serde_json::json!(true);
+        blob["jackett_command"] = serde_json::json!("jackett");
+        blob["torrent_mode"] = serde_json::json!("Existing");
+        blob["torrent_url"] = serde_json::json!("http://192.0.2.5:8080");
+        blob["prune_finished_feeds"] = serde_json::json!(false);
         settings::set(&c, KEY, &blob).unwrap();
-        // Read as the default, native, here, and saved back with something else changed.
-        let mut s = load_stored(&c, &nowhere()).unwrap();
-        assert_eq!(s.engine, DownloadsEngine::Native);
-        s.prune_finished_feeds = false;
+        let s = load_stored(&c, &nowhere()).unwrap();
+        assert_eq!(s.torrent_mode, TorrentMode::Existing);
+        assert_eq!(s.torrent_url, "http://192.0.2.5:8080");
+        assert!(!s.prune_finished_feeds);
         save(&c, &s).unwrap();
-        assert_eq!(stored_engine(&c), serde_json::json!("Telepathy"));
-        assert!(!load_stored(&c, &nowhere()).unwrap().prune_finished_feeds);
-        // Picking another engine this build knows replaces it.
-        s.engine = DownloadsEngine::Anirss;
-        save(&c, &s).unwrap();
-        assert_eq!(stored_engine(&c), serde_json::json!("Anirss"));
+        let stored = settings::get::<serde_json::Value>(&c, KEY)
+            .unwrap()
+            .unwrap();
+        for key in RETIRED_KEYS {
+            assert!(stored.get(key).is_none(), "{key} stayed: {stored}");
+        }
+        assert_eq!(stored["anirss_mode"], serde_json::json!("Remote"));
+        assert_eq!(
+            stored["torrent_url"],
+            serde_json::json!("http://192.0.2.5:8080")
+        );
+    }
+
+    /// A blob this build cannot decode, anirss engine or not, reads as the defaults.
+    #[test]
+    fn an_unreadable_blob_reads_as_the_defaults() {
+        let c = store();
+        let mut blob = serde_json::to_value(defaults()).unwrap();
+        blob["engine"] = serde_json::json!("Anirss");
+        blob["torrent_mode"] = serde_json::json!("Telepathic");
+        settings::set(&c, KEY, &blob).unwrap();
+        assert_eq!(load_stored(&c, &nowhere()).unwrap(), defaults());
     }
 
     #[test]
@@ -620,65 +588,6 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(stored["from_the_future"], serde_json::json!({"on": true}));
-    }
-
-    #[test]
-    fn a_missing_null_or_shaped_engine_is_not_kept_as_unknown() {
-        for engine in [
-            None,
-            Some(serde_json::Value::Null),
-            Some(serde_json::json!({"Native": {}})),
-        ] {
-            let c = store();
-            let mut blob = serde_json::to_value(defaults()).unwrap();
-            match engine.clone() {
-                Some(e) => blob["engine"] = e,
-                None => {
-                    blob.as_object_mut().unwrap().remove("engine");
-                }
-            }
-            settings::set(&c, KEY, &blob).unwrap();
-            save(&c, &load_stored(&c, &nowhere()).unwrap()).unwrap();
-            let kept = stored_engine(&c);
-            match engine {
-                // A shape this build cannot read is unknown too, and kept.
-                Some(e) if e.is_object() => assert_eq!(kept, e),
-                _ => assert_eq!(kept, serde_json::json!("Native")),
-            }
-        }
-    }
-
-    /// A blob this build cannot decode still keeps a stored anirss (#552).
-    #[test]
-    fn an_unreadable_blob_keeps_its_stored_anirss() {
-        let c = store();
-        let mut blob = serde_json::to_value(defaults()).unwrap();
-        blob["engine"] = serde_json::json!("Anirss");
-        blob["torrent_mode"] = serde_json::json!("Telepathic");
-        settings::set(&c, KEY, &blob).unwrap();
-        assert_eq!(
-            load_stored(&c, &nowhere()).unwrap().engine,
-            DownloadsEngine::Anirss
-        );
-        blob["engine"] = serde_json::json!("Native");
-        settings::set(&c, KEY, &blob).unwrap();
-        assert_eq!(
-            load_stored(&c, &nowhere()).unwrap().engine,
-            DownloadsEngine::Native
-        );
-    }
-
-    #[test]
-    fn anirss_endpoints_are_counted_off_its_config() {
-        let dir = tempfile::tempdir().unwrap();
-        let p = dir.path().join("config.toml");
-        assert_eq!(anirss_config_endpoints(&p), 0);
-        std::fs::write(
-            &p,
-            "[[endpoint]]\nname = \"a\"\n\n[[endpoint]]\nname = \"b\"\n",
-        )
-        .unwrap();
-        assert_eq!(anirss_config_endpoints(&p), 2);
     }
 
     #[test]
@@ -928,7 +837,7 @@ mod tests {
     #[test]
     fn a_backslash_ends_the_host_as_the_http_client_reads_it() {
         // The client talks to 192.0.2.1 here, so nothing may read it as this
-        // machine or as the anirss config's address (#401).
+        // machine or as an anirss config's address (#401).
         let url = "http://192.0.2.1\\@127.0.0.1:8080";
         assert_eq!(name_for(url), "192.0.2.1");
         assert!(!is_loopback(url));
@@ -964,57 +873,7 @@ mod tests {
         assert!(
             matches!(validate(&mut s, &[]), Err(CoreError::Invalid { field, .. }) if field == "torrent_url")
         );
-        let mut r = defaults();
-        r.anirss_mode = AnirssMode::Remote;
-        r.anirss_url = "ftp://x".to_string();
-        assert!(
-            matches!(validate(&mut r, &[]), Err(CoreError::Invalid { field, .. }) if field == "anirss_url")
-        );
-        let mut c = defaults();
-        c.anirss_command = "  ".to_string();
-        assert!(
-            matches!(validate(&mut c, &[]), Err(CoreError::Invalid { field, .. }) if field == "anirss_command")
-        );
     }
-}
-
-/// An endpoint anirss starts on demand (it has a `start` command): the URL
-/// that answers once it is up, and how long anirss waits for that.
-#[derive(Clone, Debug, PartialEq)]
-pub struct OnDemand {
-    pub ready: String,
-    pub timeout: u64,
-}
-
-/// The named endpoint's on-demand settings from anirss's own config, or
-/// None for an endpoint that is always there (or a config that cannot be
-/// read: then nothing is known and nothing is claimed).
-pub fn anirss_ondemand(path: &Path, name: &str) -> Option<OnDemand> {
-    let text = std::fs::read_to_string(path).ok()?;
-    let doc: toml::Table = toml::from_str(&text).ok()?;
-    let endpoint = doc
-        .get("endpoint")?
-        .as_array()?
-        .iter()
-        .filter_map(|e| e.as_table())
-        .find(|t| t.get("name").and_then(|n| n.as_str()) == Some(name))?;
-    endpoint
-        .get("start")?
-        .as_str()
-        .filter(|s| !s.trim().is_empty())?;
-    let timeout = endpoint
-        .get("timeout")
-        .and_then(|v| v.as_integer().or_else(|| v.as_float().map(|f| f as i64)))
-        .filter(|t| *t > 0)
-        .unwrap_or(60) as u64;
-    Some(OnDemand {
-        ready: endpoint
-            .get("ready")
-            .and_then(|r| r.as_str())
-            .unwrap_or("")
-            .to_string(),
-        timeout,
-    })
 }
 
 /// anirss's `[bestfit]` over anirss's own defaults, merged the way anirss merges its config:
@@ -1228,43 +1087,5 @@ assumed_source = "WEB"
             anibeam_releases::bestfit::size_ratio(&x264, &lowered, None).unwrap()
                 > anibeam_releases::bestfit::size_ratio(&x264, &stock, None).unwrap()
         );
-    }
-}
-
-#[cfg(test)]
-mod ondemand_tests {
-    use super::*;
-
-    #[test]
-    fn an_endpoint_with_a_start_command_is_on_demand() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("config.toml");
-        std::fs::write(
-            &path,
-            r#"
-[[endpoint]]
-name = "tracker"
-kind = "rss"
-url = "https://tracker.example/?q={query}"
-
-[[endpoint]]
-name = "proxied"
-kind = "rss"
-url = "http://127.0.0.1:9117/x?q={query}"
-start = "podman pod start x"
-ready = "http://127.0.0.1:9117/caps"
-timeout = 45
-"#,
-        )
-        .unwrap();
-        assert_eq!(anirss_ondemand(&path, "tracker"), None);
-        assert_eq!(
-            anirss_ondemand(&path, "proxied"),
-            Some(OnDemand {
-                ready: "http://127.0.0.1:9117/caps".to_string(),
-                timeout: 45
-            })
-        );
-        assert_eq!(anirss_ondemand(&path, "keyed"), None);
     }
 }

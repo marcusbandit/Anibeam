@@ -1,146 +1,53 @@
-//! The confirmed click on an on-demand source: the core runs the endpoint's
-//! start command (anirss's own, or the setting that overrides it), waits for
-//! the ready URL and reports the status. A command the shell cannot find says
-//! Jackett is not installed, and an endpoint that is not on demand is refused
-//! up front. The anirss config is the one in the core's own sandboxed home.
+//! No source starts on demand since the anirss engine went (#1418): `StartEndpoint` refuses
+//! every name as `Invalid`, even one an old anirss config gives a `start` command, and runs
+//! nothing; `CheckEndpoints` asks nobody. The anirss config is the one in the core's own
+//! sandboxed home.
 
 mod common;
+use common::started;
 
 use std::path::Path;
 
 use anibeam_core::net::FakeHttp;
 use anibeam_core::*;
 
-fn remote(jackett_command: &str) -> DownloadSettings {
-    DownloadSettings {
-        anirss_mode: AnirssMode::Remote,
-        anirss_command: "anirss".to_string(),
-        prune_finished_feeds: false,
-        rolling: Default::default(),
-        // These run on anirss, which is no longer the default (#552)
-        engine: DownloadsEngine::Anirss,
-        jackett_command: jackett_command.to_string(),
-        anirss_url: "http://anirss.test".to_string(),
-        has_anirss_token: false,
-        torrent_client: TorrentClient::Qbittorrent,
-        torrent_mode: TorrentMode::Existing,
-        torrent_url: "http://localhost:9090".to_string(),
-        torrent_username: "me".to_string(),
-        has_torrent_password: false,
-        saved_clients: Vec::new(),
-        active_client: String::new(),
-    }
-}
-
-fn save(core: &Core, settings: DownloadSettings) {
-    let reply = core
-        .call(Call::SetDownloadSettings {
-            settings,
-            anirss_token: None,
-            torrent_password: None,
-        })
-        .unwrap();
-    assert_eq!(reply, Reply::Ok);
-}
-
-fn start(core: &Core, name: &str) -> u64 {
-    match core
-        .call(Call::StartEndpoint {
-            name: name.to_string(),
-        })
-        .unwrap()
-    {
-        Reply::Started { job } => job,
-        other => panic!("{other:?}"),
-    }
-}
-
-/// An anirss config with a plain tracker endpoint and a proxied one that has a
-/// `start`, in the home the core under `dir` gives anirss.
-fn on_demand_config(dir: &Path, start: Option<&str>) {
-    // A literal string: a Windows path's backslashes are not TOML escapes there
-    let start = start
-        .map(|s| format!("start = '{s}'\n"))
-        .unwrap_or_default();
+/// An anirss config with a plain tracker endpoint and a proxied one that has a `start`, in
+/// the home the core under `dir` would give anirss.
+fn on_demand_config(dir: &Path, start: &str) {
     let anirss = dir.join("state/home/.config/anirss");
     std::fs::create_dir_all(&anirss).unwrap();
     std::fs::write(
         anirss.join("config.toml"),
         format!(
-            "[[endpoint]]\nname = \"tracker\"\nkind = \"rss\"\nurl = \"https://tracker.example/?q={{query}}\"\n\n[[endpoint]]\nname = \"proxied\"\nkind = \"rss\"\nurl = \"http://127.0.0.1:9117/x?q={{query}}\"\n{start}ready = \"http://127.0.0.1:9117/caps\"\ntimeout = 5\n"
+            "[[endpoint]]\nname = \"tracker\"\nkind = \"rss\"\nurl = \"https://tracker.example/?q={{query}}\"\n\n[[endpoint]]\nname = \"proxied\"\nkind = \"rss\"\nurl = \"http://127.0.0.1:9117/x?q={{query}}\"\nstart = '{start}'\nready = \"http://127.0.0.1:9117/caps\"\ntimeout = 5\n"
         ),
     )
     .unwrap();
 }
 
-/// What the start command wrote, once it has: the job can finish the moment the
-/// ready URL answers, before the shell has got to its redirect.
-fn written(path: &Path) -> String {
-    for _ in 0..250 {
-        if let Ok(text) = std::fs::read_to_string(path)
-            && !text.is_empty()
-        {
-            return text.trim().to_string();
-        }
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    panic!("{} was never written", path.display())
-}
-
 #[test]
-fn starting_an_endpoint_runs_its_command_and_names_why_it_cannot() {
+fn no_endpoint_starts_on_demand_and_a_check_asks_nobody() {
     let http = FakeHttp::new();
     let (dir, core, c) = common::open_core_with_http(http.clone());
     let marker = dir.path().join("started");
-    on_demand_config(
-        dir.path(),
-        Some(&format!("echo anirss > {}", marker.display())),
-    );
-    save(&core, remote(""));
+    on_demand_config(dir.path(), &format!("echo started > {}", marker.display()));
 
-    let refused = core.call(Call::StartEndpoint {
-        name: "tracker".to_string(),
-    });
-    assert!(
-        matches!(refused, Err(CoreError::Invalid { ref field, .. }) if field == "name"),
-        "{refused:?}"
-    );
+    for name in ["tracker", "proxied", "nowhere"] {
+        let refused = core.call(Call::StartEndpoint {
+            name: name.to_string(),
+        });
+        assert!(
+            matches!(refused, Err(CoreError::Invalid { ref field, .. }) if field == "name"),
+            "{name}: {refused:?}"
+        );
+    }
 
-    // Down at the first look, answering on the next
-    http.fail_next("refused");
-    http.push(200, "ok");
-    let event = common::wait_job(&c, start(&core, "proxied"));
+    let done = common::wait_job(&c, started(&core, Call::CheckEndpoints));
     assert!(
-        matches!(event.body, EventBody::DownloadsStatusChanged { .. }),
+        matches!(done.body, EventBody::DownloadsStatusChanged { .. }),
         "{:?}",
-        event.body
+        done.body
     );
-    assert_eq!(written(&marker), "anirss");
-
-    // anirss's own start wins over the setting
-    let ignored = dir.path().join("ignored");
-    save(
-        &core,
-        remote(&format!("echo setting > {}", ignored.display())),
-    );
-    std::fs::remove_file(&marker).unwrap();
-    http.fail_next("refused");
-    http.push(200, "ok");
-    common::wait_job(&c, start(&core, "proxied"));
-    assert_eq!(written(&marker), "anirss");
-    assert!(!ignored.exists(), "the setting never ran");
-
-    // Not installed: the shell's exit 127 for a command it cannot find
-    on_demand_config(dir.path(), Some("anibeam-no-such-jackett"));
-    save(&core, remote(""));
-    http.fail_next("refused");
-    let event = common::wait_job(&c, start(&core, "proxied"));
-    let EventBody::JobFailed {
-        error: CoreError::Service { code, message, .. },
-    } = &event.body
-    else {
-        panic!("{:?}", event.body)
-    };
-    assert_eq!(code, "missing");
-    assert!(message.starts_with("Jackett is not installed"), "{message}");
+    assert!(!marker.exists(), "a start command ran");
+    assert!(http.requests().is_empty(), "{:?}", http.requests());
 }

@@ -3,12 +3,11 @@ name: Linux
 # Builds the Anibeam AppImage on an ubuntu-24.04 runner, runs the core and shell tests there,
 # then smoke-tests the image on the runner and inside Debian 13, Fedora 41 and Arch
 # containers, so a library the bundle forgot shows up as a failure on a distro that lacks it.
-# The image carries anirss on its own Python, and fetches a pinned static qbittorrent-nox
-# the first time its own client is set up (#1726); the smoke run checks both start.
+# The image carries no helper programs: it fetches a pinned static qbittorrent-nox the first
+# time its own client is set up (#1726), and the smoke run checks the image does not carry one.
 # nightly.yml, release.yml and pr-build.yml call it and put the AppImage on their release.
-# A pull request runs it through full-ci.yml, under the `full ci` label, once
-# it works locally (#986). Run it from the Actions tab (Run workflow) for a build without a
-# release.
+# A pull request runs it through full-ci.yml, under the `full ci` label, once it works locally
+# (#986). Run it from the Actions tab (Run workflow) for a build without a release.
 on:
   workflow_dispatch:
     inputs:

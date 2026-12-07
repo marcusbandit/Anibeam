@@ -157,7 +157,6 @@ FocusScope {
         ["keys", words.t("settings-keys-around"), words.t("settings-find-keys-around.words")],
         ["keys", words.t("settings-keys-anywhere"), words.t("settings-find-keys-anywhere.words")],
         ["downloads", words.t("settings-downloads-torrent-title"), words.t("settings-find-torrent-client.words")],
-        ["downloads", words.t("settings-downloads-search-helper"), words.t("settings-find-search-helper.words")],
         ["downloads", words.t("settings-downloads-roll-title"), words.t("settings-find-next-few.words")],
         ["downloads", words.t("settings-downloads-prune"), words.t("settings-find-unsubscribe.words")],
         ["downloads", words.t("settings-downloads-watched-on-disk"), words.t("settings-find-delete-watched.words")],

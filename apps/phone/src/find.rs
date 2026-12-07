@@ -1,5 +1,5 @@
 //! Find: the desktop's Downloads page on the phone, driven by the same core logic (the core's
-//! port of anirss and the desktop's show view grid). Four lenses with nothing searched; a
+//! engine and the desktop's show view grid). Four lenses with nothing searched; a
 //! show opens the show view; typed text opens the release list with the refine steps.
 //! Every core call runs on a thread of its own and answers through the event loop.
 
@@ -127,7 +127,7 @@ struct ShowState {
     roll: Option<bool>,
 }
 
-/// The release list: anirss's search state, which the caller holds.
+/// The release list: the search state, which the caller holds.
 #[derive(Clone, Debug)]
 struct ListState {
     query: String,

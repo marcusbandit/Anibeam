@@ -56,7 +56,7 @@ ANIBEAM_THEMES_DIR=apps/desktop/themes ANIBEAM_MPV_CONF=apps/desktop/mpv.conf \
   target/release/anibeam --root /tmp/anibeam-dev
 ```
 
-`--root` isolates the database, config, cache, secrets, single-instance bus names, and managed `anirss`/qBittorrent state inside one folder. For headless captures and scripted UI checks, see `apps/desktop/README.md` (`apps/desktop/scripts/shoot.sh`, `apps/desktop/scripts/drive.sh`, and `anibeam ctl`).
+`--root` isolates the database, config, cache, secrets, single-instance bus names, and managed qBittorrent state inside one folder. For headless captures and scripted UI checks, see `apps/desktop/README.md` (`apps/desktop/scripts/shoot.sh`, `apps/desktop/scripts/drive.sh`, and `anibeam ctl`).
 
 ## Commit and PR titles
 

@@ -12,7 +12,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 /// The Web UI user the profile names. Loopback needs no login, so this is
-/// only what anirss and the settings page show.
+/// only what the settings page shows.
 pub const USERNAME: &str = "anibeam";
 /// How long a fresh start gets to answer on its Web UI.
 pub const READY_TIMEOUT: Duration = Duration::from_secs(30);
@@ -35,8 +35,8 @@ pub enum Own {
 }
 
 /// The binary to run: the package's own copy when the shell named one, else a
-/// build fetched before into `data_dir`, else `qbittorrent-nox` on the PATH the
-/// sidecars get, else the pinned build to fetch, where there is one.
+/// build fetched before into `data_dir`, else `qbittorrent-nox` on the PATH a
+/// helper program gets, else the pinned build to fetch, where there is one.
 pub fn own(data_dir: &Path) -> Own {
     if let Some(path) = std::env::var_os(BUNDLED_ENV).map(PathBuf::from)
         && path.is_file()
@@ -47,7 +47,7 @@ pub fn own(data_dir: &Path) -> Own {
     if let Some(path) = pin.and_then(|p| fetch::present(data_dir, &p)) {
         return Own::At(path);
     }
-    let path = super::anirss::child_path()
+    let path = super::child::child_path()
         .or_else(|| std::env::var("PATH").ok())
         .unwrap_or_default();
     match (which(NAME, &path), pin) {
@@ -117,7 +117,7 @@ pub fn write_config(profile: &Path, port: u16, save: Option<&Path>) -> std::io::
         ("Preferences", "WebUI\\Port", port.as_str()),
         ("Preferences", "WebUI\\LocalHostAuth", "false"),
         ("Preferences", "WebUI\\Username", USERNAME),
-        // anirss's subscriptions are qBittorrent RSS rules: without these
+        // Subscriptions are qBittorrent RSS rules: without these
         // the feeds are never read and nothing downloads by itself.
         ("RSS", "Session\\EnableProcessing", "true"),
         ("RSS", "AutoDownloader\\EnableProcessing", "true"),

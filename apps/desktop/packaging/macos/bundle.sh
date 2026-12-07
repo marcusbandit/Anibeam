@@ -7,9 +7,8 @@
 #                 a new app to the keychain on every build, so the stored tracker token asks
 #                 for the password again; a stable identity, even a self-signed one, keeps
 #                 one Always Allow working across builds.
-# The app carries two helpers the Downloads page starts: qbittorrent-nox beside the app's own
-# binary (DEPS_PREFIX/bin, built by deps.sh) and anirss with its own Python under
-# Resources/anirss (anirss.sh).
+# The app carries the helper the Downloads page starts: qbittorrent-nox beside the app's own
+# binary (DEPS_PREFIX/bin, built by deps.sh).
 # The app is ad-hoc signed unless SIGN_IDENTITY names one: it runs on any Mac, and Gatekeeper
 # asks once (Open Anyway).
 set -euo pipefail
@@ -82,9 +81,6 @@ test -e "$app/Contents/PlugIns/sqldrivers/libqsqlite.dylib" || {
 # The other drivers want PostgreSQL, MySQL or ODBC libraries, none of which anyone here uses.
 find "$app/Contents/PlugIns/sqldrivers" -type f ! -name libqsqlite.dylib -delete
 
-echo "== anirss and its Python"
-"$here/anirss.sh" "$app"
-
 echo "== the rest of the libraries"
 python3 "$here/fix-dylibs.py" "$app"
 
@@ -94,8 +90,6 @@ echo "== signing"
 # A runner's fresh clone has none. Out-dirs inside a synced folder can be re-tagged while
 # this runs, so bundle into one outside it.
 xattr -cr "$app"
-# anirss.sh signed the Python tree already; --deep does not treat Mach-O files in Resources
-# as nested code.
 codesign --force --deep --sign "${SIGN_IDENTITY:--}" --timestamp=none "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
 # Gatekeeper's verdict on an ad-hoc signed app is "rejected", and a runner may report the
