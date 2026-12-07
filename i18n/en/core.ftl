@@ -1226,6 +1226,10 @@ core-downloads-own-client-start-failed = { $command } could not start: { $error 
 core-downloads-own-client-slow-start = Anibeam's qBittorrent did not start
 # $said is the last lines of its log
 core-downloads-own-client-slow-start-said = Anibeam's qBittorrent did not start: { $said }
+# $done and $total are megabytes
+core-downloads-own-client-fetching = Downloading qBittorrent: { $done } of { $total } MB
+# $error is what went wrong with the download
+core-downloads-own-client-fetch-failed = Anibeam could not download its qBittorrent: { $error }
 core-downloads-not-ready = Downloads are not ready. Check Downloads in Settings.
 core-downloads-ready = Downloads are ready.
 core-downloads-client-connected = The download app is connected.

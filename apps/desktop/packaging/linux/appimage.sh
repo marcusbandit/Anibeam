@@ -4,10 +4,10 @@
 #   ANIBEAM_BIN   the binary to bundle (default: the workspace's target/release/anibeam)
 #   DEPS_PREFIX   where deps.sh installed libva, FFmpeg, libmpv and MpvQt
 #   QMAKE         the qmake of the Qt the binary was built against
-# One helper rides along, pinned by version and sha256 below:
-#   usr/bin/qbittorrent-nox      the fully static build from userdocs, behind a small launcher
-# linuxdeploy runs first and sees only the shell; the helper is added after it, so it never
-# goes looking for a static binary's libraries.
+# No helper programs ride along. qbittorrent-nox is not in the image (#1726): about 28 MB
+# of it, for a client many people never run. The core fetches a pinned static build into its
+# data directory the first time Anibeam's own client is set up
+# (crates/downloads/src/managed/fetch.rs).
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -26,8 +26,6 @@ QT_PLUGIN_TAG=1-alpha-20250213-1
 QT_PLUGIN_SHA=15106be885c1c48a021198e7e1e9a48ce9d02a86dd0a1848f00bdbf3c1c92724
 APPIMAGE_PLUGIN_TAG=1-alpha-20250213-1
 APPIMAGE_PLUGIN_SHA=992d502a248e14ab185448ddf6f6e7d25558cb84d4623c354c3af350c25fccb3
-QBT_TAG=release-5.2.4_v2.0.15
-QBT_SHA=14d29323f1c12c1e8892ac69496f8b51ddebb74b4b590fc13e343aa213fecaf4
 
 # CI tells a build what it ships as: 2.4.0, 2.4.0-nightly.20261030.12 or 2.4.0-pr.280.3.
 # Otherwise the PKGBUILD's pkgver rule: v2.0.0 -> 2.0.0, v2.0.0-21-gabc1234 ->
@@ -148,34 +146,27 @@ if grep -E 'NEEDED.*libQt6QuickControls2(FluentWinUI3|Imagine|Material|Universal
   exit 1
 fi
 
-echo "== qbittorrent-nox $QBT_TAG"
-fetch "https://github.com/userdocs/qbittorrent-nox-static/releases/download/$QBT_TAG/x86_64-qbittorrent-nox" \
-  "$QBT_SHA" qbittorrent-nox
-# The static build carries its own OpenSSL, which cannot read the crypto-policies config
-# Fedora keeps in /etc/ssl/openssl.cnf: Qt then has no TLS backend and the Web UI crashes on
-# its first connection. The binary sits in libexec under its own name, so a process list still
-# says qbittorrent-nox, and usr/bin/qbittorrent-nox is a launcher that points OpenSSL at no
-# config file. qBittorrent finds the system's CA certificates by itself.
-mkdir -p "$appdir/usr/libexec/anibeam"
-install -m 755 "$downloads/qbittorrent-nox" "$appdir/usr/libexec/anibeam/qbittorrent-nox"
-cat > "$appdir/usr/bin/qbittorrent-nox" <<'LAUNCHER'
-#!/bin/sh
-# Anibeam's own qbittorrent-nox: the static build, with the host's OpenSSL config left out.
-here="$(cd "$(dirname "$0")/.." && pwd)"
-OPENSSL_CONF=/dev/null
-export OPENSSL_CONF
-exec "$here/libexec/anibeam/qbittorrent-nox" "$@"
-LAUNCHER
-chmod 755 "$appdir/usr/bin/qbittorrent-nox"
-
 echo "== appimage"
-# The plugin linuxdeploy's --output appimage calls, run by hand now the helper is in.
+# The appimagetool inside the plugin linuxdeploy's --output appimage calls, run by hand.
+# Called straight rather than through the plugin, which has no way to pass mksquashfs
+# options: 1 MB blocks at zstd level 19 make the image 8% smaller than its default 128 KB
+# at level 15 (#1725), and the type 2 runtime mounts them as before.
 # The file name is set here, not taken from the desktop entry's Name=: the updater and the release
 # workflows match Anibeam-<version>-x86_64.AppImage, and Name= now reads Anibeam.
 rm -f "$out"/*.AppImage
 image="$out/Anibeam-$pkgver-x86_64.AppImage"
-LDAI_OUTPUT="$image" "$tools/linuxdeploy-plugin-appimage-x86_64.AppImage" --appdir "$appdir" > "$out/appimage-plugin.log" 2>&1 \
+rm -rf "$out/squashfs-root" "$out/appimagetool"
+( cd "$out" && "$tools/linuxdeploy-plugin-appimage-x86_64.AppImage" --appimage-extract > /dev/null ) \
+  || { echo "could not unpack the appimage plugin" >&2; exit 1; }
+mv "$out/squashfs-root" "$out/appimagetool"
+VERSION="$pkgver" ARCH=x86_64 "$out/appimagetool/usr/bin/appimagetool" \
+  --mksquashfs-opt -b --mksquashfs-opt 1M \
+  --mksquashfs-opt -Xcompression-level --mksquashfs-opt 19 \
+  "$appdir" "$image" > "$out/appimage-plugin.log" 2>&1 \
   || { tail -40 "$out/appimage-plugin.log"; exit 1; }
+rm -rf "$out/appimagetool"
+grep -q 'block size 1048576' "$out/appimage-plugin.log" \
+  || { echo "mksquashfs did not take the 1 MB block size" >&2; tail -20 "$out/appimage-plugin.log" >&2; exit 1; }
 [ -f "$image" ] || { echo "no $image; the plugin wrote:" >&2; ls -la "$out" >&2; tail -20 "$out/appimage-plugin.log" >&2; exit 1; }
 chmod +x "$image"
 ls -la "$image"

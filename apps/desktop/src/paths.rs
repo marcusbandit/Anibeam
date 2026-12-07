@@ -85,9 +85,10 @@ pub fn share_dir() -> PathBuf {
 }
 
 /// Names the Downloads helper a package carries to the core, which looks for it in a
-/// variable: qbittorrent-nox beside the binary (the Mac app, the AppImage and the Windows
-/// install carry it). A variable already set is left alone, so a run can point at another
-/// copy. A setenv, so it has to run before any thread exists.
+/// variable: qbittorrent-nox beside the binary (the Mac app and the Windows install carry
+/// it; the AppImage carries none, and the core fetches its qbittorrent-nox on first need,
+/// #1726). A variable already set is left alone, so a run can point at another copy. A
+/// setenv, so it has to run before any thread exists.
 pub fn name_bundled_helpers() {
     let nox = if cfg!(windows) {
         "qbittorrent-nox.exe"

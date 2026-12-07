@@ -20,6 +20,10 @@ SettingsTab {
     property bool saving: false
     property real testJob: -1
     property bool testing: false
+    // How far the download of Anibeam's own qBittorrent is, while a connect or a test sets
+    // it up the first time (#1726)
+    property string setupLabel: ""
+    function isSetup(kind) { return kind === "ConnectDownloads" || kind === "TestTorrentClient" }
     readonly property var settings: status ? status.settings : null
     readonly property var torrent: status ? status.torrent : null
     // Where a show not in the library yet downloads to (#1005): applied at once, not drafted
@@ -124,8 +128,10 @@ SettingsTab {
     Connections {
         target: Door
         function onDownloadsStatusChanged(status) { tab.status = status; if (!tab.dirty) tab.draft = JSON.parse(JSON.stringify(status.settings)); tab.testing = false }
-        function onJobFailed(job, kind, error) { if (job === tab.testJob) { tab.testing = false; frame.fail(error, tab.test) } }
-        function onJobCancelled(job, kind) { if (job === tab.testJob) tab.testing = false }
+        function onJobFailed(job, kind, error) { if (tab.isSetup(kind)) tab.setupLabel = ""; if (job === tab.testJob) { tab.testing = false; frame.fail(error, tab.test) } }
+        function onJobCancelled(job, kind) { if (tab.isSetup(kind)) tab.setupLabel = ""; if (job === tab.testJob) tab.testing = false }
+        function onJobProgress(job, kind, done, total, label) { if (tab.isSetup(kind)) tab.setupLabel = label }
+        function onJobFinished(job, kind, ok) { if (tab.isSetup(kind)) tab.setupLabel = "" }
     }
     // Edits not saved yet outlive a switch to another section or page: the frame keeps them
     // for this run, and they come back marked unsaved
@@ -148,6 +154,7 @@ SettingsTab {
 
     readonly property string torrentLine: {
         if (!torrent) return ""
+        if (tab.setupLabel !== "") return tab.setupLabel
         if (tab.testing) return words.t("settings-downloads-torrent-trying", { client: clientName })
         if (torrent.connected) return words.t("settings-downloads-torrent-answered", { client: clientName, version: torrent.version })
         return torrent.message ? words.t("settings-downloads-torrent-failed", { client: clientName }) : words.t("settings-downloads-torrent-untried")

@@ -79,11 +79,14 @@ pub struct Downloads {
     /// Set only by a test: a sandboxed core settles on a qBittorrent it finds
     /// answering, as an installed one does.
     sandbox_finds_clients: AtomicBool,
-    /// Set only by a test: `Some` pins the qbittorrent-nox Anibeam's own
-    /// client runs, `Some(None)` says there is none, in place of the one
-    /// `managed::binary` finds. Anibeam's own outlives the app by design, so a
-    /// test that found the real one on the PATH left it running for good (#1489).
-    own_binary: Mutex<Option<Option<std::path::PathBuf>>>,
+    /// Set only by a test: `Some` pins where the qbittorrent-nox Anibeam's own
+    /// client runs comes from, in place of what `managed::own` finds. Anibeam's
+    /// own outlives the app by design, so a test that found the real one on the
+    /// PATH left it running for good (#1489); one that fetched it would download it.
+    own_binary: Mutex<Option<managed::Own>>,
+    /// The jobs a person watches while Anibeam's own client is set up, the connect and the
+    /// test: a fetch of its qbittorrent-nox reports its progress through them (#1726).
+    setup_watchers: Mutex<Vec<Arc<JobCtx>>>,
 }
 
 #[derive(Default)]
@@ -138,6 +141,7 @@ impl Downloads {
             unattended_off: AtomicBool::new(false),
             sandbox_finds_clients: AtomicBool::new(false),
             own_binary: Mutex::new(None),
+            setup_watchers: Mutex::new(Vec::new()),
         }
     }
 }
@@ -156,22 +160,73 @@ impl Downloads {
     }
 
     /// Pins the qbittorrent-nox Anibeam's own client runs to `binary`, or to
-    /// none, in place of the one on the PATH. Tests only.
+    /// none, in place of the one on the PATH or the one it would fetch. Tests only.
     pub fn use_own_qbittorrent(&self, binary: Option<std::path::PathBuf>) {
-        *recover(&self.own_binary) = Some(binary);
+        *recover(&self.own_binary) = Some(match binary {
+            Some(path) => managed::Own::At(path),
+            None => managed::Own::Missing,
+        });
     }
 
-    /// The qbittorrent-nox to run as Anibeam's own: the one a test pinned,
-    /// else the one `managed::binary` finds.
-    fn own_qbittorrent(&self) -> Option<std::path::PathBuf> {
+    /// Has Anibeam's own client fetch `pin` when it is first needed, whatever this
+    /// system has. Tests only, with a pin on a fake server.
+    #[cfg(all(test, unix))]
+    pub(crate) fn fetch_own_qbittorrent(&self, pin: managed::fetch::Pin) {
+        *recover(&self.own_binary) = Some(managed::Own::Fetch(pin));
+    }
+
+    /// Where the qbittorrent-nox to run as Anibeam's own comes from: what a test
+    /// pinned, else what `managed::own` finds.
+    fn own_qbittorrent(&self) -> managed::Own {
         match recover(&self.own_binary).clone() {
             Some(pinned) => pinned,
-            None => managed::binary(),
+            None => managed::own(std::path::Path::new(&self.services.paths.data_dir)),
+        }
+    }
+
+    /// Whether Anibeam can run a client of its own: one on disk, or one to fetch.
+    fn can_run_own(&self) -> bool {
+        self.own_qbittorrent() != managed::Own::Missing
+    }
+
+    /// Has `job` hear the progress of a fetch of Anibeam's own qbittorrent-nox while the
+    /// guard lives.
+    fn watch_setup(&self, job: &Arc<JobCtx>) -> SetupWatch<'_> {
+        recover(&self.setup_watchers).push(job.clone());
+        SetupWatch {
+            downloads: self,
+            job: job.id,
+        }
+    }
+
+    /// Tells every job watching the setup how far the fetch is.
+    fn setup_progress(&self, done: u64, total: u64) {
+        let mb = |bytes: u64| (bytes / 1_000_000).to_string();
+        let label = anibeam_contract::i18n::tr(
+            "core-downloads-own-client-fetching",
+            &[("done", mb(done).into()), ("total", mb(total).into())],
+        );
+        let watching = recover(&self.setup_watchers).clone();
+        for job in watching {
+            job.progress(done, Some(total), &label);
         }
     }
 
     pub(crate) fn unattended_allowed(&self) -> bool {
         !self.unattended_off.load(Ordering::Relaxed)
+    }
+}
+
+/// A job's hold on the progress of a setup (`Downloads::watch_setup`), let go when the job
+/// body ends, however it ends.
+struct SetupWatch<'a> {
+    downloads: &'a Downloads,
+    job: u64,
+}
+
+impl Drop for SetupWatch<'_> {
+    fn drop(&mut self) {
+        recover(&self.downloads.setup_watchers).retain(|j| j.id != self.job);
     }
 }
 
@@ -375,7 +430,7 @@ async fn decide_torrent(
             _ => false,
         }
     };
-    let message = if is_own && (answered || downloads.own_qbittorrent().is_some()) {
+    let message = if is_own && (answered || downloads.can_run_own()) {
         s.torrent_mode = TorrentMode::Managed;
         s.torrent_username = managed::USERNAME.to_string();
         "Downloads use Anibeam's own qBittorrent".to_string()
@@ -384,7 +439,7 @@ async fn decide_torrent(
         // The client it found becomes a saved one, the first on the list
         settings::settle_clients(&mut s, &[])?;
         format!("Downloads use the qBittorrent at {}", s.torrent_url)
-    } else if downloads.own_qbittorrent().is_some() {
+    } else if downloads.can_run_own() {
         // The port an earlier setup chose, so the profile and the address agree
         let port = match own_port {
             Some(port) => port,
@@ -445,13 +500,6 @@ async fn start_managed(downloads: &Downloads, s: &DownloadSettings) -> Result<()
         return Ok(());
     }
     let failed = |message: String| CoreError::service(qbt::SERVICE, "failed", message);
-    let binary = downloads.own_qbittorrent().ok_or_else(|| {
-        CoreError::service(
-            qbt::SERVICE,
-            "missing",
-            anibeam_contract::i18n::tr("core-downloads-own-client-gone", &[]),
-        )
-    })?;
     let port = s
         .torrent_url
         .rsplit(':')
@@ -463,6 +511,24 @@ async fn start_managed(downloads: &Downloads, s: &DownloadSettings) -> Result<()
                 &[("address", s.torrent_url.as_str().into())],
             ))
         })?;
+    let data_dir = std::path::Path::new(&services.paths.data_dir);
+    let binary = match downloads.own_qbittorrent() {
+        managed::Own::At(path) => path,
+        managed::Own::Fetch(pin) => fetch_own(downloads, data_dir, &pin).await.map_err(|e| {
+            failed(anibeam_contract::i18n::tr(
+                "core-downloads-own-client-fetch-failed",
+                &[("error", e.into())],
+            ))
+        })?,
+        managed::Own::Missing => {
+            return Err(CoreError::service(
+                qbt::SERVICE,
+                "missing",
+                anibeam_contract::i18n::tr("core-downloads-own-client-gone", &[]),
+            ));
+        }
+    };
+    let fetched = managed::fetch::is_fetched(&binary, data_dir);
     let profile = managed::profile_dir(&services.paths.data_dir);
     // qBittorrent's own default, for a profile that has none yet: the folder Anibeam saves
     // into, the library's first (#1005), else a folder in Downloads. Every add and rule
@@ -479,7 +545,7 @@ async fn start_managed(downloads: &Downloads, s: &DownloadSettings) -> Result<()
             &[("error", e.to_string().into())],
         ))
     })?;
-    managed::spawn(&binary, &profile, port).map_err(|e| {
+    managed::spawn(&binary, &profile, port, fetched).map_err(|e| {
         failed(anibeam_contract::i18n::tr(
             "core-downloads-own-client-start-failed",
             &[
@@ -505,6 +571,37 @@ async fn start_managed(downloads: &Downloads, s: &DownloadSettings) -> Result<()
             }));
         }
     }
+}
+
+/// Fetches the pinned qbittorrent-nox into `data_dir` (#1726), telling the jobs that watch
+/// the setup how far it is, and says so in the log once it is in place.
+async fn fetch_own(
+    downloads: &Downloads,
+    data_dir: &std::path::Path,
+    pin: &managed::fetch::Pin,
+) -> Result<std::path::PathBuf, String> {
+    let client = anibeam_net::download_client(
+        managed::fetch::CONNECT_TIMEOUT,
+        managed::fetch::READ_TIMEOUT,
+    )
+    .map_err(|e| plain(&e))?;
+    tracing::info!(
+        "fetching qbittorrent-nox {} for Anibeam's own client",
+        pin.tag
+    );
+    let path = managed::fetch::fetch(&client, data_dir, pin, |done, total| {
+        downloads.setup_progress(done, total)
+    })
+    .await?;
+    downloads.services.bus.info(
+        Stage::Downloads,
+        format!(
+            "Fetched qbittorrent-nox {} for Anibeam's own client",
+            pin.tag
+        ),
+        EventBody::Notice,
+    );
+    Ok(path)
 }
 
 /// Tries the torrent client afresh and writes what it said into the state.
@@ -553,12 +650,14 @@ pub fn connect(downloads: &Arc<Downloads>) -> Result<u64, CoreError> {
         .services
         .jobs
         .clone()
-        .start(JobKind::ConnectDownloads, move |_| async move {
-            run_connect(owner).await
+        .start(JobKind::ConnectDownloads, move |ctx| async move {
+            run_connect(owner, ctx).await
         }))
 }
 
-async fn run_connect(downloads: Arc<Downloads>) -> Result<Finished, CoreError> {
+async fn run_connect(downloads: Arc<Downloads>, ctx: Arc<JobCtx>) -> Result<Finished, CoreError> {
+    // A first connect may fetch Anibeam's own qbittorrent-nox: the page shows how far
+    let _watch = downloads.watch_setup(&ctx);
     let before = downloads.state().torrent.connected;
     read_native_endpoints(&downloads).await?;
     probe_torrent(&downloads).await;
@@ -649,7 +748,8 @@ pub fn test_torrent_client(downloads: &Arc<Downloads>) -> Result<u64, CoreError>
         .services
         .jobs
         .clone()
-        .start(JobKind::TestTorrentClient, move |_| async move {
+        .start(JobKind::TestTorrentClient, move |ctx| async move {
+            let _watch = owner.watch_setup(&ctx);
             let before = owner.state().torrent.connected;
             probe_torrent(&owner).await;
             let status = status_async(&owner).await?;
@@ -3919,6 +4019,154 @@ mod tests {
             Held::No
         ));
         assert!(matches!(held("", &gone), Held::No));
+    }
+
+    /// A pin of `body` on `server`, as `managed::fetch::PINNED` names the real build.
+    #[cfg(unix)]
+    fn test_pin(server: &managed::fetch::fake::Server, body: &[u8]) -> managed::fetch::Pin {
+        use sha2::Digest;
+        let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
+        let sha: String = sha2::Sha256::digest(body)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        managed::fetch::Pin {
+            tag: "release-test",
+            url: leak(server.url("x86_64-qbittorrent-nox")),
+            size: body.len() as u64,
+            sha256: leak(sha),
+        }
+    }
+
+    /// Runs `TestTorrentClient` on a fresh install with nothing answering, Anibeam's own
+    /// client to fetch from `body` pinned as `pin`, and returns the status after it and every
+    /// event of the job.
+    #[cfg(unix)]
+    fn test_fresh_fetch(
+        teams: &Teams,
+        http: &anibeam_net::FakeHttp,
+        pin: managed::fetch::Pin,
+        answers: bool,
+    ) -> (DownloadsStatus, Vec<Event>) {
+        teams.downloads.let_sandbox_find_clients();
+        teams.downloads.fetch_own_qbittorrent(pin);
+        // Nothing at the stock address, nothing on the new port until it starts
+        http.fail_next("connection refused");
+        http.fail_next("connection refused");
+        if answers {
+            http.push_for("app/version", 200, "v5.2.4");
+            http.push_for("app/version", 200, "v5.2.4");
+        }
+        let seen = Arc::new(anibeam_foundation::events::Collector::default());
+        teams.services.bus.subscribe(seen.clone());
+        let job = test_torrent_client(&teams.downloads).unwrap();
+        let ended = |events: &[Event]| {
+            events.iter().any(|e| {
+                e.job.as_ref().is_some_and(|j| j.id == job)
+                    && matches!(
+                        e.body,
+                        EventBody::DownloadsStatusChanged { .. } | EventBody::JobFailed { .. }
+                    )
+            })
+        };
+        assert!(seen.wait_for(ended, Duration::from_secs(30)));
+        let events = seen
+            .events()
+            .into_iter()
+            .filter(|e| e.job.as_ref().is_some_and(|j| j.id == job))
+            .collect();
+        (status(&teams.downloads).unwrap(), events)
+    }
+
+    /// A fresh install with no qbittorrent-nox fetches the pinned build (#1726), tells the
+    /// job how far it is, and starts it from the data folder with no OpenSSL config.
+    #[cfg(unix)]
+    #[test]
+    fn a_fresh_install_fetches_its_own_qbittorrent_and_starts_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = tempfile::tempdir().unwrap();
+        let args = out.path().join("args");
+        let body = format!(
+            "#!/bin/sh\necho \"$OPENSSL_CONF $*\" > '{}'\nexec sleep 5\n",
+            args.display()
+        )
+        .into_bytes();
+        let http = anibeam_net::FakeHttp::new();
+        let teams = Teams::open(dir.path(), http.clone());
+        let server = managed::fetch::fake::serve(&teams.services.handle, Some(body.clone()));
+        let pin = test_pin(&server, &body);
+        let (status, events) = test_fresh_fetch(&teams, &http, pin, true);
+
+        assert_eq!(status.settings.torrent_mode, TorrentMode::Managed);
+        assert!(status.torrent.connected, "{}", status.torrent.message);
+        let data = std::path::Path::new(&teams.services.paths.data_dir);
+        let fetched = managed::fetch::present(data, &pin).expect("the fetched build");
+        assert_eq!(std::fs::read(&fetched).unwrap(), body);
+        assert_eq!(server.hits(), 1);
+        let said = (0..100)
+            .find_map(|_| {
+                std::fs::read_to_string(&args)
+                    .ok()
+                    .filter(|s| !s.is_empty())
+                    .or_else(|| {
+                        std::thread::sleep(Duration::from_millis(50));
+                        None
+                    })
+            })
+            .expect("the fetched build ran");
+        assert!(said.starts_with("/dev/null --profile="), "{said}");
+        let progress: Vec<(u64, Option<u64>, String)> = events
+            .into_iter()
+            .filter_map(|e| match e.body {
+                EventBody::JobProgress { done, total, label } => Some((done, total, label)),
+                _ => None,
+            })
+            .collect();
+        let size = body.len() as u64;
+        let label = anibeam_contract::i18n::tr(
+            "core-downloads-own-client-fetching",
+            &[("done", "0".into()), ("total", "0".into())],
+        );
+        assert!(
+            progress.contains(&(size, Some(size), label)),
+            "{progress:?}"
+        );
+        // Nobody watches a setup once the job is over
+        assert!(recover(&teams.downloads.setup_watchers).is_empty());
+        teams.shutdown();
+    }
+
+    /// A download that is not the pinned build leaves the client unconnected with the reason
+    /// in its message, and nothing on disk.
+    #[cfg(unix)]
+    #[test]
+    fn a_fetch_that_does_not_match_its_pin_says_so_and_keeps_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let http = anibeam_net::FakeHttp::new();
+        let teams = Teams::open(dir.path(), http.clone());
+        let body = b"#!/bin/sh\nexec sleep 5\n".to_vec();
+        let server = managed::fetch::fake::serve(&teams.services.handle, Some(body.clone()));
+        let mut pin = test_pin(&server, &body);
+        pin.sha256 = "0000000000000000000000000000000000000000000000000000000000000000";
+        let (status, _) = test_fresh_fetch(&teams, &http, pin, false);
+
+        assert!(!status.torrent.connected);
+        let reason = anibeam_contract::i18n::tr(
+            "core-downloads-own-client-fetch-failed",
+            &[(
+                "error",
+                anibeam_contract::i18n::tr("core-update-checksum", &[]).into(),
+            )],
+        );
+        assert_eq!(status.torrent.message, reason);
+        let data = std::path::Path::new(&teams.services.paths.data_dir);
+        let kept = managed::fetch::path(data, &pin);
+        assert_eq!(
+            std::fs::read_dir(kept.parent().unwrap()).unwrap().count(),
+            0,
+            "a file of the refused download was kept"
+        );
+        teams.shutdown();
     }
 
     #[test]

@@ -39,8 +39,9 @@ airing schedules, plays episodes with a built-in mpv player, and syncs your prog
 AniList and MyAnimeList.
 
 No media server, account, or telemetry required. Desktop builds for Linux, Windows, and
-Apple silicon Macs bundle the player and a built-in qBittorrent client for optional automatic
-downloads. The Android app runs on its own. An iPhone app is in the works as an early preview.
+Apple silicon Macs bundle the player and come with a built-in qBittorrent client for optional
+automatic downloads. The Android app runs on its own. An iPhone app is in the works as an early
+preview.
 
 ## Features
 
@@ -256,7 +257,7 @@ If a show isn't recognized or matched wrong, open it and click **Fixes > Match**
 
 <br>
 
-Anibeam runs its own built-in search and subscription engine and bundles a headless qBittorrent client. The built-in client starts automatically when needed and stays running after you close Anibeam so subscriptions keep downloading.
+Anibeam runs its own built-in search and subscription engine and a headless qBittorrent client of its own. The Mac and Windows apps bundle the client; on Linux, Anibeam downloads it once, the first time it is needed. The built-in client starts automatically when needed and stays running after you close Anibeam so subscriptions keep downloading.
 
 By default, the built-in client saves episodes straight into your library folder (one folder per show, movies in `Movies`), so finished downloads show up in your library automatically. You can pick a different folder in **Settings > Downloads > Save to**.
 
