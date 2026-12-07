@@ -39,8 +39,8 @@ airing schedules, plays episodes with a built-in mpv player, and syncs your prog
 AniList and MyAnimeList.
 
 No media server, account, or telemetry required. Desktop builds for Linux, Windows, and
-Apple silicon Macs bundle the player. The Android app runs on its own. An iPhone app is in the works as an early
-preview.
+Apple silicon Macs bundle the player. The Android app runs on its own. An iPhone app is in the
+works as an early preview.
 
 ## Features
 
@@ -60,11 +60,11 @@ preview.
 - **Airing schedule.** Browse current and past seasons and export an iCal airing schedule.
 - **Themes and languages.** 35 built-in themes (including Catppuccin, Gruvbox, Tokyo Night,
   and Nord), dark/light/system mode, custom accent and text size, and 13 languages.
-- **Phone app.** Works on its own with a local library and libmpv playback. It also streams from your computer over Tailscale with automatic transcoding and
-  per-person progress. The Android app is ready, and the iPhone app is an early preview.
+- **Phone app.** Works on its own with a local library and libmpv playback. It also streams
+  from your computer over Tailscale with automatic transcoding and per-person progress. The Android app is ready, and the iPhone app is an early preview.
 - **Downloads from sources you choose (optional).** Anibeam ships with no download sources and
   links to none. If you add a signed source list you trust, it can fetch episodes into your
-  library with its built-in qBittorrent client or your own. See [Sources](#sources).
+  library with its built-in torrent client or your own qBittorrent. See [Sources](#sources).
 
 <table>
   <tr>
@@ -277,7 +277,7 @@ Please don't name or link a site, or a list of sites, in an issue or pull reques
 
 ## Phone app and Tailscale streaming
 
-The phone app works standalone with its own local library, built-in torrent engine, and libmpv playback, syncing to the same AniList or MyAnimeList account.
+The phone app works standalone with its own local library and libmpv playback, syncing to the same AniList or MyAnimeList account.
 
 It can also browse and stream your computer's library from anywhere over [Tailscale](https://tailscale.com) with automatic transcoding and per-person progress: sign in to Tailscale on both devices, then turn on **Settings > Accounts > Phone app > Share over Tailscale** on your computer. Only devices on your tailnet can connect. To keep sharing when the desktop window is closed, run `anibeam serve` (or enable the `anibeam-host` systemd user service on Linux). See [apps/phone/README.md](apps/phone/README.md) for full details.
 
