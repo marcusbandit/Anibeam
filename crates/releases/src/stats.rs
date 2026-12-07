@@ -31,8 +31,8 @@ use anibeam_contract::Release;
 use anibeam_foundation::sync::recover;
 use anibeam_net::{BoxFuture, Http, HttpRequest};
 
-// Every number here is anirss's, from `stats.py` as of anirss 0.7.1, and has to stay so: the
-// native engine's lookups give up when anirss's do (#547). Change one only with anirss.
+// Every number here is anirss's, from `stats.py` as of anirss 0.7.1, so the lookups give up
+// where anirss's did (#547).
 
 /// Tracker counts go stale quickly. anirss `CACHE_TTL_SECONDS`.
 pub const CACHE_TTL: Duration = Duration::from_secs(2 * 60 * 60);

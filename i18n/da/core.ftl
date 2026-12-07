@@ -159,11 +159,6 @@ core-repos-put-query = sæt {"{"}query{"}"} i adressen, hvor søgeordet skal st�
 core-repos-name-taken = en kilde ved navn { $id } er allerede installeret
 core-repos-only-by-hand = kun manuelt tilføjede kilder kan redigeres
 core-repos-keep-key = behold {"{"}{ $key }{"}"} i adressen, og opdater dens værdi med Skift { $label }, eller fjern siden, og tilføj den igen uden
-core-repos-note-kind = anirss kan ikke søge i { $kind }-kilder, så computeren springer den over; telefonappen kan søge i den
-core-repos-note-by-hand = anirss har sin egen manuelt opsatte { $id }; computeren søger i den
-core-repos-note-theirs = Du styrer selv denne anirss, så { -app-name } redigerer ikke dens konfiguration: tilføj { $id } til anirss' konfiguration for at søge i den på computeren
-core-repos-note-sandbox = Sandkassetilstand skriver ikke i anirss' konfiguration, så computeren søger ikke i { $id } her
-core-repos-note-old = anirss { $version } understøtter ikke kilder fra { -app-name }; opdater til { $min } eller nyere for at søge i dette på computeren
 
 ## releases/src/repos/index.rs
 
@@ -1037,21 +1032,9 @@ core-transfer-progress-accounts = konti
 core-transfer-progress-preferences = præferencer
 core-transfer-progress-done = færdig
 
-## downloads/src/anirss.rs
+## downloads/src/child.rs
 
-core-downloads-anirss-no-answer = anirss svarede ikke: { $message }
-core-downloads-anirss-answered = anirss svarede med HTTP { $status }: { $text }
 core-downloads-no-free-port = ingen ledig port: { $error }
-core-downloads-anirss-exited = anirss lukkede ({ $status })
-core-downloads-anirss-exited-said = anirss lukkede ({ $status }): { $said }
-core-downloads-anirss-slow-start = anirss startede ikke inden for { $seconds } sekunder
-core-downloads-anirss-slow-start-said = anirss startede ikke inden for { $seconds } sekunder: { $said }
-core-downloads-anirss-install-mac = Installer anirss { $version } eller nyere med: { $command }
-core-downloads-anirss-install-linux = Installer anirss { $version } eller nyere: anirss-pakken fra AUR, eller { $command }
-core-downloads-anirss-too-old = anirss { $version } er for gammel til Anibeam, som kræver { $minimum } eller nyere. { $update }.
-core-downloads-anirss-lacks-feature = anirss { $version } kan ikke holde hvert torrentprograms login adskilt, hvilket Anibeam skal bruge for at skifte program; anirss { $minimum } og nyere kan. { $update }.
-core-downloads-anirss-update-mac = Opdater den med: { $command }
-core-downloads-anirss-update-linux = Opdater anirss-pakken, eller kør: { $command }
 
 ## downloads/src/contents.rs
 
@@ -1063,20 +1046,8 @@ core-downloads-torrent-file-answered = torrentfilen svarede med HTTP { $status }
 core-downloads-feed-answered = feedet svarede med HTTP { $status }
 core-downloads-not-a-feed = ikke et feed: { $error }
 
-## downloads/src/jackett.rs
-
-core-downloads-jackett-missing = Jackett er ikke installeret: { $program } blev ikke fundet. Installer det, eller skift kommandoen i Indstillinger.
-core-downloads-endpoint-start-failed = { $name } kunne ikke starte: { $why }
-core-downloads-endpoint-start-timeout = { $name } startede, men svarede ikke inden for { $seconds } sekunder.
-core-downloads-command-exited = kommandoen sluttede med { $status }
-
 ## downloads/src/lib.rs
 
-core-downloads-anirss-stopped = anirss stoppede
-core-downloads-anirss-missing = { $install }. Du kan også pege Indstillinger på en server, der kører.
-core-downloads-anirss-command-missing = { $command } blev ikke fundet. { $install }. Du kan også pege Indstillinger på en server, der kører.
-core-downloads-anirss-start-failed = { $command } kunne ikke starte: { $error }
-core-downloads-anirss-too-old-said = { $tooOld } Den sagde: { $message }
 core-downloads-no-torrent-client = Ingen qBittorrent svarede på { $address }, og Anibeam har intet indbygget program til rådighed. Installer qBittorrent, og slå dens Web UI til, eller installer qbittorrent-nox, så Anibeam kører den automatisk
 core-downloads-own-client-gone = Anibeams indbyggede qBittorrent mangler (qbittorrent-nox er ikke installeret). Geninstaller Anibeam, eller peg Indstillinger på din egen qBittorrent
 core-downloads-no-port = ingen port i { $address }
@@ -1086,19 +1057,11 @@ core-downloads-own-client-slow-start = Anibeams qBittorrent startede ikke
 core-downloads-own-client-slow-start-said = Anibeams qBittorrent startede ikke: { $said }
 core-downloads-not-ready = Downloads er ikke klar. Tjek Downloads i Indstillinger.
 core-downloads-ready = Downloads er klar.
-core-downloads-helper-sources =
-    { $count ->
-        [one] Downloads søger nu direkte i Anibeam, som ikke læser den { $count } kilde i søgehjælperens konfiguration. Tilføj den under Indstillinger > Downloads, eller skift tilbage til søgehjælperen dér.
-       *[other] Downloads søger nu direkte i Anibeam, som ikke læser de { $count } kilder i søgehjælperens konfiguration. Tilføj dem under Indstillinger > Downloads, eller skift tilbage til søgehjælperen dér.
-    }
 core-downloads-client-connected = Downloadprogrammet er forbundet.
 core-downloads-client-not-connected = Downloadprogrammet er ikke forbundet. Tjek dets adresse i Indstillinger.
 core-downloads-not-on-demand = { $name } er ikke en kilde, der startes efter behov
-core-downloads-source-running = Downloadkilden kører.
-core-downloads-source-not-running = { $name } kører ikke. Slå den til under dine kilder, og bekræft for at starte den.
 core-downloads-empty-query = skriv noget at søge efter
 core-downloads-first-endpoint = den første kilde
-core-downloads-search-starting = Starter søgningen
 core-downloads-search-starting-endpoint = Starter { $endpoint }
 core-downloads-search-searching-endpoint = Søger i { $endpoint }
 core-downloads-search-reading = Læser resultaterne
@@ -1195,8 +1158,6 @@ core-downloads-episode-missed = Afsnit { $episode } af { $title } er stadig ikke
 
 ## downloads/src/settings.rs
 
-core-downloads-settings-command-empty = anirss-kommandoen må ikke være tom
-core-downloads-settings-anirss-address = anirss-adressen skal starte med http:// eller https://
 core-downloads-settings-client-address = { $client }-adressen skal starte med http:// eller https://
 core-downloads-settings-bad-id = { $id } er ikke et program-ID: brug bogstaver, tal, - og _
 core-downloads-settings-same-id = to programmer har ID'et { $id }

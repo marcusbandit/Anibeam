@@ -8,8 +8,8 @@
 //
 // The column heads sort: the first click sorts highest first (newest, for Released), a
 // second click turns it round, and Release and Group sort by name. Until one is clicked the
-// rows keep anirss's order. Seeders, leechers and downloads come from anirss when its feed
-// carried them, else from the core's own read of the same feed (`extras`, by link), which
+// rows keep the search's order. Seeders, leechers and downloads come from the search when its
+// feed carried them, else from the core's own read of the same feed (`extras`, by link), which
 // is also where the dates come from; until that read lands the Released column waits.
 import QtQuick
 import com.marcusrosado.Anibeam
@@ -186,8 +186,7 @@ Item {
                 Rectangle { visible: row.ticked; x: 0; y: theme.space(2); width: 2; height: parent.height - theme.space(4); radius: 1; color: theme.accent }
                 // The pointer on a row hands it to the frame's right-click menu: copy its link
                 HoverHandler { id: rowHover; onHoveredChanged: frame.hoverRelease(row.item, hovered) }
-                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggled(row.item); Accessible.role: Accessible.CheckBox; Accessible.name: theme.nameNear(parent); Accessible.checkable: true; Accessible.checked: row.ticked
-                    Accessible.onPressAction: root.toggled(row.item) }
+                PressArea { anchors.fill: parent; hoverEnabled: false; onActivated: root.toggled(row.item); Accessible.role: Accessible.CheckBox; Accessible.name: theme.nameNear(parent); Accessible.checkable: true; Accessible.checked: row.ticked }
                 Check { x: (root.wCheck - width) / 2; anchors.verticalCenter: parent.verticalCenter; on: row.ticked; onClicked: root.toggled(row.item) }
 
                 Column {
@@ -299,8 +298,7 @@ Item {
         readonly property bool active: root.sortKey === key
         height: head.height
         HoverHandler { id: hh }
-        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.sortBy(hc.key); Accessible.role: Accessible.ColumnHeader; Accessible.name: theme.nameNear(parent)
-            Accessible.onPressAction: root.sortBy(hc.key) }
+        PressArea { anchors.fill: parent; hoverEnabled: false; onActivated: root.sortBy(hc.key); Accessible.role: Accessible.ColumnHeader; Accessible.name: theme.nameNear(parent) }
         Row {
             anchors.verticalCenter: parent.verticalCenter
             anchors.right: hc.alignRight ? parent.right : undefined
@@ -363,7 +361,6 @@ Item {
         border.color: on ? theme.accent : checkMouse.containsMouse ? theme.text : theme.lineStrong
         border.width: 1.5
         Icon { visible: parent.on; anchors.centerIn: parent; glyph: "check"; size: theme.space(3.25); color: theme.contrast(theme.accent, Qt.rgba(1, 1, 1, 1)) >= 3 ? "#ffffff" : "#0d0e11" }
-        MouseArea { id: checkMouse; anchors.fill: parent; anchors.margins: -theme.space(1.5); hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: parent.clicked(); Accessible.role: Accessible.CheckBox; Accessible.name: words.t("release-table-pick"); Accessible.checkable: true; Accessible.checked: parent.on
-            Accessible.onPressAction: parent.clicked() }
+        PressArea { id: checkMouse; anchors.fill: parent; anchors.margins: -theme.space(1.5); onActivated: parent.clicked(); Accessible.role: Accessible.CheckBox; Accessible.name: words.t("release-table-pick"); Accessible.checkable: true; Accessible.checked: parent.on }
     }
 }

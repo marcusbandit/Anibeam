@@ -121,7 +121,7 @@ Item {
         return e.at * 1000 >= since.getTime()
     }
     Component.onCompleted: {
-        var r = Door.recentEvents(400)
+        var r = Door.call("RecentEvents", { limit: 400 })
         if (r.error) return
         lines = r.reply.events.filter(keep).reverse().slice(0, 30).map(toLine)
     }
@@ -270,8 +270,7 @@ Item {
         width: parent ? parent.width : 0
         height: Math.max(thumb.height, info.implicitHeight, actions.implicitHeight) + theme.space(4)
         Rectangle { anchors.fill: parent; radius: theme.radiusMd; color: lineMouse.containsMouse ? theme.glassFloat : "transparent" }
-        MouseArea { id: lineMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.openShow(line.t.grouped ? line.t.members[0] : line.t); Accessible.role: Accessible.Button; Accessible.name: theme.nameNear(parent)
-            Accessible.onPressAction: root.openShow(line.t.grouped ? line.t.members[0] : line.t) }
+        PressArea { id: lineMouse; anchors.fill: parent; onActivated: root.openShow(line.t.grouped ? line.t.members[0] : line.t); Accessible.name: theme.nameNear(parent) }
         HoverHandler { id: lineHover; onHoveredChanged: root.hoverLine(line, line.t, hovered) }
         Component.onDestruction: root.hoverLine(line, null, false)
         // Stop or start, and cancel (the torrent goes, and what it wrote so far, asked
@@ -316,7 +315,7 @@ Item {
                 Tooltip { text: cancel.busy ? words.t("activity-column-cancelling") : line.t.grouped ? words.t("activity-column-cancel-all-tip") : words.t("activity-column-cancel-tip") }
             }
         }
-        Corner {
+        PosterImage {
             id: thumb
             x: theme.space(1)
             anchors.top: parent.top
@@ -324,17 +323,8 @@ Item {
             width: theme.space(11.5); height: width * 1.5
             radius: theme.radiusSm
             smoothing: theme.cornerSmoothing
-            color: theme.tileSunken
-            Image {
-                id: thumbImage
-                visible: false
-                anchors.fill: parent
-                source: line.show && line.show.poster ? Fmt.fileUrl(line.show.poster) : ""
-                sourceSize: Qt.size(80, 116)
-                fillMode: Image.PreserveAspectCrop
-                asynchronous: true
-            }
-            fillItem: thumbImage.status === Image.Ready ? thumbImage : null
+            source: line.show && line.show.poster ? Fmt.fileUrl(line.show.poster) : ""
+            sourceSize: Qt.size(80, 116)
         }
         Column {
             id: info

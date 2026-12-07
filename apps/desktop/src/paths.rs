@@ -84,11 +84,11 @@ pub fn share_dir() -> PathBuf {
     beside_bin(prefix.as_deref()).unwrap_or_else(|| PathBuf::from("/usr/share/anibeam"))
 }
 
-/// Names the Downloads helpers a package carries to the core, which looks for them in these
-/// variables: anirss under the share dir, qbittorrent-nox beside the binary (the Mac app, the
-/// AppImage and the Windows install carry both). On Windows anirss is the bare script and
-/// ANIBEAM_PYTHON names the Python that runs it. A variable already set is left alone, so a
-/// run can point at another copy. A setenv, so it has to run before any thread exists.
+/// Names the Downloads helper a package carries to the core, which looks for it in a
+/// variable: qbittorrent-nox beside the binary (the Mac app and the Windows install carry
+/// it; the AppImage carries none, and the core fetches its qbittorrent-nox on first need,
+/// #1726). A variable already set is left alone, so a run can point at another copy. A
+/// setenv, so it has to run before any thread exists.
 pub fn name_bundled_helpers() {
     let nox = if cfg!(windows) {
         "qbittorrent-nox.exe"
@@ -98,29 +98,12 @@ pub fn name_bundled_helpers() {
     let beside_exe = std::env::current_exe()
         .ok()
         .and_then(|exe| Some(exe.parent()?.join(nox)));
-    let anirss = share_dir().join("anirss");
-    let helpers = if cfg!(windows) {
-        vec![
-            ("ANIBEAM_ANIRSS", Some(anirss.join("app").join("anirss"))),
-            (
-                "ANIBEAM_PYTHON",
-                Some(anirss.join("python").join("python.exe")),
-            ),
-            ("ANIBEAM_QBITTORRENT_NOX", beside_exe),
-        ]
-    } else {
-        vec![
-            ("ANIBEAM_ANIRSS", Some(anirss.join("bin/anirss"))),
-            ("ANIBEAM_QBITTORRENT_NOX", beside_exe),
-        ]
-    };
-    for (name, path) in helpers {
-        if let Some(path) = path.filter(|p| p.is_file())
-            && std::env::var_os(name).is_none()
-        {
-            // SAFETY: called from main before the core's runtime or Qt starts a thread.
-            unsafe { std::env::set_var(name, path) };
-        }
+    let name = "ANIBEAM_QBITTORRENT_NOX";
+    if let Some(path) = beside_exe.filter(|p| p.is_file())
+        && std::env::var_os(name).is_none()
+    {
+        // SAFETY: called from main before the core's runtime or Qt starts a thread.
+        unsafe { std::env::set_var(name, path) };
     }
 }
 

@@ -1,6 +1,6 @@
 // The show view on the Downloads page: how a show, or a feed for it, gets added. Opening a
 // show never downloads anything. The band says what the show is and what the library has;
-// "Available sources" lists the providers (anirss's endpoints), each saying whether it can
+// "Available sources" lists the providers (the installed endpoints), each saying whether it can
 // answer now without asking it anything; clicking one fetches what it has for this show.
 // Its releases open as a grid: one row per release group and quality, one cube per episode,
 // under the library's own row so the gaps line up. Clicking a group picks its releases for
@@ -78,187 +78,18 @@ Item {
     readonly property bool askFirst: suggested !== ""
     readonly property bool searchingNow: !!current && current.state === "searching"
     // ---- Only the releases that name this show. A search matches a release group as well
-    // as a title ("Naruto" finds Naruto-Kun.Hu's One Piece), so a release must carry at
-    // least half of the show's words outside its leading [group]. Nor may it be another
-    // season of the show: "Season 04" is not the first season's. The core's
-    // releases::grid::of_show and releases::facts::season_said read both the same way, with
-    // the same patterns, and the two are kept alike.
-    // One word list per name; a release passes on any of them
-    function wordsOf(names) {
-        var stop = { the: 1, and: 1, season: 1, part: 1, movie: 1 }
-        return names.map(function(q) { return String(q).toLowerCase().split(/[^a-z0-9]+/).filter(function(w) { return w.length >= 3 && !stop[w] }) })
-                    .filter(function(ws) { return ws.length > 0 })
-    }
-    readonly property var showWords: show ? wordsOf(show.queries && show.queries.length ? show.queries : [show.query || show.title || ""]) : []
-    // The show's own names, without the synonyms a search hit searches by: what its season
-    // is read from, so it reads the same opened from the library or from a search
+    // as a title ("Naruto" finds Naruto-Kun.Hu's One Piece), and a release may be another
+    // season of the show ("Season 04" is not the first season's): the core's releases::grid
+    // reads both, by the rule the phone's grid follows.
+    // The show's own names, without the synonyms a search hit searches by
     readonly property var ownNames: show ? (show.names && show.names.length ? show.names : (show.queries || []).concat([show.title || ""])) : []
-    readonly property var ownWords: wordsOf(ownNames)
-    // The season one of the show's own names states (2nd Season, Season 4, S2), else null
-    readonly property var statedSeason: {
-        for (var i = 0; i < ownNames.length; i++) { var s = seasonSaid(ownNames[i]); if (s.season !== null) return s.season }
-        return null
-    }
-    // What a title or a name says of its season outside an SxxEyy marker: { season, words,
-    // span }. The first season it states, unless that is the near end of a span (Season 1-4,
-    // S01 - S04, Season 1 ~ 3, S1+S2, Season 1 & 2). A spaced dash and a padded number after
-    // it is an episode (Season 2 - 03), one unpadded digit past a season written in words a
-    // span's far end (Season 1 - 4), past a code the episode (S2 - 7). No number after a
-    // season named in words is one (The Final Season 05), and a range after Complete Season
-    // is episodes (Complete Season 01-12).
-    function seasonSaid(title) {
-        var text = String(title || ""), m
-        var re = /\b(?:season\s*([0-9]{1,2})|([0-9]{1,2})(?:st|nd|rd|th)\s+season|s([0-9]{1,2}))\b/gi
-        while ((m = re.exec(text)) !== null) {
-            var before = text.slice(0, m.index)
-            if (m[1] !== undefined && /\b(?:final|last)\s+$/i.test(before)) continue
-            if (/(?:season\s*|\bs)[0-9]{1,2}\s*(?:[-~+&]|and\s)\s*$/i.test(before)) continue
-            var next = /^(\s*)(?:([-~+&])|and\s)(\s*)((?:season|s)\s*)?([0-9]{1,2})(?:[^0-9]|$)/i
-            var after = text.slice(m.index + m[0].length)
-            if (m[1] !== undefined && /\bcomplete\s+$/i.test(before) && next.test(after)) continue
-            var season = parseInt(m[1] !== undefined ? m[1] : (m[2] !== undefined ? m[2] : m[3]), 10)
-            var words = m[3] === undefined
-            var n = next.exec(after)
-            if (n) {
-                var spaced = n[1] !== "" || n[3] !== ""
-                if (n[4] !== undefined || n[2] !== "-" || !spaced || (words && n[5].length === 1 && parseInt(n[5], 10) > season))
-                    return { season: null, words: false, span: true }
-            }
-            return { season: season, words: words, span: false }
-        }
-        return { season: null, words: false, span: false }
-    }
-    // Whether a release title writes its season out (Season 04, 4th Season), as AniList's
-    // names number seasons, rather than as a code (S04E01, S2), which follows the TV listings
-    function seasonInWords(title) {
-        return !/\bS([0-9]{1,2})\s?E([0-9]{1,4}(?:\.[0-9])?)(?:v[0-9])?\b/i.test(String(title || "")) && seasonSaid(title).words
-    }
-    // Whether a name hints at a season statedSeason cannot read: a number that is not a year,
-    // a roman numeral (a lone I, V or X only ending the name: "That Time I Got Reincarnated"),
-    // a capital letter or a sequel's marks on its last word (Railgun S, Gintama', Gintama.,
-    // Usagi Desu ka??, Saibou!!), one ? or ! with more of the name after it (Kokurasetai?
-    // Tensai-tachi), a word such as Part or Final, or a non-Latin season mark. One ? or !
-    // ending a name is none: first seasons end in one (Is the Order a Rabbit?, Cells at Work!)
-    function seasonHint(name) {
-        var text = String(name || "")
-        return /[0-9]/.test(text.replace(/\b(?:19|20)[0-9]{2}\b/g, " "))
-            || /\b(?:II|III|IV|VI|VII|VIII|IX|XI|XII)\b/.test(text)
-            || /\s[A-Z][^A-Za-z0-9]*$/.test(text)
-            || /[A-Za-z0-9](?:[!?]{2,}|['’′″°]+)(?:[^A-Za-z0-9]|$)|[A-Za-z0-9][!?]\s+[A-Za-z0-9]|[A-Za-z0-9]\.\s*$/.test(text)
-            || /\b(?:season|part|cour|final|zoku|second|third|fourth|fifth|sequel)\b/i.test(text)
-            || /[第期季기]|ภาค|ซีซั่น|сезон/i.test(text)
-    }
-    // Whether one of the show's names carries a subtitle after its first ": " or " - " that
-    // may name a later season by its arc (Kimetsu no Yaiba: Yuukaku-hen, Kaguya-sama wa
-    // Kokurasetai: Ultra Romantic): one whose words no name without a subtitle carries. One
-    // that repeats another name (Demon Slayer: Kimetsu no Yaiba) names nothing; a colon in a
-    // word (Re:Zero) or a dash on one (-Starting Life in Another World-) leads none in
-    function namesAPart(names) {
-        var sub = /^.*?(?::\s+|\s-\s+)(\S.*)$/
-        var plain = wordsOf(names.filter(function(n) { return !sub.test(String(n || "")) }))
-        return names.some(function(n) {
-            var m = sub.exec(String(n || ""))
-            if (!m) return false
-            var ws = wordsOf([m[1]])
-            return ws.length > 0 && !plain.some(function(p) { return ws[0].every(function(w) { return p.indexOf(w) >= 0 }) })
-        })
-    }
-    // A release title's words: lower case, without its leading [group], spaced at either end
-    function titleWords(title) { return " " + String(title || "").toLowerCase().replace(/^\s*\[[^\]]*\]/, "").replace(/[^a-z0-9]+/g, " ") + " " }
-    // Whether the release `title`, `f` its facts, is another season of the show. Against a
-    // season the show's own names state, a release writing another out in words is; a code
-    // (S03E01) follows the TV listings, which number some seasons otherwise, and stays. A
-    // show whose names state none is taken for its first season only when nothing says
-    // otherwise: it is an AniList entry, 52 episodes at most (a longer run's releases cut
-    // seasons of their own), none of its names hints at a season or carries a subtitle that
-    // may name one (namesAPart), and the release carries every word of one of them. A later
-    // season known by its arc's name (Yuukaku-hen, Ultra Romantic) keeps its releases. The
-    // season is the facts' (a code), else the one the title writes out
-    function anotherSeason(title, f) {
-        if (!show) return false
-        var season = f && f.season !== null && f.season !== undefined ? f.season : seasonSaid(title).season
-        if (season === null) return false
-        if (statedSeason !== null) return season !== statedSeason && seasonInWords(title)
-        if (season === 1 || !(show.anilistId > 0) || !(show.total > 0 && show.total <= 52)) return false
-        if (ownNames.some(function(n) { return seasonHint(n) }) || namesAPart(ownNames)) return false
-        var t = titleWords(title)
-        return ownWords.some(function(ws) { return ws.every(function(w) { return t.indexOf(" " + w) >= 0 }) })
-    }
-    // A sequel's roman numeral as a word of its own, upper case (Clevatess II), else null. A
-    // lone I, V or X is as often a word and never counts. grid.rs `numeral` is the same
-    function numeral(word) {
-        var map = { II: 2, III: 3, IV: 4, VI: 6, VII: 7, VIII: 8, IX: 9, XI: 11, XII: 12 }
-        return Object.prototype.hasOwnProperty.call(map, word) ? map[word] : null
-    }
-    function rawWords(name) { return String(name || "").split(/[^A-Za-z0-9]+/).filter(function(w) { return w.length > 0 }) }
-    // The season a name's numeral states (Clevatess II: Majuu no Ou to ... is the second) and
-    // the words before it, which name the show itself; a name with none gives all its words
-    function numeralOf(name) {
-        var ws = rawWords(name)
-        for (var i = 1; i < ws.length; i++) if (numeral(ws[i]) !== null) return { words: ws.slice(0, i), season: numeral(ws[i]) }
-        return { words: ws, season: null }
-    }
-    // The season the show's own names state, in words or by a numeral
-    readonly property var ownSeason: {
-        if (statedSeason !== null) return statedSeason
-        for (var i = 0; i < ownNames.length; i++) { var s = numeralOf(ownNames[i]).season; if (s !== null) return s }
-        return null
-    }
-    // The names a sequel's numeral may follow, as words: each own name cut before its
-    // numeral (Clevatess from "Clevatess II: Majuu no Ou to ..."), and each cut before its
-    // subtitle (Mushoku Tensei from "Mushoku Tensei: Isekai Ittara Honki Dasu")
-    readonly property var numeralNames: {
-        var out = [], seen = {}
-        for (var i = 0; i < ownNames.length; i++) {
-            var name = String(ownNames[i] || "")
-            var m = /^(.*?)(?::\s+|\s-\s+)\S/.exec(name)
-            var cuts = m ? [name, m[1]] : [name]
-            for (var j = 0; j < cuts.length; j++) {
-                var ws = numeralOf(cuts[j]).words, k = ws.join(" ").toLowerCase()
-                if (ws.length && !seen[k]) { seen[k] = true; out.push(ws) }
-            }
-        }
-        return out
-    }
-    // The season a release states by a numeral right after one of those names, outside its
-    // leading [group]: "[Grp] Clevatess II - 01" is the second season of the show named
-    // Clevatess. Only the name's first place counts, so a pack of both seasons (Clevatess +
-    // Clevatess II) states none
-    function releaseNumeral(title) {
-        var ws = rawWords(String(title || "").replace(/^\s*\[[^\]]*\]/, ""))
-        for (var i = 0; i < numeralNames.length; i++) {
-            var name = numeralNames[i]
-            for (var at = 0; at + name.length <= ws.length; at++) {
-                var same = true
-                for (var k = 0; k < name.length && same; k++) same = ws[at + k].toLowerCase() === name[k].toLowerCase()
-                if (same) { var n = at + name.length < ws.length ? numeral(ws[at + name.length]) : null; if (n !== null) return n; break }
-            }
-        }
-        return null
-    }
-    // A numeral right after the show's name is AniList's own way of naming a sequel, which
-    // keeps it an entry of its own: the first season, naming none, is season 1
-    function numberedOther(title) {
-        if (!show || !(show.anilistId > 0)) return false
-        var n = releaseNumeral(title)
-        return n !== null && n !== (ownSeason !== null ? ownSeason : 1)
-    }
-    function namesShow(title) {
-        if (!showWords.length) return true
-        var t = titleWords(title)
-        return showWords.some(function(ws) {
-            var hit = ws.filter(function(w) { return t.indexOf(" " + w) >= 0 }).length
-            return hit >= Math.ceil(ws.length / 2)
-        })
-    }
     function ofShow(r) {
         if (!r || !r.items) return r
-        var items = [], facts = []
-        for (var i = 0; i < r.items.length; i++) if (namesShow(r.items[i].title) && !numberedOther(r.items[i].title) && !anotherSeason(r.items[i].title, r.facts[i])) { items.push(r.items[i]); facts.push(r.facts[i]) }
-        if (items.length === r.items.length) return r
+        var keep = Door.releasesOfShow(show || ({}), r.items, r.facts)
+        if (keep.length === r.items.length) return r
         var out = {}
         for (var k in r) out[k] = r[k]
-        out.items = items; out.facts = facts; out.dropped = r.items.length - items.length
+        out.items = keep.map(function(i) { return r.items[i] }); out.facts = keep.map(function(i) { return r.facts[i] }); out.dropped = r.items.length - keep.length
         return out
     }
     readonly property int total: {
@@ -469,7 +300,7 @@ Item {
         var showLower = ownNames.map(function(n) { return String(n || "").toLowerCase() }).join(" ")
         var showHas = function(re) { return re.test(showLower) }
 
-        var spanSeasons = seasonSaid(body).span
+        var spanSeasons = Door.spansSeasons(body)
         var completePack = !!(f && f.complete_pack) || spanSeasons
 
         // Check whether the title names a different Zero entry or whether a complete-series
@@ -698,7 +529,7 @@ Item {
     readonly property var rollDefaults: rollSettings || ({ big: true, ahead: 12, over: 30, delete_watched: true })
     readonly property bool rollAuto: rollDefaults.big !== false && planList.length > rollDefaults.over
     readonly property bool rolling: rollChoice === null ? rollAuto : rollChoice
-    Component.onCompleted: { var r = Door.getDownloads(); if (!r.error && r.reply.status.settings.rolling) rollSettings = r.reply.status.settings.rolling }
+    Component.onCompleted: { var r = Door.call("GetDownloads", {}); if (!r.error && r.reply.status.settings.rolling) rollSettings = r.reply.status.settings.rolling }
     // Get was clicked with a download of this show to cancel: waiting for a yes
     property bool confirming: false
     function clearPicks() { picks = ({}); chosen = ""; autoPick = false; wholeBatches = ({}); replaceOn = false; confirming = false; rollChoice = null }
@@ -1045,22 +876,12 @@ Item {
         Item {
             width: parent.width
             height: Math.max(poster.height, foot.y + foot.height) + theme.space(2)
-            Corner {
+            PosterImage {
                 id: poster
                 width: theme.space(34); height: width * 1.5
                 radius: theme.radiusMd
                 smoothing: theme.cornerSmoothing
-                color: theme.tileSunken
-                Image {
-                    id: posterImage
-                    visible: false
-                    anchors.fill: parent
-                    source: !root.show || !root.show.poster ? "" : String(root.show.poster).indexOf("://") > 0 ? root.show.poster : Fmt.fileUrl(root.show.poster)
-                    sourceSize: theme.posterDecodeSize
-                    fillMode: Image.PreserveAspectCrop
-                    asynchronous: true
-                }
-                fillItem: posterImage.status === Image.Ready ? posterImage : null
+                source: !root.show || !root.show.poster ? "" : String(root.show.poster).indexOf("://") > 0 ? root.show.poster : Fmt.fileUrl(root.show.poster)
             }
             // The title and its facts at the poster's top; where the show stands, and its
             // episodes, at its foot
@@ -1164,16 +985,12 @@ Item {
             visible: root.activeTorrents.length > 0
             width: parent.width
             spacing: theme.space(2)
-            Item {
-                width: parent.width
+            SectionHead {
                 height: theme.space(14)
-                Label { id: dlTitle; anchors.left: parent.left; anchors.bottom: parent.bottom; anchors.bottomMargin: theme.space(2); msg: "get-show-downloading"; role: "display"; font.pointSize: theme.typeHeading; font.variableAxes: ({ "wdth": 70, "wght": 420 }) }
+                text: words.t("get-show-downloading")
                 // Every torrent at once, when there is more than one
-                Row {
+                action: Row {
                     visible: root.activeTorrents.length > 1
-                    anchors.right: parent.right
-                    anchors.bottom: parent.bottom
-                    anchors.bottomMargin: theme.space(2)
                     spacing: theme.space(2)
                     Button {
                         objectName: "get-all-toggle"
@@ -1214,11 +1031,10 @@ Item {
                 width: root.wide ? parent.width - root.planWidth - root.colGap : parent.width
                 spacing: theme.space(5)
 
-                Item {
-                    width: parent.width
-                    height: theme.space(12)
-                    Label { id: whereTitle; anchors.left: parent.left; anchors.bottom: parent.bottom; anchors.bottomMargin: theme.space(2); msg: "get-show-sources"; role: "display"; font.pointSize: theme.typeHeading; font.variableAxes: ({ "wdth": 70, "wght": 420 }) }
-                    Button { id: checkButton; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.bottomMargin: theme.space(1); msg: "get-show-check-again"; icon: "refresh-cw"; flat: true; small: true; onClicked: root.checkSources(); Tooltip { msg: "get-show-check-again-tip" } }
+                SectionHead {
+                    text: words.t("get-show-sources")
+                    actionInset: theme.space(1)
+                    action: Button { msg: "get-show-check-again"; icon: "refresh-cw"; flat: true; small: true; onClicked: root.checkSources(); Tooltip { msg: "get-show-check-again-tip" } }
                 }
 
                 Tile {
@@ -1247,16 +1063,13 @@ Item {
                                     radius: theme.radiusMd
                                     color: prow.isActive ? theme.accentSoft : rowMouse.containsMouse && prow.on ? theme.glassFloat : "transparent"
                                 }
-                                MouseArea {
-                                    Accessible.role: Accessible.Button
-                                    Accessible.onPressAction: root.fetch(prow.modelData.name)
+                                PressArea {
                                     Accessible.name: theme.nameNear(parent)
                                     id: rowMouse
                                     anchors.fill: parent
-                                    hoverEnabled: true
                                     enabled: prow.on
                                     cursorShape: enabled ? Qt.PointingHandCursor : undefined
-                                    onClicked: root.fetch(prow.modelData.name)
+                                    onActivated: root.fetch(prow.modelData.name)
                                 }
                                 // Ready, running or not: a dot in its colour
                                 Rectangle {
@@ -1335,11 +1148,11 @@ Item {
                     spacing: theme.space(2)
                     readonly property real whoWidth: theme.space(66)
                     readonly property real cubeWidth: width - whoWidth - theme.space(4)
-                    Item {
-                        width: parent.width
+                    SectionHead {
                         height: theme.space(14)
-                        Label { id: gridTitle; anchors.left: parent.left; anchors.bottom: parent.bottom; anchors.bottomMargin: theme.space(2); text: root.active; role: "display"; font.pointSize: theme.typeHeading; font.variableAxes: ({ "wdth": 70, "wght": 420 }) }
-                        Button { id: listButton; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.bottomMargin: theme.space(1); msg: "get-show-release-list"; icon: "list"; flat: true; small: true; onClicked: root.openList(root.active) }
+                        text: root.active
+                        actionInset: theme.space(1)
+                        action: Button { msg: "get-show-release-list"; icon: "list"; flat: true; small: true; onClicked: root.openList(root.active) }
                     }
                     // The library's own row first, so the gaps line up
                     GridRow {
@@ -1647,8 +1460,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             width: Math.min(implicitWidth, parent.width - optSwitch.width - info.width - theme.space(6))
             text: opt.title; role: "title"; font.pointSize: theme.typeNormal; elide: Text.ElideRight
-            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: optSwitch.toggle(); Accessible.role: Accessible.Button; Accessible.name: theme.nameNear(parent)
-                Accessible.onPressAction: optSwitch.toggle() }
+            PressArea { anchors.fill: parent; hoverEnabled: false; onActivated: optSwitch.toggle(); Accessible.name: theme.nameNear(parent) }
         }
         Item {
             id: info

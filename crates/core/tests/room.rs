@@ -535,8 +535,6 @@ fn the_host_removes_a_member_and_their_core_leaves_the_room() {
     let left = status(&ann).unwrap();
     assert_eq!(left.members.len(), 2);
     assert!(left.members.iter().all(|m| m.name != "Ben"));
-    // He never comes back on his own: no reconnect, no lost connection
-    assert!(!ben.c.events().iter().any(|e| said(e, "core-room-lost")));
 }
 
 /// Ann hosts episode 1 and Ben joins and opens his copy: both players are

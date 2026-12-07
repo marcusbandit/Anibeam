@@ -3,7 +3,7 @@
 # Runs the bundled app the way a Windows user gets it and leaves PNGs in <out-dir>: a small
 # library of generated clips, matched against AniList, then the home, library, series and
 # settings pages, the player on a real file through libmpv, and the Downloads page starting
-# the bundled qbittorrent-nox and anirss on a fresh install. The Windows counterpart of the
+# the bundled qbittorrent-nox on a fresh install. The Windows counterpart of the
 # Mac's smoke.sh. A runner has no GPU, so Qt draws through the opengl32sw.dll windeployqt
 # ships; mpv runs with its cheap settings there for the same reason.
 set -euo pipefail
@@ -36,7 +36,7 @@ done
 "$cli" --root "$(win "$root")" call AutoMatch --wait > "$out/seed-match.log" || true
 "$cli" --root "$(win "$root")" list | tee "$out/seed-list.log"
 
-echo "== the two helpers, started for real"
+echo "== the helper, started for real"
 free_port() {
   python -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'
 }
@@ -66,12 +66,6 @@ helpers() {
     "$app/qbittorrent-nox.exe" --confirm-legal-notice \
     "--profile=$(win "$state/qbt")" "--webui-port=$port" || return 1
   taskkill /F /IM qbittorrent-nox.exe > /dev/null 2>&1 || true
-  echo "-- anirss"
-  "$app/anirss/python/python.exe" "$(win "$app/anirss/app/anirss")" --version || return 1
-  port="$(free_port)"
-  serves anirss "$out/anirss.log" "http://127.0.0.1:$port/api/v1/health" \
-    env HOME="$(win "$state")" USERPROFILE="$(win "$state")" \
-    "$app/anirss/python/python.exe" "$(win "$app/anirss/app/anirss")" --serve --port "$port" || return 1
 }
 helpers || status=1
 
@@ -120,10 +114,10 @@ grep -E 'DRIVE (EVAL|FAIL)' "$out/player.log" || true
 grep -E 'Using|VO:|error|rror' "$out/player-mpv.log" | head -20 || true
 rm -f "$root/config/mpv.conf"
 
-echo "== the Downloads page on the bundled pair"
+echo "== the Downloads page on the bundled qBittorrent"
 # A fresh install: its own root and profile, nothing listening on 8080. The core finds no
-# qBittorrent, starts the bundled qbittorrent-nox on a loopback port, then the bundled anirss
-# against it. The managed qBittorrent is meant to outlive the app, so it is killed here.
+# qBittorrent and starts the bundled qbittorrent-nox on a loopback port. The managed
+# qBittorrent is meant to outlive the app, so it is killed here.
 taskkill /F /IM qbittorrent-nox.exe > /dev/null 2>&1 || true
 fresh="$(mktemp -d)"
 mkdir -p "$fresh/home" "$out/downloads-drive"
@@ -132,7 +126,6 @@ cat > "$out/downloads.json" <<'JSON'
   {"page": "downloads"},
   {"wait": 25000},
   {"shot": "downloads"},
-  {"eval": "frame.item.pageItem.nativeEngine", "expect": true},
   {"eval": "frame.item.pageItem.searchReady", "expect": true},
   {"eval": "frame.item.pageItem.torrentOn", "expect": true},
   {"eval": "frame.item.pageItem.status.settings.torrent_mode", "expect": "Managed"}
@@ -147,7 +140,7 @@ grep -E 'DRIVE (EVAL|FAIL)' "$out/downloads.log" || true
 mkdir -p "$out/downloads-state"
 cp "$fresh/root/data/qbittorrent/qbittorrent-nox.log" "$out/downloads-state/" 2>/dev/null || true
 cp "$fresh/root/data/qbittorrent/qBittorrent/config/qBittorrent.ini" "$out/downloads-state/" 2>/dev/null || true
-tasklist | grep -i -E 'anibeam|qbittorrent|python' || true
+tasklist | grep -i -E 'anibeam|qbittorrent' || true
 taskkill /F /IM qbittorrent-nox.exe > /dev/null 2>&1 || true
 ls -la "$out" "$out/drive" 2>/dev/null || true
 exit "$status"

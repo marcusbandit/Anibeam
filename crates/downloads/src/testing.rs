@@ -15,7 +15,8 @@ use anibeam_releases::{Releases, Searcher};
 
 pub(crate) struct Teams {
     pub(crate) services: Arc<Services>,
-    pub(crate) releases: Arc<Releases>,
+    /// Held so the link to the downloads lives as long as the tests do.
+    _releases: Arc<Releases>,
     pub(crate) downloads: Arc<Downloads>,
     running: Running,
 }
@@ -41,16 +42,14 @@ impl Teams {
         super::watch::listen(&downloads);
         Teams {
             services,
-            releases,
+            _releases: releases,
             downloads,
             running,
         }
     }
 
-    /// What `Core::shutdown` does for these teams: the sidecar stops, then
-    /// the services.
+    /// What `Core::shutdown` does for these teams: the services stop.
     pub(crate) fn shutdown(self) {
-        self.downloads.stop();
         self.running.shutdown();
     }
 }

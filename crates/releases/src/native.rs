@@ -1,7 +1,7 @@
 //! anirss's API (`api.py`), in the core: search across endpoints with fallback, the
 //! analysis the refine screen shows, one refine step, and a subscription's feed and rule.
-//! The answers are the same contract types the desktop reads from anirss over HTTP, so a
-//! shell shows them the way it shows anirss's.
+//! The answers are the contract types anirss's HTTP API answered with, so a shell shows
+//! them the way it showed anirss's.
 
 use std::sync::Arc;
 

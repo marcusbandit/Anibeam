@@ -140,17 +140,14 @@ Item {
         width: childrenRect.width
         height: childrenRect.height
     }
-    MouseArea {
+    PressArea {
         id: rowMouse
         visible: root.clickable
         enabled: root.clickable && root.rowEnabled
         x: -theme.space(3); width: root.width + theme.space(6)
         y: 0; height: root.height
-        hoverEnabled: true
         cursorShape: enabled ? Qt.PointingHandCursor : undefined
-        onClicked: root.clicked()
-        Accessible.role: Accessible.Button
         Accessible.name: root.label
-        Accessible.onPressAction: if (root.rowEnabled) root.clicked()
+        onActivated: if (root.rowEnabled) root.clicked()
     }
 }

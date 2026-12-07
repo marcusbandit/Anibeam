@@ -195,6 +195,10 @@ Item {
     // ultrawide window shows a readable page with ground either side rather than one
     // endless wall.
     readonly property real contentMax: space(500)
+    // A grid's geometry, the one rule every page's cards follow (#712): as many columns as
+    // `width` holds at `min` wide with `gap` between, and the width each takes to fill the row
+    function gridCols(width, min, gap) { return Math.max(1, Math.floor((width + gap) / (min + gap))) }
+    function cellWidth(width, cols, gap) { return (width - gap * (cols - 1)) / cols }
     // The radius of a shape nested `padding` inside a tile, so the two curves stay
     // concentric; never below the small step so a nested row still reads as rounded.
     function radiusInner(padding) { return Math.max(radiusSm, radiusTile - padding) }

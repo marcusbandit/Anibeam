@@ -1,5 +1,5 @@
 //! The phone's own downloads: its sources, its search, and (with the `phone` feature) a
-//! torrent engine inside the core. The desktop keeps anirss and qBittorrent; these calls
+//! torrent engine inside the core. The desktop keeps qBittorrent; these calls
 //! are the phone's, and they block the calling thread rather than run as jobs.
 
 pub mod check;

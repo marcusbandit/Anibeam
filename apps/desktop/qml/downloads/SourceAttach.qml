@@ -75,13 +75,18 @@ Column {
     // id is on already, asks for nothing and is left out
     readonly property var waiting: result ? known.offered.filter(function(o) { return o.repo_url === root.attachedUrl && !o.installed && o.auth.length > 0 && (root.result.nsfw || !o.nsfw) }) : []
 
-    property var pending: ({})
-    Connections {
-        target: Door
-        function onCallDone(token, reply) {
-            var u = root.pending[token]
-            if (u === undefined) return
-            delete root.pending[token]
+    function attach(given) {
+        var u = String(given === undefined ? field.text : given).trim()
+        if (u === "" || busy) return
+        root.tried = u
+        var had = ({})
+        var ins = known ? known.installed : []
+        for (var i = 0; i < ins.length; i++) had[ins[i].install_id] = true
+        root.before = had
+        root.error = ""
+        root.errorDetail = ""
+        root.busy = true
+        var t = frame.callAsync("AttachEndpointRepo", { url: u }, function(reply) {
             root.busy = false
             if (reply && reply.kind === "EndpointCatalog") {
                 var c = reply.reply.catalog
@@ -102,27 +107,12 @@ Column {
                 root.errorDetail = String(reply.error.message || "")
                 root.errorFix = reply.error.fix
             }
-        }
-    }
-    function attach(given) {
-        var u = String(given === undefined ? field.text : given).trim()
-        if (u === "" || busy) return
-        root.tried = u
-        var had = ({})
-        var ins = known ? known.installed : []
-        for (var i = 0; i < ins.length; i++) had[ins[i].install_id] = true
-        root.before = had
-        root.error = ""
-        root.errorDetail = ""
-        root.busy = true
-        var t = Door.callAsync("AttachEndpointRepo", { url: u })
+        }, root)
         if (t < 0) {
             root.busy = false
             root.error = words.t("endpoint-repos-panel-could-not-start")
             root.errorFix = "retry"
-            return
         }
-        root.pending[t] = u
     }
     function focusInput() { field.focusInput() }
 

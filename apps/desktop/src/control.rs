@@ -59,7 +59,8 @@ before partial, case aside, an open popup before the page, and only what is on s
 A failure prints why on stderr and exits 1; no window running exits 3.
 
 Useful in eval: control.where(), frame.item.nav.current, frame.item.pageItem,
-control.find("objectName"), Door.listSeries("All", "", "Alpha", "Asc", false).
+control.find("objectName"), Door.call("ListSeries", {tab: "All", query: "", sort: "Alpha",
+direction: "Asc", reveal_hidden: false}).
 
 A whole scrolling page in one image, for debugging: apps/desktop/scripts/longshot.py.
 "#;

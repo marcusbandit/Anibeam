@@ -93,42 +93,24 @@ Item {
     }
 
     // ---- Lead poster card
-    Corner {
+    PosterImage {
         id: posterBox
         x: 0
         y: root.stackDrop
         width: root.posterWidth
         height: Math.max(1, root.posterHeight - root.stackDrop)
-        radius: theme.radiusTile
         smoothing: theme.cornerSmoothing
         color: theme.tile
         borderColor: root.activeFocus ? theme.focusRing : root.lift > 0.01 ? theme.tone(theme.line, theme.accent, root.lift) : theme.line
         borderWidth: root.activeFocus ? 2 : 1
-        fillItem: art.status === Image.Ready ? art : null
-
-        Image {
-            id: art
-            visible: false
-            width: posterBox.width
-            height: posterBox.height
-            source: root.lead && root.lead.poster ? Fmt.fileUrl(root.lead.poster) : ""
-            sourceSize: theme.posterDecodeSize
-            fillMode: Image.PreserveAspectCrop
-            smooth: true
-            asynchronous: true
-            cache: true
-        }
-        Icon {
-            visible: art.status !== Image.Ready
-            anchors.centerIn: parent
-            glyph: "layers"
-            size: theme.space(7)
-            color: theme.textDim
-        }
+        source: root.lead && root.lead.poster ? Fmt.fileUrl(root.lead.poster) : ""
+        glyph: "layers"
+        glyphSize: theme.space(7)
+        glyphColor: theme.textDim
 
         // Compact Grid overlay: scrim (only over a real poster) + title + "N releases · Franchise"
         Rectangle {
-            visible: !root.comfortable && art.status === Image.Ready
+            visible: !root.comfortable && posterBox.ready
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.bottom
@@ -152,7 +134,7 @@ Item {
                 text: root.displayTitle
                 role: "title"
                 font.pointSize: theme.typeNormal
-                color: art.status === Image.Ready ? theme.onPoster : theme.text
+                color: posterBox.ready ? theme.onPoster : theme.text
                 maximumLineCount: 2
                 wrapMode: Text.Wrap
                 elide: Text.ElideRight
@@ -162,7 +144,7 @@ Item {
                 msg: "library-franchise-meta"
                 msgArgs: ({ count: root.releaseCount })
                 role: "ledger"
-                color: art.status === Image.Ready ? theme.onPosterDim : theme.textDim
+                color: posterBox.ready ? theme.onPosterDim : theme.textDim
                 maximumLineCount: 1
                 elide: Text.ElideRight
             }

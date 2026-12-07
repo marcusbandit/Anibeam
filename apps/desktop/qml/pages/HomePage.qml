@@ -92,7 +92,7 @@ Item {
         var started = pool.filter(page.startedOf).sort(function(a, b) { return page.continueAt(b) - page.continueAt(a) })
         for (var i = 0; i < started.length && out.length < 16 && i < 32; i++) {
             var c = started[i]
-            var r = Door.getSeries(c.id)
+            var r = Door.call("GetSeries", { series: c.id })
             if (r.error) continue
             var d = r.reply.detail
             var eps = d.episodes || []
@@ -147,7 +147,7 @@ Item {
     }
 
     function reload() {
-        var r = Door.listLibrary("All", "", "LastViewed", "Desc", false)
+        var r = Door.call("ListLibrary", { tab: "All", query: "", sort: "LastViewed", direction: "Desc", reveal_hidden: false })
         loadFailed = !!r.error && shelf.length === 0
         // A failed read is not an empty library, whatever the last read said
         if (r.error) { if (loadFailed) libraryEmpty = false; frame.fail(r.error, page.reload); return }
@@ -170,7 +170,13 @@ Item {
     readonly property var recList: recommended ? recommended.shows : []
     // Read off the Qt thread: the read parses the whole ranking
     property int recToken: -1
-    function loadRecommended() { page.recToken = Door.callAsync("ListRecommended", { scope: page.recScope }) }
+    function loadRecommended() {
+        var t = page.recToken = frame.callAsync("ListRecommended", { scope: page.recScope }, function(reply) {
+            if (t !== page.recToken) return
+            page.recToken = -1
+            if (!reply.error) page.recommended = reply.reply.recommended
+        }, page)
+    }
     Timer { id: recDebounce; interval: 500; onTriggered: page.loadRecommended() }
     function setRecScope(scope) {
         frame.setPrefs({ home_recommended: scope })
@@ -189,11 +195,6 @@ Item {
         function onPreferencesChanged(p) { if (!debounce.running) debounce.start() }
         function onEvent(envelope) { if (envelope.kind === "RecommendedRefreshed") page.loadRecommended() }
         function onTrackersChanged() { recDebounce.restart() }
-        function onCallDone(token, reply) {
-            if (token !== page.recToken) return
-            page.recToken = -1
-            if (!reply.error) page.recommended = reply.reply.recommended
-        }
     }
     Component.onCompleted: {
         reload()
@@ -388,35 +389,9 @@ Item {
         })
     }
 
-    // ---- A section heading: the name in the display cut, its one fact beside it, and an
-    // action at the right
-    component Heading: Item {
-        id: heading
-        property string text: ""
-        property string fact: ""
-        property alias action: actionSlot.data
-        width: parent ? parent.width : 0
-        height: theme.space(12)
-        Row {
-            id: headingRow
-            anchors.left: parent.left
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: theme.space(2)
-            spacing: theme.space(3)
-            Label { id: headingText; text: heading.text; role: "display"; font.pointSize: theme.typeHeading; font.variableAxes: ({ "wdth": 70, "wght": 420 }) }
-            // Whole or not at all: a heading too narrow for its fact (On hold's split row)
-            // drops it rather than running it into the action or the next heading
-            Label {
-                anchors.baseline: headingText.baseline
-                text: heading.fact
-                role: "ui"
-                color: theme.textDim
-                visible: implicitWidth <= heading.width - headingText.implicitWidth - headingRow.spacing
-                                          - (actionSlot.visibleChildren.length > 0 ? actionSlot.width + theme.space(3) : 0)
-            }
-        }
-        Item { id: actionSlot; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.bottomMargin: theme.space(2); width: childrenRect.width; height: childrenRect.height }
-    }
+    // ---- A section heading. Whole or not at all: a heading too narrow for its fact (On
+    // hold's split row) drops it rather than running it into the action or the next heading
+    component Heading: SectionHead { wholeFact: true }
 
     // The newest episode number on disk, off the card's code (S02E03, EP 3)
     function newestOnDisk(c) {
@@ -448,7 +423,7 @@ Item {
         readonly property real pad: theme.space(4)
         readonly property real artW: Math.round(width * 0.48)
         readonly property real wordsW: width - pad * 2 - artW * 0.3
-        readonly property bool hasArt: spotArt.status === Image.Ready
+        readonly property bool hasArt: spotPoster.ready
         height: Math.max(theme.space(45), spotBody.implicitHeight + pad * 2)
         radius: theme.radiusTile
         smoothing: theme.cornerSmoothing
@@ -459,23 +434,14 @@ Item {
         Keys.onSpacePressed: page.openSeries(card)
         scale: theme.reducedMotion ? 1 : (sm.pressed ? 0.99 : 1)
         PosterTone { id: spotTone; source: spot.card.poster ? Fmt.fileUrl(spot.card.poster) : "" }
-        Corner {
+        PosterImage {
             id: spotPoster
             visible: spot.hasArt
             anchors.right: parent.right
             width: spot.artW; height: parent.height
             radius: spot.radius
             smoothing: spot.smoothing
-            fillItem: spot.hasArt ? spotArt : null
-            Image {
-                id: spotArt
-                visible: false
-                width: spotPoster.width; height: spotPoster.height
-                source: spot.card.poster ? Fmt.fileUrl(spot.card.poster) : ""
-                sourceSize: theme.posterDecodeSize
-                fillMode: Image.PreserveAspectCrop
-                asynchronous: true
-            }
+            source: spot.card.poster ? Fmt.fileUrl(spot.card.poster) : ""
         }
         Rectangle {
             visible: spot.hasArt
@@ -570,15 +536,11 @@ Item {
                 }
             }
         }
-        MouseArea {
+        PressArea {
             id: sm
             anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            Accessible.role: Accessible.Button
             Accessible.name: spot.card.title || ""
-            Accessible.onPressAction: { spot.forceActiveFocus(); page.openSeries(spot.card) }
-            onClicked: { spot.forceActiveFocus(); page.openSeries(spot.card) }
+            onActivated: { spot.forceActiveFocus(); page.openSeries(spot.card) }
             onContainsMouseChanged: frame.hoverCard(spot, spot.card, containsMouse)
         }
         Component.onDestruction: frame.hoverCard(spot, null, false)
@@ -607,23 +569,14 @@ Item {
         Keys.onReturnPressed: page.openSeries(card)
         Keys.onEnterPressed: page.openSeries(card)
         Keys.onSpacePressed: page.openSeries(card)
-        Corner {
+        PosterImage {
             id: cThumb
             x: theme.space(2.5)
             anchors.verticalCenter: parent.verticalCenter
             height: theme.space(17); width: Math.round(height * 2 / 3)
             radius: theme.radiusSm
-            color: theme.tileSunken
-            fillItem: cThumbImg.status === Image.Ready ? cThumbImg : null
-            Image {
-                id: cThumbImg
-                visible: false
-                width: cThumb.width; height: cThumb.height
-                source: ctile.card.poster ? Fmt.fileUrl(ctile.card.poster) : ""
-                sourceSize: Qt.size(Math.ceil(cThumb.width * 2), Math.ceil(cThumb.height * 2))
-                fillMode: Image.PreserveAspectCrop
-                asynchronous: true
-            }
+            source: ctile.card.poster ? Fmt.fileUrl(ctile.card.poster) : ""
+            sourceSize: Qt.size(Math.ceil(cThumb.width * 2), Math.ceil(cThumb.height * 2))
         }
         Column {
             id: cText
@@ -680,15 +633,11 @@ Item {
                 elide: Text.ElideRight
             }
         }
-        MouseArea {
+        PressArea {
             id: cm
             anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            Accessible.role: Accessible.Button
             Accessible.name: ctile.card.title || ""
-            Accessible.onPressAction: { ctile.forceActiveFocus(); page.openSeries(ctile.card) }
-            onClicked: { ctile.forceActiveFocus(); page.openSeries(ctile.card) }
+            onActivated: { ctile.forceActiveFocus(); page.openSeries(ctile.card) }
             onContainsMouseChanged: frame.hoverCard(ctile, ctile.card, containsMouse)
         }
         Component.onDestruction: frame.hoverCard(ctile, null, false)
@@ -710,23 +659,14 @@ Item {
         Keys.onReturnPressed: page.openSeries(card)
         Keys.onEnterPressed: page.openSeries(card)
         Keys.onSpacePressed: page.openSeries(card)
-        Corner {
+        PosterImage {
             id: ndThumb
             x: theme.space(2.5)
             anchors.verticalCenter: parent.verticalCenter
             height: theme.space(13); width: Math.round(height * 2 / 3)
             radius: theme.radiusSm
-            color: theme.tileSunken
-            fillItem: ndThumbImg.status === Image.Ready ? ndThumbImg : null
-            Image {
-                id: ndThumbImg
-                visible: false
-                width: ndThumb.width; height: ndThumb.height
-                source: ndCard.card.poster ? Fmt.fileUrl(ndCard.card.poster) : ""
-                sourceSize: Qt.size(Math.ceil(ndThumb.width * 2), Math.ceil(ndThumb.height * 2))
-                fillMode: Image.PreserveAspectCrop
-                asynchronous: true
-            }
+            source: ndCard.card.poster ? Fmt.fileUrl(ndCard.card.poster) : ""
+            sourceSize: Qt.size(Math.ceil(ndThumb.width * 2), Math.ceil(ndThumb.height * 2))
         }
         Label {
             id: ndText
@@ -741,15 +681,11 @@ Item {
             maximumLineCount: 2
             elide: Text.ElideRight
         }
-        MouseArea {
+        PressArea {
             id: ndm
             anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            Accessible.role: Accessible.Button
             Accessible.name: ndCard.card.title || ""
-            Accessible.onPressAction: { ndCard.forceActiveFocus(); page.openSeries(ndCard.card) }
-            onClicked: { ndCard.forceActiveFocus(); page.openSeries(ndCard.card) }
+            onActivated: { ndCard.forceActiveFocus(); page.openSeries(ndCard.card) }
             onContainsMouseChanged: frame.hoverCard(ndCard, ndCard.card, containsMouse)
         }
         Component.onDestruction: frame.hoverCard(ndCard, null, false)
@@ -779,22 +715,12 @@ Item {
         Keys.onReturnPressed: page.openSeries(card)
         Keys.onEnterPressed: page.openSeries(card)
         Keys.onSpacePressed: page.openSeries(card)
-        Corner {
+        PosterImage {
             id: holdArt
             x: theme.space(2.5); y: theme.space(2.5)
             width: theme.space(21); height: Math.round(width * 4 / 3)
             radius: theme.radiusSm
-            color: theme.tileSunken
-            fillItem: holdImg.status === Image.Ready ? holdImg : null
-            Image {
-                id: holdImg
-                visible: false
-                width: holdArt.width; height: holdArt.height
-                source: hold.card.poster ? Fmt.fileUrl(hold.card.poster) : ""
-                sourceSize: theme.posterDecodeSize
-                fillMode: Image.PreserveAspectCrop
-                asynchronous: true
-            }
+            source: hold.card.poster ? Fmt.fileUrl(hold.card.poster) : ""
         }
         Column {
             anchors.left: holdArt.right; anchors.leftMargin: theme.space(3.5)
@@ -847,15 +773,11 @@ Item {
                 }
             }
         }
-        MouseArea {
+        PressArea {
             id: hm
             anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            Accessible.role: Accessible.Button
             Accessible.name: hold.card.title || ""
-            Accessible.onPressAction: { hold.forceActiveFocus(); page.openSeries(hold.card) }
-            onClicked: { hold.forceActiveFocus(); page.openSeries(hold.card) }
+            onActivated: { hold.forceActiveFocus(); page.openSeries(hold.card) }
             onContainsMouseChanged: frame.hoverCard(hold, hold.card, containsMouse)
         }
         Component.onDestruction: frame.hoverCard(hold, null, false)
@@ -871,8 +793,8 @@ Item {
         property int maxRows: 0
         property string moreText: words.t("action-see-all")
         signal more()
-        readonly property int cols: Math.max(1, Math.floor((width + page.gap) / (minWidth + page.gap)))
-        readonly property real cardWidth: Math.floor((width - page.gap * (cols - 1)) / cols)
+        readonly property int cols: theme.gridCols(width, minWidth, page.gap)
+        readonly property real cardWidth: Math.floor(theme.cellWidth(width, cols, page.gap))
         readonly property var shown: maxRows > 0 ? list.slice(0, cols * maxRows) : list
         visible: list.length > 0
         spacing: theme.space(3)
@@ -951,23 +873,13 @@ Item {
         Accessible.onPressAction: page.playEntry(entry)
         scale: theme.reducedMotion ? 1 : (em.pressed ? 0.985 : 1)
         Behavior on scale { NumberAnimation { duration: theme.motionFast } }
-        Corner {
+        PosterImage {
             id: thumb
             width: parent.width
             height: Math.round(width * 9 / 16)
-            radius: theme.radiusTile
             smoothing: theme.cornerSmoothing
-            color: theme.tileSunken
-            fillItem: thumbImg.status === Image.Ready ? thumbImg : null
-            Image {
-                id: thumbImg
-                visible: false
-                width: thumb.width; height: thumb.height
-                source: ecard.art ? Fmt.fileUrl(ecard.art) : ""
-                sourceSize: Qt.size(Math.ceil(thumb.width * 2), Math.ceil(thumb.height * 2))
-                fillMode: Image.PreserveAspectCrop
-                asynchronous: true
-            }
+            source: ecard.art ? Fmt.fileUrl(ecard.art) : ""
+            sourceSize: Qt.size(Math.ceil(thumb.width * 2), Math.ceil(thumb.height * 2))
             // A shade under the play mark and the time left, deeper while hovered
             Corner {
                 anchors.fill: parent
@@ -1079,8 +991,8 @@ Item {
         }
         readonly property real minWidth: theme.space(76)
         readonly property int count: entries.length
-        readonly property int cols: Math.max(1, Math.floor((width + page.gap) / (minWidth + page.gap)))
-        readonly property real cardWidth: Math.floor((width - page.gap * (cols - 1)) / cols)
+        readonly property int cols: theme.gridCols(width, minWidth, page.gap)
+        readonly property real cardWidth: Math.floor(theme.cellWidth(width, cols, page.gap))
         readonly property real pitch: cardWidth + page.gap
         readonly property bool loops: count > cols
         // The cards' height, which the track takes, since they sit in it by hand
@@ -1535,7 +1447,7 @@ Item {
                         layer.enabled: opacity > 0 && opacity < 1
 
                         // The poster, on the hero's foot line. Nothing happens on it.
-                        Corner {
+                        PosterImage {
                             id: posterBox
                             objectName: slide.current ? "home-hero-poster" : ""
                             visible: hero.framed
@@ -1543,19 +1455,10 @@ Item {
                             y: hero.topPad + hero.contentH - height
                             height: slide.posterH
                             width: Math.round(height * 2 / 3)
-                            radius: theme.radiusTile
                             smoothing: theme.cornerSmoothing
                             color: Qt.rgba(0, 0, 0, 0.3)
-                            fillItem: posterImg.status === Image.Ready ? posterImg : null
-                            Image {
-                                id: posterImg
-                                visible: false
-                                width: posterBox.width; height: posterBox.height
-                                source: slide.loaded && slide.poster ? Fmt.fileUrl(slide.poster) : ""
-                                sourceSize: Qt.size(Math.ceil(posterBox.width * 2), Math.ceil(posterBox.height * 2))
-                                fillMode: Image.PreserveAspectCrop
-                                asynchronous: true
-                            }
+                            source: slide.loaded && slide.poster ? Fmt.fileUrl(slide.poster) : ""
+                            sourceSize: Qt.size(Math.ceil(posterBox.width * 2), Math.ceil(posterBox.height * 2))
                             Corner {
                                 anchors.fill: parent
                                 radius: posterBox.radius
@@ -1602,15 +1505,13 @@ Item {
                                     smooth: true
                                     mipmap: true
                                 }
-                                MouseArea {
+                                PressArea {
                                     visible: logoArea.logoShown
                                     width: logo.paintedWidth
                                     height: logo.paintedHeight
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: page.openSeries(slide.c)
-                                    Accessible.role: Accessible.Button
+                                    hoverEnabled: false
+                                    onActivated: page.openSeries(slide.c)
                                     Accessible.name: words.t("home-hero-open", { title: slide.c.title || "" })
-                                    Accessible.onPressAction: page.openSeries(slide.c)
                                 }
                             }
 
@@ -1633,14 +1534,12 @@ Item {
                                     maximumLineCount: slide.hasLogo ? 1 : 2
                                     elide: Text.ElideRight
                                     lineHeight: 0.92
-                                    MouseArea {
+                                    PressArea {
                                         width: Math.min(titleLabel.implicitWidth, titleLabel.width)
                                         height: parent.height
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: page.openSeries(slide.c)
-                                        Accessible.role: Accessible.Button
+                                        hoverEnabled: false
+                                        onActivated: page.openSeries(slide.c)
                                         Accessible.name: words.t("home-hero-open", { title: slide.c.title || "" })
-                                        Accessible.onPressAction: page.openSeries(slide.c)
                                     }
                                 }
                                 // The episode, then what the show is about, the same two lines
@@ -1800,11 +1699,10 @@ Item {
                                 radius: height / 2
                                 color: "white"
                             }
-                            MouseArea {
+                            PressArea {
                                 id: dotMouse
                                 anchors.fill: parent
                                 anchors.margins: -theme.space(1.5)
-                                hoverEnabled: true
                                 // Counted from where the strip is headed, not where it is while
                                 // it still slides, so a quick click lands on the dot's own series
                                 readonly property int by: dot.at - stepper.along
@@ -1816,10 +1714,8 @@ Item {
                                 }
                                 enabled: by !== 0
                                 cursorShape: enabled ? Qt.PointingHandCursor : undefined
-                                onClicked: hero.show(hero.index + by)
-                                Accessible.role: Accessible.Button
+                                onActivated: hero.show(hero.index + by)
                                 Accessible.name: series ? series.title || "" : ""
-                                Accessible.onPressAction: hero.show(hero.index + by)
                             }
                         }
                     }
@@ -2202,7 +2098,7 @@ Item {
             width: parent.width
             spacing: theme.space(3)
             visible: page.holdList.length > 0
-            readonly property int cols: Math.max(1, Math.floor((width + page.gap) / (theme.space(76) + page.gap)))
+            readonly property int cols: theme.gridCols(width, theme.space(76), page.gap)
             readonly property var shown: page.holdList.slice(0, cols)
             Heading {
                 text: words.t("home-on-hold")
@@ -2222,7 +2118,7 @@ Item {
                     model: holdBox.shown
                     HoldCard {
                         required property var modelData
-                        width: Math.floor((holdBox.width - page.gap * (holdBox.cols - 1)) / holdBox.cols)
+                        width: Math.floor(theme.cellWidth(holdBox.width, holdBox.cols, page.gap))
                         card: modelData
                     }
                 }
@@ -2244,8 +2140,8 @@ Item {
             width: parent.width
             spacing: theme.space(3)
             visible: Door.preferences.browse_show_recommended !== false && !!page.recommended && page.recommended.counts.all > 0
-            readonly property int cols: Math.max(1, Math.floor((width + page.gap) / (theme.posterWidth + page.gap)))
-            readonly property real cardWidth: Math.floor((width - page.gap * (cols - 1)) / cols)
+            readonly property int cols: theme.gridCols(width, theme.posterWidth, page.gap)
+            readonly property real cardWidth: Math.floor(theme.cellWidth(width, cols, page.gap))
             readonly property var shown: page.recList.slice(0, cols)
             readonly property var counts: page.recommended ? page.recommended.counts : ({ all: 0, in_library: 0, on_list: 0 })
             Heading {

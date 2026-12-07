@@ -108,7 +108,7 @@ FocusScope {
     // The next episode of a series in the library, else the series itself when nothing is
     // ready to play
     function playNext(id, title) {
-        var r = Door.getSeries(id)
+        var r = Door.call("GetSeries", { series: id })
         var d = !r.error ? r.reply.detail : null
         var first = d && d.episodes && d.episodes.length ? d.episodes[0] : null
         var file = d ? (d.next_up ? d.next_up : (d.card.kind === "Movie" && first && (first.downloading === undefined || first.downloading === null) ? first.file : null)) : null
@@ -393,6 +393,25 @@ FocusScope {
     property var latestJob: ({})       // tracker -> the job id of its most recent connect
     property var expectedCancels: ({}) // job id -> true, for the cancels asked for here
     function trackerName(t) { return t === "Mal" ? "MyAnimeList" : "AniList" }
+    // A refusal is a rule the core applied, not something that went wrong, so it reads as a
+    // sentence; the bare enum name is what the core sends and is not for anyone to read.
+    // Each ID spelled out in a words.t call, so the strings check sees every one
+    function refusalWord(r) {
+        switch (r) {
+        case "Hidden": return words.t("refusal-hidden")
+        case "NoMatch": return words.t("refusal-no-match")
+        case "NotNewer": return words.t("refusal-not-newer")
+        case "Extra": return words.t("refusal-extra")
+        case "Unmatched": return words.t("refusal-unmatched")
+        case "OnDisk": return words.t("refusal-on-disk")
+        default: return String(r)
+        }
+    }
+    function listIcon(s) { return { Watching: "play", Repeating: "rotate-ccw", Completed: "circle-check", Paused: "pause", Dropped: "ban", Planning: "bookmark" }[s] || "bookmark" }
+    // A show from a list or a feed that has a series in the library
+    function owned(s) { return s.owned !== null && s.owned !== undefined }
+    // The host alone: a login in the address (user:key@host) is never shown
+    function feedHost(url) { var m = String(url || "").match(/^[a-z]+:\/\/([^\/?#]+)/i); return m ? m[1].replace(/^.*@/, "") : String(url || "") }
     // A metadata provider as people write it: the core's enum word in, the brand out
     function providerName(p) { return ({ Anilist: "AniList", Mal: "MyAnimeList", Tmdb: "TMDB", Tvmaze: "TVmaze" })[p] || p || "" }
     function trackerAccount(t) { return (t === "Mal" ? Door.trackers.mal : Door.trackers.anilist) || ({}) }
@@ -428,9 +447,7 @@ FocusScope {
     // so the page says what the index meant (#1426)
     function wantsSourceList(status) {
         if (!status) return false
-        var native = !!status.settings && status.settings.engine === "Native"
-        var ready = native || (!!status.anirss && status.anirss.state === "Ready")
-        return ready && (status.endpoints || []).length === 0
+        return (status.endpoints || []).length === 0
     }
     // A call error on one line of a page: the bridge's plain words and what to do next, else
     // the core's message trimmed for a person
@@ -459,9 +476,28 @@ FocusScope {
     function setPrefs(changes, retry) {
         var p = JSON.parse(JSON.stringify(Door.preferences))
         for (var k in changes) p[k] = changes[k]
-        var r = Door.setPreferences(p)
+        var r = Door.call("SetPreferences", { preferences: p })
         if (r.error && retry !== false) fail(r.error, retry === true ? function() { frame.setPrefs(changes, true) } : retry)
         return r
+    }
+    // A call off the Qt thread (Door.callAsync), for one that waits on the network or the
+    // disk: `done(reply)` runs when the core answers, unless `owner` (the page or panel that
+    // asked) is gone by then. Hands back the token, or -1 when the call could not start. A
+    // caller that only wants its newest answer keeps the token and checks it in `done`.
+    property var asyncCalls: ({})
+    function callAsync(name, args, done, owner) {
+        var t = Door.callAsync(name, args)
+        if (t >= 0) asyncCalls[t] = { done: done, owner: owner || frame }
+        return t
+    }
+    Connections {
+        target: Door
+        function onCallDone(token, reply) {
+            var c = frame.asyncCalls[token]
+            if (!c) return
+            delete frame.asyncCalls[token]
+            if (Qt.isQtObject(c.owner)) c.done(reply)
+        }
     }
     // Starts the flow; the browser opens when the core says the listener is up. True when
     // a job started, false with the reason in connectErrors when the call was refused or
@@ -475,7 +511,7 @@ FocusScope {
         // A second connect of the same tracker replaces the first: the core cancels it,
         // and that cancel was asked for.
         if (connecting[t] !== undefined) expectedCancels = withKey(expectedCancels, connecting[t], true)
-        var r = Door.connectTracker(t)
+        var r = Door.call("ConnectTracker", { tracker: t })
         if (r.error) { connectFailed(t, r.error); return false }
         moveOffers = withKey(moveOffers, t, true)
         connecting = withKey(connecting, t, r.reply.job)
@@ -486,7 +522,7 @@ FocusScope {
     function cancelConnect(t) {
         if (connecting[t] === undefined) return
         expectedCancels = withKey(expectedCancels, connecting[t], true)
-        Door.cancelJob(connecting[t])
+        Door.call("CancelJob", { job: connecting[t] })
     }
     // Every link in the shell: the desktop's handler through xdg-open (Shell.openUrl), with
     // a toast when it could not start. The file manager for a local path the same way.
@@ -508,9 +544,8 @@ FocusScope {
         target: Door
         // A status write that a tracker refused says so, with the tracker's own reason
         function onListStatusSet(series, status, outcomes) {
-            var names = { Anilist: "AniList", Mal: "MyAnimeList" }
             var failed = outcomes.filter(function(o) { return !o.ok }).map(function(o) {
-                var tracker = names[o.tracker] || o.tracker
+                var tracker = frame.trackerName(o.tracker)
                 return o.message ? words.t("frame-status-refused-why", { tracker: tracker, why: o.message }) : words.t("frame-status-refused", { tracker: tracker })
             })
             if (failed.length) frame.toast(failed.join("; "))
@@ -530,9 +565,8 @@ FocusScope {
         }
         // Notes a tracker refused say so the same way; saved ones say where they went
         function onNotesSet(series, outcomes) {
-            var names = { Anilist: "AniList", Mal: "MyAnimeList" }
             var failed = outcomes.filter(function(o) { return !o.ok }).map(function(o) {
-                var tracker = names[o.tracker] || o.tracker
+                var tracker = frame.trackerName(o.tracker)
                 return o.message ? words.t("frame-notes-refused-why", { tracker: tracker, why: o.message }) : words.t("frame-notes-refused", { tracker: tracker })
             })
             if (failed.length) frame.toast(failed.join("; "))
@@ -803,15 +837,11 @@ FocusScope {
                     Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "eye"; size: theme.space(4); color: theme.accent }
                     Label { anchors.verticalCenter: parent.verticalCenter; msg: "privacy-show-content"; role: "ui"; font.pointSize: theme.typeSmall; color: theme.text }
                 }
-                MouseArea {
+                PressArea {
                     id: privacyPillMouse
                     anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    Accessible.role: Accessible.Button
                     Accessible.name: words.t("privacy-show-content")
-                    Accessible.onPressAction: privacyPillMouse.clicked(null)
-                    onClicked: {
+                    onActivated: {
                         var fn = privacyPopover.onConfirm
                         privacyPopover.close()
                         if (fn) fn()
@@ -938,7 +968,7 @@ FocusScope {
     property var firstScans: ({})   // by source id: { path, scanned }
     readonly property alias scanSummaryPanel: scanSummary
     function noteSources() {
-        var r = Door.listSources()
+        var r = Door.call("ListSources", {})
         if (r.error) return
         var ids = {}, add = Object.assign({}, frame.firstScans), fresh = false
         r.reply.sources.forEach(function(src) {
@@ -1299,7 +1329,7 @@ FocusScope {
     function planToWatch(anilistId, title) {
         var t = Door.trackers
         if (!(t && ((t.anilist && t.anilist.connected) || (t.mal && t.mal.connected)))) { openConnect("Anilist"); return false }
-        var r = Door.planToWatch(anilistId)
+        var r = Door.call("PlanToWatch", { anilist_id: anilistId })
         if (r.error) { fail(r.error); return false }
         toast(r.reply && r.reply.job !== undefined ? words.t("frame-plan-added", { title: title }) : words.t("frame-plan-listed", { title: title }))
         return true
@@ -1376,7 +1406,7 @@ FocusScope {
         subtitleSave.stop()
         if (!subtitlePending.length) return
         subtitlePending = []
-        var r = Door.setSubtitleDefaults(subtitleDefaults)
+        var r = Door.call("SetSubtitleDefaults", { defaults: subtitleDefaults })
         if (r.error) { frame.fail(r.error); subtitleRebuild() }
     }
     Component.onDestruction: if (Door.ready) flushSubtitleDefaults()
@@ -1398,10 +1428,9 @@ FocusScope {
             if (downloadsRules[i].show && downloadsRules[i].show.series_id === series) out.push(downloadsRules[i].name)
         return out
     }
-    property var deleteCalls: ({})   // token -> what the toast names, { what, title }
     // `whole` (Downloads' On disk, #266) takes the extras too, so the series leaves the disk
     function askDeleteFiles(anchor, c, watchedOnly, whole) {
-        var r = Door.getSeries(c.id)
+        var r = Door.call("GetSeries", { series: c.id })
         if (r.error || !r.reply.detail) { r.error ? frame.fail(r.error) : frame.toast(words.t("frame-series-gone")); return }
         // An episode a torrent is still writing is not offered
         var files = (r.reply.detail.episodes || [])
@@ -1442,8 +1471,11 @@ FocusScope {
             rule: false, torrentCount: 0, canFiles: false,
             confirmText: words.t(rules.length ? "frame-delete-unfollow-confirm" : "frame-delete-confirm")
         }, function() {
-            var t = Door.callAsync("DeleteEpisodes", { series: c.id, files: files, stop_following: unfollow, stop_downloading: downloading })
-            var m = Object.assign({}, frame.deleteCalls); m[t] = { what: done, title: c.title }; frame.deleteCalls = m
+            frame.callAsync("DeleteEpisodes", { series: c.id, files: files, stop_following: unfollow, stop_downloading: downloading }, function(reply) {
+                // A Delete all of only downloading episodes put nothing in the trash, so no toast
+                if (reply.error) frame.fail(reply.error)
+                else if (done) frame.toast(words.t("frame-delete-done", { what: done, title: c.title }))
+            })
         })
     }
     // Delete watched across the library (#266): the frame keeps the reply, so its toast still
@@ -1453,7 +1485,7 @@ FocusScope {
     // leaves out: what Delete watched counts from Downloaded and from Settings (#1484)
     function diskCards(all) {
         var seen = {}, out = []
-        ;[all || Door.listLibrary("All", "", "LastViewed", "Desc", false), Door.listLibrary("Watched", "", "LastViewed", "Desc", false), Door.listLibrary("Hidden", "", "LastViewed", "Desc", false)].forEach(function(t) {
+        ;[all || Door.call("ListLibrary", { tab: "All", query: "", sort: "LastViewed", direction: "Desc", reveal_hidden: false }), Door.call("ListLibrary", { tab: "Watched", query: "", sort: "LastViewed", direction: "Desc", reveal_hidden: false }), Door.call("ListLibrary", { tab: "Hidden", query: "", sort: "LastViewed", direction: "Desc", reveal_hidden: false })].forEach(function(t) {
             if (t.error) return
             ;(t.reply.series || []).forEach(function(c) { if (!seen[c.id] && (c.bytes_on_disk || 0) > 0) { seen[c.id] = true; out.push(c) } })
         })
@@ -1516,82 +1548,43 @@ FocusScope {
     }
     function deleteWatched(finished) {
         if (frame.deleteWatchedToken >= 0) return
-        frame.deleteWatchedToken = Door.callAsync("DeleteWatched", { finished_shows: finished })
-    }
-    Connections {
-        target: Door
-        function onCallDone(token, reply) {
-            if (token === frame.deleteWatchedToken) {
-                frame.deleteWatchedToken = -1
-                var d = reply.reply || {}
-                frame.toast(reply.error ? frame.errorText(reply.error)
-                    : d.episodes > 0 || d.series > 0 ? words.t("frame-delete-watched-done", { count: d.episodes, size: words.bytes(d.bytes) })
-                    : words.t("frame-delete-nothing"))
-                return
-            }
-            var call = frame.deleteCalls[token]
-            if (call === undefined) return
-            var m = Object.assign({}, frame.deleteCalls); delete m[token]; frame.deleteCalls = m
-            // A Delete all of only downloading episodes put nothing in the trash, so no toast
-            if (reply.error) frame.fail(reply.error)
-            else if (call.what) frame.toast(words.t("frame-delete-done", call))
-        }
+        frame.deleteWatchedToken = frame.callAsync("DeleteWatched", { finished_shows: finished }, function(reply) {
+            frame.deleteWatchedToken = -1
+            var d = reply.reply || {}
+            frame.toast(reply.error ? frame.errorText(reply.error)
+                : d.episodes > 0 || d.series > 0 ? words.t("frame-delete-watched-done", { count: d.episodes, size: words.bytes(d.bytes) })
+                : words.t("frame-delete-nothing"))
+        })
     }
 
     // ---- Quick fixes (#170). The frame sends them and takes the reply, so what follows a fix
-    // (the toast, a ticked issue) still happens after the sheet or the page has gone. token ->
-    // { series, fixed: [file], n, undone, report, agent }
-    property var fixApplies: ({})
+    // (the toast, a ticked issue) still happens after the sheet or the page has gone
     function applyFixes(series, changes, report, agent) {
-        var token = Door.callAsync("FixFiles", { series: series, fixes: changes })
-        if (token < 0) return -1
         var fixed = changes.filter(function(c) { return c.reading !== null }).map(function(c) { return c.file })
-        var next = Object.assign({}, frame.fixApplies)
-        next[token] = { series: series, fixed: fixed, n: changes.length, undone: changes.length - fixed.length,
-                        report: !!report && fixed.length > 0, agent: agent || "" }
-        frame.fixApplies = next
-        return token
+        return frame.callAsync("FixFiles", { series: series, fixes: changes }, function(reply) {
+            // The sheet says why when it is still up; the toast says it when it is not
+            if (reply.error) { frame.toast(words.t("frame-fix-not-saved", { error: frame.errorText(reply.error) }), 8); return }
+            if (report && fixed.length > 0) frame.reportFix(series, fixed, agent || "")
+            else if (fixed.length === 0) frame.toast(words.t("frame-fix-undone", { count: changes.length }))
+            else frame.toast(words.t("frame-fix-done", { count: changes.length }))
+        })
     }
     // A quick fix's GitHub issue: drafted off the Qt thread, a coding agent's triage first when
-    // one is installed, which can take minutes. token -> the agent's name or ""
-    property var fixReports: ({})
+    // one is installed, which can take minutes
     function reportFix(series, files, agent) {
-        var token = Door.callAsync("ReportFix", { series: series, files: files, app: Shell.release })
-        if (token < 0) { frame.toast(words.t("frame-fix-not-drafted")); return }
-        var next = Object.assign({}, frame.fixReports)
-        next[token] = agent || ""
-        frame.fixReports = next
-        frame.toast(agent ? words.t("frame-fix-agent", { agent: agent }) : words.t("frame-fix-opening"), agent ? 8 : 4)
-    }
-    Connections {
-        target: Door
-        function onCallDone(token, reply) {
-            var applied = frame.fixApplies[token]
-            if (applied !== undefined) {
-                var rest = Object.assign({}, frame.fixApplies)
-                delete rest[token]
-                frame.fixApplies = rest
-                // The sheet says why when it is still up; the toast says it when it is not
-                if (reply.error) { frame.toast(words.t("frame-fix-not-saved", { error: frame.errorText(reply.error) }), 8); return }
-                if (applied.report) frame.reportFix(applied.series, applied.fixed, applied.agent)
-                else if (applied.undone === applied.n) frame.toast(words.t("frame-fix-undone", { count: applied.n }))
-                else frame.toast(words.t("frame-fix-done", { count: applied.n }))
-                return
-            }
-            if (frame.fixReports[token] === undefined) return
-            var next = Object.assign({}, frame.fixReports)
-            delete next[token]
-            frame.fixReports = next
+        var token = frame.callAsync("ReportFix", { series: series, files: files, app: Shell.release }, function(reply) {
             if (reply.error) { frame.toast(words.t("frame-report-failed", { error: frame.errorText(reply.error) }), 8); return }
             var report = reply.reply.report
             frame.openLink(report.url)
             frame.toast(report.triage_error ? words.t("frame-report-untriaged", { error: report.triage_error })
                         : words.t("frame-report-open"), 8)
-        }
+        })
+        if (token < 0) { frame.toast(words.t("frame-fix-not-drafted")); return }
+        frame.toast(agent ? words.t("frame-fix-agent", { agent: agent }) : words.t("frame-fix-opening"), agent ? 8 : 4)
     }
 
     // ---- Downloads: the subscriptions as last read, shared by the rail's badge and the
-    // page. Read once a little after start (anirss is a sidecar the core starts), then
+    // page. Read once a little after start, then
     // again when the library has settled after a change, since a new episode on disk can
     // finish a show. No poll: a read follows something that happened.
     property var downloadsRules: []
@@ -1614,10 +1607,10 @@ FocusScope {
     function readDownloadsRules() {
         if (!Door.ready) return
         if (frame.removalOpen) { downloadsReread.restart(); return }
-        Door.listSubscriptionRules()
+        Door.call("ListSubscriptionRules", {})
         // One torrent read too, so the library knows what is still downloading before
         // the Downloads page is ever opened (the core keeps it fresh while it lasts)
-        Door.listTorrents()
+        Door.call("ListTorrents", {})
     }
     Connections {
         target: Door

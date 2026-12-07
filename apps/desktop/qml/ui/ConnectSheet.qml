@@ -10,8 +10,9 @@
 import QtQuick
 import com.marcusrosado.Anibeam
 
-Item {
+Sheet {
     id: root
+    focusBack: "page"
     property string tracker: "Anilist"
     readonly property string name: frame.trackerName(tracker)
     readonly property bool anilist: tracker === "Anilist"
@@ -30,7 +31,6 @@ Item {
     // The client's existence is the first two steps' fact: once an id stands in the
     // field, they are both done.
     readonly property bool hasId: (accountId.text || "").trim() !== ""
-    signal closed()
 
     readonly property string developerUrl: anilist ? "https://anilist.co/settings/developer" : "https://myanimelist.net/apiconfig"
 
@@ -44,33 +44,23 @@ Item {
         accountId.text = root.account.client_id || ""
         accountSecret.text = ""
         secretRetry.text = ""
-        visible = true
-        frame.escapeStack.push("popover", root)
+        root.present()
         if (root.guided) accountId.focusInput()
-    }
-    function close() {
-        if (!visible) return
-        frame.escapeStack.pop(root)
-        visible = false
-        closed()
-        frame.focusPage(root)
     }
     // The guided step 3, and the retry after a missing secret: whatever was typed is saved
     // first, so a kill mid-flow does not lose it, then the flow starts over.
     function saveAndConnect(clientId, secret) {
-        var c = Door.setTrackerCredentials(root.tracker, clientId, secret)
+        var c = Door.call("SetTrackerCredentials", { tracker: root.tracker, client_id: clientId, client_secret: secret || null })
         if (c.error) { frame.connectFailed(root.tracker, c.error); return }
         frame.connectTracker(root.tracker)
     }
 
-    width: parent ? parent.width : 0
-    height: parent ? parent.height : 0
-    visible: false
     z: 10
-
-    // The scrim and shield: a press of any button off the sheet closes it, and nothing
-    // (a right-click, a wheel, a hover) reaches the page under it.
-    Blocker { anchors.fill: parent; dismissOnPress: true; onDismissed: root.close() }
+    panel.objectName: "connect-sheet-card"   // the frame's instance is "connect-sheet"
+    panelWidth: Math.min(width - theme.space(20), theme.space(root.mode === "setup" ? 170 : 130))
+    panelHeight: Math.min(height - theme.space(8), steps.implicitHeight + theme.space(14))
+    radius: theme.radiusLg
+    HoverHandler { id: sheetHover }
 
     // The step's square badge: the number while pending, the check once the step's
     // fact exists, the clock while the browser is out.
@@ -127,230 +117,211 @@ Item {
         }
     }
 
-    Corner {
-        id: sheet
-        objectName: "connect-sheet-card"   // the frame's instance is "connect-sheet"
-        anchors.centerIn: parent
-        width: Math.min(parent.width - theme.space(20), theme.space(root.mode === "setup" ? 170 : 130))
-        height: Math.min(parent.height - theme.space(8), steps.implicitHeight + theme.space(14))
-        radius: theme.radiusLg
-        smoothing: theme.cornerSmoothing
-        color: theme.glassFloat
-        borderColor: theme.lineStrong
-        borderWidth: 1
-        highlight: theme.glassHighlight
-        // Takes every press on the sheet's text and padding, which would otherwise reach
-        // the shield and close it; the steps are declared after it, so their controls sit on top.
-        MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
-        HoverHandler { id: sheetHover }
+    Column {
+        id: steps
+        anchors.left: parent.left; anchors.right: parent.right
+        anchors.top: parent.top; anchors.margins: theme.space(7)
+        spacing: theme.space(5)
 
+        // The head
+        Item {
+            width: parent.width
+            height: headTitle.height + headSub.height + theme.space(0.5)
+            Column {
+                anchors.left: parent.left; anchors.right: closeGlyph.left; anchors.rightMargin: theme.space(3)
+                spacing: theme.space(0.5)
+                Text {
+                    id: headTitle
+                    text: root.mode === "done" ? words.t("connect-connected-to", { name: root.name })
+                        : root.mode === "setup" ? words.t("connect-connect-to", { name: root.name })
+                        : root.error !== "" ? words.t("connect-did-not-finish")
+                        : words.t("connect-finish-in-browser")
+                    color: theme.text
+                    font.family: theme.fontDisplay
+                    font.pointSize: theme.typeNormal * 1.3
+                    font.weight: Font.DemiBold
+                }
+                Text {
+                    id: headSub
+                    width: parent.width
+                    wrapMode: Text.Wrap
+                    text: root.mode === "done"
+                        ? words.t(root.anilist ? "connect-signed-in-anilist" : "connect-signed-in-mal", { account: root.connectedName })
+                        : root.mode === "setup"
+                            ? words.t("connect-setup-lead", { name: root.name })
+                            : root.error !== "" ? frame.connectWords(root.tracker)
+                            : root.signInUrl !== ""
+                                ? words.t("connect-page-open", { name: root.name })
+                                : words.t("connect-page-opening", { name: root.name })
+                    color: root.mode === "browser" && root.error !== "" ? theme.red : theme.textDim
+                    font.family: theme.fontUi
+                    font.pointSize: theme.typeSmall
+                }
+            }
+            Icon {
+                id: closeGlyph
+                glyph: "x"
+                size: theme.space(4.5)
+                color: closeMouse.containsMouse ? theme.text : theme.textDim
+                anchors.right: parent.right; anchors.top: parent.top
+                PressArea { id: closeMouse; anchors.fill: parent; anchors.margins: -theme.space(1.5); onActivated: root.close(); Accessible.name: words.t("action-close") }
+            }
+        }
+
+        // Connected: the receipt and nothing else. It closes itself a moment later,
+        // unless the pointer is resting on it.
+        Row {
+            visible: root.mode === "done"
+            spacing: theme.space(3)
+            Button { visible: root.anilist; msg: "connect-open-watching"; icon: "eye"; onClicked: { root.close(); frame.go("watching") } }
+            Button { msg: "connect-done"; flat: root.anilist; primary: !root.anilist; onClicked: root.close() }
+        }
+        Timer {
+            interval: 2500
+            running: root.visible && root.mode === "done" && !sheetHover.hovered
+            onTriggered: root.close()
+        }
+
+        // The browser is out: open its page again, or stop waiting for it
+        Flow {
+            visible: root.mode === "browser" && root.error === ""
+            width: parent.width
+            spacing: theme.space(2)
+            Button {
+                visible: root.waiting
+                msg: "connect-open-again"; icon: "external-link"; flat: true
+                enabled: root.signInUrl !== ""
+                onClicked: frame.reopenSignIn(root.tracker)
+            }
+            ConnectButton {
+                visible: !root.waiting
+                tracker: root.tracker
+                text: words.t("action-connect"); icon: "log-in"; primary: true
+                onClicked: frame.connectTracker(root.tracker)
+            }
+            Button { msg: "action-cancel"; flat: true; onClicked: { frame.cancelConnect(root.tracker); root.close() } }
+        }
+
+        // It failed: try again, with the secret when MAL said that was what it wanted
         Column {
-            id: steps
-            anchors.left: parent.left; anchors.right: parent.right
-            anchors.top: parent.top; anchors.margins: theme.space(7)
-            spacing: theme.space(5)
-
-            // The head
-            Item {
-                width: parent.width
-                height: headTitle.height + headSub.height + theme.space(0.5)
-                Column {
-                    anchors.left: parent.left; anchors.right: closeGlyph.left; anchors.rightMargin: theme.space(3)
-                    spacing: theme.space(0.5)
-                    Text {
-                        id: headTitle
-                        text: root.mode === "done" ? words.t("connect-connected-to", { name: root.name })
-                            : root.mode === "setup" ? words.t("connect-connect-to", { name: root.name })
-                            : root.error !== "" ? words.t("connect-did-not-finish")
-                            : words.t("connect-finish-in-browser")
-                        color: theme.text
-                        font.family: theme.fontDisplay
-                        font.pointSize: theme.typeNormal * 1.3
-                        font.weight: Font.DemiBold
-                    }
-                    Text {
-                        id: headSub
-                        width: parent.width
-                        wrapMode: Text.Wrap
-                        text: root.mode === "done"
-                            ? words.t(root.anilist ? "connect-signed-in-anilist" : "connect-signed-in-mal", { account: root.connectedName })
-                            : root.mode === "setup"
-                                ? words.t("connect-setup-lead", { name: root.name })
-                                : root.error !== "" ? frame.connectWords(root.tracker)
-                                : root.signInUrl !== ""
-                                    ? words.t("connect-page-open", { name: root.name })
-                                    : words.t("connect-page-opening", { name: root.name })
-                        color: root.mode === "browser" && root.error !== "" ? theme.red : theme.textDim
-                        font.family: theme.fontUi
-                        font.pointSize: theme.typeSmall
-                    }
-                }
-                Icon {
-                    id: closeGlyph
-                    glyph: "x"
-                    size: theme.space(4.5)
-                    color: closeMouse.containsMouse ? theme.text : theme.textDim
-                    anchors.right: parent.right; anchors.top: parent.top
-                    MouseArea { id: closeMouse; anchors.fill: parent; anchors.margins: -theme.space(1.5); hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.close(); Accessible.role: Accessible.Button; Accessible.name: words.t("action-close")
-                        Accessible.onPressAction: root.close() }
-                }
-            }
-
-            // Connected: the receipt and nothing else. It closes itself a moment later,
-            // unless the pointer is resting on it.
-            Row {
-                visible: root.mode === "done"
-                spacing: theme.space(3)
-                Button { visible: root.anilist; msg: "connect-open-watching"; icon: "eye"; onClicked: { root.close(); frame.go("watching") } }
-                Button { msg: "connect-done"; flat: root.anilist; primary: !root.anilist; onClicked: root.close() }
-            }
-            Timer {
-                interval: 2500
-                running: root.visible && root.mode === "done" && !sheetHover.hovered
-                onTriggered: root.close()
-            }
-
-            // The browser is out: open its page again, or stop waiting for it
-            Flow {
-                visible: root.mode === "browser" && root.error === ""
+            visible: root.mode === "browser" && root.error !== ""
+            width: parent.width
+            spacing: theme.space(3)
+            Column {
+                visible: root.needsSecret
                 width: parent.width
                 spacing: theme.space(2)
-                Button {
-                    visible: root.waiting
-                    msg: "connect-open-again"; icon: "external-link"; flat: true
-                    enabled: root.signInUrl !== ""
-                    onClicked: frame.reopenSignIn(root.tracker)
+                Text {
+                    width: parent.width
+                    text: words.t("connect-secret-where")
+                    color: theme.textDim
+                    wrapMode: Text.Wrap
+                    font.family: theme.fontUi
+                    font.pointSize: theme.typeSmall
+                }
+                Field { id: secretRetry; width: parent.width; placeholder: words.t("connect-client-secret"); mono: true }
+            }
+            Flow {
+                width: parent.width
+                spacing: theme.space(2)
+                ConnectButton {
+                    visible: root.needsSecret
+                    tracker: root.tracker
+                    text: words.t("connect-save-try-again"); icon: "log-in"; primary: true
+                    enabled: secretRetry.text.trim() !== ""
+                    onClicked: root.saveAndConnect(root.account.client_id || "", secretRetry.text.trim())
                 }
                 ConnectButton {
-                    visible: !root.waiting
+                    visible: !root.needsSecret
                     tracker: root.tracker
-                    text: words.t("action-connect"); icon: "log-in"; primary: true
+                    text: words.t("action-try-again"); icon: "rotate-ccw"; primary: true
                     onClicked: frame.connectTracker(root.tracker)
                 }
-                Button { msg: "action-cancel"; flat: true; onClicked: { frame.cancelConnect(root.tracker); root.close() } }
+                // A pasted id that is wrong is fixed in the set-up, not by trying again.
+                Button {
+                    visible: root.account.bundled_credentials !== true
+                    msg: "connect-change-client-id"; icon: "pencil"; flat: true
+                    onClicked: { root.guided = true; frame.connectErrors = frame.withKey(frame.connectErrors, root.tracker); accountId.focusInput() }
+                }
+                Button { msg: "action-close"; flat: true; onClicked: root.close() }
             }
+        }
 
-            // It failed: try again, with the secret when MAL said that was what it wanted
+        // Step 1: the app on the provider's developer page
+        Row {
+            visible: root.mode === "setup"
+            width: parent.width
+            spacing: theme.space(3)
+            StepBadge { id: badge1; step: 1; done: root.hasId; current: !root.hasId }
             Column {
-                visible: root.mode === "browser" && root.error !== ""
-                width: parent.width
-                spacing: theme.space(3)
-                Column {
-                    visible: root.needsSecret
-                    width: parent.width
-                    spacing: theme.space(2)
-                    Text {
-                        width: parent.width
-                        text: words.t("connect-secret-where")
-                        color: theme.textDim
-                        wrapMode: Text.Wrap
-                        font.family: theme.fontUi
-                        font.pointSize: theme.typeSmall
-                    }
-                    Field { id: secretRetry; width: parent.width; placeholder: words.t("connect-client-secret"); mono: true }
+                width: parent.width - badge1.width - parent.spacing * 2
+                spacing: theme.space(2)
+                StepText {
+                    title: root.anilist ? words.t("connect-step-create-anilist") : words.t("connect-step-create-mal")
+                    body: root.anilist
+                        ? words.t("connect-step-create-anilist-body")
+                        : words.t("connect-step-create-mal-body")
                 }
                 Flow {
                     width: parent.width
                     spacing: theme.space(2)
-                    ConnectButton {
-                        visible: root.needsSecret
-                        tracker: root.tracker
-                        text: words.t("connect-save-try-again"); icon: "log-in"; primary: true
-                        enabled: secretRetry.text.trim() !== ""
-                        onClicked: root.saveAndConnect(root.account.client_id || "", secretRetry.text.trim())
+                    Button { msg: "connect-open-developer-page"; icon: "external-link"; small: true; flat: true
+                        onClicked: frame.openLink(root.developerUrl) }
+                    Chip {
+                        text: frame.redirectUrl
+                        clickable: true
+                        icon: urlCopied.running ? "check" : "copy"
+                        maxLabelWidth: parent.width - theme.space(30)
+                        onClicked: { frame.copyQuiet(frame.redirectUrl); urlCopied.restart() }
+                        Tooltip { msg: "connect-copy-address" }
                     }
-                    ConnectButton {
-                        visible: !root.needsSecret
-                        tracker: root.tracker
-                        text: words.t("action-try-again"); icon: "rotate-ccw"; primary: true
-                        onClicked: frame.connectTracker(root.tracker)
-                    }
-                    // A pasted id that is wrong is fixed in the set-up, not by trying again.
-                    Button {
-                        visible: root.account.bundled_credentials !== true
-                        msg: "connect-change-client-id"; icon: "pencil"; flat: true
-                        onClicked: { root.guided = true; frame.connectErrors = frame.withKey(frame.connectErrors, root.tracker); accountId.focusInput() }
-                    }
-                    Button { msg: "action-close"; flat: true; onClicked: root.close() }
+                    Timer { id: urlCopied; interval: 1200 }
                 }
             }
+        }
 
-            // Step 1: the app on the provider's developer page
-            Row {
-                visible: root.mode === "setup"
-                width: parent.width
-                spacing: theme.space(3)
-                StepBadge { id: badge1; step: 1; done: root.hasId; current: !root.hasId }
-                Column {
-                    width: parent.width - badge1.width - parent.spacing * 2
-                    spacing: theme.space(2)
-                    StepText {
-                        title: root.anilist ? words.t("connect-step-create-anilist") : words.t("connect-step-create-mal")
-                        body: root.anilist
-                            ? words.t("connect-step-create-anilist-body")
-                            : words.t("connect-step-create-mal-body")
-                    }
-                    Flow {
-                        width: parent.width
-                        spacing: theme.space(2)
-                        Button { msg: "connect-open-developer-page"; icon: "external-link"; small: true; flat: true
-                            onClicked: frame.openLink(root.developerUrl) }
-                        Chip {
-                            text: frame.redirectUrl
-                            clickable: true
-                            icon: urlCopied.running ? "check" : "copy"
-                            maxLabelWidth: parent.width - theme.space(30)
-                            onClicked: { frame.copyQuiet(frame.redirectUrl); urlCopied.restart() }
-                            Tooltip { msg: "connect-copy-address" }
-                        }
-                        Timer { id: urlCopied; interval: 1200 }
-                    }
+        // Step 2: the Client ID back here, and for a MAL "web" app its secret
+        Row {
+            visible: root.mode === "setup"
+            width: parent.width
+            spacing: theme.space(3)
+            StepBadge { id: badge2; step: 2; done: root.hasId; current: !root.hasId }
+            Column {
+                width: parent.width - badge2.width - parent.spacing * 2
+                spacing: theme.space(2)
+                StepText {
+                    title: words.t("connect-step-paste-id")
+                    body: root.anilist ? words.t("connect-step-paste-id-anilist") : words.t("connect-step-paste-id-mal")
+                }
+                Field { id: accountId; width: parent.width; placeholder: words.t("connect-client-id"); mono: true }
+                Field {
+                    id: accountSecret
+                    visible: !root.anilist
+                    width: parent.width
+                    placeholder: words.t("connect-client-secret-web")
+                    mono: true
                 }
             }
+        }
 
-            // Step 2: the Client ID back here, and for a MAL "web" app its secret
-            Row {
-                visible: root.mode === "setup"
-                width: parent.width
-                spacing: theme.space(3)
-                StepBadge { id: badge2; step: 2; done: root.hasId; current: !root.hasId }
-                Column {
-                    width: parent.width - badge2.width - parent.spacing * 2
-                    spacing: theme.space(2)
-                    StepText {
-                        title: words.t("connect-step-paste-id")
-                        body: root.anilist ? words.t("connect-step-paste-id-anilist") : words.t("connect-step-paste-id-mal")
-                    }
-                    Field { id: accountId; width: parent.width; placeholder: words.t("connect-client-id"); mono: true }
-                    Field {
-                        id: accountSecret
-                        visible: !root.anilist
-                        width: parent.width
-                        placeholder: words.t("connect-client-secret-web")
-                        mono: true
-                    }
+        // Step 3: connect through the browser
+        Row {
+            visible: root.mode === "setup"
+            width: parent.width
+            spacing: theme.space(3)
+            StepBadge { id: badge3; step: 3; done: false; current: root.hasId }
+            Column {
+                width: parent.width - badge3.width - parent.spacing * 2
+                spacing: theme.space(2)
+                StepText {
+                    title: words.t("action-connect")
+                    body: words.t("connect-step-connect-body", { name: root.name })
                 }
-            }
-
-            // Step 3: connect through the browser
-            Row {
-                visible: root.mode === "setup"
-                width: parent.width
-                spacing: theme.space(3)
-                StepBadge { id: badge3; step: 3; done: false; current: root.hasId }
-                Column {
-                    width: parent.width - badge3.width - parent.spacing * 2
-                    spacing: theme.space(2)
-                    StepText {
-                        title: words.t("action-connect")
-                        body: words.t("connect-step-connect-body", { name: root.name })
-                    }
-                    ConnectButton {
-                        tracker: root.tracker
-                        text: words.t("action-connect"); icon: "log-in"; primary: root.hasId
-                        enabled: root.hasId
-                        onClicked: root.saveAndConnect(accountId.text.trim(), root.anilist ? "" : accountSecret.text.trim())
-                    }
+                ConnectButton {
+                    tracker: root.tracker
+                    text: words.t("action-connect"); icon: "log-in"; primary: root.hasId
+                    enabled: root.hasId
+                    onClicked: root.saveAndConnect(accountId.text.trim(), root.anilist ? "" : accountSecret.text.trim())
                 }
             }
         }

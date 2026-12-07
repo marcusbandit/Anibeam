@@ -1,13 +1,11 @@
-//! The home anirss sees (#637). An installed Anibeam shares the person's own home, so it
-//! reads the anirss they set up and the qBittorrent password anirss saved. Any other paths,
-//! a `--root` run, a test or the phone, get a home of their own at `<state>/home`: the core
-//! reads anirss's config and saved password from there, Anibeam's own qBittorrent saves into
-//! it, and every anirss the core starts gets it as `HOME` and its XDG homes, so a sandboxed
-//! run never reads, writes or logs in with the person's own setup.
+//! The home the downloads read (#637). An installed Anibeam shares the person's own home, so
+//! it reads an anirss config they set up and the qBittorrent password anirss saved, and
+//! saves into their Downloads. Any other paths, a `--root` run, a test or the phone, get a
+//! home of their own at `<state>/home`: the core reads those from there and Anibeam's own
+//! qBittorrent saves into it, so a sandboxed run never reads, writes or logs in with the
+//! person's own setup.
 
 use std::path::{Path, PathBuf};
-
-use tokio::process::Command;
 
 use anibeam_foundation::paths::CorePaths;
 
@@ -28,7 +26,7 @@ impl AnirssHome {
         }
     }
 
-    /// The home a sandboxed run gives anirss; `None` for the person's own.
+    /// A sandboxed run's own home; `None` for the person's own.
     pub fn sandbox(&self) -> Option<&Path> {
         match self {
             AnirssHome::Shared => None,
@@ -73,33 +71,6 @@ impl AnirssHome {
         match self {
             AnirssHome::Shared => anibeam_foundation::paths::user_downloads(),
             AnirssHome::Sandbox(dir) => Some(dir.join("Downloads")),
-        }
-    }
-
-    /// Points a child at the sandboxed home: `HOME` (`USERPROFILE` on Windows), made first so
-    /// the child finds it, and the four XDG homes inside it. anirss itself reads none of the
-    /// XDG variables (#610); they keep anything else the child runs, such as an endpoint's
-    /// on-demand start command, out of the person's own XDG folders. Python's user site stays
-    /// where it was, so an anirss installed with `pip --user` still imports. Nothing changes
-    /// for the person's own home.
-    pub fn apply(&self, cmd: &mut Command) {
-        let Some(dir) = self.sandbox() else {
-            return;
-        };
-        let _ = std::fs::create_dir_all(dir);
-        if cfg!(target_os = "linux")
-            && std::env::var_os("PYTHONUSERBASE").is_none()
-            && let Some(real) = std::env::home_dir()
-        {
-            cmd.env("PYTHONUSERBASE", real.join(".local"));
-        }
-        cmd.env("HOME", dir)
-            .env("XDG_CONFIG_HOME", dir.join(".config"))
-            .env("XDG_DATA_HOME", dir.join(".local").join("share"))
-            .env("XDG_STATE_HOME", dir.join(".local").join("state"))
-            .env("XDG_CACHE_HOME", dir.join(".cache"));
-        if cfg!(windows) {
-            cmd.env("USERPROFILE", dir);
         }
     }
 }

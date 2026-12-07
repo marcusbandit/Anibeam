@@ -177,8 +177,7 @@ Item {
             anchors.right: parent.right
             text: pick.text; role: "ui"; color: theme.text; wrapMode: Text.Wrap
         }
-        MouseArea { id: pm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: pick.toggled(); Accessible.role: Accessible.RadioButton; Accessible.name: pick.text; Accessible.checkable: true; Accessible.checked: pick.checked
-            Accessible.onPressAction: pick.toggled() }
+        PressArea { id: pm; anchors.fill: parent; onActivated: pick.toggled(); Accessible.role: Accessible.RadioButton; Accessible.name: pick.text; Accessible.checkable: true; Accessible.checked: pick.checked }
     }
 
     // A check mark with its line and a dim line under it

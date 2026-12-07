@@ -183,8 +183,8 @@ arch() {
       return
     fi
   done
-  # anibeam-bin needs anirss, an AUR package too, which makepkg alone cannot fetch. The package
-  # was asked for, or is already here: installing the AppImage instead is not what was wanted.
+  # The package was asked for, or is already here: installing the AppImage instead is not what
+  # was wanted.
   if [ -n "$package" ]; then
     fail "anibeam-bin comes from the AUR, which needs yay or paru. Install one, or leave ANIBEAM_PACKAGE unset to install the AppImage"
   fi

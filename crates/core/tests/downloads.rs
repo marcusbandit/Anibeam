@@ -1,7 +1,8 @@
 //! The downloads domain end to end, against `FakeHttp`: the settings and
-//! their secrets, the saved torrent clients, subscriptions and their feeds
-//! through anirss, and what removing or replacing episodes does to the
-//! torrents in the client. The paths are Unix paths, so the file is Unix only.
+//! their secrets, the saved torrent clients, a refine, the feed reads,
+//! subscribing, removing and the torrent client's list read, all on the
+//! core's own engine and qBittorrent's Web API. The fake qbittorrent-nox is
+//! a shell script, so the file is Unix only.
 #![cfg(unix)]
 
 mod common;
@@ -14,15 +15,9 @@ use anibeam_core::net::FakeHttp;
 use anibeam_core::*;
 use serde_json::{Value, json};
 
-/// The settings every case saves: a sidecar off the given anirss command,
-/// qBittorrent at localhost:9090.
-fn settings(anirss_command: &str) -> DownloadSettings {
+/// The settings every case saves: qBittorrent at localhost:9090.
+fn settings() -> DownloadSettings {
     DownloadSettings {
-        anirss_mode: AnirssMode::Sidecar,
-        anirss_command: anirss_command.to_string(),
-        jackett_command: String::new(),
-        anirss_url: "http://127.0.0.1:8787".to_string(),
-        has_anirss_token: false,
         torrent_client: TorrentClient::Qbittorrent,
         torrent_mode: TorrentMode::Existing,
         torrent_url: "http://localhost:9090".to_string(),
@@ -32,8 +27,6 @@ fn settings(anirss_command: &str) -> DownloadSettings {
         active_client: String::new(),
         prune_finished_feeds: true,
         rolling: Default::default(),
-        // These run on anirss, which is no longer the default (#552)
-        engine: DownloadsEngine::Anirss,
     }
 }
 
@@ -44,18 +37,17 @@ fn downloads_status(core: &Core) -> DownloadsStatus {
     }
 }
 
-fn save(core: &Core, settings: DownloadSettings, token: Option<&str>, password: Option<&str>) {
+fn save(core: &Core, settings: DownloadSettings, password: Option<&str>) {
     let reply = core
         .call(Call::SetDownloadSettings {
             settings,
-            anirss_token: token.map(str::to_string),
             torrent_password: password.map(str::to_string),
         })
         .unwrap();
     assert_eq!(reply, Reply::Ok);
 }
 
-/// One release as anirss's feed reads give it. A `null` count is a feed
+/// One release as a feed read gives it. A `null` count is a feed
 /// that did not carry it.
 fn release_json(n: u32, seeders: Value) -> Value {
     json!({
@@ -75,9 +67,9 @@ fn release(n: u32, seeders: Value) -> Release {
 fn saving_the_settings_keeps_the_torrent_password_until_it_is_cleared() {
     let (_dir, core, c) = common::open_core();
 
-    let mut s = settings("anirss");
+    let mut s = settings();
     s.torrent_url = "http://localhost:9090/".to_string();
-    save(&core, s.clone(), None, Some("pw"));
+    save(&core, s.clone(), Some("pw"));
     common::wait_for(
         &c,
         |e| {
@@ -92,12 +84,45 @@ fn saving_the_settings_keeps_the_torrent_password_until_it_is_cleared() {
     assert_eq!(status.settings.torrent_url, "http://localhost:9090");
 
     // `None` keeps what is stored.
-    save(&core, s.clone(), None, None);
+    save(&core, s.clone(), None);
     assert!(downloads_status(&core).settings.has_torrent_password);
 
     // `Some("")` removes it.
-    save(&core, s, None, Some(""));
+    save(&core, s, Some(""));
     assert!(!downloads_status(&core).settings.has_torrent_password);
+}
+
+#[test]
+fn a_torrent_url_without_a_scheme_is_refused_as_invalid() {
+    let (_dir, core, _c) = common::open_core();
+
+    let mut s = settings();
+    s.torrent_url = "localhost:9090".to_string();
+    let err = core
+        .call(Call::SetDownloadSettings {
+            settings: s,
+            torrent_password: None,
+        })
+        .unwrap_err();
+    assert!(
+        matches!(&err, CoreError::Invalid { field, .. } if field == "torrent_url"),
+        "{err:?}"
+    );
+    // Refused before anything is written.
+    assert_ne!(
+        downloads_status(&core).settings.torrent_url,
+        "localhost:9090"
+    );
+}
+
+/// A source added by hand under `name`, searching `url`.
+fn add_endpoint(core: &Core, name: &str, url: &str) {
+    core.call(Call::AddCustomEndpoint {
+        name: name.into(),
+        url: url.into(),
+        credentials: vec![],
+    })
+    .unwrap();
 }
 
 fn saved(id: &str, name: &str, url: &str, username: &str) -> SavedTorrentClient {
@@ -122,10 +147,10 @@ fn saved_clients_switch_and_keep_their_own_passwords() {
 
     // The one client a settings save names becomes the first saved one, and
     // its password goes where a single-client install always kept it.
-    let mut s = settings("anirss");
+    let mut s = settings();
     s.torrent_url = "http://192.0.2.10:8080".to_string();
     s.torrent_username = "me".to_string();
-    save(&core, s, None, Some("seedbox-pw"));
+    save(&core, s, Some("seedbox-pw"));
     let st = downloads_status(&core).settings;
     assert_eq!(st.active_client, "default");
     assert_eq!(st.saved_clients.len(), 1);
@@ -136,7 +161,7 @@ fn saved_clients_switch_and_keep_their_own_passwords() {
     let mut s = st.clone();
     s.saved_clients
         .push(saved("", "This Mac", "http://localhost:8080", "admin"));
-    save(&core, s, None, None);
+    save(&core, s, None);
     let st = downloads_status(&core).settings;
     assert_eq!(st.saved_clients[1].id, "c2");
     assert!(!st.saved_clients[1].has_password);
@@ -151,7 +176,7 @@ fn saved_clients_switch_and_keep_their_own_passwords() {
     assert!(!st.has_torrent_password);
 
     // Its own password, saved while it is in use, leaves the other's alone.
-    save(&core, st, None, Some("local-pw"));
+    save(&core, st, Some("local-pw"));
     let st = downloads_status(&core).settings;
     assert!(st.saved_clients.iter().all(|c| c.has_password));
     assert_eq!(use_client(&core, Some("default")).unwrap(), Reply::Ok);
@@ -164,12 +189,12 @@ fn saved_clients_switch_and_keep_their_own_passwords() {
     // id, it has none.
     let mut s = st.clone();
     s.saved_clients.retain(|c| c.id != "c2");
-    save(&core, s, None, None);
+    save(&core, s, None);
     let mut s = downloads_status(&core).settings;
     assert_eq!(s.saved_clients.len(), 1);
     s.saved_clients
         .push(saved("c2", "This Mac", "http://localhost:8080", "admin"));
-    save(&core, s, None, None);
+    save(&core, s, None);
     let st = downloads_status(&core).settings;
     assert!(!st.saved_clients[1].has_password);
     assert!(st.saved_clients[0].has_password);
@@ -186,7 +211,6 @@ fn saved_clients_switch_and_keep_their_own_passwords() {
     s.saved_clients[1].name = "192.0.2.10:8080".to_string();
     let refused = core.call(Call::SetDownloadSettings {
         settings: s,
-        anirss_token: None,
         torrent_password: None,
     });
     assert!(matches!(refused, Err(CoreError::Invalid { field, .. }) if field == "saved_clients"));
@@ -195,15 +219,15 @@ fn saved_clients_switch_and_keep_their_own_passwords() {
 #[test]
 fn a_removed_clients_password_never_passes_to_a_new_one() {
     let (_dir, core, _c) = common::open_core();
-    let mut s = settings("anirss");
+    let mut s = settings();
     s.torrent_url = "http://192.0.2.10:8080".to_string();
-    save(&core, s, None, Some("seedbox-pw"));
+    save(&core, s, Some("seedbox-pw"));
     let mut s = downloads_status(&core).settings;
     s.saved_clients
         .push(saved("c2", "NAS", "http://192.0.2.20:8080", "admin"));
     s.active_client = "c2".to_string();
     s.torrent_url = "http://192.0.2.20:8080".to_string();
-    save(&core, s, None, Some("nas-pw"));
+    save(&core, s, Some("nas-pw"));
 
     // One save that takes c2 off and adds a client without an id: the new
     // one is not c2 again, so it has no password of its own yet.
@@ -213,7 +237,7 @@ fn a_removed_clients_password_never_passes_to_a_new_one() {
         .push(saved("", "Other", "http://192.0.2.30:8080", "admin"));
     s.active_client = "default".to_string();
     s.torrent_url = "http://192.0.2.10:8080".to_string();
-    save(&core, s, None, None);
+    save(&core, s, None);
     let st = downloads_status(&core).settings;
     let other = st.saved_clients.iter().find(|c| c.name == "Other").unwrap();
     assert_ne!(other.id, "c2");
@@ -223,15 +247,15 @@ fn a_removed_clients_password_never_passes_to_a_new_one() {
 #[test]
 fn anibeams_own_never_starts_at_a_local_clients_port() {
     let (_dir, core, _c) = common::open_core();
-    let mut s = settings("anirss");
+    let mut s = settings();
     s.torrent_url = "http://localhost:8080".to_string();
-    save(&core, s, None, None);
+    save(&core, s, None);
 
     // Picking Anibeam's own in Settings while the address is still the
     // user's own qBittorrent on this machine moves it off that port.
     let mut s = downloads_status(&core).settings;
     s.torrent_mode = TorrentMode::Managed;
-    save(&core, s, None, None);
+    save(&core, s, None);
     let st = downloads_status(&core).settings;
     assert_eq!(st.torrent_mode, TorrentMode::Managed);
     assert!(
@@ -250,7 +274,7 @@ fn a_torrent_is_linked_to_the_library_series_its_folder_fills() {
     let http = FakeHttp::new();
     let (dir, core, c) = common::open_core_with_http(http.clone());
     // The user's own client: a fresh install would probe for one first.
-    save(&core, settings("anirss"), None, None);
+    save(&core, settings(), None);
     let lib = dir.path().join("lib");
     let show = lib.join("Sousou no Frieren");
     std::fs::create_dir_all(&show).unwrap();
@@ -323,7 +347,7 @@ fn a_torrent_is_linked_to_the_library_series_its_folder_fills() {
 fn reading_or_repairing_a_feed_puts_no_login_or_key_in_an_event() {
     let http = FakeHttp::new();
     let (_dir, core, c) = common::open_core_with_http(http.clone());
-    save(&core, remote(), Some("tok"), Some("pw"));
+    save(&core, settings(), Some("pw"));
     let feed =
         "https://user:hunter2@t.example/rss?apikey=K0123abcd&t=search&q=Helluva+Boss+S03+TBK";
     let found = r#"<rss><channel>
@@ -378,35 +402,17 @@ fn reading_or_repairing_a_feed_puts_no_login_or_key_in_an_event() {
 fn subscribing_puts_no_login_or_key_in_an_event() {
     let http = FakeHttp::new();
     let (_dir, core, c) = common::open_core_with_http(http.clone());
-    save(&core, remote(), Some("tok"), Some("pw"));
-    http.push_for(
-        "/health",
-        200,
-        json!({"ok": true, "version": "0.6.0"}).to_string(),
+    save(&core, settings(), Some("pw"));
+    add_endpoint(
+        &core,
+        "feed",
+        "https://t.example/rss?apikey=K0123abcd&q={query}",
     );
-    http.push_for(
-        "/endpoints",
-        200,
-        json!({"endpoints": [{"name": "feed", "kind": "rss", "url": "https://t.example/rss?q={query}"}]}).to_string(),
-    );
-    http.push_for(
-        "/qbt/status",
-        200,
-        json!({"url": "http://localhost:9090", "reachable": true, "authenticated": true})
-            .to_string(),
-    );
-    http.push_for("app/version", 200, "v5.2.4");
-    let job = started(&core, Call::ConnectDownloads);
-    common::wait_job(&c, job);
+    http.push_for("app/defaultSavePath", 200, "/media/Anime");
+    http.push_for("rss/rules", 200, "{}");
+    http.push_for("rss/addFeed", 200, "");
+    http.push_for("rss/setRule", 200, "");
 
-    let feed = "https://user:hunter2@t.example/rss?apikey=K0123abcd&q=Show";
-    http.push_for(
-        "api/v1/subscriptions",
-        201,
-        json!({"name": "Show", "feed_url": feed, "save_path": "/media/Anime/Show",
-               "must_contain": "", "must_not_contain": "", "tags": ["TV"]})
-        .to_string(),
-    );
     let job = started(
         &core,
         Call::Subscribe {
@@ -424,21 +430,21 @@ fn subscribing_puts_no_login_or_key_in_an_event() {
     };
     assert_eq!(result.name, "Show");
     assert_eq!(result.save_path, "/media/Anime/Show");
+    // qBittorrent itself is given the key, or its feed could not be read
+    let added = http
+        .requests()
+        .into_iter()
+        .find(|r| r.url.ends_with("rss/addFeed"))
+        .expect("the feed went in");
+    assert!(
+        form_of(&added).contains("apikey=K0123abcd"),
+        "{}",
+        form_of(&added)
+    );
 
     for e in c.events() {
         let text = format!("{} {}", e.message, serde_json::to_string(&e.body).unwrap());
-        assert!(!text.contains("hunter2"), "a login in {text}");
         assert!(!text.contains("K0123abcd"), "an API key in {text}");
-    }
-}
-
-/// Remote mode with a token, so the core reaches anirss through `FakeHttp`
-/// with no sidecar to start.
-fn remote() -> DownloadSettings {
-    DownloadSettings {
-        anirss_mode: AnirssMode::Remote,
-        anirss_url: "http://anirss.test".to_string(),
-        ..settings("anirss")
     }
 }
 
@@ -455,19 +461,28 @@ fn form_of(r: &anibeam_core::net::HttpRequest) -> String {
     }
 }
 
-/// Unsubscribing with the torrents ticked: the rule goes through anirss
-/// with neither torrents nor files (the core takes the torrents itself),
-/// and the torrents go from the client with their data kept.
+/// Unsubscribing with the torrents ticked: the rule and its feed go from
+/// qBittorrent with neither torrents nor files (the core takes the torrents
+/// itself), and the torrents go from the client with their data kept.
 #[test]
 fn remove_show_unsubscribes_and_takes_the_torrents_keeping_the_files() {
     let http = FakeHttp::new();
     let (_dir, core, c) = common::open_core_with_http(http.clone());
-    save(&core, remote(), Some("tok"), Some("pw"));
+    save(&core, settings(), Some("pw"));
+    let feed = "https://tracker.example/rss?q=Frieren";
+    http.push_for("app/defaultSavePath", 200, "/srv/TV");
     http.push_for(
-        "subscriptions/remove",
+        "rss/rules",
         200,
-        json!({"dry_run": false, "plans": []}).to_string(),
+        json!({"Frieren": {"affectedFeeds": [feed], "savePath": "/srv/TV/Frieren"}}).to_string(),
     );
+    http.push_for(
+        "rss/items",
+        200,
+        json!({"Frieren": {"uid": "u", "url": feed}}).to_string(),
+    );
+    http.push_for("rss/removeItem", 200, "");
+    http.push_for("rss/removeRule", 200, "");
     http.push_for("torrents/delete", 200, "");
 
     let job = started(
@@ -498,18 +513,21 @@ fn remove_show_unsubscribes_and_takes_the_torrents_keeping_the_files() {
     let requests = http.requests();
     let remove = requests
         .iter()
-        .find(|r| r.url.contains("subscriptions/remove"))
+        .find(|r| r.url.contains("rss/removeRule"))
         .expect("the rule went");
-    let body = form_of(remove);
-    assert!(
-        body.contains("\"torrents\":false") && body.contains("\"files\":false"),
-        "{body}"
-    );
-    let delete = requests
+    assert_eq!(form_of(remove), "ruleName=Frieren");
+    let item = requests
         .iter()
-        .find(|r| r.url.contains("torrents/delete"))
-        .expect("the torrents went");
-    assert_eq!(form_of(delete), "hashes=aa|bb&deleteFiles=false");
+        .find(|r| r.url.contains("rss/removeItem"))
+        .expect("the feed went");
+    assert_eq!(form_of(item), "path=Frieren");
+    // The rule's removal took no torrents of its own: the one delete is the core's
+    let deletes: Vec<_> = requests
+        .iter()
+        .filter(|r| r.url.contains("torrents/delete"))
+        .collect();
+    assert_eq!(deletes.len(), 1, "{deletes:?}");
+    assert_eq!(form_of(deletes[0]), "hashes=aa|bb&deleteFiles=false");
 }
 
 /// A client on another machine: its files are its own, so the core trashes
@@ -522,9 +540,8 @@ fn remove_show_leaves_a_remote_clients_files_to_the_client() {
         &core,
         DownloadSettings {
             torrent_url: "http://192.0.2.10:8080".to_string(),
-            ..remote()
+            ..settings()
         },
-        Some("tok"),
         Some("pw"),
     );
     http.push_for("torrents/delete", 200, "");
@@ -560,7 +577,7 @@ fn remove_show_leaves_a_remote_clients_files_to_the_client() {
 fn remove_show_refuses_a_library_root_and_removes_nothing() {
     let http = FakeHttp::new();
     let (dir, core, c) = common::open_core_with_http(http.clone());
-    save(&core, remote(), Some("tok"), Some("pw"));
+    save(&core, settings(), Some("pw"));
     let lib = dir.path().join("lib");
     std::fs::create_dir_all(lib.join("Frieren")).unwrap();
     core.call(Call::AddSource {
@@ -607,9 +624,7 @@ fn remove_show_refuses_a_library_root_and_removes_nothing() {
     assert!(matches!(error, CoreError::Invalid { .. }), "{error:?}");
     let requests = http.requests();
     assert!(
-        !requests
-            .iter()
-            .any(|r| r.url.contains("subscriptions/remove")),
+        !requests.iter().any(|r| r.url.contains("rss/removeRule")),
         "the rule stays"
     );
     assert!(
@@ -631,77 +646,6 @@ fn remove_show_refuses_a_library_root_and_removes_nothing() {
     ));
 }
 
-/// A current anirss takes the show's folder with the subscription, so its rule is written
-/// once, saving there from the start: nothing lands under anirss's own root first while
-/// the core moves the rule (#465). One that ignores the field still gets moved, above.
-#[test]
-fn a_subscription_for_a_library_show_is_written_into_its_folder_once() {
-    let http = FakeHttp::new();
-    let (dir, core, c) = common::open_core_with_http(http.clone());
-    save(&core, remote(), Some("tok"), Some("pw"));
-    let home = common::library_show(dir.path(), &core, &c);
-    http.push_for(
-        "/health",
-        200,
-        json!({"ok": true, "version": "0.8.0", "features": ["subscription_save_path"]}).to_string(),
-    );
-    http.push_for(
-        "/endpoints",
-        200,
-        json!({"endpoints": [{"name": "feed", "kind": "rss", "url": "https://feed.example/rss?q={query}"}]}).to_string(),
-    );
-    http.push_for(
-        "/qbt/status",
-        200,
-        json!({"url": "http://localhost:9090", "reachable": true, "authenticated": true})
-            .to_string(),
-    );
-    http.push_for("app/version", 200, "v5.2.4");
-    let job = started(&core, Call::ConnectDownloads);
-    common::wait_job(&c, job);
-
-    let feed = "https://feed.example/rss?q=Show";
-    http.push_for(
-        "api/v1/subscriptions",
-        201,
-        json!({"name": "Show", "feed_url": feed, "save_path": home,
-               "must_contain": "", "must_not_contain": "", "tags": ["TV"]})
-        .to_string(),
-    );
-    let job = started(
-        &core,
-        Call::Subscribe {
-            query: "Show".to_string(),
-            endpoint: "feed".to_string(),
-            items: vec![release(1, json!(5))],
-            name: Some("Show".to_string()),
-            wire_query: None,
-            series: Some(1),
-        },
-    );
-    let event = common::wait_job(&c, job);
-    let EventBody::Subscribed { result } = &event.body else {
-        panic!("{:?}", event.body)
-    };
-    assert_eq!(result.save_path, home);
-    let asked = http
-        .requests()
-        .into_iter()
-        .find(|r| r.url.ends_with("api/v1/subscriptions"))
-        .expect("anirss is asked to subscribe");
-    let Some(anibeam_core::net::Body::Json(body)) = &asked.body else {
-        panic!("{:?}", asked.body)
-    };
-    assert_eq!(body["save_path"], json!(home));
-    assert!(
-        !http
-            .requests()
-            .iter()
-            .any(|r| r.url.ends_with("rss/setRule")),
-        "the rule is written once, by anirss"
-    );
-}
-
 /// The words the endpoint can answer go back into the feed's search: the
 /// feed holds what was picked, not every release of the show. A word stays
 /// only when the feed still holds every picked release and gets smaller;
@@ -710,26 +654,10 @@ fn a_subscription_for_a_library_show_is_written_into_its_folder_once() {
 fn a_locally_narrowed_subscription_probes_the_words_the_endpoint_answers() {
     let http = FakeHttp::new();
     let (_dir, core, c) = common::open_core_with_http(http.clone());
-    save(&core, remote(), Some("tok"), Some("pw"));
-    http.push_for(
-        "/health",
-        200,
-        json!({"ok": true, "version": "0.3.4"}).to_string(),
-    );
-    http.push_for(
-        "/endpoints",
-        200,
-        json!({"endpoints": [{"name": "proxied", "kind": "rss", "url": "http://127.0.0.1:9117/x?q={query}", "client_side_refine": true}]}).to_string(),
-    );
-    http.push_for(
-        "/qbt/status",
-        200,
-        json!({"url": "http://localhost:9090", "reachable": true, "authenticated": true})
-            .to_string(),
-    );
-    http.push_for("app/version", 200, "v5.2.4");
-    let job = started(&core, Call::ConnectDownloads);
-    common::wait_job(&c, job);
+    save(&core, settings(), Some("pw"));
+    // A plain RSS source behind a search proxy: it answers the query, not the narrowing
+    add_endpoint(&core, "proxied", "http://127.0.0.1:9117/x?q={query}");
+    http.push_for("app/defaultSavePath", 200, "/media/TV");
 
     let tbk4 = "Helluva.Boss.S03E04.A.Trial.of.Errors.1080p.AMZN.WEB-DL.H264-TBK";
     let tbk5 = "Helluva.Boss.S03E05.The.Auction.1080p.AMZN.WEB-DL.H264-TBK";
@@ -737,20 +665,11 @@ fn a_locally_narrowed_subscription_probes_the_words_the_endpoint_answers() {
         |t: &str, n: u32| format!("<item><title>{t}</title><link>http://j/dl/{n}</link></item>");
     let channel = |items: &[String]| format!("<rss><channel>{}</channel></rss>", items.join(""));
     let narrow = "http://127.0.0.1:9117/x?q=Helluva+Boss+S03+TBK+1080p";
-    let wide = "http://127.0.0.1:9117/x?q=Helluva+Boss+S03";
     let tight = "http://127.0.0.1:9117/x?q=Helluva%20Boss%20S03%20TBK";
-    http.push_for(
-        "api/v1/subscriptions",
-        201,
-        json!({"name": "Helluva Boss", "feed_url": narrow, "save_path": "/media/TV/Helluva Boss",
-               "must_contain": "", "must_not_contain": "", "tags": ["TV"]})
-        .to_string(),
-    );
-    http.push_for(
-        "subscriptions/preview",
-        200,
-        json!({"feed_url": wide, "must_contain": "", "must_not_contain": "", "endpoint_name": "proxied"}).to_string(),
-    );
+    // The subscription first goes in as asked, reading the narrow feed
+    http.push_for("rss/rules", 200, "{}");
+    http.push_for("rss/addFeed", 200, "");
+    http.push_for("rss/setRule", 200, "");
     http.push_for(
         "q=Helluva+Boss+S03",
         200,
@@ -803,7 +722,7 @@ fn a_locally_narrowed_subscription_probes_the_words_the_endpoint_answers() {
     let added = http
         .requests()
         .into_iter()
-        .find(|r| r.url.contains("rss/addFeed"))
+        .rfind(|r| r.url.contains("rss/addFeed"))
         .unwrap();
     assert_eq!(form_of(&added), format!("url={tight}&path=Helluva Boss"));
 }
@@ -815,7 +734,7 @@ fn a_locally_narrowed_subscription_probes_the_words_the_endpoint_answers() {
 fn repair_shortens_an_empty_feed_until_it_answers_and_keeps_the_words() {
     let http = FakeHttp::new();
     let (_dir, core, c) = common::open_core_with_http(http.clone());
-    save(&core, remote(), Some("tok"), Some("pw"));
+    save(&core, settings(), Some("pw"));
     let broken = "http://127.0.0.1:9117/x?apikey=K&t=search&q=Helluva.Boss.+S03+TBK";
     let empty = r#"<rss><channel><title>proxied</title></channel></rss>"#;
     let six = r#"<rss><channel>
@@ -887,7 +806,7 @@ fn a_replacing_download_is_set_in_order_and_trashes_the_old_file_only_when_the_n
     let http = FakeHttp::new();
     let (dir, core, c) = common::open_core_with_http(http.clone());
     unsafe { std::env::set_var("XDG_DATA_HOME", dir.path().join("share")) };
-    save(&core, remote(), Some("tok"), Some("pw"));
+    save(&core, settings(), Some("pw"));
 
     let lib = dir.path().join("lib");
     let show = lib.join("Sousou no Frieren");
@@ -909,11 +828,8 @@ fn a_replacing_download_is_set_in_order_and_trashes_the_old_file_only_when_the_n
     let mut item = release(2, Value::Null);
     item.title = "[Kumo-Subs] Sousou no Frieren - 02 [1080p]".to_string();
     let hash = format!("{:040}", 2);
-    http.push_for(
-        "/downloads",
-        200,
-        json!({"count": 1, "save_path": "/dl/Frieren", "hashes": [hash]}).to_string(),
-    );
+    http.push_for("app/defaultSavePath", 200, "/dl");
+    http.push_for("torrents/add", 200, "Ok.");
     let job = started(
         &core,
         Call::DownloadReleasesWith {
@@ -1004,13 +920,13 @@ fn a_replacing_download_is_set_in_order_and_trashes_the_old_file_only_when_the_n
 }
 
 /// Getting episodes for a show already in the library saves them straight
-/// into its folder, wherever it is; a download for no show leaves the
-/// folder to anirss.
+/// into its folder, wherever it is; a download for no show, or to a client
+/// on another machine, goes under the client's save folder.
 #[test]
 fn episodes_for_a_library_show_are_saved_into_its_folder() {
     let http = FakeHttp::new();
     let (dir, core, c) = common::open_core_with_http(http.clone());
-    save(&core, remote(), Some("tok"), Some("pw"));
+    save(&core, settings(), Some("pw"));
 
     let lib = dir.path().join("TV");
     let show = lib.join("Avatar Seven Havens");
@@ -1029,11 +945,8 @@ fn episodes_for_a_library_show_are_saved_into_its_folder() {
     let mut item = release(11, Value::Null);
     item.title = "Avatar.Seven.Havens.S01E11.1080p.x265-ELiTE".to_string();
     let get = |series: Option<u64>| {
-        http.push_for(
-            "/downloads",
-            200,
-            json!({"count": 1, "save_path": "/x", "hashes": []}).to_string(),
-        );
+        http.push_for("app/defaultSavePath", 200, "/srv/TV");
+        http.push_for("torrents/add", 200, "Ok.");
         let job = started(
             &core,
             Call::DownloadReleasesWith {
@@ -1047,30 +960,29 @@ fn episodes_for_a_library_show_are_saved_into_its_folder() {
             },
         );
         common::wait_job(&c, job);
-        let posts: Vec<_> = http
+        let adds: Vec<_> = http
             .requests()
             .into_iter()
-            .filter(|r| r.url.ends_with("/downloads"))
+            .filter(|r| r.url.ends_with("torrents/add"))
             .collect();
-        let body: Value = serde_json::from_str(&form_of(posts.last().unwrap())).unwrap();
-        body
+        form_of(adds.last().unwrap())
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("savepath="))
+            .unwrap_or_default()
+            .to_string()
     };
-    let body = get(Some(1));
-    assert_eq!(body["save_path"], json!(show.to_string_lossy()));
-    let body = get(None);
-    assert!(body.get("save_path").is_none(), "{body}");
+    assert_eq!(get(Some(1)), show.to_string_lossy());
+    assert_eq!(get(None), "/srv/TV/Avatar Seven Havens");
     // A client on another machine names its paths its own way
     save(
         &core,
         DownloadSettings {
             torrent_url: "http://seedbox.example:8080".to_string(),
-            ..remote()
+            ..settings()
         },
-        Some("tok"),
         Some("pw"),
     );
-    let body = get(Some(1));
-    assert!(body.get("save_path").is_none(), "{body}");
+    assert_eq!(get(Some(1)), "/srv/TV/Avatar Seven Havens");
     core.shutdown();
 }
 
@@ -1083,7 +995,7 @@ fn deleting_an_episode_removes_the_torrent_that_held_it() {
     let http = FakeHttp::new();
     let (dir, core, c) = common::open_core_with_http(http.clone());
     unsafe { std::env::set_var("XDG_DATA_HOME", dir.path().join("share")) };
-    save(&core, settings("anirss"), None, None);
+    save(&core, settings(), None);
     let lib = std::fs::canonicalize(dir.path()).unwrap().join("lib");
     let show = lib.join("Sousou no Frieren");
     std::fs::create_dir_all(&show).unwrap();
@@ -1176,15 +1088,15 @@ fn deleting_an_episode_removes_the_torrent_that_held_it() {
     core.shutdown();
 }
 
-/// A library with one followed show, two episodes on disk, and anirss holding two rules: the
-/// show's own and another's. The show's id and its files.
+/// A library with one followed show, two episodes on disk, and qBittorrent holding two rules:
+/// the show's own and another's. The show's id and its files.
 fn followed_show(
     dir: &Path,
     core: &Core,
     c: &anibeam_core::events::Collector,
     http: &FakeHttp,
 ) -> (u64, Vec<u64>) {
-    save(core, remote(), Some("tok"), Some("pw"));
+    save(core, settings(), Some("pw"));
     let lib = std::fs::canonicalize(dir).unwrap().join("lib");
     let show = lib.join("Sousou no Frieren");
     std::fs::create_dir_all(&show).unwrap();
@@ -1212,28 +1124,35 @@ fn followed_show(
         Reply::SeriesDetail { detail } => detail.episodes.into_iter().map(|e| e.file).collect(),
         other => panic!("{other:?}"),
     };
-    // Checked first, so a lookup of the rules is not answered with the removal's reply
+    let rules = json!({
+        "Frieren": {"affectedFeeds": ["http://feeds.example/rss?q=frieren"],
+                    "savePath": show.to_string_lossy()},
+        "Other Show": {"affectedFeeds": ["http://feeds.example/rss?q=other"],
+                       "savePath": "/downloads/Other Show"},
+    })
+    .to_string();
+    // Read to find the show's rules, then again by the removal
+    for _ in 0..2 {
+        http.push_for("rss/rules", 200, rules.clone());
+        http.push_for("torrents/info", 200, "[]");
+    }
+    http.push_for("app/defaultSavePath", 200, "/downloads");
     http.push_for(
-        "subscriptions/remove",
+        "rss/items",
         200,
-        json!({"dry_run": false, "plans": []}).to_string(),
-    );
-    http.push_for(
-        "api/v1/subscriptions",
-        200,
-        json!({"subscriptions": [
-            {"name": "Frieren", "feed_url": "http://feeds.example/rss?q=frieren",
-             "save_path": show.to_string_lossy()},
-            {"name": "Other Show", "feed_url": "http://feeds.example/rss?q=other",
-             "save_path": "/downloads/Other Show"},
-        ]})
+        json!({
+            "Frieren": {"uid": "f", "url": "http://feeds.example/rss?q=frieren"},
+            "Other Show": {"uid": "o", "url": "http://feeds.example/rss?q=other"},
+        })
         .to_string(),
     );
+    http.push_for("rss/removeItem", 200, "");
+    http.push_for("rss/removeRule", 200, "");
     (series.id, files)
 }
 
-/// Delete all stops following the show (#1483): its rule leaves anirss with the files, and
-/// another show's rule stays.
+/// Delete all stops following the show (#1483): its rule leaves qBittorrent with the files,
+/// and another show's rule stays.
 #[test]
 fn delete_all_stops_following_the_show() {
     let http = FakeHttp::new();
@@ -1253,15 +1172,15 @@ fn delete_all_stops_following_the_show() {
         Duration::from_secs(10),
     );
     let requests = http.requests();
-    let removes: Vec<_> = requests
+    let removes: Vec<String> = requests
         .iter()
-        .filter(|r| r.url.contains("subscriptions/remove"))
+        .filter(|r| r.url.contains("rss/removeRule"))
+        .map(form_of)
         .collect();
-    assert_eq!(removes.len(), 1);
-    let body = form_of(removes[0]);
+    assert_eq!(removes, ["ruleName=Frieren"]);
     assert!(
-        body.contains("\"names\":[\"Frieren\"]") && body.contains("\"files\":false"),
-        "{body}"
+        !requests.iter().any(|r| r.url.contains("torrents/delete")),
+        "the files stay"
     );
     core.shutdown();
 }
@@ -1276,7 +1195,7 @@ fn delete_all_stops_the_downloads_it_named() {
     let http = FakeHttp::new();
     let (dir, core, c) = common::open_core_with_http(http.clone());
     unsafe { std::env::set_var("XDG_DATA_HOME", dir.path().join("share")) };
-    save(&core, settings("anirss"), None, None);
+    save(&core, settings(), None);
     let lib = std::fs::canonicalize(dir.path()).unwrap().join("lib");
     let show = lib.join("Sousou no Frieren");
     std::fs::create_dir_all(&show).unwrap();

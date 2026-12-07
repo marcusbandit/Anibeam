@@ -681,7 +681,8 @@ if [ "$4" = reopen ]; then app="$2"; shift 4; exec open "$app" --args "$@"; fi"#
                 let unpacked = work.join("unpacked");
                 // A failed unpack stops before the folder is touched. The folders the
                 // setup clears are moved aside rather than removed, and a copy that fails
-                // puts them back. The new version, or the old one, opens either way.
+                // puts them back. The new version, or the old one, opens either way. An
+                // older build's anirss folder goes with them.
                 let mut script = format!(
                     "$ErrorActionPreference = 'Stop'\n\
                      $ProgressPreference = 'SilentlyContinue'\n\
@@ -746,7 +747,7 @@ fn wait_ps(pid: &str) -> String {
 }
 
 /// Stops everything still running from `dir` and waits for it to go: the managed qBittorrent,
-/// which outlives the app on purpose, and an anirss left behind by a crash. Matched on the
+/// which outlives the app on purpose, and anything a crash left behind. Matched on the
 /// full path, so a qbittorrent-nox of the user's own keeps running and brackets in the folder
 /// name are not read as a pattern.
 fn free_ps(dir: &Path) -> String {

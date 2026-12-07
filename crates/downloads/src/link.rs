@@ -1,5 +1,5 @@
-//! Ties a download folder to the library series it fills. anirss and the
-//! torrent client speak in save paths; the library speaks in series. A
+//! Ties a download folder to the library series it fills. The torrent
+//! client speaks in save paths; the library speaks in series. A
 //! folder links by its exact path first, then by its last component, then
 //! by that component with case, a video extension and everything but
 //! letters and digits dropped: a client's save path can name the library

@@ -149,11 +149,6 @@ core-repos-put-query = 在地址中放搜索词的位置写上 {"{"}query{"}"}
 core-repos-name-taken = 已安装名为 { $id } 的来源
 core-repos-only-by-hand = 只有手动添加的来源可以编辑
 core-repos-keep-key = 在地址中保留 {"{"}{ $key }{"}"}，并通过“更改 { $label }”更新它的值，或者移除该站点后不带它重新添加
-core-repos-note-kind = anirss 无法搜索 { $kind } 来源，所以电脑端会跳过它；手机应用可以搜索它
-core-repos-note-by-hand = anirss 有自己手动配置的 { $id }，电脑端搜索的是那一个
-core-repos-note-theirs = 这个 anirss 由你自己管理，所以 { -app-name } 不会修改它的配置：把 { $id } 加入 anirss 的配置，才能在电脑端搜索它
-core-repos-note-sandbox = 沙盒模式不会写入 anirss 的配置，所以电脑端在这里不会搜索 { $id }
-core-repos-note-old = anirss { $version } 不支持来自 { -app-name } 的来源；请更新到 { $min } 或更高版本，才能在电脑端搜索它
 
 ## releases/src/repos/index.rs
 
@@ -882,21 +877,9 @@ core-transfer-progress-accounts = 账号
 core-transfer-progress-preferences = 偏好设置
 core-transfer-progress-done = 完成
 
-## downloads/src/anirss.rs
+## downloads/src/child.rs
 
-core-downloads-anirss-no-answer = anirss 没有响应：{ $message }
-core-downloads-anirss-answered = anirss 返回 HTTP { $status }：{ $text }
 core-downloads-no-free-port = 没有空闲端口：{ $error }
-core-downloads-anirss-exited = anirss 已退出（{ $status }）
-core-downloads-anirss-exited-said = anirss 已退出（{ $status }）：{ $said }
-core-downloads-anirss-slow-start = anirss 没有在 { $seconds } 秒内启动
-core-downloads-anirss-slow-start-said = anirss 没有在 { $seconds } 秒内启动：{ $said }
-core-downloads-anirss-install-mac = 请安装 anirss { $version } 或更高版本：{ $command }
-core-downloads-anirss-install-linux = 请安装 anirss { $version } 或更高版本：AUR 上的 anirss 包，或 { $command }
-core-downloads-anirss-too-old = anirss { $version } 版本太旧，Anibeam 需要 { $minimum } 或更高版本。{ $update }。
-core-downloads-anirss-lacks-feature = anirss { $version } 无法为每个种子客户端分别保存登录信息，而 Anibeam 切换客户端需要这项功能；anirss { $minimum } 及更高版本支持。{ $update }。
-core-downloads-anirss-update-mac = 更新命令：{ $command }
-core-downloads-anirss-update-linux = 请更新 anirss 包，或运行：{ $command }
 
 ## downloads/src/contents.rs
 
@@ -908,20 +891,8 @@ core-downloads-torrent-file-answered = 种子文件返回 HTTP { $status }
 core-downloads-feed-answered = 订阅源返回 HTTP { $status }
 core-downloads-not-a-feed = 不是订阅源：{ $error }
 
-## downloads/src/jackett.rs
-
-core-downloads-jackett-missing = 未安装 Jackett：找不到 { $program }。请安装它，或在设置中更改命令。
-core-downloads-endpoint-start-failed = { $name } 无法启动：{ $why }
-core-downloads-endpoint-start-timeout = { $name } 已启动，但没有在 { $seconds } 秒内响应。
-core-downloads-command-exited = 命令以 { $status } 退出
-
 ## downloads/src/lib.rs
 
-core-downloads-anirss-stopped = anirss 已停止
-core-downloads-anirss-missing = { $install }。你也可以在设置中指向一个正在运行的服务器。
-core-downloads-anirss-command-missing = 找不到 { $command }。{ $install }。你也可以在设置中指向一个正在运行的服务器。
-core-downloads-anirss-start-failed = { $command } 无法启动：{ $error }
-core-downloads-anirss-too-old-said = { $tooOld } 它说：{ $message }
 core-downloads-no-torrent-client = { $address } 上没有 qBittorrent 响应，Anibeam 也没有可用的内置客户端。请安装 qBittorrent 并开启它的 Web UI，或安装 qbittorrent-nox，由 Anibeam 自动运行
 core-downloads-own-client-gone = Anibeam 内置的 qBittorrent 不见了（未安装 qbittorrent-nox）。请重新安装 Anibeam，或在设置中指向你自己的 qBittorrent
 core-downloads-no-port = { $address } 中没有端口
@@ -931,15 +902,11 @@ core-downloads-own-client-slow-start = Anibeam 的 qBittorrent 没有启动
 core-downloads-own-client-slow-start-said = Anibeam 的 qBittorrent 没有启动：{ $said }
 core-downloads-not-ready = 下载尚未就绪。请检查设置中的“下载”。
 core-downloads-ready = 下载已就绪。
-core-downloads-helper-sources = 下载现在直接在 Anibeam 中搜索，不会读取搜索助手配置中的 { $count } 个来源。请在设置的“下载”中添加，或在那里切换回搜索助手。
 core-downloads-client-connected = 下载应用已连接。
 core-downloads-client-not-connected = 下载应用未连接。请在设置中检查它的地址。
 core-downloads-not-on-demand = { $name } 不是按需启动的来源
-core-downloads-source-running = 下载来源正在运行。
-core-downloads-source-not-running = { $name } 没有运行。请在来源中开启它并确认启动。
 core-downloads-empty-query = 请输入要搜索的内容
 core-downloads-first-endpoint = 第一个来源
-core-downloads-search-starting = 正在开始搜索
 core-downloads-search-starting-endpoint = 正在启动 { $endpoint }
 core-downloads-search-searching-endpoint = 正在搜索 { $endpoint }
 core-downloads-search-reading = 正在读取结果
@@ -1016,8 +983,6 @@ core-downloads-episode-missed = 《{ $title }》第 { $episode } 集播出三天
 
 ## downloads/src/settings.rs
 
-core-downloads-settings-command-empty = anirss 命令不能为空
-core-downloads-settings-anirss-address = anirss 地址必须以 http:// 或 https:// 开头
 core-downloads-settings-client-address = { $client } 地址必须以 http:// 或 https:// 开头
 core-downloads-settings-bad-id = { $id } 不是有效的客户端 ID：请使用字母、数字、- 和 _
 core-downloads-settings-same-id = 有两个客户端的 ID 都是 { $id }

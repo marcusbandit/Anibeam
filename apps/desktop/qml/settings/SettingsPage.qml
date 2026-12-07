@@ -88,7 +88,7 @@ FocusScope {
 
     // ---- Which index entries want attention, read live
     property var srcs: []
-    function readSources() { var s = Door.listSources(); if (!s.error) srcs = s.reply.sources }
+    function readSources() { var s = Door.call("ListSources", {}); if (!s.error) srcs = s.reply.sources }
     Timer { id: sourcesDebounce; interval: 300; onTriggered: page.readSources() }
     Connections {
         target: Door
@@ -100,7 +100,7 @@ FocusScope {
     // Downloads' state, for its dot: searches can run and there is nothing to search, no source
     // list added yet (#1003)
     property var downloads: null
-    function readDownloads() { var d = Door.getDownloads(); if (!d.error) downloads = d.reply.status }
+    function readDownloads() { var d = Door.call("GetDownloads", {}); if (!d.error) downloads = d.reply.status }
     Timer { interval: 0; running: true; onTriggered: page.readDownloads() }
     Connections { target: Door; function onDownloadsStatusChanged(status) { page.downloads = status } }
     // An entry that wants attention: a folder gone, no source list to search, an update
@@ -157,7 +157,6 @@ FocusScope {
         ["keys", words.t("settings-keys-around"), words.t("settings-find-keys-around.words")],
         ["keys", words.t("settings-keys-anywhere"), words.t("settings-find-keys-anywhere.words")],
         ["downloads", words.t("settings-downloads-torrent-title"), words.t("settings-find-torrent-client.words")],
-        ["downloads", words.t("settings-downloads-search-helper"), words.t("settings-find-search-helper.words")],
         ["downloads", words.t("settings-downloads-roll-title"), words.t("settings-find-next-few.words")],
         ["downloads", words.t("settings-downloads-prune"), words.t("settings-find-unsubscribe.words")],
         ["downloads", words.t("settings-downloads-watched-on-disk"), words.t("settings-find-delete-watched.words")],
@@ -327,17 +326,13 @@ FocusScope {
                             width: theme.space(2); height: width; radius: width / 2
                             color: theme.red
                         }
-                        MouseArea {
-                            Accessible.role: Accessible.Button
-                            Accessible.onPressAction: page.open(entry.modelData.id)
+                        PressArea {
                             Accessible.name: theme.nameNear(parent)
                             // The red dot, said aloud: the section wants attention
                             Accessible.description: page.warns(entry.modelData.id) ? words.t("settings-needs-attention") : ""
                             id: hover
                             anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: page.open(entry.modelData.id)
+                            onActivated: page.open(entry.modelData.id)
                         }
                         // Folded to its glyph, or its name cut short by a large text size, the
                         // entry is named by its tip
@@ -442,8 +437,7 @@ FocusScope {
                                     size: theme.space(4)
                                     color: theme.textFaint
                                 }
-                                MouseArea { id: hitMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.openResult(hit.modelData); Accessible.role: Accessible.Button; Accessible.name: theme.nameNear(parent)
-                                    Accessible.onPressAction: page.openResult(hit.modelData) }
+                                PressArea { id: hitMouse; anchors.fill: parent; onActivated: page.openResult(hit.modelData); Accessible.name: theme.nameNear(parent) }
                             }
                         }
                     }

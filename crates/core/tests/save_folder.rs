@@ -20,11 +20,6 @@ use serde_json::json;
 
 fn settings(mode: TorrentMode, torrent_url: &str) -> DownloadSettings {
     DownloadSettings {
-        anirss_mode: AnirssMode::Remote,
-        anirss_command: "anirss".to_string(),
-        jackett_command: String::new(),
-        anirss_url: "http://anirss.test".to_string(),
-        has_anirss_token: false,
         torrent_client: TorrentClient::Qbittorrent,
         torrent_mode: mode,
         torrent_url: torrent_url.to_string(),
@@ -34,7 +29,6 @@ fn settings(mode: TorrentMode, torrent_url: &str) -> DownloadSettings {
         active_client: String::new(),
         prune_finished_feeds: true,
         rolling: Default::default(),
-        engine: DownloadsEngine::Native,
     }
 }
 
@@ -60,7 +54,6 @@ fn rig(s: DownloadSettings) -> Rig {
     let reply = core
         .call(Call::SetDownloadSettings {
             settings: s,
-            anirss_token: None,
             torrent_password: None,
         })
         .unwrap();

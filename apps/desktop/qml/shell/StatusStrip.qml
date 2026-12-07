@@ -114,15 +114,11 @@ Item {
             textColor: theme.red
         }
     }
-    MouseArea {
+    PressArea {
         id: mouse
         objectName: "activity-strip"
         anchors.fill: parent
-        hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
-        onClicked: root.clicked()
-        Accessible.role: Accessible.Button
-        Accessible.onPressAction: root.clicked()
+        onActivated: root.clicked()
         Accessible.name: theme.nameNear(parent)
     }
 }

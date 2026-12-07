@@ -217,7 +217,7 @@ Item {
                 text: words.t("tracker-row-save-connect"); icon: "link"; primary: true
                 enabled: secret.text.trim() !== ""
                 onClicked: {
-                    var r = Door.setTrackerCredentials(root.tracker, root.account.client_id || "", secret.text.trim())
+                    var r = Door.call("SetTrackerCredentials", { tracker: root.tracker, client_id: root.account.client_id || "", client_secret: (secret.text.trim()) || null })
                     if (r.error) { frame.fail(r.error, clicked); return }
                     secret.text = ""
                     frame.connectTracker(root.tracker)

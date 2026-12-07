@@ -145,17 +145,14 @@ SettingsTab {
                                 sourceSize: Qt.size(128, 128)
                                 smooth: true
                             }
-                            MouseArea {
+                            PressArea {
                                 Accessible.role: Accessible.RadioButton
-                                Accessible.onPressAction: Theme.pickAppIcon(pick.modelData.id)
                                 Accessible.name: words.t(pick.modelData.nameMsg)
                                 Accessible.checkable: true
                                 Accessible.checked: pick.on
                                 id: m
                                 anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: Theme.pickAppIcon(pick.modelData.id)
+                                onActivated: Theme.pickAppIcon(pick.modelData.id)
                             }
                         }
                         Text {

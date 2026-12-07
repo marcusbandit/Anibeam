@@ -216,13 +216,13 @@ impl RollClient for QbtClient {
     }
 }
 
-/// The torrent client, or anirss in front of it, could not be reached or
-/// would not take anything, or the drive to save on is out: no release added now would go in.
+/// The torrent client could not be reached or would not take anything, or the drive to
+/// save on is out: no release added now would go in.
 fn client_down(e: &CoreError) -> bool {
     match e {
         CoreError::Unavailable { .. } => true,
         CoreError::Service { service, code, .. } => {
-            (service == super::qbt::SERVICE || service == super::anirss::SERVICE)
+            service == super::qbt::SERVICE
                 && matches!(
                     code.as_str(),
                     "unreachable" | "timeout" | "unauthorized" | "not_running" | "missing"

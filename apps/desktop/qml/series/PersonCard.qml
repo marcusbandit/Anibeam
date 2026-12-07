@@ -16,7 +16,7 @@ Item {
         id: col
         width: parent.width
         spacing: theme.space(1.5)
-        Corner {
+        PosterImage {
             id: portrait
             anchors.horizontalCenter: parent.horizontalCenter
             width: theme.space(16); height: width
@@ -26,15 +26,10 @@ Item {
             borderColor: link.containsMouse ? theme.accent : "transparent"; borderWidth: link.containsMouse ? 2 : 0
             scale: theme.reducedMotion ? 1 : (link.pressed ? 0.96 : link.containsMouse ? 1.04 : 1)
             Behavior on scale { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionFast } }
-            fillItem: art.status === Image.Ready ? art : null
-            Image {
-                id: art; visible: false
-                width: parent.width; height: parent.height
-                source: root.person.image ? Fmt.fileUrl(root.person.image) : ""
-                sourceSize: Qt.size(Math.ceil(width * theme.devicePixelRatio), Math.ceil(height * theme.devicePixelRatio))
-                fillMode: Image.PreserveAspectCrop; asynchronous: true; smooth: true
-            }
-            Icon { visible: !root.person.image; anchors.centerIn: parent; glyph: "users"; size: theme.space(5); color: theme.textFaint }
+            source: root.person.image ? Fmt.fileUrl(root.person.image) : ""
+            sourceSize: Qt.size(Math.ceil(width * theme.devicePixelRatio), Math.ceil(height * theme.devicePixelRatio))
+            // The glyph only for a person with no portrait at all, not while one loads
+            glyph: root.person.image ? "" : "users"
         }
         Label {
             width: parent.width
@@ -63,16 +58,14 @@ Item {
             elide: Text.ElideRight
         }
     }
-    MouseArea {
-        Accessible.role: Accessible.Button
-        Accessible.onPressAction: frame.openLink("https://anilist.co/character/" + root.person.anilist_id)
+    PressArea {
         Accessible.name: theme.nameNear(parent)
         id: link
         anchors.fill: parent
         enabled: root.linked
         hoverEnabled: enabled
         cursorShape: enabled ? Qt.PointingHandCursor : undefined
-        onClicked: frame.openLink("https://anilist.co/character/" + root.person.anilist_id)
+        onActivated: frame.openLink("https://anilist.co/character/" + root.person.anilist_id)
     }
     Tooltip { text: root.linked ? words.t("person-card-open", { name: root.person.name || words.t("person-card-the-character") }) : "" }
 }

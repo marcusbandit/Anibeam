@@ -1,8 +1,7 @@
-//! qBittorrent over its WebUI API (`/api/v2`), reached directly for what
-//! anirss does not offer: the live transfer, the client's version as proof
-//! that the saved settings work, and stopping, starting or deleting a
-//! torrent. On anirss's engine anirss creates every torrent and rule; on
-//! the core's own (`backend`) the core adds them here, the same way.
+//! qBittorrent over its WebUI API (`/api/v2`): the live transfer, the
+//! client's version as proof that the saved settings work, stopping,
+//! starting or deleting a torrent, and the torrents and rules the core's
+//! engine (`backend`) adds.
 //!
 //! The session is a cookie from `auth/login` (`SID` on 4.x, `QBT_SID_<port>`
 //! on 5.x, so the name is whatever the server said); reqwest here has no

@@ -19,7 +19,6 @@ mod library_view;
 mod macnp;
 mod media;
 mod nowplaying;
-mod old_name;
 mod paths;
 mod player_config;
 mod problem;
@@ -199,11 +198,8 @@ fn main() {
     bridge::helpers::ffi::set_render_loop_env();
     bridge::helpers::ffi::use_opengl_scene_graph();
     paths::name_bundled_helpers();
-    // The user's entries and icons from before the id lost its capital B (#1047) take the
-    // new id first, so the entry the next line looks for is there.
-    old_name::adopt();
-    // anibeam:// links come here even on an install from before rooms (#888). A thread,
-    // so after the setenvs above.
+    // anibeam:// and magnet links come here when nothing else takes them (#888). A
+    // thread, so after the setenvs above.
     scheme::ensure();
     discord_link::ensure();
 
@@ -286,7 +282,7 @@ fn open_core(hold_host: bool) {
             .iter()
             .find_map(|v| anibeam_core::changelog::version_of(v)),
     });
-    // A drive or a shot runs against the owner's real anirss and qBittorrent, so nothing may
+    // A drive or a shot runs against the owner's real qBittorrent, so nothing may
     // change there on its own: no unsubscribing, no replacing. A sandbox root is covered by
     // `open_core`.
     let args = runtime::args();

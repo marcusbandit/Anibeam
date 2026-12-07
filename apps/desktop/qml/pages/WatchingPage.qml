@@ -65,7 +65,6 @@ Item {
             site_url: e.owned ? "" : (e.site_url || "https://anilist.co/anime/" + e.anilist_id)
         }
     }
-    function owned(e) { return e.owned !== null && e.owned !== undefined }
 
     // The cards, cut once per reload against that moment's clock. Owned entries go by
     // state: a next episode scheduled is Airing, a finished run with episodes left is
@@ -77,9 +76,9 @@ Item {
         for (var i = 0; i < planned.length; i++) {
             var e = planned[i]
             var item = entryItem(e)
-            var x = { id: item.id, item: item, raw: e, ghost: !owned(e), planning: true,
-                      meta: owned(e) ? words.t("watching-on-disk") : (e.total ? words.t("count-episodes", { count: e.total }) : words.t("watching-on-anilist")) }
-            if (owned(e)) here.push(x)
+            var x = { id: item.id, item: item, raw: e, ghost: !frame.owned(e), planning: true,
+                      meta: frame.owned(e) ? words.t("watching-on-disk") : (e.total ? words.t("count-episodes", { count: e.total }) : words.t("watching-on-anilist")) }
+            if (frame.owned(e)) here.push(x)
             else away.push(x)
         }
         var out = []
@@ -96,9 +95,9 @@ Item {
             var item = entryItem(e)
             var airs = item.next_airing && item.next_airing.at > now
             // The airing countdown says more than "updated 3d ago" when one runs
-            var x = { id: item.id, item: item, raw: e, ghost: !owned(e),
+            var x = { id: item.id, item: item, raw: e, ghost: !frame.owned(e),
                       meta: airs ? "" : (e.updated_at ? words.t("watching-anilist-updated", { when: words.relative(e.updated_at, nowMs / 1000) }) : "") }
-            if (!owned(e)) ghosts.push(x)
+            if (!frame.owned(e)) ghosts.push(x)
             else if (airs) airing.push(x)
             else if (e.total && e.progress >= e.total) done.push(x)
             else waiting.push(x)
@@ -119,7 +118,7 @@ Item {
     readonly property string planningSummary: {
         if (!anilistConnected) return words.t("watching-planning-summary-off")
         if (planned.length === 0) return ""
-        var here = planned.filter(function(e) { return page.owned(e) }).length
+        var here = planned.filter(function(e) { return frame.owned(e) }).length
         return words.t("watching-planning-summary", { count: planned.length, here: here })
     }
     readonly property string watchingSummary: {
@@ -130,7 +129,7 @@ Item {
             var e = entries[i]
             var n = e.next_airing
             if (n && n.at > now) { if (!next || n.at < next.at) next = { at: n.at, title: e.title } }
-            else if (owned(e) && !(e.total && e.progress >= e.total)) waiting++
+            else if (frame.owned(e) && !(e.total && e.progress >= e.total)) waiting++
         }
         if (waiting > 0) return words.t("watching-summary-waiting", { count: waiting })
         if (next) return words.t("watching-next-in", { title: next.title, wait: words.shortCountdown(next.at - now) })
@@ -138,11 +137,11 @@ Item {
     }
 
     function reload() {
-        var t = Door.getTrackers()
+        var t = Door.call("GetTrackers", {})
         // A failed read keeps what the frame last knew, rather than calling AniList not connected
         page.anilistConnected = !t.error ? !!(t.reply.state.anilist.connected) : !!(Door.trackers.anilist && Door.trackers.anilist.connected)
         if (!page.anilistConnected) { page.entries = []; return }
-        var r = Door.listWatching()
+        var r = Door.call("ListWatching", {})
         if (r.error) { page.loadFailed = true; frame.fail(r.error, page.reload); return }
         page.loadFailed = false
         page.cutAt = Date.now()
@@ -171,7 +170,7 @@ Item {
     // Downloads searches by the latin titles, so each goes over as AniList has it. The search
     // starts at once on the first source that is on (#734).
     function getEpisodes(e) {
-        if (page.owned(e)) { frame.go("downloads", { series: e.owned, search: true }); return }
+        if (frame.owned(e)) { frame.go("downloads", { series: e.owned, search: true }); return }
         frame.go("downloads", { search: true, hit: { id: e.anilist_id, title: e.title, romaji: e.romaji || "", english: e.english || "",
                                        native: e.native || "", cover_url: e.poster || "", episodes: e.total || 0,
                                        format: "", year: 0 } })
@@ -180,7 +179,7 @@ Item {
     // opens Get on either tab
     function actionsOf(x) {
         var e = x.raw, items = []
-        if (page.owned(e)) {
+        if (frame.owned(e)) {
             if (x.planning) items.push({ text: words.t("watching-start-watching"), icon: "play", action: function() { page.startWatching(e) } })
             else items.push({ text: words.t("watching-play-next"), icon: "play", action: function() { page.playSeries(e.owned, e.title) } })
             items.push({ text: words.t("action-open-series"), icon: "layers", action: function() { frame.go("series", { id: e.owned }, e.title) } })
@@ -200,14 +199,14 @@ Item {
     property int refreshAsked: 0   // for a --drive eval: the open asked once
     function refresh(force) {
         refreshAsked++
-        var r = Door.refreshWatching(force === true)
+        var r = Door.call("RefreshWatching", { force: force === true })
         if (r.error) { page.loadFailed = page.entries.length === 0; frame.fail(r.error, function() { page.refresh(force) }); return }
         if (r.reply && r.reply.job !== undefined) page.refreshing = true
     }
     // Unlike frame.playNext, a movie with nothing next up opens its page here instead of
     // playing again from the start
     function playSeries(id, title) {
-        var r = Door.getSeries(id)
+        var r = Door.call("GetSeries", { series: id })
         var d = !r.error ? r.reply.detail : null
         if (d && d.next_up) frame.go("player", { file: d.next_up }, title)
         else frame.go("series", { id: id }, title)
@@ -228,13 +227,12 @@ Item {
 
     // ---- The grid's geometry: as many columns as the width holds at the poster width
     readonly property real gap: theme.space(4)
-    readonly property int cols: Math.max(1, Math.floor((scroll.innerWidth + gap) / (theme.posterWidth + gap)))
-    readonly property real cardWidth: Math.floor((scroll.innerWidth - gap * (cols - 1)) / cols)
+    readonly property int cols: theme.gridCols(scroll.innerWidth, theme.posterWidth, gap)
+    readonly property real cardWidth: Math.floor(theme.cellWidth(scroll.innerWidth, cols, gap))
 
     PageScroll {
         id: scroll
         anchors.fill: parent
-        readonly property real innerWidth: column - theme.space(16)
 
         // ---- The shared Library header: title, summary, centred LibraryTabs, tab switch and Refresh
         LibraryHeader {
@@ -278,25 +276,11 @@ Item {
                 width: parent.width
                 spacing: theme.space(3)
                 topPadding: index > 0 ? theme.space(2) : 0
-                Item {
-                    width: parent.width
-                    height: theme.space(12)
-                    Row {
-                        anchors.left: parent.left
-                        anchors.bottom: parent.bottom
-                        anchors.bottomMargin: theme.space(2)
-                        spacing: theme.space(3)
-                        Label {
-                            id: sectionTitle
-                            text: section.modelData.title
-                            role: "display"
-                            font.pointSize: theme.typeHeading
-                            font.variableAxes: ({ "wdth": 70, "wght": 420 })
-                            color: section.modelData.accent ? theme.accent : theme.text
-                        }
-                        Label { anchors.baseline: sectionTitle.baseline; text: section.modelData.cards.length; role: "ledger"; color: theme.textFaint }
-                        Label { anchors.baseline: sectionTitle.baseline; text: section.modelData.fact; role: "ui"; color: theme.textDim }
-                    }
+                SectionHead {
+                    text: section.modelData.title
+                    textColor: section.modelData.accent ? theme.accent : theme.text
+                    count: section.modelData.cards.length
+                    fact: section.modelData.fact
                 }
                 Flow {
                     width: parent.width

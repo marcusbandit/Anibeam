@@ -1,8 +1,6 @@
 //! Endpoint kinds are named for the shape of what they read, never for a site (#277). Two
-//! kinds had a site's name before #602, and anirss, whose own names stay as they are, still
-//! knows one of them by it. This is the one module that holds those names: an installed
-//! endpoint, an index or anirss's list that carries one is read through `shape_of`, and what
-//! goes to anirss through `anirss_kind`.
+//! kinds had a site's name before #602. This is the one module that holds those names: an
+//! installed endpoint or an index that carries one is read through `shape_of`.
 
 /// A base address the core turns into an RSS search with a category and an uploader filter,
 /// asked again unfiltered when the filter finds nothing (`endpoints::search_url`).
@@ -21,16 +19,6 @@ pub fn shape_of(kind: &str) -> &str {
         .iter()
         .find(|(old, _)| *old == kind)
         .map_or(kind, |(_, now)| now)
-}
-
-/// The kind anirss searches `kind` with. anirss knows filtered-rss by its old name and reads
-/// a torznab feed through its `rss` kind; every other kind goes over as itself.
-pub fn anirss_kind(kind: &str) -> &str {
-    match kind {
-        FILTERED_RSS => RENAMED[0].0,
-        "torznab" => "rss",
-        other => other,
-    }
 }
 
 #[cfg(test)]

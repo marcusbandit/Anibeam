@@ -216,20 +216,12 @@ Item {
                             required property var modelData
                             width: root.posterW
                             spacing: theme.space(1.5)
-                            Corner {
+                            PosterImage {
                                 width: root.posterW
                                 height: Math.round(root.posterW * 1.5)
-                                radius: theme.radiusTile; smoothing: 0
+                                smoothing: 0
                                 color: theme.tile
-                                fillItem: cover.status === Image.Ready ? cover : null
-                                Image {
-                                    id: cover
-                                    visible: false
-                                    width: parent.width; height: parent.height
-                                    source: yours.modelData.poster ? Fmt.fileUrl(yours.modelData.poster) : ""
-                                    fillMode: Image.PreserveAspectCrop; asynchronous: true
-                                    sourceSize: theme.posterDecodeSize
-                                }
+                                source: yours.modelData.poster ? Fmt.fileUrl(yours.modelData.poster) : ""
                                 // Their score, as the list has it
                                 Rectangle {
                                     visible: yours.modelData.score !== null && yours.modelData.score !== undefined

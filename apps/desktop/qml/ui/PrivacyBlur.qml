@@ -90,17 +90,13 @@ Item {
     }
 
     // Active click gate while blurred: hovering does nothing; clicking asks to show content.
-    MouseArea {
+    PressArea {
         id: clickGate
         anchors.fill: parent
         visible: root.blurred
-        hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
         preventStealing: true
-        Accessible.role: Accessible.Button
         Accessible.name: words.t("privacy-blurred-content")
-        Accessible.onPressAction: clickGate.clicked(null)
-        onClicked: function(mouse) {
+        onActivated: {
             if (typeof frame !== "undefined" && frame && frame.askPrivacyReveal) {
                 frame.askPrivacyReveal(root, function() {
                     root.revealed = true

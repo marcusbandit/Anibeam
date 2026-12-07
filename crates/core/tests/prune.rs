@@ -1,8 +1,8 @@
 //! Unsubscribing from finished shows, end to end against `FakeHttp`: a
-//! subscription read prunes the rule of a show that finished 16 days ago
-//! through the same anirss call a user's removal makes, once a day, and
-//! never while the setting is off, the torrent client is down or the shell
-//! turned it off.
+//! subscription read prunes the rule of a show that finished 16 days ago,
+//! and its feed, in qBittorrent through the same calls a user's removal
+//! makes, once a day, and never while the setting is off, the torrent client
+//! is down or the shell turned it off.
 
 mod common;
 mod fixtures;
@@ -17,13 +17,8 @@ use serde_json::json;
 
 const DAY: i64 = 86_400;
 
-fn remote(prune: bool) -> DownloadSettings {
+fn settings(prune: bool) -> DownloadSettings {
     DownloadSettings {
-        anirss_mode: AnirssMode::Remote,
-        anirss_command: "anirss".to_string(),
-        jackett_command: String::new(),
-        anirss_url: "http://anirss.test".to_string(),
-        has_anirss_token: false,
         torrent_client: TorrentClient::Qbittorrent,
         torrent_mode: TorrentMode::Existing,
         torrent_url: "http://localhost:9090".to_string(),
@@ -33,8 +28,6 @@ fn remote(prune: bool) -> DownloadSettings {
         active_client: String::new(),
         prune_finished_feeds: prune,
         rolling: Default::default(),
-        // These run on anirss, which is no longer the default (#552)
-        engine: DownloadsEngine::Anirss,
     }
 }
 
@@ -42,7 +35,6 @@ fn save(core: &Core, settings: DownloadSettings) {
     let reply = core
         .call(Call::SetDownloadSettings {
             settings,
-            anirss_token: Some("tok".to_string()),
             torrent_password: Some("pw".to_string()),
         })
         .unwrap();
@@ -73,37 +65,85 @@ fn series(core: &Core, source: u64, id: u64, status: &str, last_aired_days_ago: 
     }
 }
 
-fn rules_json(names: &[&str]) -> String {
-    let rules: Vec<_> = names
-        .iter()
-        .map(|n| {
-            json!({"name": n, "feed_url": format!("https://tracker.example/?page=rss&q={n}"),
-                   "save_path": format!("/lib/{n}"), "torrent_count": 2, "query": n})
-        })
-        .collect();
-    json!({ "subscriptions": rules }).to_string()
+const NAMES: [&str; 6] = ["Show 1", "Show 2", "Show 3", "Show 4", "Show 5", "Unlinked"];
+
+fn feed_of(name: &str) -> String {
+    format!(
+        "https://tracker.example/?page=rss&q={}",
+        name.replace(' ', "+")
+    )
 }
 
-/// The library and the three canned anirss answers a pruning read needs.
+/// The rules as qBittorrent lists them, each saving into its show's folder.
+fn rules_json() -> String {
+    let rules: serde_json::Map<String, serde_json::Value> = NAMES
+        .iter()
+        .map(|n| {
+            (
+                n.to_string(),
+                json!({"affectedFeeds": [feed_of(n)], "savePath": format!("/lib/{n}")}),
+            )
+        })
+        .collect();
+    serde_json::Value::Object(rules).to_string()
+}
+
+/// The feeds as qBittorrent lists them, one per rule.
+fn feeds_json() -> String {
+    let feeds: serde_json::Map<String, serde_json::Value> = NAMES
+        .iter()
+        .map(|n| (n.to_string(), json!({"uid": n, "url": feed_of(n)})))
+        .collect();
+    serde_json::Value::Object(feeds).to_string()
+}
+
+/// The library, its torrent client's save folder and the settings.
 fn setup(prune: bool) -> (common::Dir, Arc<Core>, Arc<Collector>, Arc<FakeHttp>) {
     let http = FakeHttp::new();
     let (dir, core, c) = common::open_core_with_http(http.clone());
-    save(&core, remote(prune));
+    save(&core, settings(prune));
     let src = fixtures::insert_source(&core, "/lib");
     series(&core, src, 1, "FINISHED", Some(16));
     series(&core, src, 2, "FINISHED", Some(15));
     series(&core, src, 3, "RELEASING", Some(40));
     series(&core, src, 4, "FINISHED", None);
     series(&core, src, 5, "CANCELLED", Some(16));
+    for _ in 0..8 {
+        http.push_for("app/defaultSavePath", 200, "/lib");
+    }
     (dir, core, c, http)
 }
 
+/// Two torrents saved into each rule's folder: only a rule that has taken
+/// something is a show's subscription.
+fn torrents_json() -> String {
+    let torrents: Vec<serde_json::Value> = NAMES
+        .iter()
+        .flat_map(|n| {
+            (1..=2).map(move |e| {
+                json!({"hash": format!("{n}-{e}"), "name": format!("{n} - {e:02}"),
+                       "save_path": format!("/lib/{n}")})
+            })
+        })
+        .collect();
+    serde_json::Value::Array(torrents).to_string()
+}
+
+/// What one subscription read asks qBittorrent: its rules and its torrents.
 fn push_read(http: &FakeHttp) {
-    http.push_for(
-        "/subscriptions",
-        200,
-        rules_json(&["Show 1", "Show 2", "Show 3", "Show 4", "Show 5", "Unlinked"]),
-    );
+    http.push_for("rss/rules", 200, rules_json());
+    http.push_for("torrents/info", 200, torrents_json());
+}
+
+/// What `n` removals ask and write: the rules and the feeds again, then the feed and the
+/// rule out.
+fn push_removals(http: &FakeHttp, n: usize) {
+    for _ in 0..n {
+        http.push_for("rss/rules", 200, rules_json());
+        http.push_for("rss/items", 200, feeds_json());
+        http.push_for("rss/removeItem", 200, "");
+        http.push_for("rss/removeRule", 200, "");
+    }
 }
 
 fn body_of(r: &HttpRequest) -> String {
@@ -122,7 +162,14 @@ fn body_of(r: &HttpRequest) -> String {
 fn removals(http: &FakeHttp) -> Vec<HttpRequest> {
     http.requests()
         .into_iter()
-        .filter(|r| r.url.contains("/subscriptions/remove"))
+        .filter(|r| r.url.contains("rss/removeRule"))
+        .collect()
+}
+
+fn feed_removals(http: &FakeHttp) -> Vec<HttpRequest> {
+    http.requests()
+        .into_iter()
+        .filter(|r| r.url.contains("rss/removeItem"))
         .collect()
 }
 
@@ -131,16 +178,7 @@ fn a_show_finished_for_sixteen_days_loses_its_feed_and_only_its_feed() {
     let (_dir, core, c, http) = setup(true);
     push_read(&http);
     http.push_for("app/version", 200, "v5.0.0");
-    http.push_for(
-        "/subscriptions/remove",
-        200,
-        json!({"dry_run": false, "plans": []}).to_string(),
-    );
-    http.push_for(
-        "/subscriptions/remove",
-        200,
-        json!({"dry_run": false, "plans": []}).to_string(),
-    );
+    push_removals(&http, 2);
 
     assert_eq!(core.call(Call::ListSubscriptionRules).unwrap(), Reply::Ok);
     let removed = common::wait_for(
@@ -163,16 +201,17 @@ fn a_show_finished_for_sixteen_days_loses_its_feed_and_only_its_feed() {
     );
     let sent = removals(&http);
     assert_eq!(sent.len(), 2, "{sent:?}");
-    assert!(body_of(&sent[0]).contains("\"names\":[\"Show 1\"]"));
-    assert!(body_of(&sent[1]).contains("\"names\":[\"Show 5\"]"));
+    assert_eq!(body_of(&sent[0]), "ruleName=Show 1");
+    assert_eq!(body_of(&sent[1]), "ruleName=Show 5");
+    // Each rule's feed goes with it
+    let feeds = feed_removals(&http);
+    assert_eq!(feeds.len(), 2, "{feeds:?}");
+    assert_eq!(body_of(&feeds[0]), "path=Show 1");
+    assert_eq!(body_of(&feeds[1]), "path=Show 5");
 
     // The user's own removal of the subscription, files and torrents kept,
     // is the same call
-    http.push_for(
-        "/subscriptions/remove",
-        200,
-        json!({"dry_run": false, "plans": []}).to_string(),
-    );
+    push_removals(&http, 1);
     let job = match core
         .call(Call::RemoveShow {
             title: "Show 1".to_string(),
@@ -191,16 +230,18 @@ fn a_show_finished_for_sixteen_days_loses_its_feed_and_only_its_feed() {
     let sent = removals(&http);
     assert_eq!(body_of(&sent[0]), body_of(&sent[2]));
     assert_eq!(sent[0].url, sent[2].url);
+    let feeds = feed_removals(&http);
+    assert_eq!(body_of(&feeds[0]), body_of(&feeds[2]));
 
-    // Nothing else was asked of anirss or the client but the reads, the
-    // version probe and these removals
-    assert!(
-        !http
-            .requests()
-            .iter()
-            .any(|r| r.url.contains("torrents/delete") || r.url.contains("torrents/")),
-        "no torrent was touched"
-    );
+    // Nothing else was asked of the client but the reads, the version probe
+    // and these removals: no torrent was touched
+    let touched: Vec<String> = http
+        .requests()
+        .into_iter()
+        .map(|r| r.url)
+        .filter(|u| u.contains("torrents/") && !u.contains("torrents/info"))
+        .collect();
+    assert!(touched.is_empty(), "{touched:?}");
     // The library series are all still there
     let count: i64 = core
         .store()

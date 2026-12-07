@@ -713,7 +713,10 @@ mod tests {
                 ResumeEntry::Series { series, .. } => series.clone(),
             })
             .collect();
-        assert_eq!(files, [in_show("Show - SP.mkv"), "/home/user/Film.mkv".into()]);
+        assert_eq!(
+            files,
+            [in_show("Show - SP.mkv"), "/home/user/Film.mkv".into()]
+        );
     }
 
     #[test]

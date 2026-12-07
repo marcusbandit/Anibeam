@@ -1,32 +1,24 @@
 //! The downloads domain: searching release feeds, narrowing a result set,
-//! subscribing and downloading through anirss, and watching what the
-//! torrent client is doing. anirss is the tool that owns every rule about
-//! feeds and qBittorrent; this crate is its client, and the torrent
-//! client's for what anirss leaves out (live transfer, stop, start,
-//! delete). The search, a refine step, subscribing and adding torrents may
-//! run on the core's own port of anirss instead, as the settings' `engine`
-//! picks (`backend`), which writes rules and torrents to qBittorrent itself
-//! (`native`).
+//! subscribing and downloading, and watching what the torrent client is
+//! doing. The search and a refine step run on the core's own engine
+//! (`backend`, over `releases::native`), which writes rules and torrents to
+//! qBittorrent itself (`native`).
 //!
-//! The core runs anirss as a sidecar by default (`anirss --serve` on a
-//! port and token it picked), started on first use rather than at launch,
-//! and stopped with the core. A sidecar that dies is started again on the
-//! next call. The state here is the connection's: the sidecar, the last
-//! status read, the endpoints, the torrent client's session. Nothing about
-//! a search: anirss keeps no search state and neither does the core; the
-//! shell holds `{endpoint, query, items}` and its own history.
+//! The state here is the connection's: the last status read, the endpoints,
+//! the torrent client's session. Nothing about a search: the core keeps no
+//! search state; the shell holds `{endpoint, query, items}` and its own
+//! history.
 //!
 //! The downloads team (#854) is this crate, with the phone's own sources and
 //! torrent engine in `phone`, behind the `phone` feature. It sits above the
 //! trackers and the releases and names no team above it. The core hands it on
 //! as `anibeam_core::downloads` and `anibeam_core::phone`.
 
-pub mod anirss;
 pub mod backend;
+pub mod child;
 pub mod contents;
 pub mod feed;
 pub mod home;
-pub mod jackett;
 pub mod kept;
 pub mod link;
 pub mod managed;
@@ -47,8 +39,8 @@ pub(crate) mod testing;
 pub mod watch;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
-use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::Duration;
 
 use anibeam_contract::*;
@@ -56,16 +48,14 @@ use anibeam_foundation::jobs::{Finished, JobCtx};
 use anibeam_foundation::services::Services;
 use anibeam_foundation::sync::recover;
 use anibeam_library::trash;
-use anibeam_net::{Http, HttpRequest};
-use anibeam_releases::{AnirssView, EndpointSync, facts};
+use anibeam_releases::facts;
 use anibeam_trackers::accounts::with_secrets;
-use anirss::{AnirssClient, Sidecar, SpawnFailure};
 use backend::{DownloadsBackend, Reader};
 use home::AnirssHome;
 use qbt::QbtClient;
 
-/// The downloads team (#854): the anirss sidecar, the torrent client's
-/// session and the last status read, the phone's own engine, and the rules
+/// The downloads team (#854): the torrent client's session and the last
+/// status read, the phone's own engine, and the rules
 /// that follow a show. Nothing starts until a downloads call asks.
 pub struct Downloads {
     pub(crate) services: Arc<Services>,
@@ -74,10 +64,7 @@ pub struct Downloads {
     #[cfg_attr(not(feature = "phone"), allow(dead_code))]
     pub(crate) phone: crate::phone::Phone,
     state: Mutex<State>,
-    /// One sidecar start at a time: two jobs that both find it down must
-    /// not each spawn one.
-    connecting: tokio::sync::Mutex<()>,
-    /// The same for settling the torrent client and starting Anibeam's own.
+    /// One at a time for settling the torrent client and starting Anibeam's own.
     torrent_setup: tokio::sync::Mutex<()>,
     /// One rule written or removed at a time on the core's own engine:
     /// picking a free rule name is check-then-act.
@@ -86,37 +73,30 @@ pub struct Downloads {
     /// replaces, so two follows of one show never remove each other's new rule (#1486).
     follows: tokio::sync::Mutex<()>,
     /// Set by a shell that runs against a copy of the library but the
-    /// owner's real anirss (a drive script, a screenshot, a sandbox root):
+    /// owner's real torrent client (a drive script, a screenshot, a sandbox root):
     /// finished feeds are never pruned there.
     unattended_off: AtomicBool,
     /// Set only by a test: a sandboxed core settles on a qBittorrent it finds
     /// answering, as an installed one does.
     sandbox_finds_clients: AtomicBool,
-    /// Set only by a test: `Some` pins the qbittorrent-nox Anibeam's own
-    /// client runs, `Some(None)` says there is none, in place of the one
-    /// `managed::binary` finds. Anibeam's own outlives the app by design, so a
-    /// test that found the real one on the PATH left it running for good (#1489).
-    own_binary: Mutex<Option<Option<std::path::PathBuf>>>,
+    /// Set only by a test: `Some` pins where the qbittorrent-nox Anibeam's own
+    /// client runs comes from, in place of what `managed::own` finds. Anibeam's
+    /// own outlives the app by design, so a test that found the real one on the
+    /// PATH left it running for good (#1489); one that fetched it would download it.
+    own_binary: Mutex<Option<managed::Own>>,
+    /// The jobs a person watches while Anibeam's own client is set up, the connect and the
+    /// test: a fetch of its qbittorrent-nox reports its progress through them (#1726).
+    setup_watchers: Mutex<Vec<Arc<JobCtx>>>,
 }
 
 #[derive(Default)]
 struct State {
-    sidecar: Option<Sidecar>,
-    anirss: AnirssStatus,
-    /// The features the running anirss lists in `/health`, read with its version.
-    anirss_features: Vec<String>,
-    /// Whether the endpoints installed from repos go into that anirss, read with it.
-    endpoint_sync: EndpointSync,
     torrent: TorrentClientStatus,
     endpoints: Vec<SearchEndpoint>,
-    /// A sidecar started and marked Ready whose endpoints no read has kept yet: the next
-    /// call through `ensure_client` reads them, and keeps trying until one read is kept
-    /// (#1433).
-    endpoints_unread: bool,
     /// The torrent client with its session, built from the settings on
     /// first use and dropped when they change or a test is asked for.
     qbt: Option<Arc<QbtClient>>,
-    /// Bumped by every settings change. A sidecar or a session built from
+    /// Bumped by every settings change. A session built from
     /// settings read before the bump belongs to the old client and is
     /// thrown away rather than kept.
     generation: u64,
@@ -155,13 +135,13 @@ impl Downloads {
             net,
             phone: crate::phone::Phone::default(),
             state: Mutex::new(State::default()),
-            connecting: tokio::sync::Mutex::new(()),
             torrent_setup: tokio::sync::Mutex::new(()),
             rules: tokio::sync::Mutex::new(()),
             follows: tokio::sync::Mutex::new(()),
             unattended_off: AtomicBool::new(false),
             sandbox_finds_clients: AtomicBool::new(false),
             own_binary: Mutex::new(None),
+            setup_watchers: Mutex::new(Vec::new()),
         }
     }
 }
@@ -180,30 +160,73 @@ impl Downloads {
     }
 
     /// Pins the qbittorrent-nox Anibeam's own client runs to `binary`, or to
-    /// none, in place of the one on the PATH. Tests only.
+    /// none, in place of the one on the PATH or the one it would fetch. Tests only.
     pub fn use_own_qbittorrent(&self, binary: Option<std::path::PathBuf>) {
-        *recover(&self.own_binary) = Some(binary);
+        *recover(&self.own_binary) = Some(match binary {
+            Some(path) => managed::Own::At(path),
+            None => managed::Own::Missing,
+        });
     }
 
-    /// The qbittorrent-nox to run as Anibeam's own: the one a test pinned,
-    /// else the one `managed::binary` finds.
-    fn own_qbittorrent(&self) -> Option<std::path::PathBuf> {
+    /// Has Anibeam's own client fetch `pin` when it is first needed, whatever this
+    /// system has. Tests only, with a pin on a fake server.
+    #[cfg(all(test, unix))]
+    pub(crate) fn fetch_own_qbittorrent(&self, pin: managed::fetch::Pin) {
+        *recover(&self.own_binary) = Some(managed::Own::Fetch(pin));
+    }
+
+    /// Where the qbittorrent-nox to run as Anibeam's own comes from: what a test
+    /// pinned, else what `managed::own` finds.
+    fn own_qbittorrent(&self) -> managed::Own {
         match recover(&self.own_binary).clone() {
             Some(pinned) => pinned,
-            None => managed::binary(),
+            None => managed::own(std::path::Path::new(&self.services.paths.data_dir)),
+        }
+    }
+
+    /// Whether Anibeam can run a client of its own: one on disk, or one to fetch.
+    fn can_run_own(&self) -> bool {
+        self.own_qbittorrent() != managed::Own::Missing
+    }
+
+    /// Has `job` hear the progress of a fetch of Anibeam's own qbittorrent-nox while the
+    /// guard lives.
+    fn watch_setup(&self, job: &Arc<JobCtx>) -> SetupWatch<'_> {
+        recover(&self.setup_watchers).push(job.clone());
+        SetupWatch {
+            downloads: self,
+            job: job.id,
+        }
+    }
+
+    /// Tells every job watching the setup how far the fetch is.
+    fn setup_progress(&self, done: u64, total: u64) {
+        let mb = |bytes: u64| (bytes / 1_000_000).to_string();
+        let label = anibeam_contract::i18n::tr(
+            "core-downloads-own-client-fetching",
+            &[("done", mb(done).into()), ("total", mb(total).into())],
+        );
+        let watching = recover(&self.setup_watchers).clone();
+        for job in watching {
+            job.progress(done, Some(total), &label);
         }
     }
 
     pub(crate) fn unattended_allowed(&self) -> bool {
         !self.unattended_off.load(Ordering::Relaxed)
     }
+}
 
-    /// Kills the sidecar. `Core::shutdown` calls it; `kill_on_drop` is the
-    /// backstop for a core dropped without one.
-    pub fn stop(&self) {
-        if let Some(mut sc) = self.state().sidecar.take() {
-            sc.stop();
-        }
+/// A job's hold on the progress of a setup (`Downloads::watch_setup`), let go when the job
+/// body ends, however it ends.
+struct SetupWatch<'a> {
+    downloads: &'a Downloads,
+    job: u64,
+}
+
+impl Drop for SetupWatch<'_> {
+    fn drop(&mut self) {
+        recover(&self.downloads.setup_watchers).retain(|j| j.id != self.job);
     }
 }
 
@@ -230,13 +253,8 @@ async fn status_async(downloads: &Downloads) -> Result<DownloadsStatus, CoreErro
 fn assemble(downloads: &Downloads, settings: DownloadSettings) -> DownloadsStatus {
     let save_folder = save_folder(&downloads.services, &settings);
     let st = downloads.state();
-    let mut anirss = st.anirss.clone();
-    anirss.config_path = settings::anirss_config_path(&downloads.services)
-        .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_default();
     DownloadsStatus {
         settings,
-        anirss,
         torrent: st.torrent.clone(),
         endpoints: st.endpoints.clone(),
         save_folder,
@@ -265,8 +283,7 @@ fn save_folder(services: &Services, s: &DownloadSettings) -> SaveFolder {
 
 async fn load_settings(services: &Services) -> Result<DownloadSettings, CoreError> {
     let mut s = settings::read(services)?;
-    let mut keys = vec![settings::ANIRSS_TOKEN.to_string()];
-    keys.extend(settings::active_password_key(&s));
+    let mut keys: Vec<String> = settings::active_password_key(&s).into_iter().collect();
     keys.extend(
         s.saved_clients
             .iter()
@@ -281,282 +298,6 @@ async fn load_settings(services: &Services) -> Result<DownloadSettings, CoreErro
 }
 
 // The clients ----------------------------------------------------------------
-
-/// An anirss client with what it was built from: the settings generation, and
-/// whether it is Anibeam's own sidecar rather than a server the person runs. A
-/// read writes into the state only while that generation is current (#523).
-struct Reached {
-    client: AnirssClient,
-    generation: u64,
-    own: bool,
-}
-
-/// The anirss client when one is already there: the remote server, or a
-/// sidecar that is alive. Starts nothing.
-async fn running_client(downloads: &Downloads) -> Result<Option<AnirssClient>, CoreError> {
-    Ok(running(downloads).await?.map(|r| r.client))
-}
-
-/// [`running_client`], with what the client was built from.
-async fn running(downloads: &Downloads) -> Result<Option<Reached>, CoreError> {
-    let s = load_settings(&downloads.services).await?;
-    if s.anirss_mode == AnirssMode::Remote {
-        return reach(downloads).await.map(Some);
-    }
-    // The sidecar and the generation are read under one lock, and a save
-    // drops the one and bumps the other under it too.
-    let mut st = downloads.state();
-    let generation = st.generation;
-    let Some(sc) = st.sidecar.as_mut() else {
-        return Ok(None);
-    };
-    Ok(sc.alive().then(|| Reached {
-        client: AnirssClient::new(&sc.server(), &sc.token, downloads.services.http.clone()),
-        generation,
-        own: true,
-    }))
-}
-
-/// The anirss client, starting the sidecar when that is the mode and it is
-/// not up. The status in the state follows every step, so a shell that
-/// reads `GetDownloads` after a failure sees why.
-async fn ensure_client(downloads: &Downloads) -> Result<AnirssClient, CoreError> {
-    let reached = reach(downloads).await?;
-    if reached.own && downloads.state().endpoints_unread {
-        read_unread(downloads, &reached).await;
-    }
-    Ok(reached.client)
-}
-
-/// A sidecar a search or another call started, not a connect: `reach` marked it Ready, so
-/// its endpoints are read now and the shells told. Without this the status said Ready with
-/// the list a failure had cleared, and the settings dotted Downloads for a search helper
-/// whose own config has sources (#1433). Under the connect lock, so a start queued behind
-/// it waits for the read; a read that fails is logged, leaves the call to go on, and the
-/// next call tries again.
-async fn read_unread(downloads: &Downloads, reached: &Reached) {
-    let _one_at_a_time = downloads.connecting.lock().await;
-    if !downloads.state().endpoints_unread {
-        return;
-    }
-    match read_anirss(downloads, reached).await {
-        Ok(Read::Kept) => {}
-        Ok(Read::Dropped) => return,
-        Err(e) => {
-            tracing::warn!("could not read the endpoints of the anirss just started: {e}");
-            return;
-        }
-    }
-    if let Ok(status) = status_async(downloads).await {
-        downloads.services.bus.debug(
-            Stage::Downloads,
-            "Search endpoints read from the anirss just started",
-            EventBody::DownloadsStatusChanged { status },
-        );
-    }
-}
-
-/// [`ensure_client`], with what the client was built from.
-async fn reach(downloads: &Downloads) -> Result<Reached, CoreError> {
-    // Taken before the settings are read: a save writes them before it bumps
-    // the generation, so settings read after this are never newer than it
-    // says without the bump showing. The worst a race does is drop a read.
-    let generation = downloads.state().generation;
-    let s = load_settings(&downloads.services).await?;
-    if s.anirss_mode == AnirssMode::Remote {
-        let token = with_secrets(&downloads.services, |sec| {
-            Ok(sec
-                .get(settings::ANIRSS_TOKEN, None)?
-                .map(|(v, _)| v)
-                .unwrap_or_default())
-        })
-        .await?;
-        {
-            let mut st = downloads.state();
-            if st.generation == generation {
-                st.anirss.url = s.anirss_url.clone();
-            }
-        }
-        return Ok(Reached {
-            client: AnirssClient::new(&s.anirss_url, &token, downloads.services.http.clone()),
-            generation,
-            own: false,
-        });
-    }
-    let one_at_a_time = downloads.connecting.lock().await;
-    let generation = {
-        let mut st = downloads.state();
-        let generation = st.generation;
-        if let Some(sc) = st.sidecar.as_mut() {
-            if sc.alive() {
-                return Ok(Reached {
-                    client: AnirssClient::new(
-                        &sc.server(),
-                        &sc.token,
-                        downloads.services.http.clone(),
-                    ),
-                    generation,
-                    own: true,
-                });
-            }
-            st.sidecar = None;
-            st.anirss.state = AnirssState::Failed;
-            st.anirss.message = anibeam_contract::i18n::tr("core-downloads-anirss-stopped", &[]);
-        }
-        st.anirss.state = AnirssState::Starting;
-        st.anirss.message.clear();
-        st.anirss.url.clear();
-        st.generation
-    };
-    // anirss is pointed at the client the core uses, so that has to be
-    // settled first. It still starts without one: the page then says why
-    // the torrent half is down.
-    let s = match ensure_torrent(downloads).await {
-        Ok(settled) => settled,
-        Err(_) => load_settings(&downloads.services).await?,
-    };
-    let (password, _) = resolve_password(&downloads.services, &s).await?;
-    let command = anirss::sidecar_command(&s.anirss_command);
-    let login = anirss::QbtLogin {
-        url: &s.torrent_url,
-        username: &s.torrent_username,
-        password: password.as_deref(),
-    };
-    let home = AnirssHome::of(&downloads.services.paths);
-    let mut sidecar = match Sidecar::spawn(&command, &login, &home) {
-        Ok(sc) => sc,
-        Err(SpawnFailure::Missing) => {
-            let hint = anirss::install_hint();
-            // The shell already says anirss is not installed; a command
-            // the user typed in is worth naming, the default is not.
-            let message = if s.anirss_command == "anirss" {
-                anibeam_contract::i18n::tr(
-                    "core-downloads-anirss-missing",
-                    &[("install", hint.into())],
-                )
-            } else {
-                anibeam_contract::i18n::tr(
-                    "core-downloads-anirss-command-missing",
-                    &[
-                        ("command", s.anirss_command.as_str().into()),
-                        ("install", hint.into()),
-                    ],
-                )
-            };
-            set_anirss_failure_at(downloads, generation, AnirssState::Missing, &message);
-            return Err(CoreError::service(anirss::SERVICE, "missing", message));
-        }
-        Err(SpawnFailure::Io(e)) => {
-            let message = anibeam_contract::i18n::tr(
-                "core-downloads-anirss-start-failed",
-                &[
-                    ("command", s.anirss_command.as_str().into()),
-                    ("error", e.into()),
-                ],
-            );
-            set_anirss_failure_at(downloads, generation, AnirssState::Failed, &message);
-            return Err(CoreError::service(anirss::SERVICE, "failed", message));
-        }
-    };
-    let client = AnirssClient::new(
-        &sidecar.server(),
-        &sidecar.token,
-        downloads.services.http.clone(),
-    );
-    match sidecar.wait_ready(&client).await {
-        // One that serves but does not say it keeps each client's login apart
-        // is not used: it would carry one client's login to another. Its
-        // version is not the question; a fork or a checkout can say anything.
-        Ok(health) if !health.has(anirss::SIDECAR_FEATURE) => {
-            sidecar.stop();
-            let message = anirss::lacks_feature_message(&health.version);
-            set_anirss_failure_at(downloads, generation, AnirssState::Failed, &message);
-            Err(CoreError::service(anirss::SERVICE, "failed", message))
-        }
-        Ok(health) => {
-            let unattended = downloads.unattended_allowed();
-            let kept = {
-                let mut st = downloads.state();
-                let current = st.generation == generation;
-                if current {
-                    st.anirss.state = AnirssState::Ready;
-                    st.anirss.version = health.version;
-                    st.anirss_features = health.features;
-                    st.endpoint_sync = sync_of(true, unattended, current);
-                    st.anirss.url = sidecar.server();
-                    st.anirss.message.clear();
-                    st.endpoints_unread = true;
-                    st.sidecar = Some(sidecar);
-                } else {
-                    // The client was switched while this one started: it
-                    // points at the old one.
-                    sidecar.stop();
-                }
-                current
-            };
-            if !kept {
-                // Start again for the one now in use
-                drop(one_at_a_time);
-                return Box::pin(reach(downloads)).await;
-            }
-            Ok(Reached {
-                client,
-                generation,
-                own: true,
-            })
-        }
-        Err(message) => {
-            // An anirss from before the server mode exits on `--serve`
-            // with a usage line that says nothing about versions, so an old
-            // one leads with that. What it said stays after: one that can
-            // serve, but is older than MIN_VERSION, failed for its own reason.
-            let message = match anirss::installed_version(&command)
-                .await
-                .and_then(|text| anirss::too_old(&text))
-            {
-                Some(version) => anibeam_contract::i18n::tr(
-                    "core-downloads-anirss-too-old-said",
-                    &[
-                        ("tooOld", anirss::too_old_message(&version).into()),
-                        ("message", message.into()),
-                    ],
-                ),
-                None => message,
-            };
-            set_anirss_failure_at(downloads, generation, AnirssState::Failed, &message);
-            Err(CoreError::service(anirss::SERVICE, "failed", message))
-        }
-    }
-}
-
-/// Records why anirss is not available, for a client built under the settings of
-/// `generation`: written only while those are still the ones in use, since a failure
-/// of an anirss a save has dropped says nothing about the new one. True when it was
-/// written.
-fn set_anirss_failure_at(
-    downloads: &Downloads,
-    generation: u64,
-    state: AnirssState,
-    message: &str,
-) -> bool {
-    let mut st = downloads.state();
-    let current = st.generation == generation;
-    if current {
-        write_anirss_failure(&mut st, state, message);
-    }
-    current
-}
-
-fn write_anirss_failure(st: &mut State, state: AnirssState, message: &str) {
-    st.anirss.state = state;
-    st.anirss.message = message.to_string();
-    st.anirss.version.clear();
-    st.anirss_features.clear();
-    st.endpoint_sync = EndpointSync::default();
-    st.anirss.url.clear();
-    st.endpoints.clear();
-    st.endpoints_unread = false;
-}
 
 /// The password of the client in use and where it came from: the one saved
 /// here for it, else the one anirss's CLI saved, else none. anirss's is only
@@ -589,7 +330,6 @@ async fn resolve_password(
     }
 }
 
-/// The torrent client, built on first use and kept with its session.
 /// The torrent client already reached, if any: never starts or logs into one.
 pub fn running_qbt(downloads: &Downloads) -> Option<Arc<QbtClient>> {
     downloads.state().qbt.clone()
@@ -690,7 +430,7 @@ async fn decide_torrent(
             _ => false,
         }
     };
-    let message = if is_own && (answered || downloads.own_qbittorrent().is_some()) {
+    let message = if is_own && (answered || downloads.can_run_own()) {
         s.torrent_mode = TorrentMode::Managed;
         s.torrent_username = managed::USERNAME.to_string();
         "Downloads use Anibeam's own qBittorrent".to_string()
@@ -699,11 +439,11 @@ async fn decide_torrent(
         // The client it found becomes a saved one, the first on the list
         settings::settle_clients(&mut s, &[])?;
         format!("Downloads use the qBittorrent at {}", s.torrent_url)
-    } else if downloads.own_qbittorrent().is_some() {
+    } else if downloads.can_run_own() {
         // The port an earlier setup chose, so the profile and the address agree
         let port = match own_port {
             Some(port) => port,
-            None => anirss::free_port()
+            None => child::free_port()
                 .map_err(|e| CoreError::service(qbt::SERVICE, "failed", no_free_port(&e)))?,
         };
         s.torrent_mode = TorrentMode::Managed;
@@ -740,7 +480,7 @@ async fn decide_torrent(
 fn own_address(services: &Services) -> Result<String, CoreError> {
     let port = match managed::configured_port(&managed::profile_dir(&services.paths.data_dir)) {
         Some(port) => port,
-        None => anirss::free_port()
+        None => child::free_port()
             .map_err(|e| CoreError::service(qbt::SERVICE, "failed", no_free_port(&e)))?,
     };
     Ok(format!("http://127.0.0.1:{port}"))
@@ -760,13 +500,6 @@ async fn start_managed(downloads: &Downloads, s: &DownloadSettings) -> Result<()
         return Ok(());
     }
     let failed = |message: String| CoreError::service(qbt::SERVICE, "failed", message);
-    let binary = downloads.own_qbittorrent().ok_or_else(|| {
-        CoreError::service(
-            qbt::SERVICE,
-            "missing",
-            anibeam_contract::i18n::tr("core-downloads-own-client-gone", &[]),
-        )
-    })?;
     let port = s
         .torrent_url
         .rsplit(':')
@@ -778,6 +511,24 @@ async fn start_managed(downloads: &Downloads, s: &DownloadSettings) -> Result<()
                 &[("address", s.torrent_url.as_str().into())],
             ))
         })?;
+    let data_dir = std::path::Path::new(&services.paths.data_dir);
+    let binary = match downloads.own_qbittorrent() {
+        managed::Own::At(path) => path,
+        managed::Own::Fetch(pin) => fetch_own(downloads, data_dir, &pin).await.map_err(|e| {
+            failed(anibeam_contract::i18n::tr(
+                "core-downloads-own-client-fetch-failed",
+                &[("error", e.into())],
+            ))
+        })?,
+        managed::Own::Missing => {
+            return Err(CoreError::service(
+                qbt::SERVICE,
+                "missing",
+                anibeam_contract::i18n::tr("core-downloads-own-client-gone", &[]),
+            ));
+        }
+    };
+    let fetched = managed::fetch::is_fetched(&binary, data_dir);
     let profile = managed::profile_dir(&services.paths.data_dir);
     // qBittorrent's own default, for a profile that has none yet: the folder Anibeam saves
     // into, the library's first (#1005), else a folder in Downloads. Every add and rule
@@ -794,7 +545,7 @@ async fn start_managed(downloads: &Downloads, s: &DownloadSettings) -> Result<()
             &[("error", e.to_string().into())],
         ))
     })?;
-    managed::spawn(&binary, &profile, port).map_err(|e| {
+    managed::spawn(&binary, &profile, port, fetched).map_err(|e| {
         failed(anibeam_contract::i18n::tr(
             "core-downloads-own-client-start-failed",
             &[
@@ -820,6 +571,37 @@ async fn start_managed(downloads: &Downloads, s: &DownloadSettings) -> Result<()
             }));
         }
     }
+}
+
+/// Fetches the pinned qbittorrent-nox into `data_dir` (#1726), telling the jobs that watch
+/// the setup how far it is, and says so in the log once it is in place.
+async fn fetch_own(
+    downloads: &Downloads,
+    data_dir: &std::path::Path,
+    pin: &managed::fetch::Pin,
+) -> Result<std::path::PathBuf, String> {
+    let client = anibeam_net::download_client(
+        managed::fetch::CONNECT_TIMEOUT,
+        managed::fetch::READ_TIMEOUT,
+    )
+    .map_err(|e| plain(&e))?;
+    tracing::info!(
+        "fetching qbittorrent-nox {} for Anibeam's own client",
+        pin.tag
+    );
+    let path = managed::fetch::fetch(&client, data_dir, pin, |done, total| {
+        downloads.setup_progress(done, total)
+    })
+    .await?;
+    downloads.services.bus.info(
+        Stage::Downloads,
+        format!(
+            "Fetched qbittorrent-nox {} for Anibeam's own client",
+            pin.tag
+        ),
+        EventBody::Notice,
+    );
+    Ok(path)
 }
 
 /// Tries the torrent client afresh and writes what it said into the state.
@@ -868,66 +650,21 @@ pub fn connect(downloads: &Arc<Downloads>) -> Result<u64, CoreError> {
         .services
         .jobs
         .clone()
-        .start(JobKind::ConnectDownloads, move |_| async move {
-            run_connect(owner).await
+        .start(JobKind::ConnectDownloads, move |ctx| async move {
+            run_connect(owner, ctx).await
         }))
 }
 
-async fn run_connect(downloads: Arc<Downloads>) -> Result<Finished, CoreError> {
-    let before = {
-        let st = downloads.state();
-        (st.anirss.state, st.torrent.connected)
-    };
-    // The native engine needs no anirss: its connect is the torrent client alone, and
-    // nothing here starts the sidecar (#549).
-    let native = backend::engine(&downloads.services)? == DownloadsEngine::Native;
-    // A save that lands while anirss is read drops the read (#523): the client
-    // is built again from the settings now in use, and that one is read.
-    if native {
-        read_native_endpoints(&downloads).await?;
-        say_helper_sources(&downloads);
-    }
-    let anirss_failure = loop {
-        if native {
-            break None;
-        }
-        let reached = match reach(&downloads).await {
-            Ok(r) => r,
-            Err(e) => break Some(plain(&e)),
-        };
-        match read_anirss(&downloads, &reached).await {
-            Ok(Read::Kept) => break None,
-            Ok(Read::Dropped) => {}
-            Err(e) => {
-                let message = plain(&e);
-                if set_anirss_failure_at(
-                    &downloads,
-                    reached.generation,
-                    AnirssState::Failed,
-                    &message,
-                ) {
-                    break Some(message);
-                }
-            }
-        }
-    };
+async fn run_connect(downloads: Arc<Downloads>, ctx: Arc<JobCtx>) -> Result<Finished, CoreError> {
+    // A first connect may fetch Anibeam's own qbittorrent-nox: the page shows how far
+    let _watch = downloads.watch_setup(&ctx);
+    let before = downloads.state().torrent.connected;
+    read_native_endpoints(&downloads).await?;
     probe_torrent(&downloads).await;
-    // Any other call may have started anirss again while the torrent half
-    // was probed. Its outcome is the one to report: a status read in the
-    // middle says Starting, and nothing would follow it to the shell.
-    let status = {
-        let _settled = downloads.connecting.lock().await;
-        status_async(&downloads).await?
-    };
-    let anirss_failure = match status.anirss.state {
-        _ if native => None,
-        AnirssState::Ready => None,
-        _ => anirss_failure.or_else(|| Some(status.anirss.message.clone())),
-    };
-    let after = (status.anirss.state, status.torrent.connected);
-    let level = if after == before {
+    let status = status_async(&downloads).await?;
+    let level = if status.torrent.connected == before {
         Level::Debug
-    } else if anirss_failure.is_some() || !status.torrent.connected {
+    } else if !status.torrent.connected {
         Level::Warn
     } else {
         Level::Info
@@ -940,152 +677,38 @@ async fn run_connect(downloads: Arc<Downloads>) -> Result<Finished, CoreError> {
     Ok(Finished {
         plain: said,
         level,
-        message: describe(&status, native, anirss_failure.as_deref()),
+        message: describe(&status),
         body: EventBody::DownloadsStatusChanged { status },
     })
 }
 
-/// The [`AnirssView`] of the anirss last read. None until one has been read, and always
-/// on the phone, which has none.
-pub(crate) fn anirss_view(downloads: &Downloads) -> Option<AnirssView> {
-    let st = downloads.state();
-    (st.anirss.state == AnirssState::Ready).then(|| AnirssView {
-        version: st.anirss.version.clone(),
-        endpoint_writes: anirss::lists(&st.anirss_features, anirss::ENDPOINT_WRITES),
-        endpoints: st.endpoints.iter().map(|e| e.name.clone()).collect(),
-        sync: st.endpoint_sync,
-        min_version: anirss::MIN_VERSION,
-    })
-}
-
-/// Whether the endpoints installed from repos go into this anirss: Anibeam's own sidecar,
-/// in a run that may change the owner's setup, while the settings it was built from are
-/// still the ones in use. A server the person runs themselves keeps its own config, and a
-/// sandbox root or a drive never writes into the real one. Decided from how the client was
-/// built, never from the settings read again: a save writes those before it bumps the
-/// generation, so they can already name another anirss than the one this client reaches.
-fn syncs_into(downloads: &Downloads, reached: &Reached) -> bool {
-    endpoint_sync(downloads, reached) == EndpointSync::Syncs
-}
-
-/// Whether the endpoints installed from repos go into the anirss `reached` reaches, and why
-/// not when they do not (#499), from how its client was built (#523): a server the person
-/// runs is theirs, and Anibeam's own syncs only in a run that may change the owner's setup
-/// and while the settings it came from are still the ones in use.
-fn endpoint_sync(downloads: &Downloads, reached: &Reached) -> EndpointSync {
-    sync_of(
-        reached.own,
-        downloads.unattended_allowed(),
-        is_current(downloads, reached.generation),
-    )
-}
-
-/// [`endpoint_sync`] from its parts, for a caller that already holds the state's lock.
-/// A client the settings have moved past syncs nothing; its read is dropped anyway.
-fn sync_of(own: bool, unattended: bool, current: bool) -> EndpointSync {
-    match (own, unattended && current) {
-        (false, _) => EndpointSync::Theirs,
-        (true, true) => EndpointSync::Syncs,
-        (true, false) => EndpointSync::Sandbox,
-    }
-}
-
-/// Whether the settings are still the ones of `generation`.
-fn is_current(downloads: &Downloads, generation: u64) -> bool {
-    downloads.state().generation == generation
-}
-
-/// What came of [`read_anirss`].
-#[derive(Debug, PartialEq)]
-enum Read {
-    /// Written into the state.
-    Kept,
-    /// Thrown away: a save replaced the settings the client was built from.
-    Dropped,
-}
-
 /// What the releases below ask of the downloads (#854).
 impl anibeam_releases::Searcher for Downloads {
-    fn engine(&self) -> Result<DownloadsEngine, CoreError> {
-        backend::engine(&self.services)
-    }
-
-    fn anirss_view(&self) -> Option<AnirssView> {
-        anirss_view(self)
-    }
-
     fn endpoints_changed(self: Arc<Self>) {
         repo_endpoints_changed(&self);
     }
 }
 
-/// What is installed from repos changed (#143): a running anirss gets it, and the page
-/// reads the endpoint list again. Nothing is started for this; the next connect syncs.
+/// What is installed from repos changed (#143): the page reads the endpoint list again.
+/// Nothing is started for this.
 pub(crate) fn repo_endpoints_changed(downloads: &Arc<Downloads>) {
     let owner = downloads.clone();
     downloads.services.handle.spawn(async move {
-        // On the native engine the list is the core's own sources: read them again (#549).
-        if backend::engine(&owner.services).is_ok_and(|e| e == DownloadsEngine::Native) {
-            if read_native_endpoints(&owner).await.is_ok()
-                && let Ok(status) = status_async(&owner).await
-            {
-                owner.services.bus.debug(
-                    Stage::Downloads,
-                    "Search endpoints read again",
-                    EventBody::DownloadsStatusChanged { status },
-                );
-            }
-            return;
-        }
-        let Ok(Some(reached)) = running(&owner).await else {
-            return;
-        };
-        if !syncs_into(&owner, &reached) {
-            return;
-        }
-        if read_anirss(&owner, &reached).await == Ok(Read::Kept)
+        if read_native_endpoints(&owner).await.is_ok()
             && let Ok(status) = status_async(&owner).await
         {
             owner.services.bus.debug(
                 Stage::Downloads,
-                "Search endpoints synced with anirss",
+                "Search endpoints read again",
                 EventBody::DownloadsStatusChanged { status },
             );
         }
     });
 }
 
-/// The core's own sources as the downloads page lists them, keys masked, into the state:
-/// the native engine's endpoint list, as `read_anirss` puts anirss's there (#549). Filling
-/// in each source's address reads the secret store, so it runs on a blocking thread, and
-/// only on a connect or a change to the sources, never on every status.
-/// Whether the line below has been said in this run.
-static HELPER_SOURCES_SAID: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
-/// On Anibeam itself with no sources of its own while the search helper's
-/// own config names some (#552): someone moved off anirss by the new
-/// default is told once, in plain words, where their sources went.
-fn say_helper_sources(downloads: &Downloads) {
-    if !downloads.state().endpoints.is_empty() {
-        return;
-    }
-    let Some(path) = settings::anirss_config_path(&downloads.services) else {
-        return;
-    };
-    let n = settings::anirss_config_endpoints(&path);
-    if n == 0 || HELPER_SOURCES_SAID.swap(true, Ordering::Relaxed) {
-        return;
-    }
-    downloads.services.bus.say(
-        Level::Warn,
-        Stage::Downloads,
-        anibeam_contract::words!("core-downloads-helper-sources", count = n),
-        format!("native engine with no endpoints while anirss's config names {n}"),
-        EventBody::Notice,
-    );
-}
-
+/// The core's own sources as the downloads page lists them, keys masked, into the state
+/// (#549). Filling in each source's address reads the secret store, so it runs on a
+/// blocking thread, and only on a connect or a change to the sources, never on every status.
 async fn read_native_endpoints(downloads: &Arc<Downloads>) -> Result<(), CoreError> {
     let owner = downloads.clone();
     let endpoints = tokio::task::spawn_blocking(move || {
@@ -1108,74 +731,15 @@ pub(crate) async fn endpoint_http(
         .map_err(|e| CoreError::internal(e.to_string()))
 }
 
-/// Health, endpoints and anirss's view of qBittorrent, into the state, while the
-/// settings the client was built from are still the ones in use. A save that lands
-/// while anirss answers has dropped that anirss: what it said is thrown away rather
-/// than written under the new settings (#523), and nothing more is asked of it.
-async fn read_anirss(downloads: &Downloads, reached: &Reached) -> Result<Read, CoreError> {
-    let client = &reached.client;
-    // No feature is asked of a server the user runs: Anibeam never points it
-    // at a client, so it reads its own config and keeps its own logins.
-    let health = client.health().await?;
-    let mut endpoints = client.endpoints().await?;
-    let sync = endpoint_sync(downloads, reached);
-    if sync == EndpointSync::Syncs
-        && anibeam_releases::repos::sync_anirss(
-            &downloads.services,
-            client,
-            health.has(anirss::ENDPOINT_WRITES),
-            &endpoints,
-        )
-        .await
-    {
-        endpoints = client.endpoints().await?;
-    }
-    if !is_current(downloads, reached.generation) {
-        return Ok(Read::Dropped);
-    }
-    if let Some(path) = settings::anirss_config_path(&downloads.services) {
-        for e in &mut endpoints {
-            e.on_demand = settings::anirss_ondemand(&path, &e.name).map(|o| o.timeout);
-        }
-    }
-    probe_endpoints(&downloads.services, &mut endpoints).await;
-    let view = client.qbt_status().await?;
-    let mut st = downloads.state();
-    // Asked again under the lock that writes, so no save lands between the two.
-    if st.generation != reached.generation {
-        return Ok(Read::Dropped);
-    }
-    st.anirss.state = AnirssState::Ready;
-    st.anirss.version = health.version;
-    st.anirss_features = health.features;
-    st.endpoint_sync = sync;
-    st.anirss.url = client.server();
-    st.anirss.message.clear();
-    st.anirss.qbt_url = view.url;
-    st.anirss.qbt_reachable = view.reachable;
-    st.anirss.qbt_authenticated = view.authenticated;
-    st.anirss.qbt_login_failed = view.login_failed;
-    st.endpoints = endpoints;
-    st.endpoints_unread = false;
-    Ok(Read::Kept)
-}
-
-/// One line for the log: both halves, as they are.
-/// The connect's log line. `native` is the engine the connect ran on, decided at its
-/// start, not the one a save may have picked since.
-fn describe(status: &DownloadsStatus, native: bool, anirss_failure: Option<&str>) -> String {
-    let anirss = match anirss_failure {
-        _ if native => "searches run in Anibeam itself".to_string(),
-        Some(m) => format!("anirss is not available: {m}"),
-        None => format!("anirss {} ready", status.anirss.version),
-    };
+/// The connect's log line: where searches run and how the torrent client answered.
+fn describe(status: &DownloadsStatus) -> String {
     let client = status.settings.torrent_client.as_str();
     let torrent = if status.torrent.connected {
         format!("{client} {} connected", status.torrent.version)
     } else {
         format!("{client} not connected: {}", status.torrent.message)
     };
-    format!("{anirss}; {torrent}")
+    format!("searches run in Anibeam itself; {torrent}")
 }
 
 pub fn test_torrent_client(downloads: &Arc<Downloads>) -> Result<u64, CoreError> {
@@ -1184,7 +748,8 @@ pub fn test_torrent_client(downloads: &Arc<Downloads>) -> Result<u64, CoreError>
         .services
         .jobs
         .clone()
-        .start(JobKind::TestTorrentClient, move |_| async move {
+        .start(JobKind::TestTorrentClient, move |ctx| async move {
+            let _watch = owner.watch_setup(&ctx);
             let before = owner.state().torrent.connected;
             probe_torrent(&owner).await;
             let status = status_async(&owner).await?;
@@ -1216,212 +781,36 @@ pub fn test_torrent_client(downloads: &Arc<Downloads>) -> Result<u64, CoreError>
         }))
 }
 
-/// Whether each on-demand endpoint is up, from its ready URL. A GET and
-/// nothing more: only `start_endpoint`, after a confirm, starts a service
-/// (anirss does too when a search reaches one, which is why `search` checks first).
-async fn probe_endpoints(services: &Services, endpoints: &mut [SearchEndpoint]) {
-    let http = services.http.as_ref();
-    let path = settings::anirss_config_path(services);
-    for e in endpoints.iter_mut() {
-        let ready = path
-            .as_deref()
-            .and_then(|p| settings::anirss_ondemand(p, &e.name))
-            .map(|o| o.ready)
-            .filter(|r| !r.is_empty());
-        e.running = match ready {
-            Some(url) if e.on_demand.is_some() => Some(probe(http, &url).await),
-            _ => None,
-        };
-    }
-}
-
-/// One ready probe, short: a local service either answers at once or is
-/// not there.
-async fn probe(http: &dyn Http, url: &str) -> bool {
-    http.send(HttpRequest::get(url).timeout(std::time::Duration::from_millis(1500)))
-        .await
-        .map(|r| r.is_success())
-        .unwrap_or(false)
-}
-
-/// Re-probes the on-demand endpoints the status already lists. Starts
-/// nothing, anirss included: with no endpoint list there is nothing to ask.
+/// Asks again whether each on-demand endpoint runs. None of the core's own sources starts
+/// on demand (#549), and the anirss endpoints that did are gone with it (#1418), so there is
+/// nothing to probe; the call stays for the shells that still send it.
 pub fn check_endpoints(downloads: &Arc<Downloads>) -> Result<u64, CoreError> {
     let owner = downloads.clone();
-    // None of the core's own sources starts on demand, so on the native engine there is
-    // nothing to probe and nothing kept to forget (#549).
-    let native = backend::engine(&downloads.services)? == DownloadsEngine::Native;
-    if !native {
-        forget_probes();
-    }
     Ok(owner
         .services
         .jobs
         .clone()
         .start(JobKind::CheckEndpoints, move |_| async move {
-            if native {
-                let status = status_async(&owner).await?;
-                return Ok(Finished {
-                    plain: None,
-                    level: Level::Debug,
-                    message: "Nothing to check: no source here starts on demand".to_string(),
-                    body: EventBody::DownloadsStatusChanged { status },
-                });
-            }
-            let mut endpoints = owner.state().endpoints.clone();
-            probe_endpoints(&owner.services, &mut endpoints).await;
-            let up: Vec<String> = endpoints
-                .iter()
-                .filter(|e| e.running == Some(true))
-                .map(|e| e.name.clone())
-                .collect();
-            owner.state().endpoints = endpoints;
             let status = status_async(&owner).await?;
             Ok(Finished {
                 plain: None,
                 level: Level::Debug,
-                message: if up.is_empty() {
-                    "No on-demand endpoint is running".to_string()
-                } else {
-                    format!("Running: {}", up.join(", "))
-                },
+                message: "Nothing to check: no source here starts on demand".to_string(),
                 body: EventBody::DownloadsStatusChanged { status },
             })
         }))
 }
 
-/// Starts the service behind an on-demand endpoint (Jackett for a site behind a search proxy) and
-/// probes the endpoints again. The shell calls this only after the user
-/// confirmed; nothing else in the core starts one. The command is the
-/// `jackett_command` setting, else anirss's `start` for the endpoint, else
-/// `jackett`, and it is detached (see `jackett`).
-pub fn start_endpoint(downloads: &Arc<Downloads>, name: String) -> Result<u64, CoreError> {
-    let owner = downloads.clone();
-    forget_probes();
-    let config = settings::anirss_config_path(&downloads.services);
-    let ondemand = config
-        .as_deref()
-        .and_then(|p| settings::anirss_ondemand(p, &name))
-        .ok_or_else(|| {
-            CoreError::invalid(
-                "name",
-                anibeam_contract::i18n::tr(
-                    "core-downloads-not-on-demand",
-                    &[("name", name.as_str().into())],
-                ),
-            )
-        })?;
-    let log = std::path::Path::new(&downloads.services.paths.state_dir).join("jackett-start.log");
-    let home = AnirssHome::of(&downloads.services.paths);
-    Ok(owner
-        .services
-        .jobs
-        .clone()
-        .start(JobKind::StartEndpoint, move |ctx| async move {
-            let s = load_settings(&owner.services).await?;
-            let command = jackett::resolve_command(&s.jackett_command, config.as_deref(), &name);
-            ctx.progress(
-                0,
-                None,
-                &anibeam_contract::i18n::tr(
-                    "core-downloads-search-starting-endpoint",
-                    &[("endpoint", name.as_str().into())],
-                ),
-            );
-            jackett::start(
-                owner.services.http.as_ref(),
-                &command,
-                &ondemand.ready,
-                std::time::Duration::from_secs(ondemand.timeout),
-                std::time::Duration::from_millis(500),
-                &log,
-                &home,
-            )
-            .await
-            .map_err(|failure| {
-                let (code, message) = jackett::explain(&name, &failure);
-                CoreError::service(&name, code, message)
-            })?;
-            forget_probes();
-            let mut endpoints = owner.state().endpoints.clone();
-            probe_endpoints(&owner.services, &mut endpoints).await;
-            owner.state().endpoints = endpoints;
-            let status = status_async(&owner).await?;
-            Ok(Finished {
-                plain: Some(anibeam_contract::words!("core-downloads-source-running")),
-                level: Level::Info,
-                message: format!("{name} is running"),
-                body: EventBody::DownloadsStatusChanged { status },
-            })
-        }))
-}
-
-/// A probe's answer kept for half a minute, so a burst of searches (one per
-/// source, then the show view's) asks each on-demand endpoint once.
-static KEPT: LazyLock<Mutex<HashMap<String, (std::time::Instant, bool)>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
-
-/// Drops every kept probe, for a check or a start that must see the
-/// endpoint as it is now.
-fn forget_probes() {
-    recover(&KEPT).clear();
-}
-
-async fn probe_kept(http: &dyn Http, url: &str) -> bool {
-    if let Some((at, up)) = recover(&KEPT).get(url).copied()
-        && at.elapsed() < std::time::Duration::from_secs(30)
-    {
-        return up;
-    }
-    let up = probe(http, url).await;
-    recover(&KEPT).insert(url.to_string(), (std::time::Instant::now(), up));
-    up
-}
-
-/// The endpoint a search asked for, else the first anirss lists that is not
-/// started on demand: a default search never lands on a stopped proxied endpoint.
-fn default_target(endpoint: Option<String>, listed: &[SearchEndpoint]) -> Option<String> {
-    endpoint.or_else(|| {
-        listed
-            .iter()
-            .find(|e| e.on_demand.is_none())
-            .or_else(|| listed.first())
-            .map(|e| e.name.clone())
-    })
-}
-
-/// The search guard. anirss boots an on-demand endpoint whenever a search
-/// reaches it, so the core makes sure none does unless it already runs:
-/// a search aimed at a stopped one is refused, and anirss's fallback is
-/// switched off while any on-demand endpoint is down. Returns whether the
-/// fallback may stay on.
-async fn guard_search(
-    services: &Services,
-    endpoints: &[SearchEndpoint],
-    target: Option<&str>,
-) -> Result<bool, CoreError> {
-    let path = settings::anirss_config_path(services);
-    let mut all_up = true;
-    for e in endpoints.iter().filter(|e| e.on_demand.is_some()) {
-        let ready = path
-            .as_deref()
-            .and_then(|p| settings::anirss_ondemand(p, &e.name))
-            .map(|o| o.ready)
-            .unwrap_or_default();
-        let up = !ready.is_empty() && probe_kept(services.http.as_ref(), &ready).await;
-        if !up && target == Some(e.name.as_str()) {
-            return Err(CoreError::service(
-                e.name.clone(),
-                "not_running",
-                anibeam_contract::i18n::tr(
-                    "core-downloads-source-not-running",
-                    &[("name", e.name.as_str().into())],
-                ),
-            ));
-        }
-        all_up &= up;
-    }
-    Ok(all_up)
+/// Starts the service behind an on-demand endpoint. No source starts on demand any more
+/// (#1418), so every name is refused as one that does not.
+pub fn start_endpoint(_downloads: &Arc<Downloads>, name: String) -> Result<u64, CoreError> {
+    Err(CoreError::invalid(
+        "name",
+        anibeam_contract::i18n::tr(
+            "core-downloads-not-on-demand",
+            &[("name", name.as_str().into())],
+        ),
+    ))
 }
 
 pub fn search(
@@ -1447,14 +836,7 @@ pub fn search(
         .jobs
         .clone()
         .start(JobKind::SearchReleases, move |ctx| async move {
-            let search = match backend::engine(&owner.services)? {
-                DownloadsEngine::Native => {
-                    search_native(&owner, &ctx, &query, endpoint.clone(), asked).await?
-                }
-                DownloadsEngine::Anirss => {
-                    search_anirss(&owner, &ctx, &query, endpoint.clone(), asked).await?
-                }
-            };
+            let search = search_native(&owner, &ctx, &query, endpoint.clone(), asked).await?;
             let message = if search.fell_back {
                 let asked = endpoint
                     .clone()
@@ -1482,73 +864,8 @@ pub fn search(
         }))
 }
 
-/// The search through anirss. The endpoint it lands on is worked out once
-/// the backend is open, never before: opening it may start anirss again and
-/// read its list, so the list from before is stale, or empty after a crash
-/// cleared it (#1436). Until then the progress line says the search is
-/// starting, which names no endpoint.
-async fn search_anirss(
-    owner: &Arc<Downloads>,
-    ctx: &Arc<JobCtx>,
-    query: &str,
-    endpoint: Option<String>,
-    asked: Option<u64>,
-) -> Result<ReleaseSearch, CoreError> {
-    let phase = Arc::new(AtomicU8::new(PHASE_CONNECTING));
-    let on = Arc::new(OnceLock::new());
-    let watch = watch_search(
-        ctx.clone(),
-        owner.services.http.clone(),
-        phase.clone(),
-        on.clone(),
-    );
-    let work = async {
-        let backend = DownloadsBackend::with(owner, DownloadsEngine::Anirss).await?;
-        let listed = owner.state().endpoints.clone();
-        let reader = Reader::Page {
-            named: endpoint.is_some(),
-        };
-        let target = default_target(endpoint, &listed);
-        let fallback = guard_search(&owner.services, &listed, target.as_deref()).await?;
-        let _ = on.set(SearchOn::of(&owner.services, target.as_deref()));
-        phase.store(PHASE_FETCHING, Ordering::Relaxed);
-        let raw = backend
-            .search_all(owner, query, target.as_deref(), fallback, reader)
-            .await?;
-        phase.store(PHASE_READING, Ordering::Relaxed);
-        read_search(&owner.services, backend, raw, asked).await
-    };
-    tokio::select! {
-        r = work => r,
-        _ = watch => unreachable!("the watch never ends"),
-    }
-}
-
-/// The endpoint a search through anirss is on, for its progress line: its
-/// name, else the generic first-endpoint wording when anirss lists none,
-/// and its on-demand settings when anirss starts it on demand.
-struct SearchOn {
-    name: String,
-    ondemand: Option<settings::OnDemand>,
-}
-
-impl SearchOn {
-    fn of(services: &Services, target: Option<&str>) -> SearchOn {
-        SearchOn {
-            name: target.map(str::to_string).unwrap_or_else(|| {
-                anibeam_contract::i18n::tr("core-downloads-first-endpoint", &[])
-            }),
-            ondemand: target.and_then(|name| {
-                settings::anirss_config_path(services)
-                    .and_then(|p| settings::anirss_ondemand(&p, name))
-            }),
-        }
-    }
-}
-
-/// The search on the core's own engine. There is no sidecar to start and
-/// nothing behind Jackett or started on demand, so neither the guard nor
-/// the anirss watch runs: the progress line names each step as it starts.
+/// The search on the core's own engine. Nothing is started on demand, so the
+/// progress line names each step as it starts.
 async fn search_native(
     downloads: &Arc<Downloads>,
     ctx: &Arc<JobCtx>,
@@ -1556,7 +873,7 @@ async fn search_native(
     endpoint: Option<String>,
     asked: Option<u64>,
 ) -> Result<ReleaseSearch, CoreError> {
-    let backend = DownloadsBackend::with(downloads, DownloadsEngine::Native).await?;
+    let backend = DownloadsBackend::open(downloads).await?;
     let started = std::time::Instant::now();
     let on = endpoint
         .clone()
@@ -1575,7 +892,7 @@ async fn search_native(
         named: endpoint.is_some(),
     };
     let raw = backend
-        .search_all(downloads, query, endpoint.as_deref(), true, reader)
+        .search_all(query, endpoint.as_deref(), true, reader)
         .await?;
     ctx.checkpoint()?;
     ctx.progress(
@@ -1653,7 +970,7 @@ async fn asked_again(services: &Services, endpoint: &str, asked: u64) {
 async fn read_search(
     services: &Arc<Services>,
     backend: DownloadsBackend,
-    raw: anirss::SearchRaw,
+    raw: backend::SearchRaw,
     asked: Option<u64>,
 ) -> Result<ReleaseSearch, CoreError> {
     // The count is of the endpoint the search named, not of one it fell back to
@@ -1661,7 +978,6 @@ async fn read_search(
     let fetched = raw.query.clone();
     let deeper = anibeam_releases::deepen::Deeper {
         searches: raw.searches.clone(),
-        booked: raw.booked,
         ..Default::default()
     };
     let mut search = if raw.items.is_empty() {
@@ -1721,54 +1037,6 @@ async fn read_search(
     Ok(search)
 }
 
-const PHASE_CONNECTING: u8 = 0;
-const PHASE_FETCHING: u8 = 1;
-const PHASE_READING: u8 = 2;
-
-/// The search's progress line, once a second until the search answers:
-/// what it is waiting on, and for how long. An on-demand endpoint (one
-/// anirss starts, a podman pod behind Jackett) is "Starting" until its
-/// ready URL answers, then "Searching"; `done` counts seconds. A bounded
-/// poll that lives only as long as the search does.
-async fn watch_search(
-    ctx: Arc<JobCtx>,
-    http: Arc<dyn Http>,
-    phase: Arc<AtomicU8>,
-    on: Arc<OnceLock<SearchOn>>,
-) {
-    let started = std::time::Instant::now();
-    loop {
-        let label = match (phase.load(Ordering::Relaxed), on.get()) {
-            (PHASE_READING, _) => anibeam_contract::i18n::tr("core-downloads-search-reading", &[]),
-            (PHASE_CONNECTING, _) | (_, None) => {
-                anibeam_contract::i18n::tr("core-downloads-search-starting", &[])
-            }
-            (_, Some(on)) => {
-                let key = match &on.ondemand {
-                    Some(od)
-                        if !od.ready.is_empty() && !answers(http.as_ref(), &od.ready).await =>
-                    {
-                        "core-downloads-search-starting-endpoint"
-                    }
-                    _ => "core-downloads-search-searching-endpoint",
-                };
-                anibeam_contract::i18n::tr(key, &[("endpoint", on.name.as_str().into())])
-            }
-        };
-        // No total: the seconds are not a count of anything, and the page
-        // knows an on-demand endpoint's ceiling from the endpoint list
-        ctx.progress(started.elapsed().as_secs(), None, &label);
-        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-    }
-}
-
-async fn answers(http: &dyn Http, url: &str) -> bool {
-    http.send(HttpRequest::get(url).timeout(std::time::Duration::from_secs(2)))
-        .await
-        .map(|r| r.is_success())
-        .unwrap_or(false)
-}
-
 /// The facts read off each release, and the library series the query
 /// names with each release's episode checked against its files. A library
 /// that cannot be read leaves the show out and every `on_disk` false.
@@ -1823,13 +1091,10 @@ pub(crate) fn annotate(
 }
 
 /// After a search answers: the feed it read, read again by the core for
-/// what anirss drops (when each release was posted, a torznab feed's
-/// counts). The address is the subscription preview's (anirss's
-/// `/subscriptions/preview`, or the core's own, gives the feed a search on
+/// what the search drops (when each release was posted, a torznab feed's
+/// counts). The address is the subscription preview's (the feed a search on
 /// this query reads), and the read is cheap: a plain RSS endpoint answers
-/// at once and Jackett serves a repeat query from its cache. anirss's search
-/// counts as a request to the feed's host, so the read waits its pace after
-/// it rather than going back to back. On the native engine an endpoint
+/// at once and Jackett serves a repeat query from its cache. An endpoint
 /// whose search answers JSON is not read again: there is no feed to parse.
 /// Not a job; a failure is a debug line and the page shows no dates.
 /// `searches` are the narrower ones that added to `items`: each has a feed of its
@@ -1844,32 +1109,22 @@ fn enrich(
     deeper: anibeam_releases::deepen::Deeper,
     asked: Option<u64>,
 ) {
-    let anibeam_releases::deepen::Deeper {
-        searches, booked, ..
-    } = deeper;
+    let anibeam_releases::deepen::Deeper { searches, .. } = deeper;
     // An endpoint whose kind answers JSON there (`endpoints::answers_rss`) could never be
-    // parsed by this read, so the native engine skips it rather than spend a request.
-    if let DownloadsBackend::Native(native, _) = &backend
-        && !native.feed_is_rss(endpoint)
-    {
+    // parsed by this read, so it is skipped rather than spend a request.
+    if !backend.feed_is_rss(endpoint) {
         return;
     }
     let owner = services.clone();
     let (query, endpoint, items) = (query.to_string(), endpoint.to_string(), items.to_vec());
     let asked = asked.unwrap_or_else(|| times_asked(services, &endpoint));
-    // The native engine's search booked its host through the paced client already.
-    let searched_elsewhere = matches!(backend, DownloadsBackend::Anirss(_));
     services.handle.spawn(async move {
-        let read = async |search: &str, first: bool| {
+        let read = async |search: &str| {
             let spec = backend.preview(search, &endpoint, &items).await?;
             if spec.feed_url.is_empty() {
                 return Err(CoreError::internal("no feed named for this search"));
             }
             let http = endpoint_http(&owner).await?;
-            // A deepened search booked its first page already
-            if searched_elsewhere && first && !booked {
-                http.passed(&spec.feed_url);
-            }
             feed::read(&http, &spec.feed_url).await
         };
         let dated = |entries: Vec<FeedEntry>| {
@@ -1887,7 +1142,7 @@ fn enrich(
             );
         };
         let first = tokio::select! {
-            first = read(&query, true) => first,
+            first = read(&query) => first,
             _ = asked_again(&owner, &endpoint, asked) => return,
         };
         let first = match first {
@@ -1924,7 +1179,7 @@ fn enrich(
             }
             // A read still waiting for its turn gives it up to the newer search
             let answer = tokio::select! {
-                answer = read(search, false) => answer,
+                answer = read(search) => answer,
                 _ = asked_again(&owner, &endpoint, asked) => break,
             };
             match answer {
@@ -1962,9 +1217,7 @@ pub fn refine(
             let _refining = Refining::on(&owner.services, &endpoint);
             let backend = DownloadsBackend::open(&owner).await?;
             ctx.checkpoint()?;
-            let (mut refinement, deeper) = backend
-                .apply(&owner, &query, &endpoint, &items, &op)
-                .await?;
+            let (mut refinement, deeper) = backend.apply(&query, &endpoint, &items, &op).await?;
             if refinement.applied {
                 let (facts, show) = annotate(&owner.services, &refinement.query, &refinement.items);
                 refinement.facts = facts;
@@ -2015,8 +1268,8 @@ pub fn preview(
         .jobs
         .clone()
         .start(JobKind::Subscribe, move |ctx| async move {
-            // On either engine: `Subscribe` sends the search again rather than
-            // this spec, so anirss makes its own from the same query and items
+            // `Subscribe` sends the search again rather than this spec, and makes its
+            // own from the same query and items
             let backend = DownloadsBackend::open(&owner).await?;
             ctx.checkpoint()?;
             let spec = backend.preview(&query, &endpoint, &items).await?;
@@ -2049,26 +1302,15 @@ pub fn subscribe(
             let mut result = backend
                 .subscribe(&query, &endpoint, &items, name.as_deref(), home.as_deref())
                 .await?;
-            // A current anirss wrote the rule into `home` already, and the move is a no-op. An
-            // older one ignored it: the rule exists by now, a failed move leaves it saving
-            // where anirss put it, and the job says so rather than failing over a
-            // subscription that was made.
-            let mut unmoved = String::new();
-            if let Some(home) = home.as_deref()
-                && let Err(e) = rehome_rule(&owner, &mut result, home).await
-            {
-                tracing::warn!("subscription {} not moved to {home}: {e}", result.name);
-                unmoved = format!(" (it could not be moved to {home}: {e})");
-            }
             let terms = match wire_query.as_deref() {
-                Some(wire) if backend.narrows_locally(&owner, &endpoint) => {
+                Some(wire) if backend.narrows_locally(&endpoint) => {
                     rewire::local_terms(&query, wire)
                 }
                 _ => rewire::LocalTerms::default(),
             };
             let message = if terms.is_empty() {
                 format!(
-                    "Subscribed to {}; new episodes save to {}{unmoved}",
+                    "Subscribed to {}; new episodes save to {}",
                     result.name, result.save_path
                 )
             } else {
@@ -2077,20 +1319,19 @@ pub fn subscribe(
                 rewire_subscription(&owner, &ctx, &mut result, &wide, &items, &terms).await?;
                 let searched = rewire::search_param(&result.feed_url).map_or(wire, |(_, v)| v);
                 format!(
-                    "Subscribed to {}; {endpoint} is searched for \"{searched}\" and the rule keeps {}{unmoved}",
+                    "Subscribed to {}; {endpoint} is searched for \"{searched}\" and the rule keeps {}",
                     result.name,
                     describe_terms(&terms)
                 )
             };
-            // Following a show again replaces what followed it before, on either engine:
-            // the engine names the new rule `Show @endpoint` beside the old one, and two
-            // rules filling one show drew it twice on Following (#1486). The subscription
-            // is made by now, so a failure here leaves both rules and says so.
+            // Following a show again replaces what followed it before: the engine names
+            // the new rule `Show @endpoint` beside the old one, and two rules filling one
+            // show drew it twice on Following (#1486). The subscription is made by now, so
+            // a failure here leaves both rules and says so.
             let asked = paths::name_for(name.as_deref(), &items, &query).ok();
             let before = result.save_path.clone();
             let retired = retire_twins(
                 &owner,
-                &backend,
                 &mut result,
                 asked.as_deref(),
                 series,
@@ -2130,50 +1371,17 @@ fn describe_terms(terms: &rewire::LocalTerms) -> String {
     parts.join(" and ")
 }
 
-/// Saves the new rule's episodes into `home`, the library show's folder,
-/// when the rule was written to save elsewhere: an anirss older than the
-/// `subscription_save_path` feature takes no save path for a subscription
-/// and puts it under its own root plus the name (#267, #465).
-async fn rehome_rule(
-    downloads: &Downloads,
-    result: &mut Subscribed,
-    home: &str,
-) -> Result<(), CoreError> {
-    if paths::norm(&result.save_path) == paths::norm(home) {
-        return Ok(());
-    }
-    let qbt = qbt_client(downloads).await?;
-    // Read, then written back whole: one rule change at a time.
-    let _one = downloads.rules.lock().await;
-    let rules = qbt.rules().await?;
-    let Some(def) = rules.get(&result.name) else {
-        return Err(CoreError::service(
-            "anirss",
-            "rule_missing",
-            anibeam_contract::i18n::tr(
-                "core-downloads-client-no-rule",
-                &[("name", result.name.as_str().into())],
-            ),
-        ));
-    };
-    qbt.set_rule(&result.name, &rewire::rehomed(def, home))
-        .await?;
-    result.save_path = home.to_string();
-    Ok(())
-}
-
 /// Removes the rules that followed this show before `result` did, and with `move_in` saves
 /// `result` into the folder the plain-named one filled when the engine named it beside that
 /// one and saved it elsewhere (a show's own folder, when the library gave one, stays where
 /// it is): a show followed again from another endpoint or group keeps one rule and one
-/// folder (#1486). The old rules' torrents and files stay. On the core's engine a feed goes
-/// with its rule unless another still reads it; anirss removes its own as it always does.
+/// folder (#1486). The old rules' torrents and files stay, and a feed goes with its rule
+/// unless another still reads it.
 /// `asked` is the name the subscription asked for, the one the engine suffixed. Returns the
 /// rules removed. A read that fails replaces nothing and says nothing: the subscription is
 /// made, and the rules stay as they were.
 async fn retire_twins(
     downloads: &Downloads,
-    backend: &DownloadsBackend,
     result: &mut Subscribed,
     asked: Option<&str>,
     series: Option<u64>,
@@ -2222,18 +1430,15 @@ async fn retire_twins(
             .await?;
         result.save_path = folder;
     }
-    remove_rules(&qbt, backend, rules, &twins, one).await?;
+    remove_rules(&qbt, rules, &twins, one).await?;
     Ok(twins)
 }
 
 /// Removes the rules `names` from `rules` (all of qBittorrent's, as just read under
 /// `one`, the rules lock) and only them: their torrents and files stay, and a feed goes
-/// with its rule unless a rule not in `names` still reads it. anirss removes its own
-/// subscriptions, feed and all, as its Unsubscribe does, so a rule whose feed a kept rule
-/// reads loses only the rule there.
+/// with its rule unless a rule not in `names` still reads it.
 async fn remove_rules(
     qbt: &QbtClient,
-    backend: &DownloadsBackend,
     mut rules: serde_json::Value,
     names: &[String],
     one: tokio::sync::MutexGuard<'_, ()>,
@@ -2251,30 +1456,6 @@ async fn remove_rules(
             .map(str::to_string)
             .collect()
     };
-    if let DownloadsBackend::Anirss(_) = backend {
-        let kept: serde_json::Value = rules
-            .as_object()
-            .map(|m| {
-                m.iter()
-                    .filter(|(n, _)| !names.contains(n))
-                    .map(|(n, d)| (n.clone(), d.clone()))
-                    .collect()
-            })
-            .unwrap_or_default();
-        let (shared, own): (Vec<String>, Vec<String>) = names.iter().cloned().partition(|t| {
-            reads(&rules[t.as_str()])
-                .iter()
-                .any(|u| rewire::feed_shared(&kept, "", u))
-        });
-        for name in &shared {
-            qbt.remove_rule(name).await?;
-        }
-        drop(one);
-        if !own.is_empty() {
-            backend.remove(&own, false, false, false).await?;
-        }
-        return Ok(());
-    }
     let feeds = qbt.feeds().await?;
     for name in names {
         let def = rules
@@ -2335,7 +1516,6 @@ pub fn keep_subscription(
         .jobs
         .clone()
         .start(JobKind::KeepSubscription, move |_| async move {
-            let backend = DownloadsBackend::open(&owner).await?;
             // Not beside a follow of the same show, which retires rules too
             let _follow = owner.follows.lock().await;
             let qbt = qbt_client(&owner).await?;
@@ -2355,7 +1535,7 @@ pub fn keep_subscription(
                 .into_iter()
                 .filter(|n| rules.get(n).is_some_and(serde_json::Value::is_object))
                 .collect();
-            remove_rules(&qbt, &backend, rules, &removed, one).await?;
+            remove_rules(&qbt, rules, &removed, one).await?;
             Ok(Finished {
                 plain: Some(anibeam_contract::words!(
                     "core-downloads-kept-subscription",
@@ -2376,11 +1556,9 @@ pub fn keep_subscription(
         }))
 }
 
-/// Points anirss's new rule at the feed the search read, narrowed by the
-/// words the endpoint can answer, and puts every narrowing word in the
-/// rule.
-/// `searched` is the feed anirss would make for the query the endpoint was
-/// asked.
+/// Points the new rule at the feed the search read, narrowed by the words the
+/// endpoint can answer, and puts every narrowing word in the rule. `searched` is
+/// the feed the engine makes for the query the endpoint was asked.
 async fn rewire_subscription(
     downloads: &Downloads,
     ctx: &Arc<JobCtx>,
@@ -2400,7 +1578,7 @@ async fn rewire_subscription(
     let rules = qbt.rules().await?;
     let Some(def) = rules.get(&result.name) else {
         return Err(CoreError::service(
-            "anirss",
+            qbt::SERVICE,
             "rule_missing",
             anibeam_contract::i18n::tr(
                 "core-downloads-client-no-rule",
@@ -2519,7 +1697,7 @@ pub fn download(
     download_with(downloads, items, name, DownloadOptions::default())
 }
 
-/// `download` with what anirss cannot be asked for: the new torrents read in
+/// `download` with more: the new torrents read in
 /// order, and episodes they replace (`downloads::replace`). The engine adds
 /// the torrents; the rest is applied once qBittorrent lists them. The add
 /// itself is the same call, so a failure there changes nothing: nothing is
@@ -2583,7 +1761,7 @@ pub fn download_telling(
             let result = backend
                 .download(&plan.now, name.as_deref(), home.as_deref())
                 .await?;
-            // An anirss older than save_path put them under its own root
+            // A client that ignored the save path put them under its own root
             move_home(&owner, &plan.now, &result, home.as_deref());
             let mut extra = replace::describe(&options, &followups);
             extra.push_str(&rolling::describe(&plan));
@@ -2616,7 +1794,7 @@ pub fn download_telling(
 
 /// The folder of the library show a download is for, which the torrents
 /// are saved straight into: the show is already on disk, so its episodes go
-/// where it is, never under anirss's root as a second folder. None when the
+/// where it is, never under the save root as a second folder. None when the
 /// download is for no library show, the folder is gone, or the client keeps
 /// its files on another machine, whose paths are its own.
 fn show_folder(services: &Services, series: Option<u64>) -> Result<Option<String>, CoreError> {
@@ -2635,17 +1813,17 @@ fn show_folder(services: &Services, series: Option<u64>) -> Result<Option<String
     Ok(path.filter(|p| settings::files_here(&s) && still_there(Some(p)).is_some()))
 }
 
-/// A show folder anirss will take as save_path: still on disk, and a name
-/// with no control characters, which anirss refuses.
+/// A show folder the client will take as a save path: still on disk, and a name
+/// with no control characters, which qBittorrent refuses.
 pub(crate) fn still_there(path: Option<&str>) -> Option<&str> {
     path.filter(|p| !p.chars().any(char::is_control) && std::path::Path::new(p).is_dir())
 }
 
-/// Moves new single-episode torrents into their show's folder when an
-/// anirss that predates save_path put them under its own root. Waits for
+/// Moves new single-episode torrents into their show's folder when the add
+/// left them under the save root instead. Waits for
 /// qBittorrent to list them first, since a move asked for a hash it does
 /// not hold yet is dropped without a word, and moves only those still where
-/// anirss put them, so a torrent the client already had for another show
+/// the add put them, so a torrent the client already had for another show
 /// stays put. A batch stays where it landed: moved in beside loose episodes
 /// it would make them read as films. Only when this machine sees both
 /// folders, so a client on another host is left alone.
@@ -4047,10 +3225,9 @@ pub fn inspect_release(services: &Arc<Services>, link: String) -> Result<Reply, 
     Ok(Reply::Ok)
 }
 
-/// Not a job: opening a show reads its feed. The core fetches the feed
-/// itself rather than through anirss, which has no route for it; the URL
-/// is the one anirss registered, API key and all, and never leaves this
-/// machine but to its own host.
+/// Not a job: opening a show reads its feed. The URL is the one the rule
+/// registered, API key and all, and never leaves this machine but to its own
+/// host.
 pub fn read_feed(services: &Arc<Services>, url: String, tag: String) -> Result<Reply, CoreError> {
     let url = url.trim().to_string();
     if !(url.starts_with("http://") || url.starts_with("https://")) {
@@ -4324,14 +3501,12 @@ fn read_episodes(t: &mut Torrent) {
     }
 }
 
-/// Saves the settings and the two secrets, each secret three-state as
+/// Saves the settings and the password, three-state as
 /// `SetTrackerCredentials` has it, then drops everything built from the
-/// old ones: the sidecar (its environment carried the password), the
-/// torrent client's session, the last status.
+/// old ones: the torrent client's session, the last status.
 pub fn set_settings(
     downloads: &Downloads,
     mut settings: DownloadSettings,
-    anirss_token: Option<&str>,
     torrent_password: Option<&str>,
 ) -> Result<Reply, CoreError> {
     // Anibeam's own listens on this machine; an address left over from a
@@ -4343,21 +3518,6 @@ pub fn set_settings(
     }
     let before = settings::read(&downloads.services)?;
     settings::validate(&mut settings, &before.saved_clients)?;
-    match anirss_token.map(str::trim) {
-        Some("") => {
-            downloads
-                .services
-                .secrets()
-                .delete(settings::ANIRSS_TOKEN)?;
-        }
-        Some(token) => {
-            downloads
-                .services
-                .secrets()
-                .set(settings::ANIRSS_TOKEN, token)?;
-        }
-        None => {}
-    }
     // A password is the one secret where whitespace can be the point, so
     // it is not trimmed; only an empty one is a removal. It is the password
     // of the client in use; Anibeam's own has none to set.
@@ -4378,19 +3538,7 @@ pub fn set_settings(
         .filter(|old| !settings.saved_clients.iter().any(|c| c.id == old.id))
         .map(|old| settings::password_key(&old.id))
         .collect();
-    let engine = (settings.engine != before.engine).then_some(settings.engine);
     restart(downloads, settings)?;
-    if let Some(engine) = engine {
-        let on = match engine {
-            DownloadsEngine::Anirss => "anirss",
-            DownloadsEngine::Native => "Anibeam's own engine",
-        };
-        downloads.services.bus.info(
-            Stage::Downloads,
-            format!("Release search now runs on {on}"),
-            EventBody::Notice,
-        );
-    }
     // A client taken off the list takes its password with it, once the
     // list without it is saved: a failed save keeps both.
     for key in gone {
@@ -4430,7 +3578,7 @@ pub fn use_client(downloads: &Downloads, id: Option<String>) -> Result<Reply, Co
         None => s.torrent_mode == TorrentMode::Managed,
     };
     if in_use {
-        // Picking the one in use keeps its sidecar and its session
+        // Picking the one in use keeps its session
         return Ok(Reply::Ok);
     }
     let name = match id.as_deref() {
@@ -4472,20 +3620,13 @@ pub fn use_client(downloads: &Downloads, id: Option<String>) -> Result<Reply, Co
 }
 
 /// Saves the settings and drops everything built from the old ones: the
-/// sidecar (its environment names the client), both statuses, the endpoints
-/// and the torrent client's session.
+/// status, the endpoints and the torrent client's session.
 fn restart(downloads: &Downloads, settings: DownloadSettings) -> Result<(), CoreError> {
     downloads
         .services
         .store
         .write(move |c| settings::save(c, &settings))?;
     let mut st = downloads.state();
-    if let Some(mut sc) = st.sidecar.take() {
-        sc.stop();
-    }
-    st.anirss = AnirssStatus::default();
-    st.anirss_features.clear();
-    st.endpoint_sync = EndpointSync::default();
     st.torrent = TorrentClientStatus::default();
     st.endpoints.clear();
     st.qbt = None;
@@ -4509,9 +3650,8 @@ fn plural(n: u64, one: &str, many: &str) -> String {
 }
 
 /// The two reads the tailnet host serves, each with the library's links
-/// filled in and each held to `limit`, so a stopped anirss or a hung
-/// torrent client costs a snapshot one half and some seconds, never the
-/// whole. A timeout is a `Service` error with the code `timeout`.
+/// filled in and each held to `limit`, so a hung torrent client costs a
+/// snapshot some seconds, never the whole. A timeout is a `Service` error with the code `timeout`.
 pub async fn host_read(
     downloads: &Downloads,
     limit: std::time::Duration,
@@ -4528,27 +3668,28 @@ pub async fn host_read(
             anibeam_contract::i18n::tr("core-downloads-host-not-running", &[]),
         )
     };
+    // A client the user runs is only asked; Anibeam's own, or a mode not
+    // decided yet, waits for the user to open Downloads here.
+    let asked = || async {
+        let held = downloads.state().qbt.clone();
+        match held {
+            Some(c) => Ok(c),
+            None if load_settings(&downloads.services).await?.torrent_mode
+                == TorrentMode::Existing =>
+            {
+                qbt_client(downloads).await
+            }
+            None => Err(idle(qbt::SERVICE)),
+        }
+    };
     let rules = async {
-        let client = running_client(downloads)
-            .await?
-            .ok_or_else(|| idle("anirss"))?;
-        let mut rules = client.subscriptions().await?;
+        let client = asked().await?;
+        let mut rules = native::subscriptions_on(downloads, &client).await?;
         link_rules(&downloads.services, &mut rules);
         Ok(rules)
     };
     let torrents = async {
-        // A client the user runs is only asked; Anibeam's own, or a mode
-        // not decided yet, waits for the user to open Downloads here.
-        let held = downloads.state().qbt.clone();
-        let client = match held {
-            Some(c) => c,
-            None if load_settings(&downloads.services).await?.torrent_mode
-                == TorrentMode::Existing =>
-            {
-                qbt_client(downloads).await?
-            }
-            None => return Err(idle("qBittorrent")),
-        };
+        let client = asked().await?;
         let mut torrents = client.torrents().await?;
         link_torrents(&downloads.services, &mut torrents);
         Ok(torrents)
@@ -4565,8 +3706,8 @@ pub async fn host_read(
         tokio::time::timeout(limit, torrents)
     );
     (
-        rules.unwrap_or_else(|_| Err(late("anirss"))),
-        torrents.unwrap_or_else(|_| Err(late("qBittorrent"))),
+        rules.unwrap_or_else(|_| Err(late(qbt::SERVICE))),
+        torrents.unwrap_or_else(|_| Err(late(qbt::SERVICE))),
     )
 }
 
@@ -4612,173 +3753,6 @@ mod tests {
             super::read_magnet("https://example.com/a.torrent"),
             MagnetLink::default()
         );
-    }
-
-    /// An [`Http`] that runs `mid` once, just before it hands over the answer for `at`:
-    /// the settings change that lands while anirss is being read.
-    struct SwitchMidRead {
-        inner: Arc<anibeam_net::FakeHttp>,
-        at: &'static str,
-        mid: Mutex<Option<Box<dyn FnOnce() + Send>>>,
-    }
-
-    impl anibeam_net::Http for SwitchMidRead {
-        fn send(
-            &self,
-            req: HttpRequest,
-        ) -> anibeam_net::BoxFuture<'_, Result<anibeam_net::HttpResponse, anibeam_net::HttpError>>
-        {
-            if req.url.contains(self.at)
-                && let Some(mid) = recover(&self.mid).take()
-            {
-                mid();
-            }
-            self.inner.send(req)
-        }
-    }
-
-    /// A save that switches anirss while the old one is read throws the read away: the
-    /// state never describes the old anirss under the new settings (#523).
-    #[test]
-    fn a_settings_switch_while_anirss_is_read_leaves_the_old_view_out_of_the_state() {
-        let dir = tempfile::tempdir().unwrap();
-        let http = anibeam_net::FakeHttp::new();
-        let teams = Teams::open(dir.path(), http.clone());
-        http.push_for(
-            "/health",
-            200,
-            serde_json::json!({"ok": true, "version": "old", "features": ["qbt_env_session"]})
-                .to_string(),
-        );
-        http.push_for(
-            "/endpoints",
-            200,
-            serde_json::json!({"endpoints": [{"name": "old-feed", "kind": "rss", "url": "http://127.0.0.1:4/rss"}]}).to_string(),
-        );
-        http.push_for(
-            "/qbt/status",
-            200,
-            serde_json::json!({"url": "http://127.0.0.1:2", "reachable": true}).to_string(),
-        );
-        let switcher = teams.downloads.clone();
-        let wrapped = Arc::new(SwitchMidRead {
-            inner: http.clone(),
-            at: "/qbt/status",
-            mid: Mutex::new(Some(Box::new(move || {
-                let mut s = settings::read(&switcher.services).unwrap();
-                s.anirss_mode = AnirssMode::Remote;
-                s.anirss_url = "http://127.0.0.1:3".to_string();
-                restart(&switcher, s).unwrap();
-            }))),
-        });
-        let client = AnirssClient::new("http://127.0.0.1:1", "tok", wrapped);
-        let reached = Reached {
-            client,
-            generation: teams.downloads.state().generation,
-            own: true,
-        };
-        assert_eq!(
-            teams
-                .services
-                .handle
-                .block_on(read_anirss(&teams.downloads, &reached))
-                .unwrap(),
-            Read::Dropped
-        );
-
-        let st = teams.downloads.state();
-        assert_ne!(
-            st.anirss.state,
-            AnirssState::Ready,
-            "the old anirss is not ready under the new settings"
-        );
-        assert!(st.anirss.version.is_empty());
-        assert!(st.anirss.url.is_empty());
-        assert!(st.anirss.qbt_url.is_empty());
-        assert!(st.anirss_features.is_empty());
-        assert!(
-            st.endpoints.is_empty(),
-            "the old anirss's endpoints stay out"
-        );
-        drop(st);
-        assert!(anirss_view(&teams.downloads).is_none());
-        teams.shutdown();
-    }
-
-    /// Repo endpoints go into an anirss by how its client was built, never by the settings
-    /// read again: a save writes the new mode before it bumps the generation, and in that
-    /// gap a remote server's client must not be taken for Anibeam's own (#523).
-    #[test]
-    fn endpoints_sync_only_into_our_own_anirss_under_the_settings_it_came_from() {
-        let dir = tempfile::tempdir().unwrap();
-        let http = anibeam_net::FakeHttp::new();
-        let teams = Teams::open(dir.path(), http.clone());
-        let reached = |own: bool| Reached {
-            client: AnirssClient::new("http://127.0.0.1:1", "tok", http.clone()),
-            generation: teams.downloads.state().generation,
-            own,
-        };
-        let own = reached(true);
-        let remote = reached(false);
-        assert!(syncs_into(&teams.downloads, &own));
-        assert!(!syncs_into(&teams.downloads, &remote));
-
-        // Half a save: the settings already say Anibeam's own, the bump has not landed.
-        let mut s = settings::read(&teams.services).unwrap();
-        s.anirss_mode = AnirssMode::Sidecar;
-        teams
-            .services
-            .store
-            .write(move |c| settings::save(c, &s))
-            .unwrap();
-        assert!(
-            !syncs_into(&teams.downloads, &remote),
-            "a remote server is never written to"
-        );
-
-        // The bump: the old sidecar's client is not synced into either.
-        teams.downloads.state().generation += 1;
-        assert!(!syncs_into(&teams.downloads, &own));
-
-        teams.downloads.disable_unattended();
-        assert!(
-            !syncs_into(&teams.downloads, &reached(true)),
-            "a sandbox never writes"
-        );
-        teams.shutdown();
-    }
-
-    /// A read that fails after a switch says nothing about the new anirss, so its failure
-    /// is not written either; one under the settings still in use is (#523).
-    #[test]
-    fn a_failure_is_kept_only_under_the_settings_it_was_read_under() {
-        let dir = tempfile::tempdir().unwrap();
-        let http = anibeam_net::FakeHttp::new();
-        let teams = Teams::open(dir.path(), http.clone());
-        let old = teams.downloads.state().generation;
-        let s = settings::read(&teams.services).unwrap();
-        restart(&teams.downloads, s).unwrap();
-        assert!(!set_anirss_failure_at(
-            &teams.downloads,
-            old,
-            AnirssState::Failed,
-            "gone"
-        ));
-        assert_eq!(
-            teams.downloads.state().anirss.state,
-            AnirssStatus::default().state
-        );
-        assert!(teams.downloads.state().anirss.message.is_empty());
-
-        let now = teams.downloads.state().generation;
-        assert!(set_anirss_failure_at(
-            &teams.downloads,
-            now,
-            AnirssState::Failed,
-            "gone"
-        ));
-        assert_eq!(teams.downloads.state().anirss.state, AnirssState::Failed);
-        teams.shutdown();
     }
 
     #[test]
@@ -4984,5 +3958,153 @@ mod tests {
             Held::No
         ));
         assert!(matches!(held("", &gone), Held::No));
+    }
+
+    /// A pin of `body` on `server`, as `managed::fetch::PINNED` names the real build.
+    #[cfg(unix)]
+    fn test_pin(server: &managed::fetch::fake::Server, body: &[u8]) -> managed::fetch::Pin {
+        use sha2::Digest;
+        let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
+        let sha: String = sha2::Sha256::digest(body)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        managed::fetch::Pin {
+            tag: "release-test",
+            url: leak(server.url("x86_64-qbittorrent-nox")),
+            size: body.len() as u64,
+            sha256: leak(sha),
+        }
+    }
+
+    /// Runs `TestTorrentClient` on a fresh install with nothing answering, Anibeam's own
+    /// client to fetch from `body` pinned as `pin`, and returns the status after it and every
+    /// event of the job.
+    #[cfg(unix)]
+    fn test_fresh_fetch(
+        teams: &Teams,
+        http: &anibeam_net::FakeHttp,
+        pin: managed::fetch::Pin,
+        answers: bool,
+    ) -> (DownloadsStatus, Vec<Event>) {
+        teams.downloads.let_sandbox_find_clients();
+        teams.downloads.fetch_own_qbittorrent(pin);
+        // Nothing at the stock address, nothing on the new port until it starts
+        http.fail_next("connection refused");
+        http.fail_next("connection refused");
+        if answers {
+            http.push_for("app/version", 200, "v5.2.4");
+            http.push_for("app/version", 200, "v5.2.4");
+        }
+        let seen = Arc::new(anibeam_foundation::events::Collector::default());
+        teams.services.bus.subscribe(seen.clone());
+        let job = test_torrent_client(&teams.downloads).unwrap();
+        let ended = |events: &[Event]| {
+            events.iter().any(|e| {
+                e.job.as_ref().is_some_and(|j| j.id == job)
+                    && matches!(
+                        e.body,
+                        EventBody::DownloadsStatusChanged { .. } | EventBody::JobFailed { .. }
+                    )
+            })
+        };
+        assert!(seen.wait_for(ended, Duration::from_secs(30)));
+        let events = seen
+            .events()
+            .into_iter()
+            .filter(|e| e.job.as_ref().is_some_and(|j| j.id == job))
+            .collect();
+        (status(&teams.downloads).unwrap(), events)
+    }
+
+    /// A fresh install with no qbittorrent-nox fetches the pinned build (#1726), tells the
+    /// job how far it is, and starts it from the data folder with no OpenSSL config.
+    #[cfg(unix)]
+    #[test]
+    fn a_fresh_install_fetches_its_own_qbittorrent_and_starts_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = tempfile::tempdir().unwrap();
+        let args = out.path().join("args");
+        let body = format!(
+            "#!/bin/sh\necho \"$OPENSSL_CONF $*\" > '{}'\nexec sleep 5\n",
+            args.display()
+        )
+        .into_bytes();
+        let http = anibeam_net::FakeHttp::new();
+        let teams = Teams::open(dir.path(), http.clone());
+        let server = managed::fetch::fake::serve(&teams.services.handle, Some(body.clone()));
+        let pin = test_pin(&server, &body);
+        let (status, events) = test_fresh_fetch(&teams, &http, pin, true);
+
+        assert_eq!(status.settings.torrent_mode, TorrentMode::Managed);
+        assert!(status.torrent.connected, "{}", status.torrent.message);
+        let data = std::path::Path::new(&teams.services.paths.data_dir);
+        let fetched = managed::fetch::present(data, &pin).expect("the fetched build");
+        assert_eq!(std::fs::read(&fetched).unwrap(), body);
+        assert_eq!(server.hits(), 1);
+        let said = (0..100)
+            .find_map(|_| {
+                std::fs::read_to_string(&args)
+                    .ok()
+                    .filter(|s| !s.is_empty())
+                    .or_else(|| {
+                        std::thread::sleep(Duration::from_millis(50));
+                        None
+                    })
+            })
+            .expect("the fetched build ran");
+        assert!(said.starts_with("/dev/null --profile="), "{said}");
+        let progress: Vec<(u64, Option<u64>, String)> = events
+            .into_iter()
+            .filter_map(|e| match e.body {
+                EventBody::JobProgress { done, total, label } => Some((done, total, label)),
+                _ => None,
+            })
+            .collect();
+        let size = body.len() as u64;
+        let label = anibeam_contract::i18n::tr(
+            "core-downloads-own-client-fetching",
+            &[("done", "0".into()), ("total", "0".into())],
+        );
+        assert!(
+            progress.contains(&(size, Some(size), label)),
+            "{progress:?}"
+        );
+        // Nobody watches a setup once the job is over
+        assert!(recover(&teams.downloads.setup_watchers).is_empty());
+        teams.shutdown();
+    }
+
+    /// A download that is not the pinned build leaves the client unconnected with the reason
+    /// in its message, and nothing on disk.
+    #[cfg(unix)]
+    #[test]
+    fn a_fetch_that_does_not_match_its_pin_says_so_and_keeps_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let http = anibeam_net::FakeHttp::new();
+        let teams = Teams::open(dir.path(), http.clone());
+        let body = b"#!/bin/sh\nexec sleep 5\n".to_vec();
+        let server = managed::fetch::fake::serve(&teams.services.handle, Some(body.clone()));
+        let mut pin = test_pin(&server, &body);
+        pin.sha256 = "0000000000000000000000000000000000000000000000000000000000000000";
+        let (status, _) = test_fresh_fetch(&teams, &http, pin, false);
+
+        assert!(!status.torrent.connected);
+        let reason = anibeam_contract::i18n::tr(
+            "core-downloads-own-client-fetch-failed",
+            &[(
+                "error",
+                anibeam_contract::i18n::tr("core-update-checksum", &[]).into(),
+            )],
+        );
+        assert_eq!(status.torrent.message, reason);
+        let data = std::path::Path::new(&teams.services.paths.data_dir);
+        let kept = managed::fetch::path(data, &pin);
+        assert_eq!(
+            std::fs::read_dir(kept.parent().unwrap()).unwrap().count(),
+            0,
+            "a file of the refused download was kept"
+        );
+        teams.shutdown();
     }
 }

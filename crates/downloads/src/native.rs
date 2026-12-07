@@ -1,8 +1,7 @@
-//! The core's own engine on the torrent client (#119): subscribing, adding
-//! torrents, listing and removing subscriptions, written to qBittorrent
-//! directly where anirss's engine asks anirss. Each one is anirss's own
-//! (`qbt/actions.py` and `api.py`) step for step, so a rule either engine
-//! wrote lists, updates and goes away the same through the other.
+//! The engine on the torrent client (#119): subscribing, adding torrents,
+//! listing and removing subscriptions, written to qBittorrent directly. Each
+//! step follows the anirss port it came from, so a rule the retired anirss
+//! engine wrote lists, updates and goes away the same here (#1418).
 //!
 //! One difference is deliberate: files a removal takes go to the trash
 //! (`trash`), never deleted for good. A client on another machine keeps its
@@ -20,7 +19,6 @@ use anibeam_foundation::services::Services;
 use anibeam_releases::native::Native;
 use anibeam_releases::stats;
 
-use super::anirss::url_safe;
 use super::paths::{self, SavePaths};
 use super::qbt::{self, QbtClient};
 use super::settings;
@@ -37,6 +35,32 @@ const FALLBACK_NAME: &str = "anirss";
 /// How long fetching the .torrent files before an add may take in all. anirss 0.7.1
 /// `api.py` `FETCH_DEADLINE_S`.
 const FETCH_DEADLINE: Duration = Duration::from_secs(20);
+
+/// A web link with what a URL may not carry raw percent-encoded: a source's
+/// torrent links come with spaces and square brackets in the file name, and
+/// qBittorrent refuses them as they are. A magnet link, and anything already
+/// encoded, passes unchanged.
+pub fn url_safe(link: &str) -> String {
+    if !(link.starts_with("http://") || link.starts_with("https://")) {
+        return link.to_string();
+    }
+    let mut out = String::with_capacity(link.len());
+    for c in link.chars() {
+        match c {
+            ' ' | '"' | '<' | '>' | '`' | '{' | '}' | '|' | '\\' | '^' | '[' | ']' => {
+                out.push_str(&format!("%{:02X}", c as u32))
+            }
+            c if !c.is_ascii() || c.is_ascii_control() => {
+                let mut buf = [0u8; 4];
+                for b in c.encode_utf8(&mut buf).bytes() {
+                    out.push_str(&format!("%{b:02X}"));
+                }
+            }
+            c => out.push(c),
+        }
+    }
+    out
+}
 
 fn not_found(message: String) -> CoreError {
     CoreError::service(SERVICE, "not_found", message)
@@ -346,6 +370,14 @@ pub(super) async fn subscriptions(
     downloads: &Downloads,
 ) -> Result<Vec<SubscriptionRule>, CoreError> {
     let qbt = super::qbt_client(downloads).await?;
+    subscriptions_on(downloads, &qbt).await
+}
+
+/// [`subscriptions`] on a client already in hand, which nothing here starts.
+pub(super) async fn subscriptions_on(
+    downloads: &Downloads,
+    qbt: &QbtClient,
+) -> Result<Vec<SubscriptionRule>, CoreError> {
     let rules = qbt.rules().await?;
     let rules: Vec<(String, Value)> = rules
         .as_object()
@@ -740,6 +772,25 @@ async fn blocking<T: Send + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bracketed_link_is_encoded_and_a_magnet_is_not() {
+        assert_eq!(
+            url_safe(
+                "https://t.keyed.example/Torrent/2026/Spring/[Kumo-Subs] Show - 24 [1080p].mkv.torrent"
+            ),
+            "https://t.keyed.example/Torrent/2026/Spring/%5BKumo-Subs%5D%20Show%20-%2024%20%5B1080p%5D.mkv.torrent"
+        );
+        assert_eq!(
+            url_safe("https://x.org/a%20b?q=1&r=2"),
+            "https://x.org/a%20b?q=1&r=2"
+        );
+        assert_eq!(
+            url_safe("magnet:?xt=urn:btih:abc&dn=a b"),
+            "magnet:?xt=urn:btih:abc&dn=a b"
+        );
+        assert_eq!(url_safe("https://x.org/é"), "https://x.org/%C3%A9");
+    }
 
     #[test]
     fn a_rule_saves_where_its_torrent_params_say_first() {

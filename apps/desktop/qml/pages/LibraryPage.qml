@@ -389,10 +389,10 @@ Item {
 
     // ---- The grid's geometry: as many columns as the width holds at the poster width
     readonly property real gap: theme.space(4)
-    readonly property int cols: Math.max(1, Math.floor((scroll.innerWidth + gap) / (theme.posterWidth + gap)))
+    readonly property int cols: theme.gridCols(scroll.innerWidth, theme.posterWidth, gap)
     // The columns stretch a little so the row ends on the head's right edge, the search
     // and the controls: every card is the same width, a fraction of a pixel included (#694)
-    readonly property real cardWidth: (scroll.innerWidth - gap * (cols - 1)) / cols
+    readonly property real cardWidth: theme.cellWidth(scroll.innerWidth, cols, gap)
     // Respects Comfortable Grid (#1662) when active; 0 plate height in Compact Grid
     readonly property real cardHeight: Math.round(cardWidth * 1.5) + (theme.cardPlateHeight || 0)
 
@@ -400,8 +400,6 @@ Item {
         id: scroll
         anchors.fill: parent
         visible: !page.libraryEmpty
-        // The column PageScroll centres the content in, less its side margins
-        readonly property real innerWidth: column - theme.space(16)
 
         // ---- The shared Library header: title, count, centred LibraryTabs, search
         LibraryHeader {

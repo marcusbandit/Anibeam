@@ -1,6 +1,6 @@
 [
   {"log": "what a screen reader gets: every control on each page has a name (Qt's accessibility tree, the one AT-SPI and UI Automation read). Needs an ANIBEAM_ROOT with series 1, like capture-pages.json"},
-  {"eval": "!Door.getSeries(1).error", "expect": true},
+  {"eval": "!Door.call('GetSeries', { series: 1 }).error", "expect": true},
   {"page": "home", "props": {}},
   {"until": "driver.item.pageReady('home')"},
   {"wait": 1500},

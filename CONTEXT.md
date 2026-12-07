@@ -251,11 +251,11 @@ _Avoid_: scale, zoom, compact mode
 ### Downloads
 
 **Release**:
-One entry a search endpoint returns: a title, a link (a magnet or a `.torrent` URL) and whatever the feed carries beside them. A count the feed did not carry is unknown, never nought. The shape is anirss's `Item`, kept field for field so a release goes back to anirss unchanged.
+One entry a search endpoint returns: a title, a link (a magnet or a `.torrent` URL) and whatever the feed carries beside them. A count the feed did not carry is unknown, never nought.
 _Avoid_: torrent (that is what it becomes once added), result, item, entry
 
 **Release facts**:
-What the core reads off a release's title beside anirss's fields: the episode (and season), whether it is a batch, the release group, the resolution, the size in bytes, and whether the library series the search names already has that episode (On disk). A file whose torrent the core has seen (its file origin, recorded from the torrent client after a scan brings files in or when the Downloads page reads the client) is on disk only for that torrent, matched by the magnet's hash or by the torrent's name; a file with no origin is matched by its name. A title the core cannot read gets no episode, never episode 1. The date each release was posted, and a torznab feed's counts, come from the core's own read of the feed the search used, after the search answers.
+What the core reads off a release's title beside the feed's fields: the episode (and season), whether it is a batch, the release group, the resolution, the size in bytes, and whether the library series the search names already has that episode (On disk). A file whose torrent the core has seen (its file origin, recorded from the torrent client after a scan brings files in or when the Downloads page reads the client) is on disk only for that torrent, matched by the magnet's hash or by the torrent's name; a file with no origin is matched by its name. A title the core cannot read gets no episode, never episode 1. The date each release was posted, and a torznab feed's counts, come from the core's own read of the feed the search used, after the search answers.
 _Avoid_: metadata, parsed info
 
 **Pasted magnet**:
@@ -266,16 +266,12 @@ _Avoid_: magnet search, quick add
 An `anibeam://add-repo?url=<percent-encoded address>` link, written the way Mihon's extension repo links are, that a guide site hands out to add an endpoint repo in one tap. It only asks: the app shows the list's host and its address, and adds it the way its Settings field does only once the person says Add, so a web page never adds a list on its own. A link with no address, one whose address cannot be read, or one not on https adds nothing and says why (#1406).
 _Avoid_: install link, one-click add
 
-**On-demand endpoint**:
-An endpoint anirss starts only when a search needs it (a site reached through a search proxy: a podman pod behind Jackett), and keeps up while the sidecar holds its lease. The first search waits for it to come up, up to the endpoint's timeout; the page says so while it waits ("Starting <name>"), then "Searching <name>".
-_Avoid_: harness, container, lazy endpoint
-
 **Endpoint**:
-One site a search goes to, as anirss configures it: an RSS search built from a site's address with a category and a filter, or any RSS search URL. They sit in an order; a search that finds nothing on one falls through to the next.
+One site a search goes to, from an endpoint repo or added by hand, read through one of the core's endpoint kinds: an RSS search built from a site's address with a category and a filter, any RSS search URL, a torznab feed or a JSON feed. They sit in an order; a search that finds nothing on one falls through to the next.
 _Avoid_: tracker site, indexer, source
 
 **Search state**:
-What the Downloads page holds while a search is up: the endpoint, the query and the releases, plus the groups and the best fit the last step returned, and a trail of earlier states for Back. anirss keeps none of it; every step sends the whole state back.
+What the Downloads page holds while a search is up: the endpoint, the query and the releases, plus the groups and the best fit the last step returned, and a trail of earlier states for Back. The core keeps none of it; every step sends the whole state back.
 _Avoid_: session, result set, context
 
 **Group**:
@@ -287,11 +283,11 @@ One narrowing of the search state: a group's tokens, a term to keep, a term to d
 _Avoid_: refine, filter, apply
 
 **Best fit**:
-The step that pins the profile of the best release on offer (its group, resolution, source and audio) by anirss's own ranking.
+The step that pins the profile of the best release on offer (its group, resolution, source and audio) by the core's ranking: trusted groups first, then size, source, resolution, subtitles and audio.
 _Avoid_: auto-pick, recommended
 
 **Subscription**:
-An RSS feed and an auto-download rule registered in the torrent client under one name, so every new release that matches lands under that name's folder. anirss registers and removes them; the core only asks.
+An RSS feed and an auto-download rule registered in the torrent client under one name, so every new release that matches lands under that name's folder. The core registers and removes them in the client itself.
 _Avoid_: rule, feed, watch
 
 **Episode watch**:
@@ -299,7 +295,7 @@ What the core adds to a subscription whose folder is a library show (#215): a on
 _Avoid_: poll, auto-download, follow job
 
 **Wire query**:
-The query an endpoint itself was last asked. On a generic RSS endpoint (a site reached through a search proxy) anirss narrows a search on its own side, so the page's query can hold words the endpoint never saw, and a feed built from them finds nothing. Subscribing hands the core the wire query too: the subscription's feed reads that, and the narrowing words go into the rule's own filters (its "keeps" and "drops"). A feed found empty later can be repaired the same way: its search shortened from the end until the endpoint answers, the dropped words kept in the rule.
+The query an endpoint itself was last asked. On a generic RSS endpoint (a site reached through a search proxy) the core narrows a search on its own side, so the page's query can hold words the endpoint never saw, and a feed built from them finds nothing. Subscribing hands the core the wire query too: the subscription's feed reads that, and the narrowing words go into the rule's own filters (its "keeps" and "drops"). A feed found empty later can be repaired the same way: its search shortened from the end until the endpoint answers, the dropped words kept in the rule.
 _Avoid_: base query, raw query
 
 **Complete subscription**:
@@ -315,27 +311,23 @@ Every torrent the client holds for one folder, as one entry: the series that fol
 _Avoid_: group, torrent list
 
 **Save folder**:
-Where a show that is not in the library yet downloads to: a folder of its own under it. The first that has one wins: a folder picked in Settings, then, for the managed torrent client, the first library folder still on disk (#1005), then the search helper's config, then the client's own default, or for the managed client the folder Anibeam gives it when that default is missing. For the managed client the helper's folder counts only while it is on this machine, and a new show waits for the drive when every library folder is out and one scanned on this machine is gone from the disk (#1193). A show already in the library downloads into its own folder instead. The user's own client never gets the library folder.
+Where a show that is not in the library yet downloads to: a folder of its own under it. The first that has one wins: a folder picked in Settings, then, for the managed torrent client, the first library folder still on disk (#1005), then the save folder in an anirss config, then the client's own default, or for the managed client the folder Anibeam gives it when that default is missing. For the managed client the anirss config's folder counts only while it is on this machine, and a new show waits for the drive when every library folder is out and one scanned on this machine is gone from the disk (#1193). A show already in the library downloads into its own folder instead. The user's own client never gets the library folder.
 _Avoid_: save base, download folder
 
 **Show link**:
-How a subscription or a torrent finds its library series: by the save folder's exact path, else its last component, else that component with case and punctuation dropped. A client can name the library's folder under another mount, and anirss can spell a rule's folder a little differently.
+How a subscription or a torrent finds its library series: by the save folder's exact path, else its last component, else that component with case and punctuation dropped. A client can name the library's folder under another mount, and a rule can spell its folder a little differently.
 _Avoid_: match (that is the metadata match), mapping
 
 **Transfer**:
 A torrent as the torrent client reports it: its state, progress and speed. The one thing in the app that is polled, and only while the Downloads page is up: every two seconds while one is moving, every fifteen while none is.
 _Avoid_: download, job, task
 
-**Downloads choice**:
-What searches, follows and downloads on the desktop, under Settings, Downloads: Anibeam itself (the core's own port of anirss, which searches the core's sources and writes the torrent client's rules directly) or the search helper (anirss, run as the sidecar or reached on a server). Anibeam itself is the default (#552): fresh settings pick it, and so do settings stored before the choice existed or naming one this build does not know. Settings that name the search helper keep it. Sources written only into anirss's own config.toml are not read by Anibeam itself; they come in through an endpoint repo or by hand.
-_Avoid_: backend, mode. The code calls it the downloads engine (`DownloadsEngine`), native or anirss.
-
-**Sidecar**:
-anirss run by the core: `anirss --serve` on a port and token the core chose, started the first time something asks for it and stopped with the core. The other way in is a server somebody else runs, reached by address and token.
-_Avoid_: daemon, service, backend, child
+**anirss config**:
+A `~/.config/anirss/config.toml` left from a setup that ran anirss, the search program Anibeam once bundled. The core reads it when one is there, for the save folder, the best-fit preferences and the qBittorrent address, and never writes it. A `--root` run reads `<root>/state/home/.config/anirss/config.toml` instead. Endpoints written only into it are not read; they come in through an endpoint repo or by hand. Anibeam no longer ships, fetches, starts or talks to anirss.
+_Avoid_: search helper, sidecar, engine
 
 **Torrent client**:
-The program that holds the torrents and the subscriptions: qBittorrent today. anirss drives it for anything that creates a torrent or a rule; the core reaches it directly for the transfers and for stopping, starting and removing one.
+The program that holds the torrents and the subscriptions: qBittorrent today. The core reaches it directly for everything: adding torrents and rules, the transfers, and stopping, starting and removing one.
 _Avoid_: downloader, qBittorrent (as the general word), client
 
 ### Frame
@@ -461,7 +453,6 @@ The words above are for the code and the docs. The app says these instead, so a 
 | Forget | Remove |
 | Endpoint | source |
 | Endpoint repo | source list |
-| Sidecar, anirss | search helper |
 | Best fit | Best match |
 | Rolling download | Rolling downloads |
 | Sequential download | Download in episode order |

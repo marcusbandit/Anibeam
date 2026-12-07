@@ -39,27 +39,15 @@ Item {
     HoverHandler { id: hov }
     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.opened() }
 
-    Corner {
+    PosterImage {
         id: thumb
         x: theme.space(2)
         anchors.verticalCenter: parent.verticalCenter
         width: theme.space(13); height: width * 1.5
         radius: theme.radiusSm; smoothing: 0
-        color: theme.tileSunken
         borderColor: theme.line; borderWidth: 1
-        Image {
-            id: posterImage
-            visible: false
-            width: thumb.width; height: thumb.height
-            source: root.poster !== "" ? Fmt.fileUrl(root.poster) : ""
-            sourceSize: theme.posterDecodeSize
-            fillMode: Image.PreserveAspectCrop
-            smooth: true
-            asynchronous: true
-            cache: true
-        }
-        fillItem: posterImage.status === Image.Ready ? posterImage : null
-        Icon { visible: posterImage.status !== Image.Ready; anchors.centerIn: parent; glyph: root.glyph; size: theme.space(5); color: theme.textFaint }
+        source: root.poster !== "" ? Fmt.fileUrl(root.poster) : ""
+        glyph: root.glyph
     }
 
     Column {

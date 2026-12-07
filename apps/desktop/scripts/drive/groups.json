@@ -2,7 +2,7 @@
   {"eval": "frame.item.nav.current.page", "expect": "library"},
   {"until": "driver.item.findItem('library-page') !== null && driver.item.findItem('library-page').view.count > 0"},
   {"log": "start ungrouped whatever an earlier run left: the fresh default is the core's test"},
-  {"eval": "Door.setPreferences(Object.assign({}, Door.preferences, {library_arrange: 'None', library_group_franchises: true})); true"},
+  {"eval": "Door.call('SetPreferences', { preferences: Object.assign({}, Door.preferences, {library_arrange: 'None', library_group_franchises: true}) }); true"},
   {"until": "Door.preferences.library_arrange === 'None' && Door.preferences.library_group_franchises === true"},
   {"log": "under Nothing the franchise chip is in play: off unstacks, on stacks again (#1598)"},
   {"eval": "driver.item.findItem('library-page').sections.reduce(function(n, s){ return n + s.count }, 0)", "as": "none-on"},

@@ -1,12 +1,16 @@
-//! Door: the shell's one way into the core. One invokable per call, one signal per event
-//! body, JSON for anything deep. The listener hops every event to the Qt thread through
-//! CxxQtThread::queue, and the state QML shares (preferences, settings, trackers, running
-//! jobs, the latest line, unseen errors) is kept current here from those events.
+//! Door: the shell's one way into the core. `call(name, args)` takes any call by name with
+//! its fields as JSON, the way the CLI does; an invokable of its own is kept only where the
+//! shell's arguments need real work on the way in (a season's spelling, a refine op, the
+//! secrets of a settings write) or the answer is cut here (the library view, the grid of
+//! a show's releases). One signal per event body, JSON for anything deep. The listener
+//! hops every event to the Qt thread through CxxQtThread::queue, and the state QML shares
+//! (preferences, settings, trackers, running jobs, the latest line, unseen errors) is kept
+//! current here from those events.
 //!
 //! The JSON state properties name their own accessors the Qt way (`preferences()`, not
-//! `getPreferences()`), which leaves `getTrackers` and `setPreferences` free for the
-//! invokables. They carry the event signal as their NOTIFY, which is why `preferences`,
-//! `settings` and `trackers` have no generated setter and go through `put_*` below.
+//! `getPreferences()`). They carry the event signal as their NOTIFY, which is why
+//! `preferences`, `settings` and `trackers` have no generated setter and go through `put_*`
+//! below.
 
 use core::pin::Pin;
 use std::cell::RefCell;
@@ -15,11 +19,11 @@ use std::time::Instant;
 
 use anibeam_core::events::Subscription;
 use anibeam_core::i18n::tr;
+use anibeam_core::releases::grid;
 use anibeam_core::{
-    Call, Chapter, CloseReason, CoreError, Direction, DownloadOptions, DownloadSettings, Event,
-    EventBody, EventListener, FeedSort, JobPhase, Level, MatchTarget, MetadataFilter, Preferences,
-    Provider, RefineOp, Release, SeasonName, SeasonPick, Sort, SubtitleChoice, SubtitleDefaults,
-    Tab, TorrentAction, TrackRef, Tracker,
+    Call, CoreError, Direction, DownloadOptions, DownloadSettings, Event, EventBody, EventListener,
+    JobPhase, Level, MetadataFilter, RefineOp, Release, ReleaseFacts, SeasonName, SeasonPick, Sort,
+    SubtitleChoice, Tab, TorrentAction, TrackRef,
 };
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QJsonArray, QJsonObject, QString};
@@ -67,127 +71,18 @@ pub mod qobject {
         fn about(self: &Door) -> QJsonObject;
 
         // Library
-        #[qinvokable]
-        fn list_sources(self: &Door) -> QJsonObject;
         /// What the first scan of the folder at `path` found (#206, scan_summary): shows,
         /// recognised, need_you (id, title, match_info, in title order), episodes, watched.
         #[qinvokable]
         fn scan_summary(self: &Door, path: &QString) -> QJsonObject;
         #[qinvokable]
-        fn add_source(self: &Door, path: &QString) -> QJsonObject;
-        #[qinvokable]
-        fn remove_source(self: &Door, source: f64) -> QJsonObject;
-        #[qinvokable]
-        fn forget_series(self: &Door, series: f64) -> QJsonObject;
-        #[qinvokable]
-        fn scan(self: &Door, source: f64) -> QJsonObject;
-        #[qinvokable]
-        fn rescan_series(self: &Door, series: f64) -> QJsonObject;
-        #[qinvokable]
-        fn lookup(self: &Door, path: &QString) -> QJsonObject;
-        #[qinvokable]
-        fn list_series(
-            self: &Door,
-            tab: &QString,
-            query: &QString,
-            sort: &QString,
-            direction: &QString,
-            reveal_hidden: bool,
-        ) -> QJsonObject;
-        /// The library page in one read: `{ series, airing, counts: { all, series,
-        /// movies, watched, hidden } }`, off one snapshot. Every card, here and in
-        /// listSeries, carries `franchise: { id, title, size }` when other library
-        /// series share its franchise, else null (core `library::franchises`).
-        #[qinvokable]
-        fn list_library(
-            self: &Door,
-            tab: &QString,
-            query: &QString,
-            sort: &QString,
-            direction: &QString,
-            reveal_hidden: bool,
-        ) -> QJsonObject;
-        #[qinvokable]
         fn library_view(self: &Door, args: &QJsonObject) -> QJsonObject;
         /// One card of the last library view, read when the card is built.
         #[qinvokable]
         fn card(self: &Door, id: f64) -> QJsonObject;
-        #[qinvokable]
-        fn get_series(self: &Door, series: f64) -> QJsonObject;
-        /// The series page's read: as get_series, and every episode with no still
-        /// is framed from its own file (#1653).
-        #[qinvokable]
-        fn get_series_page(self: &Door, series: f64) -> QJsonObject;
-        #[qinvokable]
-        fn set_hidden(self: &Door, series: f64, hidden: bool) -> QJsonObject;
-        #[qinvokable]
-        fn list_feed(self: &Door, sort: &QString) -> QJsonObject;
-        #[qinvokable]
-        fn list_metadata(
-            self: &Door,
-            filter: &QString,
-            query: &QString,
-            reveal_hidden: bool,
-        ) -> QJsonObject;
         /// Count of series needing attention on Library health (missing, unmatched, incomplete).
         #[qinvokable]
         fn library_health_count(self: &Door, reveal_hidden: bool) -> i32;
-        // Metadata
-        /// The search on one named provider: `Anilist`, `Tvmaze` or `Tmdb`.
-        #[qinvokable]
-        fn search_on(self: &Door, provider: &QString, query: &QString, limit: i32) -> QJsonObject;
-        #[qinvokable]
-        fn resolve_link(self: &Door, url: &QString) -> QJsonObject;
-        #[qinvokable]
-        fn apply_match(self: &Door, series: f64, target: &QJsonObject) -> QJsonObject;
-        /// `apply_match` with a TVmaze show id, so a result row needs no target object.
-        #[qinvokable]
-        fn apply_tvmaze(self: &Door, series: f64, show: f64) -> QJsonObject;
-        #[qinvokable]
-        fn clear_match(self: &Door, series: f64) -> QJsonObject;
-        #[qinvokable]
-        fn refresh_series(self: &Door, series: f64) -> QJsonObject;
-        #[qinvokable]
-        fn refresh_all(self: &Door) -> QJsonObject;
-        #[qinvokable]
-        fn auto_match(self: &Door) -> QJsonObject;
-        #[qinvokable]
-        fn refresh_airing(self: &Door, series: f64) -> QJsonObject;
-        #[qinvokable]
-        fn get_storage(self: &Door) -> QJsonObject;
-        #[qinvokable]
-        fn clear_images(self: &Door) -> QJsonObject;
-        // Trackers
-        #[qinvokable]
-        fn get_trackers(self: &Door) -> QJsonObject;
-        #[qinvokable]
-        fn set_tracker_credentials(
-            self: &Door,
-            tracker: &QString,
-            client_id: &QString,
-            client_secret: &QString,
-        ) -> QJsonObject;
-        #[qinvokable]
-        fn connect_tracker(self: &Door, tracker: &QString) -> QJsonObject;
-        #[qinvokable]
-        fn disconnect_tracker(self: &Door, tracker: &QString) -> QJsonObject;
-        #[qinvokable]
-        fn set_main_tracker(self: &Door, tracker: &QString) -> QJsonObject;
-        #[qinvokable]
-        fn mark_episode(self: &Door, series: f64, episode: f64) -> QJsonObject;
-        #[qinvokable]
-        fn set_progress(self: &Door, series: f64, progress: i32, season: i32) -> QJsonObject;
-        #[qinvokable]
-        fn set_score(self: &Door, series: f64, score: f64) -> QJsonObject;
-        #[qinvokable]
-        fn refresh_progress(self: &Door, tracker: &QString) -> QJsonObject;
-        #[qinvokable]
-        fn list_watching(self: &Door) -> QJsonObject;
-        /// Starts the AniList watching refresh when the cached list is over five minutes
-        /// old, or always with `force`. `Started` with the job, or `Ok` when fresh or
-        /// not connected; the job ends in `watchingRefreshed`.
-        #[qinvokable]
-        fn refresh_watching(self: &Door, force: bool) -> QJsonObject;
         // Airing now (#202)
         /// The season as last read: `{ now: { season, label, shows, aired,
         /// not_interested, fetched_at }, refreshing }`. `season` is "Now" or "Next".
@@ -198,79 +93,30 @@ pub mod qobject {
         #[qinvokable]
         fn refresh_airing_now(self: &Door, season: &QString, force: bool) -> QJsonObject;
         #[qinvokable]
-        fn set_not_interested(self: &Door, anilist_id: f64, not_interested: bool) -> QJsonObject;
-        #[qinvokable]
-        fn list_not_interested(self: &Door) -> QJsonObject;
-        #[qinvokable]
-        fn prune_not_interested(self: &Door) -> QJsonObject;
-        #[qinvokable]
-        fn plan_to_watch(self: &Door, anilist_id: f64) -> QJsonObject;
-        // Franchise
-        #[qinvokable]
-        fn get_franchise_graph(self: &Door, series: f64) -> QJsonObject;
-        // Playback
-        #[qinvokable]
-        fn open_playback(self: &Door, file: f64) -> QJsonObject;
-        #[qinvokable]
-        fn report_chapters(
-            self: &Door,
-            session: f64,
-            chapters: &QJsonArray,
-            duration: f64,
-        ) -> QJsonObject;
-        #[qinvokable]
-        fn tick(self: &Door, session: f64, position: f64, paused: bool) -> QJsonObject;
-        #[qinvokable]
-        fn close_playback(
-            self: &Door,
-            session: f64,
-            position: f64,
-            reason: &QString,
-        ) -> QJsonObject;
-        #[qinvokable]
         fn set_track_choice(
             self: &Door,
             series: f64,
             audio: &QJsonObject,
             subtitle: &QJsonObject,
         ) -> QJsonObject;
-        // Store
-        #[qinvokable]
-        fn set_preferences(self: &Door, preferences: &QJsonObject) -> QJsonObject;
-        #[qinvokable]
-        fn set_subtitle_defaults(self: &Door, defaults: &QJsonObject) -> QJsonObject;
-        #[qinvokable]
-        fn set_auto_skip(self: &Door, intro: bool, outro: bool) -> QJsonObject;
-        /// The match providers in order, as their names: `["Tvmaze", "Anilist"]`. The
-        /// current order is `settings.provider_order`.
-        #[qinvokable]
-        fn set_provider_order(self: &Door, order: &QJsonArray) -> QJsonObject;
-        #[qinvokable]
-        fn export_library(self: &Door, path: &QString, private_data: bool) -> QJsonObject;
-        #[qinvokable]
-        fn import_library(self: &Door, path: &QString) -> QJsonObject;
-        #[qinvokable]
-        fn recent_events(self: &Door, limit: f64) -> QJsonObject;
-        #[qinvokable]
-        fn clear_events(self: &Door) -> QJsonObject;
-        #[qinvokable]
-        fn cancel_job(self: &Door, job: f64) -> QJsonObject;
-        // Downloads (anirss and the torrent client). Every item list crosses as anirss's
-        // own Item shape; the page sends back what it was given.
-        /// The tailnet host's state: whether it is on, the URLs it serves on and one
-        /// plain sentence. No network; changes arrive as `hostChanged`.
-        #[qinvokable]
-        fn get_host(self: &Door) -> QJsonObject;
-        /// The status as last known, settings and endpoints included. No network.
-        #[qinvokable]
-        fn get_downloads(self: &Door) -> QJsonObject;
-        /// Starts the sidecar if needed and reads both halves; ends in
-        /// `downloadsStatusChanged`.
-        #[qinvokable]
-        fn connect_downloads(self: &Door) -> QJsonObject;
-        /// An empty `endpoint` means anirss's first one. Ends in `releasesFound(job, search)`.
+        // Downloads (search and the torrent client). Every item list crosses as `Release`
+        // records; the page sends back what it was given.
+        /// An empty `endpoint` means the first one. Ends in `releasesFound(job, search)`.
         #[qinvokable]
         fn search_releases(self: &Door, query: &QString, endpoint: &QString) -> QJsonObject;
+        /// The indexes of a provider's releases (`items`, with their `facts`) that name the
+        /// show view's `show` and no other season of it: `releases::grid::kept`, the rule
+        /// the phone's grid reads too.
+        #[qinvokable]
+        fn releases_of_show(
+            self: &Door,
+            show: &QJsonObject,
+            items: &QJsonArray,
+            facts: &QJsonArray,
+        ) -> QJsonArray;
+        /// Whether a release title names a span or a pack of seasons (`Season 1-4`, `S1+S2`).
+        #[qinvokable]
+        fn spans_seasons(self: &Door, title: &QString) -> bool;
         /// `op` is `{ type: "tokens", tokens: [...] }`, `{ type: "term", term }`,
         /// `{ type: "exclude", term }` or `{ type: "best_fit" }`. Ends in
         /// `releasesRefined(job, refinement)`.
@@ -282,14 +128,7 @@ pub mod qobject {
             items: &QJsonArray,
             op: &QJsonObject,
         ) -> QJsonObject;
-        #[qinvokable]
-        fn preview_subscription(
-            self: &Door,
-            query: &QString,
-            endpoint: &QString,
-            items: &QJsonArray,
-        ) -> QJsonObject;
-        /// An empty `name` lets anirss name the rule off the first release.
+        /// An empty `name` names the rule off the first release.
         #[qinvokable]
         fn subscribe(
             self: &Door,
@@ -312,24 +151,6 @@ pub mod qobject {
             name: &QString,
             options: &QJsonObject,
         ) -> QJsonObject;
-        #[qinvokable]
-        fn download_movie(self: &Door, link: &QString) -> QJsonObject;
-        /// Replies `Ok`; the list arrives as `subscriptionsRead`, or `downloadsUnavailable`.
-        #[qinvokable]
-        fn list_subscription_rules(self: &Door) -> QJsonObject;
-        /// Replies `Ok`; the list arrives as `torrentsRead`, or `downloadsUnavailable`.
-        #[qinvokable]
-        fn list_torrents(self: &Door) -> QJsonObject;
-        /// Replies `Ok`; the entries arrive as `feedRead` under `tag`, or
-        /// `downloadsUnavailable` with `what` "feed".
-        #[qinvokable]
-        fn read_feed(self: &Door, url: &QString, tag: &QString) -> QJsonObject;
-        /// Replies `Ok`; the rule arrives as `ruleRead`, or `downloadsUnavailable` with
-        /// `what` "rule".
-        #[qinvokable]
-        fn read_rule(self: &Door, name: &QString) -> QJsonObject;
-        #[qinvokable]
-        fn repair_subscription(self: &Door, name: &QString) -> QJsonObject;
         /// `action` is `Stop`, `Start` or `Delete`; `files` only matters to `Delete`.
         #[qinvokable]
         fn control_torrents(
@@ -358,19 +179,14 @@ pub mod qobject {
             keep: &QString,
             others: &QJsonArray,
         ) -> QJsonObject;
-        /// `secrets` carries `anirss_token` and `torrent_password` only when they are to
-        /// change: a key left out keeps what is stored, an empty string removes it.
+        /// `secrets` carries `torrent_password` only when it is to change: a key left out
+        /// keeps what is stored, an empty string removes it.
         #[qinvokable]
         fn set_download_settings(
             self: &Door,
             settings: &QJsonObject,
             secrets: &QJsonObject,
         ) -> QJsonObject;
-        #[qinvokable]
-        fn test_torrent_client(self: &Door) -> QJsonObject;
-        /// Switches to the saved torrent client `id`; an empty id is Anibeam's own.
-        #[qinvokable]
-        fn use_torrent_client(self: &Door, id: &QString) -> QJsonObject;
         /// Any call by name, the CLI's door.
         #[qinvokable]
         fn call(self: &Door, name: &QString, args: &QJsonObject) -> QJsonObject;
@@ -866,7 +682,7 @@ fn non_empty(s: &QString) -> Option<String> {
     }
 }
 
-/// The page's item list back into anirss's `Item` shape, one bad item failing the call
+/// The page's item list back into `Release` records, one bad item failing the call
 /// rather than vanishing: a list sent back minus an item would shift every group's
 /// member indexes.
 fn releases(items: &QJsonArray) -> Result<Vec<Release>, CoreError> {
@@ -874,6 +690,43 @@ fn releases(items: &QJsonArray) -> Result<Vec<Release>, CoreError> {
         items.iter().map(|i| json::from_qjson(&i)).collect(),
     ))
     .map_err(|e| CoreError::invalid("items", e.to_string()))
+}
+
+/// The show view's `show` (`GetShow.qml`) as the grid reads it. One with no queries was
+/// searched by its `query`, and goes by its title alone.
+fn grid_show(v: &Value) -> grid::Show {
+    let strings = |k: &str| -> Vec<String> {
+        v[k].as_array()
+            .map(|a| {
+                a.iter()
+                    .map(|s| s.as_str().unwrap_or("").to_string())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let title = v["title"].as_str().unwrap_or("").to_string();
+    let (mut queries, mut names) = (strings("queries"), strings("names"));
+    if queries.is_empty() {
+        let query = v["query"]
+            .as_str()
+            .filter(|q| !q.is_empty())
+            .unwrap_or(&title);
+        queries = vec![query.to_string()];
+        if names.is_empty() {
+            names = vec![title.clone()];
+        }
+    }
+    grid::Show {
+        total: v["total"]
+            .as_f64()
+            .filter(|t| *t > 0.0)
+            .map_or(0, |t| t as u32),
+        anilist: v["anilistId"].as_f64().is_some_and(|id| id > 0.0),
+        title,
+        queries,
+        names,
+        ..Default::default()
+    }
 }
 
 /// `{ type, tokens | term }` from QML into the contract's op.
@@ -1532,51 +1385,6 @@ impl qobject::Door {
     }
 
     // Library
-    pub fn list_sources(&self) -> QJsonObject {
-        self.dispatch(Ok(Call::ListSources))
-    }
-    pub fn add_source(&self, path: &QString) -> QJsonObject {
-        self.dispatch(Ok(Call::AddSource {
-            path: path.to_string(),
-        }))
-    }
-    pub fn remove_source(&self, source: f64) -> QJsonObject {
-        self.dispatch(Ok(Call::RemoveSource { source: id(source) }))
-    }
-    pub fn forget_series(&self, series: f64) -> QJsonObject {
-        self.dispatch(Ok(Call::ForgetSeries { series: id(series) }))
-    }
-    pub fn scan(&self, source: f64) -> QJsonObject {
-        self.dispatch(Ok(Call::Scan {
-            source: opt_id(source),
-        }))
-    }
-    pub fn rescan_series(&self, series: f64) -> QJsonObject {
-        self.dispatch(Ok(Call::RescanSeries { series: id(series) }))
-    }
-    pub fn lookup(&self, path: &QString) -> QJsonObject {
-        self.dispatch(Ok(Call::Lookup {
-            path: path.to_string(),
-        }))
-    }
-    pub fn list_series(
-        &self,
-        tab: &QString,
-        query: &QString,
-        sort: &QString,
-        direction: &QString,
-        reveal_hidden: bool,
-    ) -> QJsonObject {
-        self.dispatch((|| -> Result<Call, CoreError> {
-            Ok(Call::ListSeries {
-                tab: parse_enum::<Tab>("tab", tab)?,
-                query: query.to_string(),
-                sort: parse_enum::<Sort>("sort", sort)?,
-                direction: parse_enum::<Direction>("direction", direction)?,
-                reveal_hidden,
-            })
-        })())
-    }
     pub fn scan_summary(&self, path: &QString) -> QJsonObject {
         let reply = from_qjson_object(&self.dispatch(Ok(Call::ListSeries {
             tab: Tab::All,
@@ -1593,24 +1401,6 @@ impl qobject::Door {
             .cloned()
             .unwrap_or_default();
         to_qjson_object(&crate::scan_summary::summarise(&series, &path.to_string()))
-    }
-    pub fn list_library(
-        &self,
-        tab: &QString,
-        query: &QString,
-        sort: &QString,
-        direction: &QString,
-        reveal_hidden: bool,
-    ) -> QJsonObject {
-        self.dispatch((|| -> Result<Call, CoreError> {
-            Ok(Call::ListLibrary {
-                tab: parse_enum::<Tab>("tab", tab)?,
-                query: query.to_string(),
-                sort: parse_enum::<Sort>("sort", sort)?,
-                direction: parse_enum::<Direction>("direction", direction)?,
-                reveal_hidden,
-            })
-        })())
     }
     /// The library page in sections, cut in Rust (library_view), from the lean library
     /// read, cached and revalidated like it. `args`: tab, query, sort, direction, reveal,
@@ -1702,35 +1492,6 @@ impl qobject::Door {
             .cloned()
             .unwrap_or_default()
     }
-    pub fn get_series(&self, series: f64) -> QJsonObject {
-        self.dispatch(Ok(Call::GetSeries { series: id(series) }))
-    }
-    pub fn get_series_page(&self, series: f64) -> QJsonObject {
-        self.dispatch(Ok(Call::GetSeriesPage { series: id(series) }))
-    }
-    pub fn set_hidden(&self, series: f64, hidden: bool) -> QJsonObject {
-        self.dispatch(Ok(Call::SetHidden {
-            series: id(series),
-            hidden,
-        }))
-    }
-    pub fn list_feed(&self, sort: &QString) -> QJsonObject {
-        self.dispatch(parse_enum::<FeedSort>("sort", sort).map(|sort| Call::ListFeed { sort }))
-    }
-    pub fn list_metadata(
-        &self,
-        filter: &QString,
-        query: &QString,
-        reveal_hidden: bool,
-    ) -> QJsonObject {
-        self.dispatch(
-            parse_enum::<MetadataFilter>("filter", filter).map(|filter| Call::ListMetadata {
-                filter,
-                query: query.to_string(),
-                reveal_hidden,
-            }),
-        )
-    }
     /// Lightweight count of Library health issues computed in Rust without JSON marshalling.
     pub fn library_health_count(&self, reveal_hidden: bool) -> i32 {
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -1764,200 +1525,12 @@ impl qobject::Door {
         }))
         .unwrap_or(0)
     }
-    // Metadata
-    pub fn search_on(&self, provider: &QString, query: &QString, limit: i32) -> QJsonObject {
-        let call = if limit < 1 {
-            Err(CoreError::invalid(
-                "limit",
-                tr("door-limit-too-low", &[("limit", limit.to_string().into())]),
-            ))
-        } else {
-            parse_enum::<Provider>("provider", provider).map(|provider| Call::SearchProvider {
-                provider,
-                query: query.to_string(),
-                limit: limit as u32,
-            })
-        };
-        self.dispatch(call)
-    }
-    pub fn resolve_link(&self, url: &QString) -> QJsonObject {
-        self.dispatch(Ok(Call::ResolveLink {
-            url: url.to_string(),
-        }))
-    }
-    pub fn apply_match(&self, series: f64, target: &QJsonObject) -> QJsonObject {
-        self.dispatch(parse_object::<MatchTarget>("target", target).map(|target| {
-            Call::ApplyMatch {
-                series: id(series),
-                target,
-            }
-        }))
-    }
-    pub fn apply_tvmaze(&self, series: f64, show: f64) -> QJsonObject {
-        self.dispatch(Ok(Call::ApplyMatch {
-            series: id(series),
-            target: MatchTarget::Tvmaze { id: id(show) },
-        }))
-    }
-    pub fn clear_match(&self, series: f64) -> QJsonObject {
-        self.dispatch(Ok(Call::ClearMatch { series: id(series) }))
-    }
-    pub fn refresh_series(&self, series: f64) -> QJsonObject {
-        self.dispatch(Ok(Call::RefreshSeries { series: id(series) }))
-    }
-    pub fn refresh_all(&self) -> QJsonObject {
-        self.dispatch(Ok(Call::RefreshAll))
-    }
-    pub fn auto_match(&self) -> QJsonObject {
-        self.dispatch(Ok(Call::AutoMatch))
-    }
-    pub fn refresh_airing(&self, series: f64) -> QJsonObject {
-        self.dispatch(Ok(Call::RefreshAiring { series: id(series) }))
-    }
-    pub fn get_storage(&self) -> QJsonObject {
-        self.dispatch(Ok(Call::GetStorage))
-    }
-    pub fn clear_images(&self) -> QJsonObject {
-        self.dispatch(Ok(Call::ClearImages))
-    }
-    // Trackers
-    pub fn get_trackers(&self) -> QJsonObject {
-        self.dispatch(Ok(Call::GetTrackers))
-    }
-    pub fn set_tracker_credentials(
-        &self,
-        tracker: &QString,
-        client_id: &QString,
-        client_secret: &QString,
-    ) -> QJsonObject {
-        let secret = client_secret.to_string();
-        self.dispatch(parse_enum::<Tracker>("tracker", tracker).map(|tracker| {
-            Call::SetTrackerCredentials {
-                tracker,
-                client_id: client_id.to_string(),
-                client_secret: if secret.is_empty() {
-                    None
-                } else {
-                    Some(secret)
-                },
-            }
-        }))
-    }
-    pub fn connect_tracker(&self, tracker: &QString) -> QJsonObject {
-        self.dispatch(
-            parse_enum::<Tracker>("tracker", tracker)
-                .map(|tracker| Call::ConnectTracker { tracker }),
-        )
-    }
-    pub fn disconnect_tracker(&self, tracker: &QString) -> QJsonObject {
-        self.dispatch(
-            parse_enum::<Tracker>("tracker", tracker)
-                .map(|tracker| Call::DisconnectTracker { tracker }),
-        )
-    }
-    pub fn set_main_tracker(&self, tracker: &QString) -> QJsonObject {
-        self.dispatch(
-            parse_enum::<Tracker>("tracker", tracker)
-                .map(|tracker| Call::SetMainTracker { tracker }),
-        )
-    }
-    pub fn mark_episode(&self, series: f64, episode: f64) -> QJsonObject {
-        self.dispatch(Ok(Call::MarkEpisode {
-            series: id(series),
-            episode,
-        }))
-    }
-    pub fn set_progress(&self, series: f64, progress: i32, season: i32) -> QJsonObject {
-        self.dispatch(Ok(Call::SetProgress {
-            series: id(series),
-            progress: progress.max(0) as u32,
-            season: (season > 0).then_some(season as u32),
-        }))
-    }
-    pub fn set_score(&self, series: f64, score: f64) -> QJsonObject {
-        self.dispatch(Ok(Call::SetScore {
-            series: id(series),
-            score: if score < 0.0 { None } else { Some(score) },
-        }))
-    }
-    pub fn refresh_progress(&self, tracker: &QString) -> QJsonObject {
-        let call = if tracker.to_string().is_empty() {
-            Ok(Call::RefreshProgress { tracker: None })
-        } else {
-            parse_enum::<Tracker>("tracker", tracker)
-                .map(|t| Call::RefreshProgress { tracker: Some(t) })
-        };
-        self.dispatch(call)
-    }
-    pub fn list_watching(&self) -> QJsonObject {
-        self.dispatch(Ok(Call::ListWatching))
-    }
-    pub fn refresh_watching(&self, force: bool) -> QJsonObject {
-        self.dispatch(Ok(Call::RefreshWatching { force }))
-    }
     // Airing now
     pub fn list_airing_now(&self, season: &QString) -> QJsonObject {
         self.dispatch(parse_season(season).map(|season| Call::ListAiringNow { season }))
     }
     pub fn refresh_airing_now(&self, season: &QString, force: bool) -> QJsonObject {
         self.dispatch(parse_season(season).map(|season| Call::RefreshAiringNow { season, force }))
-    }
-    pub fn set_not_interested(&self, anilist_id: f64, not_interested: bool) -> QJsonObject {
-        self.dispatch(Ok(Call::SetNotInterested {
-            anilist_id: id(anilist_id),
-            not_interested,
-        }))
-    }
-    pub fn list_not_interested(&self) -> QJsonObject {
-        self.dispatch(Ok(Call::ListNotInterested))
-    }
-    pub fn prune_not_interested(&self) -> QJsonObject {
-        self.dispatch(Ok(Call::PruneNotInterested))
-    }
-    pub fn plan_to_watch(&self, anilist_id: f64) -> QJsonObject {
-        self.dispatch(Ok(Call::PlanToWatch {
-            anilist_id: id(anilist_id),
-        }))
-    }
-    // Franchise
-    pub fn get_franchise_graph(&self, series: f64) -> QJsonObject {
-        self.dispatch(Ok(Call::GetFranchiseGraph { series: id(series) }))
-    }
-    // Playback
-    pub fn open_playback(&self, file: f64) -> QJsonObject {
-        self.dispatch(Ok(Call::OpenPlayback { file: id(file) }))
-    }
-    pub fn report_chapters(
-        &self,
-        session: f64,
-        chapters: &QJsonArray,
-        duration: f64,
-    ) -> QJsonObject {
-        let list: Result<Vec<Chapter>, CoreError> = serde_json::from_value(Value::Array(
-            chapters.iter().map(|c| json::from_qjson(&c)).collect(),
-        ))
-        .map_err(|e| CoreError::invalid("chapters", e.to_string()));
-        self.dispatch(list.map(|chapters| Call::ReportChapters {
-            session: id(session),
-            chapters,
-            duration,
-        }))
-    }
-    pub fn tick(&self, session: f64, position: f64, paused: bool) -> QJsonObject {
-        self.dispatch(Ok(Call::Tick {
-            session: id(session),
-            position,
-            paused,
-        }))
-    }
-    pub fn close_playback(&self, session: f64, position: f64, reason: &QString) -> QJsonObject {
-        self.dispatch(parse_enum::<CloseReason>("reason", reason).map(|reason| {
-            Call::ClosePlayback {
-                session: id(session),
-                position,
-                reason,
-            }
-        }))
     }
     pub fn set_track_choice(
         &self,
@@ -1981,64 +1554,43 @@ impl qobject::Door {
             })
         })())
     }
-    // Store
-    pub fn set_preferences(&self, preferences: &QJsonObject) -> QJsonObject {
-        self.dispatch(
-            parse_object::<Preferences>("preferences", preferences)
-                .map(|preferences| Call::SetPreferences { preferences }),
-        )
-    }
-    pub fn set_subtitle_defaults(&self, defaults: &QJsonObject) -> QJsonObject {
-        self.dispatch(
-            parse_object::<SubtitleDefaults>("defaults", defaults)
-                .map(|defaults| Call::SetSubtitleDefaults { defaults }),
-        )
-    }
-    pub fn set_auto_skip(&self, intro: bool, outro: bool) -> QJsonObject {
-        self.dispatch(Ok(Call::SetAutoSkip { intro, outro }))
-    }
-    pub fn set_provider_order(&self, order: &QJsonArray) -> QJsonObject {
-        let order: Result<Vec<Provider>, CoreError> = serde_json::from_value(Value::Array(
-            order.iter().map(|p| json::from_qjson(&p)).collect(),
-        ))
-        .map_err(|e| CoreError::invalid("order", e.to_string()));
-        self.dispatch(order.map(|order| Call::SetProviderOrder { order }))
-    }
-    pub fn export_library(&self, path: &QString, private_data: bool) -> QJsonObject {
-        self.dispatch(Ok(Call::Export {
-            path: path.to_string(),
-            private: private_data,
-        }))
-    }
-    pub fn import_library(&self, path: &QString) -> QJsonObject {
-        self.dispatch(Ok(Call::Import {
-            path: path.to_string(),
-        }))
-    }
-    pub fn recent_events(&self, limit: f64) -> QJsonObject {
-        self.dispatch(Ok(Call::RecentEvents { limit: id(limit) }))
-    }
-    pub fn clear_events(&self) -> QJsonObject {
-        self.dispatch(Ok(Call::ClearEvents))
-    }
-    pub fn cancel_job(&self, job: f64) -> QJsonObject {
-        self.dispatch(Ok(Call::CancelJob { job: id(job) }))
-    }
-    pub fn get_host(&self) -> QJsonObject {
-        self.dispatch(Ok(Call::GetHost))
-    }
     // Downloads
-    pub fn get_downloads(&self) -> QJsonObject {
-        self.dispatch(Ok(Call::GetDownloads))
-    }
-    pub fn connect_downloads(&self) -> QJsonObject {
-        self.dispatch(Ok(Call::ConnectDownloads))
-    }
     pub fn search_releases(&self, query: &QString, endpoint: &QString) -> QJsonObject {
         self.dispatch(Ok(Call::SearchReleases {
             query: query.to_string(),
             endpoint: non_empty(endpoint),
         }))
+    }
+    pub fn releases_of_show(
+        &self,
+        show: &QJsonObject,
+        items: &QJsonArray,
+        facts: &QJsonArray,
+    ) -> QJsonArray {
+        let show = grid_show(&from_qjson_object(show));
+        let titles: Vec<String> = items
+            .iter()
+            .map(|i| {
+                json::from_qjson(&i)["title"]
+                    .as_str()
+                    .unwrap_or("")
+                    .to_string()
+            })
+            .collect();
+        let titles: Vec<&str> = titles.iter().map(String::as_str).collect();
+        // A fact that is not one reads as none: the season then comes off the title
+        let facts: Vec<ReleaseFacts> = facts
+            .iter()
+            .map(|f| serde_json::from_value(json::from_qjson(&f)).unwrap_or_default())
+            .collect();
+        let keep = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            grid::kept(&show, &titles, &facts)
+        }))
+        .unwrap_or_else(|_| (0..titles.len()).collect());
+        to_qjson_array(&json!(keep))
+    }
+    pub fn spans_seasons(&self, title: &QString) -> bool {
+        anibeam_core::releases::facts::spans_seasons(&title.to_string())
     }
     pub fn refine_releases(
         &self,
@@ -2055,18 +1607,6 @@ impl qobject::Door {
                 op: refine_op(op)?,
             })
         })())
-    }
-    pub fn preview_subscription(
-        &self,
-        query: &QString,
-        endpoint: &QString,
-        items: &QJsonArray,
-    ) -> QJsonObject {
-        self.dispatch(releases(items).map(|items| Call::PreviewSubscription {
-            query: query.to_string(),
-            endpoint: endpoint.to_string(),
-            items,
-        }))
     }
     pub fn subscribe(
         &self,
@@ -2106,34 +1646,6 @@ impl qobject::Door {
                 name: non_empty(name),
                 options: options?,
             })
-        }))
-    }
-    pub fn download_movie(&self, link: &QString) -> QJsonObject {
-        self.dispatch(Ok(Call::DownloadMovie {
-            link: link.to_string(),
-            needs_video: false,
-        }))
-    }
-    pub fn list_subscription_rules(&self) -> QJsonObject {
-        self.dispatch(Ok(Call::ListSubscriptionRules))
-    }
-    pub fn list_torrents(&self) -> QJsonObject {
-        self.dispatch(Ok(Call::ListTorrents))
-    }
-    pub fn repair_subscription(&self, name: &QString) -> QJsonObject {
-        self.dispatch(Ok(Call::RepairSubscription {
-            name: name.to_string(),
-        }))
-    }
-    pub fn read_rule(&self, name: &QString) -> QJsonObject {
-        self.dispatch(Ok(Call::ReadRule {
-            name: name.to_string(),
-        }))
-    }
-    pub fn read_feed(&self, url: &QString, tag: &QString) -> QJsonObject {
-        self.dispatch(Ok(Call::ReadFeed {
-            url: url.to_string(),
-            tag: tag.to_string(),
         }))
     }
     pub fn control_torrents(
@@ -2216,20 +1728,10 @@ impl qobject::Door {
             parse_object::<DownloadSettings>("settings", settings).map(|settings| {
                 Call::SetDownloadSettings {
                     settings,
-                    anirss_token: secret("anirss_token"),
                     torrent_password: secret("torrent_password"),
                 }
             }),
         )
-    }
-    pub fn test_torrent_client(&self) -> QJsonObject {
-        self.dispatch(Ok(Call::TestTorrentClient))
-    }
-    pub fn use_torrent_client(&self, id: &QString) -> QJsonObject {
-        let id = id.to_string();
-        self.dispatch(Ok(Call::UseTorrentClient {
-            id: (!id.is_empty()).then_some(id),
-        }))
     }
     pub fn call_async(&self, name: &QString, args: &QJsonObject) -> f64 {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -2356,6 +1858,21 @@ mod tests {
         assert!(
             !apply_job(&mut jobs, 7, true, &EventBody::JobCancelled),
             "a job that already left is not a change"
+        );
+    }
+
+    #[test]
+    fn a_show_with_no_queries_goes_by_its_query_and_its_title_alone() {
+        let s = grid_show(&json!({"title": "Show", "query": "Show", "total": 12, "anilistId": 5}));
+        assert_eq!(
+            (s.queries, s.names, s.total, s.anilist),
+            (vec!["Show".to_string()], vec!["Show".to_string()], 12, true)
+        );
+        let s = grid_show(&json!({"title": "Show", "queries": ["A", "B"], "total": -1}));
+        assert_eq!(
+            (s.queries.len(), s.names.len(), s.total, s.anilist),
+            (2, 0, 0, false),
+            "with queries, its names stay its own: none here"
         );
     }
 }

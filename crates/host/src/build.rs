@@ -226,7 +226,7 @@ pub async fn snapshot(
         Ok(rules) => subscriptions(rules),
         Err(e) => {
             tracing::debug!("host snapshot without subscriptions: {e}");
-            problems.push(problem("anirss", &e));
+            problems.push(problem("qBittorrent", &e));
             Vec::new()
         }
     };
@@ -234,7 +234,11 @@ pub async fn snapshot(
         Ok(list) => Some(torrents(list)),
         Err(e) => {
             tracing::debug!("host snapshot without torrents: {e}");
-            problems.push(problem("qBittorrent", &e));
+            // Both halves read the one client, so its failure is said once
+            let said = problem("qBittorrent", &e);
+            if !problems.contains(&said) {
+                problems.push(said);
+            }
             None
         }
     };

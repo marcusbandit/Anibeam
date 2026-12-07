@@ -2,15 +2,11 @@
 // the address, then Add turns on every source in it that asks for nothing), the repos added
 // with each one's key fingerprint, the sources that wait for a value installed one at a time,
 // and endpoints added by hand beside them for a site no repo carries (one through
-// Jackett). What is installed goes into Anibeam's own anirss, so the search sees it; one
-// anirss already has from its own config.toml keeps its place and the row says so.
+// Jackett). What is installed is what the search asks.
 // The calls that fetch or store a secret run off the Qt thread (Door.callAsync), so a slow or
 // dead repo never freezes the window; the tab refreshes the repos each time it opens.
 // A source list link (#1406, frame.repoLink) shows first: the list's host and address with
 // Add and Cancel, and nothing is added until Add, which runs the same step as the field.
-// Sources the search helper's own config.toml names, and Anibeam did not put there, show
-// after the installed ones, locked, under the file's path (#1434): set up by hand in that
-// file, so only that file changes them.
 import QtQuick
 import com.marcusrosado.Anibeam
 
@@ -25,52 +21,7 @@ Panel {
     // An install or update waiting for values: { call, args, fields, values, title, note },
     // title and note each a message as { id, args }, and action the button's message ID.
     property var asking: null
-    property string customName: ""
-    property string customUrl: ""
-    property string customError: ""
 
-    // The Downloads status, for the search helper's own sources
-    property var helper: null
-    // The file names a path only for the sidecar: a helper someone else runs reads its own
-    // config on its own machine
-    readonly property bool localHelper: !!helper && !!helper.settings && helper.settings.anirss_mode === "Sidecar"
-    readonly property string configPath: localHelper && helper.anirss && helper.anirss.config_path ? helper.anirss.config_path : ""
-    // What the running search helper lists that no installed source accounts for. anirss
-    // names an installed one by its id; the name is checked too. Nothing on Anibeam itself:
-    // that engine never reads the helper's config. Nothing before the catalog is read, or
-    // every installed source would pass for one of the file's, nor one just removed here
-    // that the helper still lists until its list is read again.
-    readonly property var fromConfig: {
-        if (!catalog || !helper || !helper.settings || helper.settings.engine === "Native") return []
-        if (!helper.anirss || helper.anirss.state !== "Ready") return []
-        var ours = {}
-        for (var i = 0; i < installed.length; i++) { ours[installed[i].id] = true; ours[installed[i].name] = true }
-        return (helper.endpoints || []).filter(function(e) { return !ours[e.name] && !gone[e.name] })
-    }
-    // Installed sources removed here (one, or a list's), by id and name, until the helper's
-    // list no longer names them
-    property var gone: ({})
-    property var lastInstalled: []
-    onInstalledChanged: {
-        if (!catalog) return
-        var now = {}, g = Object.assign({}, gone)
-        for (var i = 0; i < installed.length; i++) { now[installed[i].id] = true; now[installed[i].name] = true }
-        for (var j = 0; j < lastInstalled.length; j++) {
-            var e = lastInstalled[j]
-            if (!now[e.id]) { g[e.id] = true; g[e.name] = true }
-        }
-        gone = g
-        lastInstalled = installed
-    }
-    onHelperChanged: {
-        var listed = {}, g = {}
-        var list = helper && helper.endpoints ? helper.endpoints : []
-        for (var i = 0; i < list.length; i++) listed[list[i].name] = true
-        for (var k in gone) if (listed[k]) g[k] = true
-        gone = g
-    }
-    // The host alone: no scheme, path or login
-    function hostOf(url) { return String(url).replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").split(/[\/?#]/)[0].replace(/^.*@/, "") }
     readonly property var repos: catalog ? catalog.repos : []
     readonly property var installed: catalog ? catalog.installed : []
     readonly property var offered: {
@@ -88,21 +39,8 @@ Panel {
         if (r && r.error) { root.error = frame.plainText(r.error); root.errorFix = r.error.fix }
         return false
     }
-    // Replies to calls run off the Qt thread, by token.
-    property var waiting: ({})
     function later(call, args, done) {
-        var t = Door.callAsync(call, args)
-        if (t < 0) { root.busy = false; root.error = words.t("endpoint-repos-panel-could-not-start"); root.errorFix = "retry"; return }
-        root.waiting[t] = done
-    }
-    Connections {
-        target: Door
-        function onCallDone(token, reply) {
-            var done = root.waiting[token]
-            if (!done) return
-            delete root.waiting[token]
-            done(reply)
-        }
+        if (frame.callAsync(call, args, done, root) < 0) { root.busy = false; root.error = words.t("endpoint-repos-panel-could-not-start"); root.errorFix = "retry" }
     }
     // What the error line's Try again runs: the last load, refresh or change
     property var again: null
@@ -147,17 +85,8 @@ Panel {
         var args = JSON.parse(JSON.stringify(a.args)); args.credentials = creds
         run(a.call, args)
     }
-    function addCustom() {
-        root.customError = ""
-        later("AddCustomEndpoint", { name: root.customName.trim(), url: root.customUrl.trim(), credentials: [] }, function(r) {
-            var c = replyOf(r, "EndpointCatalog")
-            if (c) { root.catalog = c.catalog; root.customName = ""; root.customUrl = "" }
-            else if (r.error) root.customError = frame.plainText(r.error)
-        })
-    }
     function installedNote(e) {
         if (e.missing.length > 0) return words.t("endpoint-repos-panel-needs-fields", { fields: e.auth.filter(function(a) { return e.missing.indexOf(a.key) >= 0 }).map(function(a) { return a.label }).join(", ") })
-        if (e.desktop_note) return e.desktop_note + "."
         if (!e.offered) return words.t("endpoint-repos-panel-no-longer-offered")
         if (e.update_host) return words.t("endpoint-repos-panel-update-requests-to", { host: e.update_host })
         return ""
@@ -287,29 +216,6 @@ Panel {
             }
         }
     }
-    // Set up in the search helper's own config: shown, locked, with where to change them
-    SettingRow {
-        objectName: "config-sources"
-        visible: root.fromConfig.length > 0
-        label: words.t("endpoint-repos-panel-config-head")
-        status: root.configPath !== "" ? words.t("endpoint-repos-panel-config-why", { path: root.configPath }) : ""
-        Button { objectName: "config-sources-open"; visible: root.configPath !== ""; msg: "action-open"; icon: "external-link"; flat: true; small: true
-                 onClicked: frame.openLink(Fmt.fileUrl(root.configPath)) }
-    }
-    Repeater {
-        model: root.fromConfig
-        SettingRow {
-            required property var modelData
-            objectName: "config-source"
-            label: modelData.name
-            line: root.hostOf(modelData.url) + "  " + modelData.kind
-            Row {
-                spacing: theme.space(1.5)
-                Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "lock"; size: theme.space(4); color: theme.textDim }
-                Chip { anchors.verticalCenter: parent.verticalCenter; text: words.t("endpoint-repos-panel-config-locked"); small: true; color: theme.raised }
-            }
-        }
-    }
     // Offered, not installed.
     Repeater {
         model: root.offered
@@ -326,16 +232,82 @@ Panel {
     SettingRow {
         label: words.t("endpoint-repos-panel-by-hand")
         hairline: false
-        Column {
-            spacing: theme.space(1)
-            Row {
-                spacing: theme.space(1.5)
-                Field { objectName: "custom-name"; text: root.customName; width: theme.space(28); placeholder: words.t("endpoint-repos-panel-name"); onEdited: function(t) { root.customName = t } }
-                Field { objectName: "custom-url"; text: root.customUrl; mono: true; width: theme.space(40); placeholder: "http://...{query}..."; onEdited: function(t) { root.customUrl = t } }
-                Button { msg: "endpoint-repos-panel-add"; icon: "plus"; enabled: root.customName.trim() !== "" && root.customUrl.trim() !== ""; onClicked: root.addCustom() }
-            }
-            Note { visible: root.customError !== ""; width: theme.space(60); text: root.customError; color: theme.red }
+        CustomAdd {
+            onAdded: function(c) { root.catalog = c }
+            onNotStarted: { root.busy = false; root.error = words.t("endpoint-repos-panel-could-not-start"); root.errorFix = "retry" }
         }
+    }
+    // A source added by hand (AddCustomEndpoint, off the Qt thread): a name and an address
+    // here, or with `fromHost` the address alone, named after its host, the way onboarding
+    // asks for an RSS search feed, with a busy Add, the sources guide and a line once it is in.
+    // The name and address here count once edited, as the panel always has.
+    component CustomAdd: Column {
+        id: add
+        property bool fromHost: false
+        property string name: ""
+        property string address: ""
+        property bool busy: false
+        property string error: ""
+        property string addedName: ""
+        // The catalog with the source in
+        signal added(var catalog)
+        // The call could not start
+        signal notStarted()
+        function submit() {
+            var u = (fromHost ? url.text : address).trim()
+            if (fromHost && (u === "" || busy)) return
+            var host = u.match(/^https?:\/\/([^\/:?#]+)/i)
+            var n = !fromHost ? name.trim() : host ? host[1].replace(/^www\./i, "") : "RSS" // i18n: none
+            error = ""
+            addedName = ""
+            busy = fromHost
+            var t = frame.callAsync("AddCustomEndpoint", { name: n, url: u, credentials: [] }, function(reply) {
+                add.busy = false
+                if (reply && reply.kind === "EndpointCatalog") {
+                    nameField.text = ""; url.text = ""; add.name = ""; add.address = ""
+                    if (add.fromHost) add.addedName = n
+                    add.added(reply.reply.catalog)
+                } else if (reply && reply.error) add.error = add.fromHost ? reply.error.plain || frame.errorText(reply.error) : frame.plainText(reply.error)
+            }, add)
+            if (t < 0) {
+                busy = false
+                if (fromHost) error = words.t("endpoint-repos-panel-could-not-start"); else notStarted()
+            }
+        }
+        spacing: fromHost ? theme.space(2) : theme.space(1)
+        Flow {
+            id: flow
+            // Here one row that never wraps; in onboarding the field takes what the buttons leave
+            width: add.fromHost ? parent.width : undefined
+            spacing: add.fromHost ? theme.space(2) : theme.space(1.5)
+            readonly property real beside: width - addBtn.width - wikiBtn.width - spacing * 2
+            Field { id: nameField; visible: !add.fromHost; objectName: "custom-name"; width: theme.space(28); placeholder: words.t("endpoint-repos-panel-name"); onEdited: function(t) { add.name = t } }
+            Field {
+                id: url
+                objectName: add.fromHost ? "onboarding-rss-url" : "custom-url"
+                width: !add.fromHost ? theme.space(40) : flow.beside >= theme.space(55) ? flow.beside : Math.max(theme.space(30), flow.width - addBtn.width - flow.spacing)
+                mono: true
+                placeholder: add.fromHost ? "https://example.com/rss?q={query}" : "http://...{query}..." // i18n: none
+                accessibleName: add.fromHost ? words.t("onboarding-search-tab-rss") : ""
+                onEdited: function(t) { add.address = t }
+                Keys.onReturnPressed: function(e) { if (add.fromHost) add.submit(); else e.accepted = false }
+                Keys.onEnterPressed: function(e) { if (add.fromHost) add.submit(); else e.accepted = false }
+            }
+            Button {
+                id: addBtn
+                objectName: add.fromHost ? "onboarding-rss-add" : ""
+                primary: add.fromHost
+                icon: "plus"
+                text: add.busy ? words.t("endpoint-repos-panel-checking") : words.t("endpoint-repos-panel-add")
+                busy: add.busy
+                enabled: add.fromHost ? !add.busy && url.text.trim() !== "" : add.name.trim() !== "" && add.address.trim() !== ""
+                onClicked: add.submit()
+            }
+            Button { id: wikiBtn; visible: add.fromHost; msg: "source-attach-what"; icon: "book-open"; flat: true; onClicked: frame.openLink("https://anibeam.app/wiki/sources/") } // i18n: none
+        }
+        Label { visible: add.addedName !== ""; width: parent.width; text: words.t("onboarding-search-rss-added", { name: add.addedName }); font.pointSize: theme.typeSmall; color: theme.green; wrapMode: Text.WordWrap }
+        Label { visible: add.fromHost && add.error !== ""; width: parent.width; text: add.error; font.pointSize: theme.typeSmall; color: theme.red; wrapMode: Text.WordWrap }
+        Note { visible: !add.fromHost && add.error !== ""; width: theme.space(60); text: add.error; color: theme.red }
     }
     foot: Row {
         spacing: theme.space(1.5)

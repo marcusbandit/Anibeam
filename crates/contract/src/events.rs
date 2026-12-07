@@ -298,7 +298,7 @@ pub enum EventBody {
         shows: Vec<ShowLink>,
     },
     /// What the endpoint's own feed says about a search's releases (the
-    /// date each was posted, the counts a feed carries that anirss drops),
+    /// date each was posted, the counts a feed carries that the search drops),
     /// read after the search answered. Joined to the releases by link,
     /// else title.
     ReleasesEnriched {

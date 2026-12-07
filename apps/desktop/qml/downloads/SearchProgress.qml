@@ -2,7 +2,7 @@
 // phase in a line (Starting a source, Searching it, Reading the results), the seconds since
 // it began, a sentence on why it takes as long as it does, a bar, and the ways out: Cancel,
 // or the same query on another endpoint. An on-demand endpoint's start has a known ceiling
-// (anirss's timeout for it), so its bar fills toward that; everything else runs a sweep.
+// (its timeout), so its bar fills toward that; everything else runs a sweep.
 import QtQuick
 import com.marcusrosado.Anibeam
 
@@ -10,7 +10,7 @@ Tile {
     id: root
     property string label: ""
     property real elapsed: 0
-    // Seconds anirss gives an on-demand endpoint to come up; 0 for one that is always there
+    // Seconds an on-demand endpoint gets to come up; 0 for one that is always there
     property real total: 0
     property string endpoint: ""
     property var others: []
@@ -21,15 +21,13 @@ Tile {
     // speaks too, so these compare it with the same messages. A source's start names the
     // source, which may not be the one this card follows, so it is matched by its shape:
     // the words before and after the name.
-    readonly property string helperLabel: words.t("core-downloads-search-starting")
     readonly property var startShape: words.t("core-downloads-search-starting-endpoint", { endpoint: "\u0001" }).split("\u0001")
-    readonly property bool starting: label !== helperLabel && startShape.length === 2
+    readonly property bool starting: startShape.length === 2
         && label.length > startShape[0].length + startShape[1].length
         && label.indexOf(startShape[0]) === 0
         && label.lastIndexOf(startShape[1]) === label.length - startShape[1].length
     readonly property bool ondemand: total > 0
     readonly property string why: {
-        if (label === helperLabel) return words.t("search-progress-why-helper")
         if (starting) return words.t("search-progress-why-starting", { endpoint: root.endpoint, seconds: Math.round(root.total) })
         if (label === words.t("core-downloads-search-reading")) return words.t("search-progress-why-reading")
         if (root.ondemand) return words.t("search-progress-why-ondemand", { endpoint: root.endpoint })
