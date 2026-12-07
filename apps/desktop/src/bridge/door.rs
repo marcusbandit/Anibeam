@@ -21,9 +21,9 @@ use anibeam_core::events::Subscription;
 use anibeam_core::i18n::tr;
 use anibeam_core::releases::grid;
 use anibeam_core::{
-    Call, CoreError, Direction, DownloadOptions, DownloadSettings, Event, EventBody,
-    EventListener, JobPhase, Level, MetadataFilter, RefineOp, Release, ReleaseFacts, SeasonName,
-    SeasonPick, Sort, SubtitleChoice, Tab, TorrentAction, TrackRef,
+    Call, CoreError, Direction, DownloadOptions, DownloadSettings, Event, EventBody, EventListener,
+    JobPhase, Level, MetadataFilter, RefineOp, Release, ReleaseFacts, SeasonName, SeasonPick, Sort,
+    SubtitleChoice, Tab, TorrentAction, TrackRef,
 };
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QJsonArray, QJsonObject, QString};
@@ -697,20 +697,30 @@ fn releases(items: &QJsonArray) -> Result<Vec<Release>, CoreError> {
 fn grid_show(v: &Value) -> grid::Show {
     let strings = |k: &str| -> Vec<String> {
         v[k].as_array()
-            .map(|a| a.iter().map(|s| s.as_str().unwrap_or("").to_string()).collect())
+            .map(|a| {
+                a.iter()
+                    .map(|s| s.as_str().unwrap_or("").to_string())
+                    .collect()
+            })
             .unwrap_or_default()
     };
     let title = v["title"].as_str().unwrap_or("").to_string();
     let (mut queries, mut names) = (strings("queries"), strings("names"));
     if queries.is_empty() {
-        let query = v["query"].as_str().filter(|q| !q.is_empty()).unwrap_or(&title);
+        let query = v["query"]
+            .as_str()
+            .filter(|q| !q.is_empty())
+            .unwrap_or(&title);
         queries = vec![query.to_string()];
         if names.is_empty() {
             names = vec![title.clone()];
         }
     }
     grid::Show {
-        total: v["total"].as_f64().filter(|t| *t > 0.0).map_or(0, |t| t as u32),
+        total: v["total"]
+            .as_f64()
+            .filter(|t| *t > 0.0)
+            .map_or(0, |t| t as u32),
         anilist: v["anilistId"].as_f64().is_some_and(|id| id > 0.0),
         title,
         queries,
@@ -1560,7 +1570,12 @@ impl qobject::Door {
         let show = grid_show(&from_qjson_object(show));
         let titles: Vec<String> = items
             .iter()
-            .map(|i| json::from_qjson(&i)["title"].as_str().unwrap_or("").to_string())
+            .map(|i| {
+                json::from_qjson(&i)["title"]
+                    .as_str()
+                    .unwrap_or("")
+                    .to_string()
+            })
             .collect();
         let titles: Vec<&str> = titles.iter().map(String::as_str).collect();
         // A fact that is not one reads as none: the season then comes off the title

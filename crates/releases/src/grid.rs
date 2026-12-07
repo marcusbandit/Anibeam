@@ -392,9 +392,8 @@ pub fn kept(show: &Show, titles: &[&str], facts: &[ReleaseFacts]) -> Vec<usize> 
                 show.anilist && release_numeral(&names, title).is_some_and(|n| n != ours);
             names_show(show, title)
                 && !numbered
-                && !season.is_some_and(|s| {
-                    another_season(show, title, s, facts::season_in_words(title))
-                })
+                && !season
+                    .is_some_and(|s| another_season(show, title, s, facts::season_in_words(title)))
         })
         .collect()
 }
