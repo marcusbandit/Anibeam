@@ -142,8 +142,7 @@ SettingsTab {
                             Label { width: tab.col(12); role: "ledger"; text: words.t("settings-developer-offscreen-of", { offscreen: modelData.scene.images.offscreen, total: modelData.scene.images.total }); color: theme.textDim }
                             Label { width: tab.col(10); role: "ledger"; text: tab.mb(modelData.memAfter.VmRSS || 0, true); color: theme.textDim }
                         }
-                        MouseArea { id: rowMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: tab.picked = modelData; Accessible.role: Accessible.Button; Accessible.name: theme.nameNear(parent)
-                            Accessible.onPressAction: tab.picked = modelData }
+                        PressArea { id: rowMouse; anchors.fill: parent; onActivated: tab.picked = modelData; Accessible.name: theme.nameNear(parent) }
                     }
                 }
                 Label { visible: tab.rec.loads.length === 0; topPadding: theme.space(2); msg: "settings-developer-loads-empty"; color: theme.textDim }

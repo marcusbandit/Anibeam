@@ -15,7 +15,7 @@ SettingsTab {
     // How many shows Airing now's not interested marks hide (#202); the list and the way back
     // for each are on their own page, SettingsHiddenAiringTab.qml
     property int notInterestedCount: 0
-    function reloadNotInterested() { var r = Door.listNotInterested(); if (!r.error) notInterestedCount = r.reply.shows.length }
+    function reloadNotInterested() { var r = Door.call("ListNotInterested", {}); if (!r.error) notInterestedCount = r.reply.shows.length }
     function setShowRecommended(on) {
         frame.setPrefs({ browse_show_recommended: on }, true)
     }

@@ -39,7 +39,7 @@ SettingsTab {
     function codes(t) { return t.split(",").map(function(s) { return s.trim() }).filter(function(s) { return s }) }
     readonly property var skip: Door.settings.auto_skip || ({})
     function setSkip(intro, outro) {
-        var r = Door.setAutoSkip(intro, outro)
+        var r = Door.call("SetAutoSkip", { intro, outro })
         if (r && r.error) frame.fail(r.error, function() { tab.setSkip(intro, outro) })
     }
     // The subtitle preview starts an mpv frame, so it waits until its panel comes near the view

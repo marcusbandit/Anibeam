@@ -99,7 +99,7 @@ QtObject {
     signal setImages(bool on)
     function tour(rounds) {
         if (!enabled || tourState) return
-        var r = Door.listLibrary("All", "", "LastViewed", "Desc", false)
+        var r = Door.call("ListLibrary", { tab: "All", query: "", sort: "LastViewed", direction: "Desc", reveal_hidden: false })
         var series = !r.error && r.reply.series.length ? r.reply.series[0].id : 0
         var steps = []
         ;[true, false].forEach(function(on) {

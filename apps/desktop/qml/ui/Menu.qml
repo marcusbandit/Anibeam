@@ -245,10 +245,8 @@ Item {
             Icon { visible: !!mr.entry.icon; glyph: mr.entry.icon || ""; anchors.verticalCenter: parent.verticalCenter; size: theme.space(4); color: mr.entry.iconColor ? mr.entry.iconColor : mr.highlighted ? theme.text : theme.textDim }
             Label { text: mr.entry.text || ""; role: "ui"; anchors.verticalCenter: parent.verticalCenter }
         }
-        MouseArea { id: m; anchors.fill: parent; hoverEnabled: true; cursorShape: mr.usable ? Qt.PointingHandCursor : Qt.ArrowCursor
-            Accessible.role: Accessible.MenuItem
-            Accessible.onPressAction: if (mr.usable) mr.chosen()
-            Accessible.name: theme.nameNear(parent)
-            onEntered: mr.hoveredIn(); onClicked: if (mr.usable) mr.chosen() }
+        PressArea { id: m; anchors.fill: parent; cursorShape: mr.usable ? Qt.PointingHandCursor : Qt.ArrowCursor
+            Accessible.role: Accessible.MenuItem; Accessible.name: theme.nameNear(parent)
+            onEntered: mr.hoveredIn(); onActivated: if (mr.usable) mr.chosen() }
     }
 }

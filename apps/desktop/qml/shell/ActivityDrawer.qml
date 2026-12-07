@@ -43,7 +43,7 @@ Item {
     clip: true
 
     function backfill() {
-        var r = Door.recentEvents(2000)
+        var r = Door.call("RecentEvents", { limit: 2000 })
         if (r.error) return
         entries = r.reply.events.slice().reverse().map(toEntry)
         backfilled = true
@@ -99,14 +99,14 @@ Item {
     function readCards() {
         var by = {}, at = {}
         ;["All", "Watched"].forEach(function(tab) {
-            var r = Door.listLibrary(tab, "", "LastViewed", "Desc", false)
+            var r = Door.call("ListLibrary", { tab, query: "", sort: "LastViewed", direction: "Desc", reveal_hidden: false })
             if (!r.error) r.reply.series.forEach(function(c) { by[c.id] = c; if (c.titles && c.titles.folder) at[c.titles.folder] = c.id })
         })
         entries.forEach(function(e) {
             var b = e.body || {}, f = b.Marked || b.ProgressSet || b.Scored || b.ListStatusSet || (b.EpisodeOut ? b.EpisodeOut.episode : null)
             if (!f || f.series === null || by[f.series] !== undefined) return
             if (gone[f.series] === undefined) {
-                var r = Door.getSeries(f.series)
+                var r = Door.call("GetSeries", { series: f.series })
                 gone[f.series] = r.error || !r.reply.detail ? null : r.reply.detail.card
             }
             by[f.series] = gone[f.series]
@@ -305,19 +305,15 @@ Item {
             height: theme.space(root.logging ? 11 : 14)
             z: 1
             // The header closes it, as the strip under the panel does
-            MouseArea {
+            PressArea {
                 id: headerMouse
                 objectName: "activity-header"
                 anchors.fill: parent
                 // With the log's filters and buttons beside it, only the arrow and the title
                 anchors.leftMargin: -theme.space(4)
                 anchors.rightMargin: root.logging ? parent.width - heading.x - heading.width : -theme.space(4)
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: root.close()
-                Accessible.role: Accessible.Button
+                onActivated: root.close()
                 Accessible.name: words.t("action-close")
-                Accessible.onPressAction: root.close()
             }
 
             Row {
@@ -386,7 +382,7 @@ Item {
                     onClicked: {
                         if (!root.clearArmed) { root.clearArmed = true; clearDisarm.restart(); return }
                         root.clearArmed = false
-                        Door.clearEvents(); root.entries = []; root.expanded = ({})
+                        Door.call("ClearEvents", {}); root.entries = []; root.expanded = ({})
                     }
                 }
             }
@@ -448,24 +444,14 @@ Item {
                     radius: theme.radiusSm + theme.space(2)
                     color: toldMouse.containsMouse ? theme.tileHover : "transparent"
                 }
-                Corner {
+                PosterImage {
                     id: art
                     visible: told.show
                     anchors.left: parent.left; anchors.leftMargin: theme.space(2)
                     anchors.verticalCenter: parent.verticalCenter
                     width: theme.space(12); height: theme.space(17)
                     radius: theme.radiusSm
-                    color: theme.tileSunken
-                    fillItem: artImg.status === Image.Ready ? artImg : null
-                    Image {
-                        id: artImg
-                        visible: false
-                        width: art.width; height: art.height
-                        source: told.card.poster ? Fmt.fileUrl(told.card.poster) : ""
-                        sourceSize: theme.posterDecodeSize
-                        fillMode: Image.PreserveAspectCrop
-                        asynchronous: true
-                    }
+                    source: told.card.poster ? Fmt.fileUrl(told.card.poster) : ""
                 }
                 Icon {
                     visible: !told.heading && !told.show
@@ -531,19 +517,16 @@ Item {
                     Label { anchors.baseline: ratedScore.baseline; text: "\u2605"; color: theme.yellow; font.pointSize: theme.typeSmall }
                     Label { id: ratedScore; text: rated.visible ? words.score(told.modelData.score) : "" }
                 }
-                MouseArea {
+                PressArea {
                     id: toldMouse
                     anchors.fill: parent
                     enabled: told.show && !!told.card.title
                     hoverEnabled: enabled
                     // Qt keeps a disabled area's cursor, so it is unset there
                     cursorShape: enabled ? Qt.PointingHandCursor : undefined
-                    function open() { if (!enabled) return; var id = told.modelData.series, title = told.card.title; root.close(); frame.go("series", { id: id }, title) }
-                    onClicked: open()
-                    Accessible.role: Accessible.Button
+                    onActivated: { if (!enabled) return; var id = told.modelData.series, title = told.card.title; root.close(); frame.go("series", { id: id }, title) }
                     Accessible.name: lineText.text
                     Accessible.ignored: !enabled
-                    Accessible.onPressAction: open()
                 }
             }
         }
@@ -567,8 +550,7 @@ Item {
                 width: list.width
                 height: theme.textSpace(7)
                 Rectangle { anchors.fill: parent; color: rowMouse.containsMouse ? theme.tileHover : "transparent"; radius: theme.radiusSm }
-                MouseArea { id: rowMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.copyLine(logRow.modelData); Accessible.role: Accessible.Button; Accessible.name: theme.nameNear(parent)
-                    Accessible.onPressAction: root.copyLine(logRow.modelData) }
+                PressArea { id: rowMouse; anchors.fill: parent; onActivated: root.copyLine(logRow.modelData); Accessible.name: theme.nameNear(parent) }
                 Tooltip { msg: "activity-drawer-copy-tip" }
                 Row {
                     id: line

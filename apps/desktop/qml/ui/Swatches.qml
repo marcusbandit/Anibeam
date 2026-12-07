@@ -38,15 +38,12 @@ Row {
                 smoothing: theme.cornerSmoothing
                 color: modelData.color
             }
-            MouseArea {
+            PressArea {
                 Accessible.role: Accessible.RadioButton
-                Accessible.onPressAction: root.picked(modelData.slot)
                 Accessible.name: words.t(modelData.msg); Accessible.checkable: true; Accessible.checked: on
                 id: m
                 anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: root.picked(modelData.slot)
+                onActivated: root.picked(modelData.slot)
             }
         }
     }

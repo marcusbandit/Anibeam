@@ -102,10 +102,10 @@ Item {
 
     function reload() {
         var keep = scroll.contentY
-        var r = Door.listFeed(page.sort)
+        var r = Door.call("ListFeed", { sort: page.sort })
         page.loadFailed = !!r.error && page.cards.length === 0
         if (r.error) { frame.fail(r.error, page.reload); return }
-        if (r.reply.cards.length === 0) { var src = Door.listSources(); page.hasFolders = !src.error && src.reply.sources.length > 0 }
+        if (r.reply.cards.length === 0) { var src = Door.call("ListSources", {}); page.hasFolders = !src.error && src.reply.sources.length > 0 }
         page.cutAt = Date.now()
         page.nowMs = page.cutAt
         page.cards = r.reply.cards
@@ -130,42 +130,20 @@ Item {
 
     // ---- The grid's geometry: as many columns as the width holds at the poster width
     readonly property real gap: theme.space(4)
-    readonly property int cols: Math.max(1, Math.floor((scroll.innerWidth + gap) / (theme.posterWidth + gap)))
-    readonly property real cardWidth: Math.floor((scroll.innerWidth - gap * (cols - 1)) / cols)
+    readonly property int cols: theme.gridCols(scroll.innerWidth, theme.posterWidth, gap)
+    readonly property real cardWidth: Math.floor(theme.cellWidth(scroll.innerWidth, cols, gap))
 
     PageScroll {
         id: scroll
         anchors.fill: parent
-        readonly property real innerWidth: column - theme.space(16)
 
         // ---- The head: the title, this sort's one line beside it, the sort at the right
-        Item {
-            width: parent.width
-            height: theme.space(20)
-            Label {
-                id: titleLabel
-                anchors.left: parent.left
-                anchors.verticalCenter: parent.verticalCenter
-                msg: "feed-title"
-                role: "display"
-                font.pointSize: theme.typePage
-            }
-            Label {
-                objectName: "feed-summary"
-                anchors.left: titleLabel.right
-                anchors.leftMargin: theme.space(3)
-                anchors.right: sortSeg.left
-                anchors.rightMargin: theme.space(4)
-                anchors.baseline: titleLabel.baseline
-                text: page.summary
-                role: "ui"
-                color: theme.textDim
-                elide: Text.ElideRight
-            }
+        PageHead {
+            text: words.t("feed-title")
+            summary: page.summary
+            summaryName: "feed-summary"
             Seg {
-                id: sortSeg
                 objectName: "feed-sort"
-                anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 options: [{ text: words.t("feed-sort-recent"), icon: "clock", name: "recent" }, { text: words.t("feed-sort-upcoming"), icon: "calendar-clock", name: "upcoming" }]
                 index: page.sort === "Upcoming" ? 1 : 0
@@ -185,25 +163,11 @@ Item {
                 width: parent.width
                 spacing: theme.space(3)
                 topPadding: index > 0 ? theme.space(2) : 0
-                Item {
-                    width: parent.width
-                    height: theme.space(12)
-                    Row {
-                        anchors.left: parent.left
-                        anchors.bottom: parent.bottom
-                        anchors.bottomMargin: theme.space(2)
-                        spacing: theme.space(3)
-                        Label {
-                            id: sectionTitle
-                            text: section.modelData.title
-                            role: "display"
-                            font.pointSize: theme.typeHeading
-                            font.variableAxes: ({ "wdth": 70, "wght": 420 })
-                            color: section.modelData.accent ? theme.accent : theme.text
-                        }
-                        Label { anchors.baseline: sectionTitle.baseline; text: section.modelData.cards.length; role: "ledger"; color: theme.textFaint }
-                        Label { anchors.baseline: sectionTitle.baseline; text: section.modelData.fact; role: "ui"; color: theme.textDim }
-                    }
+                SectionHead {
+                    text: section.modelData.title
+                    textColor: section.modelData.accent ? theme.accent : theme.text
+                    count: section.modelData.cards.length
+                    fact: section.modelData.fact
                 }
                 Flow {
                     width: parent.width

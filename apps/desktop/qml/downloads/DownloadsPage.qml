@@ -140,11 +140,11 @@ Item {
         var jobs = Object.assign({}, page.searchJobs), stop = []
         for (var j in jobs) if (jobs[j] === name) { stop.push(Number(j)); delete jobs[j] }
         page.searchJobs = jobs
-        stop.forEach(function(job) { Door.cancelJob(job) })
+        stop.forEach(function(job) { Door.call("CancelJob", { job }) })
         var res = Object.assign({}, page.searchResults); delete res[name]; page.searchResults = res
         if (page.adoptedFrom === name) {
             // A Narrow still running on it goes too, or its answer lands on no state
-            if (page.searchJob >= 0) { var refining = page.searchJob; page.searchJob = -1; Door.cancelJob(refining) }
+            if (page.searchJob >= 0) { var refining = page.searchJob; page.searchJob = -1; Door.call("CancelJob", { job: refining }) }
             page.adoptedFrom = ""
             page.state = null
             page.history = []
@@ -208,7 +208,7 @@ Item {
     // All tab leaves out: what Downloaded lists and the usage line counts
     property var diskCards: []
     function loadLibrary() {
-        var r = Door.listLibrary("All", "", "LastViewed", "Desc", false)
+        var r = Door.call("ListLibrary", { tab: "All", query: "", sort: "LastViewed", direction: "Desc", reveal_hidden: false })
         if (!r.error) page.libCards = r.reply.series || []
         page.diskCards = frame.diskCards(r)
     }
@@ -363,7 +363,7 @@ Item {
         interval: 300
         onTriggered: {
             if (page.matchText.length < 2) { page.aniHits = []; return }
-            var r = Door.searchOn("Anilist", page.matchText, 8)
+            var r = Door.call("SearchProvider", { provider: "Anilist", query: page.matchText, limit: 8 })
             if (!r.error) page.aniJob = r.reply.job
         }
     }
@@ -575,7 +575,7 @@ Item {
     function dropGet() {
         var jobs = page.getJobs
         page.getJobs = ({})
-        for (var job in jobs) Door.cancelJob(Number(job))
+        for (var job in jobs) Door.call("CancelJob", { job: Number(job) })
     }
     Component.onDestruction: { page.dropGet(); page.dropSearches() }
     function setResult(name, r) { var m = Object.assign({}, page.getResults); m[name] = r; page.getResults = m }
@@ -807,7 +807,7 @@ Item {
     property var feed: null
 
     function reload() {
-        var r = Door.getDownloads()
+        var r = Door.call("GetDownloads", {})
         if (r.error) { frame.fail(r.error, page.reload); return }
         page.status = r.reply.status
     }
@@ -827,7 +827,7 @@ Item {
         page.connect()
     }
     function connect() {
-        var r = Door.connectDownloads()
+        var r = Door.call("ConnectDownloads", {})
         if (r.error) { frame.fail(r.error, page.connect); return }
         page.connectJob = r.reply.job !== undefined ? r.reply.job : -1
         page.connecting = true
@@ -849,7 +849,7 @@ Item {
         return items
     }
     function useClient(id) {
-        var r = Door.useTorrentClient(id)
+        var r = Door.call("UseTorrentClient", { id: id || null })
         if (r.error) { frame.fail(r.error, function() { page.useClient(id) }); return }
         frame.forgetDownloadsRules()
         page.torrents = []
@@ -857,7 +857,7 @@ Item {
         page.connect()
     }
     function pollTorrents() {
-        var r = Door.listTorrents()
+        var r = Door.call("ListTorrents", {})
         if (r.error) page.failTorrents(r.error)
     }
     // A call error in plain words with what to do next (#538): the bridge's own sentences,
@@ -877,8 +877,8 @@ Item {
     function pendingNames() { var out = []; for (var k in page.searchResults) if (page.searchResults[k].state === "searching") out.push(k); return out }
     // Cancels what is still out and forgets what came back; the state on screen stays
     function dropSearches() {
-        for (var j in page.searchJobs) Door.cancelJob(Number(j))
-        if (page.searchJob >= 0) { var refining = page.searchJob; page.searchJob = -1; Door.cancelJob(refining) }
+        for (var j in page.searchJobs) Door.call("CancelJob", { job: Number(j) })
+        if (page.searchJob >= 0) { var refining = page.searchJob; page.searchJob = -1; Door.call("CancelJob", { job: refining }) }
         page.searching = false
         page.searchJobs = ({})
         page.searchResults = ({})
@@ -1034,17 +1034,15 @@ Item {
     }
     // The anirss endpoint a feed belongs to, by its host; empty when none matches
     function endpointFor(url) {
-        var host = page.feedHost(url)
-        for (var i = 0; i < page.endpoints.length; i++) if (page.feedHost(page.endpoints[i].url) === host) return page.endpoints[i].name
+        var host = frame.feedHost(url)
+        for (var i = 0; i < page.endpoints.length; i++) if (frame.feedHost(page.endpoints[i].url) === host) return page.endpoints[i].name
         return ""
     }
-    // The host alone: a login in the address (user:key@host) is never shown
-    function feedHost(url) { var m = String(url || "").match(/^[a-z]+:\/\/([^\/?#]+)/i); return m ? m[1].replace(/^.*@/, "") : String(url || "") }
     function cancelSearch() {
         // A source asked with results already up runs without the progress card
         if (!page.searching && !page.pendingNames().length) return
-        for (var j in page.searchJobs) Door.cancelJob(Number(j))
-        if (page.searchJob >= 0) Door.cancelJob(page.searchJob)
+        for (var j in page.searchJobs) Door.call("CancelJob", { job: Number(j) })
+        if (page.searchJob >= 0) Door.call("CancelJob", { job: page.searchJob })
     }
     // One more source asked with the search on screen: what the others found stays
     function searchMore(name) {
@@ -1139,11 +1137,11 @@ Item {
         var one = selectedItems()
         if (one.length !== 1) { page.actionRetry = null; page.failAction(null); page.actionError = words.t("downloads-movie-tick-one"); return }
         page.actionRetry = page.movie
-        act(Door.downloadMovie(one[0].link))
+        act(Door.call("DownloadMovie", { link: one[0].link }))
     }
     function previewSubscription() {
         if (!page.state) return
-        var r = Door.previewSubscription(page.state.query, page.state.endpoint, page.state.items)
+        var r = Door.call("PreviewSubscription", { query: page.state.query, endpoint: page.state.endpoint, items: page.state.items })
         if (r.error) { page.failAction(r.error, page.previewSubscription); return }
         page.previewJob = r.reply.job
     }
@@ -1334,7 +1332,7 @@ Item {
         page.feedAfterRules = false
         page.detail = { key: page.ruleKey(r), rule: r.name, folder: page.folderOf(r.save_path), seriesId: r.show ? r.show.series_id : -1, title: page.titleOf(r) }
         page.ruleView = null
-        Door.readRule(r.name)
+        Door.call("ReadRule", { name: r.name })
         page.readFeed()
         scroll.contentY = 0
     }
@@ -1354,7 +1352,7 @@ Item {
     property string repairLabel: ""
     function repairRule() {
         if (page.detail === null || !page.detail.rule) return
-        var r = Door.repairSubscription(page.detail.rule)
+        var r = Door.call("RepairSubscription", { name: page.detail.rule })
         if (r.error) { frame.fail(r.error, page.repairRule); return }
         page.repairJob = r.reply.job
         page.repairLabel = words.t("downloads-repair-trying")
@@ -1363,7 +1361,7 @@ Item {
     property real subscribedAt: 0
     readonly property bool watching: watchUntil > nowTick
     property real nowTick: Date.now()
-    Timer { interval: 2000; repeat: true; running: page.watchUntil > Date.now() || page.watching; onTriggered: { page.nowTick = Date.now(); if (page.watching && page.detail && page.detail.rule) Door.readRule(page.detail.rule) } }
+    Timer { interval: 2000; repeat: true; running: page.watchUntil > Date.now() || page.watching; onTriggered: { page.nowTick = Date.now(); if (page.watching && page.detail && page.detail.rule) Door.call("ReadRule", { name: page.detail.rule }) } }
     function watchSubscription(result) {
         page.feed = null
         page.feedAfterRules = false
@@ -1380,7 +1378,7 @@ Item {
         page.subscribedAt = Date.now()
         page.watchUntil = Date.now() + 90000
         page.nowTick = Date.now()
-        Door.readRule(result.name)
+        Door.call("ReadRule", { name: result.name })
         page.loadRules()
         page.pollTorrents()
         scroll.contentY = 0
@@ -1412,7 +1410,7 @@ Item {
         page.feedAsks += 1
         var tag = page.feedEpoch + "." + page.feedAsks
         page.feed = { url: url, tag: tag, entries: entries, loading: true, error: "" }
-        var res = Door.readFeed(url, tag)
+        var res = Door.call("ReadFeed", { url, tag })
         if (res.error) page.feed = { url: url, tag: tag, entries: [], loading: false, error: page.errorWords(res.error), detail: page.detailOf(res.error) }
     }
     // A rule whose feed changed under the open show, a repair's shorter search say, is
@@ -1452,7 +1450,7 @@ Item {
         var p = Object.assign({}, page.pending), now = Date.now()
         hashes.forEach(function(h) { p[h] = { action: action, at: now } })
         page.pending = p
-        Door.listTorrents()
+        Door.call("ListTorrents", {})
     }
     // ---- Torrent actions on their way: hash -> { action, at }, cleared by the read that
     // shows them done, or after 20 s so a button never spins forever
@@ -1477,7 +1475,7 @@ Item {
     // What a torrent's buttons wait on: "Stop", "Start", "Cancel" (its removal is queued or
     // running), or nothing
     function busyOf(hash) { return page.pending[hash] ? page.pending[hash].action : page.isRemoving("t:" + hash) ? "Cancel" : "" }
-    Timer { interval: 700; repeat: true; running: Object.keys(page.pending).length > 0 && page.visible; onTriggered: Door.listTorrents() }
+    Timer { interval: 700; repeat: true; running: Object.keys(page.pending).length > 0 && page.visible; onTriggered: Door.call("ListTorrents", {}) }
 
     // ---- Removals: one sheet asks, a queue runs them one at a time
     function sumSize(list) { var n = 0; for (var i = 0; i < list.length; i++) n += list[i].size || 0; return n }
@@ -1502,7 +1500,7 @@ Item {
     // The picker names each by what tells them apart: its source, its search, its torrents.
     function rulesOf(r) { return [r].concat(r.twins || []) }
     function ruleFacts(r) {
-        var f = [page.endpointFor(r.feed_url) || page.feedHost(r.feed_url)]
+        var f = [page.endpointFor(r.feed_url) || frame.feedHost(r.feed_url)]
         if (r.query) f.push(r.query)
         f.push(words.t("downloads-torrents", { count: r.torrent_count || 0 }))
         if (r.followable === false) f.push(words.t("downloads-sub-nofeed"))
@@ -1823,7 +1821,7 @@ Item {
                 // The feed is read once the rule list after the repair arrives, from the rule.
                 page.feedAfterRules = true
                 if (page.feed) page.feed = { url: page.feed.url, tag: "", entries: [], loading: true, error: "" }
-                Door.readRule(name)
+                Door.call("ReadRule", { name })
                 page.subscribedAt = Date.now()
                 page.watchUntil = Date.now() + 90000
                 page.nowTick = Date.now()
@@ -1977,7 +1975,7 @@ Item {
         else if (props.hit) page.openGet(page.showFromHit(props.hit), props.search === true)
     }
     function openSeries(id, searchAtOnce) {
-        var r = Door.getSeries(id)
+        var r = Door.call("GetSeries", { series: id })
         if (r.error || !r.reply || !r.reply.detail) { frame.toast(words.t("downloads-show-gone")); return }
         page.openGet(page.showFromCard(r.reply.detail.card), searchAtOnce)
     }
@@ -1986,13 +1984,13 @@ Item {
     readonly property real gap: theme.space(4)
     readonly property real paneWidth: theme.space(90)
     readonly property real tileGap: theme.grout
-    readonly property int cols: Math.max(1, Math.floor((scroll.innerWidth + tileGap) / (theme.posterWidth + tileGap)))
-    readonly property real cardWidth: (scroll.innerWidth - tileGap * (cols - 1)) / cols
+    readonly property int cols: theme.gridCols(scroll.innerWidth, theme.posterWidth, tileGap)
+    readonly property real cardWidth: theme.cellWidth(scroll.innerWidth, cols, tileGap)
     // Gaps cards are short rows, poster at the side, so they share the width four across, fewer
     // only when a window is too narrow (#686). Airing and Following are poster cards and take
     // Downloaded's cardWidth (#1485)
-    readonly property int lensCols: Math.max(1, Math.min(4, Math.floor((scroll.innerWidth + tileGap) / (theme.space(80) + tileGap))))
-    readonly property real lensCardWidth: (scroll.innerWidth - tileGap * (lensCols - 1)) / lensCols
+    readonly property int lensCols: Math.min(4, theme.gridCols(scroll.innerWidth, theme.space(80), tileGap))
+    readonly property real lensCardWidth: theme.cellWidth(scroll.innerWidth, lensCols, tileGap)
     readonly property bool home: page.detail === null && page.getShow === null && page.state === null && !page.searching && page.searchError === ""
 
     // ---- Activity at the right, while the window has the width for it. Narrower, it folds
@@ -2081,20 +2079,14 @@ Item {
         anchors.top: parent.top
         anchors.bottom: parent.bottom
         anchors.right: page.activityShown ? activity.left : activityStrip.left
-        // The column the content sits in, which stops at theme.contentMax on a wide window, so
-        // the grids are sized to it and not to the Flickable (#686)
-        readonly property real innerWidth: column - theme.space(16)
 
         // ---- The head: back (with a show open), the title, the two halves in plain words
-        Item {
-            width: parent.width
-            height: theme.space(20)
-            Button {
-                id: backButton
+        PageHead {
+            text: words.t("downloads-title")
+            trailingSpacing: theme.space(4)
+            leading: Button {
                 objectName: "downloads-back"
                 visible: page.getShow !== null
-                anchors.left: parent.left
-                anchors.verticalCenter: parent.verticalCenter
                 width: visible ? theme.space(14) : 0
                 height: theme.space(13)
                 radius: theme.space(5)
@@ -2104,59 +2096,41 @@ Item {
                 Tooltip { msg: "downloads-back" }
             }
             Label {
-                id: titleLabel
-                anchors.left: backButton.visible ? backButton.right : parent.left
-                anchors.leftMargin: backButton.visible ? theme.space(4) : 0
+                objectName: "downloads-anirss-chip"
                 anchors.verticalCenter: parent.verticalCenter
-                msg: "downloads-title"
-                role: "display"
-                font.pointSize: theme.typePage
+                text: page.searchReady ? words.t("downloads-chip-search-ready") : page.connecting ? words.t("downloads-chip-search-starting") : words.t("downloads-chip-search-off")
+                role: "ledger"; font.pointSize: theme.typeNormal
+                color: page.searchReady || page.connecting ? (anirssChipMouse.containsMouse ? theme.text : theme.textFaint) : theme.red
+                font.underline: anirssChipMouse.containsMouse
+                PressArea { id: anirssChipMouse; anchors.fill: parent; onActivated: frame.go("settings", { tab: "downloads" }); Accessible.name: theme.nameNear(parent) }
+                Tooltip { text: page.nativeEngine ? page.summary : page.anirssReady ? words.t("downloads-chip-answers-at", { summary: page.summary, url: page.anirss.url }) : (page.anirss && page.anirss.state === "Missing" ? words.t("downloads-chip-helper-missing")
+                    : page.anirss && page.anirss.state === "Failed" ? words.t("downloads-chip-helper-failed")
+                    : words.t("downloads-chip-open-settings")) }
             }
-            Row {
-                id: chips
-                anchors.right: parent.right
+            Label {
+                objectName: "downloads-client-chip"
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: theme.space(4)
-                Label {
-                    objectName: "downloads-anirss-chip"
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: page.searchReady ? words.t("downloads-chip-search-ready") : page.connecting ? words.t("downloads-chip-search-starting") : words.t("downloads-chip-search-off")
-                    role: "ledger"; font.pointSize: theme.typeNormal
-                    color: page.searchReady || page.connecting ? (anirssChipMouse.containsMouse ? theme.text : theme.textFaint) : theme.red
-                    font.underline: anirssChipMouse.containsMouse
-                    MouseArea { id: anirssChipMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: frame.go("settings", { tab: "downloads" }); Accessible.role: Accessible.Button; Accessible.name: theme.nameNear(parent)
-                        Accessible.onPressAction: frame.go("settings", { tab: "downloads" }) }
-                    Tooltip { text: page.nativeEngine ? page.summary : page.anirssReady ? words.t("downloads-chip-answers-at", { summary: page.summary, url: page.anirss.url }) : (page.anirss && page.anirss.state === "Missing" ? words.t("downloads-chip-helper-missing")
-                        : page.anirss && page.anirss.state === "Failed" ? words.t("downloads-chip-helper-failed")
-                        : words.t("downloads-chip-open-settings")) }
-                }
-                Label {
-                    objectName: "downloads-client-chip"
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: page.settingUp ? page.setupLabel : page.torrentOn ? words.t("downloads-chip-client-on", { client: page.activeClientName, version: page.torrent.version }) : words.t("downloads-chip-client-off", { client: page.activeClientName })
-                    role: "ledger"; font.pointSize: theme.typeNormal
-                    color: page.torrentOn || page.settingUp ? theme.textFaint : theme.red
-                    MouseArea {
-                        id: clientChipMouse
-                        Accessible.role: Accessible.Button
-                        Accessible.onPressAction: clientChipMouse.clicked(null)
-                        Accessible.name: theme.nameNear(parent)
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            if (page.remoteAnirss) { frame.go("settings", { tab: "downloads" }); return }
-                            var p = parent.mapToItem(frame, 0, parent.height); frame.openMenu(p.x, p.y, page.clientMenu())
-                        }
+                text: page.settingUp ? page.setupLabel : page.torrentOn ? words.t("downloads-chip-client-on", { client: page.activeClientName, version: page.torrent.version }) : words.t("downloads-chip-client-off", { client: page.activeClientName })
+                role: "ledger"; font.pointSize: theme.typeNormal
+                color: page.torrentOn || page.settingUp ? theme.textFaint : theme.red
+                PressArea {
+                    id: clientChipMouse
+                    Accessible.name: theme.nameNear(parent)
+                    anchors.fill: parent
+                    hoverEnabled: false
+                    onActivated: {
+                        if (page.remoteAnirss) { frame.go("settings", { tab: "downloads" }); return }
+                        var p = parent.mapToItem(frame, 0, parent.height); frame.openMenu(p.x, p.y, page.clientMenu())
                     }
-                    Tooltip { text: (page.torrentOn ? (frame.prefs.privacyMode ? words.t("downloads-chip-client-private") : page.status.settings.torrent_url.replace(/\/\/[^\/@]*@/, "//")) : words.t("downloads-chip-client-not-connected", { client: page.activeClientName })) + "\n" + (page.remoteAnirss ? words.t("downloads-chip-client-remote") : words.t("downloads-chip-client-switch")) }
                 }
-                Button {
-                    text: page.connecting || page.settingUp ? words.t("downloads-connecting") : words.t("downloads-reconnect")
-                    icon: "refresh-cw"
-                    flat: true
-                    enabled: !page.connecting && !page.settingUp
-                    onClicked: page.connect()
-                }
+                Tooltip { text: (page.torrentOn ? (frame.prefs.privacyMode ? words.t("downloads-chip-client-private") : page.status.settings.torrent_url.replace(/\/\/[^\/@]*@/, "//")) : words.t("downloads-chip-client-not-connected", { client: page.activeClientName })) + "\n" + (page.remoteAnirss ? words.t("downloads-chip-client-remote") : words.t("downloads-chip-client-switch")) }
+            }
+            Button {
+                text: page.connecting || page.settingUp ? words.t("downloads-connecting") : words.t("downloads-reconnect")
+                icon: "refresh-cw"
+                flat: true
+                enabled: !page.connecting && !page.settingUp
+                onClicked: page.connect()
             }
         }
 
@@ -2233,26 +2207,16 @@ Item {
                         width: parent.width
                         height: theme.space(22)
                         Rectangle { anchors.fill: parent; radius: theme.radiusMd; color: srow.current || sMouse.containsMouse ? theme.glassFloat : "transparent" }
-                        MouseArea { id: sMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.pickSuggestion(srow.modelData); Accessible.role: Accessible.Button; Accessible.name: theme.nameNear(parent)
-                            Accessible.onPressAction: page.pickSuggestion(srow.modelData) }
-                        Corner {
+                        PressArea { id: sMouse; anchors.fill: parent; onActivated: page.pickSuggestion(srow.modelData); Accessible.name: theme.nameNear(parent) }
+                        PosterImage {
                             id: sPoster
                             x: theme.space(3)
                             anchors.verticalCenter: parent.verticalCenter
                             width: theme.space(12); height: width * 1.45
                             radius: theme.radiusSm
                             smoothing: theme.cornerSmoothing
-                            color: theme.tileSunken
-                            Image {
-                                id: sImage
-                                visible: false
-                                anchors.fill: parent
-                                source: srow.c ? (srow.c.poster ? Fmt.fileUrl(srow.c.poster) : "") : (srow.h && srow.h.cover_url ? srow.h.cover_url : "")
-                                sourceSize: Qt.size(96, 140)
-                                fillMode: Image.PreserveAspectCrop
-                                asynchronous: true
-                            }
-                            fillItem: sImage.status === Image.Ready ? sImage : null
+                            source: srow.c ? (srow.c.poster ? Fmt.fileUrl(srow.c.poster) : "") : (srow.h && srow.h.cover_url ? srow.h.cover_url : "")
+                            sourceSize: Qt.size(96, 140)
                         }
                         Column {
                             anchors.left: sPoster.right
@@ -2332,8 +2296,7 @@ Item {
                         role: "ui"; color: theme.textDim
                     }
                     Label { visible: parent.current; anchors.right: parent.right; anchors.rightMargin: theme.space(4); anchors.verticalCenter: parent.verticalCenter; msg: "downloads-key-return"; role: "ledger"; color: theme.textFaint }
-                    MouseArea { id: filmRowMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.pickSuggestion({ film: true }); Accessible.role: Accessible.Button; Accessible.name: theme.nameNear(parent)
-                        Accessible.onPressAction: page.pickSuggestion({ film: true }) }
+                    PressArea { id: filmRowMouse; anchors.fill: parent; onActivated: page.pickSuggestion({ film: true }); Accessible.name: theme.nameNear(parent) }
                 }
                 // Searching release names needs a source that is on; without one, Return
                 // closes the box and says which source to turn on
@@ -2350,8 +2313,7 @@ Item {
                         role: "ui"; color: theme.textDim
                     }
                     Label { anchors.right: parent.right; anchors.rightMargin: theme.space(4); anchors.verticalCenter: parent.verticalCenter; msg: "downloads-key-return"; role: "ledger"; color: theme.textFaint }
-                    MouseArea { id: releaseRowMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.runSearch(); Accessible.role: Accessible.Button; Accessible.name: theme.nameNear(parent)
-                        Accessible.onPressAction: page.runSearch() }
+                    PressArea { id: releaseRowMouse; anchors.fill: parent; onActivated: page.runSearch(); Accessible.name: theme.nameNear(parent) }
                 }
             }
         }
@@ -2539,22 +2501,12 @@ Item {
                 height: visible ? implicitHeight : 0
                 padding: theme.space(4)
                 lit: false
-                Corner {
+                PosterImage {
                     id: stripPoster
                     width: theme.space(18); height: width * 1.5
                     anchors.verticalCenter: parent.verticalCenter
                     radius: theme.radiusSm
-                    color: theme.tileSunken
-                    Image {
-                        id: stripImage
-                        visible: false
-                        anchors.fill: parent
-                        source: page.searchShow && page.searchShow.poster ? Fmt.fileUrl(page.searchShow.poster) : ""
-                        sourceSize: theme.posterDecodeSize
-                        fillMode: Image.PreserveAspectCrop
-                        asynchronous: true
-                    }
-                    fillItem: stripImage.status === Image.Ready ? stripImage : null
+                    source: page.searchShow && page.searchShow.poster ? Fmt.fileUrl(page.searchShow.poster) : ""
                 }
                 Column {
                     anchors.left: stripPoster.right
@@ -2750,7 +2702,7 @@ Item {
                             visible: !!page.preview
                             width: parent.width
                             spacing: theme.space(1)
-                            Label { width: parent.width; text: page.preview ? (page.preview.endpoint_name ? words.t("downloads-preview-from-named", { host: page.feedHost(page.preview.feed_url), name: page.preview.endpoint_name }) : words.t("downloads-preview-from", { host: page.feedHost(page.preview.feed_url) })) : ""; role: "ledger"; color: theme.textDim; elide: Text.ElideRight }
+                            Label { width: parent.width; text: page.preview ? (page.preview.endpoint_name ? words.t("downloads-preview-from-named", { host: frame.feedHost(page.preview.feed_url), name: page.preview.endpoint_name }) : words.t("downloads-preview-from", { host: frame.feedHost(page.preview.feed_url) })) : ""; role: "ledger"; color: theme.textDim; elide: Text.ElideRight }
                             Label { visible: !!(page.preview && page.preview.must_contain); width: parent.width; text: page.preview ? words.t("downloads-preview-must", { terms: page.preview.must_contain }) : ""; role: "ledger"; color: theme.textDim; wrapMode: Text.Wrap }
                             Label { visible: !!(page.preview && page.preview.must_not_contain); width: parent.width; text: page.preview ? words.t("downloads-preview-must-not", { terms: page.preview.must_not_contain }) : ""; role: "ledger"; color: theme.textDim; wrapMode: Text.Wrap }
                         }
@@ -2907,9 +2859,9 @@ Item {
             width: parent.width
             spacing: theme.space(4)
             BandHead {
-                title: words.t("downloads-lens-gaps")
-                count: page.gapCards.length
-                line: page.gapCards.length ? words.t("downloads-lens-gaps-line") : words.t("downloads-lens-gaps-none")
+                text: words.t("downloads-lens-gaps")
+                count: page.gapCards.length || -1
+                fact: page.gapCards.length ? words.t("downloads-lens-gaps-line") : words.t("downloads-lens-gaps-none")
             }
             Flow {
                 width: parent.width + 0.5  // a hair wider so an exact row never wraps
@@ -2925,26 +2877,16 @@ Item {
                         radius: theme.radiusTile
                         smoothing: theme.cornerSmoothing
                         color: gapMouse.containsMouse ? theme.glassFloatHover : theme.glassFloat
-                        MouseArea { id: gapMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.openGet(page.showFromCard(gap.modelData)); onContainsMouseChanged: frame.hoverCard(gap, gap.modelData, containsMouse); Accessible.role: Accessible.Button; Accessible.name: theme.nameNear(parent)
-                            Accessible.onPressAction: page.openGet(page.showFromCard(gap.modelData)) }
+                        PressArea { id: gapMouse; anchors.fill: parent; onActivated: page.openGet(page.showFromCard(gap.modelData)); onContainsMouseChanged: frame.hoverCard(gap, gap.modelData, containsMouse); Accessible.name: theme.nameNear(parent) }
                         Component.onDestruction: frame.hoverCard(gap, null, false)
-                        Corner {
+                        PosterImage {
                             id: gapPoster
                             x: theme.space(3); y: theme.space(3)
                             width: (parent.height - theme.space(6)) / 1.45; height: parent.height - theme.space(6)
                             radius: theme.radiusMd
                             smoothing: theme.cornerSmoothing
-                            color: theme.tileSunken
-                            Image {
-                                id: gapImage
-                                visible: false
-                                anchors.fill: parent
-                                source: gap.modelData.poster ? Fmt.fileUrl(gap.modelData.poster) : ""
-                                sourceSize: Qt.size(160, 232)
-                                fillMode: Image.PreserveAspectCrop
-                                asynchronous: true
-                            }
-                            fillItem: gapImage.status === Image.Ready ? gapImage : null
+                            source: gap.modelData.poster ? Fmt.fileUrl(gap.modelData.poster) : ""
+                            sourceSize: Qt.size(160, 232)
                         }
                         Column {
                             anchors.left: gapPoster.right
@@ -2968,9 +2910,9 @@ Item {
             width: parent.width
             spacing: theme.space(4)
             BandHead {
-                title: words.t("downloads-sub-airing")
-                count: page.airingCards.length
-                line: words.t("downloads-lens-airing-line")
+                text: words.t("downloads-sub-airing")
+                count: page.airingCards.length || -1
+                fact: words.t("downloads-lens-airing-line")
             }
             // None yet: why, and where they come from
             Item {
@@ -3016,9 +2958,9 @@ Item {
             width: parent.width
             spacing: theme.space(4)
             BandHead {
-                title: words.t("downloads-lens-following")
-                count: page.followed.length
-                line: page.rulesError !== "" ? words.t("downloads-rules-unread") : page.rulesLoaded ? (page.followed.length ? words.t("downloads-lens-following-line") : words.t("downloads-none-yet")) : (page.searchReady ? words.t("downloads-reading") : "")
+                text: words.t("downloads-lens-following")
+                count: page.followed.length || -1
+                fact: page.rulesError !== "" ? words.t("downloads-rules-unread") : page.rulesLoaded ? (page.followed.length ? words.t("downloads-lens-following-line") : words.t("downloads-none-yet")) : (page.searchReady ? words.t("downloads-reading") : "")
                 alarm: page.rulesError !== ""
                 view: frame.downloadsSubView
                 viewName: "downloads-sub-view"
@@ -3039,7 +2981,7 @@ Item {
                     required property var modelData
                     width: parent.width
                     spacing: theme.space(2)
-                    SectionHead {
+                    GroupHead {
                         title: subSection.modelData.title
                         dot: subSection.modelData.dot
                         count: subSection.modelData.items.length
@@ -3132,9 +3074,9 @@ Item {
             width: parent.width
             spacing: theme.space(4)
             BandHead {
-                title: words.t("downloads-lens-downloaded")
-                count: page.downloadedCount
-                line: words.t("downloads-dl-line", { size: words.bytes(page.diskBytes), rest: !page.torrentOn ? words.t("downloads-dl-client-off", { client: page.clientName })
+                text: words.t("downloads-lens-downloaded")
+                count: page.downloadedCount || -1
+                fact: words.t("downloads-dl-line", { size: words.bytes(page.diskBytes), rest: !page.torrentOn ? words.t("downloads-dl-client-off", { client: page.clientName })
                       : page.torrentsError !== "" ? words.t("downloads-dl-unread")
                       : page.torrentsRead ? words.t("downloads-dl-in-client", { count: page.torrents.length, size: words.bytes(page.downloadedSize), client: page.clientName }) : words.t("downloads-reading") })
                 alarm: !page.torrentOn || page.torrentsError !== ""
@@ -3186,7 +3128,7 @@ Item {
                     required property var modelData
                     width: parent.width
                     spacing: theme.space(2)
-                    SectionHead {
+                    GroupHead {
                         title: dlSection.modelData.title
                         dot: dlSection.modelData.dot
                         count: dlSection.modelData.items.length
@@ -3210,7 +3152,7 @@ Item {
                 visible: page.diskOnly.length > 0
                 width: parent.width
                 spacing: theme.space(2)
-                SectionHead {
+                GroupHead {
                     title: words.t("downloads-on-disk")
                     dot: theme.textDim
                     count: page.diskOnly.length
@@ -3269,37 +3211,20 @@ Item {
         }
     }
 
-    // A band's head: the title in the display cut, its count, one line, and the grid or
+    // A band's head: a section heading with no count at 0, its line elided, and the grid or
     // list switch at the right when the band has one
-    component BandHead: Item {
+    component BandHead: SectionHead {
         id: band
-        property string title: ""
-        property int count: 0
-        property string line: ""
         property bool alarm: false
         property string view: ""
         property string viewName: ""
         signal viewPicked(string view)
-        width: parent ? parent.width : 0
-        height: theme.space(12)
-        Row {
-            anchors.left: parent.left
-            anchors.right: viewSeg.visible ? viewSeg.left : parent.right
-            anchors.rightMargin: theme.space(4)
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: theme.space(2)
-            spacing: theme.space(3)
-            Label { id: bandTitle; text: band.title; role: "display"; font.pointSize: theme.typeHeading; font.variableAxes: ({ "wdth": 70, "wght": 420 }) }
-            Label { anchors.baseline: bandTitle.baseline; visible: band.count > 0; text: band.count; role: "ledger"; color: theme.textFaint }
-            Label { anchors.baseline: bandTitle.baseline; text: band.line; role: "ui"; color: band.alarm ? theme.red : theme.textDim; elide: Text.ElideRight; width: Math.max(0, Math.min(implicitWidth, parent.width - bandTitle.width - theme.space(20))) }
-        }
-        Seg {
-            id: viewSeg
+        factColor: alarm ? theme.red : theme.textDim
+        elideFact: true
+        actionInset: theme.space(1)
+        action: Seg {
             objectName: band.viewName
             visible: band.view !== ""
-            anchors.right: parent.right
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: theme.space(1)
             small: true
             options: [{ text: words.t("downloads-view-grid"), icon: "layout-grid" }, { text: words.t("downloads-view-list"), icon: "list" }]
             index: band.view === "list" ? 1 : 0
@@ -3309,7 +3234,7 @@ Item {
 
     // A section's head inside a band: a dot in the section's colour, the title, the count,
     // one dim line, and anything handed to it at the right
-    component SectionHead: Item {
+    component GroupHead: Item {
         id: sec
         property string title: ""
         property color dot: theme.textFaint

@@ -40,9 +40,9 @@ Column {
     readonly property int shownFolders: 3
 
     function reload() {
-        var s = Door.listSources()
+        var s = Door.call("ListSources", {})
         sources = s.error ? [] : s.reply.sources
-        var d = Door.getDownloads()
+        var d = Door.call("GetDownloads", {})
         var ends = !d.error && d.reply.status ? (d.reply.status.endpoints || []) : []
         var on = false
         for (var i = 0; i < ends.length && !on; i++) {
@@ -155,7 +155,7 @@ Column {
             visible: root.mode === "nothing"
             flat: true
             msg: "library-empty-scan-again"; icon: "refresh-cw"
-            onClicked: { var r = Door.scan(-1); if (r.error) frame.fail(r.error, clicked) }
+            onClicked: { var r = Door.call("Scan", { source: null }); if (r.error) frame.fail(r.error, clicked) }
         }
         // The folder list, to remove a wrong folder or point a moved one at its new place
         Button {
@@ -169,6 +169,6 @@ Column {
     FolderDialog {
         id: folderDialog
         title: words.t("library-empty-pick-folder")
-        onAccepted: { var r = Door.addSource(Fmt.localPath(String(selectedFolder))); if (r.error) frame.fail(r.error, folderDialog.open) }
+        onAccepted: { var r = Door.call("AddSource", { path: Fmt.localPath(String(selectedFolder)) }); if (r.error) frame.fail(r.error, folderDialog.open) }
     }
 }

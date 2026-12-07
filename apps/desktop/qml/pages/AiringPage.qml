@@ -136,7 +136,6 @@ Item {
     readonly property bool trackerConnected: !!(Door.trackers && ((Door.trackers.anilist && Door.trackers.anilist.connected)
                                                                   || (Door.trackers.mal && Door.trackers.mal.connected)))
 
-    function owned(s) { return s.owned !== null && s.owned !== undefined }
     function fresh(s) { return !!s.latest && nowMs / 1000 - s.latest.at < 86400 }
     function ago(at) {
         var secs = Math.max(0, nowMs / 1000 - at)
@@ -163,7 +162,7 @@ Item {
             // The accent New tag: an episode out in the last day
             watched_state: fresh(s) ? "Behind" : "Unknown",
             strip: null,
-            code: s.list_status ? (page.statusWords[s.list_status] ? words.t(page.statusWords[s.list_status]) : "") : owned(s) ? words.t("airing-in-library") : "",
+            code: s.list_status ? (page.statusWords[s.list_status] ? words.t(page.statusWords[s.list_status]) : "") : frame.owned(s) ? words.t("airing-in-library") : "",
             community_score: s.average_score !== null && s.average_score !== undefined ? s.average_score / 10 : null,
             my_score: null,
             hidden: false,
@@ -178,21 +177,21 @@ Item {
     readonly property string seasonLabel: page.season === "Now" || page.season === "Next" ? page.nextLabel : page.season
     function kept(s) {
         if (page.hideListed && !!s.list_status) return false
-        if (page.hideOwned && page.owned(s)) return false
+        if (page.hideOwned && frame.owned(s)) return false
         return true
     }
     readonly property bool narrowed: page.filter !== 0 || page.hideListed || page.hideOwned
     // What the filter alone holds, before the hides: tells the empty state which one emptied it
     readonly property int filterCount: page.filter === 1 ? listedRaw : page.filter === 2 ? ownedRaw : (listed ? listed.shows.length : 0)
     readonly property int listedRaw: listed ? listed.shows.filter(function(s) { return !!s.list_status }).length : 0
-    readonly property int ownedRaw: listed ? listed.shows.filter(function(s) { return page.owned(s) }).length : 0
+    readonly property int ownedRaw: listed ? listed.shows.filter(function(s) { return frame.owned(s) }).length : 0
     readonly property bool hidesEmptied: page.filterCount > 0
     readonly property var shows: {
         if (!listed) return []
         var f = page.filter
         var out = listed.shows.filter(function(s) {
             if (f === 1 && !s.list_status) return false
-            if (f === 2 && !page.owned(s)) return false
+            if (f === 2 && !frame.owned(s)) return false
             return page.kept(s)
         })
         // A show missing the value sorts after every show that has it, whichever way the order
@@ -244,10 +243,10 @@ Item {
     readonly property bool outList: kept.outStyle === "list"
     readonly property int outRows: outList ? 3 : outLayout[1]
     readonly property int outCols: outList
-        ? Math.max(1, Math.floor((scroll.innerWidth + outGap) / (theme.space(84) + outGap)))
-        : Math.max(1, Math.min(outLayout[0], Math.floor((scroll.innerWidth + outGap) / (outMinCard + outGap))))
+        ? theme.gridCols(scroll.innerWidth, theme.space(84), outGap)
+        : Math.max(1, Math.min(outLayout[0], theme.gridCols(scroll.innerWidth, outMinCard, outGap)))
     // Not floored: the cells then sum to the full width, so the grid ends where the posters do
-    readonly property real outCellWidth: (scroll.innerWidth - outGap * (outCols - 1)) / outCols
+    readonly property real outCellWidth: theme.cellWidth(scroll.innerWidth, outCols, outGap)
     // Tall enough for two lines of words, and close to a banner's wide shape as the tile narrows
     readonly property real outCellHeight: outList ? theme.space(17) : Math.max(theme.space(20), Math.round(outCellWidth / 3.4))
     readonly property int outFirst: outCols * outRows
@@ -260,7 +259,7 @@ Item {
     // How many each filter holds with the hides applied, for its pill
     readonly property int allCount: listed ? listed.shows.filter(function(s) { return page.kept(s) }).length : 0
     readonly property int listedCount: listed ? listed.shows.filter(function(s) { return !!s.list_status && page.kept(s) }).length : 0
-    readonly property int ownedCount: listed ? listed.shows.filter(function(s) { return page.owned(s) && page.kept(s) }).length : 0
+    readonly property int ownedCount: listed ? listed.shows.filter(function(s) { return frame.owned(s) && page.kept(s) }).length : 0
     // The line says what the pills do not: how many came out today (the show count is on the
     // filter pill already)
     readonly property string summary: {
@@ -323,7 +322,7 @@ Item {
     function dismissAll(list) {
         var ids = []
         for (var i = 0; i < list.length; i++) {
-            var r = Door.setNotInterested(list[i].anilist_id, true)
+            var r = Door.call("SetNotInterested", { anilist_id: list[i].anilist_id, not_interested: true })
             if (r.error) { frame.fail(r.error); break }
             ids.push(list[i].anilist_id)
         }
@@ -336,7 +335,7 @@ Item {
     function takeBack() {
         if (!page.undo) return
         for (var i = 0; i < page.undo.ids.length; i++) {
-            var r = Door.setNotInterested(page.undo.ids[i], false)
+            var r = Door.call("SetNotInterested", { anilist_id: page.undo.ids[i], not_interested: false })
             if (r.error) { frame.fail(r.error); return }
         }
         page.undo = null
@@ -348,7 +347,7 @@ Item {
         var sent = 0, already = 0
         for (var i = 0; i < list.length; i++) {
             if (list[i].list_status) { already++; continue }
-            var r = Door.planToWatch(list[i].anilist_id)
+            var r = Door.call("PlanToWatch", { anilist_id: list[i].anilist_id })
             if (r.error) { frame.fail(r.error); return }
             if (r.reply && r.reply.job !== undefined) sent++
             else already++
@@ -362,17 +361,17 @@ Item {
     function planPicked() { var l = page.pickedShows(); page.clearPicks(); page.planAll(l) }
     function dismissPicked() { var l = page.pickedShows(); page.clearPicks(); page.dismissAll(l) }
     function getEpisodes(s) {
-        if (page.owned(s)) { frame.go("downloads", { series: s.owned }); return }
+        if (frame.owned(s)) { frame.go("downloads", { series: s.owned }); return }
         frame.go("downloads", { hit: { id: s.anilist_id, title: s.title, romaji: s.romaji || "", english: s.english || "", native: s.native || "",
                                        cover_url: s.poster || "", episodes: s.episodes || 0, format: s.format || "", year: 0 } })
     }
     function siteOf(s) { return s.site_url || "https://anilist.co/anime/" + s.anilist_id }
     function actionsFor(s) {
         var items = []
-        if (page.owned(s)) items.push({ text: words.t("airing-play-next"), icon: "play", action: function() { frame.playNext(s.owned, s.title) } })
-        if (page.owned(s)) items.push({ text: words.t("action-open-series"), icon: "layers", action: function() { frame.go("series", { id: s.owned }, s.title) } })
+        if (frame.owned(s)) items.push({ text: words.t("airing-play-next"), icon: "play", action: function() { frame.playNext(s.owned, s.title) } })
+        if (frame.owned(s)) items.push({ text: words.t("action-open-series"), icon: "layers", action: function() { frame.go("series", { id: s.owned }, s.title) } })
         if (!s.list_status) items.push({ text: words.t("airing-plan-to-watch"), icon: "bookmark", action: function() { page.plan(s) } })
-        items.push({ text: page.owned(s) ? words.t("airing-get-more-episodes") : words.t("airing-get-episodes"), icon: "download", action: function() { page.getEpisodes(s) } })
+        items.push({ text: frame.owned(s) ? words.t("airing-get-more-episodes") : words.t("airing-get-episodes"), icon: "download", action: function() { page.getEpisodes(s) } })
         items.push({ text: words.t("airing-open-on-anilist"), icon: "external-link", action: function() { frame.openLink(page.siteOf(s)) } })
         items.push({ text: words.t("airing-not-interested"), icon: "eye-off", action: function() { page.dismiss(s) } })
         return items
@@ -411,45 +410,21 @@ Item {
 
     // ---- The grid's geometry: as many columns as the width holds at the poster width
     readonly property real gap: theme.space(4)
-    readonly property int cols: Math.max(1, Math.floor((scroll.innerWidth + gap) / (theme.posterWidth + gap)))
-    readonly property real cardWidth: (scroll.innerWidth - gap * (cols - 1)) / cols
+    readonly property int cols: theme.gridCols(scroll.innerWidth, theme.posterWidth, gap)
+    readonly property real cardWidth: theme.cellWidth(scroll.innerWidth, cols, gap)
 
     PageScroll {
         id: scroll
         anchors.fill: parent
-        readonly property real innerWidth: column - theme.space(16)
 
         // ---- The head: the title, the one line beside it, Refresh at the right
-        Item {
-            width: parent.width
-            height: theme.space(20)
-            Label {
-                id: titleLabel
-                anchors.left: parent.left
-                anchors.verticalCenter: parent.verticalCenter
-                text: page.season === "Now" ? words.t("airing-title") : page.seasonText(page.seasonLabel)
-                role: "display"
-                font.pointSize: theme.typePage
-            }
-            Label {
-                objectName: "airing-summary"
-                anchors.left: titleLabel.right
-                anchors.leftMargin: theme.space(3)
-                anchors.right: notInterested.left
-                anchors.rightMargin: theme.space(4)
-                anchors.baseline: titleLabel.baseline
-                text: page.summary
-                role: "ui"
-                color: theme.textDim
-                elide: Text.ElideRight
-            }
+        PageHead {
+            text: page.season === "Now" ? words.t("airing-title") : page.seasonText(page.seasonLabel)
+            summary: page.summary
+            summaryName: "airing-summary"
             Button {
-                id: notInterested
                 objectName: "airing-not-interested"
                 visible: !!page.listed && page.listed.not_interested > 0
-                width: visible ? implicitWidth : 0
-                anchors.right: refreshBtn.left
-                anchors.rightMargin: visible ? theme.space(2) : 0
                 anchors.verticalCenter: parent.verticalCenter
                 flat: true
                 icon: "eye-off"
@@ -458,9 +433,7 @@ Item {
                 Tooltip { msg: "airing-not-interested-tip" }
             }
             Button {
-                id: refreshBtn
                 objectName: "airing-refresh"
-                anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 text: page.refreshing ? words.t("airing-refreshing") : words.t("action-refresh")
                 icon: "refresh-cw"
@@ -685,27 +658,15 @@ Item {
                                     border.color: pill.activeFocus ? theme.focusRing : "transparent"
                                     border.width: 1
                                 }
-                                Corner {
+                                PosterImage {
                                     id: thumb
                                     x: theme.space(1.5)
                                     anchors.verticalCenter: parent.verticalCenter
                                     height: parent.height - theme.space(3)
                                     width: Math.round(height / 1.5)
                                     radius: theme.radiusSm; smoothing: 0
-                                    color: theme.tileSunken
                                     borderColor: theme.line; borderWidth: 1
-                                    Image {
-                                        id: thumbImage
-                                        visible: false
-                                        width: thumb.width; height: thumb.height
-                                        source: pill.show && pill.show.poster ? Fmt.fileUrl(pill.show.poster) : ""
-                                        sourceSize: theme.posterDecodeSize
-                                        fillMode: Image.PreserveAspectCrop
-                                        smooth: true
-                                        asynchronous: true
-                                        cache: true
-                                    }
-                                    fillItem: thumbImage.status === Image.Ready ? thumbImage : null
+                                    source: pill.show && pill.show.poster ? Fmt.fileUrl(pill.show.poster) : ""
                                 }
                                 Column {
                                     anchors.left: thumb.right
@@ -728,8 +689,7 @@ Item {
                                 }
                             }
                         }
-                        MouseArea { id: pm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: pill.open(); Accessible.role: Accessible.Button; Accessible.name: theme.nameNear(parent)
-                            Accessible.onPressAction: pill.open() }
+                        PressArea { id: pm; anchors.fill: parent; onActivated: pill.open(); Accessible.name: theme.nameNear(parent) }
                     }
                 }
             }

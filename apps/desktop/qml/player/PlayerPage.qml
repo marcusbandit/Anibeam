@@ -77,7 +77,7 @@ FocusScope {
     Component.onCompleted: {
         carriedCast = frame.castCarry
         frame.castCarry = null
-        var r = Door.openPlayback(props.file)
+        var r = Door.call("OpenPlayback", { file: props.file })
         if (r.error) { frame.fail(r.error); Qt.callLater(frame.nav.back); return }
         session = r.reply.session
         readSeries()
@@ -117,7 +117,7 @@ FocusScope {
         : Fmt.baseName(session.path)
     readonly property bool canMark: trackerKnown && !!session && !session.is_extra && episodeNumber >= 0
     function readSeries() {
-        var d = Door.getSeries(session.series)
+        var d = Door.call("GetSeries", { series: session.series })
         if (d.error) { page.sayError(d.error, page.readSeries); return }
         var card = d.reply.detail.card
         isMovie = card.kind === "Movie"
@@ -161,7 +161,7 @@ FocusScope {
         // The auto-next countdown is deliberately not stopped here: the end of the file
         // closes the session and the countdown is what carries us into the next episode.
         // Every other caller destroys the page, and the timer goes with it.
-        Door.closePlayback(session.session, timePos, reason)
+        Door.call("ClosePlayback", { session: session.session, position: timePos, reason })
     }
     function leave() { close("Stopped"); frame.nav.back() }
     // The speed goes along: someone watching at 1.5x wants the next episode at 1.5x too
@@ -294,7 +294,7 @@ FocusScope {
             page.chapters = list
             page.duration = Number(getProperty("duration") || 0)
             if (page.session && page.duration > 0) {
-                var rc = Door.reportChapters(page.session.session, list, page.duration)
+                var rc = Door.call("ReportChapters", { session: page.session.session, chapters: list, duration: page.duration })
                 if (rc.error) console.warn("anibeam: chapters:", rc.error.message)
             }
             page.onFileLoaded()
@@ -379,7 +379,7 @@ FocusScope {
     // Back from the end, by a seek or Home: the core closed the session at the end, so a
     // fresh one opens and the rewatch keeps its own place, and the replay button goes.
     function reopen() {
-        var r = Door.openPlayback(props.file)
+        var r = Door.call("OpenPlayback", { file: props.file })
         // Tried once: a file gone since the end would otherwise be asked for every frame
         ended = false
         if (r.error) { page.sayError(r.error, page.reopen); return }
@@ -485,7 +485,7 @@ FocusScope {
     // close. The timer never asks mpv for anything: it sends the last observed time-pos,
     // which arrives on every frame, so this is the sampler, not a poll.
     Timer { id: tickTimer; interval: 1000; repeat: true; running: false; onTriggered: if (!page.paused) page.tick() }
-    function tick() { if (session && !closed) Door.tick(session.session, timePos, paused) }
+    function tick() { if (session && !closed) Door.call("Tick", { session: session.session, position: timePos, paused }) }
 
     // ---- Transport
     // The resume the viewer asked for ends the step here rather than waiting on the pause
@@ -693,27 +693,11 @@ FocusScope {
     // ---- The tracker: Mark watched, the outcomes, and the rating prompt on the last
     // episode. The mark the core fires by itself at the outro or 85 percent arrives on the
     // same signal, so the notice and the prompt read the same either way.
-    readonly property var trackerNames: ({ Anilist: "AniList", Mal: "MyAnimeList" })
-    function trackerName(t) { return trackerNames[t] || t }
-    // A refusal is a rule the core applied, not something that went wrong, so it reads as a
-    // sentence and the line it lands in does not say error. The bare enum name is what the
-    // core sends and is not for anyone to read.
-    // Each ID spelled out in a words.t call, so the strings check sees every one
-    function refusalWord(r) {
-        switch (r) {
-        case "Hidden": return words.t("refusal-hidden")
-        case "NoMatch": return words.t("refusal-no-match")
-        case "NotNewer": return words.t("refusal-not-newer")
-        case "Extra": return words.t("refusal-extra")
-        case "Unmatched": return words.t("refusal-unmatched")
-        case "OnDisk": return words.t("refusal-on-disk")
-        default: return String(r)
-        }
-    }
-    // An error on the picture in plain words: a refusal says why, anything else is the
-    // bridge's sentence and what to do, never the core's message alone
+    // An error on the picture in plain words: a refusal says why, and the line it lands in
+    // does not say error; anything else is the bridge's sentence and what to do, never the
+    // core's message alone
     function errorLine(e) {
-        if (e.kind === "Refused") return words.t("player-not-tracked-because", { reason: refusalWord(e.reason) })
+        if (e.kind === "Refused") return words.t("player-not-tracked-because", { reason: frame.refusalWord(e.reason) })
         return frame.plainText(e)
     }
     // A notice with the button that does the fix; the notice's button runs `act`
@@ -738,25 +722,25 @@ FocusScope {
     // The series and episode are kept, so a retry marks the one that failed, not the one
     // playing by the time it is pressed
     function markEpisode(series, episode) {
-        var r = Door.markEpisode(series, episode)
+        var r = Door.call("MarkEpisode", { series, episode })
         if (r.error) page.sayError(r.error, function() { page.markEpisode(series, episode) })
         else if (page.session && series === page.session.series && episode === page.episodeNumber) markJob = r.reply.job
     }
     // A score kept on this device has no job to report back, so it says so here (#213)
     function saveScore(v) {
         var series = page.session.series
-        var r = Door.setScore(series, v)
+        var r = Door.call("SetScore", { series, score: v < 0 ? null : v })
         if (r.error) page.sayError(r.error, function() { page.saveScore(v) })
         else if (!r.reply || r.reply.job === undefined) page.say(words.t("player-rated", { score: words.score(v) }))
     }
     function outcomeText(o) {
-        if (o.reason) return words.t("player-outcome-said", { tracker: trackerName(o.tracker), words: refusalWord(o.reason) })
-        return o.message ? words.t("player-outcome-said", { tracker: trackerName(o.tracker), words: o.message }) : words.t("player-outcome-failed", { tracker: trackerName(o.tracker) })
+        if (o.reason) return words.t("player-outcome-said", { tracker: frame.trackerName(o.tracker), words: frame.refusalWord(o.reason) })
+        return o.message ? words.t("player-outcome-said", { tracker: frame.trackerName(o.tracker), words: o.message }) : words.t("player-outcome-failed", { tracker: frame.trackerName(o.tracker) })
     }
     function outcomeLine(outcomes) {
         var ok = outcomes.filter(function(o) { return o.ok }).map(function(o) {
-            return o.progress === null || o.progress === undefined ? words.t("player-outcome-ok", { tracker: trackerName(o.tracker) })
-                 : words.t("player-outcome-at", { tracker: trackerName(o.tracker), progress: o.progress })
+            return o.progress === null || o.progress === undefined ? words.t("player-outcome-ok", { tracker: frame.trackerName(o.tracker) })
+                 : words.t("player-outcome-at", { tracker: frame.trackerName(o.tracker), progress: o.progress })
         })
         var bad = outcomes.filter(function(o) { return !o.ok })
         var head = ok.length ? "tracked" : (bad.every(function(o) { return !!o.reason }) ? "not-tracked" : "failed")
@@ -917,21 +901,15 @@ FocusScope {
     property string castState: ""
     readonly property bool casting: castDevice !== null
     // The core's calls that wait on a device run off the Qt thread
-    property var castPending: ({})
     function castCall(name, args, done, quiet) {
-        var t = Door.callAsync(name, args)
-        if (t < 0) { if (!quiet) notice.show(words.t("player-cast-unreachable")); return }
-        castPending[t] = { done: done || null, quiet: !!quiet }
+        var t = frame.callAsync(name, args, function(reply) {
+            if (reply.error && !quiet) page.castFailed(reply.error)
+            if (done) done(reply)
+        }, page)
+        if (t < 0 && !quiet) notice.show(words.t("player-cast-unreachable"))
     }
     Connections {
         target: Door
-        function onCallDone(token, reply) {
-            if (!(token in page.castPending)) return
-            var p = page.castPending[token]
-            delete page.castPending[token]
-            if (reply.error && !p.quiet) page.castFailed(reply.error)
-            if (p.done) p.done(reply)
-        }
         function onEvent(envelope) {
             if (envelope.kind === "CastDevicesChanged") page.castDevices = page.asArray(envelope.body.devices)
             else if (envelope.kind === "CastChanged") page.onCast(envelope.body.state)

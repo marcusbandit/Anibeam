@@ -119,16 +119,13 @@ SettingsTab {
                         size: theme.space(5.5)
                         color: socialMouse.containsMouse && socialBtn.modelData.url !== "" ? theme.accent : theme.text
                     }
-                    MouseArea {
+                    PressArea {
                         id: socialMouse
                         anchors.fill: parent
-                        hoverEnabled: true
                         enabled: socialBtn.modelData.url !== ""
                         cursorShape: enabled ? Qt.PointingHandCursor : undefined
-                        onClicked: frame.openLink(socialBtn.modelData.url)
-                        Accessible.role: Accessible.Button
                         Accessible.name: socialBtn.modelData.tip
-                        Accessible.onPressAction: if (socialBtn.modelData.url !== "") frame.openLink(socialBtn.modelData.url)
+                        onActivated: if (socialBtn.modelData.url !== "") frame.openLink(socialBtn.modelData.url)
                     }
                     Tooltip { text: socialBtn.modelData.url !== "" ? socialBtn.modelData.tip : words.t("settings-supporters-coming-soon") }
                 }

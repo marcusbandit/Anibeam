@@ -24,15 +24,15 @@ Item {
     readonly property real blockWidth: Math.min(width - theme.space(6), page.sectionWidth || theme.space(210))
 
     function load() {
-        var before = Door.listNotInterested()
-        var r = Door.pruneNotInterested()
+        var before = Door.call("ListNotInterested", {})
+        var r = Door.call("PruneNotInterested", {})
         if (r.error) { frame.fail(r.error, tab.load); return }
         shows = r.reply.shows
         var ended = before.error ? 0 : before.reply.shows.length - shows.length
         if (ended > 0) frame.toast(words.t("settings-hidden-airing-ended", { count: ended }))
     }
     function showAgain(id) {
-        var r = Door.setNotInterested(id, false)
+        var r = Door.call("SetNotInterested", { anilist_id: id, not_interested: false })
         if (r.error) { frame.fail(r.error, function() { tab.showAgain(id) }); return }
         shows = shows.filter(function(s) { return s.anilist_id !== id })
     }

@@ -44,24 +44,17 @@ Frost {
         spacing: theme.space(3)
         Row {
             spacing: theme.space(3)
-            Corner {
+            PosterImage {
                 id: face
                 width: theme.space(10); height: width
                 radius: width / 2
                 smoothing: 0
                 color: theme.tone(theme.raised, theme.text, 0.12)
-                fillItem: art.status === Image.Ready ? art : null
-                Image {
-                    id: art; visible: false
-                    width: parent.width; height: parent.height
-                    source: root.ask && root.ask.avatar ? root.ask.avatar : ""
-                    sourceSize.width: 128; sourceSize.height: 128
-                    fillMode: Image.PreserveAspectCrop
-                    asynchronous: true
-                }
+                source: root.ask && root.ask.avatar ? root.ask.avatar : ""
+                sourceSize: Qt.size(128, 128)
                 Label {
                     anchors.centerIn: parent
-                    visible: art.status !== Image.Ready
+                    visible: !face.ready
                     text: root.ask ? String.fromCodePoint(String(root.ask.name || "?").codePointAt(0)).toUpperCase() : ""
                     role: "ui"; font.weight: 600
                 }

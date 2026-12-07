@@ -76,7 +76,6 @@ Item {
         color: "transparent"
         border.color: theme.accent; border.width: 1
     }
-    MouseArea { id: m; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.opened(); Accessible.role: Accessible.Button; Accessible.name: theme.nameNear(parent)
-        Accessible.onPressAction: root.opened() }
+    PressArea { id: m; anchors.fill: parent; onActivated: root.opened(); Accessible.name: theme.nameNear(parent) }
     Tooltip { text: words.t(rec.owned ? "recommendation-card-open-library" : "recommendation-card-open-anilist", { title: rec.title }) }
 }
