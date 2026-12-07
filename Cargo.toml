@@ -54,13 +54,22 @@ uniffi = "=0.32.0"
 rusqlite = "0.40"
 rusqlite_migration = "2.6"
 
+# One codegen unit and whole-program LTO let the optimiser drop and inline across every crate,
+# which makes the shipped binary smaller (#1725). Never `panic = "abort"`: the shell catches
+# panics at its boundaries (door.rs, player.rs, shell.rs) and that needs unwinding.
 [profile.release]
 debug = 1
+lto = "fat"
+codegen-units = 1
 
 # A build to hand test on a machine (#927): the release build without debug info, into
 # target/tester/, so the binary is small to copy. Built with the anibeam package's `dev-qml`
 # feature it loads the QML from disk when ANIBEAM_QML_DIR is set, so a QML-only change needs no
-# build at all. Never shipped.
+# build at all. Never shipped. Stripped, so the copy is small (#1725), and without the release
+# build's LTO and single codegen unit, so it builds as fast as it did before.
 [profile.tester]
 inherits = "release"
 debug = 0
+strip = true
+lto = false
+codegen-units = 16
