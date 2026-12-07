@@ -67,6 +67,19 @@ fn source_changes(c: &events::Collector) -> usize {
         .count()
 }
 
+/// A view of episode 1, the smallest history Anibeam keeps for a series.
+fn watched(core: &Core, series: u64) {
+    core.store()
+        .write(move |c| {
+            c.execute(
+                "INSERT INTO views (series_id, episode_key, at) VALUES (?1, '1', 1)",
+                [series as i64],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+}
+
 #[test]
 fn add_source_scans_reconciles_marks_missing_and_forgets() {
     let (dir, core, c) = common::open_core();
@@ -159,7 +172,9 @@ fn add_source_scans_reconciles_marks_missing_and_forgets() {
         }
     ));
 
-    // The folder goes away: the series is missing, its history stays, Forget removes it.
+    // The folder goes away: watched here and on no tracker list, the series
+    // stays as previously tracked with its history, and Forget removes it.
+    watched(&core, show.id);
     fs::remove_dir_all(lib.join("Show A")).unwrap();
     let job = started(&core, Call::Scan { source: None });
     assert!(matches!(
@@ -295,6 +310,9 @@ fn a_reclassified_file_changes_series_without_colliding_on_its_path() {
         matches!(done.body, EventBody::ScanFinished { added: 1, .. }),
         "{done:?}"
     );
+    // Watched here, so the old row is kept when its folder stops being one
+    let first = common::cards(&core, Tab::All, false)[0].id;
+    watched(&core, first);
 
     for n in 1..=2 {
         touch(
@@ -333,7 +351,7 @@ fn a_reclassified_file_changes_series_without_colliding_on_its_path() {
             .any(|s| s.path == lib.join("Show A").join("Season 1").to_string_lossy())
     );
 
-    // The folder that used to be the series is missing, not deleted.
+    // The folder that used to be the series is previously tracked, not deleted.
     let missing = match core
         .call(Call::ListMetadata {
             filter: MetadataFilter::MissingFiles,

@@ -854,14 +854,14 @@ metadata-title = Show info
 metadata-filter-all = All { $count }
 metadata-filter-series = Series { $count }
 metadata-filter-films = Movies { $count }
-metadata-filter-missing = Missing { $count }
+metadata-filter-missing = Previously tracked { $count }
 metadata-scan-started = Scan started
 # Complete's own sort
 metadata-sort-added = Added
 metadata-sort-season = Season
 metadata-sort-a-to-z = A to Z
 metadata-section-unmatched = Not recognized
-metadata-section-missing = Folder not found
+metadata-section-missing = Previously tracked
 metadata-section-incomplete = Missing episodes
 metadata-section-empty = Not downloaded
 metadata-section-airing = Airing

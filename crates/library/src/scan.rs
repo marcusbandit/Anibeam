@@ -182,6 +182,9 @@ pub struct Reconciled {
     pub removed: Vec<u64>,
     /// Blank rows dropped so an older row could take their path.
     pub deleted: Vec<u64>,
+    /// Gone series forgotten because nothing but their folder held them
+    /// (#1738); a gone series Anibeam alone tracked stays in `removed`.
+    pub forgotten: Vec<u64>,
 }
 
 struct Existing {
@@ -214,6 +217,28 @@ fn has_match_or_history(tx: &Transaction, id: u64) -> Result<bool, CoreError> {
             OR EXISTS (SELECT 1 FROM completed WHERE series_id = ?1)
             OR EXISTS (SELECT 1 FROM resume_points WHERE series_id = ?1)
          FROM series WHERE id = ?1",
+        params![id as i64],
+        |r| r.get(0),
+    )?)
+}
+
+/// True when a series whose folder is gone is still worth keeping (#1738):
+/// Anibeam tracked it (a view, a finished episode, a resume point, a log
+/// line or a local list entry) and no tracker list holds it for any profile.
+/// Anything else is forgotten with its folder: nothing on disk and nothing
+/// only this device knows.
+fn previously_tracked(tx: &Transaction, id: u64) -> Result<bool, CoreError> {
+    Ok(tx.query_row(
+        "SELECT (EXISTS (SELECT 1 FROM views WHERE series_id = s.id)
+                 OR EXISTS (SELECT 1 FROM completed WHERE series_id = s.id)
+                 OR EXISTS (SELECT 1 FROM resume_points WHERE series_id = s.id)
+                 OR EXISTS (SELECT 1 FROM watch_log WHERE series_id = s.id)
+                 OR EXISTS (SELECT 1 FROM local_entries WHERE series_id = s.id AND status IS NOT NULL))
+            AND NOT EXISTS (SELECT 1 FROM tracker_entries t
+                             WHERE t.status IS NOT NULL
+                               AND ((t.tracker = 'anilist' AND t.media_id = s.anilist_id)
+                                 OR (t.tracker = 'mal' AND t.media_id = s.mal_id)))
+         FROM series s WHERE s.id = ?1",
         params![id as i64],
         |r| r.get(0),
     )?)
@@ -562,12 +587,31 @@ pub fn reconcile_source(
         .collect();
     vanished.sort_unstable();
     for id in vanished {
-        tx.execute(
-            "UPDATE series SET missing_since = ?2 WHERE id = ?1",
-            params![id as i64, now],
-        )?;
-        tx.execute("DELETE FROM files WHERE series_id = ?1", params![id as i64])?;
-        out.removed.push(id);
+        if previously_tracked(tx, id)? {
+            tx.execute(
+                "UPDATE series SET missing_since = ?2 WHERE id = ?1",
+                params![id as i64, now],
+            )?;
+            tx.execute("DELETE FROM files WHERE series_id = ?1", params![id as i64])?;
+            out.removed.push(id);
+        } else {
+            tx.execute("DELETE FROM series WHERE id = ?1", params![id as i64])?;
+            out.forgotten.push(id);
+        }
+    }
+    // Rows already gone before this pass follow the same rule: one a tracker
+    // list now holds, or that never had any tracking, goes for good.
+    let mut stale: Vec<u64> = existing
+        .iter()
+        .filter(|((_, path), e)| e.missing && !seen.contains(&e.id) && in_scope(path))
+        .map(|(_, e)| e.id)
+        .collect();
+    stale.sort_unstable();
+    for id in stale {
+        if !previously_tracked(tx, id)? {
+            tx.execute("DELETE FROM series WHERE id = ?1", params![id as i64])?;
+            out.forgotten.push(id);
+        }
     }
     // Only a full walk can claim the source was scanned in full.
     if only_under.is_none() {
@@ -588,6 +632,7 @@ pub fn reconcile_source(
         if !out.added.contains(&other)
             && !out.changed.contains(&other)
             && !out.removed.contains(&other)
+            && !out.forgotten.contains(&other)
         {
             out.changed.push(other);
         }
@@ -1591,6 +1636,15 @@ fn spawn(library: &Arc<Library>, scope: ScanScope) -> (u64, bool) {
                             continue;
                         }
                     };
+                    if !r.forgotten.is_empty() {
+                        ctx.emit(
+                            Level::Debug,
+                            format!("forgot {} series whose folder is gone", r.forgotten.len()),
+                            EventBody::SeriesRemoved {
+                                ids: r.forgotten.clone(),
+                            },
+                        );
+                    }
                     if !r.deleted.is_empty() {
                         ctx.emit(
                             Level::Debug,
@@ -2101,18 +2155,17 @@ mod tests {
         let r = reconcile_parent(&store, &[EP11, EP12, SPECIAL]);
         assert!(r.added.is_empty() && r.deleted.is_empty());
         assert_eq!(r.changed, vec![id]);
-        assert_eq!(r.removed, vec![blank]);
+        // Nothing tracked the gone Specials row, so it goes for good (#1738)
+        assert!(r.removed.is_empty());
+        assert_eq!(r.forgotten, vec![blank]);
         assert_eq!(
             shows(&store),
-            vec![
-                (
-                    id,
-                    "/lib/Show".to_string(),
-                    Some("anilist".to_string()),
-                    false
-                ),
-                (blank, "/lib/Show/Specials".to_string(), None, true),
-            ]
+            vec![(
+                id,
+                "/lib/Show".to_string(),
+                Some("anilist".to_string()),
+                false
+            )]
         );
         store.close();
     }
@@ -2241,6 +2294,7 @@ mod tests {
             Some(SPECIAL),
             "provider = 'anilist'",
         );
+        watched(&store, specials);
         let r = reconcile_parent(&store, &[EP11, SPECIAL]);
         assert_eq!(r.added.len(), 1);
         assert_eq!(
@@ -2251,12 +2305,72 @@ mod tests {
 
         let (_dir, store) = store_with_source();
         let season = old_row(&store, "/lib/Show/Season 2", None, "provider = 'anilist'");
+        watched(&store, season);
         let r = reconcile_parent(&store, &[EP11]);
         assert_eq!(r.added.len(), 1);
         assert_eq!(
             paths_of(&store)[0],
             (season, "/lib/Show/Season 2".to_string())
         );
+        store.close();
+    }
+
+    /// Gives a series a view, the smallest local tracking there is.
+    fn watched(store: &Store, id: u64) {
+        store
+            .tx(move |tx| {
+                tx.execute(
+                    "INSERT INTO views (series_id, episode_key, at) VALUES (?1, '1', 12)",
+                    params![id as i64],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    fn reconcile_empty(store: &Store) -> Reconciled {
+        store
+            .tx(|tx| reconcile_source(tx, 1, &[], None, 20))
+            .unwrap()
+    }
+
+    #[test]
+    fn a_gone_folder_is_forgotten_unless_only_anibeam_tracked_it() {
+        let (_dir, store) = store_with_source();
+        let untracked = old_row(&store, "/lib/A", Some("/lib/A/A - 01.mkv"), "");
+        let local = old_row(&store, "/lib/B", Some("/lib/B/B - 01.mkv"), "mal_id = 7");
+        watched(&store, local);
+        let listed = old_row(&store, "/lib/C", Some("/lib/C/C - 01.mkv"), "mal_id = 8");
+        watched(&store, listed);
+        store
+            .tx(|tx| {
+                tx.execute(
+                    "INSERT INTO tracker_entries (tracker, media_id, status, fetched_at) VALUES ('mal', 8, 'completed', 1)",
+                    [],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        let r = reconcile_empty(&store);
+        assert_eq!(r.removed, vec![local]);
+        assert_eq!(r.forgotten, vec![untracked, listed]);
+        let left = shows(&store);
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].0, local);
+        assert!(left[0].3, "kept as previously tracked");
+        store.close();
+    }
+
+    #[test]
+    fn an_old_missing_row_nothing_tracks_goes_on_the_next_scan() {
+        let (_dir, store) = store_with_source();
+        let stale = old_row(&store, "/lib/A", None, "provider = 'anilist'");
+        let kept = old_row(&store, "/lib/B", None, "");
+        watched(&store, kept);
+        let r = reconcile_empty(&store);
+        assert!(r.removed.is_empty());
+        assert_eq!(r.forgotten, vec![stale]);
+        assert_eq!(paths_of(&store), vec![(kept, "/lib/B".to_string())]);
         store.close();
     }
 

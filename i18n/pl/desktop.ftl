@@ -828,14 +828,14 @@ metadata-title = Informacje
 metadata-filter-all = Wszystko { $count }
 metadata-filter-series = Seriale { $count }
 metadata-filter-films = Filmy { $count }
-metadata-filter-missing = Brakujące { $count }
+metadata-filter-missing = Wcześniej śledzone { $count }
 metadata-scan-started = Skanowanie ruszyło
 # Complete's own sort
 metadata-sort-added = Dodane
 metadata-sort-season = Sezon
 metadata-sort-a-to-z = A do Z
 metadata-section-unmatched = Nierozpoznane
-metadata-section-missing = Nie znaleziono folderu
+metadata-section-missing = Wcześniej śledzone
 metadata-section-incomplete = Brakujące odcinki
 metadata-section-empty = Nie pobrano
 metadata-section-airing = Emitowane
