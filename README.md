@@ -39,9 +39,8 @@ airing schedules, plays episodes with a built-in mpv player, and syncs your prog
 AniList and MyAnimeList.
 
 No media server, account, or telemetry required. Desktop builds for Linux, Windows, and
-Apple silicon Macs bundle the player and come with a built-in qBittorrent client for optional
-automatic downloads. The Android app runs on its own. An iPhone app is in the works as an early
-preview.
+Apple silicon Macs bundle the player. The Android app runs on its own. An iPhone app is in the
+works as an early preview.
 
 ## Features
 
@@ -57,17 +56,15 @@ preview.
   Discord Rich Presence.
 - **Watch together.** Start a synced room from any episode and invite up to 10 friends with a
   six-letter code, a `rooms.anibeam.app` link, a QR code, or Discord. Everyone plays their own
-  copy in sync, with opening-based offset alignment and one-click episode fetching for friends
-  who don't have the file yet.
-- **Airing schedule and downloads.** Browse current and past seasons, export an iCal airing
-  schedule, search releases across signed source lists you add (RSS, Torznab/Prowlarr/Jackett,
-  and JSON), subscribe to airing shows, and use rolling downloads to keep long shows a few
-  episodes ahead while optionally cleaning up watched files.
+  copy in sync, with opening-based offset alignment.
+- **Airing schedule.** Browse current and past seasons and export an iCal airing schedule.
 - **Themes and languages.** 35 built-in themes (including Catppuccin, Gruvbox, Tokyo Night,
   and Nord), dark/light/system mode, custom accent and text size, and 13 languages.
-- **Phone app.** Works on its own with a local library, built-in torrent engine, and libmpv
-  playback. It also streams from your computer over Tailscale with automatic transcoding and
-  per-person progress. The Android app is ready, and the iPhone app is an early preview.
+- **Phone app.** Works on its own with a local library and libmpv playback. It also streams
+  from your computer over Tailscale with automatic transcoding and per-person progress. The Android app is ready, and the iPhone app is an early preview.
+- **Downloads from sources you choose (optional).** Anibeam ships with no download sources and
+  links to none. If you add a signed source list you trust, it can fetch episodes into your
+  library with its built-in torrent client or your own qBittorrent. See [Sources](#sources).
 
 <table>
   <tr>
@@ -280,7 +277,7 @@ Please don't name or link a site, or a list of sites, in an issue or pull reques
 
 ## Phone app and Tailscale streaming
 
-The phone app works standalone with its own local library, built-in torrent engine, and libmpv playback, syncing to the same AniList or MyAnimeList account.
+The phone app works standalone with its own local library and libmpv playback, syncing to the same AniList or MyAnimeList account.
 
 It can also browse and stream your computer's library from anywhere over [Tailscale](https://tailscale.com) with automatic transcoding and per-person progress: sign in to Tailscale on both devices, then turn on **Settings > Accounts > Phone app > Share over Tailscale** on your computer. Only devices on your tailnet can connect. To keep sharing when the desktop window is closed, run `anibeam serve` (or enable the `anibeam-host` systemd user service on Linux). See [apps/phone/README.md](apps/phone/README.md) for full details.
 
