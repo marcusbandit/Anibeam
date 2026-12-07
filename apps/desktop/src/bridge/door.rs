@@ -1506,7 +1506,11 @@ impl qobject::Door {
                     rows.iter()
                         .filter(|d| {
                             let c = &d.series;
-                            if c.missing || c.match_info.is_none() {
+                            // Previously tracked is a record, not a problem (#1738)
+                            if c.missing {
+                                return false;
+                            }
+                            if c.match_info.is_none() {
                                 return true;
                             }
                             let airing = c.status

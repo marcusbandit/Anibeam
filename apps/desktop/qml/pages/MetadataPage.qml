@@ -118,7 +118,7 @@ Item {
     // tile's width (the section says the episodes are missing; the pane says which)
     function stateOf(d) {
         var card = d.series || {}, have = d.have || 0, k = bucketOf(d)
-        if (k === "missing") return words.t("metadata-section-missing")
+        if (k === "missing") return ""   // the section heading already says it
         if (k === "unmatched") return words.t("metadata-no-info")
         if (k === "airing") { var aired = airedOf(d); return words.t("metadata-state-aired", { have: Math.min(have, aired), aired: aired }) }
         var expected = expectedOf(d)
