@@ -85,7 +85,7 @@ pub fn send_usage(socket: &Path) -> Option<std::io::Result<Remote>> {
 }
 
 /// Every event the service's core sends from now on, or `None` when it holds none.
-pub fn events(socket: &Path) -> Option<impl Iterator<Item = Event>> {
+pub fn events(socket: &Path) -> Option<impl Iterator<Item = Event> + use<>> {
     let mut conn = UnixStream::connect(socket).ok()?;
     conn.write_all(format!("{}\n", wire::EVENTS).as_bytes())
         .ok()?;
