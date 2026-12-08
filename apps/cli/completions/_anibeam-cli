@@ -26,6 +26,7 @@ _anibeam-cli() {
         'export:write this library out as an anibeam-export document'
         'usage:the usage log kept on this machine'
         'i18n:translations on disk'
+        'serve:hold the library and the tailnet host with no window'
         'help:print help'
       )
       _describe command cmds
