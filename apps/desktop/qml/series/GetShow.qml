@@ -886,7 +886,8 @@ Item {
             // The title and its facts at the poster's top; where the show stands, and its
             // episodes, at its foot
             // The series' own page: everything about it, and where its episodes play; Plan to
-            // watch beside it for a show with an AniList id (#734)
+            // watch beside it for a show with an AniList id (#734), and About show for one the library
+            // lacks (#1742)
             Row {
                 id: seriesButton
                 anchors.right: parent.right
@@ -903,6 +904,16 @@ Item {
                     enabled: !root.planned
                     onClicked: root.planned = frame.planToWatch(root.show.anilistId, root.show.title)
                     Tooltip { text: root.planned ? words.t("get-show-on-your-list-tip") : words.t("get-show-plan-to-watch-tip") }
+                }
+                // A show the library lacks opens its show page, which reads AniList on open
+                Button {
+                    objectName: "get-about-show"
+                    visible: !root.inLibrary && root.canPlan
+                    height: theme.space(11.75)
+                    msg: "get-show-about"
+                    icon: "info"
+                    onClicked: frame.go("show", { anilist: root.show.anilistId }, root.show.title)
+                    Tooltip { msg: "get-show-about-tip" }
                 }
                 Button {
                     objectName: "get-open-series"
