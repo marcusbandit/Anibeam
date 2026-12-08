@@ -11,10 +11,11 @@
 //! [`WINDOWS`] windows spread over the runtime, clear of the first and last
 //! [`EDGE`] (logos, credits). The threshold is a fraction of full scale, since
 //! an absolute one finds no bars in 10-bit video, whose black sits at 64. The
-//! answer most windows give wins ([`pick`]): a dark scene reads as a smaller
-//! picture and is outvoted, bars thinner than [`NOISE`] of a side are none,
-//! and windows that disagree too much, or that saw picture outside the winner,
-//! mean no crop, so a scan never cuts off real picture.
+//! answer most windows give wins ([`pick`]), each axis on its own: a dark
+//! scene reads as a smaller picture and is outvoted, bars thinner than
+//! [`NOISE`] of a side are none, and windows that disagree too much, or that
+//! saw picture outside the winner, mean no crop, so a scan never cuts off
+//! real picture.
 //!
 //! What a scan found is kept under `<cache>/crops/`, one small file per video
 //! named for its path, size and mtime like the episode frames, a file with no
@@ -93,82 +94,69 @@ pub fn parse(log: &str) -> Option<PictureCrop> {
 }
 
 /// Settles on the picture from every window's answer, for a frame of
-/// `width` by `height`. Answers that do not fit in the frame are dropped, and
-/// bars thinner than [`NOISE`] of a side are taken as none. The answer most
-/// of the others agree with wins, then it has to hold up: two thirds of the
-/// windows must agree with it, no more than one in ten may have seen picture
-/// outside it (a window that saw less, a dark scene, is no objection), and it
-/// must keep at least a third of the frame. Otherwise the frame is shown
-/// whole.
+/// `width` by `height`. Answers that do not fit in the frame are dropped.
+/// The two axes are settled apart ([`axis`]), since a scene dark at its sides
+/// narrows a window's answer across while its bars above and below still read
+/// true. The picture must keep at least a third of the frame. Otherwise, or
+/// when either axis is in doubt, the frame is shown whole.
 pub fn pick(width: u32, height: u32, answers: &[PictureCrop]) -> Picked {
     if width == 0 || height == 0 {
         return Picked::Unsure;
     }
-    let valid: Vec<PictureCrop> = answers
+    let valid: Vec<&PictureCrop> = answers
         .iter()
         .filter(|c| c.w > 0 && c.h > 0 && c.x + c.w <= width && c.y + c.h <= height)
-        .map(|c| without_noise(*c, width, height))
         .collect();
     if valid.len() < MIN_ANSWERS {
         return Picked::Unsure;
     }
-    let tol = (tolerance(width), tolerance(height));
-    let agree = |a: &PictureCrop, b: &PictureCrop| {
-        a.x.abs_diff(b.x) <= tol.0
-            && a.w.abs_diff(b.w) <= tol.0
-            && a.y.abs_diff(b.y) <= tol.1
-            && a.h.abs_diff(b.h) <= tol.1
+    let across: Vec<(u32, u32)> = valid.iter().map(|c| (c.x, c.w)).collect();
+    let down: Vec<(u32, u32)> = valid.iter().map(|c| (c.y, c.h)).collect();
+    let (Some((x, w)), Some((y, h))) = (axis(width, &across), axis(height, &down)) else {
+        return Picked::Full;
     };
-    let supporters = |c: &PictureCrop| valid.iter().filter(|o| agree(c, o)).count();
-    let Some((best, backing)) = valid
-        .iter()
-        .map(|c| (*c, supporters(c)))
-        .max_by_key(|(c, n)| (*n, u64::from(c.w) * u64::from(c.h)))
-    else {
-        return Picked::Unsure;
-    };
-    let outside = valid
-        .iter()
-        .filter(|c| !agree(c, &best) && beyond(c, &best, tol))
-        .count();
-    let full = best.w == width && best.h == height;
-    let area = u64::from(best.w) * u64::from(best.h);
-    if full
-        || backing * 3 < valid.len() * 2
-        || outside * 10 > valid.len()
-        || area * 3 < u64::from(width) * u64::from(height)
-    {
+    let full = w == width && h == height;
+    if full || u64::from(w) * u64::from(h) * 3 < u64::from(width) * u64::from(height) {
         return Picked::Full;
     }
-    Picked::Bars(best)
+    Picked::Bars(PictureCrop { w, h, x, y })
+}
+
+/// The picture's start and extent along one axis of `len` pixels, from each
+/// window's `(start, extent)`, or None when the windows leave it in doubt.
+/// Bars thinner than [`NOISE`] of the side, both together, are none. The span
+/// the most windows agree with wins, the longer one on a tie; then at least
+/// half of the windows must agree with it, and no more than one in ten may
+/// have seen picture outside it. A window that saw less, a dark scene, is no
+/// objection.
+fn axis(len: u32, spans: &[(u32, u32)]) -> Option<(u32, u32)> {
+    let spans: Vec<(u32, u32)> = spans
+        .iter()
+        .map(|&(start, extent)| {
+            if f64::from(len - extent) < NOISE * f64::from(len) {
+                (0, len)
+            } else {
+                (start, extent)
+            }
+        })
+        .collect();
+    let tol = tolerance(len);
+    let agree = |a: (u32, u32), b: (u32, u32)| a.0.abs_diff(b.0) <= tol && a.1.abs_diff(b.1) <= tol;
+    let (best, backing) = spans
+        .iter()
+        .map(|&s| (s, spans.iter().filter(|&&o| agree(s, o)).count()))
+        .max_by_key(|&(s, n)| (n, s.1))?;
+    let outside = spans
+        .iter()
+        .filter(|&&s| !agree(s, best) && (s.0 + tol < best.0 || s.0 + s.1 > best.0 + best.1 + tol))
+        .count();
+    (backing * 2 >= spans.len() && outside * 10 <= spans.len()).then_some(best)
 }
 
 /// How far two answers may differ on a side of `len` pixels and still be
 /// the same answer: half a percent, and never under 2 px.
 fn tolerance(len: u32) -> u32 {
     (len / 200).max(2)
-}
-
-/// `c` with bars thinner than [`NOISE`] of a side taken as none.
-fn without_noise(mut c: PictureCrop, width: u32, height: u32) -> PictureCrop {
-    if f64::from(width - c.w) < NOISE * f64::from(width) {
-        c.w = width;
-        c.x = 0;
-    }
-    if f64::from(height - c.h) < NOISE * f64::from(height) {
-        c.h = height;
-        c.y = 0;
-    }
-    c
-}
-
-/// Whether `c` reaches past `inner` on any edge by more than the tolerance:
-/// that window saw picture where the crop would cut.
-fn beyond(c: &PictureCrop, inner: &PictureCrop, tol: (u32, u32)) -> bool {
-    c.x + tol.0 < inner.x
-        || c.y + tol.1 < inner.y
-        || c.x + c.w > inner.x + inner.w + tol.0
-        || c.y + c.h > inner.y + inner.h + tol.1
 }
 
 // ---------------------------------------------------------------------------
@@ -521,11 +509,24 @@ Input #0, matroska,webm, from 'film.mkv':
     }
 
     #[test]
-    fn a_letterbox_wins_over_a_dark_scene_and_edge_noise_is_no_side_bar() {
-        // 29 windows see the 2.35:1 picture with ffmpeg's 2 px of side noise; one dark
-        // scene sees less of it
-        let mut answers = many(29, c(1916, 816, 2, 132));
-        answers.push(c(1200, 500, 360, 290));
+    fn a_letterbox_wins_over_dark_scenes_and_edge_noise_is_no_side_bar() {
+        // The shape of a real 2.35:1 film at 1920x1080: most windows see the picture with
+        // ffmpeg's 2 px of side noise, several scenes are dark at one side or both, and one
+        // is dark all over
+        let mut answers = many(19, c(1916, 816, 2, 132));
+        answers.extend([
+            c(1826, 816, 2, 132),
+            c(1554, 816, 364, 132),
+            c(1896, 816, 0, 132),
+            c(1756, 816, 164, 132),
+            c(1742, 816, 176, 132),
+            c(1786, 816, 132, 132),
+            c(1714, 816, 204, 132),
+            c(1668, 816, 250, 132),
+            c(1872, 816, 18, 132),
+            c(1896, 816, 2, 132),
+            c(1408, 648, 510, 300),
+        ]);
         assert_eq!(
             pick(1920, 1080, &answers),
             Picked::Bars(c(1920, 816, 0, 132))
@@ -549,9 +550,10 @@ Input #0, matroska,webm, from 'film.mkv':
 
     #[test]
     fn windows_that_disagree_keep_the_whole_frame() {
-        // A film that changes ratio half way, or bars only in some scenes
-        let mut answers = many(15, c(1920, 816, 0, 132));
-        answers.extend(many(15, c(1920, 1080, 0, 0)));
+        // A film whose ratio keeps changing: no picture height has half the windows
+        let mut answers = many(10, c(1920, 816, 0, 132));
+        answers.extend(many(10, c(1920, 900, 0, 90)));
+        answers.extend(many(10, c(1920, 700, 0, 190)));
         assert_eq!(pick(1920, 1080, &answers), Picked::Full);
     }
 
