@@ -1,4 +1,5 @@
-// Player: Skipping (intro and outro on their own switches), Next episode, Languages
+// Player: Skipping (intro and outro on their own switches), Next episode, Picture (crop
+// black bars burned into a film, #1632), Languages
 // (which subtitle and audio tracks a new episode starts on, by language code, most wanted
 // first), then Subtitles (preview, size and place, style), Watch together (room name),
 // and Advanced (whether the user's own mpv settings file is read).
@@ -65,6 +66,11 @@ SettingsTab {
         title: words.t("settings-playback-next-episode")
         SettingRow { label: words.t("settings-playback-name-next")
             Switch { checked: frame.prefs.nextNamesEpisode; onToggled: function(on) { frame.prefs.nextNamesEpisode = on } } }
+    }
+    Panel {
+        title: words.t("settings-playback-picture")
+        SettingRow { label: words.t("settings-playback-crop-bars")
+            Switch { objectName: "settings-crop-bars"; checked: frame.prefs.cropBlackBars; onToggled: function(on) { frame.prefs.cropBlackBars = on } } }
     }
     Panel {
         title: words.t("settings-playback-languages")

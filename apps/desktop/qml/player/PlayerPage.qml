@@ -69,6 +69,20 @@ FocusScope {
     property real pictureWidth: 0
     property real pictureHeight: 0
     readonly property real pictureAspect: pictureWidth > 0 && pictureHeight > 0 ? pictureWidth / pictureHeight : 16 / 9
+    // ---- Black bars burned into the picture (#1632). The session says where the picture is
+    // inside the frame when an earlier play's scan found bars; PictureCropReady says so when
+    // this play's scan finds them, which breaks the binding on purpose. mpv's video-crop takes
+    // the frame's own pixels, and dwidth/dheight follow it, so pictureAspect and the controls
+    // keep to the cropped picture. A file with no bars never touches the option.
+    property var crop: session ? (session.crop || null) : null
+    Connections { target: Door; function onPictureCropReady(session, c) { if (page.session && session === page.session.session) page.crop = c } }
+    function applyCrop() {
+        if (!video.isReady || !crop) return
+        var box = frame.prefs.cropBlackBars ? crop.w + "x" + crop.h + "+" + crop.x + "+" + crop.y : "" // i18n: none
+        video.setProperty("video-crop", box)
+    }
+    onCropChanged: applyCrop()
+    Connections { target: frame.prefs; function onCropBlackBarsChanged() { page.applyCrop() } }
 
     // ---- Session
     // The device a cast carried over from the episode before, taken once: history entries
@@ -202,6 +216,7 @@ FocusScope {
         // S saves the frame, subtitles and all, into the pictures folder
         video.setProperty("screenshot-directory", Fmt.localPath(String(StandardPaths.writableLocation(StandardPaths.PicturesLocation))) + "/Anibeam")
         video.setProperty("screenshot-template", "%F %wH.%wM.%wS") // i18n: none
+        applyCrop()
         video.command(["loadfile", session.path])
     }
     // Spec 4.4's subtitle table as mpv options. These are set before the file, so they are

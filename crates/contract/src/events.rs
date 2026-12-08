@@ -208,6 +208,12 @@ pub enum EventBody {
         session: u64,
         windows: Vec<SkipWindow>,
     },
+    /// The scan for burned-in black bars (#1632) found the picture inside the frame
+    /// of the file `session` plays. Only sent when there are bars to crop.
+    PictureCropReady {
+        session: u64,
+        crop: PictureCrop,
+    },
     ResumePointChanged {
         file: u64,
         position: Option<f64>,

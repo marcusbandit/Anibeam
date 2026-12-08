@@ -301,6 +301,10 @@ pub mod qobject {
         fn crawl_finished(self: Pin<&mut Door>, fetched: f64, deferred: f64);
         #[qsignal]
         fn skip_windows_ready(self: Pin<&mut Door>, session: f64, windows: QJsonArray);
+        /// A black bar scan (#1632) found the picture inside the frame of the file
+        /// `session` plays: `crop` is PictureCrop.
+        #[qsignal]
+        fn picture_crop_ready(self: Pin<&mut Door>, session: f64, crop: QJsonObject);
         // Watch together (#846)
         /// The room as this member sees it (RoomInfo); an empty object once out of it.
         #[qsignal]
@@ -1301,6 +1305,9 @@ impl qobject::Door {
             EventBody::SkipWindowsReady { .. } => self
                 .as_mut()
                 .skip_windows_ready(n("session"), arr("windows")),
+            EventBody::PictureCropReady { .. } => {
+                self.as_mut().picture_crop_ready(n("session"), obj("crop"))
+            }
             EventBody::PreferencesChanged { .. } => {
                 self.as_mut().put_preferences(obj("preferences"))
             }

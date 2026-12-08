@@ -166,6 +166,8 @@ impl EventBus {
                 | EventBody::RoomChanged { .. }
                 | EventBody::RoomEpisode { .. }
                 | EventBody::RoomApply { .. }
+                // Nor the black bars a scan found: only the open player wants them.
+                | EventBody::PictureCropReady { .. }
         ) {
             self.generation.fetch_add(1, Ordering::SeqCst);
         }
