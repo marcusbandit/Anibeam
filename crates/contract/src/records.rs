@@ -919,6 +919,12 @@ pub struct ShowPage {
     pub native: Option<String>,
     pub poster: Option<String>,
     pub banner: Option<String>,
+    /// The show's clear logo, picked by language as a series page picks
+    /// it (#1745), once the page's read has fetched one.
+    pub logo: Option<String>,
+    /// The wide picture behind the head: ani.zip's first background or the
+    /// banner, whichever is wider (#1745).
+    pub backdrop: Option<String>,
     pub color: Option<String>,
     pub synopsis: Option<String>,
     pub format: Option<String>,

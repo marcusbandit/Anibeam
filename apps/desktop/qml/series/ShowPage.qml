@@ -1,9 +1,11 @@
 // The page for one AniList show the library does not have (#779): everything the core holds
-// for it, on the Series page's band. It says plainly that the library does not have it, and
+// for it, under the Series page's own head (#1745): the backdrop across the window, the
+// poster, the logo or the title, the facts as pills and one row of actions. It says plainly that the library does not have it, and
 // Get episodes opens Downloads' Get view with the title filled in; nothing downloads until
 // a release is picked. The list status pill and the score work as on any series, through the
 // tracker. The first opening reads AniList once for the relations, AniList's own
-// recommendations and the trailer; the page fills in when that read lands.
+// recommendations and the trailer, then ani.zip, fanart.tv and TheTVDB for the logo and the
+// backdrop; the page fills in when that read lands.
 //
 // Once files for the show land in the library, the page becomes its Series page in place.
 //
@@ -50,19 +52,6 @@ Item {
     readonly property var s: show || ({})
     function formatLabel(f) { return words.formatLabel(f) }
     function statusLabel(st) { return words.releaseStatus(st) }
-    readonly property string factsLine: {
-        var f = []
-        if (formatLabel(s.format)) f.push(formatLabel(s.format))
-        if (s.year) f.push(String(s.year))
-        if (s.studios && s.studios.length) f.push(s.studios[0])
-        if (s.format === "MOVIE" && s.duration) f.push(words.runtime(s.duration))
-        else {
-            if (s.episodes) f.push(words.t("count-episodes", { count: s.episodes }))
-            if (s.duration) f.push(words.t("show-runtime-each", { runtime: words.runtime(s.duration) }))
-        }
-        if (statusLabel(s.status)) f.push(statusLabel(s.status))
-        return f.join("  ")
-    }
     readonly property var otherTitles: {
         var out = []
         var names = [s.romaji, s.english, s.native]
@@ -118,44 +107,29 @@ Item {
     readonly property color inkAccent: theme.bandAccent(toneOf.tone, bandBase)
     readonly property color ink: "#f4f6f8"
     readonly property color inkDim: Qt.rgba(1, 1, 1, 0.68)
-    readonly property bool showArt: !!page.s.banner && band.width >= theme.space(275)
+    readonly property bool hasBackdrop: !!page.s.backdrop
+    readonly property bool hasHeadArt: hasBackdrop || !!page.s.poster
+    readonly property bool isAiring: page.s.status === "RELEASING"
+    readonly property bool hasAverage: page.s.average_score !== null && page.s.average_score !== undefined
+    readonly property bool hasForecast: page.s.forecast !== null && page.s.forecast !== undefined
+    // Details folds out the facts that are not pills of their own, as on a series page
+    property bool factsOpen: false
+    property bool factsFolding: false
+    readonly property var factList: {
+        var f = []
+        if (statusLabel(s.status)) f.push({ icon: "activity", text: statusLabel(s.status) })
+        if (formatLabel(s.format)) f.push({ icon: "tv", text: formatLabel(s.format) })
+        if (s.year) f.push({ icon: "calendar", text: String(s.year) })
+        if (s.format === "MOVIE" && s.duration) f.push({ icon: "clock", text: words.runtime(s.duration) })
+        else {
+            if (s.episodes) f.push({ icon: "list", text: words.t("count-episodes", { count: s.episodes }) })
+            if (s.duration) f.push({ icon: "clock", text: words.t("show-runtime-each", { runtime: words.runtime(s.duration) }) })
+        }
+        return f
+    }
 
     component Heading: SectionHead { height: theme.space(10); inset: theme.space(1) }
-    // A fact in the band's quiet row, outlined since it reads rather than acts; `menu` adds
-    // the chevron of a pill that opens one
-    component Fact: Corner {
-        id: fact
-        property string icon: ""
-        property string text: ""
-        property bool menu: false
-        property bool clickable: menu
-        signal clicked()
-        implicitWidth: factContent.implicitWidth + theme.space(3) * 2
-        implicitHeight: theme.space(6)
-        radius: height / 2
-        smoothing: theme.cornerSmoothing
-        color: factMouse.containsMouse && fact.clickable ? Qt.rgba(1, 1, 1, 0.08) : "transparent"
-        borderColor: Qt.rgba(1, 1, 1, 0.22)
-        borderWidth: 1
-        Row {
-            id: factContent
-            anchors.centerIn: parent
-            spacing: theme.space(1.5)
-            Icon { visible: fact.icon !== ""; anchors.verticalCenter: parent.verticalCenter; glyph: fact.icon; color: Qt.rgba(1, 1, 1, 0.82); size: theme.space(3.5) }
-            Label { anchors.verticalCenter: parent.verticalCenter; text: fact.text; role: "ui"; font.pointSize: theme.typeSmall; color: Qt.rgba(1, 1, 1, 0.82) }
-            Icon { visible: fact.menu; anchors.verticalCenter: parent.verticalCenter; glyph: "chevron-down"; color: Qt.rgba(1, 1, 1, 0.82); size: theme.space(3) }
-        }
-        MouseArea {
-            id: factMouse
-            anchors.fill: parent
-            enabled: fact.clickable
-            hoverEnabled: true
-            cursorShape: enabled ? Qt.PointingHandCursor : undefined
-            Accessible.role: Accessible.Button
-            Accessible.name: fact.text
-            onClicked: fact.clicked()
-        }
-    }
+    component Pill: HeadPill {}
     // A row of small posters that open their show
     component PosterRow: Flow {
         id: posterRow
@@ -197,51 +171,39 @@ Item {
             onClicked: frame.nav.back()
         }
 
-        // ---- The band: the poster, the names, the facts and the list, the banner fading in
+        // ---- The head, as on a series page (#1452, #1745): the backdrop across the window's
+        // width behind the poster and the words, fading into the page; over it one left edge
+        // for the poster, the logo (or the title), the facts, the genres, the studio and one
+        // row of actions
         Item {
             id: band
+            objectName: "show-head"
+            // Under Back in the column, so the art can run up behind it
+            z: -1
             width: parent.width
-            readonly property real pad: theme.space(8)
             readonly property real posterH: theme.space(72)
-            height: Math.max(posterH, bandText.implicitHeight) + pad * 2
+            readonly property real topPad: page.hasHeadArt ? theme.space(52) : theme.space(10)
+            readonly property real tail: theme.space(10)
+            readonly property real contentH: Math.max(posterH, bandWords.implicitHeight)
+            height: topPad + contentH + tail
 
-            Rectangle { anchors.fill: parent; radius: theme.radiusXl; color: page.bandBase; antialiasing: true }
-            Item {
-                anchors.fill: parent
-                clip: true
-                Corner {
-                    visible: page.showArt
-                    x: Math.round(parent.width * 0.3); y: 0
-                    width: parent.width - x; height: parent.height
-                    radius: theme.radiusXl
-                    color: "transparent"
-                    fillItem: page.showArt && art.status === Image.Ready ? art : null
-                    Image {
-                        id: art; visible: false
-                        width: parent.width; height: parent.height
-                        source: page.s.banner ? Fmt.fileUrl(page.s.banner) : ""
-                        fillMode: Image.PreserveAspectCrop; asynchronous: true
-                    }
-                }
-                Rectangle {
-                    visible: page.showArt
-                    anchors.fill: parent
-                    radius: theme.radiusXl
-                    antialiasing: true
-                    gradient: Gradient {
-                        orientation: Gradient.Horizontal
-                        GradientStop { position: 0.33; color: page.bandBase }
-                        GradientStop { position: 0.55; color: Qt.rgba(page.bandBase.r, page.bandBase.g, page.bandBase.b, 0.9) }
-                        GradientStop { position: 0.75; color: Qt.rgba(page.bandBase.r, page.bandBase.g, page.bandBase.b, 0.45) }
-                        GradientStop { position: 1; color: Qt.rgba(page.bandBase.r, page.bandBase.g, page.bandBase.b, 0.1) }
-                    }
-                }
+            HeadArt {
+                x: -scroll.gutter
+                y: -(band.y + theme.space(7))
+                width: scroll.width
+                height: band.height - y
+                base: page.bandBase
+                backdrop: page.s.backdrop || ""
+                backdropTop: !!page.s.backdrop && page.s.backdrop === page.s.banner
+                poster: page.s.poster || ""
+                fadeStart: Math.max(0.05, (band.topPad - theme.space(24) - y) / height)
+                fadeSolid: Math.min(0.98, (band.topPad + band.contentH * 0.8 - y) / height)
             }
 
             PosterImage {
                 id: posterBox
-                x: band.pad
-                anchors.verticalCenter: parent.verticalCenter
+                x: 0
+                y: band.topPad + Math.max(0, band.contentH - band.posterH)
                 height: band.posterH
                 width: Math.round(height * 2 / 3)
                 color: Qt.rgba(0, 0, 0, 0.3)
@@ -250,58 +212,168 @@ Item {
                 Label { visible: !page.s.poster; anchors.centerIn: parent; msg: "show-no-poster"; color: page.inkDim; role: "ui"; font.pointSize: theme.typeSmall }
             }
 
+            // The words end on the poster's bottom edge, so the actions line up with it
             Column {
-                id: bandText
-                anchors.left: posterBox.right
-                anchors.leftMargin: theme.space(8)
-                anchors.right: parent.right
-                anchors.rightMargin: band.pad
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: theme.space(2.5)
+                id: bandWords
+                x: posterBox.width + theme.space(8)
+                y: band.topPad + band.contentH - implicitHeight
+                width: band.width - x
+                spacing: theme.space(3)
 
-                Label {
+                // The logo, sized by area as on a series page (#1470); the title otherwise
+                Item {
+                    id: titleBlock
                     width: parent.width
-                    text: page.s.title || (page.s.known === false ? words.t("show-reading-anilist") : "")
-                    role: "display"
-                    color: page.ink
-                    wrapMode: Text.Wrap
-                    maximumLineCount: 2
-                    elide: Text.ElideRight
-                    lineHeight: 0.92
-                }
-                Label {
-                    width: parent.width
-                    visible: page.otherTitles.length > 0
-                    text: page.otherTitles.join("   ")
-                    role: "ui"
-                    color: page.inkDim
-                    elide: Text.ElideRight
-                }
-                Label {
-                    width: parent.width
-                    visible: text !== ""
-                    text: page.factsLine
-                    role: "ledger"
-                    color: page.inkDim
-                    wrapMode: Text.Wrap
+                    readonly property bool logoShown: logo.status === Image.Ready && logo.implicitWidth > 0
+                    readonly property real logoRatio: logoShown ? logo.implicitWidth / Math.max(1, logo.implicitHeight) : 1
+                    readonly property real logoArea: theme.space(56) * theme.space(56)
+                    readonly property real logoMaxH: theme.space(48)
+                    readonly property real logoW: Math.round(Math.min(Math.sqrt(logoArea * logoRatio), width, logoMaxH * logoRatio))
+                    height: logoShown ? Math.round(logoW / logoRatio) : titleLabel.height
+                    Image {
+                        id: logo
+                        objectName: "show-logo"
+                        visible: titleBlock.logoShown
+                        width: titleBlock.logoW
+                        height: parent.height
+                        source: page.s.logo && Door.preferences.series_logos !== false ? Fmt.fileUrl(page.s.logo) : ""
+                        fillMode: Image.PreserveAspectFit
+                        horizontalAlignment: Image.AlignLeft
+                        verticalAlignment: Image.AlignBottom
+                        asynchronous: true
+                        smooth: true
+                        mipmap: true
+                        Accessible.role: Accessible.Heading
+                        Accessible.name: page.title
+                    }
+                    Label {
+                        id: titleLabel
+                        visible: !titleBlock.logoShown
+                        width: parent.width
+                        text: page.s.title || (page.s.known === false ? words.t("show-reading-anilist") : "")
+                        role: "display"
+                        color: page.ink
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
+                        lineHeight: 0.92
+                    }
                 }
 
-                // Not in the library, said plainly, and the way to get it
-                Row {
-                    objectName: "show-not-in-library"
-                    spacing: theme.space(3)
-                    Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "hard-drive"; color: page.inkAccent; size: theme.space(4) }
-                    Label { anchors.verticalCenter: parent.verticalCenter; msg: "show-not-in-library"; role: "ui"; color: page.ink }
-                }
+                // The facts as pills: AniList's average, airing, the forecast, then Details
                 Flow {
+                    objectName: "show-facts"
                     width: parent.width
                     spacing: theme.space(2)
+                    Pill {
+                        objectName: "show-average"
+                        visible: page.hasAverage
+                        logo: Qt.resolvedUrl("../../assets/icons/anilist-brand.svg")
+                        text: page.hasAverage ? words.score(page.s.average_score / 10) : ""
+                        ink: page.inkAccent
+                        Accessible.name: page.hasAverage ? words.t("series-page-average-score", { score: words.score(page.s.average_score / 10) }) : ""
+                        Tooltip { text: page.hasAverage ? words.t("series-page-average-score", { score: words.score(page.s.average_score / 10) }) : "" }
+                    }
+                    Pill {
+                        visible: page.isAiring
+                        icon: "radio"
+                        ink: page.inkAccent
+                        Accessible.name: page.statusLabel(page.s.status)
+                        Tooltip { text: page.isAiring ? page.statusLabel(page.s.status) : "" }
+                    }
+                    Pill {
+                        objectName: "show-forecast"
+                        visible: page.hasForecast
+                        icon: "sparkles"
+                        text: page.hasForecast ? words.t("show-forecast", { percent: String(page.s.forecast) }) : ""
+                    }
+                    Pill {
+                        objectName: "show-details"
+                        visible: page.factList.length > 0
+                        icon: page.factsOpen ? "chevron-left" : "ellipsis"
+                        clickable: true
+                        Accessible.name: words.t(page.factsOpen ? "series-facts-hide-details" : "series-facts-details")
+                        Tooltip { msg: page.factsOpen ? "series-facts-hide-details" : "series-facts-details" }
+                        onClicked: { page.factsFolding = true; foldSettle.restart(); page.factsOpen = !page.factsOpen }
+                        Timer { id: foldSettle; interval: 250; onTriggered: page.factsFolding = false }
+                    }
+                    Repeater {
+                        model: page.factsOpen ? page.factList.length : 0
+                        Pill {
+                            required property int index
+                            readonly property var row: page.factList[index] || ({})
+                            quiet: true; icon: row.icon || ""; text: row.text || ""
+                        }
+                    }
+                    add: Transition {
+                        enabled: !theme.reducedMotion && page.factsFolding
+                        NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 180; easing.type: Easing.OutCubic }
+                        NumberAnimation { property: "scale"; from: 0.85; to: 1; duration: 180; easing.type: Easing.OutCubic }
+                    }
+                    move: Transition {
+                        enabled: !theme.reducedMotion
+                        NumberAnimation { properties: "x,y"; duration: 180; easing.type: Easing.OutCubic }
+                    }
+                }
+                // The genres, quieter than the facts
+                Flow {
+                    visible: (page.s.genres || []).length > 0
+                    width: parent.width
+                    spacing: theme.space(2)
+                    Repeater {
+                        model: page.s.genres || []
+                        Pill { required property string modelData; text: modelData; quiet: true }
+                    }
+                }
+                Row {
+                    visible: (page.s.studios || []).length > 0
+                    spacing: theme.space(1.5)
+                    Label { msg: "series-studio"; role: "ui"; color: page.inkDim }
+                    Label { text: (page.s.studios || [])[0] || ""; role: "ui"; font.weight: 600; color: page.ink }
+                }
+                // Not in the library, said plainly where a series shows its progress
+                Row {
+                    objectName: "show-not-in-library"
+                    spacing: theme.space(2)
+                    Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "hard-drive"; color: page.inkDim; size: theme.space(3.5) }
+                    Label { anchors.verticalCenter: parent.verticalCenter; msg: "show-not-in-library"; role: "ledger"; color: page.inkDim }
+                }
+                // One row of actions, every one the same height: get episodes, the list, your
+                // score, the trailer and the trackers' own pages
+                Flow {
+                    objectName: "show-actions"
+                    width: parent.width
+                    spacing: theme.space(2.5)
                     Button {
                         objectName: "show-get"
                         primary: true
+                        tint: page.inkAccent
                         icon: "download"
                         msg: "show-get-episodes"
                         onClicked: page.getEpisodes()
+                    }
+                    Button {
+                        id: listButton
+                        objectName: "show-list"
+                        ghost: true
+                        icon: page.s.list_status ? frame.listIcon(page.s.list_status) : "bookmark"
+                        text: page.listText(page.s.list_status)
+                        onClicked: {
+                            if (!page.tracked) { frame.openConnect("Anilist"); return }
+                            var p = listButton.mapToItem(null, 0, listButton.height + theme.space(1))
+                            frame.openMenu(p.x, p.y, page.statusItems())
+                        }
+                    }
+                    Button {
+                        id: rateButton
+                        objectName: "show-score"
+                        ghost: true
+                        icon: "star"
+                        text: page.hasScore ? words.t("series-your-score", { score: words.score(page.s.score) }) : words.t("series-rate")
+                        onClicked: {
+                            if (!page.tracked) { frame.openConnect("Anilist"); return }
+                            scorePicker.openAt(rateButton, page.hasScore ? page.s.score : -1)
+                        }
                     }
                     Button {
                         objectName: "show-trailer"
@@ -312,50 +384,23 @@ Item {
                         onClicked: frame.openLink(page.s.trailer)
                     }
                     Button {
-                        objectName: "show-site"
+                        objectName: "show-anilist"
+                        width: height
                         ghost: true
-                        icon: "external-link"
-                        text: "AniList"
+                        icon: "anilist"
+                        accessibleName: words.t("series-open-anilist")
                         onClicked: frame.openLink(page.s.site_url || ("https://anilist.co/anime/" + page.anilistId))
+                        Tooltip { msg: "series-open-anilist" }
                     }
-                }
-
-                // The quiet row: the list, your score, AniList's and the forecast
-                Flow {
-                    width: parent.width
-                    spacing: theme.space(2)
-                    Fact {
-                        id: listFact
-                        objectName: "show-list"
-                        icon: frame.listIcon(page.s.list_status)
-                        text: page.listText(page.s.list_status)
-                        menu: true
-                        onClicked: {
-                            if (!page.tracked) { frame.openConnect("Anilist"); return }
-                            var p = listFact.mapToItem(null, 0, listFact.height + theme.space(1))
-                            frame.openMenu(p.x, p.y, page.statusItems())
-                        }
-                    }
-                    Fact {
-                        id: rateFact
-                        objectName: "show-score"
-                        icon: "star"
-                        text: page.hasScore ? words.t("show-your-score", { score: Number(page.s.score).toFixed(1) }) : words.t("show-rate-it")
-                        clickable: true
-                        onClicked: {
-                            if (!page.tracked) { frame.openConnect("Anilist"); return }
-                            scorePicker.openAt(rateFact, page.hasScore ? page.s.score : -1)
-                        }
-                    }
-                    Fact {
-                        visible: page.s.average_score !== null && page.s.average_score !== undefined
-                        text: words.t("show-anilist-score", { score: (page.s.average_score / 10).toFixed(1) })
-                    }
-                    Fact {
-                        objectName: "show-forecast"
-                        visible: page.s.forecast !== null && page.s.forecast !== undefined
-                        icon: "sparkles"
-                        text: words.t("show-forecast", { percent: String(page.s.forecast) })
+                    Button {
+                        objectName: "show-mal"
+                        visible: !!page.s.mal_id
+                        width: height
+                        ghost: true
+                        icon: "myanimelist"
+                        accessibleName: words.t("series-open-mal")
+                        onClicked: frame.openLink("https://myanimelist.net/anime/" + page.s.mal_id)
+                        Tooltip { msg: "series-open-mal" }
                     }
                 }
             }
@@ -409,22 +454,46 @@ Item {
             Item { width: 1; height: theme.space(2) }
         }
 
-        // ---- Genres and tags; a spoiler tag is never among them
+        // ---- The other titles, as on a series page: selectable, to copy into a search
+        Column {
+            objectName: "show-other-titles"
+            width: parent.width
+            spacing: theme.space(3)
+            visible: page.otherTitles.length > 0
+            Heading { text: words.t("series-other-titles") }
+            Column {
+                width: Math.min(parent.width, theme.space(140))
+                spacing: theme.space(1.5)
+                Repeater {
+                    model: page.otherTitles
+                    TextEdit {
+                        required property string modelData
+                        width: parent.width
+                        text: modelData
+                        readOnly: true
+                        selectByMouse: true
+                        color: theme.textDim
+                        selectionColor: theme.accentSoft
+                        selectedTextColor: theme.text
+                        wrapMode: TextEdit.Wrap
+                        font.family: theme.roleFamily("ui"); font.pointSize: theme.roleSize("ui"); font.weight: theme.roleWeight("ui")
+                        font.variableAxes: theme.roleAxes("ui")
+                    }
+                }
+            }
+            Item { width: 1; height: theme.space(2) }
+        }
+
+        // ---- The tags; the genres sit in the head, and a spoiler tag is never among them
         Column {
             width: parent.width
             spacing: theme.space(3)
-            visible: (page.s.genres || []).length + (page.s.tags || []).length > 0
-            Heading { text: words.t("show-genres-tags") }
+            visible: (page.s.tags || []).length > 0
+            Heading { text: words.t("series-tags") }
             Flow {
                 width: parent.width
                 spacing: theme.space(1.5)
-                Repeater { model: page.s.genres || []; Chip { required property string modelData; text: modelData; mono: false } }
                 Repeater { model: (page.s.tags || []).slice(0, 16); Chip { required property var modelData; text: modelData.name; mono: false; hint: modelData.rank ? modelData.rank + "%" : "" } }
-            }
-            Label {
-                visible: (page.s.studios || []).length > 0
-                text: words.t("show-studios", { studios: (page.s.studios || []).join(", ") })
-                role: "ui"; color: theme.textDim
             }
             Item { width: 1; height: theme.space(2) }
         }

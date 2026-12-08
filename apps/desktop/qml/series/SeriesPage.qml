@@ -12,7 +12,6 @@
 // where the synopsis would be.
 import QtQuick
 import QtCore
-import QtQuick.Window
 import com.marcusrosado.Anibeam
 
 Item {
@@ -798,80 +797,7 @@ Item {
     }
     // ---- A section heading, a step tighter than the pages' own
     component Heading: SectionHead { height: theme.space(10); inset: theme.space(1) }
-    // A fact on the head: a glass pill over the art, one height for all of them; `quiet`
-    // drops the fill for the genres
-    component Pill: Corner {
-        id: pill
-        property string icon: ""
-        property string text: ""
-        property bool quiet: false
-        property color ink: page.ink
-        // A brand mark in front of the words: an SVG logo, or IMDb's yellow badge
-        property url logo: ""
-        property bool imdbBadge: false
-        // A pill that opens something: a pointer and a hover on it
-        property bool clickable: false
-        signal clicked()
-        implicitWidth: pillContent.implicitWidth + theme.space(3) * 2
-        implicitHeight: theme.space(7)
-        radius: height / 2
-        smoothing: theme.cornerSmoothing
-        color: quiet ? "transparent" : Qt.rgba(0, 0, 0, 0.32)
-        // A clickable pill takes the keyboard like a button: Tab reaches it, Return or
-        // Space presses it, and the focus ring shows where it is
-        borderColor: activeFocus ? theme.focusRing : Qt.rgba(1, 1, 1, quiet ? 0.22 : 0.14)
-        borderWidth: activeFocus ? 2 : 1
-        activeFocusOnTab: clickable
-        Keys.onReturnPressed: if (clickable) pill.clicked()
-        Keys.onEnterPressed: if (clickable) pill.clicked()
-        Keys.onSpacePressed: if (clickable) pill.clicked()
-        Accessible.role: Accessible.StaticText
-        Accessible.name: text
-        Row {
-            id: pillContent
-            anchors.centerIn: parent
-            spacing: theme.space(1.5)
-            Icon { visible: pill.icon !== ""; anchors.verticalCenter: parent.verticalCenter; glyph: pill.icon; color: pill.ink; size: theme.space(3.5) }
-            Image {
-                visible: pill.logo != ""
-                anchors.verticalCenter: parent.verticalCenter
-                source: pill.logo
-                width: theme.space(4); height: theme.space(4)
-                sourceSize: Qt.size(64, 64)
-                fillMode: Image.PreserveAspectFit
-                smooth: true
-            }
-            Rectangle {
-                visible: pill.imdbBadge
-                anchors.verticalCenter: parent.verticalCenter
-                height: theme.space(4)
-                width: imdbWord.implicitWidth + theme.space(1.5) * 2
-                radius: theme.space(0.75)
-                color: "#F5C518"
-                Text {
-                    id: imdbWord
-                    anchors.centerIn: parent
-                    text: "IMDb"   // i18n: none, the brand's own mark
-                    color: "#000000"
-                    font.pixelSize: Math.round(parent.height * 0.66)
-                    font.weight: Font.Black
-                    font.letterSpacing: -0.3
-                }
-            }
-            Label { visible: pill.text !== ""; anchors.verticalCenter: parent.verticalCenter; text: pill.text; role: "ui"; font.pointSize: theme.typeSmall; color: pill.ink }
-        }
-        PressArea {
-            id: pillMouse
-            visible: pill.clickable
-            anchors.fill: parent
-            Accessible.name: pill.Accessible.name
-            onActivated: pill.clicked()
-        }
-        states: State {
-            when: pill.clickable && pillMouse.containsMouse
-            PropertyChanges { pill.color: Qt.rgba(1, 1, 1, 0.12) }
-        }
-    }
+    component Pill: HeadPill {}
     component Caption: Label {
         role: "ui"
         font.pointSize: theme.typeSmall
@@ -985,75 +911,20 @@ Item {
             readonly property real contentH: Math.max(posterH, bandWords.implicitHeight)
             height: topPad + contentH + tail
 
-            Item {
+            HeadArt {
                 id: hero
                 x: -scroll.gutter
                 // Up to the top of the page, under Back and the column's own top margin
                 y: -(band.y + theme.space(7))
                 width: scroll.width
                 height: band.height - y
-                clip: true
-                Rectangle { anchors.fill: parent; color: page.bandBase }
-                readonly property bool hasArt: art.visible || soft.visible
-                Image {
-                    id: art
-                    visible: page.hasBackdrop && status === Image.Ready
-                    anchors.fill: parent
-                    source: page.hasBackdrop ? Fmt.fileUrl(page.detail.backdrop) : ""
-                    // Decoded at the width it is drawn, not the picture's own (a 4K
-                    // background would otherwise be a 33 MB texture)
-                    sourceSize.width: Math.ceil(hero.width * Screen.devicePixelRatio)
-                    fillMode: Image.PreserveAspectCrop
-                    // A banner strip keeps its top; a 16:9 background crops about its middle
-                    verticalAlignment: page.detail && page.detail.backdrop === page.detail.banner ? Image.AlignTop : Image.AlignVCenter
-                    asynchronous: true
-                }
-                // No backdrop: the poster, decoded tiny and drawn large, so it reads as its
-                // colours and nothing sharp (HomePage's hero)
-                Image {
-                    id: soft
-                    visible: !page.hasBackdrop && !!page.card.poster && status === Image.Ready
-                    anchors.fill: parent
-                    source: !page.hasBackdrop && page.card.poster ? Fmt.fileUrl(page.card.poster) : ""
-                    sourceSize: Qt.size(12, 18)
-                    fillMode: Image.PreserveAspectCrop
-                    smooth: true
-                    opacity: 0.8
-                    asynchronous: true
-                }
-                // A quiet scrim over the whole art, so it reads as a backdrop
-                Rectangle {
-                    visible: hero.hasArt
-                    anchors.fill: parent
-                    color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0.35)
-                }
-                // Darker at the left, where the words sit
-                Rectangle {
-                    visible: hero.hasArt
-                    anchors.fill: parent
-                    gradient: Gradient {
-                        orientation: Gradient.Horizontal
-                        GradientStop { position: 0; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0.7) }
-                        GradientStop { position: 0.5; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0.3) }
-                        GradientStop { position: 0.85; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0) }
-                    }
-                }
-                // A long, even fade into the page: it starts above the poster and is the
-                // page's own colour by the time the actions sit on it, so the card's lower
-                // half rests on the dark
-                Rectangle {
-                    id: fade
-                    anchors.fill: parent
-                    readonly property real start: Math.max(0.05, (band.topPad - theme.space(24) - hero.y) / hero.height)
-                    readonly property real solid: Math.min(0.98, (band.topPad + band.contentH * 0.8 - hero.y) / hero.height)
-                    gradient: Gradient {
-                        GradientStop { position: 0; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0) }
-                        GradientStop { position: fade.start; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0) }
-                        GradientStop { position: fade.start + (fade.solid - fade.start) * 0.5; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0.6) }
-                        GradientStop { position: fade.solid; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, hero.hasArt ? 0.97 : 1) }
-                        GradientStop { position: 1; color: theme.bg }
-                    }
-                }
+                base: page.bandBase
+                backdrop: page.hasBackdrop ? page.detail.backdrop : ""
+                backdropTop: !!page.detail && page.detail.backdrop === page.detail.banner
+                poster: page.card.poster || ""
+                // The fade starts above the poster and is solid by the actions
+                fadeStart: Math.max(0.05, (band.topPad - theme.space(24) - y) / height)
+                fadeSolid: Math.min(0.98, (band.topPad + band.contentH * 0.8 - y) / height)
             }
 
             // The poster
