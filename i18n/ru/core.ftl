@@ -1241,6 +1241,7 @@ core-downloads-not-a-feed = это не лента: { $error }
 
 core-downloads-no-torrent-client = По адресу { $address } не отвечает qBittorrent, а встроенного клиента у Anibeam нет. Установите qBittorrent и включите его веб-интерфейс или установите qbittorrent-nox, чтобы Anibeam запускал его сам
 core-downloads-own-client-gone = Встроенный qBittorrent от Anibeam пропал (qbittorrent-nox не установлен). Переустановите Anibeam или укажите в настройках свой qBittorrent
+core-downloads-own-client-gone-windows = Встроенный qBittorrent от Anibeam пропал: вероятно, его удалил антивирус. Восстановите qbittorrent-nox.exe из карантина и добавьте папку установки Anibeam в исключения или укажите в настройках свой qBittorrent
 core-downloads-no-port = в { $address } нет порта
 core-downloads-own-client-settings = не удалось записать настройки qBittorrent: { $error }
 core-downloads-own-client-start-failed = Не удалось запустить { $command }: { $error }

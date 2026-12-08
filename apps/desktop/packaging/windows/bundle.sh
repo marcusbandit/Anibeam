@@ -4,6 +4,9 @@
 # <out-dir>/Anibeam-<ver>-windows-x64-setup.exe and a portable <out-dir>/Anibeam-<ver>-windows-x64.zip.
 #   ANIBEAM_BIN   the binary to bundle (default: the workspace's target/release/anibeam.exe)
 #   DEPS_PREFIX   where deps.sh put libmpv, MpvQt and qbittorrent-nox
+#   ANIBEAM_BUNDLE_STEP  all (default), folder or pack. A signed build (#1748) runs folder,
+#                 has the exes in <out-dir>/Anibeam signed, then runs pack for the zip and
+#                 the installer, so both carry the signed exes.
 # Runs in Git Bash on the runner, with Qt's bin (windeployqt) on PATH. The folder holds the
 # app, Qt, the Downloads helper (qbittorrent-nox.exe beside the app) and what
 # /usr/share/anibeam holds on Arch: themes\ and mpv.conf.
@@ -29,6 +32,13 @@ pkgver="${ANIBEAM_RELEASE_VERSION:-$(sed -E 's/^v//; s/-([0-9]+)-g/.r\1.g/; s/-d
 short="$(grep -oE '^[0-9]+\.[0-9]+\.[0-9]+' <<<"$pkgver")"
 
 app="$out/Anibeam"
+step="${ANIBEAM_BUNDLE_STEP:-all}"
+case "$step" in
+  all | folder | pack) ;;
+  *) echo "ANIBEAM_BUNDLE_STEP is $step; it takes all, folder or pack" >&2; exit 1 ;;
+esac
+
+if [ "$step" != pack ]; then
 rm -rf "$app"
 mkdir -p "$app"
 cp "$bin" "$app/anibeam.exe"
@@ -75,6 +85,9 @@ cp "$redist"/x64/Microsoft.VC*.CRT/*.dll "$app/"
 
 echo "== the app starts"
 "$app/anibeam.exe" --version
+fi
+[ "$step" = folder ] && exit 0
+test -f "$app/anibeam.exe" || { echo "no $app to pack: run the folder step first" >&2; exit 1; }
 
 echo "== zip"
 zip="$out/Anibeam-$pkgver-windows-x64.zip"

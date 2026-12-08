@@ -145,9 +145,14 @@ jobs:
     if: needs.resolve.outputs.app == 'desktop'
     uses: ./.github/workflows/windows.yml
     secrets: inherit
+    # SignPath reads the exes to sign from the run's artifacts (#1748)
+    permissions:
+      contents: read
+      actions: read
     with:
       ref: ${{ needs.resolve.outputs.sha }}
       version: ${{ needs.resolve.outputs.version }}
+      sign: true
 
   # The tarball the AUR's anibeam-bin installs, built in an Arch container (#235).
   arch:

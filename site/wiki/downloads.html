@@ -35,7 +35,8 @@
   <p>If you already use qBittorrent and want Anibeam to send downloads there instead of using the built-in client:</p>
   <ol class="steps">
     <li>Open qBittorrent and go to <span class="where"><b>Tools</b><b>Options</b><b>Web UI</b></span>.</li>
-    <li>Check <b class="ui">Web User Interface (Remote control)</b>, note the port (usually <code>8080</code>), and set a username and password.</li>
+    <li>Check <b class="ui">Web User Interface (Remote control)</b>, note the port (usually <code>8080</code>), set a username and password, and check <b class="ui">Bypass authentication for clients on localhost</b>.</li>
+    <li>In qBittorrent, open <span class="where"><b>Options</b><b>RSS</b></span> and check <b class="ui">Enable fetching RSS feeds</b> and <b class="ui">Enable auto downloading of RSS torrents</b> so subscriptions can download by themselves.</li>
     <li>In Anibeam, open <span class="where"><b>Settings</b><b>Downloads</b></span> and set <b>Which client</b> to <b class="ui">My own</b>.</li>
     <li>Enter the <b>Address</b> (for example, <code>http://localhost:8080</code>), along with your <b>Username</b> and <b>Password</b>.</li>
     <li>Click <b class="ui">Save and test</b>. When the connection works, Anibeam displays the qBittorrent version that answered.</li>
