@@ -355,7 +355,7 @@ Anibeam is free and open source. If you get good use out of it and want to suppo
 
 ## Code signing policy
 
-Windows releases are signed. Free code signing is provided by [SignPath.io](https://about.signpath.io), with a certificate by [SignPath Foundation](https://signpath.org). Only releases built by GitHub Actions from this repository are signed; nightly and pull request builds are not. Committers and reviewers are the repository's [contributors](https://github.com/marcusbandit/Anibeam/graphs/contributors), and [@marcusbandit](https://github.com/marcusbandit) approves every signing request. What Anibeam sends where is on the [privacy page](https://anibeam.app/privacy/). Details in [docs/code-signing.md](docs/code-signing.md).
+Windows releases are signed. Free code signing is provided by [SignPath.io](https://about.signpath.io), with a certificate by [SignPath Foundation](https://signpath.org). Only releases built by GitHub Actions from this repository are signed; nightly and pull request builds are not, and neither is the bundled qBittorrent, which is not this project's code. Committers and reviewers are the repository's [contributors](https://github.com/marcusbandit/Anibeam/graphs/contributors), and [@marcusbandit](https://github.com/marcusbandit) approves every signing request. What Anibeam sends where is on the [privacy page](https://anibeam.app/privacy/). Details in [docs/code-signing.md](docs/code-signing.md).
 
 ## License
 

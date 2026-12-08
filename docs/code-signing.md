@@ -1,9 +1,12 @@
 # Code signing on Windows
 
 Windows releases are signed through [SignPath Foundation](https://signpath.org), which signs
-open source projects for free (#1748). Unsigned builds get flagged by antivirus far more
-often, and the bundled `qbittorrent-nox.exe` is the file they take: Downloads then cannot
-start its own qBittorrent.
+open source projects for free (#1748). Unsigned installers get flagged by antivirus and
+SmartScreen far more often.
+
+SignPath Foundation signs only a project's own binaries, so the bundled
+`qbittorrent-nox.exe` stays unsigned. It is the file antivirus most often quarantines; when
+that happens, Downloads says so and tells the user how to restore it.
 
 ## What gets signed
 
@@ -12,10 +15,11 @@ only when the repository variable `SIGNPATH_ORGANIZATION_ID` is set. Nightly and
 builds stay unsigned, because every signing request waits for a person to approve it.
 
 1. `bundle.sh` runs with `ANIBEAM_BUNDLE_STEP=folder` and builds `dist/Anibeam`.
-2. `anibeam.exe` and `qbittorrent-nox.exe` go to SignPath as one artifact (artifact
-   configuration `exes`) and come back signed into the folder.
+2. `anibeam.exe` goes to SignPath (artifact configuration `exes`) and comes back signed into
+   the folder. Its product name and version come from `apps/desktop/build.rs`, which SignPath
+   checks before it signs.
 3. `bundle.sh` runs with `ANIBEAM_BUNDLE_STEP=pack`, so the zip and the installer carry the
-   signed exes.
+   signed `anibeam.exe`.
 4. The installer goes to SignPath (artifact configuration `installer`) and replaces the
    unsigned one.
 

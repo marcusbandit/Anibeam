@@ -30,7 +30,7 @@ on:
       tests:
         type: string
         default: all
-      # Sign anibeam.exe, qbittorrent-nox.exe and the installer through SignPath (#1748).
+      # Sign anibeam.exe and the installer through SignPath (#1748).
       # release.yml asks for it; every signing request waits for an approver, so nightly and
       # PR builds stay unsigned. Without the SIGNPATH_ORGANIZATION_ID variable it is skipped.
       sign:
@@ -222,9 +222,9 @@ jobs:
         if: ${{ !(inputs.sign && vars.SIGNPATH_ORGANIZATION_ID) }}
         run: apps/desktop/packaging/windows/bundle.sh dist
 
-      # A signed build (#1748): the app folder first, then its two exes signed by SignPath and
-      # put back, then the zip and the installer packed around them, and the installer signed
-      # last. Antivirus quarantines an unsigned qbittorrent-nox.exe far more often.
+      # A signed build (#1748): the app folder first, then anibeam.exe signed by SignPath and
+      # put back, then the zip and the installer packed around it, and the installer signed
+      # last. qbittorrent-nox.exe stays unsigned: SignPath Foundation signs only our own code.
       # The artifact configurations SignPath applies are in packaging/windows/signpath/.
       - name: Bundle the app folder
         if: ${{ inputs.sign && vars.SIGNPATH_ORGANIZATION_ID }}
@@ -238,9 +238,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: unsigned-exes-windows
-          path: |
-            dist/Anibeam/anibeam.exe
-            dist/Anibeam/qbittorrent-nox.exe
+          path: dist/Anibeam/anibeam.exe
           if-no-files-found: error
 
       - name: Sign the exes
@@ -262,7 +260,7 @@ jobs:
         env:
           ANIBEAM_BUNDLE_STEP: pack
         run: |
-          cp signed-exes/anibeam.exe signed-exes/qbittorrent-nox.exe dist/Anibeam/
+          cp signed-exes/anibeam.exe dist/Anibeam/
           apps/desktop/packaging/windows/bundle.sh dist
 
       - name: Upload the installer to sign
