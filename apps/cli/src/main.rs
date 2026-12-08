@@ -1,13 +1,13 @@
 use std::collections::HashSet;
-use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::mpsc::{self, Sender};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 
 use anibeam_core::trackers::Secrets;
 use anibeam_core::{
-    Call, Core, CorePaths, Direction, Event, EventBody, EventListener, JobPhase, Level, Reply,
-    Sort, Tab,
+    Call, Core, CoreError, CorePaths, Direction, Event, EventBody, JobPhase, Level, Reply, Sort,
+    Tab,
 };
+use anibeam_service::Remote;
 use clap::{Parser, Subcommand};
 
 #[derive(Parser)]
@@ -87,6 +87,10 @@ enum Command {
         #[command(subcommand)]
         action: I18nCommand,
     },
+    /// Hold the library and the tailnet host with no window, until SIGTERM or SIGINT. A
+    /// window opened meanwhile takes the library over and hands it back when it closes, and
+    /// the other subcommands send their calls here while it serves.
+    Serve,
 }
 
 #[derive(Subcommand)]
@@ -153,19 +157,6 @@ pub fn parse_call(name: &str, json: Option<&str>) -> Result<Call, String> {
     serde_json::from_value(value).map_err(|e| format!("unknown call {name}: {e}"))
 }
 
-/// Forwards every event it sees into a channel. Following a call's jobs and
-/// `events --follow` both read from the other end with a blocking `recv`, so
-/// neither ever sleep-polls.
-struct ChannelListener(Sender<Event>);
-
-impl EventListener for ChannelListener {
-    fn on_event(&self, event: Event) {
-        // Nowhere useful to report a closed receiver; the caller has
-        // already stopped listening on purpose.
-        let _ = self.0.send(event);
-    }
-}
-
 /// A run under `--root` keeps its secrets in that root's own
 /// `secrets.json` and never probes the machine's keyring: a sandbox is
 /// asked for precisely so it touches nothing outside itself, and a keyring
@@ -173,75 +164,174 @@ impl EventListener for ChannelListener {
 /// core makes the choice itself, keyring first. A root gives the downloads a
 /// home of its own inside it (#637); unattended changes stay off all the same, as the
 /// desktop's sandbox runs do: no pruning, no endpoint writes.
-fn open(root: Option<PathBuf>) -> Arc<Core> {
-    let sandbox = root.is_some();
-    let opened = match root {
+fn try_open(root: Option<&Path>) -> Result<Arc<Core>, CoreError> {
+    let core = match root {
         Some(r) => {
-            let paths = CorePaths::under(&r);
+            let paths = CorePaths::under(r);
             let secrets = Secrets::file_only(paths.secrets_path());
-            Core::open_with_secrets(paths, secrets)
+            Core::open_with_secrets(paths, secrets)?
         }
-        None => {
-            let paths = CorePaths::xdg().unwrap_or_else(|e| {
-                eprintln!("{e}");
-                std::process::exit(2);
-            });
-            Core::open(paths)
-        }
+        None => Core::open(CorePaths::xdg()?)?,
     };
-    let core = opened.unwrap_or_else(|e| {
-        eprintln!("{e}");
-        std::process::exit(2);
-    });
-    if sandbox {
+    if root.is_some() {
         core.disable_unattended_changes();
     }
-    core
+    Ok(core)
 }
 
-/// Sends one call and prints the reply as JSON, then follows every job the
-/// call started to its finish: the reply's own `Started` job, and any job it
-/// started on the side, such as the scan behind `AddSource`. `main` shuts the
-/// core down after this returns and the shutdown cancels whatever is still
-/// running, so nothing is left behind. `wait` only decides whether the jobs'
-/// events are printed on the way. Returns the exit code: 1 when the call or
-/// one of its jobs failed or was cancelled.
-fn send(core: &Core, call: Call, wait: bool) -> i32 {
-    // Subscribed before the call goes in, so a fast job's first events are
-    // never missed racing the reply.
-    let (tx, rx) = mpsc::channel::<Event>();
-    let _sub = core.subscribe(Arc::new(ChannelListener(tx)));
+fn open(root: Option<&Path>) -> Arc<Core> {
+    try_open(root).unwrap_or_else(|e| {
+        eprintln!("{e}");
+        std::process::exit(2);
+    })
+}
 
-    // A job is registered as running before the call that starts it
-    // returns, so the difference between these two lists is what the call
-    // started.
-    let before = running_jobs(core);
-    match core.call(call) {
+/// `anibeam-cli serve`: the same host service `anibeam serve` runs, at the same lock and
+/// socket, so a window hands the library to and from either. There is no window to tell
+/// anything: one open before this started keeps the host only if it was asked to.
+fn serve(root: Option<&Path>) -> i32 {
+    let dir = match anibeam_service::runtime_dir(root) {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("anibeam-cli: {e}");
+            return 2;
+        }
+    };
+    let (lock, socket) = (
+        anibeam_service::lock_path(&dir),
+        anibeam_service::socket_path(&dir),
+    );
+    anibeam_service::run(lock, socket, anibeam_service::tell_nobody(), || {
+        let core = try_open(root)?;
+        anibeam_service::start_serving(&core, root.is_some())?;
+        Ok(core)
+    })
+}
+
+/// Where the calls go. While a host service holds the library, every call runs on its core,
+/// so the service and the CLI never keep two copies of the preferences and the download
+/// settings. Otherwise, or while a window has the library and the service waits, the CLI
+/// opens a core of its own, as it always has, and keeps using it for the rest of the run.
+struct Link {
+    root: Option<PathBuf>,
+    socket: Option<PathBuf>,
+    local: OnceLock<Arc<Core>>,
+}
+
+impl Link {
+    fn new(root: Option<PathBuf>) -> Link {
+        let socket = anibeam_service::runtime_dir(root.as_deref())
+            .ok()
+            .map(|d| anibeam_service::socket_path(&d));
+        Link {
+            root,
+            socket,
+            local: OnceLock::new(),
+        }
+    }
+
+    fn local(&self) -> &Arc<Core> {
+        self.local.get_or_init(|| open(self.root.as_deref()))
+    }
+
+    /// What the service answered, or `None` to run it here. A connection that breaks once
+    /// the call went in ends the run, so no call ever runs twice.
+    fn remote(&self, ask: impl FnOnce(&Path) -> Option<std::io::Result<Remote>>) -> Option<Remote> {
+        if self.local.get().is_some() {
+            return None;
+        }
+        match ask(self.socket.as_deref()?)? {
+            Ok(remote) => Some(remote),
+            Err(e) => {
+                eprintln!("anibeam-cli: {e}");
+                std::process::exit(1);
+            }
+        }
+    }
+
+    /// Sends one call and prints the reply as JSON, then follows every job the
+    /// call started to its finish: the reply's own `Started` job, and any job it
+    /// started on the side, such as the scan behind `AddSource`. `wait` only
+    /// decides whether the jobs' events are printed on the way. On a core of the
+    /// CLI's own, `close` cancels whatever is still running, so nothing is left
+    /// behind. Returns the exit code: 1 when the call or one of its jobs failed or
+    /// was cancelled.
+    fn send(&self, call: Call, wait: bool) -> i32 {
+        if let Some(remote) = self.remote(|s| anibeam_service::call(s, &call)) {
+            return report(remote.answer, remote.jobs, remote.events, wait);
+        }
+        self.send_here(call, wait)
+    }
+
+    fn send_here(&self, call: Call, wait: bool) -> i32 {
+        match anibeam_service::send::send(self.local(), call) {
+            Ok(sent) => report(
+                Ok(sent.reply.clone()),
+                sent.jobs.clone(),
+                sent.events.iter(),
+                wait,
+            ),
+            Err(e) => report(Err(e), HashSet::new(), std::iter::empty(), wait),
+        }
+    }
+
+    /// `usage send --yes`: the one way the usage log leaves, which the generic route
+    /// refuses on the service as it does here.
+    fn send_usage(&self) -> i32 {
+        if let Some(remote) = self.remote(anibeam_service::send_usage) {
+            return report(remote.answer, remote.jobs, remote.events, false);
+        }
+        self.send_here(Call::SendUsage { text: None }, false)
+    }
+
+    fn call(&self, call: Call) -> Result<Reply, CoreError> {
+        match self.remote(|s| anibeam_service::call(s, &call)) {
+            Some(remote) => remote.answer,
+            None => self.local().call(call),
+        }
+    }
+
+    /// Every event from now on: the service's, or the CLI's own core's.
+    fn follow_events(&self) -> Box<dyn Iterator<Item = Event>> {
+        if self.local.get().is_none()
+            && let Some(events) = self.socket.as_deref().and_then(anibeam_service::events)
+        {
+            return Box::new(events);
+        }
+        let (sub, events) = anibeam_service::send::subscribe(self.local());
+        // The closure owns the subscription, so the events flow for as long as they are read
+        Box::new(events.into_iter().inspect(move |_| {
+            let _ = &sub;
+        }))
+    }
+
+    fn close(self) {
+        if let Some(core) = self.local.get() {
+            core.shutdown();
+        }
+    }
+}
+
+/// Prints a call's reply, or its error, and follows the jobs it started.
+fn report(
+    answer: Result<Reply, CoreError>,
+    jobs: HashSet<u64>,
+    events: impl IntoIterator<Item = Event>,
+    wait: bool,
+) -> i32 {
+    match answer {
         Ok(reply) => {
             println!("{}", serde_json::to_string_pretty(&reply).unwrap());
-            let mut jobs: HashSet<u64> = running_jobs(core).difference(&before).copied().collect();
-            // Listed even when it already finished, or joined a run that was
-            // going before the call: its Finished event is still on its way.
-            if let Reply::Started { job } = reply {
-                jobs.insert(job);
-            }
             if jobs.is_empty() {
                 0
             } else {
-                follow(rx, jobs, wait)
+                follow(events, jobs, wait)
             }
         }
         Err(e) => {
             eprintln!("{}", serde_json::to_string_pretty(&e).unwrap());
             1
         }
-    }
-}
-
-fn running_jobs(core: &Core) -> HashSet<u64> {
-    match core.call(Call::ListJobs) {
-        Ok(Reply::Jobs { jobs }) => jobs.into_iter().map(|j| j.id).collect(),
-        _ => HashSet::new(),
     }
 }
 
@@ -283,7 +373,7 @@ fn follow(events: impl IntoIterator<Item = Event>, mut jobs: HashSet<u64>, print
     1
 }
 
-fn run_call(core: &Core, name: &str, json: Option<&str>, wait: bool) -> i32 {
+fn run_call(link: &Link, name: &str, json: Option<&str>, wait: bool) -> i32 {
     if let Some(why) = refused(name) {
         eprintln!("{why}");
         return 2;
@@ -292,13 +382,13 @@ fn run_call(core: &Core, name: &str, json: Option<&str>, wait: bool) -> i32 {
         eprintln!("{e}");
         std::process::exit(2);
     });
-    send(core, call, wait)
+    link.send(call, wait)
 }
 
 /// A call whose reply the view formats itself. An error ends the process
 /// the same way `send` does.
-fn ask(core: &Core, call: Call) -> Reply {
-    core.call(call).unwrap_or_else(|e| {
+fn ask(link: &Link, call: Call) -> Reply {
+    link.call(call).unwrap_or_else(|e| {
         eprintln!("{}", serde_json::to_string_pretty(&e).unwrap());
         std::process::exit(1);
     })
@@ -315,15 +405,15 @@ fn bad(what: &str, value: &str) -> ! {
     std::process::exit(2);
 }
 
-fn run_sources(core: &Core) {
-    if let Reply::Sources { sources } = ask(core, Call::ListSources) {
+fn run_sources(link: &Link) {
+    if let Reply::Sources { sources } = ask(link, Call::ListSources) {
         for s in sources {
             println!("{}\t{}\t{}\t{}", s.id, s.path, s.available, s.series_count);
         }
     }
 }
 
-fn run_list(core: &Core, tab: &str, sort: &str, direction: &str, query: &str) {
+fn run_list(link: &Link, tab: &str, sort: &str, direction: &str, query: &str) {
     let tab = Tab::from_column(tab).unwrap_or_else(|| bad("tab", tab));
     let sort = Sort::from_column(sort).unwrap_or_else(|| bad("sort", sort));
     let direction =
@@ -335,7 +425,7 @@ fn run_list(core: &Core, tab: &str, sort: &str, direction: &str, query: &str) {
         direction,
         reveal_hidden: false,
     };
-    if let Reply::Series { series } = ask(core, call) {
+    if let Reply::Series { series } = ask(link, call) {
         for c in series {
             let watched = dash(c.watched.map(|w| w.to_string()));
             let total = dash(c.total_episodes.map(|t| t.to_string()));
@@ -347,8 +437,8 @@ fn run_list(core: &Core, tab: &str, sort: &str, direction: &str, query: &str) {
 /// One line per running job. `started` is unix seconds, the same shape the
 /// events carry, and a job with nothing to report yet has a dash for its
 /// progress rather than an empty column.
-fn run_jobs(core: &Core) {
-    if let Reply::Jobs { jobs } = ask(core, Call::ListJobs) {
+fn run_jobs(link: &Link) {
+    if let Reply::Jobs { jobs } = ask(link, Call::ListJobs) {
         for j in jobs {
             let progress = j.progress.map_or_else(
                 || "-".to_string(),
@@ -367,8 +457,8 @@ fn run_jobs(core: &Core) {
     }
 }
 
-fn run_show(core: &Core, series: u64) {
-    if let Reply::SeriesDetail { detail } = ask(core, Call::GetSeries { series }) {
+fn run_show(link: &Link, series: u64) {
+    if let Reply::SeriesDetail { detail } = ask(link, Call::GetSeries { series }) {
         println!("{}", serde_json::to_string_pretty(&detail).unwrap());
     }
 }
@@ -376,17 +466,15 @@ fn run_show(core: &Core, series: u64) {
 /// Prints the ring's recent events at or above `level`, then with `follow`
 /// set, blocks on the live stream until the channel closes (Ctrl-C ends
 /// the process through the default handler).
-fn run_events(core: &Core, follow: bool, level: &str) {
+fn run_events(link: &Link, follow: bool, level: &str) {
     let min = Level::from_column(level).unwrap_or(Level::Info);
-    if let Ok(Reply::Events { events }) = core.call(Call::RecentEvents { limit: 2000 }) {
+    if let Ok(Reply::Events { events }) = link.call(Call::RecentEvents { limit: 2000 }) {
         for e in events.into_iter().filter(|e| e.level >= min) {
             println!("{}", serde_json::to_string(&e).unwrap());
         }
     }
     if follow {
-        let (tx, rx) = mpsc::channel::<Event>();
-        let _sub = core.subscribe(Arc::new(ChannelListener(tx)));
-        for event in rx {
+        for event in link.follow_events() {
             if event.level >= min {
                 println!("{}", serde_json::to_string(&event).unwrap());
             }
@@ -395,16 +483,15 @@ fn run_events(core: &Core, follow: bool, level: &str) {
 }
 
 /// The usage subcommands. A send without `--yes` sends nothing and exits 2.
-fn run_usage(core: &Core, action: UsageCommand) -> i32 {
+fn run_usage(link: &Link, action: UsageCommand) -> i32 {
     match action {
         UsageCommand::Show => {
-            if let Reply::Usage { usage } = ask(core, Call::GetUsage) {
+            if let Reply::Usage { usage } = ask(link, Call::GetUsage) {
                 println!("{}", usage.text);
             }
             0
         }
-        UsageCommand::Export { file } => send(
-            core,
+        UsageCommand::Export { file } => link.send(
             Call::ExportUsage {
                 path: file,
                 text: None,
@@ -415,8 +502,8 @@ fn run_usage(core: &Core, action: UsageCommand) -> i32 {
             eprintln!("{SEND_NEEDS_YES}");
             2
         }
-        UsageCommand::Send { yes: true } => send(core, Call::SendUsage { text: None }, false),
-        UsageCommand::Clear => send(core, Call::ClearUsage, false),
+        UsageCommand::Send { yes: true } => link.send_usage(),
+        UsageCommand::Clear => link.send(Call::ClearUsage, false),
     }
 }
 
@@ -425,52 +512,55 @@ fn main() {
     if let Command::I18n { action } = cli.command {
         std::process::exit(run_i18n(cli.root.as_deref(), action));
     }
-    let core = open(cli.root);
+    if let Command::Serve = cli.command {
+        std::process::exit(serve(cli.root.as_deref()));
+    }
+    let link = Link::new(cli.root);
     let code = match cli.command {
-        Command::Call { name, json, wait } => run_call(&core, &name, json.as_deref(), wait),
+        Command::Call { name, json, wait } => run_call(&link, &name, json.as_deref(), wait),
         Command::Events { follow, level } => {
-            run_events(&core, follow, &level);
+            run_events(&link, follow, &level);
             0
         }
         Command::Sources => {
-            run_sources(&core);
+            run_sources(&link);
             0
         }
-        Command::Scan { source, wait } => send(&core, Call::Scan { source }, wait),
+        Command::Scan { source, wait } => link.send(Call::Scan { source }, wait),
         Command::List {
             tab,
             sort,
             direction,
             query,
         } => {
-            run_list(&core, &tab, &sort, &direction, &query);
+            run_list(&link, &tab, &sort, &direction, &query);
             0
         }
         Command::Show { series } => {
-            run_show(&core, series);
+            run_show(&link, series);
             0
         }
         Command::Jobs => {
-            run_jobs(&core);
+            run_jobs(&link);
             0
         }
-        Command::Import { file, wait } => send(&core, Call::Import { path: file }, wait),
+        Command::Import { file, wait } => link.send(Call::Import { path: file }, wait),
         Command::Export {
             file,
             private,
             wait,
-        } => send(
-            &core,
+        } => link.send(
             Call::Export {
                 path: file,
                 private,
             },
             wait,
         ),
-        Command::Usage { action } => run_usage(&core, action),
+        Command::Usage { action } => run_usage(&link, action),
         Command::I18n { .. } => unreachable!("i18n runs before the core opens"),
+        Command::Serve => unreachable!("serve runs before the link"),
     };
-    core.shutdown();
+    link.close();
     std::process::exit(code);
 }
 
@@ -667,18 +757,99 @@ mod tests {
         }
         // Refused before anything is parsed or sent: the core sees no call at all
         let dir = tempfile::tempdir().unwrap();
-        let core = super::open(Some(dir.path().to_path_buf()));
+        let link = super::Link::new(Some(dir.path().to_path_buf()));
         for json in [None, Some("{}"), Some(r#"{"text": null}"#)] {
-            assert_eq!(super::run_call(&core, "SendUsage", json, false), 2);
+            assert_eq!(super::run_call(&link, "SendUsage", json, false), 2);
         }
-        let Reply::Usage { usage } = core.call(Call::GetUsage).unwrap() else {
+        let Reply::Usage { usage } = link.call(Call::GetUsage).unwrap() else {
             panic!()
         };
         assert!(!usage.text.contains("SendUsage"));
         // `usage send` without --yes is refused too: the owner's consent gate
-        let code = super::run_usage(&core, super::UsageCommand::Send { yes: false });
+        let code = super::run_usage(&link, super::UsageCommand::Send { yes: false });
         assert_eq!(code, 2);
-        core.shutdown();
+        link.close();
+    }
+
+    /// A CLI service in a sandbox, with its host on a loopback port of its own, and a second
+    /// CLI run whose calls it answers: the second run never opens a core, and what one call
+    /// changes the next one reads back from the service's.
+    #[test]
+    fn calls_go_to_a_running_service_and_never_open_a_second_core() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        let runtime = anibeam_service::runtime_dir(Some(&root)).unwrap();
+        let addr = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap();
+        let service = anibeam_service::Service::bind(
+            anibeam_service::lock_path(&runtime),
+            anibeam_service::socket_path(&runtime),
+            anibeam_service::tell_nobody(),
+        )
+        .unwrap();
+        let stopper = service.stopper();
+        let served = root.clone();
+        let done = std::thread::spawn(move || {
+            service.run(move || {
+                let core = super::try_open(Some(&served))?;
+                core.set_host_bind(Some(addr.to_string()));
+                anibeam_service::start_serving(&core, true)?;
+                Ok(core)
+            })
+        });
+        let socket = anibeam_service::socket_path(&runtime);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while anibeam_service::status(&socket) != Some(anibeam_service::State::Serving) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the service never served"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+
+        let link = super::Link::new(Some(root.clone()));
+        let Reply::Host { status } = link.call(Call::GetHost).unwrap() else {
+            panic!()
+        };
+        assert!(status.enabled, "the service's started core holds the host");
+        let Reply::Preferences { mut preferences } = link.call(Call::GetPreferences).unwrap()
+        else {
+            panic!()
+        };
+        preferences.library_show_watched = !preferences.library_show_watched;
+        let wanted = preferences.library_show_watched;
+        assert_eq!(link.send(Call::SetPreferences { preferences }, false), 0);
+        let Reply::Preferences { preferences } = link.call(Call::GetPreferences).unwrap() else {
+            panic!()
+        };
+        assert_eq!(preferences.library_show_watched, wanted);
+        // A call that starts a job waits for its end through the service.
+        let out = root.join("export.json");
+        let export = Call::Export {
+            path: out.display().to_string(),
+            private: false,
+        };
+        assert_eq!(link.send(export, true), 0);
+        assert!(out.exists());
+        assert_eq!(super::run_call(&link, "SendUsage", None, false), 2);
+        assert!(link.local.get().is_none(), "no second core was opened");
+        link.close();
+
+        stopper.stop();
+        assert_eq!(done.join().unwrap(), 0);
+        // With the service gone, the CLI opens its own core again.
+        let link = super::Link::new(Some(root));
+        let Reply::Preferences { preferences } = link.call(Call::GetPreferences).unwrap() else {
+            panic!()
+        };
+        assert_eq!(
+            preferences.library_show_watched, wanted,
+            "the service saved it"
+        );
+        assert!(link.local.get().is_some());
+        link.close();
     }
 
     #[test]
