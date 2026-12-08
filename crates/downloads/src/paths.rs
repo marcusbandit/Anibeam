@@ -442,7 +442,20 @@ pub(crate) fn validate_name(name: &str) -> Result<String, CoreError> {
             anibeam_contract::i18n::tr("core-downloads-name-slash", &[]),
         ));
     }
-    if name == "." || name == ".." || name.chars().any(|c| (c as u32) < 32 || c as u32 == 127) {
+    // Windows refuses `:` and the rest in a folder name, so a show titled "Show: Subtitle"
+    // failed every episode there (#1751)
+    let safe;
+    let name = if cfg!(windows) {
+        safe = windows_safe(name);
+        safe.as_str()
+    } else {
+        name
+    };
+    if name.is_empty()
+        || name == "."
+        || name == ".."
+        || name.chars().any(|c| (c as u32) < 32 || c as u32 == 127)
+    {
         return Err(CoreError::invalid(
             "name",
             anibeam_contract::i18n::tr(
@@ -452,6 +465,26 @@ pub(crate) fn validate_name(name: &str) -> Result<String, CoreError> {
         ));
     }
     Ok(name.to_string())
+}
+
+/// `name` as a folder Windows accepts (#1751): `: ` reads as ` - `, a bare `:` as `-`, the
+/// other characters Windows refuses (`< > " | ? *`) are dropped, trailing dots and spaces
+/// are trimmed, and a reserved device name such as `CON` or `com1.txt` gets a `_`.
+pub(crate) fn windows_safe(name: &str) -> String {
+    let mut out = name.replace(": ", " - ").replace(':', "-");
+    out.retain(|c| !matches!(c, '<' | '>' | '"' | '|' | '?' | '*'));
+    let out = out.trim_end_matches(['.', ' ']).trim_start().to_string();
+    let stem = out
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .trim_end()
+        .to_ascii_uppercase();
+    let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || ((stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.len() == 4
+            && stem[3..].chars().all(|c| ('1'..='9').contains(&c)));
+    if reserved { format!("{out}_") } else { out }
 }
 
 /// The folder for releases: the name given, else the show's from the first
@@ -585,6 +618,29 @@ mod tests {
         for bad in ["", "a/b", "a\\b", "..", "a\nb"] {
             assert!(validate_name(bad).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn a_name_becomes_a_folder_windows_accepts() {
+        for (name, safe) in [
+            (
+                "Nia Liston: The Merciless Maiden",
+                "Nia Liston - The Merciless Maiden",
+            ),
+            ("Re:Zero", "Re-Zero"),
+            ("Who Is \"It\"? <Part 1> | A*B", "Who Is It Part 1  AB"),
+            ("Show...", "Show"),
+            ("Show. ", "Show"),
+            ("CON", "CON_"),
+            ("nul.mkv", "nul.mkv_"),
+            ("com1", "com1_"),
+            ("COM0", "COM0"),
+            ("Console", "Console"),
+            ("Plain Show", "Plain Show"),
+        ] {
+            assert_eq!(windows_safe(name), safe, "{name:?}");
+        }
+        assert_eq!(windows_safe("???"), "");
     }
 
     #[test]
