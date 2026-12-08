@@ -252,6 +252,9 @@ pub fn read(
         names.dedup();
         names
     };
+    let banner = poster(conn, images_dir, media["bannerImage"].as_str())?;
+    let (logo, backdrop) =
+        anibeam_library::detail::anilist_art(conn, images_dir, id, banner.as_deref())?;
     Ok((
         ShowPage {
             anilist_id: id,
@@ -264,7 +267,9 @@ pub fn read(
                 Some(p) => Some(p),
                 None => poster(conn, images_dir, d.cover_url().as_deref())?,
             },
-            banner: poster(conn, images_dir, media["bannerImage"].as_str())?,
+            banner: banner.clone(),
+            logo,
+            backdrop,
             color: media["coverImage"]["color"].as_str().map(str::to_string),
             synopsis: media["description"]
                 .as_str()
@@ -427,10 +432,82 @@ async fn read_page(metadata: Arc<Metadata>, id: u64) -> Result<Finished, CoreErr
             tracing::debug!("a show page picture {url} was not fetched: {e}");
         }
     }
+    read_art(&metadata, id).await;
     Ok(Finished {
         plain: None,
         level: Level::Debug,
         message: format!("show page of AniList {id} read"),
         body: EventBody::ShowPageRead { anilist_id: id },
     })
+}
+
+/// The show's logo and background for the page's head (#1745), the way a
+/// library series gets them: ani.zip's answer, then fanart.tv's or
+/// TheTVDB's logos for the TheTVDB series ani.zip names, then the files.
+/// Nothing here fails the read: a page without them draws the title and
+/// the banner.
+async fn read_art(metadata: &Arc<Metadata>, id: u64) {
+    let read = metadata.anizip_show(id).await;
+    let now = time::now_secs();
+    if let Err(e) = metadata
+        .services
+        .store
+        .tx_async(move |tx| crate::anizip::write(tx, id, &read, now))
+        .await
+    {
+        tracing::debug!("ani.zip's answer for the show page of AniList {id} was not kept: {e}");
+        return;
+    }
+    if let Err(e) = crate::logos::run(metadata, crate::logos::Show::Anilist(id)).await {
+        tracing::debug!("the logos for the show page of AniList {id} did not read: {e}");
+    }
+    // A logo that turns out to be a card on arrival gives way to the next,
+    // so this asks again while new urls come up, a few times at most.
+    let mut asked: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for _ in 0..3 {
+        let urls: Vec<String> = metadata
+            .services
+            .store
+            .read(move |c| art_urls(c, id))
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|u| !asked.contains(u))
+            .collect();
+        if urls.is_empty() {
+            return;
+        }
+        asked.extend(urls.iter().cloned());
+        metadata.net.images.ensure(&urls).await;
+    }
+}
+
+/// The head's pictures for an AniList show: the first clear logo in each
+/// language group from ani.zip, fanart.tv and TheTVDB, none the image cache
+/// turned away, and ani.zip's first background.
+fn art_urls(conn: &Connection, id: u64) -> Result<Vec<String>, CoreError> {
+    let sql = format!(
+        "SELECT url FROM (
+            SELECT i.url, row_number() OVER (PARTITION BY {group} ORDER BY i.rank) AS pick
+            FROM anizip_images i
+            WHERE i.anilist_id = ?1 AND i.kind = 'Clearlogo'
+              AND NOT EXISTS (SELECT 1 FROM logo_checks v WHERE v.url = i.url AND v.verdict = 0)
+         ) WHERE pick = 1
+         UNION
+         SELECT url FROM (
+            SELECT i.url FROM anizip_images i
+            WHERE i.anilist_id = ?1 AND i.kind = 'Fanart'
+            ORDER BY i.rank LIMIT 1
+         )
+         UNION
+         SELECT url FROM (
+            SELECT i.url, row_number() OVER (PARTITION BY i.source, {group} ORDER BY i.rank) AS pick
+            FROM show_logos i JOIN anizip_shows z ON z.tvdb_id = i.tvdb_id AND z.found = 1
+            WHERE z.anilist_id = ?1
+              AND NOT EXISTS (SELECT 1 FROM logo_checks v WHERE v.url = i.url AND v.verdict = 0)
+         ) WHERE pick = 1",
+        group = anibeam_net::images::LOGO_LANGUAGE_GROUP_I,
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map(params![id as i64], |r| r.get::<_, String>(0))?;
+    Ok(rows.collect::<Result<Vec<_>, _>>()?)
 }

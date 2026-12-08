@@ -90,6 +90,55 @@ fn backdrop(
     }
 }
 
+/// The logo and the wide picture for an AniList show the library may not
+/// have (#1745), the show page's: ani.zip's clear logos with fanart.tv's and
+/// TheTVDB's, picked by language as a series page picks them, and the wider
+/// of ani.zip's first background and `banner`. Files the image cache holds
+/// only, as full paths under `images_dir`.
+pub fn anilist_art(
+    conn: &Connection,
+    images_dir: &Path,
+    anilist_id: u64,
+    banner: Option<&str>,
+) -> Result<(Option<String>, Option<String>), CoreError> {
+    let local = |p: Option<String>| p.map(|p| images_dir.join(p).to_string_lossy().into_owned());
+    let mut stmt = conn.prepare(
+        "SELECT a.kind, a.lang, i.path FROM anizip_images a
+         LEFT JOIN images i ON i.url = a.url
+         WHERE a.anilist_id = ?1 AND a.kind IN ('Clearlogo', 'Fanart')
+           AND NOT EXISTS (SELECT 1 FROM logo_checks v WHERE v.url = a.url AND v.verdict = 0)
+         ORDER BY a.rank",
+    )?;
+    let rows = stmt.query_map([as_i64(anilist_id)], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, Option<String>>(1)?,
+            r.get::<_, Option<String>>(2)?,
+        ))
+    })?;
+    let mut logos: Vec<(Option<String>, Option<String>)> = Vec::new();
+    let mut fanart: Option<Option<String>> = None;
+    for row in rows {
+        let (kind, lang, path) = row?;
+        if kind == "Clearlogo" {
+            logos.push((lang, local(path)));
+        } else if fanart.is_none() {
+            fanart = Some(local(path));
+        }
+    }
+    let tvdb_id: Option<i64> = conn
+        .query_row(
+            "SELECT tvdb_id FROM anizip_shows WHERE anilist_id = ?1 AND found = 1",
+            [as_i64(anilist_id)],
+            |r| r.get(0),
+        )
+        .optional()?
+        .flatten();
+    let logo = pick_logo(conn, tvdb_id, &logos, local)?;
+    let wide = backdrop(fanart.flatten(), banner, anibeam_net::dimensions::width_of);
+    Ok((logo, wide))
+}
+
 /// Midnight UTC of a `YYYY-MM-DD`.
 fn day_start(day: &str) -> Option<i64> {
     let mut parts = day.splitn(3, '-');
