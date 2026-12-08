@@ -12,7 +12,7 @@ anibeam/
 │   ├── desktop/             #   Desktop app: Qt 6 + QML (Linux, macOS, Windows)
 │   ├── phone/               #   Mobile app: Slint (Android & iOS) + companion crate
 │   └── cli/                 #   Terminal CLI over anibeam-core
-├── crates/                  # 14 layered Rust core crates (listed below)
+├── crates/                  # 15 layered Rust crates (listed below)
 ├── relay/                   # Watch Together relays and the dev Worker
 │   ├── server/              #   Self-hosted native Rust relay (anibeam-relay)
 │   ├── worker/              #   Cloudflare Worker WASM relay (rooms.anibeam.app)
@@ -40,6 +40,8 @@ The Rust workspace is split into focused crates arranged in strict dependency la
 ```text
   Apps & Services     apps/desktop (anibeam) · apps/phone · apps/cli · relay/server · relay/worker · relay/dev
                              │                                           │
+  Host Service        service (anibeam-service: lock, socket, serve loop; desktop and CLI only)
+                             │
   Core Facade         core (anibeam-core: Core router, launch, update, changelog, stats, agent, tests/)
                              │
   Domain Crates       host ──┬── playback ──┬── downloads ──┬── trackers ──┬── metadata   releases
@@ -66,6 +68,7 @@ The Rust workspace is split into focused crates arranged in strict dependency la
 | `crates/downloads/` | `anibeam-downloads` | Built-in native downloads engine, qBittorrent client, rolling downloads, episode watch, pruning, the kept `.torrent` of each library file (`src/kept.rs`), the contained seed a room host gives a member (`src/seed.rs`), and phone torrent engine (`src/phone/` behind `phone` feature). |
 | `crates/playback/` | `anibeam-playback` | Session rules (30s view, 85% mark, completion), track memory, skip windows, mpv options, Discord Rich Presence (`src/presence/`), Chromecast/DLNA casting (`src/cast/`, `cast` feature), and Watch Together room client (`src/room/`). |
 | `crates/host/` | `anibeam-host` | Tailscale library host server, peer trust, ffmpeg transcoding, streaming, and JSON library export/import (`src/transfer/`). |
+| `crates/service/` | `anibeam-service` | The headless host service `anibeam serve` and `anibeam-cli serve` both run: the single-instance lock, the service socket (`status`, `yield`, and the CLI's forwarded calls), and the serve loop that hands the library to and from a window. No Qt. |
 | `crates/core/` | `anibeam-core` | Top-level facade assembling all crates into `Core` and its call router, plus launch, auto-updater, changelog parser, schedule agent, watching stats, UniFFI exports, and end-to-end integration tests (`crates/core/tests/`). |
 
 ## Standalone Cargo workspaces
@@ -96,6 +99,7 @@ Three directories intentionally define their own `[workspace]` and `Cargo.lock` 
 | Torrent client, rolling downloads, or phone torrents | `crates/downloads/src/` |
 | Playback rules, skip windows, Cast, Discord, or Rooms | `crates/playback/src/` |
 | Tailscale host server or backup export/import | `crates/host/src/` |
+| Headless host service, its lock and socket | `crates/service/src/` |
 | Watch Together relay servers | `relay/server/` (self-hosted) and `relay/worker/` (Cloudflare Worker) |
 | Developer endpoints (`dev.anibeam.app`, usage log sends) | `relay/dev/` and [docs/agents/dev-endpoint.md](docs/agents/dev-endpoint.md) |
 | Website, wiki, or What's new pages | `site/` (`apps/desktop/CHANGELOG.md` and `apps/phone/CHANGELOG.md` feed What's new) |

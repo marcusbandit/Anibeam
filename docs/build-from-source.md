@@ -96,6 +96,28 @@ anibeam-cli scan --wait
 anibeam-cli list --tab all --sort alpha --direction asc
 ```
 
+### A host with no Qt
+
+`anibeam-cli serve` runs the host service `anibeam serve` runs: the library, downloads and
+the tailnet host with no window, until SIGTERM or SIGINT. It builds with
+`cargo build --release -p anibeam-cli` alone, so a machine with no Qt, libmpv or release
+build of its own (a Raspberry Pi, say) can still be the host. It takes the same lock and socket
+as `anibeam serve`, so a window opened on the same machine takes the library over and hands it
+back on close, and only one of the two services runs at a time (a second exits with 3).
+
+While it serves, every other `anibeam-cli` command sends its call to the service over its
+socket (owner only) instead of opening a second core, and `--wait` and `events --follow` stream
+the events back the same way. While a window has the library the service waits, and the CLI
+opens its own core as it always has. The packaged `anibeam-host.service` user unit runs
+`anibeam serve`; to run the CLI instead, point it at that binary with a drop-in:
+
+```bash
+systemctl --user edit anibeam-host
+# [Service]
+# ExecStart=
+# ExecStart=/usr/local/bin/anibeam-cli serve
+```
+
 ## The phone's door
 
 With Share over Tailscale on, Anibeam listens on port 8790 on this computer's Tailscale

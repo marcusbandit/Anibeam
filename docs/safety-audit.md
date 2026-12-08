@@ -68,7 +68,7 @@ Every hardcoded external host in non-test source code belongs to one of these ca
 | `crates/downloads/src/managed.rs` | Bundled (macOS, Windows) or fetched (Linux x86_64, pinned by size and SHA-256 in `managed/fetch.rs`) `qbittorrent-nox`, started only when built-in downloads are used. Configured with `WebUI\Address=127.0.0.1` and `WebUI\LocalHostAuth=false` (loopback only), profile in `<data>/qbittorrent`. Intentionally detached so RSS subscriptions continue after closing Anibeam. |
 | `crates/core/src/agent.rs`, `crates/library/src/report.rs` | Optional features that invoke a locally installed `claude` or `codex` binary (never bundled, only on explicit user action). Both run inside a fresh empty temp directory with `--safe-mode`, `--no-session-persistence`, restricted tools (`WebSearch,WebFetch` for schedules; `--tools ""` for Claude or `--sandbox read-only -c features.shell_tool=false` for Codex triage), timeouts, and process-group teardown. Results are shown for review and never auto-saved or auto-submitted. |
 | `crates/host/src/lib.rs`, `crates/host/src/convert.rs` | Calls `tailscale status --json` (when Tailscale sharing is on) and `ffmpeg` (when transcoding streams to a phone). |
-| `apps/desktop/packaging/linux/anibeam-host.service`, `apps/desktop/src/serve.rs` | Optional Linux headless host service (`anibeam serve`). Never auto-enabled on install; requires manual `systemctl --user enable --now anibeam-host`. |
+| `apps/desktop/packaging/linux/anibeam-host.service`, `apps/desktop/src/serve.rs`, `crates/service/` | Optional Linux headless host service (`anibeam serve`, or `anibeam-cli serve` on a machine without Qt). Never auto-enabled on install; requires manual `systemctl --user enable --now anibeam-host`. |
 | `apps/desktop/src/scheme.rs`, `apps/desktop/src/discord_link.rs` | On Linux (skipped under `--root`), updates only the user's own `.desktop` files in `$XDG_DATA_HOME/applications` via `update-desktop-database` / `xdg-mime` to register `anibeam://`, `magnet:`, and `discord-<id>://` handlers. |
 | `apps/desktop/src/control.rs` | `anibeam ctl open` starts the Anibeam binary itself if no window is running. |
 
@@ -83,7 +83,7 @@ Every hardcoded external host in non-test source code belongs to one of these ca
 | Standalone watch-together relay | Separate self-hostable server binary (`anibeam-relay`); not started by the desktop or phone app. | `relay/server/src/main.rs`, `relay/server/src/lib.rs` |
 | OAuth callback server (only during sign-in) | `127.0.0.1` temporary port, 5-minute timeout. | `crates/trackers/src/oauth.rs` |
 | Desktop control socket (Unix only) | `anibeam-control.sock` in the runtime directory with `0600` permissions (owner-only, not network-exposed). Accepts `anibeam ctl` commands including QML JS `eval` from the same local user account. | `apps/desktop/src/control.rs` |
-| Service handoff socket (Unix only) | Coordinates the single-instance lock between the GUI window and `anibeam serve`. | `apps/desktop/src/serve.rs` |
+| Service handoff socket (Unix only) | Coordinates the single-instance lock between the GUI window and the host service, and runs `anibeam-cli` calls on the service's core while it serves. Created mode 0600 in the per-user runtime directory (or the `--root` sandbox); the generic `call` route refuses `SendUsage`. | `crates/service/src/unix.rs` |
 
 ## 7. Filesystem scope and destructive actions
 
