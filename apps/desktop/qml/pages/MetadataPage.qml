@@ -4,7 +4,7 @@
 // line of pills (the filter with its counts, Find the rest, Refresh all) that wraps on a
 // narrow window. Under it the figures (Tiles.qml), which are the sections' own counts off
 // the whole library, so they agree with what is below. Then the sections: Not recognised,
-// Folder not found, Missing episodes, Airing, Complete, each a heading in the display cut with
+// Missing episodes, Not downloaded, Airing, Complete, Previously tracked, each a heading in the display cut with
 // its count, over a grid of tiles in the library's column math (columns from the width,
 // tiles widened to fill the line, so a narrow window has fewer columns). A tile is the
 // poster at 2:3, the title on one line, a state line that says the section's fact for this
@@ -12,7 +12,8 @@
 // season, or the countdown to the next episode on an airing series), each on one line that
 // elides, never wraps. A click on a matched tile opens the episodes pane (EpisodesPane.qml:
 // which numbers are on disk and which are missing, as chips), on an unmatched one the match
-// panel; hover shows one glyph on the poster's foot, Refresh, or Forget on a gone folder.
+// panel; hover shows one glyph on the poster's foot, Refresh, or Forget on a previously tracked series (#1738: a gone folder is forgotten
+// by the core unless Anibeam alone tracked it, so there is no Folder not found).
 // Complete has a sort of its own, kept in shell.conf: Added (the folder first seen, newest
 // first), Season, A to Z; the other sections keep their order. An airing series is measured against what has aired so far, never the
 // record's total: a show two episodes in is not ten episodes short. The core owns the
@@ -91,7 +92,7 @@ Item {
         return n ? Math.max(0, n.episode - 1) : (d.have || 0)
     }
     // The section a row works in, in the order a person would take them: a gone folder is
-    // past matching, so Folder not found wins over Not recognised; an unmatched folder has no
+    // past matching, so Previously tracked wins over Not recognised; an unmatched folder has no
     // expected count to be short of; an airing series is never short of a total that has
     // not aired yet
     function bucketOf(d) {
@@ -107,17 +108,17 @@ Item {
     }
     readonly property var sectionOrder: [
         { key: "unmatched", title: words.t("metadata-section-unmatched") },
-        { key: "missing", title: words.t("metadata-section-missing") },
         { key: "incomplete", title: words.t("metadata-section-incomplete") },
         { key: "empty", title: words.t("metadata-section-empty") },
         { key: "airing", title: words.t("metadata-section-airing") },
-        { key: "complete", title: words.t("metadata-section-complete") }
+        { key: "complete", title: words.t("metadata-section-complete") },
+        { key: "missing", title: words.t("metadata-section-missing") }
     ]
     // The tile's state line: the section's fact for this one series, short enough for a
     // tile's width (the section says the episodes are missing; the pane says which)
     function stateOf(d) {
         var card = d.series || {}, have = d.have || 0, k = bucketOf(d)
-        if (k === "missing") return words.t("metadata-section-missing")
+        if (k === "missing") return ""   // the section heading already says it
         if (k === "unmatched") return words.t("metadata-no-info")
         if (k === "airing") { var aired = airedOf(d); return words.t("metadata-state-aired", { have: Math.min(have, aired), aired: aired }) }
         var expected = expectedOf(d)
@@ -444,7 +445,7 @@ Item {
                 SectionHead {
                     height: theme.textSpace(12)
                     text: section.modelData.title
-                    textColor: section.modelData.key === "missing" ? theme.red : section.modelData.key === "airing" ? theme.accent : theme.text
+                    textColor: section.modelData.key === "airing" ? theme.accent : theme.text
                     count: section.modelData.rows.length
                     // Complete's sort, at the heading's right
                     action: Seg {
@@ -650,7 +651,7 @@ Item {
                     anchors.right: providerWord.left; anchors.rightMargin: theme.space(1)
                     text: page.stateOf(tile.d)
                     role: "ledger"
-                    color: tile.gone ? theme.red : theme.textDim
+                    color: theme.textDim
                     maximumLineCount: 1
                     elide: Text.ElideRight
                 }

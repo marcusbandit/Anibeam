@@ -812,14 +812,14 @@ metadata-title = О сериалах
 metadata-filter-all = Все { $count }
 metadata-filter-series = Сериалы { $count }
 metadata-filter-films = Фильмы { $count }
-metadata-filter-missing = Пропавшие { $count }
+metadata-filter-missing = Ранее отслеживались { $count }
 metadata-scan-started = Сканирование запущено
 # Complete's own sort
 metadata-sort-added = Добавлено
 metadata-sort-season = Сезон
 metadata-sort-a-to-z = А-Я
 metadata-section-unmatched = Не распознано
-metadata-section-missing = Папка не найдена
+metadata-section-missing = Ранее отслеживались
 metadata-section-incomplete = Не хватает серий
 metadata-section-empty = Не скачано
 metadata-section-airing = В эфире

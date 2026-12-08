@@ -610,14 +610,14 @@ metadata-title = 作品情報
 metadata-filter-all = すべて { $count }
 metadata-filter-series = シリーズ { $count }
 metadata-filter-films = 映画 { $count }
-metadata-filter-missing = 欠け { $count }
+metadata-filter-missing = 過去に記録 { $count }
 metadata-scan-started = スキャンを開始しました
 # Complete's own sort
 metadata-sort-added = 追加順
 metadata-sort-season = シーズン
 metadata-sort-a-to-z = A→Z
 metadata-section-unmatched = 未認識
-metadata-section-missing = フォルダ不明
+metadata-section-missing = 過去に記録
 metadata-section-incomplete = 欠けているエピソード
 metadata-section-empty = 未ダウンロード
 metadata-section-airing = 放送中
