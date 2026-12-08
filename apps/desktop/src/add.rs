@@ -605,16 +605,6 @@ impl Work {
             &f.endpoint,
         );
         let follow = show.grid.airing && f.followable && !plan.follow_items.is_empty();
-        let mut answer = json!({
-            "status": if dry { "would-get" } else { "getting" },
-            "show": about,
-            "source": f.endpoint,
-            "pick": option_of(f, r),
-            "episodes": grid::runs(&plan.episodes),
-            "torrents": plan.items.len(),
-            "bytes": plan.bytes,
-            "follow": follow,
-        });
         // A torrent the client has already, its files not known yet, shows on no episode:
         // it is left out rather than sent again
         let items: Vec<Release> = plan
@@ -623,6 +613,16 @@ impl Work {
             .filter(|i| anibeam_core::magnet::hash(&i.link).is_none_or(|h| !self.held.contains(&h)))
             .cloned()
             .collect();
+        let mut answer = json!({
+            "status": if dry { "would-get" } else { "getting" },
+            "show": about,
+            "source": f.endpoint,
+            "pick": option_of(f, r),
+            "episodes": grid::runs(&plan.episodes),
+            "torrents": items.len(),
+            "bytes": plan.bytes,
+            "follow": follow,
+        });
         if items.is_empty() && !follow {
             answer["status"] = json!("have-all");
             answer["reason"] = json!("the client has these torrents already");
