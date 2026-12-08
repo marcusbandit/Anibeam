@@ -13,6 +13,7 @@
 //! The answer is one line of JSON on stdout and an exit code; `HELP` lists both.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -48,8 +49,9 @@ stdout is one line of JSON with a "status":
   would-get    --dry-run: what it would get                            exit 0
   have-all     the library has every episode, or they are on the way   exit 0
   options      no plain choice; "options" lists them, each with an id  exit 5
-  no-match     no AniList show by that name; "options" lists close ones exit 4
-  nothing      no source is on, or none has the show                   exit 6
+  no-match     no one AniList show fits the name; "options" lists the
+               close ones for --anilist                                exit 4
+  nothing      no source is on, or none has the missing episodes       exit 6
   error        "error" says why                                        exit 1
 A usage mistake exits 2.
 "#;
@@ -61,6 +63,11 @@ const STEP: Duration = Duration::from_secs(120);
 /// How much longer the command waits than the window works, so the window's own answer
 /// to a slow add arrives rather than a bare timeout.
 const SLACK: Duration = Duration::from_secs(30);
+/// How close a second show's name score may come to the best before the name is not
+/// plain enough to act on.
+const TIE: f64 = 0.005;
+/// What a wait that ran out answers.
+const TOO_LONG: &str = "it took too long; try again";
 /// Release names searched per source, best first.
 const MAX_QUERIES: usize = 3;
 /// Options an answer lists.
@@ -229,10 +236,15 @@ fn serve_ask(req: &Value) -> Value {
         return json!({"status": "error", "error": "the library did not open"});
     };
     let (tx, rx) = mpsc::channel();
-    let _sub = core.subscribe(Arc::new(Listener(Mutex::new(tx))));
+    let torrents = Arc::new(AtomicBool::new(false));
+    let _sub = core.subscribe(Arc::new(Listener {
+        tx: Mutex::new(tx),
+        torrents: torrents.clone(),
+    }));
     let mut w = Work {
         core,
         rx,
+        torrents,
         until: started + BUDGET,
         held: Vec::new(),
     };
@@ -273,18 +285,25 @@ fn wait_core(limit: Duration) -> Option<&'static Arc<Core>> {
     }
 }
 
-struct Listener(Mutex<Sender<Event>>);
+/// Passes on how jobs ended, and the client's torrents only while the add waits for them:
+/// the Downloads page reads them every few seconds.
+struct Listener {
+    tx: Mutex<Sender<Event>>,
+    torrents: Arc<AtomicBool>,
+}
 
 impl EventListener for Listener {
     fn on_event(&self, event: Event) {
-        let keep = matches!(
-            event.body,
-            EventBody::TorrentsRead { .. } | EventBody::DownloadsUnavailable { .. }
-        ) || event
-            .job
-            .as_ref()
-            .is_some_and(|j| j.phase == JobPhase::Finished);
-        if keep && let Ok(tx) = self.0.lock() {
+        let keep = (self.torrents.load(Ordering::Relaxed)
+            && matches!(
+                event.body,
+                EventBody::TorrentsRead { .. } | EventBody::DownloadsUnavailable { .. }
+            ))
+            || event
+                .job
+                .as_ref()
+                .is_some_and(|j| j.phase == JobPhase::Finished);
+        if keep && let Ok(tx) = self.tx.lock() {
             let _ = tx.send(event);
         }
     }
@@ -295,7 +314,6 @@ struct Found {
     endpoint: String,
     query: String,
     followable: bool,
-    airing: bool,
     items: Vec<Release>,
     facts: Vec<ReleaseFacts>,
     rows: Vec<Row>,
@@ -307,6 +325,7 @@ struct Found {
 /// the ones that did not answer.
 struct Searched {
     found: Vec<Found>,
+    known: usize,
     on: usize,
     failed: Vec<String>,
 }
@@ -323,6 +342,8 @@ struct Work {
     core: &'static Arc<Core>,
     rx: Receiver<Event>,
     until: Instant,
+    /// On while the add waits for the client's torrents
+    torrents: Arc<AtomicBool>,
     /// Every torrent the client holds, by info-hash, once read: a release already there is
     /// not sent again
     held: Vec<String>,
@@ -338,7 +359,7 @@ impl Work {
     /// Fails once the add has used its time, so nothing is got after the command gave up.
     fn in_time(&self) -> Result<(), String> {
         if Instant::now() >= self.until {
-            return Err("it took too long; try again".into());
+            return Err(TOO_LONG.into());
         }
         Ok(())
     }
@@ -362,7 +383,7 @@ impl Work {
             let event = self
                 .rx
                 .recv_timeout(wait)
-                .map_err(|_| "it took too long; try again".to_string())?;
+                .map_err(|_| TOO_LONG.to_string())?;
             if event.job.as_ref().is_none_or(|j| j.id != job) {
                 continue;
             }
@@ -386,16 +407,27 @@ impl Work {
             "airing": show.grid.airing,
             "in_library": show.series.is_some(),
         });
-        let Searched { found, on, failed } = self.search(&show, &ask.off)?;
+        let Searched {
+            found,
+            known,
+            on,
+            failed,
+        } = self.search(&show, &ask.off)?;
         if on == 0 {
-            return Ok(json!({"status": "nothing", "show": about,
-                             "reason": "no source is on; add a source list in Downloads"}));
+            let reason = if known == 0 {
+                "there is no source; add a source list in Downloads"
+            } else {
+                "every source is switched off or not running"
+            };
+            return Ok(json!({"status": "nothing", "show": about, "reason": reason}));
         }
         if found.is_empty() && !failed.is_empty() {
             return Ok(json!({"status": "error", "show": about,
                              "error": "the sources did not answer; try again",
                              "failed": failed}));
         }
+        // Sources skipped for want of time would leave the choice half made
+        self.in_time()?;
         let groups = anibeam_core::releases::native::trusted_groups(
             &anibeam_core::releases::repos::runnable(self.core.services()),
         );
@@ -408,8 +440,8 @@ impl Work {
                 source: &f.endpoint,
             })
             .collect();
-        let latest = grid::latest_out(&grids, show.grid.airing);
-        let options = options_of(&found, &groups, latest);
+        let out = grid::episodes_out(&grids, show.grid.airing);
+        let options = options_of(&found, &groups, out);
         let chosen = match &ask.pick {
             Some(id) => match find_option(&found, id) {
                 Some(at) => at,
@@ -433,7 +465,7 @@ impl Work {
                 }
                 AutoPick::Nothing => {
                     return Ok(json!({"status": "nothing", "show": about,
-                                     "reason": "no source has releases of this show",
+                                     "reason": "no source has the episodes the library lacks",
                                      "failed": failed}));
                 }
                 AutoPick::Choose => {
@@ -443,7 +475,7 @@ impl Work {
                 }
             },
         };
-        self.get(&show, about, &found[chosen.0], chosen.1, latest, ask.dry)
+        self.get(&show, about, &found[chosen.0], chosen.1, out, ask.dry)
     }
 
     /// The show by its AniList id, or by the name's best AniList match; the inner Err is
@@ -460,27 +492,40 @@ impl Work {
                     EventBody::SearchFinished { results } => results,
                     _ => Vec::new(),
                 };
-                match anibeam_core::metadata::automatch::pick_result(&ask.query, &results) {
-                    Some((hit, _)) => (hit.id, Some(hit.clone())),
-                    None => {
-                        let close: Vec<Value> =
-                            anibeam_core::metadata::automatch::rank_results(&ask.query, &results)
-                                .into_iter()
-                                .take(5)
-                                .map(|(h, score)| {
-                                    json!({
-                                        "anilist_id": h.id,
-                                        "title": h.title,
-                                        "english": h.english,
-                                        "format": h.format,
-                                        "year": h.year,
-                                        "episodes": h.episodes,
-                                        "score": (score * 100.0).round() / 100.0,
-                                    })
+                let ranked = anibeam_core::metadata::automatch::rank_results(&ask.query, &results);
+                let picked = anibeam_core::metadata::automatch::pick_result(&ask.query, &results);
+                // Two shows that fit the name as well (a remake under its original's
+                // title) are the asker's to tell apart, not the first AniList listed
+                let tied = picked.is_some_and(|(hit, score)| {
+                    ranked
+                        .iter()
+                        .any(|(h, s)| h.id != hit.id && *s >= score - TIE)
+                });
+                match picked {
+                    Some((hit, _)) if !tied => (hit.id, Some(hit.clone())),
+                    _ => {
+                        let reason = if tied {
+                            "more than one show fits the name as well; pick one with --anilist"
+                        } else {
+                            "no show fits the name well enough; pick one with --anilist"
+                        };
+                        let close: Vec<Value> = ranked
+                            .into_iter()
+                            .take(5)
+                            .map(|(h, score)| {
+                                json!({
+                                    "anilist_id": h.id,
+                                    "title": h.title,
+                                    "english": h.english,
+                                    "format": h.format,
+                                    "year": h.year,
+                                    "episodes": h.episodes,
+                                    "score": (score * 100.0).round() / 100.0,
                                 })
-                                .collect();
+                            })
+                            .collect();
                         return Ok(Err(json!({"status": "no-match", "query": ask.query,
-                                             "options": close})));
+                                             "reason": reason, "options": close})));
                     }
                 }
             }
@@ -535,6 +580,7 @@ impl Work {
             Reply::Downloads { status } => status.endpoints,
             _ => Vec::new(),
         };
+        let known = endpoints.len();
         let on: Vec<_> = endpoints
             .into_iter()
             .filter(|e| !off.contains(&e.name))
@@ -544,9 +590,7 @@ impl Work {
         let mut found: Vec<Found> = Vec::new();
         let mut failed: Vec<String> = Vec::new();
         for e in &on {
-            if found.iter().any(|f| f.endpoint == e.name) {
-                continue;
-            }
+            self.in_time()?;
             for query in show.grid.queries.iter().take(MAX_QUERIES) {
                 let search = match self.job(Call::SearchReleases {
                     query: query.clone(),
@@ -560,6 +604,12 @@ impl Work {
                         break;
                     }
                 };
+                // An empty source falls back to another one's first page: for this source
+                // that is nothing, and the other gets its own full search in its turn, as
+                // the Downloads page does
+                if search.endpoint != e.name {
+                    continue;
+                }
                 let keep = grid::kept(
                     &show.grid,
                     &search
@@ -571,11 +621,6 @@ impl Work {
                 );
                 if keep.is_empty() {
                     continue;
-                }
-                // An empty source falls through to the next one: file it under the one
-                // that answered
-                if found.iter().any(|f| f.endpoint == search.endpoint) {
-                    break;
                 }
                 let items: Vec<Release> = keep.iter().map(|i| search.items[*i].clone()).collect();
                 let facts: Vec<ReleaseFacts> =
@@ -591,7 +636,6 @@ impl Work {
                     endpoint: search.endpoint,
                     query: search.query,
                     followable,
-                    airing: show.grid.airing,
                     items,
                     facts,
                     rows,
@@ -603,32 +647,41 @@ impl Work {
         }
         Ok(Searched {
             found,
+            known,
             on: on.len(),
             failed,
         })
     }
 
-    /// The show's torrents in the client: linked to its series, or saved under a folder
-    /// named as it is. None when the client cannot say in time.
-    fn torrents_of(&mut self, show: &Show) -> Vec<anibeam_core::Torrent> {
-        if self.call(Call::ListTorrents).is_err() {
-            return Vec::new();
-        }
+    /// Every torrent in the client, None when it cannot say in time.
+    fn read_torrents(&self) -> Option<Vec<anibeam_core::Torrent>> {
+        self.call(Call::ListTorrents).ok()?;
         let until = Instant::now() + self.left().min(Duration::from_secs(15));
-        let torrents = loop {
+        loop {
             let wait = until.saturating_duration_since(Instant::now());
             match self.rx.recv_timeout(wait) {
                 Ok(Event {
                     body: EventBody::TorrentsRead { torrents, .. },
                     ..
-                }) => break torrents,
+                }) => return Some(torrents),
                 Ok(Event {
                     body: EventBody::DownloadsUnavailable { .. },
                     ..
                 })
-                | Err(_) => return Vec::new(),
+                | Err(_) => return None,
                 Ok(_) => continue,
             }
+        }
+    }
+
+    /// The show's torrents in the client: linked to its series, or saved under a folder
+    /// named as it is. None when the client cannot say in time.
+    fn torrents_of(&mut self, show: &Show) -> Vec<anibeam_core::Torrent> {
+        self.torrents.store(true, Ordering::Relaxed);
+        let read = self.read_torrents();
+        self.torrents.store(false, Ordering::Relaxed);
+        let Some(torrents) = read else {
+            return Vec::new();
         };
         self.held = torrents.iter().map(|t| t.hash.to_lowercase()).collect();
         let want: Vec<String> = [&show.grid.folder, &show.grid.title]
@@ -653,7 +706,7 @@ impl Work {
         about: Value,
         f: &Found,
         row: usize,
-        latest: u32,
+        out: u32,
         dry: bool,
     ) -> Result<Value, String> {
         let r = &f.rows[row];
@@ -688,7 +741,7 @@ impl Work {
             "status": if dry { "would-get" } else { "getting" },
             "show": about,
             "source": f.endpoint,
-            "pick": option_of(f, r, latest),
+            "pick": option_of(f, r, out),
             "episodes": grid::runs(&plan.episodes),
             "torrents": items.len(),
             "bytes": plan.bytes,
@@ -696,7 +749,11 @@ impl Work {
         });
         if items.is_empty() && !follow {
             answer["status"] = json!("have-all");
-            answer["reason"] = json!("the client has these torrents already");
+            answer["reason"] = json!(if plan.items.is_empty() {
+                "the library has every episode this option holds"
+            } else {
+                "the client has these torrents already"
+            });
             answer["open"] = show.open.clone();
             return Ok(answer);
         }
@@ -713,9 +770,15 @@ impl Work {
                     series: show.series,
                     ..Default::default()
                 },
-            })? {
-                EventBody::TorrentsAdded { result } => answer["added"] = json!(result.count),
-                _ => answer["added"] = json!(items.len()),
+            }) {
+                Ok(EventBody::TorrentsAdded { result }) => answer["added"] = json!(result.count),
+                Ok(_) => answer["added"] = json!(items.len()),
+                // The core goes on adding them: they are on their way, only slow to say so
+                Err(e) if e == TOO_LONG => {
+                    answer["added"] = json!(items.len());
+                    answer["note"] = json!("the client is still adding them");
+                }
+                Err(e) => return Err(e),
             }
         }
         if follow {
@@ -947,23 +1010,16 @@ fn fnv(s: &str) -> u32 {
     })
 }
 
-/// How many episodes that are out already the library lacks: all of a finished show's,
-/// and an airing show's up to the latest episode out on any source, never one still to
-/// air.
-fn missing_now(f: &Found, latest: u32) -> usize {
-    let out = if f.airing {
-        f.total.min(latest)
-    } else {
-        f.total
-    };
+/// How many episodes that are out (`grid::episodes_out`) the library lacks.
+fn missing_now(f: &Found, out: u32) -> usize {
     (1..=out)
         .filter(|n| !grid::have(&f.library, *n) && f.library.get(*n as usize - 1) != Some(&'f'))
         .count()
 }
 
-fn option_of(f: &Found, r: &Row, latest: u32) -> Value {
+fn option_of(f: &Found, r: &Row, out: u32) -> Value {
     let wanted = grid::wanted(r, &f.library, f.total);
-    let missing = missing_now(f, latest);
+    let missing = missing_now(f, out);
     let mut o = json!({
         "id": option_id(f, r),
         "source": f.endpoint,
@@ -986,7 +1042,7 @@ fn option_of(f: &Found, r: &Row, latest: u32) -> Value {
 
 /// Every row that fills a gap, across the sources: the most gaps first, then the better
 /// quality, then the better seeded.
-fn options_of(found: &[Found], groups: &[String], latest: u32) -> Vec<Value> {
+fn options_of(found: &[Found], groups: &[String], out: u32) -> Vec<Value> {
     let mut all: Vec<(usize, u32, i64, Value)> = Vec::new();
     for f in found {
         for r in &f.rows {
@@ -994,7 +1050,7 @@ fn options_of(found: &[Found], groups: &[String], latest: u32) -> Vec<Value> {
             if fills == 0 {
                 continue;
             }
-            let mut o = option_of(f, r, latest);
+            let mut o = option_of(f, r, out);
             o["trusted"] = json!(grid::trusted(r, &f.endpoint, groups));
             all.push((fills, grid::resolution_number(&r.resolution), r.seeds, o));
         }
@@ -1043,8 +1099,8 @@ mod tests {
         let o = parse(&argv("The Tatami Galaxy --dry-run")).unwrap();
         assert_eq!(o.query, "The Tatami Galaxy");
         assert!(o.dry);
-        let o = parse(&argv("--pick nyaa/Lumen/1080p frieren")).unwrap();
-        assert_eq!(o.pick.as_deref(), Some("nyaa/Lumen/1080p"));
+        let o = parse(&argv("--pick tracker/Lumen/1080p frieren")).unwrap();
+        assert_eq!(o.pick.as_deref(), Some("tracker/Lumen/1080p"));
         assert_eq!(o.query, "frieren");
         assert_eq!(parse(&argv("--anilist 7785")).unwrap().anilist, Some(7785));
         assert!(parse(&argv("--help")).unwrap().help);
