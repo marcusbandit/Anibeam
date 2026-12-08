@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use anibeam_core::releases::grid::{self, AutoPick, Row, SourceGrid};
 use anibeam_core::{
     AiringStatus, Call, Core, DownloadOptions, Event, EventBody, EventListener, JobPhase, Provider,
-    Release, ReleaseFacts, Reply, SearchResult, SeriesCard, ShowPage,
+    Release, ReleaseFacts, Reply, SearchResult, SeriesCard, ShowPage, TitleLanguage,
 };
 use serde_json::{Value, json};
 
@@ -58,6 +58,9 @@ A usage mistake exits 2.
 const BUDGET: Duration = Duration::from_secs(600);
 /// One search, one read, one send.
 const STEP: Duration = Duration::from_secs(120);
+/// How much longer the command waits than the window works, so the window's own answer
+/// to a slow add arrives rather than a bare timeout.
+const SLACK: Duration = Duration::from_secs(30);
 /// Release names searched per source, best first.
 const MAX_QUERIES: usize = 3;
 /// Options an answer lists.
@@ -122,6 +125,10 @@ pub fn cli(argv: &[String]) -> i32 {
         print!("{HELP}");
         return 0;
     }
+    if cfg!(not(unix)) {
+        return say(&json!({"status": "error",
+                           "error": "add needs the window's control socket, which this system has not got yet"}));
+    }
     let socket = crate::runtime::paths().control_socket();
     let was_open = crate::control::alive(&socket);
     if !was_open && let Err(e) = crate::control::ensure_running(&socket, false) {
@@ -137,7 +144,7 @@ pub fn cli(argv: &[String]) -> i32 {
         },
         "timeout": BUDGET.as_millis() as u64,
     });
-    let mut answer = match crate::control::request(&socket, &req, BUDGET) {
+    let mut answer = match crate::control::request(&socket, &req, BUDGET + SLACK) {
         Ok(reply) if reply["ok"] == json!(true) => reply["result"].clone(),
         // A window from before `add` reads every request as steps
         Ok(reply)
@@ -207,6 +214,16 @@ fn open_on(socket: &Path, props: &Value, was_open: bool) -> bool {
 /// Answers an `{"add": {...}}` request inside the window. Runs on the control socket's own
 /// thread and blocks it; the core does the work on its runtime.
 pub fn serve(req: &Value) -> Value {
+    let dry = req["dry"].as_bool().unwrap_or(false);
+    let mut answer = serve_ask(req);
+    // A dry run leaves the window where it is
+    if dry && let Some(m) = answer.as_object_mut() {
+        m.remove("open");
+    }
+    answer
+}
+
+fn serve_ask(req: &Value) -> Value {
     let started = Instant::now();
     let Some(core) = wait_core(STEP) else {
         return json!({"status": "error", "error": "the library did not open"});
@@ -286,6 +303,14 @@ struct Found {
     total: u32,
 }
 
+/// What the sources answered: a grid for each that has the show, how many were on, and
+/// the ones that did not answer.
+struct Searched {
+    found: Vec<Found>,
+    on: usize,
+    failed: Vec<String>,
+}
+
 /// The show as the add found it: its grid shape, and what the window opens on.
 struct Show {
     grid: grid::Show,
@@ -308,6 +333,14 @@ impl Work {
         self.until
             .saturating_duration_since(Instant::now())
             .min(STEP)
+    }
+
+    /// Fails once the add has used its time, so nothing is got after the command gave up.
+    fn in_time(&self) -> Result<(), String> {
+        if Instant::now() >= self.until {
+            return Err("it took too long; try again".into());
+        }
+        Ok(())
     }
 
     fn call(&self, call: Call) -> Result<Reply, String> {
@@ -353,10 +386,15 @@ impl Work {
             "airing": show.grid.airing,
             "in_library": show.series.is_some(),
         });
-        let (found, sources) = self.search(&show, &ask.off)?;
-        if sources == 0 {
+        let Searched { found, on, failed } = self.search(&show, &ask.off)?;
+        if on == 0 {
             return Ok(json!({"status": "nothing", "show": about,
                              "reason": "no source is on; add a source list in Downloads"}));
+        }
+        if found.is_empty() && !failed.is_empty() {
+            return Ok(json!({"status": "error", "show": about,
+                             "error": "the sources did not answer; try again",
+                             "failed": failed}));
         }
         let groups = anibeam_core::releases::native::trusted_groups(
             &anibeam_core::releases::repos::runnable(self.core.services()),
@@ -370,7 +408,8 @@ impl Work {
                 source: &f.endpoint,
             })
             .collect();
-        let options = options_of(&found, &groups);
+        let latest = grid::latest_out(&grids, show.grid.airing);
+        let options = options_of(&found, &groups, latest);
         let chosen = match &ask.pick {
             Some(id) => match find_option(&found, id) {
                 Some(at) => at,
@@ -381,13 +420,21 @@ impl Work {
                 }
             },
             None => match grid::auto_pick(&grids, &groups, show.grid.airing) {
+                // A source that did not answer may have had the better choice
+                AutoPick::Get { .. } if !failed.is_empty() => {
+                    return Ok(json!({"status": "options", "show": about,
+                                     "reason": "not every source answered, so the best choice is not certain",
+                                     "failed": failed,
+                                     "options": options}));
+                }
                 AutoPick::Get { source, row } => (source, row),
                 AutoPick::HaveAll => {
                     return Ok(json!({"status": "have-all", "show": about, "open": show.open}));
                 }
                 AutoPick::Nothing => {
                     return Ok(json!({"status": "nothing", "show": about,
-                                     "reason": "no source has releases of this show"}));
+                                     "reason": "no source has releases of this show",
+                                     "failed": failed}));
                 }
                 AutoPick::Choose => {
                     return Ok(json!({"status": "options", "show": about,
@@ -396,7 +443,7 @@ impl Work {
                 }
             },
         };
-        self.get(&show, about, &found[chosen.0], chosen.1, ask.dry)
+        self.get(&show, about, &found[chosen.0], chosen.1, latest, ask.dry)
     }
 
     /// The show by its AniList id, or by the name's best AniList match; the inner Err is
@@ -451,8 +498,16 @@ impl Work {
         };
         Ok(Ok(match card {
             Some(card) => show_of_card(id, &card),
-            None => show_of_anilist(id, &page, hit.as_ref()),
+            None => show_of_anilist(id, &page, hit.as_ref(), self.title_language()),
         }))
+    }
+
+    /// The title language set in Settings, which names a new show's folder.
+    fn title_language(&self) -> TitleLanguage {
+        match self.call(Call::GetPreferences) {
+            Ok(Reply::Preferences { preferences }) => preferences.title_language,
+            _ => TitleLanguage::Romaji,
+        }
     }
 
     /// The show page, read from AniList first when the core has not got it.
@@ -475,7 +530,7 @@ impl Work {
 
     /// Asks every source that is on for the show's releases: by each of its names in turn
     /// until one answers something that is this show. The count is how many were on.
-    fn search(&mut self, show: &Show, off: &[String]) -> Result<(Vec<Found>, usize), String> {
+    fn search(&mut self, show: &Show, off: &[String]) -> Result<Searched, String> {
         let endpoints = match self.call(Call::GetDownloads)? {
             Reply::Downloads { status } => status.endpoints,
             _ => Vec::new(),
@@ -487,6 +542,7 @@ impl Work {
             .collect();
         let flight = grid::in_flight(&self.torrents_of(show));
         let mut found: Vec<Found> = Vec::new();
+        let mut failed: Vec<String> = Vec::new();
         for e in &on {
             if found.iter().any(|f| f.endpoint == e.name) {
                 continue;
@@ -497,8 +553,12 @@ impl Work {
                     endpoint: Some(e.name.clone()),
                 }) {
                     Ok(EventBody::ReleasesFound { search }) => search,
-                    // A source that cannot be reached is one of several: the rest still count
-                    Ok(_) | Err(_) => break,
+                    // A source that cannot be reached is one of several: the rest still
+                    // count, and the answer says which did not
+                    Ok(_) | Err(_) => {
+                        failed.push(e.name.clone());
+                        break;
+                    }
                 };
                 let keep = grid::kept(
                     &show.grid,
@@ -541,7 +601,11 @@ impl Work {
                 break;
             }
         }
-        Ok((found, on.len()))
+        Ok(Searched {
+            found,
+            on: on.len(),
+            failed,
+        })
     }
 
     /// The show's torrents in the client: linked to its series, or saved under a folder
@@ -550,7 +614,7 @@ impl Work {
         if self.call(Call::ListTorrents).is_err() {
             return Vec::new();
         }
-        let until = Instant::now() + Duration::from_secs(15);
+        let until = Instant::now() + self.left().min(Duration::from_secs(15));
         let torrents = loop {
             let wait = until.saturating_duration_since(Instant::now());
             match self.rx.recv_timeout(wait) {
@@ -589,10 +653,17 @@ impl Work {
         about: Value,
         f: &Found,
         row: usize,
+        latest: u32,
         dry: bool,
     ) -> Result<Value, String> {
         let r = &f.rows[row];
         let picks = grid::pick_row(r, &f.library, f.total, false);
+        // A picked option whose episodes came in since it was listed
+        if picks.map.is_empty() {
+            return Ok(json!({"status": "have-all", "show": about,
+                             "reason": "the library has every episode this option holds",
+                             "open": show.open}));
+        }
         let plan = grid::plan(
             &show.grid,
             &f.query,
@@ -617,7 +688,7 @@ impl Work {
             "status": if dry { "would-get" } else { "getting" },
             "show": about,
             "source": f.endpoint,
-            "pick": option_of(f, r),
+            "pick": option_of(f, r, latest),
             "episodes": grid::runs(&plan.episodes),
             "torrents": items.len(),
             "bytes": plan.bytes,
@@ -633,6 +704,7 @@ impl Work {
             return Ok(answer);
         }
         if !items.is_empty() {
+            self.in_time()?;
             match self.job(Call::DownloadReleasesWith {
                 items: items.clone(),
                 name: Some(plan.name.clone()),
@@ -647,6 +719,7 @@ impl Work {
             }
         }
         if follow {
+            self.in_time()?;
             let followed = self.job(Call::Subscribe {
                 query: plan.follow_query.clone(),
                 endpoint: f.endpoint.clone(),
@@ -696,8 +769,14 @@ fn show_of_card(anilist: u64, c: &SeriesCard) -> Show {
 }
 
 /// A show the library does not have yet, from its AniList hit when the name search found
-/// it, else from the show page. Saved under its romaji name, else its English one.
-fn show_of_anilist(id: u64, page: &ShowPage, hit: Option<&SearchResult>) -> Show {
+/// it, else from the show page. Saved under the name the Downloads page opens it by, as Get
+/// there saves it: the one the title language picks, never the native one.
+fn show_of_anilist(
+    id: u64,
+    page: &ShowPage,
+    hit: Option<&SearchResult>,
+    lang: TitleLanguage,
+) -> Show {
     let pick = |a: Option<&String>, b: &Option<String>| a.cloned().or_else(|| b.clone());
     let romaji = pick(hit.and_then(|h| h.romaji.as_ref()), &page.romaji);
     let english = pick(hit.and_then(|h| h.english.as_ref()), &page.english);
@@ -739,10 +818,21 @@ fn show_of_anilist(id: u64, page: &ShowPage, hit: Option<&SearchResult>) -> Show
         },
         |h| h.airing,
     );
-    let shown = romaji.clone().or(english.clone()).unwrap_or(title.clone());
+    let shown = preferred_name(
+        lang,
+        romaji.as_deref(),
+        english.as_deref(),
+        native.as_deref(),
+        &title,
+    );
+    let save = if native.as_deref() == Some(shown.as_str()) {
+        romaji.clone().or(english.clone()).unwrap_or(title.clone())
+    } else {
+        shown.clone()
+    };
     let open = json!({"hit": {
         "id": id,
-        "title": shown,
+        "title": title,
         "romaji": romaji.clone().unwrap_or_default(),
         "english": english.clone().unwrap_or_default(),
         "native": native.clone().unwrap_or_default(),
@@ -753,7 +843,7 @@ fn show_of_anilist(id: u64, page: &ShowPage, hit: Option<&SearchResult>) -> Show
     }});
     Show {
         grid: grid::Show {
-            folder: folder_name(&shown),
+            folder: folder_name(&save),
             title: shown,
             queries: grid::search_names(dedupe(queries)),
             total,
@@ -767,6 +857,23 @@ fn show_of_anilist(id: u64, page: &ShowPage, hit: Option<&SearchResult>) -> Show
         series: None,
         open,
     }
+}
+
+/// The name a show goes by under the title language: `preferredOfHit` on the Downloads
+/// page.
+fn preferred_name(
+    lang: TitleLanguage,
+    romaji: Option<&str>,
+    english: Option<&str>,
+    native: Option<&str>,
+    title: &str,
+) -> String {
+    let name = match lang {
+        TitleLanguage::Native if native.is_some() => native,
+        TitleLanguage::English => english.or(romaji),
+        _ => romaji,
+    };
+    name.unwrap_or(title).to_string()
 }
 
 fn own_names<'a>(names: impl IntoIterator<Item = Option<&'a str>>) -> Vec<String> {
@@ -841,15 +948,9 @@ fn fnv(s: &str) -> u32 {
 }
 
 /// How many episodes that are out already the library lacks: all of a finished show's,
-/// and an airing show's up to the latest any row of this source has, never one still to
+/// and an airing show's up to the latest episode out on any source, never one still to
 /// air.
-fn missing_now(f: &Found) -> usize {
-    let latest = f
-        .rows
-        .iter()
-        .filter_map(|r| r.eps.keys().next_back().copied())
-        .max()
-        .unwrap_or(0);
+fn missing_now(f: &Found, latest: u32) -> usize {
     let out = if f.airing {
         f.total.min(latest)
     } else {
@@ -860,9 +961,9 @@ fn missing_now(f: &Found) -> usize {
         .count()
 }
 
-fn option_of(f: &Found, r: &Row) -> Value {
+fn option_of(f: &Found, r: &Row, latest: u32) -> Value {
     let wanted = grid::wanted(r, &f.library, f.total);
-    let missing = missing_now(f);
+    let missing = missing_now(f, latest);
     let mut o = json!({
         "id": option_id(f, r),
         "source": f.endpoint,
@@ -885,7 +986,7 @@ fn option_of(f: &Found, r: &Row) -> Value {
 
 /// Every row that fills a gap, across the sources: the most gaps first, then the better
 /// quality, then the better seeded.
-fn options_of(found: &[Found], groups: &[String]) -> Vec<Value> {
+fn options_of(found: &[Found], groups: &[String], latest: u32) -> Vec<Value> {
     let mut all: Vec<(usize, u32, i64, Value)> = Vec::new();
     for f in found {
         for r in &f.rows {
@@ -893,7 +994,7 @@ fn options_of(found: &[Found], groups: &[String]) -> Vec<Value> {
             if fills == 0 {
                 continue;
             }
-            let mut o = option_of(f, r);
+            let mut o = option_of(f, r, latest);
             o["trusted"] = json!(grid::trusted(r, &f.endpoint, groups));
             all.push((fills, grid::resolution_number(&r.resolution), r.seeds, o));
         }
@@ -917,6 +1018,24 @@ mod tests {
 
     fn argv(s: &str) -> Vec<String> {
         s.split_whitespace().map(String::from).collect()
+    }
+
+    #[test]
+    fn a_new_show_goes_by_the_name_the_title_language_picks() {
+        let (r, e, n) = (
+            Some("Yojouhan Shinwa Taikei"),
+            Some("The Tatami Galaxy"),
+            Some("四畳半神話大系"),
+        );
+        let name = |lang| preferred_name(lang, r, e, n, "Yojouhan Shinwa Taikei");
+        assert_eq!(name(TitleLanguage::Romaji), "Yojouhan Shinwa Taikei");
+        assert_eq!(name(TitleLanguage::English), "The Tatami Galaxy");
+        assert_eq!(name(TitleLanguage::Native), "四畳半神話大系");
+        // No English title: the romaji one
+        assert_eq!(
+            preferred_name(TitleLanguage::English, r, None, n, "x"),
+            "Yojouhan Shinwa Taikei"
+        );
     }
 
     #[test]

@@ -854,6 +854,28 @@ pub fn trusted(row: &Row, source: &str, groups: &[String]) -> bool {
     groups.is_empty() || groups.iter().any(|g| g.eq_ignore_ascii_case(&row.group))
 }
 
+/// A batch that lights every episode of a show still airing: one whose name gives no
+/// episodes covers them all, aired or not, so it says nothing of what is out, and it is
+/// never a plain pick.
+fn whole_unaired(r: &Row, total: u32, airing: bool) -> bool {
+    airing && r.batch && total > 0 && r.eps.keys().next_back().is_some_and(|l| *l >= total)
+}
+
+/// The latest episode out: the highest any row offers, leaving out a batch that lights
+/// every episode of a show still airing.
+pub fn latest_out(sources: &[SourceGrid], airing: bool) -> u32 {
+    sources
+        .iter()
+        .flat_map(|g| {
+            g.rows
+                .iter()
+                .filter(|r| !whole_unaired(r, g.total, airing))
+                .filter_map(|r| r.eps.keys().next_back().copied())
+        })
+        .max()
+        .unwrap_or(0)
+}
+
 /// The automatic Get (#1743): it acts alone only when the choice is plain. That is a row
 /// from a trusted group that fills every current episode the library lacks, at the best
 /// resolution any source offers for any of them. A finished show's current episodes are all
@@ -862,15 +884,7 @@ pub fn trusted(row: &Row, source: &str, groups: &[String]) -> bool {
 /// a finished show takes a batch first (one torrent), then the better seeded, then the
 /// earlier source. Anything less plain is `Choose`.
 pub fn auto_pick(sources: &[SourceGrid], groups: &[String], airing: bool) -> AutoPick {
-    let latest = sources
-        .iter()
-        .flat_map(|g| {
-            g.rows
-                .iter()
-                .filter_map(|r| r.eps.keys().next_back().copied())
-        })
-        .max()
-        .unwrap_or(0);
+    let latest = latest_out(sources, airing);
     let need = |g: &SourceGrid| -> Vec<u32> {
         let out = if airing { g.total.min(latest) } else { g.total };
         (1..=out)
@@ -895,7 +909,7 @@ pub fn auto_pick(sources: &[SourceGrid], groups: &[String], airing: bool) -> Aut
         .flat_map(|g| {
             g.rows
                 .iter()
-                .filter(|r| !wants(g, r).is_empty())
+                .filter(|r| !whole_unaired(r, g.total, airing) && !wants(g, r).is_empty())
                 .map(|r| resolution_number(&r.resolution))
         })
         .max()
@@ -907,7 +921,8 @@ pub fn auto_pick(sources: &[SourceGrid], groups: &[String], airing: bool) -> Aut
             continue;
         }
         for (i, r) in g.rows.iter().enumerate() {
-            if wants(g, r) != need
+            if whole_unaired(r, g.total, airing)
+                || wants(g, r) != need
                 || resolution_number(&r.resolution) != best_res
                 || !trusted(r, g.source, groups)
             {
@@ -1573,6 +1588,33 @@ mod tests {
             auto_pick(&g, &[], true),
             AutoPick::Get { source: 0, row: 0 }
         );
+        // A batch whose name gives no episodes lights all four of a show still airing:
+        // it says nothing of what is out and is never the plain pick
+        let unnumbered = vec![
+            rel("[Judas] Sousou no Frieren [1080p][Batch]", 500),
+            rel("[Lumen] Sousou no Frieren - 01 [1080p].mkv", 90),
+            rel("[Lumen] Sousou no Frieren - 02 [1080p].mkv", 90),
+        ];
+        let (rs, lib, t) = grid_of(&unnumbered, &airing);
+        let g = [SourceGrid {
+            rows: &rs,
+            library: &lib,
+            total: t,
+            source: "tracker",
+        }];
+        assert_eq!(latest_out(&g, true), 2);
+        let AutoPick::Get { source: 0, row } = auto_pick(&g, &[], true) else {
+            panic!("{:?}", auto_pick(&g, &[], true));
+        };
+        assert!(!rs[row].batch);
+        let (rs, lib, t) = grid_of(&unnumbered[..1], &airing);
+        let g = [SourceGrid {
+            rows: &rs,
+            library: &lib,
+            total: t,
+            source: "tracker",
+        }];
+        assert_eq!(auto_pick(&g, &[], true), AutoPick::Nothing);
         assert_eq!(resolution_number("1080p"), 1080);
         assert_eq!(resolution_number("4K"), 2160);
         assert_eq!(resolution_number(""), 0);

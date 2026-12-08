@@ -11,25 +11,6 @@ _anibeam() {
     --page) COMPREPLY=($(compgen -W "home library series airing watching downloads metadata settings tokens" -- "$cur")); return ;;
     --props|--width|--height|--action) return ;;
   esac
-  # An anibeam:// link: a watch together room (room/<code>) or a source list to add
-  # (add-repo?url=<address>)
-  if [[ $cur == an* ]]; then
-    local l
-    COMPREPLY=()
-    for l in "anibeam://room/" "anibeam://add-repo?url="; do
-      [[ $l == "$cur"* ]] && COMPREPLY+=("$l")
-    done
-    if (( ${#COMPREPLY[@]} )); then
-      compopt -o nospace 2>/dev/null
-      return
-    fi
-  fi
-  # A magnet link, which opens in Downloads
-  if [[ $cur == m* ]] && [[ magnet:? == "$cur"* ]]; then
-    COMPREPLY=("magnet:?")
-    compopt -o nospace 2>/dev/null
-    return
-  fi
   local w i
   # anibeam ctl <command> ...: drives the open window
   for (( i = 1; i < COMP_CWORD; i++ )); do
@@ -49,6 +30,25 @@ _anibeam() {
       return
     fi
   done
+  # Past ctl and add, which take their own words: an anibeam:// link: a watch together room (room/<code>) or a source list to add
+  # (add-repo?url=<address>)
+  if [[ $cur == an* ]]; then
+    local l
+    COMPREPLY=()
+    for l in "anibeam://room/" "anibeam://add-repo?url="; do
+      [[ $l == "$cur"* ]] && COMPREPLY+=("$l")
+    done
+    if (( ${#COMPREPLY[@]} )); then
+      compopt -o nospace 2>/dev/null
+      return
+    fi
+  fi
+  # A magnet link, which opens in Downloads
+  if [[ $cur == m* ]] && [[ magnet:? == "$cur"* ]]; then
+    COMPREPLY=("magnet:?")
+    compopt -o nospace 2>/dev/null
+    return
+  fi
   for w in "${COMP_WORDS[@]:1:COMP_CWORD-1}"; do
     if [[ $w == serve ]]; then
       COMPREPLY=($(compgen -W "--root" -- "$cur"))
