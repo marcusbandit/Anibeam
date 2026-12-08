@@ -669,8 +669,9 @@ fn has_nice() -> bool {
 }
 
 /// A command for a helper at the lowest priority: under `nice` on Unix where
-/// there is one, with a below-normal priority class on Windows.
-fn low(program: &str) -> Command {
+/// there is one, with a below-normal priority class on Windows. The black bar
+/// scan (`anibeam_playback::crop`) runs its ffmpeg the same way.
+pub fn low(program: &str) -> Command {
     #[cfg(unix)]
     {
         if !has_nice() {

@@ -1038,6 +1038,17 @@ pub struct SkipWindow {
     pub source: SkipSource,
 }
 
+/// The picture inside a video's frame (#1632): a film encoded 16:9 with its 2.35:1
+/// picture between burned-in black bars is `w`x`h` at `x`,`y` of the frame, in the
+/// frame's own pixels. The player crops to it so the picture fills a wide screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, uniffi::Record)]
+pub struct PictureCrop {
+    pub w: u32,
+    pub h: u32,
+    pub x: u32,
+    pub y: u32,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
 pub struct Colour {
     pub r: u8,
@@ -1270,6 +1281,11 @@ pub struct PlaybackSession {
     pub artwork: Option<String>,
     pub subtitle_defaults: SubtitleDefaults,
     pub track_choice: TrackChoice,
+    /// The picture inside the frame when the file has black bars burned in and an
+    /// earlier scan found them; None when it has none or no scan has finished yet.
+    /// A scan that finishes while the session is open says so in `PictureCropReady`.
+    #[serde(default)]
+    pub crop: Option<PictureCrop>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]

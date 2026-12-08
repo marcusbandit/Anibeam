@@ -81,6 +81,12 @@ impl CorePaths {
     pub fn frames_dir(&self) -> PathBuf {
         Path::new(&self.cache_dir).join("frames")
     }
+
+    /// What the black bar scan (#1632) found in each file played: one small
+    /// file per video, named like its frame, so a scan runs once per file.
+    pub fn crops_dir(&self) -> PathBuf {
+        Path::new(&self.cache_dir).join("crops")
+    }
 }
 
 /// The person's own Downloads folder: the desktop's download directory (XDG

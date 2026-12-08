@@ -704,6 +704,10 @@ pub fn open_for(
         },
     );
 
+    // Black bars burned into the picture (#1632): known from an earlier play,
+    // or scanned for now and told to the session when found.
+    let crop = playback.crops.for_session(id, &f.path);
+
     // The end of a season goes on with the next one when that is a series of
     // its own in the library (#1697). Whether this was the last episode is
     // settled above, so the rating prompt still comes.
@@ -737,6 +741,7 @@ pub fn open_for(
         artwork: s.poster,
         subtitle_defaults,
         track_choice: s.track_choice,
+        crop,
     })
 }
 

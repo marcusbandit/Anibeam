@@ -5,6 +5,7 @@
 use std::sync::Arc;
 
 use crate::cast::Cast;
+use crate::crop::Crops;
 use crate::presence::Presence;
 use crate::session::Sessions;
 use anibeam_downloads::Downloads;
@@ -34,6 +35,9 @@ pub struct Playback {
     /// one. A session lives in memory for one run of the player: the rows
     /// its rules write are the record, and none of it survives a restart.
     pub sessions: Arc<Sessions>,
+    /// The black bar scans (#1632): what each file's picture is inside its
+    /// frame, found once per file and kept.
+    pub crops: Arc<Crops>,
     /// Discord rich presence: what the player shows on Discord while the
     /// switch is on. Holds no thread or socket until it is first switched on.
     pub presence: Presence,
@@ -53,12 +57,15 @@ impl Playback {
         downloads: Arc<Downloads>,
     ) -> Playback {
         let presence = Presence::new(services.bus.clone());
+        let sessions = Arc::new(Sessions::default());
+        let crops = Crops::new(services.clone(), sessions.clone());
         Playback {
             services,
             net,
             trackers,
             downloads,
-            sessions: Arc::new(Sessions::default()),
+            sessions,
+            crops,
             presence,
             cast: Cast::default(),
             follower: Above::default(),

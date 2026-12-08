@@ -1031,6 +1031,8 @@ FocusScope {
         category: "shell"
         // The auto-next pill names the next episode; off, it says only its number
         property bool nextNamesEpisode: true
+        // The player crops black bars burned into a film's picture (#1632); off, it shows the whole frame
+        property bool cropBlackBars: true
         // The Settings section open last, by id; an older number reads as no section
         property string settingsTab: "appearance"
         // Downloads comes back with its last search

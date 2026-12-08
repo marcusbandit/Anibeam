@@ -11,6 +11,7 @@
 //! `room`.
 
 pub mod cast;
+pub mod crop;
 pub mod options;
 pub mod presence;
 pub mod room;
