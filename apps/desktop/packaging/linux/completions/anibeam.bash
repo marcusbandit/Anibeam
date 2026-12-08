@@ -11,9 +11,28 @@ _anibeam() {
     --page) COMPREPLY=($(compgen -W "home library series airing watching downloads metadata settings tokens" -- "$cur")); return ;;
     --props|--width|--height|--action) return ;;
   esac
-  # An anibeam:// link: a watch together room (room/<code>) or a source list to add
+  local w i
+  # anibeam ctl <command> ...: drives the open window
+  for (( i = 1; i < COMP_CWORD; i++ )); do
+    if [[ ${COMP_WORDS[i]} == ctl ]]; then
+      _anibeam_ctl "$i"
+      return
+    fi
+  done
+  # anibeam add <name ...>: gets a show's episodes through the open window
+  for (( i = 1; i < COMP_CWORD; i++ )); do
+    if [[ ${COMP_WORDS[i]} == add ]]; then
+      case "$prev" in
+        --root) COMPREPLY=($(compgen -d -- "$cur")); return ;;
+        --anilist|--pick) return ;;
+      esac
+      [[ $cur == -* ]] && COMPREPLY=($(compgen -W "--anilist --pick --dry-run --root --help" -- "$cur"))
+      return
+    fi
+  done
+  # Past ctl and add, which take their own words: an anibeam:// link: a watch together room (room/<code>) or a source list to add
   # (add-repo?url=<address>)
-  if [[ $cur == a* ]]; then
+  if [[ $cur == an* ]]; then
     local l
     COMPREPLY=()
     for l in "anibeam://room/" "anibeam://add-repo?url="; do
@@ -30,14 +49,6 @@ _anibeam() {
     compopt -o nospace 2>/dev/null
     return
   fi
-  local w i
-  # anibeam ctl <command> ...: drives the open window
-  for (( i = 1; i < COMP_CWORD; i++ )); do
-    if [[ ${COMP_WORDS[i]} == ctl ]]; then
-      _anibeam_ctl "$i"
-      return
-    fi
-  done
   for w in "${COMP_WORDS[@]:1:COMP_CWORD-1}"; do
     if [[ $w == serve ]]; then
       COMPREPLY=($(compgen -W "--root" -- "$cur"))
@@ -45,7 +56,7 @@ _anibeam() {
     fi
   done
   if (( COMP_CWORD == 1 )); then
-    COMPREPLY=($(compgen -W "serve ctl --version --root --shoot --page --props --width --height --action --drive --out" -- "$cur"))
+    COMPREPLY=($(compgen -W "serve add ctl --help --version --root --shoot --page --props --width --height --action --drive --out" -- "$cur"))
   else
     COMPREPLY=($(compgen -W "--root --shoot --page --props --width --height --action --drive --out" -- "$cur"))
   fi

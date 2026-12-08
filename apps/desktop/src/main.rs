@@ -1,6 +1,7 @@
 // A release build on Windows is a GUI program: no console window opens beside it.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod add;
 mod app_icon;
 mod args;
 mod bridge;
@@ -77,6 +78,10 @@ fn main() {
         println!("anibeam {}", anibeam_core::VERSION);
         return;
     }
+    if args.help {
+        print!("{}", args::HELP);
+        return;
+    }
     if player_config::is_silent_run(
         args.drive.is_some() || args.shoot.is_some(),
         std::env::var_os("ANIBEAM_SILENT").as_deref(),
@@ -124,6 +129,9 @@ fn main() {
     }
     if let Some(ctl) = runtime::args().ctl.as_deref() {
         std::process::exit(control::cli(ctl));
+    }
+    if let Some(add) = runtime::args().add.as_deref() {
+        std::process::exit(add::cli(add));
     }
 
     // Spec 4.5: the flock is the single-instance guarantee and it is taken before

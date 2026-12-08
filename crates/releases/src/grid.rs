@@ -805,6 +805,157 @@ fn range(a: u32, b: u32) -> String {
     )
 }
 
+/// One source's grid, as the automatic Get reads it (#1743).
+#[derive(Clone, Debug)]
+pub struct SourceGrid<'a> {
+    pub rows: &'a [Row],
+    pub library: &'a [char],
+    pub total: u32,
+    /// The source's own name: a row named for it has no release group of its own.
+    pub source: &'a str,
+}
+
+/// What the automatic Get makes of every source's grid.
+#[derive(Clone, Debug, PartialEq)]
+pub enum AutoPick {
+    /// The library has every episode, or a torrent is already bringing it.
+    HaveAll,
+    /// One row, from one trusted group at the best quality any source has, fills every
+    /// episode the library lacks: `rows[row]` of `sources[source]`.
+    Get { source: usize, row: usize },
+    /// Nothing fits that rule: the person, or the agent asking, picks.
+    Choose,
+    /// No source has anything for the show.
+    Nothing,
+}
+
+/// The vertical resolution a row names: 1080 for `1080p`, 0 when it names none.
+pub fn resolution_number(resolution: &str) -> u32 {
+    let digits: String = resolution
+        .chars()
+        .skip_while(|c| !c.is_ascii_digit())
+        .take_while(|c| c.is_ascii_digit())
+        .collect();
+    match digits.parse::<u32>() {
+        // 4K and 2K as some groups write them
+        Ok(4) => 2160,
+        Ok(2) => 1440,
+        Ok(n) => n,
+        Err(_) => 0,
+    }
+}
+
+/// Whether a row's group is one the installed source lists trust. With no list trusting
+/// anyone, any named group counts; a row named for its source has no group to trust.
+pub fn trusted(row: &Row, source: &str, groups: &[String]) -> bool {
+    if row.group.is_empty() || row.group == source {
+        return false;
+    }
+    groups.is_empty() || groups.iter().any(|g| g.eq_ignore_ascii_case(&row.group))
+}
+
+/// A batch that lights every episode of a show still airing: one whose name gives no
+/// episodes covers them all, aired or not, so it says nothing of what is out, and it is
+/// never a plain pick.
+fn whole_unaired(r: &Row, total: u32, airing: bool) -> bool {
+    airing && r.batch && total > 0 && r.eps.keys().next_back().is_some_and(|l| *l >= total)
+}
+
+/// The latest episode out: the highest any row offers, leaving out a batch that lights
+/// every episode of a show still airing.
+pub fn latest_out(sources: &[SourceGrid], airing: bool) -> u32 {
+    sources
+        .iter()
+        .flat_map(|g| {
+            g.rows
+                .iter()
+                .filter(|r| !whole_unaired(r, g.total, airing))
+                .filter_map(|r| r.eps.keys().next_back().copied())
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+/// The episodes that count as out: every one of a finished show, by the largest count any
+/// source knows, and an airing show's up to the latest episode out. A row fills the need
+/// only when it has all the missing ones in that range, whatever its own source counts.
+pub fn episodes_out(sources: &[SourceGrid], airing: bool) -> u32 {
+    let total = sources.iter().map(|g| g.total).max().unwrap_or(0);
+    if airing {
+        total.min(latest_out(sources, airing))
+    } else {
+        total
+    }
+}
+
+/// The automatic Get (#1743): it acts alone only when the choice is plain. That is a row
+/// from a trusted group that fills every current episode the library lacks, at the best
+/// resolution any source offers for any of them. A finished show's current episodes are all
+/// of them; an airing show's run up to the latest episode any source has, never one the
+/// cubes mark as still to air. Of several such rows,
+/// a finished show takes a batch first (one torrent), then the better seeded, then the
+/// earlier source. Anything less plain is `Choose`.
+pub fn auto_pick(sources: &[SourceGrid], groups: &[String], airing: bool) -> AutoPick {
+    let latest = latest_out(sources, airing);
+    let out = episodes_out(sources, airing);
+    let need = |g: &SourceGrid| -> Vec<u32> {
+        (1..=out)
+            .filter(|n| !have(g.library, *n) && g.library.get(*n as usize - 1) != Some(&'f'))
+            .collect()
+    };
+    let wants = |g: &SourceGrid, r: &Row| -> Vec<u32> {
+        let need = need(g);
+        wanted(r, g.library, g.total)
+            .into_iter()
+            .filter(|n| need.contains(n))
+            .collect()
+    };
+    if latest == 0 {
+        return AutoPick::Nothing;
+    }
+    let with_rows = || sources.iter().filter(|g| !g.rows.is_empty());
+    if with_rows().all(|g| need(g).is_empty()) {
+        return AutoPick::HaveAll;
+    }
+    let best_res = with_rows()
+        .flat_map(|g| {
+            g.rows
+                .iter()
+                .filter(|r| !whole_unaired(r, g.total, airing) && !wants(g, r).is_empty())
+                .map(|r| resolution_number(&r.resolution))
+        })
+        .max()
+        .unwrap_or(0);
+    // No row fills any episode the library lacks
+    if best_res == 0 {
+        return AutoPick::Nothing;
+    }
+    let mut best: Option<(usize, usize, (bool, i64))> = None;
+    for (s, g) in sources.iter().enumerate() {
+        let need = need(g);
+        if need.is_empty() {
+            continue;
+        }
+        for (i, r) in g.rows.iter().enumerate() {
+            if whole_unaired(r, g.total, airing)
+                || wants(g, r) != need
+                || resolution_number(&r.resolution) != best_res
+                || !trusted(r, g.source, groups)
+            {
+                continue;
+            }
+            let rank = (r.batch && !airing, r.seeds);
+            if best.as_ref().is_none_or(|(_, _, b)| rank > *b) {
+                best = Some((s, i, rank));
+            }
+        }
+    }
+    match best {
+        Some((source, row, _)) => AutoPick::Get { source, row },
+        None => AutoPick::Choose,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1333,5 +1484,203 @@ mod tests {
         toggle_cube(&mut picks, &rs[0], 3, &lib, t);
         assert!(picks.map.is_empty());
         assert_eq!(runs(&[1, 2, 3, 5, 7, 8]), "1-3, 5, 7-8");
+    }
+
+    fn grid_of(items: &[Release], s: &Show) -> (Vec<Row>, Vec<char>, u32) {
+        let f: Vec<ReleaseFacts> = items.iter().map(facts::read).collect();
+        let t = total(s, &f, &BTreeMap::new());
+        let lib = library(s, t, &BTreeMap::new());
+        (rows(items, &f, t, "tracker"), lib, t)
+    }
+
+    #[test]
+    fn the_automatic_get_takes_a_trusted_batch_at_the_best_quality() {
+        let items = vec![
+            rel("[Judas] Sousou no Frieren (01-04) [1080p][Batch]", 20),
+            rel("[Lumen] Sousou no Frieren - 01 [720p].mkv", 90),
+            rel("[Lumen] Sousou no Frieren - 02 [720p].mkv", 90),
+        ];
+        let s = show("");
+        let (rs, lib, t) = grid_of(&items, &s);
+        let g = [SourceGrid {
+            rows: &rs,
+            library: &lib,
+            total: t,
+            source: "tracker",
+        }];
+        let AutoPick::Get { source: 0, row } = auto_pick(&g, &[], false) else {
+            panic!("{:?}", auto_pick(&g, &[], false));
+        };
+        assert!(rs[row].batch);
+        // The batch's group is not one the lists trust: the choice is not plain
+        assert_eq!(auto_pick(&g, &["Lumen".into()], false), AutoPick::Choose);
+        assert!(matches!(
+            auto_pick(&g, &["judas".into()], false),
+            AutoPick::Get { .. }
+        ));
+    }
+
+    #[test]
+    fn a_partial_or_lower_quality_row_leaves_the_choice_to_the_asker() {
+        // Every episode at 720p, only two at 1080p: no plain pick
+        let items = vec![
+            rel("[Lumen] Sousou no Frieren - 01 [720p].mkv", 90),
+            rel("[Lumen] Sousou no Frieren - 02 [720p].mkv", 90),
+            rel("[Lumen] Sousou no Frieren - 03 [720p].mkv", 90),
+            rel("[Lumen] Sousou no Frieren - 04 [720p].mkv", 90),
+            rel("[Kumo] Sousou no Frieren - 01 [1080p].mkv", 10),
+            rel("[Kumo] Sousou no Frieren - 02 [1080p].mkv", 10),
+        ];
+        let s = show("");
+        let (rs, lib, t) = grid_of(&items, &s);
+        let g = [SourceGrid {
+            rows: &rs,
+            library: &lib,
+            total: t,
+            source: "tracker",
+        }];
+        assert_eq!(auto_pick(&g, &[], false), AutoPick::Choose);
+        // With the 1080p row gone, the full 720p row is the best there is
+        let (rs, lib, t) = grid_of(&items[..4], &s);
+        let g = [SourceGrid {
+            rows: &rs,
+            library: &lib,
+            total: t,
+            source: "tracker",
+        }];
+        assert!(matches!(auto_pick(&g, &[], false), AutoPick::Get { .. }));
+    }
+
+    #[test]
+    fn what_the_library_has_needs_nothing_and_no_releases_is_nothing() {
+        let items = vec![rel("[Judas] Sousou no Frieren (01-04) [1080p][Batch]", 20)];
+        let full = show("dddd");
+        let (rs, lib, t) = grid_of(&items, &full);
+        let g = [SourceGrid {
+            rows: &rs,
+            library: &lib,
+            total: t,
+            source: "tracker",
+        }];
+        assert_eq!(auto_pick(&g, &[], false), AutoPick::HaveAll);
+        let empty = show("");
+        let lib = library(&empty, 4, &BTreeMap::new());
+        let none = [SourceGrid {
+            rows: &[],
+            library: &lib,
+            total: 4,
+            source: "tracker",
+        }];
+        assert_eq!(auto_pick(&none, &[], false), AutoPick::Nothing);
+        // A finished show needs every episode: two of four is not a plain choice
+        let finished = show("");
+        let two = vec![
+            rel("[Lumen] Sousou no Frieren - 01 [1080p].mkv", 90),
+            rel("[Lumen] Sousou no Frieren - 02 [1080p].mkv", 90),
+        ];
+        let (rs, lib, t) = grid_of(&two, &finished);
+        let g = [SourceGrid {
+            rows: &rs,
+            library: &lib,
+            total: t,
+            source: "tracker",
+        }];
+        assert_eq!(auto_pick(&g, &[], false), AutoPick::Choose);
+        // A show still airing needs only what is out: two of its four episodes
+        let mut airing = show("");
+        airing.airing = true;
+        let out = vec![
+            rel("[Lumen] Sousou no Frieren - 01 [1080p].mkv", 90),
+            rel("[Lumen] Sousou no Frieren - 02 [1080p].mkv", 90),
+        ];
+        let (rs, lib, t) = grid_of(&out, &airing);
+        let g = [SourceGrid {
+            rows: &rs,
+            library: &lib,
+            total: t,
+            source: "tracker",
+        }];
+        assert_eq!(
+            auto_pick(&g, &[], true),
+            AutoPick::Get { source: 0, row: 0 }
+        );
+        // A batch whose name gives no episodes lights all four of a show still airing:
+        // it says nothing of what is out and is never the plain pick
+        let unnumbered = vec![
+            rel("[Judas] Sousou no Frieren [1080p][Batch]", 500),
+            rel("[Lumen] Sousou no Frieren - 01 [1080p].mkv", 90),
+            rel("[Lumen] Sousou no Frieren - 02 [1080p].mkv", 90),
+        ];
+        let (rs, lib, t) = grid_of(&unnumbered, &airing);
+        let g = [SourceGrid {
+            rows: &rs,
+            library: &lib,
+            total: t,
+            source: "tracker",
+        }];
+        assert_eq!(latest_out(&g, true), 2);
+        let AutoPick::Get { source: 0, row } = auto_pick(&g, &[], true) else {
+            panic!("{:?}", auto_pick(&g, &[], true));
+        };
+        assert!(!rs[row].batch);
+        let (rs, lib, t) = grid_of(&unnumbered[..1], &airing);
+        let g = [SourceGrid {
+            rows: &rs,
+            library: &lib,
+            total: t,
+            source: "tracker",
+        }];
+        assert_eq!(auto_pick(&g, &[], true), AutoPick::Nothing);
+        // An airing show with no count: one source's 1-4 is not every episode out when
+        // another has 1-6, however well seeded
+        let mut unknown = show("");
+        unknown.airing = true;
+        unknown.total = 0;
+        let four: Vec<Release> = (1..=4)
+            .map(|n| {
+                rel(
+                    &format!("[Lumen] Sousou no Frieren - {n:02} [1080p].mkv"),
+                    900,
+                )
+            })
+            .collect();
+        let six: Vec<Release> = (1..=6)
+            .map(|n| rel(&format!("[Kumo] Sousou no Frieren - {n:02} [1080p].mkv"), 5))
+            .collect();
+        let (ra, la, ta) = grid_of(&four, &unknown);
+        let (rb, lb, tb) = grid_of(&six, &unknown);
+        let g = [
+            SourceGrid {
+                rows: &ra,
+                library: &la,
+                total: ta,
+                source: "a",
+            },
+            SourceGrid {
+                rows: &rb,
+                library: &lb,
+                total: tb,
+                source: "b",
+            },
+        ];
+        assert_eq!(episodes_out(&g, true), 6);
+        assert_eq!(
+            auto_pick(&g, &[], true),
+            AutoPick::Get { source: 1, row: 0 }
+        );
+        // The library lacks only episodes no source has: nothing to get, not a choice
+        let mut most = show("ddd");
+        most.total = 4;
+        let (rs, lib, t) = grid_of(&four[..3], &most);
+        let g = [SourceGrid {
+            rows: &rs,
+            library: &lib,
+            total: t,
+            source: "tracker",
+        }];
+        assert_eq!(auto_pick(&g, &[], false), AutoPick::Nothing);
+        assert_eq!(resolution_number("1080p"), 1080);
+        assert_eq!(resolution_number("4K"), 2160);
+        assert_eq!(resolution_number(""), 0);
     }
 }

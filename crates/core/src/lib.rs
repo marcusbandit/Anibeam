@@ -28,7 +28,7 @@ pub mod usage;
 
 pub(crate) use anibeam_foundation::sync;
 pub use anibeam_foundation::{
-    atomic_file, html, jobs, prefs, profiles, redact, store, time, words,
+    atomic_file, html, jobs, magnet, prefs, profiles, redact, store, time, words,
 };
 
 /// The network layer, in its own crate. Not part of the contract and not

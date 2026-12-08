@@ -14,6 +14,8 @@
 //! and asks before adding that source list (#1406); one whose address is missing, unreadable
 //! or not https is still taken, so the window can say why it adds nothing. `ctl ...`
 //! drives the window that is open (control.rs); everything after it is the command's.
+//! `add ...` gets a show's episodes by name through the open window (add.rs, #1743), the
+//! same way. `--help` prints `HELP`.
 //! With a window already open, `--page` moves that window to the page instead.
 
 use std::path::PathBuf;
@@ -21,6 +23,7 @@ use std::path::PathBuf;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Args {
     pub version: bool,
+    pub help: bool,
     pub shoot: Option<String>,
     pub page: Option<String>,
     pub props: Option<String>,
@@ -36,12 +39,15 @@ pub struct Args {
     pub link: Option<String>,
     /// `anibeam ctl ...`: the command and its arguments, `--root` taken out.
     pub ctl: Option<Vec<String>>,
+    /// `anibeam add ...`: its arguments, `--root` taken out.
+    pub add: Option<Vec<String>>,
 }
 
 impl Default for Args {
     fn default() -> Self {
         Args {
             version: false,
+            help: false,
             shoot: None,
             page: None,
             props: None,
@@ -54,6 +60,7 @@ impl Default for Args {
             serve: false,
             link: None,
             ctl: None,
+            add: None,
         }
     }
 }
@@ -89,8 +96,9 @@ pub fn parse(argv: &[String]) -> Result<Args, String> {
             "--action" => a.action = Some(value("--action")?),
             "--drive" => a.drive = Some(value("--drive")?),
             "--out" => a.out = Some(PathBuf::from(value("--out")?)),
+            "--help" | "-h" => a.help = true,
             "serve" => a.serve = true,
-            "ctl" => {
+            "ctl" | "add" => {
                 let mut rest = Vec::new();
                 while let Some(x) = it.next() {
                     // Past `--` every word is the command's own, --root included
@@ -106,7 +114,11 @@ pub fn parse(argv: &[String]) -> Result<Args, String> {
                         rest.push(x.clone());
                     }
                 }
-                a.ctl = Some(rest);
+                if arg == "ctl" {
+                    a.ctl = Some(rest);
+                } else {
+                    a.add = Some(rest);
+                }
                 break;
             }
             // Qt's own: qmlprofiler and Qt Creator start the app with it, and
@@ -152,11 +164,40 @@ pub fn parse(argv: &[String]) -> Result<Args, String> {
     if a.ctl.is_some() && (windowed || a.serve || a.props.is_some() || a.action.is_some()) {
         return Err("ctl drives the open window; it takes --root and its own arguments".into());
     }
+    if a.add.is_some() && (windowed || a.serve || a.props.is_some() || a.action.is_some()) {
+        return Err("add asks the open window; it takes --root and its own arguments".into());
+    }
     if a.serve && (windowed || a.props.is_some() || a.action.is_some() || a.link.is_some()) {
         return Err("serve opens no window; it takes --root and nothing else".into());
     }
     Ok(a)
 }
+
+/// What `anibeam --help` prints.
+pub const HELP: &str = r#"Anibeam: a local anime library, player and tracker
+
+usage: anibeam [options] [link]
+       anibeam add <name ...>     get a show's episodes by name; anibeam add --help
+       anibeam ctl <command ...>  drive the open window; anibeam ctl help
+       anibeam serve              run the library and the tailnet host with no window
+
+A link opens in the window: anibeam://room/<code> joins a watch together room,
+anibeam://add-repo?url=<address> adds a source list, magnet:?... opens in Downloads.
+With a window already open, a second start raises it and hands the link over.
+
+options:
+  --root <dir>       keep every file under this directory (a sandbox)
+  --page <name>      the page to open, in the open window too
+  --props <json>     the JSON object the page opens with
+  --action <name>    forward an action to the open window
+  --shoot <file>     render one page offscreen into a PNG and leave
+  --width <px>       --shoot's width (1280)
+  --height <px>      --shoot's height (800)
+  --drive <script>   run a JSON drive script offscreen
+  --out <dir>        where a drive writes its shots
+  -V, --version      print the version
+  -h, --help         print this
+"#;
 
 const SCHEME: &str = "anibeam://";
 
@@ -544,6 +585,21 @@ mod tests {
                 .host,
             "[::1]"
         );
+    }
+
+    #[test]
+    fn add_keeps_its_words_and_help_is_its_own() {
+        let a = parse(&argv("add The Tatami Galaxy --root /tmp/x --dry-run")).unwrap();
+        assert_eq!(
+            a.add.unwrap(),
+            ["The", "Tatami", "Galaxy", "--dry-run"].map(String::from)
+        );
+        assert_eq!(a.root.as_deref(), Some(std::path::Path::new("/tmp/x")));
+        assert_eq!(parse(&argv("add --help")).unwrap().add.unwrap(), ["--help"]);
+        assert!(!parse(&argv("add --help")).unwrap().help);
+        assert!(parse(&argv("--help")).unwrap().help);
+        assert!(parse(&argv("-h")).unwrap().help);
+        assert!(parse(&argv("--page home add frieren")).is_err());
     }
 
     #[test]
