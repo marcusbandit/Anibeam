@@ -8,6 +8,7 @@ Shared Rust libraries that implement all Anibeam business logic behind `anibeam-
 - Platform infrastructure: `foundation` (SQLite store and migrations, bus, jobs, prefs, profiles, secrets) and `net` (rate-limited HTTP clients, DoH, fronting, image cache).
 - Domain crates: `library`, then `releases` and `metadata`, then `trackers`, then `downloads`, then `playback` and `host`.
 - Core facade: `core` (`anibeam-core`: `Core`, call router, launch, updater, changelog, schedule agent, stats, UniFFI exports, and end-to-end integration tests in `core/tests/`).
+- Above the core, for the desktop and the CLI only: `service` (`anibeam-service`: the headless host service, its single-instance lock and its socket).
 
 Iterate on a single crate directly instead of the whole workspace:
 

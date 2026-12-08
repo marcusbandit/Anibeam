@@ -9,6 +9,10 @@
 #   [Service]
 #   ExecStart=
 #   ExecStart=/path/to/anibeam serve
+#
+# A machine that builds only the CLI (no Qt) runs the same service from it, with
+# the same lock, socket and exit codes:
+#   ExecStart=/path/to/anibeam-cli serve
 
 [Unit]
 Description=Anibeam host service for other devices
