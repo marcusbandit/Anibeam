@@ -404,6 +404,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "anibeam-service"
+version = "2.7.0"
+dependencies = [
+ "anibeam-core",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "anibeam-trackers"
 version = "2.7.0"
 dependencies = [
