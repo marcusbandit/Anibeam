@@ -987,6 +987,7 @@ core-downloads-not-a-feed = フィードではありません: { $error }
 
 core-downloads-no-torrent-client = { $address }でqBittorrentが応答せず、Anibeamで使える内蔵クライアントもありません。qBittorrentをインストールしてWeb UIを有効にするか、qbittorrent-noxをインストールしてください。Anibeamが自動で起動します
 core-downloads-own-client-gone = Anibeam内蔵のqBittorrentが見つかりません（qbittorrent-noxがインストールされていません）。Anibeamを再インストールするか、設定で自分のqBittorrentを指定してください
+core-downloads-own-client-gone-windows = ウイルス対策ソフトに削除されたためか、Anibeam内蔵のqBittorrentが見つかりません。隔離からqbittorrent-nox.exeを復元してAnibeamのインストールフォルダを例外に追加するか、設定で自分のqBittorrentを指定してください
 core-downloads-no-port = { $address }にポートがありません
 core-downloads-own-client-settings = qBittorrentの設定を書き込めません: { $error }
 core-downloads-own-client-start-failed = { $command }を起動できませんでした: { $error }

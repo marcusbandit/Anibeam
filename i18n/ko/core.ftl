@@ -962,6 +962,7 @@ core-downloads-not-a-feed = 피드가 아니에요: { $error }
 
 core-downloads-no-torrent-client = { $address }에서 응답한 qBittorrent가 없고, Anibeam에서 쓸 수 있는 내장 클라이언트도 없어요. qBittorrent를 설치하고 Web UI를 켜거나, qbittorrent-nox를 설치하면 Anibeam이 자동으로 실행해요
 core-downloads-own-client-gone = Anibeam 내장 qBittorrent가 없어요(qbittorrent-nox가 설치돼 있지 않아요). Anibeam을 다시 설치하거나 설정에서 직접 쓰는 qBittorrent를 지정하세요
+core-downloads-own-client-gone-windows = Anibeam 내장 qBittorrent가 없는데, 백신 프로그램이 지웠을 가능성이 높아요. 검역소에서 qbittorrent-nox.exe를 복원하고 Anibeam 설치 폴더를 예외로 추가하거나, 설정에서 직접 쓰는 qBittorrent를 지정하세요
 core-downloads-no-port = { $address }에 포트가 없어요
 core-downloads-own-client-settings = qBittorrent 설정을 쓸 수 없어요: { $error }
 core-downloads-own-client-start-failed = { $command }을(를) 시작하지 못했어요: { $error }

@@ -7,6 +7,8 @@
 use cxx_qt_build::{CxxQtBuilder, QmlModule};
 
 fn main() {
+    #[cfg(windows)]
+    version_info();
     let app_icon_file = app_icon();
     let icon = format!("assets/{app_icon_file}");
     println!("cargo:rerun-if-env-changed=MPVQT_PREFIX");
@@ -314,4 +316,23 @@ fn icon_resources() -> Vec<String> {
         .collect();
     icons.sort();
     icons
+}
+
+/// The version information Windows shows for anibeam.exe (#1748). SignPath checks the
+/// product name and version before it signs a file, and Explorer shows them under
+/// Properties. The build script runs on the host, so this is only there on a Windows build.
+#[cfg(windows)]
+fn version_info() {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        return;
+    }
+    let mut res = winresource::WindowsResource::new();
+    res.set("ProductName", "Anibeam")
+        .set("FileDescription", "Anibeam")
+        .set("InternalName", "anibeam")
+        .set("OriginalFilename", "anibeam.exe")
+        .set("LegalCopyright", "GPL-3.0");
+    if let Err(e) = res.compile() {
+        panic!("cannot embed anibeam.exe's version information: {e}");
+    }
 }
