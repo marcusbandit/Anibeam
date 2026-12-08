@@ -175,6 +175,52 @@ pub fn pick_show<'a>(query: &str, results: &'a [Show]) -> Option<(&'a Show, f64)
     show.poster_url().map(|_| (show, score))
 }
 
+/// The show a spoken or typed name means, out of an AniList search's
+/// results (#1743): the same Dice over every title it is known by, synonyms
+/// less `SYNONYM_DISCOUNT`, the same 0.5 gate, and a tie kept by the
+/// earlier and more relevant result. Music is left out, as for a folder; a
+/// result with no cover still counts, since nothing here draws one.
+pub fn pick_result<'a>(
+    query: &str,
+    results: &'a [SearchResult],
+) -> Option<(&'a SearchResult, f64)> {
+    let best = rank_results(query, results).into_iter().next()?;
+    (best.1 >= THRESHOLD).then_some(best)
+}
+
+/// Every result but music with its score, best first, ties in AniList's
+/// order: `pick_result`'s field, for a caller that names the runners-up
+/// when nothing clears the gate.
+pub fn rank_results<'a>(query: &str, results: &'a [SearchResult]) -> Vec<(&'a SearchResult, f64)> {
+    let mut ranked: Vec<(&SearchResult, f64)> = results
+        .iter()
+        .filter(|r| r.format.as_deref() != Some("MUSIC"))
+        .map(|r| (r, result_score(query, r)))
+        .collect();
+    // Stable, so equal scores keep the search's order
+    ranked.sort_by(|a, b| b.1.total_cmp(&a.1));
+    ranked
+}
+
+fn result_score(query: &str, r: &SearchResult) -> f64 {
+    let main = best_title_score(
+        query,
+        &[
+            Some(r.title.as_str()),
+            r.romaji.as_deref(),
+            r.english.as_deref(),
+            r.native.as_deref(),
+        ],
+    );
+    let synonyms: Vec<Option<&str>> = r.synonyms.iter().map(|s| Some(s.as_str())).collect();
+    let synonym = best_title_score(query, &synonyms);
+    if synonym > 0.0 {
+        main.max(synonym - SYNONYM_DISCOUNT)
+    } else {
+        main
+    }
+}
+
 /// The title a log line names the match by.
 fn matched_title(m: &Media) -> String {
     m.title
@@ -939,5 +985,78 @@ mod tests {
             "Seitokai Yakuindomo Movie",
             true
         )));
+    }
+
+    fn hit(id: u64, romaji: &str, english: Option<&str>, format: &str) -> SearchResult {
+        SearchResult {
+            provider: Provider::Anilist,
+            id,
+            title: romaji.to_string(),
+            alt_title: english.map(str::to_string),
+            format: Some(format.to_string()),
+            year: None,
+            episodes: None,
+            cover_url: None,
+            romaji: Some(romaji.to_string()),
+            english: english.map(str::to_string),
+            native: None,
+            synonyms: Vec::new(),
+            airing: false,
+        }
+    }
+
+    #[test]
+    fn a_spoken_name_picks_the_show_by_any_of_its_titles() {
+        let results = vec![
+            hit(
+                1,
+                "Yojouhan Time Machine Blues",
+                Some("The Tatami Time Machine Blues"),
+                "ONA",
+            ),
+            hit(2, "Yojouhan Shinwa Taikei", Some("The Tatami Galaxy"), "TV"),
+            hit(3, "Yojouhan Shinwa Taikei OP", None, "MUSIC"),
+        ];
+        let (best, score) = pick_result("tatami galaxy", &results).unwrap();
+        assert_eq!(best.id, 2);
+        assert!((score - 0.8).abs() < 1e-9, "{score}");
+        assert_eq!(pick_result("The Tatami Galaxy", &results).unwrap().0.id, 2);
+        // Music never counts, even when its title is the one asked for
+        assert!(
+            rank_results("Yojouhan Shinwa Taikei OP", &results)
+                .iter()
+                .all(|(r, _)| r.id != 3)
+        );
+    }
+
+    #[test]
+    fn nothing_under_the_gate_is_picked_but_the_runners_up_are_ranked() {
+        let results = vec![
+            hit(1, "Alpha Beta", None, "TV"),
+            hit(2, "Gamma Delta Epsilon", None, "TV"),
+        ];
+        assert!(pick_result("gamma zeta", &results).is_none());
+        let ranked = rank_results("gamma zeta", &results);
+        assert_eq!(ranked[0].0.id, 2);
+        assert!(pick_result("", &results).is_none());
+        assert!(pick_result("anything", &[]).is_none());
+    }
+
+    #[test]
+    fn a_tie_keeps_the_search_order_and_a_synonym_counts_a_little_less() {
+        let results = vec![
+            hit(1, "Same Name", None, "TV"),
+            hit(2, "Same Name", None, "TV"),
+        ];
+        assert_eq!(pick_result("same name", &results).unwrap().0.id, 1);
+        let mut by_synonym = hit(3, "Kimetsu no Yaiba", None, "TV");
+        by_synonym.synonyms = vec!["Blade of Demon Destruction".into()];
+        let (best, score) = pick_result(
+            "blade of demon destruction",
+            std::slice::from_ref(&by_synonym),
+        )
+        .unwrap();
+        assert_eq!(best.id, 3);
+        assert!((score - (1.0 - SYNONYM_DISCOUNT)).abs() < 1e-9);
     }
 }

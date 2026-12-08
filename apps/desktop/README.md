@@ -213,6 +213,25 @@ It writes `out-window.png` (the window as shown), `out-scroll.png` (the scrollin
 stitched to its full length) and `out.png`, both side by side under labels. Only the scroll
 image is stitched; the rest of the window is never stretched to match. `--help` has the flags.
 
+## Getting a show by name: `anibeam add`
+
+`anibeam add <name>` gets a show's episodes with no clicking, for a voice assistant or any
+other agent. It asks the open window, starting one when none is, and the window's core does
+the work: the show's best AniList match, every source that is on, each source's releases laid
+out as the show view's grid. When one row is the plain choice (a trusted group with every
+episode the library lacks, at the best quality on offer) it gets that row as Get does, follows
+the show for new episodes while it airs, and opens Downloads on the show. Otherwise it gets
+nothing and prints the options, each with an id for `--pick`.
+
+    anibeam add The Tatami Galaxy --dry-run        # what it would get, nothing fetched
+    anibeam add The Tatami Galaxy                  # get it
+    anibeam add The Tatami Galaxy --pick '<id>'    # take an option an earlier answer listed
+    anibeam add --anilist 7785                     # by AniList id, no name search
+
+stdout is one line of JSON with a `status` (`getting`, `would-get`, `have-all`, `options`,
+`no-match`, `nothing`, `error`), and the exit code says the same; `anibeam add --help` lists
+both. Not on Windows yet: it needs the control socket.
+
 ## macOS
 
 The same shell builds for Apple silicon, from `.github/workflows/macos.yml` on a macos-15

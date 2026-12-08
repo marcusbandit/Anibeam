@@ -4,7 +4,7 @@
 _anibeam() {
   if (( CURRENT == 2 )) && [[ $words[2] != -* ]]; then
     _alternatives \
-      'commands:command:((serve\:"run the library and the tailnet host with no window" ctl\:"drive the open window from the terminal" anibeam\://room/\:"join a watch together room by its link" anibeam\://add-repo?url=\:"add a source list by its link" magnet\:?\:"open a magnet link in Downloads"))' \
+      'commands:command:((serve\:"run the library and the tailnet host with no window" add\:"get the episodes of a show by name" ctl\:"drive the open window from the terminal" anibeam\://room/\:"join a watch together room by its link" anibeam\://add-repo?url=\:"add a source list by its link" magnet\:?\:"open a magnet link in Downloads"))' \
       'options:option:_anibeam_options'
     return
   fi
@@ -13,6 +13,16 @@ _anibeam() {
     shift $(( at - 1 )) words
     (( CURRENT -= at - 1 ))
     _anibeam_ctl
+    return
+  fi
+  if (( ${words[(I)add]} > 0 )); then
+    _arguments \
+      '(- *)'{--help,-h}'[how add works and what it prints]' \
+      '--anilist[the show by its AniList id]:AniList id:' \
+      '--pick[take an option from an earlier answer]:option id:' \
+      '--dry-run[search and choose, fetch nothing]' \
+      '--root[the window started with this root]:directory:_files -/' \
+      '*:show name:'
     return
   fi
   if [[ ${words[(I)serve]} -gt 0 ]]; then
@@ -26,6 +36,7 @@ _anibeam() {
 _anibeam_options() {
   _arguments \
     '(- *)'{--version,-V}'[print the version]' \
+    '(- *)'{--help,-h}'[print the usage guide]' \
     '--root[keep every file under this directory]:directory:_files -/' \
     '--shoot[render one page offscreen into this PNG]:png:_files -g "*.png"' \
     '--page[the page a shot opens]:page:(home library series airing watching downloads metadata settings tokens)' \
@@ -35,7 +46,7 @@ _anibeam_options() {
     '--action[forward an action to the running window]:action:' \
     '--drive[run a JSON drive script offscreen]:script:_files -g "*.json"' \
     '--out[where a drive writes its shots]:directory:_files -/' \
-    '1: :((serve\:"run the library and the tailnet host with no window" ctl\:"drive the open window from the terminal" anibeam\://room/\:"join a watch together room by its link" anibeam\://add-repo?url=\:"add a source list by its link" magnet\:?\:"open a magnet link in Downloads"))'
+    '1: :((serve\:"run the library and the tailnet host with no window" add\:"get the episodes of a show by name" ctl\:"drive the open window from the terminal" anibeam\://room/\:"join a watch together room by its link" anibeam\://add-repo?url=\:"add a source list by its link" magnet\:?\:"open a magnet link in Downloads"))'
 }
 
 _anibeam_ctl() {

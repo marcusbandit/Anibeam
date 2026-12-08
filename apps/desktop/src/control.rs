@@ -573,7 +573,7 @@ pub fn go(socket: &Path, page: &str, props: Option<&str>) -> Result<(), String> 
 }
 
 /// Starts a window for this root when none answers, and waits until it does.
-fn ensure_running(socket: &Path, offscreen: bool) -> Result<(), String> {
+pub fn ensure_running(socket: &Path, offscreen: bool) -> Result<(), String> {
     fits(socket)?;
     if offscreen && crate::runtime::args().root.is_none() {
         // A hidden window on the real library would hold the single-instance lock, and the
@@ -744,6 +744,10 @@ mod unix {
             Ok(v) => v,
             Err(e) => return json!({"ok": false, "error": format!("bad JSON: {e}")}).to_string(),
         };
+        // `anibeam add` (#1743): the core's work, answered here without the window's QML
+        if req["add"].is_object() {
+            return json!({"ok": true, "result": crate::add::serve(&req["add"])}).to_string();
+        }
         if !req["steps"].is_array() {
             return json!({"ok": false, "error": "a request is {\"steps\": [...]}"}).to_string();
         }
