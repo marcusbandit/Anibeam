@@ -71,6 +71,7 @@ name = "anibeam"
 version = "2.7.0"
 dependencies = [
  "anibeam-core",
+ "anibeam-service",
  "base64 0.23.1",
  "cxx",
  "cxx-qt",
@@ -100,6 +101,7 @@ name = "anibeam-cli"
 version = "2.7.0"
 dependencies = [
  "anibeam-core",
+ "anibeam-service",
  "clap",
  "serde_json",
  "tempfile",
