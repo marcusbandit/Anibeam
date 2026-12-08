@@ -312,6 +312,12 @@ impl Link {
     }
 }
 
+/// A file named on the command line, made absolute: a service runs the call from its own
+/// working directory, not this one.
+fn here(file: String) -> String {
+    std::path::absolute(&file).map_or(file, |p| p.display().to_string())
+}
+
 /// Prints a call's reply, or its error, and follows the jobs it started.
 fn report(
     answer: Result<Reply, CoreError>,
@@ -493,7 +499,7 @@ fn run_usage(link: &Link, action: UsageCommand) -> i32 {
         }
         UsageCommand::Export { file } => link.send(
             Call::ExportUsage {
-                path: file,
+                path: here(file),
                 text: None,
             },
             false,
@@ -544,14 +550,14 @@ fn main() {
             run_jobs(&link);
             0
         }
-        Command::Import { file, wait } => link.send(Call::Import { path: file }, wait),
+        Command::Import { file, wait } => link.send(Call::Import { path: here(file) }, wait),
         Command::Export {
             file,
             private,
             wait,
         } => link.send(
             Call::Export {
-                path: file,
+                path: here(file),
                 private,
             },
             wait,
