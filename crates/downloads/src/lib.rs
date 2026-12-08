@@ -524,7 +524,17 @@ async fn start_managed(downloads: &Downloads, s: &DownloadSettings) -> Result<()
             return Err(CoreError::service(
                 qbt::SERVICE,
                 "missing",
-                anibeam_contract::i18n::tr("core-downloads-own-client-gone", &[]),
+                // The Windows install always carries qbittorrent-nox.exe, so a missing one was
+                // most likely quarantined by antivirus (#1748); reinstalling alone brings it back
+                // for the scanner to take again.
+                anibeam_contract::i18n::tr(
+                    if cfg!(windows) {
+                        "core-downloads-own-client-gone-windows"
+                    } else {
+                        "core-downloads-own-client-gone"
+                    },
+                    &[],
+                ),
             ));
         }
     };

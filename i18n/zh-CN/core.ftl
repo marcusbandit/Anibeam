@@ -895,6 +895,7 @@ core-downloads-not-a-feed = 不是订阅源：{ $error }
 
 core-downloads-no-torrent-client = { $address } 上没有 qBittorrent 响应，Anibeam 也没有可用的内置客户端。请安装 qBittorrent 并开启它的 Web UI，或安装 qbittorrent-nox，由 Anibeam 自动运行
 core-downloads-own-client-gone = Anibeam 内置的 qBittorrent 不见了（未安装 qbittorrent-nox）。请重新安装 Anibeam，或在设置中指向你自己的 qBittorrent
+core-downloads-own-client-gone-windows = Anibeam 内置的 qBittorrent 不见了，可能是被杀毒软件移除了。请从隔离区恢复 qbittorrent-nox.exe 并为 Anibeam 的安装文件夹添加例外，或在设置中指向你自己的 qBittorrent
 core-downloads-no-port = { $address } 中没有端口
 core-downloads-own-client-settings = 无法写入 qBittorrent 的设置：{ $error }
 core-downloads-own-client-start-failed = { $command } 无法启动：{ $error }

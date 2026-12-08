@@ -1068,6 +1068,7 @@ core-downloads-not-a-feed = não é um feed: { $error }
 
 core-downloads-no-torrent-client = Nenhum qBittorrent respondeu em { $address }, e o Anibeam não tem um cliente embutido disponível. Instale o qBittorrent e ative a Web UI dele, ou instale o qbittorrent-nox para o Anibeam rodá-lo automaticamente
 core-downloads-own-client-gone = O qBittorrent embutido do Anibeam está faltando (o qbittorrent-nox não está instalado). Reinstale o Anibeam, ou aponte as Configurações para o seu próprio qBittorrent
+core-downloads-own-client-gone-windows = O qBittorrent embutido do Anibeam está faltando, provavelmente removido pelo antivírus. Restaure o qbittorrent-nox.exe da quarentena e adicione uma exceção para a pasta de instalação do Anibeam, ou aponte as Configurações para o seu próprio qBittorrent
 core-downloads-no-port = nenhuma porta em { $address }
 core-downloads-own-client-settings = não foi possível gravar as configurações do qBittorrent: { $error }
 core-downloads-own-client-start-failed = { $command } não pôde iniciar: { $error }

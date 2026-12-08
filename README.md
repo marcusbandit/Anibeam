@@ -293,6 +293,15 @@ Open **Settings > Downloads > Torrent client**, click **Test**, and check **Deta
 </details>
 
 <details>
+<summary><b>Windows: "Anibeam's built-in qBittorrent is missing"</b></summary>
+
+<br>
+
+Your antivirus most likely quarantined `qbittorrent-nox.exe`. Restore it from the quarantine (or reinstall Anibeam if it was deleted) and add an exception for Anibeam's install folder. You can also connect [your own qBittorrent](https://anibeam.app/wiki/downloads/#own-client) instead.
+
+</details>
+
+<details>
 <summary><b>Tracker sign-in stays on "Finish in your browser"</b></summary>
 
 <br>
@@ -343,6 +352,10 @@ Anibeam is free and open source. If you get good use out of it and want to suppo
 - [ani.zip](https://ani.zip) for episode titles, synopses, stills, and show artwork, drawn from [AniDB](https://anidb.net) and [TheTVDB](https://thetvdb.com).
 - [mpv](https://mpv.io) and KDE's [MpvQt](https://invent.kde.org/libraries/mpvqt) for video playback; [Qt](https://www.qt.io) (desktop) and [Slint](https://slint.dev) (mobile) for the UI.
 - [qBittorrent](https://www.qbittorrent.org) and [librqbit](https://github.com/ikatson/rqbit) for downloads.
+
+## Code signing policy
+
+Windows releases are signed. Free code signing is provided by [SignPath.io](https://about.signpath.io), with a certificate by [SignPath Foundation](https://signpath.org). Only releases built by GitHub Actions from this repository are signed; nightly and pull request builds are not, and neither is the bundled qBittorrent, which is not this project's code. Committers and reviewers are the repository's [contributors](https://github.com/marcusbandit/Anibeam/graphs/contributors), and [@marcusbandit](https://github.com/marcusbandit) approves every signing request. What Anibeam sends where is on the [privacy page](https://anibeam.app/privacy/). Details in [docs/code-signing.md](docs/code-signing.md).
 
 ## License
 

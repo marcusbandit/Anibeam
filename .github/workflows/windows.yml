@@ -30,6 +30,12 @@ on:
       tests:
         type: string
         default: all
+      # Sign anibeam.exe and the installer through SignPath (#1748).
+      # release.yml asks for it; every signing request waits for an approver, so nightly and
+      # PR builds stay unsigned. Without the SIGNPATH_ORGANIZATION_ID variable it is skipped.
+      sign:
+        type: boolean
+        default: false
 
 # A new push to a PR cancels that PR's older run of this build, so a burst of pushes keeps
 # one build per PR instead of queueing behind the runners. Nightly and release runs have no
@@ -40,6 +46,8 @@ concurrency:
 
 permissions:
   contents: read
+  # SignPath reads the artifacts it signs through the run's token (#1748)
+  actions: read
 
 env:
   ANIBEAM_RELEASE_VERSION: ${{ inputs.version }}
@@ -211,7 +219,76 @@ jobs:
         run: cargo test --locked --no-fail-fast -p anibeam
 
       - name: Bundle
+        if: ${{ !(inputs.sign && vars.SIGNPATH_ORGANIZATION_ID) }}
         run: apps/desktop/packaging/windows/bundle.sh dist
+
+      # A signed build (#1748): the app folder first, then anibeam.exe signed by SignPath and
+      # put back, then the zip and the installer packed around it, and the installer signed
+      # last. qbittorrent-nox.exe stays unsigned: SignPath Foundation signs only our own code.
+      # The artifact configurations SignPath applies are in packaging/windows/signpath/.
+      - name: Bundle the app folder
+        if: ${{ inputs.sign && vars.SIGNPATH_ORGANIZATION_ID }}
+        env:
+          ANIBEAM_BUNDLE_STEP: folder
+        run: apps/desktop/packaging/windows/bundle.sh dist
+
+      - name: Upload the exes to sign
+        if: ${{ inputs.sign && vars.SIGNPATH_ORGANIZATION_ID }}
+        id: unsigned-exes
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-exes-windows
+          path: dist/Anibeam/anibeam.exe
+          if-no-files-found: error
+
+      - name: Sign the exes
+        if: ${{ inputs.sign && vars.SIGNPATH_ORGANIZATION_ID }}
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: anibeam
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: exes
+          github-artifact-id: ${{ steps.unsigned-exes.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed-exes
+
+      - name: Pack the signed app
+        if: ${{ inputs.sign && vars.SIGNPATH_ORGANIZATION_ID }}
+        env:
+          ANIBEAM_BUNDLE_STEP: pack
+        run: |
+          cp signed-exes/anibeam.exe dist/Anibeam/
+          apps/desktop/packaging/windows/bundle.sh dist
+
+      - name: Upload the installer to sign
+        if: ${{ inputs.sign && vars.SIGNPATH_ORGANIZATION_ID }}
+        id: unsigned-setup
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-setup-windows
+          path: dist/*-setup.exe
+          if-no-files-found: error
+
+      - name: Sign the installer
+        if: ${{ inputs.sign && vars.SIGNPATH_ORGANIZATION_ID }}
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: anibeam
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.unsigned-setup.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed-setup
+
+      - name: Put the signed installer back
+        if: ${{ inputs.sign && vars.SIGNPATH_ORGANIZATION_ID }}
+        run: cp signed-setup/*-setup.exe dist/
 
       # The Qt and deps directories leave PATH first, so a DLL the bundle forgot fails here.
       - name: Smoke test

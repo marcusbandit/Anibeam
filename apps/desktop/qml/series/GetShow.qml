@@ -1766,6 +1766,10 @@ Item {
             cubeSize: root.total <= 60 ? theme.space(6) : root.total <= 160 ? theme.space(4) : theme.space(3)
             minSize: theme.space(2.5)
             maxRows: root.total <= 60 ? 4 : 10
+            // Past two digits the numbers no longer fit in the cubes: each line names its
+            // first episode, and a source's row keeps only the lines it has episodes on
+            lineLabels: root.total > 99
+            skipCode: gr.clickable && root.total > 99 ? "n" : ""
             clickable: gr.clickable
             spanFirst: gr.rowData && gr.rowData.batch ? gr.rowData.first : 0
             spanLast: gr.rowData && gr.rowData.batch ? gr.rowData.last : 0

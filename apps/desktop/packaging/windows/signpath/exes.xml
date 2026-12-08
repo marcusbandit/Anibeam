@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SignPath artifact configuration "exes" (#1748): anibeam.exe, uploaded from the app folder
+     before the zip and the installer are packed around it. qbittorrent-nox.exe is not ours
+     to sign: SignPath Foundation signs only a project's own binaries. -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file path="anibeam.exe" product-name="Anibeam">
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>
