@@ -108,12 +108,16 @@ impl qobject::Dev {
         item: *mut cxx_qt::QObject,
         window: *mut cxx_qt::QObject,
     ) -> QString {
+        // SAFETY: per this method's contract the pointers name live QObjects for the call,
+        // made on the GUI thread this invokable runs on.
         unsafe { crate::bridge::helpers::ffi::dev_scene(item, window) }
     }
 
     /// # Safety
     /// The pointer comes from QML and names the live window for the length of the call.
     pub unsafe fn accessible(&self, window: *mut cxx_qt::QObject) -> QString {
+        // SAFETY: per this method's contract window is a live QObject for the call, on the GUI
+        // thread this invokable runs on. The C++ side qobject_casts it and checks for null.
         unsafe { crate::bridge::helpers::ffi::dev_accessible(window) }
     }
 
@@ -124,6 +128,8 @@ impl qobject::Dev {
     /// # Safety
     /// The pointer comes from QML and names the live window.
     pub unsafe fn release(&self, window: *mut cxx_qt::QObject) {
+        // SAFETY: per this method's contract window is a live QObject for the call, on the GUI
+        // thread this invokable runs on. The C++ side qobject_casts it and checks for null.
         unsafe { crate::bridge::helpers::ffi::dev_release(window) }
     }
 }

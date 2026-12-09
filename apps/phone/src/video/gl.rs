@@ -106,8 +106,8 @@ impl Frame {
     /// The frame as an image for the page. Called on the UI thread.
     pub fn image(&self, _images: &mut Images) -> Option<slint::Image> {
         let texture = NonZeroU32::new(self.texture)?;
-        // Safety: the texture lives in Slint's share group until the renderer stops, and the
-        // renderer stops before the page lets go of the image.
+        // SAFETY: the texture is a name in Slint's share group, kept until the renderer retires
+        // or stops. A draw after that samples a deleted GL name, which GL defines.
         Some(unsafe {
             slint::BorrowedOpenGLTextureBuilder::new_gl_2d_rgba_texture(
                 texture,
@@ -139,6 +139,8 @@ pub fn current_share(_api: &slint::GraphicsAPI<'_>) -> Option<Share> {
         /// A context whose config could not be found, so it is not asked for every frame.
         static MISSED: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
     }
+    // SAFETY: Slint's context is current inside the rendering notifier. Every out pointer
+    // is a local that outlives its call, and config has room for the one config asked.
     unsafe {
         let display = eglGetCurrentDisplay();
         let context = eglGetCurrentContext();
@@ -181,14 +183,17 @@ unsafe extern "C" fn proc_address(_ctx: *mut c_void, name: *const c_char) -> *mu
     // eglGetProcAddress answers for extensions everywhere and for core calls on most
     // drivers; the GLES library itself answers for the rest.
     static GLES: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    // SAFETY: name is a NUL-terminated string mpv passes for the call.
     let p = unsafe { eglGetProcAddress(name) };
     if !p.is_null() {
         return p;
     }
+    // SAFETY: the library name is a static C string; flag 2 is RTLD_NOW.
     let lib = *GLES.get_or_init(|| unsafe { dlopen(c"libGLESv3.so".as_ptr(), 2) as usize });
     if lib == 0 {
         std::ptr::null_mut()
     } else {
+        // SAFETY: lib is a non-null dlopen handle never closed, and name is NUL-terminated.
         unsafe { dlsym(lib as *mut c_void, name) }
     }
 }
@@ -206,6 +211,8 @@ struct Shared {
 }
 
 unsafe extern "C" fn on_update(ctx: *mut c_void) {
+    // SAFETY: ctx is Arc::as_ptr of the Shared that render holds until after
+    // mpv_render_context_free, which ends the callbacks. Shared is Sync.
     let shared = unsafe { &*(ctx as *const Shared) };
     shared.state.lock().unwrap().dirty = true;
     shared.wake.notify_one();
@@ -300,6 +307,8 @@ impl Target {
             fbos: [0; 3],
             size,
         };
+        // SAFETY: Target::new runs on the render thread with its EGL context current. The
+        // arrays hold the 3 names asked for, and glTexImage2D gets no pixel pointer.
         unsafe {
             glGenTextures(3, t.textures.as_mut_ptr());
             glGenFramebuffers(3, t.fbos.as_mut_ptr());
@@ -340,6 +349,7 @@ impl Target {
     }
 
     unsafe fn free(&self) {
+        // SAFETY: per free's contract, the context that made these names is current.
         unsafe {
             glDeleteFramebuffers(3, self.fbos.as_ptr());
             glDeleteTextures(3, self.textures.as_ptr());
@@ -356,6 +366,9 @@ fn render(
 ) {
     let display = share.display as EGLDisplay;
     let config = share.config as EGLConfig;
+    // SAFETY: display, config and context were read from Slint's current EGL context. Every
+    // GL call runs here after this thread's context is current, ctx is freed before the
+    // context and the Arc<Mpv>, shared outlives ctx, and params live across their calls.
     unsafe {
         let attrs = [EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE];
         let mut context =

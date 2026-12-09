@@ -67,8 +67,32 @@ def exempt(path: str) -> bool:
     return path.endswith("build.rs") or "/tests/" in path
 
 
+def undocumented_unsafe() -> list[str]:
+    """Every `unsafe {}` block and `unsafe impl` needs a `// SAFETY:` line in the four lines
+    above it that says why it holds. Clippy's lint for this cannot see the phone's Android and
+    libmpv code, which only builds for the device, so it is read here."""
+    out = subprocess.run(
+        ["git", "-C", str(ROOT), "grep", "-nE", r"\bunsafe\s*(\{|impl\b)", "--", "*.rs"],
+        capture_output=True,
+        text=True,
+    ).stdout
+    misses = []
+    for line in out.splitlines():
+        path, number, text = line.split(":", 2)
+        if exempt(path) or text.strip().startswith("//"):
+            continue
+        n = int(number)
+        lines = (ROOT / path).read_text().split("\n")
+        if not any("SAFETY:" in l for l in lines[max(0, n - 5) : n]):
+            misses.append(f"{path}:{n}: {text.strip()}")
+    return misses
+
+
 def main() -> int:
     failed = 0
+    for miss in undocumented_unsafe():
+        print(f"fences: {miss}\n  unsafe without a // SAFETY: line above it", file=sys.stderr)
+        failed += 1
     for what, pattern, allowed, instead in FENCES:
         out = subprocess.run(
             ["git", "-C", str(ROOT), "grep", "-nE", pattern, "--", "*.rs"],
