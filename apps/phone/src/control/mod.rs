@@ -44,7 +44,7 @@ const SHORT_LINE: Duration = Duration::from_secs(8);
 /// The time a line gets on this phone.
 fn line_time() -> Duration {
     #[cfg(target_os = "android")]
-    if android::sdk() <= 33 {
+    if crate::platform::sdk() <= 33 {
         return SHORT_LINE;
     }
     LINE

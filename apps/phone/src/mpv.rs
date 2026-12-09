@@ -91,7 +91,17 @@ pub const BOOT_OPTIONS: [(&str, &str); 6] = [
 #[cfg(not(libmpv))]
 pub use host::Mpv;
 #[cfg(libmpv)]
-pub use imp::Mpv;
+pub use imp::{Headless, Mpv};
+
+/// A decoded frame as `screenshot-raw` hands it back: `format` is mpv's name for the pixel
+/// layout, and each row is `stride` bytes.
+pub struct RawFrame {
+    pub width: i64,
+    pub height: i64,
+    pub stride: i64,
+    pub format: String,
+    pub bytes: Vec<u8>,
+}
 
 pub type Listener = Box<dyn Fn(MpvEvent) + Send + 'static>;
 
@@ -155,10 +165,39 @@ pub(crate) mod ffi {
         pub internal_format: c_int,
     }
 
+    #[repr(C)]
+    pub struct mpv_node {
+        pub u: mpv_node_u,
+        pub format: c_int,
+    }
+    #[repr(C)]
+    pub union mpv_node_u {
+        pub string: *mut c_char,
+        pub flag: c_int,
+        pub int64: i64,
+        pub double: f64,
+        pub list: *mut mpv_node_list,
+        pub ba: *mut mpv_byte_array,
+    }
+    #[repr(C)]
+    pub struct mpv_node_list {
+        pub num: c_int,
+        pub values: *mut mpv_node,
+        pub keys: *mut *mut c_char,
+    }
+    #[repr(C)]
+    pub struct mpv_byte_array {
+        pub data: *mut c_void,
+        pub size: usize,
+    }
+
     pub const FORMAT_NONE: c_int = 0;
     pub const FORMAT_STRING: c_int = 1;
     pub const FORMAT_FLAG: c_int = 3;
+    pub const FORMAT_INT64: c_int = 4;
     pub const FORMAT_DOUBLE: c_int = 5;
+    pub const FORMAT_NODE_MAP: c_int = 8;
+    pub const FORMAT_BYTE_ARRAY: c_int = 9;
 
     pub const EVENT_NONE: c_int = 0;
     pub const EVENT_SHUTDOWN: c_int = 1;
@@ -167,6 +206,7 @@ pub(crate) mod ffi {
     pub const EVENT_COMMAND_REPLY: c_int = 5;
     pub const EVENT_END_FILE: c_int = 7;
     pub const EVENT_FILE_LOADED: c_int = 8;
+    pub const EVENT_PLAYBACK_RESTART: c_int = 21;
     pub const EVENT_PROPERTY_CHANGE: c_int = 22;
 
     pub const END_FILE_REASON_ERROR: c_int = 4;
@@ -202,6 +242,12 @@ pub(crate) mod ffi {
         pub fn mpv_get_property_string(ctx: *mut mpv_handle, name: *const c_char) -> *mut c_char;
         pub fn mpv_free(data: *mut c_void);
         pub fn mpv_command(ctx: *mut mpv_handle, args: *mut *const c_char) -> c_int;
+        pub fn mpv_command_ret(
+            ctx: *mut mpv_handle,
+            args: *mut *const c_char,
+            result: *mut mpv_node,
+        ) -> c_int;
+        pub fn mpv_free_node_contents(node: *mut mpv_node);
         pub fn mpv_command_async(
             ctx: *mut mpv_handle,
             reply_userdata: u64,
@@ -264,32 +310,69 @@ mod imp {
             .into_owned()
     }
 
+    /// `args` as the NULL-ended array of C strings mpv's commands take. The strings own the
+    /// memory the pointers point into, so both have to outlive the call.
+    fn argv(args: &[&str]) -> (Vec<CString>, Vec<*const c_char>) {
+        let owned: Vec<CString> = args.iter().map(|a| c(a)).collect();
+        let mut ptrs: Vec<*const c_char> = owned.iter().map(|a| a.as_ptr()).collect();
+        ptrs.push(std::ptr::null());
+        (owned, ptrs)
+    }
+
+    /// A blocking command on `handle`; true when mpv took it.
+    fn command_sync(handle: *mut mpv_handle, args: &[&str]) -> bool {
+        let (_owned, mut ptrs) = argv(args);
+        unsafe { mpv_command(handle, ptrs.as_mut_ptr()) >= 0 }
+    }
+
+    /// Writes a log message event to the app's log, tagged `tag`.
+    fn log_message(tag: &str, e: &mpv_event) {
+        let m = unsafe { &*(e.data as *const mpv_event_log_message) };
+        let (prefix, text) = unsafe { (CStr::from_ptr(m.prefix), CStr::from_ptr(m.text)) };
+        crate::local::log(&format!(
+            "{tag}[{}] {}",
+            prefix.to_string_lossy(),
+            text.to_string_lossy().trim_end()
+        ));
+    }
+
+    /// A new core with `options` set and warnings logged, initialized; None when mpv
+    /// cannot start, with the reason.
+    fn start<'a>(
+        options: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> Result<*mut mpv_handle, String> {
+        let handle = unsafe { mpv_create() };
+        if handle.is_null() {
+            return Err(tr!("player-mpv-no-start"));
+        }
+        for (k, v) in options {
+            let (k, v) = (c(k), c(v));
+            unsafe { mpv_set_option_string(handle, k.as_ptr(), v.as_ptr()) };
+        }
+        // mpv's own warnings and errors go to the log beside the app's.
+        unsafe { mpv_request_log_messages(handle, c"warn".as_ptr()) };
+        let code = unsafe { mpv_initialize(handle) };
+        if code < 0 {
+            unsafe { mpv_terminate_destroy(handle) };
+            return Err(tr!("player-mpv-no-start-why", why = error(code)));
+        }
+        Ok(handle)
+    }
+
     impl Mpv {
         pub fn new(listener: Listener) -> Result<Arc<Mpv>, String> {
             crate::platform::prepare_mpv();
-            let handle = unsafe { mpv_create() };
-            if handle.is_null() {
-                return Err(tr!("player-mpv-no-start"));
-            }
-            for (k, v) in BOOT_OPTIONS {
-                // The emulator's MediaCodec H.264 decoder (c2.goldfish) streaks the picture
-                // with black lines through the copy, and the iOS Simulator has no dependable
-                // VideoToolbox to GL path; software decoding is clean on both.
-                let v = if k == "hwdec" && crate::platform::emulator() {
-                    "no"
+            // The emulator's MediaCodec H.264 decoder (c2.goldfish) streaks the picture with
+            // black lines through the copy, and the iOS Simulator has no dependable
+            // VideoToolbox to GL path; software decoding is clean on both.
+            let software = crate::platform::emulator();
+            let handle = start(BOOT_OPTIONS.into_iter().map(|(k, v)| {
+                if k == "hwdec" && software {
+                    (k, "no")
                 } else {
-                    v
-                };
-                let (k, v) = (c(k), c(v));
-                unsafe { mpv_set_option_string(handle, k.as_ptr(), v.as_ptr()) };
-            }
-            // mpv's own warnings and errors go to the log beside the app's.
-            unsafe { mpv_request_log_messages(handle, c"warn".as_ptr()) };
-            let code = unsafe { mpv_initialize(handle) };
-            if code < 0 {
-                unsafe { mpv_terminate_destroy(handle) };
-                return Err(tr!("player-mpv-no-start-why", why = error(code)));
-            }
+                    (k, v)
+                }
+            }))?;
             for (i, (name, format)) in OBSERVED.iter().enumerate() {
                 let format = match format {
                     Format::Flag => FORMAT_FLAG,
@@ -332,9 +415,7 @@ mod imp {
         }
 
         pub fn command(&self, args: &[&str]) {
-            let owned: Vec<CString> = args.iter().map(|a| c(a)).collect();
-            let mut ptrs: Vec<*const c_char> = owned.iter().map(|a| a.as_ptr()).collect();
-            ptrs.push(std::ptr::null());
+            let (_owned, mut ptrs) = argv(args);
             // Async, so a seek on a slow file never holds the UI thread; mpv keeps the order.
             let code = unsafe { mpv_command_async(self.handle, 0, ptrs.as_mut_ptr()) };
             if code < 0 {
@@ -344,10 +425,7 @@ mod imp {
 
         /// A blocking command, for the few whose effect the next line reads (sub-add).
         pub fn command_now(&self, args: &[&str]) -> bool {
-            let owned: Vec<CString> = args.iter().map(|a| c(a)).collect();
-            let mut ptrs: Vec<*const c_char> = owned.iter().map(|a| a.as_ptr()).collect();
-            ptrs.push(std::ptr::null());
-            unsafe { mpv_command(self.handle, ptrs.as_mut_ptr()) >= 0 }
+            command_sync(self.handle, args)
         }
 
         pub fn get(&self, name: &str) -> Option<String> {
@@ -375,6 +453,111 @@ mod imp {
         }
     }
 
+    /// A core with no picture, no sound and no event thread, driven from the thread that
+    /// owns it: the seek preview's. Dropping it destroys the core.
+    pub struct Headless {
+        handle: *mut mpv_handle,
+        tag: &'static str,
+    }
+
+    impl Headless {
+        /// A core with `options`, whose log lines carry `tag`.
+        pub fn open(tag: &'static str, options: &[(&str, &str)]) -> Option<Headless> {
+            let handle = start(options.iter().copied())
+                .inspect_err(|e| crate::local::log(&format!("{tag}: {e}")))
+                .ok()?;
+            Some(Headless { handle, tag })
+        }
+
+        pub fn command(&self, args: &[&str]) -> bool {
+            command_sync(self.handle, args)
+        }
+
+        /// Waits up to `secs` for an event of `id`; false on a timeout, an end or a
+        /// shutdown. Log messages that come in meanwhile go to the log.
+        pub fn wait_for(&self, id: std::ffi::c_int, secs: f64) -> bool {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs_f64(secs);
+            loop {
+                let left = deadline
+                    .saturating_duration_since(std::time::Instant::now())
+                    .as_secs_f64();
+                if left <= 0.0 {
+                    return false;
+                }
+                let e = unsafe { &*mpv_wait_event(self.handle, left) };
+                match e.event_id {
+                    x if x == id => return true,
+                    EVENT_LOG_MESSAGE => log_message(self.tag, e),
+                    EVENT_SHUTDOWN | EVENT_END_FILE => return false,
+                    _ => {}
+                }
+            }
+        }
+
+        /// `screenshot-raw video`: the decoded frame after any filter, copied out of mpv.
+        pub fn screenshot_raw(&self) -> Option<RawFrame> {
+            let (_owned, mut ptrs) = argv(&["screenshot-raw", "video"]);
+            let mut node = mpv_node {
+                u: mpv_node_u { int64: 0 },
+                format: FORMAT_NONE,
+            };
+            let code = unsafe { mpv_command_ret(self.handle, ptrs.as_mut_ptr(), &mut node) };
+            if code < 0 {
+                crate::local::log(&format!("{}: screenshot-raw failed {code}", self.tag));
+                return None;
+            }
+            let frame = unsafe { raw_frame(&node) };
+            unsafe { mpv_free_node_contents(&mut node) };
+            frame
+        }
+    }
+
+    impl Drop for Headless {
+        fn drop(&mut self) {
+            unsafe { mpv_terminate_destroy(self.handle) };
+        }
+    }
+
+    /// The fields of a `screenshot-raw` node map, copied out.
+    ///
+    /// # Safety
+    /// `node` is a result mpv filled in and has not freed yet.
+    unsafe fn raw_frame(node: &mpv_node) -> Option<RawFrame> {
+        if node.format != FORMAT_NODE_MAP {
+            return None;
+        }
+        let list = unsafe { &*node.u.list };
+        let mut frame = RawFrame {
+            width: 0,
+            height: 0,
+            stride: 0,
+            format: String::new(),
+            bytes: Vec::new(),
+        };
+        for i in 0..list.num as usize {
+            let key = unsafe { CStr::from_ptr(*list.keys.add(i)) }.to_string_lossy();
+            let v = unsafe { &*list.values.add(i) };
+            match (key.as_ref(), v.format) {
+                ("w", FORMAT_INT64) => frame.width = unsafe { v.u.int64 },
+                ("h", FORMAT_INT64) => frame.height = unsafe { v.u.int64 },
+                ("stride", FORMAT_INT64) => frame.stride = unsafe { v.u.int64 },
+                ("format", FORMAT_STRING) => {
+                    frame.format = unsafe { CStr::from_ptr(v.u.string) }
+                        .to_string_lossy()
+                        .into_owned()
+                }
+                ("data", FORMAT_BYTE_ARRAY) => {
+                    let ba = unsafe { &*v.u.ba };
+                    frame.bytes =
+                        unsafe { std::slice::from_raw_parts(ba.data as *const u8, ba.size) }
+                            .to_vec();
+                }
+                _ => {}
+            }
+        }
+        Some(frame)
+    }
+
     fn pump(handle: *mut mpv_handle, listener: Listener) {
         loop {
             let e = unsafe { &*mpv_wait_event(handle, -1.0) };
@@ -388,16 +571,7 @@ mod imp {
                         super::imp::error(e.error)
                     ));
                 }
-                EVENT_LOG_MESSAGE => {
-                    let m = unsafe { &*(e.data as *const mpv_event_log_message) };
-                    let (prefix, text) =
-                        unsafe { (CStr::from_ptr(m.prefix), CStr::from_ptr(m.text)) };
-                    crate::local::log(&format!(
-                        "mpv[{}] {}",
-                        prefix.to_string_lossy(),
-                        text.to_string_lossy().trim_end()
-                    ));
-                }
+                EVENT_LOG_MESSAGE => log_message("mpv", e),
                 EVENT_END_FILE => {
                     let end = unsafe { &*(e.data as *const mpv_event_end_file) };
                     let error =

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keep the risky calls in the one module an audit expects them in (#1758).
+"""Keep the risky calls in the one module an audit expects them in (#1758, #1760).
 
 Each fence names a pattern and the only paths allowed to contain it. Build scripts and
 integration tests (`*/tests/*`) are outside every fence. A hit anywhere else fails, with
@@ -25,6 +25,34 @@ FENCES = [
         r"\b(reqwest::)?Client(Builder)?::builder\(|reqwest::ClientBuilder::new\(",
         ["crates/net/src/"],
         "a constructor in crates/net/src/lib.rs (lan_client, download_client, ...)",
+    ),
+    (
+        "uses the keyring crates",
+        r"\b(keyring_core|zbus_secret_service_keyring_store|apple_native_keyring_store|windows_native_keyring_store)::",
+        ["crates/foundation/src/secrets.rs"],
+        "anibeam_foundation::secrets",
+    ),
+    (
+        "uses unsafe",
+        r"\bunsafe\s*(\{|fn\b|impl\b|extern\b)",
+        [
+            # Phone FFI: libmpv, its GL and Metal surfaces, the Android and iOS platforms.
+            "apps/phone/src/mpv.rs",
+            "apps/phone/src/video/",
+            "apps/phone/src/platform/android.rs",
+            "apps/phone/src/platform/ios.rs",
+            # Desktop: the cxx-qt bridge, macOS and Windows system calls, and the two
+            # environment writes main makes before any thread starts.
+            "apps/desktop/src/bridge/",
+            "apps/desktop/src/macnp.rs",
+            "apps/desktop/src/iokit.rs",
+            "apps/desktop/src/winpower.rs",
+            "apps/desktop/src/paths.rs",
+            "apps/desktop/src/main.rs",
+            # Discord's named pipe on Windows.
+            "crates/playback/src/presence/discord.rs",
+        ],
+        "a safe wrapper in one of the FFI modules listed in scripts/ci/fences.py",
     ),
     (
         "builds a ureq agent",

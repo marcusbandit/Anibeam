@@ -267,16 +267,32 @@ pub fn prepare_mpv() {
     });
 }
 
-/// Whether this is the Android emulator rather than a phone.
-pub fn emulator() -> bool {
+/// A system property such as `ro.hardware`; None when it is unset or empty.
+fn system_property(name: &std::ffi::CStr) -> Option<String> {
     use std::ffi::{CStr, c_char};
     unsafe extern "C" {
         fn __system_property_get(name: *const c_char, value: *mut c_char) -> i32;
     }
+    // PROP_VALUE_MAX is 92, the terminating NUL included, and bionic writes no more.
     let mut value = [0 as c_char; 92];
-    let n = unsafe { __system_property_get(c"ro.hardware".as_ptr(), value.as_mut_ptr()) };
-    let hw = unsafe { CStr::from_ptr(value.as_ptr()) }.to_string_lossy();
-    n > 0 && (hw == "ranchu" || hw == "goldfish")
+    let n = unsafe { __system_property_get(name.as_ptr(), value.as_mut_ptr()) };
+    (n > 0).then(|| {
+        unsafe { CStr::from_ptr(value.as_ptr()) }
+            .to_string_lossy()
+            .into_owned()
+    })
+}
+
+/// Whether this is the Android emulator rather than a phone.
+pub fn emulator() -> bool {
+    system_property(c"ro.hardware").is_some_and(|hw| hw == "ranchu" || hw == "goldfish")
+}
+
+/// Android's API level, from `ro.build.version.sdk`; 0 when it cannot be read.
+pub fn sdk() -> i32 {
+    system_property(c"ro.build.version.sdk")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0)
 }
 
 fn with_env<R>(
