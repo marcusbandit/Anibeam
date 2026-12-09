@@ -741,6 +741,8 @@ impl qobject::Shell {
     /// before that Window can be destroyed.
     pub unsafe fn raise_window(&self, window: *mut cxx_qt::QObject, token: &QString) {
         // A panic crossing the FFI aborts the process, so it stops here instead.
+        // SAFETY: per this method's contract window is a live QObject for the call, on the GUI
+        // thread this invokable runs on. The C++ side qobject_casts it and checks for null.
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
             crate::bridge::helpers::ffi::raise_window(window, token);
         }));
@@ -762,6 +764,8 @@ impl qobject::Shell {
         button: i32,
         modifiers: i32,
     ) {
+        // SAFETY: per this method's contract window is a live QObject for the call, on the GUI
+        // thread this invokable runs on. The C++ side qobject_casts it and checks for null.
         unsafe { crate::bridge::helpers::ffi::drive_mouse(window, kind, x, y, button, modifiers) }
     }
 
@@ -776,6 +780,8 @@ impl qobject::Shell {
         dy: i32,
         modifiers: i32,
     ) {
+        // SAFETY: per this method's contract window is a live QObject for the call, on the GUI
+        // thread this invokable runs on. The C++ side qobject_casts it and checks for null.
         unsafe { crate::bridge::helpers::ffi::drive_wheel(window, x, y, dx, dy, modifiers) }
     }
 
@@ -789,6 +795,8 @@ impl qobject::Shell {
         modifiers: i32,
         text: &QString,
     ) {
+        // SAFETY: per this method's contract window is a live QObject for the call, on the GUI
+        // thread this invokable runs on. The C++ side qobject_casts it and checks for null.
         unsafe { crate::bridge::helpers::ffi::drive_key(window, press, key, modifiers, text) }
     }
 

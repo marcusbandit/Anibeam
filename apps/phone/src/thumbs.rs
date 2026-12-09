@@ -7,9 +7,8 @@
 
 use std::sync::mpsc::{Receiver, Sender, channel};
 
-/// One preview frame, RGBA, and the second it shows.
+/// One preview frame, RGBA.
 pub struct Shot {
-    pub at: f64,
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
@@ -49,97 +48,44 @@ fn newest(rx: &Receiver<f64>) -> Option<f64> {
 /// The width the preview frames are scaled to before they leave mpv.
 const WIDTH: u32 = 320;
 
+/// The frame as the bubble draws it: RGBA at `width`, from mpv's `bgr0`. None, with a log
+/// line, for anything else, such as a frame shorter than its own size says.
+fn to_shot(raw: &crate::mpv::RawFrame) -> Option<Shot> {
+    let (w, h, stride) = (raw.width, raw.height, raw.stride);
+    if w <= 0
+        || h <= 0
+        || stride < w * 4
+        || raw.bytes.len() < (stride * h) as usize
+        || raw.format != "bgr0"
+    {
+        crate::local::log(&format!(
+            "thumbs: odd frame {w}x{h} stride {stride} {} {} bytes",
+            raw.format,
+            raw.bytes.len()
+        ));
+        return None;
+    }
+    let (w, h, stride) = (w as usize, h as usize, stride as usize);
+    let mut rgba = Vec::with_capacity(w * h * 4);
+    for row in raw.bytes.chunks(stride).take(h) {
+        for px in row[..w * 4].as_chunks::<4>().0 {
+            rgba.extend_from_slice(&[px[2], px[1], px[0], 255]);
+        }
+    }
+    Some(Shot {
+        width: w as u32,
+        height: h as u32,
+        rgba,
+    })
+}
+
 #[cfg(libmpv)]
 mod imp {
     use super::*;
-    use crate::mpv::ffi::*;
-    use std::ffi::{CStr, CString, c_char, c_int, c_void};
-
-    #[repr(C)]
-    struct Node {
-        u: NodeUnion,
-        format: c_int,
-    }
-    #[repr(C)]
-    union NodeUnion {
-        string: *mut c_char,
-        flag: c_int,
-        int64: i64,
-        double: f64,
-        list: *mut NodeList,
-        ba: *mut ByteArray,
-    }
-    #[repr(C)]
-    struct NodeList {
-        num: c_int,
-        values: *mut Node,
-        keys: *mut *mut c_char,
-    }
-    #[repr(C)]
-    struct ByteArray {
-        data: *mut c_void,
-        size: usize,
-    }
-
-    const FORMAT_INT64: c_int = 4;
-    const FORMAT_NODE_MAP: c_int = 8;
-    const FORMAT_BYTE_ARRAY: c_int = 9;
-    const EVENT_PLAYBACK_RESTART: c_int = 21;
-
-    unsafe extern "C" {
-        fn mpv_command_ret(
-            ctx: *mut mpv_handle,
-            args: *mut *const c_char,
-            result: *mut Node,
-        ) -> c_int;
-        fn mpv_free_node_contents(node: *mut Node);
-    }
-
-    fn c(s: &str) -> CString {
-        CString::new(s.replace('\0', "")).unwrap()
-    }
-
-    fn command(h: *mut mpv_handle, args: &[&str]) -> bool {
-        let owned: Vec<CString> = args.iter().map(|a| c(a)).collect();
-        let mut ptrs: Vec<*const c_char> = owned.iter().map(|a| a.as_ptr()).collect();
-        ptrs.push(std::ptr::null());
-        unsafe { mpv_command(h, ptrs.as_mut_ptr()) >= 0 }
-    }
-
-    /// Waits up to `secs` for an event of `id`; false on a timeout, an end or a shutdown.
-    fn wait_for(h: *mut mpv_handle, id: c_int, secs: f64) -> bool {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs_f64(secs);
-        loop {
-            let left = deadline
-                .saturating_duration_since(std::time::Instant::now())
-                .as_secs_f64();
-            if left <= 0.0 {
-                return false;
-            }
-            let e = unsafe { &*mpv_wait_event(h, left) };
-            match e.event_id {
-                x if x == id => return true,
-                EVENT_LOG_MESSAGE => {
-                    let m = unsafe { &*(e.data as *const mpv_event_log_message) };
-                    let (prefix, text) =
-                        unsafe { (CStr::from_ptr(m.prefix), CStr::from_ptr(m.text)) };
-                    crate::local::log(&format!(
-                        "thumbs[{}] {}",
-                        prefix.to_string_lossy(),
-                        text.to_string_lossy().trim_end()
-                    ));
-                }
-                EVENT_SHUTDOWN | EVENT_END_FILE => return false,
-                _ => {}
-            }
-        }
-    }
+    use crate::mpv::Headless;
+    use crate::mpv::ffi::{EVENT_FILE_LOADED, EVENT_PLAYBACK_RESTART};
 
     pub fn run(path: &str, rx: Receiver<f64>, on_shot: impl Fn(Shot)) {
-        let h = unsafe { mpv_create() };
-        if h.is_null() {
-            return;
-        }
         let scale = format!("scale=w={WIDTH}:h=-2");
         let options = [
             ("vo", "null"),
@@ -160,108 +106,29 @@ mod imp {
             ("cache", "no"),
             ("vf", scale.as_str()),
         ];
-        for (k, v) in options {
-            let (k, v) = (c(k), c(v));
-            unsafe { mpv_set_option_string(h, k.as_ptr(), v.as_ptr()) };
-        }
-        unsafe { mpv_request_log_messages(h, c"warn".as_ptr()) };
-        if unsafe { mpv_initialize(h) } < 0 {
-            unsafe { mpv_terminate_destroy(h) };
+        let Some(mpv) = Headless::open("thumbs", &options) else {
+            return;
+        };
+        if !(mpv.command(&["loadfile", path]) && mpv.wait_for(EVENT_FILE_LOADED, 10.0)) {
             return;
         }
-        let loaded = command(h, &["loadfile", path]) && wait_for(h, EVENT_FILE_LOADED, 10.0);
-        if loaded {
-            while let Some(t) = newest(&rx) {
-                if !command(h, &["seek", &t.to_string(), "absolute+keyframes"]) {
-                    continue;
-                }
-                if !wait_for(h, EVENT_PLAYBACK_RESTART, 3.0) {
-                    crate::local::log("thumbs: no restart after seek");
-                    continue;
-                }
-                match grab(h) {
-                    Some(mut shot) => {
-                        shot.at = t;
+        while let Some(t) = newest(&rx) {
+            if !mpv.command(&["seek", &t.to_string(), "absolute+keyframes"]) {
+                continue;
+            }
+            if !mpv.wait_for(EVENT_PLAYBACK_RESTART, 3.0) {
+                crate::local::log("thumbs: no restart after seek");
+                continue;
+            }
+            match mpv.screenshot_raw() {
+                Some(raw) => {
+                    if let Some(shot) = to_shot(&raw) {
                         on_shot(shot);
                     }
-                    None => crate::local::log("thumbs: no frame"),
                 }
+                None => crate::local::log("thumbs: no frame"),
             }
         }
-        unsafe { mpv_terminate_destroy(h) };
-    }
-
-    /// `screenshot-raw video`: the decoded frame after the scale, bgr0, as a node map.
-    fn grab(h: *mut mpv_handle) -> Option<Shot> {
-        let owned = [c("screenshot-raw"), c("video")];
-        let mut ptrs: Vec<*const c_char> = owned.iter().map(|a| a.as_ptr()).collect();
-        ptrs.push(std::ptr::null());
-        let mut node = Node {
-            u: NodeUnion { int64: 0 },
-            format: 0,
-        };
-        let code = unsafe { mpv_command_ret(h, ptrs.as_mut_ptr(), &mut node) };
-        if code < 0 {
-            crate::local::log(&format!("thumbs: screenshot-raw failed {code}"));
-            return None;
-        }
-        let shot = unsafe { read(&node) };
-        unsafe { mpv_free_node_contents(&mut node) };
-        shot
-    }
-
-    unsafe fn read(node: &Node) -> Option<Shot> {
-        if node.format != FORMAT_NODE_MAP {
-            return None;
-        }
-        let list = unsafe { &*node.u.list };
-        let (mut w, mut hgt, mut stride) = (0i64, 0i64, 0i64);
-        let mut bytes: &[u8] = &[];
-        let mut format = String::new();
-        for i in 0..list.num as usize {
-            let key = unsafe { CStr::from_ptr(*list.keys.add(i)) }.to_string_lossy();
-            let v = unsafe { &*list.values.add(i) };
-            match (key.as_ref(), v.format) {
-                ("w", FORMAT_INT64) => w = unsafe { v.u.int64 },
-                ("h", FORMAT_INT64) => hgt = unsafe { v.u.int64 },
-                ("stride", FORMAT_INT64) => stride = unsafe { v.u.int64 },
-                ("format", FORMAT_STRING) => {
-                    format = unsafe { CStr::from_ptr(v.u.string) }
-                        .to_string_lossy()
-                        .into_owned()
-                }
-                ("data", FORMAT_BYTE_ARRAY) => {
-                    let ba = unsafe { &*v.u.ba };
-                    bytes = unsafe { std::slice::from_raw_parts(ba.data as *const u8, ba.size) };
-                }
-                _ => {}
-            }
-        }
-        if w <= 0
-            || hgt <= 0
-            || stride < w * 4
-            || bytes.len() < (stride * hgt) as usize
-            || format != "bgr0"
-        {
-            crate::local::log(&format!(
-                "thumbs: odd frame {w}x{hgt} stride {stride} {format} {} bytes",
-                bytes.len()
-            ));
-            return None;
-        }
-        let (w, hgt, stride) = (w as usize, hgt as usize, stride as usize);
-        let mut rgba = Vec::with_capacity(w * hgt * 4);
-        for row in bytes.chunks(stride).take(hgt) {
-            for px in row[..w * 4].as_chunks::<4>().0 {
-                rgba.extend_from_slice(&[px[2], px[1], px[0], 255]);
-            }
-        }
-        Some(Shot {
-            at: 0.0,
-            width: w as u32,
-            height: hgt as u32,
-            rgba,
-        })
     }
 }
 
@@ -272,5 +139,40 @@ mod imp {
     /// No libmpv linked: the asks are drained and nothing comes back.
     pub fn run(_path: &str, rx: Receiver<f64>, _on_shot: impl Fn(Shot)) {
         while newest(&rx).is_some() {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mpv::RawFrame;
+
+    fn frame(width: i64, height: i64, stride: i64, format: &str, len: usize) -> RawFrame {
+        RawFrame {
+            width,
+            height,
+            stride,
+            format: format.into(),
+            bytes: (0..len).map(|i| i as u8).collect(),
+        }
+    }
+
+    #[test]
+    fn bgr0_rows_become_rgba_without_the_padding() {
+        // 2x2 with 4 bytes of padding at the end of each row.
+        let shot = to_shot(&frame(2, 2, 12, "bgr0", 24)).unwrap();
+        assert_eq!((shot.width, shot.height), (2, 2));
+        assert_eq!(
+            shot.rgba,
+            [2, 1, 0, 255, 6, 5, 4, 255, 14, 13, 12, 255, 18, 17, 16, 255]
+        );
+    }
+
+    #[test]
+    fn a_frame_that_does_not_add_up_is_dropped() {
+        assert!(to_shot(&frame(2, 2, 8, "rgb24", 16)).is_none());
+        assert!(to_shot(&frame(2, 2, 8, "bgr0", 15)).is_none());
+        assert!(to_shot(&frame(2, 2, 4, "bgr0", 16)).is_none());
+        assert!(to_shot(&frame(0, 2, 8, "bgr0", 16)).is_none());
     }
 }

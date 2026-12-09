@@ -55,6 +55,7 @@ pub fn log(line: &str) {
     let tag = CString::new("AnibeamCore").unwrap();
     let text = CString::new(line.replace('\0', " ")).unwrap();
     // Priority 4 is INFO.
+    // SAFETY: tag and text are NUL-terminated CStrings that outlive the call.
     unsafe { __android_log_write(4, tag.as_ptr(), text.as_ptr()) };
 }
 
@@ -70,6 +71,8 @@ fn view(url: &str) -> Result<(), Box<dyn std::error::Error>> {
     use jni::JavaVM;
     use jni::objects::{JObject, JValue};
     let ctx = ndk_context::android_context();
+    // SAFETY: ndk_context holds the process's JavaVM and a global reference to the
+    // Application that android-activity never deletes; JObject::from_raw does not either.
     let vm = unsafe { JavaVM::from_raw(ctx.vm().cast())? };
     let mut env = vm.attach_current_thread()?;
     let app = unsafe { JObject::from_raw(ctx.context().cast()) };
@@ -116,6 +119,8 @@ pub fn pick_file(
     use jni::objects::{JObject, JValue};
     let go = || -> Result<(), Box<dyn std::error::Error>> {
         let ctx = ndk_context::android_context();
+        // SAFETY: ndk_context holds the process's JavaVM and a global reference to the
+        // Application that android-activity never deletes; JObject::from_raw does not either.
         let vm = unsafe { JavaVM::from_raw(ctx.vm().cast())? };
         let mut env = vm.attach_current_thread()?;
         let app = unsafe { JObject::from_raw(ctx.context().cast()) };
@@ -185,6 +190,8 @@ pub fn system_locale() -> String {
     use jni::objects::{JObject, JString};
     let read = || -> Result<String, Box<dyn std::error::Error>> {
         let ctx = ndk_context::android_context();
+        // SAFETY: ndk_context holds the process's JavaVM and a global reference to the
+        // Application that android-activity never deletes; JObject::from_raw does not either.
         let vm = unsafe { JavaVM::from_raw(ctx.vm().cast())? };
         let mut env = vm.attach_current_thread()?;
         let app = unsafe { JObject::from_raw(ctx.context().cast()) };
@@ -226,6 +233,8 @@ pub fn system_dark() -> bool {
     use jni::objects::JObject;
     let read = || -> Result<bool, Box<dyn std::error::Error>> {
         let ctx = ndk_context::android_context();
+        // SAFETY: ndk_context holds the process's JavaVM and a global reference to the
+        // Application that android-activity never deletes; JObject::from_raw does not either.
         let vm = unsafe { JavaVM::from_raw(ctx.vm().cast())? };
         let mut env = vm.attach_current_thread()?;
         let app = unsafe { JObject::from_raw(ctx.context().cast()) };
@@ -262,21 +271,41 @@ pub fn prepare_mpv() {
         fn av_jni_set_java_vm(vm: *mut std::ffi::c_void, log_ctx: *mut std::ffi::c_void) -> i32;
     }
     static VM: std::sync::Once = std::sync::Once::new();
+    // SAFETY: the pointer is the process's JavaVM, which lives as long as the process,
+    // and Once hands it to libavcodec a single time.
     VM.call_once(|| unsafe {
         av_jni_set_java_vm(ndk_context::android_context().vm(), std::ptr::null_mut());
     });
 }
 
-/// Whether this is the Android emulator rather than a phone.
-pub fn emulator() -> bool {
+/// A system property such as `ro.hardware`; None when it is unset or empty.
+fn system_property(name: &std::ffi::CStr) -> Option<String> {
     use std::ffi::{CStr, c_char};
     unsafe extern "C" {
         fn __system_property_get(name: *const c_char, value: *mut c_char) -> i32;
     }
+    // PROP_VALUE_MAX is 92, the terminating NUL included, and bionic writes no more.
     let mut value = [0 as c_char; 92];
-    let n = unsafe { __system_property_get(c"ro.hardware".as_ptr(), value.as_mut_ptr()) };
-    let hw = unsafe { CStr::from_ptr(value.as_ptr()) }.to_string_lossy();
-    n > 0 && (hw == "ranchu" || hw == "goldfish")
+    // SAFETY: name is NUL-terminated, and value has the PROP_VALUE_MAX bytes bionic writes.
+    let n = unsafe { __system_property_get(name.as_ptr(), value.as_mut_ptr()) };
+    (n > 0).then(|| {
+        // SAFETY: bionic always NUL-terminates value within its 92 bytes.
+        unsafe { CStr::from_ptr(value.as_ptr()) }
+            .to_string_lossy()
+            .into_owned()
+    })
+}
+
+/// Whether this is the Android emulator rather than a phone.
+pub fn emulator() -> bool {
+    system_property(c"ro.hardware").is_some_and(|hw| hw == "ranchu" || hw == "goldfish")
+}
+
+/// Android's API level, from `ro.build.version.sdk`; 0 when it cannot be read.
+pub fn sdk() -> i32 {
+    system_property(c"ro.build.version.sdk")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0)
 }
 
 fn with_env<R>(
@@ -285,6 +314,8 @@ fn with_env<R>(
     use jni::JavaVM;
     use jni::objects::JObject;
     let ctx = ndk_context::android_context();
+    // SAFETY: ndk_context holds the process's JavaVM and a global reference to the
+    // Application that android-activity never deletes; JObject::from_raw does not either.
     let vm = unsafe { JavaVM::from_raw(ctx.vm().cast())? };
     let mut env = vm.attach_current_thread()?;
     let app = unsafe { JObject::from_raw(ctx.context().cast()) };
@@ -653,6 +684,9 @@ pub(crate) fn register_natives(
     with_env(|env, _app| {
         use jni::objects::JObject;
         env.with_local_frame(8, |env| -> Result<(), Box<dyn std::error::Error>> {
+            // SAFETY: unverified: raw is android-activity's Activity reference, valid
+            // until its AndroidApp drops. Needs no call after android_main returns,
+            // since ACTIVITY is never cleared.
             let activity = &unsafe { JObject::from_raw(raw as jni::sys::jobject) };
             let class = app_class(env, activity, class)?;
             let natives: Vec<jni::NativeMethod> = methods
@@ -767,6 +801,9 @@ pub(crate) fn java_call(
         env.with_local_frame(
             8,
             |env| -> Result<Option<JValueOwned<'static>>, Box<dyn std::error::Error>> {
+                // SAFETY: unverified: raw is android-activity's Activity reference, valid
+                // until its AndroidApp drops. Needs no call after android_main returns,
+                // since ACTIVITY is never cleared.
                 let activity = &unsafe { JObject::from_raw(raw as jni::sys::jobject) };
                 let class = app_class(env, activity, class)?;
                 let mut args = vec![JValue::Object(activity)];
@@ -935,6 +972,9 @@ pub fn take_link() -> Option<String> {
         env.with_local_frame(
             8,
             |env| -> Result<Option<String>, Box<dyn std::error::Error>> {
+                // SAFETY: unverified: raw is android-activity's Activity reference, valid
+                // until its AndroidApp drops. Needs no call after android_main returns,
+                // since ACTIVITY is never cleared.
                 let activity = &unsafe { JObject::from_raw(raw as jni::sys::jobject) };
                 let class = match LINK_CLASS.get() {
                     Some(class) => class,

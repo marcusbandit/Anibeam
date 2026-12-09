@@ -41,7 +41,7 @@ pub use target::{
 pub use target::{emulator, prepare_mpv};
 // Android only: the JNI that control over adb shares with the rest (src/control/android.rs).
 #[cfg(all(target_os = "android", control))]
-pub(crate) use android::{java_call, register_natives};
+pub(crate) use android::{java_call, register_natives, sdk};
 
 /// What the platform said to a request for the audio focus.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
