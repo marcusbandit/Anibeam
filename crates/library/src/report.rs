@@ -13,7 +13,7 @@
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -283,7 +283,7 @@ fn end_group(child: &mut std::process::Child) {
 pub fn kill_group(pid: u32) {
     #[cfg(unix)]
     {
-        let _ = Command::new("kill")
+        let _ = anibeam_foundation::process::blocking("kill")
             .args(["-KILL", "--", &format!("-{pid}")])
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -327,7 +327,7 @@ fn run_agent(agent: &Agent, prompt: &str, timeout: Duration) -> Result<String, S
     let dir = std::env::temp_dir().join(format!("anibeam-triage-{}-{nanos}", std::process::id()));
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let answer = dir.join("answer.md");
-    let mut cmd = Command::new(&agent.path);
+    let mut cmd = anibeam_foundation::process::blocking(&agent.path);
     match agent.kind {
         AgentKind::Claude => {
             cmd.args([

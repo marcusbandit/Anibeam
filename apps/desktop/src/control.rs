@@ -594,7 +594,7 @@ pub fn ensure_running(socket: &Path, offscreen: bool) -> Result<(), String> {
         let _ = std::fs::create_dir_all(dir);
     }
     let err = std::fs::File::create(&log).map_err(|e| format!("{}: {e}", log.display()))?;
-    let mut cmd = std::process::Command::new(exe);
+    let mut cmd = anibeam_core::foundation::process::blocking(exe);
     if let Some(root) = crate::runtime::args().root.as_deref() {
         cmd.arg("--root").arg(root);
     }

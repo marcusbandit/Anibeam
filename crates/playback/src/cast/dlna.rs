@@ -117,10 +117,7 @@ pub struct Client {
 
 impl Client {
     pub fn new(control: String) -> Client {
-        let http = reqwest::Client::builder()
-            .timeout(Duration::from_secs(8))
-            .build()
-            .unwrap_or_default();
+        let http = anibeam_net::lan_client(Duration::from_secs(8)).unwrap_or_default();
         Client { http, control }
     }
 

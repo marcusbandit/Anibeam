@@ -658,7 +658,7 @@ fn remember_miss(frame: &Path) {
 fn has_nice() -> bool {
     static HAS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *HAS.get_or_init(|| {
-        std::process::Command::new("nice")
+        anibeam_foundation::process::blocking("nice")
             .arg("true")
             .stdin(Stdio::null())
             .stdout(Stdio::null())

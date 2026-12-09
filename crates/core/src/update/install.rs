@@ -222,7 +222,7 @@ fn owner(exe: &Path) -> Option<(Manager, String)> {
 
 /// Runs `program args exe` and returns its trimmed output, if it succeeded with some.
 fn query(program: &str, args: &[&str], exe: &Path) -> Option<String> {
-    let out = std::process::Command::new(program)
+    let out = crate::foundation::process::blocking(program)
         .args(args)
         .arg(exe)
         .stderr(std::process::Stdio::null())
@@ -383,11 +383,7 @@ async fn download(
     cancel: &AtomicBool,
     mut progress: impl FnMut(u64, u64) + Send,
 ) -> Result<(), String> {
-    let client = reqwest::Client::builder()
-        .user_agent(format!("Anibeam/{}", crate::VERSION))
-        .connect_timeout(Duration::from_secs(20))
-        .read_timeout(Duration::from_secs(60))
-        .build()
+    let client = crate::net::download_client(Duration::from_secs(20), Duration::from_secs(60))
         .map_err(|e| {
             tr(
                 "core-update-cannot-start",
@@ -507,8 +503,7 @@ fn staged_bundle(bundle: &Path) -> PathBuf {
 
 /// Mounts `dmg` at `mount`, copies the .app inside it to `staged` and unmounts it.
 async fn stage_from_dmg(dmg: &Path, mount: &Path, staged: &Path) -> Result<(), String> {
-    use tokio::process::Command;
-    run(Command::new("hdiutil")
+    run(crate::foundation::process::command("hdiutil")
         .args([
             "attach",
             "-nobrowse",
@@ -536,12 +531,14 @@ async fn stage_from_dmg(dmg: &Path, mount: &Path, staged: &Path) -> Result<(), S
         }
         let app = app.ok_or_else(|| tr("core-update-no-app", &[]))?;
         let _ = tokio::fs::remove_dir_all(staged).await;
-        run(Command::new("ditto").arg(&app).arg(staged))
-            .await
-            .map_err(|e| tr("core-update-cannot-copy", &[("error", e.into())]))
+        run(crate::foundation::process::command("ditto")
+            .arg(&app)
+            .arg(staged))
+        .await
+        .map_err(|e| tr("core-update-cannot-copy", &[("error", e.into())]))
     }
     .await;
-    let _ = run(Command::new("hdiutil")
+    let _ = run(crate::foundation::process::command("hdiutil")
         .arg("detach")
         .arg(mount)
         .arg("-force"))
@@ -582,7 +579,7 @@ impl Prepared {
         let Some(helper) = self.helper(std::process::id(), reopen, &args) else {
             return Ok(());
         };
-        let mut cmd = std::process::Command::new(&helper.program);
+        let mut cmd = crate::foundation::process::blocking(&helper.program);
         cmd.args(&helper.args)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
@@ -996,7 +993,7 @@ mod tests {
         }
         .helper(u32::MAX >> 2, false, &[])
         .unwrap();
-        let status = std::process::Command::new(&h.program)
+        let status = crate::foundation::process::blocking(&h.program)
             .args(&h.args)
             .status()
             .unwrap();
@@ -1009,7 +1006,7 @@ mod tests {
         }
         .helper(u32::MAX >> 2, false, &[])
         .unwrap();
-        std::process::Command::new(&gone.program)
+        crate::foundation::process::blocking(&gone.program)
             .args(&gone.args)
             .status()
             .unwrap();

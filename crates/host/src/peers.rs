@@ -31,15 +31,7 @@ pub fn candidates(t: &Tailnet, off: &[String], port: u16) -> Vec<(String, String
 
 /// The candidates that answer their hello as Anibeam, in the order given.
 pub async fn find(candidates: Vec<(String, String)>) -> Vec<wire::PeerHost> {
-    // A device answers for itself only: no redirect is followed, so none can
-    // point this machine at its own or its network's services, and no proxy
-    // stands between two tailnet devices.
-    let Ok(http) = reqwest::Client::builder()
-        .timeout(ASK_FOR)
-        .redirect(reqwest::redirect::Policy::none())
-        .no_proxy()
-        .build()
-    else {
+    let Ok(http) = anibeam_net::lan_client(ASK_FOR) else {
         return Vec::new();
     };
     let mut asks = tokio::task::JoinSet::new();

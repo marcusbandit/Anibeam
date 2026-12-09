@@ -105,10 +105,7 @@ pub async fn renderers(wait: Duration, found: impl Fn(Found)) -> Result<(), Stri
 
 /// Reads each renderer's description and reports the ones that can play.
 pub async fn describe(locations: Vec<String>, found: &impl Fn(Found)) {
-    let Ok(http) = reqwest::Client::builder()
-        .timeout(Duration::from_secs(4))
-        .build()
-    else {
+    let Ok(http) = anibeam_net::lan_client(Duration::from_secs(4)) else {
         return;
     };
     for loc in locations {

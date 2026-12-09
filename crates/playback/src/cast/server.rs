@@ -326,11 +326,7 @@ async fn relay(dir: &str, name: &str, q: &HashMap<String, String>) -> Response {
 pub(crate) fn relay_client() -> &'static reqwest::Client {
     static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
     CLIENT.get_or_init(|| {
-        reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(60))
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .unwrap_or_default()
+        anibeam_net::lan_client(std::time::Duration::from_secs(60)).unwrap_or_default()
     })
 }
 

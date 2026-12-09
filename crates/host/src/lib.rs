@@ -543,7 +543,7 @@ fn status_json() -> Option<Vec<u8>> {
         "tailscale",
         "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
     ] {
-        let Ok(mut child) = std::process::Command::new(program)
+        let Ok(mut child) = anibeam_foundation::process::blocking(program)
             .args(["status", "--json"])
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::piped())
@@ -800,7 +800,7 @@ async fn magic_dns_name() -> Option<String> {
         "tailscale",
         "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
     ] {
-        let run = tokio::process::Command::new(program)
+        let run = anibeam_foundation::process::command(program)
             .args(["status", "--json"])
             .stdin(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())

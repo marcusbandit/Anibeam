@@ -67,7 +67,7 @@ fn main_exec(entry: &str) -> Option<String> {
 mod linux {
     use std::os::unix::fs::PermissionsExt;
     use std::path::{Path, PathBuf};
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
 
     use crate::scheme::linux::{applications, launcher_entry, quiet};
 
@@ -92,7 +92,10 @@ mod linux {
                     let _ = std::fs::remove_file(&tmp);
                     return;
                 }
-                quiet(Command::new("update-desktop-database").arg(&dir));
+                quiet(
+                    anibeam_core::foundation::process::blocking("update-desktop-database")
+                        .arg(&dir),
+                );
             }
         } else {
             // A package's run: its own hidden entry handles the scheme, unless a dead copy
@@ -100,7 +103,10 @@ mod linux {
             if let Some(dir) = applications()
                 && drop_dead(&dir.join(&name))
             {
-                quiet(Command::new("update-desktop-database").arg(&dir));
+                quiet(
+                    anibeam_core::foundation::process::blocking("update-desktop-database")
+                        .arg(&dir),
+                );
             }
             if !data_dirs()
                 .iter()
@@ -112,7 +118,7 @@ mod linux {
         // Named as the default too: a desktop without desktop-file-utils never lists the
         // package's entry in mimeinfo.cache, and xdg-open then finds nothing
         let mime = format!("x-scheme-handler/discord-{id}");
-        let current = Command::new("xdg-mime")
+        let current = anibeam_core::foundation::process::blocking("xdg-mime")
             .args(["query", "default", &mime])
             .stdin(Stdio::null())
             .stderr(Stdio::null())
@@ -120,7 +126,10 @@ mod linux {
         if let Ok(out) = current
             && String::from_utf8_lossy(&out.stdout).trim().is_empty()
         {
-            quiet(Command::new("xdg-mime").args(["default", &name, &mime]));
+            quiet(
+                anibeam_core::foundation::process::blocking("xdg-mime")
+                    .args(["default", &name, &mime]),
+            );
         }
     }
 

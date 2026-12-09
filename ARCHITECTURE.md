@@ -106,6 +106,7 @@ Three directories intentionally define their own `[workspace]` and `Cargo.lock` 
 Every contributor (human or AI) should preserve these rules:
 
 - Every outbound provider call (AniList, MAL, Jikan, TVmaze, AniSkip, and the rest of `crates/net/src/`) goes through the shared rate limiter in `crates/net/src/limiter.rs`. Never bypass it.
+- Start every child process through `crates/foundation/src/process.rs` and build every HTTP client in `crates/net/src/`, so an audit of what the app executes or connects to reads two modules. Enforced by `scripts/ci/fences.py`.
 - Keep the activity log signal-only: record state changes, never per-asset, per-candidate, or per-browse chatter.
 - Preserve franchise closure boundaries: `crates/metadata/src/franchise/closure.rs` draws `CHARACTER` and `OTHER` edges but never walks across them, preventing crossover cameos from merging unrelated franchises.
 - Keep provider score scales on write: store `average_score` as received from the provider and normalize it at read time.

@@ -418,12 +418,7 @@ pub async fn merge(services: &Services, doc: Document) -> Result<Merged, CoreErr
 /// and merges it. Nothing is merged from something that is not Anibeam or
 /// does not serve its history.
 pub async fn pull(services: &Services, base: &str) -> Result<Merged, CoreError> {
-    let http = reqwest::Client::builder()
-        .timeout(PULL_FOR)
-        .redirect(reqwest::redirect::Policy::none())
-        .no_proxy()
-        .build()
-        .map_err(|e| CoreError::internal(e.to_string()))?;
+    let http = anibeam_net::lan_client(PULL_FOR)?;
     let unreachable = |e: reqwest::Error| CoreError::internal(format!("{base}: {e}"));
     let hello: wire::Hello = http
         .get(format!("{base}{}", wire::HELLO))
