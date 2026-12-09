@@ -185,7 +185,10 @@ pub(crate) mod linux {
         }
         for mime in TYPES {
             if default_of(mime).is_some_and(|d| d.is_empty()) {
-                quiet(Command::new("xdg-mime").args(["default", name, mime]));
+                quiet(
+                    anibeam_core::foundation::process::blocking("xdg-mime")
+                        .args(["default", name, mime]),
+                );
             }
         }
     }
@@ -193,7 +196,7 @@ pub(crate) mod linux {
     /// The desktop entry xdg-mime names for `mime`, empty when there is none; None when
     /// xdg-mime itself cannot be run.
     fn default_of(mime: &str) -> Option<String> {
-        let out = Command::new("xdg-mime")
+        let out = anibeam_core::foundation::process::blocking("xdg-mime")
             .args(["query", "default", mime])
             .stdin(Stdio::null())
             .stderr(Stdio::null())
@@ -226,7 +229,10 @@ pub(crate) mod linux {
 
     pub fn make_magnet_default() {
         if let Some(name) = entry_name() {
-            quiet(Command::new("xdg-mime").args(["default", name, MAGNET]));
+            quiet(
+                anibeam_core::foundation::process::blocking("xdg-mime")
+                    .args(["default", name, MAGNET]),
+            );
         }
     }
 

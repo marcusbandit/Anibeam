@@ -198,7 +198,7 @@ pub fn spawn(binary: &Path, profile: &Path, port: u16, fetched: bool) -> std::io
         .create(true)
         .append(true)
         .open(log_file(profile))?;
-    let mut cmd = tokio::process::Command::new(binary);
+    let mut cmd = anibeam_foundation::process::command(binary);
     cmd.arg(format!("--profile={}", profile.display()))
         .arg(format!("--webui-port={port}"))
         .arg("--confirm-legal-notice")

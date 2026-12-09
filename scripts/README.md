@@ -10,6 +10,7 @@ Developer and CI helper scripts for the repository:
   - `strings-check.py` / `strings-baseline.txt`: verifies all UI strings go through `i18n/`.
   - `no-site-names.sh`: enforces the no-download-sites policy across file contents and filenames.
   - `one-spelling.sh`: enforces consistent `Anibeam` casing.
+  - `fences.py`: keeps child processes in `foundation::process` and HTTP clients in `net`.
   - `changelog-newest.sh`: ensures PRs do not edit shipped changelog headings.
   - `release-name.sh`: derives release titles from `CHANGELOG.md`.
   - `ios-automerge.sh`: squash-merges eligible PRs once checks pass.

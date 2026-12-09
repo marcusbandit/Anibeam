@@ -284,7 +284,7 @@ async fn run(
     // Whatever ends this session, an answer, a failure, a stop, or the job
     // runner dropping it on a cancel, the agent's group and its folder go.
     let mut guard = Cleanup { pid: None, dir };
-    let mut cmd = tokio::process::Command::new(&path);
+    let mut cmd = crate::foundation::process::command(&path);
     cmd.args([
         "--input-format",
         "stream-json",

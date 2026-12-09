@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+"""Keep the risky calls in the one module an audit expects them in (#1758).
+
+Each fence names a pattern and the only paths allowed to contain it. Build scripts and
+integration tests (`*/tests/*`) are outside every fence. A hit anywhere else fails, with
+the module to use instead.
+"""
+
+import pathlib
+import re
+import subprocess
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
+
+FENCES = [
+    (
+        "starts a child process",
+        r"\bCommand::new\(",
+        ["crates/foundation/src/process.rs"],
+        "anibeam_foundation::process::{command, blocking}",
+    ),
+    (
+        "builds an HTTP client",
+        r"\b(reqwest::)?Client(Builder)?::builder\(|reqwest::ClientBuilder::new\(",
+        ["crates/net/src/"],
+        "a constructor in crates/net/src/lib.rs (lan_client, download_client, ...)",
+    ),
+    (
+        "builds a ureq agent",
+        r"\bureq::Agent::(new|config_builder|new_with)",
+        ["apps/phone/companion/src/client.rs"],
+        "anibeam_companion::client::agent",
+    ),
+]
+
+
+def exempt(path: str) -> bool:
+    return path.endswith("build.rs") or "/tests/" in path
+
+
+def main() -> int:
+    failed = 0
+    for what, pattern, allowed, instead in FENCES:
+        out = subprocess.run(
+            ["git", "-C", str(ROOT), "grep", "-nE", pattern, "--", "*.rs"],
+            capture_output=True,
+            text=True,
+        ).stdout
+        for line in out.splitlines():
+            path = line.split(":", 1)[0]
+            if exempt(path) or any(path.startswith(a) for a in allowed):
+                continue
+            print(f"fences: {line.strip()}\n  {what} outside its fence; use {instead}", file=sys.stderr)
+            failed += 1
+    if failed:
+        print(f"fences: {failed} call(s) outside their module", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -370,6 +370,18 @@ pub fn download_client(
         .map_err(|e| CoreError::internal(format!("download client: {e}")))
 }
 
+/// A client for another device on the same network or tailnet: a peer Anibeam, a TV, a
+/// DLNA renderer. It follows no redirect and uses no proxy, so a device answers for
+/// itself only and cannot point this machine at its own or its network's services.
+pub fn lan_client(timeout: Duration) -> Result<reqwest::Client, CoreError> {
+    plain_builder()?
+        .timeout(timeout)
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
+        .build()
+        .map_err(|e| CoreError::internal(format!("lan client: {e}")))
+}
+
 /// A transport error as a person reads it, the host and what went wrong without the rest
 /// of the URL: [`describe`] for a client built here.
 pub fn error_shown(e: reqwest::Error) -> String {
