@@ -296,7 +296,8 @@ mod imp {
         events: std::sync::Mutex<Option<std::thread::JoinHandle<()>>>,
     }
 
-    // libmpv's client API is thread safe: every call takes the core's own lock.
+    // SAFETY: libmpv's client API is thread safe: every call takes the core's own lock.
+    // Only the event thread calls mpv_wait_event, and Drop joins it before destroying.
     unsafe impl Send for Mpv {}
     unsafe impl Sync for Mpv {}
 
@@ -305,6 +306,7 @@ mod imp {
     }
 
     fn error(code: i32) -> String {
+        // SAFETY: mpv_error_string returns a static NUL-terminated string for any code.
         unsafe { CStr::from_ptr(mpv_error_string(code)) }
             .to_string_lossy()
             .into_owned()
@@ -322,11 +324,15 @@ mod imp {
     /// A blocking command on `handle`; true when mpv took it.
     fn command_sync(handle: *mut mpv_handle, args: &[&str]) -> bool {
         let (_owned, mut ptrs) = argv(args);
+        // SAFETY: both callers pass their own live handle. ptrs is a NULL-ended array into
+        // _owned, and both outlive this blocking call.
         unsafe { mpv_command(handle, ptrs.as_mut_ptr()) >= 0 }
     }
 
     /// Writes a log message event to the app's log, tagged `tag`.
     fn log_message(tag: &str, e: &mpv_event) {
+        // SAFETY: callers pass only EVENT_LOG_MESSAGE events, whose data is a log message with
+        // non-null prefix and text, valid until the next mpv_wait_event on that handle.
         let m = unsafe { &*(e.data as *const mpv_event_log_message) };
         let (prefix, text) = unsafe { (CStr::from_ptr(m.prefix), CStr::from_ptr(m.text)) };
         crate::local::log(&format!(
@@ -341,18 +347,22 @@ mod imp {
     fn start<'a>(
         options: impl IntoIterator<Item = (&'a str, &'a str)>,
     ) -> Result<*mut mpv_handle, String> {
+        // SAFETY: mpv_create takes no arguments; a null result is handled below.
         let handle = unsafe { mpv_create() };
         if handle.is_null() {
             return Err(tr!("player-mpv-no-start"));
         }
         for (k, v) in options {
             let (k, v) = (c(k), c(v));
+            // SAFETY: handle is a fresh core not yet initialized, and k and v outlive the call.
             unsafe { mpv_set_option_string(handle, k.as_ptr(), v.as_ptr()) };
         }
         // mpv's own warnings and errors go to the log beside the app's.
+        // SAFETY: handle is live and not yet initialized; the level is a static C string.
         unsafe { mpv_request_log_messages(handle, c"warn".as_ptr()) };
         let code = unsafe { mpv_initialize(handle) };
         if code < 0 {
+            // SAFETY: initialize failed and nothing else holds handle, so it is destroyed once.
             unsafe { mpv_terminate_destroy(handle) };
             return Err(tr!("player-mpv-no-start-why", why = error(code)));
         }
@@ -380,6 +390,7 @@ mod imp {
                     Format::Text => FORMAT_STRING,
                 };
                 let name = c(name);
+                // SAFETY: handle was just initialized, and mpv copies name before returning.
                 unsafe { mpv_observe_property(handle, i as u64, name.as_ptr(), format) };
             }
             let mpv = Arc::new(Mpv {
@@ -400,6 +411,8 @@ mod imp {
         pub fn set(&self, name: &str, value: &str) {
             let (k, v) = (c(name), c(value));
             let mut p = v.as_ptr();
+            // SAFETY: handle lives until Drop. For FORMAT_STRING mpv reads the char ** and copies
+            // the string before returning, so k, v and p only need to outlive the call.
             let code = unsafe {
                 mpv_set_property_async(
                     self.handle,
@@ -417,6 +430,8 @@ mod imp {
         pub fn command(&self, args: &[&str]) {
             let (_owned, mut ptrs) = argv(args);
             // Async, so a seek on a slow file never holds the UI thread; mpv keeps the order.
+            // SAFETY: handle lives until Drop. mpv parses ptrs into its own command before it
+            // returns, so the NULL-ended array and _owned only need to outlive the call.
             let code = unsafe { mpv_command_async(self.handle, 0, ptrs.as_mut_ptr()) };
             if code < 0 {
                 crate::local::log(&format!("mpv: {args:?}: {}", error(code)));
@@ -430,10 +445,13 @@ mod imp {
 
         pub fn get(&self, name: &str) -> Option<String> {
             let k = c(name);
+            // SAFETY: handle lives until Drop, and k outlives the call.
             let p = unsafe { mpv_get_property_string(self.handle, k.as_ptr()) };
             if p.is_null() {
                 return None;
             }
+            // SAFETY: p is a non-null NUL-terminated string mpv allocated. It is copied, then
+            // freed once with mpv_free.
             let s = unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned();
             unsafe { mpv_free(p.cast()) };
             Some(s)
@@ -445,10 +463,13 @@ mod imp {
             // The event thread ends on the shutdown event that terminate sends; it must be
             // gone before the handle is, so it is woken and joined first.
             self.command(&["quit"]);
+            // SAFETY: handle is still live; mpv_wakeup only wakes the event thread's wait.
             unsafe { mpv_wakeup(self.handle) };
             if let Some(t) = self.events.lock().unwrap().take() {
                 let _ = t.join();
             }
+            // SAFETY: the last Arc is gone and the event thread is joined, so nothing else uses
+            // handle. It is destroyed once.
             unsafe { mpv_terminate_destroy(self.handle) };
         }
     }
@@ -484,6 +505,8 @@ mod imp {
                 if left <= 0.0 {
                     return false;
                 }
+                // SAFETY: mpv_wait_event never returns null. Headless is not Send, so this
+                // thread is the only waiter, and e is not kept past this turn of the loop.
                 let e = unsafe { &*mpv_wait_event(self.handle, left) };
                 match e.event_id {
                     x if x == id => return true,
@@ -501,11 +524,14 @@ mod imp {
                 u: mpv_node_u { int64: 0 },
                 format: FORMAT_NONE,
             };
+            // SAFETY: handle is live, ptrs is a NULL-ended array into _owned, and node is an out
+            // slot mpv fills.
             let code = unsafe { mpv_command_ret(self.handle, ptrs.as_mut_ptr(), &mut node) };
             if code < 0 {
                 crate::local::log(&format!("{}: screenshot-raw failed {code}", self.tag));
                 return None;
             }
+            // SAFETY: a successful mpv_command_ret filled node. It is read, then freed once.
             let frame = unsafe { raw_frame(&node) };
             unsafe { mpv_free_node_contents(&mut node) };
             frame
@@ -514,6 +540,7 @@ mod imp {
 
     impl Drop for Headless {
         fn drop(&mut self) {
+            // SAFETY: Headless has no event thread and owns handle alone; it is destroyed once.
             unsafe { mpv_terminate_destroy(self.handle) };
         }
     }
@@ -526,6 +553,8 @@ mod imp {
         if node.format != FORMAT_NODE_MAP {
             return None;
         }
+        // SAFETY: a FORMAT_NODE_MAP node's u.list points to its mpv_node_list, and the caller
+        // promises mpv filled node and has not freed it.
         let list = unsafe { &*node.u.list };
         let mut frame = RawFrame {
             width: 0,
@@ -535,18 +564,24 @@ mod imp {
             bytes: Vec::new(),
         };
         for i in 0..list.num as usize {
+            // SAFETY: i < num, and a map's keys and values arrays each hold num entries, every
+            // key a NUL-terminated string.
             let key = unsafe { CStr::from_ptr(*list.keys.add(i)) }.to_string_lossy();
             let v = unsafe { &*list.values.add(i) };
             match (key.as_ref(), v.format) {
+                // SAFETY: each union field is read only under the format that says it is set.
                 ("w", FORMAT_INT64) => frame.width = unsafe { v.u.int64 },
                 ("h", FORMAT_INT64) => frame.height = unsafe { v.u.int64 },
                 ("stride", FORMAT_INT64) => frame.stride = unsafe { v.u.int64 },
                 ("format", FORMAT_STRING) => {
+                    // SAFETY: a FORMAT_STRING value is a NUL-terminated string.
                     frame.format = unsafe { CStr::from_ptr(v.u.string) }
                         .to_string_lossy()
                         .into_owned()
                 }
                 ("data", FORMAT_BYTE_ARRAY) => {
+                    // SAFETY: a FORMAT_BYTE_ARRAY value points to an mpv_byte_array, whose data
+                    // holds size bytes.
                     let ba = unsafe { &*v.u.ba };
                     frame.bytes =
                         unsafe { std::slice::from_raw_parts(ba.data as *const u8, ba.size) }
@@ -560,6 +595,8 @@ mod imp {
 
     fn pump(handle: *mut mpv_handle, listener: Listener) {
         loop {
+            // SAFETY: mpv_wait_event never returns null, and this thread is the handle's only
+            // waiter. Mpv::drop joins it before destroying the handle; e lives one turn.
             let e = unsafe { &*mpv_wait_event(handle, -1.0) };
             match e.event_id {
                 EVENT_SHUTDOWN => return,
@@ -573,16 +610,20 @@ mod imp {
                 }
                 EVENT_LOG_MESSAGE => log_message("mpv", e),
                 EVENT_END_FILE => {
+                    // SAFETY: an EVENT_END_FILE event's data is an mpv_event_end_file.
                     let end = unsafe { &*(e.data as *const mpv_event_end_file) };
                     let error =
                         (end.reason == END_FILE_REASON_ERROR).then(|| super::imp::error(end.error));
                     listener(MpvEvent::EndFile { error });
                 }
                 EVENT_PROPERTY_CHANGE => {
+                    // SAFETY: an EVENT_PROPERTY_CHANGE event's data is an mpv_event_property.
                     let p = unsafe { &*(e.data as *const mpv_event_property) };
                     let Some((name, _)) = OBSERVED.get(e.reply_userdata as usize) else {
                         continue;
                     };
+                    // SAFETY: p.data points to an int, a double or a char * as p.format says.
+                    // FORMAT_NONE carries no data and falls to the last arm.
                     let value = unsafe {
                         match p.format {
                             FORMAT_FLAG => Value::Flag(*(p.data as *const i32) != 0),

@@ -153,6 +153,7 @@ fn fit(size: (u32, u32)) -> (u32, u32) {
 
 unsafe extern "C" fn proc_address(_ctx: *mut c_void, name: *const c_char) -> *mut c_void {
     // OpenGLES is linked into the app, so every GL entry point is a symbol in it.
+    // SAFETY: name is a NUL-terminated string mpv passes for the call.
     unsafe { dlsym(RTLD_DEFAULT, name) }
 }
 
@@ -169,6 +170,8 @@ struct Shared {
 }
 
 unsafe extern "C" fn on_update(ctx: *mut c_void) {
+    // SAFETY: ctx is Arc::as_ptr of the Shared that render holds until after
+    // mpv_render_context_free, which ends the callbacks. Shared is Sync.
     let shared = unsafe { &*(ctx as *const Shared) };
     shared.state.lock().unwrap().dirty = true;
     shared.wake.notify_one();
@@ -271,16 +274,20 @@ impl Target {
         };
         let mut textures = [0; 3];
         let mut fbos = [0; 3];
+        // SAFETY: Target::new runs with eagl current on this thread, and each array holds the
+        // 3 names asked for.
         unsafe {
             glGenTextures(3, textures.as_mut_ptr());
             glGenFramebuffers(3, fbos.as_mut_ptr());
         }
+        // SAFETY: the closure runs on this thread with eagl current, on the names made above.
         let free = |textures: &[c_uint; 3], fbos: &[c_uint; 3]| unsafe {
             glDeleteFramebuffers(3, fbos.as_ptr());
             glDeleteTextures(3, textures.as_ptr());
         };
         let mut wrapped = Vec::with_capacity(3);
         for i in 0..3 {
+            // SAFETY: eagl is current here; textures[i] and fbos[i] are fresh names made on it.
             let Some(texture) = (unsafe { slot(eagl, &mtl, device, size, textures[i], fbos[i]) })
             else {
                 free(&textures, &fbos);
@@ -288,6 +295,7 @@ impl Target {
             };
             wrapped.push(texture);
         }
+        // SAFETY: eagl is still current; binding 0 only unbinds.
         unsafe {
             glBindTexture(GL_TEXTURE_2D, 0);
             glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -306,6 +314,8 @@ impl Target {
     }
 
     unsafe fn free(&self) {
+        // SAFETY: per free's contract, the context that made these names is current. The
+        // IOSurfaces stay alive in the Metal textures that hold them.
         unsafe {
             glDeleteFramebuffers(3, self.fbos.as_ptr());
             glDeleteTextures(3, self.textures.as_ptr());
@@ -325,6 +335,8 @@ unsafe fn slot(
 ) -> Option<wgpu::Texture> {
     let (w, h) = size;
     let surface = surface(w, h)?;
+    // SAFETY: the caller has eagl current with texture and fbo made on it. The arguments
+    // match texImageIOSurface's NSUInteger and uint32_t parameters.
     unsafe {
         glBindTexture(GL_TEXTURE_2D, texture);
         let bound: bool = msg_send![
@@ -500,8 +512,11 @@ fn render(
             },
         ];
         let mut ctx: *mut mpv_render_context = std::ptr::null_mut();
+        // SAFETY: this thread holds the Arc<Mpv> until after the free. params is INVALID-ended,
+        // init outlives the call, and eagl is current as create needs.
         let code = unsafe { mpv_render_context_create(&mut ctx, mpv.handle, params.as_mut_ptr()) };
         if code < 0 {
+            // SAFETY: mpv_error_string returns a static NUL-terminated string for any code.
             let word = unsafe { CStr::from_ptr(mpv_error_string(code)) }
                 .to_string_lossy()
                 .into_owned();
@@ -509,6 +524,8 @@ fn render(
             clear_context();
             return;
         }
+        // SAFETY: ctx is live, and the Shared behind the pointer outlives it: the Arc is held
+        // until after mpv_render_context_free.
         unsafe {
             mpv_render_context_set_update_callback(
                 ctx,
@@ -518,6 +535,7 @@ fn render(
         };
         let _ = ready.send(Ok(()));
         frames(ctx, &eagl, &device, &shared, &on_frame);
+        // SAFETY: ctx is freed once, on its GL thread with eagl current, while mpv still lives.
         unsafe { mpv_render_context_free(ctx) };
         clear_context();
         drop(eagl);
@@ -570,6 +588,7 @@ fn frames(
         };
         retry = false;
         autoreleasepool(|_| {
+            // SAFETY: ctx stays live until render frees it after this loop, on this same thread.
             let flags = unsafe { mpv_render_context_update(ctx) };
             owed |= flags & RENDER_UPDATE_FRAME != 0;
             if size.0 == 0 || size.1 == 0 {
@@ -580,6 +599,7 @@ fn frames(
                 if let Some(t) = target.take() {
                     retired.push((t, 0));
                 }
+                // SAFETY: eagl is current on this thread, and device is Slint's Metal device.
                 target = unsafe { Target::new(eagl, device, size) };
                 if target.is_none() {
                     crate::local::log("video: the frame surfaces would not build");
@@ -621,6 +641,8 @@ fn frames(
                     data: std::ptr::null_mut(),
                 },
             ];
+            // SAFETY: ctx is live and eagl current. params is INVALID-ended, fbo and flip outlive
+            // the call, and the fbo name belongs to this context.
             unsafe {
                 mpv_render_context_render(ctx, params.as_mut_ptr());
                 // The frame is whole in the surface before Metal samples it.
@@ -637,6 +659,7 @@ fn frames(
             }
             retired.retain(|(t, frames)| {
                 if *frames >= 2 {
+                    // SAFETY: retired names were made on eagl, which is current here.
                     unsafe { t.free() };
                     false
                 } else {
@@ -646,9 +669,11 @@ fn frames(
         });
     }
     if let Some(t) = target.take() {
+        // SAFETY: these names were made on eagl, current until render clears it.
         unsafe { t.free() };
     }
     for (t, _) in retired.drain(..) {
+        // SAFETY: these names were made on eagl, current until render clears it.
         unsafe { t.free() };
     }
 }
