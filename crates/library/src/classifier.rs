@@ -369,30 +369,35 @@ fn finalize(season: Option<u32>, episode: f64) -> (Option<u32>, f64) {
 /// The season and episode a name with no extra in it reads as, from its stripped `base`
 /// and its tokens' number reading.
 fn extract_episode(base: &str, number: &Number) -> (Option<u32>, f64) {
+    read_episode(base, number).unwrap_or((None, 1.0))
+}
+
+/// The season and number a name says, None when it names no number at all.
+fn read_episode(base: &str, number: &Number) -> Option<(Option<u32>, f64)> {
     if let Some(m) = SEASON_EPISODE.captures(base) {
-        return finalize(m[1].parse().ok(), m[2].parse().unwrap_or(1.0));
+        return Some(finalize(m[1].parse().ok(), m[2].parse().unwrap_or(1.0)));
     }
     if let Some(m) = DECIMAL_EPISODE.captures(base) {
         let whole: f64 = m[1].parse().unwrap_or(0.0);
         let decimal: f64 = m[2].parse().unwrap_or(0.0);
-        return finalize(None, whole + decimal / 10.0);
+        return Some(finalize(None, whole + decimal / 10.0));
     }
     for re in EPISODE_PATTERNS.iter() {
         if let Some(m) = re.captures(base) {
-            return finalize(None, m[1].parse().unwrap_or(1.0));
+            return Some(finalize(None, m[1].parse().unwrap_or(1.0)));
         }
     }
     if let Some(m) = SEASON_X_EPISODE.captures(base) {
-        return finalize(m[1].parse().ok(), m[2].parse().unwrap_or(1.0));
+        return Some(finalize(m[1].parse().ok(), m[2].parse().unwrap_or(1.0)));
     }
     if let Some(m) = DASH_DECIMAL.captures(base) {
-        return finalize(None, m[1].parse().unwrap_or(1.0));
+        return Some(finalize(None, m[1].parse().unwrap_or(1.0)));
     }
     // A dotted name has no spaces for the patterns above, so its padded number is read
     // from the tokens, the way `title_end` read it, before the last number in the name
     // (a codec's `264`) can stand in.
     if let Some((_, n)) = number.get() {
-        return finalize(None, n as f64);
+        return Some(finalize(None, n as f64));
     }
     let unrevised = REVISION.replace_all(base, "$1");
     let counted = fallback_text(&unrevised);
@@ -401,10 +406,7 @@ fn extract_episode(base: &str, number: &Number) -> (Option<u32>, f64) {
         .filter_map(|m| m.as_str().parse::<u64>().ok())
         .filter(|n| !(1900..=2099).contains(n) && *n < 1000)
         .last();
-    if let Some(last) = last {
-        return finalize(None, last as f64);
-    }
-    (None, 1.0)
+    last.map(|last| finalize(None, last as f64))
 }
 
 /// A codec or an audio layout written with a separator, which splits it into two
@@ -478,6 +480,14 @@ pub fn classify(file_name: &str) -> Classified {
         extra_variant: None,
         raw_label: None,
     }
+}
+
+/// Whether a name says which episode it is. A film saved in a show's folder
+/// (`Show - Movie.mkv`) says none and would otherwise read as episode 1 (#1768).
+pub fn names_a_number(file_name: &str) -> bool {
+    let base = strip_brackets_and_ext(file_name);
+    let tokens = tokens_of(&base);
+    read_episode(&base, &Number::of(&tokens)).is_some()
 }
 
 /// `12` or `12.5`, never `12.0`.
@@ -1301,5 +1311,17 @@ mod tests {
         }
         assert_eq!(key_in_folder("Season 2", "NCOP1.mkv"), "Season 2/NCOP1.mkv");
         assert_eq!(key_in_folder("", "NCOP1.mkv"), "NCOP1.mkv");
+    }
+
+    #[test]
+    fn names_a_number_tells_a_film_from_an_episode() {
+        assert!(names_a_number("[Group] Show - 01 [1080p][D195D1CC].mkv"));
+        assert!(names_a_number("Show.S01E05.1080p.x265.mkv"));
+        assert!(!names_a_number(
+            "[Group] Show - Movie [1080p][0E6A1588].mkv"
+        ));
+        assert!(!names_a_number(
+            "[Group] Show - Recollections [1080p][Multiple Subtitle][B9523BC4].mkv"
+        ));
     }
 }
