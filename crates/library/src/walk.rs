@@ -12,7 +12,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::classifier::{
-    Classified, classify, clean_episode_title, episode_key, strip_brackets_and_ext,
+    Classified, classify, clean_episode_title, episode_key, names_a_number, strip_brackets_and_ext,
 };
 use super::labels::extra_label;
 use super::sidecar::{is_subtitle, match_sidecars};
@@ -664,6 +664,29 @@ fn collect(
             let season = extract_season_number(&folder_name)
                 .or_else(|| context.as_ref().and_then(|c| c.season_hint));
             let mut files = collect_videos_in_subtree(state, folder, season);
+            // A film saved beside numbered episodes (`Show - Movie.mkv` in a season
+            // pack) names no episode, so it is a film of its own rather than another
+            // copy of episode 1 (#1768). A folder where nothing names a number keeps
+            // every file, since there no number tells an episode from a film.
+            let unnumbered = |f: &ScannedFile| {
+                f.classified.extra.is_none()
+                    && !names_a_number(
+                        &Path::new(&f.path)
+                            .file_name()
+                            .map(|n| n.to_string_lossy())
+                            .unwrap_or_default(),
+                    )
+            };
+            if files
+                .iter()
+                .any(|f| f.classified.extra.is_none() && !unnumbered(f))
+            {
+                let (films, episodes): (Vec<_>, Vec<_>) = files.into_iter().partition(unnumbered);
+                files = episodes;
+                for f in films {
+                    results.push(film(state, Path::new(&f.path), false, false));
+                }
+            }
             if files.is_empty() {
                 return;
             }
@@ -993,6 +1016,57 @@ mod tests {
         assert_eq!(
             (results[0].kind, results[0].files.len()),
             (SeriesKind::Show, 13)
+        );
+    }
+
+    #[test]
+    fn films_saved_in_a_season_pack_are_films_not_episode_one() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pack = tmp
+            .path()
+            .join("Show")
+            .join("[Group] Show - 01 ~ 03 [1080p]");
+        for ep in 1..=3 {
+            touch(&pack.join(format!("[Group] Show - {ep:02} [1080p][ABCD1234].mkv")));
+        }
+        for film in ["Movie", "Recollections", "Some Film Title"] {
+            touch(&pack.join(format!("[Group] Show - {film} [1080p][ABCD1234].mkv")));
+        }
+        let results = scan_source(tmp.path()).unwrap();
+        let show: Vec<_> = results
+            .iter()
+            .filter(|s| s.kind == SeriesKind::Show)
+            .collect();
+        assert_eq!(show.len(), 1, "{results:?}");
+        let numbers: Vec<f64> = show[0].files.iter().map(|f| f.classified.number).collect();
+        assert_eq!(numbers, vec![1.0, 2.0, 3.0]);
+        let mut films: Vec<&str> = results
+            .iter()
+            .filter(|s| s.kind == SeriesKind::Movie)
+            .map(|s| s.name.as_str())
+            .collect();
+        films.sort();
+        assert_eq!(
+            films,
+            vec![
+                "Show - Movie",
+                "Show - Recollections",
+                "Show - Some Film Title"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_folder_where_nothing_names_a_number_stays_one_show() {
+        let tmp = tempfile::tempdir().unwrap();
+        let show = tmp.path().join("Show");
+        touch(&show.join("Show - Pilot.mkv"));
+        touch(&show.join("Show - Finale.mkv"));
+        let results = scan_source(tmp.path()).unwrap();
+        assert_eq!(results.len(), 1, "{results:?}");
+        assert_eq!(
+            (results[0].kind, results[0].files.len()),
+            (SeriesKind::Show, 2)
         );
     }
 
