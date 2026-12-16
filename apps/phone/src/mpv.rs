@@ -61,8 +61,15 @@ pub enum Format {
 /// sound goes to AudioTrack. No GL interop for hardware frames: the copy does not need it,
 /// and the AImageReader one wants a Surface the render API never gives it. Anibeam's owned
 /// options and the subtitle table follow at load.
+///
+/// `sub-font-size` is the size of a plain subtitle (SRT), which libass draws in the default
+/// font, Liberation Sans (`platform::fontconfig_conf`). libass sizes a font by its height
+/// metrics and Liberation Sans is shorter than Roboto, the font those subtitles used to come
+/// out in, so mpv's default of 38 would draw them about a fifth larger; 32 keeps them as they
+/// were.
 #[cfg(not(target_os = "ios"))]
-pub const BOOT_OPTIONS: [(&str, &str); 7] = [
+pub const BOOT_OPTIONS: [(&str, &str); 8] = [
+    ("sub-font-size", "32"),
     ("gpu-hwdec-interop", "no"),
     ("vo", "libmpv"),
     ("opengl-es", "yes"),

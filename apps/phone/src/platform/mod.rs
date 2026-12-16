@@ -55,6 +55,41 @@ pub enum FocusAsk {
     Unavailable,
 }
 
+/// The fontconfig configuration libass reads on Android: the system's font folders, the app's
+/// own `fonts` folder, a cache in `cache`, and Liberation Sans as the family every request
+/// ends with, and as `sans-serif`, the subtitle style's default font. libass asks for the
+/// default font when the font a line names lacks a glyph, so those glyphs come from Liberation
+/// Sans before any other font.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub fn fontconfig_conf(cache: &std::path::Path, fonts: &std::path::Path) -> String {
+    let escape = |p: &std::path::Path| {
+        p.to_string_lossy()
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+    };
+    let (cache, fonts) = (escape(cache), escape(fonts));
+    format!(
+        r#"<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+<fontconfig>
+  <dir>/system/fonts</dir>
+  <dir>/system_ext/fonts</dir>
+  <dir>/product/fonts</dir>
+  <dir>{fonts}</dir>
+  <cachedir>{cache}</cachedir>
+  <alias>
+    <family>sans-serif</family>
+    <prefer><family>Liberation Sans</family></prefer>
+  </alias>
+  <match target="pattern">
+    <edit name="family" mode="append_last"><string>Liberation Sans</string></edit>
+  </match>
+</fontconfig>
+"#
+    )
+}
+
 /// Bytes free and in total on the filesystem that holds `dir`.
 pub fn space(dir: &std::path::Path) -> Option<(u64, u64)> {
     let s = rustix::fs::statvfs(dir).ok()?;
@@ -75,4 +110,35 @@ pub fn used(dir: &std::path::Path) -> u64 {
         }
     }
     total
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_fontconfig_setup_falls_back_to_the_apps_own_liberation_sans() {
+        let conf = fontconfig_conf(
+            std::path::Path::new("/data/user/0/app/files/fontconfig/cache"),
+            std::path::Path::new("/data/user/0/app/files/fontconfig/fonts"),
+        );
+        assert!(conf.contains("<dir>/system/fonts</dir>"));
+        assert!(conf.contains("<dir>/data/user/0/app/files/fontconfig/fonts</dir>"));
+        assert!(conf.contains("<cachedir>/data/user/0/app/files/fontconfig/cache</cachedir>"));
+        // A family the phone lacks ends in Liberation Sans, and so does the default.
+        assert!(conf.contains(r#"mode="append_last"><string>Liberation Sans</string>"#));
+        assert!(conf.contains(
+            "<family>sans-serif</family>\n    <prefer><family>Liberation Sans</family></prefer>"
+        ));
+    }
+
+    #[test]
+    fn a_folder_path_cannot_break_out_of_its_element() {
+        let conf = fontconfig_conf(
+            std::path::Path::new("/a&b/<c>"),
+            std::path::Path::new("/d&e"),
+        );
+        assert!(conf.contains("<cachedir>/a&amp;b/&lt;c&gt;</cachedir>"));
+        assert!(conf.contains("<dir>/d&amp;e</dir>"));
+    }
 }
