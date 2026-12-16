@@ -14,6 +14,7 @@ fn android_main(android: slint::android::AndroidApp) {
     let data_dir = android
         .internal_data_path()
         .unwrap_or_else(|| "/data/data/com.marcusrosado.anibeam/files".into());
+    set_up_fontconfig(&data_dir);
     // The activity itself, for the calls only an Activity answers; ndk_context holds the
     // Application. The reference lives as long as `android`, which outlives `run`.
     set_activity(android.activity_as_ptr());
@@ -40,6 +41,77 @@ fn android_main(android: slint::android::AndroidApp) {
     if let Err(e) = crate::run(data_dir, commands, inbox) {
         eprintln!("Anibeam stopped: {e}");
     }
+}
+
+/// The fonts libass falls back to, as the app carries them: Liberation Sans, which has
+/// Arial's metrics, in its four styles. See `set_up_fontconfig`.
+const FALLBACK_FONTS: [(&str, &[u8]); 4] = [
+    (
+        "LiberationSans-Regular.ttf",
+        include_bytes!("../../fonts/LiberationSans-Regular.ttf"),
+    ),
+    (
+        "LiberationSans-Bold.ttf",
+        include_bytes!("../../fonts/LiberationSans-Bold.ttf"),
+    ),
+    (
+        "LiberationSans-Italic.ttf",
+        include_bytes!("../../fonts/LiberationSans-Italic.ttf"),
+    ),
+    (
+        "LiberationSans-BoldItalic.ttf",
+        include_bytes!("../../fonts/LiberationSans-BoldItalic.ttf"),
+    ),
+];
+
+/// Gives libass a fontconfig setup of its own, with a fallback font of its own.
+///
+/// Android ships no fontconfig configuration, so libmpv's fontconfig runs bare: it finds the
+/// system fonts, but nothing says which one a subtitle falls back to, and it has no cache
+/// directory, so every start scans the fonts again. An ASS file whose embedded font holds
+/// only the glyphs its lines use (many do) asks libass for the rest, spaces and punctuation
+/// among them, from that fallback. libass sizes every font by its own height metrics, so a
+/// fallback that is taller than the embedded font draws those glyphs smaller, and a tall one
+/// such as a script font draws them tiny: spaces seem to be missing and `!` shrinks. The
+/// font that came first depended on the phone's font set.
+///
+/// `fontconfig_conf` makes the fallback Liberation Sans on every phone, whose height is that
+/// of Arial, the font most subtitles are set in, and keeps the cache in the app's folder.
+///
+/// Runs once, first thing in `android_main`, before libass can ask fontconfig for anything.
+fn set_up_fontconfig(data_dir: &std::path::Path) {
+    let dir = data_dir.join("fontconfig");
+    let (cache, fonts, conf) = (dir.join("cache"), dir.join("fonts"), dir.join("fonts.conf"));
+    let made = std::fs::create_dir_all(&cache).and_then(|()| std::fs::create_dir_all(&fonts));
+    if let Err(e) = made {
+        log(&format!(
+            "fontconfig: no folders under {}: {e}",
+            dir.display()
+        ));
+        return;
+    }
+    for (name, bytes) in FALLBACK_FONTS {
+        let path = fonts.join(name);
+        // Compared by content, so a damaged copy is written again.
+        if std::fs::read(&path).is_ok_and(|on_disk| on_disk == bytes) {
+            continue;
+        }
+        if let Err(e) = std::fs::write(&path, bytes) {
+            log(&format!("fontconfig: cannot write {name}: {e}"));
+            return;
+        }
+    }
+    let text = super::fontconfig_conf(&cache, &fonts);
+    if std::fs::read_to_string(&conf).ok().as_deref() != Some(text.as_str())
+        && let Err(e) = std::fs::write(&conf, &text)
+    {
+        log(&format!("fontconfig: cannot write fonts.conf: {e}"));
+        return;
+    }
+    // SAFETY: this runs first in android_main, before the app starts a thread of its own, and
+    // nothing in the app or the libraries it loads reads FONTCONFIG_FILE before libass asks
+    // fontconfig for a font, which happens after this returns.
+    unsafe { std::env::set_var("FONTCONFIG_FILE", &conf) };
 }
 
 /// Writes `line` to logcat, under AnibeamCore.

@@ -292,6 +292,8 @@ ios/                the iPhone's Xcode project (project.yml for xcodegen), Info.
                     and cargo.sh, the build step that runs cargo
 ui/                 the Slint screens; ui/core/theme.slint is the one token file, fonts/ holds
                     Archivo and B612 as on the desktop
+fonts/              Liberation Sans, the font libass takes a subtitle's missing glyphs from
+                    (platform/android.rs writes it, with a fontconfig file, at start)
 scripts/            the build and emulator loop, and the mock host
 ```
 
