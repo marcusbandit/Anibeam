@@ -55,7 +55,8 @@ pub enum FocusAsk {
     Unavailable,
 }
 
-/// The fontconfig configuration libass reads on Android: the system's font folders, the app's
+/// The fontconfig configuration libass reads on Android: the system's font folders (the ones a
+/// phone lacks are ignored, and `/data/fonts/files` holds the updated system fonts), the app's
 /// own `fonts` folder, a cache in `cache`, and Liberation Sans as the family every request
 /// ends with, and as `sans-serif`, the subtitle style's default font. libass asks for the
 /// default font when the font a line names lacks a glyph, so those glyphs come from Liberation
@@ -76,6 +77,9 @@ pub fn fontconfig_conf(cache: &std::path::Path, fonts: &std::path::Path) -> Stri
   <dir>/system/fonts</dir>
   <dir>/system_ext/fonts</dir>
   <dir>/product/fonts</dir>
+  <dir>/vendor/fonts</dir>
+  <dir>/odm/fonts</dir>
+  <dir>/data/fonts/files</dir>
   <dir>{fonts}</dir>
   <cachedir>{cache}</cachedir>
   <alias>
@@ -123,6 +127,7 @@ mod tests {
             std::path::Path::new("/data/user/0/app/files/fontconfig/fonts"),
         );
         assert!(conf.contains("<dir>/system/fonts</dir>"));
+        assert!(conf.contains("<dir>/data/fonts/files</dir>"));
         assert!(conf.contains("<dir>/data/user/0/app/files/fontconfig/fonts</dir>"));
         assert!(conf.contains("<cachedir>/data/user/0/app/files/fontconfig/cache</cachedir>"));
         // A family the phone lacks ends in Liberation Sans, and so does the default.

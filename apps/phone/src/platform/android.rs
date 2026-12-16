@@ -82,24 +82,35 @@ const FALLBACK_FONTS: [(&str, &[u8]); 4] = [
 fn set_up_fontconfig(data_dir: &std::path::Path) {
     let dir = data_dir.join("fontconfig");
     let (cache, fonts, conf) = (dir.join("cache"), dir.join("fonts"), dir.join("fonts.conf"));
-    if std::fs::create_dir_all(&cache).is_err() || std::fs::create_dir_all(&fonts).is_err() {
+    let made = std::fs::create_dir_all(&cache).and_then(|()| std::fs::create_dir_all(&fonts));
+    if let Err(e) = made {
+        log(&format!(
+            "fontconfig: no folders under {}: {e}",
+            dir.display()
+        ));
         return;
     }
     for (name, bytes) in FALLBACK_FONTS {
         let path = fonts.join(name);
-        let there = std::fs::metadata(&path).is_ok_and(|m| m.len() == bytes.len() as u64);
-        if !there && std::fs::write(&path, bytes).is_err() {
+        // Compared by content, so a damaged copy is written again.
+        if std::fs::read(&path).is_ok_and(|on_disk| on_disk == bytes) {
+            continue;
+        }
+        if let Err(e) = std::fs::write(&path, bytes) {
+            log(&format!("fontconfig: cannot write {name}: {e}"));
             return;
         }
     }
     let text = super::fontconfig_conf(&cache, &fonts);
     if std::fs::read_to_string(&conf).ok().as_deref() != Some(text.as_str())
-        && std::fs::write(&conf, &text).is_err()
+        && let Err(e) = std::fs::write(&conf, &text)
     {
+        log(&format!("fontconfig: cannot write fonts.conf: {e}"));
         return;
     }
-    // SAFETY: this is the first call android_main makes, so the app has started no thread of
-    // its own that could read the environment while it changes.
+    // SAFETY: this runs first in android_main, before the app starts a thread of its own, and
+    // nothing in the app or the libraries it loads reads FONTCONFIG_FILE before libass asks
+    // fontconfig for a font, which happens after this returns.
     unsafe { std::env::set_var("FONTCONFIG_FILE", &conf) };
 }
 
