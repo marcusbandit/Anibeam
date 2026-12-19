@@ -1,9 +1,11 @@
-// Any season, for Airing now: a floating pane of years, newest first, each a row of its four
-// quarters. It opens under the control that asked, scrolled to the season showing, and
-// scrolls natively all the way back to 1940. The season showing is in the accent, the
-// quarter this moment falls in carries a dot. Picking emits `picked(name, year)` and closes;
-// Escape or a click outside closes it alone. The arrow keys move a highlight over the cells
-// and Return or Space picks it, so the keys that open it can finish the job.
+// Any season, for Airing now: a small pane that opens under the control that asked. One row
+// picks the year (previous and next arrows round the year, the wheel and Up and Down step it,
+// from 1940 to the year after this one), and one set of the four seasons sits under it, shown
+// once. Pressing a season picks it in the year showing and closes the pane. The season showing
+// is in the accent, the quarter this moment falls in carries a dot. Escape or a click outside
+// closes it alone; the control's own click toggles it (`toggle`). Left and Right move the
+// highlight over the seasons, Up and Down and Page Up and Down change the year, and Return or
+// Space picks, so the keys that open it can finish the job.
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls.Basic as QC
@@ -22,7 +24,6 @@ Item {
     // AniList lists seasons a year or so ahead; the oldest is where its seasons start
     readonly property int newest: thisYear + 1
     readonly property int oldest: 1940
-    readonly property int currentYear: current !== "" ? parseInt(current.split(" ")[1]) : thisYear
     readonly property bool opened: pop.opened
 
     // The control's own click: closes the pane when it is open. A press outside the pane closes
@@ -33,24 +34,18 @@ Item {
         open()
     }
     function open() {
-        // The highlight starts on the season showing, else the one this moment is in
+        // The year starts on the season showing, else this one; the highlight on its quarter
         var parts = current.split(" ")
-        pop.hiYear = current !== "" ? parseInt(parts[1]) : thisYear
-        pop.hiQuarter = current !== "" ? names.indexOf(parts[0]) : thisQuarter
+        pop.year = current !== "" ? parseInt(parts[1]) : thisYear
+        pop.hi = current !== "" ? names.indexOf(parts[0]) : thisQuarter
         place()
         pop.open()
     }
-    function pickHighlighted() {
-        pop.close()
-        root.picked(names[pop.hiQuarter], pop.hiYear)
-    }
+    function pickHighlighted() { pop.choose(pop.hi) }
 
     function place() {
         var win = root.Window.window
         if (!win) return
-        var top = root.mapToItem(null, 0, 0).y
-        var below = win.height - (top + root.height) - pop.gap - pop.edge
-        pop.height = Math.max(pop.rowHeight * 3, Math.min(pop.wanted, below))
         pop.y = root.height + pop.gap
         var left = root.mapToItem(null, 0, 0).x
         pop.x = Math.min(0, win.width - pop.edge - (left + pop.width))
@@ -58,15 +53,13 @@ Item {
 
     QC.Popup {
         id: pop
-        readonly property real rowHeight: theme.controlHeight + theme.space(1)
-        readonly property real inset: theme.space(2)
+        readonly property real inset: theme.space(3)
         readonly property real gap: theme.space(1.5)
         readonly property real edge: theme.space(2)
-        readonly property real yearWidth: theme.space(15)
-        readonly property real cellWidth: theme.space(20)
-        readonly property real wanted: rowHeight * 9 + inset * 2
-        width: yearWidth + cellWidth * 4 + inset * 2
-        height: wanted
+        readonly property real cellWidth: theme.space(21)
+        readonly property real stepSize: theme.controlHeight
+        width: cellWidth * 4 + inset * 2
+        height: inset * 2 + stepSize + theme.space(2) + theme.controlHeight
         margins: edge
         padding: 0
         focus: true
@@ -83,19 +76,14 @@ Item {
         }
         // Any press outside the pane closes it, the other cells of the switch under it included
         closePolicy: QC.Popup.CloseOnEscape | QC.Popup.CloseOnPressOutside
-        property int hiYear: root.thisYear
-        property int hiQuarter: 0
-        function move(dy, dq) {
-            var q = hiQuarter + dq, y = hiYear - dy
-            if (q < 0) { q = 3; y-- } else if (q > 3) { q = 0; y++ }
-            hiYear = Math.max(root.oldest, Math.min(root.newest, y))
-            hiQuarter = q
-            years.positionViewAtIndex(root.newest - hiYear, ListView.Contain)
-        }
+        // The year showing, and the season the keys have highlighted
+        property int year: root.thisYear
+        property int hi: 0
+        function step(dy) { year = Math.max(root.oldest, Math.min(root.newest, year + dy)) }
+        function choose(q) { pop.close(); root.picked(root.names[q], year) }
 
         onOpened: {
-            years.positionViewAtIndex(root.newest - root.currentYear, ListView.Center)
-            years.forceActiveFocus()
+            keys.forceActiveFocus()
             if (typeof frame !== "undefined" && frame.escapeStack) frame.escapeStack.push("popover", pop)
         }
         property real closedAt: 0
@@ -110,94 +98,117 @@ Item {
             borderColor: theme.lineStrong
             borderWidth: 1
             highlight: theme.glassHighlight
-            ListView {
-                id: years
+
+            // Takes the keys and the wheel for the whole pane
+            Item {
+                id: keys
                 anchors.fill: parent
-                anchors.margins: pop.inset
-                clip: true
-                model: root.newest - root.oldest + 1
-                boundsBehavior: Flickable.StopAtBounds
-                interactive: false
-                WheelStep { id: wheel; flick: years }
-                Keys.onUpPressed: pop.move(-1, 0)
-                Keys.onDownPressed: pop.move(1, 0)
-                Keys.onLeftPressed: pop.move(0, -1)
-                Keys.onRightPressed: pop.move(0, 1)
+                focus: true
+                Keys.onUpPressed: pop.step(1)
+                Keys.onDownPressed: pop.step(-1)
+                Keys.onLeftPressed: pop.hi = Math.max(0, pop.hi - 1)
+                Keys.onRightPressed: pop.hi = Math.min(3, pop.hi + 1)
                 Keys.onReturnPressed: root.pickHighlighted()
                 Keys.onEnterPressed: root.pickHighlighted()
                 Keys.onSpacePressed: root.pickHighlighted()
                 Keys.onTabPressed: pop.close()
                 Keys.onBacktabPressed: pop.close()
                 Keys.onPressed: function(e) {
-                    if (e.key === Qt.Key_PageUp) { pop.move(-8, 0); e.accepted = true }
-                    else if (e.key === Qt.Key_PageDown) { pop.move(8, 0); e.accepted = true }
+                    if (e.key === Qt.Key_PageUp) { pop.step(10); e.accepted = true }
+                    else if (e.key === Qt.Key_PageDown) { pop.step(-10); e.accepted = true }
                 }
-                delegate: Item {
-                    id: yearRow
-                    required property int index
-                    readonly property int year: root.newest - index
-                    width: years.width
-                    height: pop.rowHeight
-                    // This year's row rests on a faint band, so "now" is findable while scrolling
+                // One notch, one year; a touchpad's pixels add up to a notch's worth first
+                property real wheelSum: 0
+                WheelHandler {
+                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                    onWheel: function(e) {
+                        keys.wheelSum += e.angleDelta.y
+                        while (keys.wheelSum >= 120) { keys.wheelSum -= 120; pop.step(1) }
+                        while (keys.wheelSum <= -120) { keys.wheelSum += 120; pop.step(-1) }
+                    }
+                }
+            }
+
+            // ---- The year: older, the year, newer
+            Item {
+                id: stepper
+                objectName: "season-year"
+                x: pop.inset; y: pop.inset
+                width: parent.width - pop.inset * 2
+                height: pop.stepSize
+                Repeater {
+                    model: [-1, 1]
                     Corner {
-                        anchors.fill: parent
-                        anchors.topMargin: theme.space(0.5); anchors.bottomMargin: theme.space(0.5)
-                        radius: theme.radiusSm
+                        id: arrow
+                        required property int modelData
+                        readonly property bool enabledStep: modelData < 0 ? pop.year > root.oldest : pop.year < root.newest
+                        objectName: modelData < 0 ? "season-year-previous" : "season-year-next"
+                        x: modelData < 0 ? 0 : stepper.width - width
+                        width: pop.stepSize; height: width
+                        radius: height / 2
                         smoothing: theme.cornerSmoothing
-                        color: yearRow.year === root.thisYear ? theme.glassOf(0.05) : "transparent"
+                        color: !enabledStep ? "transparent" : am.pressed ? theme.glassOf(0.16) : am.containsMouse ? theme.floatHover : "transparent"
+                        opacity: enabledStep ? 1 : theme.disabledOpacity
+                        Icon { anchors.centerIn: parent; glyph: arrow.modelData < 0 ? "chevron-left" : "chevron-right"; size: theme.space(4.5); color: theme.text }
+                        PressArea {
+                            id: am
+                            anchors.fill: parent
+                            Accessible.name: arrow.modelData < 0 ? words.t("home-hero-previous") : words.t("home-hero-next")
+                            onActivated: if (arrow.enabledStep) pop.step(arrow.modelData)
+                        }
                     }
-                    Label {
-                        x: theme.space(3)
-                        width: pop.yearWidth - theme.space(3)
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: yearRow.year
-                        role: "ui"
-                        color: yearRow.year === root.currentYear && root.current !== "" ? theme.accent
-                             : yearRow.year === root.thisYear ? theme.text : theme.textDim
-                    }
-                    Row {
-                        x: pop.yearWidth
-                        anchors.verticalCenter: parent.verticalCenter
-                        Repeater {
-                            model: 4
-                            Corner {
-                                id: cell
-                                required property int index
-                                readonly property string label: root.names[index] + " " + yearRow.year
-                                readonly property bool on: label === root.current
-                                readonly property bool here: yearRow.year === root.thisYear && index === root.thisQuarter
-                                readonly property bool lit: cm.containsMouse || (yearRow.year === pop.hiYear && index === pop.hiQuarter)
-                                objectName: "season-" + root.names[index].toLowerCase() + "-" + yearRow.year
-                                width: pop.cellWidth - theme.space(1)
-                                height: theme.controlHeight
-                                radius: height / 2
-                                smoothing: theme.cornerSmoothing
-                                color: on ? (lit ? theme.accentSoftHover : theme.accentSoft) : lit ? theme.floatHover : "transparent"
-                                borderColor: on ? theme.accentEdge : "transparent"
-                                borderWidth: 1
-                                // The quarter this moment is in: a dot at the cell's left, so
-                                // the names stay centred in their cells
-                                Rectangle {
-                                    visible: cell.here
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    x: theme.space(3)
-                                    width: theme.space(1.5); height: width; radius: width / 2
-                                    color: theme.accent
-                                }
-                                Label {
-                                    anchors.centerIn: parent
-                                    text: root.names[cell.index]
-                                    role: "ui"
-                                    color: cell.on ? theme.accent : cell.lit ? theme.text : theme.textDim
-                                }
-                                PressArea {
-                                    Accessible.name: theme.nameNear(parent)
-                                    id: cm
-                                    anchors.fill: parent
-                                    onEntered: { pop.hiYear = yearRow.year; pop.hiQuarter = cell.index }
-                                    onActivated: { pop.close(); root.picked(root.names[cell.index], yearRow.year) }
-                                }
-                            }
+                }
+                Label {
+                    objectName: "season-year-text"
+                    anchors.centerIn: parent
+                    text: pop.year
+                    role: "title"
+                    color: theme.text
+                }
+            }
+
+            // ---- The four seasons, once
+            Row {
+                x: pop.inset
+                y: pop.inset + pop.stepSize + theme.space(2)
+                Repeater {
+                    model: 4
+                    Corner {
+                        id: cell
+                        required property int index
+                        readonly property string label: root.names[index] + " " + pop.year
+                        readonly property bool on: label === root.current
+                        readonly property bool here: pop.year === root.thisYear && index === root.thisQuarter
+                        readonly property bool lit: cm.containsMouse || pop.hi === index
+                        objectName: "season-" + root.names[index].toLowerCase()
+                        width: pop.cellWidth
+                        height: theme.controlHeight
+                        radius: height / 2
+                        smoothing: theme.cornerSmoothing
+                        color: on ? (lit ? theme.accentSoftHover : theme.accentSoft) : lit ? theme.floatHover : "transparent"
+                        borderColor: on ? theme.accentEdge : "transparent"
+                        borderWidth: 1
+                        // The quarter this moment is in: a dot at the cell's left, so the names
+                        // stay centred in their cells
+                        Rectangle {
+                            visible: cell.here
+                            anchors.verticalCenter: parent.verticalCenter
+                            x: theme.space(3.5)
+                            width: theme.space(1.5); height: width; radius: width / 2
+                            color: theme.accent
+                        }
+                        Label {
+                            anchors.centerIn: parent
+                            text: root.names[cell.index]
+                            role: "ui"
+                            color: cell.on ? theme.accent : cell.lit ? theme.text : theme.textDim
+                        }
+                        PressArea {
+                            id: cm
+                            anchors.fill: parent
+                            Accessible.name: theme.nameNear(parent)
+                            onEntered: pop.hi = cell.index
+                            onActivated: pop.choose(cell.index)
                         }
                     }
                 }
