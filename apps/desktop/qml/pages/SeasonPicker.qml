@@ -1,27 +1,15 @@
-// Any season, for Airing now: a pane that opens under the control that asked. Two takes on the
-// same input live here side by side while the owner chooses, and a small switch at the pane's
-// foot picks which one shows (kept in settings):
-//
-// Apple, as it designs today (Liquid Glass): a compact floating pane of translucent glass with a
-// sheen and a faint shadow, capsule controls and one fluid spring that carries everything.
-// The year sits in a glass capsule between two glass buttons (a press lifts them); the year opens
-// a grid of years in place. The seasons are a glass capsule whose thumb springs to the one
-// pressed. There is no Done and no staging: the page follows each change a moment after it.
-// "This season" is the only shortcut.
-//
-// Google, as Material 3 Expressive: a wide tonal pane that uses all of its width. The choice so
-// far is the headline, season in heavy type and the year beside it, a field that can be typed
-// into. Four big tiles are the seasons, the picked one springing into a full capsule in the
-// accent. A year slider spans the width (1940 to next year, with a step button at each end) so
-// no year is more than a drag away. Quick chips jump to last, this and next season. Nothing
-// changes until Apply; Cancel leaves it.
-//
-// Both: the control's own click toggles the pane (`toggle`), Escape or a click outside closes it.
+// Any season, for Airing now: a floating pane of glass (the Liquid Glass look) that opens under
+// the control that asked, with a faint shadow, capsule controls and one fluid spring carrying
+// everything. The year sits in a glass capsule between two glass buttons that step it; the year
+// opens a grid of years in place. The seasons are a glass capsule between two glass buttons that
+// step one season at a time across years (Fall 2026 to Winter 2027), and its thumb springs to
+// the one pressed. A press lifts a button. There is no Done and no staging: the page follows each
+// change a moment after it. "This season" is the one shortcut. The control's own click toggles
+// the pane (`toggle`); Escape or a click outside closes it, and Escape closes the year grid first.
 import QtQuick
 import QtQuick.Shapes
 import QtQuick.Window
 import QtQuick.Controls.Basic as QC
-import QtCore
 import com.marcusrosado.Anibeam
 
 Item {
@@ -38,9 +26,6 @@ Item {
     readonly property int newest: thisYear + 1
     readonly property int oldest: 1940
     readonly property bool opened: pop.opened
-
-    Settings { id: kv; location: Shell.settingsUrl; category: "airing-picker"; property string variant: "apple" }
-    readonly property string variant: kv.variant === "google" ? "google" : "apple"
 
     // The control's own click: closes the pane when it is open. A press outside the pane closes
     // it (and `visible` holds through its exit fade) before the click that follows lands, so a
@@ -79,8 +64,8 @@ Item {
         // The loaded view's own size: a Loader keeps the size it was first built at
         readonly property real viewW: view.item ? view.item.implicitWidth : 0
         readonly property real viewH: view.item ? view.item.implicitHeight : 0
-        width: Math.max(viewW, switcher.implicitWidth) + inset * 2
-        height: inset * 2 + viewH + theme.space(3) + switcher.height
+        width: viewW + inset * 2
+        height: inset * 2 + viewH
         onWidthChanged: if (visible) root.place()
         Behavior on height { enabled: pop.opened && !theme.reducedMotion; NumberAnimation { duration: 300; easing.type: Easing.OutBack; easing.overshoot: 1.1 } }
         margins: edge
@@ -89,13 +74,13 @@ Item {
         background: null
         // Grows out of the control and fades; shorter on the way out
         transformOrigin: QC.Popup.TopLeft
-        // A spring out of the control: the glass overshoots a little, the Material pane more
+        // A spring out of the control: the glass overshoots a little
         enter: Transition {
             NumberAnimation { property: "opacity"; from: 0; to: 1; duration: theme.reducedMotion ? 0 : 140; easing.type: Easing.OutCubic }
             NumberAnimation {
-                property: "scale"; from: root.variant === "google" ? 0.86 : 0.82; to: 1
+                property: "scale"; from: 0.82; to: 1
                 duration: theme.reducedMotion ? 0 : 320
-                easing.type: Easing.OutBack; easing.overshoot: root.variant === "google" ? 2.2 : 1.4
+                easing.type: Easing.OutBack; easing.overshoot: 1.4
             }
         }
         exit: Transition {
@@ -112,15 +97,14 @@ Item {
         contentItem: Corner {
             id: panel
             objectName: "season-picker"
-            radius: theme.space(root.variant === "google" ? 9 : 8)
+            radius: theme.space(8)
             smoothing: theme.cornerSmoothing
-            color: root.variant === "google" ? theme.raised : theme.glassFloat
-            borderColor: root.variant === "google" ? theme.line : theme.glassOf(0.22)
+            color: theme.glassFloat
+            borderColor: theme.glassOf(0.22)
             borderWidth: 1
             highlight: theme.glassHighlight
             // The glass's sheen: a faint light over the top half
             Corner {
-                visible: root.variant !== "google"
                 anchors.fill: parent; anchors.margins: 1
                 radius: panel.radius - 1
                 smoothing: theme.cornerSmoothing
@@ -134,20 +118,10 @@ Item {
             // Built when the pane opens, so each open starts from the choice so far
             Loader {
                 id: view
-                objectName: "season-view-" + root.variant
+                objectName: "season-view"
                 x: pop.inset; y: pop.inset
                 active: pop.visible
-                sourceComponent: root.variant === "google" ? googleView : appleView
-            }
-            Seg {
-                id: switcher
-                objectName: "season-variant"
-                small: true
-                anchors.horizontalCenter: parent.horizontalCenter
-                y: pop.inset + pop.viewH + theme.space(3)
-                options: ["Apple", "Google"]  // i18n: none
-                index: root.variant === "google" ? 1 : 0
-                onPicked: function(i) { kv.variant = i === 1 ? "google" : "apple" }
+                sourceComponent: appleView
             }
         }
     }
@@ -180,7 +154,7 @@ Item {
         id: appleView
         Item {
             id: av
-            implicitWidth: theme.space(78)
+            implicitWidth: theme.space(104)
             readonly property real bar: theme.space(12)
             readonly property real cell: theme.space(10)
             property bool yearList: false
@@ -195,8 +169,12 @@ Item {
                 pop.year = Math.max(root.oldest, Math.min(root.newest, year))
                 settle.restart()
             }
-            Keys.onLeftPressed: if (!yearList) set(Math.max(0, pop.q - 1), pop.year)
-            Keys.onRightPressed: if (!yearList) set(Math.min(3, pop.q + 1), pop.year)
+            // One season on, across years: Fall 2026 to Winter 2027, and back
+            readonly property int index: pop.year * 4 + pop.q
+            function canStep(d) { var i = index + d; return i >= root.oldest * 4 && i <= root.newest * 4 + 3 }
+            function stepSeason(d) { if (canStep(d)) { var i = index + d; set(i % 4, Math.floor(i / 4)) } }
+            Keys.onLeftPressed: if (!yearList) stepSeason(-1)
+            Keys.onRightPressed: if (!yearList) stepSeason(1)
             Keys.onUpPressed: set(pop.q, pop.year + 1)
             Keys.onDownPressed: set(pop.q, pop.year - 1)
             Keys.onReturnPressed: pop.close()
@@ -244,11 +222,26 @@ Item {
                 y: av.bar + theme.space(3)
                 width: parent.width; height: av.bodyH
                 // The seasons: a glass capsule, its thumb springing to the one pressed
+                // One season back and on, each a glass circle as tall as the capsule
+                Repeater {
+                    model: [-1, 1]
+                    Glass {
+                        required property int modelData
+                        objectName: modelData < 0 ? "season-previous" : "season-next"
+                        visible: !av.yearList
+                        x: modelData < 0 ? 0 : parent.width - width
+                        width: capsule.height; height: width
+                        glyph: modelData < 0 ? "chevron-left" : "chevron-right"
+                        opacity: av.canStep(modelData) ? 1 : theme.disabledOpacity
+                        onTapped: av.stepSeason(modelData)
+                    }
+                }
                 Corner {
                     id: capsule
                     visible: !av.yearList
                     opacity: av.yearList ? 0 : 1
-                    width: parent.width; height: theme.space(13)
+                    x: height + theme.space(2)
+                    width: parent.width - x * 2; height: theme.space(13)
                     radius: height / 2
                     smoothing: theme.cornerSmoothing
                     color: theme.glassOf(0.06)
@@ -349,262 +342,7 @@ Item {
                 anchors.horizontalCenter: parent.horizontalCenter
                 y: av.bar + theme.space(3) + av.bodyH + theme.space(3)
                 onTapped: av.set(root.thisQuarter, root.thisYear)
-                Label { id: nowLabel; anchors.centerIn: parent; text: "This season"; role: "ui"; color: theme.text }  // i18n: none
-            }
-        }
-    }
-
-    // ---- Google -----------------------------------------------------------------------------
-
-    Component {
-        id: googleView
-        Item {
-            id: gv
-            implicitWidth: theme.space(124)
-            implicitHeight: col.implicitHeight
-            readonly property real gap: theme.space(4)
-            function apply() { pop.close(); pop.commit() }
-            // A quarter as one number: year * 4 + season
-            function jump(index) {
-                index = Math.max(root.oldest * 4, Math.min(root.newest * 4 + 3, index))
-                pop.year = Math.floor(index / 4); pop.q = index % 4
-            }
-            readonly property int nowIndex: root.thisYear * 4 + root.thisQuarter
-            readonly property int pickIndex: pop.year * 4 + pop.q
-            focus: true
-            Component.onCompleted: forceActiveFocus()
-            Keys.onReturnPressed: apply()
-            Keys.onEnterPressed: apply()
-            Keys.onLeftPressed: jump(pickIndex - 1)
-            Keys.onRightPressed: jump(pickIndex + 1)
-            Keys.onUpPressed: pop.year = Math.min(root.newest, pop.year + 1)
-            Keys.onDownPressed: pop.year = Math.max(root.oldest, pop.year - 1)
-
-            Column {
-                id: col
-                width: parent.width
-                spacing: gv.gap
-
-                // The headline: the season in heavy type, the year beside it, typed into
-                Row {
-                    spacing: theme.space(3)
-                    height: theme.space(20)
-                    Label {
-                        id: seasonWord
-                        anchors.baseline: yearIn.baseline
-                        text: root.names[pop.q]
-                        role: "ui"
-                        font.pointSize: theme.typeDisplay * 1.05
-                        font.variableAxes: ({ "wght": 800, "wdth": 100 })
-                        color: theme.text
-                    }
-                    TextInput {
-                        id: yearIn
-                        objectName: "season-year-input"
-                        Accessible.role: Accessible.EditableText
-                        Accessible.name: pop.year
-                        anchors.bottom: parent.bottom
-                        width: Math.max(theme.space(34), implicitWidth)
-                        validator: IntValidator { bottom: root.oldest; top: root.newest }
-                        inputMethodHints: Qt.ImhDigitsOnly
-                        maximumLength: 4
-                        font.family: theme.fontFamily
-                        font.pointSize: theme.typeDisplay * 1.05
-                        font.variableAxes: ({ "wght": 300, "wdth": 100 })
-                        color: activeFocus ? theme.accent : theme.textDim
-                        selectionColor: theme.accentSoft
-                        selectedTextColor: theme.text
-                        selectByMouse: true
-                        Binding { target: yearIn; property: "text"; value: String(pop.year); when: !yearIn.activeFocus }
-                        onActiveFocusChanged: if (activeFocus) selectAll()
-                        onTextEdited: {
-                            var v = parseInt(text)
-                            if (text.length === 4 && v >= root.oldest && v <= root.newest) pop.year = v
-                        }
-                        onEditingFinished: text = String(pop.year)
-                        Keys.onReturnPressed: gv.apply()
-                        Keys.onEnterPressed: gv.apply()
-                    }
-                }
-
-                // The seasons: four big tiles; the picked one springs into a full capsule
-                Row {
-                    spacing: theme.space(2)
-                    Repeater {
-                        model: 4
-                        Corner {
-                            id: tile
-                            required property int index
-                            readonly property bool on: pop.q === index
-                            readonly property bool here: pop.year === root.thisYear && index === root.thisQuarter
-                            objectName: "season-" + root.names[index].toLowerCase()
-                            width: (gv.width - theme.space(2) * 3) / 4
-                            height: theme.space(24)
-                            radius: on ? height / 2 : theme.space(5)
-                            smoothing: theme.cornerSmoothing
-                            color: on ? theme.accent : tm.containsMouse ? theme.floatHover : theme.tile
-                            scale: tm.pressed ? 0.95 : 1
-                            Behavior on radius { enabled: !theme.reducedMotion; SpringAnimation { spring: 4.5; damping: 0.28; epsilon: 0.2 } }
-                            Behavior on scale { enabled: !theme.reducedMotion; SpringAnimation { spring: 6; damping: 0.3; epsilon: 0.002 } }
-                            Label {
-                                anchors.centerIn: parent
-                                text: root.names[tile.index]
-                                role: "ui"
-                                font.pointSize: theme.typeNormal * 1.25
-                                font.variableAxes: ({ "wght": tile.on ? 750 : 450, "wdth": 100 })
-                                color: tile.on ? theme.bg : theme.text
-                            }
-                            Rectangle {
-                                visible: tile.here
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                y: theme.space(3.5)
-                                width: theme.space(2); height: width; radius: width / 2
-                                color: tile.on ? theme.bg : theme.accent
-                            }
-                            PressArea { id: tm; anchors.fill: parent; Accessible.name: theme.nameNear(parent); onActivated: pop.q = tile.index }
-                        }
-                    }
-                }
-
-                // The year slider: the whole width, a step button at each end
-                Item {
-                    id: slider
-                    width: parent.width
-                    height: theme.space(14)
-                    readonly property real btn: height
-                    readonly property real trackX: btn + theme.space(2)
-                    readonly property real trackW: width - trackX * 2
-                    readonly property real frac: (pop.year - root.oldest) / (root.newest - root.oldest)
-                    Repeater {
-                        model: [-1, 1]
-                        Corner {
-                            id: stepper
-                            required property int modelData
-                            readonly property bool can: modelData < 0 ? pop.year > root.oldest : pop.year < root.newest
-                            objectName: modelData < 0 ? "season-year-previous" : "season-year-next"
-                            x: modelData < 0 ? 0 : slider.width - width
-                            width: slider.btn; height: width
-                            radius: sm.pressed ? theme.space(4) : height / 2
-                            smoothing: theme.cornerSmoothing
-                            color: !can ? theme.tile : sm.pressed ? theme.accentSoftHover : sm.containsMouse ? theme.floatHover : theme.tile
-                            opacity: can ? 1 : theme.disabledOpacity
-                            Behavior on radius { enabled: !theme.reducedMotion; SpringAnimation { spring: 5; damping: 0.3; epsilon: 0.2 } }
-                            Icon { anchors.centerIn: parent; glyph: stepper.modelData < 0 ? "chevron-left" : "chevron-right"; size: theme.space(5); color: theme.text }
-                            PressArea {
-                                id: sm
-                                anchors.fill: parent
-                                Accessible.name: stepper.modelData < 0 ? words.t("home-hero-previous") : words.t("home-hero-next")
-                                onActivated: if (stepper.can) pop.year += stepper.modelData
-                            }
-                        }
-                    }
-                    // The track, filled up to the handle
-                    Corner {
-                        id: track
-                        objectName: "season-year-slider"
-                        x: slider.trackX; width: slider.trackW
-                        anchors.verticalCenter: parent.verticalCenter
-                        height: theme.space(9)
-                        radius: height / 2
-                        smoothing: theme.cornerSmoothing
-                        color: theme.tile
-                        Corner {
-                            width: Math.max(height, parent.width * slider.frac + height / 2 * (1 - slider.frac))
-                            height: parent.height
-                            radius: height / 2
-                            smoothing: theme.cornerSmoothing
-                            color: theme.accentSoft
-                        }
-                        // A tick at each decade
-                        Repeater {
-                            model: Math.floor((root.newest - 1950) / 10) + 1
-                            Rectangle {
-                                required property int index
-                                readonly property int yr: 1950 + index * 10
-                                x: (yr - root.oldest) / (root.newest - root.oldest) * (track.width - track.height) + track.height / 2 - 0.5
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 1; height: theme.space(2); color: theme.glassOf(0.25)
-                            }
-                        }
-                        Corner {
-                            id: handle
-                            x: slider.frac * (track.width - width)
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: sd.pressed ? theme.space(2.5) : theme.space(2)
-                            height: sd.pressed ? theme.space(13) : theme.space(12)
-                            radius: width / 2
-                            smoothing: theme.cornerSmoothing
-                            color: theme.accent
-                            Behavior on width { enabled: !theme.reducedMotion; SpringAnimation { spring: 6; damping: 0.3; epsilon: 0.01 } }
-                            Behavior on height { enabled: !theme.reducedMotion; SpringAnimation { spring: 6; damping: 0.3; epsilon: 0.01 } }
-                        }
-                        MouseArea {
-                            id: sd
-                            anchors.fill: parent
-                            anchors.topMargin: -theme.space(2); anchors.bottomMargin: -theme.space(2)
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            function at(mx) {
-                                var f = Math.max(0, Math.min(1, (mx - handle.width / 2) / (track.width - handle.width)))
-                                pop.year = root.oldest + Math.round(f * (root.newest - root.oldest))
-                            }
-                            onPressed: function(e) { at(e.x) }
-                            onPositionChanged: function(e) { if (pressed) at(e.x) }
-                        }
-                    }
-                }
-
-                // Quick jumps, full width, one to each side and the middle
-                Row {
-                    spacing: theme.space(2)
-                    Repeater {
-                        model: [
-                            { text: "Last season", d: -1 },  // i18n: none
-                            { text: "This season", d: 0 },  // i18n: none
-                            { text: "Next season", d: 1 }  // i18n: none
-                        ]
-                        Corner {
-                            id: quick
-                            required property var modelData
-                            readonly property bool on: gv.pickIndex === gv.nowIndex + modelData.d
-                            width: (gv.width - theme.space(2) * 2) / 3
-                            height: theme.controlHeight * 1.2
-                            radius: qm.pressed ? theme.space(3) : height / 2
-                            smoothing: theme.cornerSmoothing
-                            color: on ? theme.accentSoft : qm.containsMouse ? theme.floatHover : theme.tile
-                            borderColor: on ? theme.accentEdge : "transparent"
-                            borderWidth: 1
-                            Behavior on radius { enabled: !theme.reducedMotion; SpringAnimation { spring: 5; damping: 0.3; epsilon: 0.2 } }
-                            Label { anchors.centerIn: parent; text: quick.modelData.text; role: "ui"; color: quick.on ? theme.accent : theme.text }
-                            PressArea { id: qm; anchors.fill: parent; Accessible.name: quick.modelData.text; onActivated: gv.jump(gv.nowIndex + quick.modelData.d) }
-                        }
-                    }
-                }
-
-                // Nothing applies until Apply
-                Row {
-                    spacing: theme.space(2)
-                    Corner {
-                        objectName: "season-cancel"
-                        width: (gv.width - theme.space(2)) * 0.36; height: theme.space(14)
-                        radius: cm2.pressed ? theme.space(4) : height / 2
-                        smoothing: theme.cornerSmoothing
-                        color: cm2.containsMouse ? theme.floatHover : theme.tile
-                        Behavior on radius { enabled: !theme.reducedMotion; SpringAnimation { spring: 5; damping: 0.3; epsilon: 0.2 } }
-                        Label { anchors.centerIn: parent; text: words.t("action-cancel"); role: "ui"; color: theme.text }
-                        PressArea { id: cm2; anchors.fill: parent; Accessible.name: words.t("action-cancel"); onActivated: pop.close() }
-                    }
-                    Corner {
-                        objectName: "season-apply"
-                        width: (gv.width - theme.space(2)) * 0.64; height: theme.space(14)
-                        radius: ap.pressed ? theme.space(4) : height / 2
-                        smoothing: theme.cornerSmoothing
-                        color: ap.containsMouse ? Qt.lighter(theme.accent, 1.1) : theme.accent
-                        Behavior on radius { enabled: !theme.reducedMotion; SpringAnimation { spring: 5; damping: 0.3; epsilon: 0.2 } }
-                        Label { anchors.centerIn: parent; text: words.t("action-apply"); role: "ui"; font.variableAxes: ({ "wght": 700, "wdth": 100 }); color: theme.bg }
-                        PressArea { id: ap; anchors.fill: parent; Accessible.name: words.t("action-apply"); onActivated: gv.apply() }
-                    }
-                }
+                Label { id: nowLabel; anchors.centerIn: parent; text: words.t("airing-this-season"); role: "ui"; color: theme.text }
             }
         }
     }

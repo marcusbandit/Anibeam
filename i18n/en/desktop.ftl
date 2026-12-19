@@ -1025,6 +1025,7 @@ airing-not-interested-count = { $count } not interested
 airing-not-interested-tip = Shows you marked not interested, in Settings
 airing-refreshing = Refreshing
 airing-pick-season = Pick another season
+airing-this-season = This season
 airing-filter-all = Everything
 airing-filter-lists = On my lists
 airing-filter-library = In my library
