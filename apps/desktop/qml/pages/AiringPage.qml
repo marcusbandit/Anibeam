@@ -603,11 +603,24 @@ Item {
                                     cache: true
                                 }
                                 Corner {
+                                    id: bareFill
                                     anchors.fill: parent
                                     radius: theme.radiusTile
                                     smoothing: theme.cornerSmoothing
                                     color: theme.tileSunken
                                     fillItem: outPoster.status === Image.Ready ? outPoster : null
+                                    // No picture to draw (a show from an earlier season has none cached,
+                                    // or the file would not decode): a tint of the show's own, so the tile
+                                    // is never a black box. One hue per show, steady from run to run.
+                                    readonly property bool bare: outPoster.source == "" || outPoster.status === Image.Error
+                                    readonly property real hue: ((pill.modelData.anilist_id * 0.61803398875) % 1)
+                                    fillGradient: bare ? tint : null
+                                    LinearGradient {
+                                        id: tint
+                                        x1: 0; y1: 0; x2: pill.width; y2: pill.height
+                                        GradientStop { position: 0; color: Qt.hsla(bareFill.hue, 0.38, 0.34, 1) }
+                                        GradientStop { position: 1; color: Qt.hsla((bareFill.hue + 0.08) % 1, 0.34, 0.18, 1) }
+                                    }
                                 }
                                 // The shade: light at the top, near black under the words
                                 Corner {
