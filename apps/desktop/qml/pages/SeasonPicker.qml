@@ -6,6 +6,12 @@
 // closes it alone; the control's own click toggles it (`toggle`). Left and Right move the
 // highlight over the seasons, Up and Down and Page Up and Down change the year, and Return or
 // Space picks, so the keys that open it can finish the job.
+//
+// The year itself is a button too: it swaps the seasons for the decades, a row each (1970s,
+// then its ten years as the digits 0 to 9), scrolled to the year showing, with a fade and a
+// thin thumb at the edges that have more. Pressing a year returns to the seasons in that year;
+// pressing the year again, or Escape, returns without picking. Left and Right then move a year,
+// Up and Down a decade, and Return picks.
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls.Basic as QC
@@ -59,7 +65,11 @@ Item {
         readonly property real cellWidth: theme.space(21)
         readonly property real stepSize: theme.controlHeight
         width: cellWidth * 4 + inset * 2
-        height: inset * 2 + stepSize + theme.space(2) + theme.controlHeight
+        // The seasons' row, or the decade list in its place
+        readonly property real decadeRow: theme.controlHeight
+        readonly property real listHeight: decadeRow * 5
+        height: inset * 2 + stepSize + theme.space(2) + (picking ? listHeight : theme.controlHeight)
+        Behavior on height { NumberAnimation { duration: theme.reducedMotion ? 0 : 140; easing.type: Easing.OutCubic } }
         margins: edge
         padding: 0
         focus: true
@@ -75,14 +85,26 @@ Item {
             NumberAnimation { property: "scale"; to: 0.98; duration: theme.reducedMotion ? 0 : 80; easing.type: Easing.InCubic }
         }
         // Any press outside the pane closes it, the other cells of the switch under it included
-        closePolicy: QC.Popup.CloseOnEscape | QC.Popup.CloseOnPressOutside
+        // (Escape closes the decade list first, which the pane's keys take while it is up)
+        closePolicy: picking ? QC.Popup.CloseOnPressOutside : (QC.Popup.CloseOnEscape | QC.Popup.CloseOnPressOutside)
         // The year showing, and the season the keys have highlighted
         property int year: root.thisYear
         property int hi: 0
+        // The decade list is showing in place of the seasons, with its own highlighted year
+        property bool picking: false
+        property int yearHi: 0
+        readonly property int topDecade: Math.floor(root.newest / 10) * 10
+        function openList() { yearHi = year; picking = true; decades.positionViewAtIndex(Math.floor((topDecade - Math.floor(year / 10) * 10) / 10), ListView.Center) }
+        function moveYear(dy) {
+            yearHi = Math.max(root.oldest, Math.min(root.newest, yearHi + dy))
+            decades.positionViewAtIndex((topDecade - Math.floor(yearHi / 10) * 10) / 10, ListView.Contain)
+        }
+        function chooseYear(y) { year = y; picking = false }
         function step(dy) { year = Math.max(root.oldest, Math.min(root.newest, year + dy)) }
         function choose(q) { pop.close(); root.picked(root.names[q], year) }
 
         onOpened: {
+            picking = false
             keys.forceActiveFocus()
             if (typeof frame !== "undefined" && frame.escapeStack) frame.escapeStack.push("popover", pop)
         }
@@ -104,23 +126,25 @@ Item {
                 id: keys
                 anchors.fill: parent
                 focus: true
-                Keys.onUpPressed: pop.step(1)
-                Keys.onDownPressed: pop.step(-1)
-                Keys.onLeftPressed: pop.hi = Math.max(0, pop.hi - 1)
-                Keys.onRightPressed: pop.hi = Math.min(3, pop.hi + 1)
-                Keys.onReturnPressed: root.pickHighlighted()
-                Keys.onEnterPressed: root.pickHighlighted()
-                Keys.onSpacePressed: root.pickHighlighted()
+                Keys.onUpPressed: pop.picking ? pop.moveYear(-10) : pop.step(1)
+                Keys.onDownPressed: pop.picking ? pop.moveYear(10) : pop.step(-1)
+                Keys.onLeftPressed: pop.picking ? pop.moveYear(-1) : pop.hi = Math.max(0, pop.hi - 1)
+                Keys.onRightPressed: pop.picking ? pop.moveYear(1) : pop.hi = Math.min(3, pop.hi + 1)
+                Keys.onReturnPressed: pop.picking ? pop.chooseYear(pop.yearHi) : root.pickHighlighted()
+                Keys.onEnterPressed: pop.picking ? pop.chooseYear(pop.yearHi) : root.pickHighlighted()
+                Keys.onSpacePressed: pop.picking ? pop.chooseYear(pop.yearHi) : root.pickHighlighted()
+                Keys.onEscapePressed: function(e) { if (pop.picking) pop.picking = false; else e.accepted = false }
                 Keys.onTabPressed: pop.close()
                 Keys.onBacktabPressed: pop.close()
                 Keys.onPressed: function(e) {
-                    if (e.key === Qt.Key_PageUp) { pop.step(10); e.accepted = true }
-                    else if (e.key === Qt.Key_PageDown) { pop.step(-10); e.accepted = true }
+                    if (e.key === Qt.Key_PageUp) { if (pop.picking) pop.moveYear(-10); else pop.step(10); e.accepted = true }
+                    else if (e.key === Qt.Key_PageDown) { if (pop.picking) pop.moveYear(10); else pop.step(-10); e.accepted = true }
                 }
                 // One notch, one year; a touchpad's pixels add up to a notch's worth first
                 property real wheelSum: 0
                 WheelHandler {
                     acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                    enabled: !pop.picking
                     onWheel: function(e) {
                         keys.wheelSum += e.angleDelta.y
                         while (keys.wheelSum >= 120) { keys.wheelSum -= 120; pop.step(1) }
@@ -158,17 +182,43 @@ Item {
                         }
                     }
                 }
-                Label {
+                // The year is a button, its hit area the whole span between the arrows
+                Corner {
+                    id: yearButton
                     objectName: "season-year-text"
-                    anchors.centerIn: parent
-                    text: pop.year
-                    role: "title"
-                    color: theme.text
+                    x: pop.stepSize + theme.space(1); width: stepper.width - (pop.stepSize + theme.space(1)) * 2
+                    height: stepper.height
+                    radius: height / 2
+                    smoothing: theme.cornerSmoothing
+                    color: ym.pressed ? theme.glassOf(0.16) : (ym.containsMouse || pop.picking) ? theme.floatHover : "transparent"
+                    Row {
+                        anchors.centerIn: parent
+                        spacing: theme.space(1.5)
+                        Label {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: pop.year
+                            role: "title"
+                            color: theme.text
+                        }
+                        Icon {
+                            anchors.verticalCenter: parent.verticalCenter
+                            glyph: "chevron-down"; size: theme.space(3.5); color: theme.textDim
+                            rotation: pop.picking ? 180 : 0
+                            Behavior on rotation { NumberAnimation { duration: theme.reducedMotion ? 0 : 140; easing.type: Easing.OutCubic } }
+                        }
+                    }
+                    PressArea {
+                        id: ym
+                        anchors.fill: parent
+                        Accessible.name: pop.year
+                        onActivated: if (pop.picking) pop.picking = false; else pop.openList()
+                    }
                 }
             }
 
             // ---- The four seasons, once
             Row {
+                visible: !pop.picking
                 x: pop.inset
                 y: pop.inset + pop.stepSize + theme.space(2)
                 Repeater {
@@ -211,6 +261,107 @@ Item {
                             onActivated: pop.choose(cell.index)
                         }
                     }
+                }
+            }
+
+            // ---- The decades: a row each, its ten years as digits; replaces the seasons
+            Item {
+                id: listBox
+                visible: pop.picking
+                x: pop.inset; y: pop.inset + pop.stepSize + theme.space(2)
+                width: parent.width - pop.inset * 2
+                height: pop.listHeight
+                clip: true
+                ListView {
+                    id: decades
+                    objectName: "season-decades"
+                    anchors.fill: parent
+                    model: (pop.topDecade - 1940) / 10 + 1
+                    boundsBehavior: Flickable.StopAtBounds
+                    interactive: false
+                    WheelStep { flick: decades }
+                    delegate: Item {
+                        id: drow
+                        required property int index
+                        readonly property int decade: pop.topDecade - index * 10
+                        width: decades.width
+                        height: pop.decadeRow
+                        Label {
+                            x: theme.space(1)
+                            width: theme.space(15)
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: drow.decade + "s"
+                            role: "ledger"
+                            color: Math.floor(pop.year / 10) * 10 === drow.decade ? theme.text : theme.textDim
+                        }
+                        Row {
+                            x: theme.space(15)
+                            anchors.verticalCenter: parent.verticalCenter
+                            Repeater {
+                                model: 10
+                                Corner {
+                                    id: ycell
+                                    required property int index
+                                    readonly property int yr: drow.decade + index
+                                    readonly property bool valid: yr >= root.oldest && yr <= root.newest
+                                    readonly property bool on: yr === pop.year
+                                    readonly property bool lit: valid && (yp.containsMouse || pop.yearHi === yr)
+                                    objectName: "season-year-" + yr
+                                    width: (listBox.width - theme.space(15)) / 10
+                                    height: pop.decadeRow - theme.space(1)
+                                    radius: height / 2
+                                    smoothing: theme.cornerSmoothing
+                                    color: !valid ? "transparent" : on ? (lit ? theme.accentSoftHover : theme.accentSoft) : lit ? theme.floatHover : "transparent"
+                                    borderColor: on ? theme.accentEdge : "transparent"
+                                    borderWidth: 1
+                                    Label {
+                                        anchors.centerIn: parent
+                                        visible: ycell.valid
+                                        text: ycell.index
+                                        role: "ui"
+                                        color: ycell.on ? theme.accent : ycell.lit ? theme.text : ycell.yr === root.thisYear ? theme.text : theme.textDim
+                                        font.weight: ycell.yr === root.thisYear ? Font.DemiBold : font.weight
+                                    }
+                                    PressArea {
+                                        id: yp
+                                        anchors.fill: parent
+                                        enabled: ycell.valid
+                                        Accessible.name: ycell.yr
+                                        onEntered: pop.yearHi = ycell.yr
+                                        onActivated: pop.chooseYear(ycell.yr)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                // The edges that have more: a fade at the top and foot, and a thin thumb
+                Rectangle {
+                    anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+                    height: theme.space(5)
+                    opacity: decades.contentY > 1 ? 1 : 0
+                    Behavior on opacity { NumberAnimation { duration: 120 } }
+                    gradient: Gradient {
+                        GradientStop { position: 0; color: theme.glassFloat }
+                        GradientStop { position: 1; color: "transparent" }
+                    }
+                }
+                Rectangle {
+                    anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+                    height: theme.space(5)
+                    opacity: decades.contentY < decades.contentHeight - decades.height - 1 ? 1 : 0
+                    Behavior on opacity { NumberAnimation { duration: 120 } }
+                    gradient: Gradient {
+                        GradientStop { position: 0; color: "transparent" }
+                        GradientStop { position: 1; color: theme.glassFloat }
+                    }
+                }
+                Rectangle {
+                    anchors.right: parent.right
+                    width: theme.space(0.75); radius: width / 2
+                    color: theme.glassOf(0.3)
+                    y: decades.height * decades.contentY / decades.contentHeight
+                    height: decades.height * decades.height / decades.contentHeight
                 }
             }
         }
