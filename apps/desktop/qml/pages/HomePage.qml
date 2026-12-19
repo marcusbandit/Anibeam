@@ -1123,29 +1123,33 @@ Item {
                 width: scroll.width
                 height: parent.height + theme.space(2)
                 clip: true
+                // With more cards than fit the row is a ring, drawn twice round: every card has an
+                // echo one lap to the left, so the card before the first is there on the left and
+                // the row never shows a gap, whatever number of cards share the width. The echoes
+                // only draw while they are in view and take no focus.
                 Repeater {
                     id: cards
-                    model: row.entries
+                    model: row.loops ? row.count * 2 : row.count
                     EpisodeCard {
                         id: slot
-                        required property var modelData
                         required property int index
-                        entry: modelData
+                        readonly property int at: row.count ? index % row.count : 0
+                        readonly property bool echo: index >= row.count
+                        entry: echo && !visible ? null : row.entries[at]
                         width: row.cardWidth
-                        lead: index === ((row.lead % Math.max(1, row.count)) + Math.max(1, row.count)) % Math.max(1, row.count)
-                        // Its place counted in cards from the row's left. The card that just
-                        // left at the left keeps going off that side while a step glides on.
+                        Accessible.ignored: echo
+                        lead: at === ((row.lead % Math.max(1, row.count)) + Math.max(1, row.count)) % Math.max(1, row.count)
+                        // Its place counted in cards from the row's left
                         readonly property real place: {
                             if (!row.loops) return index
-                            var n = row.count, d = ((index - row.target) % n + n) % n
-                            if (row.pos < row.target && d === n - 1) d = -1
-                            return d - (row.pos - row.target)
+                            var n = row.count, d = ((at - row.target) % n + n) % n
+                            return d - (row.pos - row.target) - (echo ? n : 0)
                         }
                         x: scroll.gutter + place * row.pitch
                         y: theme.space(1)
                         visible: x + width > 0 && x < lane.width
-                        // Inside the row, and clear of the right edge's shadow when it loops
-                        reachable: place > -0.01 && place < row.cols - (row.loops ? 1.99 : 0.99)
+                        // Inside the row, never an echo
+                        reachable: !echo && place > -0.01 && place < row.cols - 0.99
                         Keys.onLeftPressed: function(event) { event.accepted = row.stepFocus(slot, -1) }
                         Keys.onRightPressed: function(event) { event.accepted = row.stepFocus(slot, 1) }
                         Keys.onTabPressed: function(event) { event.accepted = row.tabFocus(slot, 1) }
@@ -1154,21 +1158,26 @@ Item {
                         Component.onCompleted: if (index === 0) row.cardH = height
                     }
                 }
-                // More to the right: a light shade on the last card's edge, only while the row has
-                // cards beyond the ones in view (it never shows on a row that fits), narrow and
-                // half dark so the poster under it stays easy to see
-                Rectangle {
-                    objectName: "home-continue-more"
-                    visible: row.loops
-                    z: 2
-                    anchors.right: parent.right
-                    width: scroll.gutter + Math.round(row.cardWidth * 0.4)
-                    height: parent.height
-                    gradient: Gradient {
-                        orientation: Gradient.Horizontal
-                        GradientStop { position: 0; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0) }
-                        GradientStop { position: 0.5; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0.2) }
-                        GradientStop { position: 1; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0.5) }
+                // A light shade on each edge, only while the row has more cards than fit: more
+                // lie on both sides, the row being a ring. Narrow, and dark only at the very edge,
+                // so the poster under it stays easy to see.
+                Repeater {
+                    model: ["left", "right"]
+                    Rectangle {
+                        required property string modelData
+                        objectName: "home-continue-" + (modelData === "left" ? "less" : "more")
+                        visible: row.loops
+                        z: 2
+                        anchors.left: modelData === "left" ? parent.left : undefined
+                        anchors.right: modelData === "right" ? parent.right : undefined
+                        width: scroll.gutter + Math.round(row.cardWidth * 0.3)
+                        height: parent.height
+                        gradient: Gradient {
+                            orientation: Gradient.Horizontal
+                            GradientStop { position: 0; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, modelData === "left" ? 0.8 : 0) }
+                            GradientStop { position: 0.45; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0.3) }
+                            GradientStop { position: 1; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, modelData === "left" ? 0 : 0.8) }
+                        }
                     }
                 }
             }
@@ -1180,7 +1189,7 @@ Item {
                 enabled: row.loops
                 onPointChanged: {
                     var x = point.position.x
-                    var side = !hovered ? "" : x >= row.width - row.cardWidth ? "right" : x < theme.space(16) ? "left" : ""
+                    var side = !hovered ? "" : x >= row.width - row.cardWidth ? "right" : x < row.cardWidth ? "left" : ""
                     edges.shown = side
                 }
                 onHoveredChanged: if (!hovered) edges.shown = ""
