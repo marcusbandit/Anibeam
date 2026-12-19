@@ -863,6 +863,9 @@ Item {
         // Neither is a plain face, never the show's banner or poster.
         readonly property string art: ep ? (ep.still || ep.frame || "") : ""
         readonly property real frac: page.resumeFrac(entry)
+        // 0 at rest, 1 hovered: how far the shade has spread up the picture
+        property real spread: em.containsMouse ? 1 : 0
+        Behavior on spread { enabled: !theme.reducedMotion; NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
         height: thumb.height + theme.space(2.5) + text.height
         activeFocusOnTab: reachable
         Keys.onReturnPressed: page.playEntry(entry)
@@ -885,13 +888,16 @@ Item {
                 smooth: true
                 cache: true
             }
+            // One gradient the whole way. Hovered, its clear end climbs to the top of the frame and
+            // the foot's stops rise to meet it, so the shade spreads over the card rather than a
+            // second layer sitting on the first.
             Rectangle {
                 anchors.fill: parent
                 gradient: Gradient {
                     orientation: Gradient.Vertical
-                    GradientStop { position: 0; color: Qt.rgba(0, 0, 0, em.containsMouse ? 0.25 : 0) }
-                    GradientStop { position: 0.66; color: Qt.rgba(0, 0, 0, em.containsMouse ? 0.3 : 0) }
-                    GradientStop { position: 0.83; color: Qt.rgba(0, 0, 0, ecard.frac > 0 ? 0.5 : 0.2) }
+                    GradientStop { position: 0; color: Qt.rgba(0, 0, 0, 0.22 * ecard.spread) }
+                    GradientStop { position: 0.66 * (1 - ecard.spread); color: Qt.rgba(0, 0, 0, 0.22 * ecard.spread) }
+                    GradientStop { position: 0.83 - 0.3 * ecard.spread; color: Qt.rgba(0, 0, 0, ecard.frac > 0 ? 0.5 : 0.2) }
                     GradientStop { position: 1; color: Qt.rgba(0, 0, 0, ecard.frac > 0 ? 0.92 : 0.4) }
                 }
             }
