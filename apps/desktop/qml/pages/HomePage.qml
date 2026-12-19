@@ -1198,26 +1198,60 @@ Item {
                             anchors.bottom: parent.bottom
                             width: inset + size + padIn
                             // The button reacts to the pointer anywhere in the hitbox, as if it
-                            // were the one hovered or pressed
+                            // were the one hovered or pressed. It is there only while the pointer
+                            // is: in at once with a quick spring up, and slow to go, so a pointer
+                            // that strays over the edge and back never flickers it.
                             readonly property bool lit: zoneArea.containsMouse
                             readonly property bool down: zoneArea.pressed
+                            // 0 away, 1 shown, a touch over at the top of the spring
+                            property real presence: 0
+                            // Looks hovered from the pointer's arrival until the button has gone
+                            property bool engaged: false
+                            onLitChanged: {
+                                if (lit) {
+                                    hideWait.stop()
+                                    hideAnim.stop()
+                                    engaged = true
+                                    showAnim.restart()
+                                } else {
+                                    showAnim.stop()
+                                    hideWait.restart()
+                                }
+                            }
+                            NumberAnimation {
+                                id: showAnim
+                                target: hit; property: "presence"; to: 1
+                                duration: theme.reducedMotion ? 0 : 160
+                                easing.type: Easing.OutBack; easing.overshoot: 1.4
+                            }
+                            Timer { id: hideWait; interval: theme.reducedMotion ? 0 : 500; onTriggered: hideAnim.restart() }
+                            NumberAnimation {
+                                id: hideAnim
+                                target: hit; property: "presence"; to: 0
+                                duration: theme.reducedMotion ? 0 : 380
+                                easing.type: Easing.InOutCubic
+                                onFinished: hit.engaged = false
+                            }
                             Rectangle {
                                 id: btn
                                 x: edge.leftSide ? hit.inset : hit.width - hit.inset - width
                                 y: Math.round(row.cardWidth * 9 / 32 + theme.space(1) - height / 2)
                                 width: hit.size; height: width; radius: width / 2
-                                color: Qt.rgba(0, 0, 0, hit.lit ? 0.7 : 0.4)
-                                border.color: Qt.rgba(1, 1, 1, hit.lit ? 0.6 : 0.2); border.width: 1
-                                opacity: hit.lit ? 1 : 0.7
-                                scale: theme.reducedMotion ? 1 : hit.down ? 0.92 : hit.lit ? 1.12 : 1
-                                Behavior on scale { NumberAnimation { duration: theme.motionFast } }
+                                color: Qt.rgba(0, 0, 0, hit.engaged ? 0.7 : 0.4)
+                                border.color: Qt.rgba(1, 1, 1, hit.engaged ? 0.6 : 0.2); border.width: 1
+                                opacity: Math.max(0, Math.min(1, hit.presence))
+                                visible: opacity > 0
+                                // Grows in from smaller, then a little more while the pointer is on
+                                // it; a press takes it back in
+                                property real grip: theme.reducedMotion ? 1 : hit.down ? 0.92 : hit.engaged ? 1.12 : 1
+                                Behavior on grip { NumberAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } }
+                                scale: (0.55 + 0.45 * hit.presence) * grip
                                 Behavior on color { ColorAnimation { duration: 120 } }
-                                Behavior on opacity { NumberAnimation { duration: 120 } }
                                 Icon {
                                     anchors.centerIn: parent
                                     glyph: edge.leftSide ? "chevron-left" : "chevron-right"
                                     size: theme.space(5)
-                                    color: hit.lit ? "#ffffff" : "#d8dce2"
+                                    color: hit.engaged ? "#ffffff" : "#d8dce2"
                                 }
                             }
                             PressArea {
