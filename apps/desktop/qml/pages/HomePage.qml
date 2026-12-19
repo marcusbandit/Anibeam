@@ -1167,7 +1167,7 @@ Item {
                 }
             }
             // The row's edges, while it loops: a pointer resting on the shadowed right end or
-            // at the very left brings up an arrow there, which steps the row and the hero
+            // at the very left brings up an arrow there at once, which steps the row and the hero
             // together. Moving off the edge puts it away.
             HoverHandler {
                 id: edgeHover
@@ -1175,18 +1175,14 @@ Item {
                 onPointChanged: {
                     var x = point.position.x
                     var side = !hovered ? "" : x >= row.width - row.cardWidth ? "right" : x < theme.space(16) ? "left" : ""
-                    if (side !== edges.shown) edges.shown = ""
-                    edges.pending = side
-                    if (side !== "") edgeRest.restart(); else edgeRest.stop()
+                    edges.shown = side
                 }
-                onHoveredChanged: if (!hovered) { edgeRest.stop(); edges.shown = "" }
+                onHoveredChanged: if (!hovered) edges.shown = ""
             }
             QtObject {
                 id: edges
                 property string shown: ""
-                property string pending: ""
             }
-            Timer { id: edgeRest; interval: 300; onTriggered: edges.shown = edges.pending }
             Repeater {
                 model: ["left", "right"]
                 Button {
