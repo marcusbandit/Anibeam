@@ -1308,8 +1308,11 @@ Item {
             readonly property real frameH: Math.round(Math.min(theme.space(85), page.height * 0.325))
             // The poster drops out on a narrow window, the words keep the width
             readonly property bool framed: width >= theme.space(200)
-            readonly property real topPad: Math.round(Math.max(theme.space(16), Math.min(theme.space(40), page.height * 0.13)))
-            readonly property real tail: theme.space(4)
+            readonly property real topPad: Math.round(Math.max(theme.space(10), Math.min(theme.space(26), page.height * 0.09)))
+            readonly property real tail: theme.space(2)
+            // How far the backdrop runs on below the hero, behind the head and the top of Continue,
+            // which rise into the end of its fade
+            readonly property real reach: theme.space(14)
             // The tallest slide sets the height, so a step never moves Continue
             readonly property real contentH: {
                 var h = framed ? frameH : 0
@@ -1454,7 +1457,7 @@ Item {
                         x: -scroll.gutter
                         y: -(hero.y + theme.space(7))
                         width: scroll.width
-                        height: hero.height - y
+                        height: hero.height - y + hero.reach
                         clip: true
                         opacity: slide.current ? hero.fade : 1
                         // Faded as one picture, or the scrims would fade apart from the art
@@ -1501,7 +1504,7 @@ Item {
                             id: fade
                             anchors.fill: parent
                             readonly property real start: Math.max(0.05, (hero.topPad - theme.space(24) - back.y) / back.height)
-                            readonly property real solid: Math.min(0.98, (hero.topPad + hero.contentH * 0.8 - back.y) / back.height)
+                            readonly property real solid: Math.min(0.98, (hero.topPad + hero.contentH + hero.reach * 0.7 - back.y) / back.height)
                             gradient: Gradient {
                                 GradientStop { position: 0; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0) }
                                 GradientStop { position: fade.start; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0) }
@@ -1755,7 +1758,7 @@ Item {
             }
         }
 
-        Item { width: 1; height: hero.visible ? theme.space(2) : 0 }
+        Item { width: 1; height: hero.visible ? theme.space(1) : 0 }
 
         // ---- Continue: every series with an episode to go on with, the hero's among them (#719),
         // stepping along with the hero (#1468)
