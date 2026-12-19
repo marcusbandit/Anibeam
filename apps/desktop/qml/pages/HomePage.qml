@@ -959,16 +959,11 @@ Item {
             borderWidth: ecard.activeFocus || ecard.lead ? 2 : 1
             Behavior on borderColor { ColorAnimation { duration: theme.motionNormal } }
         }
-        // The show and the episode under the picture, only while the pointer or the keys are on
-        // the card: at rest the row is artwork alone. The room stays reserved, so nothing moves
-        // when the words come in.
         Column {
             id: text
             anchors.top: thumb.bottom; anchors.topMargin: theme.space(2.5)
             width: parent.width
             spacing: theme.space(0.5)
-            opacity: em.containsMouse || ecard.activeFocus ? 1 : 0
-            Behavior on opacity { enabled: !theme.reducedMotion; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
             Label {
                 width: parent.width
                 text: ecard.card.title || ""
