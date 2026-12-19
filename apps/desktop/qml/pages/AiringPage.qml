@@ -304,6 +304,17 @@ Item {
         page.refresh(false)
         scroll.contentY = 0
     }
+    // The season one step on, across years: Winter to Spring, Fall 2026 to Winter 2027, and back.
+    // Now counts as the quarter this moment is in. Null past 1940 or the year after this one.
+    function seasonStep(d) {
+        var names = ["Winter", "Spring", "Summer", "Fall"]
+        var date = new Date(nowMs)
+        var base = page.season === "Now" ? names[Math.floor(date.getUTCMonth() / 3)] + " " + date.getUTCFullYear() : page.seasonLabel
+        var parts = base.split(" ")
+        var idx = parseInt(parts[1]) * 4 + names.indexOf(parts[0]) + d
+        if (idx < 1940 * 4 || idx > (date.getUTCFullYear() + 1) * 4 + 3) return null
+        return names[idx % 4] + " " + Math.floor(idx / 4)
+    }
     // The next episode due among the cards: when it comes, the cache read moves it to Out now
     function armDue() {
         var soonest = 0, now = Date.now() / 1000
@@ -451,6 +462,9 @@ Item {
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: theme.space(3)
+                // The season control with its two steps beside it
+                Row {
+                    spacing: theme.space(1.5)
                 Seg {
                     id: seasonSeg
                     objectName: "airing-season"
@@ -471,6 +485,33 @@ Item {
                         nowMs: page.nowMs
                         onPicked: function(name, year) { page.pickSeason(name + " " + year) }
                     }
+                }
+                // Previous and next season: each button is its whole square, so the hit area is
+                // the button
+                Repeater {
+                    model: [-1, 1]
+                    Corner {
+                        id: stepBtn
+                        required property int modelData
+                        readonly property var target: page.seasonStep(modelData)
+                        objectName: modelData < 0 ? "airing-season-previous" : "airing-season-next"
+                        width: theme.controlHeight; height: width
+                        radius: height / 2
+                        smoothing: theme.cornerSmoothing
+                        color: !target ? theme.tile : sm.pressed ? theme.glassOf(0.16) : sm.containsMouse ? theme.floatHover : theme.tile
+                        borderColor: theme.line
+                        borderWidth: 1
+                        opacity: target ? 1 : theme.disabledOpacity
+                        Icon { anchors.centerIn: parent; glyph: stepBtn.modelData < 0 ? "chevron-left" : "chevron-right"; size: theme.space(4.5); color: theme.text }
+                        PressArea {
+                            id: sm
+                            anchors.fill: parent
+                            Accessible.name: stepBtn.target ? page.seasonText(stepBtn.target) : ""
+                            onActivated: if (stepBtn.target) page.pickSeason(stepBtn.target)
+                        }
+                        Tooltip { text: stepBtn.target ? page.seasonText(stepBtn.target) : "" }
+                    }
+                }
                 }
                 Seg {
                     objectName: "airing-filter"
