@@ -25,6 +25,13 @@ Item {
     readonly property int currentYear: current !== "" ? parseInt(current.split(" ")[1]) : thisYear
     readonly property bool opened: pop.opened
 
+    // The control's own click: closes the pane when it is open. A press outside the pane closes
+    // it (and `visible` holds through its exit fade) before the click that follows lands, so a
+    // pane that closed a moment ago counts as open too, or the click would put it straight back.
+    function toggle() {
+        if (pop.visible || Date.now() - pop.closedAt < 250) { pop.close(); return }
+        open()
+    }
     function open() {
         // The highlight starts on the season showing, else the one this moment is in
         var parts = current.split(" ")
@@ -55,8 +62,8 @@ Item {
         readonly property real inset: theme.space(2)
         readonly property real gap: theme.space(1.5)
         readonly property real edge: theme.space(2)
-        readonly property real yearWidth: theme.space(16)
-        readonly property real cellWidth: theme.space(21)
+        readonly property real yearWidth: theme.space(15)
+        readonly property real cellWidth: theme.space(20)
         readonly property real wanted: rowHeight * 9 + inset * 2
         width: yearWidth + cellWidth * 4 + inset * 2
         height: wanted
@@ -64,6 +71,16 @@ Item {
         padding: 0
         focus: true
         background: null
+        // Grows out of the control and fades; shorter on the way out
+        transformOrigin: QC.Popup.TopLeft
+        enter: Transition {
+            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: theme.reducedMotion ? 0 : 120; easing.type: Easing.OutCubic }
+            NumberAnimation { property: "scale"; from: 0.96; to: 1; duration: theme.reducedMotion ? 0 : 140; easing.type: Easing.OutCubic }
+        }
+        exit: Transition {
+            NumberAnimation { property: "opacity"; to: 0; duration: theme.reducedMotion ? 0 : 80; easing.type: Easing.InCubic }
+            NumberAnimation { property: "scale"; to: 0.98; duration: theme.reducedMotion ? 0 : 80; easing.type: Easing.InCubic }
+        }
         // Any press outside the pane closes it, the other cells of the switch under it included
         closePolicy: QC.Popup.CloseOnEscape | QC.Popup.CloseOnPressOutside
         property int hiYear: root.thisYear
@@ -81,7 +98,8 @@ Item {
             years.forceActiveFocus()
             if (typeof frame !== "undefined" && frame.escapeStack) frame.escapeStack.push("popover", pop)
         }
-        onClosed: if (typeof frame !== "undefined" && frame.escapeStack) frame.escapeStack.pop(pop)
+        property real closedAt: 0
+        onClosed: { closedAt = Date.now(); if (typeof frame !== "undefined" && frame.escapeStack) frame.escapeStack.pop(pop) }
         Component.onDestruction: if (typeof frame !== "undefined" && frame.escapeStack) frame.escapeStack.pop(pop)
 
         contentItem: Corner {
@@ -120,13 +138,22 @@ Item {
                     readonly property int year: root.newest - index
                     width: years.width
                     height: pop.rowHeight
+                    // This year's row rests on a faint band, so "now" is findable while scrolling
+                    Corner {
+                        anchors.fill: parent
+                        anchors.topMargin: theme.space(0.5); anchors.bottomMargin: theme.space(0.5)
+                        radius: theme.radiusSm
+                        smoothing: theme.cornerSmoothing
+                        color: yearRow.year === root.thisYear ? theme.glassOf(0.05) : "transparent"
+                    }
                     Label {
-                        x: theme.space(2)
-                        width: pop.yearWidth - theme.space(2)
+                        x: theme.space(3)
+                        width: pop.yearWidth - theme.space(3)
                         anchors.verticalCenter: parent.verticalCenter
                         text: yearRow.year
-                        role: "ledger"
-                        color: yearRow.year === root.thisYear ? theme.text : theme.textFaint
+                        role: "ui"
+                        color: yearRow.year === root.currentYear && root.current !== "" ? theme.accent
+                             : yearRow.year === root.thisYear ? theme.text : theme.textDim
                     }
                     Row {
                         x: pop.yearWidth
@@ -148,20 +175,20 @@ Item {
                                 color: on ? (lit ? theme.accentSoftHover : theme.accentSoft) : lit ? theme.floatHover : "transparent"
                                 borderColor: on ? theme.accentEdge : "transparent"
                                 borderWidth: 1
-                                Row {
+                                // The quarter this moment is in: a dot at the cell's left, so
+                                // the names stay centred in their cells
+                                Rectangle {
+                                    visible: cell.here
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    x: theme.space(3)
+                                    width: theme.space(1.5); height: width; radius: width / 2
+                                    color: theme.accent
+                                }
+                                Label {
                                     anchors.centerIn: parent
-                                    spacing: theme.space(1.5)
-                                    Rectangle {
-                                        visible: cell.here
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        width: theme.space(1.5); height: width; radius: width / 2
-                                        color: theme.accent
-                                    }
-                                    Label {
-                                        text: root.names[cell.index]
-                                        role: "ui"
-                                        color: cell.on ? theme.accent : cell.lit ? theme.text : theme.textDim
-                                    }
+                                    text: root.names[cell.index]
+                                    role: "ui"
+                                    color: cell.on ? theme.accent : cell.lit ? theme.text : theme.textDim
                                 }
                                 PressArea {
                                     Accessible.name: theme.nameNear(parent)

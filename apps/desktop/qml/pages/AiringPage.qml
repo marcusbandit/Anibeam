@@ -462,7 +462,7 @@ Item {
                     onPicked: function(i) {
                         if (i === 0) page.pickSeason("Now")
                         else if (i === 1) { if (page.season === "Now") page.pickSeason("Next") }
-                        else picker.open()
+                        else picker.toggle()
                     }
                     SeasonPicker {
                         id: picker
