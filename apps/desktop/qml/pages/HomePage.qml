@@ -1158,66 +1158,63 @@ Item {
                         Component.onCompleted: if (index === 0) row.cardH = height
                     }
                 }
-                // A light shade on each edge, only while the row has more cards than fit: more
-                // lie on both sides, the row being a ring. Narrow, and dark only at the very edge,
-                // so the poster under it stays easy to see.
+                // The row's two edge zones, while it loops (more cards lie on both sides, the row
+                // being a ring). The hitbox comes first: each zone is the whole height of the row
+                // and as wide as its shade, above the cards, so a click anywhere in it steps the
+                // row and the hero together and never opens a card. The shade is its light fill
+                // (dark only at the very edge, so the poster under it stays easy to see) and the
+                // arrow sits in its middle, over the picture, brighter while the pointer is in it.
                 Repeater {
                     model: ["left", "right"]
-                    Rectangle {
+                    Item {
+                        id: zone
                         required property string modelData
-                        objectName: "home-continue-" + (modelData === "left" ? "less" : "more")
+                        readonly property bool leftSide: modelData === "left"
+                        objectName: "home-continue-" + modelData
                         visible: row.loops
-                        z: 2
-                        anchors.left: modelData === "left" ? parent.left : undefined
-                        anchors.right: modelData === "right" ? parent.right : undefined
+                        z: 4
+                        anchors.left: leftSide ? parent.left : undefined
+                        anchors.right: leftSide ? undefined : parent.right
                         width: scroll.gutter + Math.round(row.cardWidth * 0.3)
                         height: parent.height
-                        gradient: Gradient {
-                            orientation: Gradient.Horizontal
-                            GradientStop { position: 0; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, modelData === "left" ? 0.8 : 0) }
-                            GradientStop { position: 0.45; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0.3) }
-                            GradientStop { position: 1; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, modelData === "left" ? 0 : 0.8) }
+                        Rectangle {
+                            anchors.fill: parent
+                            gradient: Gradient {
+                                orientation: Gradient.Horizontal
+                                GradientStop { position: 0; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, zone.leftSide ? 0.8 : 0) }
+                                GradientStop { position: 0.45; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0.3) }
+                                GradientStop { position: 1; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, zone.leftSide ? 0 : 0.8) }
+                            }
+                        }
+                        Rectangle {
+                            anchors.fill: parent
+                            color: Qt.rgba(1, 1, 1, 0.07)
+                            opacity: zoneArea.containsMouse ? 1 : 0
+                            Behavior on opacity { NumberAnimation { duration: 120 } }
+                        }
+                        Rectangle {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            y: Math.round(row.cardWidth * 9 / 32 + theme.space(1) - height / 2)
+                            width: theme.space(10); height: width; radius: width / 2
+                            color: Qt.rgba(0, 0, 0, zoneArea.containsMouse ? 0.6 : 0.4)
+                            border.color: Qt.rgba(1, 1, 1, zoneArea.containsMouse ? 0.45 : 0.2); border.width: 1
+                            opacity: zoneArea.containsMouse ? 1 : 0.7
+                            Behavior on color { ColorAnimation { duration: 120 } }
+                            Behavior on opacity { NumberAnimation { duration: 120 } }
+                            Icon {
+                                anchors.centerIn: parent
+                                glyph: zone.leftSide ? "chevron-left" : "chevron-right"
+                                size: theme.space(5)
+                                color: "#ffffff"
+                            }
+                        }
+                        PressArea {
+                            id: zoneArea
+                            anchors.fill: parent
+                            Accessible.name: words.t(zone.leftSide ? "home-hero-previous" : "home-hero-next")
+                            onActivated: row.step(zone.leftSide ? -1 : 1)
                         }
                     }
-                }
-            }
-            // The row's edges, while it loops: a pointer resting on the shadowed right end or
-            // at the very left brings up an arrow there at once, which steps the row and the hero
-            // together. Moving off the edge puts it away.
-            HoverHandler {
-                id: edgeHover
-                enabled: row.loops
-                onPointChanged: {
-                    var x = point.position.x
-                    var side = !hovered ? "" : x >= row.width - row.cardWidth ? "right" : x < row.cardWidth ? "left" : ""
-                    edges.shown = side
-                }
-                onHoveredChanged: if (!hovered) edges.shown = ""
-            }
-            QtObject {
-                id: edges
-                property string shown: ""
-            }
-            Repeater {
-                model: ["left", "right"]
-                Button {
-                    id: edgeArrow
-                    required property string modelData
-                    readonly property bool on: row.loops && edges.shown === modelData
-                    objectName: "home-continue-" + modelData
-                    z: 3
-                    x: modelData === "left" ? theme.space(3) : row.width - width - theme.space(3)
-                    y: Math.round(row.cardWidth * 9 / 32 - height / 2)
-                    width: height
-                    ghost: true
-                    takesFocus: false
-                    icon: modelData === "left" ? "chevron-left" : "chevron-right"
-                    accessibleName: words.t(modelData === "left" ? "home-hero-previous" : "home-hero-next")
-                    opacity: on ? 1 : 0
-                    visible: opacity > 0
-                    enabled: on
-                    Behavior on opacity { NumberAnimation { duration: theme.motionNormal } }
-                    onClicked: row.step(modelData === "left" ? -1 : 1)
                 }
             }
         }
