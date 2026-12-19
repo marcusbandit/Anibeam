@@ -81,6 +81,7 @@ Three directories intentionally define their own `[workspace]` and `Cargo.lock` 
 | Task | Start here |
 | --- | --- |
 | A desktop screen, control, or theme | `apps/desktop/qml/`, `apps/desktop/themes/`, and `apps/desktop/src/bridge/` |
+| Icons by name, icon providers, add-on manifests | `apps/desktop/src/icons.rs`, `apps/desktop/src/addons.rs`, `apps/desktop/addon.toml`, [docs/addons/README.md](docs/addons/README.md) |
 | Desktop video player or C++/Obj-C++ glue | `apps/desktop/cpp/` (`videoitem.*`, `nowplaying.mm`) and `apps/desktop/mpv.conf` |
 | Desktop installers / OS packaging | `apps/desktop/packaging/{linux,macos,windows,aur,brew}/` and `Casks/anibeam.rb` |
 | A mobile screen, Android Java, or iOS setup | `apps/phone/ui/`, `apps/phone/src/`, `apps/phone/android/`, `apps/phone/ios/` |

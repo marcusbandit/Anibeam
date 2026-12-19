@@ -2,6 +2,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod add;
+mod addons;
 mod app_icon;
 mod args;
 mod bridge;
@@ -11,6 +12,7 @@ mod devstats;
 mod discord_link;
 mod format;
 mod i18n_watch;
+mod icons;
 mod inhibit;
 #[cfg(target_os = "macos")]
 mod iokit;
@@ -59,6 +61,7 @@ fn install_dev_qml_dir(
     }
     eprintln!("anibeam: loading QML from {}", dir.display());
     qml_watch::install_dir(dir.to_path_buf());
+    icons::set_dev_qml_dir(dir);
     bridge::helpers::ffi::install_qml_dir(engine.as_mut(), &QString::from(&*dir.to_string_lossy()));
     engine
 }

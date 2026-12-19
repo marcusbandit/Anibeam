@@ -33,6 +33,8 @@ notify = "8.2"
 notify-debouncer-full = "0.7"
 material-colors = { version = "=0.4.2", default-features = false, features = ["std"] }
 toml_edit = "0.25"
+# Add-on manifests (src/addons.rs)
+toml = "1"
 percent-encoding = "2"
 # The watch together room's QR code, drawn as SVG and nothing else (#846)
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
