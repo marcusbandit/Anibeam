@@ -1154,21 +1154,21 @@ Item {
                         Component.onCompleted: if (index === 0) row.cardH = height
                     }
                 }
-                // More to the right: the last card in view sinks into the page
+                // More to the right: a light shade on the last card's edge, only while the row has
+                // cards beyond the ones in view (it never shows on a row that fits), narrow and
+                // half dark so the poster under it stays easy to see
                 Rectangle {
                     objectName: "home-continue-more"
                     visible: row.loops
                     z: 2
                     anchors.right: parent.right
-                    width: scroll.gutter + row.cardWidth
+                    width: scroll.gutter + Math.round(row.cardWidth * 0.4)
                     height: parent.height
                     gradient: Gradient {
                         orientation: Gradient.Horizontal
                         GradientStop { position: 0; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0) }
-                        GradientStop { position: 0.25; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0.55) }
-                        GradientStop { position: 0.55; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0.9) }
-                        GradientStop { position: 0.8; color: theme.bg }
-                        GradientStop { position: 1; color: theme.bg }
+                        GradientStop { position: 0.5; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0.2) }
+                        GradientStop { position: 1; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0.5) }
                     }
                 }
             }
