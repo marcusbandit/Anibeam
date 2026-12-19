@@ -1,13 +1,13 @@
-// Any season, for Airing now: a floating pane of glass (the Liquid Glass look) that opens under
-// the control that asked, with a faint shadow, capsule controls and one fluid spring carrying
-// everything. The year sits in a glass capsule between two glass buttons that step it; the year
-// opens a grid of years in place. The seasons are a glass capsule between two glass buttons that
-// step one season at a time across years (Fall 2026 to Winter 2027), and its thumb springs to
-// the one pressed. A press lifts a button. There is no Done and no staging: the page follows each
-// change a moment after it. "This season" is the one shortcut. The control's own click toggles
-// the pane (`toggle`); Escape or a click outside closes it, and Escape closes the year grid first.
+// Any season, for Airing now: a floating pane in Anibeam's own surfaces (the floating glass fill,
+// tile and line colours, the accent thumb of a Seg, the tile radius) that opens under the control
+// that asked. The year sits in a capsule between two round buttons that step it; the year opens a
+// grid of years in place. The seasons are a capsule between two round buttons that step one season
+// at a time across years (Fall 2026 to Winter 2027); its thumb glides to the one pressed and never
+// leaves the capsule. A press lifts a button. There is no Done and no staging: the page follows
+// each change a moment after it. "This season" is the one shortcut. The control's own click
+// toggles the pane (`toggle`); Escape or a click outside closes it, and Escape closes the year
+// grid first.
 import QtQuick
-import QtQuick.Shapes
 import QtQuick.Window
 import QtQuick.Controls.Basic as QC
 import com.marcusrosado.Anibeam
@@ -67,20 +67,20 @@ Item {
         width: viewW + inset * 2
         height: inset * 2 + viewH
         onWidthChanged: if (visible) root.place()
-        Behavior on height { enabled: pop.opened && !theme.reducedMotion; NumberAnimation { duration: 300; easing.type: Easing.OutBack; easing.overshoot: 1.1 } }
+        Behavior on height { enabled: pop.opened && !theme.reducedMotion; NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
         margins: edge
         padding: 0
         focus: true
         background: null
         // Grows out of the control and fades; shorter on the way out
         transformOrigin: QC.Popup.TopLeft
-        // A spring out of the control: the glass overshoots a little
+        // Grows out of the control with a small settle
         enter: Transition {
             NumberAnimation { property: "opacity"; from: 0; to: 1; duration: theme.reducedMotion ? 0 : 140; easing.type: Easing.OutCubic }
             NumberAnimation {
                 property: "scale"; from: 0.82; to: 1
                 duration: theme.reducedMotion ? 0 : 320
-                easing.type: Easing.OutBack; easing.overshoot: 1.4
+                easing.type: Easing.OutBack; easing.overshoot: 0.9
             }
         }
         exit: Transition {
@@ -97,23 +97,12 @@ Item {
         contentItem: Corner {
             id: panel
             objectName: "season-picker"
-            radius: theme.space(8)
+            radius: theme.radiusTile
             smoothing: theme.cornerSmoothing
             color: theme.glassFloat
-            borderColor: theme.glassOf(0.22)
+            borderColor: theme.lineStrong
             borderWidth: 1
             highlight: theme.glassHighlight
-            // The glass's sheen: a faint light over the top half
-            Corner {
-                anchors.fill: parent; anchors.margins: 1
-                radius: panel.radius - 1
-                smoothing: theme.cornerSmoothing
-                fillGradient: LinearGradient {
-                    x1: 0; y1: 0; x2: 0; y2: panel.height * 0.55
-                    GradientStop { position: 0; color: theme.glassOf(0.10) }
-                    GradientStop { position: 1; color: "transparent" }
-                }
-            }
 
             // Built when the pane opens, so each open starts from the choice so far
             Loader {
@@ -128,8 +117,7 @@ Item {
 
     // ---- Apple ------------------------------------------------------------------------------
 
-    // A glass control: a capsule (or a circle) of translucent glass with the top highlight. A
-    // press lifts it with a spring, the way Liquid Glass swells under a finger.
+    // A round or capsule control in the tile surface with its line. A press lifts it a little.
     component Glass: Corner {
         id: g
         property string glyph: ""
@@ -139,11 +127,10 @@ Item {
         smoothing: theme.cornerSmoothing
         radius: height / 2
         color: tint ? (gm.containsMouse ? theme.accentSoftHover : theme.accentSoft)
-                    : gm.pressed ? theme.glassOf(0.22) : gm.containsMouse ? theme.glassOf(0.15) : theme.glassOf(0.09)
-        borderColor: tint ? theme.accentEdge : theme.glassOf(0.24)
+                    : gm.pressed ? theme.floatHover : gm.containsMouse ? theme.tileHover : theme.tile
+        borderColor: tint ? theme.accentEdge : theme.line
         borderWidth: 1
-        highlight: theme.glassHighlight
-        scale: gm.pressed ? 1.08 : 1
+        scale: gm.pressed ? 1.05 : 1
         Behavior on scale { enabled: !theme.reducedMotion; SpringAnimation { spring: 5; damping: 0.3; epsilon: 0.002 } }
         Icon { visible: g.glyph !== ""; anchors.centerIn: parent; glyph: g.glyph; size: theme.space(4.5); color: theme.text }
         Label { visible: g.label !== ""; anchors.centerIn: parent; text: g.label; role: "ui"; color: theme.text }
@@ -206,7 +193,7 @@ Item {
                         anchors.horizontalCenterOffset: av.away ? -(nowChip.width + theme.space(2)) / 2 : 0
                         Behavior on anchors.horizontalCenterOffset { enabled: !theme.reducedMotion; SpringAnimation { spring: 4; damping: 0.4; epsilon: 0.2 } }
                         spacing: theme.space(2)
-                        Label { anchors.verticalCenter: parent.verticalCenter; text: pop.year; role: "title"; font.pointSize: theme.typeNormal * 1.5; color: theme.text }
+                        Label { anchors.verticalCenter: parent.verticalCenter; text: pop.year; role: "title"; color: theme.text }
                         Icon {
                             anchors.verticalCenter: parent.verticalCenter
                             glyph: "chevron-down"; size: theme.space(4); color: theme.textDim
@@ -270,8 +257,8 @@ Item {
                     width: parent.width - x * 2; height: av.row
                     radius: height / 2
                     smoothing: theme.cornerSmoothing
-                    color: theme.glassOf(0.06)
-                    borderColor: theme.glassOf(0.16)
+                    color: theme.tile
+                    borderColor: theme.line
                     borderWidth: 1
                     readonly property real pad: theme.space(1)
                     readonly property real cellW: (width - pad * 2) / 4
@@ -282,13 +269,13 @@ Item {
                         y: capsule.pad; width: capsule.cellW; height: capsule.height - capsule.pad * 2
                         radius: height / 2
                         smoothing: theme.cornerSmoothing
-                        color: theme.glassOf(0.20)
-                        borderColor: theme.glassOf(0.34)
+                        color: theme.accentSoft
+                        borderColor: theme.accentEdge
                         borderWidth: 1
-                        highlight: theme.glassHighlight
-                        scale: pressedCell ? 1.07 : 1
+                        scale: pressedCell ? 1.04 : 1
                         property bool pressedCell: false
-                        Behavior on x { enabled: !theme.reducedMotion; SpringAnimation { spring: 3.6; damping: 0.27; epsilon: 0.2 } }
+                        // A glide with no overshoot: a long jump (Winter to Fall) stops on its cell
+                        Behavior on x { enabled: !theme.reducedMotion; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
                         Behavior on scale { enabled: !theme.reducedMotion; SpringAnimation { spring: 5; damping: 0.3; epsilon: 0.002 } }
                     }
                     Repeater {
@@ -349,10 +336,9 @@ Item {
                             anchors.margins: theme.space(0.75)
                             radius: height / 2
                             smoothing: theme.cornerSmoothing
-                            color: yc.on ? theme.glassOf(0.2) : yp.containsMouse ? theme.glassOf(0.1) : "transparent"
-                            borderColor: yc.on ? theme.glassOf(0.34) : "transparent"
+                            color: yc.on ? theme.accentSoft : yp.containsMouse ? theme.floatHover : "transparent"
+                            borderColor: yc.on ? theme.accentEdge : "transparent"
                             borderWidth: 1
-                            highlight: yc.on ? theme.glassHighlight : "transparent"
                             Label { anchors.centerIn: parent; text: yc.yr; role: "ui"; color: yc.on || yp.containsMouse || yc.yr === root.thisYear ? theme.text : theme.textDim }
                         }
                         PressArea { id: yp; anchors.fill: parent; Accessible.name: yc.yr; onActivated: { av.set(pop.q, yc.yr); av.yearList = false } }
