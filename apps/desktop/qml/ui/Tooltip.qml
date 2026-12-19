@@ -40,6 +40,9 @@ Item {
     property bool manual: false
     property bool held: false
     property Item area: null
+    // Where the tip opens from the item: "bottom" (default), "top", "right" or "left". The
+    // frame flips it to the opposite side, then clamps it, when it would leave the window.
+    property string side: "bottom"
     readonly property bool over: manual ? held : hh.hovered
     // The frame that draws the tip. Under Main's tokens page `frame` is Main's Loader, not
     // the Frame, so the Frame is its item there.
@@ -86,7 +89,7 @@ Item {
     // The tip for this item, if the pointer is still on it
     function fire() {
         if (!root.over || !root.host || root.text === "" || root.popoverUp()) return
-        root.host.showTip(root.target, root.text, root.area || undefined)
+        root.host.showTip(root.target, root.text, root.area || undefined, false, false, root.side)
         if (root.group) root.group.shown()
     }
     function hide() { intent.stop(); if (host) host.hideTip() }
@@ -127,7 +130,7 @@ Item {
     Timer {
         id: focusIntent
         interval: 600
-        onTriggered: if (root.target.activeFocus && root.host && root.text !== "" && !root.popoverUp()) root.host.showTip(root.target, root.text, root.target, true, true)
+        onTriggered: if (root.target.activeFocus && root.host && root.text !== "" && !root.popoverUp()) root.host.showTip(root.target, root.text, root.target, true, true, root.side)
     }
     // A tip already up when a popover opens (a click on the hovered button) goes
     Connections {
