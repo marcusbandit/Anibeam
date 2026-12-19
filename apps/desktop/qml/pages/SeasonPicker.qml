@@ -30,11 +30,14 @@ Item {
     // The control's own click: closes the pane when it is open. A press outside the pane closes
     // it (and `visible` holds through its exit fade) before the click that follows lands, so a
     // pane that closed a moment ago counts as open too, or the click would put it straight back.
-    function toggle() {
+    // `from` is the element that opens the pane (the dropdown arrow): the pane grows out of its
+    // centre and collapses back into it, so it always reads as living under its button.
+    function toggle(from) {
         if (pop.visible || Date.now() - pop.closedAt < 250) { pop.close(); return }
-        open()
+        open(from)
     }
-    function open() {
+    function open(from) {
+        if (from) pop.trigger = from
         // Starts on the season showing, else the one this moment is in
         var parts = current.split(" ")
         pop.year = current !== "" ? parseInt(parts[1]) : thisYear
@@ -48,6 +51,7 @@ Item {
         pop.y = root.height + pop.gap
         var left = root.mapToItem(null, 0, 0).x
         pop.x = Math.min(0, win.width - pop.edge - (left + pop.width))
+        pop.aim()
     }
     // "Winter 2027" in the words the page uses
     function labelOf(q, year) { return words.t("airing-season", { season: names[q], year: year }) }
@@ -61,6 +65,19 @@ Item {
         property int year: root.thisYear
         property int q: 0
         function commit() { root.picked(root.names[q], year) }
+        // The element that opened the pane, and where its centre is in the pane's own
+        // coordinates: the point the pane scales from and back into
+        property Item trigger: null
+        property real originX: 0
+        property real originY: 0
+        // 0 closed, 1 open: drives the fade and the scale
+        property real grow: 0
+        function aim() {
+            var t = trigger || root
+            var from = t.mapToItem(null, t.width / 2, t.height / 2)
+            var at = panel.mapToItem(null, 0, 0)
+            originX = from.x - at.x; originY = from.y - at.y
+        }
         // The loaded view's own size: a Loader keeps the size it was first built at
         readonly property real viewW: view.item ? view.item.implicitWidth : 0
         readonly property real viewH: view.item ? view.item.implicitHeight : 0
@@ -72,20 +89,18 @@ Item {
         padding: 0
         focus: true
         background: null
-        // Grows out of the control and fades; shorter on the way out
-        transformOrigin: QC.Popup.TopLeft
-        // Grows out of the control with a small settle
+        // Grows out of the element that opened it and fades in; collapses back into it
         enter: Transition {
             NumberAnimation { property: "opacity"; from: 0; to: 1; duration: theme.reducedMotion ? 0 : 140; easing.type: Easing.OutCubic }
             NumberAnimation {
-                property: "scale"; from: 0.82; to: 1
-                duration: theme.reducedMotion ? 0 : 320
-                easing.type: Easing.OutBack; easing.overshoot: 0.9
+                target: pop; property: "grow"; from: 0; to: 1
+                duration: theme.reducedMotion ? 0 : 280
+                easing.type: Easing.OutBack; easing.overshoot: 0.6
             }
         }
         exit: Transition {
-            NumberAnimation { property: "opacity"; to: 0; duration: theme.reducedMotion ? 0 : 80; easing.type: Easing.InCubic }
-            NumberAnimation { property: "scale"; to: 0.98; duration: theme.reducedMotion ? 0 : 80; easing.type: Easing.InCubic }
+            NumberAnimation { property: "opacity"; to: 0; duration: theme.reducedMotion ? 0 : 140; easing.type: Easing.InCubic }
+            NumberAnimation { target: pop; property: "grow"; to: 0; duration: theme.reducedMotion ? 0 : 160; easing.type: Easing.InCubic }
         }
         // Any press outside the pane closes it, the other cells of the switch under it included
         closePolicy: QC.Popup.CloseOnEscape | QC.Popup.CloseOnPressOutside
@@ -103,6 +118,10 @@ Item {
             borderColor: theme.lineStrong
             borderWidth: 1
             highlight: theme.glassHighlight
+            transform: Scale {
+                origin.x: pop.originX; origin.y: pop.originY
+                xScale: 0.5 + 0.5 * pop.grow; yScale: xScale
+            }
 
             // Built when the pane opens, so each open starts from the choice so far
             Loader {
@@ -147,6 +166,9 @@ Item {
             readonly property real gap: theme.space(2)
             readonly property real cell: theme.space(10)
             property bool yearList: false
+            // 0 seasons, 1 years: the years grow out of the year capsule and fold back into it
+            property real yg: yearList ? 1 : 0
+            Behavior on yg { enabled: !theme.reducedMotion; NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
             readonly property real bodyH: yearList ? cell * 4 : row
             implicitHeight: row + gap + bodyH
             // Away from this season: the way back appears inside the year capsule
@@ -251,8 +273,8 @@ Item {
                 }
                 Corner {
                     id: capsule
-                    visible: !av.yearList
-                    opacity: av.yearList ? 0 : 1
+                    visible: av.yg < 0.99
+                    opacity: 1 - av.yg
                     x: height + av.gap
                     width: parent.width - x * 2; height: av.row
                     radius: height / 2
@@ -314,9 +336,13 @@ Item {
                 GridView {
                     id: grid
                     objectName: "season-years"
-                    visible: av.yearList
-                    opacity: av.yearList ? 1 : 0
-                    Behavior on opacity { NumberAnimation { duration: 140 } }
+                    visible: av.yg > 0.01
+                    enabled: av.yearList
+                    opacity: av.yg
+                    transform: Scale {
+                        origin.x: grid.width / 2; origin.y: -(av.gap + av.row / 2)
+                        xScale: 0.7 + 0.3 * av.yg; yScale: xScale
+                    }
                     width: parent.width; height: av.cell * 4
                     cellWidth: width / 5; cellHeight: av.cell
                     clip: true

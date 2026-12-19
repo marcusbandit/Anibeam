@@ -476,7 +476,7 @@ Item {
                     onPicked: function(i) {
                         if (i === 0) page.pickSeason("Now")
                         else if (i === 1) { if (page.season === "Now") page.pickSeason("Next") }
-                        else picker.toggle()
+                        else picker.toggle(seasonSeg.cellItem(2))
                     }
                     SeasonPicker {
                         id: picker
