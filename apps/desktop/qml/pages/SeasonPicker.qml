@@ -7,11 +7,10 @@
 // highlight over the seasons, Up and Down and Page Up and Down change the year, and Return or
 // Space picks, so the keys that open it can finish the job.
 //
-// The year itself is a button too: it swaps the seasons for the decades, a row each (1970s,
-// then its ten years as the digits 0 to 9), scrolled to the year showing, with a fade and a
-// thin thumb at the edges that have more. Pressing a year returns to the seasons in that year;
-// pressing the year again, or Escape, returns without picking. Left and Right then move a year,
-// Up and Down a decade, and Return picks.
+// The year itself is a button too: it swaps the seasons for a plain grid of every year, newest
+// first, scrolled to the year showing, with a fade and a thin thumb at the edges that have more.
+// Pressing a year returns to the seasons in that year; pressing the year again, or Escape,
+// returns without picking. Left and Right then move a year, Up and Down a row, and Return picks.
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls.Basic as QC
@@ -65,9 +64,10 @@ Item {
         readonly property real cellWidth: theme.space(21)
         readonly property real stepSize: theme.controlHeight
         width: cellWidth * 4 + inset * 2
-        // The seasons' row, or the decade list in its place
-        readonly property real decadeRow: theme.controlHeight
-        readonly property real listHeight: decadeRow * 5
+        // The seasons' row, or the grid of years in its place
+        readonly property int yearCols: 5
+        readonly property real yearRow: theme.controlHeight
+        readonly property real listHeight: yearRow * 5
         height: inset * 2 + stepSize + theme.space(2) + (picking ? listHeight : theme.controlHeight)
         Behavior on height { NumberAnimation { duration: theme.reducedMotion ? 0 : 140; easing.type: Easing.OutCubic } }
         margins: edge
@@ -85,19 +85,18 @@ Item {
             NumberAnimation { property: "scale"; to: 0.98; duration: theme.reducedMotion ? 0 : 80; easing.type: Easing.InCubic }
         }
         // Any press outside the pane closes it, the other cells of the switch under it included
-        // (Escape closes the decade list first, which the pane's keys take while it is up)
+        // (Escape closes the year grid first, which the pane's keys take while it is up)
         closePolicy: picking ? QC.Popup.CloseOnPressOutside : (QC.Popup.CloseOnEscape | QC.Popup.CloseOnPressOutside)
         // The year showing, and the season the keys have highlighted
         property int year: root.thisYear
         property int hi: 0
-        // The decade list is showing in place of the seasons, with its own highlighted year
+        // The year grid is showing in place of the seasons, with its own highlighted year
         property bool picking: false
         property int yearHi: 0
-        readonly property int topDecade: Math.floor(root.newest / 10) * 10
-        function openList() { yearHi = year; picking = true; decades.positionViewAtIndex(Math.floor((topDecade - Math.floor(year / 10) * 10) / 10), ListView.Center) }
+        function openList() { yearHi = year; picking = true; grid.positionViewAtIndex(root.newest - year, GridView.Center) }
         function moveYear(dy) {
             yearHi = Math.max(root.oldest, Math.min(root.newest, yearHi + dy))
-            decades.positionViewAtIndex((topDecade - Math.floor(yearHi / 10) * 10) / 10, ListView.Contain)
+            grid.positionViewAtIndex(root.newest - yearHi, GridView.Contain)
         }
         function chooseYear(y) { year = y; picking = false }
         function step(dy) { year = Math.max(root.oldest, Math.min(root.newest, year + dy)) }
@@ -126,8 +125,8 @@ Item {
                 id: keys
                 anchors.fill: parent
                 focus: true
-                Keys.onUpPressed: pop.picking ? pop.moveYear(-10) : pop.step(1)
-                Keys.onDownPressed: pop.picking ? pop.moveYear(10) : pop.step(-1)
+                Keys.onUpPressed: pop.picking ? pop.moveYear(-pop.yearCols) : pop.step(1)
+                Keys.onDownPressed: pop.picking ? pop.moveYear(pop.yearCols) : pop.step(-1)
                 Keys.onLeftPressed: pop.picking ? pop.moveYear(-1) : pop.hi = Math.max(0, pop.hi - 1)
                 Keys.onRightPressed: pop.picking ? pop.moveYear(1) : pop.hi = Math.min(3, pop.hi + 1)
                 Keys.onReturnPressed: pop.picking ? pop.chooseYear(pop.yearHi) : root.pickHighlighted()
@@ -137,8 +136,8 @@ Item {
                 Keys.onTabPressed: pop.close()
                 Keys.onBacktabPressed: pop.close()
                 Keys.onPressed: function(e) {
-                    if (e.key === Qt.Key_PageUp) { if (pop.picking) pop.moveYear(-10); else pop.step(10); e.accepted = true }
-                    else if (e.key === Qt.Key_PageDown) { if (pop.picking) pop.moveYear(10); else pop.step(-10); e.accepted = true }
+                    if (e.key === Qt.Key_PageUp) { if (pop.picking) pop.moveYear(-pop.yearCols * 3); else pop.step(10); e.accepted = true }
+                    else if (e.key === Qt.Key_PageDown) { if (pop.picking) pop.moveYear(pop.yearCols * 3); else pop.step(-10); e.accepted = true }
                 }
                 // One notch, one year; a touchpad's pixels add up to a notch's worth first
                 property real wheelSum: 0
@@ -264,7 +263,7 @@ Item {
                 }
             }
 
-            // ---- The decades: a row each, its ten years as digits; replaces the seasons
+            // ---- Every year, newest first; replaces the seasons
             Item {
                 id: listBox
                 visible: pop.picking
@@ -272,66 +271,45 @@ Item {
                 width: parent.width - pop.inset * 2
                 height: pop.listHeight
                 clip: true
-                ListView {
-                    id: decades
-                    objectName: "season-decades"
+                GridView {
+                    id: grid
+                    objectName: "season-years"
                     anchors.fill: parent
-                    model: (pop.topDecade - 1940) / 10 + 1
+                    cellWidth: width / pop.yearCols
+                    cellHeight: pop.yearRow
+                    model: root.newest - root.oldest + 1
                     boundsBehavior: Flickable.StopAtBounds
                     interactive: false
-                    WheelStep { flick: decades }
+                    WheelStep { flick: grid }
                     delegate: Item {
-                        id: drow
+                        id: ycell
                         required property int index
-                        readonly property int decade: pop.topDecade - index * 10
-                        width: decades.width
-                        height: pop.decadeRow
-                        Label {
-                            x: theme.space(1)
-                            width: theme.space(15)
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: drow.decade + "s"
-                            role: "ledger"
-                            color: Math.floor(pop.year / 10) * 10 === drow.decade ? theme.text : theme.textDim
-                        }
-                        Row {
-                            x: theme.space(15)
-                            anchors.verticalCenter: parent.verticalCenter
-                            Repeater {
-                                model: 10
-                                Corner {
-                                    id: ycell
-                                    required property int index
-                                    readonly property int yr: drow.decade + index
-                                    readonly property bool valid: yr >= root.oldest && yr <= root.newest
-                                    readonly property bool on: yr === pop.year
-                                    readonly property bool lit: valid && (yp.containsMouse || pop.yearHi === yr)
-                                    objectName: "season-year-" + yr
-                                    width: (listBox.width - theme.space(15)) / 10
-                                    height: pop.decadeRow - theme.space(1)
-                                    radius: height / 2
-                                    smoothing: theme.cornerSmoothing
-                                    color: !valid ? "transparent" : on ? (lit ? theme.accentSoftHover : theme.accentSoft) : lit ? theme.floatHover : "transparent"
-                                    borderColor: on ? theme.accentEdge : "transparent"
-                                    borderWidth: 1
-                                    Label {
-                                        anchors.centerIn: parent
-                                        visible: ycell.valid
-                                        text: ycell.index
-                                        role: "ui"
-                                        color: ycell.on ? theme.accent : ycell.lit ? theme.text : ycell.yr === root.thisYear ? theme.text : theme.textDim
-                                        font.weight: ycell.yr === root.thisYear ? Font.DemiBold : font.weight
-                                    }
-                                    PressArea {
-                                        id: yp
-                                        anchors.fill: parent
-                                        enabled: ycell.valid
-                                        Accessible.name: ycell.yr
-                                        onEntered: pop.yearHi = ycell.yr
-                                        onActivated: pop.chooseYear(ycell.yr)
-                                    }
-                                }
+                        readonly property int yr: root.newest - index
+                        readonly property bool on: yr === pop.year
+                        readonly property bool lit: yp.containsMouse || pop.yearHi === yr
+                        objectName: "season-year-" + yr
+                        width: grid.cellWidth; height: grid.cellHeight
+                        Corner {
+                            anchors.fill: parent
+                            anchors.margins: theme.space(0.5)
+                            radius: height / 2
+                            smoothing: theme.cornerSmoothing
+                            color: ycell.on ? (ycell.lit ? theme.accentSoftHover : theme.accentSoft) : ycell.lit ? theme.floatHover : "transparent"
+                            borderColor: ycell.on ? theme.accentEdge : "transparent"
+                            borderWidth: 1
+                            Label {
+                                anchors.centerIn: parent
+                                text: ycell.yr
+                                role: "ui"
+                                color: ycell.on ? theme.accent : ycell.lit || ycell.yr === root.thisYear ? theme.text : theme.textDim
                             }
+                        }
+                        PressArea {
+                            id: yp
+                            anchors.fill: parent
+                            Accessible.name: ycell.yr
+                            onEntered: pop.yearHi = ycell.yr
+                            onActivated: pop.chooseYear(ycell.yr)
                         }
                     }
                 }
@@ -339,7 +317,7 @@ Item {
                 Rectangle {
                     anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
                     height: theme.space(5)
-                    opacity: decades.contentY > 1 ? 1 : 0
+                    opacity: grid.contentY > 1 ? 1 : 0
                     Behavior on opacity { NumberAnimation { duration: 120 } }
                     gradient: Gradient {
                         GradientStop { position: 0; color: theme.glassFloat }
@@ -349,7 +327,7 @@ Item {
                 Rectangle {
                     anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
                     height: theme.space(5)
-                    opacity: decades.contentY < decades.contentHeight - decades.height - 1 ? 1 : 0
+                    opacity: grid.contentY < grid.contentHeight - grid.height - 1 ? 1 : 0
                     Behavior on opacity { NumberAnimation { duration: 120 } }
                     gradient: Gradient {
                         GradientStop { position: 0; color: "transparent" }
@@ -360,8 +338,8 @@ Item {
                     anchors.right: parent.right
                     width: theme.space(0.75); radius: width / 2
                     color: theme.glassOf(0.3)
-                    y: decades.height * decades.contentY / decades.contentHeight
-                    height: decades.height * decades.height / decades.contentHeight
+                    y: grid.height * grid.contentY / grid.contentHeight
+                    height: grid.height * grid.height / grid.contentHeight
                 }
             }
         }
