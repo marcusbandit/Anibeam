@@ -5,7 +5,7 @@
 //! `AnibeamCore` until the screens read them.
 
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use anibeam_core::events::Subscription;
@@ -19,6 +19,19 @@ pub const LIBRARY_DIR: &str = "Anime";
 static CHANGED: AtomicBool = AtomicBool::new(true);
 /// The last sign-in job that failed, and why, once, for More to say.
 static SIGN_IN_FAILED: std::sync::Mutex<Option<(u64, String)>> = std::sync::Mutex::new(None);
+
+/// The sign-in job whose page is up, 0 for none, so a sheet the person closes can cancel it.
+static SIGN_IN_JOB: AtomicU64 = AtomicU64::new(0);
+
+/// Cancels the sign-in whose page is up, when the person closes its sheet before it is done:
+/// its job would otherwise wait minutes on a redirect that cannot come.
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+pub fn cancel_sign_in() {
+    let job = SIGN_IN_JOB.swap(0, Ordering::AcqRel);
+    if job != 0 {
+        call_off_thread("cancel-sign-in", Call::CancelJob { job }, |_| {});
+    }
+}
 
 /// The last sign-in job that failed and why, if one did since this was last asked.
 pub fn sign_in_failed() -> Option<(u64, String)> {
@@ -48,7 +61,24 @@ struct Logcat;
 impl EventListener for Logcat {
     fn on_event(&self, event: Event) {
         if let EventBody::AuthUrlReady { open_url, .. } = &event.body {
-            crate::platform::open_url(open_url);
+            SIGN_IN_JOB.store(event.job.as_ref().map_or(0, |j| j.id), Ordering::Release);
+            crate::platform::open_sign_in(open_url);
+        }
+        // The sign-in has ended, connected or not: its sheet closes, on the iPhone. Only the
+        // sign-in whose page is up closes it: a superseded one ends as a newer one starts.
+        if let Some(job) = &event.job
+            && job.kind == anibeam_core::JobKind::ConnectTracker
+            && matches!(
+                event.body,
+                EventBody::TrackerConnected { .. }
+                    | EventBody::JobFailed { .. }
+                    | EventBody::JobCancelled
+            )
+            && SIGN_IN_JOB
+                .compare_exchange(job.id, 0, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+        {
+            crate::platform::close_sign_in();
         }
         if let (EventBody::JobFailed { error }, Some(job)) = (&event.body, &event.job)
             && job.kind == anibeam_core::JobKind::ConnectTracker
