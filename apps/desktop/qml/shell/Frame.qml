@@ -234,7 +234,7 @@ FocusScope {
                 // Patreon's brand colour is black; its logo goes white on a dark surface
                 { text: words.t("rail-support-patreon"), icon: "patreon", iconColor: "#FFFFFF", action: function() { frame.openLink(frame.patreonUrl) } },
                 { text: words.t("rail-support-kofi"), icon: "kofi", iconColor: "#FF6433", action: function() { frame.openLink(frame.kofiUrl) } }
-            ], { centred: true, popover: true, tag: "support", opener: anchor })
+            ], { centred: true, popover: true, tag: "support", opener: anchor, from: anchor })
         }
     }
 
@@ -1546,7 +1546,7 @@ FocusScope {
               action: function() { frame.confirmDeleteWatched(anchor, cards, client, false) } },
             { text: words.t("downloads-delete-finished-menu", { count: w.finished.length, size: words.bytes(w.finishedBytes) }), icon: "trash-2",
               action: function() { frame.confirmDeleteWatched(anchor, cards, client, true) } }
-        ])
+        ], { from: anchor })
     }
     function confirmDeleteWatched(anchor, cards, client, finished) {
         var w = frame.watchedOf(cards())

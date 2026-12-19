@@ -389,7 +389,7 @@ Item {
     }
     function openActions(s, anchor) {
         var p = anchor.mapToItem(frame, theme.space(3), anchor.height * 0.55)
-        frame.openMenu(p.x, p.y, page.actionsFor(s))
+        frame.openMenu(p.x, p.y, page.actionsFor(s), { from: anchor })
     }
 
     Timer { id: debounce; interval: 400; onTriggered: page.reload() }

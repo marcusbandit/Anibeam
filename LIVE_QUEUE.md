@@ -28,5 +28,7 @@ Every popup, dropdown, menu and sheet animates out of the element that opened it
 into the popup's own coordinates, never the raw click point), scales and fades in from there, and
 collapses back into it on close. The base popup in AnibeamComponents carries this itself
 (`toggle(from)` / `open(from)`, a `grow` property, a `Scale` transform on the content). Done so far:
-the season picker and its year grid. `ui/Dropdown.qml`, `ui/Menu.qml` and the Library popup at
-`pages/LibraryPage.qml` still scale from a fixed corner; move them onto the same pattern.
+the season picker and its year grid, `ui/Dropdown.qml`, `ui/Menu.qml` (opened with
+`{ from: element }`; a right-click menu with no opener grows from its anchor point) and the Library
+Display popup. The remaining popups and sheets (TrackPicker, ScorePicker, RemoveSheet and the like)
+still follow their own entrance; move them over when touched.

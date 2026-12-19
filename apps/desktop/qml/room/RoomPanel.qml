@@ -100,7 +100,7 @@ Sheet {
             { text: words.t("room-panel-after-this"), icon: "arrow-right", action: pick({ k: "after" }) },
             { text: words.t("room-panel-whole-show"), icon: "layers", action: pick({ k: "whole" }) }
         ]
-        frame.openMenu(p.x, p.y + theme.space(1), rows, { tag: "room-choices" })
+        frame.openMenu(p.x, p.y + theme.space(1), rows, { tag: "room-choices", from: row })
     }
     // The member the host is about to remove, by id, while the confirm under their row asks
     // (#1627). Kept here, not on the row: every member list remakes the rows.

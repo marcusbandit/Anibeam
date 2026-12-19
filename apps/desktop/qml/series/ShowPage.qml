@@ -361,7 +361,7 @@ Item {
                         onClicked: {
                             if (!page.tracked) { frame.openConnect("Anilist"); return }
                             var p = listButton.mapToItem(null, 0, listButton.height + theme.space(1))
-                            frame.openMenu(p.x, p.y, page.statusItems())
+                            frame.openMenu(p.x, p.y, page.statusItems(), { from: listButton })
                         }
                     }
                     Button {

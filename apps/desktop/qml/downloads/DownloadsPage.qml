@@ -2090,7 +2090,7 @@ Item {
                     anchors.fill: parent
                     hoverEnabled: false
                     onActivated: {
-                        var p = parent.mapToItem(frame, 0, parent.height); frame.openMenu(p.x, p.y, page.clientMenu())
+                        var p = parent.mapToItem(frame, 0, parent.height); frame.openMenu(p.x, p.y, page.clientMenu(), { from: parent })
                     }
                 }
                 Tooltip { text: (page.torrentOn ? (frame.prefs.privacyMode ? words.t("downloads-chip-client-private") : page.status.settings.torrent_url.replace(/\/\/[^\/@]*@/, "//")) : words.t("downloads-chip-client-not-connected", { client: page.activeClientName })) + "\n" + words.t("downloads-chip-client-switch") }

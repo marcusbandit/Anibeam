@@ -63,6 +63,7 @@ Corner {
         pop.hi = Math.max(0, Math.min(root.index, root.options.length - 1))
         place()
         pop.open()
+        pop.aim()
     }
     function pick(i) {
         if (i < 0 || i >= root.options.length) return
@@ -89,6 +90,7 @@ Corner {
         var left = root.mapToItem(null, 0, 0).x
         pop.width = Math.min(win.width - pop.edge * 2, Math.max(root.width, Math.ceil(widest) + theme.space(3) * 2 + pop.inset * 2 + 2))
         pop.x = Math.min(0, win.width - pop.edge - (left + pop.width))
+        pop.aim()
     }
     TextMetrics {
         id: metrics
@@ -194,6 +196,26 @@ Corner {
         background: null
         closePolicy: QC.Popup.CloseOnEscape | QC.Popup.CloseOnPressOutsideParent
 
+        // Grows out of the pill that opened it and folds back into it: the pill's centre in the
+        // list's own coordinates is the point it scales from, and `grow` (0 closed, 1 open) drives
+        // the fade and the scale
+        property real originX: 0
+        property real originY: 0
+        property real grow: 0
+        function aim() {
+            var from = root.mapToItem(null, root.width / 2, root.height / 2)
+            var at = panel.mapToItem(null, 0, 0)
+            originX = from.x - at.x; originY = from.y - at.y
+        }
+        enter: Transition {
+            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: theme.reducedMotion ? 0 : 120; easing.type: Easing.OutCubic }
+            NumberAnimation { target: pop; property: "grow"; from: 0; to: 1; duration: theme.reducedMotion ? 0 : 220; easing.type: Easing.OutCubic }
+        }
+        exit: Transition {
+            NumberAnimation { property: "opacity"; to: 0; duration: theme.reducedMotion ? 0 : 120; easing.type: Easing.InCubic }
+            NumberAnimation { target: pop; property: "grow"; to: 0; duration: theme.reducedMotion ? 0 : 140; easing.type: Easing.InCubic }
+        }
+
         onOpened: {
             list.positionViewAtIndex(pop.hi, ListView.Center)
             list.forceActiveFocus()
@@ -214,6 +236,11 @@ Corner {
         Component.onDestruction: if (typeof frame !== "undefined" && frame.escapeStack) frame.escapeStack.pop(pop)
 
         contentItem: Corner {
+            id: panel
+            transform: Scale {
+                origin.x: pop.originX; origin.y: pop.originY
+                xScale: 0.6 + 0.4 * pop.grow; yScale: xScale
+            }
             // A named Dropdown names its list "<name>-popup" and rows "<name>-option-<i>",
             // for a --drive script; the popup lives under the window's overlay, not here.
             objectName: root.objectName !== "" ? root.objectName + "-popup" : ""
