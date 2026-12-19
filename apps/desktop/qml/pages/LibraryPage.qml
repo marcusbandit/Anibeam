@@ -522,14 +522,9 @@ Item {
                         padding: theme.space(4)
                         closePolicy: QC.Popup.CloseOnEscape | QC.Popup.CloseOnPressOutsideParent
                         // Grows out of the Display button and folds back into it
-                        property real originX: 0
-                        property real originY: 0
+                        readonly property real originX: displayBtn.width / 2 - displayPop.x
+                        readonly property real originY: displayBtn.height / 2 - displayPop.y
                         property real grow: 0
-                        function aim() {
-                            var from = displayBtn.mapToItem(null, displayBtn.width / 2, displayBtn.height / 2)
-                            var at = displayPanel.mapToItem(null, 0, 0)
-                            originX = from.x - at.x; originY = from.y - at.y
-                        }
                         enter: Transition {
                             NumberAnimation { property: "opacity"; from: 0; to: 1; duration: theme.reducedMotion ? 0 : 120; easing.type: Easing.OutCubic }
                             NumberAnimation { target: displayPop; property: "grow"; from: 0; to: 1; duration: theme.reducedMotion ? 0 : 220; easing.type: Easing.OutCubic }
@@ -538,11 +533,9 @@ Item {
                             NumberAnimation { property: "opacity"; to: 0; duration: theme.reducedMotion ? 0 : 120; easing.type: Easing.InCubic }
                             NumberAnimation { target: displayPop; property: "grow"; to: 0; duration: theme.reducedMotion ? 0 : 140; easing.type: Easing.InCubic }
                         }
-                        onAboutToShow: Qt.callLater(aim)
-                        onOpened: { aim(); if (typeof frame !== "undefined" && frame.escapeStack) frame.escapeStack.push("popover", displayPop) }
+                        onOpened: { if (typeof frame !== "undefined" && frame.escapeStack) frame.escapeStack.push("popover", displayPop) }
                         onClosed: if (typeof frame !== "undefined" && frame.escapeStack) frame.escapeStack.pop(displayPop)
                         background: Corner {
-                            id: displayPanel
                             transform: Scale {
                                 origin.x: displayPop.originX; origin.y: displayPop.originY
                                 xScale: 0.6 + 0.4 * displayPop.grow; yScale: xScale

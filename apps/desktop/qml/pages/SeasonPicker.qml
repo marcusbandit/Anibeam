@@ -68,15 +68,19 @@ Item {
         // The element that opened the pane, and where its centre is in the pane's own
         // coordinates: the point the pane scales from and back into
         property Item trigger: null
-        property real originX: 0
-        property real originY: 0
+        // The trigger's centre in this picker's coordinates (the popup sits in them too), worked
+        // out when the pane opens; the origin follows the popup's place, so it never shifts
+        // while the pane animates
+        property real fromX: 0
+        property real fromY: 0
+        readonly property real originX: fromX - pop.x
+        readonly property real originY: fromY - pop.y
         // 0 closed, 1 open: drives the fade and the scale
         property real grow: 0
         function aim() {
             var t = trigger || root
-            var from = t.mapToItem(null, t.width / 2, t.height / 2)
-            var at = panel.mapToItem(null, 0, 0)
-            originX = from.x - at.x; originY = from.y - at.y
+            var c = t.mapToItem(root, t.width / 2, t.height / 2)
+            fromX = c.x; fromY = c.y
         }
         // The loaded view's own size: a Loader keeps the size it was first built at
         readonly property real viewW: view.item ? view.item.implicitWidth : 0
