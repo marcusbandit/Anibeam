@@ -54,7 +54,7 @@ Item {
 
     QC.Popup {
         id: pop
-        readonly property real inset: theme.space(3)
+        readonly property real inset: theme.space(2.5)
         readonly property real gap: theme.space(1.5)
         readonly property real edge: theme.space(2)
         // The choice so far: the season (0 to 3) and the year
@@ -155,11 +155,15 @@ Item {
         Item {
             id: av
             implicitWidth: theme.space(104)
-            readonly property real bar: theme.space(12)
+            // One row height for every glass piece: the circles, the capsules, the thumb's cell
+            readonly property real row: theme.space(11)
+            readonly property real gap: theme.space(2)
             readonly property real cell: theme.space(10)
             property bool yearList: false
-            readonly property real bodyH: yearList ? cell * 4 : theme.space(13)
-            implicitHeight: bar + theme.space(3) + bodyH + theme.space(3) + theme.controlHeight
+            readonly property real bodyH: yearList ? cell * 4 : row
+            implicitHeight: row + gap + bodyH
+            // Away from this season: the way back appears inside the year capsule
+            readonly property bool away: index !== root.thisYear * 4 + root.thisQuarter
             focus: true
             Component.onCompleted: forceActiveFocus()
             // The page follows a moment after the last change
@@ -184,7 +188,7 @@ Item {
             // The year: a glass button each side of a big glass capsule that opens the years
             Item {
                 id: yearBar
-                width: parent.width; height: av.bar
+                width: parent.width; height: av.row
                 Glass {
                     objectName: "season-year-previous"
                     width: parent.height; height: width
@@ -194,18 +198,40 @@ Item {
                 }
                 Glass {
                     objectName: "season-year-text"
-                    x: parent.height + theme.space(2); width: parent.width - (parent.height + theme.space(2)) * 2; height: parent.height
+                    x: parent.height + av.gap; width: parent.width - (parent.height + av.gap) * 2; height: parent.height
                     onTapped: av.yearList = !av.yearList
                     Row {
-                        anchors.centerIn: parent
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.horizontalCenterOffset: av.away ? -(nowChip.width + theme.space(2)) / 2 : 0
+                        Behavior on anchors.horizontalCenterOffset { enabled: !theme.reducedMotion; SpringAnimation { spring: 4; damping: 0.4; epsilon: 0.2 } }
                         spacing: theme.space(2)
-                        Label { anchors.verticalCenter: parent.verticalCenter; text: pop.year; role: "title"; font.pointSize: theme.typeNormal * 1.7; color: theme.text }
+                        Label { anchors.verticalCenter: parent.verticalCenter; text: pop.year; role: "title"; font.pointSize: theme.typeNormal * 1.5; color: theme.text }
                         Icon {
                             anchors.verticalCenter: parent.verticalCenter
                             glyph: "chevron-down"; size: theme.space(4); color: theme.textDim
                             rotation: av.yearList ? 180 : 0
                             Behavior on rotation { enabled: !theme.reducedMotion; SpringAnimation { spring: 4; damping: 0.35; epsilon: 0.2 } }
                         }
+                    }
+                    // Back to this season: floats inside the capsule, only while away from it
+                    Glass {
+                        id: nowChip
+                        objectName: "season-this"
+                        tint: true
+                        height: parent.height - theme.space(3)
+                        width: nowLabel.implicitWidth + theme.space(6)
+                        anchors.right: parent.right
+                        anchors.rightMargin: theme.space(1.5)
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: opacity > 0.01
+                        opacity: av.away ? 1 : 0
+                        transformOrigin: Item.Right
+                        scale: av.away ? 1 : 0.6
+                        Behavior on opacity { NumberAnimation { duration: theme.reducedMotion ? 0 : 160 } }
+                        Behavior on scale { enabled: !theme.reducedMotion; SpringAnimation { spring: 5; damping: 0.32; epsilon: 0.002 } }
+                        onTapped: av.set(root.thisQuarter, root.thisYear)
+                        Label { id: nowLabel; anchors.centerIn: parent; text: words.t("airing-this-season"); role: "ui"; font.pointSize: theme.typeSmall; color: theme.text }
                     }
                 }
                 Glass {
@@ -219,7 +245,7 @@ Item {
 
             // The body: the seasons, or the years in their place
             Item {
-                y: av.bar + theme.space(3)
+                y: av.row + av.gap
                 width: parent.width; height: av.bodyH
                 // The seasons: a glass capsule, its thumb springing to the one pressed
                 // One season back and on, each a glass circle as tall as the capsule
@@ -240,14 +266,14 @@ Item {
                     id: capsule
                     visible: !av.yearList
                     opacity: av.yearList ? 0 : 1
-                    x: height + theme.space(2)
-                    width: parent.width - x * 2; height: theme.space(13)
+                    x: height + av.gap
+                    width: parent.width - x * 2; height: av.row
                     radius: height / 2
                     smoothing: theme.cornerSmoothing
                     color: theme.glassOf(0.06)
                     borderColor: theme.glassOf(0.16)
                     borderWidth: 1
-                    readonly property real pad: theme.space(1.5)
+                    readonly property real pad: theme.space(1)
                     readonly property real cellW: (width - pad * 2) / 4
                     Corner {
                         id: thumb
@@ -332,17 +358,6 @@ Item {
                         PressArea { id: yp; anchors.fill: parent; Accessible.name: yc.yr; onActivated: { av.set(pop.q, yc.yr); av.yearList = false } }
                     }
                 }
-            }
-
-            Glass {
-                objectName: "season-this"
-                tint: true
-                height: theme.controlHeight
-                width: nowLabel.implicitWidth + theme.space(10)
-                anchors.horizontalCenter: parent.horizontalCenter
-                y: av.bar + theme.space(3) + av.bodyH + theme.space(3)
-                onTapped: av.set(root.thisQuarter, root.thisYear)
-                Label { id: nowLabel; anchors.centerIn: parent; text: words.t("airing-this-season"); role: "ui"; color: theme.text }
             }
         }
     }
