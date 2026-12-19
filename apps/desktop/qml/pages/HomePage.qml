@@ -1518,34 +1518,12 @@ Item {
                         opacity: slide.current ? hero.fade : Math.max(0, 1 - hero.fade * 2)
                         layer.enabled: opacity > 0 && opacity < 1
 
-                        // The poster, on the hero's foot line. Nothing happens on it.
-                        PosterImage {
-                            id: posterBox
-                            objectName: slide.current ? "home-hero-poster" : ""
-                            visible: hero.framed
-                            x: 0
-                            y: hero.topPad + hero.contentH - height
-                            height: slide.posterH
-                            width: Math.round(height * 2 / 3)
-                            smoothing: theme.cornerSmoothing
-                            color: Qt.rgba(0, 0, 0, 0.3)
-                            source: slide.loaded && slide.poster ? Fmt.fileUrl(slide.poster) : ""
-                            sourceSize: Qt.size(Math.ceil(posterBox.width * 2), Math.ceil(posterBox.height * 2))
-                            Corner {
-                                anchors.fill: parent
-                                radius: posterBox.radius
-                                smoothing: posterBox.smoothing
-                                borderColor: Qt.rgba(1, 1, 1, 0.12)
-                                borderWidth: 1
-                            }
-                        }
-
-                        // The words end on the poster's foot, so the actions line up with it.
-                        // With a logo they span the poster's height: the logo fills what the
-                        // lines under it leave, its top on the poster's top.
+                        // No poster: the show's name is its logo, else its title. The words end
+                        // on the hero's foot line. With a logo they span the frame's height: the
+                        // logo fills what the lines under it leave, its top on the frame's top.
                         Item {
                             id: wordsBox
-                            x: hero.framed ? posterBox.width + theme.space(8) : 0
+                            x: 0
                             height: slide.hasLogo ? hero.contentH : lower.implicitHeight
                             y: hero.topPad + hero.contentH - height
                             width: hero.width - x
@@ -1559,6 +1537,7 @@ Item {
                                 width: parent.width
                                 height: Math.max(0, wordsBox.height - lower.implicitHeight - theme.space(3))
                                 readonly property bool logoShown: logo.status === Image.Ready
+                                readonly property bool failed: logo.status === Image.Error
                                 readonly property real ratio: logoShown ? logo.implicitWidth / Math.max(1, logo.implicitHeight) : 1
                                 readonly property real logoW: Math.round(Math.min(Math.sqrt(theme.space(64) * theme.space(64) * ratio), width, height * ratio))
                                 Image {
@@ -1592,18 +1571,19 @@ Item {
                                 anchors.bottom: parent.bottom
                                 width: parent.width
                                 spacing: theme.space(3)
-                                // The title: in the display cut where there is no logo, a
-                                // smaller line under the logo where there is one
+                                // The title, only where there is no logo (or its picture failed
+                                // to load): the logo is the name, shown once
                                 Label {
                                     id: titleLabel
                                     objectName: slide.current ? "home-hero-title" : ""
+                                    visible: !slide.hasLogo || logoArea.failed
                                     width: parent.width
                                     text: slide.c.title || ""
                                     role: "display"
-                                    font.pointSize: slide.hasLogo ? theme.typeHeading : theme.typeDisplay * (hero.framed ? 1.2 : 1)
+                                    font.pointSize: theme.typeDisplay * (hero.framed ? 1.2 : 1)
                                     color: slide.ink
-                                    wrapMode: slide.hasLogo ? Text.NoWrap : Text.Wrap
-                                    maximumLineCount: slide.hasLogo ? 1 : 2
+                                    wrapMode: Text.Wrap
+                                    maximumLineCount: 2
                                     elide: Text.ElideRight
                                     lineHeight: 0.92
                                     PressArea {
