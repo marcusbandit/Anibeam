@@ -1159,11 +1159,12 @@ Item {
                     }
                 }
                 // The row's two edge buttons, while it loops (more cards lie on both sides, the row
-                // being a ring). The hitbox comes first: it is the button grown a little above,
-                // below and on its inner side, and out to the row's edge, and no further in, so
-                // the cards beside it stay cards. A click in it steps the row and the hero
-                // together. Behind it a light shade, which takes no clicks, marks the edge; the
-                // poster under it stays easy to see.
+                // being a ring). The hitbox comes first and is invisible: the row's full height,
+                // from the row's edge in to just past the button, and no further, so the cards
+                // beside it stay cards. The user is clicking the button, which only has a bigger
+                // target: the pointer anywhere in the hitbox hovers and presses the button. A
+                // click steps the row and the hero together. Behind it a light shade, which takes
+                // no clicks, marks the edge; the poster under it stays easy to see.
                 Repeater {
                     model: ["left", "right"]
                     Item {
@@ -1190,38 +1191,33 @@ Item {
                             objectName: "home-continue-" + edge.modelData
                             readonly property real size: theme.space(10)
                             readonly property real inset: scroll.gutter + theme.space(3)
-                            readonly property real padV: theme.space(2.5)
                             readonly property real padIn: theme.space(2)
                             anchors.left: edge.leftSide ? parent.left : undefined
                             anchors.right: edge.leftSide ? undefined : parent.right
+                            anchors.top: parent.top
+                            anchors.bottom: parent.bottom
                             width: inset + size + padIn
-                            height: size + padV * 2
-                            y: Math.round(row.cardWidth * 9 / 32 + theme.space(1) - height / 2)
-                            // The wash that says the whole hitbox is live, rounded where it ends
-                            // inside the row and running out past the row's edge
+                            // The button reacts to the pointer anywhere in the hitbox, as if it
+                            // were the one hovered or pressed
+                            readonly property bool lit: zoneArea.containsMouse
+                            readonly property bool down: zoneArea.pressed
                             Rectangle {
-                                x: edge.leftSide ? -radius : 0
-                                width: parent.width + radius
-                                height: parent.height
-                                radius: theme.space(3)
-                                color: Qt.rgba(1, 1, 1, 0.1)
-                                opacity: zoneArea.containsMouse ? 1 : 0
-                                Behavior on opacity { NumberAnimation { duration: 120 } }
-                            }
-                            Rectangle {
+                                id: btn
                                 x: edge.leftSide ? hit.inset : hit.width - hit.inset - width
-                                anchors.verticalCenter: parent.verticalCenter
+                                y: Math.round(row.cardWidth * 9 / 32 + theme.space(1) - height / 2)
                                 width: hit.size; height: width; radius: width / 2
-                                color: Qt.rgba(0, 0, 0, zoneArea.containsMouse ? 0.6 : 0.4)
-                                border.color: Qt.rgba(1, 1, 1, zoneArea.containsMouse ? 0.45 : 0.2); border.width: 1
-                                opacity: zoneArea.containsMouse ? 1 : 0.7
+                                color: Qt.rgba(0, 0, 0, hit.lit ? 0.7 : 0.4)
+                                border.color: Qt.rgba(1, 1, 1, hit.lit ? 0.6 : 0.2); border.width: 1
+                                opacity: hit.lit ? 1 : 0.7
+                                scale: theme.reducedMotion ? 1 : hit.down ? 0.92 : hit.lit ? 1.12 : 1
+                                Behavior on scale { NumberAnimation { duration: theme.motionFast } }
                                 Behavior on color { ColorAnimation { duration: 120 } }
                                 Behavior on opacity { NumberAnimation { duration: 120 } }
                                 Icon {
                                     anchors.centerIn: parent
                                     glyph: edge.leftSide ? "chevron-left" : "chevron-right"
                                     size: theme.space(5)
-                                    color: "#ffffff"
+                                    color: hit.lit ? "#ffffff" : "#d8dce2"
                                 }
                             }
                             PressArea {
