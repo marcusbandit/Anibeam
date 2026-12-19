@@ -1158,19 +1158,18 @@ Item {
                         Component.onCompleted: if (index === 0) row.cardH = height
                     }
                 }
-                // The row's two edge zones, while it loops (more cards lie on both sides, the row
-                // being a ring). The hitbox comes first: each zone is the whole height of the row
-                // and as wide as its shade, above the cards, so a click anywhere in it steps the
-                // row and the hero together and never opens a card. The shade is its light fill
-                // (dark only at the very edge, so the poster under it stays easy to see) and the
-                // arrow sits in its middle, over the picture, brighter while the pointer is in it.
+                // The row's two edge buttons, while it loops (more cards lie on both sides, the row
+                // being a ring). The hitbox comes first: it is the button grown a little above,
+                // below and on its inner side, and out to the row's edge, and no further in, so
+                // the cards beside it stay cards. A click in it steps the row and the hero
+                // together. Behind it a light shade, which takes no clicks, marks the edge; the
+                // poster under it stays easy to see.
                 Repeater {
                     model: ["left", "right"]
                     Item {
-                        id: zone
+                        id: edge
                         required property string modelData
                         readonly property bool leftSide: modelData === "left"
-                        objectName: "home-continue-" + modelData
                         visible: row.loops
                         z: 4
                         anchors.left: leftSide ? parent.left : undefined
@@ -1181,38 +1180,56 @@ Item {
                             anchors.fill: parent
                             gradient: Gradient {
                                 orientation: Gradient.Horizontal
-                                GradientStop { position: 0; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, zone.leftSide ? 0.8 : 0) }
+                                GradientStop { position: 0; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, edge.leftSide ? 0.8 : 0) }
                                 GradientStop { position: 0.45; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0.3) }
-                                GradientStop { position: 1; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, zone.leftSide ? 0 : 0.8) }
+                                GradientStop { position: 1; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, edge.leftSide ? 0 : 0.8) }
                             }
                         }
-                        Rectangle {
-                            anchors.fill: parent
-                            color: Qt.rgba(1, 1, 1, 0.07)
-                            opacity: zoneArea.containsMouse ? 1 : 0
-                            Behavior on opacity { NumberAnimation { duration: 120 } }
-                        }
-                        Rectangle {
-                            anchors.horizontalCenter: parent.horizontalCenter
+                        Item {
+                            id: hit
+                            objectName: "home-continue-" + edge.modelData
+                            readonly property real size: theme.space(10)
+                            readonly property real inset: scroll.gutter + theme.space(3)
+                            readonly property real padV: theme.space(2.5)
+                            readonly property real padIn: theme.space(2)
+                            anchors.left: edge.leftSide ? parent.left : undefined
+                            anchors.right: edge.leftSide ? undefined : parent.right
+                            width: inset + size + padIn
+                            height: size + padV * 2
                             y: Math.round(row.cardWidth * 9 / 32 + theme.space(1) - height / 2)
-                            width: theme.space(10); height: width; radius: width / 2
-                            color: Qt.rgba(0, 0, 0, zoneArea.containsMouse ? 0.6 : 0.4)
-                            border.color: Qt.rgba(1, 1, 1, zoneArea.containsMouse ? 0.45 : 0.2); border.width: 1
-                            opacity: zoneArea.containsMouse ? 1 : 0.7
-                            Behavior on color { ColorAnimation { duration: 120 } }
-                            Behavior on opacity { NumberAnimation { duration: 120 } }
-                            Icon {
-                                anchors.centerIn: parent
-                                glyph: zone.leftSide ? "chevron-left" : "chevron-right"
-                                size: theme.space(5)
-                                color: "#ffffff"
+                            // The wash that says the whole hitbox is live, rounded where it ends
+                            // inside the row and running out past the row's edge
+                            Rectangle {
+                                x: edge.leftSide ? -radius : 0
+                                width: parent.width + radius
+                                height: parent.height
+                                radius: theme.space(3)
+                                color: Qt.rgba(1, 1, 1, 0.1)
+                                opacity: zoneArea.containsMouse ? 1 : 0
+                                Behavior on opacity { NumberAnimation { duration: 120 } }
                             }
-                        }
-                        PressArea {
-                            id: zoneArea
-                            anchors.fill: parent
-                            Accessible.name: words.t(zone.leftSide ? "home-hero-previous" : "home-hero-next")
-                            onActivated: row.step(zone.leftSide ? -1 : 1)
+                            Rectangle {
+                                x: edge.leftSide ? hit.inset : hit.width - hit.inset - width
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: hit.size; height: width; radius: width / 2
+                                color: Qt.rgba(0, 0, 0, zoneArea.containsMouse ? 0.6 : 0.4)
+                                border.color: Qt.rgba(1, 1, 1, zoneArea.containsMouse ? 0.45 : 0.2); border.width: 1
+                                opacity: zoneArea.containsMouse ? 1 : 0.7
+                                Behavior on color { ColorAnimation { duration: 120 } }
+                                Behavior on opacity { NumberAnimation { duration: 120 } }
+                                Icon {
+                                    anchors.centerIn: parent
+                                    glyph: edge.leftSide ? "chevron-left" : "chevron-right"
+                                    size: theme.space(5)
+                                    color: "#ffffff"
+                                }
+                            }
+                            PressArea {
+                                id: zoneArea
+                                anchors.fill: parent
+                                Accessible.name: words.t(edge.leftSide ? "home-hero-previous" : "home-hero-next")
+                                onActivated: row.step(edge.leftSide ? -1 : 1)
+                            }
                         }
                     }
                 }
