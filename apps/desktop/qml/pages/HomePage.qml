@@ -873,6 +873,29 @@ Item {
         Accessible.onPressAction: page.playEntry(entry)
         scale: theme.reducedMotion ? 1 : (em.pressed ? 0.985 : 1)
         Behavior on scale { NumberAnimation { duration: theme.motionFast } }
+        Item {
+            id: shaded
+            visible: false
+            width: thumb.width; height: thumb.height
+            Image {
+                anchors.fill: parent
+                source: thumb.source
+                sourceSize: thumb.sourceSize
+                fillMode: Image.PreserveAspectCrop
+                smooth: true
+                cache: true
+            }
+            Rectangle {
+                anchors.fill: parent
+                gradient: Gradient {
+                    orientation: Gradient.Vertical
+                    GradientStop { position: 0; color: Qt.rgba(0, 0, 0, em.containsMouse ? 0.25 : 0) }
+                    GradientStop { position: 0.66; color: Qt.rgba(0, 0, 0, em.containsMouse ? 0.3 : 0) }
+                    GradientStop { position: 0.83; color: Qt.rgba(0, 0, 0, ecard.frac > 0 ? 0.5 : 0.2) }
+                    GradientStop { position: 1; color: Qt.rgba(0, 0, 0, ecard.frac > 0 ? 0.92 : 0.4) }
+                }
+            }
+        }
         PosterImage {
             id: thumb
             width: parent.width
@@ -880,18 +903,11 @@ Item {
             smoothing: theme.cornerSmoothing
             source: ecard.art ? Fmt.fileUrl(ecard.art) : ""
             sourceSize: Qt.size(Math.ceil(thumb.width * 2), Math.ceil(thumb.height * 2))
-            // A shade under the play mark and the time left, deeper while hovered
-            Corner {
-                anchors.fill: parent
-                radius: thumb.radius
-                smoothing: thumb.smoothing
-                fillGradient: LinearGradient {
-                    x1: 0; y1: 0; x2: 0; y2: thumb.height
-                    GradientStop { position: 0; color: Qt.rgba(0, 0, 0, em.containsMouse ? 0.25 : 0) }
-                    GradientStop { position: 0.55; color: Qt.rgba(0, 0, 0, em.containsMouse ? 0.3 : 0.05) }
-                    GradientStop { position: 1; color: Qt.rgba(0, 0, 0, ecard.frac > 0 ? 0.55 : 0.2) }
-                }
-            }
+            // The still and its shade are one picture, clipped to the rounded frame once: a shade
+            // drawn as a second rounded layer leaves a bright fringe where both edges are
+            // antialiased. Black at the foot, clear a third of the way up, a little deeper
+            // while hovered.
+            fillItem: thumb.ready ? shaded : null
             Rectangle {
                 anchors.centerIn: parent
                 width: theme.space(12); height: width; radius: width / 2
