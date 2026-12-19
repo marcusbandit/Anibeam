@@ -37,6 +37,9 @@ pub struct Prefs {
     pub desk_name: String,
     /// The newer version About last showed; the More tab's dot is for one not seen yet.
     pub update_seen: String,
+    /// Library, Home and Calendar open on the computer's library rather than this phone's
+    /// (#1773). Off until the user turns it on in Your computer.
+    pub default_desk: bool,
 }
 
 impl Default for Prefs {
@@ -54,6 +57,7 @@ impl Default for Prefs {
             download_to_desk: false,
             desk_name: String::new(),
             update_seen: String::new(),
+            default_desk: false,
         }
     }
 }
@@ -123,6 +127,8 @@ mod tests {
         assert_eq!(p.notes, Seen::default());
         // Nor was it asked about notifications.
         assert!(!p.notify_asked && !p.notify_offered);
+        // Nor does it open on the computer's library.
+        assert!(!p.default_desk);
     }
 
     /// #575: the save is the core's atomic write, so it makes a missing data folder and

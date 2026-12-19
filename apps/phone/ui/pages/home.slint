@@ -57,7 +57,13 @@ component NextUp inherits Rectangle {
         }
     }
     touch := TouchArea {
-        clicked => { AppData.open-series(AppData.hero.id); }
+        clicked => {
+            if (AppData.home-remote) {
+                AppData.open-remote(AppData.hero.id);
+            } else {
+                AppData.open-series(AppData.hero.id);
+            }
+        }
     }
 }
 
@@ -108,8 +114,15 @@ component Showcase inherits VerticalLayout {
         }
         TileRow {
             tiles: shelf.tiles;
-            holdable: true;
-            open(id) => { AppData.open-series(id); }
+            // The hold menu acts on this phone's shows only.
+            holdable: !AppData.home-remote;
+            open(id) => {
+                if (AppData.home-remote) {
+                    AppData.open-remote(id);
+                } else {
+                    AppData.open-series(id);
+                }
+            }
             held(id, title) => {
                 Ask.menu-id = id;
                 Ask.menu-title = title;
