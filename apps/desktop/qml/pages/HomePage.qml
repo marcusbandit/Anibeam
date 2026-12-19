@@ -1315,7 +1315,7 @@ Item {
             // On by itself every eight seconds. A pointer resting on the steps or on a Continue
             // card holds it, and so does keyboard focus on the hero or Continue, since the
             // next turn would move what the keys are on; a hero scrolled away or a hidden
-            // window waits. Any step, a hold ending and a scroll start the eight seconds again.
+            // window waits. Any step and a scroll start the eight seconds again; a hold only pauses them.
             readonly property int idleMs: 8000
             property real lastInput: Date.now()
             readonly property bool focusInside: {
@@ -1324,7 +1324,6 @@ Item {
                 return false
             }
             readonly property bool held: stepperHover.hovered || focusInside || continueRow.held
-            onHeldChanged: lastInput = Date.now()
             Connections { target: scroll; function onContentYChanged() { hero.lastInput = Date.now() } }
             // The lit pill in the steps fills over the eight seconds; full, the hero steps on.
             // A few steps a second, not an animation: the pill is a few pixels wide, so each
@@ -1336,7 +1335,9 @@ Item {
             readonly property bool cycling: count > 1 && page.visible && windowShown && !held && scroll.contentY < hero.height
             function restartCycle() { cycleStart = Date.now(); progress = 0 }
             onLastInputChanged: restartCycle()
-            onCyclingChanged: restartCycle()
+            // A hold freezes the lit pill where it is and letting go carries on from there; a step
+            // or a scroll is what starts the eight seconds again
+            onCyclingChanged: if (cycling) cycleStart = Date.now() - progress * idleMs
             Timer {
                 interval: 200
                 repeat: true
@@ -1616,10 +1617,9 @@ Item {
                 }
             }
 
-            // The steps on the actions' row, at the page's right edge: faint back and on, and
-            // between them a turning strip of dots, two either side of the shown series' pill,
-            // which fills until the next. A step slides the strip along: the dot leaving fades
-            // out behind, a new one fades in ahead.
+            // The steps on the actions' row, at the page's right edge: a turning strip of dots,
+            // two either side of the shown series' pill, which fills until the next. A step
+            // slides the strip along: the dot leaving fades out behind, a new one fades in ahead.
             Item {
                 id: stepper
                 objectName: "home-hero-steps"
@@ -1627,8 +1627,8 @@ Item {
                 z: 3
                 anchors.right: parent.right
                 y: hero.topPad + hero.contentH - height
-                width: prevStep.width + strip.width + nextStep.width + theme.space(2) * 2
-                height: prevStep.height
+                width: strip.width
+                height: theme.space(4)
                 // The shown series counted without wrapping, so a step from the last to the
                 // first still slides forward
                 property int along: 0
@@ -1657,27 +1657,8 @@ Item {
                 readonly property real gap: theme.space(3.5)
                 HoverHandler { id: stepperHover }
 
-                Button {
-                    id: prevStep
-                    objectName: "home-hero-previous"
-                    anchors.verticalCenter: parent.verticalCenter
-                    // A click leaves the focus where it was, so a clicked arrow does not hold
-                    // the cycle; Tab still reaches it
-                    takesFocus: false
-                    activeFocusOnTab: true
-                    Accessible.focusable: true
-                    width: height
-                    flat: true
-                    opacity: stepperHover.hovered || activeFocus ? 0.9 : 0.35
-                    Behavior on opacity { enabled: !theme.reducedMotion; NumberAnimation { duration: 150 } }
-                    icon: "chevron-left"
-                    accessibleName: words.t("home-hero-previous")
-                    onClicked: hero.show(hero.index - 1)
-                    Tooltip { msg: "home-hero-previous" }
-                }
                 Item {
                     id: strip
-                    x: prevStep.width + theme.space(2)
                     anchors.verticalCenter: parent.verticalCenter
                     width: stepper.pillW + stepper.reach * 2 * stepper.gap + stepper.dotW
                     height: stepper.dotW
@@ -1731,23 +1712,6 @@ Item {
                             }
                         }
                     }
-                }
-                Button {
-                    id: nextStep
-                    objectName: "home-hero-next"
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.right: parent.right
-                    takesFocus: false
-                    activeFocusOnTab: true
-                    Accessible.focusable: true
-                    width: height
-                    flat: true
-                    opacity: stepperHover.hovered || activeFocus ? 0.9 : 0.35
-                    Behavior on opacity { enabled: !theme.reducedMotion; NumberAnimation { duration: 150 } }
-                    icon: "chevron-right"
-                    accessibleName: words.t("home-hero-next")
-                    onClicked: hero.show(hero.index + 1)
-                    Tooltip { msg: "home-hero-next" }
                 }
             }
         }
