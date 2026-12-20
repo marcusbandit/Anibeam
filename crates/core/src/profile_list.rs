@@ -16,6 +16,9 @@ use anibeam_trackers::accounts;
 use crate::core::Core;
 use crate::host;
 
+/// A profile as stored: id, Tailscale user, name, login.
+type ProfileRow = (u64, Option<String>, Option<String>, Option<String>);
+
 pub(crate) fn list(core: &Core) -> Result<Reply, CoreError> {
     let (_, people) = host::devices(&core.host);
     let (tagged, users) = host::owner_choices(&core.host, &people);
@@ -26,7 +29,7 @@ pub(crate) fn list(core: &Core) -> Result<Reply, CoreError> {
     let owner_person = people.iter().find(|p| p.owner).cloned();
     let owner_devices = owner_person.as_ref().map_or(0, |p| p.devices);
     let (profiles, owner_user) = core.services.store.read(move |c| {
-        let rows: Vec<(u64, Option<String>, Option<String>, Option<String>)> = {
+        let rows: Vec<ProfileRow> = {
             let mut stmt =
                 c.prepare("SELECT id, tailnet_user, name, login FROM profiles ORDER BY id")?;
             stmt.query_map([], |r| {
