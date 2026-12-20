@@ -26,8 +26,13 @@ pub struct Move {
 }
 
 /// The tables keyed by series and episode key. `views` keys by series alone
-/// and is moved on its own.
-const KEYED: [&str; 3] = ["completed", "resume_points", "skip_windows"];
+/// and is moved on its own. A finish taken back (#651) follows its key too.
+const KEYED: [&str; 4] = [
+    "completed",
+    "resume_points",
+    "skip_windows",
+    "history_removed",
+];
 
 /// The tables whose rows under a key just move, with nothing to merge: the
 /// view, and the watch log, where two finishes are two rows wherever they land.

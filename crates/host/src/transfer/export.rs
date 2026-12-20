@@ -503,10 +503,40 @@ fn history(conn: &Connection, rows: &[Row]) -> Result<History, CoreError> {
         }
     }
 
+    let mut removed = Vec::new();
+    {
+        let mut stmt = conn.prepare(
+            "SELECT series_id, episode_key, at FROM history_removed WHERE profile_id = 1 ORDER BY series_id, episode_key",
+        )?;
+        let read = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, i64>(0)? as u64,
+                r.get::<_, String>(1)?,
+                r.get::<_, i64>(2)?,
+            ))
+        })?;
+        for row in read {
+            let (id, key, at) = row?;
+            let Some(series) = by_id.get(&id) else {
+                continue;
+            };
+            let (episode, season, file) = entry_of(series, &key);
+            removed.push(Completed {
+                series: series.path.clone(),
+                episode,
+                season,
+                file,
+                at: Value::String(format::format_instant(at)),
+                extra: HashMap::new(),
+            });
+        }
+    }
+
     Ok(History {
         views,
         completed,
         resume_points,
+        removed,
         extra: HashMap::new(),
     })
 }

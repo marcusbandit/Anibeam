@@ -695,23 +695,68 @@ async fn import_history(
     history: format::History,
     summary: &mut ImportSummary,
 ) -> Result<(), CoreError> {
-    let (views, completed, resume) = merge_history(services, history).await?;
-    summary.views_merged = views;
-    summary.completed_merged = completed;
-    summary.resume_points_merged = resume;
+    let merged = merge_history(services, history).await?;
+    summary.views_merged = merged.views;
+    summary.completed_merged = merged.completed;
+    summary.resume_points_merged = merged.resume_points;
     Ok(())
 }
 
-/// [`import_history`]'s merge, for a caller with no import summary: the
-/// views, completed episodes and resume points it wrote.
+/// What one history merge wrote.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct HistoryMerged {
+    pub views: u64,
+    pub completed: u64,
+    pub resume_points: u64,
+    /// Finishes here taken back by the document's `removed` (#651).
+    pub removed: u64,
+}
+
+/// [`import_history`]'s merge, for a caller with no import summary.
 pub(crate) async fn merge_history(
     services: &Services,
     history: format::History,
-) -> Result<(u64, u64, u64), CoreError> {
+) -> Result<HistoryMerged, CoreError> {
     services
         .store
         .tx_async(move |tx| {
             let series = series_by_path(tx)?;
+            // Finishes taken back first (#651). One newer than the finish here
+            // deletes it, with the finishes the watch log has for it from a mark
+            // or an import: those the player wrote were watched here. It is kept
+            // here too, so the next computer to pull from this one hears of it.
+            // A finish here newer than it already says the episode was watched
+            // again, and it changes nothing.
+            let mut removed = 0u64;
+            for entry in &history.removed {
+                let (Some(row), Some(at)) = (series.get(&normalise(&entry.series)), format::parse_instant(&entry.at)) else { continue };
+                let Some(key) = row.entry_key(entry.episode, entry.season, entry.file.as_deref()) else { continue };
+                let id = row.id as i64;
+                let newer_here: bool = tx.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM completed
+                                    WHERE profile_id = 1 AND series_id = ?1 AND episode_key = ?2 AND at > ?3)",
+                    params![id, key, at],
+                    |r| r.get(0),
+                )?;
+                if newer_here {
+                    continue;
+                }
+                removed += tx.execute(
+                    "DELETE FROM completed WHERE profile_id = 1 AND series_id = ?1 AND episode_key = ?2",
+                    params![id, key],
+                )? as u64;
+                tx.execute(
+                    "DELETE FROM watch_log WHERE profile_id = 1 AND series_id = ?1 AND episode_key = ?2
+                       AND at <= ?3 AND how <> ?4",
+                    params![id, key, at, anibeam_library::history::How::Played.as_str()],
+                )?;
+                tx.execute(
+                    "INSERT INTO history_removed (series_id, episode_key, at) VALUES (?1, ?2, ?3)
+                     ON CONFLICT(profile_id, series_id, episode_key) DO UPDATE SET at = excluded.at
+                     WHERE excluded.at > history_removed.at",
+                    params![id, key, at],
+                )?;
+            }
             let mut views = 0u64;
             for view in &history.views {
                 let (Some(row), Some(at)) = (series.get(&normalise(&view.series)), format::parse_instant(&view.at)) else { continue };
@@ -727,6 +772,16 @@ pub(crate) async fn merge_history(
             for entry in &history.completed {
                 let (Some(row), Some(at)) = (series.get(&normalise(&entry.series)), format::parse_instant(&entry.at)) else { continue };
                 let Some(key) = row.entry_key(entry.episode, entry.season, entry.file.as_deref()) else { continue };
+                // A finish taken back here no earlier than it stays taken back (#651).
+                let taken_back: bool = tx.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM history_removed
+                                    WHERE profile_id = 1 AND series_id = ?1 AND episode_key = ?2 AND at >= ?3)",
+                    params![row.id as i64, key, at],
+                    |r| r.get(0),
+                )?;
+                if taken_back {
+                    continue;
+                }
                 completed += tx.execute(
                     "INSERT INTO completed (series_id, episode_key, at) VALUES (?1, ?2, ?3)
                      ON CONFLICT(profile_id, series_id, episode_key) DO UPDATE SET at = excluded.at WHERE excluded.at > completed.at",
@@ -755,7 +810,12 @@ pub(crate) async fn merge_history(
                     params![id as i64, key, position, duration, at],
                 )? as u64;
             }
-            Ok((views, completed, resume))
+            Ok(HistoryMerged {
+                views,
+                completed,
+                resume_points: resume,
+                removed,
+            })
         })
         .await
 }

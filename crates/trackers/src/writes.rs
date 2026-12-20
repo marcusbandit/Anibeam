@@ -530,6 +530,17 @@ fn mark_here(
              ON CONFLICT(profile_id, series_id, episode_key) DO NOTHING",
             params![series as i64, past, now, season],
         )?;
+        // Every episode past the count is taken back as of now, whether this
+        // computer had its finish or not, so a finish another computer still
+        // has does not come back on the next pull (#651).
+        tx.execute(
+            "INSERT INTO history_removed (series_id, episode_key, at)
+             SELECT DISTINCT series_id, episode_key, ?3 FROM files
+             WHERE series_id = ?1 AND kind = 'episode' AND COALESCE(season, 1) = ?4
+               AND number >= ?2
+             ON CONFLICT(profile_id, series_id, episode_key) DO UPDATE SET at = excluded.at",
+            params![series as i64, past, now, season],
+        )?;
         tx.execute(
             "DELETE FROM completed WHERE profile_id = 1 AND series_id = ?1 AND episode_key IN (
                  SELECT episode_key FROM files

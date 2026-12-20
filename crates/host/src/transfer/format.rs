@@ -244,6 +244,12 @@ pub struct History {
     pub completed: Vec<Completed>,
     #[serde(default)]
     pub resume_points: Vec<ResumeEntry>,
+    /// Finishes taken back (#651): lowering progress unwatches the episodes
+    /// past the new count, and each one is named here with when. A merge
+    /// deletes a finish no newer than its entry, so another computer does
+    /// not hand the episode back. A document from before this has none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub removed: Vec<Completed>,
     #[serde(flatten)]
     pub extra: HashMap<String, Value>,
 }
