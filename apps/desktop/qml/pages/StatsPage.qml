@@ -343,11 +343,12 @@ Item {
         id: scroll
         anchors.fill: parent
 
-        // ---- The shared Library header: title, year summary, centred LibraryTabs, year picker
+        // ---- The shared Library header: title, centred LibraryTabs, year picker. The year
+        // stands beside the title only when there is no picker to show it
         LibraryHeader {
             here: "stats"
             title: words.t("stats-title")
-            subtitle: page.stats ? words.t("stats-year-summary", { year: String(page.stats.year) }) : ""
+            subtitle: page.hasYear && page.yearOptions.length <= 1 ? String(page.stats.year) : ""
 
             Dropdown {
                 objectName: "stats-year"
@@ -369,7 +370,6 @@ Item {
             EmptyState {
                 icon: "chart-pie"
                 title: words.t("stats-empty-title")
-                body: words.t("stats-empty-body")
                 Button { msg: "stats-open-library"; icon: "layers"; onClicked: frame.go("library") }
             }
         }

@@ -195,7 +195,7 @@ Item {
             }
         }
 
-        // Nothing to show: what to do, in a plain box in the column
+        // Nothing to show: a title and the way forward, in a plain box in the column
         Item {
             visible: page.sections.length === 0
             width: parent.width
@@ -204,9 +204,6 @@ Item {
                 objectName: "feed-empty"
                 icon: page.loadFailed ? "circle-alert" : "rss"
                 title: page.loadFailed ? words.t("feed-failed-title") : words.t("feed-empty-title")
-                body: page.loadFailed ? words.t("feed-failed-body")
-                    : page.hasFolders ? words.t("feed-empty-body-folders")
-                    : words.t("feed-empty-body")
                 Button { visible: page.loadFailed; msg: "action-try-again"; icon: "refresh-cw"; primary: true; onClicked: page.reload() }
                 Button { visible: !page.loadFailed && !page.hasFolders; msg: "feed-add-folder"; icon: "folder-plus"; primary: true; onClicked: frame.go("settings", { tab: "library" }) }
                 Button { visible: !page.loadFailed && page.hasFolders; msg: "feed-airing-now"; icon: "radio"; onClicked: frame.go("airing") }

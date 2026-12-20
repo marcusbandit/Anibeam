@@ -207,7 +207,9 @@ Item {
             msg: "tracker-row-add-secret"; icon: "plus"; primary: true
             onClicked: { root.addingSecret = true; Qt.callLater(secret.focusInput) }
         }
-        Note { visible: root.addingSecret; text: words.t("tracker-row-secret-where") }
+        // The secret sits on the app's page, so the way there is one click
+        Button { visible: root.addingSecret; msg: "connect-open-developer-page"; icon: "external-link"; small: true; flat: true
+                 onClicked: frame.openLink(root.tracker === "Anilist" ? "https://anilist.co/settings/developer" : "https://myanimelist.net/apiconfig") } // i18n: none
         Field { id: secret; visible: root.addingSecret; width: parent.width; placeholder: words.t("tracker-row-secret-placeholder"); mono: true }
         Row {
             visible: root.addingSecret

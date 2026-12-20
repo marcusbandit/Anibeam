@@ -239,7 +239,7 @@ Sheet {
                 objectName: "match-search"
                 width: parent.width - providerSeg.width - parent.spacing
                 placeholder: words.t("match-search-placeholder", { provider: root.providerName })
-                hint: ""
+                shortcut: ""
                 onTextChanged: if (root.visible) { searchDebounce.restart(); list.currentIndex = -1 }
                 // Up and Down walk the results, Return applies the one walked to, else the first
                 onStepped: function(by) { if (root.results.length) list.currentIndex = Math.max(0, Math.min(root.results.length - 1, list.currentIndex + by)) }

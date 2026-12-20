@@ -47,10 +47,8 @@ update-notice-in-repo = Anibeam { $version }が{ $manager }リポジトリに公
 update-notice-out = Anibeam { $version }が利用できます
 update-notice-out-titled = Anibeam { $version }「{ $title }」が利用できます
 update-notice-progress = { $percent }%  ·  { $got } / { $total } MB
-update-notice-restart-hint = 今すぐ再起動するか、次にAnibeamを開いたときに更新されます
 update-notice-from-source = このコピーはソースからビルドされています: pullして再ビルドしてください
 update-notice-no-download = このパソコン向けのダウンロードはありません
-update-notice-install-hint = アップデートをインストールしてAnibeamを再起動します
 update-notice-retry = 再試行
 update-notice-update = アップデート
 update-notice-restart = 再起動
@@ -270,17 +268,13 @@ home-card-episode-titled = { $episode } · { $title }
 home-added = 最近追加
 home-added-fact = 過去2週間に追加された作品が{ $count }件
 home-recommended = あなたへのおすすめ
-home-recommended-fact = あなたのリストから
 home-recommended-scope = おすすめの範囲
 home-recommended-all = すべて
 home-recommended-in-library = ライブラリ内
 home-recommended-on-list = リスト内
-home-recommended-none-library = ライブラリにはもうおすすめできる作品がありません。「すべて」に切り替えると、まだ持っていない作品が表示されます。
-home-recommended-none-list = リストにはもうおすすめできる作品がありません。「すべて」に切り替えると、リストにない作品が表示されます。
 home-fresh = 新しく見始める
 home-fresh-fact = 未視聴の作品が{ $count }件
 home-failed-title = ホームを読み込めませんでした
-home-failed-body = 今はライブラリを読み込めませんでした。少し待ってからもう一度お試しください。
 
 ## Onboarding
 
@@ -291,18 +285,17 @@ onboarding-step-lists = リスト
 onboarding-step-downloads = ダウンロード
 onboarding-step-ready = 完了
 onboarding-scan-reading = フォルダを読み込み中
-onboarding-scan-found = { $count }作品が見つかりました。いつでも先に進めます。残りは自動で読み込まれます。
-onboarding-scan-starter-empty = 新しいフォルダは今は空です。作品を追加すると、自動でここに表示されます。
+onboarding-scan-found = { $count }作品が見つかりました
+onboarding-scan-starter-empty = 新しいフォルダは今は空です
 onboarding-scan-no-video = 動画ファイルが見つかりませんでした。正しいフォルダを選んだか確認してください。
 onboarding-scan-your-shows = 作品
 onboarding-scan-looking-up = { $what }を検索中
-onboarding-scan-looking-up-tally = { $what }を検索中、{ $count }件中{ $posters }件が見つかりました
+onboarding-scan-looking-up-tally = { $what }をバックグラウンドで検索中、{ $count }件中{ $posters }件が見つかりました
 onboarding-scan-posters = ポスターを取得中
-onboarding-scan-posters-tally = ポスターを取得中、{ $count }件中{ $posters }件が見つかりました
+onboarding-scan-posters-tally = ポスターをバックグラウンドで取得中、{ $count }件中{ $posters }件が見つかりました
 onboarding-scan-seasons = 関連シーズンを探しています
-onboarding-scan-seasons-tally = 関連シーズンを探しています、{ $count }件中{ $posters }件が見つかりました
+onboarding-scan-seasons-tally = 関連シーズンをバックグラウンドで検索中、{ $count }件中{ $posters }件が見つかりました
 onboarding-choose-folder = アニメのフォルダを選んでください
-onboarding-about = 1分で終わります。ライブラリの読み込みはバックグラウンドで続きます。
 onboarding-step-later = あとで
 onboarding-skip-setup = 設定をスキップ
 onboarding-title-welcome = Anibeamへようこそ
@@ -320,19 +313,14 @@ onboarding-body-welcome = Anibeamはアニメを1か所にまとめます。デ�
 onboarding-body-library = 作品を保存しているフォルダを選んでください。サブフォルダがそれぞれ1つの作品になり、ポスター、エピソード、視聴の進捗が表示されます。Anibeamはフォルダを読むだけで、ファイルを移動したり名前を変えたりはしません。
 onboarding-body-lists = 一度ログインすれば、見終わったエピソードが自動でリストに記録されます。ログインはブラウザで行うので、Anibeamがパスワードを見ることはありません。
 onboarding-body-downloads = 「ダウンロード」ページで作品をフォローすると、新しいエピソードが放送に合わせてライブラリにダウンロードされます。必要なのは2つ: 検索するソースと、ダウンロードに使うトレントクライアントです。
-onboarding-body-ready = ここで決めたことは、あとから設定で変更できます。この設定は設定の「情報」からもう一度実行できます。
 onboarding-skip-step = 今はスキップ
 onboarding-get-started = 始める
 onboarding-open-app = Anibeamを開く
 onboarding-continue = 次へ
 onboarding-payoff-library = ライブラリ
-onboarding-payoff-library-line = フォルダ内のすべての作品に、ポスター、エピソード、次に見る話。
 onboarding-payoff-plays = 内蔵プレーヤー
-onboarding-payoff-plays-line = 字幕、OPスキップ、止めた位置からの再開。
 onboarding-payoff-list = リストを同期
-onboarding-payoff-list-line = エピソードを見終わると、AniListやMyAnimeListに記録されます。
 onboarding-payoff-episodes = 自動ダウンロード
-onboarding-payoff-episodes-line = 作品をフォローすると、新しいエピソードが放送に合わせてライブラリにダウンロードされます。
 onboarding-films-too = 映画のフォルダも使えます: 名前をMoviesにしてください。
 onboarding-choose-folder-button = フォルダを選択
 onboarding-no-folder = まだフォルダがありません
@@ -342,37 +330,25 @@ onboarding-shelf-more = ほか
 onboarding-preview-show = あなたの作品
 onboarding-preview-finished = ここで第3話を視聴完了
 onboarding-preview-on-list = リスト: 3話視聴済み
-onboarding-preview-set-by = エピソードを見終わると自動で更新
-onboarding-lists-connected = 連携しました。ここで視聴したものがリストに記録されます。
-onboarding-lists-no-account = アカウントがない場合は? どちらも無料で、1つあれば十分です。連携は設定の「アカウント」でいつでも解除できます。
 onboarding-search-title = ダウンロードソース
+onboarding-search-terms-note = 利用規約: Anibeamにソースは含まれていません
 onboarding-search-ready = { $count }件のソースで検索できます。
 onboarding-fetch-title = トレントクライアント
 onboarding-fetch-auto = Anibeamに任せる
 onboarding-fetch-recommended = おすすめ
-onboarding-fetch-auto-line = Anibeamは内蔵のqBittorrentをバックグラウンドで静かに動かします。追加の設定は不要です。
 onboarding-fetch-existing = qBittorrentを使っている
-onboarding-fetch-existing-line = 起動中のqBittorrentにAnibeamが接続します。セットアップのあと、設定でアドレスとログイン情報を入力します。
 onboarding-ready-library = ライブラリ
-onboarding-ready-library-none = フォルダはまだありません。設定の「ライブラリ」でいつでも追加できます。
 onboarding-ready-library-series = フォルダ{ $count }個、現在{ $series }作品
 onboarding-ready-library-empty = フォルダ{ $count }個、今は空
 onboarding-ready-library-scanning = フォルダ{ $count }個、スキャン中
 onboarding-ready-lists = リスト
 onboarding-ready-lists-as = { $tracker }、{ $user }
-onboarding-ready-lists-none = まだ連携していません。設定の「アカウント」でいつでも連携できます。
 onboarding-ready-downloads = ダウンロード
-onboarding-ready-downloads-state = { $sources ->
-    [0] ソースなし
+onboarding-ready-downloads-sources = { $sources ->
+    [0] ソースはまだありません
    *[other] ソース{ $sources }件
-}、{ $client ->
-    [own] 自分のqBittorrent。
-   *[bundled] Anibeam内蔵のqBittorrent。
-}{ $next ->
-    [ready] 準備完了です。
-    [opens] 次に設定の「ダウンロード」が開きます。
-   *[sources] ソースリストを追加すると検索を始められます。
 }
+onboarding-ready-downloads-opens = 次にダウンロードの設定が開きます
 onboarding-ready-set-up = 今すぐ設定
 
 ## Rail.qml
@@ -398,7 +374,6 @@ fix-reads-season-episode = シーズン{ $season } 第{ $number }話
 fix-reads-extra = { $kind }{ $index }
 fix-apply-not-started = { -app-name }は修正を始められませんでした。「適用」を押してもう一度試してください。
 fix-title = ファイルの読み取り方を修正
-fix-lede = { $title }。各ファイルが実際に何かを指定してください。今後のスキャンでも保持されます。
 fix-rescan = フォルダを再スキャン
 fix-rescan-started = フォルダを読み込み直しています
 fix-filled-in = 入力済み
@@ -413,9 +388,7 @@ fix-index-placeholder = なし
 fix-keep = 修正を保持
 fix-leave-as-read = このファイルは読み取りどおりにする
 fix-read-by-name = このファイルを再び名前から読み取る
-fix-report = GitHubでIssueを報告
-fix-report-body = 記入済みのIssueを開くので、確認して送信してください。Issueは公開され、これらのファイル名が含まれます。
-fix-report-body-agent = 記入済みのIssueを開くので、確認して送信してください。Issueは公開され、これらのファイル名が含まれます。先に{ $agent }が調査します。
+fix-report = GitHubで公開Issueを報告
 fix-close-unapplied = { $count }件の修正を適用せずに閉じますか?
 fix-number-invalid = 先に赤い番号を修正してください
 fix-close-anyway = それでも閉じる
@@ -459,9 +432,7 @@ match-no-results = { $provider }に該当する作品はありません。
 watching-episode-code = 第{ $number }話
 watching-on-disk = ディスク上
 watching-on-anilist = AniList上
-watching-ready-to-start = 視聴開始できます
 watching-not-in-library = ライブラリにありません
-watching-get-to-start = エピソードを入手して開始
 # $when is a relative time such as "3d ago"
 watching-anilist-updated = AniList更新: { $when }
 watching-airing = 放送中
@@ -471,9 +442,7 @@ watching-episodes-waiting = 未視聴のエピソード
 watching-series-behind = 遅れている作品{ $count }件
 watching-up-to-date = 最新
 watching-anilist-only = AniListのみ
-watching-planning-summary-off = AniListで視聴予定の作品。
 watching-planning-summary = 視聴予定{ $count }作品、ディスク上に{ $here }作品。
-watching-summary-off = AniListで視聴中または再視聴中の作品。
 watching-summary-waiting = 未視聴のエピソードがある作品が{ $count }件あります。
 watching-caught-up = すべて追いつきました。
 watching-start-watching = 見始める
@@ -481,18 +450,13 @@ watching-play-next = 次を再生
 watching-open-on-anilist = AniListで開く
 watching-refreshing = 更新中
 watching-connect-title = AniListが連携されていません
-watching-connect-body = 連携すると、AniListで視聴中・再視聴中の作品がこのページに並びます。手元にある作品には再生ボタン、放送中の作品にはカウントダウンが付きます。
 watching-connect-waiting = ブラウザを待っています
 watching-connect-anilist = AniListを連携
 watching-load-failed-title = 視聴中リストを読み込めませんでした
-watching-load-failed-body = AniListに接続できませんでした。次の更新でリストを読み込み直します。
 watching-planning-failed-title = 視聴予定リストを読み込めませんでした
-watching-planning-failed-body = キャッシュしたリストを読み込めませんでした。もう一度試すか、次の更新をお待ちください。
 watching-planning-empty-title = 視聴予定リストは空です
-watching-planning-empty-body = 「放送中」で「視聴予定」を押すか、作品のリストメニューで「視聴予定」を選ぶと、ここに作品が追加されます。
 watching-airing-now = 放送中
 watching-empty-title = 視聴中リストは空です
-watching-empty-body = AniListで作品を「視聴中」にすると、ここに表示されます。
 watching-open-anilist = AniListを開く
 
 ## LibraryPage.qml
@@ -535,9 +499,6 @@ library-empty-nothing = { $count ->
 }
 library-empty-missing = { $count ->
    *[other] フォルダが見つかりません
-}
-library-empty-more-folders = { $count ->
-   *[other] ほかフォルダ{ $count }個
 }
 library-empty-guide = スタートガイド
 library-empty-add-folder = フォルダを追加
@@ -583,11 +544,6 @@ library-none-here =
         [hidden] 非表示の作品はありません
        *[shows] 作品はありません
     }
-library-load-failed-body = 今はライブラリを読み込めませんでした。少し待ってからもう一度お試しください。
-library-no-matches-body = つづりを確認するか、「すべて」でライブラリ全体を検索してください。
-library-none-in-genre-body = この表示にはそのジャンルのものがありません。「すべてのジャンル」で残りを表示します。
-library-none-in-tab-body = ライブラリにはまだこの種類のものがありません。「すべて」ですべて表示します。
-library-all-filtered-body = ライブラリのすべてが、この表示の絞り込みで除外されています。
 library-clear-search = 検索をクリア
 library-show-all = すべて表示
 library-picked = { $count }件選択中
@@ -668,11 +624,6 @@ metadata-nothing-under =
         [MissingFiles] 「欠け」には何もありません
        *[other] 「{ $filter }」には何もありません
     }
-metadata-load-failed-body = 今はライブラリを読み込めませんでした。少し待ってからもう一度お試しください。
-metadata-empty-scanned-body = 監視中のフォルダに作品が見つかりませんでした。もう一度スキャンするか、設定でフォルダを確認してください。
-metadata-empty-body = ライブラリは空です。アニメを保存しているフォルダを追加すると、Anibeamがスキャンします。
-metadata-no-matches-body = この表示に、その言葉を含むタイトルはありません。
-metadata-nothing-under-body = 今はこの絞り込みに合う作品がありません。「すべて」で残りを表示します。
 metadata-scan-all = すべてスキャン
 metadata-add-folder = フォルダを追加
 metadata-clear-search = 検索をクリア
@@ -758,20 +709,13 @@ airing-out-fewer = 閉じる
 airing-out-all = すべて { $count }
 airing-sort = 並べ替え
 airing-load-failed-title = AniListに接続できませんでした
-airing-load-failed-body = 放送中の作品はAniListから取得しています。次の更新で再表示されます。
 airing-reading-title = 放送中の作品を読み込み中
 airing-nothing-now = 現在放送中の作品はありません
 airing-nothing-for = { $season }の放送作品はありません
 airing-nothing-read = まだ読み込んでいません
-airing-reading-body = 今シーズン放送中のすべての作品をAniListから取得します。初回は数秒かかります。
-airing-nothing-body = AniListにはこのシーズンの作品がまだありません。「更新」でもう一度確認するか、別のシーズンを選んでください。
-airing-nothing-read-body = 「更新」を押すと、放送中の作品をAniListから読み込みます。
 airing-hides-empty-title = フィルターですべて非表示になっています
 airing-lists-empty-title = マイリストにあるものはありません
 airing-library-empty-title = ライブラリにあるものはありません
-airing-hides-empty-body = ここにある作品はすべてリストかライブラリにあり、フィルターで非表示になっています。
-airing-lists-empty-body = カードの「視聴予定」を押すと、リストに追加できます。
-airing-library-empty-body = カードの「エピソードを入手」を押すと、ライブラリにダウンロードできます。
 airing-show-everything = すべて表示
 airing-picked = { $count }件選択中
 airing-undo = 元に戻す
@@ -871,14 +815,11 @@ show-detail-saves-to = 保存先
 show-detail-folder = フォルダ
 show-detail-in-the-feed = フィードの内容
 show-detail-feed-reading = フィードを読み込み中。
-show-detail-feed-offers = 現在フィードにあるもの（新しい順）。
 show-detail-feed-is-empty = フィードは空です。
 show-detail-read-again = 再読み込み
 show-detail-seeders = シード{ $count }
 show-detail-download = ダウンロード
 show-detail-torrents = トレント
-show-detail-torrents-moving = { $count }件をダウンロード中。進むにつれてバーが伸びます。
-show-detail-torrents-held = このフォルダのクライアント内のトレント。
 show-detail-torrents-waiting = ルールで取得したものをqBittorrentが追加するのを待っています。
 show-detail-torrents-none = このフォルダのトレントはクライアントにありません。
 
@@ -920,7 +861,6 @@ series-delete-move-picked =
        *[file] ファイル{ $count }個をゴミ箱へ移動
     }
 series-delete-click = 削除するファイルをクリックしてください。
-series-delete-where = ゴミ箱に移動するので、そこから戻せます。視聴記録は残ります。
 series-delete-move = ゴミ箱に移動
 series-pick-none = 選択解除
 series-pick-all = すべて選択
@@ -1008,15 +948,12 @@ series-extras-other = その他
 # $kind is one of the series-extras- names above
 series-extras-group = { $kind }、{ $count }
 series-extra-files = 余分なファイル
-series-extra-files-warning = 想定の{ $total }話より多いファイルが{ $count }個あります: 名前の間違い、重複、またはスペシャルです。名前を変えるか削除してください。
 series-synopsis = あらすじ
 series-other-titles = 別タイトル
 series-less = 閉じる
 series-more = もっと見る
 series-match = 照合
-series-not-matched = まだ照合されていないため、ポスター、あらすじ、記録はありません。AniListかTVmazeで作品情報を探してください。
 series-naming-title = 照合できる名前
-series-naming-body = フォルダ名はAniListの表記どおりの作品タイトルにし、1期以外はその後にシーズンを付けます。各ファイル名には話数を入れます。
 series-fix-how-files-read = ファイルの読み取り方を修正
 series-characters = キャラクター
 series-related-filling = AniListから取得中です。
@@ -1118,10 +1055,10 @@ get-show-pick-provider = プロバイダーを選択
 # $groups is the release groups, joined with get-show-and
 get-show-plan-line = { $source }の{ $groups }から{ $episodes }。
 get-show-and = { $first }と{ $second }
-get-show-library-has = ライブラリにはすでに{ $episodes }があります。置き換えるには、下の「入手済みを置き換え」をオンにしてください。
+get-show-library-has = ライブラリにはすでに{ $episodes }があります。
 get-show-together = 合計
 get-show-torrents-unit = トレント
-get-show-replace = 入手済みを置き換え
+get-show-replace = すでにあるエピソードを置き換え
 get-show-sequential = 順番にダウンロード
 get-show-sequential-on = オン: 新しいトレントはそれぞれ先頭からピースを取得するので、最初のエピソードから先に完了し、残りのダウンロード中に視聴できます。全体では少し遅くなります。
 get-show-sequential-off = オフ: クライアントはスウォームが提供する順にピースを取得します。
@@ -1221,12 +1158,7 @@ start-source-starting = 起動中
 
 ## SearchProgress
 
-search-progress-why-starting = { $endpoint }は、検索時に起動するヘルパーを通して動きます。最初の検索は最大{ $seconds }秒待ちますが、次からは待ちません。
-search-progress-why-reading = リリースをグループに分け、ライブラリと照らし合わせています。
-search-progress-why-ondemand = ヘルパーは新しい検索のたびに{ $endpoint }へ問い合わせ直すため、たいてい10〜20秒かかります。
 search-progress-why-slow = { $endpoint }は今、応答が遅くなっています。
-search-progress-why-usual = 通常は1〜2秒で終わります。
-search-progress-why-and-slow = { $why }いつもより時間がかかっています。キャンセルして別のソースを試してください。
 search-progress-searching = 検索中
 search-progress-seconds = { $seconds }秒
 search-progress-try = { $endpoint }を試す
@@ -1304,25 +1236,15 @@ downloads-refine-empty = 絞り込む語を入力してください。
 downloads-refine-no-change = 何も変わりません。
 downloads-movie-tick-one = リリースを1つ選んでから、「映画としてダウンロード」を押してください。
 downloads-group-downloading = ダウンロード中
-downloads-group-downloading-line = 進行中です。詳細は右の「動作履歴」にあります。
 downloads-group-seeding = シード中
-downloads-group-seeding-line = ダウンロード済みで、共有を続けています。
 downloads-group-done = 完了
-downloads-group-done-line = ダウンロード済みで、クライアントは共有していません。
 downloads-group-stopped = 停止
-downloads-group-stopped-line = 完了前に停止しました。
 downloads-group-broken = ファイルがありません
-downloads-group-broken-line = クライアントがファイルを見つけられません: 存在しないフォルダを指しています。トレントを削除するとクライアントが整理されます。
 downloads-sub-nofeed = フォロー不可
-downloads-sub-nofeed-line = ソースは検索に応答しますがフィードがないため、新エピソードは届きません。購読を解除し、フィードのあるソースで作品をフォローしてください。
 downloads-sub-complete = 完了
-downloads-sub-complete-line = 全エピソードがライブラリにあり、これ以上放送されません: これらの購読ですることは残っていません。
 downloads-sub-airing = 放送中
-downloads-sub-airing-line = 新エピソードがまだ続きます。近い順に表示します。
 downloads-sub-incomplete = 未完了
-downloads-sub-incomplete-line = 放送は終了したがエピソードがそろっていないか、作品の状況が分かりません。
 downloads-sub-missing = ライブラリになし
-downloads-sub-missing-line = フォルダにライブラリが見つけたものがありません: まだ何も届いていないか、ライブラリが見ていない場所に保存されています。
 downloads-torrents = トレント{ $count }件
 downloads-rule-film-on-disk = 映画、ディスク上
 downloads-rule-all-here = 全{ $total }話あり
@@ -1354,7 +1276,6 @@ downloads-unsubscribe-base = フィードとダウンロードルールが{ $cli
 downloads-unsubscribe-complete-heading = 完了した{ $count }作品の購読をすべて解除しますか?
 downloads-unsubscribe-complete-base = フィードとダウンロードルールが{ $client }から削除されます。全エピソードはすでにライブラリにあります。
 downloads-files-folders-and-torrents = フォルダと、トレントがダウンロードしたもの
-downloads-one-at-a-time = 1つずつ処理し、進むたびにページに表示します。
 downloads-subscription-stays = { $base }購読は残ります。
 downloads-cancel-heading = { $title }をキャンセルしますか?
 downloads-cancel-group-base = { $count }件のダウンロードが停止し、{ $client }から削除されます。
@@ -1423,6 +1344,7 @@ downloads-magnet-film = 映画としてダウンロード
 downloads-sources = ソース
 downloads-source-hint-starting = 起動中
 downloads-source-hint-down = 停止中
+downloads-source-with-state = { $name }: { $state }
 downloads-source-tip-down = { $name }には、停止中のヘルパーサービスが必要です。クリックで起動します。
 downloads-source-tip-on = { $name }で検索します。クリックでオフにします。
 downloads-source-tip-off = オフです。クリックで{ $name }での検索を再開します。
@@ -1436,7 +1358,6 @@ downloads-releases-on = { $name }に{ $count }件のリリース
 downloads-found-searching = 検索中
 downloads-found-failed = 失敗
 downloads-found-cancelled = キャンセル
-downloads-releases = { $count }件のリリース
 downloads-found-retry-tip =
     { $why }
     クリックで再試行
@@ -1473,12 +1394,10 @@ downloads-tick-missing = 欠けている{ $count }話を選択
 downloads-open-in-library = ライブラリで開く
 downloads-not-this-show = この作品ではない
 downloads-no-releases = リリースなし
-downloads-no-releases-body = { $name }に「{ $query }」に一致するものはありません。別のソースか、少ない語で見つかるかもしれません。
 downloads-try-source = { $name }を試す
 downloads-ticked = { $count }件のリリースを選択中
 downloads-nothing-ticked = 未選択
 downloads-ticked-size = 合計{ $size }。
-downloads-tick-hint = 表でリリースを選ぶか、すべてダウンロードしてください。
 downloads-tick-all = すべて選択
 downloads-working = 処理中
 downloads-download-ticked = { $count }件のリリースをダウンロード
@@ -1487,7 +1406,6 @@ downloads-download-all = { $count }件すべてをダウンロード
 downloads-download-movie = 映画としてダウンロード
     .tip = 選んだリリース1件を、そのまま映画フォルダに保存します
 downloads-subscribe = 購読
-downloads-subscribe-body = この検索に一致する新しいリリースが、ここで指定したフォルダに自動でダウンロードされます。
 downloads-name-placeholder = 最初のリリースから自動で設定
 downloads-subscribe-search = この検索を購読
 downloads-subscribe-no-feed = 購読できるフィードがありません
@@ -1502,11 +1420,8 @@ downloads-lens-airing-count = 放送中  { $count }
 downloads-lens-following-count = フォロー中  { $count }
 downloads-lens-downloaded-count = 保存済み  { $count }
 downloads-lens-gaps = ライブラリの欠け
-downloads-lens-gaps-line = 放送済みでディスクにないエピソードです。作品を開くと検索できます。
 downloads-lens-gaps-none = 欠けはありません: すべての作品の放送済みエピソードがディスク上にあります。
-downloads-lens-airing-line = ライブラリにあり、まだエピソードが続く作品です。開くとフォローできます。
 downloads-lens-airing-none = ライブラリに放送中の作品はありません
-downloads-lens-airing-none-body = ライブラリにあり、まだ放送予定のエピソードがある作品がここに表示されます。現在放送中のすべての作品は「放送中」で確認できます。
 downloads-airing-now = 放送中
 downloads-lens-following = フォロー中
 downloads-card-next =
@@ -1520,7 +1435,6 @@ downloads-card-next-span =
        *[no] 第{ $episode }〜{ $through }話まであと{ $time }
     }
 downloads-rules-unread = 購読を読み込めませんでした。
-downloads-lens-following-line = Anibeamが監視しているフィードを、届け先の作品ごとに表示します。
 downloads-none-yet = まだありません。
 downloads-reading = 読み込み中。
 downloads-rules-error = 購読を読み込めませんでした。少し待ってからもう一度お試しください。
@@ -1528,7 +1442,6 @@ downloads-removing-to-go = 削除中、残り{ $count }件
 downloads-unsubscribe-all = { $count }件すべての購読を解除
 downloads-unsubscribe = 購読解除
 downloads-no-rules = 購読なし
-downloads-no-rules-body = 上で検索して購読すると、作品が届き続けます。
 downloads-search = 検索
 downloads-lens-downloaded = 保存済み
 downloads-dl-line = ディスク上に{ $size }。{ $rest }
@@ -1541,11 +1454,8 @@ downloads-deleting = 削除中
 downloads-delete-watched = 視聴済みを削除
 downloads-remove-all = { $count }件すべて削除
 downloads-on-disk = ディスク上
-downloads-on-disk-line = ライブラリにあり、{ $client }にトレントがないものです。大きい順に表示します。右クリックで削除できます。
 downloads-nothing-downloaded = ダウンロードしたものはありません
-downloads-nothing-downloaded-body = ダウンロードや購読したものが、作品ごとにここに表示されます。
 downloads-client-off-title = { $client }に接続していません
-downloads-client-off-body = 動作中か確認してから、再接続してください。アドレスとパスワードは設定の「ダウンロード」で確認できます。
 downloads-connect-again = 再接続
 downloads-view-grid = グリッド
 downloads-view-list = リスト
@@ -1674,11 +1584,7 @@ endpoint-repos-panel-title = ソースリスト
 endpoint-repos-panel-could-not-start = 開始できませんでした。少し待ってからもう一度お試しください。
 endpoint-repos-panel-needs-value = { $name }には値が必要です
 endpoint-repos-panel-values-of = { $name }の値
-endpoint-repos-panel-secret-note = このマシンのシークレット保管庫に保存し、ライブラリやエクスポートには含めません。
-endpoint-repos-panel-secret-note-keep = このマシンのシークレット保管庫に保存し、ライブラリやエクスポートには含めません。空欄の項目は保存済みの値を残します。
 endpoint-repos-panel-asks-again = { $name }のバージョン{ $version }が再入力を求めています
-endpoint-repos-panel-update-sends-to = 新しいバージョンはこれを{ $host }に送信します。
-endpoint-repos-panel-fields-changed = 項目が変更されました。
 # $fields is the field names joined by ", "
 endpoint-repos-panel-needs-fields = 検索する前に{ $fields }が必要です。
 endpoint-repos-panel-no-longer-offered = ソースリストでもう提供されていません。
@@ -1754,10 +1660,7 @@ schedule-agent-looking = { $agent }が日付を調べています。「保存」
 schedule-agent-stopped = { $agent }が停止しました: { $error }
 schedule-stop = 停止
 schedule-paste-placeholder = リリース一覧、表、投稿を貼り付け
-schedule-paste-helper = Anibeamが読み取った内容が、下のエピソードに表示されます。
-schedule-agent-hint = このパソコンにClaude Codeがあれば、Anibeamが日付を調べてもらえます。
 schedule-show-more = さらにエピソードを表示
-schedule-pick-hint = エピソードをクリックして日付を設定します。Shiftクリックで範囲を選択します。
 schedule-picked-one = 第{ $number }話:
 schedule-picked = { $count }話:
 # What a typed date may look like; the parser reads these shapes
@@ -1804,13 +1707,11 @@ connect-finish-in-browser = ブラウザで完了してください
 # $account is the user's name on the tracker
 connect-signed-in-anilist = { $account }としてログインしました。リストは「視聴中」ページにあります。
 connect-signed-in-mal = { $account }としてログインしました。視聴に合わせてエピソードが記録されます。
-connect-setup-lead = { $name }へのログインには、自分用のアプリを使います。最初の1回だけ、1分ほどかかります。
 connect-page-open = ブラウザで{ $name }のログインページを開いています。そこでAnibeamを承認すると、このダイアログは自動で閉じます。
 connect-page-opening = ブラウザで{ $name }のログインページを開いています。
 connect-open-watching = 視聴中を開く
 connect-done = 完了
 connect-open-again = ログインページをもう一度開く
-connect-secret-where = myanimelist.net/apiconfigのアプリのページで、「Client Secret」の下にある長い文字列です。
 connect-client-secret = クライアントシークレット
 connect-save-try-again = 保存して再試行
 connect-change-client-id = クライアントIDを変更
@@ -2212,7 +2113,6 @@ settings-usage-send-not-started = 送信を開始できませんでした。フ�
 settings-usage-cleared = 利用ログをクリアしました
 settings-about-ratings = 評価
 settings-about-ratings-helper = 情報提供: IMDb（https://www.imdb.com）。許可を得て使用しています。
-settings-about-series = 作品とエピソード
 settings-about-series-helper = AniListとTVmaze。エピソード詳細と画像はAniDBとTheTVDBのデータを使うani.zipから。スキップ時間はAniSkipから。
 settings-about-logos-credit = 透過ロゴの提供: fanart.tv
 settings-about-tmdb-credit = この製品はTMDB APIを使用していますが、TMDBによる承認や認定は受けていません。
@@ -2302,7 +2202,6 @@ settings-accounts-nothing-to-move = 移動するものはありません
 settings-accounts-sync-now = 今すぐ同期
 settings-accounts-sync = 同期
 settings-accounts-move-on-hold = 保留に移動
-settings-accounts-after = 期間
 settings-accounts-after-line = エピソードを再生していない日数
 settings-accounts-days-unit = 日
 
@@ -2354,10 +2253,6 @@ settings-host-reach-none = tailnet上に他のデバイスはまだありませ�
 
 settings-about-help = ヘルプ
 settings-help-folders = フォルダはどう構成すればいいですか?
-settings-help-folders-example =
-    Anime / Frieren / Frieren - 01.mkv
-    Anime / Frieren / Season 2 / Frieren S02E01.mkv
-    Anime / Movies / Suzume.mkv
 settings-help-more = ほかにお困りですか?
 settings-help-report = 問題を報告
 
@@ -2575,9 +2470,6 @@ feed-sort-recent = 最近公開
 feed-sort-upcoming = 近日放送
 feed-failed-title = フィードを読み込めませんでした
 feed-empty-title = まだ何もありません
-feed-failed-body = 今はフィードを読み込めませんでした。少し待ってからもう一度お試しください。
-feed-empty-body-folders = エピソードが放送されて届くと、フィードが埋まっていきます。今期の作品は「放送中」にあります。
-feed-empty-body = アニメを保存しているフォルダを追加すると、そのエピソードでフィードが埋まります。
 feed-add-folder = フォルダを追加
 feed-airing-now = 放送中
 
@@ -2597,24 +2489,17 @@ recommended-no-scores-title = まずいくつか作品を評価してくださ�
 recommended-no-list-title = まだ学習できるものがありません
 recommended-never-fitted-title = 作品を順位付け中
 recommended-nothing-left-title = もう何も残っていません
-recommended-no-scores-body = おすすめはリストのスコアから学習します。AniListでいくつか作品にスコアを付けると、ここに表示されます。
-recommended-no-list-body = 設定でAniListを連携するか、このデバイスでリストを付けると、評価に基づいたおすすめが表示されます。
-recommended-never-fitted-body = 最初の順位付けでは、AniListを1〜2分読み込みます。バックグラウンドで行います。
-recommended-nothing-left-library-body = ライブラリの合う作品はすべて視聴済みです。「すべて」なら、まだ持っていない作品が見つかります。
-recommended-nothing-left-body = リストの合う作品はすべて視聴済みです。「すべて」なら、リストにない作品が見つかります。
 
 ## MoveListsSheet
 
 move-lists-moving = { $count }作品を{ $site }に移動中
 move-lists-score = スコア{ $score }
 move-lists-title = リストを{ $site }に移動
-move-lists-body = { $count }作品は、ステータスかスコアがこのパソコンにしかありません。移動すると{ $site }のリストに入り、スマホやプロフィールでも見られます。これらの作品については、{ $site }の現在の内容が置き換えられます。「移動」を押すまで何も送信しません。
 move-lists-head-show = 作品
 move-lists-head-here = このパソコン
 move-lists-head-tracker = { $site }の現在
 move-lists-nothing = なし
 move-lists-not-on-list = リストになし
-move-lists-later-hint = あとで: 設定の「アカウント」
 move-lists-not-now = 今はしない
 move-lists-move = { $count }作品を移動
 
@@ -2635,9 +2520,7 @@ stats-month-nov = 11月
 stats-month-dec = 12月
 stats-nothing-yet = まだありません
 stats-ranked-episodes = { $count }話
-stats-year-summary = { $year }年に見た作品
 stats-empty-title = まだ視聴記録がありません
-stats-empty-body = エピソードを見終わると、ここに記録されます: 時間、ジャンル、視聴したシーズン。
 stats-open-library = ライブラリ
 stats-hours-watched = 視聴時間
 stats-episodes-label = 話
@@ -2677,7 +2560,6 @@ tracker-row-secret-saved = このアプリのクライアントシークレッ�
 tracker-row-remove-secret = 削除する
 tracker-row-secret-removed = クライアントシークレットを削除しました
 tracker-row-add-secret = クライアントシークレットを追加
-tracker-row-secret-where = myanimelist.net/apiconfigのアプリのページで、「Client Secret」の下にある長い文字列です。
 tracker-row-secret-placeholder = クライアントシークレット
 tracker-row-save-connect = 保存して連携
 
@@ -2693,20 +2575,19 @@ remove-also-torrents =
         [1] トレントも削除
        *[other] トレント{ $count }件も削除
     }
-remove-torrents-go-with-files = ファイルを削除すると、トレントも一緒に削除されます。
-remove-torrents-files-stay = ファイルは残したまま、クライアントから削除します。
-remove-also-files = ファイルも削除
+remove-also-torrents-keep-files =
+    { $count ->
+        [1] トレントも削除してファイルは残す
+       *[other] トレント{ $count }件も削除してファイルは残す
+    }
+remove-also-trash = { $where }もゴミ箱に移動
 remove-files-default-where = トレントがダウンロードしたもの
-remove-files-detail-rule = { $where }をゴミ箱に移動し、トレントを削除します。
-remove-files-detail = { $where }をゴミ箱に移動します。
 
 ## NotesSheet
 
-notes-your-tracker = トラッカー
 notes-title = メモ
 notes-placeholder = どこまで観たか、誰のおすすめか、どのリリースを入手するか
 notes-over-limit = 上限を{ $count }文字超えています
-notes-saved-to = { $sites }に保存しました
 
 ## RecommendationCard
 
@@ -2742,8 +2623,7 @@ status-dot-on-list = リスト: { $status }
 
 ## TrackerNudge
 
-tracker-nudge-title = アニメリストを連携
-tracker-nudge-body = Anibeamが視聴をAniListやMyAnimeListに記録します。
+tracker-nudge-title = 視聴に合わせてアニメリストに記録
 tracker-nudge-connect-anilist = AniListを連携
 tracker-nudge-connect-mal = MyAnimeListを連携
 tracker-nudge-not-now = 今はしない
@@ -2970,15 +2850,12 @@ onboarding-title-together = 友だちと一緒に見る
 onboarding-title-host = 他のデバイスでも見る
 onboarding-body-together = プレーヤーでルームを作り、コードを共有しましょう。各自が自分のエピソードを再生し、再生、一時停止、シークは全員で同期します。
 onboarding-ready-together = 一緒に見る
-onboarding-ready-together-as = { $name }と表示されます。
-onboarding-ready-together-none = 名前はまだありません。初めてルームに参加するか作るときに聞かれます。
 onboarding-ready-host = ホスト
 onboarding-ready-host-on =
     { $count ->
         [0] ホスト中、他のデバイスはまだありません
        *[other] { $count }台のデバイスで視聴可能
     }
-onboarding-ready-host-none = オフ
 onboarding-ready-host-pill = オン
 onboarding-together-you = あなた
 onboarding-together-code = ルームコード

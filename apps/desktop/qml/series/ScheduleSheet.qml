@@ -431,7 +431,7 @@ Sheet {
                 }
             }
 
-            // Paste: the box, and the one line saying where its reading goes
+            // Paste: the box, its reading shows on the episodes below
             Column {
                 visible: root.pasting
                 width: parent.width
@@ -482,18 +482,6 @@ Sheet {
                             }
                         }
                     }
-                }
-                Label {
-                    msg: "schedule-paste-helper"
-                    role: "ui"; color: theme.textDim
-                }
-                // No agent here: one quiet line on what one would do, never a nag (#419)
-                Label {
-                    visible: root.agentName === ""
-                    width: parent.width
-                    wrapMode: Text.Wrap
-                    msg: "schedule-agent-hint"
-                    role: "ui"; color: theme.textFaint
                 }
             }
 
@@ -575,13 +563,10 @@ Sheet {
                 }
             }
 
-            // Nothing picked: one line on how to start, at the row's own height
-            Label {
+            // Nothing picked: the action row's height stays, so the sheet does not jump on a pick
+            Item {
                 visible: root.picked.length === 0
-                height: theme.controlHeight
-                verticalAlignment: Text.AlignVCenter
-                msg: "schedule-pick-hint"
-                role: "ui"; color: theme.textDim
+                width: 1; height: theme.controlHeight
             }
             // Something picked: the one row of actions for it
             Flow {

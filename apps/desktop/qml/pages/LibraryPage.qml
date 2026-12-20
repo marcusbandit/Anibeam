@@ -718,11 +718,6 @@ Item {
                      : page.query !== "" ? words.t("library-no-matches", { query: page.query })
                      : page.genre !== "" ? words.t("library-none-in-genre", { genre: page.genre, what: parent.what })
                      : words.t("library-none-here", { what: parent.what })
-                body: page.loadFailed ? words.t("library-load-failed-body")
-                    : page.query !== "" ? words.t("library-no-matches-body")
-                    : page.genre !== "" ? words.t("library-none-in-genre-body")
-                    : page.tab !== "All" ? words.t("library-none-in-tab-body")
-                    : words.t("library-all-filtered-body")
                 Button { visible: page.loadFailed; msg: "action-try-again"; icon: "refresh-cw"; primary: true; onClicked: page.reload() }
                 Button { visible: !page.loadFailed && page.query !== ""; msg: "library-clear-search"; icon: "x"; onClicked: { search.text = ""; queryDebounce.stop(); page.query = ""; page.syncProps(); page.reload() } }
                 Button { visible: !page.loadFailed && page.query === "" && page.franchiseId !== ""; msg: "library-all-library"; icon: "arrow-left"; onClicked: page.clearFranchise() }

@@ -383,7 +383,7 @@ Column {
                     Label { anchors.baseline: feedTitle.baseline; visible: root.entries.length > 0; text: root.entries.length; role: "ledger"; color: theme.textFaint }
                     Label {
                         anchors.baseline: feedTitle.baseline
-                        text: !root.feed || root.feed.loading ? words.t("show-detail-feed-reading") : root.feed.error ? root.feed.error : root.entries.length ? words.t("show-detail-feed-offers") : words.t("show-detail-feed-is-empty")
+                        text: !root.feed || root.feed.loading ? words.t("show-detail-feed-reading") : root.feed.error ? root.feed.error : root.entries.length ? "" : words.t("show-detail-feed-is-empty")
                         role: "ui"
                         color: root.feed && root.feed.error ? theme.red : theme.textDim
                     }
@@ -452,7 +452,7 @@ Column {
                     spacing: theme.space(3)
                     Label { id: trTitle; msg: "show-detail-torrents"; role: "display"; font.pointSize: theme.typeLarge * 0.85; font.variableAxes: ({ "wdth": 74, "wght": 500 }) }
                     Label { anchors.baseline: trTitle.baseline; visible: root.torrents.length > 0; text: root.torrents.length; role: "ledger"; color: theme.textFaint }
-                    Label { anchors.baseline: trTitle.baseline; text: root.torrents.length ? (root.movingCount > 0 ? words.t("show-detail-torrents-moving", { count: root.movingCount }) : words.t("show-detail-torrents-held")) : (root.watching ? words.t("show-detail-torrents-waiting") : words.t("show-detail-torrents-none")); role: "ui"; color: theme.textDim }
+                    Label { anchors.baseline: trTitle.baseline; visible: root.torrents.length === 0; text: root.watching ? words.t("show-detail-torrents-waiting") : words.t("show-detail-torrents-none"); role: "ui"; color: theme.textDim }
                 }
             }
             Repeater {

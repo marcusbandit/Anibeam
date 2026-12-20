@@ -192,7 +192,7 @@ FocusScope {
         ["about", words.t("settings-about-updates"), words.t("settings-find-updates.words")],
         ["about", words.t("settings-about-licenses"), words.t("settings-find-licenses.words")],
         ["about", words.t("settings-about-privacy-policy"), words.t("settings-find-privacy-policy.words")],
-        ["about", words.t("settings-about-ratings"), words.t("settings-find-ratings.words")],
+        ["about", words.t("settings-about-ratings"), words.t("settings-find-ratings.words"), words.t("settings-about-credits")],
         ["about", words.t("settings-about-tmdb-credit"), words.t("settings-find-tmdb.words")],
         ["supporters", words.t("settings-supporters-ways"), words.t("settings-find-supporters.words")]
     ] }
@@ -243,7 +243,7 @@ FocusScope {
         y: page.topInset
         width: page.compact ? page.indexWidth + page.columnGap + page.sectionWidth : page.indexWidth
         placeholder: words.t("settings-search-placeholder")
-        hint: "/"
+        shortcut: "/"
         onTextChanged: page.query = text
         onAccepted: if (page.results.length) page.openResult(page.results[0])
     }

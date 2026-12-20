@@ -126,7 +126,7 @@ Sheet {
         // The head
         Item {
             width: parent.width
-            height: headTitle.height + headSub.height + theme.space(0.5)
+            height: headTitle.height + (headSub.visible ? headSub.height + theme.space(0.5) : 0)
             Column {
                 anchors.left: parent.left; anchors.right: closeGlyph.left; anchors.rightMargin: theme.space(3)
                 spacing: theme.space(0.5)
@@ -143,12 +143,12 @@ Sheet {
                 }
                 Text {
                     id: headSub
+                    visible: text !== ""
                     width: parent.width
                     wrapMode: Text.Wrap
                     text: root.mode === "done"
                         ? words.t(root.anilist ? "connect-signed-in-anilist" : "connect-signed-in-mal", { account: root.connectedName })
-                        : root.mode === "setup"
-                            ? words.t("connect-setup-lead", { name: root.name })
+                        : root.mode === "setup" ? ""
                             : root.error !== "" ? frame.connectWords(root.tracker)
                             : root.signInUrl !== ""
                                 ? words.t("connect-page-open", { name: root.name })
@@ -211,15 +211,10 @@ Sheet {
                 visible: root.needsSecret
                 width: parent.width
                 spacing: theme.space(2)
-                Text {
-                    width: parent.width
-                    text: words.t("connect-secret-where")
-                    color: theme.textDim
-                    wrapMode: Text.Wrap
-                    font.family: theme.fontUi
-                    font.pointSize: theme.typeSmall
-                }
                 Field { id: secretRetry; width: parent.width; placeholder: words.t("connect-client-secret"); mono: true }
+                // The secret sits on the app's page, so the way there is one click
+                Button { msg: "connect-open-developer-page"; icon: "external-link"; small: true; flat: true
+                    onClicked: frame.openLink(root.developerUrl) }
             }
             Flow {
                 width: parent.width
