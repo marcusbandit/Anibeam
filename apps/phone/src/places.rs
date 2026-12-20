@@ -96,7 +96,11 @@ fn slot(l: &EpisodeLine) -> (i32, f32) {
 /// also on the computer, and an episode only the computer holds takes the place of the
 /// phone's absent row, or joins in number order, and streams from there. Not while picking
 /// files to delete: those are the phone's own.
-pub fn lines(mut phone: Vec<EpisodeLine>, host: Vec<EpisodeLine>, cache: &Cache) -> Vec<EpisodeLine> {
+pub fn lines(
+    mut phone: Vec<EpisodeLine>,
+    host: Vec<EpisodeLine>,
+    cache: &Cache,
+) -> Vec<EpisodeLine> {
     let (on, also) = (on_host(cache), also_on_host(cache));
     for theirs in host.into_iter().filter(|l| l.remote && l.file != 0) {
         let at = slot(&theirs);
@@ -150,7 +154,11 @@ mod tests {
             host: "desk".into(),
             ..Default::default()
         };
-        let phone = vec![line(1.0, 11, false, 4), line(2.0, 0, false, 3), line(5.0, 0, false, 5)];
+        let phone = vec![
+            line(1.0, 11, false, 4),
+            line(2.0, 0, false, 3),
+            line(5.0, 0, false, 5),
+        ];
         let host = vec![
             line(1.0, 21, true, 2),
             line(2.0, 22, true, 2),
