@@ -4,6 +4,7 @@
 
 use std::net::{IpAddr, SocketAddr};
 
+use anibeam_foundation::machine::LocalAddress;
 use anibeam_host_api::DEFAULT_PORT;
 
 /// The addresses Tailscale hands out: IPv4 in the carrier-grade NAT block
@@ -28,8 +29,9 @@ pub fn pick(all: &[IpAddr]) -> Vec<IpAddr> {
 }
 
 /// A private address of the home network that Tailscale does not own: IPv4
-/// in 10/8, 172.16/12 or 192.168/16, IPv6 in the unique-local fc00::/7. Tailscale's own IPv6 prefix sits inside fc00::/7, so it is taken
-/// out by name.
+/// in 10/8, 172.16/12 or 192.168/16, IPv6 in the unique-local fc00::/7.
+/// Tailscale's own IPv6 prefix sits inside fc00::/7, so it is taken out by
+/// name.
 pub fn is_home(ip: &IpAddr) -> bool {
     let private = match ip {
         IpAddr::V4(v4) => v4.is_private(),
@@ -38,9 +40,50 @@ pub fn is_home(ip: &IpAddr) -> bool {
     private && !is_tailscale(ip)
 }
 
-/// The home network addresses among `all`: IPv4 first, each once, in order.
-pub fn pick_home(all: &[IpAddr]) -> Vec<IpAddr> {
-    let mut mine: Vec<IpAddr> = all.iter().copied().filter(is_home).collect();
+/// The starts of the names a machine gives its virtual interfaces: container
+/// and VM bridges, tunnels and VPNs. Their private addresses reach other
+/// software on this machine, or another network, never the home network
+/// itself, so the host does not listen there.
+const VIRTUAL: &[&str] = &[
+    "docker",
+    "br-",
+    "veth",
+    "virbr",
+    "vboxnet",
+    "vmnet",
+    "tun",
+    "tap",
+    "wg",
+    "zt",
+    "tailscale",
+    "utun",
+    "lxcbr",
+    "lxdbr",
+    "podman",
+    "cni",
+    "flannel",
+    "cali",
+];
+
+/// Whether `interface` names a virtual adapter rather than the machine's own
+/// way onto the home network. Windows names its Hyper-V and WSL switches
+/// `vEthernet (...)`. A VirtualBox or VMware adapter on Windows carries a
+/// plain friendly name such as `Ethernet 2`, which says nothing, so it is
+/// taken as real there. An empty name, from a platform that gives none, is
+/// taken as real too, as before names were read.
+pub fn is_virtual(interface: &str) -> bool {
+    let name = interface.trim().to_ascii_lowercase();
+    VIRTUAL.iter().any(|v| name.starts_with(v)) || name.starts_with("vethernet")
+}
+
+/// The home network addresses among `all`, on real interfaces only: IPv4
+/// first, each once, in order.
+pub fn pick_home(all: &[LocalAddress]) -> Vec<IpAddr> {
+    let mut mine: Vec<IpAddr> = all
+        .iter()
+        .filter(|a| is_home(&a.ip) && !is_virtual(&a.interface))
+        .map(|a| a.ip)
+        .collect();
     mine.sort_by_key(|ip| (ip.is_ipv6(), *ip));
     mine.dedup();
     mine
@@ -51,14 +94,21 @@ pub fn pick_home(all: &[IpAddr]) -> Vec<IpAddr> {
 /// default port. Empty when Tailscale is not up. Err is the override's own
 /// text when it is not an address.
 pub fn wanted(bind_override: Option<&str>, all: &[IpAddr]) -> Result<Vec<SocketAddr>, String> {
-    wanted_on(bind_override, all, false)
+    let all: Vec<LocalAddress> = all
+        .iter()
+        .map(|&ip| LocalAddress {
+            interface: String::new(),
+            ip,
+        })
+        .collect();
+    wanted_on(bind_override, &all, false)
 }
 
-/// [`wanted`], and with `home` set each home network address after the
-/// Tailscale ones. The override still replaces them all.
+/// [`wanted`], and with `home` set each home network address on a real
+/// interface after the Tailscale ones. The override still replaces them all.
 pub fn wanted_on(
     bind_override: Option<&str>,
-    all: &[IpAddr],
+    all: &[LocalAddress],
     home: bool,
 ) -> Result<Vec<SocketAddr>, String> {
     match bind_override.map(str::trim).filter(|s| !s.is_empty()) {
@@ -66,7 +116,8 @@ pub fn wanted_on(
             anibeam_contract::i18n::tr("core-host-not-an-address", &[("text", text.into())])
         }),
         None => {
-            let mut ips = pick(all);
+            let ips: Vec<IpAddr> = all.iter().map(|a| a.ip).collect();
+            let mut ips = pick(&ips);
             if home {
                 ips.extend(pick_home(all));
             }
@@ -219,14 +270,14 @@ mod tests {
     #[test]
     fn the_home_network_is_listened_on_only_when_asked_and_after_the_tailnet() {
         let all = [
-            ip("192.168.1.20"),
-            ip("127.0.0.1"),
-            ip("fd12::5"),
-            ip("100.64.0.1"),
-            tailscale_v6(5),
-            ip("10.0.0.2"),
-            ip("192.168.1.20"),
-            ip("fe80::1"),
+            on("eth0", ip("192.168.1.20")),
+            on("lo", ip("127.0.0.1")),
+            on("eth0", ip("fd12::5")),
+            on("tailscale0", ip("100.64.0.1")),
+            on("tailscale0", tailscale_v6(5)),
+            on("wlan0", ip("10.0.0.2")),
+            on("wlan0", ip("192.168.1.20")),
+            on("eth0", ip("fe80::1")),
         ];
         assert_eq!(
             pick_home(&all),
@@ -252,13 +303,74 @@ mod tests {
         );
         // Without Tailscale, the home network alone.
         assert_eq!(
-            wanted_on(None, &[ip("192.168.1.20")], true).unwrap(),
+            wanted_on(None, &[on("eth0", ip("192.168.1.20"))], true).unwrap(),
             vec![at("192.168.1.20")]
         );
         // The override still replaces everything.
         assert_eq!(
             wanted_on(Some("127.0.0.1:0"), &all, true).unwrap(),
             vec!["127.0.0.1:0".parse().unwrap()]
+        );
+    }
+
+    fn on(interface: &str, ip: IpAddr) -> LocalAddress {
+        LocalAddress {
+            interface: interface.to_string(),
+            ip,
+        }
+    }
+
+    #[test]
+    fn bridges_tunnels_and_vm_adapters_are_not_the_home_network() {
+        for name in [
+            "docker0",
+            "br-1a2b3c4d5e6f",
+            "veth12ab34",
+            "virbr0",
+            "vboxnet0",
+            "vmnet8",
+            "tun0",
+            "tap0",
+            "wg0",
+            "zt5u4abcde",
+            "tailscale0",
+            "utun3",
+            "lxcbr0",
+            "podman0",
+            "cni0",
+            "vEthernet (WSL)",
+            "vEthernet (Default Switch)",
+        ] {
+            assert!(is_virtual(name), "{name}");
+        }
+        for name in [
+            "eth0", "enp3s0", "wlan0", "wlp2s0", "en0", "Ethernet", "Wi-Fi", "",
+        ] {
+            assert!(!is_virtual(name), "{name}");
+        }
+        let all = [
+            on("docker0", ip("172.17.0.1")),
+            on("virbr0", ip("192.168.1.1")),
+            on("vboxnet0", ip("192.168.1.2")),
+            on("wg0", ip("10.0.0.9")),
+            on("vEthernet (WSL)", ip("172.17.0.5")),
+            on("enp3s0", ip("192.168.1.20")),
+            on("Wi-Fi", ip("10.0.0.2")),
+            // A platform that names nothing keeps every private address.
+            on("", ip("10.0.2.15")),
+        ];
+        assert_eq!(
+            pick_home(&all),
+            vec![ip("10.0.0.2"), ip("10.0.2.15"), ip("192.168.1.20")]
+        );
+        // Tailscale's own interface still counts for the tailnet.
+        let tailnet = [
+            on("tailscale0", ip("100.64.0.1")),
+            on("docker0", ip("172.17.0.1")),
+        ];
+        assert_eq!(
+            wanted_on(None, &tailnet, true).unwrap(),
+            vec![SocketAddr::new(ip("100.64.0.1"), DEFAULT_PORT)]
         );
     }
 }

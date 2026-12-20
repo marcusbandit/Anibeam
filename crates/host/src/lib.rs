@@ -843,7 +843,7 @@ async fn supervise(
     loop {
         match addr::wanted_on(
             bind.as_deref(),
-            &anibeam_foundation::machine::local_addresses(),
+            &anibeam_foundation::machine::local_interfaces(),
             home.on.load(Ordering::SeqCst),
         ) {
             Err(message) => {
