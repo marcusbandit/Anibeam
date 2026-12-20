@@ -3623,3 +3623,19 @@ settings-playback-together = Gemeinsam schauen
 settings-playback-room-name = Dein Name beim gemeinsamen Schauen
 settings-playback-room-name-placeholder = Dein Name
 settings-playback-room-relay = Raumserver
+
+# Experimental section: profiles (#1785)
+settings-section-experimental = Experimentell
+settings-about-experimental = Experimentelle Funktionen
+settings-experimental-profiles = Profile
+settings-experimental-profile-devices =
+    { $count ->
+        [0] Keine Geräte
+        [one] { $count } Gerät
+       *[other] { $count } Geräte
+    }
+settings-experimental-profile-no-trackers = Keine Tracker
+settings-experimental-owner = Besitzer dieses Computers
+settings-experimental-owner-nobody = Niemand ausgewählt
+settings-find-experimental =
+    .words = experimentell profile personen

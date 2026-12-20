@@ -159,6 +159,15 @@ FocusScope {
         property bool posterPool: true
     }
     readonly property alias devKept: devKept
+    // Experimental features (#1785): off until the switch in Settings, Advanced turns on the
+    // Experimental section. Kept in shell.conf beside the developer switch.
+    Settings {
+        id: experimentalKept
+        location: Shell.settingsUrl
+        category: "experimental"
+        property bool enabled: false
+    }
+    readonly property alias experimentalKept: experimentalKept
     readonly property alias devRecorder: devRecorder
     readonly property bool devOn: Dev.forced || devKept.enabled
     function devApply() { Dev.configure(frame.devOn, devKept.images, devKept.readCache) }

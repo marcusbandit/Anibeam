@@ -1679,6 +1679,26 @@ pub struct TailnetPerson {
     pub devices: u32,
 }
 
+/// One profile, for the Experimental section of Settings (#1785): a person the host
+/// answers with progress and tracker accounts of their own (#562).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct ProfileEntry {
+    pub id: u64,
+    /// The name Tailscale shows for them, as last seen. Empty while the host has never
+    /// learned one, as for the owner of a tagged computer nobody picked a user for.
+    pub name: String,
+    /// Their Tailscale login. May be empty.
+    pub login: String,
+    /// Profile 1, the person this computer belongs to.
+    pub owner: bool,
+    /// How many of their devices the host serves now, this computer left out.
+    pub devices: u32,
+    /// Whether they connected an AniList account here.
+    pub anilist: bool,
+    /// Whether they connected a MyAnimeList account here.
+    pub mal: bool,
+}
+
 /// What the tailnet host is doing, for the Settings page: whether the
 /// preference is on, the URLs it answers on, and one plain sentence for the
 /// state ("Serving on 100.64.0.1", "Tailscale is not connected").

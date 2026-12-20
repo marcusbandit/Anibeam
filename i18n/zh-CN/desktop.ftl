@@ -3005,3 +3005,18 @@ settings-playback-together = 一起看
 settings-playback-room-name = 你在一起看房间中的名字
 settings-playback-room-name-placeholder = 你的名字
 settings-playback-room-relay = 房间服务器
+
+# Experimental section: profiles (#1785)
+settings-section-experimental = 实验性
+settings-about-experimental = 实验性功能
+settings-experimental-profiles = 个人资料
+settings-experimental-profile-devices =
+    { $count ->
+        [0] 无设备
+       *[other] { $count } 台设备
+    }
+settings-experimental-profile-no-trackers = 无追踪服务
+settings-experimental-owner = 这台电脑属于
+settings-experimental-owner-nobody = 未选择
+settings-find-experimental =
+    .words = 实验 个人资料

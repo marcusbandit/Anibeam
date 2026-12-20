@@ -3093,3 +3093,18 @@ settings-playback-together = 一緒に見る
 settings-playback-room-name = 一緒に見るルームでの名前
 settings-playback-room-name-placeholder = 名前
 settings-playback-room-relay = ルームサーバー
+
+# Experimental section: profiles (#1785)
+settings-section-experimental = 実験機能
+settings-about-experimental = 実験的な機能
+settings-experimental-profiles = プロフィール
+settings-experimental-profile-devices =
+    { $count ->
+        [0] デバイスなし
+       *[other] デバイス{ $count }台
+    }
+settings-experimental-profile-no-trackers = トラッカーなし
+settings-experimental-owner = このパソコンの持ち主
+settings-experimental-owner-nobody = 未選択
+settings-find-experimental =
+    .words = 実験 プロフィール

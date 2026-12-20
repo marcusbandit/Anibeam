@@ -3965,3 +3965,21 @@ settings-playback-together = Совместный просмотр
 settings-playback-room-name = Ваше имя в комнатах совместного просмотра
 settings-playback-room-name-placeholder = Ваше имя
 settings-playback-room-relay = Сервер комнат
+
+# Experimental section: profiles (#1785)
+settings-section-experimental = Эксперименты
+settings-about-experimental = Экспериментальные функции
+settings-experimental-profiles = Профили
+settings-experimental-profile-devices =
+    { $count ->
+        [0] Нет устройств
+        [one] { $count } устройство
+        [few] { $count } устройства
+        [many] { $count } устройств
+       *[other] { $count } устройства
+    }
+settings-experimental-profile-no-trackers = Нет трекеров
+settings-experimental-owner = Владелец этого компьютера
+settings-experimental-owner-nobody = Никто не выбран
+settings-find-experimental =
+    .words = эксперименты профили люди
