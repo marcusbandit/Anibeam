@@ -204,8 +204,8 @@ Item {
     Keys.onRightPressed: next()
     Keys.onLeftPressed: prev()
 
-    // Four-rectangle spotlight scrim
-    readonly property color scrimColor: theme.scrim
+    // Four-rectangle spotlight scrim, at the strength a sheet's Blocker dims the page
+    readonly property color scrimColor: theme.alpha(theme.scrim, theme.scrim.a * 0.6)
     Rectangle { visible: root.hasSpot; x: 0; y: 0; width: root.width; height: Math.max(0, root.spotY); color: root.scrimColor }
     Rectangle { visible: root.hasSpot; x: 0; y: root.spotY + root.spotH; width: root.width; height: Math.max(0, root.height - (root.spotY + root.spotH)); color: root.scrimColor }
     Rectangle { visible: root.hasSpot; x: 0; y: root.spotY; width: Math.max(0, root.spotX); height: root.spotH; color: root.scrimColor }

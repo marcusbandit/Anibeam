@@ -23,13 +23,13 @@ Item {
     signal clicked()
     readonly property bool settingTarget: true
     property real flash: 0
-    // Reduced motion skips the flash: the search still scrolls here, nothing fades
-    function pulse() { if (!theme.reducedMotion) flashAnim.restart() }
+    // Under reduced motion the row still lights for the hold, it only skips the fades
+    function pulse() { flashAnim.restart() }
     SequentialAnimation {
         id: flashAnim
         NumberAnimation { target: root; property: "flash"; to: 1; duration: theme.motionFast }
         PauseAnimation { duration: theme.motionHold }
-        NumberAnimation { target: root; property: "flash"; to: 0; duration: theme.motionSlow }
+        NumberAnimation { target: root; property: "flash"; to: 0; duration: theme.reducedMotion ? 0 : theme.motionSlow }
     }
     default property alias control: slot.data
 

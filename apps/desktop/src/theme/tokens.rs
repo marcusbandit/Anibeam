@@ -58,16 +58,6 @@ fn finish(
         label,
     } = parts;
     let [_red, orange, yellow, green, cyan, blue, purple, brown] = hues;
-    // The ink on an accent fill: whichever of the ground, the text and the raised surface
-    // reads best on it. The raised surface is the candidate a light theme needs, where it is
-    // the lightest of the three and a mid-dark accent wants near-white ink.
-    let accent_text = [bg, text, mixed.raised].into_iter().fold(bg, |best, c| {
-        if accent.contrast(c) > accent.contrast(best) {
-            c
-        } else {
-            best
-        }
-    });
     // Text and dim text hold body contrast on the ground and the resting tile in every
     // theme; a theme whose own slots fall short (base16 files that put a hairline in the dim
     // slot) is lifted toward the text, the text toward the ink's extreme. Faint follows
@@ -81,6 +71,16 @@ fn finish(
     let text = legible(text, &[extreme], TEXT_MIN_CONTRAST, &grounds);
     let text_dim = legible(mixed.dim, &[text], TEXT_MIN_CONTRAST, &grounds);
     let text_faint = legible(mixed.faint, &[text_dim, text], FAINT_MIN_CONTRAST, &grounds);
+    // The ink on an accent fill: whichever of the ground, the text and the raised surface
+    // reads best on it. The raised surface is the candidate a light theme needs, where it is
+    // the lightest of the three and a mid-dark accent wants near-white ink.
+    let accent_text = [bg, text, mixed.raised].into_iter().fold(bg, |best, c| {
+        if accent.contrast(c) > accent.contrast(best) {
+            c
+        } else {
+            best
+        }
+    });
     Palette {
         bg,
         surface: mixed.surface,

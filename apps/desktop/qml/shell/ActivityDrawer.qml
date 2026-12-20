@@ -455,7 +455,8 @@ Item {
                 }
                 Corner {
                     anchors.fill: parent
-                    radius: theme.radiusInner(theme.space(2))
+                    // Concentric around the poster set space(2) inside it
+                    radius: theme.radiusSm + theme.space(2)
                     color: toldMouse.containsMouse ? theme.tileHover : "transparent"
                     // Inside the row: the feed clips at the row's sides
                     FocusRing { shown: toldMouse.activeFocus; outset: 0 }
