@@ -233,7 +233,7 @@ fn previously_tracked(tx: &Transaction, id: u64) -> Result<bool, CoreError> {
                  OR EXISTS (SELECT 1 FROM completed WHERE series_id = s.id)
                  OR EXISTS (SELECT 1 FROM resume_points WHERE series_id = s.id)
                  OR EXISTS (SELECT 1 FROM watch_log WHERE series_id = s.id)
-                 OR EXISTS (SELECT 1 FROM local_entries WHERE series_id = s.id AND status IS NOT NULL))
+                 OR EXISTS (SELECT 1 FROM local_lists WHERE series_id = s.id AND status IS NOT NULL))
             AND NOT EXISTS (SELECT 1 FROM tracker_entries t
                              WHERE t.status IS NOT NULL
                                AND ((t.tracker = 'anilist' AND t.media_id = s.anilist_id)

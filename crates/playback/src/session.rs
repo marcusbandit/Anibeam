@@ -911,7 +911,9 @@ fn mark(playback: &Playback, s: &Session) {
     // Another person's player marks their own accounts (#632). With none
     // connected, the job finds nothing to write to, as it does for the owner.
     let owner = s.profile == anibeam_foundation::trust::OWNER;
-    // Respect the user's "Update progress after watching" preference.
+    // Respect the user's "Update progress after watching" preference. Like
+    // every preference it is the computer's, so it holds for everyone who
+    // plays here until preferences get a profile.
     let auto_update = playback
         .services
         .store

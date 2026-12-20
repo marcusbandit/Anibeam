@@ -281,7 +281,11 @@ pub async fn hand_over(
     if access_token.trim().is_empty() {
         return Err(accounts::tracker_error(t, crate::no_token()));
     }
-    let client_id = match client_id.filter(|id| !id.is_empty()) {
+    // The owner's row holds the app the desktop signs in and refreshes with,
+    // so a hand-over from one of the owner's own devices keeps it rather than
+    // put the device's app in its place. Another person's row records the app
+    // their device signed in with, which their refresh then uses.
+    let client_id = match client_id.filter(|id| !id.is_empty() && profile != OWNER) {
         Some(id) => id,
         None => {
             let services = trackers.services.clone();
@@ -294,12 +298,35 @@ pub async fn hand_over(
                 .0
         }
     };
+    // A MAL token handed over with no expiry would never be refreshed, so
+    // an unknown expiry counts as due: the first write refreshes it and
+    // stores the expiry MAL answers with.
+    let expires_at = match (t, &refresh_token, expires_at) {
+        (Tracker::Mal, Some(_), None) => Some(time::now()),
+        (_, _, at) => at,
+    };
     let tokens = Tokens {
         access_token,
         refresh_token,
         expires_at,
     };
     let username = save(trackers, t, profile, tokens, &client_id).await?;
+    // Nobody refreshes another person's list here: what their cache held came
+    // from their own writes, perhaps to an account this hand-over replaced, so
+    // it goes rather than stand in for a list it may not match.
+    if profile != OWNER {
+        trackers
+            .services
+            .store
+            .write_async(move |c| {
+                c.execute(
+                    "DELETE FROM tracker_entries WHERE tracker = ?1 AND profile_id = ?2",
+                    rusqlite::params![t.as_str(), profile as i64],
+                )?;
+                Ok(())
+            })
+            .await?;
+    }
     if profile == OWNER {
         let now = accounts::state_async(&trackers.services).await?;
         trackers.services.bus.debug(

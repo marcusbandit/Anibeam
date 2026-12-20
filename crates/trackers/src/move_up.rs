@@ -49,7 +49,7 @@ fn offered(conn: &Connection, t: Tracker, only: Option<u64>) -> Result<Vec<MoveR
     let sql = format!(
         "SELECT s.id, s.folder_name, l.status, l.score, e.status, e.score,
                 m.title_romaji, m.title_english, m.title_native
-         FROM local_entries l
+         FROM local_lists l
          JOIN series s ON s.id = l.series_id
          LEFT JOIN anilist_media m ON m.id = s.anilist_id
          LEFT JOIN tracker_entries e ON e.tracker = ?1 AND e.media_id = {id_column} AND e.profile_id = ?3

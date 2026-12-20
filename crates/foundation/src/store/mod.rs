@@ -548,8 +548,9 @@ mod tests {
     }
 
     /// #632: the list kept here gains a profile. A database at the version before
-    /// keeps every row as the owner's, and a second person's row for the same series
-    /// sits beside it instead of replacing it.
+    /// keeps every row as the owner's, a second person's row for the same series
+    /// sits beside it instead of replacing it, and the owner's table keeps its shape,
+    /// so the write an older build makes still lands.
     #[test]
     fn the_version_before_local_entries_profiles_keeps_every_row_as_the_owners() {
         let dir = tempfile::tempdir().unwrap();
@@ -580,7 +581,7 @@ mod tests {
                 })
                 .unwrap()
         };
-        let all = "SELECT profile_id, series_id, status, score FROM local_entries ORDER BY series_id, profile_id";
+        let all = "SELECT profile_id, series_id, status, score FROM local_lists ORDER BY series_id, profile_id";
         assert_eq!(
             rows(all),
             vec![
@@ -592,7 +593,9 @@ mod tests {
             .write(|c| {
                 c.execute_batch(
                     "INSERT INTO profiles (id, tailnet_user, created_at) VALUES (2, 'u2', 0);
-                     INSERT INTO local_entries (profile_id, series_id, status, updated_at) VALUES (2, 1, 'dropped', 20);
+                     INSERT INTO profile_local_entries (profile_id, series_id, status, updated_at) VALUES (2, 1, 'dropped', 20);
+                     INSERT INTO local_entries (series_id, status, score, updated_at) VALUES (1, 'paused', NULL, 30)
+                       ON CONFLICT(series_id) DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at;
                      DELETE FROM series WHERE id = 2;",
                 )?;
                 Ok(())
@@ -601,9 +604,21 @@ mod tests {
         assert_eq!(
             rows(all),
             vec![
-                (1, 1, Some("watching".into()), Some(8.5)),
+                (1, 1, Some("paused".into()), Some(8.5)),
                 (2, 1, Some("dropped".into()), None)
             ]
+        );
+        // The owner's rows never go in the other people's table.
+        assert!(
+            store
+                .write(|c| {
+                    c.execute(
+                        "INSERT INTO profile_local_entries (profile_id, series_id, updated_at) VALUES (1, 1, 0)",
+                        [],
+                    )?;
+                    Ok(())
+                })
+                .is_err()
         );
     }
 

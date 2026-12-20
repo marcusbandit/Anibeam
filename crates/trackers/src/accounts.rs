@@ -295,13 +295,39 @@ fn pick_secret(
     })
 }
 
-/// `effective_credentials` from inside a job, on the blocking pool for the
-/// keyring's sake.
-pub(crate) async fn credentials_async(
-    services: &Arc<Services>,
+/// The app a profile's tokens were issued to, for refreshing them (#632).
+/// The owner's are [`effective_credentials`]. Another person's tokens came
+/// from the app their own device signed in with, whose id their row keeps:
+/// the owner's pasted secret goes along only when that id is the owner's
+/// own, and the bundled secret only with the bundled id, since a secret
+/// sent with another app's id is a refusal.
+pub fn credentials_for(
+    services: &Services,
     t: Tracker,
+    profile: u64,
 ) -> Result<(String, Option<String>), CoreError> {
-    through_services(services, move |s| effective_credentials(s, t)).await
+    let owner = effective_credentials(services, t);
+    if profile == OWNER {
+        return owner;
+    }
+    let row = services
+        .store
+        .read(|c| load_row_for(c, t, profile))?
+        .unwrap_or_default();
+    let Some(client_id) = row.stored_client_id() else {
+        return owner;
+    };
+    let stored = match owner {
+        Ok((owner_id, secret)) if owner_id == client_id => secret,
+        _ => None,
+    };
+    let secret = pick_secret(
+        &client_id,
+        stored,
+        bundled_client_id(t),
+        bundled_client_secret(t),
+    );
+    Ok((client_id, secret))
 }
 
 // The calls ------------------------------------------------------------------
@@ -446,6 +472,11 @@ pub async fn access_token_for(
         Ok(fresh) => Ok(Some(fresh)),
         Err(e) => {
             tracing::debug!("the MAL refresh failed: {e}");
+            // Another person's lapsed sign-in is theirs to redo on their
+            // own device: the owner's log has nothing to act on.
+            if profile != OWNER {
+                return Ok(None);
+            }
             trackers.services.bus.say(
                 Level::Warn,
                 Stage::Trackers,
@@ -489,7 +520,10 @@ async fn refresh_mal(
     refresh: &str,
     profile: u64,
 ) -> Result<String, CoreError> {
-    let (client_id, client_secret) = credentials_async(&trackers.services, Tracker::Mal).await?;
+    let (client_id, client_secret) = through_services(&trackers.services, move |s| {
+        credentials_for(s, Tracker::Mal, profile)
+    })
+    .await?;
     let form = token_form(
         &client_id,
         client_secret.as_deref(),

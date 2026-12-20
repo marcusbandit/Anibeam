@@ -68,6 +68,52 @@ fn with_no_account_a_status_and_a_score_are_kept_here() {
     assert_eq!(c.list_status, Some(ListStatus::Watching));
 }
 
+/// Each person on the tailnet keeps their own list here (#632): a friend's
+/// Watching shows on the friend's card and never on the owner's.
+#[test]
+fn a_list_kept_here_is_each_persons_own() {
+    let http = FakeHttp::new();
+    let (_dir, core, _c) = common::open_core_with_http(http.clone());
+    let series = library(&core);
+    core.store()
+        .write(|c| {
+            c.execute("INSERT INTO profiles (id, created_at) VALUES (2, 0)", [])?;
+            Ok(())
+        })
+        .unwrap();
+
+    assert_eq!(
+        core.call_as(
+            2,
+            Call::SetListStatus {
+                series,
+                status: ListStatus::Watching
+            }
+        )
+        .unwrap(),
+        Reply::Ok
+    );
+    assert!(http.requests().is_empty());
+    // The friend's own snapshot reads it back; the owner's card has none.
+    let list = |profile| {
+        core.store()
+            .read(move |c| {
+                let snap = anibeam_core::library::snapshot::Snapshot::load_for(
+                    c,
+                    profile,
+                    std::path::Path::new("/nonexistent"),
+                    std::time::SystemTime::now(),
+                    Some(&[series]),
+                )?;
+                Ok(snap.list_of(&snap.series[0]).0)
+            })
+            .unwrap()
+    };
+    assert_eq!(list(2), Some(ListStatus::Watching));
+    assert_eq!(list(1), None);
+    assert_eq!(card(&core, series).list_status, None);
+}
+
 /// With an account behind the match the write goes to the tracker as
 /// before, and once the tracker holds an entry the card shows its words,
 /// not the ones kept here.

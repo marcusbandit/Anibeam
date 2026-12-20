@@ -302,7 +302,14 @@ fn a_disconnect_for_another_person_signs_out_only_them() {
 /// out: their fixtures are written for one profile on purpose.
 #[test]
 fn every_statement_on_a_profiles_rows_names_the_profile() {
-    const TABLES: [&str; 3] = ["tracker_entries", "tracker_accounts", "local_entries"];
+    // `local_entries` is the owner's own list (#632) and has no profile to name:
+    // everyone's rows are read through `local_lists`.
+    const TABLES: [&str; 4] = [
+        "tracker_entries",
+        "tracker_accounts",
+        "local_lists",
+        "profile_local_entries",
+    ];
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut missing = Vec::new();
     let mut files: Vec<_> = std::fs::read_dir(&dir)

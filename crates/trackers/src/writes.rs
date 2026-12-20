@@ -248,7 +248,7 @@ pub fn mark_as(
         .store
         .read(|c| finished_again(c, &target, main, episode))?;
     let slot = if finished {
-        match trackers.rewatching.hold(series) {
+        match trackers.rewatching.hold(profile, series) {
             Ok(slot) => Some(slot),
             Err(Some(job)) => return Ok(job),
             // The first mark is between taking the slot and starting its
@@ -269,7 +269,11 @@ pub fn mark_as(
     // behind is enough for the job (#782): MAL connected after AniList, or
     // a list moved elsewhere, still gets its write. The job checks again
     // against each tracker itself, which is what actually decides.
+    // Only the owner's list is refreshed from the trackers, so only the
+    // owner's cache is trusted to refuse up front; another person's mark
+    // goes to the job, which reads their live list.
     if !again
+        && target.profile == OWNER
         && trackers
             .services
             .store
@@ -340,16 +344,18 @@ fn finished_again(
 /// and answers with the first's job, leaving the one rewatch to it. Each held
 /// series keeps the id of the job writing it, once that job has started.
 #[derive(Clone, Default)]
-pub(crate) struct Rewatching(Arc<std::sync::Mutex<std::collections::HashMap<u64, JobCell>>>);
+pub(crate) struct Rewatching(Arc<std::sync::Mutex<std::collections::HashMap<(u64, u64), JobCell>>>);
 
 /// The id of the job a rewatch slot belongs to, set once the job starts.
 type JobCell = Arc<std::sync::OnceLock<u64>>;
 
 impl Rewatching {
-    /// The series' slot, or, while another mark holds it, that mark's job
-    /// (None until its job has started).
-    fn hold(&self, series: u64) -> Result<RewatchSlot, Option<u64>> {
+    /// One person's slot for the series (#632: two people rewatching the
+    /// same show are two rewatches), or, while another mark holds it, that
+    /// mark's job (None until its job has started).
+    fn hold(&self, profile: u64, series: u64) -> Result<RewatchSlot, Option<u64>> {
         use std::collections::hash_map::Entry;
+        let series = (profile, series);
         match recover(&self.0).entry(series) {
             Entry::Occupied(held) => Err(held.get().get().copied()),
             Entry::Vacant(free) => {
@@ -368,7 +374,7 @@ impl Rewatching {
 /// holds it ends however it ends.
 struct RewatchSlot {
     set: Rewatching,
-    series: u64,
+    series: (u64, u64),
     job: JobCell,
 }
 
@@ -1171,10 +1177,16 @@ fn guard_reach(
                 reason: Refusal::Hidden,
             });
         }
-        let main = prefs::load_main_tracker(c)?;
+        let mut main = prefs::load_main_tracker(c)?;
         let reach = reach(c, target, lookup)?;
         if reach.is_empty() {
             return Err(CoreError::NotConnected { tracker: main });
+        }
+        // The main tracker is the owner's pick. Another person goes by a
+        // tracker they reach, or a rewatch would be read off a list they
+        // never connected (#632).
+        if target.profile != OWNER && !reach.contains(&main) {
+            main = reach[0];
         }
         Ok((main, reach))
     })
@@ -1300,12 +1312,25 @@ async fn run(
     // already carries the new number. The runner flushes this before the
     // terminal event. The card is the owner's, so another person's write
     // changes none.
-    if target.profile == OWNER
-        && let Some(card) = card_for(&trackers.services, target.series).await?
-    {
+    if target.profile != OWNER {
+        return Ok(finished_quietly(finished(&target, action, outcomes)));
+    }
+    if let Some(card) = card_for(&trackers.services, target.series).await? {
         ctx.changed(card);
     }
     Ok(finished(&target, action, outcomes))
+}
+
+/// The end of another person's write (#632). Their device asked for it and
+/// hears from their own tracker: the owner's desktop gets no toast, no
+/// activity line and no event its pages would take for the owner's own.
+fn finished_quietly(done: Finished) -> Finished {
+    Finished {
+        plain: None,
+        level: Level::Debug,
+        message: done.message,
+        body: EventBody::Notice,
+    }
 }
 
 /// One series' write to every connected tracker its match carries an id
@@ -1526,7 +1551,9 @@ fn failed(
     loud: bool,
     e: &CoreError,
 ) -> TrackerOutcome {
-    if loud {
+    // Another person's failure is told to their device in the outcome,
+    // never in the owner's activity log.
+    if loud && target.profile == OWNER {
         ctx.say(
             Level::Error,
             anibeam_contract::words!(
@@ -2256,25 +2283,32 @@ mod tests {
     #[test]
     fn a_rewatch_slot_is_held_once_and_freed_when_dropped() {
         let set = Rewatching::default();
-        let slot = set.hold(7).expect("a free series gives its slot");
+        let slot = set.hold(OWNER, 7).expect("a free series gives its slot");
         assert_eq!(
-            set.hold(7).err(),
+            set.hold(OWNER, 7).err(),
             Some(None),
             "a held series refuses a second hold"
         );
         slot.job.set(31).unwrap();
         assert_eq!(
-            set.hold(7).err(),
+            set.hold(OWNER, 7).err(),
             Some(Some(31)),
             "and names its job once started"
         );
-        assert!(set.hold(8).is_ok(), "another series is free");
+        assert!(set.hold(OWNER, 8).is_ok(), "another series is free");
         assert!(
-            Rewatching::default().hold(7).is_ok(),
+            set.hold(2, 7).is_ok(),
+            "another person's rewatch is their own (#632)"
+        );
+        assert!(
+            Rewatching::default().hold(OWNER, 7).is_ok(),
             "another team's set never shares the slot"
         );
         drop(slot);
-        assert!(set.hold(7).is_ok(), "a dropped slot frees the series");
+        assert!(
+            set.hold(OWNER, 7).is_ok(),
+            "a dropped slot frees the series"
+        );
     }
 
     #[tokio::test]
