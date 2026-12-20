@@ -184,12 +184,11 @@ Frost {
     }
     readonly property string detail: {
         if (phase === "downloading") return words.t("update-notice-progress", { percent: Math.floor(progress * 100), got: mb(got), total: mb(total) })
-        if (phase === "ready") return words.t("update-notice-restart-hint")
         if (phase === "failed") return failure
         if (how === "command") return command
         if (how === "source") return words.t("update-notice-from-source")
         if (how === "page") return words.t("update-notice-no-download")
-        return words.t("update-notice-install-hint")
+        return ""
     }
 
     Column {
@@ -204,6 +203,7 @@ Frost {
         }
         Label {
             objectName: "update-detail"
+            visible: text !== ""
             // The command is what gets typed, so it reads at full strength in a fixed face;
             // the progress line keeps its digits still
             role: root.phase === "downloading" ? "ledger" : "ui"

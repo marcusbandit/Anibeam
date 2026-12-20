@@ -18,8 +18,8 @@ Panel {
     property var catalog: null
     property string error: ""
     property bool busy: false
-    // An install or update waiting for values: { call, args, fields, values, title, note },
-    // title and note each a message as { id, args }, and action the button's message ID.
+    // An install or update waiting for values: { call, args, fields, values, title }, title
+    // a message as { id, args }, and action the button's message ID.
     property var asking: null
 
     readonly property var repos: catalog ? catalog.repos : []
@@ -58,7 +58,7 @@ Panel {
     function install(o) {
         if (o.auth.length === 0) { run("InstallEndpoint", { repo: o.repo_url, id: o.id, credentials: [] }); return }
         root.asking = { call: "InstallEndpoint", args: { repo: o.repo_url, id: o.id }, fields: o.auth, values: o.auth.map(function() { return "" }),
-                        title: { id: "endpoint-repos-panel-needs-value", args: { name: o.name } }, note: { id: "endpoint-repos-panel-secret-note", args: {} } }
+                        title: { id: "endpoint-repos-panel-needs-value", args: { name: o.name } } }
     }
     function update(e) {
         if (!e.update_asks) { run("UpdateEndpoint", { install: e.install_id, credentials: [] }); return }
@@ -68,16 +68,14 @@ Panel {
             if (o.repo_url === e.repo_url && o.id === e.id) fields = o.auth
         }
         root.asking = { call: "UpdateEndpoint", action: "endpoint-repos-panel-update", args: { install: e.install_id }, fields: fields, values: fields.map(function() { return "" }),
-                        title: { id: "endpoint-repos-panel-asks-again", args: { name: e.name, version: String(e.update) } },
-                        note: e.update_host ? { id: "endpoint-repos-panel-update-sends-to", args: { host: e.update_host } } : { id: "endpoint-repos-panel-fields-changed", args: {} } }
+                        title: { id: "endpoint-repos-panel-asks-again", args: { name: e.name, version: String(e.update) } } }
     }
     // The values an installed endpoint is missing, or with `all` every one, to change: a
     // field left empty keeps what is stored.
     function fill(e, all) {
         var fields = all ? e.auth : e.auth.filter(function(a) { return e.missing.indexOf(a.key) >= 0 })
         root.asking = { call: "SetEndpointCredentials", args: { install: e.install_id }, fields: fields, values: fields.map(function() { return "" }),
-                        action: "action-save", title: { id: all ? "endpoint-repos-panel-values-of" : "endpoint-repos-panel-needs-value", args: { name: e.name } },
-                        note: { id: all ? "endpoint-repos-panel-secret-note-keep" : "endpoint-repos-panel-secret-note", args: {} } }
+                        action: "action-save", title: { id: all ? "endpoint-repos-panel-values-of" : "endpoint-repos-panel-needs-value", args: { name: e.name } } }
     }
     function confirm() {
         var a = root.asking, creds = []
@@ -109,7 +107,7 @@ Panel {
         width: parent ? parent.width : theme.space(100)
         topPadding: theme.space(2.5)
         bottomPadding: theme.space(0.5)
-        Note { text: words.t("endpoint-repos-panel-link-ask"); color: theme.text }
+        Label { width: parent.width; text: words.t("endpoint-repos-panel-link-ask"); font.pointSize: theme.typeSmall; wrapMode: Text.Wrap }
         SettingRow {
             label: root.link ? root.link.host : ""
             status: root.link ? root.link.url : ""
@@ -134,7 +132,7 @@ Panel {
             y: theme.space(2.5)
             width: parent.width
             spacing: theme.space(2)
-            Note { width: Math.min(implicitWidth, parent.width - refusedClose.width - theme.space(2)); text: root.link && root.link.refused ? root.refusedText(root.link.refused) : ""; color: theme.red; anchors.verticalCenter: parent.verticalCenter }
+            Label { width: Math.min(implicitWidth, parent.width - refusedClose.width - theme.space(2)); text: root.link && root.link.refused ? root.refusedText(root.link.refused) : ""; font.pointSize: theme.typeSmall; color: theme.red; wrapMode: Text.Wrap; anchors.verticalCenter: parent.verticalCenter }
             Button { id: refusedClose; objectName: "repo-link-close"; msg: "action-close"; flat: true; small: true; onClicked: frame.repoLink = null }
         }
     }
@@ -168,7 +166,7 @@ Panel {
         visible: root.error !== ""
         width: parent ? parent.width : theme.space(100)
         spacing: theme.space(2)
-        Note { width: Math.min(implicitWidth, parent.width - (retry.visible ? retry.width + theme.space(2) : 0)); text: root.error; color: theme.red; anchors.verticalCenter: parent.verticalCenter }
+        Label { width: Math.min(implicitWidth, parent.width - (retry.visible ? retry.width + theme.space(2) : 0)); text: root.error; font.pointSize: theme.typeSmall; color: theme.red; wrapMode: Text.Wrap; anchors.verticalCenter: parent.verticalCenter }
         Button { id: retry; objectName: "repos-try-again"; visible: !!root.again && !root.busy && (root.errorFix === undefined || root.errorFix === "retry"); msg: "action-try-again"; icon: "refresh-cw"; flat: true; small: true; onClicked: root.again() }
     }
 
@@ -177,8 +175,7 @@ Panel {
         visible: !!root.asking
         width: parent ? parent.width : theme.space(100)
         spacing: theme.space(1)
-        Note { text: root.asking ? words.t(root.asking.title.id, root.asking.title.args) : ""; color: theme.text }
-        Note { text: root.asking ? words.t(root.asking.note.id, root.asking.note.args) : "" }
+        Label { width: parent.width; text: root.asking ? words.t(root.asking.title.id, root.asking.title.args) : ""; font.pointSize: theme.typeSmall; wrapMode: Text.Wrap }
         Repeater {
             model: root.asking ? root.asking.fields : []
             SettingRow {
@@ -307,7 +304,7 @@ Panel {
         }
         Label { visible: add.addedName !== ""; width: parent.width; text: words.t("onboarding-search-rss-added", { name: add.addedName }); font.pointSize: theme.typeSmall; color: theme.green; wrapMode: Text.WordWrap }
         Label { visible: add.fromHost && add.error !== ""; width: parent.width; text: add.error; font.pointSize: theme.typeSmall; color: theme.red; wrapMode: Text.WordWrap }
-        Note { visible: !add.fromHost && add.error !== ""; width: theme.space(60); text: add.error; color: theme.red }
+        Label { visible: !add.fromHost && add.error !== ""; width: theme.space(60); text: add.error; font.pointSize: theme.typeSmall; color: theme.red; wrapMode: Text.Wrap }
     }
     foot: Row {
         spacing: theme.space(1.5)

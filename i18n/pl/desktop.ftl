@@ -72,10 +72,8 @@ update-notice-in-repo = Anibeam { $version } jest w repozytorium { $manager }
 update-notice-out = Dostępny jest Anibeam { $version }
 update-notice-out-titled = Dostępny jest Anibeam { $version } „{ $title }”
 update-notice-progress = { $percent }%  ·  { $got } z { $total } MB
-update-notice-restart-hint = Uruchom ponownie teraz albo aktualizacja nastąpi przy następnym otwarciu Anibeam
 update-notice-from-source = Ta kopia jest zbudowana ze źródeł: pobierz zmiany i przebuduj
 update-notice-no-download = Brak pliku do pobrania dla tego komputera
-update-notice-install-hint = Instaluje aktualizację i uruchamia Anibeam ponownie
 update-notice-retry = Ponów
 update-notice-update = Aktualizuj
 update-notice-restart = Uruchom ponownie
@@ -363,17 +361,13 @@ home-card-episode-titled = { $episode } · { $title }
 home-added = Ostatnio dodane
 home-added-fact = Seriale dodane w ostatnich 2 tygodniach: { $count }
 home-recommended = Polecane dla Ciebie
-home-recommended-fact = Na podstawie Twojej listy
 home-recommended-scope = Polecane z
 home-recommended-all = Wszystko
 home-recommended-in-library = W bibliotece
 home-recommended-on-list = Na liście
-home-recommended-none-library = W bibliotece nie zostało nic do polecenia. Przełącz na Wszystko, aby zobaczyć seriale, których jeszcze nie masz.
-home-recommended-none-list = Z Twoich list nie zostało nic do polecenia. Przełącz na Wszystko, aby zobaczyć seriale spoza Twoich list.
 home-fresh = Zacznij coś nowego
 home-fresh-fact = Nierozpoczęte seriale: { $count }
 home-failed-title = Start się nie wczytał
-home-failed-body = Anibeam nie mógł teraz odczytać biblioteki. Spróbuj za chwilę.
 
 ## Onboarding
 
@@ -384,18 +378,23 @@ onboarding-step-lists = Twoja lista
 onboarding-step-downloads = Pobieranie
 onboarding-step-ready = Gotowe
 onboarding-scan-reading = Czytanie folderu
-onboarding-scan-found = Znalezione seriale: { $count }. Możesz przejść dalej, kiedy chcesz; reszta uzupełni się automatycznie.
-onboarding-scan-starter-empty = Twój nowy folder jest na razie pusty. Seriale, które do niego dodasz, pojawią się tu automatycznie.
+onboarding-scan-found =
+    { $count ->
+        [one] Znaleziono { $count } serial
+        [few] Znaleziono { $count } seriale
+        [many] Znaleziono { $count } seriali
+       *[other] Znaleziono { $count } serialu
+    }
+onboarding-scan-starter-empty = Twój nowy folder jest na razie pusty
 onboarding-scan-no-video = Nie znaleziono plików wideo. Upewnij się, że to właściwy folder.
 onboarding-scan-your-shows = Twoich seriali
 onboarding-scan-looking-up = Wyszukiwanie { $what }
-onboarding-scan-looking-up-tally = Wyszukiwanie { $what }, znaleziono { $posters } z { $count }
+onboarding-scan-looking-up-tally = Wyszukiwanie { $what } w tle, znaleziono { $posters } z { $count }
 onboarding-scan-posters = Pobieranie plakatów
-onboarding-scan-posters-tally = Pobieranie plakatów, znaleziono { $posters } z { $count }
+onboarding-scan-posters-tally = Pobieranie plakatów w tle, znaleziono { $posters } z { $count }
 onboarding-scan-seasons = Szukanie powiązanych sezonów
-onboarding-scan-seasons-tally = Szukanie powiązanych sezonów, znaleziono { $posters } z { $count }
+onboarding-scan-seasons-tally = Szukanie powiązanych sezonów w tle, znaleziono { $posters } z { $count }
 onboarding-choose-folder = Wybierz folder z anime
-onboarding-about = To zajmie minutę. Biblioteka dokończy skanowanie w tle.
 onboarding-step-later = Później
 onboarding-skip-setup = Pomiń konfigurację
 onboarding-title-welcome = Witaj w Anibeam
@@ -413,19 +412,14 @@ onboarding-body-welcome = Anibeam trzyma Twoje anime w jednym miejscu. Znajduje 
 onboarding-body-library = Wybierz folder, w którym trzymasz seriale. Każdy podfolder staje się serialem z plakatem, odcinkami i postępem oglądania. Anibeam tylko czyta folder i nigdy nie przenosi ani nie zmienia nazw plików.
 onboarding-body-lists = Zaloguj się raz, a każdy ukończony odcinek zostanie automatycznie oznaczony na Twojej liście. Logowanie odbywa się w przeglądarce, więc Anibeam nigdy nie widzi Twojego hasła.
 onboarding-body-downloads = Obserwuj serial na stronie Pobrane, a nowe odcinki będą trafiać do biblioteki w miarę emisji. Potrzebne są do tego dwie rzeczy: źródło do przeszukiwania i klient torrentów do pobierania.
-onboarding-body-ready = Wszystko to możesz zmienić później w Ustawieniach, a tę konfigurację uruchomisz ponownie w Ustawieniach, w sekcji Informacje.
 onboarding-skip-step = Na razie pomiń
 onboarding-get-started = Zaczynamy
 onboarding-open-app = Otwórz Anibeam
 onboarding-continue = Dalej
 onboarding-payoff-library = Twoja biblioteka
-onboarding-payoff-library-line = Plakaty, odcinki i to, co dalej, dla każdego serialu w Twoich folderach.
 onboarding-payoff-plays = Wbudowany odtwarzacz
-onboarding-payoff-plays-line = Napisy, pomijanie intro i wznawianie od miejsca, w którym skończyłeś.
 onboarding-payoff-list = Twoja lista, zsynchronizowana
-onboarding-payoff-list-line = Obejrzyj odcinek, a zaliczy się na AniList lub MyAnimeList.
 onboarding-payoff-episodes = Automatyczne pobieranie
-onboarding-payoff-episodes-line = Obserwuj serial, a nowe odcinki będą trafiać do biblioteki w miarę emisji.
 onboarding-films-too = Folder z filmami też działa: nazwij go Movies.
 onboarding-choose-folder-button = Wybierz folder
 onboarding-no-folder = Nie mam jeszcze folderu
@@ -435,10 +429,8 @@ onboarding-shelf-more = więcej
 onboarding-preview-show = Twój serial
 onboarding-preview-finished = Obejrzano tu odcinek 3
 onboarding-preview-on-list = Na Twojej liście: obejrzane 3
-onboarding-preview-set-by = Aktualizowane automatycznie, gdy skończysz odcinek
-onboarding-lists-connected = Połączono. To, co tu oglądasz, liczy się teraz na Twojej liście.
-onboarding-lists-no-account = Nie masz konta? Oba są darmowe i wystarczy jedno. Możesz się rozłączyć w każdej chwili w Ustawieniach, w sekcji Konta.
 onboarding-search-title = Źródła pobierania
+onboarding-search-terms-note = Warunki: Anibeam nie zawiera źródeł
 onboarding-search-ready = { $count ->
     [one] { $count } źródło gotowe do wyszukiwania.
     [few] { $count } źródła gotowe do wyszukiwania.
@@ -448,11 +440,8 @@ onboarding-search-ready = { $count ->
 onboarding-fetch-title = Klient torrentów
 onboarding-fetch-auto = Niech zajmie się tym Anibeam
 onboarding-fetch-recommended = Zalecane
-onboarding-fetch-auto-line = Anibeam ma wbudowany qBittorrent i uruchamia go cicho w tle. Nie wymaga dodatkowej konfiguracji.
 onboarding-fetch-existing = Już używam qBittorrent
-onboarding-fetch-existing-line = Anibeam łączy się z qBittorrent, którego już używasz. Jego adres i login wpiszesz w Ustawieniach po zakończeniu konfiguracji.
 onboarding-ready-library = Biblioteka
-onboarding-ready-library-none = Jeszcze bez folderu. Możesz go dodać w każdej chwili w Ustawieniach, w sekcji Biblioteka.
 onboarding-ready-library-series = { $count ->
     [one] { $count } folder
     [few] { $count } foldery
@@ -473,22 +462,15 @@ onboarding-ready-library-scanning = { $count ->
 }, skanowanie
 onboarding-ready-lists = Twoja lista
 onboarding-ready-lists-as = { $tracker }, jako { $user }
-onboarding-ready-lists-none = Jeszcze nie połączono. Możesz połączyć w każdej chwili w Ustawieniach, w sekcji Konta.
 onboarding-ready-downloads = Pobieranie
-onboarding-ready-downloads-state = { $sources ->
-    [0] Jeszcze bez źródeł
+onboarding-ready-downloads-sources = { $sources ->
+    [0] Jeszcze brak źródeł
     [one] { $sources } źródło
     [few] { $sources } źródła
     [many] { $sources } źródeł
    *[other] { $sources } źródła
-}, { $client ->
-    [own] Twój własny qBittorrent.
-   *[bundled] wbudowany qBittorrent Anibeam.
-} { $next ->
-    [ready] Wszystko gotowe.
-    [opens] Następnie otworzą się Ustawienia, sekcja Pobieranie.
-   *[sources] Dodaj listę źródeł, aby zacząć wyszukiwanie.
 }
+onboarding-ready-downloads-opens = Następnie otworzą się ustawienia pobierania
 onboarding-ready-set-up = Skonfiguruj teraz
 
 ## Rail.qml
@@ -520,7 +502,6 @@ fix-reads-season-episode = Sezon { $season }, odcinek { $number }
 fix-reads-extra = { $kind } { $index }
 fix-apply-not-started = { -app-name } nie mógł uruchomić poprawek. Naciśnij Zastosuj, aby spróbować ponownie.
 fix-title = Popraw odczyt plików
-fix-lede = { $title }. Wskaż, czym naprawdę jest każdy plik; każde kolejne skanowanie to zachowa.
 fix-rescan = Przeskanuj folder
 fix-rescan-started = Ponowne czytanie folderu
 fix-filled-in = Uzupełniono
@@ -535,9 +516,7 @@ fix-index-placeholder = Brak
 fix-keep = Zachowaj poprawkę
 fix-leave-as-read = Zostaw ten plik tak, jak jest odczytany
 fix-read-by-name = Znów odczytuj ten plik po nazwie
-fix-report = Zgłoś problem na GitHub
-fix-report-body = Otwiera wypełnione zgłoszenie do przejrzenia i wysłania. Jest publiczne i zawiera nazwy tych plików.
-fix-report-body-agent = Otwiera wypełnione zgłoszenie do przejrzenia i wysłania. Jest publiczne i zawiera nazwy tych plików. Najpierw zajmie się nim { $agent }.
+fix-report = Utwórz publiczne zgłoszenie na GitHub
 fix-close-unapplied =
     { $count ->
         [one] Zamknąć bez zastosowania { $count } poprawki?
@@ -593,9 +572,7 @@ match-no-results = Brak tytułów w { $provider }.
 watching-episode-code = Odc. { $number }
 watching-on-disk = Na dysku
 watching-on-anilist = Na AniList
-watching-ready-to-start = Gotowe do startu
 watching-not-in-library = Nie ma w bibliotece
-watching-get-to-start = Pobierz odcinki, aby zacząć
 # $when is a relative time such as "3d ago"
 watching-anilist-updated = AniList zaktualizowano { $when }
 watching-airing = Emitowane
@@ -611,7 +588,6 @@ watching-series-behind =
     }
 watching-up-to-date = Na bieżąco
 watching-anilist-only = Tylko na AniList
-watching-planning-summary-off = Co planujesz obejrzeć na AniList.
 watching-planning-summary =
     { $count ->
         [one] { $count } serial zaplanowany, na dysku: { $here }.
@@ -619,7 +595,6 @@ watching-planning-summary =
         [many] { $count } seriali zaplanowanych, na dysku: { $here }.
        *[other] { $count } seriali zaplanowanych, na dysku: { $here }.
     }
-watching-summary-off = Co oglądasz lub powtarzasz na AniList.
 watching-summary-waiting =
     { $count ->
         [one] { $count } serial ma czekające odcinki.
@@ -633,18 +608,13 @@ watching-play-next = Odtwórz następny
 watching-open-on-anilist = Otwórz w AniList
 watching-refreshing = Odświeżanie
 watching-connect-title = AniList nie jest połączony
-watching-connect-body = Połącz go, a ta strona pokaże seriale, które oglądasz lub powtarzasz na AniList, z Odtwórz przy tych, które masz, i odliczaniem przy emitowanych.
 watching-connect-waiting = Czekam na przeglądarkę
 watching-connect-anilist = Połącz AniList
 watching-load-failed-title = Lista Oglądam się nie wczytała
-watching-load-failed-body = Nie udało się połączyć z AniList. Lista wczyta się ponownie przy następnym odświeżeniu.
 watching-planning-failed-title = Lista Planuję się nie wczytała
-watching-planning-failed-body = Nie udało się odczytać zapisanej listy. Spróbuj ponownie albo poczekaj na następne odświeżenie.
 watching-planning-empty-title = Nic na liście Planuję
-watching-planning-empty-body = Kliknij Planuję obejrzeć w Teraz w emisji albo wybierz Planuję w menu listy serialu, aby dodać serial tutaj.
 watching-airing-now = Teraz w emisji
 watching-empty-title = Nic na liście Oglądam
-watching-empty-body = Oznacz serial jako Oglądam na AniList, a pojawi się tutaj.
 watching-open-anilist = Otwórz AniList
 
 ## LibraryPage.qml
@@ -739,12 +709,6 @@ library-empty-missing = { $count ->
     [1] Tego folderu nie ma
    *[other] Tych folderów nie ma
 }
-library-empty-more-folders = { $count ->
-    [one] i jeszcze { $count } folder
-    [few] i jeszcze { $count } foldery
-    [many] i jeszcze { $count } folderów
-   *[other] i jeszcze { $count } folderu
-}
 library-empty-guide = Pierwsze kroki
 library-empty-add-folder = Dodaj folder
 library-empty-get = Znajdź coś do obejrzenia
@@ -801,11 +765,6 @@ library-none-here =
         [hidden] Brak ukrytych seriali
        *[shows] Brak seriali
     }
-library-load-failed-body = Anibeam nie mógł teraz odczytać biblioteki. Spróbuj za chwilę.
-library-no-matches-body = Sprawdź pisownię albo przeszukaj całą bibliotekę w zakładce Wszystko.
-library-none-in-genre-body = Nic w tym widoku nie ma tego gatunku. Wszystkie gatunki pokazują resztę.
-library-none-in-tab-body = Twoja biblioteka jeszcze ich nie ma. Wszystko pokazuje całą jej zawartość.
-library-all-filtered-body = Wszystko w bibliotece jest odfiltrowane z tego widoku.
 library-clear-search = Wyczyść wyszukiwanie
 library-show-all = Pokaż wszystko
 library-picked = Wybrano: { $count }
@@ -916,11 +875,6 @@ metadata-nothing-under =
         [MissingFiles] Nic w Brakujące
        *[other] Nic w { $filter }
     }
-metadata-load-failed-body = Anibeam nie mógł teraz odczytać biblioteki. Spróbuj za chwilę.
-metadata-empty-scanned-body = Anibeam nie znalazł seriali w obserwowanych folderach. Przeskanuj je ponownie albo sprawdź foldery w Ustawieniach.
-metadata-empty-body = Biblioteka jest pusta. Dodaj folder z anime, a Anibeam go przeskanuje.
-metadata-no-matches-body = Żaden tytuł w tym widoku nie zawiera tych słów.
-metadata-nothing-under-body = Żaden z Twoich seriali nie pasuje teraz do tego filtra. Wszystko pokazuje resztę.
 metadata-scan-all = Skanuj wszystko
 metadata-add-folder = Dodaj folder
 metadata-clear-search = Wyczyść wyszukiwanie
@@ -1036,20 +990,13 @@ airing-out-fewer = Mniej
 airing-out-all = Wszystkie { $count }
 airing-sort = Sortuj
 airing-load-failed-title = Brak połączenia z AniList
-airing-load-failed-body = Emitowane seriale pochodzą z AniList. Pojawią się ponownie przy następnym odświeżeniu.
 airing-reading-title = Wczytywanie emitowanych seriali
 airing-nothing-now = Teraz nic nie jest emitowane
 airing-nothing-for = Nic w emisji w sezonie { $season }
 airing-nothing-read = Jeszcze nic nie wczytano
-airing-reading-body = Każdy serial emitowany w tym sezonie, z AniList. Za pierwszym razem trwa to kilka sekund.
-airing-nothing-body = AniList nie ma jeszcze seriali na ten sezon. Kliknij Odśwież, aby sprawdzić ponownie, albo wybierz inny sezon.
-airing-nothing-read-body = Kliknij Odśwież, aby wczytać emitowane seriale z AniList.
 airing-hides-empty-title = Wszystko tutaj ukrywają Twoje filtry
 airing-lists-empty-title = Nic tutaj nie jest na Twoich listach
 airing-library-empty-title = Nic tutaj nie jest w Twojej bibliotece
-airing-hides-empty-body = Każdy serial tutaj jest na Twoich listach lub w bibliotece, a te filtry je ukrywają.
-airing-lists-empty-body = Kliknij Planuję obejrzeć na karcie, aby dodać serial do listy.
-airing-library-empty-body = Kliknij Pobierz odcinki na karcie, aby pobrać serial do biblioteki.
 airing-show-everything = Pokaż wszystko
 airing-picked = Wybrano: { $count }
 airing-undo = Cofnij
@@ -1223,7 +1170,6 @@ show-detail-saves-to = Zapisuje do
 show-detail-folder = Folder
 show-detail-in-the-feed = W kanale
 show-detail-feed-reading = Czytanie kanału.
-show-detail-feed-offers = Co kanał oferuje teraz, od najnowszych.
 show-detail-feed-is-empty = Kanał jest pusty.
 show-detail-read-again = Czytaj ponownie
 show-detail-seeders =
@@ -1235,14 +1181,6 @@ show-detail-seeders =
     }
 show-detail-download = Pobierz
 show-detail-torrents = Torrenty
-show-detail-torrents-moving =
-    { $count ->
-        [one] Pobierane teraz: { $count }; paski wypełniają się na bieżąco.
-        [few] Pobierane teraz: { $count }; paski wypełniają się na bieżąco.
-        [many] Pobierane teraz: { $count }; paski wypełniają się na bieżąco.
-       *[other] Pobierane teraz: { $count }; paski wypełniają się na bieżąco.
-    }
-show-detail-torrents-held = Torrenty w kliencie dla tego folderu.
 show-detail-torrents-waiting = Czekam, aż qBittorrent doda to, co bierze reguła.
 show-detail-torrents-none = Brak torrentów w kliencie dla tego folderu.
 
@@ -1329,7 +1267,6 @@ series-delete-move-picked =
         }
     }
 series-delete-click = Kliknij pliki do usunięcia.
-series-delete-where = Zostaną przeniesione do kosza, więc możesz je odzyskać. To, co obejrzałeś, zostaje zapisane na liście.
 series-delete-move = Przenieś do kosza
 series-pick-none = Odznacz wszystko
 series-pick-all = Zaznacz wszystko
@@ -1453,21 +1390,12 @@ series-extras-other = Inne
 # $kind is one of the series-extras- names above
 series-extras-group = { $kind }, { $count }
 series-extra-files = Dodatkowe pliki
-series-extra-files-warning =
-    { $count ->
-        [one] Jeden plik wykracza poza { $total } oczekiwanych odcinków: zła nazwa, duplikat albo specjal. Zmień jego nazwę albo go usuń.
-        [few] { $count } pliki wykraczają poza { $total } oczekiwanych odcinków: złe nazwy, duplikaty albo specjale. Zmień ich nazwy albo je usuń.
-        [many] { $count } plików wykracza poza { $total } oczekiwanych odcinków: złe nazwy, duplikaty albo specjale. Zmień ich nazwy albo je usuń.
-       *[other] { $count } pliku wykracza poza { $total } oczekiwanych odcinków: złe nazwy, duplikaty albo specjale. Zmień ich nazwy albo je usuń.
-    }
 series-synopsis = Opis
 series-other-titles = Inne tytuły
 series-less = Mniej
 series-more = Więcej
 series-match = Dopasuj
-series-not-matched = Jeszcze nie dopasowany, więc brak plakatu, opisu i śledzenia. Znajdź informacje o nim w AniList lub TVmaze.
 series-naming-title = Nazwy, które pasują
-series-naming-body = Folder to tytuł serialu w zapisie z AniList, z sezonem po nim, jeśli to nie pierwszy. Każdy plik zawiera numer odcinka.
 series-fix-how-files-read = Popraw odczyt plików
 series-characters = Postacie
 series-related-filling = AniList wciąż uzupełnia dane.
@@ -1637,10 +1565,10 @@ get-show-plan-line = { $episodes } od { $groups } z { $source }.
 get-show-and = { $first } i { $second }
 get-show-library-has =
     { $count ->
-        [one] Twoja biblioteka ma już { $episodes }. Włącz poniżej Zastąp obecne odcinki, aby go wymienić.
-        [few] Twoja biblioteka ma już { $episodes }. Włącz poniżej Zastąp obecne odcinki, aby je wymienić.
-        [many] Twoja biblioteka ma już { $episodes }. Włącz poniżej Zastąp obecne odcinki, aby je wymienić.
-       *[other] Twoja biblioteka ma już { $episodes }. Włącz poniżej Zastąp obecne odcinki, aby je wymienić.
+        [one] Twoja biblioteka ma już { $episodes }.
+        [few] Twoja biblioteka ma już { $episodes }.
+        [many] Twoja biblioteka ma już { $episodes }.
+       *[other] Twoja biblioteka ma już { $episodes }.
     }
 get-show-together = razem
 get-show-torrents-unit =
@@ -1650,7 +1578,7 @@ get-show-torrents-unit =
         [many] torrentów
        *[other] torrenta
     }
-get-show-replace = Zastąp obecne odcinki
+get-show-replace = Zastąp odcinki, które już masz
 get-show-sequential = Pobieraj po kolei
 get-show-sequential-on = Włączone: każdy nowy torrent pobiera części od początku, więc pierwsze odcinki kończą się najpierw i możesz oglądać, gdy reszta się pobiera. W sumie trochę wolniej.
 get-show-sequential-off = Wyłączone: klient pobiera części w kolejności, w jakiej oferuje je rój.
@@ -1768,12 +1696,7 @@ start-source-starting = Uruchamianie
 
 ## SearchProgress
 
-search-progress-why-starting = { $endpoint } działa przez pomocnika uruchamianego, gdy wyszukiwanie go potrzebuje. Pierwsze wyszukiwanie czeka na niego do { $seconds } s; kolejne już nie.
-search-progress-why-reading = Dzielenie wydań na grupy i porównywanie ich z biblioteką.
-search-progress-why-ondemand = Pomocnik odpytuje { $endpoint } od nowa przy każdym nowym wyszukiwaniu, co zwykle trwa od 10 do 20 sekund.
 search-progress-why-slow = { $endpoint } odpowiada teraz wolno.
-search-progress-why-usual = Zwykle trwa to sekundę lub dwie.
-search-progress-why-and-slow = { $why } Trwa to dłużej niż zwykle; anuluj, aby spróbować innego źródła.
 search-progress-searching = Szukanie
 search-progress-seconds = { $seconds } s
 search-progress-try = Spróbuj { $endpoint }
@@ -1889,25 +1812,15 @@ downloads-refine-empty = Wpisz słowo do zawężenia.
 downloads-refine-no-change = To nic nie zmieni.
 downloads-movie-tick-one = Zaznacz jedno wydanie, potem kliknij Pobierz jako film.
 downloads-group-downloading = Pobieranie
-downloads-group-downloading-line = Aktywne teraz; szczegóły w Aktywności po prawej.
 downloads-group-seeding = Wysyłanie
-downloads-group-seeding-line = Pobrane i wciąż udostępniane.
 downloads-group-done = Gotowe
-downloads-group-done-line = Pobrane; klient ich nie udostępnia.
 downloads-group-stopped = Zatrzymane
-downloads-group-stopped-line = Zatrzymane przed końcem.
 downloads-group-broken = Brak plików
-downloads-group-broken-line = Klient nie znajduje ich plików: wskazują na folder, którego nie ma. Usunięcie torrentów porządkuje klienta.
 downloads-sub-nofeed = Nie można obserwować
-downloads-sub-nofeed-line = Ich źródło odpowiada na wyszukiwania, ale nie ma kanału, więc nowe odcinki nie przychodzą. Anuluj subskrypcję, a potem obserwuj serial w źródle z kanałem.
 downloads-sub-complete = Kompletne
-downloads-sub-complete-line = Każdy odcinek jest w bibliotece i nic więcej nie wyjdzie: te subskrypcje nie mają już nic do zrobienia.
 downloads-sub-airing = W emisji
-downloads-sub-airing-line = Nowe odcinki jeszcze przed nami, od najbliższych.
 downloads-sub-incomplete = Niekompletne
-downloads-sub-incomplete-line = Emisja zakończona, a odcinków brakuje, albo nie wiadomo, na jakim etapie jest serial.
 downloads-sub-missing = Nie ma w bibliotece
-downloads-sub-missing-line = Ich folder nie zawiera niczego, co znalazła biblioteka: nic jeszcze nie przyszło albo zapisuje tam, gdzie biblioteka nie zagląda.
 downloads-torrents =
     { $count ->
         [one] { $count } torrent
@@ -1951,7 +1864,6 @@ downloads-unsubscribe-base = Jej kanał i reguła pobierania zostaną usunięte 
 downloads-unsubscribe-complete-heading = Anulować subskrypcje wszystkich kompletnych seriali ({ $count })?
 downloads-unsubscribe-complete-base = Ich kanały i reguły pobierania zostaną usunięte z { $client }. Wszystkie ich odcinki są już w Twojej bibliotece.
 downloads-files-folders-and-torrents = ich foldery i to, co pobrały ich torrenty
-downloads-one-at-a-time = Znikają po kolei; strona pokazuje każdą na bieżąco.
 downloads-subscription-stays = { $base } Subskrypcja zostaje.
 downloads-cancel-heading = Anulować { $title }?
 downloads-cancel-group-base =
@@ -2080,6 +1992,7 @@ downloads-magnet-film = Pobierz jako film
 downloads-sources = Źródła
 downloads-source-hint-starting = uruchamianie
 downloads-source-hint-down = nie działa
+downloads-source-with-state = { $name }: { $state }
 downloads-source-tip-down = { $name } potrzebuje usługi pomocniczej, która nie działa. Kliknij, aby ją uruchomić.
 downloads-source-tip-on = Wyszukiwania pytają { $name }. Kliknij, aby wyłączyć.
 downloads-source-tip-off = Wyłączone. Kliknij, aby znów pytać { $name }.
@@ -2099,13 +2012,6 @@ downloads-releases-on =
 downloads-found-searching = szukanie
 downloads-found-failed = błąd
 downloads-found-cancelled = anulowano
-downloads-releases =
-    { $count ->
-        [one] { $count } wydanie
-        [few] { $count } wydania
-        [many] { $count } wydań
-       *[other] { $count } wydania
-    }
 downloads-found-retry-tip =
     { $why }
     Kliknij, aby spróbować ponownie
@@ -2166,7 +2072,6 @@ downloads-tick-missing =
 downloads-open-in-library = Otwórz w bibliotece
 downloads-not-this-show = Nie ten serial
 downloads-no-releases = Brak wydań
-downloads-no-releases-body = Nic w { $name } nie pasuje do „{ $query }”. Inne źródło albo mniej słów może coś znaleźć.
 downloads-try-source = Spróbuj { $name }
 downloads-ticked =
     { $count ->
@@ -2177,7 +2082,6 @@ downloads-ticked =
     }
 downloads-nothing-ticked = Nic nie zaznaczono
 downloads-ticked-size = Razem { $size }.
-downloads-tick-hint = Zaznacz wydania w tabeli albo pobierz je wszystkie.
 downloads-tick-all = Zaznacz wszystko
 downloads-working = Pracuję
 downloads-download-ticked =
@@ -2192,7 +2096,6 @@ downloads-download-all = Pobierz wszystkie ({ $count })
 downloads-download-movie = Pobierz jako film
     .tip = Jedno zaznaczone wydanie, zapisane prosto do folderu z filmami
 downloads-subscribe = Subskrybuj
-downloads-subscribe-body = Nowe wydania pasujące do tego wyszukiwania będą pobierać się automatycznie do podanego tu folderu.
 downloads-name-placeholder = Wzięte z pierwszego wydania
 downloads-subscribe-search = Subskrybuj to wyszukiwanie
 downloads-subscribe-no-feed = Tu nie ma kanału do subskrypcji
@@ -2207,11 +2110,8 @@ downloads-lens-airing-count = W emisji  { $count }
 downloads-lens-following-count = Obserwowane  { $count }
 downloads-lens-downloaded-count = Pobrane  { $count }
 downloads-lens-gaps = Braki w bibliotece
-downloads-lens-gaps-line = Wyemitowane odcinki, których brakuje na dysku. Otwórz serial, aby ich poszukać.
 downloads-lens-gaps-none = Niczego nie brakuje: każdy wyemitowany odcinek każdego serialu jest na dysku.
-downloads-lens-airing-line = Seriale z biblioteki, którym zostały odcinki do emisji. Otwórz jeden, aby go obserwować.
 downloads-lens-airing-none = Nic w bibliotece nie jest w emisji
-downloads-lens-airing-none-body = Seriale pojawiają się tutaj, gdy są w Twojej bibliotece i mają jeszcze nadchodzące odcinki. Zajrzyj do Teraz w emisji, aby przejrzeć wszystko, co jest obecnie emitowane.
 downloads-airing-now = Teraz w emisji
 downloads-lens-following = Obserwowane
 downloads-card-next =
@@ -2225,7 +2125,6 @@ downloads-card-next-span =
        *[no] Odcinki { $episode }-{ $through } za { $time }
     }
 downloads-rules-unread = Nie udało się odczytać subskrypcji.
-downloads-lens-following-line = Kanały obserwowane przez Anibeam, jako seriale, które wypełniają.
 downloads-none-yet = Jeszcze brak.
 downloads-reading = Czytanie.
 downloads-rules-error = Anibeam nie mógł odczytać subskrypcji. Spróbuj za chwilę.
@@ -2233,7 +2132,6 @@ downloads-removing-to-go = Usuwanie, zostało { $count }
 downloads-unsubscribe-all = Anuluj wszystkie ({ $count })
 downloads-unsubscribe = Anuluj subskrypcję
 downloads-no-rules = Brak subskrypcji
-downloads-no-rules-body = Wyszukaj powyżej i zasubskrybuj, aby serial przychodził sam.
 downloads-search = Szukaj
 downloads-lens-downloaded = Pobrane
 downloads-dl-line = { $size } na dysku. { $rest }
@@ -2252,11 +2150,8 @@ downloads-deleting = Usuwanie
 downloads-delete-watched = Usuń obejrzane
 downloads-remove-all = Usuń wszystkie ({ $count })
 downloads-on-disk = Na dysku
-downloads-on-disk-line = W bibliotece, bez torrenta w { $client }, od największych. Kliknij prawym przyciskiem, aby usunąć.
 downloads-nothing-downloaded = Nic nie pobrano
-downloads-nothing-downloaded-body = To, co pobierasz lub subskrybujesz, pojawia się tutaj, serial po serialu.
 downloads-client-off-title = { $client } nie jest połączony
-downloads-client-off-body = Upewnij się, że działa, i połącz ponownie. Jego adres i hasło sprawdzisz w Ustawieniach, w sekcji Pobieranie.
 downloads-connect-again = Połącz ponownie
 downloads-view-grid = Siatka
 downloads-view-list = Lista
@@ -2385,11 +2280,7 @@ endpoint-repos-panel-title = Listy źródeł
 endpoint-repos-panel-could-not-start = Anibeam nie mógł tego uruchomić. Spróbuj za chwilę.
 endpoint-repos-panel-needs-value = { $name } potrzebuje wartości
 endpoint-repos-panel-values-of = Wartości { $name }
-endpoint-repos-panel-secret-note = Przechowywane w magazynie haseł tego komputera, nigdy w bibliotece ani eksporcie.
-endpoint-repos-panel-secret-note-keep = Przechowywane w magazynie haseł tego komputera, nigdy w bibliotece ani eksporcie. Puste pole zachowuje zapisaną wartość.
 endpoint-repos-panel-asks-again = { $name } w wersji { $version } pyta ponownie
-endpoint-repos-panel-update-sends-to = Nowa wersja wysyła to do { $host }.
-endpoint-repos-panel-fields-changed = Jego pola się zmieniły.
 # $fields is the field names joined by ", "
 endpoint-repos-panel-needs-fields = Przed wyszukiwaniem potrzebuje pól: { $fields }.
 endpoint-repos-panel-no-longer-offered = Jego lista źródeł już go nie oferuje.
@@ -2465,10 +2356,7 @@ schedule-agent-looking = { $agent } szuka dat. Nic nie zostanie zapisane, dopók
 schedule-agent-stopped = { $agent } się zatrzymał: { $error }
 schedule-stop = Zatrzymaj
 schedule-paste-placeholder = Wklej listę wydań, tabelę albo post
-schedule-paste-helper = To, co Anibeam odczyta, pojawi się przy odcinkach poniżej.
-schedule-agent-hint = Z Claude Code na tym komputerze Anibeam może poprosić go o wyszukanie dat.
 schedule-show-more = Pokaż więcej odcinków
-schedule-pick-hint = Kliknij odcinek, aby nadać mu datę. Shift i kliknięcie wybiera zakres.
 schedule-picked-one = Odcinek { $number }:
 schedule-picked = { $count ->
     [one] { $count } odcinek:
@@ -2525,13 +2413,11 @@ connect-finish-in-browser = Dokończ w przeglądarce
 # $account is the user's name on the tracker
 connect-signed-in-anilist = Zalogowano jako { $account }. Twoja lista jest na stronie Oglądam.
 connect-signed-in-mal = Zalogowano jako { $account }. Odcinki są tam oznaczane, gdy oglądasz.
-connect-setup-lead = { $name } loguje Anibeam przez Twoją własną aplikację. To zajmuje około minuty, raz.
 connect-page-open = Strona logowania { $name } jest otwarta w przeglądarce. Zatwierdź tam Anibeam, a to okno zamknie się automatycznie.
 connect-page-opening = Otwieranie strony logowania { $name } w przeglądarce.
 connect-open-watching = Otwórz Oglądam
 connect-done = Gotowe
 connect-open-again = Otwórz ponownie stronę logowania
-connect-secret-where = To długi ciąg pod "Client Secret" na stronie aplikacji w myanimelist.net/apiconfig.
 connect-client-secret = Client secret
 connect-save-try-again = Zapisz i spróbuj ponownie
 connect-change-client-id = Zmień Client ID
@@ -2949,7 +2835,6 @@ settings-usage-send-not-started = Nie udało się rozpocząć wysyłania. Plik z
 settings-usage-cleared = Dziennik użycia wyczyszczony
 settings-about-ratings = Oceny
 settings-about-ratings-helper = Information courtesy of IMDb (https://www.imdb.com). Used with permission.
-settings-about-series = Seriale i odcinki
 settings-about-series-helper = AniList i TVmaze. Szczegóły odcinków i grafiki z ani.zip na podstawie danych z AniDB i TheTVDB. Czasy pomijania z AniSkip.
 settings-about-logos-credit = Przezroczyste logo dzięki uprzejmości fanart.tv
 settings-about-tmdb-credit = Ten produkt korzysta z API TMDB, ale nie jest zatwierdzony ani certyfikowany przez TMDB.
@@ -3051,7 +2936,6 @@ settings-accounts-nothing-to-move = Nic do przeniesienia
 settings-accounts-sync-now = Synchronizuj teraz
 settings-accounts-sync = Synchronizuj
 settings-accounts-move-on-hold = Przenoś do Wstrzymanych
-settings-accounts-after = Po
 settings-accounts-after-line = Dni bez odtworzenia odcinka
 settings-accounts-days-unit = dni
 
@@ -3112,10 +2996,6 @@ settings-host-reach-none = Brak innych urządzeń w Twoim tailnecie
 
 settings-about-help = Pomoc
 settings-help-folders = Jak powinny wyglądać moje foldery?
-settings-help-folders-example =
-    Anime / Frieren / Frieren - 01.mkv
-    Anime / Frieren / Season 2 / Frieren S02E01.mkv
-    Anime / Movies / Suzume.mkv
 settings-help-more = Coś innego?
 settings-help-report = Zgłoś problem
 
@@ -3433,9 +3313,6 @@ feed-sort-recent = Ostatnio wydane
 feed-sort-upcoming = Wkrótce
 feed-failed-title = Aktualności się nie wczytały
 feed-empty-title = Jeszcze nic tu nie ma
-feed-failed-body = Anibeam nie mógł teraz odczytać aktualności. Spróbuj za chwilę.
-feed-empty-body-folders = Aktualności wypełniają się, gdy odcinki są emitowane i przychodzą. Teraz w emisji pokazuje, co leci w tym sezonie.
-feed-empty-body = Dodaj folder z anime, a aktualności wypełnią się jego odcinkami.
 feed-add-folder = Dodaj folder
 feed-airing-now = Teraz w emisji
 
@@ -3455,11 +3332,6 @@ recommended-no-scores-title = Najpierw oceń kilka seriali
 recommended-no-list-title = Jeszcze nie ma z czego się uczyć
 recommended-never-fitted-title = Układanie Twoich seriali
 recommended-nothing-left-title = Nic tu nie zostało
-recommended-no-scores-body = Polecane uczą się z ocen na Twojej liście. Oceń kilka seriali na AniList, a pojawią się tutaj.
-recommended-no-list-body = Połącz AniList w Ustawieniach albo prowadź lokalną listę na tym urządzeniu, aby dostawać polecenia oparte na Twoich ocenach.
-recommended-never-fitted-body = Pierwsze układanie czyta AniList przez minutę lub dwie. Działa w tle.
-recommended-nothing-left-library-body = Wszystko pasujące w Twojej bibliotece jest obejrzane. Wszystko znajduje seriale, których jeszcze nie masz.
-recommended-nothing-left-body = Wszystko pasujące na Twoich listach jest obejrzane. Wszystko znajduje seriale spoza list.
 
 ## MoveListsSheet
 
@@ -3472,19 +3344,11 @@ move-lists-moving =
     }
 move-lists-score = ocena { $score }
 move-lists-title = Przenieś swoją listę do { $site }
-move-lists-body =
-    { $count ->
-        [one] Jeden serial ma
-        [few] { $count } seriale mają
-        [many] { $count } seriali ma
-       *[other] { $count } seriali ma
-    } status lub ocenę tylko na tym komputerze. Przeniesienie umieści je na Twojej liście w { $site }, gdzie zobaczą je telefon i profil. Dla tych seriali to, co jest teraz w { $site }, zostanie zastąpione. Nic nie zostanie wysłane, dopóki nie klikniesz Przenieś.
 move-lists-head-show = Serial
 move-lists-head-here = Na tym komputerze
 move-lists-head-tracker = Teraz w { $site }
 move-lists-nothing = Brak
 move-lists-not-on-list = Poza listą
-move-lists-later-hint = Później: Ustawienia, Konta
 move-lists-not-now = Nie teraz
 move-lists-move =
     { $count ->
@@ -3517,9 +3381,7 @@ stats-ranked-episodes =
         [many] { $count } odc.
        *[other] { $count } odc.
     }
-stats-year-summary = Co obejrzałeś w { $year }
 stats-empty-title = Jeszcze nic nie obejrzano
-stats-empty-body = Obejrzyj odcinek, a zaliczy się tutaj: godziny, gatunki i sezony, które oglądałeś.
 stats-open-library = Biblioteka
 stats-hours-watched = godzin oglądania
 stats-episodes-label =
@@ -3565,7 +3427,6 @@ tracker-row-secret-saved = Client secret dla tej aplikacji jest zapisany.
 tracker-row-remove-secret = Usuń go
 tracker-row-secret-removed = Usunięto client secret
 tracker-row-add-secret = Dodaj client secret
-tracker-row-secret-where = To długi ciąg pod "Client Secret" na stronie aplikacji w myanimelist.net/apiconfig.
 tracker-row-secret-placeholder = Client secret
 tracker-row-save-connect = Zapisz i połącz
 
@@ -3589,20 +3450,21 @@ remove-also-torrents =
         [many] Usuń też jego { $count } torrentów
        *[other] Usuń też jego { $count } torrenta
     }
-remove-torrents-go-with-files = Usunięcie plików usuwa też ich torrenty.
-remove-torrents-files-stay = Usuwa je z klienta, zachowując pliki.
-remove-also-files = Usuń też pliki
+remove-also-torrents-keep-files =
+    { $count ->
+        [one] Usuń też jego torrent i zachowaj pliki
+        [few] Usuń też jego { $count } torrenty i zachowaj pliki
+        [many] Usuń też jego { $count } torrentów i zachowaj pliki
+       *[other] Usuń też jego { $count } torrenta i zachowaj pliki
+    }
+remove-also-trash = Przenieś też { $where } do kosza
 remove-files-default-where = to, co pobrały torrenty
-remove-files-detail-rule = Przenosi { $where } do kosza i usuwa torrenty.
-remove-files-detail = Przenosi { $where } do kosza.
 
 ## NotesSheet
 
-notes-your-tracker = Twój serwis
 notes-title = Notatki
 notes-placeholder = Na czym stanęło, kto polecił, które wydanie pobrać
 notes-over-limit = Za dużo znaków: { $count }
-notes-saved-to = Zapisano w { $sites }
 
 ## RecommendationCard
 
@@ -3644,8 +3506,7 @@ status-dot-on-list = Na Twojej liście: { $status }
 
 ## TrackerNudge
 
-tracker-nudge-title = Połącz swoją listę anime
-tracker-nudge-body = Anibeam oznacza odcinki na AniList lub MyAnimeList, gdy oglądasz.
+tracker-nudge-title = Oznaczaj odcinki na swojej liście anime, gdy oglądasz
 tracker-nudge-connect-anilist = Połącz AniList
 tracker-nudge-connect-mal = Połącz MyAnimeList
 tracker-nudge-not-now = Nie teraz
@@ -3890,8 +3751,6 @@ onboarding-title-together = Oglądaj ze znajomymi
 onboarding-title-host = Oglądaj na innych urządzeniach
 onboarding-body-together = Utwórz pokój w odtwarzaczu i udostępnij jego kod. Każdy odtwarza własną kopię odcinka, a odtwarzanie, pauza i przewijanie pozostają zsynchronizowane.
 onboarding-ready-together = Wspólne oglądanie
-onboarding-ready-together-as = Inni zobaczą Cię jako { $name }.
-onboarding-ready-together-none = Jeszcze bez nazwy. Anibeam zapyta o nią, gdy pierwszy raz dołączysz do pokoju lub go utworzysz.
 onboarding-ready-host = Host
 onboarding-ready-host-on =
     { $count ->
@@ -3901,7 +3760,6 @@ onboarding-ready-host-on =
         [many] { $count } urządzeń może oglądać
        *[other] { $count } urządzenia może oglądać
     }
-onboarding-ready-host-none = Nie hostuje
 onboarding-ready-host-pill = Wł.
 onboarding-together-you = Ty
 onboarding-together-code = Kod pokoju
