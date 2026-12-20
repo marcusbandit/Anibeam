@@ -986,6 +986,7 @@ mod tests {
 
     fn episode(file: u64, versions: &[u64]) -> Episode {
         Episode {
+            places: Vec::new(),
             file,
             number: 1.0,
             season: None,

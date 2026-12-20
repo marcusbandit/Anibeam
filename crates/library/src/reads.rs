@@ -10,6 +10,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use crate::Library;
 use crate::cards;
 use crate::frames;
+use crate::overlay;
 use crate::snapshot::Snapshot;
 use crate::sort;
 use anibeam_contract::*;
@@ -74,7 +75,18 @@ fn load_all(library: &Library) -> Result<Loaded, CoreError> {
     if let Some(incoming) = library.incoming.get() {
         incoming.overlay(&mut loaded.cards);
     }
+    // The host libraries go on last: what is still downloading is this device's own.
+    overlay::overlay_cards(&mut loaded.cards, &host_libraries(library), time::now());
     Ok(loaded)
+}
+
+/// The host libraries as last read (#1778); empty with no host team or none read.
+fn host_libraries(library: &Library) -> std::sync::Arc<Vec<overlay::HostLibrary>> {
+    library
+        .hosts
+        .get()
+        .map(|h| h.libraries())
+        .unwrap_or_default()
 }
 
 fn load_kept(library: &Library) -> Result<Loaded, CoreError> {
@@ -206,6 +218,10 @@ pub fn list_library(
     sort_key: Sort,
     direction: Direction,
 ) -> Result<Reply, CoreError> {
+    // The library page opening is when the hosts are read again, never a timer.
+    if let Some(hosts) = library.hosts.get() {
+        hosts.looked();
+    }
     let show_watched = library
         .services
         .store
@@ -256,8 +272,20 @@ pub fn get_series(
     series: u64,
     reach: frames::Reach,
 ) -> Result<Reply, CoreError> {
-    let images_dir = library.services.paths.images_dir();
     let now = time::now();
+    if overlay::split(series).is_some() {
+        let hosts = host_libraries(library);
+        return match overlay::host_detail(series, &hosts, now) {
+            Some(detail) => Ok(Reply::SeriesDetail {
+                detail: Box::new(detail),
+            }),
+            None => Err(CoreError::NotFound {
+                what: Entity::Series,
+                id: series,
+            }),
+        };
+    }
+    let images_dir = library.services.paths.images_dir();
     let (detail, gaps, poster, stamps) = library.services.store.read(|c| {
         let snap = Snapshot::load(c, &images_dir, now, Some(&[series]))?;
         let poster = snap
@@ -290,6 +318,8 @@ pub fn get_series(
                 // The page open now goes before what an earlier read asked
                 frames::Reach::Page => library.frames.want_first(wants),
             }
+            // After the frames, so only this device's own files are framed
+            overlay::overlay_detail(&mut detail, &host_libraries(library), now);
             // The first background (#1475): marked used when it is on
             // disk, so the cap keeps the ones people open, and fetched on
             // its own when it is not, since only Continue's come up front.
