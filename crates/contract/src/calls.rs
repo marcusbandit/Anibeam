@@ -409,6 +409,19 @@ pub enum Call {
     /// read again when the last read is a minute old. Answers at once; a read that
     /// changes the cards says so with `SeriesChanged` and `SeriesRemoved`.
     LookAtHosts,
+    // The hosts a download or an episode can go to (#1779), from the last read of the
+    // host libraries: replies `Targets`. Starts a read when the last is a minute old,
+    // as `LookAtHosts` does. Empty while no host is read.
+    ListTargets,
+    // Sends one episode of this device to a host (#1779): its history and resume point
+    // merge into the host's, and with `copy` the file goes too, straight from this
+    // device to the host over the tailnet, never through a relay. Nothing here is
+    // deleted, so no finish is taken back on either side. Ends in `SentToHost`.
+    SendToHost {
+        file: u64,
+        device: String,
+        copy: bool,
+    },
     /// The devices on the tailnet as `tailscale status` last named them, each
     /// with whether the host answers it, and the people they belong to. Never waits on `tailscale`: it starts
     /// a fresh read, which arrives as `TailnetDevicesChanged`. Empty until the
@@ -539,6 +552,10 @@ pub enum Call {
         wire_query: Option<String>,
         #[serde(default)]
         series: Option<u64>,
+        // Where the subscription lives, as `DownloadOptions::to`: a host first
+        // subscribes there, and its own client follows the feed.
+        #[serde(default)]
+        to: Vec<Target>,
     },
     /// Hands these releases to qBittorrent now, under `<save_base>/<name>`,
     /// through its Web API. Ends in `TorrentsAdded`.
@@ -1102,6 +1119,8 @@ impl Call {
             Call::SetPreferences { .. } => "SetPreferences",
             Call::GetHost => "GetHost",
             Call::LookAtHosts => "LookAtHosts",
+            Call::ListTargets => "ListTargets",
+            Call::SendToHost { .. } => "SendToHost",
             Call::ListTailnetDevices => "ListTailnetDevices",
             Call::SetTailnetDeviceTrust { .. } => "SetTailnetDeviceTrust",
             Call::SetTailnetOwner { .. } => "SetTailnetOwner",
@@ -1262,6 +1281,10 @@ pub enum Reply {
     },
     SeriesDetail {
         detail: Box<SeriesDetail>,
+    },
+    /// What `ListTargets` found: the hosts, in the order they were read.
+    Targets {
+        hosts: Vec<HostTarget>,
     },
     /// What `ReadMagnet` read.
     Magnet {

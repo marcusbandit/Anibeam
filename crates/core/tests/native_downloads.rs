@@ -127,6 +127,7 @@ fn subscribe(r: &Rig, query: &str, items: Vec<Release>, name: Option<&str>) -> E
             name: name.map(str::to_string),
             wire_query: None,
             series: None,
+            to: Vec::new(),
         },
     );
     common::wait_job(&r.c, job)
@@ -254,6 +255,7 @@ fn following_a_library_show_again_replaces_its_rule() {
             name: None,
             wire_query: None,
             series: Some(1),
+            to: Vec::new(),
         },
     );
     let done = common::wait_job(&r.c, job);

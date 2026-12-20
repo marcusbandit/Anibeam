@@ -1,5 +1,5 @@
 //! The routes. Every one is a `GET` and reads, but for the playback calls
-//! (`stream`); anything else is told so in a small JSON error. The snapshot is built at most once every thirty seconds
+//! (`stream`) and an episode one of the owner's devices sends here (`send`); anything else is told so in a small JSON error. The snapshot is built at most once every thirty seconds
 //! however many clients ask.
 
 use std::collections::HashMap;
@@ -10,14 +10,15 @@ use std::time::{Duration, Instant};
 use anibeam_host_api as wire;
 use axum::Router;
 use axum::body::{Body, Bytes};
+use axum::extract::DefaultBodyLimit;
 use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 
 use super::Host;
 use super::build::{self, LibraryPart};
-use super::{convert, history, keys, peers, stream, trust};
+use super::{convert, history, keys, peers, send, stream, trust};
 use anibeam_contract::CoreError;
 use anibeam_foundation::machine::hostname;
 use anibeam_foundation::sync::recover;
@@ -42,6 +43,8 @@ pub struct Served {
     /// "": a profile never changes its person, so it is looked up once per launch.
     profiles: std::sync::Mutex<HashMap<String, u64>>,
     peers: tokio::sync::Mutex<Option<(Instant, Arc<Vec<wire::PeerHost>>)>>,
+    /// The episodes on their way here from the owner's other devices (#1779).
+    pub(super) inbox: send::Inbox,
 }
 
 impl Served {
@@ -51,6 +54,13 @@ impl Served {
     pub(super) fn live(&self) -> Option<Arc<Host>> {
         let team = self.team.upgrade()?;
         team.front.get().is_some().then_some(team)
+    }
+
+    /// Drops every built snapshot, so the next read shows what just changed here,
+    /// such as an episode another device sent (#1779).
+    pub(super) async fn forget(&self) {
+        recover(&self.snapshot).clear();
+        *self.library.lock().await = None;
     }
 }
 
@@ -66,6 +76,7 @@ pub fn router(team: Weak<Host>) -> Router {
         library: tokio::sync::Mutex::new(None),
         profiles: std::sync::Mutex::new(HashMap::new()),
         peers: tokio::sync::Mutex::new(None),
+        inbox: send::Inbox::default(),
     });
     // The episodes themselves answer only while "Stream episodes" is on.
     let streaming = Router::new()
@@ -89,6 +100,13 @@ pub fn router(team: Weak<Host>) -> Router {
         .route(wire::PEERS, get(peer_list))
         .route(wire::HISTORY, get(history_document))
         .route("/api/v1/posters/{id}", get(poster))
+        // An episode sent here by one of the owner's devices: not streaming, so it is
+        // taken whether or not the episodes are served (#1779).
+        .route(wire::RECEIVE, post(send::offer))
+        .route(
+            "/api/v1/receive/{token}",
+            put(send::put).layer(DefaultBodyLimit::max(send::CHUNK + 64 * 1024)),
+        )
         .merge(streaming)
         .fallback(not_found)
         .method_not_allowed_fallback(not_allowed)
@@ -281,7 +299,7 @@ pub fn host_allowed(host: &str, machine: &str) -> bool {
         || (!machine.is_empty() && first == machine.split('.').next().unwrap_or_default())
 }
 
-pub(super) fn error(status: StatusCode, message: &str) -> Response {
+pub(crate) fn error(status: StatusCode, message: &str) -> Response {
     let body = serde_json::json!({ "error": message }).to_string();
     (status, [(header::CONTENT_TYPE, "application/json")], body).into_response()
 }
@@ -293,7 +311,7 @@ async fn not_found() -> Response {
 async fn not_allowed() -> Response {
     error(
         StatusCode::METHOD_NOT_ALLOWED,
-        "this host answers GET, and POST for playback calls",
+        "this host answers GET, POST for playback calls, and PUT for an episode sent to it",
     )
 }
 
@@ -375,8 +393,8 @@ async fn hello(
 }
 
 /// What this host serves past the snapshot: the list of other Anibeams and
-/// this one's history always, since neither is streaming; downloads to the
-/// owner's devices, the only ones that may send them; request
+/// this one's history always, since neither is streaming; downloads and episodes
+/// sent here to the owner's devices, the only ones that may send them; request
 /// proofs while it has its key; streaming while its switch is on;
 /// converting too when ffmpeg and an encoder work here, which the first
 /// hello starts finding out rather than waits for, so hello stays quick.
@@ -388,6 +406,7 @@ fn features(streaming: bool, keyed: bool, owner: bool) -> Vec<String> {
     ];
     if owner {
         out.push(wire::FEATURE_DOWNLOADS.to_string());
+        out.push(wire::FEATURE_RECEIVE.to_string());
     }
     if keyed {
         out.push(wire::FEATURE_PROOF.to_string());

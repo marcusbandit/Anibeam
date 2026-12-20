@@ -206,7 +206,7 @@ FocusScope {
     // reclaimFrameOwned() keeps their entries, in this same handler, so Escape still
     // reaches them; a second Connections on nav.changed would race this one with no
     // ordering guarantee between them.
-    Connections { target: nav; function onChanged() { frame.loadPage(); frame.hideTip(); frame.closeMenu(); removeSheet.close(); aboutSheet.close(); whatsNew.close(); scanSummary.close(); frame.reclaimFrameOwned() } }
+    Connections { target: nav; function onChanged() { frame.loadPage(); frame.hideTip(); frame.closeMenu(); removeSheet.close(); aboutSheet.close(); sendSheet.close(); whatsNew.close(); scanSummary.close(); frame.reclaimFrameOwned() } }
 
     Rail {
         id: rail
@@ -779,6 +779,7 @@ FocusScope {
         RemoveSheet { id: removeSheet }
         MoveListsSheet { id: moveListsSheet }
         AboutEpisodeSheet { id: aboutSheet }
+        SendToHostSheet { id: sendSheet }
         WhatsNew { id: whatsNew }
         ScanSummary { id: scanSummary }
         DiscordAsk {
@@ -789,7 +790,7 @@ FocusScope {
         UpdateNotice {
             id: updateNotice
             covered: frame.fullWindow || whatsNew.visible || removeSheet.visible || connectSheet.visible || frame.onboardingShown || scanSummary.visible
-                     || aboutSheet.visible || moveListsSheet.visible
+                     || aboutSheet.visible || sendSheet.visible || moveListsSheet.visible
             anchors.right: parent.right; anchors.rightMargin: theme.space(4)
             anchors.bottom: parent.bottom; anchors.bottomMargin: rail.footHeight + theme.space(4)
         }
@@ -1272,7 +1273,38 @@ FocusScope {
         out.push({ text: words.t("frame-open-folder"), icon: "folder-open", action: function() { frame.openLink(Fmt.fileUrl(path.replace(/[\\/][^\\/]*$/, ""))) } })
         out.push({ text: words.t("frame-copy-path"), icon: "copy", action: function() { frame.copyText(path, words.t("frame-path-copied")) } })
         if (row.trackable && !row.picking) out.push({ text: row.watched ? words.t("frame-mark-unwatched") : words.t("frame-mark-watched"), icon: "check-check", action: function() { row.marker() } })
+        // Send to host (#1779): an episode on this device, to each host that takes one
+        if (!row.onlyThere && row.episode.file !== undefined && Number(row.episode.file) < 4503599627370496) {
+            var ep = row.episode
+            var title = ep.number !== undefined && ep.number !== null ? words.t("episode-number", { number: ep.number }) : row.title
+            frame.receivingHosts().forEach(function(h) {
+                out.push({ text: words.t("frame-send-to-host", { device: h.device }), icon: "send", action: function() { sendSheet.openFor(ep, title, h.device) } })
+            })
+        }
         return out
+    }
+    // The hosts that take an episode from this device, from the last read of the host libraries
+    function receivingHosts() {
+        var r = Door.call("ListTargets", {})
+        return r.error || !r.reply ? [] : (r.reply.hosts || []).filter(function(h) { return h.receives })
+    }
+    // A send that started: a toast now, and another when the host has it (Door.sentToHost)
+    property var sendJobs: ({})
+    function sendingToHost(job, device) {
+        var m = Object.assign({}, frame.sendJobs); m[job] = device; frame.sendJobs = m
+        frame.toast(words.t("frame-sending-to-host", { device: device }))
+    }
+    Connections {
+        target: Door
+        function onSentToHost(job, result) {
+            var m = Object.assign({}, frame.sendJobs); delete m[job]; frame.sendJobs = m
+            frame.toast(words.t(result.copied ? "frame-sent-to-host-copied" : "frame-sent-to-host", { device: result.device }))
+        }
+        function onJobFailed(job, kind, error) {
+            if (frame.sendJobs[job] === undefined) return
+            var m = Object.assign({}, frame.sendJobs); delete m[job]; frame.sendJobs = m
+            frame.fail(error)
+        }
     }
     // About episode (#1562), the menu's last row: the file behind the row under the pointer
     function aboutEpisodeItems(row) {

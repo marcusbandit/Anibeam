@@ -3202,6 +3202,16 @@ place-also-on-hosts =
         [one] Også på { $count } computer
        *[other] Også på { $count } computere
     }
+downloads-target = Download til
+downloads-target-here = Denne enhed
+frame-send-to-host = Send til { $device }
+frame-sending-to-host = Sender til { $device }
+frame-sent-to-host = { $device } har din fremgang
+frame-sent-to-host-copied = { $device } har afsnittet og din fremgang
+send-to-host-title = Send { $episode } til { $device }
+send-to-host-progress = Din fremgang
+send-to-host-copy = Kopier filen
+send-to-host-send = Send
 card-watched-of = { $watched } af { $total }
 card-watched-of-estimate = { $watched } af { $total }+
 card-watched = { $watched } set

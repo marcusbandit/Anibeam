@@ -321,6 +321,8 @@ core-jobs-start-endpoint = Uruchamianie źródła pobierania
     .stopped = Uruchamianie źródła pobierania: wystąpił problem.
 core-jobs-schedule-agent = Pytanie agenta kodującego o harmonogram
     .stopped = Pytanie agenta kodującego o harmonogram: wystąpił problem.
+core-jobs-send-to-host = Wysyłanie odcinka
+    .stopped = Wysyłanie odcinka: wystąpił problem.
 
 ## metadata/src/airing_now.rs
 
@@ -502,6 +504,24 @@ core-host-serving = Udostępnia na { $addresses }
 core-host-no-tailscale = Tailscale nie jest połączony
 core-host-cannot-listen = Nie można nasłuchiwać
 core-host-library-unreachable = Nie udało się połączyć z komputerem, który ma ten odcinek: { $error }
+core-target-away = { $device } teraz nie odpowiada.
+core-target-no-downloads = { $device } nie przyjmuje pobrań z tego urządzenia.
+core-target-downloads-sent =
+    { $count ->
+        [one] Wysłano { $count } pobranie na { $device }.
+        [few] Wysłano { $count } pobrania na { $device }.
+        [many] Wysłano { $count } pobrań na { $device }.
+       *[other] Wysłano { $count } pobrania na { $device }.
+    }
+core-target-subscribed = { $device } obserwuje teraz { $name }.
+core-send-not-taken = { $device } nie przyjmuje odcinków z tego urządzenia.
+core-send-not-here = Tego odcinka nie ma na tym urządzeniu.
+core-send-sent = Wysłano Twój postęp na { $device }.
+core-send-copied = Skopiowano odcinek i Twój postęp na { $device }.
+core-send-copying = Kopiowanie na { $device }
+core-send-no-folder = Tamten komputer nie ma folderu biblioteki, do którego można zapisać odcinek.
+core-send-not-on-host = Tamten komputer nie ma jeszcze tego serialu. Skopiuj też odcinek.
+core-send-other-file = Tamten komputer ma już inny plik o tej nazwie.
 core-host-port-taken = Port { $port } jest zajęty
 core-host-cannot-listen-on = Nie można nasłuchiwać na { $address }: { $error }
 

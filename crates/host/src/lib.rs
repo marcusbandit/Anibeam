@@ -23,8 +23,10 @@ pub mod history;
 pub mod keys;
 pub mod libraries;
 pub mod peers;
+pub mod send;
 pub mod server;
 pub mod stream;
+pub mod targets;
 pub mod transfer;
 pub mod trust;
 

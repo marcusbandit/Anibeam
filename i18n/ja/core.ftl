@@ -311,6 +311,8 @@ core-jobs-start-endpoint = ダウンロードソースを起動中
     .stopped = ダウンロードソースの起動が問題で停止しました。
 core-jobs-schedule-agent = コーディングエージェントにスケジュールを問い合わせ中
     .stopped = コーディングエージェントへのスケジュールの問い合わせが問題で停止しました。
+core-jobs-send-to-host = エピソードを送信中
+    .stopped = エピソードの送信が問題で停止しました。
 
 ## metadata/src/airing_now.rs
 
@@ -486,6 +488,21 @@ core-host-serving = { $addresses }で公開中
 core-host-no-tailscale = Tailscaleが接続されていません
 core-host-cannot-listen = 待ち受けできませんでした
 core-host-library-unreachable = このエピソードがあるパソコンに接続できませんでした: { $error }
+core-target-away = { $device }は今応答していません。
+core-target-no-downloads = { $device }はこのデバイスからのダウンロードを受け付けていません。
+core-target-downloads-sent =
+    { $count ->
+       *[other] { $count }件のダウンロードを{ $device }に送信しました。
+    }
+core-target-subscribed = { $device }で{ $name }のフォローを始めました。
+core-send-not-taken = { $device }はこのデバイスからのエピソードを受け付けていません。
+core-send-not-here = このエピソードはこのデバイスにありません。
+core-send-sent = 進捗を{ $device }に送信しました。
+core-send-copied = エピソードと進捗を{ $device }にコピーしました。
+core-send-copying = { $device }にコピー中
+core-send-no-folder = そのパソコンにはエピソードを保存するライブラリのフォルダがありません。
+core-send-not-on-host = そのパソコンにはまだこの作品がありません。エピソードもコピーしてください。
+core-send-other-file = そのパソコンには同じ名前の別のファイルがすでにあります。
 core-host-port-taken = ポート{ $port }は使用中です
 core-host-cannot-listen-on = { $address }で待ち受けできませんでした: { $error }
 

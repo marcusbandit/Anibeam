@@ -302,6 +302,8 @@ core-jobs-start-endpoint = 다운로드 소스 시작 중
     .stopped = 다운로드 소스를 시작하다가 문제가 생겨 멈췄어요.
 core-jobs-schedule-agent = 코딩 에이전트에게 방영 일정 요청 중
     .stopped = 코딩 에이전트에게 방영 일정을 요청하다가 문제가 생겨 멈췄어요.
+core-jobs-send-to-host = 에피소드 보내는 중
+    .stopped = 에피소드를 보내다가 문제가 생겨 멈췄어요.
 
 ## metadata/src/airing_now.rs
 
@@ -462,6 +464,21 @@ core-host-serving = { $addresses }에서 공유 중
 core-host-no-tailscale = Tailscale이 연결되지 않았어요
 core-host-cannot-listen = 대기할 수 없어요
 core-host-library-unreachable = 이 에피소드가 있는 컴퓨터에 연결하지 못했어요: { $error }
+core-target-away = 지금 { $device }이(가) 응답하지 않아요.
+core-target-no-downloads = { $device }에서 이 기기의 다운로드를 받지 않아요.
+core-target-downloads-sent =
+    { $count ->
+       *[other] 다운로드 { $count }개를 { $device }(으)로 보냈어요.
+    }
+core-target-subscribed = { $device }에서 이제 { $name }을(를) 구독해요.
+core-send-not-taken = { $device }에서 이 기기의 에피소드를 받지 않아요.
+core-send-not-here = 이 기기에 없는 에피소드예요.
+core-send-sent = 진행 상황을 { $device }(으)로 보냈어요.
+core-send-copied = 에피소드와 진행 상황을 { $device }(으)로 복사했어요.
+core-send-copying = { $device }(으)로 복사 중
+core-send-no-folder = 그 컴퓨터에 에피소드를 저장할 라이브러리 폴더가 없어요.
+core-send-not-on-host = 그 컴퓨터에 아직 이 작품이 없어요. 에피소드도 함께 복사하세요.
+core-send-other-file = 그 컴퓨터에 같은 이름의 다른 파일이 이미 있어요.
 core-host-port-taken = 포트 { $port }이(가) 사용 중이에요
 core-host-cannot-listen-on = { $address }에서 대기할 수 없어요: { $error }
 

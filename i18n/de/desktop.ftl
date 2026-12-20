@@ -3202,6 +3202,16 @@ place-also-on-hosts =
         [one] Auch auf { $count } Computer
        *[other] Auch auf { $count } Computern
     }
+downloads-target = Herunterladen auf
+downloads-target-here = Dieses Gerät
+frame-send-to-host = An { $device } senden
+frame-sending-to-host = Sende an { $device }
+frame-sent-to-host = { $device } hat deinen Fortschritt
+frame-sent-to-host-copied = { $device } hat die Folge und deinen Fortschritt
+send-to-host-title = { $episode } an { $device } senden
+send-to-host-progress = Dein Fortschritt
+send-to-host-copy = Datei kopieren
+send-to-host-send = Senden
 card-watched-of = { $watched } von { $total }
 card-watched-of-estimate = { $watched } von { $total }+
 card-watched = { $watched } geschaut

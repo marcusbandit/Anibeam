@@ -296,6 +296,8 @@ core-jobs-start-endpoint = 正在启动下载来源
     .stopped = 启动下载来源时出现问题，已停止。
 core-jobs-schedule-agent = 正在向编程助手询问播出时间
     .stopped = 向编程助手询问播出时间时出现问题，已停止。
+core-jobs-send-to-host = 正在发送剧集
+    .stopped = 发送剧集时出现问题，已停止。
 
 ## metadata/src/airing_now.rs
 
@@ -453,6 +455,21 @@ core-host-serving = 正在 { $addresses } 上提供服务
 core-host-no-tailscale = 未连接 Tailscale
 core-host-cannot-listen = 无法监听
 core-host-library-unreachable = 无法连接存有这一集的电脑：{ $error }
+core-target-away = { $device } 目前没有响应。
+core-target-no-downloads = { $device } 不接受来自这台设备的下载。
+core-target-downloads-sent =
+    { $count ->
+       *[other] 已向 { $device } 发送 { $count } 个下载。
+    }
+core-target-subscribed = { $device } 现已追更《{ $name }》。
+core-send-not-taken = { $device } 不接受来自这台设备的剧集。
+core-send-not-here = 这一集不在这台设备上。
+core-send-sent = 已将你的进度发送到 { $device }。
+core-send-copied = 已将这一集和你的进度复制到 { $device }。
+core-send-copying = 正在复制到 { $device }
+core-send-no-folder = 那台电脑没有用来保存这一集的媒体库文件夹。
+core-send-not-on-host = 那台电脑上还没有这部番剧。请一并复制这一集。
+core-send-other-file = 那台电脑上已有另一个同名文件。
 core-host-port-taken = 端口 { $port } 已被占用
 core-host-cannot-listen-on = 无法在 { $address } 上监听：{ $error }
 

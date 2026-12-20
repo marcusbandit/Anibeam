@@ -247,6 +247,12 @@ pub fn plain(e: &CoreError) -> Problem {
             t("problem-downloading-next"),
             Fix::None,
         ),
+        // Another of the person's Anibeams (#1779): the core names the computer and says
+        // what it needs in a sentence of its own, never a site to search elsewhere. Kept as
+        // written, since a computer's name keeps its own case.
+        CoreError::Service {
+            service, message, ..
+        } if service == "host" => problem(message.trim(), String::new(), Fix::Retry),
         CoreError::Service { service, code, .. } => service_problem(service, code),
     }
 }
@@ -405,6 +411,15 @@ mod tests {
         let p = plain(&e);
         assert_eq!(p.said, "Some Feed did not respond.");
         assert!(!p.next.contains("running"), "{}", p.next);
+        assert_eq!(p.fix, Fix::Retry);
+    }
+
+    #[test]
+    fn another_anibeam_says_its_own_sentence() {
+        let e = CoreError::service("host", "away", "desk is not responding right now.");
+        let p = plain(&e);
+        assert_eq!(p.said, "desk is not responding right now.");
+        assert!(!p.said.contains("site"));
         assert_eq!(p.fix, Fix::Retry);
     }
 }

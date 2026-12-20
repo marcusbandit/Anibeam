@@ -306,6 +306,8 @@ core-jobs-start-endpoint = Starter en downloadkilde
     .stopped = Start af en downloadkilde stoppede med et problem.
 core-jobs-schedule-agent = Spørger din kodeagent om en sendeplan
     .stopped = Spørgsmålet til din kodeagent om en sendeplan stoppede med et problem.
+core-jobs-send-to-host = Sender et afsnit
+    .stopped = Afsendelse af et afsnit stoppede med et problem.
 
 ## metadata/src/airing_now.rs
 
@@ -467,6 +469,22 @@ core-host-serving = Deler på { $addresses }
 core-host-no-tailscale = Tailscale er ikke forbundet
 core-host-cannot-listen = Kunne ikke lytte
 core-host-library-unreachable = Kunne ikke nå computeren med dette afsnit: { $error }
+core-target-away = { $device } svarer ikke lige nu.
+core-target-no-downloads = { $device } tager ikke imod downloads fra denne enhed.
+core-target-downloads-sent =
+    { $count ->
+        [one] Sendte 1 download til { $device }.
+       *[other] Sendte { $count } downloads til { $device }.
+    }
+core-target-subscribed = { $device } følger nu { $name }.
+core-send-not-taken = { $device } tager ikke imod afsnit fra denne enhed.
+core-send-not-here = Dette afsnit er ikke på denne enhed.
+core-send-sent = Sendte din fremgang til { $device }.
+core-send-copied = Kopierede afsnittet og din fremgang til { $device }.
+core-send-copying = Kopierer til { $device }
+core-send-no-folder = Den computer har ingen biblioteksmappe at gemme afsnittet i.
+core-send-not-on-host = Den computer har ikke denne serie endnu. Kopier også afsnittet.
+core-send-other-file = Den computer har allerede en anden fil med dette navn.
 core-host-port-taken = Port { $port } er optaget
 core-host-cannot-listen-on = Kunne ikke lytte på { $address }: { $error }
 

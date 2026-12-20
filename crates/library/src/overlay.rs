@@ -54,6 +54,9 @@ pub struct HostLibrary {
     pub snapshot: wire::Snapshot,
     /// The local copy of each series' poster, by the host's series id.
     pub posters: HashMap<u64, String>,
+    /// What its hello said it serves (`wire::FEATURE_*`): whether it takes downloads
+    /// and episodes from this device (#1779).
+    pub features: Vec<String>,
 }
 
 impl HostLibrary {
@@ -621,6 +624,7 @@ mod tests {
 
     fn host(index: u16, name: &str, series: Vec<wire::Series>) -> HostLibrary {
         HostLibrary {
+            features: Vec::new(),
             index,
             name: name.to_string(),
             snapshot: wire::Snapshot {

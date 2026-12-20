@@ -115,7 +115,7 @@ impl Libraries {
         Some(i)
     }
 
-    fn http(&self) -> Result<reqwest::Client, CoreError> {
+    pub(crate) fn http(&self) -> Result<reqwest::Client, CoreError> {
         if let Some(http) = self.http.get() {
             return Ok(http.clone());
         }
@@ -123,7 +123,19 @@ impl Libraries {
         Ok(self.http.get_or_init(|| http).clone())
     }
 
-    fn base(&self, index: u16) -> Option<String> {
+    /// The host read under this name, with its number and base URL: the first read
+    /// first, when two answer to one name.
+    pub(crate) fn named(&self, device: &str) -> Option<(HostLibrary, String)> {
+        let library = self
+            .libraries()
+            .iter()
+            .find(|l| l.name == device)
+            .cloned()?;
+        let base = self.base(library.index)?;
+        Some((library, base))
+    }
+
+    pub(crate) fn base(&self, index: u16) -> Option<String> {
         recover(&self.numbers).get(usize::from(index)).cloned()
     }
 
@@ -402,6 +414,7 @@ async fn read_one(
             name,
             snapshot,
             posters,
+            features: hello.features.clone(),
         },
         Wanted {
             posters: wanted,
@@ -746,7 +759,12 @@ fn send(
 
 /// One call to a host's call route, and its reply. A refusal comes back as the host's
 /// own error where it sends one.
-async fn post(host: &Host, index: u16, call: &Call, wait: Duration) -> Result<Reply, CoreError> {
+pub(crate) async fn post(
+    host: &Host,
+    index: u16,
+    call: &Call,
+    wait: Duration,
+) -> Result<Reply, CoreError> {
     let base = host.libraries.base(index).ok_or_else(|| gone(index))?;
     let url = format!("{base}{}", wire::CALL);
     let http = host.libraries.http()?;

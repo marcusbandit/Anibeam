@@ -3201,6 +3201,16 @@ place-also-on-hosts =
         [one] Ook op { $count } computer
        *[other] Ook op { $count } computers
     }
+downloads-target = Downloaden naar
+downloads-target-here = Dit apparaat
+frame-send-to-host = Naar { $device } sturen
+frame-sending-to-host = Sturen naar { $device }
+frame-sent-to-host = { $device } heeft je voortgang
+frame-sent-to-host-copied = { $device } heeft de aflevering en je voortgang
+send-to-host-title = { $episode } naar { $device } sturen
+send-to-host-progress = Je voortgang
+send-to-host-copy = Bestand kopiëren
+send-to-host-send = Sturen
 card-watched-of = { $watched } van { $total }
 card-watched-of-estimate = { $watched } van { $total }+
 card-watched = { $watched } gekeken

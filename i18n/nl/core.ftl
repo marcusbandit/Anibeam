@@ -307,6 +307,8 @@ core-jobs-start-endpoint = Een downloadbron starten
     .stopped = Een downloadbron starten stopte door een probleem.
 core-jobs-schedule-agent = Je codeeragent om een schema vragen
     .stopped = Je codeeragent om een schema vragen stopte door een probleem.
+core-jobs-send-to-host = Een aflevering versturen
+    .stopped = Een aflevering versturen stopte door een probleem.
 
 ## metadata/src/airing_now.rs
 
@@ -468,6 +470,22 @@ core-host-serving = Bereikbaar op { $addresses }
 core-host-no-tailscale = Tailscale is niet verbonden
 core-host-cannot-listen = Kon niet luisteren
 core-host-library-unreachable = Kon de computer met deze aflevering niet bereiken: { $error }
+core-target-away = { $device } reageert nu niet.
+core-target-no-downloads = { $device } accepteert geen downloads van dit apparaat.
+core-target-downloads-sent =
+    { $count ->
+        [one] 1 download naar { $device } gestuurd.
+       *[other] { $count } downloads naar { $device } gestuurd.
+    }
+core-target-subscribed = { $device } volgt nu { $name }.
+core-send-not-taken = { $device } accepteert geen afleveringen van dit apparaat.
+core-send-not-here = Deze aflevering staat niet op dit apparaat.
+core-send-sent = Je voortgang naar { $device } gestuurd.
+core-send-copied = De aflevering en je voortgang naar { $device } gekopieerd.
+core-send-copying = Kopiëren naar { $device }
+core-send-no-folder = Die computer heeft geen bibliotheekmap om de aflevering in op te slaan.
+core-send-not-on-host = Die computer heeft deze serie nog niet. Kopieer de aflevering ook.
+core-send-other-file = Die computer heeft al een ander bestand met deze naam.
 core-host-port-taken = Poort { $port } is bezet
 core-host-cannot-listen-on = Kon niet luisteren op { $address }: { $error }
 

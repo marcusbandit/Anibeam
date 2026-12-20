@@ -87,10 +87,10 @@ impl Merged {
 
 /// A series here, as the mapping needs it.
 #[derive(Clone, Debug)]
-struct Local {
-    id: u64,
+pub(crate) struct Local {
+    pub(crate) id: u64,
     kind: String,
-    path: String,
+    pub(crate) path: String,
     ids: Ids,
     confirmed: bool,
 }
@@ -139,7 +139,7 @@ impl Ids {
     }
 }
 
-fn locals(conn: &Connection) -> Result<Vec<Local>, CoreError> {
+pub(crate) fn locals(conn: &Connection) -> Result<Vec<Local>, CoreError> {
     let mut stmt = conn.prepare(
         "SELECT id, kind, path, anilist_id, mal_id, tvmaze_id, tmdb_id, confirmed FROM series ORDER BY id",
     )?;
@@ -180,7 +180,7 @@ fn last_segment(path: &str) -> &str {
 /// Several here with its id are told apart by the folder name. A series whose
 /// match here is confirmed and differs from its match there is another show,
 /// and maps to nothing.
-fn map(remote: &[SeriesEntry], here: &[Local]) -> HashMap<String, usize> {
+pub(crate) fn map(remote: &[SeriesEntry], here: &[Local]) -> HashMap<String, usize> {
     let name_of = |e: &SeriesEntry| last_segment(&normalise(&e.path)).to_string();
     let mut names_there: HashMap<(&'static str, String), usize> = HashMap::new();
     for entry in remote {

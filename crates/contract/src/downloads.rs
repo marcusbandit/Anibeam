@@ -516,6 +516,11 @@ pub struct DownloadOptions {
     /// to the person's Downloads folder (a pasted magnet link, #1391).
     #[serde(default)]
     pub needs_video: bool,
+    /// Where the download goes, in order (#1779): empty, or this device first, is this
+    /// device; a host first hands the releases to that host's own downloads. Never sent
+    /// on: the host that takes them downloads them itself.
+    #[serde(default)]
+    pub to: Vec<super::Target>,
 }
 
 /// What a magnet link says, read for the shell before it is downloaded

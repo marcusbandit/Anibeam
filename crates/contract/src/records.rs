@@ -308,6 +308,43 @@ pub struct Place {
     pub episodes: u32,
 }
 
+/// A device a download or a sent episode goes to (#1779): this device, or a host by its
+/// name as its hello says it. Where a download goes is a list of these in order; today
+/// the first is taken, and #1780 tries the next while one is away or full.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, uniffi::Record)]
+pub struct Target {
+    pub holder: Holder,
+    /// The host's own name; empty for this device.
+    #[serde(default)]
+    pub device: String,
+}
+
+impl Target {
+    pub fn here() -> Target {
+        Target {
+            holder: Holder::Here,
+            device: String::new(),
+        }
+    }
+
+    pub fn host(device: impl Into<String>) -> Target {
+        Target {
+            holder: Holder::Host,
+            device: device.into(),
+        }
+    }
+}
+
+/// A host this device read, as a target (`ListTargets`): its name, whether it takes
+/// downloads from this device (only the owner's devices may send them, #733), and
+/// whether it takes episodes sent to it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct HostTarget {
+    pub device: String,
+    pub downloads: bool,
+    pub receives: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
 pub struct Episode {
     pub file: u64,

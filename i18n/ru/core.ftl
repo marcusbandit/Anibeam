@@ -323,6 +323,8 @@ core-jobs-start-endpoint = Запуск источника загрузок
     .stopped = Запуск источника загрузок остановился из-за проблемы.
 core-jobs-schedule-agent = Запрос расписания у ИИ-агента
     .stopped = Запрос расписания у ИИ-агента остановился из-за проблемы.
+core-jobs-send-to-host = Отправка серии
+    .stopped = Отправка серии остановилась из-за проблемы.
 
 ## metadata/src/airing_now.rs
 
@@ -504,6 +506,24 @@ core-host-serving = Доступно на { $addresses }
 core-host-no-tailscale = Tailscale не подключён
 core-host-cannot-listen = Не удалось открыть порт
 core-host-library-unreachable = Не удалось связаться с компьютером, на котором эта серия: { $error }
+core-target-away = { $device } сейчас не отвечает.
+core-target-no-downloads = { $device } не принимает загрузки с этого устройства.
+core-target-downloads-sent =
+    { $count ->
+        [one] На { $device } отправлена { $count } загрузка.
+        [few] На { $device } отправлены { $count } загрузки.
+        [many] На { $device } отправлено { $count } загрузок.
+       *[other] На { $device } отправлено { $count } загрузки.
+    }
+core-target-subscribed = На { $device } оформлена подписка на «{ $name }».
+core-send-not-taken = { $device } не принимает серии с этого устройства.
+core-send-not-here = Этой серии нет на этом устройстве.
+core-send-sent = Ваш прогресс отправлен на { $device }.
+core-send-copied = Серия и ваш прогресс скопированы на { $device }.
+core-send-copying = Копирование на { $device }
+core-send-no-folder = На том компьютере нет папки библиотеки, куда можно сохранить серию.
+core-send-not-on-host = На том компьютере ещё нет этого сериала. Скопируйте также серию.
+core-send-other-file = На том компьютере уже есть другой файл с таким именем.
 core-host-port-taken = Порт { $port } занят
 core-host-cannot-listen-on = Не удалось слушать { $address }: { $error }
 

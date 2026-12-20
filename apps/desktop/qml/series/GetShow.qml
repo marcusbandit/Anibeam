@@ -31,6 +31,9 @@ Item {
     property bool acting: false
     // The torrent client by name, for what Get says while it sends
     property string clientName: words.t("get-show-the-client")
+    // The download goes to a host (#1779): nothing on this device is replaced, so the plan
+    // offers no Replace and sends no episodes to replace or torrents to cancel
+    property bool toHost: false
     // Set when a Get went through; it clears the picks and is not drawn
     property string actionLine: ""
     property string actionError: ""
@@ -688,7 +691,7 @@ Item {
     readonly property var hadPicked: pickList.filter(function(p) { return root.have(p.n) })
     readonly property var hadOnDisk: hadPicked.filter(function(p) { return !root.onTheWay(p.n) })
     readonly property var hadOnTheWay: hadPicked.filter(function(p) { return root.onTheWay(p.n) })
-    readonly property bool replacing: replaceOn && hadPicked.length > 0
+    readonly property bool replacing: replaceOn && hadPicked.length > 0 && !toHost
     // What Get will fetch
     readonly property var planList: replacing ? pickList : pickList.filter(function(p) { return !root.have(p.n) })
     // The torrents behind the picks: a batch is one however many episodes it covers
@@ -770,6 +773,7 @@ Item {
             }
             for (var key in by) replace.push({ item: Number(key), episodes: by[key] })
         }
+        if (toHost) return { sequential: sequential, provider: active, series: inLibrary ? show.seriesId : null, rolling: rollChoice }
         return { sequential: sequential, provider: active, series: inLibrary ? show.seriesId : null, replace: replace, cancel: replacing ? cancelHashes() : [], rolling: replacing ? false : rollChoice }
     }
     // Get: a download that cancels another asks first
@@ -1359,7 +1363,7 @@ Item {
                     // behind the info icon, like the other options
                     OptionRow {
                         objectName: "get-replace"
-                        visible: root.hadPicked.length > 0
+                        visible: root.hadPicked.length > 0 && !root.toHost
                         title: words.t("get-show-replace")
                         checked: root.replaceOn
                         onToggled: function(on) { root.autoPick = false; root.replaceOn = on }

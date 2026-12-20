@@ -413,6 +413,14 @@ _Avoid_: storage, where-stored
 The tag a card or an episode row shows for its location once a host holds some of it ("On desk", "Also on desk"). Something on this device alone shows none. Never called a mark, which is the tracker's 85 percent rule.
 _Avoid_: location mark, badge, pin
 
+**Target**:
+Where a download or a subscription goes: this device, or a host by name. Downloads hold an ordered list of targets and the first one decides; an empty list is this device, as on a device with no host. Picked once on the Downloads page and kept.
+_Avoid_: destination, download location, save to
+
+**Send to host**:
+Moving an episode's history and progress from this device to a host, and its file too when the person leaves Copy the file on. The file goes straight from this device to the host over the tailnet, never through anibeam.app or a relay; this device keeps its own copy and rows.
+_Avoid_: upload, move, sync, transfer
+
 ### Watch together
 
 **Room**:

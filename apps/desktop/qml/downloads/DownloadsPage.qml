@@ -24,11 +24,16 @@
 // never downloads anything. A subscription or a downloaded show opens the older ShowDetail,
 // with its feed and torrents. Every removal goes through the frame's removal sheet.
 //
+// With a host on the tailnet that takes downloads from this device (#1779), the head also
+// says where they go: This device, or the host. The pick is remembered, and every Get,
+// Follow and download on the page goes there; one sent to the host lands in its library.
+//
 // The subscriptions are the frame's (it reads them for the rail's badge); this page asks
 // for a fresh read on open. The transfers are the one place in the app that polls: every
 // two seconds while something is downloading and the page is up, every fifteen while
 // nothing is, and not at all while the removal sheet is open.
 import QtQuick
+import QtCore
 import com.marcusrosado.Anibeam
 
 Item {
@@ -72,6 +77,20 @@ Item {
     readonly property var savedClients: status && status.settings && status.settings.saved_clients ? status.settings.saved_clients : []
     // The client in use by the name it was saved under, once there is more than one to
     // tell apart (the saved ones and Anibeam's own); with one, plain "qBittorrent"
+    // ---- Where downloads go (#1779): this device, or a host that takes them from it. The
+    // hosts come from the last read of the host libraries; with none, the page is as it was
+    property var hosts: []
+    function readTargets() {
+        var r = Door.call("ListTargets", {})
+        if (!r.error && r.reply) page.hosts = r.reply.hosts || []
+    }
+    Settings { id: targetPref; location: Shell.settingsUrl; category: "downloads"; property string device: "" }
+    readonly property var downloadHosts: page.hosts.filter(function(h) { return h.downloads })
+    readonly property string target: page.downloadHosts.some(function(h) { return h.device === targetPref.device }) ? targetPref.device : ""
+    // The target as a call names it: an empty list is this device
+    function to() { return page.target !== "" ? [{ holder: "Host", device: page.target }] : [] }
+    // Who takes what is sent: the host, or this device's torrent client
+    readonly property string takerName: page.target !== "" ? page.target : page.clientName
     readonly property string activeClientName: {
         var s = status ? status.settings : null
         if (!s || savedClients.length === 0) return clientName
@@ -210,7 +229,8 @@ Item {
     Timer { id: libDebounce; interval: 400; onTriggered: page.loadLibrary() }
     Connections {
         target: Door
-        function onSeriesChanged() { libDebounce.restart() }
+        // A read of the host libraries says so in series changes: the targets may have too
+        function onSeriesChanged() { libDebounce.restart(); page.readTargets() }
         function onSeriesRemoved() { libDebounce.restart() }
     }
     readonly property var diskById: { var m = {}; for (var i = 0; i < diskCards.length; i++) m[diskCards[i].id] = diskCards[i]; return m }
@@ -440,7 +460,7 @@ Item {
         else {
             var show = row.lib ? page.showFromCard(row.lib, m.show) : page.showFromHit(row.ani, m.show)
             // Never rolling: a pasted magnet is fetched whole, as it was asked for
-            var options = { needs_video: true, rolling: false }
+            var options = { needs_video: true, rolling: false, to: page.to() }
             if (row.lib) options.series = row.lib.id
             var item = { title: m.name || m.hash, link: link }
             r = Door.downloadReleasesWith([item], show.folderName || show.saveName || show.title, options)
@@ -616,7 +636,7 @@ Item {
             sendTimer.plan = null
             page.pendingFollow = plan.follow ? plan : null
             if (plan.items.length) {
-                var r = Door.downloadReleasesWith(plan.items, plan.name, plan.options || {})
+                var r = Door.downloadReleasesWith(plan.items, plan.name, Object.assign({}, plan.options || {}, { to: page.to() }))
                 if (r.error) { page.getActing = false; page.failGet(r.error, page.getRetry); return }
                 page.getJob = r.reply.job
             } else if (plan.follow) page.follow(plan)
@@ -627,7 +647,7 @@ Item {
         page.pendingFollow = null
         page.followPlan = plan
         var series = plan.options && plan.options.series != null ? plan.options.series : -1
-        var r = Door.subscribe(plan.followQuery, plan.endpoint, plan.followItems, plan.name, plan.query !== plan.followQuery ? plan.query : "", series)
+        var r = Door.subscribe(plan.followQuery, plan.endpoint, plan.followItems, plan.name, plan.query !== plan.followQuery ? plan.query : "", series, page.to())
         if (r.error) { page.getActing = false; page.failGet(r.error, function() { page.follow(plan) }); return }
         page.followJob = r.reply.job
         page.getActing = true
@@ -1105,12 +1125,12 @@ Item {
         if (!page.state) return
         page.actionRetry = page.subscribe
         var wire = page.state.wireQuery && page.state.wireQuery !== page.state.query ? page.state.wireQuery : ""
-        act(Door.subscribe(page.state.query, page.state.endpoint, page.state.items, page.nameText, wire, -1))
+        act(Door.subscribe(page.state.query, page.state.endpoint, page.state.items, page.nameText, wire, -1, page.to()))
     }
     function download(items) {
         if (!items.length) return
         page.actionRetry = function() { page.download(items) }
-        act(Door.downloadReleases(items, page.nameText))
+        act(page.target !== "" ? Door.downloadReleasesWith(items, page.nameText, { to: page.to() }) : Door.downloadReleases(items, page.nameText))
     }
     function movie() {
         var one = selectedItems()
@@ -1405,8 +1425,9 @@ Item {
     }
     function downloadEntry(e) {
         var name = page.detailRule ? page.detailRule.name : Fmt.baseName(page.detail.folder || "")
-        page.act(Door.downloadReleases([{ title: e.title, link: e.link, seeders: e.seeders, leechers: e.leechers, downloads: e.downloads, size: e.size, page: e.page }], name))
-        frame.toast(words.t("downloads-sent-to-client", { title: e.title, client: page.clientName }))
+        var item = { title: e.title, link: e.link, seeders: e.seeders, leechers: e.leechers, downloads: e.downloads, size: e.size, page: e.page }
+        page.act(page.target !== "" ? Door.downloadReleasesWith([item], name, { to: page.to() }) : Door.downloadReleases([item], name))
+        frame.toast(words.t("downloads-sent-to-client", { title: e.title, client: page.takerName }))
     }
     function control(hash, action) { controlMany([hash], action) }
     // The lowest episode a torrent carries, skipped files aside, so the show view and
@@ -1820,7 +1841,7 @@ Item {
             }
             if (job === page.getJob) {
                 page.getJob = -1
-                page.getLine = words.t("downloads-sent-torrents", { count: result.count, client: page.clientName })
+                page.getLine = words.t("downloads-sent-torrents", { count: result.count, client: page.takerName })
                 page.pollTorrents()
                 if (page.pendingFollow) page.follow(page.pendingFollow)
                 else page.getActing = false
@@ -1929,6 +1950,7 @@ Item {
     Timer { interval: page.activeTorrents.length || page.watching ? 2000 : 15000; running: page.visible && Door.ready && page.torrentOn && !frame.removalOpen; repeat: true; onTriggered: page.pollTorrents() }
     Component.onCompleted: {
         reload()
+        readTargets()
         connect()
         loadRules()
         pollTorrents()
@@ -2065,6 +2087,21 @@ Item {
                 icon: "chevron-left"
                 onClicked: page.closeGet()
                 Tooltip { msg: "downloads-back" }
+            }
+            // Where downloads go, once a host takes them: this device or the host
+            Seg {
+                objectName: "downloads-target"
+                visible: page.downloadHosts.length > 0
+                anchors.verticalCenter: parent.verticalCenter
+                small: true
+                accessibleName: words.t("downloads-target")
+                options: [{ text: words.t("downloads-target-here"), icon: "hard-drive", name: "here" }].concat(page.downloadHosts.map(function(h) { return { text: h.device, icon: "monitor", name: h.device } }))
+                index: {
+                    for (var i = 0; i < page.downloadHosts.length; i++) if (page.downloadHosts[i].device === page.target) return i + 1
+                    return 0
+                }
+                onPicked: function(i) { targetPref.device = i === 0 ? "" : page.downloadHosts[i - 1].device }
+                Tooltip { msg: "downloads-target" }
             }
             Label {
                 objectName: "downloads-search-chip"
@@ -2712,7 +2749,8 @@ Item {
                 active: page.getActive
                 sourceOn: function(name) { var m = frame.downloadsSources; return page.sourceOn(name) }
                 acting: page.getActing
-                clientName: page.activeClientName
+                clientName: page.target !== "" ? page.target : page.activeClientName
+                toHost: page.target !== ""
                 actionLine: page.getLine
                 actionError: page.getError
                 actionErrorDetail: page.getErrorDetail

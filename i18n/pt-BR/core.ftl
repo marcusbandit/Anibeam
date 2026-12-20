@@ -304,6 +304,8 @@ core-jobs-start-endpoint = Iniciando uma fonte de download
     .stopped = Iniciar a fonte de download parou com um problema.
 core-jobs-schedule-agent = Pedindo a programação ao seu agente de código
     .stopped = Pedir a programação ao agente parou com um problema.
+core-jobs-send-to-host = Enviando um episódio
+    .stopped = Enviar um episódio parou com um problema.
 
 ## metadata/src/airing_now.rs
 
@@ -465,6 +467,22 @@ core-host-serving = Servindo em { $addresses }
 core-host-no-tailscale = O Tailscale não está conectado
 core-host-cannot-listen = Não foi possível escutar
 core-host-library-unreachable = Não foi possível acessar o computador com este episódio: { $error }
+core-target-away = { $device } não está respondendo agora.
+core-target-no-downloads = { $device } não aceita downloads deste dispositivo.
+core-target-downloads-sent =
+    { $count ->
+        [one] 1 download enviado para { $device }.
+       *[other] { $count } downloads enviados para { $device }.
+    }
+core-target-subscribed = { $device } agora está seguindo { $name }.
+core-send-not-taken = { $device } não aceita episódios deste dispositivo.
+core-send-not-here = Este episódio não está neste dispositivo.
+core-send-sent = Seu progresso foi enviado para { $device }.
+core-send-copied = O episódio e seu progresso foram copiados para { $device }.
+core-send-copying = Copiando para { $device }
+core-send-no-folder = Aquele computador não tem nenhuma pasta da biblioteca para salvar o episódio.
+core-send-not-on-host = Aquele computador ainda não tem esta série. Copie o episódio também.
+core-send-other-file = Aquele computador já tem outro arquivo com este nome.
 core-host-port-taken = A porta { $port } está em uso
 core-host-cannot-listen-on = Não foi possível escutar em { $address }: { $error }
 
