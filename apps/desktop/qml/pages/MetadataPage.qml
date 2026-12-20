@@ -494,10 +494,6 @@ Item {
                      : parent.none ? (page.hasFolders ? words.t("metadata-empty-scanned-title") : words.t("metadata-no-info"))
                      : page.query !== "" ? words.t("metadata-no-matches", { query: page.query })
                      : words.t("metadata-nothing-under", { filter: page.filter })
-                body: page.loadFailed ? words.t("metadata-load-failed-body")
-                    : parent.none ? (page.hasFolders ? words.t("metadata-empty-scanned-body") : words.t("metadata-empty-body"))
-                    : page.query !== "" ? words.t("metadata-no-matches-body")
-                    : words.t("metadata-nothing-under-body")
                 Button { visible: page.loadFailed; msg: "action-try-again"; icon: "refresh-cw"; primary: true; onClicked: page.reload() }
                 Button { visible: metaEmpty.none && page.hasFolders; msg: "metadata-scan-all"; icon: "refresh-cw"; primary: true; onClicked: page.scanAll() }
                 Button { visible: metaEmpty.none && !page.hasFolders; msg: "metadata-add-folder"; icon: "folder-plus"; primary: true; onClicked: frame.go("settings", { tab: "library" }) }

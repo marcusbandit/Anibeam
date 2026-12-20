@@ -127,7 +127,6 @@ fn main() {
             .qml_file("qml/player/PlayerKeys.qml")
             .qml_file("qml/player/PlayerPage.qml")
             .qml_file("qml/shell/ActivityDrawer.qml")
-            .qml_file("qml/ui/Note.qml")
             .qml_file("qml/ui/Tile.qml")
             .qml_file("qml/ui/Tiles.qml")
             .qml_file("qml/ui/ToggleChip.qml")

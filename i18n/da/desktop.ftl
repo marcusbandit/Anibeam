@@ -62,10 +62,8 @@ update-notice-in-repo = Anibeam { $version } er i { $manager }-arkivet
 update-notice-out = Anibeam { $version } er tilgængelig
 update-notice-out-titled = Anibeam { $version } “{ $title }” er tilgængelig
 update-notice-progress = { $percent } %  ·  { $got } af { $total } MB
-update-notice-restart-hint = Genstart nu, eller den opdateres, næste gang du åbner Anibeam
 update-notice-from-source = Denne kopi er bygget fra kildekoden: pull og byg igen
 update-notice-no-download = Ingen download tilgængelig til denne computer
-update-notice-install-hint = Installerer opdateringen og genstarter Anibeam
 update-notice-retry = Prøv igen
 update-notice-update = Opdater
 update-notice-restart = Genstart
@@ -321,17 +319,13 @@ home-card-episode-titled = { $episode } · { $title }
 home-added = Tilføjet for nylig
 home-added-fact = { $count } serier tilføjet de sidste 2 uger
 home-recommended = Anbefalet til dig
-home-recommended-fact = Ud fra din egen liste
 home-recommended-scope = Anbefalet fra
 home-recommended-all = Alle
 home-recommended-in-library = I biblioteket
 home-recommended-on-list = På listen
-home-recommended-none-library = Intet tilbage at anbefale i dit bibliotek. Skift til Alle for at se serier, du ikke har endnu.
-home-recommended-none-list = Intet tilbage at anbefale fra dine lister. Skift til Alle for at se serier, der ikke er på dine lister.
 home-fresh = Start noget nyt
 home-fresh-fact = { $count } serier ikke startet
 home-failed-title = Hjem kunne ikke indlæses
-home-failed-body = Anibeam kunne ikke læse biblioteket lige nu. Prøv igen om lidt.
 
 ## Onboarding
 
@@ -342,18 +336,21 @@ onboarding-step-lists = Din liste
 onboarding-step-downloads = Downloads
 onboarding-step-ready = Klar
 onboarding-scan-reading = Læser mappen
-onboarding-scan-found = Fandt { $count } serier. Du kan fortsætte, når du vil; resten udfyldes automatisk.
-onboarding-scan-starter-empty = Din nye mappe er tom indtil videre. Serier, du lægger i den, vises automatisk her.
+onboarding-scan-found =
+    { $count ->
+        [one] Fandt { $count } serie
+       *[other] Fandt { $count } serier
+    }
+onboarding-scan-starter-empty = Din nye mappe er tom indtil videre
 onboarding-scan-no-video = Ingen videofiler fundet. Tjek, at du valgte den rigtige mappe.
 onboarding-scan-your-shows = dine serier
 onboarding-scan-looking-up = Slår { $what } op
-onboarding-scan-looking-up-tally = Slår { $what } op, { $posters } af { $count } fundet
+onboarding-scan-looking-up-tally = Slår { $what } op i baggrunden, { $posters } af { $count } fundet
 onboarding-scan-posters = Henter plakater
-onboarding-scan-posters-tally = Henter plakater, { $posters } af { $count } fundet
+onboarding-scan-posters-tally = Henter plakater i baggrunden, { $posters } af { $count } fundet
 onboarding-scan-seasons = Finder relaterede sæsoner
-onboarding-scan-seasons-tally = Finder relaterede sæsoner, { $posters } af { $count } fundet
+onboarding-scan-seasons-tally = Finder relaterede sæsoner i baggrunden, { $posters } af { $count } fundet
 onboarding-choose-folder = Vælg din animemappe
-onboarding-about = Tager et minut. Dit bibliotek bliver scannet færdigt i baggrunden.
 onboarding-step-later = Senere
 onboarding-skip-setup = Spring opsætning over
 onboarding-title-welcome = Velkommen til Anibeam
@@ -371,19 +368,14 @@ onboarding-body-welcome = Anibeam samler din anime ét sted. Den finder serierne
 onboarding-body-library = Vælg den mappe, hvor du har dine serier. Hver undermappe bliver en serie med plakat, afsnit og fremgang. Anibeam læser kun din mappe og flytter eller omdøber aldrig filer.
 onboarding-body-lists = Log ind én gang, så bliver hvert afsnit, du ser færdigt, automatisk markeret på din liste. Login sker i din browser, så Anibeam ser aldrig din adgangskode.
 onboarding-body-downloads = Følg en serie på siden Downloads, så downloades nye afsnit til dit bibliotek, når de bliver sendt. Det kræver to ting: en kilde at søge i og et torrentprogram at downloade med.
-onboarding-body-ready = Du kan ændre alt dette senere i Indstillinger eller køre opsætningen igen fra Indstillinger > Om.
 onboarding-skip-step = Spring over for nu
 onboarding-get-started = Kom i gang
 onboarding-open-app = Åbn Anibeam
 onboarding-continue = Fortsæt
 onboarding-payoff-library = Dit bibliotek
-onboarding-payoff-library-line = Plakater, afsnit og hvad der kommer næste gang for hver serie i dine mapper.
 onboarding-payoff-plays = Indbygget afspiller
-onboarding-payoff-plays-line = Undertekster, spring intro over, og fortsæt lige hvor du slap.
 onboarding-payoff-list = Din liste, synkroniseret
-onboarding-payoff-list-line = Se et afsnit færdigt, så tæller det på AniList eller MyAnimeList.
 onboarding-payoff-episodes = Automatiske downloads
-onboarding-payoff-episodes-line = Følg en serie, så downloades nye afsnit til dit bibliotek, når de bliver sendt.
 onboarding-films-too = En mappe med film virker også: kald den Movies.
 onboarding-choose-folder-button = Vælg mappe
 onboarding-no-folder = Jeg har ikke en mappe endnu
@@ -393,10 +385,8 @@ onboarding-shelf-more = mere
 onboarding-preview-show = Din serie
 onboarding-preview-finished = Afsnit 3 set færdigt her
 onboarding-preview-on-list = På din liste: 3 set
-onboarding-preview-set-by = Opdateres automatisk, når du ser et afsnit færdigt
-onboarding-lists-connected = Forbundet. Det, du ser her, tæller nu på din liste.
-onboarding-lists-no-account = Ingen konto endnu? Begge er gratis, og du behøver kun én. Du kan afbryde forbindelsen når som helst i Indstillinger > Konti.
 onboarding-search-title = Downloadkilder
+onboarding-search-terms-note = Vilkår: Anibeam indeholder ingen kilder
 onboarding-search-ready = { $count ->
     [one] { $count } kilde klar til søgning.
    *[other] { $count } kilder klar til søgning.
@@ -404,11 +394,8 @@ onboarding-search-ready = { $count ->
 onboarding-fetch-title = Torrentprogram
 onboarding-fetch-auto = Lad Anibeam klare det
 onboarding-fetch-recommended = Anbefalet
-onboarding-fetch-auto-line = Anibeam har en indbygget qBittorrent og kører den stille i baggrunden. Ingen ekstra opsætning.
 onboarding-fetch-existing = Jeg bruger allerede qBittorrent
-onboarding-fetch-existing-line = Anibeam forbinder til den qBittorrent, du allerede kører. Du skriver dens adresse og login i Indstillinger efter opsætningen.
 onboarding-ready-library = Bibliotek
-onboarding-ready-library-none = Ingen mappe endnu. Du kan tilføje en når som helst i Indstillinger > Bibliotek.
 onboarding-ready-library-series = { $count ->
     [one] { $count } mappe
    *[other] { $count } mapper
@@ -423,20 +410,13 @@ onboarding-ready-library-scanning = { $count ->
 }, scanner
 onboarding-ready-lists = Din liste
 onboarding-ready-lists-as = { $tracker }, som { $user }
-onboarding-ready-lists-none = Ikke forbundet endnu. Du kan forbinde når som helst i Indstillinger > Konti.
 onboarding-ready-downloads = Downloads
-onboarding-ready-downloads-state = { $sources ->
+onboarding-ready-downloads-sources = { $sources ->
     [0] Ingen kilder endnu
     [one] { $sources } kilde
    *[other] { $sources } kilder
-}, { $client ->
-    [own] din egen qBittorrent.
-   *[bundled] Anibeams indbyggede qBittorrent.
-} { $next ->
-    [ready] Alt er klar.
-    [opens] Indstillinger > Downloads åbner bagefter.
-   *[sources] Tilføj en kildeliste for at begynde at søge.
 }
+onboarding-ready-downloads-opens = Indstillinger for Downloads åbnes næste
 onboarding-ready-set-up = Opsæt nu
 
 ## Rail.qml
@@ -465,7 +445,6 @@ fix-reads-season-episode = Sæson { $season } afsnit { $number }
 fix-reads-extra = { $kind } { $index }
 fix-apply-not-started = { -app-name } kunne ikke starte rettelserne. Tryk på Anvend for at prøve igen.
 fix-title = Ret, hvordan filer læses
-fix-lede = { $title }. Sig, hvad hver fil i virkeligheden er; alle senere scanninger beholder det.
 fix-rescan = Genscan mappe
 fix-rescan-started = Læser mappen igen
 fix-filled-in = Udfyldt
@@ -479,9 +458,7 @@ fix-index-placeholder = Ingen
 fix-keep = Behold rettelsen
 fix-leave-as-read = Lad filen blive læst, som den er
 fix-read-by-name = Læs filen ud fra navnet igen
-fix-report = Opret en fejlrapport på GitHub
-fix-report-body = Åbner en udfyldt fejlrapport, som du kan gennemse og sende. Den er offentlig og indeholder disse filnavne.
-fix-report-body-agent = Åbner en udfyldt fejlrapport, som du kan gennemse og sende. Den er offentlig og indeholder disse filnavne. { $agent } kigger på den først.
+fix-report = Opret en offentlig fejlrapport på GitHub
 fix-close-unapplied =
     { $count ->
         [one] Luk uden at anvende { $count } rettelse?
@@ -530,9 +507,7 @@ match-no-results = Ingen titler fundet på { $provider }.
 watching-episode-code = Afs. { $number }
 watching-on-disk = På disken
 watching-on-anilist = På AniList
-watching-ready-to-start = Klar til start
 watching-not-in-library = Ikke i biblioteket
-watching-get-to-start = Hent afsnit for at starte
 watching-anilist-updated = AniList opdateret { $when }
 watching-airing = Sendes
 watching-next-in = Næste: { $title } om { $wait }
@@ -544,13 +519,11 @@ watching-series-behind =
     }
 watching-up-to-date = Helt med
 watching-anilist-only = Kun på AniList
-watching-planning-summary-off = Det, du planlægger at se på AniList.
 watching-planning-summary =
     { $count ->
         [one] { $count } serie planlagt, { $here } på disken.
        *[other] { $count } serier planlagt, { $here } på disken.
     }
-watching-summary-off = Det, du ser eller genser på AniList.
 watching-summary-waiting =
     { $count ->
         [one] { $count } serie har afsnit, der venter.
@@ -562,18 +535,13 @@ watching-play-next = Afspil næste
 watching-open-on-anilist = Åbn på AniList
 watching-refreshing = Opdaterer
 watching-connect-title = AniList er ikke forbundet
-watching-connect-body = Forbind den, så viser denne side de serier, du ser eller genser på AniList, med Afspil på dem, du har, og en nedtælling på dem, der sendes.
 watching-connect-waiting = Venter på browseren
 watching-connect-anilist = Forbind AniList
 watching-load-failed-title = Ser nu-listen kunne ikke indlæses
-watching-load-failed-body = Kunne ikke nå AniList. Listen indlæses igen ved næste opdatering.
 watching-planning-failed-title = Planlagt-listen kunne ikke indlæses
-watching-planning-failed-body = Kunne ikke læse den gemte liste. Prøv igen, eller vent på næste opdatering.
 watching-planning-empty-title = Intet på din Planlagt-liste
-watching-planning-empty-body = Klik på Planlæg under Sendes nu, eller vælg Planlagt i en series listemenu, for at tilføje en serie her.
 watching-airing-now = Sendes nu
 watching-empty-title = Intet på din Ser nu-liste
-watching-empty-body = Markér en serie som Ser nu på AniList, så vises den her.
 watching-open-anilist = Åbn AniList
 
 ## LibraryPage.qml
@@ -651,10 +619,6 @@ library-empty-missing = { $count ->
     [1] Denne mappe findes ikke
    *[other] Disse mapper findes ikke
 }
-library-empty-more-folders = { $count ->
-    [one] og { $count } mappe mere
-   *[other] og { $count } mapper mere
-}
 library-empty-guide = Kom i gang
 library-empty-add-folder = Tilføj en mappe
 library-empty-get = Find noget at se
@@ -706,11 +670,6 @@ library-none-here =
         [hidden] Ingen skjulte serier her
        *[shows] Ingen serier her
     }
-library-load-failed-body = Anibeam kunne ikke læse biblioteket lige nu. Prøv igen om lidt.
-library-no-matches-body = Tjek stavningen, eller søg i hele biblioteket fra Alle.
-library-none-in-genre-body = Intet i denne visning har den genre. Alle genrer viser resten.
-library-none-in-tab-body = Dit bibliotek har ingen af disse endnu. Alle viser alt i det.
-library-all-filtered-body = Alt i dit bibliotek er filtreret fra i denne visning.
 library-clear-search = Ryd søgning
 library-show-all = Vis alle
 library-picked = { $count } valgt
@@ -806,11 +765,6 @@ metadata-nothing-under =
         [MissingFiles] Intet under Mangler
        *[other] Intet under { $filter }
     }
-metadata-load-failed-body = Anibeam kunne ikke læse biblioteket lige nu. Prøv igen om lidt.
-metadata-empty-scanned-body = Anibeam fandt ingen serier i de mapper, den holder øje med. Scan dem igen, eller tjek mapperne i Indstillinger.
-metadata-empty-body = Dit bibliotek er tomt. Tilføj mappen med din anime, så scanner Anibeam den.
-metadata-no-matches-body = Ingen titel i denne visning har de ord.
-metadata-nothing-under-body = Ingen af dine serier passer til dette filter lige nu. Alle viser resten.
 metadata-scan-all = Scan alle
 metadata-add-folder = Tilføj en mappe
 metadata-clear-search = Ryd søgning
@@ -914,20 +868,13 @@ airing-out-fewer = Færre
 airing-out-all = Alle { $count }
 airing-sort = Sortér
 airing-load-failed-title = AniList kunne ikke nås
-airing-load-failed-body = Serier, der sendes, kommer fra AniList. De vises igen ved næste opdatering.
 airing-reading-title = Indlæser serier, der sendes
 airing-nothing-now = Intet sendes lige nu
 airing-nothing-for = Intet sendes i { $season }
 airing-nothing-read = Intet indlæst endnu
-airing-reading-body = Alle serier, der sendes denne sæson, fra AniList. Det tager et par sekunder første gang.
-airing-nothing-body = AniList har ingen serier for denne sæson endnu. Klik på Opdater for at tjekke igen, eller vælg en anden sæson.
-airing-nothing-read-body = Klik på Opdater for at indlæse serier, der sendes, fra AniList.
 airing-hides-empty-title = Alt her er skjult af dine filtre
 airing-lists-empty-title = Intet her er på dine lister
 airing-library-empty-title = Intet her er i dit bibliotek
-airing-hides-empty-body = Alle serier her er på dine lister eller i dit bibliotek, og de filtre skjuler dem.
-airing-lists-empty-body = Klik på Planlæg på et kort for at sætte serien på din liste.
-airing-library-empty-body = Klik på Hent afsnit på et kort for at downloade serien til dit bibliotek.
 airing-show-everything = Vis alt
 airing-picked = { $count } valgt
 airing-undo = Fortryd
@@ -1077,7 +1024,6 @@ show-detail-saves-to = Gemmer i
 show-detail-folder = Mappe
 show-detail-in-the-feed = I feedet
 show-detail-feed-reading = Læser feedet.
-show-detail-feed-offers = Hvad feedet tilbyder nu, nyeste først.
 show-detail-feed-is-empty = Feedet er tomt.
 show-detail-read-again = Læs igen
 show-detail-seeders =
@@ -1087,12 +1033,6 @@ show-detail-seeders =
     }
 show-detail-download = Download
 show-detail-torrents = Torrents
-show-detail-torrents-moving =
-    { $count ->
-        [one] { $count } downloades nu; bjælkerne fyldes undervejs.
-       *[other] { $count } downloades nu; bjælkerne fyldes undervejs.
-    }
-show-detail-torrents-held = Torrents i programmet for denne mappe.
 show-detail-torrents-waiting = Venter på, at qBittorrent tilføjer det, reglen tager.
 show-detail-torrents-none = Ingen torrents i programmet for denne mappe.
 
@@ -1159,7 +1099,6 @@ series-delete-move-picked =
         }
     }
 series-delete-click = Klik på de filer, der skal slettes.
-series-delete-where = De flyttes til papirkurven, så du kan gendanne dem. Det, du har set, forbliver registreret.
 series-delete-move = Flyt til papirkurven
 series-pick-none = Vælg ingen
 series-pick-all = Vælg alle
@@ -1267,19 +1206,12 @@ series-extras-specials = Specials
 series-extras-other = Andet
 series-extras-group = { $kind }, { $count }
 series-extra-files = Ekstra filer
-series-extra-files-warning =
-    { $count ->
-        [one] Én fil er ud over de { $total } forventede afsnit: forkert navngivet, dubletter eller specials. Omdøb eller fjern den.
-       *[other] { $count } filer er ud over de { $total } forventede afsnit: forkert navngivet, dubletter eller specials. Omdøb eller fjern dem.
-    }
 series-synopsis = Handling
 series-other-titles = Andre titler
 series-less = Mindre
 series-more = Mere
 series-match = Match
-series-not-matched = Ikke matchet endnu, så der er ingen plakat, handling eller tracking. Find dens serieinfo på AniList eller TVmaze.
 series-naming-title = Navne, der matcher
-series-naming-body = Mappen er seriens titel, som AniList skriver den, med sæsonen efter, når det ikke er den første. Hver fil har afsnitsnummeret.
 series-fix-how-files-read = Ret, hvordan filer læses
 series-characters = Figurer
 series-related-filling = Hentes stadig fra AniList.
@@ -1422,8 +1354,8 @@ get-show-plan-line = { $episodes } fra { $groups } på { $source }.
 get-show-and = { $first } og { $second }
 get-show-library-has =
     { $count ->
-        [one] Dit bibliotek har allerede { $episodes }. Slå Erstat nuværende afsnit til nedenfor for at bytte det.
-       *[other] Dit bibliotek har allerede { $episodes }. Slå Erstat nuværende afsnit til nedenfor for at bytte dem.
+        [one] Dit bibliotek har allerede { $episodes }.
+       *[other] Dit bibliotek har allerede { $episodes }.
     }
 get-show-together = i alt
 get-show-torrents-unit =
@@ -1431,7 +1363,7 @@ get-show-torrents-unit =
         [one] torrent
        *[other] torrents
     }
-get-show-replace = Erstat nuværende afsnit
+get-show-replace = Erstat afsnit, du allerede har
 get-show-sequential = Download i rækkefølge
 get-show-sequential-on = Til: hver ny torrent henter stykker fra starten, så de første afsnit bliver færdige først, og du kan se, mens resten downloades. Lidt langsommere i alt.
 get-show-sequential-off = Fra: programmet henter stykker i den rækkefølge, swarmen tilbyder dem.
@@ -1542,12 +1474,7 @@ start-source-starting = Starter
 
 ## SearchProgress
 
-search-progress-why-starting = { $endpoint } kører gennem en hjælper, der starter, når en søgning har brug for den. Første søgning venter på den i op til { $seconds } sekunder; de næste springer det over.
-search-progress-why-reading = Deler udgivelserne op i grupper og tjekker dem mod biblioteket.
-search-progress-why-ondemand = En hjælper spørger { $endpoint } på ny ved hver ny søgning, hvilket som regel tager 10 til 20 sekunder.
 search-progress-why-slow = { $endpoint } er langsom til at svare lige nu.
-search-progress-why-usual = Det tager som regel et sekund eller to.
-search-progress-why-and-slow = { $why } Det tager længere tid end normalt; annuller for at prøve en anden kilde.
 search-progress-searching = Søger
 search-progress-seconds = { $seconds } s
 search-progress-try = Prøv { $endpoint }
@@ -1649,25 +1576,15 @@ downloads-refine-empty = Skriv et ord at indsnævre med.
 downloads-refine-no-change = Det ville ikke ændre noget.
 downloads-movie-tick-one = Vælg én udgivelse, og klik så på Download som film.
 downloads-group-downloading = Downloader
-downloads-group-downloading-line = Aktiv nu; se Aktivitet til højre for detaljer.
 downloads-group-seeding = Seeder
-downloads-group-seeding-line = Downloadet og deles stadig.
 downloads-group-done = Færdige
-downloads-group-done-line = Downloadet; programmet deler dem ikke.
 downloads-group-stopped = Stoppet
-downloads-group-stopped-line = Stoppet, før de blev færdige.
 downloads-group-broken = Filer mangler
-downloads-group-broken-line = Programmet kan ikke finde deres filer: de peger på en mappe, der ikke findes. Fjern torrents for at rydde op i programmet.
 downloads-sub-nofeed = Kan ikke følges
-downloads-sub-nofeed-line = Deres kilde svarer på søgninger, men har intet feed, så der kommer ingen nye afsnit. Afmeld, og følg serien på en kilde, der har et.
 downloads-sub-complete = Komplet
-downloads-sub-complete-line = Alle afsnit er i biblioteket, og der sendes ikke flere: disse abonnementer har intet tilbage at gøre.
 downloads-sub-airing = Sendes
-downloads-sub-airing-line = Nye afsnit på vej, de nærmeste først.
 downloads-sub-incomplete = Ufuldstændige
-downloads-sub-incomplete-line = Færdige med at blive sendt med afsnit, der ikke er her, eller intet siger, hvor serien står.
 downloads-sub-missing = Ikke i biblioteket
-downloads-sub-missing-line = Deres mappe indeholder intet, biblioteket har fundet: intet er kommet endnu, eller den gemmer et sted, biblioteket ikke kigger.
 downloads-torrents =
     { $count ->
         [one] { $count } torrent
@@ -1707,7 +1624,6 @@ downloads-unsubscribe-base = Dens feed og downloadregel fjernes fra { $client },
 downloads-unsubscribe-complete-heading = Afmeld alle { $count } komplette serier?
 downloads-unsubscribe-complete-base = Deres feeds og downloadregler fjernes fra { $client }. Alle deres afsnit er allerede i dit bibliotek.
 downloads-files-folders-and-torrents = deres mapper og det, deres torrents downloadede
-downloads-one-at-a-time = De fjernes én ad gangen; siden viser hver, efterhånden som det sker.
 downloads-subscription-stays = { $base } Abonnementet bliver.
 downloads-cancel-heading = Annuller { $title }?
 downloads-cancel-group-base =
@@ -1816,6 +1732,7 @@ downloads-magnet-film = Download som film
 downloads-sources = Kilder
 downloads-source-hint-starting = starter
 downloads-source-hint-down = kører ikke
+downloads-source-with-state = { $name }: { $state }
 downloads-source-tip-down = { $name } kræver en hjælpetjeneste, der ikke kører. Klik for at starte den.
 downloads-source-tip-on = Søgninger spørger { $name }. Klik for at slå den fra.
 downloads-source-tip-off = Slået fra. Klik for at spørge { $name } igen.
@@ -1833,11 +1750,6 @@ downloads-releases-on =
 downloads-found-searching = søger
 downloads-found-failed = mislykkedes
 downloads-found-cancelled = annulleret
-downloads-releases =
-    { $count ->
-        [one] { $count } udgivelse
-       *[other] { $count } udgivelser
-    }
 downloads-found-retry-tip =
     { $why }
     Klik for at prøve igen
@@ -1890,7 +1802,6 @@ downloads-tick-missing =
 downloads-open-in-library = Åbn i biblioteket
 downloads-not-this-show = Ikke denne serie
 downloads-no-releases = Ingen udgivelser
-downloads-no-releases-body = Intet på { $name } passer til “{ $query }”. En anden kilde eller færre ord finder det måske.
 downloads-try-source = Prøv { $name }
 downloads-ticked =
     { $count ->
@@ -1899,7 +1810,6 @@ downloads-ticked =
     }
 downloads-nothing-ticked = Intet valgt
 downloads-ticked-size = { $size } i alt.
-downloads-tick-hint = Vælg udgivelser i tabellen, eller download dem alle.
 downloads-tick-all = Vælg alle
 downloads-working = Arbejder
 downloads-download-ticked =
@@ -1912,7 +1822,6 @@ downloads-download-all = Download alle { $count }
 downloads-download-movie = Download som film
     .tip = Én valgt udgivelse, gemt direkte i filmmappen
 downloads-subscribe = Abonnér
-downloads-subscribe-body = Nye udgivelser, der passer til denne søgning, downloades automatisk til mappen, der står her.
 downloads-name-placeholder = Taget fra den første udgivelse
 downloads-subscribe-search = Abonnér på denne søgning
 downloads-subscribe-no-feed = Intet feed at abonnere på her
@@ -1927,11 +1836,8 @@ downloads-lens-airing-count = Sendes  { $count }
 downloads-lens-following-count = Følger  { $count }
 downloads-lens-downloaded-count = Downloadet  { $count }
 downloads-lens-gaps = Huller i dit bibliotek
-downloads-lens-gaps-line = Sendte afsnit, der mangler på din disk. Åbn en serie for at søge efter dem.
 downloads-lens-gaps-none = Intet mangler: alle sendte afsnit af alle serier er på disken.
-downloads-lens-airing-line = Serier i dit bibliotek med afsnit på vej. Åbn en for at følge den.
 downloads-lens-airing-none = Intet i dit bibliotek sendes
-downloads-lens-airing-none-body = Serier vises her, når de er i dit bibliotek og stadig har kommende afsnit. Se Sendes nu for at gennemse alt, der sendes lige nu.
 downloads-airing-now = Sendes nu
 downloads-lens-following = Følger
 downloads-card-next =
@@ -1945,7 +1851,6 @@ downloads-card-next-span =
        *[no] Afsnit { $episode } til { $through } om { $time }
     }
 downloads-rules-unread = Dine abonnementer kunne ikke læses.
-downloads-lens-following-line = Feeds, Anibeam holder øje med, vist som de serier, de fylder.
 downloads-none-yet = Ingen endnu.
 downloads-reading = Læser.
 downloads-rules-error = Anibeam kunne ikke læse dine abonnementer. Prøv igen om lidt.
@@ -1953,7 +1858,6 @@ downloads-removing-to-go = Fjerner, { $count } tilbage
 downloads-unsubscribe-all = Afmeld alle { $count }
 downloads-unsubscribe = Afmeld
 downloads-no-rules = Ingen abonnementer
-downloads-no-rules-body = Søg ovenfor, og abonnér for at få en serie til at blive ved med at komme.
 downloads-search = Søg
 downloads-lens-downloaded = Downloadet
 downloads-dl-line = { $size } på disken. { $rest }
@@ -1970,11 +1874,8 @@ downloads-deleting = Sletter
 downloads-delete-watched = Slet sete
 downloads-remove-all = Fjern alle { $count }
 downloads-on-disk = På disken
-downloads-on-disk-line = I dit bibliotek uden en torrent i { $client }, de største først. Højreklik på en for at slette den.
 downloads-nothing-downloaded = Intet downloadet
-downloads-nothing-downloaded-body = Det, du downloader eller abonnerer på, vises her, en serie ad gangen.
 downloads-client-off-title = { $client } er ikke forbundet
-downloads-client-off-body = Sørg for, at den kører, og forbind igen. Du kan tjekke dens adresse og adgangskode i Indstillinger > Downloads.
 downloads-connect-again = Forbind igen
 downloads-view-grid = Gitter
 downloads-view-list = Liste
@@ -2100,11 +2001,7 @@ endpoint-repos-panel-title = Kildelister
 endpoint-repos-panel-could-not-start = Anibeam kunne ikke starte det. Prøv igen om lidt.
 endpoint-repos-panel-needs-value = { $name } skal have en værdi
 endpoint-repos-panel-values-of = Værdier for { $name }
-endpoint-repos-panel-secret-note = Gemmes i denne maskines hemmelige lager, aldrig i biblioteket eller en eksport.
-endpoint-repos-panel-secret-note-keep = Gemmes i denne maskines hemmelige lager, aldrig i biblioteket eller en eksport. Et felt, der lades tomt, beholder det gemte.
 endpoint-repos-panel-asks-again = { $name } version { $version } spørger igen
-endpoint-repos-panel-update-sends-to = Den nye version sender dette til { $host }.
-endpoint-repos-panel-fields-changed = Dens felter er ændret.
 endpoint-repos-panel-needs-fields = Skal have sin { $fields }, før den søger.
 endpoint-repos-panel-no-longer-offered = Tilbydes ikke længere af sin kildeliste.
 endpoint-repos-panel-update-requests-to = Opdateringen sender forespørgsler til { $host }.
@@ -2177,10 +2074,7 @@ schedule-agent-looking = { $agent } slår datoerne op. Intet gemmes, før du try
 schedule-agent-stopped = { $agent } stoppede: { $error }
 schedule-stop = Stop
 schedule-paste-placeholder = Indsæt en udgivelsesliste, en tabel eller et opslag
-schedule-paste-helper = Det, Anibeam læser, vises på afsnittene nedenfor.
-schedule-agent-hint = Med Claude Code på denne computer kan Anibeam bede den om at slå datoerne op for dig.
 schedule-show-more = Vis flere afsnit
-schedule-pick-hint = Klik på et afsnit for at give det en dato. Shift-klik vælger en række.
 schedule-picked-one = Afsnit { $number }:
 schedule-picked = { $count ->
     [one] { $count } afsnit:
@@ -2227,13 +2121,11 @@ connect-did-not-finish = Login blev ikke gennemført
 connect-finish-in-browser = Gør det færdigt i din browser
 connect-signed-in-anilist = Logget ind som { $account }. Din liste er på siden Ser nu.
 connect-signed-in-mal = Logget ind som { $account }. Afsnit markeres dér, mens du ser.
-connect-setup-lead = { $name } logger Anibeam ind via din egen app. Det tager cirka et minut, én gang.
 connect-page-open = { $name }s loginside er åben i din browser. Godkend Anibeam dér, så lukker denne dialog automatisk.
 connect-page-opening = Åbner { $name }s loginside i din browser.
 connect-open-watching = Åbn Ser nu
 connect-done = Færdig
 connect-open-again = Åbn loginsiden igen
-connect-secret-where = Det er den lange streng under "Client Secret" på appens side på myanimelist.net/apiconfig.
 connect-client-secret = Klienthemmelighed
 connect-save-try-again = Gem og prøv igen
 connect-change-client-id = Skift Client ID
@@ -2641,7 +2533,6 @@ settings-usage-send-not-started = Kunne ikke begynde at sende. Filen er gemt i {
 settings-usage-cleared = Brugslog ryddet
 settings-about-ratings = Bedømmelser
 settings-about-ratings-helper = Oplysninger stillet til rådighed af IMDb (https://www.imdb.com). Brugt med tilladelse.
-settings-about-series = Serier og afsnit
 settings-about-series-helper = AniList og TVmaze. Episodedetaljer og billeder fra ani.zip med data fra AniDB og TheTVDB. Springtider fra AniSkip.
 settings-about-logos-credit = Gennemsigtige logoer stillet til rådighed af fanart.tv
 settings-about-tmdb-credit = Dette produkt bruger TMDB API'et, men er hverken godkendt eller certificeret af TMDB.
@@ -2735,7 +2626,6 @@ settings-accounts-nothing-to-move = Intet tilbage at flytte
 settings-accounts-sync-now = Synkroniser nu
 settings-accounts-sync = Synkroniser
 settings-accounts-move-on-hold = Flyt til På pause
-settings-accounts-after = Efter
 settings-accounts-after-line = Dage uden at afspille et afsnit
 settings-accounts-days-unit = dage
 
@@ -2787,10 +2677,6 @@ settings-host-reach-none = Ingen andre enheder på dit tailnet endnu
 
 settings-about-help = Hjælp
 settings-help-folders = Hvordan skal mine mapper se ud?
-settings-help-folders-example =
-    Anime / Frieren / Frieren - 01.mkv
-    Anime / Frieren / Season 2 / Frieren S02E01.mkv
-    Anime / Movies / Suzume.mkv
 settings-help-more = Noget andet?
 settings-help-report = Meld en fejl
 
@@ -3071,9 +2957,6 @@ feed-sort-recent = Udkommet for nylig
 feed-sort-upcoming = Kommer snart
 feed-failed-title = Feedet kunne ikke indlæses
 feed-empty-title = Intet her endnu
-feed-failed-body = Anibeam kunne ikke læse feedet lige nu. Prøv igen om lidt.
-feed-empty-body-folders = Feedet fyldes, efterhånden som afsnit sendes og kommer. Sendes nu viser, hvad der sendes denne sæson.
-feed-empty-body = Tilføj mappen med din anime, så fyldes feedet med dens afsnit.
 feed-add-folder = Tilføj en mappe
 feed-airing-now = Sendes nu
 
@@ -3093,11 +2976,6 @@ recommended-no-scores-title = Bedøm et par serier først
 recommended-no-list-title = Intet at lære af endnu
 recommended-never-fitted-title = Rangerer dine serier
 recommended-nothing-left-title = Intet tilbage her
-recommended-no-scores-body = Anbefalinger lærer af karaktererne på din liste. Giv et par serier karakter på AniList, så vises de her.
-recommended-no-list-body = Forbind AniList i Indstillinger, eller hold en lokal liste på denne enhed, for at få anbefalinger ud fra dine bedømmelser.
-recommended-never-fitted-body = Den første rangering læser AniList i et minut eller to. Den kører i baggrunden.
-recommended-nothing-left-library-body = Alt i dit bibliotek, der passer, er set. Alle finder serier, du ikke har endnu.
-recommended-nothing-left-body = Alt på dine lister, der passer, er set. Alle finder serier, du ikke har på en liste.
 
 ## MoveListsSheet
 
@@ -3108,17 +2986,11 @@ move-lists-moving =
     }
 move-lists-score = karakter { $score }
 move-lists-title = Flyt din liste til { $site }
-move-lists-body =
-    { $count ->
-        [one] Én serie har
-       *[other] { $count } serier har
-    } en status eller karakter kun på denne computer. Flytter du dem, havner de på din { $site }-liste, hvor din telefon og din profil kan se dem. For disse serier erstattes det, { $site } har nu. Intet sendes, før du trykker Flyt.
 move-lists-head-show = Serie
 move-lists-head-here = På denne computer
 move-lists-head-tracker = På { $site } nu
 move-lists-nothing = Intet
 move-lists-not-on-list = Ikke på din liste
-move-lists-later-hint = Senere: Indstillinger > Konti
 move-lists-not-now = Ikke nu
 move-lists-move =
     { $count ->
@@ -3147,9 +3019,7 @@ stats-ranked-episodes =
         [one] { $count } afs.
        *[other] { $count } afs.
     }
-stats-year-summary = Hvad du så i { $year }
 stats-empty-title = Intet set endnu
-stats-empty-body = Se et afsnit færdigt, så tæller det her: timer, genrer og de sæsoner, du har set.
 stats-open-library = Bibliotek
 stats-hours-watched = timer set
 stats-episodes-label =
@@ -3193,7 +3063,6 @@ tracker-row-secret-saved = Der er gemt en klienthemmelighed til denne app.
 tracker-row-remove-secret = Fjern den
 tracker-row-secret-removed = Klienthemmelighed fjernet
 tracker-row-add-secret = Tilføj klienthemmelighed
-tracker-row-secret-where = Det er den lange streng under "Client Secret" på appens side på myanimelist.net/apiconfig.
 tracker-row-secret-placeholder = Klienthemmelighed
 tracker-row-save-connect = Gem og forbind
 
@@ -3213,20 +3082,19 @@ remove-also-torrents =
         [one] Fjern også dens torrent
        *[other] Fjern også dens { $count } torrents
     }
-remove-torrents-go-with-files = Når filerne slettes, fjernes deres torrents også.
-remove-torrents-files-stay = Fjerner dem fra programmet, men beholder filerne.
-remove-also-files = Slet også filerne
+remove-also-torrents-keep-files =
+    { $count ->
+        [one] Fjern også dens torrent og behold filerne
+       *[other] Fjern også dens { $count } torrents og behold filerne
+    }
+remove-also-trash = Flyt også { $where } til papirkurven
 remove-files-default-where = det, torrents downloadede
-remove-files-detail-rule = Flytter { $where } til papirkurven og fjerner torrents.
-remove-files-detail = Flytter { $where } til papirkurven.
 
 ## NotesSheet
 
-notes-your-tracker = din tracker
 notes-title = Noter
 notes-placeholder = Hvor du slap, hvem der anbefalede den, hvilken udgivelse du skal hente
 notes-over-limit = { $count } tegn over grænsen
-notes-saved-to = Gemt på { $sites }
 
 ## RecommendationCard
 
@@ -3266,8 +3134,7 @@ status-dot-on-list = På din liste: { $status }
 
 ## TrackerNudge
 
-tracker-nudge-title = Forbind din animeliste
-tracker-nudge-body = Anibeam markerer afsnit på AniList eller MyAnimeList, mens du ser.
+tracker-nudge-title = Marker afsnit på din animeliste, mens du ser
 tracker-nudge-connect-anilist = Forbind AniList
 tracker-nudge-connect-mal = Forbind MyAnimeList
 tracker-nudge-not-now = Ikke nu
@@ -3497,8 +3364,6 @@ onboarding-title-together = Se med venner
 onboarding-title-host = Se på dine andre enheder
 onboarding-body-together = Start et rum fra afspilleren, og del koden. Alle afspiller deres egen kopi af afsnittet, mens afspil, pause og spol holdes synkroniseret.
 onboarding-ready-together = Se sammen
-onboarding-ready-together-as = Du vises som { $name }.
-onboarding-ready-together-none = Intet navn endnu. Du bliver spurgt, første gang du går ind i eller starter et rum.
 onboarding-ready-host = Vært
 onboarding-ready-host-on =
     { $count ->
@@ -3506,7 +3371,6 @@ onboarding-ready-host-on =
         [one] { $count } enhed kan se herfra
        *[other] { $count } enheder kan se herfra
     }
-onboarding-ready-host-none = Ikke vært
 onboarding-ready-host-pill = Til
 onboarding-together-you = Dig
 onboarding-together-code = Rumkode
@@ -3645,4 +3509,3 @@ onboarding-devices-step-trust = Tjek at begge viser den samme kode, og tryk på 
 onboarding-devices-your-phone = Din telefon
 onboarding-ready-devices = Dine enheder
 onboarding-ready-devices-as = Parret med { $name }.
-onboarding-ready-devices-none = Ikke parret endnu. Du kan parre senere fra din telefon.

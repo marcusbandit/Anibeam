@@ -194,7 +194,7 @@ fn series_rows(conn: &Connection) -> Result<Vec<Row>, CoreError> {
                 s.episodes_set, s.episodes_set_season, l.status, l.score
          FROM series s
          LEFT JOIN anilist_media m ON m.id = s.anilist_id
-         LEFT JOIN local_entries l ON l.series_id = s.id
+         LEFT JOIN local_lists l ON l.series_id = s.id AND l.profile_id = 1
          LEFT JOIN tvmaze_shows t ON t.id = s.tvmaze_id AND s.provider = 'tvmaze'
          LEFT JOIN tmdb_titles d ON d.id = s.tmdb_id AND d.kind = s.tmdb_kind AND s.provider = 'tmdb'
          ORDER BY s.id",

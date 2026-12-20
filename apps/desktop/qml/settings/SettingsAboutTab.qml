@@ -84,8 +84,11 @@ SettingsTab {
     }
     Panel {
         title: words.t("settings-about-credits")
-        SettingRow { label: words.t("settings-about-ratings"); line: words.t("settings-about-ratings-helper") }
-        SettingRow { label: words.t("settings-about-series"); line: words.t("settings-about-series-helper") }
+        // IMDb's terms ask for this credit, word for word: the row opens its site
+        SettingRow { objectName: "about-imdb"; label: words.t("settings-about-ratings-helper"); clickable: true; trailingIcon: "external-link"
+                     onClicked: frame.openLink("https://www.imdb.com") } // i18n: none
+        // Where series and episode data come from, credited as their terms ask
+        SettingRow { label: words.t("settings-about-series-helper") }
         // fanart.tv's terms ask for this credit (#1576): the row opens its site
         SettingRow { objectName: "about-fanart"; label: words.t("settings-about-logos-credit"); clickable: true; trailingIcon: "external-link"
                      onClicked: frame.openLink("https://fanart.tv") } // i18n: none

@@ -180,8 +180,8 @@ fn list_status(conn: &Connection, anilist_id: u64) -> Result<Option<ListStatus>,
     let mut stmt = conn.prepare_cached(
         "SELECT COALESCE(
              (SELECT status FROM tracker_entries WHERE tracker = 'anilist' AND media_id = ?1 AND profile_id = 1),
-             (SELECT l.status FROM local_entries l JOIN series ls ON ls.id = l.series_id
-              WHERE ls.anilist_id = ?1 AND l.status IS NOT NULL
+             (SELECT l.status FROM local_lists l JOIN series ls ON ls.id = l.series_id
+              WHERE ls.anilist_id = ?1 AND l.status IS NOT NULL AND l.profile_id = 1
               ORDER BY ls.missing_since IS NOT NULL,
                        EXISTS (SELECT 1 FROM files f WHERE f.series_id = ls.id) DESC,
                        ls.id

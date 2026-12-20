@@ -493,7 +493,7 @@ Item {
             Flow {
                 width: parent.width
                 spacing: theme.space(1.5)
-                Repeater { model: (page.s.tags || []).slice(0, 16); Chip { required property var modelData; text: modelData.name; mono: false; hint: modelData.rank ? modelData.rank + "%" : "" } }
+                Repeater { model: (page.s.tags || []).slice(0, 16); Chip { required property var modelData; text: modelData.rank ? modelData.name + " " + modelData.rank + "%" : modelData.name; mono: false } }
             }
             Item { width: 1; height: theme.space(2) }
         }

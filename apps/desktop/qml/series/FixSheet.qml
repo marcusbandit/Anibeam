@@ -196,7 +196,7 @@ Sheet {
                 Column {
                     width: parent.width - theme.space(8)
                     Label { msg: "fix-title"; role: "title" }
-                    Label { width: parent.width; msg: "fix-lede"; msgArgs: ({ title: root.seriesTitle }); role: "ui"; color: theme.textDim; elide: Text.ElideRight }
+                    Label { width: parent.width; text: root.seriesTitle; role: "ui"; color: theme.textDim; elide: Text.ElideRight }
                 }
             }
             // Files is one place for what is on disk (#432): read the folder again from here
@@ -404,12 +404,6 @@ Sheet {
                 anchors.right: parent.right
                 spacing: theme.space(0.5)
                 Label { width: parent.width; msg: "fix-report"; role: "ui"; font.pointSize: theme.typeSmall; color: theme.text }
-                Label {
-                    width: parent.width
-                    visible: root.report
-                    text: root.agent !== "" ? words.t("fix-report-body-agent", { agent: root.agent }) : words.t("fix-report-body")
-                    role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim; wrapMode: Text.Wrap
-                }
             }
             MouseArea { id: checkMouse; anchors.fill: parent; hoverEnabled: true; enabled: !root.applying; cursorShape: enabled ? Qt.PointingHandCursor : undefined; onClicked: root.report = !root.report; Accessible.role: Accessible.CheckBox; Accessible.name: theme.nameNear(parent); Accessible.checkable: true; Accessible.checked: root.report
                 Accessible.onPressAction: root.report = !root.report }

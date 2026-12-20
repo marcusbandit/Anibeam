@@ -1354,27 +1354,15 @@ Item {
                             Label { text: words.t("get-show-torrents-unit", { count: root.pickItems.length }); role: "ui"; font.pointSize: theme.typeSmall; color: theme.textFaint } }
                     }
                     Rectangle { width: parent.width; height: 1; color: theme.line }
-                    // The picks include episodes the library has: say what replacing them does
-                    Item {
+                    // The picks include episodes the library has: what replacing them does sits
+                    // behind the info icon, like the other options
+                    OptionRow {
+                        objectName: "get-replace"
                         visible: root.hadPicked.length > 0
-                        width: parent.width
-                        height: visible ? Math.max(replaceSwitch.height, replaceText.implicitHeight) : 0
-                        Switch {
-                            id: replaceSwitch
-                            accessibleName: words.t("get-show-replace")
-                            objectName: "get-replace"
-                            checked: root.replaceOn
-                            onToggled: function(on) { root.autoPick = false; root.replaceOn = on }
-                        }
-                        Column {
-                            id: replaceText
-                            anchors.left: replaceSwitch.right
-                            anchors.leftMargin: theme.space(4)
-                            anchors.right: parent.right
-                            spacing: theme.space(1)
-                            Label { msg: "get-show-replace"; role: "title"; font.pointSize: theme.typeNormal }
-                            Label { objectName: "get-replace-words"; width: parent.width; text: root.replaceWords; role: "ui"; font.pointSize: theme.typeSmall; color: root.replaceOn ? theme.text : theme.textDim; wrapMode: Text.Wrap }
-                        }
+                        title: words.t("get-show-replace")
+                        checked: root.replaceOn
+                        onToggled: function(on) { root.autoPick = false; root.replaceOn = on }
+                        tip: root.replaceWords
                     }
                     OptionRow {
                         objectName: "get-sequential"

@@ -2,7 +2,7 @@
 // tracker has connected and its list has been read, when there is anything to move, and
 // from Settings, Accounts after that. It shows every show it would change, what is kept
 // here beside what the tracker has now, and moves nothing until Move is pressed. Not now
-// leaves the list here and the pointer in Settings.
+// leaves the list here, and Settings, Accounts still opens it.
 import QtQuick
 import com.marcusrosado.Anibeam
 
@@ -54,13 +54,6 @@ Sheet {
         spacing: theme.space(4)
 
         Label { msg: "move-lists-title"; msgArgs: ({ site: root.site }); role: "title" }
-        Label {
-            width: parent.width
-            wrapMode: Text.Wrap
-            role: "ui"; color: theme.textDim
-            msg: "move-lists-body"
-            msgArgs: ({ count: root.rows.length, site: root.site })
-        }
 
         // The shows, with a header row naming the two sides
         Item {
@@ -101,13 +94,6 @@ Sheet {
         Item {
             width: parent.width
             height: theme.controlHeight
-            Label {
-                anchors.verticalCenter: parent.verticalCenter
-                width: parent.width - actions.width - theme.space(4)
-                elide: Text.ElideRight
-                msg: "move-lists-later-hint"
-                role: "ui"; color: theme.textDim
-            }
             Row {
                 id: actions
                 anchors.right: parent.right
