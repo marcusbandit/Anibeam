@@ -110,7 +110,7 @@ fn the_spec_document_imports_and_a_second_import_changes_nothing() {
     assert_eq!(done.level, Level::Info);
     assert_eq!(
         done.message,
-        "imported: 1 sources, 3 series, 2 matches, 1 views, 1 completed, 2 resume points, 1 accounts, 0 fixes, 1 fields ignored"
+        "imported: 1 sources, 3 series, 2 matches, 1 views, 1 completed, 0 taken back, 2 resume points, 1 accounts, 0 fixes, 1 fields ignored"
     );
     let summary = summary_of(done);
     assert_eq!(summary.sources_added, 1);
