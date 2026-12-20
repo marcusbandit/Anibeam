@@ -126,7 +126,8 @@ Item {
         page.anilistConnected = !t.error ? !!(t.reply.state.anilist.connected) : !!(Door.trackers.anilist && Door.trackers.anilist.connected)
         if (!page.anilistConnected) { page.entries = []; return }
         var r = Door.call("ListWatching", {})
-        if (r.error) { page.loadFailed = true; frame.fail(r.error, page.reload); return }
+        // Planning reads its own cache, so a failed Watching read still shows it
+        if (r.error) { page.loadFailed = true; frame.fail(r.error, page.reload); page.readPlanning(); return }
         page.loadFailed = false
         page.cutAt = Date.now()
         page.nowMs = page.cutAt

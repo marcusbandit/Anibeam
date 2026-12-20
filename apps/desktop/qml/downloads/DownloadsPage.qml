@@ -2779,8 +2779,8 @@ Item {
                 options: [
                     { text: words.t("downloads-lens-gaps-count", { count: page.gapCards.length }) },
                     { text: words.t("downloads-lens-airing-count", { count: page.airingCards.length }) },
-                    // The rail badge counts complete subscriptions; the dot shows they live here
-                    { text: words.t("downloads-lens-following-count", { count: page.followed.length }), dot: page.completeRules.length ? theme.textDim : "" },
+                    // The rail badge counts complete subscriptions; the dot, in the badge's accent, shows they live here
+                    { text: words.t("downloads-lens-following-count", { count: page.followed.length }), dot: page.completeRules.length ? theme.accent : "" },
                     { text: words.t("downloads-lens-downloaded-count", { count: page.downloadedCount }) }
                 ]
                 index: ["gaps", "airing", "following", "downloaded"].indexOf(page.lens)

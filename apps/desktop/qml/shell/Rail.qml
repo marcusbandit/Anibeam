@@ -164,7 +164,8 @@ Item {
                     onClicked: root.picked(entry.modelData.key)
                 }
                 Tooltip { group: placesTips; side: "right"; text: entry.Accessible.name }
-                // Complete subscriptions on Downloads: a red count over the glyph's top right
+                // Complete subscriptions on Downloads: an accent count over the glyph's top right.
+                // Done is not an error, so not red; the Following lens carries the same dot
                 Rectangle {
                     objectName: "rail-downloads-badge"
                     visible: entry.badge > 0
@@ -173,7 +174,7 @@ Item {
                     radius: height / 2
                     x: entry.width - width * 0.8
                     y: -height * 0.2
-                    color: theme.red
+                    color: theme.accent
                     border.color: theme.tile
                     border.width: 2
                     Label {
@@ -183,7 +184,7 @@ Item {
                         role: "ledger"
                         font.pointSize: theme.typeSmall * 0.85
                         font.weight: 600
-                        color: theme.contrast(theme.red, Qt.rgba(1, 1, 1, 1)) >= 4.5 ? "#ffffff" : "#0d0e11"
+                        color: theme.contrast(theme.accent, Qt.rgba(1, 1, 1, 1)) >= 4.5 ? "#ffffff" : "#0d0e11"
                     }
                 }
             }
