@@ -27,8 +27,12 @@ Corner {
     Accessible.onPressAction: if (interactive) clicked()
 
     width: theme.space(9); height: width
-    readonly property bool hovered: m.containsMouse
-    color: m.pressed && interactive ? theme.glassOf(0.16) : (hovered && interactive ? theme.glassOf(0.1) : restColor)
+    // A bigger hit area that belongs to this button (the header's whole tile for Back) drives
+    // it from outside: `hover` and `press` make it look and act as if the pointer were on it
+    property bool hover: false
+    property bool press: false
+    readonly property bool hovered: m.containsMouse || hover
+    color: (m.pressed || press) && interactive ? theme.glassOf(0.16) : (hovered && interactive ? theme.glassOf(0.1) : restColor)
     opacity: interactive ? 1 : theme.disabledOpacity
 
     Icon { anchors.centerIn: parent; glyph: root.glyph; size: root.glyphSize; color: root.active ? theme.accent : theme.text }

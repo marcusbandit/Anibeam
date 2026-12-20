@@ -30,6 +30,12 @@ Item {
     property bool supportOpen: false
     signal supportClicked(var anchor)
 
+    // Tip modes, one per group of tiles (see Tooltip.Group): the four places are one group, the
+    // round buttons at the foot another. Each has its own delay before the first tip and its own
+    // time to stay in tip mode after the pointer has left.
+    Tooltip.Group { id: placesTips; showDelay: 600; grace: 500 }
+    Tooltip.Group { id: footTips; showDelay: 600; grace: 500 }
+
     // `key` names the --drive target (rail-<key>) and the page it opens, `msg` the words
     readonly property var places: [
         { key: "home", msg: "rail-home", icon: "house", activeIcon: "house-filled" },
@@ -148,7 +154,7 @@ Item {
                     color: entry.on ? theme.accent : (m.containsMouse ? theme.text : theme.textDim)
                 }
                 MouseArea { id: m; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.picked(entry.modelData.key) }
-                Tooltip { text: entry.Accessible.name }
+                Tooltip { group: placesTips; side: "right"; text: entry.Accessible.name }
                 // Complete subscriptions on Downloads: a red count over the glyph's top right
                 Rectangle {
                     objectName: "rail-downloads-badge"
@@ -211,7 +217,7 @@ Item {
                 color: roomEntry.on ? theme.accent : (rm.containsMouse ? theme.text : theme.textDim)
             }
             MouseArea { id: rm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.roomClicked() }
-            Tooltip { text: root.inRoom ? words.t("rail-room-in") : words.t("rail-room") }
+            Tooltip { group: footTips; side: "right"; text: root.inRoom ? words.t("rail-room-in") : words.t("rail-room") }
         }
 
         // Support Anibeam (#1028): opens a popover menu with GitHub Sponsors and Ko-fi
@@ -245,7 +251,7 @@ Item {
                 color: supportEntry.love
             }
             MouseArea { id: supm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.supportClicked(supportEntry) }
-            Tooltip { text: words.t("rail-support") }
+            Tooltip { group: footTips; side: "right"; text: words.t("rail-support") }
         }
 
         Rectangle {
@@ -276,7 +282,7 @@ Item {
                 color: settingsEntry.on ? theme.accent : (sm.containsMouse ? theme.text : theme.textDim)
             }
             MouseArea { id: sm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.picked("settings") }
-            Tooltip { text: root.settingsBadge && root.settingsNote !== "" ? words.t("rail-settings-note", { note: root.settingsNote }) : words.t("rail-settings") }
+            Tooltip { group: footTips; side: "right"; text: root.settingsBadge && root.settingsNote !== "" ? words.t("rail-settings-note", { note: root.settingsNote }) : words.t("rail-settings") }
             // An update waits: a red dot over the glyph's top right
             Rectangle {
                 objectName: "rail-settings-badge"

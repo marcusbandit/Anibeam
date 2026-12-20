@@ -863,6 +863,9 @@ Item {
         // Neither is a plain face, never the show's banner or poster.
         readonly property string art: ep ? (ep.still || ep.frame || "") : ""
         readonly property real frac: page.resumeFrac(entry)
+        // 0 at rest, 1 hovered: how far the shade has spread up the picture
+        property real spread: em.containsMouse ? 1 : 0
+        Behavior on spread { enabled: !theme.reducedMotion; NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
         height: thumb.height + theme.space(2.5) + text.height
         activeFocusOnTab: reachable
         Keys.onReturnPressed: page.playEntry(entry)
@@ -873,6 +876,34 @@ Item {
         Accessible.onPressAction: page.playEntry(entry)
         scale: theme.reducedMotion ? 1 : (em.pressed ? 0.985 : 1)
         Behavior on scale { NumberAnimation { duration: theme.motionFast } }
+        Item {
+            id: shaded
+            visible: false
+            width: thumb.width; height: thumb.height
+            Image {
+                anchors.fill: parent
+                // Only once the card's own (asynchronous) load has cached the picture, so this one
+                // reads the texture and never decodes on the GUI thread
+                source: thumb.ready ? thumb.source : ""
+                sourceSize: thumb.sourceSize
+                fillMode: Image.PreserveAspectCrop
+                smooth: true
+                cache: true
+            }
+            // One gradient the whole way. Hovered, its clear end climbs to the top of the frame and
+            // the foot's stops rise to meet it, so the shade spreads over the card rather than a
+            // second layer sitting on the first.
+            Rectangle {
+                anchors.fill: parent
+                gradient: Gradient {
+                    orientation: Gradient.Vertical
+                    GradientStop { position: 0; color: Qt.rgba(0, 0, 0, 0.22 * ecard.spread) }
+                    GradientStop { position: 0.66 * (1 - ecard.spread); color: Qt.rgba(0, 0, 0, 0.22 * ecard.spread) }
+                    GradientStop { position: 0.83 - 0.3 * ecard.spread; color: Qt.rgba(0, 0, 0, ecard.frac > 0 ? 0.5 : 0.2) }
+                    GradientStop { position: 1; color: Qt.rgba(0, 0, 0, ecard.frac > 0 ? 0.92 : 0.4) }
+                }
+            }
+        }
         PosterImage {
             id: thumb
             width: parent.width
@@ -880,18 +911,11 @@ Item {
             smoothing: theme.cornerSmoothing
             source: ecard.art ? Fmt.fileUrl(ecard.art) : ""
             sourceSize: Qt.size(Math.ceil(thumb.width * 2), Math.ceil(thumb.height * 2))
-            // A shade under the play mark and the time left, deeper while hovered
-            Corner {
-                anchors.fill: parent
-                radius: thumb.radius
-                smoothing: thumb.smoothing
-                fillGradient: LinearGradient {
-                    x1: 0; y1: 0; x2: 0; y2: thumb.height
-                    GradientStop { position: 0; color: Qt.rgba(0, 0, 0, em.containsMouse ? 0.25 : 0) }
-                    GradientStop { position: 0.55; color: Qt.rgba(0, 0, 0, em.containsMouse ? 0.3 : 0.05) }
-                    GradientStop { position: 1; color: Qt.rgba(0, 0, 0, ecard.frac > 0 ? 0.55 : 0.2) }
-                }
-            }
+            // The still and its shade are one picture, clipped to the rounded frame once: a shade
+            // drawn as a second rounded layer leaves a bright fringe where both edges are
+            // antialiased. Black at the foot, clear a third of the way up, a little deeper
+            // while hovered.
+            fillItem: thumb.ready ? shaded : null
             Rectangle {
                 anchors.centerIn: parent
                 width: theme.space(12); height: width; radius: width / 2
@@ -1101,29 +1125,33 @@ Item {
                 width: scroll.width
                 height: parent.height + theme.space(2)
                 clip: true
+                // With more cards than fit the row is a ring, drawn twice round: every card has an
+                // echo one lap to the left, so the card before the first is there on the left and
+                // the row never shows a gap, whatever number of cards share the width. The echoes
+                // only draw while they are in view and take no focus.
                 Repeater {
                     id: cards
-                    model: row.entries
+                    model: row.loops ? row.count * 2 : row.count
                     EpisodeCard {
                         id: slot
-                        required property var modelData
                         required property int index
-                        entry: modelData
+                        readonly property int at: row.count ? index % row.count : 0
+                        readonly property bool echo: index >= row.count
+                        entry: echo && !visible ? null : row.entries[at]
                         width: row.cardWidth
-                        lead: index === ((row.lead % Math.max(1, row.count)) + Math.max(1, row.count)) % Math.max(1, row.count)
-                        // Its place counted in cards from the row's left. The card that just
-                        // left at the left keeps going off that side while a step glides on.
+                        Accessible.ignored: echo
+                        lead: at === ((row.lead % Math.max(1, row.count)) + Math.max(1, row.count)) % Math.max(1, row.count)
+                        // Its place counted in cards from the row's left
                         readonly property real place: {
                             if (!row.loops) return index
-                            var n = row.count, d = ((index - row.target) % n + n) % n
-                            if (row.pos < row.target && d === n - 1) d = -1
-                            return d - (row.pos - row.target)
+                            var n = row.count, d = ((at - row.target) % n + n) % n
+                            return d - (row.pos - row.target) - (echo ? n : 0)
                         }
                         x: scroll.gutter + place * row.pitch
                         y: theme.space(1)
                         visible: x + width > 0 && x < lane.width
-                        // Inside the row, and clear of the right edge's shadow when it loops
-                        reachable: place > -0.01 && place < row.cols - (row.loops ? 1.99 : 0.99)
+                        // Inside the row, never an echo
+                        reachable: !echo && place > -0.01 && place < row.cols - 0.99
                         Keys.onLeftPressed: function(event) { event.accepted = row.stepFocus(slot, -1) }
                         Keys.onRightPressed: function(event) { event.accepted = row.stepFocus(slot, 1) }
                         Keys.onTabPressed: function(event) { event.accepted = row.tabFocus(slot, 1) }
@@ -1132,65 +1160,110 @@ Item {
                         Component.onCompleted: if (index === 0) row.cardH = height
                     }
                 }
-                // More to the right: the last card in view sinks into the page
-                Rectangle {
-                    objectName: "home-continue-more"
-                    visible: row.loops
-                    z: 2
-                    anchors.right: parent.right
-                    width: scroll.gutter + row.cardWidth
-                    height: parent.height
-                    gradient: Gradient {
-                        orientation: Gradient.Horizontal
-                        GradientStop { position: 0; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0) }
-                        GradientStop { position: 0.25; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0.55) }
-                        GradientStop { position: 0.55; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0.9) }
-                        GradientStop { position: 0.8; color: theme.bg }
-                        GradientStop { position: 1; color: theme.bg }
+                // The row's two edge buttons, while it loops (more cards lie on both sides, the row
+                // being a ring). The hitbox comes first and is invisible: the row's full height,
+                // from the row's edge in to just past the button, and no further, so the cards
+                // beside it stay cards. The user is clicking the button, which only has a bigger
+                // target: the pointer anywhere in the hitbox hovers and presses the button. A
+                // click steps the row and the hero together. Behind it a light shade, which takes
+                // no clicks, marks the edge; the poster under it stays easy to see.
+                Repeater {
+                    model: ["left", "right"]
+                    Item {
+                        id: edge
+                        required property string modelData
+                        readonly property bool leftSide: modelData === "left"
+                        visible: row.loops
+                        z: 4
+                        anchors.left: leftSide ? parent.left : undefined
+                        anchors.right: leftSide ? undefined : parent.right
+                        width: scroll.gutter + Math.round(row.cardWidth * 0.3)
+                        height: parent.height
+                        Rectangle {
+                            anchors.fill: parent
+                            gradient: Gradient {
+                                orientation: Gradient.Horizontal
+                                GradientStop { position: 0; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, edge.leftSide ? 0.8 : 0) }
+                                GradientStop { position: 0.45; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0.3) }
+                                GradientStop { position: 1; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, edge.leftSide ? 0 : 0.8) }
+                            }
+                        }
+                        Item {
+                            id: hit
+                            objectName: "home-continue-" + edge.modelData
+                            readonly property real size: theme.space(10)
+                            readonly property real inset: scroll.gutter + theme.space(3)
+                            readonly property real padIn: theme.space(2)
+                            anchors.left: edge.leftSide ? parent.left : undefined
+                            anchors.right: edge.leftSide ? undefined : parent.right
+                            anchors.top: parent.top
+                            anchors.bottom: parent.bottom
+                            width: inset + size + padIn
+                            // The button reacts to the pointer anywhere in the hitbox, as if it
+                            // were the one hovered or pressed. It is there only while the pointer
+                            // is: in at once with a quick spring up, and slow to go, so a pointer
+                            // that strays over the edge and back never flickers it.
+                            readonly property bool lit: zoneArea.containsMouse
+                            readonly property bool down: zoneArea.pressed
+                            // 0 away, 1 shown, a touch over at the top of the spring
+                            property real presence: 0
+                            // Looks hovered from the pointer's arrival until the button has gone
+                            property bool engaged: false
+                            onLitChanged: {
+                                if (lit) {
+                                    hideWait.stop()
+                                    hideAnim.stop()
+                                    engaged = true
+                                    showAnim.restart()
+                                } else {
+                                    showAnim.stop()
+                                    hideWait.restart()
+                                }
+                            }
+                            NumberAnimation {
+                                id: showAnim
+                                target: hit; property: "presence"; to: 1
+                                duration: theme.reducedMotion ? 0 : 160
+                                easing.type: Easing.OutBack; easing.overshoot: 1.4
+                            }
+                            Timer { id: hideWait; interval: theme.reducedMotion ? 0 : 500; onTriggered: hideAnim.restart() }
+                            NumberAnimation {
+                                id: hideAnim
+                                target: hit; property: "presence"; to: 0
+                                duration: theme.reducedMotion ? 0 : 380
+                                easing.type: Easing.InOutCubic
+                                onFinished: hit.engaged = false
+                            }
+                            Rectangle {
+                                id: btn
+                                x: edge.leftSide ? hit.inset : hit.width - hit.inset - width
+                                y: Math.round(row.cardWidth * 9 / 32 + theme.space(1) - height / 2)
+                                width: hit.size; height: width; radius: width / 2
+                                color: Qt.rgba(0, 0, 0, hit.engaged ? 0.7 : 0.4)
+                                border.color: Qt.rgba(1, 1, 1, hit.engaged ? 0.6 : 0.2); border.width: 1
+                                opacity: Math.max(0, Math.min(1, hit.presence))
+                                visible: opacity > 0
+                                // Grows in from smaller, then a little more while the pointer is on
+                                // it; a press takes it back in
+                                property real grip: theme.reducedMotion ? 1 : hit.down ? 0.92 : hit.engaged ? 1.12 : 1
+                                Behavior on grip { NumberAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } }
+                                scale: (0.55 + 0.45 * hit.presence) * grip
+                                Behavior on color { ColorAnimation { duration: 120 } }
+                                Icon {
+                                    anchors.centerIn: parent
+                                    glyph: edge.leftSide ? "chevron-left" : "chevron-right"
+                                    size: theme.space(5)
+                                    color: hit.engaged ? "#ffffff" : "#d8dce2"
+                                }
+                            }
+                            PressArea {
+                                id: zoneArea
+                                anchors.fill: parent
+                                Accessible.name: words.t(edge.leftSide ? "home-hero-previous" : "home-hero-next")
+                                onActivated: row.step(edge.leftSide ? -1 : 1)
+                            }
+                        }
                     }
-                }
-            }
-            // The row's edges, while it loops: a pointer resting on the shadowed right end or
-            // at the very left brings up an arrow there, which steps the row and the hero
-            // together. Moving off the edge puts it away.
-            HoverHandler {
-                id: edgeHover
-                enabled: row.loops
-                onPointChanged: {
-                    var x = point.position.x
-                    var side = !hovered ? "" : x >= row.width - row.cardWidth ? "right" : x < theme.space(16) ? "left" : ""
-                    if (side !== edges.shown) edges.shown = ""
-                    edges.pending = side
-                    if (side !== "") edgeRest.restart(); else edgeRest.stop()
-                }
-                onHoveredChanged: if (!hovered) { edgeRest.stop(); edges.shown = "" }
-            }
-            QtObject {
-                id: edges
-                property string shown: ""
-                property string pending: ""
-            }
-            Timer { id: edgeRest; interval: 300; onTriggered: edges.shown = edges.pending }
-            Repeater {
-                model: ["left", "right"]
-                Button {
-                    id: edgeArrow
-                    required property string modelData
-                    readonly property bool on: row.loops && edges.shown === modelData
-                    objectName: "home-continue-" + modelData
-                    z: 3
-                    x: modelData === "left" ? theme.space(3) : row.width - width - theme.space(3)
-                    y: Math.round(row.cardWidth * 9 / 32 - height / 2)
-                    width: height
-                    ghost: true
-                    takesFocus: false
-                    icon: modelData === "left" ? "chevron-left" : "chevron-right"
-                    accessibleName: words.t(modelData === "left" ? "home-hero-previous" : "home-hero-next")
-                    opacity: on ? 1 : 0
-                    visible: opacity > 0
-                    enabled: on
-                    Behavior on opacity { NumberAnimation { duration: theme.motionNormal } }
-                    onClicked: row.step(modelData === "left" ? -1 : 1)
                 }
             }
         }
@@ -1237,8 +1310,11 @@ Item {
             readonly property real frameH: Math.round(Math.min(theme.space(85), page.height * 0.325))
             // The poster drops out on a narrow window, the words keep the width
             readonly property bool framed: width >= theme.space(200)
-            readonly property real topPad: Math.round(Math.max(theme.space(16), Math.min(theme.space(40), page.height * 0.13)))
-            readonly property real tail: theme.space(4)
+            readonly property real topPad: Math.round(Math.max(theme.space(10), Math.min(theme.space(26), page.height * 0.09)))
+            readonly property real tail: theme.space(2)
+            // How far the backdrop runs on below the hero, behind the head and the top of Continue,
+            // which rise into the end of its fade
+            readonly property real reach: theme.space(14)
             // The tallest slide sets the height, so a step never moves Continue
             readonly property real contentH: {
                 var h = framed ? frameH : 0
@@ -1303,7 +1379,7 @@ Item {
             // On by itself every eight seconds. A pointer resting on the steps or on a Continue
             // card holds it, and so does keyboard focus on the hero or Continue, since the
             // next turn would move what the keys are on; a hero scrolled away or a hidden
-            // window waits. Any step, a hold ending and a scroll start the eight seconds again.
+            // window waits. Any step and a scroll start the eight seconds again; a hold only pauses them.
             readonly property int idleMs: 8000
             property real lastInput: Date.now()
             readonly property bool focusInside: {
@@ -1312,7 +1388,6 @@ Item {
                 return false
             }
             readonly property bool held: stepperHover.hovered || focusInside || continueRow.held
-            onHeldChanged: lastInput = Date.now()
             Connections { target: scroll; function onContentYChanged() { hero.lastInput = Date.now() } }
             // The lit pill in the steps fills over the eight seconds; full, the hero steps on.
             // A few steps a second, not an animation: the pill is a few pixels wide, so each
@@ -1324,7 +1399,9 @@ Item {
             readonly property bool cycling: count > 1 && page.visible && windowShown && !held && scroll.contentY < hero.height
             function restartCycle() { cycleStart = Date.now(); progress = 0 }
             onLastInputChanged: restartCycle()
-            onCyclingChanged: restartCycle()
+            // A hold freezes the lit pill where it is and letting go carries on from there; a step
+            // or a scroll is what starts the eight seconds again
+            onCyclingChanged: if (cycling) cycleStart = Date.now() - progress * idleMs
             Timer {
                 interval: 200
                 repeat: true
@@ -1382,7 +1459,7 @@ Item {
                         x: -scroll.gutter
                         y: -(hero.y + theme.space(7))
                         width: scroll.width
-                        height: hero.height - y
+                        height: hero.height - y + hero.reach
                         clip: true
                         opacity: slide.current ? hero.fade : 1
                         // Faded as one picture, or the scrims would fade apart from the art
@@ -1429,7 +1506,7 @@ Item {
                             id: fade
                             anchors.fill: parent
                             readonly property real start: Math.max(0.05, (hero.topPad - theme.space(24) - back.y) / back.height)
-                            readonly property real solid: Math.min(0.98, (hero.topPad + hero.contentH * 0.8 - back.y) / back.height)
+                            readonly property real solid: Math.min(0.98, (hero.topPad + hero.contentH + hero.reach * 0.7 - back.y) / back.height)
                             gradient: Gradient {
                                 GradientStop { position: 0; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0) }
                                 GradientStop { position: fade.start; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0) }
@@ -1446,34 +1523,12 @@ Item {
                         opacity: slide.current ? hero.fade : Math.max(0, 1 - hero.fade * 2)
                         layer.enabled: opacity > 0 && opacity < 1
 
-                        // The poster, on the hero's foot line. Nothing happens on it.
-                        PosterImage {
-                            id: posterBox
-                            objectName: slide.current ? "home-hero-poster" : ""
-                            visible: hero.framed
-                            x: 0
-                            y: hero.topPad + hero.contentH - height
-                            height: slide.posterH
-                            width: Math.round(height * 2 / 3)
-                            smoothing: theme.cornerSmoothing
-                            color: Qt.rgba(0, 0, 0, 0.3)
-                            source: slide.loaded && slide.poster ? Fmt.fileUrl(slide.poster) : ""
-                            sourceSize: Qt.size(Math.ceil(posterBox.width * 2), Math.ceil(posterBox.height * 2))
-                            Corner {
-                                anchors.fill: parent
-                                radius: posterBox.radius
-                                smoothing: posterBox.smoothing
-                                borderColor: Qt.rgba(1, 1, 1, 0.12)
-                                borderWidth: 1
-                            }
-                        }
-
-                        // The words end on the poster's foot, so the actions line up with it.
-                        // With a logo they span the poster's height: the logo fills what the
-                        // lines under it leave, its top on the poster's top.
+                        // No poster: the show's name is its logo, else its title. The words end
+                        // on the hero's foot line. With a logo they span the frame's height: the
+                        // logo fills what the lines under it leave, its top on the frame's top.
                         Item {
                             id: wordsBox
-                            x: hero.framed ? posterBox.width + theme.space(8) : 0
+                            x: 0
                             height: slide.hasLogo ? hero.contentH : lower.implicitHeight
                             y: hero.topPad + hero.contentH - height
                             width: hero.width - x
@@ -1487,6 +1542,11 @@ Item {
                                 width: parent.width
                                 height: Math.max(0, wordsBox.height - lower.implicitHeight - theme.space(3))
                                 readonly property bool logoShown: logo.status === Image.Ready
+                                // Latched per source: showing the title changes this item's height, so the
+                                // logo's decode size and reloads it; without the latch that reload would
+                                // clear `failed`, hide the title and start over
+                                property url failedSource: ""
+                                readonly property bool failed: failedSource.toString() !== "" && failedSource === logo.source
                                 readonly property real ratio: logoShown ? logo.implicitWidth / Math.max(1, logo.implicitHeight) : 1
                                 readonly property real logoW: Math.round(Math.min(Math.sqrt(theme.space(64) * theme.space(64) * ratio), width, height * ratio))
                                 Image {
@@ -1502,6 +1562,7 @@ Item {
                                     horizontalAlignment: Image.AlignLeft
                                     verticalAlignment: Image.AlignTop
                                     asynchronous: true
+                                    onStatusChanged: if (status === Image.Error) logoArea.failedSource = source
                                     smooth: true
                                     mipmap: true
                                 }
@@ -1520,18 +1581,19 @@ Item {
                                 anchors.bottom: parent.bottom
                                 width: parent.width
                                 spacing: theme.space(3)
-                                // The title: in the display cut where there is no logo, a
-                                // smaller line under the logo where there is one
+                                // The title, only where there is no logo (or its picture failed
+                                // to load): the logo is the name, shown once
                                 Label {
                                     id: titleLabel
                                     objectName: slide.current ? "home-hero-title" : ""
+                                    visible: !slide.hasLogo || logoArea.failed
                                     width: parent.width
                                     text: slide.c.title || ""
                                     role: "display"
-                                    font.pointSize: slide.hasLogo ? theme.typeHeading : theme.typeDisplay * (hero.framed ? 1.2 : 1)
+                                    font.pointSize: theme.typeDisplay * (hero.framed ? 1.2 : 1)
                                     color: slide.ink
-                                    wrapMode: slide.hasLogo ? Text.NoWrap : Text.Wrap
-                                    maximumLineCount: slide.hasLogo ? 1 : 2
+                                    wrapMode: Text.Wrap
+                                    maximumLineCount: 2
                                     elide: Text.ElideRight
                                     lineHeight: 0.92
                                     PressArea {
@@ -1604,10 +1666,9 @@ Item {
                 }
             }
 
-            // The steps on the actions' row, at the page's right edge: faint back and on, and
-            // between them a turning strip of dots, two either side of the shown series' pill,
-            // which fills until the next. A step slides the strip along: the dot leaving fades
-            // out behind, a new one fades in ahead.
+            // The steps on the actions' row, at the page's right edge: a turning strip of dots,
+            // two either side of the shown series' pill, which fills until the next. A step
+            // slides the strip along: the dot leaving fades out behind, a new one fades in ahead.
             Item {
                 id: stepper
                 objectName: "home-hero-steps"
@@ -1615,8 +1676,24 @@ Item {
                 z: 3
                 anchors.right: parent.right
                 y: hero.topPad + hero.contentH - height
-                width: prevStep.width + strip.width + nextStep.width + theme.space(2) * 2
-                height: prevStep.height
+                width: strip.width
+                height: theme.space(4)
+                // The keyboard's way to step the hero: Tab here, Left and Right step
+                activeFocusOnTab: visible
+                Keys.onLeftPressed: hero.show(hero.index - 1)
+                Keys.onRightPressed: hero.show(hero.index + 1)
+                Accessible.role: Accessible.Slider
+                Accessible.name: { var s = slides.itemAt(hero.index); return s && s.c ? s.c.title || "" : "" }
+                Accessible.onIncreaseAction: hero.show(hero.index + 1)
+                Accessible.onDecreaseAction: hero.show(hero.index - 1)
+                Rectangle {
+                    anchors.centerIn: strip
+                    width: strip.width + theme.space(4); height: strip.height + theme.space(3)
+                    radius: height / 2
+                    color: "transparent"
+                    border.width: 1; border.color: theme.focusRing
+                    visible: stepper.activeFocus
+                }
                 // The shown series counted without wrapping, so a step from the last to the
                 // first still slides forward
                 property int along: 0
@@ -1645,27 +1722,8 @@ Item {
                 readonly property real gap: theme.space(3.5)
                 HoverHandler { id: stepperHover }
 
-                Button {
-                    id: prevStep
-                    objectName: "home-hero-previous"
-                    anchors.verticalCenter: parent.verticalCenter
-                    // A click leaves the focus where it was, so a clicked arrow does not hold
-                    // the cycle; Tab still reaches it
-                    takesFocus: false
-                    activeFocusOnTab: true
-                    Accessible.focusable: true
-                    width: height
-                    flat: true
-                    opacity: stepperHover.hovered || activeFocus ? 0.9 : 0.35
-                    Behavior on opacity { enabled: !theme.reducedMotion; NumberAnimation { duration: 150 } }
-                    icon: "chevron-left"
-                    accessibleName: words.t("home-hero-previous")
-                    onClicked: hero.show(hero.index - 1)
-                    Tooltip { msg: "home-hero-previous" }
-                }
                 Item {
                     id: strip
-                    x: prevStep.width + theme.space(2)
                     anchors.verticalCenter: parent.verticalCenter
                     width: stepper.pillW + stepper.reach * 2 * stepper.gap + stepper.dotW
                     height: stepper.dotW
@@ -1720,27 +1778,10 @@ Item {
                         }
                     }
                 }
-                Button {
-                    id: nextStep
-                    objectName: "home-hero-next"
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.right: parent.right
-                    takesFocus: false
-                    activeFocusOnTab: true
-                    Accessible.focusable: true
-                    width: height
-                    flat: true
-                    opacity: stepperHover.hovered || activeFocus ? 0.9 : 0.35
-                    Behavior on opacity { enabled: !theme.reducedMotion; NumberAnimation { duration: 150 } }
-                    icon: "chevron-right"
-                    accessibleName: words.t("home-hero-next")
-                    onClicked: hero.show(hero.index + 1)
-                    Tooltip { msg: "home-hero-next" }
-                }
             }
         }
 
-        Item { width: 1; height: hero.visible ? theme.space(2) : 0 }
+        Item { width: 1; height: hero.visible ? theme.space(1) : 0 }
 
         // ---- Continue: every series with an episode to go on with, the hero's among them (#719),
         // stepping along with the hero (#1468)

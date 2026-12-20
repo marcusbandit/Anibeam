@@ -234,7 +234,7 @@ FocusScope {
                 // Patreon's brand colour is black; its logo goes white on a dark surface
                 { text: words.t("rail-support-patreon"), icon: "patreon", iconColor: "#FFFFFF", action: function() { frame.openLink(frame.patreonUrl) } },
                 { text: words.t("rail-support-kofi"), icon: "kofi", iconColor: "#FF6433", action: function() { frame.openLink(frame.kofiUrl) } }
-            ], { centred: true, popover: true, tag: "support", opener: anchor })
+            ], { centred: true, popover: true, tag: "support", opener: anchor, from: anchor })
         }
     }
 
@@ -1145,7 +1145,7 @@ FocusScope {
             else if (!tipGrace.running) tipGrace.start()
         }
     }
-    Timer { id: tipRetry; interval: 32; property var ask: null; onTriggered: if (ask) frame.showTip(ask.item, ask.text, ask.area, true) }
+    Timer { id: tipRetry; interval: 32; property var ask: null; onTriggered: if (ask) frame.showTip(ask.item, ask.text, ask.area, true, false, ask.side) }
     Timer { id: tipGrace; interval: 150; onTriggered: if (!frame.tipStillTrue()) frame.hideTip() }
     // A hover leaving `area`: its tip goes after the grace, unless another item's tip has
     // already taken over (the next item's hover can arrive before this one's leave)
@@ -1153,10 +1153,13 @@ FocusScope {
     // The item's own hover can reach it before the frame's pointerWatch has seen the same
     // move, so a tip refused for a pointer not yet inside is asked again once, a frame on
     // `byFocus`: the item took keyboard focus, so where the pointer is does not matter
-    function showTip(item, text, area, retried, byFocus) {
+    // `side` is where the tip opens from the item: "bottom" (the default, flipping above when
+    // there is no room), "top", "right" or "left" (vertically centred on the item). Every side
+    // flips to the opposite one when it would leave the window, and is clamped inside it after.
+    function showTip(item, text, area, retried, byFocus, side) {
         area = area || item
         if (!byFocus) {
-            if (item && !retried && !frame.pointerInside(area)) { tipRetry.ask = { item: item, text: text, area: area }; tipRetry.restart(); return }
+            if (item && !retried && !frame.pointerInside(area)) { tipRetry.ask = { item: item, text: text, area: area, side: side }; tipRetry.restart(); return }
             if (!item || !frame.pointerInside(area)) { frame.hideTip(); return }
         }
         tipRetry.stop()
@@ -1164,17 +1167,30 @@ FocusScope {
         tipArea = area
         tipOrigin = tipCentre(area)
         tipByFocus = !!byFocus
-        var p = item.mapToItem(overlay, item.width / 2, item.height)
         tipText.text = text
-        tip.x = Math.max(theme.space(2), Math.min(p.x - tip.width / 2, overlay.width - tip.width - theme.space(2)))
-        // Below the item, or above it when there is no room below (the player's controls
-        // island sits at the window's foot); never over the item it describes. Inside the
-        // player's controls tile, always above, right on the button it names.
-        var top = item.mapToItem(overlay, 0, 0).y, inTile = false
+        var gap = theme.space(1), edge = theme.space(2)
+        var box = item.mapToItem(overlay, 0, 0)
+        var inTile = false
         for (var a = item; a; a = a.parent) if (a.objectName === "player-controls") { inTile = true; break }
-        var below = p.y + theme.space(1)
-        tip.y = !inTile && below + tip.height <= overlay.height - theme.space(2) ? below
-              : Math.max(theme.space(2), top - tip.height - theme.space(1))
+        var want = inTile ? "top" : (side || "bottom")
+        var roomRight = box.x + item.width + gap + tip.width <= overlay.width - edge
+        var roomLeft = box.x - gap - tip.width >= edge
+        var roomBelow = box.y + item.height + gap + tip.height <= overlay.height - edge
+        var roomAbove = box.y - gap - tip.height >= edge
+        if (want === "right" && !roomRight && roomLeft) want = "left"
+        else if (want === "left" && !roomLeft && roomRight) want = "right"
+        else if (want === "bottom" && !roomBelow) want = "top"
+        else if (want === "top" && !roomAbove && roomBelow && !inTile) want = "bottom"
+        var x, y
+        if (want === "right" || want === "left") {
+            x = want === "right" ? box.x + item.width + gap : box.x - gap - tip.width
+            y = box.y + item.height / 2 - tip.height / 2
+        } else {
+            x = box.x + item.width / 2 - tip.width / 2
+            y = want === "bottom" ? box.y + item.height + gap : box.y - tip.height - gap
+        }
+        tip.x = Math.max(edge, Math.min(x, overlay.width - tip.width - edge))
+        tip.y = Math.max(edge, Math.min(y, overlay.height - tip.height - edge))
         tip.visible = true
     }
     function hideTip() { tipGrace.stop(); tipRetry.stop(); if (tip.visible) tipWarmUntil = Date.now() + 1500; tip.visible = false; tipArea = null }
@@ -1530,7 +1546,7 @@ FocusScope {
               action: function() { frame.confirmDeleteWatched(anchor, cards, client, false) } },
             { text: words.t("downloads-delete-finished-menu", { count: w.finished.length, size: words.bytes(w.finishedBytes) }), icon: "trash-2",
               action: function() { frame.confirmDeleteWatched(anchor, cards, client, true) } }
-        ])
+        ], { from: anchor })
     }
     function confirmDeleteWatched(anchor, cards, client, finished) {
         var w = frame.watchedOf(cards())

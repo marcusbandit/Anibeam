@@ -138,7 +138,7 @@ Item {
                 var n = page.pickedCount
                 page.act({ ListStatus: { status: l.status } }, words.t("library-moving", { count: n, list: l.text }))
             } }
-        }))
+        }), { from: anchor })
     }
     function rescanPicked() { var n = page.pickedCount; page.act("Rescan", words.t("library-rescanning", { count: n })) }
     function matchPicked() {
@@ -471,6 +471,7 @@ Item {
 
                 Dropdown {
                     objectName: "sort-menu"
+                    keepOpen: true
                     visible: page.franchiseId === ""
                     prefix: words.t("library-sort")
                     // Sized for the widest sort label + prefix + trailing direction arrow so
@@ -486,6 +487,7 @@ Item {
                 }
                 Dropdown {
                     objectName: "arrange-menu"
+                    keepOpen: true
                     visible: page.franchiseId === ""
                     prefix: words.t("library-group")
                     minWidth: theme.space(42)
@@ -521,9 +523,25 @@ Item {
                         width: Math.max(theme.space(66), displayCol.implicitWidth + theme.space(8))
                         padding: theme.space(4)
                         closePolicy: QC.Popup.CloseOnEscape | QC.Popup.CloseOnPressOutsideParent
-                        onOpened: if (typeof frame !== "undefined" && frame.escapeStack) frame.escapeStack.push("popover", displayPop)
+                        // Grows out of the Display button and folds back into it
+                        readonly property real originX: displayBtn.width / 2 - displayPop.x
+                        readonly property real originY: displayBtn.height / 2 - displayPop.y
+                        property real grow: 0
+                        enter: Transition {
+                            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: theme.reducedMotion ? 0 : 120; easing.type: Easing.OutCubic }
+                            NumberAnimation { target: displayPop; property: "grow"; from: 0; to: 1; duration: theme.reducedMotion ? 0 : 220; easing.type: Easing.OutCubic }
+                        }
+                        exit: Transition {
+                            NumberAnimation { property: "opacity"; to: 0; duration: theme.reducedMotion ? 0 : 120; easing.type: Easing.InCubic }
+                            NumberAnimation { target: displayPop; property: "grow"; to: 0; duration: theme.reducedMotion ? 0 : 140; easing.type: Easing.InCubic }
+                        }
+                        onOpened: { if (typeof frame !== "undefined" && frame.escapeStack) frame.escapeStack.push("popover", displayPop) }
                         onClosed: if (typeof frame !== "undefined" && frame.escapeStack) frame.escapeStack.pop(displayPop)
                         background: Corner {
+                            transform: Scale {
+                                origin.x: displayPop.originX; origin.y: displayPop.originY
+                                xScale: 0.6 + 0.4 * displayPop.grow; yScale: xScale
+                            }
                             radius: theme.radiusMd
                             smoothing: theme.cornerSmoothing
                             color: theme.glassFloat
@@ -533,6 +551,10 @@ Item {
                         contentItem: Column {
                             id: displayCol
                             spacing: theme.space(3.5)
+                            transform: Scale {
+                                origin.x: displayPop.originX - displayPop.padding; origin.y: displayPop.originY - displayPop.padding
+                                xScale: 0.6 + 0.4 * displayPop.grow; yScale: xScale
+                            }
 
                             // Grid style switch (activates automatically when #1662 is present)
                             Column {

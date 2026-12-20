@@ -57,13 +57,11 @@ Item {
         // Zero opacity still takes clicks, so the hidden chrome has to leave the scene.
         visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: theme.motionNormal } }
-        // The picture's MouseArea is under the tile: a click on its padding must not pause.
-        MouseArea { enabled: page.chromeVisible; anchors.fill: parent; anchors.margins: -header.padding; hoverEnabled: true; onPositionChanged: page.showChrome() }
         Row {
             id: headerRow
             anchors.verticalCenter: parent.verticalCenter
             spacing: theme.space(3)
-            PlayerButton { objectName: "player-back"; glyph: "chevron-left"; tip: "Back"; anchors.verticalCenter: parent.verticalCenter; onClicked: page.leave() }
+            PlayerButton { id: backButton; objectName: "player-back"; glyph: "chevron-left"; tip: "Back"; hover: headerHit.containsMouse; press: headerHit.pressed; anchors.verticalCenter: parent.verticalCenter; onClicked: page.leave() }
             Column {
                 id: headerText
                 anchors.verticalCenter: parent.verticalCenter
@@ -75,6 +73,19 @@ Item {
                 Label { id: episodeLine; width: parent.width; elide: Text.ElideRight; role: "ui"; text: page.episodeLine }
                 Label { id: codeLine; width: parent.width; elide: Text.ElideRight; role: "ledger"; color: theme.textDim; visible: !page.singleMovie; text: page.session ? page.session.code : "" }
             }
+        }
+        // The whole tile is Back's hit area, over the Row: the arrow stays the visual button and
+        // lights and presses as if the pointer were on it, wherever on the tile it is. It also
+        // keeps the picture's MouseArea under the tile from pausing on a click in the padding.
+        MouseArea {
+            id: headerHit
+            objectName: "player-header-hit"
+            enabled: page.chromeVisible
+            anchors.fill: parent; anchors.margins: -header.padding
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onPositionChanged: page.showChrome()
+            onClicked: { backButton.dropTip(); page.leave() }
         }
     }
 

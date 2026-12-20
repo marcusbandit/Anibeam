@@ -71,6 +71,9 @@ Corner {
         borderWidth: 1
     }
 
+    // The cell at `i`, for a popup that opens from it
+    function cellItem(i) { return labels.itemAt(i) }
+
     Row {
         id: row
         x: root.pad

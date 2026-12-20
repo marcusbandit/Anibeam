@@ -768,7 +768,7 @@ Item {
                         var p = filmVersionsButton.mapToItem(frame, 0, filmVersionsButton.height + theme.space(1))
                         frame.openMenu(p.x, p.y, page.filmVersions.map(function(v) {
                             return { text: v.label, icon: v.file === filmPanel.ep.file ? "play" : "", action: function() { page.openFile(v.file) } }
-                        }))
+                        }), { from: filmVersionsButton })
                     }
                     Tooltip { text: words.t("episode-row-versions-tip", { count: page.filmVersions.length }) }
                 }
@@ -1202,7 +1202,7 @@ Item {
                         ghost: true
                         icon: card.list_status ? frame.listIcon(card.list_status) : "bookmark"
                         text: card.list_status ? page.listStatus(card.list_status) : words.t("series-add-to-list")
-                        onClicked: { var p = mapToItem(frame, 0, height + theme.space(1)); frame.openMenu(p.x, p.y, frame.listStatusItems(page.props.id, card.list_status)) }
+                        onClicked: { var p = mapToItem(frame, 0, height + theme.space(1)); frame.openMenu(p.x, p.y, frame.listStatusItems(page.props.id, card.list_status), { from: statusButton }) }
                         Tooltip { text: statusButton.settable ? frame.listHome(card) : "" }
                     }
                     // With no tracker to change it, the status only reads, at the buttons' height

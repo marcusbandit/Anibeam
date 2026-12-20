@@ -58,7 +58,7 @@ Corner {
         var p = chip.mapToItem(frame, 0, chip.height + theme.space(1))
         frame.openMenu(p.x, p.y, root.versions.map(function(v) {
             return { text: v.label, icon: v.file === root.episode.file ? "play" : "", action: function() { root.playVersion(v.file) } }
-        }))
+        }), { from: chip })
     }
     // Picking files to delete: a click picks this one instead of playing it.
     property bool picking: false

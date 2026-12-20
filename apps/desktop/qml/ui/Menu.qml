@@ -10,8 +10,8 @@
 // rail's Support heart): the point is the middle of the menu's left edge, so it grows out
 // sideways from the opener's centre.
 //
-// It opens with a short fade and a scale up from the corner or edge it is anchored to, and
-// closes the same way back.
+// It opens with a short fade and a scale up from the element that opened it (`from`, its centre),
+// or from the point it is anchored to when there is none, and closes the same way back.
 //
 // `popover`, for a menu that should not take over the window (the Support menu): no shield.
 // A press outside closes it and still reaches what it landed on, and hover, the wheel and
@@ -35,6 +35,9 @@ Item {
     property bool above: false
     property bool centred: false
     property bool popover: false
+    // The element that opened the menu, when there is one: the menu grows out of its centre and
+    // folds back into it. Without one (a right-click) it grows out of the point it was opened at.
+    property Item from: null
     property string tag: ""
     // A popover's opener: a press on it is left to the opener, which toggles the menu itself
     property Item opener: null
@@ -51,17 +54,19 @@ Item {
     z: 1000
 
     property Item prevFocus: null
-    // `opts`: { above, centred, popover, tag, opener }, each false or empty when left out
+    // `opts`: { above, centred, popover, tag, opener, from }, each false or empty when left out
     function openAt(x, y, list, opts) {
         var o = opts || {}
         var fresh = !open
         if (!open) prevFocus = frame.hostWindow ? frame.hostWindow.activeFocusItem : null
         items = list; originX = x; originY = y; above = !!o.above; centred = !!o.centred
-        popover = !!o.popover; tag = o.tag || ""; opener = o.opener || null; hi = -1; side = 0; open = true
+        popover = !!o.popover; tag = o.tag || ""; opener = o.opener || null; hi = -1; side = 0
+        from = o.from || null; open = true
         if (fresh) {
             hideAnim.stop(); showAnim.stop()
+            // A right-click menu has no opener to grow from: it just appears, no animation
             // Reopened while still fading out: it grows back from where it is
-            if (theme.reducedMotion) shown = 1
+            if (theme.reducedMotion || !from) shown = 1
             else showAnim.start()
         }
         frame.escapeStack.push("popover", root)
@@ -73,7 +78,7 @@ Item {
         open = false; tag = ""; opener = null
         frame.escapeStack.pop(root); frame.focusPage(root, prevFocus); prevFocus = null
         showAnim.stop()
-        if (theme.reducedMotion) shown = 0
+        if (theme.reducedMotion || !from) shown = 0
         else hideAnim.start()
     }
     // The mouse and the keyboard share one path: close first, so an action that navigates
@@ -138,8 +143,12 @@ Item {
         x: Math.max(margin, Math.min(root.above ? root.originX - width : root.originX, root.width - width - margin))
         y: Math.max(margin, Math.min(root.above ? root.originY - height : root.centred ? root.originY - height / 2 : root.originY, root.height - height - margin))
         opacity: root.shown
-        scale: 0.92 + 0.08 * root.shown
-        transformOrigin: root.above ? Item.BottomRight : root.centred ? Item.Left : Item.TopLeft
+        // Scales from the opener's centre, or the anchor point when there is no opener
+        transform: Scale {
+            origin.x: (root.from ? root.from.mapToItem(root, root.from.width / 2, 0).x : root.originX) - panel.x
+            origin.y: (root.from ? root.from.mapToItem(root, 0, root.from.height / 2).y : root.originY) - panel.y
+            xScale: 0.6 + 0.4 * root.shown; yScale: xScale
+        }
         width: root.rowWidth + root.pad * 2
         height: column.implicitHeight + root.pad * 2
         radius: theme.radiusTile
