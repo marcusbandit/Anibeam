@@ -2900,3 +2900,17 @@ onboarding-devices-step-trust = 核对两边显示的代码一致，然后在两
 onboarding-devices-your-phone = 你的手机
 onboarding-ready-devices = 你的设备
 onboarding-ready-devices-as = 已与 { $name } 配对。
+# Experimental section: profiles (#1785)
+settings-section-experimental = 实验性
+settings-about-experimental = 实验性功能
+settings-experimental-profiles = 个人资料
+settings-experimental-profile-devices =
+    { $count ->
+        [0] 无设备
+       *[other] { $count } 台设备
+    }
+settings-experimental-profile-no-trackers = 无追踪服务
+settings-experimental-owner = 这台电脑属于
+settings-experimental-owner-nobody = 未选择
+settings-find-experimental =
+    .words = 实验 个人资料

@@ -320,7 +320,7 @@ Sheet {
                     options: root.kinds
                     index: line.st.kind
                     interactive: !line.st.undo && !root.applying
-                    opacity: line.st.undo ? 0.4 : 1
+                    opacity: line.st.undo ? theme.disabledOpacity : 1
                     onPicked: function(i) { root.setEdit(line.modelData, { kind: i, undo: false }) }
                 }
                 Field {
@@ -332,7 +332,7 @@ Sheet {
                     placeholder: line.st.kind === 0 ? words.t("fix-number-placeholder") : words.t("fix-index-placeholder")
                     text: line.st.number
                     enabled: !line.st.undo && !root.applying
-                    opacity: line.st.undo ? 0.4 : 1
+                    opacity: line.st.undo ? theme.disabledOpacity : 1
                     onTextChanged: if (text !== String(line.st.number)) root.setEdit(line.modelData, { number: text, undo: false })
                     // A number this kind cannot take: the field's edge in red
                     Rectangle {
@@ -354,7 +354,7 @@ Sheet {
                         anchors.centerIn: parent
                         visible: parent.edited || line.modelData.fixed
                         enabled: !root.applying
-                        small: true; flat: true
+                        round: true; flat: true
                         icon: parent.edited ? "x" : "rotate-ccw"
                         text: ""
                         onClicked: if (parent.edited) root.clearEdit(line.modelData); else root.setEdit(line.modelData, { undo: true })
@@ -396,6 +396,8 @@ Sheet {
                 border.color: root.report ? theme.accent : (checkMouse.containsMouse ? theme.textDim : theme.lineStrong)
                 border.width: 1.5
                 Icon { visible: root.report; anchors.centerIn: parent; glyph: "check"; size: theme.space(3); color: theme.contrast(theme.accent, Qt.rgba(1, 1, 1, 1)) >= 4.5 ? "#ffffff" : "#0d0e11" }
+                // The check's area is the Tab stop; the ring goes round the box it ticks
+                FocusRing { shown: checkMouse.activeFocus }
             }
             Column {
                 id: reportText
@@ -405,8 +407,10 @@ Sheet {
                 spacing: theme.space(0.5)
                 Label { width: parent.width; msg: "fix-report"; role: "ui"; font.pointSize: theme.typeSmall; color: theme.text }
             }
-            MouseArea { id: checkMouse; anchors.fill: parent; hoverEnabled: true; enabled: !root.applying; cursorShape: enabled ? Qt.PointingHandCursor : undefined; onClicked: root.report = !root.report; Accessible.role: Accessible.CheckBox; Accessible.name: theme.nameNear(parent); Accessible.checkable: true; Accessible.checked: root.report
-                Accessible.onPressAction: root.report = !root.report }
+            // The box and its words are one check: a click anywhere on them, or Space on it,
+            // ticks it
+            PressArea { id: checkMouse; anchors.fill: parent; ring: false; enabled: !root.applying; cursorShape: enabled ? Qt.PointingHandCursor : undefined; onActivated: root.report = !root.report
+                Accessible.role: Accessible.CheckBox; Accessible.name: theme.nameNear(parent); Accessible.checkable: true; Accessible.checked: root.report }
         }
         Row {
             id: buttons

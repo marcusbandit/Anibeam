@@ -45,6 +45,7 @@ fn main() {
             .qml_file("qml/ui/SectionHead.qml")
             .qml_file("qml/ui/PageHead.qml")
             .qml_file("qml/ui/PressArea.qml")
+            .qml_file("qml/ui/FocusRing.qml")
             .qml_file("qml/pages/LibraryTabs.qml")
             .qml_file("qml/pages/LibraryHeader.qml")
             .qml_file("qml/pages/FranchiseStackCard.qml")
@@ -174,6 +175,7 @@ fn main() {
             .qml_file("qml/dev/DevHud.qml")
             .qml_file("qml/dev/HitboxOverlay.qml")
             .qml_file("qml/settings/SettingsDeveloperTab.qml")
+            .qml_file("qml/settings/SettingsExperimentalTab.qml")
             .qml_file("qml/ui/LazyTile.qml"),
     )
     .qt_module("Quick")

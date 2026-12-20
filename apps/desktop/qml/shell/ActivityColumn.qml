@@ -270,7 +270,7 @@ Item {
         width: parent ? parent.width : 0
         height: Math.max(thumb.height, info.implicitHeight, actions.implicitHeight) + theme.space(4)
         Rectangle { anchors.fill: parent; radius: theme.radiusMd; color: lineMouse.containsMouse ? theme.glassFloat : "transparent" }
-        PressArea { id: lineMouse; anchors.fill: parent; onActivated: root.openShow(line.t.grouped ? line.t.members[0] : line.t); Accessible.name: theme.nameNear(parent) }
+        PressArea { id: lineMouse; anchors.fill: parent; ringRadius: theme.radiusMd; onActivated: root.openShow(line.t.grouped ? line.t.members[0] : line.t); Accessible.name: theme.nameNear(parent) }
         HoverHandler { id: lineHover; onHoveredChanged: root.hoverLine(line, line.t, hovered) }
         Component.onDestruction: root.hoverLine(line, null, false)
         // Stop or start, and cancel (the torrent goes, and what it wrote so far, asked

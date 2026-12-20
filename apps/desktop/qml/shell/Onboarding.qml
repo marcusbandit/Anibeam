@@ -485,6 +485,8 @@ Item {
                 }
                 PressArea {
                     id: srowMouse
+                    // A Tab stop with the ring round the row's face
+                    ringRadius: theme.radiusMd
                     Accessible.name: srow.wasSkipped ? srow.stepData.label + ", " + words.t("onboarding-step-later") : srow.stepData.label
                     anchors.fill: parent
                     cursorShape: srow.current ? Qt.ArrowCursor : Qt.PointingHandCursor
@@ -643,6 +645,7 @@ Item {
                         }
                         PressArea {
                             id: pillMouse
+                            ringRadius: theme.radiusMd
                             Accessible.name: pill.wasSkipped ? pill.modelData.label + ", " + words.t("onboarding-step-later") : pill.modelData.label
                             anchors.fill: parent
                             cursorShape: pill.current ? Qt.ArrowCursor : Qt.PointingHandCursor
@@ -1590,56 +1593,32 @@ Item {
                                     Icon { id: fIcon; glyph: "folder"; color: libraryRoot.stateTint; anchors.verticalCenter: parent.verticalCenter }
                                     Label { width: Math.max(0, parent.width - fIcon.width - parent.spacing); text: fRow.modelData.path; font.weight: Font.Medium; elide: Text.ElideMiddle; anchors.verticalCenter: parent.verticalCenter }
                                 }
-                                Rectangle {
+                                // The glyph alone until the pointer comes, then red; the whole row's
+                                // height clicks at its end
+                                Button {
                                     id: rmBtn
                                     objectName: "onboarding-remove-folder-" + fRow.modelData.id
                                     anchors.right: parent.right; anchors.rightMargin: theme.space(2)
                                     anchors.verticalCenter: parent.verticalCenter
-                                    width: theme.space(8); height: width; radius: theme.radiusSm
-                                    color: rmMouse.containsMouse ? Qt.rgba(theme.red.r, theme.red.g, theme.red.b, 0.14) : "transparent"
-                                    Behavior on color { ColorAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } }
-                                    Icon {
-                                        anchors.centerIn: parent
-                                        glyph: "trash-2"
-                                        size: theme.space(4)
-                                        color: rmMouse.containsMouse ? theme.red : theme.textFaint
-                                        Behavior on color { ColorAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } }
-                                    }
-                                    PressArea {
-                                        id: rmMouse
-                                        anchors.fill: parent
-                                        Accessible.name: words.t("action-remove")
-                                        onActivated: root.removeFolder(fRow.modelData.id, fRow.modelData.path)
-                                    }
+                                    bare: true; round: true
+                                    icon: "trash-2"; glyphSize: theme.space(4)
+                                    glyphColor: rmBtn.hovered ? theme.red : theme.textFaint
+                                    hitHeight: fRow.height
+                                    accessibleName: words.t("action-remove")
+                                    onClicked: root.removeFolder(fRow.modelData.id, fRow.modelData.path)
+                                    Tooltip { msg: "action-remove" }
                                 }
                             }
                         }
 
-                        // Dedicated clean "Add another folder" row
-                        Rectangle {
+                        // Add another folder: the one button, across the tile
+                        Button {
                             id: addAnotherRow
                             width: parent.width
-                            height: theme.space(10.5)
-                            radius: theme.radiusMd
-                            color: addAnotherMouse.containsMouse
-                                ? Qt.rgba(theme.raised.r, theme.raised.g, theme.raised.b, 0.85)
-                                : Qt.rgba(theme.raised.r, theme.raised.g, theme.raised.b, 0.25)
-                            Behavior on color { ColorAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } }
-                            border.width: 1
-                            border.color: addAnotherMouse.containsMouse ? theme.lineStrong : theme.line
-                            Behavior on border.color { ColorAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } }
-                            Row {
-                                anchors.centerIn: parent
-                                spacing: theme.space(2)
-                                Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "folder-plus"; size: theme.space(4); color: addAnotherMouse.containsMouse ? theme.text : theme.textDim; Behavior on color { ColorAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } } }
-                                Label { anchors.verticalCenter: parent.verticalCenter; msg: "onboarding-add-another"; font.pointSize: theme.typeSmall * 1.05; font.weight: Font.Medium; color: addAnotherMouse.containsMouse ? theme.text : theme.textDim; Behavior on color { ColorAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } } }
-                            }
-                            PressArea {
-                                id: addAnotherMouse
-                                anchors.fill: parent
-                                Accessible.name: words.t("onboarding-add-another")
-                                onActivated: folderDialog.open()
-                            }
+                            flat: true
+                            icon: "folder-plus"
+                            msg: "onboarding-add-another"
+                            onClicked: folderDialog.open()
                         }
 
                         // Scan status; its working lines say the scan carries on in the background
@@ -2012,7 +1991,11 @@ Item {
                             text: modelData.title; role: "title"; font.pointSize: theme.typeLarge * (choices.columns === 3 ? 1.0 : 1.1); wrapMode: Text.WordWrap
                         }
                         PressArea { id: choiceMouse; anchors.fill: parent; anchors.margins: -choice.padding; onActivated: { root.torrentMode = modelData.mode; root.saveTorrentMode() }
-                            Accessible.role: Accessible.RadioButton; Accessible.name: modelData.title; Accessible.checked: choice.on }
+                            Accessible.role: Accessible.RadioButton; Accessible.name: modelData.title; Accessible.checked: choice.on
+                            // A Tab stop; the tile clips, so its ring is drawn just inside the tile's edge
+                            ring: false
+                            FocusRing { shown: choiceMouse.activeFocus; outset: 0; targetRadius: theme.radiusTile }
+                        }
                     }
                 }
             }
@@ -2053,34 +2036,16 @@ Item {
                                 Label { width: parent.width; msg: "onboarding-search-title"; role: "title"; font.pointSize: theme.typeLarge * 1.05; elide: Text.ElideRight }
                                 Label { visible: root.endpointCount > 0; width: parent.width; text: words.t("onboarding-search-ready", { count: root.endpointCount }); font.pointSize: theme.typeSmall; color: theme.green; wrapMode: Text.WordWrap }
                             }
-                            Rectangle {
+                            // RSS or a source list: the one segmented switch, arrow keys and all
+                            Seg {
                                 id: srcTabs
                                 x: whereHead.stackHead ? 0 : whereHead.width - width
                                 y: whereHead.stackHead ? whereTitles.implicitHeight + theme.space(2.5) : Math.round((whereHead.height - height) / 2)
-                                width: srcTabRow.implicitWidth + theme.space(1.5)
-                                height: theme.space(8.5)
-                                radius: height / 2
-                                color: theme.tileSunken
-                                border.width: 1; border.color: theme.line
-                                Row {
-                                    id: srcTabRow
-                                    anchors.centerIn: parent
-                                    spacing: theme.space(0.5)
-                                    Repeater {
-                                        model: [words.t("onboarding-search-tab-rss"), words.t("onboarding-search-tab-list")]
-                                        PillFace {
-                                            required property string modelData
-                                            required property int index
-                                            on: dlCol.sourceTab === index
-                                            hovered: stMouse.containsMouse
-                                            height: theme.space(7)
-                                            width: stLbl.implicitWidth + theme.space(4)
-                                            radius: height / 2
-                                            Label { id: stLbl; anchors.centerIn: parent; text: modelData; role: "ui"; font.pointSize: theme.typeSmall; font.weight: on ? Font.DemiBold : Font.Normal; color: on ? theme.text : theme.textDim }
-                                            MouseArea { id: stMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: dlCol.sourceTab = index }
-                                        }
-                                    }
-                                }
+                                small: true
+                                accessibleName: words.t("onboarding-search-title")
+                                options: [words.t("onboarding-search-tab-rss"), words.t("onboarding-search-tab-list")]
+                                index: dlCol.sourceTab
+                                onPicked: function(i) { dlCol.sourceTab = i }
                             }
                         }
 
@@ -2202,9 +2167,13 @@ Item {
                 color: termsMouse.containsMouse ? theme.text : theme.textDim
                 wrapMode: Text.WordWrap
                 Behavior on color { ColorAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } }
+                // A link, so it keeps the look of words; PressArea grows its reach past the
+                // small type to the 32 px floor and makes it a Tab stop with the ring
                 PressArea {
                     id: termsMouse
                     anchors.fill: parent
+                    ringRadius: theme.radiusSm
+                    Accessible.role: Accessible.Link
                     Accessible.name: words.t("onboarding-search-terms-note")
                     onActivated: frame.openLink("https://anibeam.app/terms/") // i18n: none
                 }
@@ -2900,13 +2869,14 @@ Item {
                                 Behavior on color { ColorAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } }
                             }
                         }
-                        MouseArea {
+                        // A Tab stop that Return opens, the ring round the row
+                        PressArea {
                             id: sMouse
                             objectName: "onboarding-later-" + sItem.targetStep
                             anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: root.step = sItem.targetStep
+                            ringRadius: theme.radiusMd
+                            Accessible.name: sItem.titleText + ", " + sItem.detailText
+                            onActivated: root.step = sItem.targetStep
                         }
                     }
 

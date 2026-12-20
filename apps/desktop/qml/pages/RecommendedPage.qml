@@ -101,7 +101,7 @@ Item {
                 Button {
                     objectName: "recommended-refresh"
                     anchors.verticalCenter: parent.verticalCenter
-                    small: true
+                    // The control height, as the Seg beside it
                     icon: "refresh-cw"
                     text: page.refreshing !== null ? words.t("recommended-ranking") : words.t("recommended-rank-again")
                     enabled: page.refreshing === null

@@ -261,7 +261,13 @@ chrome, the accent bars along a pane's edge, became filled states (below).
 Controls: a button is a raised glass pill (edge and highlight), primary is an accent fill with
 ground-coloured ink. A segmented switch is cells in a glass pill, the selected cell carried
 by a thumb of soft accent (`theme.accentSoft`) with an accent edge (`theme.accentEdge`).
-Fields and dropdowns are glass whose edge turns to the accent on focus. The rail's active page
+Fields and dropdowns are glass whose edge turns to the accent on focus.
+There is one button, `Button.qml`, at three heights (small 24, the control height 32, large
+44); `round` makes an icon-only one a circle and `bare` sets a glyph with no fill until hover
+(a close x, the player's islands). Every click target takes the pointer over at least
+`theme.hitMin` (32 px) each way and the full height of its row, whatever it draws, and
+everything clickable is a Tab stop drawing the one focus ring (`FocusRing.qml`: 2 px of
+`theme.focusRing`, 2 px outside the edge). Shown but not in play is `theme.disabledOpacity`. The rail's active page
 is a pane filled with the soft accent, its glyph and edge in the accent; a list's current row
 (dropdown, score picker, track picker) takes the same soft fill, and a hovered row the raised
 glass. No bars along an edge: a state is a fill, never a line.

@@ -3509,3 +3509,18 @@ onboarding-devices-step-trust = Tjek at begge viser den samme kode, og tryk på 
 onboarding-devices-your-phone = Din telefon
 onboarding-ready-devices = Dine enheder
 onboarding-ready-devices-as = Parret med { $name }.
+# Experimental section: profiles (#1785)
+settings-section-experimental = Eksperimentelt
+settings-about-experimental = Eksperimentelle funktioner
+settings-experimental-profiles = Profiler
+settings-experimental-profile-devices =
+    { $count ->
+        [0] Ingen enheder
+        [one] { $count } enhed
+       *[other] { $count } enheder
+    }
+settings-experimental-profile-no-trackers = Ingen trackere
+settings-experimental-owner = Denne computer tilhører
+settings-experimental-owner-nobody = Ingen valgt
+settings-find-experimental =
+    .words = eksperimentel profiler personer

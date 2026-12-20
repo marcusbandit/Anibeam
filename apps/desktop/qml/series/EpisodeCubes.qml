@@ -248,8 +248,35 @@ Item {
     }
     // The cube under the pointer, for the tip; the hover a click acts on is hoverCell
     readonly property int pointCell: hover.hovered ? cellAt(hover.point.position.x, hover.point.position.y) : -1
-    // The cube a click would act on, which grows under the pointer
-    readonly property int hoverCell: clickable ? pointCell : -1
+    // The cube a click would act on, which grows under the pointer, else under the keys
+    readonly property int hoverCell: clickable ? (pointCell >= 0 ? pointCell : activeFocus ? keyCell : -1) : -1
+    // ---- The keys (#1798). A grid that takes clicks is one Tab stop: the arrows walk a
+    // cursor over the cubes, Space or Return clicks the one it is on (Ctrl held as for a
+    // click), and the one focus ring goes round it. A library card's grid takes none of this.
+    property int keyCell: 0
+    activeFocusOnTab: clickable && cells.length > 0
+    Accessible.focusable: activeFocusOnTab
+    onCellsChanged: keyCell = Math.max(0, Math.min(keyCell, cells.length - 1))
+    // Focus arriving on a line a source leaves out moves on to the first one shown
+    onActiveFocusChanged: if (activeFocus && slotOf(Math.floor(keyCell / perRow)) < 0) { keyCell = -1; stepKey(1) }
+    // A step of `d` cubes from the cursor, over the lines a source leaves out
+    function stepKey(d) {
+        var i = keyCell + d
+        while (i >= 0 && i < cells.length && slotOf(Math.floor(i / perRow)) < 0) i += d
+        if (i >= 0 && i < cells.length) keyCell = i
+    }
+    function clickKey(mods) {
+        if (keyCell < 0 || keyCell >= cells.length) return
+        if (fold === 1) cubeClicked(keyCell, mods)
+        else rangeClicked(keyCell * fold, Math.min(count, (keyCell + 1) * fold) - 1, mods)
+    }
+    Keys.onLeftPressed: stepKey(-1)
+    Keys.onRightPressed: stepKey(1)
+    Keys.onUpPressed: stepKey(-perRow)
+    Keys.onDownPressed: stepKey(perRow)
+    Keys.onSpacePressed: function(e) { if (!e.isAutoRepeat) clickKey(e.modifiers) }
+    Keys.onReturnPressed: function(e) { clickKey(e.modifiers) }
+    Keys.onEnterPressed: function(e) { clickKey(e.modifiers) }
     // How much a cube grows: under the pointer, or as part of a hot span
     function scaleOf(i) { return !theme.reducedMotion && (hoverCell === i || (spanHot && inSpan(i))) ? (inSpan(i) ? 1.1 : 1.18) : 1 }
     // A part-downloaded episode fills from the foot. One Repeater over just those cubes,
@@ -413,6 +440,9 @@ Item {
                 MouseArea {
                     id: headerExtraMouse
                     anchors.fill: parent
+                    // The pill is a line of small type; its click reaches the floor. The cubes
+                    // below take their own clicks first where the two meet.
+                    anchors.margins: -theme.hitPad(Math.min(parent.width, parent.height))
                     enabled: root.clickable && root.extraInHeader
                     hoverEnabled: true
                     cursorShape: enabled ? Qt.PointingHandCursor : undefined
@@ -635,6 +665,16 @@ Item {
                 if (root.fold === 1) root.cubeClicked(i, mouse.modifiers)
                 else root.rangeClicked(i * root.fold, Math.min(root.count, (i + 1) * root.fold) - 1, mouse.modifiers)
             }
+        }
+
+        // The keys' cursor: the ring round its cube
+        Item {
+            visible: root.activeFocus && root.keyCell >= 0 && root.keyCell < root.cells.length
+            x: (root.keyCell % root.perRow) * (root.size + root.gap)
+            y: root.rowY(Math.floor(root.keyCell / root.perRow))
+            width: root.size; height: root.size
+            z: 3
+            FocusRing { shown: root.activeFocus; targetRadius: Math.max(1, root.size * 0.3) }
         }
 
         Item {

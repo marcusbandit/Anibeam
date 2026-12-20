@@ -486,29 +486,20 @@ Item {
                         onPicked: function(name, year) { page.pickSeason(name + " " + year) }
                     }
                 }
-                // Previous and next season: each button is its whole square, so the hit area is
-                // the button
+                // Previous and next season: round buttons at the control height
                 Repeater {
                     model: [-1, 1]
-                    Corner {
+                    Button {
                         id: stepBtn
                         required property int modelData
                         readonly property var target: page.seasonStep(modelData)
                         objectName: modelData < 0 ? "airing-season-previous" : "airing-season-next"
-                        width: theme.controlHeight; height: width
-                        radius: height / 2
-                        smoothing: theme.cornerSmoothing
-                        color: !target ? theme.tile : sm.pressed ? theme.glassOf(0.16) : sm.containsMouse ? theme.floatHover : theme.tile
-                        borderColor: theme.line
-                        borderWidth: 1
-                        opacity: target ? 1 : theme.disabledOpacity
-                        Icon { anchors.centerIn: parent; glyph: stepBtn.modelData < 0 ? "chevron-left" : "chevron-right"; size: theme.space(4.5); color: theme.text }
-                        PressArea {
-                            id: sm
-                            anchors.fill: parent
-                            Accessible.name: stepBtn.target ? page.seasonText(stepBtn.target) : ""
-                            onActivated: if (stepBtn.target) page.pickSeason(stepBtn.target)
-                        }
+                        round: true
+                        flat: true
+                        icon: modelData < 0 ? "chevron-left" : "chevron-right"
+                        interactive: !!target
+                        accessibleName: target ? page.seasonText(target) : ""
+                        onClicked: page.pickSeason(stepBtn.target)
                         Tooltip { text: stepBtn.target ? page.seasonText(stepBtn.target) : "" }
                     }
                 }
@@ -562,33 +553,14 @@ Item {
             visible: page.aired.length > 0
             width: parent.width
             spacing: theme.space(3)
-            topPadding: theme.space(2)
             bottomPadding: theme.space(6)
-            Item {
-                width: parent.width
-                height: outTitle.implicitHeight
-                Row {
-                    spacing: theme.space(3)
-                    Label {
-                        id: outTitle
-                        msg: "airing-out-now"
-                        role: "display"
-                        font.pointSize: theme.typeHeading
-                        font.variableAxes: ({ "wdth": 70, "wght": 420 })
-                        color: theme.accent
-                    }
-                    Label {
-                        anchors.baseline: outTitle.baseline
-                        msg: "airing-out-last-day"; msgArgs: ({ count: page.aired.length })
-                        role: "ui"
-                        color: theme.textDim
-                    }
-                }
-                Button {
+            SectionHead {
+                text: words.t("airing-out-now")
+                textColor: theme.accent
+                fact: words.t("airing-out-last-day", { count: page.aired.length })
+                action: Button {
                     objectName: "airing-out-all"
                     visible: page.aired.length > page.outFirst
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
                     small: true
                     flat: true
                     icon: page.allOut ? "chevron-up" : "chevron-down"
@@ -611,13 +583,19 @@ Item {
                         objectName: "airing-out-" + modelData.anilist_id + "-" + modelData.episode
                         width: page.outCellWidth
                         height: page.outCellHeight
+                        // A Tab stop and a stop for the page's arrow keys, as the cards below are;
+                        // Return, Enter or Space opens it, and focus draws the one ring
                         activeFocusOnTab: true
+                        readonly property bool gridStop: true
                         scale: theme.reducedMotion || page.outList ? 1 : (pm.pressed ? 0.985 : 1)
                         function open() {
                             if (pill.show) page.openActions(pill.show, pill)
                             else frame.openLink("https://anilist.co/anime/" + pill.modelData.anilist_id)
                         }
                         Keys.onReturnPressed: pill.open()
+                        Keys.onEnterPressed: pill.open()
+                        Keys.onSpacePressed: function(e) { if (!e.isAutoRepeat) pill.open() }
+                        FocusRing { targetRadius: page.outList ? theme.radiusSm : theme.radiusTile }
                         // One look per pill, built only for the style Settings picked
                         Loader {
                             anchors.fill: parent
@@ -669,9 +647,7 @@ Item {
                                     radius: theme.radiusTile
                                     smoothing: theme.cornerSmoothing
                                     // No outline: on a light banner it read as a gap round the tile.
-                                    // Only keyboard focus draws a ring; hover lifts the shade instead
-                                    borderColor: pill.activeFocus ? theme.focusRing : "transparent"
-                                    borderWidth: pill.activeFocus ? 2 : 0
+                                    // Keyboard focus draws the pill's ring; hover lifts the shade
                                     fillGradient: LinearGradient {
                                         x1: 0; y1: 0; x2: 0; y2: pill.height
                                         GradientStop { position: 0; color: Qt.rgba(0, 0, 0, pm.containsMouse ? 0.05 : 0.2) }
@@ -709,8 +685,6 @@ Item {
                                     anchors.fill: parent
                                     radius: theme.radiusSm
                                     color: pm.containsMouse ? theme.raised : "transparent"
-                                    border.color: pill.activeFocus ? theme.focusRing : "transparent"
-                                    border.width: 1
                                 }
                                 PosterImage {
                                     id: thumb
@@ -743,7 +717,8 @@ Item {
                                 }
                             }
                         }
-                        PressArea { id: pm; anchors.fill: parent; onActivated: pill.open(); Accessible.name: theme.nameNear(parent) }
+                        // The pill is the Tab stop and draws the ring; this is its pointer
+                        PressArea { id: pm; anchors.fill: parent; anchors.margins: 0; takesFocus: false; ring: false; onPressed: pill.forceActiveFocus(); onActivated: pill.open(); Accessible.name: theme.nameNear(parent) }
                     }
                 }
             }
@@ -855,6 +830,7 @@ Item {
 
     // ---- Picking: how many, and the two things to do with them
     Rectangle {
+        id: pickBar
         objectName: "airing-picked"
         visible: page.selecting
         anchors.horizontalCenter: parent.horizontalCenter
@@ -866,6 +842,9 @@ Item {
         color: theme.raised
         border.color: theme.accent
         border.width: 1
+        // A click on the bar's own ground stays on the bar, not on the card under it
+        MouseArea { anchors.fill: parent }
+        // Small buttons on the bar take the pointer over its whole height (#1798)
         Row {
             id: pickRow
             anchors.centerIn: parent
@@ -875,14 +854,15 @@ Item {
                 msg: "airing-picked"; msgArgs: ({ count: page.pickedCount })
                 role: "ui"
             }
-            Button { objectName: "airing-picked-plan"; small: true; msg: "airing-plan-to-watch"; icon: "bookmark"; onClicked: page.planPicked() }
-            Button { objectName: "airing-picked-dismiss"; small: true; msg: "airing-not-interested"; icon: "eye-off"; onClicked: page.dismissPicked() }
-            Button { objectName: "airing-picked-cancel"; small: true; flat: true; msg: "action-cancel"; onClicked: page.clearPicks() }
+            Button { objectName: "airing-picked-plan"; small: true; hitHeight: pickBar.height; msg: "airing-plan-to-watch"; icon: "bookmark"; onClicked: page.planPicked() }
+            Button { objectName: "airing-picked-dismiss"; small: true; hitHeight: pickBar.height; msg: "airing-not-interested"; icon: "eye-off"; onClicked: page.dismissPicked() }
+            Button { objectName: "airing-picked-cancel"; small: true; flat: true; hitHeight: pickBar.height; msg: "action-cancel"; onClicked: page.clearPicks() }
         }
     }
 
     // ---- Undo, at the foot, for the shows just marked
     Rectangle {
+        id: undoBar
         objectName: "airing-undo"
         visible: !!page.undo && !page.selecting
         anchors.horizontalCenter: parent.horizontalCenter
@@ -894,6 +874,8 @@ Item {
         color: theme.raised
         border.color: theme.line
         border.width: 1
+        // A click on the bar's own ground stays on the bar, not on the card under it
+        MouseArea { anchors.fill: parent }
         Row {
             id: undoRow
             anchors.centerIn: parent
@@ -905,7 +887,7 @@ Item {
                 role: "ui"
                 elide: Text.ElideRight
             }
-            Button { objectName: "airing-undo-button"; small: true; msg: "airing-undo"; icon: "rotate-ccw"; onClicked: page.takeBack() }
+            Button { objectName: "airing-undo-button"; small: true; hitHeight: undoBar.height; msg: "airing-undo"; icon: "rotate-ccw"; onClicked: page.takeBack() }
         }
     }
 }

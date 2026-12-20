@@ -174,7 +174,8 @@ Item {
             anchors.right: parent.right
             text: pick.text; role: "ui"; color: theme.text; wrapMode: Text.Wrap
         }
-        PressArea { id: pm; anchors.fill: parent; onActivated: pick.toggled(); Accessible.role: Accessible.RadioButton; Accessible.name: pick.text; Accessible.checkable: true; Accessible.checked: pick.checked }
+        // Up and Down on the sheet move the pick, so the choices are no Tab stops of their own
+        PressArea { id: pm; anchors.fill: parent; takesFocus: false; onActivated: pick.toggled(); Accessible.role: Accessible.RadioButton; Accessible.name: pick.text; Accessible.checkable: true; Accessible.checked: pick.checked }
     }
 
     // A check mark with its line
@@ -186,7 +187,7 @@ Item {
         signal toggled()
         width: parent ? parent.width : 0
         height: Math.max(box.height, checkLine.implicitHeight) + theme.space(1)
-        opacity: locked ? 0.7 : 1
+        opacity: locked ? theme.disabledOpacity : 1
         Rectangle {
             id: box
             y: theme.space(0.25)
@@ -204,7 +205,7 @@ Item {
             anchors.right: parent.right
             text: check.text; role: "ui"; color: theme.text; wrapMode: Text.Wrap
         }
-        MouseArea { id: cm; anchors.fill: parent; hoverEnabled: true; cursorShape: check.locked ? Qt.ArrowCursor : Qt.PointingHandCursor; enabled: !check.locked; onClicked: check.toggled(); Accessible.role: Accessible.CheckBox; Accessible.name: theme.nameNear(parent); Accessible.checkable: true; Accessible.checked: check.checked
-            Accessible.onPressAction: check.toggled() }
+        // A Tab stop: Space ticks it
+        PressArea { id: cm; anchors.fill: parent; ringRadius: theme.radiusSm; enabled: !check.locked; onActivated: check.toggled(); Accessible.role: Accessible.CheckBox; Accessible.name: theme.nameNear(parent); Accessible.checkable: true; Accessible.checked: check.checked }
     }
 }

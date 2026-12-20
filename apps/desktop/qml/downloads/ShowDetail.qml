@@ -142,7 +142,7 @@ Column {
     }
 
     spacing: theme.space(5)
-    opacity: removing ? 0.6 : 1
+    opacity: removing ? theme.disabledOpacity : 1
 
     // ---- The head: Back, the title
     Row {
@@ -157,21 +157,12 @@ Column {
             font.pointSize: theme.typeLarge
             elide: Text.ElideRight
         }
-        Rectangle {
+        // A static tag: a Chip with its state dot
+        Chip {
             visible: root.complete
             anchors.verticalCenter: parent.verticalCenter
-            radius: theme.radiusSm
-            width: completeRow.implicitWidth + theme.space(4); height: completeRow.implicitHeight + theme.space(1.5)
-            color: theme.raised
-            border.color: theme.line
-            border.width: 1
-            Row {
-                id: completeRow
-                anchors.centerIn: parent
-                spacing: theme.space(1.25)
-                Rectangle { anchors.verticalCenter: parent.verticalCenter; width: theme.space(2); height: width; radius: width / 2; color: theme.red }
-                Label { msg: "show-detail-complete"; role: "ledger"; color: theme.text }
-            }
+            msg: "show-detail-complete"
+            dot: theme.red
         }
     }
 
@@ -430,7 +421,7 @@ Column {
                         width: stateWord.implicitWidth + (getButton.visible ? getButton.implicitWidth + theme.space(2) : 0)
                         height: theme.controlHeight
                         Label { id: stateWord; visible: entryRow.st.word !== ""; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: entryRow.st.word; role: "ledger"; color: entryRow.st.ink }
-                        Button { id: getButton; anchors.rightMargin: stateWord.visible ? stateWord.implicitWidth + theme.space(2) : 0; visible: !entryRow.st.torrent && !entryRow.st.taken && !!entryRow.modelData.link; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; msg: "show-detail-download"; icon: "download"; flat: true; small: true; onClicked: root.downloadEntry(entryRow.modelData) }
+                        Button { id: getButton; anchors.rightMargin: stateWord.visible ? stateWord.implicitWidth + theme.space(2) : 0; visible: !entryRow.st.torrent && !entryRow.st.taken && !!entryRow.modelData.link; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; msg: "show-detail-download"; icon: "download"; flat: true; small: true; hitHeight: entryRow.height; onClicked: root.downloadEntry(entryRow.modelData) }
                     }
                     Rectangle { anchors.bottom: parent.bottom; x: theme.space(2); width: parent.width - theme.space(4); height: 1; color: theme.line; opacity: 0.5 }
                 }

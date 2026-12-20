@@ -3263,3 +3263,17 @@ onboarding-devices-step-trust = 양쪽에 같은 코드가 뜨는지 확인하�
 onboarding-devices-your-phone = 내 휴대전화
 onboarding-ready-devices = 내 기기
 onboarding-ready-devices-as = { $name } 기기와 페어링했어요.
+# Experimental section: profiles (#1785)
+settings-section-experimental = 실험
+settings-about-experimental = 실험 기능
+settings-experimental-profiles = 프로필
+settings-experimental-profile-devices =
+    { $count ->
+        [0] 기기 없음
+       *[other] 기기 { $count }대
+    }
+settings-experimental-profile-no-trackers = 트래커 없음
+settings-experimental-owner = 이 컴퓨터의 소유자
+settings-experimental-owner-nobody = 선택 안 함
+settings-find-experimental =
+    .words = 실험 프로필

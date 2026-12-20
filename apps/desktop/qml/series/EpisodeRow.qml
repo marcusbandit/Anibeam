@@ -68,16 +68,20 @@ Corner {
     property bool gettable: false
     signal download()
     readonly property bool getting: gettable && absent && !picking
-    // A Tab stop: Return plays (or picks, or gets), as a click does
-    activeFocusOnTab: playable || getting
+    // A Tab stop: Return plays (or picks, or gets), as a click does, and M marks it watched
+    // or not, as a click on its cube does
+    activeFocusOnTab: playable || getting || trackable
     function activate() {
         if (root.playable) { if (root.picking) root.pick(); else root.play() }
         else if (root.getting) root.download()
     }
     Keys.onReturnPressed: activate()
     Keys.onEnterPressed: activate()
-    borderColor: activeFocus ? theme.focusRing : "transparent"
-    borderWidth: activeFocus ? 2 : 0
+    Keys.onPressed: function(e) {
+        if (e.key !== Qt.Key_M || e.modifiers !== Qt.NoModifier || root.picking || !root.trackable) return
+        e.accepted = true
+        root.marker()
+    }
     width: parent ? parent.width : implicitWidth
     height: Math.max(theme.space(10), wordsCol.implicitHeight + theme.space(3), showStill ? still.height + theme.space(3) : 0)
     radius: theme.radiusMd
@@ -87,7 +91,8 @@ Corner {
          : picking ? (hover.containsMouse && playable ? theme.tile : "transparent")
          : getting && hover.containsMouse ? theme.tile
          : nextUp ? (hover.containsMouse ? theme.raised : theme.tile) : hover.containsMouse && playable ? theme.tile : "transparent"
-    opacity: picking && !playable ? 0.45 : 1
+    opacity: picking && !playable ? theme.disabledOpacity : 1
+    FocusRing {}
 
     property bool watched: !!episode.watched
     // Aired with no file: missing or not downloaded, nothing to play
@@ -120,13 +125,18 @@ Corner {
         : upcoming ? Qt.formatDate(new Date(episode.air_date * 1000), words.t("episode-row-date-upcoming-format"))
         : Qt.formatDate(new Date(episode.air_date * 1000), words.t("episode-row-date-format"))
 
+    // How far the row's pointer area reaches past its top and bottom into the gap to its
+    // neighbours: half the list's spacing, so a click between two rows lands on one of them
+    // and the list has no dead strips. The drawn row stays as it is.
+    property real pointerReach: theme.space(2)
     MouseArea {
         id: hover
         anchors.fill: parent
+        anchors.topMargin: -root.pointerReach; anchors.bottomMargin: -root.pointerReach
         hoverEnabled: true
         cursorShape: root.playable || root.getting ? Qt.PointingHandCursor : Qt.ArrowCursor
         // The frame's right-click menu reads the row under the pointer for its episode rows
-        onContainsMouseChanged: frame.hoverEpisode(root, containsMouse)
+        onContainsMouseChanged: frame.hoverEpisode(root, containsMouse || markHover.containsMouse)
         onClicked: root.activate()
     }
 
@@ -190,17 +200,29 @@ Corner {
                     Behavior on color { enabled: !theme.reducedMotion; ColorAnimation { duration: theme.motionFast } }
                 }
             }
-            MouseArea {
+            // The mark's hit area is the row's whole height and runs from the row's left edge
+            // to halfway to the code, so a near miss marks rather than playing. Where the mark
+            // does nothing it stands aside and the click plays the row. The row owns the keys
+            // (M marks), so this takes no Tab stop of its own.
+            PressArea {
                 id: markHover
-                anchors.fill: parent; anchors.margins: -theme.space(1)
-                hoverEnabled: true
-                cursorShape: root.trackable || (root.picking && root.playable) ? Qt.PointingHandCursor : Qt.ArrowCursor
-                onClicked: {
+                readonly property bool live: root.trackable || (root.picking && root.playable)
+                x: -line.x
+                width: line.x + parent.width + line.spacing / 2
+                height: root.height + root.pointerReach * 2
+                anchors.verticalCenter: parent.verticalCenter
+                enabled: live
+                takesFocus: false; ring: false
+                Accessible.name: markTip.text
+                onActivated: {
                     if (root.picking) { if (root.playable) root.pick() }
                     else if (root.trackable) root.marker()
                 }
+                // Still this row for the frame's right-click menu
+                onContainsMouseChanged: frame.hoverEpisode(root, containsMouse || hover.containsMouse)
+                Tooltip { id: markTip; text: root.picking || !root.trackable ? "" : words.t(root.watched ? "episode-row-mark-unwatched-tip" : "episode-row-mark-watched-tip", { state: root.cubeState.label }) }
             }
-            Tooltip { text: root.picking ? "" : !root.trackable ? root.cubeState.label : words.t(root.watched ? "episode-row-mark-unwatched-tip" : "episode-row-mark-watched-tip", { state: root.cubeState.label }) }
+            Tooltip { text: root.picking || root.trackable ? "" : root.cubeState.label }
         }
         // The still, 16:9, the code on it; a quiet tile until it decodes
         Corner {

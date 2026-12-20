@@ -244,6 +244,12 @@ SettingsTab {
             } }
     }
     Panel {
+        objectName: "experimental"
+        title: words.t("settings-about-experimental")
+        SettingRow { label: words.t("settings-about-experimental")
+            Switch { objectName: "experimental-on"; checked: frame.experimentalKept.enabled; onToggled: function(on) { frame.experimentalKept.enabled = on; if (on) frame.go("settings", { tab: "experimental" }) } } }
+    }
+    Panel {
         visible: !Dev.forced
         title: words.t("settings-about-developer")
         SettingRow { label: words.t("settings-about-developer")

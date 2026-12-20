@@ -581,9 +581,31 @@ Item {
                                 width: parent.width; height: 1; color: theme.line
                             }
                             Item {
+                                id: watchedRow
+                                readonly property bool live: page.tab !== "Watched" && page.tab !== "Hidden"
                                 width: parent.width
                                 height: theme.controlHeight
-                                opacity: page.tab !== "Watched" && page.tab !== "Hidden" ? 1 : theme.disabledOpacity
+                                opacity: live ? 1 : theme.disabledOpacity
+                                // Hover wash, as a clickable setting row has
+                                Rectangle {
+                                    visible: watchedRow.live && watchedRowArea.containsMouse
+                                    x: -theme.space(2); width: parent.width + theme.space(4)
+                                    height: parent.height
+                                    radius: theme.radiusSm
+                                    color: theme.raised
+                                }
+                                // The whole row flips the switch, label included; the switch
+                                // is the Tab stop and what a screen reader names
+                                PressArea {
+                                    id: watchedRowArea
+                                    anchors.fill: parent
+                                    anchors.margins: 0
+                                    enabled: watchedRow.live
+                                    takesFocus: false
+                                    ring: false
+                                    Accessible.ignored: true
+                                    onActivated: page.pickShowWatched(!page.showWatched)
+                                }
                                 Label {
                                     anchors.left: parent.left
                                     anchors.verticalCenter: parent.verticalCenter
@@ -594,7 +616,7 @@ Item {
                                     objectName: "show-watched"
                                     anchors.right: parent.right
                                     anchors.verticalCenter: parent.verticalCenter
-                                    enabled: page.tab !== "Watched" && page.tab !== "Hidden"
+                                    enabled: watchedRow.live
                                     checked: page.showWatched
                                     onToggled: function(on) { page.pickShowWatched(on) }
                                 }
@@ -730,6 +752,7 @@ Item {
     // ---- Picking: how many, and what to do with all of them. Each action is greyed out when
     // no pick can take it: Rate and a list need a tracker, Find a match a pick without one.
     Rectangle {
+        id: pickBar
         objectName: "library-picked"
         visible: page.selecting
         anchors.horizontalCenter: parent.horizontalCenter
@@ -743,6 +766,8 @@ Item {
         border.width: 1
         // A click on the bar's own ground stays on the bar, not on the card under it
         MouseArea { anchors.fill: parent }
+        // Small buttons on the bar take the pointer over its whole height (#1798); a greyed
+        // action stays hoverable so its tip says why
         Row {
             id: pickRow
             anchors.centerIn: parent
@@ -756,6 +781,7 @@ Item {
             Button {
                 objectName: "library-picked-all"
                 small: true; flat: true
+                hitHeight: pickBar.height
                 visible: page.pickedCount < page.shownIds().length
                 msg: "library-pick-all"; icon: "check-check"
                 onClicked: page.pickAll()
@@ -764,6 +790,7 @@ Item {
             Button {
                 objectName: "library-picked-hide"
                 small: true
+                hitHeight: pickBar.height
                 text: page.tab === "Hidden" ? words.t("library-unhide") : words.t("library-hide")
                 icon: page.tab === "Hidden" ? "eye" : "eye-off"
                 onClicked: page.hidePicked()
@@ -772,23 +799,26 @@ Item {
                 id: rateButton
                 objectName: "library-picked-rate"
                 small: true
-                enabled: page.pickedTracked
+                hitHeight: pickBar.height
+                interactive: page.pickedTracked
                 msg: "library-rate"; icon: "star"
                 onClicked: pickScore.openAt(rateButton, -1)
-                Tooltip { text: rateButton.enabled ? words.t("library-rate-tip") : words.t("library-needs-tracker") }
+                Tooltip { text: rateButton.interactive ? words.t("library-rate-tip") : words.t("library-needs-tracker") }
             }
             Button {
                 id: listButton
                 objectName: "library-picked-list"
                 small: true
-                enabled: page.pickedTracked
+                hitHeight: pickBar.height
+                interactive: page.pickedTracked
                 msg: "library-move-to-list"; icon: "bookmark"
                 onClicked: page.listPicked(listButton)
-                Tooltip { text: listButton.enabled ? "" : words.t("library-needs-tracker") }
+                Tooltip { text: listButton.interactive ? "" : words.t("library-needs-tracker") }
             }
             Button {
                 objectName: "library-picked-rescan"
                 small: true
+                hitHeight: pickBar.height
                 msg: "library-rescan"; icon: "refresh-cw"
                 onClicked: page.rescanPicked()
             }
@@ -796,12 +826,13 @@ Item {
                 id: matchButton
                 objectName: "library-picked-match"
                 small: true
-                enabled: page.pickedUnmatched
+                hitHeight: pickBar.height
+                interactive: page.pickedUnmatched
                 msg: "library-find-match"; icon: "link"
                 onClicked: page.matchPicked()
-                Tooltip { text: matchButton.enabled ? words.t("library-find-match-tip") : words.t("library-all-matched") }
+                Tooltip { text: matchButton.interactive ? words.t("library-find-match-tip") : words.t("library-all-matched") }
             }
-            Button { objectName: "library-picked-cancel"; small: true; flat: true; msg: "action-cancel"; onClicked: page.clearPicks() }
+            Button { objectName: "library-picked-cancel"; small: true; flat: true; hitHeight: pickBar.height; msg: "action-cancel"; onClicked: page.clearPicks() }
         }
     }
     ScorePicker {
