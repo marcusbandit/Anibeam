@@ -24,9 +24,10 @@ QtObject {
     readonly property bool sharing: !!Door.preferences.share_over_tailscale
     // A host service this switch did not start (`anibeam-cli serve` by hand) holds the
     // library: the host is on, and only that service turns it off. While our enabled unit
-    // is down, a service that answers is someone else's.
+    // is stopped, a service that answers is someone else's. A unit of ours that failed stays
+    // ours, so its failure shows with a Try again that works.
     readonly property bool outside: state.service !== ""
-        && !(state.background && state.enabled && (state.active === "active" || state.active === "activating" || state.active === "reloading"))
+        && !(state.background && state.enabled && state.active !== "inactive" && state.active !== "deactivating")
     // The window shares whenever the preference says so, unit or not
     readonly property bool on: pending >= 0 ? pending === 1 : outside || sharing || (state.background && state.enabled)
     // The switch waits for the first read: before it, nothing says whether a unit can start
@@ -65,9 +66,11 @@ QtObject {
         var prefs = want ? { share_over_tailscale: true, stream_over_tailscale: true } : { share_over_tailscale: false }
         // A failed save retries the whole change, unit included, not the preferences alone
         // (onboarding's own Hosting may be gone by the time the toast's Try again is clicked)
-        var r = frame.setPrefs(prefs, function() {
-            if (Qt.isQtObject(root) && root.ready) root.setHost(want)
-            else frame.setPrefs(prefs, true)
+        // Captured as values: once this Hosting is gone its ids no longer resolve
+        var self = root, f = frame
+        var r = f.setPrefs(prefs, function() {
+            if (Qt.isQtObject(self) && self.ready) self.setHost(want)
+            else f.setPrefs(prefs, true)
         })
         if (r && r.error) { pending = -1; return }
         if (state.background) { settleLeft = 8; Shell.setHosting(want) }

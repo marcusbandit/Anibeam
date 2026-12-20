@@ -175,6 +175,30 @@ fn own_unit_dir(paths: &str, candidates: &[PathBuf]) -> Option<PathBuf> {
         .cloned()
 }
 
+/// One variable of `systemctl show-environment`, which prints a value with spaces or shell
+/// characters as `$'...'` with backslash escapes.
+fn manager_value(env: &str, name: &str) -> Option<String> {
+    let raw = env
+        .lines()
+        .find_map(|l| l.strip_prefix(name)?.strip_prefix('='))?;
+    let value = match raw.strip_prefix("$'").and_then(|r| r.strip_suffix('\'')) {
+        Some(quoted) => {
+            let mut out = String::new();
+            let mut chars = quoted.chars();
+            while let Some(c) = chars.next() {
+                if c == '\\' {
+                    out.extend(chars.next());
+                } else {
+                    out.push(c);
+                }
+            }
+            out
+        }
+        None => raw.to_string(),
+    };
+    (!value.is_empty()).then_some(value)
+}
+
 /// `Key=Value` lines, as `systemctl show` prints them.
 fn property<'a>(shown: &'a str, key: &str) -> &'a str {
     shown
@@ -341,7 +365,7 @@ mod linux {
                 if load == "loaded" {
                     // A packaged or hand-written unit needs nothing written, so no folder
                     // lookup stands in its way
-                    if let Some(fragment) = stale(&shown) {
+                    if let Some(fragment) = stale(&shown)? {
                         write_unit(&fragment)?;
                         systemctl(&["daemon-reload"])?;
                     }
@@ -385,25 +409,44 @@ mod linux {
     /// is not loaded yet needs it.
     fn unit_dir() -> Result<PathBuf, String> {
         let paths = systemctl(&["show", "--property=UnitPath", "--value"])?;
-        let mut candidates = Vec::new();
-        if let Some(config) = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
-            candidates.push(PathBuf::from(config).join("systemd/user"));
-        }
-        if let Some(home) = std::env::var_os("HOME").filter(|v| !v.is_empty()) {
-            candidates.push(PathBuf::from(home).join(".config/systemd/user"));
-        }
-        own_unit_dir(&paths, &candidates)
+        own_unit_dir(&paths, &unit_dir_candidates())
             .ok_or_else(|| "no user unit folder in the user manager's search path".into())
     }
 
-    /// The loaded unit's file, when it is one this switch wrote (its header says so) for a
-    /// binary that is no longer this one: an AppImage updated under a new name, or another
-    /// build of Anibeam. A unit someone else wrote is theirs and stays as it is.
-    fn stale(shown: &str) -> Option<PathBuf> {
+    /// The folders a person's own units can live in: `systemd/user` under this window's
+    /// `$XDG_CONFIG_HOME` or `$HOME/.config`, then under the user manager's (which may
+    /// differ, set through environment.d).
+    fn unit_dir_candidates() -> Vec<PathBuf> {
+        let window = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
+        let env = systemctl(&["show-environment"]).unwrap_or_default();
+        [
+            (window("XDG_CONFIG_HOME"), "systemd/user"),
+            (window("HOME"), ".config/systemd/user"),
+            (manager_value(&env, "XDG_CONFIG_HOME"), "systemd/user"),
+            (manager_value(&env, "HOME"), ".config/systemd/user"),
+        ]
+        .into_iter()
+        .filter_map(|(base, sub)| base.map(|b| PathBuf::from(b).join(sub)))
+        .collect()
+    }
+
+    /// The loaded unit's file, when it is one this switch wrote (its header says so) in one
+    /// of the person's own unit folders, for a binary that is no longer this one: an AppImage
+    /// updated under a new name, or another build of Anibeam. A unit someone else wrote, or
+    /// one in a system folder, is left as it is.
+    fn stale(shown: &str) -> Result<Option<PathBuf>, String> {
         let fragment = PathBuf::from(property(shown, "FragmentPath"));
-        let text = std::fs::read_to_string(&fragment).ok()?;
-        let binary = binary().ok()?;
-        (text.starts_with(WRITTEN) && text != unit_text(&binary)).then_some(fragment)
+        let Ok(text) = std::fs::read_to_string(&fragment) else {
+            return Ok(None);
+        };
+        if !text.starts_with(WRITTEN)
+            || !fragment
+                .parent()
+                .is_some_and(|dir| unit_dir_candidates().iter().any(|c| c == dir))
+        {
+            return Ok(None);
+        }
+        Ok((text != unit_text(&binary()?)).then_some(fragment))
     }
 
     fn write_unit(path: &Path) -> Result<(), String> {
@@ -513,7 +556,10 @@ mod tests {
             Some(home.clone())
         );
         assert_eq!(
-            own_unit_dir("/srv/example/config/systemd/user", &[elsewhere.clone()]),
+            own_unit_dir(
+                "/srv/example/config/systemd/user",
+                std::slice::from_ref(&elsewhere)
+            ),
             Some(elsewhere)
         );
         assert_eq!(own_unit_dir("/etc/systemd/user", &[home]), None);
@@ -528,6 +574,17 @@ mod tests {
             path_words(r#"/a "/b c" '/d e' /f\ g"#),
             vec!["/a", "/b c", "/d e", "/f g"]
         );
+    }
+
+    #[test]
+    fn the_managers_environment_is_read_with_its_quoting() {
+        let env = "HOME=/srv/example\nXDG_CONFIG_HOME=$'/srv/My Config'\nLANG=C\n";
+        assert_eq!(manager_value(env, "HOME").as_deref(), Some("/srv/example"));
+        assert_eq!(
+            manager_value(env, "XDG_CONFIG_HOME").as_deref(),
+            Some("/srv/My Config")
+        );
+        assert_eq!(manager_value(env, "XDG_DATA_HOME"), None);
     }
 
     #[test]
