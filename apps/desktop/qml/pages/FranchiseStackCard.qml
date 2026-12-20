@@ -101,12 +101,15 @@ Item {
         height: Math.max(1, root.posterHeight - root.stackDrop)
         smoothing: theme.cornerSmoothing
         color: theme.tile
-        borderColor: root.activeFocus ? theme.focusRing : root.lift > 0.01 ? theme.tone(theme.line, theme.accent, root.lift) : theme.line
-        borderWidth: root.activeFocus ? 2 : 1
+        // Focus draws the hover outline at full strength, and the one ring outside the
+        // poster, as Card does, so focus never reads as hover
+        borderColor: root.activeFocus ? theme.accent : root.lift > 0.01 ? theme.tone(theme.line, theme.accent, root.lift) : theme.line
+        borderWidth: 1
         source: root.lead && root.lead.poster ? Fmt.fileUrl(root.lead.poster) : ""
         glyph: "layers"
         glyphSize: theme.space(7)
         glyphColor: theme.textDim
+        FocusRing { shown: root.activeFocus }
 
         // Compact Grid overlay: scrim (only over a real poster) + title + "N releases · Franchise"
         Rectangle {

@@ -150,7 +150,8 @@ Corner {
                     id: closeBtn
                     objectName: "episodes-close"
                     anchors.right: parent.right; anchors.top: parent.top
-                    small: true; flat: true; icon: "x"
+                    round: true; bare: true; icon: "x"
+                    accessibleName: words.t("action-close")
                     onClicked: root.close()
                 }
             }

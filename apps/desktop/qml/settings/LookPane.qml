@@ -110,7 +110,8 @@ Corner {
             }
         }
 
-        Seg { options: [words.t("look-pane-all"), words.t("look-pane-series"), words.t("look-pane-movies")]; index: 0 }
+        // A sample: it shows hover but takes no keyboard and says nothing to a screen reader
+        Seg { options: [words.t("look-pane-all"), words.t("look-pane-series"), words.t("look-pane-movies")]; index: 0; activeFocusOnTab: false; Accessible.ignored: true }
 
     }
 
@@ -137,6 +138,8 @@ Corner {
                     posterWidth: theme.posterWidth
                     nowMs: pane.nowMs
                     offersDelete: false
+                    activeFocusOnTab: false
+                    Accessible.ignored: true
                 }
             }
         }
@@ -184,11 +187,12 @@ Corner {
             font.pointSize: theme.typeSmall
         }
 
+        // Samples: they show hover but take no keyboard and say nothing to a screen reader
         Row {
             spacing: theme.space(3)
-            Switch { anchors.verticalCenter: parent.verticalCenter; checked: true; accessibleName: words.t("look-pane-sample-switch") }
-            Button { anchors.verticalCenter: parent.verticalCenter; msg: "look-pane-button" }
-            Button { anchors.verticalCenter: parent.verticalCenter; msg: "action-remove"; icon: "trash-2"; danger: true }
+            Switch { property bool sample: true; anchors.verticalCenter: parent.verticalCenter; checked: sample; onToggled: function(v) { sample = v }; accessibleName: words.t("look-pane-sample-switch"); activeFocusOnTab: false; Accessible.ignored: true }
+            Button { anchors.verticalCenter: parent.verticalCenter; msg: "look-pane-button"; takesFocus: false; Accessible.ignored: true }
+            Button { anchors.verticalCenter: parent.verticalCenter; msg: "action-remove"; icon: "trash-2"; danger: true; takesFocus: false; Accessible.ignored: true }
         }
 
         // The status strip, one line of it

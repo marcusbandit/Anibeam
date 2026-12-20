@@ -464,8 +464,10 @@ Item {
             radius: spot.radius
             smoothing: spot.smoothing
             color: "transparent"
-            borderColor: spot.activeFocus ? theme.focusRing : sm.containsMouse ? spot.inkAccent : Qt.rgba(spot.inkAccent.r, spot.inkAccent.g, spot.inkAccent.b, 0.55)
-            borderWidth: spot.activeFocus ? 2 : 1
+            // Focus draws the hover edge and the one ring outside it
+            borderColor: spot.activeFocus || sm.containsMouse ? spot.inkAccent : Qt.rgba(spot.inkAccent.r, spot.inkAccent.g, spot.inkAccent.b, 0.55)
+            borderWidth: 1
+            FocusRing { shown: spot.activeFocus }
         }
         Column {
             id: spotBody
@@ -536,9 +538,12 @@ Item {
                 }
             }
         }
+        // The card is the Tab stop and draws the ring; this is its pointer
         PressArea {
             id: sm
             anchors.fill: parent
+            takesFocus: false
+            ring: false
             Accessible.name: spot.card.title || ""
             onActivated: { spot.forceActiveFocus(); page.openSeries(spot.card) }
             onContainsMouseChanged: frame.hoverCard(spot, spot.card, containsMouse)
@@ -563,8 +568,10 @@ Item {
         radius: theme.radiusMd
         smoothing: theme.cornerSmoothing
         color: cm.containsMouse ? theme.raised : theme.tile
-        borderColor: ctile.activeFocus ? theme.focusRing : cm.containsMouse ? theme.lineStrong : theme.line
-        borderWidth: ctile.activeFocus ? 2 : 1
+        // Focus draws the hover edge and the one ring outside it
+        borderColor: ctile.activeFocus || cm.containsMouse ? theme.lineStrong : theme.line
+        borderWidth: 1
+        FocusRing {}
         activeFocusOnTab: true
         Keys.onReturnPressed: page.openSeries(card)
         Keys.onEnterPressed: page.openSeries(card)
@@ -636,6 +643,8 @@ Item {
         PressArea {
             id: cm
             anchors.fill: parent
+            takesFocus: false
+            ring: false
             Accessible.name: ctile.card.title || ""
             onActivated: { ctile.forceActiveFocus(); page.openSeries(ctile.card) }
             onContainsMouseChanged: frame.hoverCard(ctile, ctile.card, containsMouse)
@@ -653,8 +662,10 @@ Item {
         radius: theme.radiusMd
         smoothing: theme.cornerSmoothing
         color: ndm.containsMouse ? theme.raised : theme.tile
-        borderColor: ndCard.activeFocus ? theme.focusRing : ndm.containsMouse ? theme.lineStrong : theme.line
-        borderWidth: ndCard.activeFocus ? 2 : 1
+        // Focus draws the hover edge and the one ring outside it
+        borderColor: ndCard.activeFocus || ndm.containsMouse ? theme.lineStrong : theme.line
+        borderWidth: 1
+        FocusRing {}
         activeFocusOnTab: true
         Keys.onReturnPressed: page.openSeries(card)
         Keys.onEnterPressed: page.openSeries(card)
@@ -684,6 +695,8 @@ Item {
         PressArea {
             id: ndm
             anchors.fill: parent
+            takesFocus: false
+            ring: false
             Accessible.name: ndCard.card.title || ""
             onActivated: { ndCard.forceActiveFocus(); page.openSeries(ndCard.card) }
             onContainsMouseChanged: frame.hoverCard(ndCard, ndCard.card, containsMouse)
@@ -709,8 +722,10 @@ Item {
         radius: theme.radiusMd
         smoothing: theme.cornerSmoothing
         color: hm.containsMouse ? theme.raised : theme.tile
-        borderColor: activeFocus ? theme.focusRing : hm.containsMouse ? theme.lineStrong : theme.line
-        borderWidth: activeFocus ? 2 : 1
+        // Focus draws the hover edge and the one ring outside it
+        borderColor: activeFocus || hm.containsMouse ? theme.lineStrong : theme.line
+        borderWidth: 1
+        FocusRing {}
         activeFocusOnTab: true
         Keys.onReturnPressed: page.openSeries(card)
         Keys.onEnterPressed: page.openSeries(card)
@@ -776,6 +791,8 @@ Item {
         PressArea {
             id: hm
             anchors.fill: parent
+            takesFocus: false
+            ring: false
             Accessible.name: hold.card.title || ""
             onActivated: { hold.forceActiveFocus(); page.openSeries(hold.card) }
             onContainsMouseChanged: frame.hoverCard(hold, hold.card, containsMouse)
@@ -957,9 +974,10 @@ Item {
             anchors.fill: thumb
             radius: thumb.radius
             smoothing: thumb.smoothing
-            borderColor: ecard.activeFocus ? theme.focusRing : ecard.lead ? theme.accent : em.containsMouse ? theme.lineStrong : "transparent"
-            borderWidth: ecard.activeFocus || ecard.lead ? 2 : 1
+            borderColor: ecard.lead ? theme.accent : em.containsMouse || ecard.activeFocus ? theme.lineStrong : "transparent"
+            borderWidth: ecard.lead ? 2 : 1
             Behavior on borderColor { ColorAnimation { duration: theme.motionNormal } }
+            FocusRing { shown: ecard.activeFocus }
         }
         Column {
             id: text
@@ -1200,40 +1218,11 @@ Item {
                             anchors.bottom: parent.bottom
                             width: inset + size + padIn
                             // The button reacts to the pointer anywhere in the hitbox, as if it
-                            // were the one hovered or pressed. It is there only while the pointer
-                            // is: in at once with a quick spring up, and slow to go, so a pointer
-                            // that strays over the edge and back never flickers it.
+                            // were the one hovered or pressed. It stands at rest whenever the row
+                            // loops, so the way on is always in sight (#1798); hover lights it.
                             readonly property bool lit: zoneArea.containsMouse
                             readonly property bool down: zoneArea.pressed
-                            // 0 away, 1 shown, a touch over at the top of the spring
-                            property real presence: 0
-                            // Looks hovered from the pointer's arrival until the button has gone
-                            property bool engaged: false
-                            onLitChanged: {
-                                if (lit) {
-                                    hideWait.stop()
-                                    hideAnim.stop()
-                                    engaged = true
-                                    showAnim.restart()
-                                } else {
-                                    showAnim.stop()
-                                    hideWait.restart()
-                                }
-                            }
-                            NumberAnimation {
-                                id: showAnim
-                                target: hit; property: "presence"; to: 1
-                                duration: theme.reducedMotion ? 0 : 160
-                                easing.type: Easing.OutBack; easing.overshoot: 1.4
-                            }
-                            Timer { id: hideWait; interval: theme.reducedMotion ? 0 : 500; onTriggered: hideAnim.restart() }
-                            NumberAnimation {
-                                id: hideAnim
-                                target: hit; property: "presence"; to: 0
-                                duration: theme.reducedMotion ? 0 : 380
-                                easing.type: Easing.InOutCubic
-                                onFinished: hit.engaged = false
-                            }
+                            readonly property bool engaged: lit
                             Rectangle {
                                 id: btn
                                 x: edge.leftSide ? hit.inset : hit.width - hit.inset - width
@@ -1241,13 +1230,10 @@ Item {
                                 width: hit.size; height: width; radius: width / 2
                                 color: Qt.rgba(0, 0, 0, hit.engaged ? 0.7 : 0.4)
                                 border.color: Qt.rgba(1, 1, 1, hit.engaged ? 0.6 : 0.2); border.width: 1
-                                opacity: Math.max(0, Math.min(1, hit.presence))
-                                visible: opacity > 0
-                                // Grows in from smaller, then a little more while the pointer is on
-                                // it; a press takes it back in
+                                // A little bigger while the pointer is on it; a press takes it back in
                                 property real grip: theme.reducedMotion ? 1 : hit.down ? 0.92 : hit.engaged ? 1.12 : 1
                                 Behavior on grip { NumberAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } }
-                                scale: (0.55 + 0.45 * hit.presence) * grip
+                                scale: grip
                                 Behavior on color { ColorAnimation { duration: 120 } }
                                 Icon {
                                     anchors.centerIn: parent
@@ -1256,9 +1242,13 @@ Item {
                                     color: hit.engaged ? "#ffffff" : "#d8dce2"
                                 }
                             }
+                            // No Tab stop: the hero's own arrows step the row from the keys
                             PressArea {
                                 id: zoneArea
                                 anchors.fill: parent
+                                anchors.margins: 0
+                                takesFocus: false
+                                ring: false
                                 Accessible.name: words.t(edge.leftSide ? "home-hero-previous" : "home-hero-next")
                                 onActivated: row.step(edge.leftSide ? -1 : 1)
                             }
@@ -1565,12 +1555,20 @@ Item {
                                     onStatusChanged: if (status === Image.Error) logoArea.failedSource = source
                                     smooth: true
                                     mipmap: true
+                                    // Hover lifts it a touch, so it reads as the link it is
+                                    scale: theme.reducedMotion ? 1 : logoMouse.pressed ? 0.98 : logoMouse.containsMouse ? 1.02 : 1
+                                    transformOrigin: Item.TopLeft
+                                    Behavior on scale { NumberAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } }
                                 }
+                                // A pointer shortcut to Open series, which is the keyboard's way
+                                // in, so this is no Tab stop
                                 PressArea {
+                                    id: logoMouse
                                     visible: logoArea.logoShown
                                     width: logo.paintedWidth
                                     height: logo.paintedHeight
-                                    hoverEnabled: false
+                                    takesFocus: false
+                                    ring: false
                                     onActivated: page.openSeries(slide.c)
                                     Accessible.name: words.t("home-hero-open", { title: slide.c.title || "" })
                                 }
@@ -1591,15 +1589,21 @@ Item {
                                     text: slide.c.title || ""
                                     role: "display"
                                     font.pointSize: theme.typeDisplay * (hero.framed ? 1.2 : 1)
-                                    color: slide.ink
+                                    // Hover turns it to the accent, so it reads as the link it is
+                                    color: titleMouse.containsMouse ? slide.inkAccent : slide.ink
+                                    Behavior on color { ColorAnimation { duration: theme.motionFast } }
                                     wrapMode: Text.Wrap
                                     maximumLineCount: 2
                                     elide: Text.ElideRight
                                     lineHeight: 0.92
+                                    // A pointer shortcut to Open series, which is the keyboard's
+                                    // way in, so this is no Tab stop
                                     PressArea {
+                                        id: titleMouse
                                         width: Math.min(titleLabel.implicitWidth, titleLabel.width)
                                         height: parent.height
-                                        hoverEnabled: false
+                                        takesFocus: false
+                                        ring: false
                                         onActivated: page.openSeries(slide.c)
                                         Accessible.name: words.t("home-hero-open", { title: slide.c.title || "" })
                                     }
@@ -1686,13 +1690,12 @@ Item {
                 Accessible.name: { var s = slides.itemAt(hero.index); return s && s.c ? s.c.title || "" : "" }
                 Accessible.onIncreaseAction: hero.show(hero.index + 1)
                 Accessible.onDecreaseAction: hero.show(hero.index - 1)
-                Rectangle {
+                // The one ring, round the strip with room to breathe
+                Item {
                     anchors.centerIn: strip
                     width: strip.width + theme.space(4); height: strip.height + theme.space(3)
-                    radius: height / 2
-                    color: "transparent"
-                    border.width: 1; border.color: theme.focusRing
-                    visible: stepper.activeFocus
+                    readonly property real radius: height / 2
+                    FocusRing { shown: stepper.activeFocus }
                 }
                 // The shown series counted without wrapping, so a step from the last to the
                 // first still slides forward
@@ -1728,6 +1731,7 @@ Item {
                     width: stepper.pillW + stepper.reach * 2 * stepper.gap + stepper.dotW
                     height: stepper.dotW
                     Repeater {
+                        id: dots
                         model: 7
                         Item {
                             id: dot
@@ -1746,7 +1750,7 @@ Item {
                             Rectangle {
                                 anchors.fill: parent
                                 radius: height / 2
-                                color: Qt.rgba(1, 1, 1, dotMouse.containsMouse && dot.near < 0.5 ? 0.6 : 0.3)
+                                color: Qt.rgba(1, 1, 1, stripArea.hoverAt === dot.at && dot.near < 0.5 ? 0.6 : 0.3)
                             }
                             // The lit pill fills toward the next turn; with reduced motion it
                             // stands full
@@ -1757,26 +1761,37 @@ Item {
                                 radius: height / 2
                                 color: "white"
                             }
-                            PressArea {
-                                id: dotMouse
-                                anchors.fill: parent
-                                anchors.margins: -theme.space(1.5)
-                                // Counted from where the strip is headed, not where it is while
-                                // it still slides, so a quick click lands on the dot's own series
-                                readonly property int by: dot.at - stepper.along
-                                readonly property var series: {
-                                    var n = hero.count
-                                    if (n < 1) return null
-                                    var s = slides.itemAt(((hero.index + by) % n + n) % n)
-                                    return s ? s.c : null
-                                }
-                                enabled: by !== 0
-                                cursorShape: enabled ? Qt.PointingHandCursor : undefined
-                                onActivated: hero.show(hero.index + by)
-                                Accessible.name: series ? series.title || "" : ""
-                            }
                         }
                     }
+                }
+                // One pointer area over the whole strip, the control height tall: a click goes to
+                // the dot nearest the pointer, so the dots' targets meet with no overlap and no
+                // gap between them (#1798). The strip is the Tab stop; Left and Right step it.
+                PressArea {
+                    id: stripArea
+                    anchors.centerIn: strip
+                    width: strip.width + stepper.gap
+                    height: Math.max(strip.height, theme.hitMin)
+                    takesFocus: false
+                    ring: false
+                    Accessible.ignored: true
+                    // The step the dot nearest `px` stands for, counted from where the strip is
+                    // headed, not where it is while it still slides
+                    function atNear(px) {
+                        var best = null, bestD = 1e9, sx = px - (width - strip.width) / 2
+                        for (var i = 0; i < dots.count; i++) {
+                            var d = dots.itemAt(i)
+                            if (!d || !d.visible) continue
+                            // To the dot's nearest edge, 0 on the dot itself, so the wide lit
+                            // pill keeps every click that lands on it
+                            var dd = Math.max(0, d.x - sx, sx - (d.x + d.width))
+                            if (dd < bestD) { bestD = dd; best = d }
+                        }
+                        return best ? best.at : stepper.along
+                    }
+                    readonly property var hoverAt: containsMouse ? atNear(mouseX) : null
+                    cursorShape: containsMouse && hoverAt !== stepper.along ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    onActivated: { var by = atNear(mouseX) - stepper.along; if (by !== 0) hero.show(hero.index + by) }
                 }
             }
         }

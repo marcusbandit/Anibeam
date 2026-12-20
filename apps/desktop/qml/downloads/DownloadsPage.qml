@@ -1986,7 +1986,8 @@ Item {
             Button {
                 objectName: "activity-open"
                 anchors.horizontalCenter: parent.horizontalCenter
-                width: theme.space(11); height: width
+                large: true
+                round: true
                 icon: "activity"
                 primary: page.activityOpen
                 onClicked: page.activityOpen = !page.activityOpen
@@ -2058,12 +2059,10 @@ Item {
             leading: Button {
                 objectName: "downloads-back"
                 visible: page.getShow !== null
-                width: visible ? theme.space(14) : 0
-                height: theme.space(13)
-                radius: theme.space(5)
+                round: true
                 flat: true
+                icon: "chevron-left"
                 onClicked: page.closeGet()
-                Icon { anchors.centerIn: parent; glyph: "chevron-left"; size: theme.space(8); color: theme.text }
                 Tooltip { msg: "downloads-back" }
             }
             Label {
@@ -2073,6 +2072,7 @@ Item {
                 role: "ledger"; font.pointSize: theme.typeNormal
                 color: page.searchReady || page.connecting ? (searchChipMouse.containsMouse ? theme.text : theme.textFaint) : theme.red
                 font.underline: searchChipMouse.containsMouse
+                // The words alone; the area reaches the click floor around them
                 PressArea { id: searchChipMouse; anchors.fill: parent; onActivated: frame.go("settings", { tab: "downloads" }); Accessible.name: theme.nameNear(parent) }
                 Tooltip { text: page.summary }
             }
@@ -2081,12 +2081,13 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 text: page.settingUp ? page.setupLabel : page.torrentOn ? words.t("downloads-chip-client-on", { client: page.activeClientName, version: page.torrent.version }) : words.t("downloads-chip-client-off", { client: page.activeClientName })
                 role: "ledger"; font.pointSize: theme.typeNormal
-                color: page.torrentOn || page.settingUp ? theme.textFaint : theme.red
+                color: page.torrentOn || page.settingUp ? (clientChipMouse.containsMouse ? theme.text : theme.textFaint) : theme.red
+                font.underline: clientChipMouse.containsMouse
+                // The words alone; the area reaches the click floor around them
                 PressArea {
                     id: clientChipMouse
                     Accessible.name: theme.nameNear(parent)
                     anchors.fill: parent
-                    hoverEnabled: false
                     onActivated: {
                         var p = parent.mapToItem(frame, 0, parent.height); frame.openMenu(p.x, p.y, page.clientMenu(), { from: parent })
                     }
@@ -2175,7 +2176,8 @@ Item {
                         width: parent.width
                         height: theme.space(22)
                         Rectangle { anchors.fill: parent; radius: theme.radiusMd; color: srow.current || sMouse.containsMouse ? theme.glassFloat : "transparent" }
-                        PressArea { id: sMouse; anchors.fill: parent; onActivated: page.pickSuggestion(srow.modelData); Accessible.name: theme.nameNear(parent) }
+                        // The search field walks these rows with the arrows and Return, so no Tab stop of their own
+                        PressArea { id: sMouse; anchors.fill: parent; takesFocus: false; onActivated: page.pickSuggestion(srow.modelData); Accessible.name: theme.nameNear(parent) }
                         PosterImage {
                             id: sPoster
                             x: theme.space(3)
@@ -2264,7 +2266,7 @@ Item {
                         role: "ui"; color: theme.textDim
                     }
                     Label { visible: parent.current; anchors.right: parent.right; anchors.rightMargin: theme.space(4); anchors.verticalCenter: parent.verticalCenter; msg: "downloads-key-return"; role: "ledger"; color: theme.textFaint }
-                    PressArea { id: filmRowMouse; anchors.fill: parent; onActivated: page.pickSuggestion({ film: true }); Accessible.name: theme.nameNear(parent) }
+                    PressArea { id: filmRowMouse; anchors.fill: parent; takesFocus: false; onActivated: page.pickSuggestion({ film: true }); Accessible.name: theme.nameNear(parent) }
                 }
                 // Searching release names needs a source that is on; without one, Return
                 // closes the box and says which source to turn on
@@ -2281,7 +2283,7 @@ Item {
                         role: "ui"; color: theme.textDim
                     }
                     Label { anchors.right: parent.right; anchors.rightMargin: theme.space(4); anchors.verticalCenter: parent.verticalCenter; msg: "downloads-key-return"; role: "ledger"; color: theme.textFaint }
-                    PressArea { id: releaseRowMouse; anchors.fill: parent; onActivated: page.runSearch(); Accessible.name: theme.nameNear(parent) }
+                    PressArea { id: releaseRowMouse; anchors.fill: parent; takesFocus: false; onActivated: page.runSearch(); Accessible.name: theme.nameNear(parent) }
                 }
             }
         }
@@ -2414,7 +2416,6 @@ Item {
                 }
                 Button {
                     visible: page.endpoints.some(function(e) { return !!e.on_demand })
-                    height: parent.chipHeight
                     text: page.checkJob >= 0 ? words.t("downloads-check-busy") : words.t("downloads-check")
                     icon: "refresh-cw"
                     flat: true
@@ -2535,7 +2536,7 @@ Item {
                         Tooltip { msg: "downloads-tick-missing.tip" }
                     }
                     Button { msg: "downloads-open-in-library"; icon: "layers"; flat: true; onClicked: frame.go("series", { id: page.searchShow.series_id }, page.searchShow.title) }
-                    Button { icon: "x"; flat: true; small: true; onClicked: page.showDismissed = true; Tooltip { msg: "downloads-not-this-show" } }
+                    Button { icon: "x"; flat: true; round: true; onClicked: page.showDismissed = true; Tooltip { msg: "downloads-not-this-show" } }
                 }
             }
             // The releases as a table at the left, the actions at the right, keeping in view
@@ -2558,7 +2559,7 @@ Item {
                     sortKey: page.sortKey
                     sortDesc: page.sortDesc
                     nowMs: page.nowMs
-                    opacity: page.searching ? 0.5 : 1
+                    opacity: page.searching ? theme.disabledOpacity : 1
                     onToggled: function(item) { page.toggle(item) }
                     onToggledAll: function(on) { page.toggleAll(on) }
                     onSortBy: function(key) { page.sortBy(key) }
@@ -2656,7 +2657,6 @@ Item {
                             text: page.preview ? words.t("downloads-preview-again") : words.t("downloads-preview-show")
                             icon: "eye"
                             flat: true
-                            small: true
                             enabled: !!page.state && page.items.length > 0 && !page.searching && page.followable
                             onClicked: page.previewSubscription()
                         }

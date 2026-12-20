@@ -276,6 +276,12 @@ Item {
         copied = true
         copiedTimer.restart()
     }
+    // Scrolls the feed just far enough to show a row that took the keyboard
+    function reveal(row) {
+        var y = row.mapToItem(feed.contentItem, 0, 0).y
+        if (y < feed.contentY) feed.contentY = y
+        else if (y + row.height > feed.contentY + feed.height) feed.contentY = Math.min(feed.contentHeight - feed.height, y + row.height - feed.height)
+    }
     // One line, by a click on it
     function copyLine(r) { frame.copyText(lineOf(r), words.t("activity-drawer-copied-line")) }
     // Clear empties the log for good: the first click asks, the second clears
@@ -314,6 +320,10 @@ Item {
                 anchors.rightMargin: root.logging ? parent.width - heading.x - heading.width : -theme.space(4)
                 onActivated: root.close()
                 Accessible.name: words.t("action-close")
+                // Inside the area: it runs to the panel's own edges, where a ring outside
+                // would leave the panel
+                ring: false
+                FocusRing { shown: headerMouse.activeFocus; outset: 0; anchors.margins: theme.space(1); targetRadius: theme.radiusSm }
             }
 
             Row {
@@ -349,7 +359,9 @@ Item {
                         small: true
                         clickable: true
                         selected: root.stageOn[modelData] === true
-                        color: selected ? theme.accentSoft : theme.tileSunken
+                        // Sunken at rest, and still the chip's hover fill under the pointer
+                        color: selected ? (hovered ? theme.tone(theme.accentSoft, theme.accent, 0.14) : theme.accentSoft)
+                             : hovered ? theme.glassPressed : theme.tileSunken
                         textColor: theme.textDim
                         onClicked: root.stageOn = root.flip(root.stageOn, modelData)
                     }
@@ -364,7 +376,9 @@ Item {
                         small: true
                         clickable: true
                         selected: root.levelOn[modelData] === true
-                        color: selected ? theme.accentSoft : theme.tileSunken
+                        // Sunken at rest, and still the chip's hover fill under the pointer
+                        color: selected ? (hovered ? theme.tone(theme.accentSoft, theme.accent, 0.14) : theme.accentSoft)
+                             : hovered ? theme.glassPressed : theme.tileSunken
                         textColor: modelData === "Info" ? theme.textDim : root.levelColor(modelData)
                         onClicked: root.levelOn = root.flip(root.levelOn, modelData)
                     }
@@ -443,6 +457,8 @@ Item {
                     anchors.fill: parent
                     radius: theme.radiusSm + theme.space(2)
                     color: toldMouse.containsMouse ? theme.tileHover : "transparent"
+                    // Inside the row: the feed clips at the row's sides
+                    FocusRing { shown: toldMouse.activeFocus; outset: 0 }
                 }
                 PosterImage {
                     id: art
@@ -527,6 +543,10 @@ Item {
                     onActivated: { if (!enabled) return; var id = told.modelData.series, title = told.card.title; root.close(); frame.go("series", { id: id }, title) }
                     Accessible.name: lineText.text
                     Accessible.ignored: !enabled
+                    // A Tab stop that opens the series on Return; its ring is the row's own
+                    ring: false
+                    // Tab walks down the feed: a focused row comes into view
+                    onActiveFocusChanged: if (activeFocus) root.reveal(told)
                 }
             }
         }
@@ -549,8 +569,12 @@ Item {
                 required property var modelData
                 width: list.width
                 height: theme.textSpace(7)
-                Rectangle { anchors.fill: parent; color: rowMouse.containsMouse ? theme.tileHover : "transparent"; radius: theme.radiusSm }
-                PressArea { id: rowMouse; anchors.fill: parent; onActivated: root.copyLine(logRow.modelData); Accessible.name: theme.nameNear(parent) }
+                Rectangle {
+                    anchors.fill: parent; color: rowMouse.containsMouse ? theme.tileHover : "transparent"; radius: theme.radiusSm
+                    // Inside the row: the list clips at the row's sides
+                    FocusRing { shown: rowMouse.activeFocus; outset: 0 }
+                }
+                PressArea { id: rowMouse; anchors.fill: parent; ring: false; onActivated: root.copyLine(logRow.modelData); Accessible.name: theme.nameNear(parent) }
                 Tooltip { msg: "activity-drawer-copy-tip" }
                 Row {
                     id: line
@@ -589,7 +613,7 @@ Item {
                         msg: "activity-drawer-fold"
                         small: true
                         clickable: true
-                        color: theme.tileSunken
+                        color: hovered ? theme.glassPressed : theme.tileSunken
                         textColor: theme.textDim
                         onClicked: { var n = {}; for (var k in root.expanded) if (Number(k) !== modelData.foldKey) n[k] = root.expanded[k]; root.expanded = n }
                     }
@@ -600,7 +624,7 @@ Item {
                         text: "×" + modelData.count
                         small: true
                         clickable: true
-                        color: theme.tileSunken
+                        color: hovered ? theme.glassPressed : theme.tileSunken
                         textColor: theme.textDim
                         onClicked: { var n = {}; for (var k in root.expanded) n[k] = root.expanded[k]; n[modelData.key] = true; root.expanded = n }
                     }

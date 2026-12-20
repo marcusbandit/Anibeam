@@ -1153,8 +1153,8 @@ FocusScope {
             anchors.centerIn: parent; spacing: theme.space(3)
             Icon { glyph: "check-check"; size: theme.space(4); anchors.verticalCenter: parent.verticalCenter }
             Label { anchors.verticalCenter: parent.verticalCenter; role: "ui"; msg: "player-rate-prompt" }
-            Button { id: rateBtn; objectName: "player-rate"; anchors.verticalCenter: parent.verticalCenter; msg: "player-rate"; primary: true; small: true; takesFocus: false; onClicked: ratingPicker.openAt(rateBtn, -1) }
-            Button { anchors.verticalCenter: parent.verticalCenter; msg: "player-not-now"; flat: true; small: true; takesFocus: false; onClicked: rating.visible = false }
+            Button { id: rateBtn; objectName: "player-rate"; anchors.verticalCenter: parent.verticalCenter; msg: "player-rate"; primary: true; takesFocus: false; onClicked: ratingPicker.openAt(rateBtn, -1) }
+            Button { anchors.verticalCenter: parent.verticalCenter; msg: "player-not-now"; flat: true; takesFocus: false; onClicked: rating.visible = false }
         }
     }
     // ScorePicker pushes itself on the frame's escape stack and pops on destruction, but it

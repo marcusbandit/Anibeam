@@ -101,6 +101,8 @@ Item {
             icon: root.stopped ? "play" : "pause"
             flat: true
             small: true
+            // The whole row height clicks it
+            hitHeight: root.height
             onClicked: root.stopped ? root.start() : root.stop()
         }
         Button {
@@ -110,6 +112,7 @@ Item {
             icon: "x"
             flat: true
             small: true
+            hitHeight: root.height
             onClicked: root.removeAsked(removeButton)
         }
     }

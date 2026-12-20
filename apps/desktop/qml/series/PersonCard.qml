@@ -65,6 +65,8 @@ Item {
         enabled: root.linked
         hoverEnabled: enabled
         cursorShape: enabled ? Qt.PointingHandCursor : undefined
+        // A Tab stop when linked; the card itself has no corner, so the ring takes the tile's
+        ringRadius: theme.radiusMd
         onActivated: frame.openLink("https://anilist.co/character/" + root.person.anilist_id)
     }
     Tooltip { text: root.linked ? words.t("person-card-open", { name: root.person.name || words.t("person-card-the-character") }) : "" }

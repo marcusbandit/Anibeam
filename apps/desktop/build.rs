@@ -45,6 +45,7 @@ fn main() {
             .qml_file("qml/ui/SectionHead.qml")
             .qml_file("qml/ui/PageHead.qml")
             .qml_file("qml/ui/PressArea.qml")
+            .qml_file("qml/ui/FocusRing.qml")
             .qml_file("qml/pages/LibraryTabs.qml")
             .qml_file("qml/pages/LibraryHeader.qml")
             .qml_file("qml/pages/FranchiseStackCard.qml")

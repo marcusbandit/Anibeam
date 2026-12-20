@@ -508,7 +508,7 @@ Sheet {
                         color: isPicked ? theme.accent : cellMouse.containsMouse ? theme.raisedHover : theme.raised
                         borderColor: isPicked ? theme.accent : kind && !past ? root.kindColor(kind) : theme.line
                         borderWidth: kind && !isPicked && !past ? 2 : 1
-                        opacity: past && !isPicked ? 0.4 : 1
+                        opacity: past && !isPicked ? theme.disabledOpacity : 1
                         Column {
                             anchors.centerIn: parent
                             spacing: theme.space(0.5)
@@ -539,16 +539,29 @@ Sheet {
                             width: parent.width * 0.5; height: theme.space(0.75); radius: height / 2
                             color: cell.isPicked ? theme.accentText : theme.text
                         }
+                        // A Tab stop: Space or Return picks it as a click does, and with Shift
+                        // held picks the run to it. A plain MouseArea rather than PressArea, since
+                        // the pick reads Shift off the click or the key.
                         MouseArea {
                             Accessible.role: Accessible.Button
                             Accessible.name: theme.nameNear(parent)
+                            Accessible.focusable: true
                             Accessible.onPressAction: root.clickEp(cell.ep, false)
                             id: cellMouse
                             anchors.fill: parent
                             hoverEnabled: true
+                            activeFocusOnTab: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: function(m) { root.clickEp(cell.ep, (m.modifiers & Qt.ShiftModifier) !== 0) }
+                            function keyPick(e) {
+                                if (e.isAutoRepeat) return
+                                root.clickEp(cell.ep, (e.modifiers & Qt.ShiftModifier) !== 0)
+                            }
+                            Keys.onSpacePressed: function(e) { keyPick(e) }
+                            Keys.onReturnPressed: function(e) { keyPick(e) }
+                            Keys.onEnterPressed: function(e) { keyPick(e) }
                         }
+                        FocusRing { shown: cellMouse.activeFocus }
                     }
                 }
                 // One more row of tiles, for a season longer than the page knows

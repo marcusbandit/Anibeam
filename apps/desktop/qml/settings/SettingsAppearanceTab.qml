@@ -120,47 +120,54 @@ SettingsTab {
                 spacing: theme.space(3)
                 Repeater {
                     model: [{ id: "default", msg: "settings-appearance-icon-default", nameMsg: "settings-appearance-icon-default-name", file: Shell.defaultIcon }, { id: "dark", msg: "settings-appearance-icon-dark", nameMsg: "settings-appearance-icon-dark-name", file: "icon-dark.png" }]
-                    Column {
+                    // The icon and its name are one target: a click on either picks it, and
+                    // it is one Tab stop that Space or Return picks
+                    Item {
                         id: pick
                         required property var modelData
                         readonly property bool on: Theme.appIcon === modelData.id
                         objectName: "app-icon-" + modelData.id   // a --drive target
-                        spacing: theme.space(1.5)
-                        activeFocusOnTab: true
-                        Keys.onReturnPressed: Theme.pickAppIcon(modelData.id)
-                        Keys.onSpacePressed: Theme.pickAppIcon(modelData.id)
-                        Item {
-                            width: theme.space(16); height: width
-                            Corner {
-                                anchors.fill: parent
-                                radius: width * 0.26
-                                smoothing: theme.cornerSmoothing
-                                borderColor: pick.activeFocus ? theme.focusRing : pick.on ? theme.accent : (m.containsMouse ? theme.lineStrong : "transparent")
-                                borderWidth: theme.space(0.5)
+                        width: pickCol.implicitWidth
+                        height: pickCol.implicitHeight
+                        Column {
+                            id: pickCol
+                            spacing: theme.space(1.5)
+                            Item {
+                                width: theme.space(16); height: width
+                                Corner {
+                                    anchors.fill: parent
+                                    radius: width * 0.26
+                                    smoothing: theme.cornerSmoothing
+                                    borderColor: pick.on ? theme.accent : (m.containsMouse ? theme.lineStrong : "transparent")
+                                    borderWidth: theme.space(0.5)
+                                }
+                                Image {
+                                    anchors.fill: parent
+                                    anchors.margins: theme.space(1.5)
+                                    source: Qt.resolvedUrl("../../assets/" + pick.modelData.file)
+                                    sourceSize: Qt.size(128, 128)
+                                    smooth: true
+                                }
+                                FocusRing { shown: m.activeFocus; targetRadius: parent.width * 0.26 }
                             }
-                            Image {
-                                anchors.fill: parent
-                                anchors.margins: theme.space(1.5)
-                                source: Qt.resolvedUrl("../../assets/" + pick.modelData.file)
-                                sourceSize: Qt.size(128, 128)
-                                smooth: true
-                            }
-                            PressArea {
-                                Accessible.role: Accessible.RadioButton
-                                Accessible.name: words.t(pick.modelData.nameMsg)
-                                Accessible.checkable: true
-                                Accessible.checked: pick.on
-                                id: m
-                                anchors.fill: parent
-                                onActivated: Theme.pickAppIcon(pick.modelData.id)
+                            Text {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                text: words.t(pick.modelData.msg)
+                                color: pick.on || m.containsMouse ? theme.text : theme.textDim
+                                font.family: theme.fontUi
+                                font.pointSize: theme.typeSmall
                             }
                         }
-                        Text {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            text: words.t(pick.modelData.msg)
-                            color: pick.on ? theme.text : theme.textDim
-                            font.family: theme.fontUi
-                            font.pointSize: theme.typeSmall
+                        PressArea {
+                            id: m
+                            Accessible.role: Accessible.RadioButton
+                            Accessible.name: words.t(pick.modelData.nameMsg)
+                            Accessible.checkable: true
+                            Accessible.checked: pick.on
+                            anchors.fill: parent
+                            // The ring sits on the icon above
+                            ring: false
+                            onActivated: Theme.pickAppIcon(pick.modelData.id)
                         }
                     }
                 }

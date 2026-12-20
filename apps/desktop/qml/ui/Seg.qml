@@ -42,8 +42,9 @@ Corner {
     radius: height / 2
     smoothing: theme.cornerSmoothing
     color: theme.tile
-    borderColor: activeFocus ? theme.focusRing : theme.line
+    borderColor: theme.line
     borderWidth: 1
+    FocusRing {}
 
     property real thumbX: 0
     property real thumbW: 0
@@ -101,6 +102,9 @@ Corner {
                 objectName: root.objectName !== "" ? root.objectName + "-" + (record && modelData.name ? String(modelData.name) : label.toLowerCase()) : ""
                 width: content.implicitWidth + theme.space(3) * 2
                 height: root.height - root.pad * 2
+                // Press: the cell sinks the way a button does (#1798)
+                scale: theme.reducedMotion || !cellMouse.pressed ? 1 : 0.96
+                Behavior on scale { NumberAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } }
                 // The hover on a cell that is not the thumb's: one surface step, following
                 // the pointer in and out with the theme's smoothing
                 property real hoverLift: 0
@@ -111,8 +115,8 @@ Corner {
                 Corner {
                     anchors.fill: parent
                     radius: height / 2
-                    color: theme.tileHover
-                    opacity: cell.hoverLift
+                    color: cellMouse.pressed ? theme.glassPressed : theme.tileHover
+                    opacity: cellMouse.pressed ? 1 : cell.hoverLift
                 }
                 Row {
                     id: content
@@ -181,7 +185,10 @@ Corner {
                 }
                 MouseArea {
                     id: cellMouse
-                    anchors.fill: parent
+                    // The full height of the pill and at least the click floor
+                    anchors.centerIn: parent
+                    width: parent.width
+                    height: Math.max(root.height, theme.hitMin)
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: root.picked(cell.index)

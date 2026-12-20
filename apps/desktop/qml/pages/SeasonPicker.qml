@@ -319,11 +319,18 @@ Item {
                             x: capsule.pad + index * capsule.cellW; y: capsule.pad
                             width: capsule.cellW; height: capsule.height - capsule.pad * 2
                             readonly property bool here: pop.year === root.thisYear && index === root.thisQuarter
+                            // Hover on a season the thumb is not on
+                            Corner {
+                                anchors.fill: parent
+                                radius: height / 2
+                                smoothing: theme.cornerSmoothing
+                                color: sp.containsMouse && pop.q !== sc.index ? theme.tileHover : "transparent"
+                            }
                             Label {
                                 anchors.centerIn: parent
                                 text: root.names[sc.index]
                                 role: "ui"
-                                color: pop.q === sc.index ? theme.text : theme.textDim
+                                color: pop.q === sc.index || sp.containsMouse ? theme.text : theme.textDim
                             }
                             Rectangle {
                                 visible: sc.here
@@ -332,9 +339,11 @@ Item {
                                 width: theme.space(1.25); height: width; radius: width / 2
                                 color: theme.accent
                             }
+                            // The pane's Left and Right walk the seasons, so a cell is no Tab stop
                             PressArea {
                                 id: sp
                                 anchors.fill: parent
+                                takesFocus: false
                                 Accessible.name: theme.nameNear(parent)
                                 onPressedChanged: if (pressed) thumb.pressedCell = true; else thumb.pressedCell = false
                                 onActivated: av.set(sc.index, pop.year)
@@ -377,7 +386,8 @@ Item {
                             borderWidth: 1
                             Label { anchors.centerIn: parent; text: yc.yr; role: "ui"; color: yc.on || yp.containsMouse || yc.yr === root.thisYear ? theme.text : theme.textDim }
                         }
-                        PressArea { id: yp; anchors.fill: parent; Accessible.name: yc.yr; onActivated: { av.set(pop.q, yc.yr); av.yearList = false } }
+                        // Up and Down walk the years, so a cell is no Tab stop
+                        PressArea { id: yp; anchors.fill: parent; takesFocus: false; Accessible.name: yc.yr; onActivated: { av.set(pop.q, yc.yr); av.yearList = false } }
                     }
                 }
             }

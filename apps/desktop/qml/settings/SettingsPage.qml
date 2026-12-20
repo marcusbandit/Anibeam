@@ -78,6 +78,11 @@ FocusScope {
         forceActiveFocus()
     }
     function focusSearch() { search.focusInput() }
+    // Moves the keyboard to the row at `i` of an index or results Repeater, when there is one
+    function stepFocus(rows, i) {
+        var row = i >= 0 && i < rows.count ? rows.itemAt(i) : null
+        if (row) row.area.forceActiveFocus()
+    }
     // Named escapePressed, not escape: QML's compiler reserves "escape" and refuses it as a
     // property, method or signal name on any object.
     function escapePressed() {
@@ -264,10 +269,13 @@ FocusScope {
             id: indexCol
             width: indexPane.width
             Repeater {
+                id: indexEntries
                 model: page.sections
                 Column {
                     id: entryWrap
                     required property var modelData
+                    required property int index
+                    readonly property Item area: hover
                     width: indexCol.width
                     Item {
                         visible: !!entryWrap.modelData.groupBreak
@@ -326,14 +334,20 @@ FocusScope {
                             width: theme.space(2); height: width; radius: width / 2
                             color: theme.red
                         }
+                        // A Tab stop; Up and Down walk the index, Return opens. The ring sits on
+                        // the entry's edge, since the index clips at its sides.
                         PressArea {
                             Accessible.name: theme.nameNear(parent)
                             // The red dot, said aloud: the section wants attention
                             Accessible.description: page.warns(entry.modelData.id) ? words.t("settings-needs-attention") : ""
                             id: hover
                             anchors.fill: parent
+                            ring: false
                             onActivated: page.open(entry.modelData.id)
+                            Keys.onUpPressed: page.stepFocus(indexEntries, entryWrap.index - 1)
+                            Keys.onDownPressed: page.stepFocus(indexEntries, entryWrap.index + 1)
                         }
+                        FocusRing { shown: hover.activeFocus; outset: 0 }
                         // Folded to its glyph, or its name cut short by a large text size, the
                         // entry is named by its tip
                         Tooltip { text: page.compact || entryName.truncated ? entry.modelData.name : "" }
@@ -406,11 +420,13 @@ FocusScope {
                         x: theme.space(1.5); y: theme.space(1.5)
                         width: parent.width - theme.space(3)
                         Repeater {
+                            id: resultRows
                             model: page.results
                             Rectangle {
                                 id: hit
                                 required property var modelData
                                 required property int index
+                                readonly property Item area: hitMouse
                                 objectName: "settings-result-" + index
                                 width: resultsCol.width
                                 height: theme.space(15)
@@ -437,7 +453,10 @@ FocusScope {
                                     size: theme.space(4)
                                     color: theme.textFaint
                                 }
-                                PressArea { id: hitMouse; anchors.fill: parent; onActivated: page.openResult(hit.modelData); Accessible.name: theme.nameNear(parent) }
+                                PressArea { id: hitMouse; anchors.fill: parent; onActivated: page.openResult(hit.modelData); Accessible.name: theme.nameNear(parent)
+                                            // A Tab stop; Up and Down walk the results
+                                            Keys.onUpPressed: page.stepFocus(resultRows, hit.index - 1)
+                                            Keys.onDownPressed: page.stepFocus(resultRows, hit.index + 1) }
                             }
                         }
                     }

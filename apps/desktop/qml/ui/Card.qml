@@ -321,7 +321,9 @@ Item {
             Icon { anchors.centerIn: parent; glyph: "x"; size: Math.round(parent.width * 0.62); color: theme.onPoster }
             MouseArea {
                 id: dismissArea
+                // About 25 px drawn; the pointer takes it over the click floor (#1798)
                 anchors.fill: parent
+                anchors.margins: -theme.hitPad(parent.width)
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
                 onClicked: root.dismissed()

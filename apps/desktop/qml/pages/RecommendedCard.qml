@@ -54,7 +54,8 @@ Item {
         width: root.width
         height: root.posterHeight
 
-        Rectangle { anchors.fill: parent; anchors.margins: -2; visible: root.activeFocus; radius: theme.radiusTile + 2; antialiasing: true; color: "transparent"; border.width: 2; border.color: theme.focusRing; z: 10 }
+        // Focus: Card's outline at full strength (below) and the one ring outside the poster
+        FocusRing { shown: root.activeFocus; targetRadius: theme.radiusTile }
 
         Corner {
             anchors.fill: parent
@@ -108,7 +109,7 @@ Item {
 
         Rectangle {
             anchors.fill: parent
-            visible: m.containsMouse
+            visible: m.containsMouse || root.activeFocus
             radius: theme.radiusTile; antialiasing: true
             color: "transparent"
             border.color: theme.accent; border.width: 1

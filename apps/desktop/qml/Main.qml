@@ -84,8 +84,8 @@ Window {
 
     // The poster pool: every poster decoded once and held, so a page's first
     // paint finds its pictures in the engine's cache instead of on the disk.
-    // Filled the way the pages show them — airing soonest, then recently
-    // viewed, then the shelf — and refilled (debounced) when the library says
+    // Filled the way the pages show them: airing soonest, then recently
+    // viewed, then the shelf. Refilled (debounced) when the library says
     // a series changed, only ever replacing the pool when the path set moved.
     // Developer options can switch the pool off, and switching images off empties it too.
     PosterPool {
@@ -336,7 +336,7 @@ Window {
         Shell.clearQmlCache()
         window.loadFrame()
         if (frame.status === Loader.Error) {
-            window.recordReloadError("QML reload failed — check the terminal log, fix the syntax error, and save again.") // i18n: none
+            window.recordReloadError("QML reload failed. Check the terminal log, fix the syntax error, and save again.") // i18n: none
             window.reloadingQml = false
             if (window.pendingReload) { window.pendingReload = false; Qt.callLater(window.reloadQml) }
         }
@@ -352,7 +352,7 @@ Window {
         // of a launch (#289)
         onStatusChanged: {
             if (status === Loader.Error) {
-                window.recordReloadError("QML load failed — check the terminal log, fix the syntax error, and save again.") // i18n: none
+                window.recordReloadError("QML load failed. Check the terminal log, fix the syntax error, and save again.") // i18n: none
                 window.reloadingQml = false
                 if (window.pendingReload) { window.pendingReload = false; Qt.callLater(window.reloadQml) }
             }
@@ -432,12 +432,13 @@ Window {
                 horizontalAlignment: Text.AlignHCenter
                 scale: faceMouse.pressed ? 0.94 : 1.0
                 Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                MouseArea {
+                // A toy: another face on a click, not a stop for Tab or a screen reader
+                PressArea {
                     id: faceMouse
                     anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: window.pickSadFace()
+                    takesFocus: false
+                    Accessible.ignored: true
+                    onActivated: window.pickSadFace()
                 }
             }
             Text {
@@ -458,37 +459,14 @@ Window {
                 wrapMode: Text.WordWrap
                 horizontalAlignment: Text.AlignHCenter
             }
-            Rectangle {
+            // The one button: primary, a spinner while the reload runs
+            Button {
                 id: retryBtn
                 anchors.horizontalCenter: parent.horizontalCenter
-                width: retryLabel.implicitWidth + 44
-                height: 40
-                radius: height / 2
-                readonly property color restColor: theme.tone(theme.accent, theme.bg, 0.13)
-                readonly property color pressColor: theme.tone(theme.accent, theme.bg, 0.24)
-                color: retryMouse.pressed ? pressColor : retryMouse.containsMouse ? theme.accent : restColor
-                Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                border.width: 1
-                border.color: Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, retryMouse.containsMouse && !retryMouse.pressed ? 0.55 : 0)
-                Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                scale: retryMouse.pressed ? 0.96 : 1.0
-                Behavior on scale { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
-                Text {
-                    id: retryLabel
-                    anchors.centerIn: parent
-                    text: window.reloadingQml ? "Retrying..." : "Retry" // i18n: none
-                    color: theme.accentText
-                    font.family: theme.fontFamily
-                    font.pixelSize: theme.typeNormal
-                    font.weight: Font.DemiBold
-                }
-                MouseArea {
-                    id: retryMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: window.reloadQml()
-                }
+                primary: true
+                busy: window.reloadingQml
+                text: window.reloadingQml ? "Retrying..." : "Retry" // i18n: none
+                onClicked: window.reloadQml()
             }
         }
     }

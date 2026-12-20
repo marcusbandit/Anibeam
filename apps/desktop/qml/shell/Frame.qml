@@ -898,7 +898,7 @@ FocusScope {
                     objectName: "frame-toast-action"
                     anchors.verticalCenter: parent.verticalCenter
                     visible: text !== ""
-                    small: true; flat: true; takesFocus: false
+                    flat: true; takesFocus: false
                     onClicked: { var a = toastBox.action; toastBox.visible = false; if (a) a() }
                 }
                 Button {
@@ -906,7 +906,7 @@ FocusScope {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: toastBox.detail !== ""
                     text: toastBox.detailOpen ? words.t("frame-toast-hide-details") : words.t("frame-toast-details")
-                    small: true; flat: true; takesFocus: false
+                    flat: true; takesFocus: false
                     onClicked: {
                         toastBox.detailOpen = !toastBox.detailOpen
                         if (toastBox.detailOpen) frame.copyQuiet(toastBox.detail)
@@ -916,7 +916,7 @@ FocusScope {
                 Button {
                     objectName: "frame-toast-close"
                     anchors.verticalCenter: parent.verticalCenter
-                    small: true; flat: true; takesFocus: false
+                    round: true; flat: true; takesFocus: false
                     icon: "x"
                     onClicked: toastBox.visible = false
                     Tooltip { msg: "action-close" }

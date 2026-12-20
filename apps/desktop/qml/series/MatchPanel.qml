@@ -315,9 +315,11 @@ Sheet {
             radius: theme.radiusInner(theme.space(1))
             smoothing: theme.cornerSmoothing
             color: resultMouse.pressed ? theme.surfacePressed : resultMouse.containsMouse || ListView.isCurrentItem ? theme.floatHover : "transparent"
-            borderColor: ListView.isCurrentItem ? theme.focusRing : "transparent"; borderWidth: ListView.isCurrentItem ? 1 : 0
-            // The whole row applies, not only its button
-            PressArea { id: resultMouse; anchors.fill: parent; onActivated: root.applyResult(result.modelData); Accessible.name: theme.nameNear(parent) }
+            // The search field owns the keys and walks the rows: the row it is on draws the one
+            // focus ring, on its edge since the list clips what is outside
+            FocusRing { shown: result.ListView.isCurrentItem; outset: 0 }
+            // The whole row applies, not only its button; no Tab stop of its own
+            PressArea { id: resultMouse; anchors.fill: parent; takesFocus: false; ring: false; onActivated: root.applyResult(result.modelData); Accessible.name: theme.nameNear(parent) }
             PosterImage {
                 id: cover
                 x: theme.space(2)
