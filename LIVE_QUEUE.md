@@ -32,13 +32,3 @@ the season picker and its year grid, `ui/Dropdown.qml`, `ui/Menu.qml` (opened wi
 `{ from: element }`; a right-click menu with no opener grows from its anchor point) and the Library
 Display popup. The remaining popups and sheets (TrackPicker, ScorePicker, RemoveSheet and the like)
 still follow their own entrance; move them over when touched.
-
-## Liquid popups (experiment, season dropdown first)
-
-`Ctrl+Shift+M` flips `frame.liquidPopups`; the next season dropdown open then stretches the trigger
-into the pane with a smooth-minimum shape (`ui/morph.frag`, compiled to `ui/morph.frag.qsb` with
-`qsb --glsl "100es,120,150" --hlsl 50 --msl 12`), borrowed from banditshell's blob field. Off by
-default; the grow-from-origin animation is the fallback. In a built app the `.qsb` has to be added
-to the embedded resources in `apps/desktop/build.rs` (the dev install reads it from disk), and the
-shader must be rebuilt when the `.frag` changes. If Marcus keeps it: move it into the popup base
-of AnibeamComponents and give Dropdown and Menu the same body.

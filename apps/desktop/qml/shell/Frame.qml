@@ -1200,17 +1200,6 @@ FocusScope {
     function tipWarm() { return tip.visible || Date.now() < tipWarmUntil }
     // `actionText` and `action` add a button, Undo for one; it closes the toast and runs.
     // `detail` adds Details, which opens the raw text under the line and copies it.
-    // An experiment: popups that stretch out of their trigger like liquid (the season dropdown
-    // first). Off by default; Ctrl+Shift+M flips it, and the next open uses it.
-    property bool liquidPopups: false
-    Shortcut {
-        sequence: "Ctrl+Shift+M"
-        context: Qt.ApplicationShortcut
-        onActivated: {
-            frame.liquidPopups = !frame.liquidPopups
-            frame.toast(frame.liquidPopups ? "Liquid popups on" : "Liquid popups off") // i18n: none
-        }
-    }
     function toast(text, seconds, actionText, action, detail) {
         toastBox.detail = detail || ""
         toastBox.detailOpen = false

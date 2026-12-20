@@ -42,7 +42,6 @@ Item {
         var parts = current.split(" ")
         pop.year = current !== "" ? parseInt(parts[1]) : thisYear
         pop.q = current !== "" ? names.indexOf(parts[0]) : thisQuarter
-        pop.liquid = typeof frame !== "undefined" && frame.liquidPopups === true
         pop.open()
         place()
     }
@@ -78,16 +77,10 @@ Item {
         readonly property real originY: fromY - pop.y
         // 0 closed, 1 open: drives the fade and the scale
         property real grow: 0
-        property real fromW: 0
-        property real fromH: 0
-        // An experiment (Ctrl+Shift+M flips it): the trigger stretches into the pane like liquid
-        // instead of the pane scaling out. Read when the pane opens; the grow-from-origin
-        // animation stays the fallback.
-        property bool liquid: false
         function aim() {
             var t = trigger || root
             var c = t.mapToItem(root, t.width / 2, t.height / 2)
-            fromX = c.x; fromY = c.y; fromW = t.width; fromH = t.height
+            fromX = c.x; fromY = c.y
         }
         // The loaded view's own size: a Loader keeps the size it was first built at
         readonly property real viewW: view.item ? view.item.implicitWidth : 0
@@ -99,27 +92,19 @@ Item {
         margins: edge
         padding: 0
         focus: true
-        // The liquid morph's body: one shape drawn from the trigger's box and the pane's box
-        // joined by a smooth minimum, behind the pane's content (see ui/morph.frag)
-        background: Item {
-            Loader {
-                active: pop.liquid
-                sourceComponent: morphBody
-            }
-        }
-        // Grows out of the element that opened it and fades in; collapses back into it. The
-        // liquid mode keeps the pane opaque (the shape is what appears) and runs longer.
+        background: null
+        // Grows out of the element that opened it and fades in; collapses back into it
         enter: Transition {
-            NumberAnimation { property: "opacity"; from: pop.liquid ? 1 : 0; to: 1; duration: theme.reducedMotion ? 0 : 140; easing.type: Easing.OutCubic }
+            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: theme.reducedMotion ? 0 : 140; easing.type: Easing.OutCubic }
             NumberAnimation {
                 target: pop; property: "grow"; from: 0; to: 1
-                duration: theme.reducedMotion ? 0 : pop.liquid ? 520 : 280
-                easing.type: Easing.OutBack; easing.overshoot: pop.liquid ? 0.8 : 0.6
+                duration: theme.reducedMotion ? 0 : 280
+                easing.type: Easing.OutBack; easing.overshoot: 0.6
             }
         }
         exit: Transition {
-            NumberAnimation { property: "opacity"; to: pop.liquid ? 1 : 0; duration: theme.reducedMotion ? 0 : 140; easing.type: Easing.InCubic }
-            NumberAnimation { target: pop; property: "grow"; to: 0; duration: theme.reducedMotion ? 0 : pop.liquid ? 380 : 160; easing.type: Easing.InOutCubic }
+            NumberAnimation { property: "opacity"; to: 0; duration: theme.reducedMotion ? 0 : 140; easing.type: Easing.InCubic }
+            NumberAnimation { target: pop; property: "grow"; to: 0; duration: theme.reducedMotion ? 0 : 160; easing.type: Easing.InCubic }
         }
         // Any press outside the pane closes it, the other cells of the switch under it included
         closePolicy: QC.Popup.CloseOnEscape | QC.Popup.CloseOnPressOutside
@@ -133,14 +118,13 @@ Item {
             objectName: "season-picker"
             radius: theme.radiusTile
             smoothing: theme.cornerSmoothing
-            // The liquid mode draws the body itself, so the pane's own surface goes clear
-            color: pop.liquid ? "transparent" : theme.glassFloat
-            borderColor: pop.liquid ? "transparent" : theme.lineStrong
+            color: theme.glassFloat
+            borderColor: theme.lineStrong
             borderWidth: 1
-            highlight: pop.liquid ? "transparent" : theme.glassHighlight
+            highlight: theme.glassHighlight
             transform: Scale {
                 origin.x: pop.originX; origin.y: pop.originY
-                xScale: pop.liquid ? 1 : 0.5 + 0.5 * pop.grow; yScale: xScale
+                xScale: 0.5 + 0.5 * pop.grow; yScale: xScale
             }
 
             // Built when the pane opens, so each open starts from the choice so far
@@ -149,56 +133,12 @@ Item {
                 objectName: "season-view"
                 x: pop.inset; y: pop.inset
                 active: pop.visible
-                // In the liquid mode the content shows once the shape has mostly formed
-                opacity: pop.liquid ? Math.max(0, Math.min(1, (pop.grow - 0.72) / 0.28)) : 1
                 sourceComponent: appleView
             }
         }
     }
 
     // ---- Apple ------------------------------------------------------------------------------
-
-    // The liquid morph's shape: where the trigger sits and where the pane ends up, in the
-    // popup's coordinates (its top left is the pane's), and how far along the morph is
-    Component {
-        id: morphBody
-        ShaderEffect {
-            id: blob
-            readonly property real m: pop.grow
-            readonly property real reach: theme.space(12)
-            readonly property real pillX: pop.originX - pop.fromW / 2
-            readonly property real pillY: pop.originY - pop.fromH / 2
-            readonly property real t: Math.max(0, Math.min(1, m))
-            // The pane's box from the trigger's to its own, as a drop: it travels ahead of
-            // its growth (position follows t^0.65, size t^1.5), so a thin neck stretches
-            // between the trigger and the drop before the drop swells into the pane
-            readonly property real over: m - t
-            readonly property real moved: Math.pow(t, 0.65) + over
-            readonly property real grown: Math.pow(t, 1.5) + over
-            readonly property real budW: pop.fromW + (pop.width - pop.fromW) * grown
-            readonly property real budH: pop.fromH + (pop.height - pop.fromH) * grown
-            readonly property real budX: pop.originX + (pop.width / 2 - pop.originX) * moved - budW / 2
-            readonly property real budY: pop.originY + (pop.height / 2 - pop.originY) * moved - budH / 2
-            x: Math.min(0, pillX) - reach
-            y: Math.min(0, pillY) - reach
-            width: Math.max(pop.width, pillX + pop.fromW) + reach - x
-            height: Math.max(pop.height, pillY + pop.fromH) + reach - y
-            // Fades in at the start so the shape takes over from the trigger, and out at the end
-            opacity: Math.min(1, m * 8)
-
-            property vector4d size: Qt.vector4d(width, height, 0, 0)
-            property vector4d pill: Qt.vector4d(pillX - x, pillY - y, pop.fromW, pop.fromH)
-            property vector4d bud: Qt.vector4d(budX - x, budY - y, budW, budH)
-            // Pill radius (a full capsule), pane radius, the join's reach (widest mid-way), the pill's
-            // size (it drains into the pane)
-            property vector4d params: Qt.vector4d(pop.fromH / 2, pillCorner(), theme.space(9) * Math.sin(Math.PI * t),
-                                                  1 - Math.min(1, Math.max(0, (t - 0.45) / 0.5)))
-            property color fillColour: theme.glassFloat
-            property color lineColour: theme.lineStrong
-            function pillCorner() { return pop.fromH / 2 + (theme.radiusTile - pop.fromH / 2) * t }
-            fragmentShader: Qt.resolvedUrl("../ui/morph.frag.qsb")
-        }
-    }
 
     // A round or capsule control in the tile surface with its line. A press lifts it a little.
     component Glass: Corner {
