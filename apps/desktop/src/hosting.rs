@@ -134,14 +134,25 @@ fn unit_text(binary: &Path) -> String {
 /// package wrote, and rewrite only its own.
 const WRITTEN: &str = "# Written by Anibeam's Host switch";
 
-/// The person's own unit folder in the manager's `UnitPath`: the first `systemd/user` entry
-/// that is not under a system tree (`/etc`, `/run`, `/usr`, `/lib`, `/var`, `/nix`).
-fn own_unit_dir(paths: &str) -> Option<PathBuf> {
-    const SYSTEM: [&str; 6] = ["/etc/", "/run/", "/usr/", "/lib/", "/var/", "/nix/"];
-    paths
-        .split_whitespace()
-        .find(|p| p.ends_with("/systemd/user") && !SYSTEM.iter().any(|s| p.starts_with(s)))
-        .map(PathBuf::from)
+/// The person's own unit folder: the first of `candidates` (`$XDG_CONFIG_HOME/systemd/user`,
+/// then `$HOME/.config/systemd/user`) that the manager's `UnitPath` holds as a whole entry.
+/// `systemctl show` separates entries with spaces and leaves spaces inside a path as they
+/// are, so each candidate is matched whole rather than the list split; a home under `/var`
+/// (Fedora's atomic desktops) or with a space in it works either way.
+fn own_unit_dir(paths: &str, candidates: &[PathBuf]) -> Option<PathBuf> {
+    let paths = paths.trim();
+    candidates
+        .iter()
+        .find(|c| {
+            let Some(c) = c.to_str().filter(|c| c.starts_with('/')) else {
+                return false;
+            };
+            paths == c
+                || paths.starts_with(&format!("{c} "))
+                || paths.ends_with(&format!(" {c}"))
+                || paths.contains(&format!(" {c} "))
+        })
+        .cloned()
 }
 
 /// `Key=Value` lines, as `systemctl show` prints them.
@@ -187,7 +198,6 @@ mod linux {
         run("systemctl", &all)
     }
 
-    /// A user manager to ask, outside a Flatpak, whose sandbox has no systemctl to reach.
     /// Whether this user lingers, as logind says, by the uid that owns this process's
     /// `/proc/self` (no `$USER` to trust or miss).
     fn lingering() -> bool {
@@ -207,16 +217,17 @@ mod linux {
         .is_ok_and(|said| said.trim() == "yes")
     }
 
-    /// A user manager to ask, outside a Flatpak, whose sandbox has no systemctl to reach. A
-    /// `--root` sandbox gets one only when `ANIBEAM_SANDBOX_SERVICE=1` asks for it: a
-    /// sandbox's service would outlive its window, so a test window (`anibeam ctl open`)
-    /// shares while it is open and leaves nothing running behind it.
-    pub fn background(root: Option<&Path>) -> bool {
-        let sandbox_ok =
-            root.is_none() || std::env::var("ANIBEAM_SANDBOX_SERVICE").is_ok_and(|v| v == "1");
-        sandbox_ok
-            && !Path::new("/.flatpak-info").exists()
-            && systemctl(&["show-environment"]).is_ok()
+    /// A user manager to ask, outside a Flatpak, whose sandbox has no systemctl to reach.
+    pub fn background() -> bool {
+        !Path::new("/.flatpak-info").exists() && systemctl(&["show-environment"]).is_ok()
+    }
+
+    /// A `--root` sandbox starts a service of its own only when `ANIBEAM_SANDBOX_SERVICE=1`
+    /// asks for it: its service would outlive the window, so a test window (`anibeam ctl
+    /// open`) shares while it is open and leaves nothing running behind it. One already
+    /// running is still read and can still be stopped.
+    fn sandbox_service() -> bool {
+        std::env::var("ANIBEAM_SANDBOX_SERVICE").is_ok_and(|v| v == "1")
     }
 
     fn shown(unit: &str) -> String {
@@ -237,13 +248,19 @@ mod linux {
 
     pub fn read(root: Option<&Path>, socket: &Path) -> Hosting {
         let service = crate::serve::status(socket).map_or(String::new(), |s| s.word().into());
-        if !background(root) {
+        if !background() {
             return Hosting {
                 service,
                 ..Hosting::default()
             };
         }
         let shown = shown(&unit(root));
+        if root.is_some() && !sandbox_service() && property(&shown, "LoadState") != "loaded" {
+            return Hosting {
+                service,
+                ..Hosting::default()
+            };
+        }
         let active = property(&shown, "ActiveState").to_string();
         let enabled = match root {
             // A transient unit is never enabled: it is on while it is loaded, and one that
@@ -271,6 +288,7 @@ mod linux {
         let shown = shown(unit);
         let load = property(&shown, "LoadState");
         match (on, root) {
+            (true, Some(_)) if !sandbox_service() => Ok(()),
             (true, Some(root)) => {
                 let binary = binary()?;
                 let _ = systemctl(&["reset-failed", unit]);
@@ -344,7 +362,14 @@ mod linux {
     /// exported one need agree with it.
     fn unit_dir() -> Result<PathBuf, String> {
         let paths = systemctl(&["show", "--property=UnitPath", "--value"])?;
-        own_unit_dir(&paths)
+        let mut candidates = Vec::new();
+        if let Some(config) = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
+            candidates.push(PathBuf::from(config).join("systemd/user"));
+        }
+        if let Some(home) = std::env::var_os("HOME").filter(|v| !v.is_empty()) {
+            candidates.push(PathBuf::from(home).join(".config/systemd/user"));
+        }
+        own_unit_dir(&paths, &candidates)
             .ok_or_else(|| "no user unit folder in the user manager's search path".into())
     }
 
@@ -401,7 +426,7 @@ pub fn set(on: bool) -> Hosting {
     // as every other path that touches the system does
     let scripted = args.drive.is_some() || args.shoot.is_some();
     #[cfg(target_os = "linux")]
-    let result = if !scripted && linux::background(args.root.as_deref()) {
+    let result = if !scripted && linux::background() {
         linux::set(on, args.root.as_deref())
     } else {
         Ok(())
@@ -460,15 +485,25 @@ mod tests {
 
     #[test]
     fn the_own_unit_folder_comes_from_the_managers_search_path() {
-        let paths = "/srv/example/.config/systemd/user.control /run/user/1000/systemd/user.control \
-                     /run/user/1000/systemd/transient /srv/example/.config/systemd/user \
-                     /etc/systemd/user /run/user/1000/systemd/user /usr/lib/systemd/user";
+        let home = PathBuf::from("/var/home/Alex Example/.config/systemd/user");
+        let paths = "/var/home/Alex Example/.config/systemd/user.control /run/user/1000/systemd/transient \
+                     /var/home/Alex Example/.config/systemd/user /etc/systemd/user /usr/lib/systemd/user";
+        let elsewhere = PathBuf::from("/srv/example/config/systemd/user");
         assert_eq!(
-            own_unit_dir(paths),
-            Some(PathBuf::from("/srv/example/.config/systemd/user"))
+            own_unit_dir(paths, &[elsewhere.clone(), home.clone()]),
+            Some(home.clone())
         );
+        // `user.control` comes first but is not the folder asked for
         assert_eq!(
-            own_unit_dir("/etc/systemd/user /usr/lib/systemd/user"),
+            own_unit_dir(
+                "/srv/example/systemd/user.control",
+                &[PathBuf::from("/srv/example/systemd/user")]
+            ),
+            None
+        );
+        assert_eq!(own_unit_dir("/etc/systemd/user", &[home]), None);
+        assert_eq!(
+            own_unit_dir(paths, &[PathBuf::from("relative/systemd/user")]),
             None
         );
     }

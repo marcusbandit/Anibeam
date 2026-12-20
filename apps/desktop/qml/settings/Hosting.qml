@@ -33,7 +33,7 @@ QtObject {
     // An enabled unit that stopped (by hand, or a clean exit) and is past settling: it will
     // not come back by itself, so it says so and offers Try again
     readonly property bool stopped: pending < 0 && settleLeft === 0 && state.background && state.enabled
-        && (state.active === "inactive" || state.active === "deactivating")
+        && state.active === "inactive"
     readonly property bool running: state.background && state.enabled ? state.active === "active" : on
     readonly property string stateLine: pending === 1 ? words.t("settings-host-starting")
         : pending === 0 ? words.t("settings-host-stopping")
@@ -62,7 +62,8 @@ QtObject {
         pending = want ? 1 : 0
         var prefs = want ? { share_over_tailscale: true, stream_over_tailscale: true } : { share_over_tailscale: false }
         // A failed save retries the whole change, unit included, not the preferences alone
-        var r = frame.setPrefs(prefs, function() { root.setHost(want) })
+        // (onboarding's own Hosting may be gone by the time the toast's Try again is clicked)
+        var r = frame.setPrefs(prefs, function() { if (Qt.isQtObject(root)) root.setHost(want) })
         if (r && r.error) { pending = -1; return }
         if (state.background) { settleLeft = 8; Shell.setHosting(want) }
         else { pending = -1; reloadHost() }
@@ -80,6 +81,8 @@ QtObject {
             // answer ends it
             if (root.pending >= 0 && !s.changed) return
             root.state = s
+            // Settled: a later stop by hand reads as stopped at once, not after the countdown
+            if (s.active === "active" || s.active === "failed") root.settleLeft = 0
             root.read = true
             root.pending = -1
             root.reloadHost()
@@ -95,7 +98,8 @@ QtObject {
         interval: 1500
         repeat: true
         running: root.pending < 0 && root.state.background && root.state.enabled
-            && (root.state.active === "activating" || (root.state.active === "inactive" && root.settleLeft > 0))
+            && (root.state.active === "activating" || root.state.active === "deactivating"
+                || (root.state.active === "inactive" && root.settleLeft > 0))
         onTriggered: { if (root.state.active === "inactive") root.settleLeft--; Shell.readHosting() }
     }
 }

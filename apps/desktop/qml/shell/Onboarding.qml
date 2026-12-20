@@ -2379,7 +2379,7 @@ Item {
                         Label {
                             width: parent.width
                             visible: text !== ""
-                            text: hosting.failed || hosting.waiting === "" ? hosting.stateLine : hosting.waiting
+                            text: hosting.failed || hosting.stopped || hosting.waiting === "" ? hosting.stateLine : hosting.waiting
                             font.pointSize: theme.typeSmall * 1.05
                             color: hosting.failed ? theme.red : theme.textDim
                             wrapMode: Text.WordWrap
