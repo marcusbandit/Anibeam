@@ -87,6 +87,7 @@ Item {
         }
         Item { visible: stageChip.visible; width: theme.space(2); height: 1 }
         Label {
+            id: messageLabel
             anchors.verticalCenter: parent.verticalCenter
             width: Math.max(0, Math.min(implicitWidth, (root.joined ? root.openWidth : root.maxWidth) - theme.space(17) - stageChip.width * (stageChip.visible ? 1 : 0) - stamp.width - (errors.visible ? errors.width + theme.space(3) : 0)))
             text: root.message
@@ -128,6 +129,9 @@ Item {
         ring: false
         onActivated: root.clicked()
         Accessible.name: theme.nameNear(parent)
+        // The whole line when the strip cuts it. On the press area, which lies over the
+        // label and so takes its hover
+        Tooltip { side: "top"; text: messageLabel.truncated ? root.message : "" }
     }
     // Drawn just inside the edge: the window's foot and the rail sit right against the strip
     FocusRing { shown: mouse.activeFocus; outset: 0 }

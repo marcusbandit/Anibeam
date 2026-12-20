@@ -901,6 +901,8 @@ FocusScope {
                     width: Math.min(implicitWidth, toastBox.parent.width - theme.space(toastBox.detail !== "" ? 60 : 40))
                     elide: Text.ElideRight
                     role: "ui"
+                    // The whole line when the window cuts it; hovering also holds the toast up
+                    Tooltip { side: "top"; text: toastText.truncated ? toastText.text : "" }
                 }
                 Button {
                     id: toastAct
@@ -937,7 +939,7 @@ FocusScope {
                     visible: toastBox.detailOpen
                     width: parent.width
                     leftPadding: theme.space(2); rightPadding: theme.space(2); bottomPadding: theme.space(2)
-                    text: toastBox.detail + "\nCopied."
+                    text: toastBox.detail + "\n" + words.t("frame-copied")
                     role: "ledger"; color: theme.textDim
                     wrapMode: Text.Wrap
                 }

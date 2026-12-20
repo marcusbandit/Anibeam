@@ -53,8 +53,7 @@ Item {
     width: parent ? parent.width : theme.space(100)
     height: theme.space(13)
 
-    Rectangle { anchors.fill: parent; radius: theme.radiusSm; color: hover.containsMouse ? theme.raised : "transparent" }
-    MouseArea { id: hover; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.NoButton; cursorShape: undefined }
+    // No hover wash: the row itself does nothing on a click, only its buttons do
 
     Column {
         anchors.left: parent.left

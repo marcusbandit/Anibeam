@@ -1294,7 +1294,8 @@ Item {
                                     PressArea {
                                         id: segMouse
                                         anchors.fill: parent
-                                        onEntered: { welcome.userPinned = true; welcome.spotlight = seg.index }
+                                        // A click picks the scene and stops the rotation; the pointer only
+                                        // passing over the bar changes neither
                                         onActivated: { welcome.userPinned = true; welcome.spotlight = seg.index }
                                         Accessible.name: seg.modelData.title
                                     }
@@ -1537,7 +1538,16 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     spacing: theme.space(3)
                                     Icon { id: fIcon; glyph: "folder"; color: libraryRoot.stateTint; anchors.verticalCenter: parent.verticalCenter }
-                                    Label { width: Math.max(0, parent.width - fIcon.width - parent.spacing); text: fRow.modelData.path; font.weight: Font.Medium; elide: Text.ElideMiddle; anchors.verticalCenter: parent.verticalCenter }
+                                    // Two long paths can elide alike, so the whole one shows on hover
+                                    Label {
+                                        id: fPath
+                                        width: Math.max(0, parent.width - fIcon.width - parent.spacing)
+                                        text: fRow.modelData.path
+                                        font.weight: Font.Medium
+                                        elide: Text.ElideMiddle
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        Tooltip { text: fPath.truncated ? fRow.modelData.path : "" }
+                                    }
                                 }
                                 // The glyph alone until the pointer comes, then red; the whole row's
                                 // height clicks at its end

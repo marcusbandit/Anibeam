@@ -142,6 +142,9 @@ Corner {
         cursorShape: enabled ? Qt.PointingHandCursor : undefined
         onClicked: { root.forceActiveFocus(); pop.opened ? pop.close() : root.open() }
     }
+    // The value cut short in the pill is said in full in its tip; the trailing button's own
+    // tip takes over while the pointer is on it
+    Tooltip { text: label.truncated && !(trailingBtn.visible && trailingBtn.hitHovered) ? root.current : "" }
     // The trailing glyph (the sort direction): a bare round Button inside the pill, taking the
     // pointer over the pill's full height (#1798)
     Button {
@@ -249,6 +252,9 @@ Corner {
                 currentIndex: pop.hi
                 keyNavigationEnabled: false
                 boundsBehavior: Flickable.StopAtBounds
+                // Past eight rows the list scrolls, natively, with the thin bar
+                QC.ScrollBar.vertical: ThinScrollBar {}
+                WheelStep { flick: list }
                 function move(to) { pop.hi = Math.max(0, Math.min(root.options.length - 1, to)); positionViewAtIndex(pop.hi, ListView.Contain) }
                 Keys.onUpPressed: move(pop.hi - 1)
                 Keys.onDownPressed: move(pop.hi + 1)

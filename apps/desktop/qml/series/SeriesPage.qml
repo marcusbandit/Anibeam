@@ -558,7 +558,9 @@ Item {
     // Fall 2026: AniList's season word and the year, or the year alone
     readonly property string seasonText: {
         if (!detail || !detail.year) return ""
-        var w = { WINTER: "Winter", SPRING: "Spring", SUMMER: "Summer", FALL: "Fall" }[detail.season || ""]   // i18n: none
+        // AniList's season, mapped to the code airing-season selects on; each language
+        // writes the season's own name, so these codes are never shown
+        var w ={ WINTER: "Winter", SPRING: "Spring", SUMMER: "Summer", FALL: "Fall" }[detail.season || ""]   // i18n: none
         return w ? words.t("airing-season", { season: w, year: detail.year }) : String(detail.year)
     }
     // The show's page on each tracker it is linked to

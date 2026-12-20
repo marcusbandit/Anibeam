@@ -188,7 +188,12 @@ Item {
         var card = d.series || {}
         var n = nextOf(card)
         if (n) return words.t("metadata-next-in", { wait: words.shortCountdown(n.at - page.nowMs / 1000) })
-        return card.season ? String(card.season) : (card.year !== null && card.year !== undefined ? String(card.year) : "")
+        return card.season ? seasonText(card.season) : (card.year !== null && card.year !== undefined ? String(card.year) : "")
+    }
+    // The core names a season by its code, "Fall 2025": said in the app's language
+    function seasonText(code) {
+        var parts = String(code).split(" ")
+        return parts.length === 2 ? words.t("airing-season", { season: parts[0], year: parts[1] }) : String(code)
     }
     // When a record aired, as one number that sorts: the year four times plus the season's
     // place in it ("Fall 2025" is 2025 * 4 + 3), a bare year counts as its winter, and a

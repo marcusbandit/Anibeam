@@ -519,11 +519,6 @@ watching-series-behind =
     }
 watching-up-to-date = Bij
 watching-anilist-only = Alleen op AniList
-watching-planning-summary =
-    { $count ->
-        [one] { $count } serie gepland, { $here } op schijf.
-       *[other] { $count } series gepland, { $here } op schijf.
-    }
 watching-summary-waiting =
     { $count ->
         [one] { $count } serie heeft afleveringen die wachten.
@@ -539,10 +534,9 @@ watching-connect-waiting = Wachten op de browser
 watching-connect-anilist = AniList koppelen
 watching-load-failed-title = De kijklijst is niet geladen
 watching-planning-failed-title = De planlijst is niet geladen
-watching-planning-empty-title = Niets op je planlijst
-watching-airing-now = Nu uitgezonden
 watching-empty-title = Niets op je kijklijst
 watching-open-anilist = AniList openen
+watching-planning-on-disk = { $count } op schijf
 
 ## LibraryPage.qml
 
@@ -878,6 +872,14 @@ airing-library-empty-title = Niets hier staat in je bibliotheek
 airing-show-everything = Alles tonen
 airing-picked = { $count } geselecteerd
 airing-undo = Ongedaan maken
+airing-season-name =
+    { $season ->
+        [Winter] Winter
+        [Spring] Lente
+        [Summer] Zomer
+        [Fall] Herfst
+       *[other] { $season }
+    }
 
 ## EpisodeRow.qml
 
@@ -1035,6 +1037,8 @@ show-detail-download = Download
 show-detail-torrents = Torrents
 show-detail-torrents-waiting = Wachten tot qBittorrent toevoegt wat de regel neemt.
 show-detail-torrents-none = Geen torrents in de client voor deze map.
+show-detail-episode-code = S{ $season }E{ $number }
+show-detail-source-host = { $source } ({ $host })
 
 ## SeriesPage.qml
 
@@ -1991,6 +1995,7 @@ player-cast-playing = Speelt
 player-cast-paused = Gepauzeerd
 player-cast-finished = Afgelopen
 player-cast-stopped = Gestopt
+player-cast-device = { $device }, { $kind }
 player-rate-prompt = De laatste aflevering is bijgehouden. Deze serie een score geven?
 player-rate = Score geven
 player-not-now = Niet nu
@@ -2027,6 +2032,7 @@ endpoint-repos-panel-link-ask = Deze bronlijst uit de link toevoegen?
 endpoint-repos-panel-link-no-url = Deze link bevat geen adres van een bronlijst.
 endpoint-repos-panel-link-not-a-url = Het adres van de bronlijst in deze link kon niet worden gelezen.
 endpoint-repos-panel-link-not-https = Het adres van de bronlijst in deze link gebruikt geen https, dus er is niets toegevoegd.
+endpoint-repos-panel-adult-name = { $name } (18+)
 
 ## SourceAttach.qml
 
@@ -2095,6 +2101,7 @@ show-add-to-list = Op lijst zetten
 show-moving-to = Naar { $list } zetten
 show-moved-to = Naar { $list } gezet
 show-relation-related = Verwant
+show-relation-format = { $relation }, { $format }
 show-no-poster = Geen poster
 show-reading-anilist = AniList lezen
 show-not-in-library = Niet in je bibliotheek
@@ -3389,6 +3396,16 @@ player-chrome-room = Kamer { $code } · { $count ->
     [one] 1 persoon
    *[other] { $count } personen
 }
+player-chrome-back = Terug
+player-chrome-previous = Vorige aflevering
+player-chrome-no-previous = Geen vorige aflevering
+player-chrome-no-next = Geen volgende aflevering
+player-chrome-play = Afspelen
+player-chrome-pause = Pauzeren
+player-chrome-next = Volgende aflevering
+player-chrome-mute = Dempen
+player-chrome-unmute = Dempen opheffen
+player-chrome-more = Meer
 room-name-empty = Typ de naam die anderen in de kamer zien.
 room-name-bad = Die naam werkt niet. Gebruik 1 tot 32 tekens.
 room-error-not-found = Geen kamer met die code. Controleer hem bij wie hem stuurde; de kamer is misschien gesloten.
@@ -3500,3 +3517,5 @@ settings-experimental-owner = Deze computer is van
 settings-experimental-owner-nobody = Niemand gekozen
 settings-find-experimental =
     .words = experimenteel profielen personen
+
+usage-bar-legend = { $label } { $value }

@@ -19,7 +19,8 @@ Item {
     property real nowMs: Date.now()
     signal picked(string name, int year)
 
-    readonly property var names: ["Winter", "Spring", "Summer", "Fall"]
+    // The season codes the core and the catalog's season keys take, never shown as they are
+    readonly property var names: ["Winter", "Spring", "Summer", "Fall"] // i18n: none
     readonly property int thisYear: new Date(nowMs).getUTCFullYear()
     readonly property int thisQuarter: Math.floor(new Date(nowMs).getUTCMonth() / 3)
     // AniList lists seasons a year or so ahead; the oldest is where its seasons start
@@ -328,7 +329,7 @@ Item {
                             }
                             Label {
                                 anchors.centerIn: parent
-                                text: root.names[sc.index]
+                                text: words.t("airing-season-name", { season: root.names[sc.index] })
                                 role: "ui"
                                 color: pop.q === sc.index || sp.containsMouse ? theme.text : theme.textDim
                             }

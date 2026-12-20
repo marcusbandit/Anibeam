@@ -947,7 +947,9 @@ Item {
                         model: {
                             var s = root.show, out = []
                             if (!s) return out
-                            if (s.format) out.push(s.format)
+                            // The format in words, as the series page shows it; a code with no
+                            // words yet goes as it came, minus its underscores
+                            if (s.format) out.push(words.formatLabel(s.format) || s.format.replace(/_/g, " "))
                             if (s.year) out.push(String(s.year))
                             if (s.airing) out.push(s.nextAiring ? words.t("get-show-next-in", { number: s.nextAiring.episode, wait: words.countdown(s.nextAiring.at - root.nowMs / 1000) }) : words.t("get-show-airing"))
                             else if (s.status === "Finished") out.push(words.t("get-show-finished"))

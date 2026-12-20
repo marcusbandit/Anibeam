@@ -941,7 +941,7 @@ FocusScope {
     readonly property var castRows: {
         var rows = []
         if (casting) rows.push({ id: -2, label: words.t("player-cast-stop", { device: castDevice.name }) })
-        for (var i = 0; i < castDevices.length; i++) rows.push({ id: i, label: castDevices[i].name + "   " + castKind(castDevices[i]) })
+        for (var i = 0; i < castDevices.length; i++) rows.push({ id: i, label: words.t("player-cast-device", { device: castDevices[i].name, kind: castKind(castDevices[i]) }) })
         return rows
     }
     readonly property int castSelected: {

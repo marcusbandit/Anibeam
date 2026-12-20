@@ -70,8 +70,9 @@ below where they disagree:
   (the title in the display cut, one line of fact beside it in dim ui text, the page's
   control at the right: the feed's sort, Refresh) over sections of uniform cards in the
   library's column math, no heroes and no packing. The feed cuts This week and Earlier
-  (Recently released) or Coming soon and Everything else (Coming soon); Watching cuts
-  Airing, Episodes waiting, Up to date and Not in the library (the ghosts), and without
+  (Recently released) or Coming soon and Everything else (Coming soon); Watching (On my
+  list) cuts Airing, Episodes waiting, Up to date and Not in the library (the ghosts), then
+  Planning, on disk first, as one more section rather than a second tab switch, and without
   AniList is one empty state with the connect button. `MosaicWall.qml` is gone, and so
   is the read-only Subscriptions page: Downloads took its place.
 - **Downloads is the front of the search and the torrent client, in the same column math.**
@@ -387,14 +388,12 @@ rail  header: one unit tall, whole column spans, spare columns to the title (cou
 - The live window covers the boxes too: a box is its frame plus its stone and members as
   tiles in the same flat list, positioned absolutely; the frames are bare outlines, always
   drawn, and the rest is built only within a screen of the viewport.
-- **The other walls** (Feed, Watching, the old Subscriptions) are `qml/MosaicWall.qml`: the same
-  module and header tiles, and sections rather than boxes, packed by `pack`: each section
-  opens with a label stone the size of a small tile (its name, fact line and count), then
-  its heroes, then its small tiles, as one continuous skyline in which sections never
-  interleave in reading order and heroes are demoted while the wall would leave a hole. The feed's heroes are the episodes out this week (Coming
-  soon: airing this week); Watching's are owned series airing this week. A page with
-  nothing to show is its header and one tile filling the rest of the viewport, saying what
-  to do.
+- **The other walls are gone.** `qml/MosaicWall.qml` and its section packer went with the
+  flat pass: Feed and Watching (On my list) are a head row over sections, each a
+  `SectionHead` (the name in the display cut, its count and one fact beside it) over a
+  `Flow` of uniform `Card`s in the library's column math, no heroes and no packing (see
+  "Feed and Watching are the library's sections too" above). A page with nothing to show
+  is its head and one `EmptyState` saying what to do.
 - The wall is one Flickable; a tile is built only within a screen of the viewport.
 - The rail is a column of rounded tiles, icon over label; the active one is filled with
   the soft accent, its glyph in smalt. No accent bar.

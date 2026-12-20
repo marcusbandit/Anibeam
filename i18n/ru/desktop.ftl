@@ -583,13 +583,6 @@ watching-series-behind =
     }
 watching-up-to-date = Всё просмотрено
 watching-anilist-only = Только на AniList
-watching-planning-summary =
-    { $count ->
-        [one] В планах { $count } сериал, на диске { $here }.
-        [few] В планах { $count } сериала, на диске { $here }.
-        [many] В планах { $count } сериалов, на диске { $here }.
-       *[other] В планах { $count } сериала, на диске { $here }.
-    }
 watching-summary-waiting =
     { $count ->
         [one] В { $count } сериале ждут новые серии.
@@ -605,10 +598,9 @@ watching-connect-waiting = Ждём браузер
 watching-connect-anilist = Подключить AniList
 watching-load-failed-title = Список «Смотрю» не загрузился
 watching-planning-failed-title = Список «В планах» не загрузился
-watching-planning-empty-title = В списке «В планах» пусто
-watching-airing-now = В эфире
 watching-empty-title = В списке «Смотрю» пусто
 watching-open-anilist = Открыть AniList
+watching-planning-on-disk = На диске: { $count }
 
 ## LibraryPage.qml
 
@@ -983,6 +975,14 @@ airing-library-empty-title = Ничего из этого нет в библио
 airing-show-everything = Показать всё
 airing-picked = Выбрано: { $count }
 airing-undo = Отменить
+airing-season-name =
+    { $season ->
+        [Winter] Зима
+        [Spring] Весна
+        [Summer] Лето
+        [Fall] Осень
+       *[other] { $season }
+    }
 
 ## EpisodeRow.qml
 
@@ -1160,6 +1160,8 @@ show-detail-download = Скачать
 show-detail-torrents = Торренты
 show-detail-torrents-waiting = Ждём, пока qBittorrent добавит то, что берёт правило.
 show-detail-torrents-none = В клиенте нет торрентов для этой папки.
+show-detail-episode-code = S{ $season }E{ $number }
+show-detail-source-host = { $source } ({ $host })
 
 ## SeriesPage.qml
 
@@ -2225,6 +2227,7 @@ player-cast-playing = Воспроизводится
 player-cast-paused = Пауза
 player-cast-finished = Завершено
 player-cast-stopped = Остановлено
+player-cast-device = { $device }, { $kind }
 player-rate-prompt = Последняя серия отмечена. Оценить сериал?
 player-rate = Оценить
 player-not-now = Не сейчас
@@ -2262,6 +2265,7 @@ endpoint-repos-panel-link-ask = Добавить этот список исто�
 endpoint-repos-panel-link-no-url = В этой ссылке нет адреса списка источников.
 endpoint-repos-panel-link-not-a-url = Не удалось прочитать адрес списка источников в этой ссылке.
 endpoint-repos-panel-link-not-https = Адрес списка источников в этой ссылке не использует https, поэтому ничего не добавлено.
+endpoint-repos-panel-adult-name = { $name } (18+)
 
 ## SourceAttach.qml
 
@@ -2338,6 +2342,7 @@ show-add-to-list = В список
 show-moving-to = Перенос в «{ $list }»
 show-moved-to = Перенесено в «{ $list }»
 show-relation-related = Связанное
+show-relation-format = { $relation }, { $format }
 show-no-poster = Нет постера
 show-reading-anilist = Чтение AniList
 show-not-in-library = Нет в вашей библиотеке
@@ -3729,6 +3734,16 @@ player-chrome-room = Комната { $code } · { $count ->
     [many] { $count } человек
    *[other] { $count } человека
 }
+player-chrome-back = Назад
+player-chrome-previous = Предыдущая серия
+player-chrome-no-previous = Нет предыдущей серии
+player-chrome-no-next = Нет следующей серии
+player-chrome-play = Воспроизвести
+player-chrome-pause = Пауза
+player-chrome-next = Следующая серия
+player-chrome-mute = Выключить звук
+player-chrome-unmute = Включить звук
+player-chrome-more = Ещё
 room-name-empty = Введите имя, которое увидят остальные в комнате.
 room-name-bad = Это имя не подходит. Используйте от 1 до 32 символов.
 room-error-not-found = Комнаты с таким кодом нет. Уточните его у того, кто прислал; возможно, комната закрылась.
@@ -3846,3 +3861,5 @@ settings-experimental-owner = Владелец этого компьютера
 settings-experimental-owner-nobody = Никто не выбран
 settings-find-experimental =
     .words = эксперименты профили люди
+
+usage-bar-legend = { $label } { $value }

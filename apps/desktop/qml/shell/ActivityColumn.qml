@@ -179,11 +179,11 @@ Item {
                 spacing: theme.space(4)
                 visible: root.connected
                 Column {
-                    Label { text: words.bytes(root.transfer ? root.transfer.dl_speed || 0 : 0) + "/s"; role: "figure"; font.pointSize: theme.typeLarge }
+                    Label { text: words.t("room-panel-speed", { speed: words.bytes(root.transfer ? root.transfer.dl_speed || 0 : 0) }); role: "figure"; font.pointSize: theme.typeLarge }
                     Label { msg: "activity-column-down"; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textFaint }
                 }
                 Column {
-                    Label { text: words.bytes(root.transfer ? root.transfer.up_speed || 0 : 0) + "/s"; role: "figure"; font.pointSize: theme.typeLarge; color: theme.textDim }
+                    Label { text: words.t("room-panel-speed", { speed: words.bytes(root.transfer ? root.transfer.up_speed || 0 : 0) }); role: "figure"; font.pointSize: theme.typeLarge; color: theme.textDim }
                     Label { msg: "activity-column-up"; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textFaint }
                 }
             }
@@ -270,7 +270,31 @@ Item {
         width: parent ? parent.width : 0
         height: Math.max(thumb.height, info.implicitHeight, actions.implicitHeight) + theme.space(4)
         Rectangle { anchors.fill: parent; radius: theme.radiusMd; color: lineMouse.containsMouse ? theme.glassFloat : "transparent" }
-        PressArea { id: lineMouse; anchors.fill: parent; ringRadius: theme.radiusMd; onActivated: root.openShow(line.t.grouped ? line.t.members[0] : line.t); Accessible.name: theme.nameNear(parent) }
+        PressArea {
+            id: lineMouse
+            anchors.fill: parent
+            ringRadius: theme.radiusMd
+            onActivated: root.openShow(line.t.grouped ? line.t.members[0] : line.t)
+            Accessible.name: theme.nameNear(parent)
+            // Torrent names run long in this narrow column: a cut name or kind shows whole on
+            // hover. Read from this area's own pointer, so no handler on the labels lies over
+            // it and takes the row's hover
+            Tooltip {
+                id: lineTip
+                manual: true
+                function cut(l) {
+                    if (!l.visible || !l.truncated) return false
+                    var p = lineMouse.mapToItem(l, lineMouse.mouseX, lineMouse.mouseY)
+                    return p.x >= 0 && p.y >= 0 && p.x < l.width && p.y < l.height
+                }
+                readonly property Item under: !lineMouse.containsMouse ? null : cut(titleText) ? titleText : cut(kindText) ? kindText : null
+                area: under
+                held: under !== null
+                text: under ? under.text : ""
+                // The next tick, once `text` has followed `under`
+                onUnderChanged: Qt.callLater(function() { if (lineTip.under) lineTip.show(); else lineTip.release() })
+            }
+        }
         HoverHandler { id: lineHover; onHoveredChanged: root.hoverLine(line, line.t, hovered) }
         Component.onDestruction: root.hoverLine(line, null, false)
         // Stop or start, and cancel (the torrent goes, and what it wrote so far, asked
@@ -335,8 +359,23 @@ Item {
             anchors.top: parent.top
             anchors.topMargin: theme.space(1)
             spacing: theme.space(0.75)
-            Label { width: parent.width; text: root.titleOf(line.t); role: "ui"; font.pointSize: theme.typeNormal * 1.25; elide: Text.ElideRight }
-            Label { visible: text !== ""; width: parent.width; text: root.kindOf(line.t); role: "ui"; font.pointSize: theme.typeSmall * 1.08; elide: Text.ElideRight }
+            Label {
+                id: titleText
+                width: parent.width
+                text: root.titleOf(line.t)
+                role: "ui"
+                font.pointSize: theme.typeNormal * 1.25
+                elide: Text.ElideRight
+            }
+            Label {
+                id: kindText
+                visible: text !== ""
+                width: parent.width
+                text: root.kindOf(line.t)
+                role: "ui"
+                font.pointSize: theme.typeSmall * 1.08
+                elide: Text.ElideRight
+            }
             // Bytes, then time left; the second goes under the first when the row is narrow
             Flow {
                 width: parent.width
@@ -347,7 +386,7 @@ Item {
                     id: leftText
                     visible: text !== ""
                     text: line.broken ? words.t("activity-column-files-missing") : root.stopped(line.t) && !line.done ? "" : line.done ? Qt.formatTime(new Date(line.t.completion_on * 1000), words.t("activity-column-time-format"))
-                        : line.t.eta > 0 && line.t.eta < 8640000 ? words.t("activity-column-left", { time: words.countdown(line.t.eta) }) : line.t.dlspeed > 0 ? words.bytes(line.t.dlspeed) + "/s" : words.t("activity-column-waiting-peers")
+                        : line.t.eta > 0 && line.t.eta < 8640000 ? words.t("activity-column-left", { time: words.countdown(line.t.eta) }) : line.t.dlspeed > 0 ? words.t("room-panel-speed", { speed: words.bytes(line.t.dlspeed) }) : words.t("activity-column-waiting-peers")
                     role: line.broken ? "ui" : "figure"
                     font.pointSize: theme.typeSmall * 0.95
                     color: line.broken ? theme.red : theme.textDim

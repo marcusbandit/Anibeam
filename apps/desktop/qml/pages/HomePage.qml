@@ -610,7 +610,8 @@ Item {
                 }
                 role: "ledger"
                 font.pointSize: theme.typeSmall
-                color: ctile.aired ? theme.textDim : ctile.overdue ? theme.red : ctile.guessed ? theme.yellow : theme.text
+                // An overdue or estimated time says so in words; neither is an error or a warning
+                color: ctile.aired || ctile.overdue || ctile.guessed ? theme.textDim : theme.text
                 elide: Text.ElideRight
             }
             Label {
@@ -635,7 +636,7 @@ Item {
                 role: "ui"
                 font.pointSize: theme.typeSmall
                 color: ctile.aired && ctile.dropSt === "downloading" ? theme.accent
-                     : ctile.aired && ctile.dropSt === "late" ? theme.red
+                     : ctile.aired && ctile.dropSt === "late" ? theme.text
                      : theme.textDim
                 elide: Text.ElideRight
             }
@@ -733,7 +734,7 @@ Item {
         PosterImage {
             id: holdArt
             x: theme.space(2.5); y: theme.space(2.5)
-            width: theme.space(21); height: Math.round(width * 4 / 3)
+            width: theme.space(21); height: Math.round(width * 1.5)
             radius: theme.radiusSm
             source: hold.card.poster ? Fmt.fileUrl(hold.card.poster) : ""
         }
@@ -754,8 +755,7 @@ Item {
             Row {
                 spacing: theme.space(1.25)
                 Label { id: holdReached; text: hold.reached; role: "ledger"; color: theme.textDim }
-                Label { visible: holdStar.visible; text: "\u00b7"; role: "ledger"; color: theme.textDim }
-                Label { id: holdStar; anchors.baseline: holdReached.baseline; visible: hold.score !== null && hold.score !== undefined; text: "\u2605"; role: "ledger"; color: theme.yellow }
+                Label { id: holdStar; anchors.baseline: holdReached.baseline; leftPadding: theme.space(1.75); visible: hold.score !== null && hold.score !== undefined; text: "\u2605"; role: "ledger"; color: hold.mine ? theme.accent : theme.textDim }
                 Label { visible: holdStar.visible; text: holdStar.visible ? words.score(hold.score) : ""; role: "ledger"; color: hold.mine ? theme.accent : theme.textDim }
             }
             // How far it got, the width of the card; nothing when none or all of it was seen
@@ -811,7 +811,7 @@ Item {
         property string moreText: words.t("action-see-all")
         signal more()
         readonly property int cols: theme.gridCols(width, minWidth, page.gap)
-        readonly property real cardWidth: Math.floor(theme.cellWidth(width, cols, page.gap))
+        readonly property real cardWidth: theme.cellWidth(width, cols, page.gap)
         readonly property var shown: maxRows > 0 ? list.slice(0, cols * maxRows) : list
         visible: list.length > 0
         spacing: theme.space(3)
@@ -827,7 +827,9 @@ Item {
             }
         }
         Flow {
-            width: shelfBox.width
+            // Half a pixel wider than the column so a row of exactly-fitting
+            // fractional cards never wraps its last card on rounding
+            width: shelfBox.width + 0.5
             spacing: page.gap
             Repeater {
                 model: shelfBox.shown
@@ -1034,7 +1036,7 @@ Item {
         readonly property real minWidth: theme.space(76)
         readonly property int count: entries.length
         readonly property int cols: theme.gridCols(width, minWidth, page.gap)
-        readonly property real cardWidth: Math.floor(theme.cellWidth(width, cols, page.gap))
+        readonly property real cardWidth: theme.cellWidth(width, cols, page.gap)
         readonly property real pitch: cardWidth + page.gap
         readonly property bool loops: count > cols
         // The cards' height, which the track takes, since they sit in it by hand
@@ -1970,23 +1972,15 @@ Item {
                         spacing: theme.space(2)
                         Item {
                             width: parent.width
-                            height: Math.max(recentTitleRow.implicitHeight,
+                            height: Math.max(recentTitle.implicitHeight,
                                              dayCols.count > 0 && dayCols.itemAt(0) ? dayCols.itemAt(0).headerTopH : 0)
-                            Row {
-                                id: recentTitleRow
-                                spacing: theme.space(2)
-                                Label {
-                                    msg: "home-recently-aired"
-                                    role: "title"
-                                    font.pointSize: theme.typeNormal
-                                    font.weight: 600
-                                    color: theme.text
-                                }
-                                Rectangle {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: theme.space(1.75); height: width; radius: width / 2
-                                    color: theme.green
-                                }
+                            // Coming up's sub-heads (Recently aired, the day names, No date
+                            // yet) all read in the title cut at the normal size
+                            Label {
+                                id: recentTitle
+                                msg: "home-recently-aired"
+                                role: "title"
+                                font.pointSize: theme.typeNormal
                             }
                         }
                         Rectangle { width: parent.width; height: 1; color: theme.line }
@@ -2048,8 +2042,6 @@ Item {
                                             text: modelData.name
                                             role: "title"
                                             font.pointSize: theme.typeNormal
-                                            font.weight: 600
-                                            color: theme.text
                                             elide: Text.ElideRight
                                         }
                                         Label {
@@ -2104,9 +2096,8 @@ Item {
                 }
                 Label {
                     msg: "home-no-date-yet"
-                    role: "ui"
-                    font.pointSize: theme.typeSmall
-                    color: theme.textDim
+                    role: "title"
+                    font.pointSize: theme.typeNormal
                 }
                 Flow {
                     width: parent.width
@@ -2168,13 +2159,15 @@ Item {
                 }
             }
             Flow {
-                width: parent.width
+                // Half a pixel wider than the column so a row of exactly-fitting
+                // fractional cards never wraps its last card on rounding
+                width: parent.width + 0.5
                 spacing: page.gap
                 Repeater {
                     model: holdBox.shown
                     HoldCard {
                         required property var modelData
-                        width: Math.floor(theme.cellWidth(holdBox.width, holdBox.cols, page.gap))
+                        width: theme.cellWidth(holdBox.width, holdBox.cols, page.gap)
                         card: modelData
                     }
                 }
@@ -2197,7 +2190,7 @@ Item {
             spacing: theme.space(3)
             visible: Door.preferences.browse_show_recommended !== false && !!page.recommended && page.recommended.counts.all > 0
             readonly property int cols: theme.gridCols(width, theme.posterWidth, page.gap)
-            readonly property real cardWidth: Math.floor(theme.cellWidth(width, cols, page.gap))
+            readonly property real cardWidth: theme.cellWidth(width, cols, page.gap)
             readonly property var shown: page.recList.slice(0, cols)
             readonly property var counts: page.recommended ? page.recommended.counts : ({ all: 0, in_library: 0, on_list: 0 })
             Heading {
@@ -2226,7 +2219,9 @@ Item {
                 }
             }
             Flow {
-                width: recBox.width
+                // Half a pixel wider than the column so a row of exactly-fitting
+                // fractional cards never wraps its last card on rounding
+                width: recBox.width + 0.5
                 spacing: page.gap
                 visible: recBox.shown.length > 0
                 Repeater {
