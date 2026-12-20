@@ -95,80 +95,6 @@ global Status {
     out property <string> stats: StatsData.loaded && !StatsData.empty ? Tr.ns2("more-stats-status", "count", StatsData.hours.to-float(), "hours", StatsData.hours, "year", StatsData.years[StatsData.year-index]) : Tr.t("more-stats-status-empty");
 }
 
-// The computer's address, editable in place, with its last test underneath. More shows it under
-// its heading; onboarding asks for it on a step of its own (#736).
-export component HostField inherits VerticalLayout {
-    spacing: Theme.unit * 3;
-    Field {
-        text <=> AppData.host-address;
-        figure: true;
-        placeholder: Tr.t("more-computer-placeholder");
-    }
-    if AppData.host-person != "": Text {
-        text: AppData.host-person;
-        color: Theme.text;
-        font-size: Theme.small;
-        wrap: word-wrap;
-    }
-    // Its height is its own row's at the width set outright, so a long result that wraps
-    // onto several lines pushes the buttons down rather than under the card's edge (#935).
-    if AppData.host-result != "": Rectangle {
-        height: result.preferred-height;
-        result := HorizontalLayout {
-            width: parent.width;
-            spacing: Theme.unit * 2;
-            Rectangle {
-                y: (parent.height - self.height) / 2;
-                width: 2.5 * Theme.unit;
-                height: self.width;
-                border-radius: self.width / 2;
-                background: AppData.host-tone == 0 ? Theme.ok : AppData.host-tone == 1 ? Theme.bad : Theme.dim;
-            }
-            Text {
-                horizontal-stretch: 1;
-                text: AppData.host-result;
-                color: Theme.dim;
-                font-size: Theme.small;
-                wrap: word-wrap;
-            }
-        }
-    }
-    HorizontalLayout {
-        spacing: Theme.gap;
-        alignment: start;
-        Button {
-            text: Tr.t("common-test");
-            small: true;
-            clicked => { AppData.test-host(AppData.host-address); }
-        }
-        Button {
-            text: Tr.t("common-save");
-            small: true;
-            primary: true;
-            clicked => { AppData.save-host(AppData.host-address); }
-        }
-        // Pairing (#557): once a computer is saved, until it is paired.
-        if AppData.host-address != "" && !AppData.host-paired && (AppData.pair-state == 0 || AppData.pair-state == 5): Button {
-            text: Tr.t("pair-start");
-            small: true;
-            clicked => { AppData.start-pair(); }
-        }
-    }
-    if AppData.host-paired && AppData.pair-state == 0: PairLine {
-        text: Tr.t("pair-paired");
-        tone: Theme.ok;
-    }
-    if AppData.pair-state == 1: PairLine {
-        text: Tr.t("pair-asking");
-        tone: Theme.dim;
-    }
-    if AppData.pair-state >= 2 && AppData.pair-state <= 3: PairCard { }
-    if AppData.pair-state >= 4 && AppData.pair-line != "": PairLine {
-        text: AppData.pair-line;
-        tone: AppData.pair-state == 4 ? Theme.ok : Theme.bad;
-    }
-}
-
 // One line of how pairing stands, with its dot, as the test result reads.
 component PairLine inherits Rectangle {
     in property <string> text;
@@ -239,6 +165,82 @@ component PairCard inherits Rectangle {
         }
     }
 }
+
+// The computer's address, editable in place, with its last test underneath. More shows it under
+// its heading; onboarding asks for it on a step of its own (#736).
+export component HostField inherits VerticalLayout {
+    spacing: Theme.unit * 3;
+    Field {
+        text <=> AppData.host-address;
+        figure: true;
+        placeholder: Tr.t("more-computer-placeholder");
+    }
+    if AppData.host-person != "": Text {
+        text: AppData.host-person;
+        color: Theme.text;
+        font-size: Theme.small;
+        wrap: word-wrap;
+    }
+    // Its height is its own row's at the width set outright, so a long result that wraps
+    // onto several lines pushes the buttons down rather than under the card's edge (#935).
+    if AppData.host-result != "": Rectangle {
+        height: result.preferred-height;
+        result := HorizontalLayout {
+            width: parent.width;
+            spacing: Theme.unit * 2;
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: 2.5 * Theme.unit;
+                height: self.width;
+                border-radius: self.width / 2;
+                background: AppData.host-tone == 0 ? Theme.ok : AppData.host-tone == 1 ? Theme.bad : Theme.dim;
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: AppData.host-result;
+                color: Theme.dim;
+                font-size: Theme.small;
+                wrap: word-wrap;
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: Theme.gap;
+        alignment: start;
+        Button {
+            text: Tr.t("common-test");
+            small: true;
+            clicked => { AppData.test-host(AppData.host-address); }
+        }
+        Button {
+            text: Tr.t("common-save");
+            small: true;
+            primary: true;
+            clicked => { AppData.save-host(AppData.host-address); }
+        }
+        // Pairing (#557): whenever a computer is saved. A paired phone can pair again, for a
+        // computer that was reinstalled or that forgot it.
+        if AppData.host-address != "" && (AppData.pair-state == 0 || AppData.pair-state == 5): Button {
+            text: Tr.t("pair-start");
+            small: true;
+            clicked => { AppData.start-pair(); }
+        }
+    }
+    if AppData.host-paired && AppData.pair-state == 0: PairLine {
+        text: Tr.t("pair-paired");
+        tone: Theme.ok;
+    }
+    if AppData.pair-state == 1: PairLine {
+        text: Tr.t("pair-asking");
+        tone: Theme.dim;
+    }
+    if AppData.pair-state >= 2 && AppData.pair-state <= 3: PairCard { }
+    if AppData.pair-state >= 4 && AppData.pair-line != "": PairLine {
+        text: AppData.pair-line;
+        tone: AppData.pair-state == 4 ? Theme.ok : Theme.bad;
+    }
+}
+
 
 component HostRow inherits Rectangle {
     height: column.preferred-height;
