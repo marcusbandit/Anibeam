@@ -1044,6 +1044,7 @@ impl Core {
             Call::SetTailnetDeviceTrust { device, trusted } => {
                 host::set_device_trust(&self.host, device, trusted)
             }
+            Call::SetTailnetOwner { user } => host::set_tailnet_owner(&self.host, user),
             Call::Export { path, private } => Ok(started(transfer::export::start(
                 &self.services,
                 path,

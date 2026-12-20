@@ -1345,6 +1345,14 @@ pub struct Preferences {
     /// `share_over_tailscale`: an export never carries it.
     #[serde(default)]
     pub tailnet_switched_off: Vec<String>,
+    /// On a computer tagged in the tailnet's ACLs, which reports no person as its
+    /// own, the Tailscale user id the person picked as theirs (#663): profile 1
+    /// takes that user, so the other people on the tailnet get their own profiles.
+    /// Empty for none. Ignored on an untagged computer, which reads its user from
+    /// the status. Per machine like `share_over_tailscale`: an export never
+    /// carries it, and only `SetTailnetOwner` changes it.
+    #[serde(default)]
+    pub tailnet_owner: String,
     /// Whether the core moves a Watching entry nobody has touched in
     /// `on_hold_days` days to On hold on every connected tracker (AniList's
     /// Paused, MAL's On Hold), after each tracker refresh (`trackers::on_hold`).
@@ -1598,6 +1606,7 @@ impl Default for Preferences {
             share_over_tailscale: false,
             stream_over_tailscale: true,
             tailnet_switched_off: Vec::new(),
+            tailnet_owner: String::new(),
             on_hold_auto: true,
             on_hold_days: ON_HOLD_DAYS,
             discord_presence: false,

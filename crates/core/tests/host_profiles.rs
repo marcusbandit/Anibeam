@@ -307,3 +307,54 @@ fn only_the_owners_devices_download_to_the_host() {
         "{body}"
     );
 }
+
+/// #663: the host runs on a computer tagged in the tailnet's ACLs, which reports no
+/// person as its own. Until the person names their Tailscale user, every device is the
+/// owner's, as before profiles; once they do, profile 1 takes that user and a friend's
+/// tablet gets its own progress, as on an untagged computer.
+#[test]
+fn on_a_tagged_computer_the_person_picks_which_user_is_theirs() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (_dir, core, _c) = common::open_core();
+    let tagged = String::from_utf8(STATUS.to_vec()).unwrap().replace(
+        r#""UserID": 100, "TailscaleIPs": ["100.64.0.1"]"#,
+        r#""UserID": 900, "Tags": ["tag:server"], "TailscaleIPs": ["100.64.0.1"]"#,
+    );
+    core.set_tailscale_status(Some(tagged.into_bytes()));
+    let src = fixtures::insert_source(&core, "/lib");
+    let series = fixtures::insert_series(&core, src, SeriesKind::Show, "/lib/Show", "Show");
+    let now = anibeam_core::time::now_secs();
+    fixtures::insert_episode_file(&core, series, "/lib/Show/Episode 1.mkv", 1.0, now);
+    fixtures::insert_completed(&core, series, "1", now - 60);
+
+    assert_eq!(
+        watched(&rt, &serve_as(&rt, &core, TABLET)),
+        vec!["1"],
+        "nobody picked: the tablet is answered as the owner"
+    );
+    // A pick the page saved from a stale copy of the preferences never undoes it.
+    let Reply::Preferences { preferences: stale } = core.call(Call::GetPreferences).unwrap() else {
+        panic!()
+    };
+    core.call(Call::SetTailnetOwner { user: "100".into() })
+        .unwrap();
+    core.call(Call::SetPreferences { preferences: stale })
+        .unwrap();
+
+    assert_eq!(watched(&rt, &serve_as(&rt, &core, PHONE)), vec!["1"]);
+    assert!(
+        watched(&rt, &serve_as(&rt, &core, TABLET)).is_empty(),
+        "the friend's tablet now has its own profile"
+    );
+    let owner: (String, String) = core
+        .store()
+        .read(|c| {
+            Ok(c.query_row(
+                "SELECT tailnet_user, name FROM profiles WHERE id = 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(owner, ("100".to_string(), "Owner".to_string()));
+}
