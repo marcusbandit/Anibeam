@@ -153,7 +153,7 @@ Sheet {
         if (dated > 0) bits.push(words.t("schedule-set-by-you", { count: dated }))
         var guessed = Object.keys(guesses).length
         if (guessed > 0) bits.push(words.t("schedule-guessed-weekly", { count: guessed }))
-        return bits.length ? bits.join(" · ") : words.t("schedule-nothing-set")
+        return bits.length ? words.join(bits) : words.t("schedule-nothing-set")
     }
     function keyOf(w) { return [has(w.at) ? w.at : "", has(w.year) ? w.year : "", w.month || ""].join("|") }
 
@@ -346,7 +346,7 @@ Sheet {
                     Label { msg: "schedule-title"; role: "title" }
                     Label {
                         width: parent.width
-                        text: root.seriesTitle + (root.season !== null ? " · " + words.t("schedule-season", { number: root.season }) : "")
+                        text: root.season !== null ? words.join([root.seriesTitle, words.t("schedule-season", { number: root.season })]) : root.seriesTitle
                         role: "ui"; color: theme.textDim; elide: Text.ElideRight
                     }
                 }
@@ -517,8 +517,9 @@ Sheet {
                         objectName: "schedule-ep-" + ep
                         width: root.tileSize; height: root.tileSize
                         radius: theme.radiusInner(theme.space(1))
-                        color: isPicked ? theme.accent : cellMouse.containsMouse ? theme.raisedHover : theme.raised
-                        borderColor: isPicked ? theme.accent : kind && !past ? root.kindColor(kind) : theme.line
+                        // The last episode is a fill in the soft accent, never a bar along its foot
+                        color: isPicked ? theme.accent : isEnd ? (cellMouse.containsMouse ? theme.accentSoftHover : theme.accentSoft) : cellMouse.containsMouse ? theme.raisedHover : theme.raised
+                        borderColor: isPicked ? theme.accent : kind && !past ? root.kindColor(kind) : isEnd ? theme.accentEdge : theme.line
                         borderWidth: kind && !isPicked && !past ? 2 : 1
                         opacity: past && !isPicked ? 0.4 : 1
                         Column {
@@ -542,14 +543,6 @@ Sheet {
                                      : root.recordDates[cell.ep] !== undefined && !cell.isOut ? theme.text
                                      : theme.textFaint
                             }
-                        }
-                        // The last episode: a bar along its foot
-                        Rectangle {
-                            visible: cell.isEnd
-                            anchors.bottom: parent.bottom; anchors.bottomMargin: theme.space(1.5)
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            width: parent.width * 0.5; height: theme.space(0.75); radius: height / 2
-                            color: cell.isPicked ? theme.accentText : theme.text
                         }
                         MouseArea {
                             Accessible.role: Accessible.Button

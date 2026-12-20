@@ -1128,7 +1128,7 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         text: countRow.gaveWay && !page.heldLine
                               ? words.t("series-count-gave-way", { count: countRow.set })
-                              : words.t("series-count-set-by-you", { line: [countRow.countText, page.heldLine].filter(Boolean).join(" · ") })
+                              : words.t("series-count-set-by-you", { line: words.join([countRow.countText, page.heldLine]) })
                         role: "ledger"
                         color: page.inkDim
                     }

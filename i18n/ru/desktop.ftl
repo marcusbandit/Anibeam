@@ -73,7 +73,7 @@ update-notice-on-aur = Anibeam { $version } есть в AUR
 update-notice-in-repo = Anibeam { $version } есть в репозитории { $manager }
 update-notice-out = Доступен Anibeam { $version }
 update-notice-out-titled = Доступен Anibeam { $version } «{ $title }»
-update-notice-progress = { $percent }%  ·  { $got } из { $total } МБ
+update-notice-progress = { $percent }%, { $got } из { $total } МБ
 update-notice-restart-hint = Перезапустите сейчас или обновление установится при следующем запуске Anibeam
 update-notice-from-source = Эта копия собрана из исходников: сделайте pull и пересоберите
 update-notice-no-download = Для этого компьютера нет доступной загрузки
@@ -284,6 +284,7 @@ frame-delete-extras = { $count ->
    *[other] { $count } доп. материала
 }
 frame-delete-and = { $first } и { $second }
+frame-join-comma = { $first }, { $second }
 frame-delete-heading = Удалить { $what } из «{ $title }»?
 frame-delete-base = Файлы и их субтитры будут перемещены в корзину, оттуда их можно восстановить. Их торренты будут удалены из торрент-клиента, так что их можно будет скачать снова.
 frame-delete-confirm = В корзину
@@ -336,9 +337,9 @@ home-coming-up-title = Скоро
 home-coming-feed = Лента
 home-coming-airing = В эфире
 home-recently-aired = Недавно вышли
-home-recently-aired-when = { $ago } · { $when }
-home-recently-aired-meta = { $episode } · { $count } к просмотру
-home-next-up-at = Далее · { $time }
+home-recently-aired-when = { $ago }, { $when }
+home-recently-aired-meta = { $episode }, { $count } к просмотру
+home-next-up-at = Далее, { $time }
 home-unit-days-short = д
 home-tile-estimated = примерно
 home-tile-not-out = ещё не вышла
@@ -354,7 +355,7 @@ home-hero-previous = Предыдущий сериал
 home-hero-next = Следующий сериал
 home-card-episode = Серия { $number }
 home-card-episode-season = С{ $season } серия { $number }
-home-card-episode-titled = { $episode } · { $title }
+home-card-episode-titled = { $episode }, { $title }
 home-added = Недавно добавлено
 home-added-fact = Добавлено за последние 2 недели: { $count }
 home-recommended = Рекомендуем вам
@@ -1381,7 +1382,7 @@ series-downloading-episodes =
 series-count-season-ends = Сезон { $season } заканчивается на серии { $number }
 series-count-ends = Заканчивается на серии { $number }
 series-count-gave-way = Вы задали { $count } серий, но это больше не действует
-# $line is what the user set, the parts joined with " · "
+# $line is what the user set, the parts joined with ", "
 series-count-set-by-you = { $line }, задано вами
 series-change = Изменить
 series-get-episodes = Скачать серии
@@ -2857,7 +2858,7 @@ settings-about-title = О программе
 settings-about-update-failed = Обновление не завершилось. Попробуйте снова или скачайте со страницы релиза.
 settings-about-update-ready = { $version } готов к установке.
 settings-about-update-command = Доступен { $version }. Обновите командой { $command }
-settings-about-update-progress = { $headline }  ·  { $detail }
+settings-about-update-progress = { $headline }, { $detail }
 settings-about-update-source = Доступен { $version }. Эта копия собрана из исходников: сделайте pull и пересоберите.
 settings-about-update-elsewhere = Доступен { $version }, но для этого компьютера нет установщика.
 settings-about-version = Версия
@@ -3846,7 +3847,7 @@ onboarding-ready-host-none = Выключен
 onboarding-ready-host-pill = Вкл.
 onboarding-together-you = Вы
 onboarding-together-code = Код комнаты
-onboarding-together-episode = Ваш сериал · Серия 3
+onboarding-together-episode = Ваш сериал, Серия 3
 onboarding-together-friend-1 = Sam
 onboarding-together-friend-2 = Robin
 onboarding-together-name = Ваше имя в комнатах
@@ -3860,7 +3861,7 @@ rail-room-in = В комнате совместного просмотра (Ctrl
 rail-join-room = Войти в комнату
 rail-in-room = В комнате
 player-chrome-watch-together = Смотреть вместе
-player-chrome-room = Комната { $code } · { $count ->
+player-chrome-room = Комната { $code }, { $count ->
     [one] { $count } человек
     [few] { $count } человека
     [many] { $count } человек
@@ -3896,7 +3897,7 @@ room-panel-change-name = Изменить
 room-panel-code-label = Код комнаты
 room-panel-copy = Копировать ссылку
 room-panel-link-copied = Ссылка на комнату скопирована
-room-panel-watching = { $series } · { $episode }
+room-panel-watching = { $series }, { $episode }
 room-panel-open-episode = Открыть серию
 room-panel-people = { $count ->
     [one] { $count } человек
@@ -3947,7 +3948,7 @@ room-panel-next-one-later = Следующая серия
 room-panel-next-three-later = Следующие три
 room-panel-after-this-later = Все после этой
 # The host's ready gate (#922): how many in the room have the episode open
-room-gate-ready = Готовы { $ready } из { $total } · { $percent } %
+room-gate-ready = Готовы { $ready } из { $total }, { $percent } %
 room-gate-start = Начать всё равно
 room-gate-wait = Подождать всех
 room-gate-waiting = Ждём всех

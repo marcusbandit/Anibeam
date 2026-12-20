@@ -49,7 +49,7 @@ Panel {
     function load() { root.again = root.load; take(Door.call("ListRepoEndpoints", {})) }
     function refresh() { root.again = root.refresh; root.busy = true; later("RefreshEndpointRepos", {}, root.take) }
     function remove(url) { root.again = function() { root.remove(url) }; root.take(Door.call("RemoveEndpointRepo", { url: url })) }
-    function hostLine(e) { return e.host + "  " + e.kind + (e.lang ? "  " + e.lang : "") }
+    function hostLine(e) { return words.join([e.host, e.kind, e.lang]) }
     function run(call, args) {
         root.again = function() { root.run(call, args) }
         root.busy = true
@@ -204,7 +204,7 @@ Panel {
         SettingRow {
             required property var modelData
             label: modelData.name
-            line: modelData.host + "  " + modelData.kind + "  " + (modelData.custom ? words.t("endpoint-repos-panel-added-by-you") : words.t("endpoint-repos-panel-version", { version: String(modelData.version) }))
+            line: words.join([modelData.host, modelData.kind, modelData.custom ? words.t("endpoint-repos-panel-added-by-you") : words.t("endpoint-repos-panel-version", { version: String(modelData.version) })])
             status: root.installedNote(modelData)
             Row {
                 spacing: theme.space(1.5)

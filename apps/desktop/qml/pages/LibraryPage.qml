@@ -251,7 +251,7 @@ Item {
         if (tab === "Hidden") return words.t("library-count-hidden", { count: n })
         return words.t("library-count-series", { count: n })
     }
-    // Stacked subtitle under each section heading ("7 · Next episode in 8h 11m", "12 series")
+    // Stacked subtitle under each section heading ("7 series, Next episode in 8h 11m", "12 series")
     function sectionSubtitle(sec, fact) {
         var total = sec.series_count !== undefined ? sec.series_count : sec.count
         if (sec.box === "In progress" || sec.box === "Caught up" || sec.box === "Not started" || sec.box === "On hold" || sec.box === "Completed")

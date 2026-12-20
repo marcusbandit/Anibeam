@@ -182,8 +182,6 @@ Item {
                     radius: theme.radiusSm
                     color: row.ticked ? theme.accentSoft : rowHover.hovered ? theme.raised : row.lit ? theme.glassOf(theme.dark ? 0.04 : 0.05) : "transparent"
                 }
-                // A ticked row also carries a bar at its left edge, so it reads from across the table
-                Rectangle { visible: row.ticked; x: 0; y: theme.space(2); width: 2; height: parent.height - theme.space(4); radius: 1; color: theme.accent }
                 // The pointer on a row hands it to the frame's right-click menu: copy its link
                 HoverHandler { id: rowHover; onHoveredChanged: frame.hoverRelease(row.item, hovered) }
                 PressArea { anchors.fill: parent; hoverEnabled: false; onActivated: root.toggled(row.item); Accessible.role: Accessible.CheckBox; Accessible.name: theme.nameNear(parent); Accessible.checkable: true; Accessible.checked: row.ticked }

@@ -71,7 +71,7 @@ update-notice-on-aur = Anibeam { $version } jest w AUR
 update-notice-in-repo = Anibeam { $version } jest w repozytorium { $manager }
 update-notice-out = Dostępny jest Anibeam { $version }
 update-notice-out-titled = Dostępny jest Anibeam { $version } „{ $title }”
-update-notice-progress = { $percent }%  ·  { $got } z { $total } MB
+update-notice-progress = { $percent }%, { $got } z { $total } MB
 update-notice-restart-hint = Uruchom ponownie teraz albo aktualizacja nastąpi przy następnym otwarciu Anibeam
 update-notice-from-source = Ta kopia jest zbudowana ze źródeł: pobierz zmiany i przebuduj
 update-notice-no-download = Brak pliku do pobrania dla tego komputera
@@ -288,6 +288,7 @@ frame-delete-extras = { $count ->
    *[other] { $count } dodatku
 }
 frame-delete-and = { $first } i { $second }
+frame-join-comma = { $first }, { $second }
 frame-delete-heading = Usunąć z { $title }: { $what }?
 frame-delete-base = Pliki i ich napisy zostaną przeniesione do kosza, więc możesz je stamtąd odzyskać. Ich torrenty zostaną usunięte z klienta torrentów, więc można je pobrać ponownie.
 frame-delete-confirm = Przenieś do kosza
@@ -341,9 +342,9 @@ home-coming-up-title = Wkrótce
 home-coming-feed = Kanał
 home-coming-airing = Teraz w emisji
 home-recently-aired = Niedawno wyemitowane
-home-recently-aired-when = { $ago } · { $when }
-home-recently-aired-meta = { $episode } · { $count } do obejrzenia
-home-next-up-at = Następny · { $time }
+home-recently-aired-when = { $ago }, { $when }
+home-recently-aired-meta = { $episode }, { $count } do obejrzenia
+home-next-up-at = Następny, { $time }
 home-unit-days-short = d
 home-tile-estimated = szacunkowo
 home-tile-not-out = jeszcze nie wyszło
@@ -359,7 +360,7 @@ home-hero-previous = Poprzedni serial
 home-hero-next = Następny serial
 home-card-episode = Odc. { $number }
 home-card-episode-season = S{ $season } odc. { $number }
-home-card-episode-titled = { $episode } · { $title }
+home-card-episode-titled = { $episode }, { $title }
 home-added = Ostatnio dodane
 home-added-fact = Seriale dodane w ostatnich 2 tygodniach: { $count }
 home-recommended = Polecane dla Ciebie
@@ -1407,7 +1408,7 @@ series-downloading-episodes =
 series-count-season-ends = Sezon { $season } kończy się na odcinku { $number }
 series-count-ends = Kończy się na odcinku { $number }
 series-count-gave-way = Ustawiłeś liczbę odcinków na { $count }; to już nie obowiązuje
-# $line is what the user set, the parts joined with " · "
+# $line is what the user set, the parts joined with ", "
 series-count-set-by-you = { $line }, ustawione przez Ciebie
 series-change = Zmień
 series-get-episodes = Pobierz odcinki
@@ -2906,7 +2907,7 @@ settings-about-title = Informacje
 settings-about-update-failed = Aktualizacja się nie zakończyła. Spróbuj ponownie albo pobierz ją ze strony wydania.
 settings-about-update-ready = { $version } jest gotowa do instalacji.
 settings-about-update-command = Dostępna jest wersja { $version }. Zaktualizuj poleceniem { $command }
-settings-about-update-progress = { $headline }  ·  { $detail }
+settings-about-update-progress = { $headline }, { $detail }
 settings-about-update-source = Dostępna jest wersja { $version }. Ta kopia jest zbudowana ze źródeł: pobierz zmiany i przebuduj.
 settings-about-update-elsewhere = Dostępna jest wersja { $version }, bez instalatora dla tego komputera.
 settings-about-version = Wersja
@@ -3905,7 +3906,7 @@ onboarding-ready-host-none = Nie hostuje
 onboarding-ready-host-pill = Wł.
 onboarding-together-you = Ty
 onboarding-together-code = Kod pokoju
-onboarding-together-episode = Twój serial · Odcinek 3
+onboarding-together-episode = Twój serial, Odcinek 3
 onboarding-together-friend-1 = Sam
 onboarding-together-friend-2 = Robin
 onboarding-together-name = Twoja nazwa w pokojach
@@ -3919,7 +3920,7 @@ rail-room-in = W pokoju wspólnego oglądania (Ctrl+J)
 rail-join-room = Dołącz do pokoju
 rail-in-room = W pokoju
 player-chrome-watch-together = Oglądaj razem
-player-chrome-room = Pokój { $code } · { $count ->
+player-chrome-room = Pokój { $code }, { $count ->
     [one] 1 osoba
     [few] { $count } osoby
     [many] { $count } osób
@@ -3955,7 +3956,7 @@ room-panel-change-name = Zmień
 room-panel-code-label = Kod pokoju
 room-panel-copy = Kopiuj link
 room-panel-link-copied = Skopiowano link do pokoju
-room-panel-watching = { $series } · { $episode }
+room-panel-watching = { $series }, { $episode }
 room-panel-open-episode = Otwórz odcinek
 room-panel-people = { $count ->
     [one] 1 osoba
@@ -4006,7 +4007,7 @@ room-panel-next-one-later = Następny odcinek
 room-panel-next-three-later = Trzy następne
 room-panel-after-this-later = Wszystkie po tym
 # The host's ready gate (#922): how many in the room have the episode open
-room-gate-ready = Gotowi: { $ready } z { $total } · { $percent }%
+room-gate-ready = Gotowi: { $ready } z { $total }, { $percent }%
 room-gate-start = Zacznij mimo to
 room-gate-wait = Poczekaj na wszystkich
 room-gate-waiting = Czekamy na wszystkich

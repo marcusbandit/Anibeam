@@ -1280,8 +1280,8 @@ Item {
                         visible: text !== ""
                         role: "ui"; color: theme.textDim; wrapMode: Text.Wrap
                     }
-                    // Flat left-ruled note when a picked batch carries extra content or names
-                    // another show: no nested card inside planTile.
+                    // A soft-filled note when a picked batch carries extra content or names
+                    // another show: orange when it matters, glass otherwise, never a bar.
                     Repeater {
                         model: root.planList.length > 0 ? root.pickedBatchNotices : []
                         Item {
@@ -1292,21 +1292,19 @@ Item {
                             readonly property bool strong: isOther || (sc && sc.extraStrong)
                             objectName: "get-plan-scope"
                             width: parent.width
-                            implicitHeight: scopeCol.implicitHeight + theme.space(1)
+                            implicitHeight: scopeCol.implicitHeight + theme.space(4)
                             height: implicitHeight
                             Rectangle {
-                                x: 0
-                                y: theme.space(0.5)
-                                width: 2
-                                height: parent.height - theme.space(1)
-                                radius: 1
-                                color: scopeNote.strong ? theme.orange : theme.lineStrong
+                                anchors.fill: parent
+                                radius: theme.radiusSm
+                                color: scopeNote.strong ? Qt.rgba(theme.orange.r, theme.orange.g, theme.orange.b, theme.dark ? 0.16 : 0.14) : theme.raised
                             }
                             Column {
                                 id: scopeCol
                                 anchors.left: parent.left
-                                anchors.leftMargin: theme.space(3.5)
+                                anchors.leftMargin: theme.space(3)
                                 anchors.right: parent.right
+                                anchors.rightMargin: theme.space(3)
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: theme.space(1)
                                 Row {
