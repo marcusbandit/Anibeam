@@ -63,9 +63,9 @@ Sheet {
                 id: headRow
                 width: parent.width
                 height: theme.space(7)
-                Label { width: parent.width * 0.44; msg: "move-lists-head-show"; role: "ui"; color: theme.textFaint }
-                Label { width: parent.width * 0.28; msg: "move-lists-head-here"; role: "ui"; color: theme.textFaint }
-                Label { width: parent.width * 0.28; msg: "move-lists-head-tracker"; msgArgs: ({ site: root.site }); role: "ui"; color: theme.textFaint }
+                Label { width: parent.width * 0.44; msg: "move-lists-head-show"; role: "ui"; color: theme.textDim }
+                Label { width: parent.width * 0.28; msg: "move-lists-head-here"; role: "ui"; color: theme.textDim }
+                Label { width: parent.width * 0.28; msg: "move-lists-head-tracker"; msgArgs: ({ site: root.site }); role: "ui"; color: theme.textDim }
             }
             ListView {
                 id: list

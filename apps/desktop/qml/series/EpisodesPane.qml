@@ -208,7 +208,7 @@ Corner {
                                         anchors.centerIn: parent
                                         text: parent.number
                                         role: "ledger"
-                                        color: parent.present ? theme.bg : chipMouse.containsMouse ? theme.text : theme.textFaint
+                                        color: parent.present ? theme.bg : chipMouse.containsMouse ? theme.text : theme.textDim
                                     }
                                     // A missing one opens Downloads on the series, to get it
                                     PressArea {

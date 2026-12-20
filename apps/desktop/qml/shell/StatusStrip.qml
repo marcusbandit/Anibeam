@@ -28,9 +28,9 @@ Item {
     // The arrow, the surface behind it and the words all follow this one number, so they come
     // and go together
     property real rise: up ? 1 : 0
-    Behavior on rise { enabled: !theme.reducedMotion; NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+    Behavior on rise { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
     property real said: speaking ? 1 : 0
-    Behavior on said { enabled: !theme.reducedMotion; NumberAnimation { duration: 160 } }
+    Behavior on said { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
     // Wide at once under the rising panel, and drawn back in once that is gone
     property real spread: 0
     onJoinedChanged: {
@@ -38,7 +38,7 @@ Item {
         if (joined || theme.reducedMotion) spread = joined ? 1 : 0
         else fold.start()
     }
-    NumberAnimation { id: fold; target: root; property: "spread"; to: 0; duration: 140; easing.type: Easing.OutCubic }
+    NumberAnimation { id: fold; target: root; property: "spread"; to: 0; duration: theme.motionFast; easing.type: theme.easeOut }
     readonly property real ownWidth: Math.min(maxWidth, line.width + theme.space(8))
 
     width: joined ? openWidth : ownWidth
@@ -99,7 +99,7 @@ Item {
             id: stamp
             anchors.verticalCenter: parent.verticalCenter
             text: root.time
-            color: theme.textFaint
+            color: theme.textDim
             role: "ledger"
         }
         Item { visible: errors.visible; width: theme.space(3); height: 1 }

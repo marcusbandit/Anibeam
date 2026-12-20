@@ -239,10 +239,10 @@ FocusScope {
             if (frame.menuTag === "support") { menu.close(); return }
             var p = anchor.mapToItem(frame, anchor.width + rail.pad + theme.space(2), anchor.height / 2)
             frame.openMenu(p.x, p.y, [
-                { text: words.t("rail-support-github-sponsors"), icon: "githubsponsors", iconColor: "#EA4AAA", action: function() { frame.openLink(frame.sponsorsUrl) } },
+                { text: words.t("rail-support-github-sponsors"), icon: "githubsponsors", iconColor: theme.brand.githubSponsors, action: function() { frame.openLink(frame.sponsorsUrl) } },
                 // Patreon's brand colour is black; its logo goes white on a dark surface
-                { text: words.t("rail-support-patreon"), icon: "patreon", iconColor: "#FFFFFF", action: function() { frame.openLink(frame.patreonUrl) } },
-                { text: words.t("rail-support-kofi"), icon: "kofi", iconColor: "#FF6433", action: function() { frame.openLink(frame.kofiUrl) } }
+                { text: words.t("rail-support-patreon"), icon: "patreon", iconColor: theme.inkLight, action: function() { frame.openLink(frame.patreonUrl) } },
+                { text: words.t("rail-support-kofi"), icon: "kofi", iconColor: theme.brand.kofi, action: function() { frame.openLink(frame.kofiUrl) } }
             ], { centred: true, popover: true, tag: "support", opener: anchor, from: anchor })
         }
     }
@@ -878,8 +878,8 @@ FocusScope {
             x: !meetsIsland ? centredX : besideIsland ? updateNotice.x - gap - width : centredX
             y: meetsIsland && !besideIsland ? Math.max(0, updateNotice.y - gap - height) : footY
             // An island coming or going under a toast that is up moves it, never jumps it
-            Behavior on x { enabled: toastBox.visible; NumberAnimation { duration: theme.motionNormal; easing.type: Easing.OutCubic } }
-            Behavior on y { enabled: toastBox.visible; NumberAnimation { duration: theme.motionNormal; easing.type: Easing.OutCubic } }
+            Behavior on x { enabled: toastBox.visible; NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
+            Behavior on y { enabled: toastBox.visible; NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
             width: Math.min(parent.width - theme.space(8), toastRow.implicitWidth + theme.space(4))
             height: toastCol.implicitHeight + theme.space(1)
             property var action: null

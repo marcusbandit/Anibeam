@@ -555,7 +555,7 @@ Item {
         Rectangle {
             anchors.fill: parent
             anchors.margins: -tile.pad
-            radius: theme.radiusSm + tile.pad
+            radius: theme.radiusTile + tile.pad
             color: theme.tile
             opacity: tile.lift
         }
@@ -577,7 +577,7 @@ Item {
             id: poster
             width: parent.width
             height: Math.round(width * 1.5)
-            radius: theme.radiusSm; smoothing: theme.cornerSmoothing
+            radius: theme.radiusTile; smoothing: theme.cornerSmoothing
             color: theme.tile
             source: tile.card.poster ? Fmt.fileUrl(tile.card.poster) : ""
             sourceSize: Qt.size(Math.ceil(poster.width * theme.devicePixelRatio), Math.ceil(poster.height * theme.devicePixelRatio))
@@ -672,7 +672,7 @@ Item {
                     anchors.top: parent.top
                     text: page.mixedProviders ? tile.provider : ""
                     role: "ledger"
-                    color: theme.textFaint
+                    color: theme.textDim
                 }
             }
             Label {
@@ -681,7 +681,7 @@ Item {
                 height: Math.ceil(metaLedgerMetrics.height)
                 text: tile.note
                 role: "ledger"
-                color: theme.textFaint
+                color: theme.textDim
                 maximumLineCount: 1
                 elide: Text.ElideRight
             }

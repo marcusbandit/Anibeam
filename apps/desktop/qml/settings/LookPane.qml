@@ -47,7 +47,7 @@ Corner {
         episodes_on_disk: 12
     })
 
-    radius: theme.radiusLg
+    radius: theme.radiusTile
     smoothing: theme.cornerSmoothing
     color: theme.bg
     borderColor: theme.line
@@ -207,7 +207,7 @@ Corner {
         Corner {
             width: parent.width
             height: theme.space(7)
-            radius: theme.radiusSm
+            radius: theme.radiusTile
             smoothing: theme.cornerSmoothing
             color: theme.tileSunken
             borderColor: theme.line

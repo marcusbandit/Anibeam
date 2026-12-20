@@ -280,13 +280,13 @@ Frost {
     Rectangle {
         visible: root.phase === "downloading"
         anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
-        anchors.leftMargin: theme.space(3); anchors.rightMargin: theme.space(3); anchors.bottomMargin: 3
-        height: 3; radius: 1.5
-        color: Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.22)
+        anchors.leftMargin: theme.space(3); anchors.rightMargin: theme.space(3); anchors.bottomMargin: theme.space(0.75)
+        height: theme.space(0.75); radius: height / 2
+        color: theme.accentSoft
         Rectangle {
             objectName: "update-progress"
             width: parent.width * root.progress
-            height: parent.height; radius: 1.5
+            height: parent.height; radius: height / 2
             color: theme.accent
         }
     }

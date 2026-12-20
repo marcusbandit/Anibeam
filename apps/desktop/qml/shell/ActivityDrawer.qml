@@ -36,7 +36,7 @@ Item {
     property real openness: open ? 1 : 0
     Behavior on openness {
         enabled: !theme.reducedMotion
-        NumberAnimation { duration: root.open ? 180 : 140; easing.type: root.open ? Easing.OutCubic : Easing.InCubic }
+        NumberAnimation { duration: root.open ? theme.motionNormal : theme.motionFast; easing.type: root.open ? theme.easeOut : theme.easeInOut }
     }
     height: panelHeight
     visible: openness > 0.001
@@ -338,7 +338,7 @@ Item {
                     glyph: "chevron-down"
                     color: headerMouse.containsMouse ? theme.text : theme.textDim
                     // Leans the way the panel goes
-                    transform: Translate { y: headerMouse.containsMouse ? 1 : 0; Behavior on y { enabled: !theme.reducedMotion; NumberAnimation { duration: 120; easing.type: Easing.OutCubic } } }
+                    transform: Translate { y: headerMouse.containsMouse ? 1 : 0; Behavior on y { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionFast; easing.type: theme.easeOut } } }
                 }
                 Label { id: heading; anchors.verticalCenter: parent.verticalCenter; msg: "activity-drawer-title"; role: "title" }
                 Item { width: theme.space(2); height: 1 }
@@ -455,7 +455,7 @@ Item {
                 }
                 Corner {
                     anchors.fill: parent
-                    radius: theme.radiusSm + theme.space(2)
+                    radius: theme.radiusInner(theme.space(2))
                     color: toldMouse.containsMouse ? theme.tileHover : "transparent"
                     // Inside the row: the feed clips at the row's sides
                     FocusRing { shown: toldMouse.activeFocus; outset: 0 }
@@ -509,7 +509,7 @@ Item {
                         visible: cells > 0
                         width: lines.width
                         topPadding: theme.space(1)
-                        spacing: 2
+                        spacing: theme.space(0.5)
                         Repeater {
                             model: reach.cells
                             Rectangle {
@@ -519,7 +519,7 @@ Item {
                                 width: (reach.width + reach.spacing) / reach.cells - reach.spacing
                                 height: theme.space(1)
                                 radius: height / 2
-                                color: lit ? Qt.lighter(reach.green, 1.25) : from < reach.last ? Qt.alpha(reach.green, 0.5) : Qt.alpha(theme.text, 0.14)
+                                color: lit ? theme.tone(reach.green, theme.inkLight, 0.25) : from < reach.last ? theme.edgeOf(reach.green) : theme.cubeState("g").fill
                             }
                         }
                     }
@@ -584,7 +584,7 @@ Item {
                         id: stamp
                         anchors.verticalCenter: parent.verticalCenter
                         text: modelData.time
-                        color: theme.textFaint
+                        color: theme.textDim
                         font.family: theme.fontUi
                         font.pointSize: theme.typeSmall
                     }

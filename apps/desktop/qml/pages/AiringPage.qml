@@ -608,7 +608,7 @@ Item {
                         // Return, Enter or Space opens it, and focus draws the one ring
                         activeFocusOnTab: true
                         readonly property bool gridStop: true
-                        scale: theme.reducedMotion || page.outList ? 1 : (pm.pressed ? 0.985 : 1)
+                        scale: theme.reducedMotion || page.outList ? 1 : (pm.pressed ? 0.98 : 1)
                         function open() {
                             if (pill.show) page.openActions(pill.show, pill)
                             else frame.openLink("https://anilist.co/anime/" + pill.modelData.anilist_id)
@@ -662,7 +662,8 @@ Item {
                                         GradientStop { position: 1; color: Qt.hsla((bareFill.hue + 0.08) % 1, 0.34, 0.18, 1) }
                                     }
                                 }
-                                // The shade: light at the top, near black under the words
+                                // The shade: the poster scrim, clear at the top, near black under
+                                // the words; hover lifts it rather than deepening it
                                 Corner {
                                     anchors.fill: parent
                                     radius: theme.radiusTile
@@ -671,9 +672,9 @@ Item {
                                     // Keyboard focus draws the pill's ring; hover lifts the shade
                                     fillGradient: LinearGradient {
                                         x1: 0; y1: 0; x2: 0; y2: pill.height
-                                        GradientStop { position: 0; color: Qt.rgba(0, 0, 0, pm.containsMouse ? 0.05 : 0.2) }
-                                        GradientStop { position: 0.45; color: Qt.rgba(0, 0, 0, pm.containsMouse ? 0.35 : 0.5) }
-                                        GradientStop { position: 1; color: Qt.rgba(0, 0, 0, 0.88) }
+                                        GradientStop { position: 0; color: "transparent" }
+                                        GradientStop { position: 0.45; color: theme.scrimAt(theme.posterScrim.a * (pm.containsMouse ? 0.4 : 0.55)) }
+                                        GradientStop { position: 1; color: theme.posterScrim }
                                     }
                                 }
                                 Column {
@@ -686,13 +687,13 @@ Item {
                                         width: parent.width
                                         text: pill.modelData.title
                                         role: "ui"
-                                        color: "white"
+                                        color: theme.onArt
                                         elide: Text.ElideRight
                                     }
                                     Row {
                                         spacing: theme.space(2)
-                                        Label { text: words.episodeName("", pill.modelData.episode); role: "ledger"; color: Qt.rgba(1, 1, 1, 0.72) }
-                                        Label { text: page.ago(pill.modelData.at); role: "ledger"; color: pill.today ? theme.accent : Qt.rgba(1, 1, 1, 0.55) }
+                                        Label { text: words.episodeName("", pill.modelData.episode); role: "ledger"; color: theme.onArtDim }
+                                        Label { text: page.ago(pill.modelData.at); role: "ledger"; color: pill.today ? theme.accentOnPoster : theme.onArtDim }
                                     }
                                 }
                             }
@@ -733,7 +734,7 @@ Item {
                                     Row {
                                         spacing: theme.space(2)
                                         Label { text: words.episodeName("", pill.modelData.episode); role: "ledger"; color: theme.textDim }
-                                        Label { text: page.ago(pill.modelData.at); role: "ledger"; color: pill.today ? theme.accent : theme.textFaint }
+                                        Label { text: page.ago(pill.modelData.at); role: "ledger"; color: pill.today ? theme.accent : theme.textDim }
                                     }
                                 }
                             }

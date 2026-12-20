@@ -72,7 +72,7 @@ Column {
             glyph: root.mode === "none" ? "folder-plus" : root.mode === "scanning" ? "loader-circle"
                 : root.mode === "missing" ? "folder-x" : "folder-open"
             color: theme.textFaint
-            RotationAnimator on rotation { running: root.mode === "scanning" && root.visible; from: 0; to: 360; duration: 1000; loops: Animation.Infinite }
+            RotationAnimator on rotation { running: root.mode === "scanning" && root.visible && !theme.reducedMotion; from: 0; to: 360; duration: theme.spinPeriod; loops: Animation.Infinite }
         }
     }
     Label {

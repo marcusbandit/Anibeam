@@ -15,9 +15,9 @@ Corner {
     property real frostSaturation: 0
     property real fillOpacity: 1
     readonly property bool overVideo: fillOpacity < 1
-    color: overVideo ? Qt.rgba(theme.glassVideo.r, theme.glassVideo.g, theme.glassVideo.b, Math.max(theme.glassVideo.a, fillOpacity))
+    color: overVideo ? theme.alpha(theme.glassVideo, Math.max(theme.glassVideo.a, fillOpacity))
                      : theme.glassFloat
     highlight: theme.glassHighlight
-    borderColor: overVideo ? Qt.rgba(1, 1, 1, 0.1) : theme.line
+    borderColor: overVideo ? theme.glassVideoEdge : theme.line
     borderWidth: 1
 }

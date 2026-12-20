@@ -206,6 +206,10 @@ Item {
         imdb: "#f5c518",
         githubSponsors: "#ea4aaa", kofi: "#ff6433"
     })
+    // The near-black notch cut into the seek groove (a chapter mark, the room ghost's edge)
+    readonly property color videoNotch: Qt.rgba(0, 0, 0, 0.7)
+    // The lit end of a glass button floating on video, mixed in by its hover lift
+    readonly property color glassVideoLift: Qt.rgba(0.35, 0.36, 0.39, 0.7)
 
     // The mosaic's names for the ramp: the ground is the grout every tile is set in, a tile
     // is a pane of glass on it, a raised tile is hovered or selected, a sunken tile takes
@@ -382,7 +386,7 @@ Item {
     readonly property int motionAmbient: reducedMotion ? 0 : 900
     // A held highlight (a search hit's flash) and the pulse of something settling
     readonly property int motionHold: 700
-    readonly property int pulsePeriod: 1000
+    readonly property int pulsePeriod: 2000
     // One turn of every spinner, one sweep of an indeterminate bar, one caret blink
     readonly property int spinPeriod: 900
     readonly property int sweepPeriod: 1400

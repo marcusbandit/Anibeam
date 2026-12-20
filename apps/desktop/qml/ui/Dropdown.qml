@@ -194,12 +194,12 @@ Corner {
         property bool up: false
         property real grow: 0
         enter: Transition {
-            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: theme.reducedMotion ? 0 : 120; easing.type: Easing.OutCubic }
-            NumberAnimation { target: pop; property: "grow"; from: 0; to: 1; duration: theme.reducedMotion ? 0 : 220; easing.type: Easing.OutCubic }
+            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: theme.motionFast; easing.type: theme.easeOut }
+            NumberAnimation { target: pop; property: "grow"; from: 0; to: 1; duration: theme.motionNormal; easing.type: theme.easeOut }
         }
         exit: Transition {
-            NumberAnimation { property: "opacity"; to: 0; duration: theme.reducedMotion ? 0 : 200; easing.type: Easing.InCubic }
-            NumberAnimation { target: pop; property: "grow"; to: 0; duration: theme.reducedMotion ? 0 : 200; easing.type: Easing.InOutCubic }
+            NumberAnimation { property: "opacity"; to: 0; duration: theme.motionNormal; easing.type: theme.easeOut }
+            NumberAnimation { target: pop; property: "grow"; to: 0; duration: theme.motionNormal; easing.type: theme.easeInOut }
         }
 
         onOpened: {

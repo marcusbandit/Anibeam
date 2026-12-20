@@ -59,7 +59,6 @@ Sheet {
     panel.objectName: "connect-sheet-card"   // the frame's instance is "connect-sheet"
     panelWidth: Math.min(width - theme.space(20), theme.space(root.mode === "setup" ? 170 : 130))
     panelHeight: Math.min(height - theme.space(8), steps.implicitHeight + theme.space(14))
-    radius: theme.radiusLg
     HoverHandler { id: sheetHover }
 
     // The step's square badge: the number while pending, the check once the step's
@@ -86,7 +85,7 @@ Sheet {
             anchors.centerIn: parent
             visible: !parent.done && !parent.working
             text: parent.step
-            color: parent.current ? theme.accent : theme.textFaint
+            color: parent.current ? theme.accent : theme.textDim
             font.family: theme.fontUi
             font.pointSize: theme.typeSmall
             font.weight: Font.DemiBold
