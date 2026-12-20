@@ -437,10 +437,17 @@ fn verdict_for(team: &Host, from: std::net::IpAddr, home_listener: bool) -> trus
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limited;
 
+/// The domains a home router names its devices under that no public DNS can
+/// hand out: `.local` is mDNS, `.home.arpa` and `.internal` are set aside
+/// for private networks, and `.lan` is not delegated. An outside site cannot point
+/// such a name at this machine, so the name is safe to take. Routers that use
+/// a real domain, such as `.fritz.box`, are not here: someone can own that.
+const HOME_DOMAINS: &[&str] = &["local", "lan", "home.arpa", "internal"];
+
 /// Whether `host`, a request's `Host` header, names this machine `machine`:
-/// an address, the machine's name, that name under `.local`, a tailnet name
-/// under `.ts.net`, or localhost. Anything else is some other site's name,
-/// and the request is refused.
+/// an address, the machine's name, that name under one of [`HOME_DOMAINS`],
+/// a tailnet name under `.ts.net`, or localhost. Anything else is some other
+/// site's name, and the request is refused.
 pub fn host_allowed(host: &str, machine: &str) -> bool {
     host_allowed_as(host, machine, None)
 }
@@ -478,7 +485,10 @@ pub fn host_allowed_as(host: &str, machine: &str, dns_name: Option<&str>) -> boo
     }
     let machine = machine.trim_end_matches('.').to_ascii_lowercase();
     let short = machine.split('.').next().unwrap_or_default();
-    !short.is_empty() && (name == machine || name == short || name == format!("{short}.local"))
+    !short.is_empty()
+        && (name == machine
+            || name == short
+            || HOME_DOMAINS.iter().any(|d| name == format!("{short}.{d}")))
 }
 
 pub(super) fn error(status: StatusCode, message: &str) -> Response {
@@ -903,6 +913,11 @@ mod tests {
             // Its name under .local, as mDNS gives it.
             "desk.local",
             "Desk.Local.:8790",
+            // And under the names a home router gives, which no public DNS hands out.
+            "desk.lan",
+            "DESK.LAN:8790",
+            "desk.home.arpa",
+            "desk.internal.",
             // Any tailnet name.
             "desk.example-tailnet.ts.net:8790",
             "other.example-tailnet.ts.net",
@@ -917,7 +932,13 @@ mod tests {
             // The machine's name as the first label of someone else's domain.
             "desk.evil.example",
             "desk.local.evil.example",
-            "desk.lan",
+            "desk.lan.evil.example",
+            "desk.home.arpa.evil.example",
+            // Home router domains that are real, ownable names.
+            "desk.fritz.box",
+            "desk.home",
+            "desk.arpa",
+            "laptop.lan",
             "deskx",
             "xdesk.local",
             "localhost.evil.example",
@@ -941,6 +962,7 @@ mod tests {
         assert!(host_allowed("desk.home.example", "desk.home.example"));
         assert!(host_allowed("desk", "desk.home.example"));
         assert!(host_allowed("desk.local", "desk.home.example"));
+        assert!(host_allowed("desk.lan", "desk.home.example"));
         assert!(!host_allowed("desk.other.example", "desk.home.example"));
         // A machine with no name passes only addresses, tailnet names and localhost.
         assert!(!host_allowed("desk", ""));
