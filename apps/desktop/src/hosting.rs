@@ -140,12 +140,12 @@ const WRITTEN: &str = "# Written by Anibeam's Host switch";
 /// The entries of the manager's `UnitPath` from `busctl --json=short get-property`, which
 /// prints `{"type":"as","data":[...]}`. `systemctl show` cannot be used for it: it prints
 /// `[unprintable]` for an entry with a space in it.
-fn unit_path_entries(json: &str) -> Vec<String> {
+fn unit_path_entries(json: &str) -> Result<Vec<String>, String> {
     serde_json::from_str::<serde_json::Value>(json)
         .ok()
         .and_then(|v| v.get("data").cloned())
         .and_then(|d| serde_json::from_value(d).ok())
-        .unwrap_or_default()
+        .ok_or_else(|| format!("unexpected busctl reply: {}", json.trim()))
 }
 
 /// The person's own unit folder: the first of `candidates` (`$XDG_CONFIG_HOME/systemd/user`,
@@ -318,8 +318,8 @@ mod linux {
             // No service of its own: a failed one left from an earlier run is cleared, so the
             // sandbox drops back to sharing while it is open
             (true, Some(_)) if !sandbox_service() => {
-                let _ = systemctl(&["reset-failed", unit]);
-                Ok(())
+                let cleared = systemctl(&["reset-failed", unit]).map(drop);
+                if load == "loaded" { cleared } else { Ok(()) }
             }
             (true, Some(root)) => {
                 let binary = binary()?;
@@ -396,7 +396,10 @@ mod linux {
     /// manager's search path (`UnitPath`, fixed when it started) holds. Only a unit that
     /// is not loaded yet needs it.
     fn unit_dir() -> Result<PathBuf, String> {
-        let json = run(
+        // busctl goes over the session bus, which a session started with its own bus
+        // (`dbus-run-session`) or an old systemd may not offer; systemctl's own list then
+        // still serves every home without a space in it
+        let busctl = run(
             "busctl",
             &[
                 "--user",
@@ -407,8 +410,16 @@ mod linux {
                 "org.freedesktop.systemd1.Manager",
                 "UnitPath",
             ],
-        )?;
-        own_unit_dir(&unit_path_entries(&json), &unit_dir_candidates())
+        )
+        .and_then(|json| unit_path_entries(&json));
+        let entries = match busctl {
+            Ok(entries) if !entries.is_empty() => entries,
+            Ok(_) | Err(_) => systemctl(&["show", "--property=UnitPath", "--value"])?
+                .split_whitespace()
+                .map(str::to_string)
+                .collect(),
+        };
+        own_unit_dir(&entries, &unit_dir_candidates())
             .ok_or_else(|| "no user unit folder in the user manager's search path".into())
     }
 
@@ -550,7 +561,7 @@ mod tests {
         let home = PathBuf::from("/var/home/Alex Example/.config/systemd/user");
         // As busctl prints it
         let json = r#"{"type":"as","data":["/var/home/Alex Example/.config/systemd/user.control","/run/user/1000/systemd/transient","/var/home/Alex Example/.config/systemd/user","/etc/systemd/user"]}"#;
-        let entries = unit_path_entries(json);
+        let entries = unit_path_entries(json).unwrap();
         assert_eq!(entries.len(), 4);
         let elsewhere = PathBuf::from("/srv/example/config/systemd/user");
         assert_eq!(
@@ -565,7 +576,7 @@ mod tests {
             ),
             None
         );
-        assert!(unit_path_entries("not json").is_empty());
+        assert!(unit_path_entries("not json").is_err());
     }
 
     #[test]
