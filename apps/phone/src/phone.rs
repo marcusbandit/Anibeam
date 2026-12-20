@@ -583,6 +583,7 @@ pub fn series(
                 watched: e.watched,
                 number: e.number as f32,
                 season: e.season.unwrap_or(1) as i32,
+                place: Default::default(),
             },
         ));
     }
@@ -621,6 +622,7 @@ pub fn series(
                 watched: matches!(a.cube.as_str(), "w" | "l"),
                 number: a.number as f32,
                 season: a.season.unwrap_or(1) as i32,
+                place: Default::default(),
             },
         ));
     }
