@@ -18,7 +18,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use anibeam_contract::*;
@@ -35,8 +35,10 @@ pub const LIBRARIES_ENV: &str = "ANIBEAM_HOST_LIBRARIES";
 const AGAIN_AFTER: Duration = Duration::from_secs(60);
 /// How long one host's hello, snapshot and posters may take.
 const READ_FOR: Duration = Duration::from_secs(30);
-/// How long a forwarded playback call may take.
-const CALL_FOR: Duration = Duration::from_secs(20);
+/// How long a forwarded call the player waits on may take: opening an episode, closing it.
+const CALL_FOR: Duration = Duration::from_secs(8);
+/// How long a call sent on without waiting may take: a tick, chapters, a track choice.
+const SEND_FOR: Duration = Duration::from_secs(20);
 /// A snapshot bigger than this is not one.
 const SNAPSHOT_MAX: usize = 64 * 1024 * 1024;
 /// A poster bigger than this is not a poster.
@@ -60,6 +62,10 @@ pub struct Libraries {
     shown: Mutex<HashSet<u64>>,
     last: Mutex<Option<Instant>>,
     reading: AtomicBool,
+    /// One client for every forwarded call, so a tick does not build one each second.
+    http: OnceLock<reqwest::Client>,
+    /// The hosts a tick is on its way to: the next tick waits for none, it is dropped.
+    ticking: Mutex<HashSet<u16>>,
 }
 
 impl Libraries {
@@ -93,6 +99,14 @@ impl Libraries {
         }
         numbers.push(base.to_string());
         Some(i)
+    }
+
+    fn http(&self) -> Result<reqwest::Client, CoreError> {
+        if let Some(http) = self.http.get() {
+            return Ok(http.clone());
+        }
+        let http = anibeam_net::lan_client(SEND_FOR)?;
+        Ok(self.http.get_or_init(|| http).clone())
     }
 
     fn base(&self, index: u16) -> Option<String> {
@@ -311,12 +325,13 @@ async fn read_one(host: &Arc<Host>, base: &str) -> Result<Option<HostLibrary>, C
         }
     }
     let dir = poster_dir(&host.services.paths.cache_dir, base);
+    let kept = kept_posters(&dir).await;
     let mut posters = HashMap::new();
     for s in &snapshot.series {
         let Some(tag) = s.poster.as_deref() else {
             continue;
         };
-        match poster(&http, base, &dir, s.id, tag).await {
+        match poster(&http, base, &dir, &kept, s.id, tag).await {
             Ok(path) => {
                 posters.insert(s.id, path.to_string_lossy().into_owned());
             }
@@ -356,31 +371,48 @@ fn tag_name(tag: &str) -> String {
     format!("{h:016x}")
 }
 
+/// The posters one host's folder holds, read once per read of the host. A poster left
+/// half written by a stop goes.
+async fn kept_posters(dir: &Path) -> Vec<String> {
+    let mut kept = Vec::new();
+    let Ok(mut entries) = tokio::fs::read_dir(dir).await else {
+        return kept;
+    };
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.ends_with(".part") {
+            let _ = tokio::fs::remove_file(entry.path()).await;
+        } else {
+            kept.push(name);
+        }
+    }
+    kept
+}
+
 /// The local copy of one series' poster: fetched once per tag, the copy of an older tag
 /// taken away.
 async fn poster(
     http: &reqwest::Client,
     base: &str,
     dir: &Path,
+    kept: &[String],
     id: u64,
     tag: &str,
 ) -> Result<PathBuf, CoreError> {
     let stem = format!("{id}-{}", tag_name(tag));
     let io = |e: std::io::Error| CoreError::internal(format!("poster: {e}"));
-    tokio::fs::create_dir_all(dir).await.map_err(io)?;
-    let mut kept = None;
-    let mut entries = tokio::fs::read_dir(dir).await.map_err(io)?;
-    while let Some(entry) = entries.next_entry().await.map_err(io)? {
-        let name = entry.file_name().to_string_lossy().into_owned();
+    let mut have = None;
+    for name in kept {
         if name.starts_with(&format!("{stem}.")) {
-            kept = Some(entry.path());
+            have = Some(dir.join(name));
         } else if name.starts_with(&format!("{id}-")) {
-            let _ = tokio::fs::remove_file(entry.path()).await;
+            let _ = tokio::fs::remove_file(dir.join(name)).await;
         }
     }
-    if let Some(path) = kept {
+    if let Some(path) = have {
         return Ok(path);
     }
+    tokio::fs::create_dir_all(dir).await.map_err(io)?;
     let (bytes, kind) = fetch(
         http,
         &format!("{base}{}", wire::poster_path(id)),
@@ -415,14 +447,19 @@ pub fn route(host: &Arc<Host>, call: &Call) -> Option<Result<Reply, CoreError>> 
             paused,
         } => {
             let (index, session) = remote(*session)?;
-            (
-                index,
-                Call::Tick {
+            // Every second, so never waited on: one on its way at a time, the next one
+            // that comes while it is dropped.
+            if recover(&host.libraries.ticking).insert(index) {
+                let call = Call::Tick {
                     session,
                     position: *position,
                     paused: *paused,
-                },
-            )
+                };
+                send(host, index, call, |host, index, _| {
+                    recover(&host.libraries.ticking).remove(&index);
+                });
+            }
+            return Some(Ok(Reply::Ok));
         }
         Call::ClosePlayback {
             session,
@@ -445,20 +482,19 @@ pub fn route(host: &Arc<Host>, call: &Call) -> Option<Result<Reply, CoreError>> 
             duration,
         } => {
             let (index, theirs) = remote(*session)?;
-            let sent = forward(
-                host,
-                index,
-                &Call::ReportChapters {
-                    session: theirs,
-                    chapters: chapters.clone(),
-                    duration: *duration,
-                },
-            );
-            if sent.is_ok() {
-                skip_later(host, index, theirs, *session);
-            }
+            let ours = *session;
+            let call = Call::ReportChapters {
+                session: theirs,
+                chapters: chapters.clone(),
+                duration: *duration,
+            };
             // The host's job is the host's: nothing here to follow.
-            return Some(sent.map(|_| Reply::Ok));
+            send(host, index, call, move |host, index, sent| {
+                if sent {
+                    skip_later(host, index, theirs, ours);
+                }
+            });
+            return Some(Ok(Reply::Ok));
         }
         Call::SetTrackChoice {
             series,
@@ -466,14 +502,13 @@ pub fn route(host: &Arc<Host>, call: &Call) -> Option<Result<Reply, CoreError>> 
             subtitle,
         } => {
             let (index, series) = remote(*series)?;
-            (
-                index,
-                Call::SetTrackChoice {
-                    series,
-                    audio: audio.clone(),
-                    subtitle: subtitle.clone(),
-                },
-            )
+            let call = Call::SetTrackChoice {
+                series,
+                audio: audio.clone(),
+                subtitle: subtitle.clone(),
+            };
+            send(host, index, call, |_, _, _| {});
+            return Some(Ok(Reply::Ok));
         }
         Call::MarkEpisode { series, episode } => {
             let (index, series) = remote(*series)?;
@@ -490,37 +525,82 @@ pub fn route(host: &Arc<Host>, call: &Call) -> Option<Result<Reply, CoreError>> 
     Some(forward(host, index, &call))
 }
 
-/// Sends one call to the host this core numbered `index`, and reads its reply.
+/// Whether a call names something a host holds, so this core would hand it on. A call
+/// that came in over the host API never is: a guest on this device must not reach
+/// through it to a host it reads.
+pub fn names_a_host(call: &Call) -> bool {
+    let id = match call {
+        Call::OpenPlayback { file } => *file,
+        Call::Tick { session, .. }
+        | Call::ClosePlayback { session, .. }
+        | Call::ReportChapters { session, .. } => *session,
+        Call::SetTrackChoice { series, .. } | Call::MarkEpisode { series, .. } => *series,
+        _ => return false,
+    };
+    overlay::split(id).is_some()
+}
+
+/// Sends one call to the host this core numbered `index` and waits for its reply, for the
+/// calls the player waits on.
 fn forward(host: &Arc<Host>, index: u16, call: &Call) -> Result<Reply, CoreError> {
+    let services = &host.services;
+    blocking(|| services.handle.block_on(post(host, index, call, CALL_FOR)))
+}
+
+/// Sends one call on without waiting, and calls `then` with whether the host took it.
+fn send(
+    host: &Arc<Host>,
+    index: u16,
+    call: Call,
+    then: impl FnOnce(&Arc<Host>, u16, bool) + Send + 'static,
+) {
+    let host = host.clone();
+    let handle = host.services.handle.clone();
+    handle.spawn(async move {
+        let sent = post(&host, index, &call, SEND_FOR).await;
+        if let Err(e) = &sent {
+            tracing::debug!("host libraries: {} to host {index}: {e}", call.name());
+        }
+        then(&host, index, sent.is_ok());
+    });
+}
+
+/// One call to a host's call route, and its reply. A refusal comes back as the host's
+/// own error where it sends one.
+async fn post(host: &Host, index: u16, call: &Call, wait: Duration) -> Result<Reply, CoreError> {
     let base = host.libraries.base(index).ok_or_else(|| gone(index))?;
     let url = format!("{base}{}", wire::CALL);
-    let services = &host.services;
-    blocking(|| {
-        services.handle.block_on(async {
-            let http = anibeam_net::lan_client(CALL_FOR)?;
-            let answer = http.post(&url).json(call).send().await.map_err(|e| {
-                CoreError::service(
-                    "host",
-                    "unreachable",
-                    anibeam_contract::i18n::tr(
-                        "core-host-library-unreachable",
-                        &[("error", anibeam_net::error_shown(e).into())],
-                    ),
-                )
-            })?;
-            let ok = answer.status().is_success();
-            let body: serde_json::Value = answer
-                .json()
-                .await
-                .map_err(|e| CoreError::internal(format!("{base}: {e}")))?;
-            if !ok {
-                let why = body["error"].as_str().unwrap_or("").to_string();
-                return Err(CoreError::service("host", "refused", why));
-            }
-            serde_json::from_value::<Reply>(body)
-                .map_err(|e| CoreError::internal(format!("{base}: the reply: {e}")))
-        })
-    })
+    let http = host.libraries.http()?;
+    let answer = http
+        .post(&url)
+        .timeout(wait)
+        .json(call)
+        .send()
+        .await
+        .map_err(|e| {
+            CoreError::service(
+                "host",
+                "unreachable",
+                anibeam_contract::i18n::tr(
+                    "core-host-library-unreachable",
+                    &[("error", anibeam_net::error_shown(e).into())],
+                ),
+            )
+        })?;
+    let status = answer.status();
+    let body: serde_json::Value = answer
+        .json()
+        .await
+        .map_err(|_| CoreError::internal(format!("host {index} answered {status}")))?;
+    if !status.is_success() {
+        if let Ok(error) = serde_json::from_value::<CoreError>(body["core"].clone()) {
+            return Err(error);
+        }
+        let why = body["error"].as_str().unwrap_or("").to_string();
+        return Err(CoreError::service("host", "refused", why));
+    }
+    serde_json::from_value::<Reply>(body)
+        .map_err(|e| CoreError::internal(format!("host {index}: the reply: {e}")))
 }
 
 fn gone(index: u16) -> CoreError {
@@ -569,7 +649,7 @@ fn skip_later(host: &Arc<Host>, index: u16, theirs: u64, ours: u64) {
     let bus = host.services.bus.clone();
     host.services.handle.spawn(async move {
         tokio::time::sleep(SKIP_AFTER).await;
-        let Ok(http) = anibeam_net::lan_client(CALL_FOR) else {
+        let Ok(http) = anibeam_net::lan_client(SEND_FOR) else {
             return;
         };
         let url = format!("{base}{}", wire::skip_path(theirs));
@@ -606,6 +686,20 @@ mod tests {
         assert_eq!(tag_name("x"), tag_name("x"));
         assert_ne!(tag_name("x"), tag_name("y"));
         assert!(poster_dir("/c", "http://198.51.100.7:8790").ends_with("hosts/198-51-100-7-8790"));
+    }
+
+    #[test]
+    fn only_a_call_naming_a_hosts_thing_is_handed_on() {
+        let theirs = overlay::remote(0, 5).unwrap();
+        let tick = |session| Call::Tick {
+            session,
+            position: 1.0,
+            paused: false,
+        };
+        assert!(names_a_host(&tick(theirs)));
+        assert!(!names_a_host(&tick(5)));
+        assert!(names_a_host(&Call::OpenPlayback { file: theirs }));
+        assert!(!names_a_host(&Call::About));
     }
 
     #[test]

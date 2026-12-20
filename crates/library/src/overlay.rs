@@ -172,12 +172,10 @@ pub fn overlay_places<'a>(
     if hosts.is_empty() {
         return alone;
     }
+    // Every card here is here, its folder empty or not: a host's place beside it is
+    // "also there", never "only there".
     for card in cards.iter_mut() {
-        card.places = if card.distinct_episodes > 0 {
-            vec![here(card.distinct_episodes)]
-        } else {
-            Vec::new()
-        };
+        card.places = vec![here(card.distinct_episodes)];
     }
     for (i, host) in hosts.iter().enumerate() {
         for s in &host.snapshot.series {
@@ -624,7 +622,11 @@ mod tests {
 
     #[test]
     fn a_series_both_hold_is_one_card_with_two_places_and_the_rest_stand_apart() {
-        let mut cards = vec![local(1, "Shared", Some(5), 3), local(2, "Mine", None, 2)];
+        let mut cards = vec![
+            local(1, "Shared", Some(5), 3),
+            local(2, "Mine", None, 2),
+            local(3, "Followed, folder empty", Some(9), 0),
+        ];
         let hosts = [host(
             1,
             "desk",
@@ -632,10 +634,11 @@ mod tests {
                 wire_series(10, "Shared on host", Some(5), &[1.0, 2.0, 3.0, 4.0]),
                 wire_series(11, "Theirs", None, &[1.0]),
                 wire_series(12, "Empty", None, &[]),
+                wire_series(13, "Followed on host", Some(9), &[1.0, 2.0]),
             ],
         )];
         overlay_cards(&mut cards, &hosts, SystemTime::UNIX_EPOCH);
-        assert_eq!(cards.len(), 3, "the empty series adds nothing");
+        assert_eq!(cards.len(), 4, "the empty series adds nothing");
         let holders = |c: &SeriesCard| {
             c.places
                 .iter()
@@ -644,9 +647,11 @@ mod tests {
         };
         assert_eq!(holders(&cards[0]), [(Holder::Here, 3), (Holder::Host, 4)]);
         assert_eq!(holders(&cards[1]), [(Holder::Here, 2)]);
-        assert_eq!(cards[2].id, remote(1, 11).unwrap());
-        assert_eq!(holders(&cards[2]), [(Holder::Host, 1)]);
-        assert_eq!(cards[2].places[0].device, "desk");
+        // A card here with nothing on disk yet is still here: the host's copy is "also".
+        assert_eq!(holders(&cards[2]), [(Holder::Here, 0), (Holder::Host, 2)]);
+        assert_eq!(cards[3].id, remote(1, 11).unwrap());
+        assert_eq!(holders(&cards[3]), [(Holder::Host, 1)]);
+        assert_eq!(cards[3].places[0].device, "desk");
     }
 
     #[test]

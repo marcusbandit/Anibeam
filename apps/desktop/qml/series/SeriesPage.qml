@@ -1403,6 +1403,7 @@ Item {
                                 EpisodeRow {
                                     // A page only a host holds says where once, in its head
                                     placeShown: !page.hostOnly
+                                    markable: !page.hostOnly
                                     required property var modelData
                                     required property int index
                                     objectName: "episode-row-" + index
@@ -1453,6 +1454,7 @@ Item {
                                         EpisodeRow {
                                             // A page only a host holds says where once, in its head
                                             placeShown: !page.hostOnly
+                                            markable: !page.hostOnly
                                             required property var modelData
                                             // The file's own facts ride along for the right-click menu and About (#1562)
                                             episode: ({ code: modelData.code, title: modelData.label, resume: modelData.resume, watched: false, next_up: false,
@@ -1486,6 +1488,7 @@ Item {
                                 EpisodeRow {
                                     // A page only a host holds says where once, in its head
                                     placeShown: !page.hostOnly
+                                    markable: !page.hostOnly
                                     required property var modelData
                                     episode: modelData; extra: true
                                     title: words.episodeName(modelData.title || "", modelData.number)

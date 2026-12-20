@@ -99,6 +99,23 @@ fn a_hosts_library_shows_beside_this_one_and_plays_from_there() {
     assert_eq!(session.series, other.id);
     assert!(anibeam_core::library::overlay::split(session.session).is_some());
 
+    // A call from another device never reaches through this one to the host: not a
+    // guest's, not the owner's own phone's.
+    for profile in [1, 7] {
+        assert!(
+            a.call_as(
+                profile,
+                Call::ClosePlayback {
+                    session: session.session,
+                    position: 1400.0,
+                    reason: CloseReason::Ended,
+                },
+            )
+            .is_err(),
+            "profile {profile} reached the host"
+        );
+    }
+
     // Its ticks and its close go to the host's session.
     a.call(Call::Tick {
         session: session.session,

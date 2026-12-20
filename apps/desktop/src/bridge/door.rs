@@ -599,8 +599,9 @@ impl qobject::Door {
         // its whole-library load for the rest of a generation; the same switch as the
         // Door's own read cache.
         core.set_snapshot_cache(std::env::var("ANIBEAM_READ_CACHE").as_deref() != Ok("0"));
-        // Other Anibeams' libraries on the tailnet, beside this one (#1778)
-        core.set_host_libraries(true);
+        // Other Anibeams' libraries on the tailnet, beside this one (#1778). A sandbox under
+        // --root reads none of the tailnet's, only the hosts ANIBEAM_HOST_LIBRARIES names.
+        core.set_host_libraries(crate::runtime::args().root.is_none());
         if let Err(e) = core.start() {
             eprintln!("anibeam: core start: {e}");
         }

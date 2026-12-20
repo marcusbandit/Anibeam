@@ -1450,9 +1450,11 @@ FocusScope {
     function askDeleteFiles(anchor, c, watchedOnly, whole) {
         var r = Door.call("GetSeries", { series: c.id })
         if (r.error || !r.reply.detail) { r.error ? frame.fail(r.error) : frame.toast(words.t("frame-series-gone")); return }
-        // An episode a torrent is still writing is not offered
+        // An episode a torrent is still writing is not offered, nor one only a host holds
+        // (#1778): the host's files are the host's
+        function onlyThere(e) { return !!e.places && e.places.length > 0 && !e.places.some(function(p) { return p.holder === "Here" }) }
         var files = (r.reply.detail.episodes || [])
-            .filter(function(e) { return (e.downloading === undefined || e.downloading === null) && (!watchedOnly || e.watched) })
+            .filter(function(e) { return (e.downloading === undefined || e.downloading === null) && (!watchedOnly || e.watched) && !onlyThere(e) })
             .map(function(e) { return e.file })
         var extras = whole ? (r.reply.detail.extras || []).map(function(x) { return x.file }) : []
         // Delete all stops those downloads too, so none finishes and brings the show back

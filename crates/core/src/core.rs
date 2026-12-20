@@ -558,6 +558,14 @@ impl Core {
     /// which their device hands over, and changes nothing everyone shares: a
     /// track choice is kept as it is and Not interested is refused.
     pub fn call_as(&self, profile: u64, call: Call) -> Result<Reply, CoreError> {
+        // A call from another device never reaches through this one to a host it reads
+        // (#1778): those ids are this device's own names for the host's things.
+        if crate::host::libraries::names_a_host(&call) {
+            return Err(CoreError::NotFound {
+                what: Entity::Session,
+                id: 0,
+            });
+        }
         if profile == crate::profiles::OWNER {
             return self.call(call);
         }

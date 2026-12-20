@@ -112,10 +112,15 @@ Corner {
     }
     readonly property var cubeState: theme.cubeState(cube)
     Component.onDestruction: frame.hoverEpisode(root, false)
+    // A row only a host holds plays from there when the host streams it, and is never
+    // picked to delete: the host's files are the host's
     readonly property bool playable: !downloading && !absent && !upcoming
+        && (!onlyThere || (episode.file > 0 && !picking))
     // With a tracker, any aired episode marks there; without one, an episode on disk marks
     // as watched here. An extra (its record names a kind) never marks.
-    readonly property bool trackable: !extra && episode.kind === undefined && !upcoming && (hasTracker || !absent)
+    // A page of a show only a host holds marks nothing here: there is no series here to mark
+    property bool markable: true
+    readonly property bool trackable: markable && !extra && episode.kind === undefined && !upcoming && (hasTracker || !absent)
     readonly property bool downloading: episode.downloading !== undefined && episode.downloading !== null
     // Where the episode lives (#1778): said only once a host holds it, so a row on this
     // device alone reads as it always has
