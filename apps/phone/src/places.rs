@@ -109,7 +109,9 @@ pub fn lines(
                 phone[i].place = also.clone().into();
             }
             Some(i) if phone[i].file == 0 => {
+                // The phone's own code, so the column reads one way down the page.
                 phone[i] = EpisodeLine {
+                    code: phone[i].code.clone(),
                     place: on.clone().into(),
                     ..theirs
                 };
@@ -154,11 +156,12 @@ mod tests {
             host: "desk".into(),
             ..Default::default()
         };
-        let phone = vec![
+        let mut phone = vec![
             line(1.0, 11, false, 4),
             line(2.0, 0, false, 3),
             line(5.0, 0, false, 5),
         ];
+        phone[1].code = "EP 2".into();
         let host = vec![
             line(1.0, 21, true, 2),
             line(2.0, 22, true, 2),
@@ -181,5 +184,10 @@ mod tests {
         );
         assert_eq!(out[0].place.as_str(), also_on_host(&cache));
         assert_eq!(out[1].place.as_str(), on_host(&cache));
+        assert_eq!(
+            out[1].code.as_str(),
+            "EP 2",
+            "a filled row keeps the phone's code"
+        );
     }
 }
