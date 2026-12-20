@@ -759,6 +759,7 @@ Item {
                 spacing: theme.space(2)
                 Dropdown {
                     objectName: "airing-sort"
+                    keepOpen: true
                     prefix: words.t("airing-sort")
                     minWidth: theme.space(58)
                     options: page.sorts.map(function(s) { return words.t(s.label) })

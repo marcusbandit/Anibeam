@@ -64,8 +64,9 @@ Item {
         from = o.from || null; open = true
         if (fresh) {
             hideAnim.stop(); showAnim.stop()
+            // A right-click menu has no opener to grow from: it just appears, no animation
             // Reopened while still fading out: it grows back from where it is
-            if (theme.reducedMotion) shown = 1
+            if (theme.reducedMotion || !from) shown = 1
             else showAnim.start()
         }
         frame.escapeStack.push("popover", root)
@@ -77,7 +78,7 @@ Item {
         open = false; tag = ""; opener = null
         frame.escapeStack.pop(root); frame.focusPage(root, prevFocus); prevFocus = null
         showAnim.stop()
-        if (theme.reducedMotion) shown = 0
+        if (theme.reducedMotion || !from) shown = 0
         else hideAnim.start()
     }
     // The mouse and the keyboard share one path: close first, so an action that navigates

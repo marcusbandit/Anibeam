@@ -471,6 +471,7 @@ Item {
 
                 Dropdown {
                     objectName: "sort-menu"
+                    keepOpen: true
                     visible: page.franchiseId === ""
                     prefix: words.t("library-sort")
                     // Sized for the widest sort label + prefix + trailing direction arrow so

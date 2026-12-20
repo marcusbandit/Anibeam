@@ -29,6 +29,9 @@ Corner {
     property real minWidth: theme.space(40)
     property bool interactive: true
     property int dividerAfter: -1
+    // A list that stays up after a pick (a sort, tried one after another): only a press on the
+    // pill again, a press outside, or Escape closes it
+    property bool keepOpen: false
     // A dim word inside the pill before the value ("Sort", "Group"), so the pill names what it
     // sets without a label beside it; the list shows the values alone
     property string prefix: ""
@@ -66,7 +69,7 @@ Corner {
     }
     function pick(i) {
         if (i < 0 || i >= root.options.length) return
-        pop.close()
+        if (!root.keepOpen) pop.close()
         root.picked(i)
     }
 
@@ -81,6 +84,7 @@ Corner {
         var above = top - pop.gap - pop.edge
         var up = below < pop.wanted && above > below
         pop.height = Math.max(pop.rowHeight + pop.inset * 2, Math.min(pop.wanted, up ? above : below))
+        pop.up = up
         pop.y = up ? -pop.height - pop.gap : root.height + pop.gap
         // As wide as the longest option, so no name is cut ("Tokyo Night Storm" in a pill
         // sized for the current one); never narrower than the pill, never past the window.
@@ -194,20 +198,18 @@ Corner {
         background: null
         closePolicy: QC.Popup.CloseOnEscape | QC.Popup.CloseOnPressOutsideParent
 
-        // Grows out of the pill that opened it and folds back into it: the pill's centre in the
-        // list's own coordinates is the point it scales from (the popup sits in the pill's
-        // coordinates, so this needs no mapping and never changes under the animation), and
-        // `grow` (0 closed, 1 open) drives the fade and the scale
-        readonly property real originX: root.width / 2 - pop.x
-        readonly property real originY: root.height / 2 - pop.y
+        // A classic drop-down: the list is revealed from the edge that faces the pill (its top,
+        // or its bottom when it opens upward) and covered again on close. `grow` (0 closed, 1
+        // open) drives the fade and the height of the window over it
+        property bool up: false
         property real grow: 0
         enter: Transition {
             NumberAnimation { property: "opacity"; from: 0; to: 1; duration: theme.reducedMotion ? 0 : 120; easing.type: Easing.OutCubic }
             NumberAnimation { target: pop; property: "grow"; from: 0; to: 1; duration: theme.reducedMotion ? 0 : 220; easing.type: Easing.OutCubic }
         }
         exit: Transition {
-            NumberAnimation { property: "opacity"; to: 0; duration: theme.reducedMotion ? 0 : 120; easing.type: Easing.InCubic }
-            NumberAnimation { target: pop; property: "grow"; to: 0; duration: theme.reducedMotion ? 0 : 140; easing.type: Easing.InCubic }
+            NumberAnimation { property: "opacity"; to: 0; duration: theme.reducedMotion ? 0 : 200; easing.type: Easing.InCubic }
+            NumberAnimation { target: pop; property: "grow"; to: 0; duration: theme.reducedMotion ? 0 : 200; easing.type: Easing.InOutCubic }
         }
 
         onOpened: {
@@ -229,11 +231,19 @@ Corner {
         }
         Component.onDestruction: if (typeof frame !== "undefined" && frame.escapeStack) frame.escapeStack.pop(pop)
 
-        contentItem: Corner {
-            transform: Scale {
-                origin.x: pop.originX; origin.y: pop.originY
-                xScale: 0.6 + 0.4 * pop.grow; yScale: xScale
-            }
+        // A reveal: the list sits where it will stay and a window over it opens from the edge
+        // that faces the pill, uncovering the rows in place (nothing scales or moves)
+        contentItem: Item {
+          Item {
+            id: reveal
+            clip: true
+            width: parent.width
+            height: pop.height * pop.grow
+            y: pop.up ? parent.height - height : 0
+          Corner {
+            id: panel
+            width: reveal.width; height: pop.height
+            y: pop.up ? reveal.height - pop.height : 0
             // A named Dropdown names its list "<name>-popup" and rows "<name>-option-<i>",
             // for a --drive script; the popup lives under the window's overlay, not here.
             objectName: root.objectName !== "" ? root.objectName + "-popup" : ""
@@ -314,6 +324,8 @@ Corner {
                     }
                 }
             }
+          }
+          }
         }
     }
 }
