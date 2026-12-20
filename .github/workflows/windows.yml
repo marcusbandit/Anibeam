@@ -149,7 +149,13 @@ jobs:
           curl -fsSL --retry 5 -o "$FFMPEG_ASSET" "$base/$FFMPEG_ASSET"
           curl -fsSL --retry 5 -o checksums.sha256 "$base/checksums.sha256"
           grep " $FFMPEG_ASSET\$" checksums.sha256 | sha256sum -c -
-          unzip -q "$FFMPEG_ASSET" -d ffmpeg-x
+          # The runner image no longer carries unzip (#1776); 7-Zip ships on every Windows
+          # image, and Python's zipfile, which the Qt step installs, is the fallback
+          if command -v 7z >/dev/null; then
+            7z x -y -bso0 -bsp0 -offmpeg-x "$FFMPEG_ASSET"
+          else
+            python -m zipfile -e "$FFMPEG_ASSET" ffmpeg-x
+          fi
           mkdir -p ffmpeg
           mv ffmpeg-x/*/bin/* ffmpeg/
           test -x ffmpeg/ffmpeg.exe
