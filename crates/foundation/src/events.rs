@@ -161,6 +161,9 @@ impl EventBus {
                 | EventBody::DiscordAskGone { .. }
                 | EventBody::DiscordJoin { .. }
                 | EventBody::TailnetDevicesChanged { .. }
+                // Nor a pairing coming and going: the dialog listens to it.
+                | EventBody::PairRequested { .. }
+                | EventBody::PairRequestEnded { .. }
                 // Nor a watch together room's news: no read the shell caches depends on
                 // it, and a room in sync sends a correction as often as once a second.
                 | EventBody::RoomChanged { .. }

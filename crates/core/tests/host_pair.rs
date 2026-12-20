@@ -1,0 +1,219 @@
+//! Pairing end to end through the host's real routes (#557): a device on the
+//! tailnet asks, both sides see the same code, and the key is kept only once
+//! both trusted.
+
+mod common;
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::time::Duration;
+
+use anibeam_core::*;
+use anibeam_host_api::proof::DeviceKey;
+use anibeam_host_api::{self as api, HELLO, Hello, pair};
+use axum::extract::connect_info::MockConnectInfo;
+
+const STATUS: &[u8] = br#"{
+    "Self": {"ID": "nSelf", "HostName": "desk", "TailscaleIPs": ["100.64.0.1"]},
+    "Peer": {
+        "nodekey:aa": {"ID": "nPhone", "HostName": "pixel", "OS": "android", "Online": true,
+                       "TailscaleIPs": ["100.64.0.2"]}
+    }
+}"#;
+
+fn serve_as(rt: &tokio::runtime::Runtime, core: &Arc<Core>, from: &str) -> String {
+    let from: SocketAddr = format!("{from}:40000").parse().unwrap();
+    let app = core.host_router().layer(MockConnectInfo(from));
+    rt.block_on(async {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let at = l.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(l, app).await });
+        format!("http://{at}")
+    })
+}
+
+fn now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64
+}
+
+struct Device {
+    key: DeviceKey,
+    base: String,
+    host_key: String,
+    n: std::cell::Cell<u32>,
+}
+
+impl Device {
+    /// A signed `POST` of `path`: the status and the JSON answer.
+    async fn post(&self, path: &str) -> (u16, serde_json::Value) {
+        self.n.set(self.n.get() + 1);
+        let proof = self.key.sign(
+            &self.host_key,
+            now(),
+            &format!("n{}", self.n.get()),
+            "POST",
+            path,
+        );
+        let r = reqwest::Client::builder()
+            .timeout(Duration::from_secs(30))
+            .build()
+            .unwrap()
+            .post(format!("{}{path}", self.base))
+            .header(api::proof::HEADER, proof)
+            .send()
+            .await
+            .unwrap();
+        let status = r.status().as_u16();
+        (status, r.json().await.unwrap_or_default())
+    }
+}
+
+fn device(rt: &tokio::runtime::Runtime, base: &str, seed: u8) -> Device {
+    let hello: Hello = rt.block_on(async {
+        reqwest::get(format!("{base}{HELLO}"))
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap()
+    });
+    assert!(hello.features.iter().any(|f| f == api::FEATURE_PAIR));
+    Device {
+        key: DeviceKey::from_seed([seed; 32]),
+        base: base.to_string(),
+        host_key: hello.key,
+        n: std::cell::Cell::new(0),
+    }
+}
+
+/// Starts and reveals. Answers the device's code and the host nonce.
+async fn ask(d: &Device, nonce_seed: u8) -> (String, String) {
+    let nonce = pair::nonce([nonce_seed; 32]);
+    let me = d.key.public();
+    let commit = pair::commit(&me, &d.host_key, &nonce);
+    let (status, started) = d.post(&api::pair_start_query(&commit, "Pixel 10")).await;
+    assert_eq!(status, 200, "{started}");
+    let host_nonce = started["host_nonce"].as_str().unwrap().to_string();
+    let (status, body) = d.post(&api::pair_reveal_query(&nonce)).await;
+    assert_eq!(status, 200, "{body}");
+    (pair::code(&me, &d.host_key, &nonce, &host_nonce), host_nonce)
+}
+
+fn request(core: &Core) -> Option<PairRequest> {
+    match core.call(Call::GetPairRequest).unwrap() {
+        Reply::PairRequest { request } => request,
+        other => panic!("{other:?}"),
+    }
+}
+
+fn paired(core: &Core) -> Vec<PairedDevice> {
+    match core.call(Call::ListPairedDevices).unwrap() {
+        Reply::PairedDevices { devices } => devices,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn both_sides_see_one_code_and_trusting_on_both_keeps_the_key() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (_dir, core, events) = common::open_core();
+    core.set_tailscale_status(Some(STATUS.to_vec()));
+    let phone = device(&rt, &serve_as(&rt, &core, "100.64.0.2"), 7);
+
+    let (code, host_nonce) = rt.block_on(ask(&phone, 1));
+    let shown = request(&core).expect("the dialog has a request");
+    assert_eq!(shown.code, code, "the computer shows the phone's code");
+    assert_eq!(shown.name, "Pixel 10");
+    common::wait_for(
+        &events,
+        |e| matches!(e.body, EventBody::PairRequested { .. }),
+        Duration::from_secs(5),
+    );
+
+    // The phone trusts and waits; the person here trusts a moment later.
+    let waiting = {
+        let base = phone.base.clone();
+        let key = phone.key.clone();
+        let host_key = phone.host_key.clone();
+        let path = api::pair_answer_query(&host_nonce, true);
+        rt.spawn(async move {
+            let d = Device {
+                key,
+                base,
+                host_key,
+                n: std::cell::Cell::new(100),
+            };
+            d.post(&path).await
+        })
+    };
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(paired(&core).is_empty(), "nothing kept on one side's word");
+    core.call(Call::AnswerPairRequest {
+        id: shown.id,
+        trust: true,
+    })
+    .unwrap();
+    let (status, outcome) = rt.block_on(waiting).unwrap();
+    assert_eq!((status, outcome["paired"].as_bool()), (200, Some(true)));
+    let kept = paired(&core);
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].key, phone.key.public());
+    assert_eq!(kept[0].name, "Pixel 10");
+    assert!(request(&core).is_none());
+
+    // Unpairing forgets it.
+    core.call(Call::UnpairDevice {
+        key: phone.key.public(),
+    })
+    .unwrap();
+    assert!(paired(&core).is_empty());
+}
+
+#[test]
+fn a_refusal_here_keeps_nothing_and_a_second_device_waits_its_turn() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (_dir, core, _events) = common::open_core();
+    core.set_tailscale_status(Some(STATUS.to_vec()));
+    let base = serve_as(&rt, &core, "100.64.0.2");
+    let phone = device(&rt, &base, 7);
+    let other = device(&rt, &base, 8);
+
+    let (_, host_nonce) = rt.block_on(ask(&phone, 1));
+    // Someone else asking meanwhile is told to wait.
+    let nonce = pair::nonce([3; 32]);
+    let commit = pair::commit(&other.key.public(), &other.host_key, &nonce);
+    let (status, _) = rt.block_on(other.post(&api::pair_start_query(&commit, "Other")));
+    assert_eq!(status, 409);
+    // Nor can it answer for the phone's pairing.
+    let (status, _) =
+        rt.block_on(other.post(&api::pair_answer_query(&host_nonce, true)));
+    assert_eq!(status, 410);
+
+    let id = request(&core).unwrap().id;
+    core.call(Call::AnswerPairRequest { id, trust: false })
+        .unwrap();
+    let (status, _) = rt.block_on(phone.post(&api::pair_answer_query(&host_nonce, true)));
+    assert_eq!(status, 410, "the pairing is over");
+    assert!(paired(&core).is_empty());
+}
+
+#[test]
+fn an_unsigned_request_cannot_pair() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (_dir, core, _events) = common::open_core();
+    core.set_tailscale_status(Some(STATUS.to_vec()));
+    let base = serve_as(&rt, &core, "100.64.0.2");
+    let status = rt.block_on(async {
+        reqwest::Client::new()
+            .post(format!("{base}{}", api::pair_start_query("00", "x")))
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .as_u16()
+    });
+    assert_eq!(status, 403);
+}

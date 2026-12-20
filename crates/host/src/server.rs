@@ -88,6 +88,9 @@ pub fn router(team: Weak<Host>) -> Router {
         .route(wire::SNAPSHOT, get(snapshot))
         .route(wire::PEERS, get(peer_list))
         .route(wire::HISTORY, get(history_document))
+        .route(wire::PAIR_START, post(super::pair_routes::start))
+        .route(wire::PAIR_REVEAL, post(super::pair_routes::reveal))
+        .route(wire::PAIR_ANSWER, post(super::pair_routes::answer))
         .route("/api/v1/posters/{id}", get(poster))
         .merge(streaming)
         .fallback(not_found)
@@ -188,7 +191,7 @@ async fn trusted(
         // stays refused whatever key it holds.
         let refused = match (&verdict, &proof) {
             (_, keys::Proof::Refused(why)) => Some(*why),
-            (trust::Verdict::Outside, keys::Proof::Paired(_)) => None,
+            (trust::Verdict::Outside, keys::Proof::Paired { .. }) => None,
             _ => trust::refusal(&verdict),
         };
         if refused.is_some() {
@@ -197,7 +200,7 @@ async fn trusted(
         // Who asks (#631). A device paired from off the tailnet was paired by the
         // owner, so it is the owner's; a tailnet device is its Tailscale user's.
         let (asker, me) = match (&verdict, &proof) {
-            (trust::Verdict::Outside, keys::Proof::Paired(_)) => (
+            (trust::Verdict::Outside, keys::Proof::Paired { .. }) => (
                 Asker::Owner,
                 team.tailnet_now().and_then(|t| t.owner().cloned()),
             ),
@@ -256,8 +259,16 @@ async fn trusted(
     let mut request = request;
     request.extensions_mut().insert(Profile(profile));
     request.extensions_mut().insert(Person(who));
+    if let keys::Proof::Paired { key, .. } | keys::Proof::Unpaired { key } = proof {
+        request.extensions_mut().insert(Signed(key));
+    }
     next.run(request).await
 }
+
+/// The key a request's proof checked out for, set by [`trusted`]: what the
+/// pairing routes pair with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Signed(pub String);
 
 pub fn host_allowed(host: &str, machine: &str) -> bool {
     let name = match host.strip_prefix('[') {
@@ -293,8 +304,12 @@ async fn not_found() -> Response {
 async fn not_allowed() -> Response {
     error(
         StatusCode::METHOD_NOT_ALLOWED,
-        "this host answers GET, and POST for playback calls",
+        "this host answers GET, and POST for playback calls and pairing",
     )
+}
+
+pub(super) fn json_body(body: Bytes) -> Response {
+    json(body)
 }
 
 fn json(body: Bytes) -> Response {
@@ -390,6 +405,7 @@ fn features(streaming: bool, keyed: bool, owner: bool) -> Vec<String> {
     }
     if keyed {
         out.push(wire::FEATURE_PROOF.to_string());
+        out.push(wire::FEATURE_PAIR.to_string());
     }
     if !streaming {
         return out;

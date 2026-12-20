@@ -94,6 +94,49 @@ fn hosts() -> std::sync::MutexGuard<'static, HashMap<String, (String, i64)>> {
         .unwrap_or_else(|e| e.into_inner())
 }
 
+/// The key each paired host showed when it paired, by base URL (#557). A hello from that
+/// address with another key is someone else's computer, so the phone stops there.
+static PINNED: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+
+fn pinned() -> std::sync::MutexGuard<'static, HashMap<String, String>> {
+    PINNED
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
+/// Remembers that the computer at `address` paired with key `host_key`, or forgets it.
+pub fn pin_host_key(address: &HostAddress, host_key: Option<&str>) {
+    let base = address.base_url();
+    match host_key.filter(|k| !k.is_empty()) {
+        Some(k) => pinned().insert(base, k.to_ascii_lowercase()),
+        None => pinned().remove(&base),
+    };
+}
+
+/// A pairing under way (#557): the code to show, and what the answer needs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pairing {
+    /// The six digits the computer shows too.
+    pub code: String,
+    /// The computer's key, kept once both sides trusted.
+    pub host_key: String,
+    /// The computer's name, from its hello.
+    pub host: String,
+    host_nonce: String,
+}
+
+impl Pairing {
+    /// The code as people read it: "123 456".
+    pub fn shown(&self) -> String {
+        if self.code.len() == 6 {
+            format!("{} {}", &self.code[..3], &self.code[3..])
+        } else {
+            self.code.clone()
+        }
+    }
+}
+
 pub struct HostClient {
     agent: ureq::Agent,
     address: HostAddress,
@@ -220,8 +263,121 @@ impl HostClient {
             })
     }
 
-    /// Asks who is there. Cheap, and the first thing every sync does.
+    /// Asks who is there. Cheap, and the first thing every sync does. A computer this
+    /// phone paired with must still show the key it paired with.
     pub fn hello(&self) -> Result<Hello, HostError> {
+        let hello = self.hello_unpinned()?;
+        let want = pinned().get(&self.address.base_url()).cloned();
+        if let Some(want) = want
+            && !hello.key.eq_ignore_ascii_case(&want)
+        {
+            hosts().remove(&self.address.base_url());
+            return Err(HostError::Bad(tr!(
+                "client-key-changed",
+                host = self.address.display()
+            )));
+        }
+        Ok(hello)
+    }
+
+    /// Asks the computer to pair (#557), as `name`. Hands back the code both sides show
+    /// once the computer has it too.
+    pub fn pair_start(&self, name: &str) -> Result<Pairing, HostError> {
+        use anibeam_host_api::pair;
+        let hello = self.hello_unpinned()?;
+        let pairs = hello.features.iter().any(|f| f == api::FEATURE_PAIR);
+        if !pairs || hello.key.is_empty() || self.key.is_none() {
+            return Err(HostError::Bad(tr!(
+                "client-cannot-pair",
+                host = hello.host.as_str(),
+                version = hello.version.as_str()
+            )));
+        }
+        let me = self.key.as_ref().map(|k| k.public()).unwrap_or_default();
+        let mut random = [0u8; 32];
+        getrandom::fill(&mut random)
+            .map_err(|e| HostError::Bad(tr!("client-pair-failed", why = e.to_string())))?;
+        let nonce = pair::nonce(random);
+        let commit = pair::commit(&me, &hello.key, &nonce);
+        let started: api::PairStarted =
+            self.post_json(&api::pair_start_query(&commit, name), 64 * 1024)?;
+        // What the computer answers the reveal is the same nonce again; the code comes
+        // from what it said first, before it could know this phone's nonce.
+        let _: api::PairStarted = self.post_json(&api::pair_reveal_query(&nonce), 64 * 1024)?;
+        if !pair::is_nonce(&started.host_nonce) {
+            return Err(HostError::Bad(tr!(
+                "client-pair-failed",
+                why = "bad nonce".to_string()
+            )));
+        }
+        Ok(Pairing {
+            code: pair::code(&me, &hello.key, &nonce, &started.host_nonce),
+            host_key: hello.key,
+            host: hello.host,
+            host_nonce: started.host_nonce,
+        })
+    }
+
+    /// This phone's answer to `pairing`. Trusting waits until the person at the computer
+    /// answers too, up to the two minutes a pairing lasts; true once both trusted.
+    pub fn pair_answer(&self, pairing: &Pairing, trust: bool) -> Result<bool, HostError> {
+        let path = api::pair_answer_query(&pairing.host_nonce, trust);
+        let url = format!("{}{}", self.address.base_url(), path);
+        let mut request = self
+            .agent
+            .post(&url)
+            .config()
+            .timeout_global(Some(Duration::from_secs(150)))
+            .build();
+        if let Some(p) = self.proof("POST", &path) {
+            request = request.header(proof::HEADER, p);
+        }
+        let (status, body) = self.answer(request.send_empty(), 64 * 1024)?;
+        let outcome: api::PairOutcome = self.read_answer(status, &body, &path)?;
+        Ok(outcome.paired)
+    }
+
+    /// `POST`s with an empty body and reads a 200 answer as `T`.
+    fn post_json<T: serde::de::DeserializeOwned>(
+        &self,
+        path: &str,
+        limit: u64,
+    ) -> Result<T, HostError> {
+        let url = format!("{}{}", self.address.base_url(), path);
+        let mut request = self.agent.post(&url);
+        if let Some(p) = self.proof("POST", path) {
+            request = request.header(proof::HEADER, p);
+        }
+        let (status, body) = self.answer(request.send_empty(), limit)?;
+        self.read_answer(status, &body, path)
+    }
+
+    fn read_answer<T: serde::de::DeserializeOwned>(
+        &self,
+        status: u16,
+        body: &[u8],
+        path: &str,
+    ) -> Result<T, HostError> {
+        if status != 200 {
+            // Pairing refusals (busy, too soon, over) say why in the same shape.
+            let why = serde_json::from_slice::<serde_json::Value>(body)
+                .ok()
+                .and_then(|v| v["error"].as_str().map(str::to_string))
+                .filter(|s| !s.is_empty());
+            return Err(HostError::Bad(why.unwrap_or_else(|| {
+                tr!(
+                    "client-answered",
+                    host = self.address.display(),
+                    status = status.to_string(),
+                    path = path.split('?').next().unwrap_or(path)
+                )
+            })));
+        }
+        serde_json::from_slice(body)
+            .map_err(|e| HostError::Bad(tr!("client-pair-failed", why = e.to_string())))
+    }
+
+    fn hello_unpinned(&self) -> Result<Hello, HostError> {
         self.lookup()?;
         let (status, body) = self.fetch(api::HELLO, 64 * 1024)?;
         if status != 200 {

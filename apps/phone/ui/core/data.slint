@@ -342,6 +342,15 @@ export global AppData {
     in property <int> host-tone: 2;
     // Whose progress the computer shows here, "Alex Doe's progress", or empty.
     in property <string> host-person;
+    // Pairing with the saved computer (#557): it is paired, and the pairing under way:
+    // 0 none, 1 asking, 2 the code shown, 3 waiting for the computer, 4 paired, 5 over.
+    in property <bool> host-paired;
+    in-out property <int> pair-state;
+    in property <string> pair-code;
+    in property <string> pair-host;
+    in property <string> pair-line;
+    callback start-pair();
+    callback answer-pair(bool);
 
     // Onboarding, over everything until it is done.
     in property <bool> onboarding;

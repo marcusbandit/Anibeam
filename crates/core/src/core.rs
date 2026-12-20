@@ -1045,6 +1045,12 @@ impl Core {
                 host::set_device_trust(&self.host, device, trusted)
             }
             Call::SetTailnetOwner { user } => host::set_tailnet_owner(&self.host, user),
+            Call::ListPairedDevices => host::paired_call(&self.host),
+            Call::UnpairDevice { key } => host::unpair_call(&self.host, &key),
+            Call::GetPairRequest => host::pair_request_call(&self.host),
+            Call::AnswerPairRequest { id, trust } => {
+                host::answer_pair_call(&self.host, id, trust)
+            }
             Call::Export { path, private } => Ok(started(transfer::export::start(
                 &self.services,
                 path,
