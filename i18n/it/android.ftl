@@ -278,6 +278,10 @@ home-note = { $count ->
    *[other] Su questo telefono, { $count } serie
 }
 lib-this-phone = Telefono
+lib-place-on-host = Su { $device }
+lib-place-also-on-host = Anche su { $device }
+lib-place-on-hosts = Su { $count } computer
+lib-place-also-on-hosts = Anche su { $count } computer
 lib-note-phone = { $count ->
     [one] Telefono, 1 serie
    *[other] Telefono, { $count } serie

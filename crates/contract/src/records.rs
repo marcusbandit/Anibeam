@@ -206,6 +206,10 @@ pub struct SeriesCard {
     /// MyAnimeList has no score for it.
     #[serde(default)]
     pub mal_score: Option<f64>,
+    /// Where the series' episodes live (#1778), one place per device holding any,
+    /// this device first. Empty while no host library is read.
+    #[serde(default)]
+    pub places: Vec<Place>,
 }
 
 /// One franchise as the library page groups it: the connected component of
@@ -283,6 +287,27 @@ pub struct EpisodeDownload {
     pub progress: f64,
 }
 
+/// Who a device holding files is to the device reading the library (#1778).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, uniffi::Enum)]
+pub enum Holder {
+    /// This device: its own library on its own disk.
+    Here,
+    /// Another Anibeam's tailnet host, whose library this device reads beside its own.
+    Host,
+}
+
+/// One device that holds files of an episode, or of some of a series' episodes (#1778).
+/// A location is the list of these: an episode on this device and the host has two.
+/// What #1779 and #1780 add, where a file could go, is a list of the same beside it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct Place {
+    pub holder: Holder,
+    /// The device's own name, as its hello says it; empty for this device.
+    pub device: String,
+    /// How many different episodes it holds: one on an episode, the count on a card.
+    pub episodes: u32,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
 pub struct Episode {
     pub file: u64,
@@ -338,6 +363,11 @@ pub struct Episode {
     /// has listed it (`file_origins`, #241); None for a file it never did.
     #[serde(default)]
     pub torrent: Option<String>,
+    /// Where the episode lives (#1778): this device, a host, or both. Empty while no
+    /// host library is read, so a device on its own reads as it always has. An episode
+    /// only a host holds has a `file` the core streams from there and no `path`.
+    #[serde(default)]
+    pub places: Vec<Place>,
 }
 
 /// One file of an episode that is on disk more than once: two releases of it.

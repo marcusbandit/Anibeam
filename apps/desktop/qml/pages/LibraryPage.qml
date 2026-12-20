@@ -369,6 +369,9 @@ Item {
         function onRevealHiddenChanged() { if (page.tab === "Hidden" && !Door.revealHidden) page.tab = "All"; page.soon() }
     }
     Component.onCompleted: {
+        // The other computers' libraries are read again on the way in, never on a timer
+        // (#1778); what they change comes in as SeriesChanged
+        Door.call("LookAtHosts", {})
         var p = Door.preferences
         tab = p.library_tab || "All"
         sort = p.library_sort || "Alpha"

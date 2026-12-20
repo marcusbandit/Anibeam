@@ -296,6 +296,7 @@ impl Snapshot {
             let tracked = card.watched.is_some_and(|w| f.number <= f64::from(w));
             let here = completed_keys.contains(f.episode_key.as_str());
             Episode {
+                places: Vec::new(),
                 file: f.id,
                 number: f.number,
                 season: f.season,

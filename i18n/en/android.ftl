@@ -297,6 +297,12 @@ home-note = { $count ->
    *[other] On this phone, { $count } shows
 }
 lib-this-phone = This phone
+# Where a series or an episode lives, when a computer's library shows beside this phone.
+# $device is that computer's name.
+lib-place-on-host = On { $device }
+lib-place-also-on-host = Also on { $device }
+lib-place-on-hosts = On { $count } computers
+lib-place-also-on-hosts = Also on { $count } computers
 lib-note-phone = { $count ->
     [one] This phone, 1 show
    *[other] This phone, { $count } shows

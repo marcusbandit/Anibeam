@@ -21,6 +21,7 @@ pub mod build;
 pub mod convert;
 pub mod history;
 pub mod keys;
+pub mod libraries;
 pub mod peers;
 pub mod server;
 pub mod stream;
@@ -120,6 +121,8 @@ pub struct Host {
     pub(crate) pulled: Mutex<std::collections::HashMap<String, Instant>>,
     /// This machine's key and the keys it is paired with (#555).
     pub keys: keys::Keys,
+    /// Other Anibeams' libraries, read beside this one (#1778).
+    pub libraries: libraries::Libraries,
 }
 
 struct Run {
@@ -190,6 +193,7 @@ impl Host {
             fixed_status: Mutex::new(None),
             pulled: Mutex::new(std::collections::HashMap::new()),
             keys: keys::Keys::new(),
+            libraries: libraries::Libraries::default(),
         }
     }
 

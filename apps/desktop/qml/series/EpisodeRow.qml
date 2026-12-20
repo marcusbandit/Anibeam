@@ -14,7 +14,8 @@
 // An episode the record has a still for shows it at the left, 16:9, its code on it, unless
 // the page hides stills (#1453); one with no still shows the frame the core took from its own
 // file in its place (#1653). One with a synopsis carries two lines of it under the title.
-// A row with neither stays one line.
+// A row with neither stays one line. Once a host library is read, a row a host holds says
+// so beside the title (#1778): "On desk", or "Also on desk" when this device has it too.
 import QtQuick
 import com.marcusrosado.Anibeam
 
@@ -111,11 +112,28 @@ Corner {
     }
     readonly property var cubeState: theme.cubeState(cube)
     Component.onDestruction: frame.hoverEpisode(root, false)
+    // A row only a host holds plays from there when the host streams it, and is never
+    // picked to delete: the host's files are the host's
     readonly property bool playable: !downloading && !absent && !upcoming
+        && (!onlyThere || (episode.file > 0 && !picking))
     // With a tracker, any aired episode marks there; without one, an episode on disk marks
     // as watched here. An extra (its record names a kind) never marks.
-    readonly property bool trackable: !extra && episode.kind === undefined && !upcoming && (hasTracker || !absent)
+    // A page of a show only a host holds marks nothing here: there is no series here to mark
+    property bool markable: true
+    readonly property bool trackable: markable && !extra && episode.kind === undefined && !upcoming && (hasTracker || !absent)
     readonly property bool downloading: episode.downloading !== undefined && episode.downloading !== null
+    // Where the episode lives (#1778): said only once a host holds it, so a row on this
+    // device alone reads as it always has
+    // Whether the row says where it lives; a page that says it once for every row turns it off
+    property bool placeShown: true
+    readonly property var places: episode.places || []
+    readonly property bool onlyThere: places.length > 0 && !places.some(function(p) { return p.holder === "Here" })
+    readonly property string placeText: {
+        var hosts = places.filter(function(p) { return p.holder === "Host" })
+        if (hosts.length === 0) return ""
+        if (hosts.length === 1) return words.t(onlyThere ? "place-on-host" : "place-also-on-host", { device: hosts[0].device })
+        return words.t(onlyThere ? "place-on-hosts" : "place-also-on-hosts", { count: hosts.length })
+    }
     readonly property bool nextUp: !!episode.next_up && !downloading
     readonly property real downloadFraction: downloading ? Math.max(0, Math.min(1, episode.downloading)) : 0
     readonly property color downloadColor: theme.cubeState("t").fill
@@ -315,6 +333,16 @@ Corner {
                         text: words.t("episode-row-versions", { count: root.versions.length })
                         onClicked: root.openVersions(versionsChip)
                         Tooltip { text: words.t("episode-row-versions-tip", { count: root.versions.length }) }
+                    }
+                    Row {
+                        objectName: "episode-place"
+                        visible: root.placeShown && root.placeText !== ""
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: theme.space(1)
+                        Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "monitor"; size: theme.space(3.25); color: placeLabel.color }
+                        // A long device name is elided, so the title keeps its room
+                        Label { id: placeLabel; anchors.verticalCenter: parent.verticalCenter; text: root.placeText; role: "ledger"; color: root.onlyThere ? theme.textDim : theme.textFaint
+                                width: Math.min(implicitWidth, theme.space(36)); elide: Text.ElideRight }
                     }
                     Label {
                         objectName: "episode-downloading"

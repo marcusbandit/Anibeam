@@ -25,7 +25,10 @@ Corner {
     readonly property var card: detail ? detail.card : ({})
     readonly property string title: card.title || (card.titles ? card.titles.folder : "") || ""
     readonly property bool film: !!card.film
-    readonly property var episodes: detail ? detail.episodes : []
+    // This device's episodes only: a row another computer alone holds is no file here (#1778)
+    readonly property var episodes: detail ? detail.episodes.filter(function(e) {
+        return !e.places || e.places.length === 0 || e.places.some(function(p) { return p.holder === "Here" })
+    }) : []
 
     function openFor(id, line) {
         root.seriesId = id

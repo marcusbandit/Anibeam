@@ -22,6 +22,10 @@ Item {
     property var detail: null
     property var graph: null
     readonly property var card: detail ? detail.card : ({})
+    // A show only another Anibeam holds (#1778): it plays from there, and nothing here can
+    // fix, rescan, hide or delete its files, so the page offers none of that
+    function onHostOnly(places) { return !!places && places.length > 0 && !places.some(function(p) { return p.holder === "Here" }) }
+    readonly property bool hostOnly: onHostOnly(card.places)
     property string title: card.title || frame.nav.current.label
     // Guarded, not a bare relabel call: title falls back to nav.current.label itself
     // before the first GetSeries reply lands, so an unguarded write here relabels the
@@ -186,6 +190,8 @@ Item {
         frame.toast(said, 6, words.t("series-undo"), function() { Door.call("SetHidden", { series: id, hidden: !hide }) })
     }
     function contextItems() {
+        if (page.hostOnly)
+            return [{ text: words.t("series-open-in-show-info"), icon: "database", action: function() { frame.go("metadata", { q: page.title }) } }]
         return [
             { text: words.t("series-rescan-show"), icon: "refresh-cw", action: page.rescan },
             { text: words.t("series-open-in-show-info"), icon: "database", action: function() { frame.go("metadata", { q: page.title }) } }
@@ -198,12 +204,12 @@ Item {
     property var deletePicked: []
     property string deleteError: ""
     // Every file on the page, and which of them are episodes
-    readonly property var episodeFiles: detail ? detail.episodes.map(function(e) { return e.file }) : []
+    readonly property var episodeFiles: detail ? detail.episodes.filter(function(e) { return !page.onHostOnly(e.places) }).map(function(e) { return e.file }) : []
     readonly property var pageFiles: detail ? episodeFiles
         .concat(detail.extras.map(function(x) { return x.file }), detail.unmatched_files.map(function(e) { return e.file })) : []
     readonly property int filesHere: pageFiles.length
     // The section whose heading carries Delete and whose head the bar sits under
-    readonly property string deleteAt: filesHere === 0 ? ""
+    readonly property string deleteAt: filesHere === 0 || hostOnly ? ""
         : episodeRows.length > 0 ? "episodes" : detail && detail.extras.length > 0 ? "extras" : "stray"
     readonly property string pickNoun: deletePicked.every(function(f) { return page.episodeFiles.indexOf(f) >= 0 })
         ? (isMovie ? "film" : "episode") : "file"
@@ -241,7 +247,9 @@ Item {
     function fixRows() {
         if (!detail) return []
         function season(e) { return e.season === undefined ? null : e.season }
-        var rows = detail.episodes.concat(detail.unmatched_files).map(function(e) {
+        // A host's rows (#1778) are the host's files, nothing here to fix
+        var mine = detail.episodes.filter(function(e) { return !page.onHostOnly(e.places) })
+        var rows = mine.concat(detail.unmatched_files).map(function(e) {
             return { file: e.file, name: Fmt.baseName(e.path || ""), reading: { Episode: { number: e.number, season: season(e) } }, fixed: !!e.fixed }
         }).concat(detail.extras.map(function(x) {
             return { file: x.file, name: Fmt.baseName(x.path || ""), reading: { Extra: { kind: x.kind, index: x.index === undefined ? null : x.index } }, fixed: !!x.fixed }
@@ -504,8 +512,9 @@ Item {
     }
     // The episodes a torrent is still writing: not playable, and never what Continue lands on
     readonly property var downloadingNow: card && card.downloading ? card.downloading : []
+    // A host that does not stream lists its episodes with no file (#1778): nothing to play
     readonly property var firstWhole: {
-        for (var i = 0; i < episodes.length; i++) if (!isDownloading(episodes[i])) return episodes[i]
+        for (var i = 0; i < episodes.length; i++) if (!isDownloading(episodes[i]) && episodes[i].file > 0) return episodes[i]
         return null
     }
     readonly property var playEpisode: nextEpisode ? nextEpisode : firstWhole
@@ -747,6 +756,7 @@ Item {
                 spacing: theme.space(2)
                 Button {
                     objectName: "series-film-watched"
+                    visible: !page.hostOnly
                     small: true
                     icon: filmPanel.watched ? "check-check" : "check"
                     text: filmPanel.watched ? words.t("series-film-mark-unwatched") : words.t("series-film-mark-watched")
@@ -1055,6 +1065,20 @@ Item {
                         ink: page.downloadInk
                         text: page.isMovie ? words.t("series-downloading-film") : words.t("series-downloading-episodes", { count: page.downloadingNow.length })
                     }
+                    // Where it lives (#1778), once a host holds some of it: the same words as its card
+                    Pill {
+                        objectName: "fact-place"
+                        visible: text !== ""
+                        icon: "monitor"
+                        text: {
+                            var places = card.places || []
+                            var hosts = places.filter(function(p) { return p.holder === "Host" })
+                            if (hosts.length === 0) return ""
+                            var also = !page.hostOnly
+                            if (hosts.length === 1) return words.t(also ? "place-also-on-host" : "place-on-host", { device: hosts[0].device })
+                            return words.t(also ? "place-also-on-hosts" : "place-on-hosts", { count: hosts.length })
+                        }
+                    }
                     Pill {
                         id: factsMore
                         objectName: "fact-details"
@@ -1194,7 +1218,7 @@ Item {
                     Button {
                         id: statusButton
                         objectName: "series-status"
-                        readonly property bool settable: frame.canSetListStatus(card)
+                        readonly property bool settable: frame.canSetListStatus(card) && !page.hostOnly
                         visible: settable
                         ghost: true
                         icon: card.list_status ? frame.listIcon(card.list_status) : "bookmark"
@@ -1213,7 +1237,7 @@ Item {
                     // The phone's Get episodes: primary when there is nothing to play
                     Button {
                         objectName: "series-get"
-                        visible: !!page.detail && !page.isMovie
+                        visible: !!page.detail && !page.isMovie && !page.hostOnly
                         primary: page.playEpisode === null
                         ghost: page.playEpisode !== null
                         tint: page.inkAccent
@@ -1225,7 +1249,7 @@ Item {
                         id: rateButton
                         objectName: "fact-mine"
                         // With no tracker behind the series the score stays on this device (#213)
-                        visible: !card.hidden
+                        visible: !card.hidden && !page.hostOnly
                         ghost: true
                         icon: "star"
                         text: page.hasScore ? words.t("series-your-score", { score: words.score(card.my_score) }) : words.t("series-rate")
@@ -1263,6 +1287,7 @@ Item {
                     Button {
                         id: moreButton
                         objectName: "series-more"
+                        visible: !page.hostOnly
                         round: true
                         ghost: true
                         icon: "ellipsis"
@@ -1382,6 +1407,9 @@ Item {
                             Repeater {
                                 model: page.episodeRows
                                 EpisodeRow {
+                                    // A page only a host holds says where once, in its head
+                                    placeShown: !page.hostOnly
+                                    markable: !page.hostOnly
                                     required property var modelData
                                     required property int index
                                     objectName: "episode-row-" + index
@@ -1430,6 +1458,9 @@ Item {
                                     Repeater {
                                         model: group
                                         EpisodeRow {
+                                            // A page only a host holds says where once, in its head
+                                            placeShown: !page.hostOnly
+                                            markable: !page.hostOnly
                                             required property var modelData
                                             // The file's own facts ride along for the right-click menu and About (#1562)
                                             episode: ({ code: modelData.code, title: modelData.label, resume: modelData.resume, watched: false, next_up: false,
@@ -1461,6 +1492,9 @@ Item {
                             spacing: theme.space(4)
                             Repeater { model: page.detail ? page.detail.unmatched_files : []
                                 EpisodeRow {
+                                    // A page only a host holds says where once, in its head
+                                    placeShown: !page.hostOnly
+                                    markable: !page.hostOnly
                                     required property var modelData
                                     episode: modelData; extra: true
                                     title: words.episodeName(modelData.title || "", modelData.number)
@@ -1555,7 +1589,7 @@ Item {
                     Heading { text: words.t("series-match") }
                     Row {
                         spacing: theme.space(2)
-                        Button { objectName: "series-find-match"; msg: "series-find-match"; icon: "search"; primary: true; onClicked: matchPanel.openFor(page.props.id, page.title, card.match_info) }
+                        Button { objectName: "series-find-match"; visible: !page.hostOnly; msg: "series-find-match"; icon: "search"; primary: true; onClicked: matchPanel.openFor(page.props.id, page.title, card.match_info) }
                         Button { msg: "series-open-in-show-info"; icon: "database"; flat: true; onClicked: frame.go("metadata", { q: page.title }) }
                     }
                     // What a name that matches looks like (#207): the show's title as AniList

@@ -3194,6 +3194,18 @@ card-no-poster = Pas d'affiche
 card-tag-new = Nouveau
 card-tag-downloading = Téléchargement
 card-tag-hidden = Masqué
+place-on-host = Sur { $device }
+place-also-on-host = Aussi sur { $device }
+place-on-hosts =
+    { $count ->
+        [one] Sur { $count } ordinateur
+       *[other] Sur { $count } ordinateurs
+    }
+place-also-on-hosts =
+    { $count ->
+        [one] Aussi sur { $count } ordinateur
+       *[other] Aussi sur { $count } ordinateurs
+    }
 card-watched-of = { $watched } sur { $total }
 card-watched-of-estimate = { $watched } sur { $total }+
 card-watched = { $watched } vus
