@@ -159,6 +159,15 @@ FocusScope {
         property bool posterPool: true
     }
     readonly property alias devKept: devKept
+    // Experimental features (#1785): off until the switch in Settings, Advanced turns on the
+    // Experimental section. Kept in shell.conf beside the developer switch.
+    Settings {
+        id: experimentalKept
+        location: Shell.settingsUrl
+        category: "experimental"
+        property bool enabled: false
+    }
+    readonly property alias experimentalKept: experimentalKept
     readonly property alias devRecorder: devRecorder
     readonly property bool devOn: Dev.forced || devKept.enabled
     function devApply() { Dev.configure(frame.devOn, devKept.images, devKept.readCache) }
@@ -230,10 +239,10 @@ FocusScope {
             if (frame.menuTag === "support") { menu.close(); return }
             var p = anchor.mapToItem(frame, anchor.width + rail.pad + theme.space(2), anchor.height / 2)
             frame.openMenu(p.x, p.y, [
-                { text: words.t("rail-support-github-sponsors"), icon: "githubsponsors", iconColor: "#EA4AAA", action: function() { frame.openLink(frame.sponsorsUrl) } },
+                { text: words.t("rail-support-github-sponsors"), icon: "githubsponsors", iconColor: theme.brand.githubSponsors, action: function() { frame.openLink(frame.sponsorsUrl) } },
                 // Patreon's brand colour is black; its logo goes white on a dark surface
-                { text: words.t("rail-support-patreon"), icon: "patreon", iconColor: "#FFFFFF", action: function() { frame.openLink(frame.patreonUrl) } },
-                { text: words.t("rail-support-kofi"), icon: "kofi", iconColor: "#FF6433", action: function() { frame.openLink(frame.kofiUrl) } }
+                { text: words.t("rail-support-patreon"), icon: "patreon", iconColor: theme.inkLight, action: function() { frame.openLink(frame.patreonUrl) } },
+                { text: words.t("rail-support-kofi"), icon: "kofi", iconColor: theme.brand.kofi, action: function() { frame.openLink(frame.kofiUrl) } }
             ], { centred: true, popover: true, tag: "support", opener: anchor, from: anchor })
         }
     }
@@ -869,8 +878,8 @@ FocusScope {
             x: !meetsIsland ? centredX : besideIsland ? updateNotice.x - gap - width : centredX
             y: meetsIsland && !besideIsland ? Math.max(0, updateNotice.y - gap - height) : footY
             // An island coming or going under a toast that is up moves it, never jumps it
-            Behavior on x { enabled: toastBox.visible; NumberAnimation { duration: theme.motionNormal; easing.type: Easing.OutCubic } }
-            Behavior on y { enabled: toastBox.visible; NumberAnimation { duration: theme.motionNormal; easing.type: Easing.OutCubic } }
+            Behavior on x { enabled: toastBox.visible; NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
+            Behavior on y { enabled: toastBox.visible; NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
             width: Math.min(parent.width - theme.space(8), toastRow.implicitWidth + theme.space(4))
             height: toastCol.implicitHeight + theme.space(1)
             property var action: null
@@ -892,13 +901,15 @@ FocusScope {
                     width: Math.min(implicitWidth, toastBox.parent.width - theme.space(toastBox.detail !== "" ? 60 : 40))
                     elide: Text.ElideRight
                     role: "ui"
+                    // The whole line when the window cuts it; hovering also holds the toast up
+                    Tooltip { side: "top"; text: toastText.truncated ? toastText.text : "" }
                 }
                 Button {
                     id: toastAct
                     objectName: "frame-toast-action"
                     anchors.verticalCenter: parent.verticalCenter
                     visible: text !== ""
-                    small: true; flat: true; takesFocus: false
+                    flat: true; takesFocus: false
                     onClicked: { var a = toastBox.action; toastBox.visible = false; if (a) a() }
                 }
                 Button {
@@ -906,7 +917,7 @@ FocusScope {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: toastBox.detail !== ""
                     text: toastBox.detailOpen ? words.t("frame-toast-hide-details") : words.t("frame-toast-details")
-                    small: true; flat: true; takesFocus: false
+                    flat: true; takesFocus: false
                     onClicked: {
                         toastBox.detailOpen = !toastBox.detailOpen
                         if (toastBox.detailOpen) frame.copyQuiet(toastBox.detail)
@@ -916,7 +927,7 @@ FocusScope {
                 Button {
                     objectName: "frame-toast-close"
                     anchors.verticalCenter: parent.verticalCenter
-                    small: true; flat: true; takesFocus: false
+                    round: true; flat: true; takesFocus: false
                     icon: "x"
                     onClicked: toastBox.visible = false
                     Tooltip { msg: "action-close" }
@@ -928,7 +939,7 @@ FocusScope {
                     visible: toastBox.detailOpen
                     width: parent.width
                     leftPadding: theme.space(2); rightPadding: theme.space(2); bottomPadding: theme.space(2)
-                    text: toastBox.detail + "\nCopied."
+                    text: toastBox.detail + "\n" + words.t("frame-copied")
                     role: "ledger"; color: theme.textDim
                     wrapMode: Text.Wrap
                 }
@@ -1450,9 +1461,11 @@ FocusScope {
     function askDeleteFiles(anchor, c, watchedOnly, whole) {
         var r = Door.call("GetSeries", { series: c.id })
         if (r.error || !r.reply.detail) { r.error ? frame.fail(r.error) : frame.toast(words.t("frame-series-gone")); return }
-        // An episode a torrent is still writing is not offered
+        // An episode a torrent is still writing is not offered, nor one only a host holds
+        // (#1778): the host's files are the host's
+        function onlyThere(e) { return !!e.places && e.places.length > 0 && !e.places.some(function(p) { return p.holder === "Here" }) }
         var files = (r.reply.detail.episodes || [])
-            .filter(function(e) { return (e.downloading === undefined || e.downloading === null) && (!watchedOnly || e.watched) })
+            .filter(function(e) { return (e.downloading === undefined || e.downloading === null) && (!watchedOnly || e.watched) && !onlyThere(e) })
             .map(function(e) { return e.file })
         var extras = whole ? (r.reply.detail.extras || []).map(function(x) { return x.file }) : []
         // Delete all stops those downloads too, so none finishes and brings the show back

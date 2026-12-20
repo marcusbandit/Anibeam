@@ -19,6 +19,14 @@ Corner {
     Tokens { id: theme; mode: pane.mode }
 
     readonly property real pad: theme.space(5)
+    // The status strip's stamp: a fixed sample time in the clock format the app is set to,
+    // through the frame when there is one (Main's tokens page has none)
+    readonly property string sampleTime: {
+        var d = new Date(2000, 0, 1, 12, 4)
+        var f = typeof frame === "undefined" || !frame ? null
+            : frame.formatTime ? frame : (frame.item && frame.item.formatTime ? frame.item : null)
+        return f ? f.formatTime(d) : Qt.formatTime(d, words.t("frame-strip-time-format"))
+    }
     // Shown when the library holds nothing with a poster yet, so the pane is never blank.
     readonly property var fallback: ({
         title: words.t("look-pane-sample-series"),
@@ -39,7 +47,7 @@ Corner {
         episodes_on_disk: 12
     })
 
-    radius: theme.radiusLg
+    radius: theme.radiusTile
     smoothing: theme.cornerSmoothing
     color: theme.bg
     borderColor: theme.line
@@ -110,7 +118,8 @@ Corner {
             }
         }
 
-        Seg { options: [words.t("look-pane-all"), words.t("look-pane-series"), words.t("look-pane-movies")]; index: 0 }
+        // A sample: it shows hover but takes no keyboard and says nothing to a screen reader
+        Seg { options: [words.t("look-pane-all"), words.t("look-pane-series"), words.t("look-pane-movies")]; index: 0; activeFocusOnTab: false; Accessible.ignored: true }
 
     }
 
@@ -137,6 +146,8 @@ Corner {
                     posterWidth: theme.posterWidth
                     nowMs: pane.nowMs
                     offersDelete: false
+                    activeFocusOnTab: false
+                    Accessible.ignored: true
                 }
             }
         }
@@ -184,18 +195,19 @@ Corner {
             font.pointSize: theme.typeSmall
         }
 
+        // Samples: they show hover but take no keyboard and say nothing to a screen reader
         Row {
             spacing: theme.space(3)
-            Switch { anchors.verticalCenter: parent.verticalCenter; checked: true; accessibleName: words.t("look-pane-sample-switch") }
-            Button { anchors.verticalCenter: parent.verticalCenter; msg: "look-pane-button" }
-            Button { anchors.verticalCenter: parent.verticalCenter; msg: "action-remove"; icon: "trash-2"; danger: true }
+            Switch { property bool sample: true; anchors.verticalCenter: parent.verticalCenter; checked: sample; onToggled: function(v) { sample = v }; accessibleName: words.t("look-pane-sample-switch"); activeFocusOnTab: false; Accessible.ignored: true }
+            Button { anchors.verticalCenter: parent.verticalCenter; msg: "look-pane-button"; takesFocus: false; Accessible.ignored: true }
+            Button { anchors.verticalCenter: parent.verticalCenter; msg: "action-remove"; icon: "trash-2"; danger: true; takesFocus: false; Accessible.ignored: true }
         }
 
         // The status strip, one line of it
         Corner {
             width: parent.width
             height: theme.space(7)
-            radius: theme.radiusSm
+            radius: theme.radiusTile
             smoothing: theme.cornerSmoothing
             color: theme.tileSunken
             borderColor: theme.line
@@ -212,13 +224,13 @@ Corner {
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     width: Math.max(0, Math.min(implicitWidth, stripLine.width - stripStage.width - stripStamp.width - stripLine.spacing * 2))
-                    text: words.t("look-pane-sample-status", { count: 3, title: "Frieren" }) // i18n: none
+                    text: words.t("look-pane-sample-status", { count: 3, title: words.t("look-pane-sample-series") })
                     color: theme.text
                     elide: Text.ElideRight
                     font.family: theme.fontSans
                     font.pointSize: theme.typeSmall
                 }
-                Text { id: stripStamp; anchors.verticalCenter: parent.verticalCenter; text: "12:04"; color: theme.textFaint; font.family: theme.fontUi; font.pointSize: theme.typeSmall }
+                Text { id: stripStamp; anchors.verticalCenter: parent.verticalCenter; text: pane.sampleTime; color: theme.textFaint; font.family: theme.fontUi; font.pointSize: theme.typeSmall }
             }
             Chip {
                 id: stripErrors

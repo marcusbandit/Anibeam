@@ -21,7 +21,7 @@ Corner {
     anchors.bottom: parent.bottom; anchors.bottomMargin: theme.space(30)
     width: row.implicitWidth + theme.space(6); height: theme.controlHeight
     color: theme.glassVideo
-    borderColor: Qt.rgba(1, 1, 1, 0.1); borderWidth: 1
+    borderColor: theme.glassVideoEdge; borderWidth: 1
     highlight: theme.glassHighlight
 
     readonly property real maxWidth: parent ? parent.width - theme.space(8) : theme.space(100)

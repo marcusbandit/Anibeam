@@ -1,5 +1,9 @@
 // An on/off switch: a square glass track, a square thumb that slides with exponential
-// smoothing (theme.followRate) and carries the accent fill with it. Space toggles it; hover and focus show on the border.
+// smoothing (theme.followRate) and carries the accent fill with it. Space toggles it; hover
+// shows on the border, press dips the thumb, focus is the one ring outside it.
+//
+// It never writes its own `checked`: a flip emits `toggled(!checked)` and the owner's binding
+// moves it, so a refused change leaves the switch where the owner's state is (#1798).
 import QtQuick
 import com.marcusrosado.Anibeam
 
@@ -22,7 +26,7 @@ Corner {
     radius: height / 2
     smoothing: theme.cornerSmoothing
     color: theme.tone(theme.tile, theme.accentSoft, on)
-    borderColor: activeFocus ? theme.focusRing : (hover.containsMouse ? theme.lineStrong : theme.tone(theme.line, Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.55), on))
+    borderColor: (hover.containsMouse ? theme.lineStrong : theme.tone(theme.line, theme.accentEdge, on))
     borderWidth: 1
     activeFocusOnTab: true
 
@@ -35,7 +39,7 @@ Corner {
         onTriggered: root.on = theme.follow(root.on, root.onTarget, frameTime)
     }
 
-    function toggle() { checked = !checked; toggled(checked) }
+    function toggle() { toggled(!checked) }
     Keys.onSpacePressed: toggle()
     Keys.onReturnPressed: toggle()
     Keys.onEnterPressed: toggle()
@@ -49,10 +53,16 @@ Corner {
         radius: size / 2
         smoothing: theme.cornerSmoothing
         color: theme.tone(theme.textDim, theme.accent, root.on)
+        scale: theme.reducedMotion || !hover.pressed ? 1 : 0.85
+        Behavior on scale { NumberAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
     }
+    FocusRing {}
     MouseArea {
         id: hover
-        anchors.fill: parent
+        // 44 by 24 drawn, the click floor tall
+        anchors.centerIn: parent
+        width: parent.width
+        height: Math.max(parent.height, theme.hitMin)
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         onClicked: { root.forceActiveFocus(); root.toggle() }

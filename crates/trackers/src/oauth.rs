@@ -34,6 +34,7 @@ use anibeam_contract::*;
 use anibeam_foundation::jobs::{Finished, JobCtx};
 use anibeam_foundation::percent::decode;
 use anibeam_foundation::time;
+use anibeam_foundation::trust::OWNER;
 use anibeam_net::anilist::VIEWER_QUERY;
 
 /// The one path the listener serves. Both providers redirect here.
@@ -239,33 +240,17 @@ async fn sign_in(
     client_secret: Option<&str>,
     redirect_url: &str,
 ) -> Result<String, CoreError> {
-    let (user_id, username, tokens) = match callback {
+    let tokens = match callback {
         Callback::Anilist {
             access_token,
             expires_at,
-        } => {
-            let profile = trackers
-                .net
-                .anilist
-                .graphql_within(
-                    VIEWER_QUERY,
-                    serde_json::json!({}),
-                    Some(&access_token),
-                    TRACKER_TIMEOUT,
-                )
-                .await?;
-            (
-                profile["Viewer"]["id"].as_u64(),
-                name_of(t, &profile["Viewer"])?,
-                Tokens {
-                    access_token,
-                    refresh_token: None,
-                    expires_at,
-                },
-            )
-        }
+        } => Tokens {
+            access_token,
+            refresh_token: None,
+            expires_at,
+        },
         Callback::Mal { code } => {
-            let tokens = exchange(
+            exchange(
                 trackers,
                 &code,
                 verifier,
@@ -273,28 +258,137 @@ async fn sign_in(
                 client_secret,
                 redirect_url,
             )
+            .await?
+        }
+    };
+    save(trackers, t, OWNER, tokens, client_id).await
+}
+
+/// A sign-in another device of a person on the tailnet made itself, handed
+/// to this computer for that person's profile (#632): the device ran the
+/// provider's flow, since this computer's loopback listener is out of its
+/// reach. The token is checked with the provider before anything is stored,
+/// and the username is what the reply names.
+pub async fn hand_over(
+    trackers: &Arc<Trackers>,
+    profile: u64,
+    t: Tracker,
+    access_token: String,
+    refresh_token: Option<String>,
+    expires_at: Option<SystemTime>,
+    client_id: Option<String>,
+) -> Result<String, CoreError> {
+    if access_token.trim().is_empty() {
+        return Err(accounts::tracker_error(t, crate::no_token()));
+    }
+    // The owner's row holds the app the desktop signs in and refreshes with,
+    // so a hand-over from one of the owner's own devices keeps it rather than
+    // put the device's app in its place. Another person's row records the app
+    // their device signed in with, which their refresh then uses.
+    let client_id = match client_id.filter(|id| !id.is_empty() && profile != OWNER) {
+        Some(id) => id,
+        None => {
+            let services = trackers.services.clone();
+            trackers
+                .services
+                .handle
+                .spawn_blocking(move || accounts::effective_credentials(&services, t))
+                .await
+                .map_err(|e| CoreError::internal(format!("keyring task: {e}")))??
+                .0
+        }
+    };
+    // A MAL token handed over with no expiry would never be refreshed, so
+    // an unknown expiry counts as due: the first write refreshes it and
+    // stores the expiry MAL answers with.
+    let expires_at = match (t, &refresh_token, expires_at) {
+        (Tracker::Mal, Some(_), None) => Some(time::now()),
+        (_, _, at) => at,
+    };
+    let tokens = Tokens {
+        access_token,
+        refresh_token,
+        expires_at,
+    };
+    let username = save(trackers, t, profile, tokens, &client_id).await?;
+    // Nobody refreshes another person's list here: what their cache held came
+    // from their own writes, perhaps to an account this hand-over replaced, so
+    // it goes rather than stand in for a list it may not match.
+    if profile != OWNER {
+        trackers
+            .services
+            .store
+            .write_async(move |c| {
+                c.execute(
+                    "DELETE FROM tracker_entries WHERE tracker = ?1 AND profile_id = ?2",
+                    rusqlite::params![t.as_str(), profile as i64],
+                )?;
+                Ok(())
+            })
             .await?;
-            let profile = trackers
+    }
+    if profile == OWNER {
+        let now = accounts::state_async(&trackers.services).await?;
+        trackers.services.bus.debug(
+            Stage::Trackers,
+            "trackers changed",
+            EventBody::TrackersChanged { state: now },
+        );
+        cache::start_refresh(trackers, Some(t), true);
+    }
+    Ok(username)
+}
+
+/// The account behind `tokens`, read off the provider (AniList's `Viewer`,
+/// MAL's own profile), then the tokens and the row saved under `profile`.
+/// Answers with the username.
+async fn save(
+    trackers: &Trackers,
+    t: Tracker,
+    profile: u64,
+    tokens: Tokens,
+    client_id: &str,
+) -> Result<String, CoreError> {
+    let (user_id, username) = match t {
+        Tracker::Anilist => {
+            let viewer = trackers
+                .net
+                .anilist
+                .graphql_within(
+                    VIEWER_QUERY,
+                    serde_json::json!({}),
+                    Some(&tokens.access_token),
+                    TRACKER_TIMEOUT,
+                )
+                .await?;
+            (
+                viewer["Viewer"]["id"].as_u64(),
+                name_of(t, &viewer["Viewer"])?,
+            )
+        }
+        Tracker::Mal => {
+            let me = trackers
                 .net
                 .mal
                 .get_within(MAL_ME, &tokens.access_token, TRACKER_TIMEOUT)
                 .await?;
-            if !profile.is_success() {
+            if !me.is_success() {
                 return Err(CoreError::provider(
                     Provider::Mal,
-                    Some(u32::from(profile.status)),
-                    profile.text(),
+                    Some(u32::from(me.status)),
+                    me.text(),
                 ));
             }
-            let profile: serde_json::Value = profile.json()?;
-            (profile["id"].as_u64(), name_of(t, &profile)?, tokens)
+            let me: serde_json::Value = me.json()?;
+            (me["id"].as_u64(), name_of(t, &me)?)
         }
     };
 
-    let store = accounts::save_tokens(&trackers.services, t, &tokens).await?;
+    let store = accounts::save_tokens(&trackers.services, t, profile, &tokens).await?;
     accounts::save_connection(
         &trackers.services,
         t,
+        profile,
         user_id,
         &username,
         client_id,

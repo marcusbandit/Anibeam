@@ -1,32 +1,14 @@
-// A Button that starts a tracker's sign-in, standing disabled while the other tracker's
-// browser is out: the core runs one sign-in at a time, so starting this one would cancel
-// that one mid-flow. The reason is the tip, which lives on this wrapper rather than on the
-// Button because a disabled Button's own hover area is disabled with it.
+// A Button that starts a tracker's sign-in, shown but out of play while the other tracker's
+// browser is out: the core runs one sign-in at a time, so starting this one would cancel that
+// one mid-flow. `interactive` keeps its hover, so the tip can say why (#1798: it used to wrap
+// a disabled Button in an Item only to hold the tip).
 import QtQuick
 import com.marcusrosado.Anibeam
 
-Item {
+Button {
     id: root
     property string tracker: "Anilist"
-    property alias text: button.text
-    property alias icon: button.icon
-    property alias primary: button.primary
-    property alias flat: button.flat
-    property alias small: button.small
-    signal clicked()
-
     readonly property bool blocked: frame.connectBlockedBy(tracker) !== ""
-    implicitWidth: button.implicitWidth
-    implicitHeight: button.implicitHeight
-    width: implicitWidth
-    height: implicitHeight
-
-    Button {
-        id: button
-        objectName: root.objectName !== "" ? root.objectName + "-button" : ""
-        anchors.fill: parent
-        enabled: !root.blocked
-        onClicked: root.clicked()
-    }
+    interactive: !blocked
     Tooltip { text: frame.blockedTip(root.tracker) }
 }

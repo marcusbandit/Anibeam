@@ -371,13 +371,14 @@ int CardFace::addTitle(const QString &text, const QFont &font, qreal width, int 
     return int(m_layouts.size()) - 1;
 }
 
-void CardFace::addTag(const QString &text, const QColor &ink, qreal x, qreal y, bool alignRight, qreal *width)
+void CardFace::addTag(const QString &text, const QColor &ink, qreal x, qreal y, bool alignRight, qreal *width,
+                      qreal maxWidth)
 {
     const auto &st = style();
     const QFont &font = m_hero ? st.heroTag : st.tag;
-    qreal tw = 0, th = 0;
-    const int at = addText(text, font, 0, &tw, &th);
     const qreal padX = st.unit * (m_hero ? 2.5 : 2), padY = st.unit * (m_hero ? 1 : 0.75);
+    qreal tw = 0, th = 0;
+    const int at = addText(text, font, maxWidth > 0 ? std::max<qreal>(1, maxWidth - padX * 2) : 0, &tw, &th);
     const qreal w = std::ceil(tw + padX * 2), h = std::ceil(th + padY * 2);
     const qreal left = alignRight ? x - w : x;
     const QRectF r(left, y, w, h);
@@ -492,6 +493,24 @@ void CardFace::updatePolish()
         tags.push_back({st.tagHidden, st.onPosterDim});
     if (m_ghost && !it.value(QStringLiteral("site_url")).toString().isEmpty())
         tags.push_back({QStringLiteral("AniList"), st.onPoster});
+    // Where it lives (#1778): only once a host holds some of it, so a card on this device
+    // alone reads as it always has. Only on a host is the louder of the two.
+    if (!m_ghost) {
+        bool here = false;
+        qint64 hosts = 0;
+        QString device;
+        for (const QVariant &v : it.value(QStringLiteral("places")).toList()) {
+            const QVariantMap place = v.toMap();
+            if (place.value(QStringLiteral("holder")).toString() == QLatin1String("Here")) {
+                here = true;
+            } else if (hosts++ == 0) {
+                device = place.value(QStringLiteral("device")).toString();
+            }
+        }
+        const QString placeText = place_tag(here, hosts, device);
+        if (!placeText.isEmpty())
+            tags.push_back({placeText, here ? st.onPosterDim : st.onPoster});
+    }
 
     // ---- The episode cubes along the foot: how far a show under way has come, in one row the
     // width of the card, a long run folded. A show all watched, untouched or dropped has no
@@ -728,14 +747,24 @@ void CardFace::updatePolish()
     const QString codeLabel = code == QLatin1String("Movie") ? st.tagFilm : code;
     // The comfortable caption counts the episodes itself, so its poster carries no code
     const QString leftTag = !countTag.isEmpty() ? countTag : below ? QString() : codeLabel;
-    if (!leftTag.isEmpty())
-        addTag(leftTag, st.onPoster, p * 0.8 + m_leftInset, ty, false, nullptr);
+    qreal leftEnd = p * 0.8 + m_leftInset;
+    if (!leftTag.isEmpty()) {
+        qreal lw = 0;
+        addTag(leftTag, st.onPoster, leftEnd, ty, false, &lw);
+        leftEnd += lw + u;
+    }
+    // The right-hand tags never run over the left one or off the poster: one too long for
+    // what is left, a long device name, is elided, and one with no room at all is left out
     qreal right = w - p * 0.8 - m_rightInset;
+    const qreal least = st.unit * 12;
     for (auto t = tags.rbegin(); t != tags.rend(); ++t) {
         if (t->text.isEmpty())
             continue;
+        const qreal room = right - leftEnd;
+        if (room < least)
+            break;
         qreal tw = 0;
-        addTag(t->text, t->ink, right, ty, true, &tw);
+        addTag(t->text, t->ink, right, ty, true, &tw, room);
         right -= tw + u;
     }
 

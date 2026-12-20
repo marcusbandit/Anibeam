@@ -90,7 +90,7 @@ SettingsTab {
             Rectangle {
                 anchors.fill: parent
                 radius: theme.radiusTile
-                color: "#000000"
+                color: theme.videoWell
                 clip: true
                 Loader {
                     anchors.fill: parent

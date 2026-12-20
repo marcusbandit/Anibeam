@@ -1,6 +1,6 @@
 // Guided Tour: a crisp Next-driven walkthrough across Home, Library, Airing,
 // Downloads, Watch together, and the 4 core Settings tabs (Appearance, Library, Tracking,
-// Plugins). Spotlight and callout glide together in one synchronized OutQuart animation.
+// Plugins). Spotlight and callout glide together in one synchronized eased animation.
 // Always skippable via Skip tour or Escape; saves completion in shell.conf.
 import QtQuick
 import QtCore
@@ -12,7 +12,7 @@ Item {
     anchors.fill: parent
     visible: opacity > 0.01
     opacity: active ? 1 : 0
-    Behavior on opacity { NumberAnimation { duration: theme.reducedMotion ? 0 : 200; easing.type: Easing.OutCubic } }
+    Behavior on opacity { NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
 
     property bool active: false
     property int step: 0
@@ -72,13 +72,13 @@ Item {
 
     ParallelAnimation {
         id: glide
-        readonly property int dur: theme.reducedMotion ? 0 : 320
-        NumberAnimation { target: root; property: "spotX"; to: root.toSpotX; duration: glide.dur; easing.type: Easing.OutQuart }
-        NumberAnimation { target: root; property: "spotY"; to: root.toSpotY; duration: glide.dur; easing.type: Easing.OutQuart }
-        NumberAnimation { target: root; property: "spotW"; to: root.toSpotW; duration: glide.dur; easing.type: Easing.OutQuart }
-        NumberAnimation { target: root; property: "spotH"; to: root.toSpotH; duration: glide.dur; easing.type: Easing.OutQuart }
-        NumberAnimation { target: root; property: "cardX"; to: root.toCardX; duration: glide.dur; easing.type: Easing.OutQuart }
-        NumberAnimation { target: root; property: "cardY"; to: root.toCardY; duration: glide.dur; easing.type: Easing.OutQuart }
+        readonly property int dur: theme.reducedMotion ? 0 : theme.motionSlow
+        NumberAnimation { target: root; property: "spotX"; to: root.toSpotX; duration: glide.dur; easing.type: theme.easeOut }
+        NumberAnimation { target: root; property: "spotY"; to: root.toSpotY; duration: glide.dur; easing.type: theme.easeOut }
+        NumberAnimation { target: root; property: "spotW"; to: root.toSpotW; duration: glide.dur; easing.type: theme.easeOut }
+        NumberAnimation { target: root; property: "spotH"; to: root.toSpotH; duration: glide.dur; easing.type: theme.easeOut }
+        NumberAnimation { target: root; property: "cardX"; to: root.toCardX; duration: glide.dur; easing.type: theme.easeOut }
+        NumberAnimation { target: root; property: "cardY"; to: root.toCardY; duration: glide.dur; easing.type: theme.easeOut }
     }
 
     function findByObjectName(item, name) {
@@ -111,10 +111,12 @@ Item {
             return false
         }
         var pt = target.mapToItem(root, 0, 0)
-        var x0 = Math.max(0, pt.x - 6)
-        var y0 = Math.max(0, pt.y - 6)
-        var w0 = Math.min(root.width - x0, target.width + 12)
-        var h0 = Math.min(root.height - y0, target.height + 12)
+        // The spotlight stands a little clear of its target on every side
+        var pad = theme.space(1.5)
+        var x0 = Math.max(0, pt.x - pad)
+        var y0 = Math.max(0, pt.y - pad)
+        var w0 = Math.min(root.width - x0, target.width + pad * 2)
+        var h0 = Math.min(root.height - y0, target.height + pad * 2)
         if (w0 < 8 || h0 < 8 || y0 >= root.height - 8) {
             hasSpot = false
             toCardX = Math.round((root.width - cw) / 2)
@@ -202,8 +204,8 @@ Item {
     Keys.onRightPressed: next()
     Keys.onLeftPressed: prev()
 
-    // Four-rectangle spotlight scrim
-    readonly property color scrimColor: Qt.rgba(0, 0, 0, theme.dark ? 0.56 : 0.42)
+    // Four-rectangle spotlight scrim, at the strength a sheet's Blocker dims the page
+    readonly property color scrimColor: theme.alpha(theme.scrim, theme.scrim.a * 0.6)
     Rectangle { visible: root.hasSpot; x: 0; y: 0; width: root.width; height: Math.max(0, root.spotY); color: root.scrimColor }
     Rectangle { visible: root.hasSpot; x: 0; y: root.spotY + root.spotH; width: root.width; height: Math.max(0, root.height - (root.spotY + root.spotH)); color: root.scrimColor }
     Rectangle { visible: root.hasSpot; x: 0; y: root.spotY; width: Math.max(0, root.spotX); height: root.spotH; color: root.scrimColor }
@@ -268,10 +270,10 @@ Item {
                             Rectangle {
                                 required property int index
                                 width: index === root.step ? theme.space(3.5) : theme.space(1.4)
-                                height: 3; radius: 1.5
-                                color: index <= root.step ? theme.accent : theme.glassOf(0.16)
-                                Behavior on width { NumberAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } }
-                                Behavior on color { ColorAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } }
+                                height: theme.space(0.75); radius: height / 2
+                                color: index <= root.step ? theme.accent : theme.lineStrong
+                                Behavior on width { NumberAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
+                                Behavior on color { ColorAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
                             }
                         }
                     }

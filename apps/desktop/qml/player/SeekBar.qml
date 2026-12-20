@@ -31,16 +31,16 @@ Item {
     // A seek mpv clamps or refuses never lands within reach; the knob goes back to the truth.
     Timer { id: settle; interval: 1500; onTriggered: if (!mouse.pressed) root.scrub = -1 }
 
-    Corner { id: track; anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: theme.space(1); color: Qt.rgba(1, 1, 1, 0.14) }
+    Corner { id: track; anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: theme.space(1); color: theme.videoGroove }
     Repeater {
         model: root.windows
         Corner {
             required property var modelData
             anchors.verticalCenter: parent.verticalCenter
             x: root.duration > 0 ? modelData.start / root.duration * root.width : 0
-            width: root.duration > 0 ? Math.max(2, (modelData.end - modelData.start) / root.duration * root.width) : 0
+            width: root.duration > 0 ? Math.max(theme.space(0.5), (modelData.end - modelData.start) / root.duration * root.width) : 0
             height: track.height
-            color: "#ffffff"
+            color: theme.videoInk
             opacity: modelData.kind === "Intro" ? 0.38 : 0.24
         }
     }
@@ -51,9 +51,9 @@ Item {
             required property var modelData
             visible: modelData > 1 && modelData < root.duration - 1
             anchors.verticalCenter: parent.verticalCenter
-            x: Math.round(modelData / root.duration * root.width) - 1
-            width: 2; height: track.height
-            color: Qt.rgba(0, 0, 0, 0.7)
+            x: Math.round(modelData / root.duration * root.width) - width / 2
+            width: theme.space(0.5); height: track.height
+            color: theme.videoNotch
         }
     }
     // Watch together (#1639): where the room is while this player is detached from it, a
@@ -63,15 +63,19 @@ Item {
         visible: root.ghost >= 0 && root.duration > 0
         anchors.verticalCenter: parent.verticalCenter
         x: Math.round(Math.min(1, root.ghost / Math.max(1, root.duration)) * root.width) - width / 2
-        width: 5; height: theme.space(4)
-        color: "#ffffff"
-        border.color: Qt.rgba(0, 0, 0, 0.6); border.width: 1
+        width: theme.space(1.25); height: theme.space(4)
+        color: theme.videoInk
+        border.color: theme.videoNotch; border.width: 1
     }
     Corner { x: track.width * root.played - width / 2; anchors.verticalCenter: parent.verticalCenter; width: theme.space(1); height: theme.space(4); color: theme.accent; visible: mouse.containsMouse || mouse.pressed }
     MouseArea {
         id: mouse
         objectName: "player-seek"
         anchors.fill: parent
+        // The groove is a few px; the pointer takes it over the gaps to the time line above
+        // and the buttons below, the click floor at the least
+        anchors.topMargin: -Math.max(theme.space(1), theme.hitPad(root.height))
+        anchors.bottomMargin: -Math.max(theme.space(2), theme.hitPad(root.height))
         hoverEnabled: true
         preventStealing: true
         cursorShape: Qt.PointingHandCursor

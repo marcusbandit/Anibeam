@@ -16,7 +16,7 @@ Item {
     // The largest a cube grows, and the smallest it shrinks to before episodes fold together
     property real cubeSize: theme.space(2.5)
     property real minSize: theme.space(1.25)
-    property real gap: Math.max(2, Math.round(cubeSize * 0.22))
+    property real gap: Math.max(theme.space(0.5), Math.round(cubeSize * 0.22))
     property int maxRows: 2
     // Hover names the episode and its state, up to this many cubes (one tip per cube)
     property int tipLimit: 80
@@ -167,15 +167,15 @@ Item {
         if (code === "n" || code === "o" || code === "f") return theme.textFaint
         if (code === "l") return theme.green
         if (part) return theme.text
-        var c = Qt.lighter(theme.cubeState(code).fill, 1.0)
+        var c = Qt.color(theme.cubeState(code).fill)
         if (c.a < 0.5) return theme.textDim
-        return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b > 0.6 ? Qt.rgba(0, 0, 0, 0.78) : Qt.rgba(1, 1, 1, 0.95)
+        return theme.inkOn(c)
     }
     // The span in cells, the room its label takes above the grid, and which cube is hovered
     readonly property bool spanned: spanFirst > 0 && spanLast >= spanFirst && count > 0
     readonly property int spanA: spanned ? Math.floor((spanFirst - 1) / fold) : -1
     readonly property int spanB: spanned ? Math.floor((Math.min(spanLast, count) - 1) / fold) : -1
-    readonly property real pad: spanned ? Math.max(3, Math.round(gap * 0.8)) : 0
+    readonly property real pad: spanned ? Math.max(theme.space(0.75), Math.round(gap * 0.8)) : 0
     readonly property real tabHeight: (spanned ? Math.round(tabHeader.implicitHeight + theme.space(1.5)) : 0) + badgeRoom
     readonly property bool badged: badgeIndex >= 0 && badgeIndex < cells.length && badgeText !== ""
     // The tag overlaps its cube's top edge by half its height; only the rest needs room
@@ -215,7 +215,7 @@ Item {
             text: String(root.numberAt(modelData * root.perRow * root.fold))
             font.family: theme.fontFigure
             font.pixelSize: root.scaleText
-            color: theme.textFaint
+            color: theme.textDim
         }
     }
     // The span's container: one band per grid row it crosses, edge to edge between rows so
@@ -248,8 +248,35 @@ Item {
     }
     // The cube under the pointer, for the tip; the hover a click acts on is hoverCell
     readonly property int pointCell: hover.hovered ? cellAt(hover.point.position.x, hover.point.position.y) : -1
-    // The cube a click would act on, which grows under the pointer
-    readonly property int hoverCell: clickable ? pointCell : -1
+    // The cube a click would act on, which grows under the pointer, else under the keys
+    readonly property int hoverCell: clickable ? (pointCell >= 0 ? pointCell : activeFocus ? keyCell : -1) : -1
+    // ---- The keys (#1798). A grid that takes clicks is one Tab stop: the arrows walk a
+    // cursor over the cubes, Space or Return clicks the one it is on (Ctrl held as for a
+    // click), and the one focus ring goes round it. A library card's grid takes none of this.
+    property int keyCell: 0
+    activeFocusOnTab: clickable && cells.length > 0
+    Accessible.focusable: activeFocusOnTab
+    onCellsChanged: keyCell = Math.max(0, Math.min(keyCell, cells.length - 1))
+    // Focus arriving on a line a source leaves out moves on to the first one shown
+    onActiveFocusChanged: if (activeFocus && slotOf(Math.floor(keyCell / perRow)) < 0) { keyCell = -1; stepKey(1) }
+    // A step of `d` cubes from the cursor, over the lines a source leaves out
+    function stepKey(d) {
+        var i = keyCell + d
+        while (i >= 0 && i < cells.length && slotOf(Math.floor(i / perRow)) < 0) i += d
+        if (i >= 0 && i < cells.length) keyCell = i
+    }
+    function clickKey(mods) {
+        if (keyCell < 0 || keyCell >= cells.length) return
+        if (fold === 1) cubeClicked(keyCell, mods)
+        else rangeClicked(keyCell * fold, Math.min(count, (keyCell + 1) * fold) - 1, mods)
+    }
+    Keys.onLeftPressed: stepKey(-1)
+    Keys.onRightPressed: stepKey(1)
+    Keys.onUpPressed: stepKey(-perRow)
+    Keys.onDownPressed: stepKey(perRow)
+    Keys.onSpacePressed: function(e) { if (!e.isAutoRepeat) clickKey(e.modifiers) }
+    Keys.onReturnPressed: function(e) { clickKey(e.modifiers) }
+    Keys.onEnterPressed: function(e) { clickKey(e.modifiers) }
     // How much a cube grows: under the pointer, or as part of a hot span
     function scaleOf(i) { return !theme.reducedMotion && (hoverCell === i || (spanHot && inSpan(i))) ? (inSpan(i) ? 1.1 : 1.18) : 1 }
     // A part-downloaded episode fills from the foot. One Repeater over just those cubes,
@@ -295,7 +322,7 @@ Item {
                 readonly property bool last: row === root.rowB && !wrapsExtra
                 readonly property int c0: root.c0Of(row)
                 readonly property int c1: root.c1Of(row)
-                readonly property real r: Math.max(3, root.size * 0.3 + root.pad)
+                readonly property real r: theme.radiusCube(root.size) + root.pad
                 readonly property real lead: first ? root.pad : root.gap / 2
                 readonly property real extraTail: row === root.rowB && root.extraOnSameRow ? root.gap + root.extraWidth : 0
                 x: c0 * (root.size + root.gap) - root.pad
@@ -315,7 +342,7 @@ Item {
         // Continuation band when the extra block wraps onto the row below the last episode cube
         Rectangle {
             visible: root.extraDocked && !root.extraOnSameRow
-            readonly property real r: Math.max(3, root.size * 0.3 + root.pad)
+            readonly property real r: theme.radiusCube(root.size) + root.pad
             readonly property real rowBLeft: root.spanned ? root.c0Of(root.rowB) * (root.size + root.gap) - root.pad : 0
             readonly property real rowBRight: root.spanned ? (root.c1Of(root.rowB) + 1) * (root.size + root.gap) - root.gap + root.pad : 0
             x: root.extraX - root.pad
@@ -348,9 +375,9 @@ Item {
                 width: Math.min(prefixRow.implicitWidth + padX * 2, maxW)
                 height: prefixRow.implicitHeight + theme.space(1)
                 radius: height / 2
-                color: Qt.rgba(theme.orange.r, theme.orange.g, theme.orange.b, theme.dark ? 0.14 : 0.12)
+                color: theme.batchSoft
                 border.width: 1
-                border.color: Qt.rgba(theme.orange.r, theme.orange.g, theme.orange.b, theme.dark ? 0.46 : 0.44)
+                border.color: theme.batchEdge
                 Row {
                     id: prefixRow
                     x: prefixPill.padX
@@ -384,19 +411,19 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 width: headerExtraLabel.implicitWidth + theme.space(3)
                 height: headerExtraLabel.implicitHeight + theme.space(1)
-                radius: Math.max(3, height * 0.35)
+                radius: height / 2
                 color: root.extraStrong
                     ? (root.spanChosen
-                        ? Qt.rgba(theme.orange.r, theme.orange.g, theme.orange.b, theme.dark ? 0.24 : 0.20)
-                        : Qt.rgba(theme.orange.r, theme.orange.g, theme.orange.b, theme.dark ? 0.14 : 0.12))
+                        ? theme.batchHover
+                        : theme.batchSoft)
                     : (root.spanChosen
                         ? theme.accentSoft
                         : theme.glassOf(theme.dark ? 0.10 : 0.09))
                 border.width: 1
                 border.color: root.extraStrong
                     ? (root.spanChosen || root.spanHot
-                        ? Qt.rgba(theme.orange.r, theme.orange.g, theme.orange.b, theme.dark ? 0.78 : 0.72)
-                        : Qt.rgba(theme.orange.r, theme.orange.g, theme.orange.b, theme.dark ? 0.48 : 0.45))
+                        ? theme.batchStrong
+                        : theme.batchEdge)
                     : (root.spanChosen
                         ? theme.accentEdge
                         : root.spanHot ? theme.lineStrong : theme.glassOf(theme.dark ? 0.28 : 0.32))
@@ -413,6 +440,9 @@ Item {
                 MouseArea {
                     id: headerExtraMouse
                     anchors.fill: parent
+                    // The pill is a line of small type; its click reaches the floor. The cubes
+                    // below take their own clicks first where the two meet.
+                    anchors.margins: -theme.hitPad(Math.min(parent.width, parent.height))
                     enabled: root.clickable && root.extraInHeader
                     hoverEnabled: true
                     cursorShape: enabled ? Qt.PointingHandCursor : undefined
@@ -451,19 +481,19 @@ Item {
             y: root.extraY
             width: root.extraWidth
             height: root.size
-            radius: Math.max(1, root.size * 0.3)
+            radius: theme.radiusCube(root.size)
             color: root.extraStrong
                 ? (root.spanChosen
-                    ? Qt.rgba(theme.orange.r, theme.orange.g, theme.orange.b, theme.dark ? 0.24 : 0.20)
-                    : Qt.rgba(theme.orange.r, theme.orange.g, theme.orange.b, theme.dark ? 0.14 : 0.12))
+                    ? theme.batchHover
+                    : theme.batchSoft)
                 : (root.spanChosen
                     ? theme.accentSoft
                     : theme.glassOf(theme.dark ? 0.10 : 0.09))
             border.width: 1
             border.color: root.extraStrong
                 ? (root.spanChosen || root.spanHot
-                    ? Qt.rgba(theme.orange.r, theme.orange.g, theme.orange.b, theme.dark ? 0.78 : 0.72)
-                    : Qt.rgba(theme.orange.r, theme.orange.g, theme.orange.b, theme.dark ? 0.48 : 0.45))
+                    ? theme.batchStrong
+                    : theme.batchEdge)
                 : (root.spanChosen
                     ? theme.accentEdge
                     : root.spanHot ? theme.lineStrong : theme.glassOf(theme.dark ? 0.28 : 0.32))
@@ -524,7 +554,7 @@ Item {
                 x: (index % root.perRow) * (root.size + root.gap)
                 y: root.rowY(line)
                 width: root.size; height: root.size
-                radius: Math.max(1, root.size * 0.3)
+                radius: theme.radiusCube(root.size)
                 color: filled >= 0 ? theme.cubeState("g").fill : st.fill
                 border.width: st.edge === "transparent" ? 0 : 1
                 border.color: st.edge
@@ -550,7 +580,7 @@ Item {
                 Rectangle {
                     y: parent.height - root.size
                     width: root.size; height: root.size
-                    radius: Math.max(1, root.size * 0.3)
+                    radius: theme.radiusCube(root.size)
                     color: parent.st.fill
                 }
             }
@@ -565,15 +595,15 @@ Item {
                 readonly property string code: root.cells[index] || "g"
                 readonly property real grow: code === "p" ? 1 : root.lit[index] && code !== "n" ? 0.42 : 0
                 property real shown: grow
-                Behavior on shown { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } }
+                Behavior on shown { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
                 visible: shown > 0.01 && root.slotOf(Math.floor(index / root.perRow)) >= 0
                 // With a number inside, the pick to come rings the cube instead, so the number
                 // stays readable
                 readonly property bool ring: root.numbersInside && code !== "p"
-                width: ring ? root.size : Math.max(2, root.size * shown); height: width
+                width: ring ? root.size : Math.max(theme.space(0.5), root.size * shown); height: width
                 x: (index % root.perRow) * (root.size + root.gap) + (root.size - width) / 2
                 y: root.rowY(Math.floor(index / root.perRow)) + (root.size - height) / 2
-                radius: Math.max(1, root.size * 0.3) * (ring ? 1 : shown)
+                radius: theme.radiusCube(root.size) * (ring ? 1 : shown)
                 color: ring ? "transparent" : theme.cubeState("p").fill
                 border.width: ring ? 2 : 0
                 border.color: theme.cubeState("p").fill
@@ -616,7 +646,7 @@ Item {
                 text: String(modelData.n)
                 font.family: theme.fontFigure
                 font.pixelSize: root.scaleText
-                color: theme.textFaint
+                color: theme.textDim
             }
         }
         MouseArea {
@@ -635,6 +665,16 @@ Item {
                 if (root.fold === 1) root.cubeClicked(i, mouse.modifiers)
                 else root.rangeClicked(i * root.fold, Math.min(root.count, (i + 1) * root.fold) - 1, mouse.modifiers)
             }
+        }
+
+        // The keys' cursor: the ring round its cube
+        Item {
+            visible: root.activeFocus && root.keyCell >= 0 && root.keyCell < root.cells.length
+            x: (root.keyCell % root.perRow) * (root.size + root.gap)
+            y: root.rowY(Math.floor(root.keyCell / root.perRow))
+            width: root.size; height: root.size
+            z: 3
+            FocusRing { shown: root.activeFocus; targetRadius: Math.max(1, root.size * 0.3) }
         }
 
         Item {

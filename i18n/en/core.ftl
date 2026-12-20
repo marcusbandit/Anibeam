@@ -510,6 +510,7 @@ core-host-starting = Starting
 core-host-serving = Serving on { $addresses }
 core-host-no-tailscale = Tailscale is not connected
 core-host-cannot-listen = Could not listen
+core-host-library-unreachable = Could not reach the computer with this episode: { $error }
 core-host-port-taken = Port { $port } is taken
 core-host-cannot-listen-on = Could not listen on { $address }: { $error }
 

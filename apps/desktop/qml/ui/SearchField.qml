@@ -1,6 +1,7 @@
-// The search field: a square pane of glass with the glass edge and an accent line along its foot on focus, placeholder
-// in faint text, a "/ or Ctrl+K" hint at rest, an X once there is text. Escape clears and
-// leaves it, unless a layer is open, which Escape closes first.
+// The search field: a pill of glass at the usual height (rounded at the tile radius when
+// large) whose edge turns to the focus ring on focus, placeholder in faint text, the "/ or
+// Ctrl+K" shortcut in its hover tip, an X once there is text. Escape clears and leaves it,
+// unless a layer is open, which Escape closes first.
 import QtQuick
 import com.marcusrosado.Anibeam
 
@@ -8,7 +9,8 @@ Corner {
     id: root
     property alias text: input.text
     property string placeholder: words.t("search-field-placeholder")
-    property string hint: words.t("search-field-hint")
+    // The key that focuses the field, said in its hover tip; empty for none
+    property string shortcut: words.t("search-field-hint")
     signal cleared()
     // Return or Enter in the field: a page that searches on demand rather than as you type
     signal accepted()
@@ -25,7 +27,7 @@ Corner {
     signal stepped(int by)
     width: Math.min(parent ? parent.width : theme.space(120), theme.space(120))
     height: large ? theme.space(15) : theme.controlHeight
-    radius: Math.min(theme.radiusTile, height / 2)
+    radius: height / 2
     smoothing: theme.cornerSmoothing
     color: input.activeFocus ? theme.raised : theme.tile
     // Focus is the accent edge
@@ -77,20 +79,21 @@ Corner {
         onClicked: root.go()
         Tooltip { text: root.goTip }
     }
-    Label {
-        anchors.right: root.goButton ? goButton.left : parent.right; anchors.rightMargin: theme.space(3); anchors.verticalCenter: parent.verticalCenter
-        visible: !input.activeFocus && !input.text && root.hint !== ""
-        text: root.hint; color: theme.textFaint; role: "ledger"
-    }
-    // Clear: a round hover behind the x, a press darker still, and its tip
-    Rectangle {
+    Tooltip { text: input.activeFocus ? "" : root.shortcut }
+    // Clear: a bare round Button behind the x, a press darker still, and its tip; the
+    // pointer takes it over the field's full height (#1798)
+    Button {
         objectName: root.objectName !== "" ? root.objectName + "-clear" : ""
         visible: input.text !== ""
         anchors.right: root.goButton ? goButton.left : parent.right; anchors.rightMargin: theme.space(1.5); anchors.verticalCenter: parent.verticalCenter
-        width: theme.space(7); height: width; radius: width / 2
-        color: clearArea.pressed ? theme.surfacePressed : clearArea.containsMouse ? theme.tileHover : "transparent"
-        Icon { anchors.centerIn: parent; glyph: "x"; size: theme.space(4); color: clearArea.containsMouse ? theme.text : theme.textDim }
-        PressArea { id: clearArea; anchors.fill: parent; Accessible.name: words.t("search-field-clear"); onActivated: { input.text = ""; root.cleared(); input.forceActiveFocus() } }
+        width: theme.space(7); height: width
+        round: true
+        bare: true
+        icon: "x"
+        glyphSize: theme.space(4)
+        hitHeight: Math.max(root.height, theme.hitMin)
+        accessibleName: words.t("search-field-clear")
+        onClicked: { input.text = ""; root.cleared(); input.forceActiveFocus() }
         Tooltip { msg: "search-field-clear" }
     }
 }

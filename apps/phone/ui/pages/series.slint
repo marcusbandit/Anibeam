@@ -93,6 +93,24 @@ component EpisodeItem inherits Rectangle {
             color: root.next ? Theme.accent : root.data.note-kind == 2 ? Theme.yellow : Theme.purple;
             font-size: Theme.small - 0.5px;
         }
+        // Where it lives (#1778): on the computer, or also there.
+        if root.data.place != "": HorizontalLayout {
+            alignment: start;
+            spacing: Theme.unit;
+            Image {
+                y: (parent.height - self.height) / 2;
+                width: 12px;
+                height: 12px;
+                source: @image-url("../icons/monitor.svg");
+                colorize: place-text.color;
+            }
+            place-text := Text {
+                text: root.data.place;
+                color: root.data.remote ? Theme.dim : Theme.faint;
+                font-size: Theme.small - 0.5px;
+                overflow: elide;
+            }
+        }
     }
     date := Text {
         x: parent.width - self.width - Theme.unit * 3;

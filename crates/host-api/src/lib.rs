@@ -41,6 +41,13 @@
 //! put it there. The reply comes once the host's job is done, so it says
 //! whether the torrents went in.
 //!
+//! A host that lists [`FEATURE_TRACKERS`] also takes [`TRACKER_CALLS`] on
+//! [`CALL`], from every device, each for the person it belongs to
+//! ([`Hello::profile`]): a device hands over a tracker sign-in it made itself
+//! (`HandOverTracker`), reads and signs out of that person's accounts, and
+//! sets their progress, score and list status, which land on their own lists
+//! and never on the owner's.
+//!
 //! A host that lists [`FEATURE_PEERS`] answers [`PEERS`]: the other Anibeams
 //! it sees on the tailnet ([`Peers`]), for a phone, which cannot list tailnet
 //! devices itself.
@@ -114,6 +121,18 @@ pub const FEATURE_DOWNLOADS: &str = "downloads";
 /// The `Call` variants [`CALL`] also takes with [`FEATURE_DOWNLOADS`], from the
 /// owner's devices: the desktop's own download and subscribe.
 pub const DOWNLOAD_CALLS: &[&str] = &["DownloadReleasesWith", "Subscribe"];
+/// In [`Hello::features`] when the host takes [`TRACKER_CALLS`].
+pub const FEATURE_TRACKERS: &str = "trackers";
+/// The `Call` variants [`CALL`] also takes with [`FEATURE_TRACKERS`], from any
+/// device, answered for the person the device belongs to.
+pub const TRACKER_CALLS: &[&str] = &[
+    "GetTrackers",
+    "HandOverTracker",
+    "DisconnectTracker",
+    "SetProgress",
+    "SetScore",
+    "SetListStatus",
+];
 /// The heights a conversion comes in. A client asking for another gets the
 /// nearest one below it.
 pub const CONVERT_HEIGHTS: &[u32] = &[1080, 720, 480];

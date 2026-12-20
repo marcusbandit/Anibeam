@@ -52,7 +52,7 @@ Item {
         Rectangle {
             visible: hero.hasArt
             anchors.fill: parent
-            color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0.62)
+            color: theme.alpha(theme.bg, 0.62)
         }
     }
 }

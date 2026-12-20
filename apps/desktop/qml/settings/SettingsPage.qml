@@ -35,7 +35,8 @@ FocusScope {
         { id: "advanced", name: words.t("settings-section-advanced"), icon: "sliders-horizontal" },
         { id: "about", name: words.t("settings-section-about"), icon: "info", groupBreak: true },
         { id: "supporters", name: words.t("settings-section-supporters"), icon: "heart" }
-    ].concat(frame.devOn ? [{ id: "developer", name: words.t("settings-section-developer"), icon: "bug", groupBreak: true }] : [])
+    ].concat(frame.experimentalKept.enabled ? [{ id: "experimental", name: words.t("settings-section-experimental"), icon: "flask-conical", groupBreak: true }] : [])
+     .concat(frame.devOn ? [{ id: "developer", name: words.t("settings-section-developer"), icon: "bug", groupBreak: !frame.experimentalKept.enabled }] : [])
     // Old tab names still open the section that took their place
     readonly property var aliases: ({ playback: "player", subtitles: "player", accounts: "tracking", trackers: "tracking", phone: "connections", data: "storage", privacy: "security", tailnet: "advanced", help: "about" })
     function sectionIndex(id) { for (var i = 0; i < sections.length; i++) if (sections[i].id === id) return i; return -1 }
@@ -78,6 +79,11 @@ FocusScope {
         forceActiveFocus()
     }
     function focusSearch() { search.focusInput() }
+    // Moves the keyboard to the row at `i` of an index or results Repeater, when there is one
+    function stepFocus(rows, i) {
+        var row = i >= 0 && i < rows.count ? rows.itemAt(i) : null
+        if (row) row.area.forceActiveFocus()
+    }
     // Named escapePressed, not escape: QML's compiler reserves "escape" and refuses it as a
     // property, method or signal name on any object.
     function escapePressed() {
@@ -185,6 +191,7 @@ FocusScope {
         ["advanced", words.t("settings-phone-devices"), words.t("settings-find-devices.words")],
         ["advanced", words.t("settings-playback-room-relay"), words.t("settings-find-room-relay.words")],
         ["advanced", words.t("settings-about-developer"), words.t("settings-find-developer-options.words"), "", "unforced"],
+        ["advanced", words.t("settings-about-experimental"), words.t("settings-find-experimental.words")],
         ["advanced", words.t("settings-about-setup"), words.t("settings-find-setup.words")],
         ["advanced", words.t("settings-help-folders"), words.t("settings-find-help-folders.words")],
         ["advanced", words.t("settings-help-more"), words.t("settings-find-help-else.words")],
@@ -192,7 +199,7 @@ FocusScope {
         ["about", words.t("settings-about-updates"), words.t("settings-find-updates.words")],
         ["about", words.t("settings-about-licenses"), words.t("settings-find-licenses.words")],
         ["about", words.t("settings-about-privacy-policy"), words.t("settings-find-privacy-policy.words")],
-        ["about", words.t("settings-about-ratings"), words.t("settings-find-ratings.words")],
+        ["about", words.t("settings-about-ratings"), words.t("settings-find-ratings.words"), words.t("settings-about-credits")],
         ["about", words.t("settings-about-tmdb-credit"), words.t("settings-find-tmdb.words")],
         ["supporters", words.t("settings-supporters-ways"), words.t("settings-find-supporters.words")]
     ] }
@@ -243,7 +250,7 @@ FocusScope {
         y: page.topInset
         width: page.compact ? page.indexWidth + page.columnGap + page.sectionWidth : page.indexWidth
         placeholder: words.t("settings-search-placeholder")
-        hint: "/"
+        shortcut: "/"
         onTextChanged: page.query = text
         onAccepted: if (page.results.length) page.openResult(page.results[0])
     }
@@ -264,10 +271,13 @@ FocusScope {
             id: indexCol
             width: indexPane.width
             Repeater {
+                id: indexEntries
                 model: page.sections
                 Column {
                     id: entryWrap
                     required property var modelData
+                    required property int index
+                    readonly property Item area: hover
                     width: indexCol.width
                     Item {
                         visible: !!entryWrap.modelData.groupBreak
@@ -326,14 +336,20 @@ FocusScope {
                             width: theme.space(2); height: width; radius: width / 2
                             color: theme.red
                         }
+                        // A Tab stop; Up and Down walk the index, Return opens. The ring sits on
+                        // the entry's edge, since the index clips at its sides.
                         PressArea {
                             Accessible.name: theme.nameNear(parent)
                             // The red dot, said aloud: the section wants attention
                             Accessible.description: page.warns(entry.modelData.id) ? words.t("settings-needs-attention") : ""
                             id: hover
                             anchors.fill: parent
+                            ring: false
                             onActivated: page.open(entry.modelData.id)
+                            Keys.onUpPressed: page.stepFocus(indexEntries, entryWrap.index - 1)
+                            Keys.onDownPressed: page.stepFocus(indexEntries, entryWrap.index + 1)
                         }
+                        FocusRing { shown: hover.activeFocus; outset: 0 }
                         // Folded to its glyph, or its name cut short by a large text size, the
                         // entry is named by its tip
                         Tooltip { text: page.compact || entryName.truncated ? entry.modelData.name : "" }
@@ -359,7 +375,7 @@ FocusScope {
             source: "Settings" + ({ appearance: "Appearance", library: "Library", player: "Player", keys: "Keys",
                                      downloads: "Downloads", tracking: "Tracking", connections: "Connections", plugins: "Plugins", browse: "Browse",
                                      storage: "Storage", security: "Security", advanced: "Advanced", about: "About",
-                                     supporters: "Supporters", developer: "Developer", hidden: "HiddenAiring" })[page.current] + "Tab.qml"
+                                     supporters: "Supporters", experimental: "Experimental", developer: "Developer", hidden: "HiddenAiring" })[page.current] + "Tab.qml"
             onLoaded: {
                 item.contentY = frame.settingsScroll[page.current] || 0
                 if (page.pendingFocus !== "") focusLater.restart()
@@ -406,11 +422,13 @@ FocusScope {
                         x: theme.space(1.5); y: theme.space(1.5)
                         width: parent.width - theme.space(3)
                         Repeater {
+                            id: resultRows
                             model: page.results
                             Rectangle {
                                 id: hit
                                 required property var modelData
                                 required property int index
+                                readonly property Item area: hitMouse
                                 objectName: "settings-result-" + index
                                 width: resultsCol.width
                                 height: theme.space(15)
@@ -423,21 +441,29 @@ FocusScope {
                                     glyph: page.sections[page.sectionIndex(hit.modelData.section)].icon
                                     color: theme.textDim
                                 }
+                                // Bounded by the chevron, so a long setting name is cut short
+                                // before it and the row's tip carries the whole of it
                                 Column {
                                     anchors.left: hitGlyph.right; anchors.leftMargin: theme.space(3.5)
+                                    anchors.right: hitChevron.left; anchors.rightMargin: theme.space(3.5)
                                     anchors.verticalCenter: parent.verticalCenter
                                     spacing: theme.space(0.5)
-                                    Label { text: hit.modelData.label; role: "ui" }
-                                    Label { text: page.sections[page.sectionIndex(hit.modelData.section)].name; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim }
+                                    Label { id: hitName; width: parent.width; text: hit.modelData.label; role: "ui"; elide: Text.ElideRight }
+                                    Label { width: parent.width; text: page.sections[page.sectionIndex(hit.modelData.section)].name; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim; elide: Text.ElideRight }
                                 }
                                 Icon {
+                                    id: hitChevron
                                     anchors.right: parent.right; anchors.rightMargin: theme.space(4)
                                     anchors.verticalCenter: parent.verticalCenter
                                     glyph: "chevron-right"
                                     size: theme.space(4)
                                     color: theme.textFaint
                                 }
-                                PressArea { id: hitMouse; anchors.fill: parent; onActivated: page.openResult(hit.modelData); Accessible.name: theme.nameNear(parent) }
+                                PressArea { id: hitMouse; anchors.fill: parent; onActivated: page.openResult(hit.modelData); Accessible.name: theme.nameNear(parent)
+                                            // A Tab stop; Up and Down walk the results
+                                            Keys.onUpPressed: page.stepFocus(resultRows, hit.index - 1)
+                                            Keys.onDownPressed: page.stepFocus(resultRows, hit.index + 1) }
+                                Tooltip { text: hitName.truncated ? hit.modelData.label : "" }
                             }
                         }
                     }

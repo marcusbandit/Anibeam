@@ -172,11 +172,14 @@ Item {
                 readonly property var seeders: root.count(i, "seeders")
                 width: body.width
                 height: root.rowHeight
-                // A Tab stop: Space or Return ticks it
+                // A Tab stop: Space or Return ticks it, and Tab goes on to its Download
                 activeFocusOnTab: true
                 Keys.onSpacePressed: root.toggled(row.item)
                 Keys.onReturnPressed: root.toggled(row.item)
-                Rectangle { anchors.fill: parent; visible: row.activeFocus; color: "transparent"; radius: theme.radiusSm; border.width: 2; border.color: theme.focusRing; z: 5 }
+                // Over the rows beside it, so its ring shows whole
+                z: activeFocus || download.activeFocus ? 1 : 0
+                readonly property bool offered: rowHover.hovered || row.activeFocus || download.activeFocus
+                FocusRing { targetRadius: theme.radiusSm }
                 Rectangle {
                     anchors.fill: parent
                     radius: theme.radiusSm
@@ -184,8 +187,9 @@ Item {
                 }
                 // The pointer on a row hands it to the frame's right-click menu: copy its link
                 HoverHandler { id: rowHover; onHoveredChanged: frame.hoverRelease(row.item, hovered) }
-                PressArea { anchors.fill: parent; hoverEnabled: false; onActivated: root.toggled(row.item); Accessible.role: Accessible.CheckBox; Accessible.name: theme.nameNear(parent); Accessible.checkable: true; Accessible.checked: row.ticked }
-                Check { x: (root.wCheck - width) / 2; anchors.verticalCenter: parent.verticalCenter; on: row.ticked; onClicked: root.toggled(row.item) }
+                // The row itself is the Tab stop and draws the ring
+                PressArea { anchors.fill: parent; hoverEnabled: false; takesFocus: false; ring: false; onActivated: root.toggled(row.item); Accessible.role: Accessible.CheckBox; Accessible.name: theme.nameNear(parent); Accessible.checkable: true; Accessible.checked: row.ticked }
+                Check { x: (root.wCheck - width) / 2; anchors.verticalCenter: parent.verticalCenter; takesFocus: false; on: row.ticked; onClicked: root.toggled(row.item) }
 
                 Column {
                     x: root.wCheck
@@ -213,7 +217,7 @@ Item {
                             text: words.t("release-table-via", { source: row.item.source })
                             role: "ledger"
                             font.pointSize: theme.typeSmall
-                            color: theme.textFaint
+                            color: theme.textDim
                         }
                     }
                 }
@@ -255,24 +259,31 @@ Item {
                     Cell {
                         width: root.wDate
                         readonly property var at: root.published(row.i)
-                        opacity: rowHover.hovered ? 0 : 1
-                        text: at ? words.relative(at, root.nowMs / 1000) : (root.datesState === "loading" ? "..." : "")
+                        opacity: row.offered ? 0 : 1
+                        // Empty until the date is known, loading or not, the way the seeder count is
+                        text: at ? words.relative(at, root.nowMs / 1000) : ""
                         ink: at ? theme.textDim : theme.textFaint
                         Tooltip { visible: !!parent.at; text: parent.at ? new Date(parent.at * 1000).toLocaleString(Qt.locale(), words.t("release-table-date-format")) : "" }
                     }
                 }
+                // Offered on hover, and to the keyboard while the row or the button holds focus.
+                // Kept in the tree when not offered (only faded out), so Tab from the row
+                // always has it to land on; the pointer only reaches it over the row.
                 Button {
+                    id: download
                     anchors.right: parent.right
                     anchors.rightMargin: theme.space(2)
                     anchors.verticalCenter: parent.verticalCenter
-                    visible: rowHover.hovered
+                    opacity: row.offered ? 1 : 0
                     msg: "release-table-download"
                     icon: "download"
                     flat: true
                     small: true
+                    // The whole row height clicks it
+                    hitHeight: row.height
                     onClicked: root.downloadOne(row.item)
                 }
-                Rectangle { anchors.bottom: parent.bottom; x: theme.space(2); width: parent.width - theme.space(4); height: 1; color: theme.line; opacity: 0.45 }
+                Rectangle { anchors.bottom: parent.bottom; x: theme.space(2); width: parent.width - theme.space(4); height: 1; color: theme.line; opacity: 0.5 }
             }
         }
     }
@@ -332,33 +343,22 @@ Item {
             color: parent.ink
         }
     }
-    component Tag: Rectangle {
-        id: tag
-        property string text: ""
-        property color dot: "transparent"
-        radius: theme.radiusSm
-        height: tagRow.implicitHeight + theme.space(0.5) * 2
-        width: tagRow.implicitWidth + theme.space(1.5) * 2
-        color: theme.raised
-        border.color: theme.line
-        border.width: 1
-        Row {
-            id: tagRow
-            anchors.centerIn: parent
-            spacing: theme.space(1)
-            Rectangle { visible: tag.dot.a > 0; anchors.verticalCenter: parent.verticalCenter; width: theme.space(1.75); height: width; radius: width / 2; color: tag.dot }
-            Label { text: tag.text; role: "ledger"; font.pointSize: theme.typeSmall; color: theme.textDim }
-        }
+    // A static tag: a small Chip with its state dot
+    component Tag: Chip {
+        small: true
+        textColor: theme.textDim
     }
     component Check: Rectangle {
         property bool on: false
+        // Off in a row, which is the Tab stop itself
+        property bool takesFocus: true
         signal clicked()
         width: theme.space(4.5); height: width
         radius: theme.radiusSm
         color: on ? theme.accent : "transparent"
         border.color: on ? theme.accent : checkMouse.containsMouse ? theme.text : theme.lineStrong
-        border.width: 1.5
-        Icon { visible: parent.on; anchors.centerIn: parent; glyph: "check"; size: theme.space(3.25); color: theme.contrast(theme.accent, Qt.rgba(1, 1, 1, 1)) >= 3 ? "#ffffff" : "#0d0e11" }
-        PressArea { id: checkMouse; anchors.fill: parent; anchors.margins: -theme.space(1.5); onActivated: parent.clicked(); Accessible.role: Accessible.CheckBox; Accessible.name: words.t("release-table-pick"); Accessible.checkable: true; Accessible.checked: parent.on }
+        border.width: 1
+        Icon { visible: parent.on; anchors.centerIn: parent; glyph: "check"; size: theme.space(3.25); color: theme.inkOn(theme.accent) }
+        PressArea { id: checkMouse; anchors.fill: parent; takesFocus: parent.takesFocus; onActivated: parent.clicked(); Accessible.role: Accessible.CheckBox; Accessible.name: words.t("release-table-pick"); Accessible.checkable: true; Accessible.checked: parent.on }
     }
 }

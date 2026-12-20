@@ -295,6 +295,20 @@ home-note = { $count ->
    *[other] W telefonie: { $count } seriali
 }
 lib-this-phone = Ten telefon
+lib-place-on-host = Na { $device }
+lib-place-also-on-host = Też na { $device }
+lib-place-on-hosts = { $count ->
+    [one] Na { $count } komputerze
+    [few] Na { $count } komputerach
+    [many] Na { $count } komputerach
+   *[other] Na { $count } komputerach
+}
+lib-place-also-on-hosts = { $count ->
+    [one] Też na { $count } komputerze
+    [few] Też na { $count } komputerach
+    [many] Też na { $count } komputerach
+   *[other] Też na { $count } komputerach
+}
 lib-note-phone = { $count ->
     [one] Ten telefon: 1 serial
     [few] Ten telefon: { $count } seriale

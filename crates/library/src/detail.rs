@@ -296,6 +296,7 @@ impl Snapshot {
             let tracked = card.watched.is_some_and(|w| f.number <= f64::from(w));
             let here = completed_keys.contains(f.episode_key.as_str());
             Episode {
+                places: Vec::new(),
                 file: f.id,
                 number: f.number,
                 season: f.season,
@@ -888,7 +889,7 @@ impl Snapshot {
                     (SELECT ta.status FROM tracker_entries ta WHERE ta.tracker = 'anilist' AND ta.media_id = m.id AND ta.profile_id = ?2),
                     (SELECT tm.status FROM tracker_entries tm WHERE tm.tracker = 'mal' AND tm.media_id = m.mal_id AND tm.profile_id = ?2),
                     m.title_native,
-                    (SELECT l.status FROM local_entries l JOIN series ls ON ls.id = l.series_id WHERE ls.anilist_id = m.id AND l.status IS NOT NULL ORDER BY ls.missing_since IS NOT NULL, EXISTS (SELECT 1 FROM files f WHERE f.series_id = ls.id) DESC, ls.id LIMIT 1)
+                    (SELECT l.status FROM local_lists l JOIN series ls ON ls.id = l.series_id WHERE ls.anilist_id = m.id AND l.status IS NOT NULL AND l.profile_id = ?2 ORDER BY ls.missing_since IS NOT NULL, EXISTS (SELECT 1 FROM files f WHERE f.series_id = ls.id) DESC, ls.id LIMIT 1)
              FROM recommendations r
              JOIN anilist_media m ON m.id = r.recommended_id
              LEFT JOIN images i ON i.url = m.cover_url

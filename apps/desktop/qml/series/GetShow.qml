@@ -898,7 +898,6 @@ Item {
                     id: planButton
                     objectName: "get-plan-to-watch"
                     visible: root.canPlan
-                    height: theme.space(11.75)
                     text: root.planned ? words.t("get-show-on-your-list") : words.t("get-show-plan-to-watch")
                     icon: root.planned ? "check" : "bookmark"
                     enabled: !root.planned
@@ -909,7 +908,6 @@ Item {
                 Button {
                     objectName: "get-about-show"
                     visible: !root.inLibrary && root.canPlan
-                    height: theme.space(11.75)
                     msg: "get-show-about"
                     icon: "info"
                     onClicked: frame.go("show", { anilist: root.show.anilistId }, root.show.title)
@@ -918,7 +916,6 @@ Item {
                 Button {
                     objectName: "get-open-series"
                     visible: root.inLibrary
-                    height: theme.space(11.75)
                     msg: "action-open-series"
                     icon: "arrow-up-right"
                     onClicked: frame.go("series", { id: root.show.seriesId }, root.show.title)
@@ -950,7 +947,9 @@ Item {
                         model: {
                             var s = root.show, out = []
                             if (!s) return out
-                            if (s.format) out.push(s.format)
+                            // The format in words, as the series page shows it; a code with no
+                            // words yet goes as it came, minus its underscores
+                            if (s.format) out.push(words.formatLabel(s.format) || s.format.replace(/_/g, " "))
                             if (s.year) out.push(String(s.year))
                             if (s.airing) out.push(s.nextAiring ? words.t("get-show-next-in", { number: s.nextAiring.episode, wait: words.countdown(s.nextAiring.at - root.nowMs / 1000) }) : words.t("get-show-airing"))
                             else if (s.status === "Finished") out.push(words.t("get-show-finished"))
@@ -1074,10 +1073,13 @@ Item {
                                     radius: theme.radiusMd
                                     color: prow.isActive ? theme.accentSoft : rowMouse.containsMouse && prow.on ? theme.glassFloat : "transparent"
                                 }
+                                // The row's Show releases button does the same and is its Tab
+                                // stop, so the row's area takes no focus of its own
                                 PressArea {
                                     Accessible.name: theme.nameNear(parent)
                                     id: rowMouse
                                     anchors.fill: parent
+                                    takesFocus: false; ring: false
                                     enabled: prow.on
                                     cursorShape: enabled ? Qt.PointingHandCursor : undefined
                                     onActivated: root.fetch(prow.modelData.name)
@@ -1097,7 +1099,7 @@ Item {
                                     anchors.rightMargin: theme.space(4)
                                     anchors.verticalCenter: parent.verticalCenter
                                     spacing: theme.space(1)
-                                    opacity: prow.on ? 1 : 0.6
+                                    opacity: prow.on ? 1 : theme.disabledOpacity
                                     Row {
                                         width: parent.width
                                         spacing: theme.space(3)
@@ -1119,7 +1121,7 @@ Item {
                                     anchors.rightMargin: theme.space(4)
                                     anchors.verticalCenter: parent.verticalCenter
                                     spacing: theme.space(4)
-                                    Label { anchors.verticalCenter: parent.verticalCenter; text: root.readyWords(prow.modelData); role: "ui"; color: !prow.modelData.on_demand || prow.modelData.running === true ? theme.text : theme.textFaint }
+                                    Label { anchors.verticalCenter: parent.verticalCenter; text: root.readyWords(prow.modelData); role: "ui"; color: !prow.modelData.on_demand || prow.modelData.running === true ? theme.text : theme.textDim }
                                     Switch {
                                         objectName: "provider-switch-" + prow.modelData.name
                                         accessibleName: words.t("get-show-search-source", { name: prow.modelData.name })
@@ -1225,7 +1227,7 @@ Item {
                             spacing: theme.space(2)
                             Rectangle {
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: theme.space(3); height: width; radius: width * 0.3
+                                width: theme.space(3); height: width; radius: theme.radiusCube(width)
                                 color: theme.cubeState(parent.modelData).fill
                                 border.width: theme.cubeState(parent.modelData).edge === "transparent" ? 0 : 1
                                 border.color: theme.cubeState(parent.modelData).edge
@@ -1297,7 +1299,7 @@ Item {
                             Rectangle {
                                 anchors.fill: parent
                                 radius: theme.radiusSm
-                                color: scopeNote.strong ? Qt.rgba(theme.orange.r, theme.orange.g, theme.orange.b, theme.dark ? 0.16 : 0.14) : theme.raised
+                                color: scopeNote.strong ? theme.alpha(theme.orange, theme.dark ? 0.16 : 0.14) : theme.raised
                             }
                             Column {
                                 id: scopeCol
@@ -1344,35 +1346,23 @@ Item {
                         width: parent.width
                         spacing: theme.space(6)
                         Column { Label { text: words.bytes(root.pickBytes); role: "figure"; font.pointSize: theme.typeLarge }
-                            Label { text: root.pickedBatchNotices.length > 0 ? words.t("get-show-plan-whole-torrent") : words.t("get-show-together"); role: "ui"; font.pointSize: theme.typeSmall; color: theme.textFaint } }
+                            Label { text: root.pickedBatchNotices.length > 0 ? words.t("get-show-plan-whole-torrent") : words.t("get-show-together"); role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim } }
                         Column { visible: root.pickedTotalFiles > root.planList.length
                             Label { text: String(root.pickedTotalFiles); role: "figure"; font.pointSize: theme.typeLarge }
-                            Label { text: words.t("get-show-plan-videos-unit", { count: root.pickedTotalFiles }); role: "ui"; font.pointSize: theme.typeSmall; color: theme.textFaint } }
+                            Label { text: words.t("get-show-plan-videos-unit", { count: root.pickedTotalFiles }); role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim } }
                         Column { Label { text: String(root.pickItems.length); role: "figure"; font.pointSize: theme.typeLarge }
-                            Label { text: words.t("get-show-torrents-unit", { count: root.pickItems.length }); role: "ui"; font.pointSize: theme.typeSmall; color: theme.textFaint } }
+                            Label { text: words.t("get-show-torrents-unit", { count: root.pickItems.length }); role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim } }
                     }
                     Rectangle { width: parent.width; height: 1; color: theme.line }
-                    // The picks include episodes the library has: say what replacing them does
-                    Item {
+                    // The picks include episodes the library has: what replacing them does sits
+                    // behind the info icon, like the other options
+                    OptionRow {
+                        objectName: "get-replace"
                         visible: root.hadPicked.length > 0
-                        width: parent.width
-                        height: visible ? Math.max(replaceSwitch.height, replaceText.implicitHeight) : 0
-                        Switch {
-                            id: replaceSwitch
-                            accessibleName: words.t("get-show-replace")
-                            objectName: "get-replace"
-                            checked: root.replaceOn
-                            onToggled: function(on) { root.autoPick = false; root.replaceOn = on }
-                        }
-                        Column {
-                            id: replaceText
-                            anchors.left: replaceSwitch.right
-                            anchors.leftMargin: theme.space(4)
-                            anchors.right: parent.right
-                            spacing: theme.space(1)
-                            Label { msg: "get-show-replace"; role: "title"; font.pointSize: theme.typeNormal }
-                            Label { objectName: "get-replace-words"; width: parent.width; text: root.replaceWords; role: "ui"; font.pointSize: theme.typeSmall; color: root.replaceOn ? theme.text : theme.textDim; wrapMode: Text.Wrap }
-                        }
+                        title: words.t("get-show-replace")
+                        checked: root.replaceOn
+                        onToggled: function(on) { root.autoPick = false; root.replaceOn = on }
+                        tip: root.replaceWords
                     }
                     OptionRow {
                         objectName: "get-sequential"
@@ -1455,6 +1445,25 @@ Item {
         signal toggled(bool on)
         width: parent ? parent.width : 0
         height: Math.max(optSwitch.height, optTitle.implicitHeight)
+        // The row up to its info glyph flips the switch: the gap and the title included, at
+        // least the click floor tall, with a fill under the pointer. It lies under the switch,
+        // which takes its own clicks and stays the Tab stop a screen reader sees.
+        Corner {
+            anchors.fill: optMouse
+            anchors.leftMargin: -theme.space(2); anchors.rightMargin: -theme.space(2)
+            radius: theme.radiusMd
+            smoothing: theme.cornerSmoothing
+            color: optMouse.containsMouse ? theme.glassFloat : "transparent"
+        }
+        PressArea {
+            id: optMouse
+            width: info.x - theme.space(1)
+            height: Math.max(parent.height, theme.hitMin)
+            anchors.verticalCenter: parent.verticalCenter
+            takesFocus: false; ring: false
+            Accessible.ignored: true
+            onActivated: optSwitch.toggle()
+        }
         Switch {
             id: optSwitch
             accessibleName: opt.title
@@ -1469,7 +1478,6 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             width: Math.min(implicitWidth, parent.width - optSwitch.width - info.width - theme.space(6))
             text: opt.title; role: "title"; font.pointSize: theme.typeNormal; elide: Text.ElideRight
-            PressArea { anchors.fill: parent; hoverEnabled: false; onActivated: optSwitch.toggle(); Accessible.name: theme.nameNear(parent) }
         }
         Item {
             id: info
@@ -1697,7 +1705,7 @@ Item {
         property string value: ""
         width: parent ? parent.width : 0
         height: Math.max(keyLabel.implicitHeight, valueLabel.implicitHeight, openBtn.visible ? openBtn.height : 0)
-        Label { id: keyLabel; width: theme.textSpace(18); text: parent.key; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textFaint }
+        Label { id: keyLabel; width: theme.textSpace(18); text: parent.key; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim }
         Label { id: valueLabel; x: theme.textSpace(18); width: parent.width - x - (openBtn.visible ? openBtn.width + theme.space(2) : 0); text: parent.value; role: "ui"; color: theme.textDim; elide: Text.ElideMiddle }
         // A folder opens from its line
         property bool folder: false
@@ -1728,16 +1736,17 @@ Item {
             border.width: gr.chosen ? 1 : 0
             border.color: theme.accentEdge
         }
-        MouseArea {
-            Accessible.role: Accessible.Button
+        // The row's name is a Tab stop: Space or Return picks the row as a click does, Ctrl
+        // held adding it, and the cubes after it are the next stop
+        PressArea {
             Accessible.name: theme.nameNear(parent)
-            Accessible.onPressAction: gr.picked(0)
             id: whoMouse
             width: grid.whoWidth; height: parent.height
             enabled: gr.clickable
             hoverEnabled: enabled
+            ringRadius: theme.radiusMd
             cursorShape: enabled ? Qt.PointingHandCursor : undefined
-            onClicked: function(mouse) { gr.picked(mouse.modifiers) }
+            onActivated: gr.picked(Keyboard.ctrl ? Qt.ControlModifier : 0)
             // The hover through a handler, as the cubes take theirs
             HoverHandler { id: whoHover; enabled: gr.clickable }
         }
@@ -1759,10 +1768,10 @@ Item {
             codes: gr.codes
             fills: gr.fills
             numbered: true
-            // A long show trades cube size for rows before it folds episodes together: a
-            // season keeps big cubes, a few hundred episodes stay one cube each
-            cubeSize: root.total <= 60 ? theme.space(6) : root.total <= 160 ? theme.space(4) : theme.space(3)
-            minSize: theme.space(2.5)
+            // A season keeps big cubes, and a cube never shrinks under 20 px, since each one is
+            // a click: a long show folds episodes together past ten rows instead
+            cubeSize: root.total <= 60 ? theme.space(6) : theme.space(5)
+            minSize: theme.space(5)
             maxRows: root.total <= 60 ? 4 : 10
             // Past two digits the numbers no longer fit in the cubes: each line names its
             // first episode, and a source's row keeps only the lines it has episodes on

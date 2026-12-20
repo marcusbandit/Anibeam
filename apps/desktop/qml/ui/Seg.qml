@@ -36,14 +36,15 @@ Corner {
         if (to !== index && to >= 0) root.picked(to)
     }
 
-    readonly property real pad: 2
+    readonly property real pad: theme.space(0.5)
     implicitHeight: (small ? theme.textSpace(6) : theme.controlHeight)
     implicitWidth: row.implicitWidth + pad * 2
     radius: height / 2
     smoothing: theme.cornerSmoothing
     color: theme.tile
-    borderColor: activeFocus ? theme.focusRing : theme.line
+    borderColor: theme.line
     borderWidth: 1
+    FocusRing {}
 
     property real thumbX: 0
     property real thumbW: 0
@@ -101,6 +102,9 @@ Corner {
                 objectName: root.objectName !== "" ? root.objectName + "-" + (record && modelData.name ? String(modelData.name) : label.toLowerCase()) : ""
                 width: content.implicitWidth + theme.space(3) * 2
                 height: root.height - root.pad * 2
+                // Press: the cell sinks the way a button does (#1798)
+                scale: theme.reducedMotion || !cellMouse.pressed ? 1 : 0.96
+                Behavior on scale { NumberAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
                 // The hover on a cell that is not the thumb's: one surface step, following
                 // the pointer in and out with the theme's smoothing
                 property real hoverLift: 0
@@ -111,8 +115,8 @@ Corner {
                 Corner {
                     anchors.fill: parent
                     radius: height / 2
-                    color: theme.tileHover
-                    opacity: cell.hoverLift
+                    color: cellMouse.pressed ? theme.glassPressed : theme.tileHover
+                    opacity: cellMouse.pressed ? 1 : cell.hoverLift
                 }
                 Row {
                     id: content
@@ -147,7 +151,7 @@ Corner {
                         visible: cell.record && cell.modelData.count !== undefined && cell.modelData.count !== null
                         anchors.baseline: t.baseline
                         text: visible ? String(cell.modelData.count) : ""
-                        color: cell.on ? theme.textDim : theme.textFaint
+                        color: theme.textDim
                         role: "ledger"
                         font.pointSize: theme.typeSmall
                     }
@@ -155,7 +159,7 @@ Corner {
                         id: badgePill
                         readonly property var val: cell.record ? cell.modelData.badge : null
                         readonly property bool shown: val !== undefined && val !== null && val !== "" && val !== 0
-                        readonly property color pillColor: cell.record && cell.modelData.badgeColor ? cell.modelData.badgeColor : theme.orange
+                        readonly property color pillColor: cell.record && cell.modelData.badgeColor ? cell.modelData.badgeColor : theme.accent
                         visible: shown
                         anchors.verticalCenter: parent.verticalCenter
                         height: theme.textSpace(4.25)
@@ -169,7 +173,7 @@ Corner {
                             role: "ledger"
                             font.pointSize: theme.typeSmall * 0.85
                             font.weight: 700
-                            color: theme.contrast(badgePill.pillColor, Qt.rgba(1, 1, 1, 1)) >= 4.5 ? "#ffffff" : "#0d0e11"
+                            color: theme.inkOn(badgePill.pillColor)
                         }
                     }
                     Rectangle {
@@ -181,7 +185,10 @@ Corner {
                 }
                 MouseArea {
                     id: cellMouse
-                    anchors.fill: parent
+                    // The full height of the pill and at least the click floor
+                    anchors.centerIn: parent
+                    width: parent.width
+                    height: Math.max(root.height, theme.hitMin)
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: root.picked(cell.index)

@@ -70,8 +70,9 @@ below where they disagree:
   (the title in the display cut, one line of fact beside it in dim ui text, the page's
   control at the right: the feed's sort, Refresh) over sections of uniform cards in the
   library's column math, no heroes and no packing. The feed cuts This week and Earlier
-  (Recently released) or Coming soon and Everything else (Coming soon); Watching cuts
-  Airing, Episodes waiting, Up to date and Not in the library (the ghosts), and without
+  (Recently released) or Coming soon and Everything else (Coming soon); Watching (On my
+  list) cuts Airing, Episodes waiting, Up to date and Not in the library (the ghosts), then
+  Planning, on disk first, as one more section rather than a second tab switch, and without
   AniList is one empty state with the connect button. `MosaicWall.qml` is gone, and so
   is the read-only Subscriptions page: Downloads took its place.
 - **Downloads is the front of the search and the torrent client, in the same column math.**
@@ -261,7 +262,13 @@ chrome, the accent bars along a pane's edge, became filled states (below).
 Controls: a button is a raised glass pill (edge and highlight), primary is an accent fill with
 ground-coloured ink. A segmented switch is cells in a glass pill, the selected cell carried
 by a thumb of soft accent (`theme.accentSoft`) with an accent edge (`theme.accentEdge`).
-Fields and dropdowns are glass whose edge turns to the accent on focus. The rail's active page
+Fields and dropdowns are glass whose edge turns to the accent on focus.
+There is one button, `Button.qml`, at three heights (small 24, the control height 32, large
+44); `round` makes an icon-only one a circle and `bare` sets a glyph with no fill until hover
+(a close x, the player's islands). Every click target takes the pointer over at least
+`theme.hitMin` (32 px) each way and the full height of its row, whatever it draws, and
+everything clickable is a Tab stop drawing the one focus ring (`FocusRing.qml`: 2 px of
+`theme.focusRing`, 2 px outside the edge). Shown but not in play is `theme.disabledOpacity`. The rail's active page
 is a pane filled with the soft accent, its glyph and edge in the accent; a list's current row
 (dropdown, score picker, track picker) takes the same soft fill, and a hovered row the raised
 glass. No bars along an edge: a state is a fill, never a line.
@@ -381,14 +388,12 @@ rail  header: one unit tall, whole column spans, spare columns to the title (cou
 - The live window covers the boxes too: a box is its frame plus its stone and members as
   tiles in the same flat list, positioned absolutely; the frames are bare outlines, always
   drawn, and the rest is built only within a screen of the viewport.
-- **The other walls** (Feed, Watching, the old Subscriptions) are `qml/MosaicWall.qml`: the same
-  module and header tiles, and sections rather than boxes, packed by `pack`: each section
-  opens with a label stone the size of a small tile (its name, fact line and count), then
-  its heroes, then its small tiles, as one continuous skyline in which sections never
-  interleave in reading order and heroes are demoted while the wall would leave a hole. The feed's heroes are the episodes out this week (Coming
-  soon: airing this week); Watching's are owned series airing this week. A page with
-  nothing to show is its header and one tile filling the rest of the viewport, saying what
-  to do.
+- **The other walls are gone.** `qml/MosaicWall.qml` and its section packer went with the
+  flat pass: Feed and Watching (On my list) are a head row over sections, each a
+  `SectionHead` (the name in the display cut, its count and one fact beside it) over a
+  `Flow` of uniform `Card`s in the library's column math, no heroes and no packing (see
+  "Feed and Watching are the library's sections too" above). A page with nothing to show
+  is its head and one `EmptyState` saying what to do.
 - The wall is one Flickable; a tile is built only within a screen of the viewport.
 - The rail is a column of rounded tiles, icon over label; the active one is filled with
   the soft accent, its glyph in smalt. No accent bar.

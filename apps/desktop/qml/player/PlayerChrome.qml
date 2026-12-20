@@ -46,7 +46,7 @@ Item {
         id: header
         objectName: "player-header"
         raised: true
-        color: theme.glassVideo; borderColor: Qt.rgba(1, 1, 1, 0.1)
+        color: theme.glassVideo; borderColor: theme.glassVideoEdge
         padding: theme.space(3)
         anchors.left: stage.left; anchors.top: parent.top
         anchors.leftMargin: theme.grout; anchors.topMargin: theme.grout
@@ -61,7 +61,7 @@ Item {
             id: headerRow
             anchors.verticalCenter: parent.verticalCenter
             spacing: theme.space(3)
-            PlayerButton { id: backButton; objectName: "player-back"; glyph: "chevron-left"; tip: "Back"; hover: headerHit.containsMouse; press: headerHit.pressed; anchors.verticalCenter: parent.verticalCenter; onClicked: page.leave() }
+            PlayerButton { id: backButton; objectName: "player-back"; glyph: "chevron-left"; tip: words.t("player-chrome-back"); hover: headerHit.containsMouse; press: headerHit.pressed; anchors.verticalCenter: parent.verticalCenter; onClicked: page.leave() }
             Column {
                 id: headerText
                 anchors.verticalCenter: parent.verticalCenter
@@ -85,7 +85,30 @@ Item {
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onPositionChanged: page.showChrome()
-            onClicked: { backButton.dropTip(); page.leave() }
+            onClicked: { backButton.dropTip(); header.dropLineTip(); page.leave() }
+        }
+        // A series or episode line cut short says the whole of itself in a tip while the
+        // pointer rests on it. The tile's hit area above takes the hover from the lines, so the
+        // pointer is read off it, and the tip waits the same full second as the buttons'.
+        readonly property Item cutLine: {
+            if (!headerHit.containsMouse) return null
+            var lines = [seriesLine, episodeLine]
+            for (var i = 0; i < lines.length; i++) {
+                var l = lines[i], p = headerHit.mapToItem(l, headerHit.mouseX, headerHit.mouseY)
+                if (l.truncated && p.x >= 0 && p.y >= 0 && p.x < l.width && p.y < l.height) return l
+            }
+            return null
+        }
+        property bool lineTipShown: false
+        function dropLineTip() { lineTipIntent.stop(); if (lineTipShown) frame.hideTip(); lineTipShown = false }
+        // Back's own tip runs off the same hover and would hide this one when its timer finds
+        // the pointer off the arrow, so a cut line stops it. Later in the event, since the
+        // hover that starts Back's timer can land in the same event as this change.
+        onCutLineChanged: { dropLineTip(); if (cutLine) { lineTipIntent.restart(); Qt.callLater(backButton.dropTip) } }
+        Timer {
+            id: lineTipIntent
+            interval: 1000
+            onTriggered: if (header.cutLine) { header.lineTipShown = true; frame.showTip(header.cutLine, header.cutLine.text) }
         }
     }
 
@@ -96,12 +119,12 @@ Item {
         id: roomTile
         objectName: "player-room-tile"
         raised: true
-        color: theme.glassVideo; borderColor: Qt.rgba(1, 1, 1, 0.1)
+        color: theme.glassVideo; borderColor: theme.glassVideoEdge
         padding: theme.space(1.5)
         anchors.right: helpTile.left; anchors.top: parent.top
         anchors.rightMargin: theme.grout; anchors.topMargin: theme.grout
         width: roomButton.width + padding * 2; height: roomButton.height + padding * 2
-        opacity: page.chromeVisible ? 1 : 0
+        opacity: page.chromeVisible && !page.fromHost ? 1 : 0
         visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: theme.motionNormal } }
         MouseArea { enabled: page.chromeVisible; anchors.fill: parent; anchors.margins: -roomTile.padding; hoverEnabled: true; onPositionChanged: page.showChrome() }
@@ -109,7 +132,6 @@ Item {
             id: roomButton
             objectName: "player-room"
             anchors.centerIn: parent
-            width: theme.controlHeight
             glyph: "users"
             active: frame.room.inRoom
             tip: frame.room.inRoom ? words.t("player-chrome-room", { code: frame.room.info.code, count: frame.room.info.members.length })
@@ -123,7 +145,7 @@ Item {
         id: helpTile
         objectName: "player-help-tile"
         raised: true
-        color: theme.glassVideo; borderColor: Qt.rgba(1, 1, 1, 0.1)
+        color: theme.glassVideo; borderColor: theme.glassVideoEdge
         padding: theme.space(1.5)
         anchors.right: stage.right; anchors.top: parent.top
         anchors.rightMargin: theme.grout; anchors.topMargin: theme.grout
@@ -132,7 +154,7 @@ Item {
         visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: theme.motionNormal } }
         MouseArea { enabled: page.chromeVisible; anchors.fill: parent; anchors.margins: -helpTile.padding; hoverEnabled: true; onPositionChanged: page.showChrome() }
-        PlayerButton { objectName: "player-help"; anchors.centerIn: parent; width: roomButton.width; glyph: "circle-question-mark"; tip: words.t("player-chrome-shortcuts"); onClicked: page.showHelp() }
+        PlayerButton { objectName: "player-help"; anchors.centerIn: parent; glyph: "circle-question-mark"; tip: words.t("player-chrome-shortcuts"); onClicked: page.showHelp() }
     }
 
     // ---- The seek preview: a second mpv core, nothing audible, moved by time-pos. It is
@@ -142,7 +164,7 @@ Item {
     Tile {
         id: preview
         raised: true
-        color: theme.glassVideo; borderColor: Qt.rgba(1, 1, 1, 0.1)
+        color: theme.glassVideo; borderColor: theme.glassVideoEdge
         padding: theme.space(1)
         // It hides with the chrome as well as on exit: the island can go while the pointer
         // rests on the bar, and the bar goes with it, so no exit would ever arrive.
@@ -226,7 +248,7 @@ Item {
         { name: "player-subs", glyph: () => "captions", tip: () => page.sid >= 0 ? words.t("player-chrome-subtitles") : words.t("player-chrome-subtitles-off"), shown: () => page.subTracks.length > 0,
           active: () => page.sid >= 0, run: anchor => page.openSubPicker(anchor) },
         { name: "player-cast", glyph: () => "cast", tip: () => page.casting ? words.t("player-chrome-casting-to", { device: page.castDevice.name }) : words.t("player-chrome-cast"), label: () => page.casting ? words.t("player-chrome-casting-to", { device: page.castDevice.name }) : words.t("player-chrome-cast"),
-          shown: () => page.casting || page.castSeen, active: () => page.casting, run: anchor => page.openCastPicker(anchor) },
+          shown: () => !page.fromHost && (page.casting || page.castSeen), active: () => page.casting, run: anchor => page.openCastPicker(anchor) },
         { name: "player-mark", glyph: () => page.marked ? "check-check" : "check", tip: () => words.t("player-chrome-mark-watched"), shown: () => page.canMark,
           active: () => false, ticks: true, run: () => page.markWatched() },
         { name: "player-fullscreen", glyph: () => root.fullscreen ? "minimize" : "maximize", tip: () => words.t("player-chrome-fullscreen"),
@@ -290,7 +312,7 @@ Item {
         property bool lit: false
         // How much of the second check is drawn, 0 to 1
         property real drawn: both ? 1 : 0
-        Behavior on drawn { enabled: !theme.reducedMotion; NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
+        Behavior on drawn { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionSlow; easing.type: theme.easeOut } }
         property color ink: lit ? theme.green : theme.text
         Behavior on ink { enabled: !theme.reducedMotion; ColorAnimation { duration: theme.motionFast } }
         width: size; height: size
@@ -321,7 +343,7 @@ Item {
         id: controls
         objectName: "player-controls"
         raised: true
-        color: theme.glassVideo; borderColor: Qt.rgba(1, 1, 1, 0.1)
+        color: theme.glassVideo; borderColor: theme.glassVideoEdge
         padding: theme.space(3)
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom; anchors.bottomMargin: theme.grout
@@ -355,11 +377,11 @@ Item {
             // No height: a Row is as tall as its tallest child, so the island follows the
             // buttons rather than a number that has to be kept in step.
             spacing: theme.space(1)
-            PlayerButton { objectName: "player-prev"; glyph: "skip-back"; interactive: page.hasPrevious; tip: interactive ? "Previous episode" : "No previous episode"; onClicked: page.openPrevious() }
-            PlayerButton { objectName: "player-play"; glyph: page.paused ? "play" : "pause"; tip: page.paused ? "Play" : "Pause"; onClicked: page.togglePause() }
-            PlayerButton { objectName: "player-next"; glyph: "skip-forward"; interactive: page.hasNext; tip: interactive ? "Next episode" : "No next episode"; onClicked: page.openNext() }
+            PlayerButton { objectName: "player-prev"; glyph: "skip-back"; interactive: page.hasPrevious; tip: interactive ? words.t("player-chrome-previous") : words.t("player-chrome-no-previous"); onClicked: page.openPrevious() }
+            PlayerButton { objectName: "player-play"; glyph: page.paused ? "play" : "pause"; tip: page.paused ? words.t("player-chrome-play") : words.t("player-chrome-pause"); onClicked: page.togglePause() }
+            PlayerButton { objectName: "player-next"; glyph: "skip-forward"; interactive: page.hasNext; tip: interactive ? words.t("player-chrome-next") : words.t("player-chrome-no-next"); onClicked: page.openNext() }
             Item { width: theme.space(2); height: 1 }
-            PlayerButton { id: muteBtn; objectName: "player-mute"; glyph: Player.mute || page.volume === 0 ? "volume-x" : "volume-2"; tip: Player.mute ? "Unmute" : "Mute"; onClicked: page.setMute(!Player.mute) }
+            PlayerButton { id: muteBtn; objectName: "player-mute"; glyph: Player.mute || page.volume === 0 ? "volume-x" : "volume-2"; tip: Player.mute ? words.t("player-chrome-unmute") : words.t("player-chrome-mute"); onClicked: page.setMute(!Player.mute) }
             // Never on the keyboard: a click on it must leave the arrows to seek and the
             // Up and Down keys to step the volume by 5.
             // On a narrow window the track gives up width first, so the right-hand group
@@ -389,15 +411,15 @@ Item {
             }
             // The whole group in one button on a window too narrow for it. Lit like
             // the clock when a delay is set, since the clock it holds would be.
-            PlayerButton { id: moreBtn; objectName: "player-more"; glyph: "ellipsis"; tip: "More"; visible: root.folded; active: root.moreOpen || page.subDelay !== 0 || page.audioDelay !== 0; onClicked: root.openMore() } }
+            PlayerButton { id: moreBtn; objectName: "player-more"; glyph: "ellipsis"; tip: words.t("player-chrome-more"); visible: root.folded; active: root.moreOpen || page.subDelay !== 0 || page.audioDelay !== 0; onClicked: root.openMore() } }
     }
 
     // A button that floats on the picture: the video glass itself, lighter under the pointer,
     // with no tile around it.
     component GlassButton: Button {
         large: true; takesFocus: false
-        color: theme.tone(theme.glassVideo, Qt.rgba(0.35, 0.36, 0.39, 0.7), lift / 2)
-        borderColor: Qt.rgba(1, 1, 1, 0.1 + 0.1 * hoverPhase)
+        color: theme.tone(theme.glassVideo, theme.glassVideoLift, lift / 2)
+        borderColor: theme.alpha(theme.glassVideoEdge, theme.glassVideoEdge.a * (1 + hoverPhase))
         highlight: theme.glassHighlight
     }
 
@@ -422,7 +444,7 @@ Item {
             onClicked: page.openNext()
             // The countdown, filling the button from a full round end so it never leaves its shape
             Corner { id: countFill; visible: page.nextCounting; height: parent.height; width: height; radius: height / 2
-                color: Qt.rgba(1, 1, 1, 0.22)
+                color: theme.videoFillPressed
                 NumberAnimation on width { running: page.nextCounting; from: nextButton.height; to: nextButton.width; duration: page.nextCountMs } }
             // Its own label, since a long episode title has to elide
             Label { id: nextLabel; anchors.centerIn: parent; width: Math.min(implicitWidth, theme.space(90)); elide: Text.ElideRight
@@ -465,7 +487,7 @@ Item {
         objectName: "player-cast-tile"
         visible: page.casting
         raised: true
-        color: theme.glassVideo; borderColor: Qt.rgba(1, 1, 1, 0.1)
+        color: theme.glassVideo; borderColor: theme.glassVideoEdge
         padding: theme.space(5)
         anchors.centerIn: parent
         width: castCol.implicitWidth + padding * 2; height: castCol.implicitHeight + padding * 2

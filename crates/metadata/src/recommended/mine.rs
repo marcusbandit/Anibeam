@@ -138,9 +138,9 @@ impl Mine {
         let mut stmt = conn.prepare(
             "SELECT s.anilist_id, l.status, l.score,
                     (SELECT COUNT(*) FROM completed c WHERE c.series_id = s.id AND c.profile_id = 1)
-               FROM local_entries l
+               FROM local_lists l
                JOIN series s ON s.id = l.series_id
-              WHERE s.anilist_id IS NOT NULL",
+              WHERE s.anilist_id IS NOT NULL AND l.profile_id = 1",
         )?;
         let rows = stmt.query_map([], |r| {
             Ok((
