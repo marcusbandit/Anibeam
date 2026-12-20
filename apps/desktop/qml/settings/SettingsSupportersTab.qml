@@ -17,7 +17,7 @@ SettingsTab {
             objectName: "supporters-patreon"
             icon: "patreon"
             label: "Patreon" // i18n: none
-            line: tab.patreonUrl !== "" ? words.t("settings-supporters-patreon-line") : words.t("settings-supporters-coming-soon")
+            line: tab.patreonUrl !== "" ? "" : words.t("settings-supporters-coming-soon")
             clickable: true
             rowEnabled: tab.patreonUrl !== ""
             trailingIcon: "external-link"
@@ -27,7 +27,6 @@ SettingsTab {
             objectName: "supporters-kofi"
             icon: "kofi"
             label: "Ko-fi" // i18n: none
-            line: words.t("settings-supporters-kofi-line")
             clickable: true
             trailingIcon: "external-link"
             onClicked: frame.openLink(frame.kofiUrl)
@@ -39,7 +38,7 @@ SettingsTab {
             objectName: "supporters-discord"
             icon: "discord"
             label: "Discord" // i18n: none
-            line: words.t("settings-supporters-discord-line")
+            line: tab.discordUrl !== "" ? "" : words.t("settings-supporters-coming-soon")
             clickable: true
             rowEnabled: tab.discordUrl !== ""
             trailingIcon: "external-link"

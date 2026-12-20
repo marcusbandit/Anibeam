@@ -2187,7 +2187,6 @@ Item {
             readonly property var counts: page.recommended ? page.recommended.counts : ({ all: 0, in_library: 0, on_list: 0 })
             Heading {
                 text: words.t("home-recommended")
-                fact: words.t("home-recommended-fact")
                 action: Row {
                     spacing: theme.space(3)
                     Seg {
@@ -2228,12 +2227,24 @@ Item {
                     }
                 }
             }
-            Label {
+            // The scope has nothing left: say so, with the way back to All
+            Row {
+                objectName: "home-rec-none"
                 visible: recBox.shown.length === 0
-                text: page.recScope === "InLibrary" ? words.t("home-recommended-none-library")
-                    : words.t("home-recommended-none-list")
-                role: "ui"
-                color: theme.textDim
+                spacing: theme.space(3)
+                Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    msg: "recommended-nothing-left-title"
+                    role: "ui"
+                    color: theme.textDim
+                }
+                Button {
+                    anchors.verticalCenter: parent.verticalCenter
+                    msg: "home-recommended-all"
+                    small: true
+                    flat: true
+                    onClicked: page.setRecScope("All")
+                }
             }
         }
     }
@@ -2255,7 +2266,6 @@ Item {
         visible: page.loadFailed && !page.libraryEmpty
         icon: "circle-alert"
         title: words.t("home-failed-title")
-        body: words.t("home-failed-body")
         Button { msg: "action-try-again"; icon: "refresh-cw"; primary: true; onClicked: page.reload() }
     }
     // A new install has no library to hold the tracker nudge, so the empty Home carries it

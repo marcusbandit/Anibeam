@@ -82,8 +82,8 @@ Item {
             else away.push(x)
         }
         var out = []
-        if (here.length) out.push({ key: "on-disk", title: words.t("watching-on-disk"), cards: here, accent: true, fact: words.t("watching-ready-to-start") })
-        if (away.length) out.push({ key: "not-in-the-library", title: words.t("watching-not-in-library"), cards: away, accent: false, fact: words.t("watching-get-to-start") })
+        if (here.length) out.push({ key: "on-disk", title: words.t("watching-on-disk"), cards: here, accent: true, fact: words.t("count-shows", { count: here.length }) })
+        if (away.length) out.push({ key: "not-in-the-library", title: words.t("watching-not-in-library"), cards: away, accent: false, fact: words.t("count-shows", { count: away.length }) })
         return out
     }
     readonly property var watchingSections: {
@@ -116,14 +116,12 @@ Item {
     // The head's one line: what the list has to say right now
     readonly property string summary: tab === "planning" ? planningSummary : watchingSummary
     readonly property string planningSummary: {
-        if (!anilistConnected) return words.t("watching-planning-summary-off")
-        if (planned.length === 0) return ""
+        if (!anilistConnected || planned.length === 0) return ""
         var here = planned.filter(function(e) { return frame.owned(e) }).length
         return words.t("watching-planning-summary", { count: planned.length, here: here })
     }
     readonly property string watchingSummary: {
-        if (!anilistConnected) return words.t("watching-summary-off")
-        if (entries.length === 0) return ""
+        if (!anilistConnected || entries.length === 0) return ""
         var now = nowMs / 1000, waiting = 0, next = null
         for (var i = 0; i < entries.length; i++) {
             var e = entries[i]
@@ -317,7 +315,7 @@ Item {
             }
         }
 
-        // ---- No list to show: why, and what to do, in a plain box in the column
+        // ---- No list to show: a title and the way forward, in a plain box in the column
         Item {
             visible: page.sections.length === 0
             width: parent.width
@@ -327,7 +325,6 @@ Item {
                 visible: !page.anilistConnected
                 icon: "log-in"
                 title: words.t("watching-connect-title")
-                body: words.t("watching-connect-body")
                 // One click: the browser opens on it when the build carries AniList's id
                 ConnectButton {
                     objectName: "watching-connect"
@@ -342,7 +339,6 @@ Item {
                 visible: page.anilistConnected && page.loadFailed
                 icon: "triangle-alert"
                 title: words.t("watching-load-failed-title")
-                body: words.t("watching-load-failed-body")
                 Button { msg: "action-try-again"; icon: "refresh-cw"; onClicked: { page.reload(); page.refresh(true) } }
             }
             EmptyState {
@@ -350,7 +346,6 @@ Item {
                 visible: page.anilistConnected && !page.loadFailed && page.tab === "planning" && page.planningFailed
                 icon: "triangle-alert"
                 title: words.t("watching-planning-failed-title")
-                body: words.t("watching-planning-failed-body")
                 Button { msg: "action-try-again"; icon: "refresh-cw"; onClicked: page.readPlanning() }
             }
             EmptyState {
@@ -358,14 +353,12 @@ Item {
                 visible: page.anilistConnected && !page.loadFailed && page.tab === "planning" && !page.planningFailed
                 icon: "bookmark"
                 title: words.t("watching-planning-empty-title")
-                body: words.t("watching-planning-empty-body")
                 Button { msg: "watching-airing-now"; icon: "radio"; flat: true; onClicked: frame.go("airing") }
             }
             EmptyState {
                 visible: page.anilistConnected && !page.loadFailed && page.tab !== "planning"
                 icon: "eye"
                 title: words.t("watching-empty-title")
-                body: words.t("watching-empty-body")
                 Button { msg: "watching-open-anilist"; icon: "external-link"; flat: true; onClicked: frame.openLink("https://anilist.co/home") }
             }
         }

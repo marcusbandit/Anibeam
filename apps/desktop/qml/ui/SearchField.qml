@@ -1,5 +1,5 @@
 // The search field: a square pane of glass with the glass edge and an accent line along its foot on focus, placeholder
-// in faint text, a "/ or Ctrl+K" hint at rest, an X once there is text. Escape clears and
+// in faint text, the "/ or Ctrl+K" shortcut in its hover tip, an X once there is text. Escape clears and
 // leaves it, unless a layer is open, which Escape closes first.
 import QtQuick
 import com.marcusrosado.Anibeam
@@ -8,7 +8,8 @@ Corner {
     id: root
     property alias text: input.text
     property string placeholder: words.t("search-field-placeholder")
-    property string hint: words.t("search-field-hint")
+    // The key that focuses the field, said in its hover tip; empty for none
+    property string shortcut: words.t("search-field-hint")
     signal cleared()
     // Return or Enter in the field: a page that searches on demand rather than as you type
     signal accepted()
@@ -77,11 +78,7 @@ Corner {
         onClicked: root.go()
         Tooltip { text: root.goTip }
     }
-    Label {
-        anchors.right: root.goButton ? goButton.left : parent.right; anchors.rightMargin: theme.space(3); anchors.verticalCenter: parent.verticalCenter
-        visible: !input.activeFocus && !input.text && root.hint !== ""
-        text: root.hint; color: theme.textFaint; role: "ledger"
-    }
+    Tooltip { text: input.activeFocus ? "" : root.shortcut }
     // Clear: a round hover behind the x, a press darker still, and its tip
     Rectangle {
         objectName: root.objectName !== "" ? root.objectName + "-clear" : ""

@@ -818,7 +818,7 @@ Item {
             }
         }
 
-        // ---- Nothing to show: why, and what to do
+        // ---- Nothing to show: a title and the way forward
         Item {
             visible: page.shows.length === 0
             width: parent.width
@@ -827,7 +827,6 @@ Item {
                 visible: page.loadFailed
                 icon: "triangle-alert"
                 title: words.t("airing-load-failed-title")
-                body: words.t("airing-load-failed-body")
                 Button { msg: "action-try-again"; icon: "refresh-cw"; onClicked: { page.reload(); page.refresh(true) } }
             }
             EmptyState {
@@ -838,9 +837,6 @@ Item {
                 title: page.refreshing ? words.t("airing-reading-title")
                      : readEmpty ? (page.season === "Now" ? words.t("airing-nothing-now") : words.t("airing-nothing-for", { season: page.seasonText(page.listed.label) }))
                      : words.t("airing-nothing-read")
-                body: page.refreshing ? words.t("airing-reading-body")
-                    : readEmpty ? words.t("airing-nothing-body")
-                    : words.t("airing-nothing-read-body")
                 Button { visible: !page.refreshing; msg: "action-refresh"; icon: "refresh-cw"; onClicked: page.refresh(true) }
             }
             EmptyState {
@@ -849,9 +845,6 @@ Item {
                 title: page.hidesEmptied ? words.t("airing-hides-empty-title")
                      : page.filter === 1 ? words.t("airing-lists-empty-title")
                      : words.t("airing-library-empty-title")
-                body: page.hidesEmptied ? words.t("airing-hides-empty-body")
-                    : page.filter === 1 ? words.t("airing-lists-empty-body")
-                    : words.t("airing-library-empty-body")
                 Button {
                     msg: "airing-show-everything"
                     onClicked: { page.filter = 0; page.hideListed = false; page.hideOwned = false; page.keepView() }

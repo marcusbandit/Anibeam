@@ -111,6 +111,7 @@ Item {
         }
 
         EmptyState {
+            id: recEmpty
             visible: page.recommended !== null && page.list.length === 0
             width: parent.width
             icon: "sparkles"
@@ -118,11 +119,30 @@ Item {
                 : page.recommended && page.recommended.state === "NoList" ? words.t("recommended-no-list-title")
                 : page.recommended && page.recommended.state === "NeverFitted" ? words.t("recommended-never-fitted-title")
                 : words.t("recommended-nothing-left-title")
-            body: page.recommended && page.recommended.state === "NoScores" ? words.t("recommended-no-scores-body")
-                : page.recommended && page.recommended.state === "NoList" ? words.t("recommended-no-list-body")
-                : page.recommended && page.recommended.state === "NeverFitted" ? words.t("recommended-never-fitted-body")
-                : page.scope === "InLibrary" ? words.t("recommended-nothing-left-library-body")
-                : words.t("recommended-nothing-left-body")
+            readonly property string recState: page.recommended ? page.recommended.state : ""
+            // Scores live on AniList, so that is where to rate
+            Button {
+                objectName: "recommended-open-anilist"
+                visible: recEmpty.recState === "NoScores"
+                msg: "watching-open-anilist"; icon: "external-link"; primary: true
+                onClicked: frame.openLink("https://anilist.co/home") // i18n: none
+            }
+            ConnectButton {
+                objectName: "recommended-connect"
+                visible: recEmpty.recState === "NoList"
+                tracker: "Anilist"
+                text: frame.connecting.Anilist !== undefined ? words.t("watching-connect-waiting") : words.t("watching-connect-anilist")
+                icon: frame.connecting["Anilist"] !== undefined ? "clock" : "log-in"
+                primary: true
+                onClicked: frame.openConnect("Anilist")
+            }
+            // A scope with nothing left: back to every show
+            Button {
+                objectName: "recommended-show-all"
+                visible: recEmpty.recState !== "NoScores" && recEmpty.recState !== "NoList" && recEmpty.recState !== "NeverFitted" && page.scope !== "All"
+                msg: "recommended-scope-all"; icon: "layout-grid"
+                onClicked: page.setScope("All")
+            }
         }
 
         Flow {

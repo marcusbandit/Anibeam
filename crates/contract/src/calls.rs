@@ -212,6 +212,19 @@ pub enum Call {
     DisconnectTracker {
         tracker: Tracker,
     },
+    /// A tracker sign-in a device made itself, handed to this computer for the
+    /// person the device belongs to (#632): the host's own sign-in listens on
+    /// its loopback, out of another device's reach. The token is checked with
+    /// the tracker before it is kept. `expires_at` is Unix seconds; `client_id`
+    /// is the app the token was issued to, this build's own when absent.
+    /// Replies `Trackers`, as that person sees them.
+    HandOverTracker {
+        tracker: Tracker,
+        access_token: String,
+        refresh_token: Option<String>,
+        expires_at: Option<i64>,
+        client_id: Option<String>,
+    },
     SetMainTracker {
         tracker: Tracker,
     },
@@ -1062,6 +1075,7 @@ impl Call {
             Call::SetTrackerCredentials { .. } => "SetTrackerCredentials",
             Call::ConnectTracker { .. } => "ConnectTracker",
             Call::DisconnectTracker { .. } => "DisconnectTracker",
+            Call::HandOverTracker { .. } => "HandOverTracker",
             Call::SetMainTracker { .. } => "SetMainTracker",
             Call::MarkEpisode { .. } => "MarkEpisode",
             Call::SetProgress { .. } => "SetProgress",

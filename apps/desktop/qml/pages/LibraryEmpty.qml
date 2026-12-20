@@ -36,7 +36,7 @@ Column {
         : allMissing ? "missing" : "nothing"
     // Get something to watch starts the row only where a folder can take what it fetches
     readonly property bool getLeads: canDownload && mode === "nothing"
-    // A few folders by name; past that, how many more
+    // A few folders by name
     readonly property int shownFolders: 3
 
     function reload() {
@@ -99,14 +99,8 @@ Column {
                 text: modelData.path || ""
                 role: "ui"
                 color: theme.textDim
+                Tooltip { text: parent.truncated ? parent.text : "" }
             }
-        }
-        Label {
-            anchors.horizontalCenter: parent.horizontalCenter
-            visible: root.sources.length > root.shownFolders
-            text: words.t("library-empty-more-folders", { count: root.sources.length - root.shownFolders })
-            role: "ui"
-            color: theme.textFaint
         }
     }
     // The way in for someone new (#1715): the guide, alone in the middle, over what they can do here

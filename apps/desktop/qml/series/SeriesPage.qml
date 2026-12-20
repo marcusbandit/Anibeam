@@ -167,7 +167,7 @@ Item {
         var items = []
         if (frame.canSetListStatus(card) && card.list_status)
             items.push({ text: page.detail && page.detail.notes ? words.t("series-your-notes") : words.t("series-add-notes"), icon: "pencil",
-                         action: function() { notesSheet.openFor(page.props.id, page.title, page.detail ? page.detail.notes : "", page.trackerSites) } })
+                         action: function() { notesSheet.openFor(page.props.id, page.title, page.detail ? page.detail.notes : "") } })
         items.push({ text: card.hidden ? words.t("series-unhide") : words.t("series-hide"), icon: card.hidden ? "eye" : "eye-off", action: page.toggleHidden })
         if (page.hasLogo)
             items.push({ text: page.logoChosen ? words.t("series-show-title-text") : words.t("series-show-logo"), icon: page.logoChosen ? "type" : "image",
@@ -839,11 +839,6 @@ Item {
             }
             Label {
                 width: parent.width
-                msg: "series-delete-where"
-                role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim; wrapMode: Text.Wrap
-            }
-            Label {
-                width: parent.width
                 visible: page.deleteError !== ""
                 text: page.deleteError
                 role: "ui"; font.pointSize: theme.typeSmall; color: theme.red; wrapMode: Text.Wrap
@@ -1459,16 +1454,6 @@ Item {
                         spacing: theme.space(4)
                         Heading { text: words.t("series-extra-files"); count: page.detail ? page.detail.unmatched_files.length : 0; action: DeleteButton { where: "stray" } }
                         DeleteBar { where: "stray" }
-                        Row {
-                            width: parent.width
-                            spacing: theme.space(2)
-                            Icon { glyph: "triangle-alert"; size: theme.space(4); color: theme.yellow }
-                            Label {
-                                width: parent.width - theme.space(6)
-                                wrapMode: Text.Wrap; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim
-                                text: page.detail ? words.t("series-extra-files-warning", { count: page.detail.unmatched_files.length, total: card.total_episodes || 0 }) : ""
-                            }
-                        }
                         Column {
                             width: parent.width
                             spacing: theme.space(4)
@@ -1566,12 +1551,6 @@ Item {
                     width: parent.width
                     spacing: theme.space(3)
                     Heading { text: words.t("series-match") }
-                    Label {
-                        width: Math.min(parent.width, theme.space(140))
-                        msg: "series-not-matched"
-                        role: "ui"; color: theme.textDim
-                        wrapMode: Text.Wrap
-                    }
                     Row {
                         spacing: theme.space(2)
                         Button { objectName: "series-find-match"; msg: "series-find-match"; icon: "search"; primary: true; onClicked: matchPanel.openFor(page.props.id, page.title, card.match_info) }
@@ -1589,8 +1568,6 @@ Item {
                             width: parent.width
                             spacing: theme.space(2)
                             Label { msg: "series-naming-title"; role: "title"; font.pointSize: theme.typeNormal }
-                            Label { width: parent.width; wrapMode: Text.Wrap; role: "ui"; color: theme.textDim
-                                msg: "series-naming-body" }
                             Repeater {
                                 // Folder and file names the way the scanner reads them, in every language
                                 model: [["Spy x Family Season 2", "Spy x Family S02E01.mkv"], // i18n: none

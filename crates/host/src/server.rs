@@ -639,6 +639,7 @@ fn features(streaming: bool, keyed: bool, owner: bool) -> Vec<String> {
     let mut out = vec![
         wire::FEATURE_PEERS.to_string(),
         wire::FEATURE_HISTORY.to_string(),
+        wire::FEATURE_TRACKERS.to_string(),
     ];
     if owner {
         out.push(wire::FEATURE_DOWNLOADS.to_string());

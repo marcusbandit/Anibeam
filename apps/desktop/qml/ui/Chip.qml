@@ -3,8 +3,8 @@
 // codes; off, the ui cut. `maxLabelWidth` is opt-in (-1, the default, leaves the label at
 // its natural width): set it to cap the label and elide the middle instead of growing the
 // chip past the room the caller has, a URL or path being the case that needs it.
-// `dimmed` greys the chip out (a switch that is off: faint text, no fill) and `hint` is a
-// small faint word after the label, the state a lit or greyed chip cannot say on its own.
+// `dimmed` greys the chip out (a switch that is off: faint text, no fill); a state the
+// chip cannot show by fill goes in the label itself.
 // `iconClickable` makes the glyph a second button of its own (`iconClicked`, `iconTip`), so
 // one chip can show something on a click and switch it off from its check.
 import QtQuick
@@ -23,7 +23,6 @@ Corner {
     property bool selected: false
     property bool clickable: false
     property bool dimmed: false
-    property string hint: ""
     property real maxLabelWidth: -1
     property bool iconClickable: false
     property string iconTip: ""
@@ -34,7 +33,6 @@ Corner {
     property string accessibleName: ""
     Accessible.role: clickable ? Accessible.Button : Accessible.StaticText
     Accessible.name: theme.spokenName(accessibleName, text, root, icon)
-    Accessible.description: hint
     Accessible.onPressAction: if (clickable) clicked()
 
     implicitWidth: content.implicitWidth + theme.space(small ? 2 : 2.5) * 2
@@ -79,14 +77,6 @@ Corner {
             font.pointSize: root.small ? theme.typeSmall : theme.typeNormal
             width: root.maxLabelWidth >= 0 ? Math.min(implicitWidth, root.maxLabelWidth) : implicitWidth
             elide: root.maxLabelWidth >= 0 ? Text.ElideMiddle : Text.ElideNone
-        }
-        Label {
-            visible: root.hint !== ""
-            anchors.verticalCenter: parent.verticalCenter
-            text: root.hint
-            color: theme.textFaint
-            role: "ui"
-            font.pointSize: theme.typeSmall
         }
     }
     MouseArea {

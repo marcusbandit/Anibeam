@@ -1194,11 +1194,11 @@ Item {
     readonly property var downloading: showGroups.filter(function(g) { return page.groupState(g) === "downloading" })
     readonly property var dlSections: {
         var defs = [
-            { key: "downloading", title: words.t("downloads-group-downloading"), dot: theme.purple, line: words.t("downloads-group-downloading-line") },
-            { key: "seeding", title: words.t("downloads-group-seeding"), dot: theme.green, line: words.t("downloads-group-seeding-line") },
-            { key: "done", title: words.t("downloads-group-done"), dot: theme.textDim, line: words.t("downloads-group-done-line") },
-            { key: "stopped", title: words.t("downloads-group-stopped"), dot: theme.textFaint, line: words.t("downloads-group-stopped-line") },
-            { key: "broken", title: words.t("downloads-group-broken"), dot: theme.red, line: words.t("downloads-group-broken-line") }
+            { key: "downloading", title: words.t("downloads-group-downloading"), dot: theme.purple },
+            { key: "seeding", title: words.t("downloads-group-seeding"), dot: theme.green },
+            { key: "done", title: words.t("downloads-group-done"), dot: theme.textDim },
+            { key: "stopped", title: words.t("downloads-group-stopped"), dot: theme.textFaint },
+            { key: "broken", title: words.t("downloads-group-broken"), dot: theme.red }
         ]
         var by = {}
         for (var i = 0; i < defs.length; i++) { defs[i].items = []; by[defs[i].key] = defs[i] }
@@ -1239,11 +1239,11 @@ Item {
     readonly property var completeRules: followed.filter(function(r) { return page.subState(r) === "complete" })
     readonly property var subSections: {
         var defs = [
-            { key: "nofeed", title: words.t("downloads-sub-nofeed"), dot: theme.red, line: words.t("downloads-sub-nofeed-line") },
-            { key: "complete", title: words.t("downloads-sub-complete"), dot: theme.red, line: words.t("downloads-sub-complete-line") },
-            { key: "airing", title: words.t("downloads-sub-airing"), dot: theme.accent, line: words.t("downloads-sub-airing-line") },
-            { key: "incomplete", title: words.t("downloads-sub-incomplete"), dot: theme.yellow, line: words.t("downloads-sub-incomplete-line") },
-            { key: "missing", title: words.t("downloads-sub-missing"), dot: theme.textFaint, line: words.t("downloads-sub-missing-line") }
+            { key: "nofeed", title: words.t("downloads-sub-nofeed"), dot: theme.red },
+            { key: "complete", title: words.t("downloads-sub-complete"), dot: theme.red },
+            { key: "airing", title: words.t("downloads-sub-airing"), dot: theme.accent },
+            { key: "incomplete", title: words.t("downloads-sub-incomplete"), dot: theme.yellow },
+            { key: "missing", title: words.t("downloads-sub-missing"), dot: theme.textFaint }
         ]
         var by = {}
         for (var i = 0; i < defs.length; i++) { defs[i].items = []; by[defs[i].key] = defs[i] }
@@ -1555,8 +1555,7 @@ Item {
             heading: words.t("downloads-unsubscribe-complete-heading", { count: page.completeRules.length }),
             base: words.t("downloads-unsubscribe-complete-base", { client: page.clientName }),
             rule: true, torrentCount: n, canFiles: true,
-            filesWhere: words.t("downloads-files-folders-and-torrents"),
-            note: words.t("downloads-one-at-a-time")
+            filesWhere: words.t("downloads-files-folders-and-torrents")
         }, function(choice) { page.enqueue(ts, choice) })
     }
     function askRemoveGroup(anchor, g) {
@@ -1586,8 +1585,7 @@ Item {
         frame.askRemoval(anchor, {
             heading: words.t("downloads-remove-broken-heading", { count: ts.length }),
             base: words.t("downloads-remove-broken-base", { count: n, client: page.clientName }),
-            rule: false, torrentCount: n, canFiles: false,
-            note: words.t("downloads-one-at-a-time")
+            rule: false, torrentCount: n, canFiles: false
         }, function(choice) { page.enqueue(ts, { torrents: true, files: false }) })
     }
     function askRemoveTorrent(anchor, torrent) {
@@ -2113,7 +2111,7 @@ Item {
             large: true
             width: parent.width
             placeholder: words.t("downloads-search-placeholder")
-            hint: ""
+            shortcut: ""
             goButton: true
             goBusy: page.searching
             goTip: page.enabledEndpoints.length ? words.t("downloads-search-go-tip", { names: page.enabledEndpoints.map(function(e) { return e.name }).join(", ") }) : words.t("downloads-search-go-off")
@@ -2381,7 +2379,12 @@ Item {
                         readonly property bool down: !!modelData.on_demand && modelData.running !== true
                         readonly property bool starting: page.startJob >= 0 && page.startName === name
                         objectName: "downloads-found-" + name
-                        text: name
+                        // The source's state rides in its label: a count once done, else a word
+                        readonly property string stateWord: starting ? words.t("downloads-source-hint-starting")
+                            : !on ? (down ? words.t("downloads-source-hint-down") : "")
+                            : !res ? "" : res.state === "searching" ? words.t("downloads-found-searching") : res.state === "error" ? words.t("downloads-found-failed") : res.state === "idle" ? words.t("downloads-found-cancelled") : ""
+                        text: on && res && res.state === "done" ? words.t("downloads-releases-on", { count: res.search.items.length, name: name })
+                            : stateWord !== "" ? words.t("downloads-source-with-state", { name: name, state: stateWord }) : name
                         mono: false
                         small: true
                         icon: on ? "check" : "plus"
@@ -2397,9 +2400,6 @@ Item {
                         // plain words, and a click asks that source again
                         clickable: !on || !res || res.state !== "searching"
                         readonly property string why: res && res.state === "error" && res.error ? String(res.error) : ""
-                        hint: starting ? words.t("downloads-source-hint-starting")
-                            : !on ? (down ? words.t("downloads-source-hint-down") : "")
-                            : !res ? "" : res.state === "searching" ? words.t("downloads-found-searching") : res.state === "error" ? words.t("downloads-found-failed") : res.state === "idle" ? words.t("downloads-found-cancelled") : words.t("downloads-releases", { count: res.search.items.length })
                         onClicked: {
                             if (!on) page.switchOnSource(name)
                             else if (res && res.state === "done") page.adoptFrom(name)
@@ -2572,7 +2572,6 @@ Item {
                     EmptyState {
                         icon: "search"
                         title: words.t("downloads-no-releases")
-                        body: words.t("downloads-no-releases-body", { name: page.state ? page.state.endpoint : "", query: page.state ? page.state.query : "" })
                         Repeater {
                             model: page.state ? page.endpoints.map(function(e) { return e.name }).filter(function(n) { return n !== page.state.endpoint }) : []
                             Button { required property string modelData; text: words.t("downloads-try-source", { name: modelData }); icon: "search"; flat: true; onClicked: page.searchOn(modelData) }
@@ -2600,8 +2599,9 @@ Item {
                         // What is ticked
                         Label { text: page.selectedCount ? words.t("downloads-ticked", { count: page.selectedCount }) : words.t("downloads-nothing-ticked"); role: "title"; font.pointSize: theme.typeNormal }
                         Label {
+                            visible: text !== ""
                             width: parent.width
-                            text: page.selectedCount ? (page.selectedBytes > 0 ? words.t("downloads-ticked-size", { size: words.bytes(page.selectedBytes) }) : "") : words.t("downloads-tick-hint")
+                            text: page.selectedCount && page.selectedBytes > 0 ? words.t("downloads-ticked-size", { size: words.bytes(page.selectedBytes) }) : ""
                             role: "ui"
                             font.pointSize: theme.typeSmall
                             color: theme.textDim
@@ -2636,14 +2636,6 @@ Item {
                         Rectangle { width: parent.width; height: 1; color: theme.line }
                         // Keeping the show coming
                         Label { msg: "downloads-subscribe"; role: "title"; font.pointSize: theme.typeNormal }
-                        Label {
-                            width: parent.width
-                            msg: "downloads-subscribe-body"
-                            role: "ui"
-                            font.pointSize: theme.typeSmall
-                            color: theme.textDim
-                            wrapMode: Text.Wrap
-                        }
                         Field {
                             objectName: "downloads-name"
                             width: parent.width
@@ -2792,7 +2784,7 @@ Item {
             BandHead {
                 text: words.t("downloads-lens-gaps")
                 count: page.gapCards.length || -1
-                fact: page.gapCards.length ? words.t("downloads-lens-gaps-line") : words.t("downloads-lens-gaps-none")
+                fact: page.gapCards.length ? "" : words.t("downloads-lens-gaps-none")
             }
             Flow {
                 width: parent.width + 0.5  // a hair wider so an exact row never wraps
@@ -2843,7 +2835,6 @@ Item {
             BandHead {
                 text: words.t("downloads-sub-airing")
                 count: page.airingCards.length || -1
-                fact: words.t("downloads-lens-airing-line")
             }
             // None yet: why, and where they come from
             Item {
@@ -2853,7 +2844,6 @@ Item {
                 EmptyState {
                     icon: "calendar-clock"
                     title: words.t("downloads-lens-airing-none")
-                    body: words.t("downloads-lens-airing-none-body")
                     Button { msg: "downloads-airing-now"; icon: "radio"; onClicked: frame.go("airing") }
                 }
             }
@@ -2891,7 +2881,7 @@ Item {
             BandHead {
                 text: words.t("downloads-lens-following")
                 count: page.followed.length || -1
-                fact: page.rulesError !== "" ? words.t("downloads-rules-unread") : page.rulesLoaded ? (page.followed.length ? words.t("downloads-lens-following-line") : words.t("downloads-none-yet")) : (page.searchReady ? words.t("downloads-reading") : "")
+                fact: page.rulesError !== "" ? words.t("downloads-rules-unread") : page.rulesLoaded ? (page.followed.length ? "" : words.t("downloads-none-yet")) : (page.searchReady ? words.t("downloads-reading") : "")
                 alarm: page.rulesError !== ""
                 view: frame.downloadsSubView
                 viewName: "downloads-sub-view"
@@ -2916,7 +2906,6 @@ Item {
                         title: subSection.modelData.title
                         dot: subSection.modelData.dot
                         count: subSection.modelData.items.length
-                        line: subSection.modelData.line
                         Button {
                             id: allButton
                             objectName: "downloads-unsubscribe-complete"
@@ -2993,7 +2982,7 @@ Item {
                 width: parent.width
                 height: visible ? theme.space(30) : 0
                 EmptyState {
-                    icon: "rss"; title: words.t("downloads-no-rules"); body: words.t("downloads-no-rules-body")
+                    icon: "rss"; title: words.t("downloads-no-rules")
                     Button { objectName: "downloads-no-rules-search"; msg: "downloads-search"; icon: "search"; primary: true; onClicked: page.focusSearch() }
                 }
             }
@@ -3063,7 +3052,6 @@ Item {
                         title: dlSection.modelData.title
                         dot: dlSection.modelData.dot
                         count: dlSection.modelData.items.length
-                        line: dlSection.modelData.line
                         Button {
                             id: brokenButton
                             objectName: "downloads-remove-broken"
@@ -3087,7 +3075,6 @@ Item {
                     title: words.t("downloads-on-disk")
                     dot: theme.textDim
                     count: page.diskOnly.length
-                    line: words.t("downloads-on-disk-line", { client: page.clientName })
                 }
                 DiskList { cards: page.diskOnly; grid: frame.downloadsDlView === "grid" }
             }
@@ -3098,7 +3085,6 @@ Item {
                 EmptyState {
                     icon: page.torrentOn ? "download" : "circle-alert"
                     title: page.torrentOn ? words.t("downloads-nothing-downloaded") : words.t("downloads-client-off-title", { client: page.clientName })
-                    body: page.torrentOn ? words.t("downloads-nothing-downloaded-body") : words.t("downloads-client-off-body")
                     Button { objectName: "downloads-client-reconnect"; visible: !page.torrentOn; msg: "downloads-connect-again"; icon: "refresh-cw"; primary: true; busy: page.connecting || page.settingUp; onClicked: page.connect() }
                     Button { visible: !page.torrentOn; msg: "action-open-settings"; icon: "settings"; flat: true; onClicked: frame.go("settings", { tab: "downloads" }) }
                 }
@@ -3164,30 +3150,18 @@ Item {
     }
 
     // A section's head inside a band: a dot in the section's colour, the title, the count,
-    // one dim line, and anything handed to it at the right
+    // and anything handed to it at the right
     component GroupHead: Item {
         id: sec
         property string title: ""
         property color dot: theme.textFaint
         property int count: 0
-        property string line: ""
         default property alias extra: extraRow.data
         width: parent ? parent.width : 0
         height: theme.space(10)
         Rectangle { id: secDot; anchors.verticalCenter: secTitle.verticalCenter; width: theme.space(2.5); height: width; radius: width / 2; color: sec.dot }
         Label { id: secTitle; anchors.left: secDot.right; anchors.leftMargin: theme.space(2); anchors.verticalCenter: parent.verticalCenter; text: sec.title; role: "title"; font.pointSize: theme.typeNormal * 1.15 }
         Label { id: secCount; anchors.left: secTitle.right; anchors.leftMargin: theme.space(2); anchors.baseline: secTitle.baseline; text: sec.count; role: "ledger"; color: theme.textFaint }
-        Label {
-            anchors.left: secCount.right
-            anchors.leftMargin: theme.space(3)
-            anchors.right: extraRow.left
-            anchors.rightMargin: theme.space(3)
-            anchors.baseline: secTitle.baseline
-            text: sec.line
-            role: "ui"
-            color: theme.textDim
-            elide: Text.ElideRight
-        }
         Row { id: extraRow; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; spacing: theme.space(2) }
     }
 
