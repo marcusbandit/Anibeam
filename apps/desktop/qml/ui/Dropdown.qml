@@ -57,9 +57,10 @@ Corner {
     radius: height / 2
     smoothing: theme.cornerSmoothing
     color: hover.containsMouse || pop.opened ? theme.raised : theme.tile
-    borderColor: root.activeFocus || pop.opened ? theme.focusRing : hover.containsMouse ? theme.lineStrong : theme.line
+    borderColor: pop.opened ? theme.focusRing : hover.containsMouse ? theme.lineStrong : theme.line
     borderWidth: 1
     activeFocusOnTab: root.interactive
+    FocusRing { shown: root.activeFocus && !pop.opened }
 
     function open() {
         if (!root.interactive || root.options.length === 0) return
@@ -141,41 +142,25 @@ Corner {
         cursorShape: enabled ? Qt.PointingHandCursor : undefined
         onClicked: { root.forceActiveFocus(); pop.opened ? pop.close() : root.open() }
     }
-    Rectangle {
+    // The trailing glyph (the sort direction): a bare round Button inside the pill, taking the
+    // pointer over the pill's full height (#1798)
+    Button {
         id: trailingBtn
         objectName: root.trailingObjectName
         visible: root.trailingIcon !== ""
-        activeFocusOnTab: root.interactive && visible
-        Accessible.role: Accessible.Button
-        Accessible.name: root.trailingTip || theme.glyphWords(root.trailingIcon)
-        Accessible.focusable: activeFocusOnTab
-        Accessible.onPressAction: root.trailingClicked()
-        Keys.onSpacePressed: root.trailingClicked()
-        Keys.onReturnPressed: root.trailingClicked()
-        Keys.onEnterPressed: root.trailingClicked()
+        takesFocus: root.interactive && visible
+        enabled: root.interactive
+        accessibleName: root.trailingTip || theme.glyphWords(root.trailingIcon)
         anchors.right: parent.right
-        anchors.rightMargin: theme.space(1.5)
+        anchors.rightMargin: theme.space(1)
         anchors.verticalCenter: parent.verticalCenter
-        width: theme.space(6.5)
-        height: theme.space(6.5)
-        radius: width / 2
-        color: trailingArea.pressed ? theme.surfacePressed : trailingArea.containsMouse ? theme.tileHover : "transparent"
-        border.width: trailingBtn.activeFocus ? 1.5 : 0
-        border.color: theme.focusRing
-        Icon {
-            anchors.centerIn: parent
-            glyph: root.trailingIcon
-            size: theme.space(3.75)
-            color: trailingArea.containsMouse || trailingBtn.activeFocus ? theme.text : theme.textDim
-        }
-        MouseArea {
-            id: trailingArea
-            anchors.fill: parent
-            enabled: root.interactive
-            hoverEnabled: root.interactive
-            cursorShape: enabled ? Qt.PointingHandCursor : undefined
-            onClicked: { trailingBtn.forceActiveFocus(); root.trailingClicked() }
-        }
+        small: true
+        round: true
+        bare: true
+        icon: root.trailingIcon
+        glyphSize: theme.space(3.75)
+        hitHeight: Math.max(root.height, theme.hitMin)
+        onClicked: root.trailingClicked()
         Tooltip { text: root.trailingTip }
     }
 

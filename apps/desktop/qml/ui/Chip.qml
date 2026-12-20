@@ -7,6 +7,11 @@
 // chip cannot show by fill goes in the label itself.
 // `iconClickable` makes the glyph a second button of its own (`iconClicked`, `iconTip`), so
 // one chip can show something on a click and switch it off from its check.
+//
+// A clickable chip is a button in a tag's clothes (#1798): it stands at Button's heights
+// (small 24, else the control height), is a Tab stop that Space, Return and Enter press,
+// draws the one focus ring, shows hover even while selected, and takes the pointer over at
+// least theme.hitMin. A static tag keeps the height of its words.
 import QtQuick
 import com.marcusrosado.Anibeam
 
@@ -34,13 +39,21 @@ Corner {
     Accessible.role: clickable ? Accessible.Button : Accessible.StaticText
     Accessible.name: theme.spokenName(accessibleName, text, root, icon)
     Accessible.onPressAction: if (clickable) clicked()
+    Accessible.focusable: activeFocusOnTab
+    activeFocusOnTab: clickable && enabled
+    Keys.onSpacePressed: function(e) { if (!e.isAutoRepeat && root.clickable) root.clicked() }
+    Keys.onReturnPressed: if (root.clickable) root.clicked()
+    Keys.onEnterPressed: if (root.clickable) root.clicked()
 
     implicitWidth: content.implicitWidth + theme.space(small ? 2 : 2.5) * 2
-    implicitHeight: label.implicitHeight + theme.space(small ? 0.75 : 1.25) * 2
+    implicitHeight: clickable ? (small ? theme.textSpace(6) : theme.controlHeight)
+                              : label.implicitHeight + theme.space(small ? 0.75 : 1.25) * 2
     radius: height / 2
     smoothing: theme.cornerSmoothing
-    color: selected ? theme.accentSoft : clickable && hover.containsMouse ? theme.glassPressed : dimmed ? "transparent" : theme.raised
-    borderColor: selected ? Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.5) : clickable && hover.containsMouse ? theme.lineStrong : theme.line
+    readonly property bool hovered: clickable && hover.containsMouse
+    color: selected ? (hovered ? theme.tone(theme.accentSoft, theme.accent, 0.14) : theme.accentSoft)
+         : hovered ? theme.glassPressed : dimmed ? "transparent" : theme.raised
+    borderColor: selected ? Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, hovered ? 0.8 : 0.5) : hovered ? theme.lineStrong : theme.line
     borderWidth: 1
     scale: theme.reducedMotion ? 1 : (hover.pressed ? 0.98 : 1)
 
@@ -60,7 +73,8 @@ Corner {
             Item {
                 visible: root.iconClickable
                 anchors.fill: parent
-                anchors.margins: -theme.space(1)
+                // The glyph alone is 16 px; it takes the pointer over the click floor
+                anchors.margins: -theme.hitPad(parent.width)
                 Accessible.role: Accessible.Button
                 Accessible.name: root.iconTip
                 Accessible.onPressAction: root.iconClicked()
@@ -79,12 +93,15 @@ Corner {
             elide: root.maxLabelWidth >= 0 ? Text.ElideMiddle : Text.ElideNone
         }
     }
+    FocusRing {}
     MouseArea {
         id: hover
-        anchors.fill: parent
+        anchors.centerIn: parent
+        width: Math.max(parent.width, theme.hitMin)
+        height: Math.max(parent.height, theme.hitMin)
         enabled: root.clickable
         hoverEnabled: root.clickable
         cursorShape: enabled ? Qt.PointingHandCursor : undefined
-        onClicked: root.clicked()
+        onClicked: { root.forceActiveFocus(); root.clicked() }
     }
 }

@@ -10,6 +10,8 @@ import com.marcusrosado.Anibeam
 QC.ScrollBar {
     policy: QC.ScrollBar.AsNeeded
     visible: size < 1
+    // The thumb stays a thin line; the bar around it is three times as wide to grab (#1798)
+    padding: theme.space(1)
     contentItem: Corner {
         implicitWidth: theme.space(1)
         implicitHeight: theme.space(1)

@@ -79,15 +79,20 @@ Corner {
         Tooltip { text: root.goTip }
     }
     Tooltip { text: input.activeFocus ? "" : root.shortcut }
-    // Clear: a round hover behind the x, a press darker still, and its tip
-    Rectangle {
+    // Clear: a bare round Button behind the x, a press darker still, and its tip; the
+    // pointer takes it over the field's full height (#1798)
+    Button {
         objectName: root.objectName !== "" ? root.objectName + "-clear" : ""
         visible: input.text !== ""
         anchors.right: root.goButton ? goButton.left : parent.right; anchors.rightMargin: theme.space(1.5); anchors.verticalCenter: parent.verticalCenter
-        width: theme.space(7); height: width; radius: width / 2
-        color: clearArea.pressed ? theme.surfacePressed : clearArea.containsMouse ? theme.tileHover : "transparent"
-        Icon { anchors.centerIn: parent; glyph: "x"; size: theme.space(4); color: clearArea.containsMouse ? theme.text : theme.textDim }
-        PressArea { id: clearArea; anchors.fill: parent; Accessible.name: words.t("search-field-clear"); onActivated: { input.text = ""; root.cleared(); input.forceActiveFocus() } }
+        width: theme.space(7); height: width
+        round: true
+        bare: true
+        icon: "x"
+        glyphSize: theme.space(4)
+        hitHeight: Math.max(root.height, theme.hitMin)
+        accessibleName: words.t("search-field-clear")
+        onClicked: { input.text = ""; root.cleared(); input.forceActiveFocus() }
         Tooltip { msg: "search-field-clear" }
     }
 }

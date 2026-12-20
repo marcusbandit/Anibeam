@@ -595,7 +595,6 @@ Item {
         Component {
             id: refreshComponent
             Button {
-                readonly property bool hovered: lift > 0.5
                 objectName: String(tile.card.id) === page.firstRefreshId ? "row-refresh" : ""
                 icon: "refresh-cw"; small: true
                 onClicked: { var r = Door.call("RefreshSeries", { series: tile.card.id }); r.error ? frame.fail(r.error) : frame.toast(words.t("metadata-refreshing", { title: tile.card.title || "" })) }
@@ -606,7 +605,6 @@ Item {
             id: forgetComponent
             Button {
                 id: forgetGlyph
-                readonly property bool hovered: lift > 0.5
                 objectName: String(tile.card.id) === page.firstGoneId ? "row-forget" : ""
                 // Two clicks: the first arms it and says what goes, the second forgets
                 property bool armed: false
