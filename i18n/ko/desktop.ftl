@@ -480,6 +480,7 @@ watching-connect-title = AniList가 연결되지 않았어요
 watching-connect-waiting = 브라우저를 기다리는 중
 watching-connect-anilist = AniList 연결
 watching-load-failed-title = 시청 중 목록을 불러오지 못했어요
+watching-planning-failed-title = 시청 예정 목록을 불러오지 못했어요
 watching-empty-title = 시청 중 목록이 비어 있어요
 watching-open-anilist = AniList 열기
 watching-planning-on-disk = 디스크에 { $count }개

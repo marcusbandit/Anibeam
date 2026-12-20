@@ -241,8 +241,6 @@ Item {
             }
         }
 
-        // ---- The sections: a heading in the display cut with its count and one fact,
-        // over a grid of uniform cards
         // ---- No watching list to show: a title and the way forward, in a plain box in the column.
         // Above the sections, so with Watching empty or failed it sits over Planning.
         Item {
@@ -278,6 +276,8 @@ Item {
             }
         }
 
+        // ---- The sections: a heading in the display cut with its count and one fact,
+        // over a grid of uniform cards
         Repeater {
             model: page.sections
             Column {
@@ -328,6 +328,20 @@ Item {
                         }
                     }
                 }
+            }
+        }
+
+        // ---- Planning could not be read: its place says so and offers the read again, so a
+        // failure never looks like an empty list once the toast has gone
+        Item {
+            objectName: "planning-failed"
+            visible: page.anilistConnected && page.planningFailed
+            width: parent.width
+            height: visible ? theme.space(40) : 0
+            EmptyState {
+                icon: "triangle-alert"
+                title: words.t("watching-planning-failed-title")
+                Button { msg: "action-try-again"; icon: "refresh-cw"; onClicked: page.retryPlanning() }
             }
         }
 

@@ -762,7 +762,9 @@ Item {
                 minWidth: theme.space(66)
                 options: page.sorts.map(function(s) { return words.t(s.label) })
                 index: page.sortAt
-                trailingIcon: page.sortAsc ? "arrow-up" : "arrow-down"
+                // Down is most, highest, newest or longest first on every field. Popular counts
+                // its rank up, so its ascending order is the most popular first: flipped here
+                trailingIcon: (page.sorts[page.sortAt].key === "popular" ? !page.sortAsc : page.sortAsc) ? "arrow-up" : "arrow-down"
                 trailingTip: words.t(page.sorts[page.sortAt].words[page.sortAsc ? 0 : 1])
                 trailingObjectName: "airing-sort-direction"
                 onPicked: function(i) { page.pickSort(i) }

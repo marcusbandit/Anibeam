@@ -439,6 +439,7 @@ watching-connect-title = 未连接 AniList
 watching-connect-waiting = 正在等待浏览器
 watching-connect-anilist = 连接 AniList
 watching-load-failed-title = “在看”列表没有加载
+watching-planning-failed-title = “想看”列表没有加载
 watching-empty-title = “在看”列表是空的
 watching-open-anilist = 打开 AniList
 watching-planning-on-disk = 磁盘上有 { $count } 部

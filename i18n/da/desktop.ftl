@@ -533,6 +533,7 @@ watching-connect-title = AniList er ikke forbundet
 watching-connect-waiting = Venter på browseren
 watching-connect-anilist = Forbind AniList
 watching-load-failed-title = Ser nu-listen kunne ikke indlæses
+watching-planning-failed-title = Planlagt-listen kunne ikke indlæses
 watching-empty-title = Intet på din Ser nu-liste
 watching-open-anilist = Åbn AniList
 watching-planning-on-disk = { $count } på disken

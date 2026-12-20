@@ -452,6 +452,7 @@ watching-connect-title = AniListが連携されていません
 watching-connect-waiting = ブラウザを待っています
 watching-connect-anilist = AniListを連携
 watching-load-failed-title = 視聴中リストを読み込めませんでした
+watching-planning-failed-title = 視聴予定リストを読み込めませんでした
 watching-empty-title = 視聴中リストは空です
 watching-open-anilist = AniListを開く
 watching-planning-on-disk = ディスク上に{ $count }件

@@ -631,6 +631,7 @@ watching-connect-title = AniList is not connected
 watching-connect-waiting = Waiting for the browser
 watching-connect-anilist = Connect AniList
 watching-load-failed-title = The watching list did not load
+watching-planning-failed-title = The planning list did not load
 watching-empty-title = Nothing on your watching list
 watching-open-anilist = Open AniList
 # $count is how many shows on the Planning list the library already has

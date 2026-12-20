@@ -533,6 +533,7 @@ watching-connect-title = AniList non è collegato
 watching-connect-waiting = In attesa del browser
 watching-connect-anilist = Collega AniList
 watching-load-failed-title = La lista In visione non si è caricata
+watching-planning-failed-title = La lista Da vedere non si è caricata
 watching-empty-title = Niente nella lista In visione
 watching-open-anilist = Apri AniList
 watching-planning-on-disk = { $count } su disco
