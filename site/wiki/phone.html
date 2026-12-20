@@ -33,18 +33,18 @@
   <p><b>Tailscale</b> is a free app that creates a private, encrypted network between your own devices. Using it means you never have to mess with router port forwarding or expose your home computer to the public internet: only devices signed into your Tailscale network can reach Anibeam.</p>
   <ol class="steps">
     <li>Install <a href="https://tailscale.com">Tailscale</a> on both your computer and your phone, sign in with the same account, and make sure Tailscale is turned on.</li>
-    <li>On your computer, open <span class="where"><b>Settings</b><b>Accounts</b></span> and scroll down to <b>Phone app</b>.</li>
-    <li>Turn on <b class="ui">Share over Tailscale</b> (and make sure <b class="ui">Stream episodes</b> is turned on). One or more addresses will appear underneath (for example, <code>my-computer:8790</code> or <code>100.64.0.1:8790</code>).</li>
+    <li>On your computer, open <span class="where"><b>Settings</b><b>Connections</b></span> and find <b>Host</b>.</li>
+    <li>Turn on <b class="ui">Host your library for other devices</b> (and make sure <b class="ui">Stream episodes</b> is turned on). One or more addresses will appear underneath (for example, <code>my-computer:8790</code> or <code>100.64.0.1:8790</code>).</li>
     <li>On your phone, open <span class="where"><b>More</b><b>Your computer</b></span> (or the <b>Your computer</b> step during first-time setup), type or paste that address, tap <b class="ui">Test</b>, and tap <b class="ui">Save</b>.</li>
     <li>Open the <b>Library</b> tab on your phone and use the switcher at the top to flip between <b>This phone</b> and your computer's library.</li>
   </ol>
   <div class="callout callout-tip">
     <span class="callout-title">Stream even when the desktop window is closed</span>
-    <p>Normally your computer shares its library while Anibeam is open. To keep sharing in the background with no window open, run <code>anibeam serve</code> on your computer, or on Linux enable the background service listed under <b>Host service</b> in <span class="where"><b>Settings</b><b>Accounts</b></span>:</p>
+    <p>On Linux, turning on the <b>Host</b> switch in <span class="where"><b>Settings</b><b>Connections</b></span> keeps the host running in the background, even after logout, so Anibeam's window does not need to stay open. On other systems, on a headless machine or from a terminal, run <code>anibeam serve</code> or enable the background service listed under <b>Host service</b> in <span class="where"><b>Settings</b><b>Advanced</b></span>:</p>
     <div class="term"><span class="prompt">$</span><code><span class="sh-cmd">systemctl</span> <span class="sh-flag">--user</span> enable <span class="sh-flag">--now</span> anibeam-host</code><button type="button" class="copy" data-copy="systemctl --user enable --now anibeam-host">Copy</button></div>
   </div>
   <h3>Sharing with family or multiple devices</h3>
-  <p>Under <span class="where"><b>Settings</b><b>Accounts</b></span> &gt; <b>Devices on your tailnet</b>, you can see every device on your Tailscale network and toggle access on or off for any device. If you share your tailnet with another person, Anibeam keeps each person's watch progress separate on your computer.</p>
+  <p>Under <span class="where"><b>Settings</b><b>Connections</b></span>, open <b class="ui">Tailnet addresses and devices</b> to find <b>Devices on your tailnet</b>, where you can see every device on your Tailscale network and toggle access on or off for any device. If you share your tailnet with another person, Anibeam keeps each person's watch progress separate on your computer.</p>
 </section>
 
 <section>
