@@ -951,7 +951,13 @@ impl Serving {
                 Ok(listener) => {
                     let at = listener.local_addr().unwrap_or(*want);
                     let stop = self.token.clone();
-                    let app = self.router.clone();
+                    let mut app = self.router.clone();
+                    // A home address takes packets from any source on the network, so
+                    // what arrives there is judged as off the tailnet whatever address
+                    // it claims (#558).
+                    if addr::is_home(&trust::canonical(at.ip())) {
+                        app = app.layer(axum::Extension(server::HomeListener));
+                    }
                     self.tasks.push(tokio::spawn(async move {
                         let app = app.into_make_service_with_connect_info::<SocketAddr>();
                         let served = axum::serve(listener, app)

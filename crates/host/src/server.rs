@@ -247,12 +247,13 @@ async fn trusted(
     );
     let route = request.uri().path().to_string();
     let home = team.home_network();
+    let home_listener = request.extensions().get::<HomeListener>().is_some();
     // Reading the tailnet can run `tailscale`, and the key the keyring, so
     // both stay off the async threads.
     let served = st.clone();
     let judged = tokio::task::spawn_blocking(move || {
         team.keys.mine(&team.services.paths.device_key_path());
-        let verdict = team.verdict(from.ip());
+        let verdict = verdict_for(&team, from.ip(), home_listener);
         let proof = team
             .keys
             .judge(header.as_deref(), &method, &path, time::now_secs());
@@ -372,11 +373,12 @@ async fn under_ticket(
     mut request: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> Response {
+    let home_listener = request.extensions().get::<HomeListener>().is_some();
     if !tickets::opens(request.uri().path()) {
         return error(StatusCode::FORBIDDEN, &ticket_refused());
     }
     let profile = tokio::task::spawn_blocking(move || {
-        let verdict = team.verdict(from.ip());
+        let verdict = verdict_for(&team, from.ip(), home_listener);
         if verdict != trust::Verdict::Outside && trust::refusal(&verdict).is_some() {
             return None;
         }
@@ -406,6 +408,22 @@ pub struct Signed(pub String);
 /// [`trusted`]: what a ticket is made for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PairedKey(pub String);
+
+/// On every request that arrived on a home network address (#558). Anyone on
+/// that network can send from a tailnet source address, so such a request is
+/// judged as off the tailnet whatever its source.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HomeListener;
+
+/// The verdict for a request from `from`, which arrived on a home network
+/// address when `home_listener`.
+fn verdict_for(team: &Host, from: std::net::IpAddr, home_listener: bool) -> trust::Verdict {
+    if home_listener {
+        trust::Verdict::Outside
+    } else {
+        team.verdict(from)
+    }
+}
 
 /// Set by [`trusted`] on a request it answers only as far as pairing (#558).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -487,6 +505,7 @@ async fn hello(
     profile: Option<axum::Extension<Profile>>,
     person: Option<axum::Extension<Person>>,
     limited: Option<axum::Extension<Limited>>,
+    home_listener: Option<axum::Extension<HomeListener>>,
 ) -> Response {
     // Downloads are offered only to the owner's devices, the only ones the call route
     // takes them from (#733).
@@ -537,7 +556,7 @@ async fn hello(
         relayed,
         profile: named,
         limited: false,
-        tickets: off_tailnet(from.ip()),
+        tickets: home_listener.is_some() || off_tailnet(from.ip()),
     };
     send(&hello)
 }

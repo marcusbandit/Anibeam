@@ -42,6 +42,22 @@ fn serve_as(rt: &tokio::runtime::Runtime, core: &Arc<Core>, from: &str) -> Strin
     })
 }
 
+/// Served as a home network listener would be: whatever address a request
+/// claims there, it came from the home network.
+fn serve_home(rt: &tokio::runtime::Runtime, core: &Arc<Core>, from: &str) -> String {
+    let from: SocketAddr = format!("{from}:40000").parse().unwrap();
+    let app = core
+        .host_router()
+        .layer(axum::Extension(anibeam_host::server::HomeListener))
+        .layer(MockConnectInfo(from));
+    rt.block_on(async {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let at = l.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(l, app).await });
+        format!("http://{at}")
+    })
+}
+
 fn share_home(core: &Core, on: bool) {
     let Reply::Preferences { mut preferences } = core.call(Call::GetPreferences).unwrap() else {
         panic!()
@@ -323,7 +339,7 @@ fn a_ticket_plays_the_files_from_the_address_that_asked_and_opens_nothing_else()
     let (status, body) = phone.post(&rt, wire::TICKETS);
     assert_eq!(status, 200, "{body}");
     let ticket: wire::Ticket = serde_json::from_value(body).unwrap();
-    assert_eq!(ticket.idle_for, 600);
+    assert_eq!(ticket.idle_for, anibeam_core::host::tickets::IDLE.as_secs());
     let under = format!("{lan}{}", wire::ticket_base(&ticket.token));
 
     // The file plays unsigned under the ticket, ranges and all.
@@ -389,4 +405,25 @@ fn a_ticket_plays_the_files_from_the_address_that_asked_and_opens_nothing_else()
     .unwrap();
     let (status, body) = get(&rt, &format!("{under}{}", wire::file_path(file)));
     assert_eq!(status, 403, "{body}");
+}
+
+#[test]
+fn a_tailnet_address_claimed_on_the_home_network_is_not_trusted() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (_dir, core, _c) = common::open_core();
+    core.set_tailscale_status(Some(STATUS.to_vec()));
+    share_home(&core, true);
+    // A device on the home network can send from a tailnet address. Arriving on a
+    // home address, it is judged as off the tailnet: unpaired, it is refused.
+    let spoofed = serve_home(&rt, &core, "100.64.0.2");
+    for route in [HELLO, wire::SNAPSHOT, wire::HISTORY] {
+        let (status, body) = get(&rt, &format!("{spoofed}{route}"));
+        assert_eq!(status, 403, "{route}: {body}");
+    }
+    // A home address there still gets the limited hello, and says tickets once paired.
+    let lan = serve_home(&rt, &core, PHONE);
+    let (status, body) = get(&rt, &format!("{lan}{HELLO}"));
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["limited"], true, "{body}");
+    assert_eq!(get(&rt, &format!("{lan}{}", wire::SNAPSHOT)).0, 403);
 }
