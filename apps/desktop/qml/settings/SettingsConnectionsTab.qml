@@ -1,6 +1,5 @@
-// Connections: Discord (Rich Presence and blocked users) and the Phone app hot switches
-// (Share over Tailscale and Stream episodes). Tailscale addresses, host service, people
-// and trusted devices live in Advanced.
+// Connections: Discord (Rich Presence and blocked users) and the Host switch
+// (`HostPanel.qml`, #1777). Tailscale addresses, people and trusted devices live in Advanced.
 import QtQuick
 import com.marcusrosado.Anibeam
 
@@ -36,22 +35,8 @@ SettingsTab {
         discordBlocked = r.reply.people || []
     }
 
-    // ---- Phone app hot switches
-    property var host: ({ enabled: false, urls: [], message: "" })
-    property string service: ""
-    readonly property bool sharing: !!Door.preferences.share_over_tailscale
-    function reloadHost() { var r = Door.call("GetHost", {}); if (r.error) frame.fail(r.error, tab.reloadHost); else host = r.reply.status }
-    function setSharing(on) {
-        frame.setPrefs({ share_over_tailscale: on }, true)
-    }
-    function setStreaming(on) {
-        var r = frame.setPrefs({ stream_over_tailscale: on }, false)
-        if (r.error) frame.toast(r.error.message)
-    }
-
-    Component.onCompleted: { readPresence(); readBlocked(); Qt.callLater(function() { reloadHost(); service = Shell.hostService() }) }
+    Component.onCompleted: { readPresence(); readBlocked() }
     Connections { target: Door; function onPresenceChanged() { tab.readPresence() } }
-    Connections { target: Door; function onHostChanged(status) { tab.host = status } }
 
     Panel {
         title: "Discord" // i18n: none
@@ -70,34 +55,5 @@ SettingsTab {
                 enabled: tab.discordBlocked.length > 0; opacity: enabled ? 1 : theme.disabledOpacity
                 onClicked: tab.clearBlocked() } }
     }
-    Panel {
-        objectName: "settings-share"
-        title: words.t("settings-phone-title")
-        SettingRow {
-            label: words.t("settings-phone-share")
-            line: tab.host.message
-            Switch {
-                objectName: "settings-share-switch"
-                checked: tab.sharing || tab.service !== ""
-                enabled: tab.service === ""
-                opacity: enabled ? 1 : theme.disabledOpacity
-                onToggled: function(on) { tab.setSharing(on) }
-            }
-        }
-        SettingRow {
-            label: words.t("settings-phone-stream")
-            Switch {
-                objectName: "settings-stream-switch"
-                checked: Door.preferences.stream_over_tailscale !== false
-                onToggled: function(on) { tab.setStreaming(on) }
-            }
-        }
-        SettingRow {
-            icon: "sliders-horizontal"
-            label: words.t("settings-connections-tailnet-details")
-            clickable: true
-            trailingIcon: "chevron-right"
-            onClicked: page.open("advanced", words.t("settings-phone-host-service"))
-        }
-    }
+    HostPanel {}
 }

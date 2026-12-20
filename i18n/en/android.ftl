@@ -1125,8 +1125,8 @@ stream-quality-auto = Auto
 stream-quality-original = Original
 stream-app-starting = The app is still starting
 stream-no-computer = No computer yet. Add yours in More.
-# { $host } is the other device's name. "Stream episodes", "Settings", "Accounts" and "Phone app" are names on its screen.
-stream-off-on-host = Streaming is off on { $host }. Turn on Stream episodes there under Settings > Accounts (Phone app).
+# { $host } is the other device's name. "Stream episodes", "Settings", "Connections" and "Host" are names on its screen.
+stream-off-on-host = Streaming is off on { $host }. Turn on Stream episodes there under Settings > Connections > Host.
 # { $host } is the other device's name, { $version } its Anibeam version.
 stream-cannot-stream = { $host } runs Anibeam { $version }, which cannot stream yet. Update it there.
 stream-no-session = The other device returned no stream session
@@ -1336,7 +1336,7 @@ fmt-bytes-tb = { $value } TB
 client-not-found = { $host } is not a name the phone can find. Is Tailscale connected?
 client-timeout = { $host } did not respond. Is it on, and is Tailscale connected on both devices?
 client-connect-failed = Could not reach { $host }. Is it on, and is Tailscale connected on both devices?
-client-refused = { $host } is on, but Anibeam there is closed or not sharing. Open Anibeam on it and turn on Share over Tailscale in Settings > Accounts.
+client-refused = { $host } is reachable, but Anibeam there is not hosting. Turn on Host in Settings > Connections on that computer.
 client-no-route = No route to { $host }. Is Tailscale connected?
 client-invalid-input = Could not connect to { $host }
 # { $why } is the system's own error text.

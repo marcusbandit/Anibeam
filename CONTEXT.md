@@ -377,8 +377,12 @@ _Avoid_: changelog dialog, update popup, splash
 The core serving its library, downloads and episodes to the person's other devices on Tailscale while Share over Tailscale is on.
 _Avoid_: server, sync server
 
+**Host service**:
+The tailnet host run without a window: `anibeam-cli serve`, or the user service the Host switch in Settings, Connections starts so the host keeps answering after logout and restarts. When the window opens on the same computer the service hands it the library, and takes it back when the window closes.
+_Avoid_: daemon, background server
+
 **Trusted device**:
-A device the tailnet host answers. Every device on the tailnet is trusted until the person switches it off in Settings, Phone app; nothing off the tailnet is.
+A device the tailnet host answers. Every device on the tailnet is trusted until the person switches it off in Settings, Advanced; nothing off the tailnet is.
 _Avoid_: allowed device, whitelisted device
 
 **Device key**:

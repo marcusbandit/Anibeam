@@ -3006,11 +3006,9 @@ settings-accounts-days-unit = дн.
 
 ## SettingsAccountsTab: the phone app
 
-settings-phone-title = Телефон
 settings-phone-online = В сети
 settings-phone-offline = Не в сети
 settings-phone-untrusted = Нет доступа к этому компьютеру
-settings-phone-share = Открыть доступ через Tailscale
 settings-phone-stream = Стриминг серий
 settings-phone-host-service = Служба хоста
 settings-phone-not-running = Не запущена
@@ -3043,6 +3041,21 @@ settings-phone-person-devices =
 settings-phone-devices = Устройства в вашем tailnet
 settings-phone-copy = Копировать
 settings-phone-address-copied = Адрес скопирован
+
+## SettingsConnectionsTab: host
+
+settings-host-title = Хост
+settings-host-switch = Сделать этот компьютер хостом библиотеки
+settings-host-starting = Запуск
+settings-host-stopping = Остановка
+settings-host-failed = Не удалось запустить: { $reason }
+settings-host-stop-failed = Не удалось остановить: { $reason }
+settings-host-failed-unknown = неизвестная ошибка
+settings-host-on-while-open = Работает только пока открыт Anibeam
+settings-host-running = Работает, в том числе после выхода и перезагрузки
+settings-host-running-session = Работает только во время вашего сеанса
+settings-host-reach = Устройства с доступом к просмотру
+settings-host-reach-none = В вашем tailnet пока нет других устройств
 
 ## SettingsAboutTab: the questions people ask most
 
@@ -3813,17 +3826,35 @@ shell-update-gone = { -app-name } { $version } больше не доступе�
 ## Watch together (#846)
 
 onboarding-step-together = Вместе
+onboarding-step-host = Хост
 onboarding-title-together = Смотрите с друзьями
+onboarding-title-host = Смотрите на других устройствах
 onboarding-body-together = Создайте комнату в плеере и поделитесь её кодом. Каждый смотрит свою копию серии, а воспроизведение, пауза и перемотка идут у всех синхронно.
 onboarding-ready-together = Совместный просмотр
 onboarding-ready-together-as = Вас будут видеть как { $name }.
 onboarding-ready-together-none = Имени пока нет. Его спросят, когда вы впервые войдёте в комнату или создадите её.
+onboarding-ready-host = Хост
+onboarding-ready-host-on =
+    { $count ->
+        [0] Включён, других устройств пока нет
+        [one] { $count } устройство может смотреть
+        [few] { $count } устройства могут смотреть
+        [many] { $count } устройств могут смотреть
+       *[other] { $count } устройства могут смотреть
+    }
+onboarding-ready-host-none = Выключен
+onboarding-ready-host-pill = Вкл.
 onboarding-together-you = Вы
 onboarding-together-code = Код комнаты
 onboarding-together-episode = Ваш сериал · Серия 3
 onboarding-together-friend-1 = Sam
 onboarding-together-friend-2 = Robin
 onboarding-together-name = Ваше имя в комнатах
+onboarding-host-this-computer = Этот компьютер
+onboarding-host-sharing = Общий доступ через Tailscale
+onboarding-host-sample-phone = Телефон
+onboarding-host-sample-laptop = Ноутбук
+onboarding-host-get-tailscale = Скачать Tailscale
 rail-room = Совместный просмотр (Ctrl+J)
 rail-room-in = В комнате совместного просмотра (Ctrl+J)
 rail-join-room = Войти в комнату

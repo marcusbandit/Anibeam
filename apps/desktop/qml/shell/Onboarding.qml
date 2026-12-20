@@ -1,7 +1,7 @@
-// The first run: a fresh install opens here instead of on an empty library. Six steps, one
+// The first run: a fresh install opens here instead of on an empty library. Seven steps, one
 // idea each: what Anibeam is, the folder the anime lives in, the tracker, where Downloads
 // searches (a source list, added right on that step, #1003) and how it gets its torrent
-// client, watch together and the name a room shows (#846), and a closing screen that says what got set up and offers each skipped step again. It takes the whole window, the rail included, as two panes of the mosaic: the
+// client, watch together and the name a room shows (#846), the Host switch for the person's other devices (#1777), and a closing screen that says what got set up and offers each skipped step again. It takes the whole window, the rail included, as two panes of the mosaic: the
 // steps at the left, the step itself at the right.
 //
 // Every step can be skipped, and so can the whole thing. It shows once: `done` lives in
@@ -49,6 +49,7 @@ Item {
         { key: "lists", label: words.t("onboarding-step-lists"), icon: "user-check" },
         { key: "downloads", label: words.t("onboarding-step-downloads"), icon: "download" },
         { key: "together", label: words.t("onboarding-step-together"), icon: "users" },
+        { key: "host", label: words.t("onboarding-step-host"), icon: "house" },
         { key: "ready", label: words.t("onboarding-step-ready"), icon: "circle-check" }
     ]
     property int step: 0
@@ -109,6 +110,7 @@ Item {
         step = at || 0
         skipped = ({})
         reload()
+        hosting.reload()
         var d = Door.call("GetDownloads", {})
         if (!d.error) torrentMode = d.reply.status.settings.torrent_mode === "Existing" ? "Existing" : "Auto"
         visible = true
@@ -136,10 +138,12 @@ Item {
         if (step === 4 && typedName.trim() !== "" && typedName.trim() !== roomName && !frame.room.setName(typedName)) { frame.toast(frame.room.error); return }
         if (step < steps.length - 1) step++; else finish()
     }
+    // Host (#1777): the same switch as Settings, Connections
+    Hosting { id: hosting }
     // Watch together: the name a room shows, as it stands and as typed on the step
     readonly property string roomName: String(Door.preferences.room_name || "").trim()
     property string typedName: ""
-    onStepChanged: { stage.contentY = 0; if (step === 4) typedName = roomName !== "" ? roomName : frame.room.suggestedName }
+    onStepChanged: { stage.contentY = 0; if (steps[step].key === "host") hosting.reload(); if (step === 4) typedName = roomName !== "" ? roomName : frame.room.suggestedName }
     function skip() {
         // A skipped name stays unset: the room panel asks for it the first time
         if (steps[step].key === "together") typedName = ""
@@ -360,13 +364,15 @@ Item {
         height: root.stacked ? topBar.implicitHeight + padding * 2 : parent.height - theme.grout * 2
         padding: root.stacked ? theme.space(4) : theme.space(7)
 
-        // Wide layout: 3-phase vertical sidebar: Intro (Welcome), 4 Setup actions with live
-        // X/4 progress pill, and Finish (Ready)
+        // Wide layout: 3-phase vertical sidebar: Intro (Welcome), the setup actions with a
+        // live done/total pill, and Finish (Ready)
         Item {
             visible: !root.stacked
             anchors.fill: parent
-            readonly property var stepTints: [theme.accent, theme.green, theme.blue, theme.purple, theme.cyan, theme.green]
-            readonly property int doneCount: 4 - root.laterCount
+            readonly property var stepTints: [theme.accent, theme.green, theme.blue, theme.purple, theme.cyan, theme.yellow, theme.green]
+            // Every step between Welcome and Ready
+            readonly property int setupCount: root.steps.length - 2
+            readonly property int doneCount: setupCount - root.laterCount
 
             component SideStepRow: Item {
                 id: srow
@@ -380,6 +386,7 @@ Item {
                     : idx === 2 ? root.tracked
                     : idx === 3 ? root.downloadsReady
                     : idx === 4 ? (root.roomName !== "" || root.typedName.trim() !== "")
+                    : idx === 5 ? hosting.on
                     : false
                 readonly property color tint: sideWide.stepTints[idx] || theme.accent
                 width: parent ? parent.width : 0
@@ -441,7 +448,7 @@ Item {
                 // Group 1: Intro (Welcome)
                 SideStepRow { idx: 0 }
 
-                // Divider + Group 2: The 4 setup actions with live X/4 pill
+                // Divider + Group 2: the setup actions with a live done/total pill
                 Column {
                     width: parent.width
                     spacing: theme.space(2)
@@ -466,7 +473,7 @@ Item {
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: theme.space(1)
                                 Repeater {
-                                    model: 4
+                                    model: sideWide.setupCount
                                     Rectangle {
                                         required property int index
                                         readonly property bool filled: index < sideWide.doneCount
@@ -478,10 +485,10 @@ Item {
                             }
                             Label {
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: sideWide.doneCount + "/4" // i18n: none
+                                text: sideWide.doneCount + "/" + sideWide.setupCount // i18n: none
                                 role: "figure"
                                 font.pointSize: theme.typeSmall * 0.92
-                                color: sideWide.doneCount === 4 ? theme.green : theme.textFaint
+                                color: sideWide.doneCount === sideWide.setupCount ? theme.green : theme.textFaint
                                 Behavior on color { ColorAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } }
                             }
                         }
@@ -490,7 +497,7 @@ Item {
                         width: parent.width
                         spacing: theme.space(1)
                         Repeater {
-                            model: [1, 2, 3, 4]
+                            model: [1, 2, 3, 4, 5]
                             SideStepRow { required property int modelData; idx: modelData }
                         }
                     }
@@ -501,7 +508,7 @@ Item {
                     width: parent.width
                     spacing: theme.space(2.5)
                     Rectangle { width: parent.width; height: 1; color: theme.line }
-                    SideStepRow { idx: 5 }
+                    SideStepRow { idx: 6 }
                 }
             }
         }
@@ -663,6 +670,7 @@ Item {
                                 words.t("onboarding-title-lists"),
                                 words.t("onboarding-title-downloads"),
                                 words.t("onboarding-title-together"),
+                                words.t("onboarding-title-host"),
                                 words.t("onboarding-title-ready")
                             ][root.step]
                             role: "display"
@@ -674,6 +682,7 @@ Item {
                             width: parent.width
                             visible: text !== ""
                             text: [
+                                "",
                                 "",
                                 "",
                                 "",
@@ -692,7 +701,7 @@ Item {
                         id: pane
                         width: parent.width
                         height: body.fills ? Math.max(theme.space(64), stage.height - head.height - block.spacing) : (item ? item.implicitHeight : 0)
-                        sourceComponent: [welcomePane, libraryPane, listsPane, downloadsPane, togetherPane, readyPane][root.step]
+                        sourceComponent: [welcomePane, libraryPane, listsPane, downloadsPane, togetherPane, hostPane, readyPane][root.step]
                     }
                 }
             }
@@ -740,9 +749,9 @@ Item {
         }
     }
     // Skip stands beside Continue only where the step asks for something not yet given
-    readonly property bool skippable: (step === 1 && sources.length === 0) || (step === 2 && !tracked) || (step === 4 && roomName === "")
+    readonly property bool skippable: (step === 1 && sources.length === 0) || (step === 2 && !tracked) || (step === 4 && roomName === "") || (step === 5 && !hosting.on)
     readonly property bool downloadsReady: torrentMode === "None" || (torrentMode !== "Existing" && endpointCount > 0)
-    readonly property int laterCount: (sources.length === 0 ? 1 : 0) + (tracked ? 0 : 1) + (downloadsReady ? 0 : 1) + ((roomName === "" && typedName.trim() === "") ? 1 : 0)
+    readonly property int laterCount: (sources.length === 0 ? 1 : 0) + (tracked ? 0 : 1) + (downloadsReady ? 0 : 1) + ((roomName === "" && typedName.trim() === "") ? 1 : 0) + (hosting.on ? 0 : 1)
     // Leaves the walkthrough for a Settings section, for a thing it cannot finish itself
     function finishAt(tab) {
         kept.done = true
@@ -2251,6 +2260,155 @@ Item {
         }
     }
 
+    // ---- Host (#1777): the payoff first, the person's own tailnet devices around this
+    // computer, then the one switch that makes it their host. Without Tailscale the devices
+    // are stand-ins and a button opens Tailscale's download page.
+    Component {
+        id: hostPane
+        Column {
+            id: hostStep
+            spacing: theme.grout
+            readonly property var shown: hosting.devices.filter(function(d) { return !d.nobody })
+                .sort(function(a, b) { return (b.online ? 1 : 0) - (a.online ? 1 : 0) || a.name.localeCompare(b.name) }).slice(0, 6)
+            readonly property bool real: shown.length > 0
+
+            Tile {
+                id: hostPreview
+                objectName: "onboarding-host-preview"
+                width: parent.width
+                padding: root.narrow ? theme.space(4) : theme.space(5)
+                height: previewBody.implicitHeight + padding * 2
+                clip: true
+                Column {
+                    id: previewBody
+                    width: parent.width
+                    spacing: theme.space(4)
+                    Row {
+                        spacing: theme.space(3)
+                        Rectangle {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: theme.space(10); height: width; radius: theme.radiusMd
+                            color: Qt.rgba(theme.yellow.r, theme.yellow.g, theme.yellow.b, hosting.on ? 0.20 : 0.10)
+                            border.width: 1; border.color: Qt.rgba(theme.yellow.r, theme.yellow.g, theme.yellow.b, hosting.on ? 0.55 : 0.25)
+                            Behavior on color { ColorAnimation { duration: theme.motionFast } }
+                            Icon { anchors.centerIn: parent; glyph: "house"; size: theme.space(5); color: theme.yellow }
+                        }
+                        Column {
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: theme.space(0.5)
+                            Label { msg: "onboarding-host-this-computer"; role: "title"; font.pointSize: theme.typeNormal * 1.05 }
+                            Label {
+                                visible: hosting.on
+                                msg: "onboarding-host-sharing"
+                                font.pointSize: theme.typeSmall; color: theme.textDim
+                            }
+                        }
+                    }
+                    Flow {
+                        width: parent.width
+                        spacing: theme.space(2)
+                        Repeater {
+                            model: hostStep.real ? hostStep.shown : [
+                                { name: words.t("onboarding-host-sample-phone"), os: "android", online: true },
+                                { name: words.t("onboarding-host-sample-laptop"), os: "linux", online: true }
+                            ]
+                            Rectangle {
+                                id: dev
+                                required property var modelData
+                                readonly property bool lit: hosting.on && hostStep.real && dev.modelData.online && dev.modelData.trusted !== false
+                                height: theme.space(10)
+                                width: devRow.implicitWidth + theme.space(6)
+                                radius: theme.radiusMd
+                                color: lit ? Qt.rgba(theme.yellow.r, theme.yellow.g, theme.yellow.b, theme.dark ? 0.10 : 0.07) : theme.tileSunken
+                                border.width: 1
+                                border.color: lit ? Qt.rgba(theme.yellow.r, theme.yellow.g, theme.yellow.b, 0.40) : theme.line
+                                opacity: hostStep.real ? (dev.modelData.online ? 1 : 0.6) : 0.7
+                                Behavior on color { ColorAnimation { duration: theme.motionFast } }
+                                Row {
+                                    id: devRow
+                                    anchors.centerIn: parent
+                                    spacing: theme.space(2)
+                                    Icon { anchors.verticalCenter: parent.verticalCenter; glyph: hosting.deviceIcon(dev.modelData); size: theme.space(4); color: dev.lit ? theme.yellow : theme.textDim }
+                                    PrivacyBlur {
+                                        id: devBlur
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        active: hostStep.real
+                                        Label { text: devBlur.blurred ? devBlur.mask(dev.modelData.name) : dev.modelData.name; font.pointSize: theme.typeSmall * 1.05 }
+                                    }
+                                    Rectangle {
+                                        visible: dev.lit
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: theme.space(1.6); height: width; radius: width / 2
+                                        color: theme.yellow
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Tile {
+                id: hostTile
+                objectName: "onboarding-host"
+                width: parent.width
+                padding: root.narrow ? theme.space(5) : theme.space(6.5)
+                height: hostWords.implicitHeight + padding * 2
+                raised: true
+                borderColor: Qt.rgba(theme.yellow.r, theme.yellow.g, theme.yellow.b, hosting.on ? 0.68 : 0.40)
+                borderWidth: 1.5
+                Behavior on borderColor { ColorAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } }
+                Wash { tint: theme.yellow; strong: 0.14; soft: 0.08 }
+                Item {
+                    id: hostWords
+                    width: parent.width
+                    implicitHeight: Math.max(hostText.implicitHeight, hostSwitchRow.height)
+                    Column {
+                        id: hostText
+                        anchors.left: parent.left
+                        anchors.right: hostSwitchRow.left; anchors.rightMargin: theme.space(4)
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: theme.space(0.75)
+                        Label {
+                            width: parent.width
+                            msg: "settings-host-switch"
+                            role: "title"
+                            font.pointSize: theme.typeLarge * (root.narrow ? 1.15 : 1.25)
+                            wrapMode: Text.WordWrap
+                        }
+                        Label {
+                            width: parent.width
+                            visible: text !== ""
+                            text: hosting.stateLine
+                            font.pointSize: theme.typeSmall * 1.05
+                            color: hosting.failed ? theme.red : theme.textDim
+                            wrapMode: Text.WordWrap
+                        }
+                    }
+                    Row {
+                        id: hostSwitchRow
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: theme.space(2)
+                        Button {
+                            visible: !hostStep.real && !hosting.on
+                            msg: "onboarding-host-get-tailscale"; icon: "arrow-up-right"; flat: true
+                            onClicked: Shell.openUrl("https://tailscale.com/download") // i18n: none
+                        }
+                        Switch {
+                            objectName: "onboarding-host-switch"
+                            anchors.verticalCenter: parent.verticalCenter
+                            checked: hosting.on
+                            enabled: hosting.ready
+                            opacity: enabled ? 1 : theme.disabledOpacity
+                            onToggled: function(want) { checked = Qt.binding(function() { return hosting.on }); hosting.setHost(want) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // ---- Watch together (#846): primary focus on the display-name input card at the top
     // (cyan atmospheric hero + prominent auto-focused field), with a calmer live room preview
     // underneath that updates in real time as you type.
@@ -2689,6 +2847,16 @@ Item {
                         titleText: words.t("onboarding-ready-together")
                         detailText: readyCol.effectiveRoomName !== "" ? words.t("onboarding-ready-together-as", { name: readyCol.effectiveRoomName }) : words.t("onboarding-ready-together-none")
                         pillText: readyCol.effectiveRoomName !== "" ? readyCol.effectiveRoomName : words.t("onboarding-step-later")
+                    }
+                    Rectangle { width: parent.width; height: 1; color: theme.line }
+                    SummaryRow {
+                        targetStep: 5
+                        iconGlyph: "house"
+                        tint: theme.yellow
+                        configured: hosting.on
+                        titleText: words.t("onboarding-ready-host")
+                        detailText: hosting.on ? words.t("onboarding-ready-host-on", { count: hosting.reach.length }) : words.t("onboarding-ready-host-none")
+                        pillText: hosting.on ? words.t("onboarding-ready-host-pill") : words.t("onboarding-step-later")
                     }
                 }
             }
