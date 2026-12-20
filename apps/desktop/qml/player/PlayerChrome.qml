@@ -101,7 +101,10 @@ Item {
         }
         property bool lineTipShown: false
         function dropLineTip() { lineTipIntent.stop(); if (lineTipShown) frame.hideTip(); lineTipShown = false }
-        onCutLineChanged: { dropLineTip(); if (cutLine) lineTipIntent.restart() }
+        // Back's own tip runs off the same hover and would hide this one when its timer finds
+        // the pointer off the arrow, so a cut line stops it. Later in the event, since the
+        // hover that starts Back's timer can land in the same event as this change.
+        onCutLineChanged: { dropLineTip(); if (cutLine) { lineTipIntent.restart(); Qt.callLater(backButton.dropTip) } }
         Timer {
             id: lineTipIntent
             interval: 1000

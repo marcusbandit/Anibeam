@@ -138,8 +138,8 @@ Item {
         if (!page.anilistConnected) { page.planned = []; return }
         var r = Door.call("ListPlanning", {})
         if (r.error) {
-            // Said once; the Planning section then stays away rather than showing old cards
-            if (!page.planningFailed) frame.fail(r.error)
+            // Said once, with a retry; the Planning section then stays away rather than showing old cards
+            if (!page.planningFailed) frame.fail(r.error, page.readPlanning)
             page.planningFailed = true
             page.planned = []
             return
