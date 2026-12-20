@@ -109,7 +109,6 @@ Item {
             id: roomButton
             objectName: "player-room"
             anchors.centerIn: parent
-            width: theme.controlHeight
             glyph: "users"
             active: frame.room.inRoom
             tip: frame.room.inRoom ? words.t("player-chrome-room", { code: frame.room.info.code, count: frame.room.info.members.length })
@@ -132,7 +131,7 @@ Item {
         visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: theme.motionNormal } }
         MouseArea { enabled: page.chromeVisible; anchors.fill: parent; anchors.margins: -helpTile.padding; hoverEnabled: true; onPositionChanged: page.showChrome() }
-        PlayerButton { objectName: "player-help"; anchors.centerIn: parent; width: roomButton.width; glyph: "circle-question-mark"; tip: words.t("player-chrome-shortcuts"); onClicked: page.showHelp() }
+        PlayerButton { objectName: "player-help"; anchors.centerIn: parent; glyph: "circle-question-mark"; tip: words.t("player-chrome-shortcuts"); onClicked: page.showHelp() }
     }
 
     // ---- The seek preview: a second mpv core, nothing audible, moved by time-pos. It is

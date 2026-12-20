@@ -127,7 +127,8 @@ SettingsTab {
                     model: tab.rec.loads.slice(0, 20)
                     Rectangle {
                         required property var modelData
-                        width: parent.width; height: theme.space(7)
+                        // At the click floor, so the rows' hit areas never overlap
+                        width: parent.width; height: theme.hitMin
                         color: tab.picked === modelData ? theme.accentSoft : rowMouse.containsMouse ? theme.tile : "transparent"
                         radius: theme.space(1)
                         Row {

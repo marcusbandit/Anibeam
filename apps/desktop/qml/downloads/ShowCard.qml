@@ -9,7 +9,9 @@
 import QtQuick
 import com.marcusrosado.Anibeam
 
-Item {
+// A focus scope, so it keeps activeFocus while Tab walks from the card to its action and
+// the action stays offered on the way
+FocusScope {
     id: root
     objectName: "show-card"
     property string poster: ""
@@ -29,9 +31,6 @@ Item {
     property bool compact: false
     property bool busy: false
     signal opened()
-    Accessible.role: Accessible.Button
-    Accessible.name: title
-    Accessible.onPressAction: opened()
     signal action(Item anchor)
 
     readonly property bool hasPoster: poster !== "" && !compact
@@ -39,7 +38,7 @@ Item {
     readonly property color inkMain: hasPoster ? theme.onPoster : theme.text
 
     implicitHeight: compact ? theme.space(26) : width * 1.5
-    opacity: busy ? 0.45 : 1
+    opacity: busy ? theme.disabledOpacity : 1
 
     property real lift: 0
     FrameAnimation {
@@ -101,26 +100,17 @@ Item {
             GradientStop { position: 1; color: theme.posterScrim }
         }
     }
-    MouseArea { id: press; anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.opened() }
+    // The card is a Tab stop: Return opens it, and Tab goes on to its action
+    PressArea { id: press; anchors.fill: parent; ringRadius: theme.radiusTile; Accessible.name: root.title; onActivated: root.opened() }
 
-    // ---- The state tag
-    Rectangle {
+    // ---- The state tag: a small Chip with its state dot, in dark glass over a poster
+    Chip {
         visible: root.tag !== ""
         x: root.pad * 0.8; y: root.pad * 0.8
-        radius: theme.radiusSm
-        antialiasing: true
-        width: tagRow.implicitWidth + theme.space(2) * 2
-        height: tagRow.implicitHeight + theme.space(0.9) * 2
-        color: root.hasPoster ? Qt.rgba(8 / 255, 9 / 255, 11 / 255, 0.72) : theme.raised
-        border.color: root.hasPoster ? Qt.rgba(1, 1, 1, 0.14) : theme.line
-        border.width: 1
-        Row {
-            id: tagRow
-            anchors.centerIn: parent
-            spacing: theme.space(1.25)
-            Rectangle { visible: root.tagDot.a > 0; anchors.verticalCenter: parent.verticalCenter; width: theme.space(2); height: width; radius: width / 2; color: root.tagDot }
-            Label { text: root.tag; role: "ledger"; font.pointSize: theme.typeSmall; color: root.hasPoster ? theme.onPoster : theme.text }
-        }
+        small: true
+        text: root.tag
+        dot: root.tagDot
+        onPoster: root.hasPoster
     }
     Icon {
         visible: root.compact
@@ -173,7 +163,8 @@ Item {
         Button {
             id: actionButton
             objectName: "show-card-action"
-            visible: !root.busy && hov.hovered
+            // On hover, and to the keyboard while the card or the action holds focus
+            visible: !root.busy && (hov.hovered || root.activeFocus)
             width: parent.width
             text: root.actionText
             icon: root.actionIcon

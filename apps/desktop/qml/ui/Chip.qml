@@ -5,6 +5,8 @@
 // chip past the room the caller has, a URL or path being the case that needs it.
 // `dimmed` greys the chip out (a switch that is off: faint text, no fill); a state the
 // chip cannot show by fill goes in the label itself.
+// `dot` is a coloured dot before the words (a state: on disk, airing, complete) and `onPoster`
+// sets the chip in dark glass with light writing, so it reads on any poster.
 // `iconClickable` makes the glyph a second button of its own (`iconClicked`, `iconTip`), so
 // one chip can show something on a click and switch it off from its check.
 //
@@ -28,6 +30,8 @@ Corner {
     property bool selected: false
     property bool clickable: false
     property bool dimmed: false
+    property color dot: "transparent"
+    property bool onPoster: false
     property real maxLabelWidth: -1
     property bool iconClickable: false
     property string iconTip: ""
@@ -52,18 +56,25 @@ Corner {
     smoothing: theme.cornerSmoothing
     readonly property bool hovered: clickable && hover.containsMouse
     color: selected ? (hovered ? theme.tone(theme.accentSoft, theme.accent, 0.14) : theme.accentSoft)
-         : hovered ? theme.glassPressed : dimmed ? "transparent" : theme.raised
-    borderColor: selected ? Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, hovered ? 0.8 : 0.5) : hovered ? theme.lineStrong : theme.line
+         : hovered ? theme.glassPressed : dimmed ? "transparent"
+         : onPoster ? Qt.rgba(8 / 255, 9 / 255, 11 / 255, 0.72) : theme.raised
+    borderColor: selected ? Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, hovered ? 0.8 : 0.5) : hovered ? theme.lineStrong : onPoster ? Qt.rgba(1, 1, 1, 0.14) : theme.line
     borderWidth: 1
     scale: theme.reducedMotion ? 1 : (hover.pressed ? 0.98 : 1)
 
-    readonly property color ink: selected ? theme.accent : dimmed ? theme.textFaint : textColor
+    readonly property color ink: selected ? theme.accent : dimmed ? theme.textFaint : onPoster ? theme.onPoster : textColor
     Row {
         id: content
         anchors.centerIn: parent
         // Over the chip's own MouseArea, so a clickable glyph takes its click first
         z: 1
         spacing: theme.space(1)
+        Rectangle {
+            visible: root.dot.a > 0
+            anchors.verticalCenter: parent.verticalCenter
+            width: theme.space(root.small ? 1.75 : 2); height: width; radius: width / 2
+            color: root.dot
+        }
         Icon {
             visible: root.icon !== ""
             anchors.verticalCenter: parent.verticalCenter

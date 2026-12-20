@@ -385,7 +385,7 @@ Item {
                     }
                     Button {
                         objectName: "show-anilist"
-                        width: height
+                        round: true
                         ghost: true
                         icon: "anilist"
                         accessibleName: words.t("series-open-anilist")
@@ -395,7 +395,7 @@ Item {
                     Button {
                         objectName: "show-mal"
                         visible: !!page.s.mal_id
-                        width: height
+                        round: true
                         ghost: true
                         icon: "myanimelist"
                         accessibleName: words.t("series-open-mal")

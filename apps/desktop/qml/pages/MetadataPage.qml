@@ -515,11 +515,17 @@ Item {
     component MetaTile: Item {
         id: tile
         required property var modelData
-        // A Tab stop: Return opens it, as a click does
+        // A Tab stop: Return, Enter or Space opens it, as a click does
         activeFocusOnTab: true
         Keys.onReturnPressed: page.openTile(tile.d)
-        Keys.onSpacePressed: page.openTile(tile.d)
-        Rectangle { anchors.fill: parent; anchors.margins: -2; visible: tile.activeFocus; color: "transparent"; border.width: 2; border.color: theme.focusRing; z: 10 }
+        Keys.onEnterPressed: page.openTile(tile.d)
+        Keys.onSpacePressed: function(e) { if (!e.isAutoRepeat) page.openTile(tile.d) }
+        // The one ring, around the hover plate and at its radius
+        FocusRing {
+            shown: tile.activeFocus
+            anchors.margins: -tile.pad - outset
+            targetRadius: theme.radiusSm + tile.pad
+        }
         readonly property var d: modelData || ({})
         readonly property var card: d.series || ({})
         readonly property bool gone: card.missing === true
@@ -531,12 +537,13 @@ Item {
 
         // 0 rest, 1 hover, followed with exponential smoothing like every tracking value
         property real lift: 0
-        readonly property real liftTarget: m.containsMouse || (glyph.item && glyph.item.hovered) ? 1 : 0
+        // Focus on the tile or its glyph lifts it as hover does, so the glyph is seen
+        readonly property real liftTarget: m.containsMouse || tile.activeFocus || (glyph.item && (glyph.item.hovered || glyph.item.activeFocus)) ? 1 : 0
         FrameAnimation {
             running: Math.abs(tile.lift - tile.liftTarget) > 0.002
             onTriggered: tile.lift = theme.follow(tile.lift, tile.liftTarget, frameTime)
         }
-        z: lift > 0.01 ? 1 : 0
+        z: lift > 0.01 || activeFocus ? 1 : 0
 
         // The hover: one step of the surface, reaching into the gap so the tile reads lifted
         // rather than boxed
@@ -547,12 +554,16 @@ Item {
             color: theme.tile
             opacity: tile.lift
         }
-        // Under the glyph, so it takes its own click
+        // Under the glyph, so it takes its own click. The tile is the Tab stop and draws
+        // the ring, so this is only its pointer.
         PressArea {
             Accessible.name: theme.nameNear(parent)
             id: m
             anchors.fill: parent
             anchors.margins: -tile.pad
+            takesFocus: false
+            ring: false
+            onPressed: tile.forceActiveFocus()
             onActivated: page.openTile(tile.d)
         }
 
@@ -596,7 +607,8 @@ Item {
             id: refreshComponent
             Button {
                 objectName: String(tile.card.id) === page.firstRefreshId ? "row-refresh" : ""
-                icon: "refresh-cw"; small: true
+                // The control height, a circle: a 32 px target on the poster's foot
+                icon: "refresh-cw"; round: true
                 onClicked: { var r = Door.call("RefreshSeries", { series: tile.card.id }); r.error ? frame.fail(r.error) : frame.toast(words.t("metadata-refreshing", { title: tile.card.title || "" })) }
                 Tooltip { msg: "metadata-refresh-tip" }
             }
@@ -608,7 +620,7 @@ Item {
                 objectName: String(tile.card.id) === page.firstGoneId ? "row-forget" : ""
                 // Two clicks: the first arms it and says what goes, the second forgets
                 property bool armed: false
-                icon: "trash-2"; small: true; danger: true
+                icon: "trash-2"; danger: true
                 text: armed ? words.t("metadata-forget-armed") : ""
                 onClicked: { if (!armed) { armed = true; forgetDisarm.restart(); return } armed = false; page.forget(tile.card) }
                 Timer { id: forgetDisarm; interval: 4000; onTriggered: forgetGlyph.armed = false }

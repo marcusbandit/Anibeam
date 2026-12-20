@@ -196,7 +196,16 @@ Sheet {
                     textColor: root.info && root.info.connected ? theme.green : theme.yellow
                     msg: root.info && root.info.connected ? "room-panel-connected" : "room-panel-reconnecting"
                 }
-                PlayerButton { objectName: "room-panel-close"; anchors.verticalCenter: parent.verticalCenter; glyph: "x"; tip: words.t("room-panel-close"); onClicked: root.close() }
+                Button {
+                    objectName: "room-panel-close"
+                    anchors.verticalCenter: parent.verticalCenter
+                    bare: true; round: true
+                    icon: "x"
+                    accessibleName: words.t("room-panel-close")
+                    takesFocus: !root.inPlayer
+                    onClicked: root.close()
+                    Tooltip { text: words.t("room-panel-close") }
+                }
             }
         }
 
@@ -290,7 +299,7 @@ Sheet {
                     width: youAreLabel.implicitWidth; height: youAreLabel.implicitHeight
                     Label { id: youAreLabel; text: words.t("room-panel-you-are", { name: youAreBlur.blurred ? youAreBlur.mask(room.name) : room.name }); role: "ui"; color: theme.textDim; font.pointSize: theme.typeSmall }
                 }
-                Button { objectName: "room-panel-change-name"; anchors.verticalCenter: parent.verticalCenter; msg: "room-panel-change-name"; flat: true; small: true; takesFocus: !root.inPlayer
+                Button { objectName: "room-panel-change-name"; anchors.verticalCenter: parent.verticalCenter; msg: "room-panel-change-name"; flat: true; takesFocus: !root.inPlayer
                     onClicked: { root.editingName = true; nameField.text = room.name; nameField.focusInput() } }
             }
         }
@@ -363,7 +372,7 @@ Sheet {
                 }
                 Button {
                     objectName: "room-panel-copy"
-                    msg: "room-panel-copy"; icon: "copy"; small: true; takesFocus: false
+                    msg: "room-panel-copy"; icon: "copy"; takesFocus: !root.inPlayer
                     onClicked: frame.copyText(root.info.link, words.t("room-panel-link-copied"))
                 }
                 // Discord (#966): an open room can be joined from Discord with no ask
@@ -418,11 +427,13 @@ Sheet {
                     RoomGate {
                         width: parent.width
                         takesFocus: !root.inPlayer
+                        // One button height across the panel, in the player too
+                        small: false
                     }
                     Button {
                         objectName: "room-panel-open-episode"
                         visible: !root.inPlayer && !!room.episode && room.episode.file >= 0
-                        msg: "room-panel-open-episode"; icon: "circle-play"; small: true
+                        msg: "room-panel-open-episode"; icon: "circle-play"
                         onClicked: { root.close(); room.openEpisode() }
                     }
                     Label { msg: "room-panel-people"; msgArgs: ({ count: root.info ? root.info.members.length : 0 }); role: "ui"; color: theme.textDim; font.pointSize: theme.typeSmall }
@@ -510,16 +521,20 @@ Sheet {
                                     }
                                 }
                                 // Remove, at the row's end; the confirm opens under the row
-                                PlayerButton {
+                                Button {
                                     id: removeButton
                                     objectName: "room-panel-remove-" + member.m.id
                                     anchors.right: parent.right
                                     anchors.verticalCenter: avatar.verticalCenter
                                     visible: member.removable
-                                    glyph: "user-x"; glyphSize: theme.space(4)
-                                    active: member.confirming
-                                    tip: words.t("room-panel-remove")
+                                    bare: true; round: true
+                                    icon: "user-x"; glyphSize: theme.space(4)
+                                    // Lit while its confirm is open under the row
+                                    glyphColor: member.confirming ? theme.accent : removeButton.ink
+                                    accessibleName: words.t("room-panel-remove")
+                                    takesFocus: !root.inPlayer
                                     onClicked: root.removing = member.confirming ? -1 : member.m.id
+                                    Tooltip { text: words.t("room-panel-remove") }
                                 }
                                 Row {
                                     id: status
@@ -557,10 +572,10 @@ Sheet {
                                     anchors.right: parent.right
                                     anchors.verticalCenter: avatar.verticalCenter
                                     visible: member.offer
-                                    primary: true; small: true
+                                    primary: true
                                     icon: member.fetch === "Failed" ? "rotate-cw" : "download"
                                     msg: member.fetch === "Failed" ? "action-try-again" : "room-panel-get-media"
-                                    takesFocus: false
+                                    takesFocus: !root.inPlayer
                                     onClicked: if (room.asksMore) root.openChoices(member, false); else root.getMedia(null)
                                 }
                                 // Beside the ready state, which stays: the episode is here
@@ -571,10 +586,10 @@ Sheet {
                                     anchors.rightMargin: status.visible ? theme.space(3) : 0
                                     anchors.verticalCenter: avatar.verticalCenter
                                     visible: member.later && !member.offer && !member.downloading
-                                    small: true; flat: true
+                                    flat: true
                                     icon: "plus"
                                     msg: "room-panel-more-episodes"
-                                    takesFocus: false
+                                    takesFocus: !root.inPlayer
                                     onClicked: root.openChoices(member, true)
                                 }
                                 // Under the download line, how it comes: the route on the left, peers on the right
@@ -674,9 +689,25 @@ Sheet {
                             Row {
                                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                                 spacing: theme.space(1)
-                                PlayerButton { objectName: "room-panel-offset-down"; glyph: "minus"; tip: words.t("room-panel-offset-earlier"); onClicked: room.nudgeOffset(-0.5) }
+                                Button {
+                                    objectName: "room-panel-offset-down"
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    bare: true; round: true; icon: "minus"
+                                    accessibleName: words.t("room-panel-offset-earlier")
+                                    takesFocus: !root.inPlayer
+                                    onClicked: room.nudgeOffset(-0.5)
+                                    Tooltip { text: words.t("room-panel-offset-earlier") }
+                                }
                                 Label { objectName: "room-panel-offset-value"; anchors.verticalCenter: parent.verticalCenter; width: theme.space(16); horizontalAlignment: Text.AlignHCenter; role: "ledger"; text: root.offsetText }
-                                PlayerButton { objectName: "room-panel-offset-up"; glyph: "plus"; tip: words.t("room-panel-offset-later"); onClicked: room.nudgeOffset(0.5) }
+                                Button {
+                                    objectName: "room-panel-offset-up"
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    bare: true; round: true; icon: "plus"
+                                    accessibleName: words.t("room-panel-offset-later")
+                                    takesFocus: !root.inPlayer
+                                    onClicked: room.nudgeOffset(0.5)
+                                    Tooltip { text: words.t("room-panel-offset-later") }
+                                }
                             }
                         }
                         Item {
@@ -696,7 +727,7 @@ Sheet {
                                 objectName: "room-panel-use-suggested"
                                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                                 visible: parent.visible && Math.abs(parent.suggested - root.info.offset) > 0.05
-                                msg: "room-panel-use-suggested"; small: true; flat: true; takesFocus: false
+                                msg: "room-panel-use-suggested"; flat: true; takesFocus: !root.inPlayer
                                 onClicked: room.setOffset(parent.suggested)
                             }
                         }
@@ -709,7 +740,7 @@ Sheet {
                     danger: true
                     icon: "log-out"
                     msg: "room-panel-leave"
-                    takesFocus: false
+                    takesFocus: !root.inPlayer
                     onClicked: room.leave()
                 }
             }

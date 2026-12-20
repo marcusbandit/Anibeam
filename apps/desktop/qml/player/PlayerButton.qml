@@ -22,7 +22,8 @@ Button {
     takesFocus: false
     accessibleName: tip
     glyphColor: active ? theme.accent : theme.text
-    width: theme.space(9); height: width
+    // Square at Button's own control height, the one size every player glyph button takes
+    implicitWidth: implicitHeight
     radius: theme.radiusTile
 
     // Whether this button's tip is the one on screen, so a text change can follow it and a

@@ -273,20 +273,33 @@ Item {
     }
 
     // One of the year's most watched: the poster, its rank in a tag, the title and the
-    // episodes watched on the scrim. Hover lifts it; a click opens the series.
+    // episodes watched on the scrim. Hover lifts it; a click, Return or Space opens the series.
+    // Focus draws the hover outline at full strength and the one ring outside, as Card does,
+    // and the page's arrow keys walk the row (GridKeys).
     component TopPoster: Item {
         id: top
         required property var modelData
         required property int index
         height: Math.round(width * 1.5)
+        function open() { frame.go("series", { id: top.modelData.series }, top.modelData.title) }
+        readonly property bool gridStop: true
+        activeFocusOnTab: true
+        Accessible.role: Accessible.Button
+        Accessible.name: top.modelData.title || ""
+        Accessible.focusable: true
+        Accessible.onPressAction: top.open()
+        Keys.onReturnPressed: top.open()
+        Keys.onEnterPressed: top.open()
+        Keys.onSpacePressed: function(e) { if (!e.isAutoRepeat) top.open() }
+        FocusRing { targetRadius: theme.radiusTile }
         property real lift: 0
         readonly property real liftTarget: hit.containsMouse ? 1 : 0
         FrameAnimation {
             running: Math.abs(top.lift - top.liftTarget) > 0.002
             onTriggered: top.lift = theme.follow(top.lift, top.liftTarget, frameTime)
         }
-        scale: theme.reducedMotion ? 1 : (hit.pressed ? 0.98 : 1 + 0.02 * lift)
-        z: lift > 0.01 ? 1 : 0
+        scale: theme.reducedMotion ? 1 : (hit.pressed ? 0.98 : 1 + 0.015 * lift)
+        z: lift > 0.01 || activeFocus ? 1 : 0
 
         PosterImage {
             anchors.fill: parent
@@ -325,7 +338,7 @@ Item {
         }
         Rectangle {
             anchors.fill: parent
-            visible: hit.containsMouse
+            visible: hit.containsMouse || top.activeFocus
             radius: theme.radiusTile; antialiasing: true
             color: "transparent"
             border.color: theme.accent; border.width: 1
@@ -335,7 +348,8 @@ Item {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: frame.go("series", { id: top.modelData.series }, top.modelData.title)
+            onPressed: top.forceActiveFocus()
+            onClicked: top.open()
         }
     }
 

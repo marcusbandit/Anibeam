@@ -224,38 +224,38 @@ Frost {
             visible: (root.phase === "offer" && root.how === "install") || root.phase === "failed"
             text: root.phase === "failed" ? root.retryText : words.t("update-notice-update")
             icon: root.phase === "failed" ? "rotate-cw" : "download"
-            primary: true; small: true
+            primary: true
             onClicked: root.install()
         }
         Button {
             objectName: "update-restart"
             visible: root.phase === "ready"
-            text: root.restartText; icon: "refresh-cw"; primary: true; small: true
+            text: root.restartText; icon: "refresh-cw"; primary: true
             onClicked: root.restart()
         }
         Button {
             objectName: "update-copy"
             visible: root.phase === "offer" && root.how === "command"
             text: root.copyText; icon: root.copied ? "check" : "copy"
-            primary: true; small: true
+            primary: true
             onClicked: root.copyCommand()
         }
         Button {
             objectName: "update-page"
             visible: root.phase === "offer" && root.how === "page"
-            text: root.pageText; icon: "external-link"; primary: true; small: true
+            text: root.pageText; icon: "external-link"; primary: true
             onClicked: { root.shown = false; frame.openLink(root.url) }
         }
         Button {
             objectName: "update-cancel"
             visible: root.phase === "downloading"
-            text: root.cancelText; icon: "x"; small: true
+            text: root.cancelText; icon: "x"
             onClicked: root.cancel()
         }
         Button {
             objectName: "update-later"
             visible: root.phase !== "downloading"
-            msg: "update-notice-later"; icon: "clock"; small: true
+            msg: "update-notice-later"; icon: "clock"
             onClicked: root.later()
         }
     }

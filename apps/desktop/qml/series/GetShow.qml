@@ -898,7 +898,6 @@ Item {
                     id: planButton
                     objectName: "get-plan-to-watch"
                     visible: root.canPlan
-                    height: theme.space(11.75)
                     text: root.planned ? words.t("get-show-on-your-list") : words.t("get-show-plan-to-watch")
                     icon: root.planned ? "check" : "bookmark"
                     enabled: !root.planned
@@ -909,7 +908,6 @@ Item {
                 Button {
                     objectName: "get-about-show"
                     visible: !root.inLibrary && root.canPlan
-                    height: theme.space(11.75)
                     msg: "get-show-about"
                     icon: "info"
                     onClicked: frame.go("show", { anilist: root.show.anilistId }, root.show.title)
@@ -918,7 +916,6 @@ Item {
                 Button {
                     objectName: "get-open-series"
                     visible: root.inLibrary
-                    height: theme.space(11.75)
                     msg: "action-open-series"
                     icon: "arrow-up-right"
                     onClicked: frame.go("series", { id: root.show.seriesId }, root.show.title)
@@ -1074,10 +1071,13 @@ Item {
                                     radius: theme.radiusMd
                                     color: prow.isActive ? theme.accentSoft : rowMouse.containsMouse && prow.on ? theme.glassFloat : "transparent"
                                 }
+                                // The row's Show releases button does the same and is its Tab
+                                // stop, so the row's area takes no focus of its own
                                 PressArea {
                                     Accessible.name: theme.nameNear(parent)
                                     id: rowMouse
                                     anchors.fill: parent
+                                    takesFocus: false; ring: false
                                     enabled: prow.on
                                     cursorShape: enabled ? Qt.PointingHandCursor : undefined
                                     onActivated: root.fetch(prow.modelData.name)
@@ -1097,7 +1097,7 @@ Item {
                                     anchors.rightMargin: theme.space(4)
                                     anchors.verticalCenter: parent.verticalCenter
                                     spacing: theme.space(1)
-                                    opacity: prow.on ? 1 : 0.6
+                                    opacity: prow.on ? 1 : theme.disabledOpacity
                                     Row {
                                         width: parent.width
                                         spacing: theme.space(3)
@@ -1445,6 +1445,25 @@ Item {
         signal toggled(bool on)
         width: parent ? parent.width : 0
         height: Math.max(optSwitch.height, optTitle.implicitHeight)
+        // The row up to its info glyph flips the switch: the gap and the title included, at
+        // least the click floor tall, with a fill under the pointer. It lies under the switch,
+        // which takes its own clicks and stays the Tab stop a screen reader sees.
+        Corner {
+            anchors.fill: optMouse
+            anchors.leftMargin: -theme.space(2); anchors.rightMargin: -theme.space(2)
+            radius: theme.radiusMd
+            smoothing: theme.cornerSmoothing
+            color: optMouse.containsMouse ? theme.glassFloat : "transparent"
+        }
+        PressArea {
+            id: optMouse
+            width: info.x - theme.space(1)
+            height: Math.max(parent.height, theme.hitMin)
+            anchors.verticalCenter: parent.verticalCenter
+            takesFocus: false; ring: false
+            Accessible.ignored: true
+            onActivated: optSwitch.toggle()
+        }
         Switch {
             id: optSwitch
             accessibleName: opt.title
@@ -1459,7 +1478,6 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             width: Math.min(implicitWidth, parent.width - optSwitch.width - info.width - theme.space(6))
             text: opt.title; role: "title"; font.pointSize: theme.typeNormal; elide: Text.ElideRight
-            PressArea { anchors.fill: parent; hoverEnabled: false; onActivated: optSwitch.toggle(); Accessible.name: theme.nameNear(parent) }
         }
         Item {
             id: info
@@ -1718,16 +1736,17 @@ Item {
             border.width: gr.chosen ? 1 : 0
             border.color: theme.accentEdge
         }
-        MouseArea {
-            Accessible.role: Accessible.Button
+        // The row's name is a Tab stop: Space or Return picks the row as a click does, Ctrl
+        // held adding it, and the cubes after it are the next stop
+        PressArea {
             Accessible.name: theme.nameNear(parent)
-            Accessible.onPressAction: gr.picked(0)
             id: whoMouse
             width: grid.whoWidth; height: parent.height
             enabled: gr.clickable
             hoverEnabled: enabled
+            ringRadius: theme.radiusMd
             cursorShape: enabled ? Qt.PointingHandCursor : undefined
-            onClicked: function(mouse) { gr.picked(mouse.modifiers) }
+            onActivated: gr.picked(Keyboard.ctrl ? Qt.ControlModifier : 0)
             // The hover through a handler, as the cubes take theirs
             HoverHandler { id: whoHover; enabled: gr.clickable }
         }
@@ -1749,11 +1768,11 @@ Item {
             codes: gr.codes
             fills: gr.fills
             numbered: true
-            // A long show trades cube size for rows before it folds episodes together: a
-            // season keeps big cubes, a few hundred episodes stay one cube each
-            cubeSize: root.total <= 60 ? theme.space(6) : root.total <= 160 ? theme.space(4) : theme.space(3)
-            minSize: theme.space(2.5)
-            maxRows: root.total <= 60 ? 4 : 10
+            // A long show takes more rows before it folds episodes together: a season keeps
+            // big cubes, and a cube never shrinks under 20 px, since each one is a click
+            cubeSize: root.total <= 60 ? theme.space(6) : theme.space(5)
+            minSize: theme.space(5)
+            maxRows: root.total <= 60 ? 4 : 40
             // Past two digits the numbers no longer fit in the cubes: each line names its
             // first episode, and a source's row keeps only the lines it has episodes on
             lineLabels: root.total > 99

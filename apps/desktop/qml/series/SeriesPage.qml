@@ -1232,7 +1232,7 @@ Item {
                     Button {
                         objectName: "series-anilist"
                         visible: page.anilistUrl !== ""
-                        width: height
+                        round: true
                         ghost: true
                         icon: "anilist"
                         accessibleName: words.t("series-open-anilist")
@@ -1242,7 +1242,7 @@ Item {
                     Button {
                         objectName: "series-mal"
                         visible: page.malUrl !== ""
-                        width: height
+                        round: true
                         ghost: true
                         icon: "myanimelist"
                         accessibleName: words.t("series-open-mal")
@@ -1261,7 +1261,7 @@ Item {
                     Button {
                         id: moreButton
                         objectName: "series-more"
-                        width: height
+                        round: true
                         ghost: true
                         icon: "ellipsis"
                         accessibleName: words.t("series-more")
@@ -1885,17 +1885,20 @@ Item {
 
         Rectangle {
             anchors.fill: parent
-            visible: sc.here || scMouse.containsMouse || sc.activeFocus
+            visible: sc.here || scMouse.containsMouse
             radius: theme.radiusTile
             antialiasing: true
             color: "transparent"
-            border.color: sc.activeFocus ? theme.focusRing : theme.accent
-            border.width: sc.here || sc.activeFocus ? 2 : 1
+            border.color: theme.accent
+            border.width: sc.here ? 2 : 1
         }
+        FocusRing { targetRadius: theme.radiusTile }
+        // The card is the Tab stop and draws the ring, so the area takes neither
         PressArea {
             id: scMouse
             anchors.fill: parent
             enabled: !sc.here
+            takesFocus: false; ring: false
             cursorShape: enabled ? Qt.PointingHandCursor : undefined
             onActivated: page.openNode(sc.node)
             Accessible.name: theme.nameNear(parent)
@@ -1988,18 +1991,12 @@ Item {
                 Tooltip { id: rcTip; manual: true; held: rcSeasonRow.pointed; text: rc.season ? words.t("series-relations-joins", { title: rc.season.title }) : "" }
             }
         }
-        Rectangle {
-            anchors.fill: parent
-            visible: rc.activeFocus
-            radius: theme.radiusTile
-            antialiasing: true
-            color: "transparent"
-            border.color: theme.focusRing
-            border.width: 2
-        }
+        FocusRing {}
+        // The card is the Tab stop and draws the ring, so the area takes neither
         PressArea {
             id: rcMouse
             anchors.fill: parent
+            takesFocus: false; ring: false
             onActivated: page.openNode(rc.node)
             Accessible.name: theme.nameNear(parent)
         }

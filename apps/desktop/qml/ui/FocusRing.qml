@@ -15,7 +15,8 @@ Rectangle {
     visible: shown
     anchors.fill: parent
     anchors.margins: -outset
-    radius: targetRadius > 0 ? targetRadius + outset : 0
+    // A square target still gets a soft corner, so the ring reads as the same ring
+    radius: targetRadius > 0 ? targetRadius + outset : theme.radiusSm
     color: "transparent"
     border.width: theme.focusWidth
     border.color: theme.focusRing

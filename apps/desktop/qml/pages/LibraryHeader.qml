@@ -69,6 +69,8 @@ Item {
                 anchors.verticalCenter: titleLabel.verticalCenter
                 small: true
                 flat: true
+                // The whole height of the title row clicks
+                hitHeight: root.rowHeight
                 icon: root.clearIcon
                 text: root.clearText
                 onClicked: root.cleared()
