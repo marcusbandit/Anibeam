@@ -2258,7 +2258,7 @@ Item {
                         Label {
                             width: parent.width
                             visible: text !== ""
-                            text: hosting.stateLine
+                            text: hosting.failed || hosting.stopped || hosting.waiting === "" ? hosting.stateLine : hosting.waiting
                             font.pointSize: theme.typeSmall
                             color: hosting.failed ? theme.red : theme.textDim
                             wrapMode: Text.WordWrap
