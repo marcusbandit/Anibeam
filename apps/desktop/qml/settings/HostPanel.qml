@@ -22,12 +22,12 @@ Panel {
             Button {
                 visible: hosting.failed && hosting.pending < 0
                 msg: "action-try-again"; icon: "refresh-cw"; flat: true; small: true
-                onClicked: hosting.setHost(true)
+                onClicked: hosting.setHost(hosting.lastWant)
             }
             Switch {
                 objectName: "settings-host-switch"
                 checked: hosting.on
-                enabled: hosting.pending < 0
+                enabled: hosting.ready
                 onToggled: function(want) { hosting.setHost(want) }
             }
         }

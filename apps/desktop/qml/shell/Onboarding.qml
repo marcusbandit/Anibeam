@@ -110,6 +110,7 @@ Item {
         step = at || 0
         skipped = ({})
         reload()
+        hosting.reload()
         var d = Door.call("GetDownloads", {})
         if (!d.error) torrentMode = d.reply.status.settings.torrent_mode === "Existing" ? "Existing" : "Auto"
         visible = true
@@ -2297,7 +2298,8 @@ Item {
                             spacing: theme.space(0.5)
                             Label { msg: "onboarding-host-this-computer"; role: "title"; font.pointSize: theme.typeNormal * 1.05 }
                             Label {
-                                text: hosting.on ? words.t("onboarding-host-sharing") : words.t("onboarding-host-library-here")
+                                visible: hosting.on
+                                msg: "onboarding-host-sharing"
                                 font.pointSize: theme.typeSmall; color: theme.textDim
                             }
                         }
@@ -2392,7 +2394,7 @@ Item {
                             objectName: "onboarding-host-switch"
                             anchors.verticalCenter: parent.verticalCenter
                             checked: hosting.on
-                            enabled: hosting.pending < 0
+                            enabled: hosting.ready
                             onToggled: function(want) { hosting.setHost(want) }
                         }
                     }

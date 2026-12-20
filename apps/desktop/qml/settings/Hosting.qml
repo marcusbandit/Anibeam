@@ -14,17 +14,29 @@ QtObject {
     property var devices: []
     // Where a change is going while it is on its way: 1 on, 0 off, -1 none
     property int pending: -1
+    // The way the last change went, for Try again and the failure line
+    property bool lastWant: true
     property bool read: false
+    // Reads left while a change settles, so a unit stopped by hand is not read forever
+    property int settleLeft: 0
 
     readonly property bool sharing: !!Door.preferences.share_over_tailscale
-    readonly property bool on: pending >= 0 ? pending === 1 : state.background ? state.enabled : sharing
+    // A host service this switch did not start (`anibeam-cli serve` by hand) holds the
+    // library: the host is on, and only that service turns it off
+    readonly property bool outside: state.service !== "" && !(state.background && state.enabled)
+    // The window shares whenever the preference says so, unit or not
+    readonly property bool on: pending >= 0 ? pending === 1 : outside || sharing || (state.background && state.enabled)
+    // The switch waits for the first read: before it, nothing says whether a unit can start
+    readonly property bool ready: read && pending < 0 && !outside
     readonly property bool failed: state.error !== "" || (state.background && state.enabled && state.active === "failed")
-    readonly property bool running: state.background ? state.active === "active" : sharing
+    readonly property bool running: state.background && state.enabled ? state.active === "active" : on
     readonly property string stateLine: pending === 1 ? words.t("settings-host-starting")
         : pending === 0 ? words.t("settings-host-stopping")
-        : failed ? words.t("settings-host-failed", { reason: state.error !== "" ? state.error : words.t("settings-host-failed-unknown") })
+        : failed ? words.t(lastWant ? "settings-host-failed" : "settings-host-stop-failed",
+            { reason: state.error !== "" ? state.error : words.t("settings-host-failed-unknown") })
         : !on ? ""
-        : !state.background ? words.t("settings-host-on-while-open")
+        : outside ? words.t("settings-phone-running")
+        : !(state.background && state.enabled) ? words.t("settings-host-on-while-open")
         : running ? (state.linger ? words.t("settings-host-running") : words.t("settings-host-running-session"))
         : words.t("settings-host-starting")
     // The devices the host answers, those online first
@@ -37,11 +49,13 @@ QtObject {
     function reloadDevices() { var r = Door.call("ListTailnetDevices", {}); if (!r.error) devices = r.reply.devices }
     function reload() { reloadHost(); reloadDevices(); Shell.readHosting() }
     function setHost(want) {
+        if (!ready) return
+        lastWant = want
         pending = want ? 1 : 0
         var prefs = want ? { share_over_tailscale: true, stream_over_tailscale: true } : { share_over_tailscale: false }
         var r = frame.setPrefs(prefs, true)
         if (r && r.error) { pending = -1; return }
-        if (state.background) Shell.setHosting(want)
+        if (state.background) { settleLeft = 8; Shell.setHosting(want) }
         else { pending = -1; reloadHost() }
     }
     function deviceIcon(d) {
@@ -63,12 +77,12 @@ QtObject {
         function onHostChanged(status) { root.host = status }
         function onTailnetDevicesChanged(devices, people) { root.devices = devices }
     }
-    // systemd is a beat behind `enable --now`: read again until the unit has settled
+    // systemd is a beat behind `enable --now`: read a few more times after a change
     property Timer settle: Timer {
         interval: 1500
         repeat: true
-        running: root.pending < 0 && root.state.background && root.state.enabled
+        running: root.settleLeft > 0 && root.pending < 0 && root.state.background && root.state.enabled
             && (root.state.active === "activating" || root.state.active === "inactive")
-        onTriggered: Shell.readHosting()
+        onTriggered: { root.settleLeft--; Shell.readHosting() }
     }
 }

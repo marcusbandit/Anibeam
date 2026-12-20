@@ -58,10 +58,11 @@ fn binary() -> Option<PathBuf> {
     std::env::current_exe().ok()
 }
 
-/// One word of an `ExecStart=` line, quoted the way systemd reads it: `%` doubled, and
-/// anything with a space, a quote or a backslash in double quotes with those escaped.
+/// One word of an `ExecStart=` line, quoted the way systemd reads it: `%` and `$` doubled,
+/// so neither expands, and anything with a space, a quote or a backslash in double quotes
+/// with those escaped.
 fn exec_word(word: &str) -> String {
-    let word = word.replace('%', "%%");
+    let word = word.replace('%', "%%").replace('$', "$$");
     if word.is_empty() || word.contains([' ', '\t', '"', '\'', '\\', ';']) {
         format!("\"{}\"", word.replace('\\', "\\\\").replace('"', "\\\""))
     } else {
@@ -74,7 +75,7 @@ fn exec_word(word: &str) -> String {
 fn unit_text(binary: &Path) -> String {
     let exec = exec_word(&binary.to_string_lossy());
     format!(
-        "# Written by Anibeam's Host switch (Settings, Connections). Switching the host off\n\
+        "{WRITTEN} (Settings, Connections). Switching the host off\n\
          # disables it; delete this file to forget it.\n\
          \n\
          [Unit]\n\
@@ -94,6 +95,10 @@ fn unit_text(binary: &Path) -> String {
     )
 }
 
+/// How a unit this switch wrote starts, so it can tell its own file from one the person or a
+/// package wrote, and rewrite only its own.
+const WRITTEN: &str = "# Written by Anibeam's Host switch";
+
 /// `Key=Value` lines, as `systemctl show` prints them.
 fn property<'a>(shown: &'a str, key: &str) -> &'a str {
     shown
@@ -105,14 +110,6 @@ fn property<'a>(shown: &'a str, key: &str) -> &'a str {
 /// The marker that says this switch turned lingering on.
 fn linger_marker() -> PathBuf {
     crate::runtime::paths().config_dir().join("host-linger")
-}
-
-/// Whether the user lingers: logind keeps one file per lingering user.
-fn lingering() -> bool {
-    std::env::var("USER")
-        .ok()
-        .filter(|u| !u.is_empty() && !u.contains('/'))
-        .is_some_and(|u| Path::new("/var/lib/systemd/linger").join(u).exists())
 }
 
 #[cfg(target_os = "linux")]
@@ -146,6 +143,25 @@ mod linux {
     }
 
     /// A user manager to ask, outside a Flatpak, whose sandbox has no systemctl to reach.
+    /// Whether this user lingers, as logind says, by the uid that owns this process's
+    /// `/proc/self` (no `$USER` to trust or miss).
+    fn lingering() -> bool {
+        use std::os::unix::fs::MetadataExt;
+        let Ok(uid) = std::fs::metadata("/proc/self").map(|m| m.uid()) else {
+            return false;
+        };
+        run(
+            "loginctl",
+            &[
+                "show-user",
+                &uid.to_string(),
+                "--property=Linger",
+                "--value",
+            ],
+        )
+        .is_ok_and(|said| said.trim() == "yes")
+    }
+
     pub fn background() -> bool {
         !Path::new("/.flatpak-info").exists() && systemctl(&["show-environment"]).is_ok()
     }
@@ -160,6 +176,8 @@ mod linux {
             "UnitFileState",
             "-p",
             "ActiveState",
+            "-p",
+            "FragmentPath",
         ])
         .unwrap_or_default()
     }
@@ -195,6 +213,9 @@ mod linux {
             (true, Some(root)) => {
                 let binary = binary().ok_or("no path to this program")?;
                 let _ = systemctl(&["reset-failed", unit]);
+                // The user manager runs the unit in its own directory, not this one
+                let root =
+                    std::path::absolute(root).map_err(|e| format!("{}: {e}", root.display()))?;
                 let (binary, root) = (binary.to_string_lossy(), root.to_string_lossy());
                 let name = format!("--unit={unit}");
                 run(
@@ -214,7 +235,8 @@ mod linux {
             }
             (false, Some(_)) => systemctl(&["stop", unit]).map(drop),
             (true, None) => {
-                if property(&shown(unit), "LoadState") != "loaded" {
+                let shown = shown(unit);
+                if property(&shown, "LoadState") != "loaded" || stale(&shown)? {
                     write_unit(unit)?;
                     systemctl(&["daemon-reload"])?;
                 }
@@ -238,13 +260,33 @@ mod linux {
         }
     }
 
-    fn write_unit(unit: &str) -> Result<(), String> {
-        let binary = binary().ok_or("no path to this program")?;
-        let dir = std::env::var_os("XDG_CONFIG_HOME")
+    fn unit_dir() -> Result<PathBuf, String> {
+        Ok(std::env::var_os("XDG_CONFIG_HOME")
             .map(PathBuf::from)
             .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
             .ok_or("no config directory")?
-            .join("systemd/user");
+            .join("systemd/user"))
+    }
+
+    /// The loaded unit is one this switch wrote, for a binary that is no longer this one: an
+    /// AppImage updated under a new name, or another build of Anibeam. A unit someone else
+    /// wrote is theirs and stays as it is.
+    fn stale(shown: &str) -> Result<bool, String> {
+        let fragment = Path::new(property(shown, "FragmentPath"));
+        let ours = unit_dir()?;
+        if fragment.parent() != Some(ours.as_path()) {
+            return Ok(false);
+        }
+        let Ok(text) = std::fs::read_to_string(fragment) else {
+            return Ok(false);
+        };
+        let binary = binary().ok_or("no path to this program")?;
+        Ok(text.starts_with(WRITTEN) && text != unit_text(&binary))
+    }
+
+    fn write_unit(unit: &str) -> Result<(), String> {
+        let binary = binary().ok_or("no path to this program")?;
+        let dir = unit_dir()?;
         std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let path = dir.join(unit);
         std::fs::write(&path, unit_text(&binary)).map_err(|e| format!("{}: {e}", path.display()))
@@ -302,6 +344,12 @@ mod tests {
             text.contains("ExecStart=\"/opt/My Apps/anibeam%%1\" serve\n"),
             "{text}"
         );
+        let dollar = unit_text(Path::new("/opt/$HOME/anibeam"));
+        assert!(
+            dollar.contains("ExecStart=/opt/$$HOME/anibeam serve\n"),
+            "{dollar}"
+        );
+        assert!(text.starts_with(WRITTEN));
         let plain = unit_text(Path::new("/opt/example/bin/anibeam"));
         assert!(plain.contains("ExecStart=/opt/example/bin/anibeam serve\n"));
         assert!(plain.contains("RestartPreventExitStatus=3"));
