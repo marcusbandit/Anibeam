@@ -111,6 +111,9 @@ FocusScope {
     // job runs, and the outcome settles it.
     property bool tracked: false
     property real markJob: -1
+    // An episode streamed from another computer (#1778): its session is that computer's,
+    // so Cast and Watch together, which need a session here, are not offered
+    readonly property bool fromHost: !!session && session.session >= 4503599627370496
     readonly property bool marked: tracked || markJob >= 0
     property var seriesTitles: ({})
     property real episodeNumber: -1
@@ -739,7 +742,11 @@ FocusScope {
     function markEpisode(series, episode) {
         var r = Door.call("MarkEpisode", { series, episode })
         if (r.error) page.sayError(r.error, function() { page.markEpisode(series, episode) })
-        else if (page.session && series === page.session.series && episode === page.episodeNumber) markJob = r.reply.job
+        else if (page.session && series === page.session.series && episode === page.episodeNumber) {
+            // A host's episode is marked on the host, with no job here to follow (#1778)
+            if (r.reply && r.reply.job !== undefined) markJob = r.reply.job
+            else tracked = true
+        }
     }
     // A score kept on this device has no job to report back, so it says so here (#213)
     function saveScore(v) {
@@ -886,7 +893,7 @@ FocusScope {
     // The track picker that is up, for the keys: null when neither is
     readonly property var openPicker: audioPicker.open ? audioPicker : subPicker.open ? subPicker : castPicker.open ? castPicker : null
     function openSubPicker(anchor) { subPicker.openAt(anchor) }
-    function openCastPicker(anchor) { lookForDevices(); castPicker.openAt(anchor) }
+    function openCastPicker(anchor) { if (fromHost) return; lookForDevices(); castPicker.openAt(anchor) }
     function openDelays(anchor) { delays.openAt(anchor) }
     // The chrome closes these when its right-hand group folds or unfolds: each is anchored on
     // a button the change hides.
@@ -1074,7 +1081,7 @@ FocusScope {
     function placeGhost() { roomGhost = roomDetached ? frame.room.roomPosition() : -1 }
     Timer { interval: 250; repeat: true; running: page.roomDetached && frame.room.info.playing && page.chromeVisible; onTriggered: page.placeGhost() }
     Connections { target: frame.room; function onInfoChanged() { page.placeGhost() } }
-    function openRoomPanel() { roomPanel.openAt(chrome.roomAnchor) }
+    function openRoomPanel() { if (!fromHost) roomPanel.openAt(chrome.roomAnchor) }
     function toggleRoomPanel() { if (roomPanel.open) roomPanel.close(); else openRoomPanel() }
     RoomPanel { id: roomPanel; player: page }
     // The host's ready gate (#922) over the picture, while the room panel is closed: the room

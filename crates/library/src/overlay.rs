@@ -154,8 +154,20 @@ pub fn overlay_cards(cards: &mut Vec<SeriesCard>, hosts: &[HostLibrary], now: Sy
         return;
     }
     let alone = overlay_places(cards, hosts);
+    // A show two hosts hold and this device does not is one card, the first host's,
+    // with a place for each.
+    let first = cards.len();
     for (host, s) in alone {
-        if let Some(card) = host_card(&hosts[host], s, now) {
+        let host = &hosts[host];
+        if let Some(card) = cards[first..].iter_mut().find(|c| same_series(c, s)) {
+            if !card.places.iter().any(|p| p.device == host.name) {
+                let count =
+                    distinct(&s.episodes).max(s.episodes_on_disk.min(u64::from(u32::MAX)) as u32);
+                card.places.push(host.place(count));
+            }
+            continue;
+        }
+        if let Some(card) = host_card(host, s, now) {
             cards.push(card);
         }
     }
@@ -460,6 +472,31 @@ pub fn overlay_detail(detail: &mut SeriesDetail, hosts: &[HostLibrary]) {
             .cmp(&slot(b.season, b.number).0)
             .then(a.number.total_cmp(&b.number))
     });
+    next_across(detail);
+}
+
+/// What plays next once a host's rows are in: the first unwatched row that plays after
+/// the last one watched, when that is a host's row ahead of what this device's own read
+/// picked. Episode 1 watched here and 2 on the host plays 2, not 1 again.
+fn next_across(detail: &mut SeriesDetail) {
+    let rows = &detail.episodes;
+    let after = rows.iter().rposition(|e| e.watched).map_or(0, |i| i + 1);
+    let Some(at) = (after..rows.len()).find(|&i| !rows[i].watched && rows[i].file != 0) else {
+        return;
+    };
+    if split(rows[at].file).is_none() {
+        return;
+    }
+    let local = detail
+        .next_up
+        .and_then(|f| rows.iter().position(|e| e.file == f));
+    if local.is_some_and(|l| l < at) {
+        return;
+    }
+    detail.next_up = Some(rows[at].file);
+    for (i, e) in detail.episodes.iter_mut().enumerate() {
+        e.next_up = i == at;
+    }
 }
 
 /// The page of a series only a host holds, for its remote id. None when no host library
@@ -698,6 +735,7 @@ mod tests {
             still: None,
             synopsis: None,
         }];
+        detail.next_up = None;
         overlay_detail(&mut detail, &hosts);
         let rows: Vec<(u64, Vec<Holder>)> = detail
             .episodes
@@ -713,6 +751,54 @@ mod tests {
             ]
         );
         assert!(detail.absent.is_empty(), "episode 2 is on the host now");
+        // Nothing watched yet: this device's own episode 1 stays next.
+        assert_eq!(detail.next_up, None);
+    }
+
+    #[test]
+    fn with_episode_1_watched_here_the_hosts_episode_2_plays_next() {
+        let hosts = [host(
+            1,
+            "desk",
+            vec![wire_series(10, "Show", Some(5), &[1.0, 2.0, 3.0])],
+        )];
+        let mut detail =
+            host_detail(remote(1, 10).unwrap(), &hosts, SystemTime::UNIX_EPOCH).unwrap();
+        detail.card = local(1, "Show", Some(5), 1);
+        detail.episodes = vec![Episode {
+            file: 7,
+            watched: true,
+            places: Vec::new(),
+            ..detail.episodes[0].clone()
+        }];
+        detail.next_up = None;
+        overlay_detail(&mut detail, &hosts);
+        let two = remote(1, 101).unwrap();
+        assert_eq!(detail.next_up, Some(two));
+        assert!(detail.episodes.iter().all(|e| e.next_up == (e.file == two)));
+    }
+
+    #[test]
+    fn a_show_two_hosts_hold_and_this_device_does_not_is_one_card() {
+        let mut cards = vec![local(1, "Mine", None, 2)];
+        let hosts = [
+            host(1, "desk", vec![wire_series(10, "Both", Some(8), &[1.0])]),
+            host(
+                2,
+                "laptop",
+                vec![wire_series(20, "Both", Some(8), &[1.0, 2.0])],
+            ),
+        ];
+        overlay_cards(&mut cards, &hosts, SystemTime::UNIX_EPOCH);
+        assert_eq!(cards.len(), 2);
+        let both = &cards[1];
+        assert_eq!(both.id, remote(1, 10).unwrap());
+        let places: Vec<(&str, u32)> = both
+            .places
+            .iter()
+            .map(|p| (p.device.as_str(), p.episodes))
+            .collect();
+        assert_eq!(places, [("desk", 1), ("laptop", 2)]);
     }
 
     #[test]

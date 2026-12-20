@@ -44,8 +44,14 @@ const SNAPSHOT_MAX: usize = 64 * 1024 * 1024;
 /// A poster bigger than this is not a poster.
 const POSTER_MAX: usize = 8 * 1024 * 1024;
 /// When a forwarded session asks the host for the skip windows it found: a few seconds
-/// after the chapters went over, once.
-const SKIP_AFTER: Duration = Duration::from_secs(8);
+/// after the chapters went over, then further apart while the host has none yet.
+const SKIP_AFTER: [Duration; 5] = [
+    Duration::from_secs(8),
+    Duration::from_secs(15),
+    Duration::from_secs(30),
+    Duration::from_secs(60),
+    Duration::from_secs(120),
+];
 
 /// What this core has read of the other Anibeams.
 #[derive(Default)]
@@ -512,13 +518,13 @@ pub fn route(host: &Arc<Host>, call: &Call) -> Option<Result<Reply, CoreError>> 
         }
         Call::MarkEpisode { series, episode } => {
             let (index, series) = remote(*series)?;
-            (
-                index,
-                Call::MarkEpisode {
-                    series,
-                    episode: *episode,
-                },
-            )
+            let call = Call::MarkEpisode {
+                series,
+                episode: *episode,
+            };
+            // The host's job runs on the host, so its number means nothing here: the
+            // mark went over, and that is the answer.
+            return Some(forward(host, index, &call).map(|_| Reply::Ok));
         }
         _ => return None,
     };
@@ -640,33 +646,38 @@ fn open(host: &Arc<Host>, index: u16, file: u64) -> Result<Reply, CoreError> {
     Ok(Reply::Playback { session })
 }
 
-/// Asks the host once, a few seconds on, for the skip windows it found for a forwarded
-/// session, and hands them to the player as the core's own would come.
+/// Asks the host, a few seconds on and again while it has none, for the skip windows it
+/// found for a forwarded session, and hands them to the player as the core's own would come.
 fn skip_later(host: &Arc<Host>, index: u16, theirs: u64, ours: u64) {
     let Some(base) = host.libraries.base(index) else {
         return;
     };
     let bus = host.services.bus.clone();
+    let Ok(http) = host.libraries.http() else {
+        return;
+    };
     host.services.handle.spawn(async move {
-        tokio::time::sleep(SKIP_AFTER).await;
-        let Ok(http) = anibeam_net::lan_client(SEND_FOR) else {
-            return;
-        };
         let url = format!("{base}{}", wire::skip_path(theirs));
-        let Ok((body, _)) = fetch(&http, &url, 256 * 1024).await else {
-            return;
-        };
-        if let Ok(windows) = serde_json::from_slice::<Vec<SkipWindow>>(&body)
-            && !windows.is_empty()
-        {
-            bus.debug(
-                Stage::Playback,
-                "skip windows from the host",
-                EventBody::SkipWindowsReady {
-                    session: ours,
-                    windows,
-                },
-            );
+        // The host's lookup may wait on its own limiter: asked again, further apart each
+        // time, until it has some or the episode is long over.
+        for wait in SKIP_AFTER {
+            tokio::time::sleep(wait).await;
+            let Ok((body, _)) = fetch(&http, &url, 256 * 1024).await else {
+                continue;
+            };
+            if let Ok(windows) = serde_json::from_slice::<Vec<SkipWindow>>(&body)
+                && !windows.is_empty()
+            {
+                bus.debug(
+                    Stage::Playback,
+                    "skip windows from the host",
+                    EventBody::SkipWindowsReady {
+                        session: ours,
+                        windows,
+                    },
+                );
+                return;
+            }
         }
     });
 }

@@ -105,7 +105,8 @@ pub fn lines(
     for theirs in host.into_iter().filter(|l| l.remote && l.file != 0) {
         let at = slot(&theirs);
         match phone.iter().position(|l| slot(l) == at && l.cube != 5) {
-            Some(i) if phone[i].file != 0 && !phone[i].remote => {
+            // On the phone, or on its way there: the computer's copy is "also".
+            Some(i) if (phone[i].file != 0 || phone[i].downloading) && !phone[i].remote => {
                 phone[i].place = also.clone().into();
             }
             Some(i) if phone[i].file == 0 => {
@@ -162,6 +163,8 @@ mod tests {
             line(5.0, 0, false, 5),
         ];
         phone[1].code = "EP 2".into();
+        phone.insert(2, line(3.0, 0, false, 2));
+        phone[2].downloading = true;
         let host = vec![
             line(1.0, 21, true, 2),
             line(2.0, 22, true, 2),
@@ -178,7 +181,7 @@ mod tests {
             [
                 (1.0, 11, false, false),
                 (2.0, 22, true, false),
-                (3.0, 23, true, false),
+                (3.0, 0, false, false),
                 (5.0, 0, false, true),
             ]
         );

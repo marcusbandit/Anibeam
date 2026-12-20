@@ -340,7 +340,9 @@ Corner {
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: theme.space(1)
                         Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "monitor"; size: theme.space(3.25); color: placeLabel.color }
-                        Label { id: placeLabel; anchors.verticalCenter: parent.verticalCenter; text: root.placeText; role: "ledger"; color: root.onlyThere ? theme.textDim : theme.textFaint }
+                        // A long device name is elided, so the title keeps its room
+                        Label { id: placeLabel; anchors.verticalCenter: parent.verticalCenter; text: root.placeText; role: "ledger"; color: root.onlyThere ? theme.textDim : theme.textFaint
+                                width: Math.min(implicitWidth, theme.space(36)); elide: Text.ElideRight }
                     }
                     Label {
                         objectName: "episode-downloading"

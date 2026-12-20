@@ -144,6 +144,8 @@ export struct EpisodeLine {
     remote: bool,
     // Where it lives, once the computer holds it: "On desk", "Also on desk".
     place: string,
+    // A torrent on this phone is still writing it: file is 0 until it is done.
+    downloading: bool,
     // The episode's releases when it is on disk more than once; empty for one file. The
     // row plays `file`, and its versions chip offers the others.
     versions: [EpisodeVersionLine],

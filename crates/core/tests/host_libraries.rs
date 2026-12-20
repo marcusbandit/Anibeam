@@ -136,6 +136,13 @@ fn a_hosts_library_shows_beside_this_one_and_plays_from_there() {
         .read(|c| Ok(c.query_row("SELECT COUNT(*) FROM files", [], |r| r.get(0))?))
         .unwrap();
     assert_eq!(files, 2);
+
+    // Select all takes in the host's card too; the action goes on with this device's own.
+    a.call(Call::ActOnSeries {
+        series: vec![shared.id, other.id],
+        action: SeriesAction::Rescan,
+    })
+    .unwrap();
 }
 
 #[test]

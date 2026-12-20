@@ -101,7 +101,7 @@ Item {
         anchors.right: helpTile.left; anchors.top: parent.top
         anchors.rightMargin: theme.grout; anchors.topMargin: theme.grout
         width: roomButton.width + padding * 2; height: roomButton.height + padding * 2
-        opacity: page.chromeVisible ? 1 : 0
+        opacity: page.chromeVisible && !page.fromHost ? 1 : 0
         visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: theme.motionNormal } }
         MouseArea { enabled: page.chromeVisible; anchors.fill: parent; anchors.margins: -roomTile.padding; hoverEnabled: true; onPositionChanged: page.showChrome() }
@@ -207,7 +207,7 @@ Item {
         { name: "player-subs", glyph: () => "captions", tip: () => page.sid >= 0 ? words.t("player-chrome-subtitles") : words.t("player-chrome-subtitles-off"), shown: () => page.subTracks.length > 0,
           active: () => page.sid >= 0, run: anchor => page.openSubPicker(anchor) },
         { name: "player-cast", glyph: () => "cast", tip: () => page.casting ? words.t("player-chrome-casting-to", { device: page.castDevice.name }) : words.t("player-chrome-cast"), label: () => page.casting ? words.t("player-chrome-casting-to", { device: page.castDevice.name }) : words.t("player-chrome-cast"),
-          shown: () => page.casting || page.castSeen, active: () => page.casting, run: anchor => page.openCastPicker(anchor) },
+          shown: () => !page.fromHost && (page.casting || page.castSeen), active: () => page.casting, run: anchor => page.openCastPicker(anchor) },
         { name: "player-mark", glyph: () => page.marked ? "check-check" : "check", tip: () => words.t("player-chrome-mark-watched"), shown: () => page.canMark,
           active: () => false, ticks: true, run: () => page.markWatched() },
         { name: "player-fullscreen", glyph: () => root.fullscreen ? "minimize" : "maximize", tip: () => words.t("player-chrome-fullscreen"),

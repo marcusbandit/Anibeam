@@ -584,6 +584,7 @@ pub fn series(
                 number: e.number as f32,
                 season: e.season.unwrap_or(1) as i32,
                 place: Default::default(),
+                downloading: e.downloading.is_some(),
             },
         ));
     }
@@ -623,6 +624,7 @@ pub fn series(
                 number: a.number as f32,
                 season: a.season.unwrap_or(1) as i32,
                 place: Default::default(),
+                downloading: false,
             },
         ));
     }

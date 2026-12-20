@@ -247,7 +247,9 @@ Item {
     function fixRows() {
         if (!detail) return []
         function season(e) { return e.season === undefined ? null : e.season }
-        var rows = detail.episodes.concat(detail.unmatched_files).map(function(e) {
+        // A host's rows (#1778) are the host's files, nothing here to fix
+        var mine = detail.episodes.filter(function(e) { return !page.onHostOnly(e.places) })
+        var rows = mine.concat(detail.unmatched_files).map(function(e) {
             return { file: e.file, name: Fmt.baseName(e.path || ""), reading: { Episode: { number: e.number, season: season(e) } }, fixed: !!e.fixed }
         }).concat(detail.extras.map(function(x) {
             return { file: x.file, name: Fmt.baseName(x.path || ""), reading: { Extra: { kind: x.kind, index: x.index === undefined ? null : x.index } }, fixed: !!x.fixed }
@@ -510,8 +512,9 @@ Item {
     }
     // The episodes a torrent is still writing: not playable, and never what Continue lands on
     readonly property var downloadingNow: card && card.downloading ? card.downloading : []
+    // A host that does not stream lists its episodes with no file (#1778): nothing to play
     readonly property var firstWhole: {
-        for (var i = 0; i < episodes.length; i++) if (!isDownloading(episodes[i])) return episodes[i]
+        for (var i = 0; i < episodes.length; i++) if (!isDownloading(episodes[i]) && episodes[i].file > 0) return episodes[i]
         return null
     }
     readonly property var playEpisode: nextEpisode ? nextEpisode : firstWhole
@@ -751,6 +754,7 @@ Item {
                 spacing: theme.space(2)
                 Button {
                     objectName: "series-film-watched"
+                    visible: !page.hostOnly
                     small: true
                     icon: filmPanel.watched ? "check-check" : "check"
                     text: filmPanel.watched ? words.t("series-film-mark-unwatched") : words.t("series-film-mark-watched")
