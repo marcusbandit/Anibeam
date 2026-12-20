@@ -134,12 +134,14 @@ Item {
         if (r.reply.refreshing !== null && r.reply.refreshing !== undefined) page.refreshing = true
         page.readPlanning()
     }
+    // The toast's Try again: a read the user asked for says its failure again
+    function retryPlanning() { page.planningFailed = false; page.readPlanning() }
     function readPlanning() {
         if (!page.anilistConnected) { page.planned = []; return }
         var r = Door.call("ListPlanning", {})
         if (r.error) {
             // Said once, with a retry; the Planning section then stays away rather than showing old cards
-            if (!page.planningFailed) frame.fail(r.error, page.readPlanning)
+            if (!page.planningFailed) frame.fail(r.error, page.retryPlanning)
             page.planningFailed = true
             page.planned = []
             return
@@ -241,6 +243,41 @@ Item {
 
         // ---- The sections: a heading in the display cut with its count and one fact,
         // over a grid of uniform cards
+        // ---- No watching list to show: a title and the way forward, in a plain box in the column.
+        // Above the sections, so with Watching empty or failed it sits over Planning.
+        Item {
+            visible: page.watchingSections.length === 0
+            width: parent.width
+            height: visible ? theme.space(60) : 0
+            EmptyState {
+                objectName: "watching-connect-tile"
+                visible: !page.anilistConnected
+                icon: "log-in"
+                title: words.t("watching-connect-title")
+                // One click: the browser opens on it when the build carries AniList's id
+                ConnectButton {
+                    objectName: "watching-connect"
+                    tracker: "Anilist"
+                    text: frame.connecting.Anilist !== undefined ? words.t("watching-connect-waiting") : words.t("watching-connect-anilist")
+                    icon: frame.connecting["Anilist"] !== undefined ? "clock" : "log-in"
+                    primary: true
+                    onClicked: frame.openConnect("Anilist")
+                }
+            }
+            EmptyState {
+                visible: page.anilistConnected && page.loadFailed
+                icon: "triangle-alert"
+                title: words.t("watching-load-failed-title")
+                Button { msg: "action-try-again"; icon: "refresh-cw"; onClicked: { page.reload(); page.refresh(true) } }
+            }
+            EmptyState {
+                visible: page.anilistConnected && !page.loadFailed
+                icon: "eye"
+                title: words.t("watching-empty-title")
+                Button { msg: "watching-open-anilist"; icon: "external-link"; flat: true; onClicked: frame.openLink("https://anilist.co/home") }
+            }
+        }
+
         Repeater {
             model: page.sections
             Column {
@@ -294,38 +331,5 @@ Item {
             }
         }
 
-        // ---- No list to show: a title and the way forward, in a plain box in the column
-        Item {
-            visible: page.sections.length === 0
-            width: parent.width
-            height: visible ? theme.space(60) : 0
-            EmptyState {
-                objectName: "watching-connect-tile"
-                visible: !page.anilistConnected
-                icon: "log-in"
-                title: words.t("watching-connect-title")
-                // One click: the browser opens on it when the build carries AniList's id
-                ConnectButton {
-                    objectName: "watching-connect"
-                    tracker: "Anilist"
-                    text: frame.connecting.Anilist !== undefined ? words.t("watching-connect-waiting") : words.t("watching-connect-anilist")
-                    icon: frame.connecting["Anilist"] !== undefined ? "clock" : "log-in"
-                    primary: true
-                    onClicked: frame.openConnect("Anilist")
-                }
-            }
-            EmptyState {
-                visible: page.anilistConnected && page.loadFailed
-                icon: "triangle-alert"
-                title: words.t("watching-load-failed-title")
-                Button { msg: "action-try-again"; icon: "refresh-cw"; onClicked: { page.reload(); page.refresh(true) } }
-            }
-            EmptyState {
-                visible: page.anilistConnected && !page.loadFailed
-                icon: "eye"
-                title: words.t("watching-empty-title")
-                Button { msg: "watching-open-anilist"; icon: "external-link"; flat: true; onClicked: frame.openLink("https://anilist.co/home") }
-            }
-        }
     }
 }
