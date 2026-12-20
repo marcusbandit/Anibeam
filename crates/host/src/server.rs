@@ -382,16 +382,14 @@ async fn under_ticket(
     next: axum::middleware::Next,
 ) -> Response {
     let home_listener = request.extensions().get::<HomeListener>().is_some();
-    if !tickets::opens(request.uri().path()) {
-        return error(StatusCode::FORBIDDEN, &ticket_refused());
-    }
+    let path = request.uri().path().to_string();
     let profile = tokio::task::spawn_blocking(move || {
         let verdict = verdict_for(&team, from.ip(), home_listener);
         if verdict != trust::Verdict::Outside && trust::refusal(&verdict).is_some() {
             return None;
         }
         team.tickets
-            .check(&token, from.ip(), Instant::now(), |key| {
+            .check(&token, from.ip(), &path, Instant::now(), |key| {
                 team.keys.is_paired(key)
             })
     })
@@ -640,6 +638,7 @@ fn off_tailnet(from: std::net::IpAddr) -> bool {
 async fn ticket(
     State(st): State<Arc<Served>>,
     ConnectInfo(from): ConnectInfo<std::net::SocketAddr>,
+    uri: axum::http::Uri,
     profile: Option<axum::Extension<Profile>>,
     paired: Option<axum::Extension<PairedKey>>,
 ) -> Response {
@@ -648,16 +647,39 @@ async fn ticket(
     else {
         return error(StatusCode::FORBIDDEN, &pair_first());
     };
+    // A ticket names its file, so a token that leaks opens one episode at most.
+    let Some(file) = ticket_file(uri.query()) else {
+        return error(
+            StatusCode::BAD_REQUEST,
+            "a ticket is for one file: ?file=<id>",
+        );
+    };
     let Some(team) = st.live() else {
         return error(StatusCode::SERVICE_UNAVAILABLE, "core is shutting down");
     };
     let token = wire::proof::hex(&rand::random::<[u8; 32]>());
-    team.tickets
-        .issue(token.clone(), from.ip(), profile, &key, Instant::now());
+    team.tickets.issue(
+        token.clone(),
+        from.ip(),
+        profile,
+        file,
+        &key,
+        Instant::now(),
+    );
     send(&wire::Ticket {
         token,
+        file,
         idle_for: tickets::IDLE.as_secs(),
     })
+}
+
+/// The file a ticket request asks for: `file=<id>`, given once.
+fn ticket_file(query: Option<&str>) -> Option<u64> {
+    let mut files = query?
+        .split('&')
+        .filter_map(|pair| pair.strip_prefix("file="));
+    let file = files.next()?.parse().ok()?;
+    files.next().is_none().then_some(file)
 }
 
 /// What this host serves past the snapshot: the list of other Anibeams and
@@ -893,8 +915,21 @@ async fn history_document(
 
 #[cfg(test)]
 mod tests {
-    use super::{host_allowed, host_allowed_as, limited_hello, off_tailnet};
+    use super::{host_allowed, host_allowed_as, limited_hello, off_tailnet, ticket_file};
     use anibeam_host_api as wire;
+
+    #[test]
+    fn a_ticket_request_names_one_file() {
+        assert_eq!(ticket_file(Some("file=7")), Some(7));
+        assert_eq!(ticket_file(Some("x=1&file=42")), Some(42));
+        assert_eq!(ticket_file(None), None);
+        assert_eq!(ticket_file(Some("")), None);
+        assert_eq!(ticket_file(Some("file=")), None);
+        assert_eq!(ticket_file(Some("file=seven")), None);
+        assert_eq!(ticket_file(Some("file=-1")), None);
+        assert_eq!(ticket_file(Some("file=7&file=8")), None, "one file only");
+        assert_eq!(ticket_file(Some("myfile=7")), None);
+    }
 
     #[test]
     fn the_host_check_takes_addresses_this_machine_its_local_name_tailnet_names_and_localhost() {

@@ -68,8 +68,8 @@
 //! lists only [`FEATURE_PROOF`] and [`FEATURE_PAIR`]. A paired device signs
 //! its hello there too, and is then answered as on the tailnet. Since a video
 //! player cannot sign each range request, a device off the tailnet asks for a
-//! [`Ticket`] at [`TICKETS`] when its hello says [`Hello::tickets`], and plays
-//! the file routes under [`ticket_base`].
+//! [`Ticket`] for one file at [`tickets_query`] when its hello says
+//! [`Hello::tickets`], and plays that file's routes under [`ticket_base`].
 //!
 //! Times are Unix seconds. Every optional field may be absent or `null`, and a
 //! client must ignore fields it does not know: [`API_VERSION`] only moves for a
@@ -132,13 +132,20 @@ pub const PAIR_REVEAL: &str = "/api/v1/pair/reveal";
 /// `0`). The host holds the request until its person answers too, or the
 /// pairing runs out, and answers [`PairOutcome`].
 pub const PAIR_ANSWER: &str = "/api/v1/pair/answer";
-/// `POST`, signed by a paired device: a [`Ticket`] for the file routes.
+/// `POST`, signed by a paired device, `?file=<id>` required
+/// ([`tickets_query`]): a [`Ticket`] for that file's routes, [`file_path`]
+/// and everything under it.
 pub const TICKETS: &str = "/api/v1/tickets";
 /// What every path under a ticket starts with: `/t/<token>/api/v1/files/...`.
 pub const TICKET_PREFIX: &str = "/t/";
 
-/// The base the file routes are played under with ticket `token`: a player
-/// puts [`file_path`] and the rest after it.
+/// The [`TICKETS`] request for a ticket to `file`.
+pub fn tickets_query(file: u64) -> String {
+    format!("{TICKETS}?file={file}")
+}
+
+/// The base the ticket's file routes are played under with ticket `token`:
+/// a player puts [`file_path`] of the ticket's file and the rest after it.
 pub fn ticket_base(token: &str) -> String {
     format!("{TICKET_PREFIX}{token}")
 }
@@ -369,11 +376,14 @@ pub struct PairOutcome {
 
 /// [`TICKETS`] answers this: a token a player puts in front of the file
 /// routes ([`ticket_base`]). It works only from the address that asked, for
-/// the person the device was answered as, and only for the file routes. It
-/// lapses once unused for `idle_for` seconds.
+/// the person the device was answered as, and only for the routes of the one
+/// file it was asked for. It lapses once unused for `idle_for` seconds.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ticket {
     pub token: String,
+    /// The file the ticket opens.
+    #[serde(default)]
+    pub file: u64,
     /// Seconds unused before the ticket lapses.
     #[serde(default)]
     pub idle_for: u64,
@@ -801,6 +811,7 @@ mod tests {
         .unwrap();
         assert!(!old.limited && !old.tickets);
         assert_eq!(ticket_base("abc"), "/t/abc");
+        assert_eq!(tickets_query(7), "/api/v1/tickets?file=7");
         assert_eq!(
             format!("{}{}", ticket_base("abc"), file_path(7)),
             "/t/abc/api/v1/files/7"

@@ -319,7 +319,7 @@ fn the_tailnet_hello_says_nothing_of_tickets_or_limits() {
 }
 
 #[test]
-fn a_ticket_plays_the_files_from_the_address_that_asked_and_opens_nothing_else() {
+fn a_ticket_plays_its_file_from_the_address_that_asked_and_opens_nothing_else() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let (dir, core, c) = common::open_core();
     core.set_tailscale_status(Some(STATUS.to_vec()));
@@ -336,10 +336,13 @@ fn a_ticket_plays_the_files_from_the_address_that_asked_and_opens_nothing_else()
 
     // Only a paired device's signed request gets a ticket.
     assert_eq!(post(&rt, &format!("{lan}{}", wire::TICKETS)).0, 403);
-    let (status, body) = phone.post(&rt, wire::TICKETS);
+    // A ticket is for one file, named in the request.
+    assert_eq!(phone.post(&rt, wire::TICKETS).0, 400);
+    let (status, body) = phone.post(&rt, &wire::tickets_query(file));
     assert_eq!(status, 200, "{body}");
     let ticket: wire::Ticket = serde_json::from_value(body).unwrap();
     assert_eq!(ticket.idle_for, anibeam_core::host::tickets::IDLE.as_secs());
+    assert_eq!(ticket.file, file);
     let under = format!("{lan}{}", wire::ticket_base(&ticket.token));
 
     // The file plays unsigned under the ticket, ranges and all.
@@ -357,11 +360,22 @@ fn a_ticket_plays_the_files_from_the_address_that_asked_and_opens_nothing_else()
             .as_u16()
     });
     assert_eq!(ranged, 206);
-    // Every file route is a file route: a missing one is not found, not refused.
+    // Its own file's other routes open with it; a missing sidecar is not found.
     assert_eq!(
-        get(&rt, &format!("{under}{}", wire::file_path(999_999))).0,
+        get(&rt, &format!("{under}{}", wire::sidecar_path(file, 99))).0,
         404
     );
+    // Another file's routes do not, whether that file is there or not.
+    for other in [file + 1, 999_999] {
+        for path in [
+            wire::file_path(other),
+            wire::probe_path(other),
+            wire::hls_path(other, 720, None, None),
+        ] {
+            let (status, body) = get(&rt, &format!("{under}{path}"));
+            assert_eq!(status, 403, "{path}: {body}");
+        }
+    }
     // Without the ticket the same path is refused.
     assert_eq!(get(&rt, &format!("{lan}{}", wire::file_path(file))).0, 403);
 

@@ -150,6 +150,24 @@ impl Pairing {
     }
 }
 
+/// Of the addresses a host's name looks up to, the one a player off the tailnet should
+/// use: one the host listens on with home network sharing (#558), a private IPv4 address
+/// first, then a unique-local IPv6 one outside Tailscale's. None when there is neither.
+pub fn pick_stream_addr(all: &[std::net::SocketAddr]) -> Option<std::net::SocketAddr> {
+    use std::net::IpAddr;
+    let private_v4 =
+        |a: &&std::net::SocketAddr| matches!(a.ip(), IpAddr::V4(v4) if v4.is_private());
+    let local_v6 = |a: &&std::net::SocketAddr| {
+        matches!(a.ip(), IpAddr::V6(v6)
+            if (v6.segments()[0] & 0xfe00) == 0xfc00
+                && v6.segments()[..3] != [0xfd7a, 0x115c, 0xa1e0])
+    };
+    all.iter()
+        .find(private_v4)
+        .or_else(|| all.iter().find(local_v6))
+        .copied()
+}
+
 pub struct HostClient {
     agent: ureq::Agent,
     address: HostAddress,
@@ -276,6 +294,12 @@ impl HostClient {
     /// The host's first address, with the name looked up. A hello looks it up first,
     /// because a failed lookup reaches ureq as a bare "Invalid argument" on Android.
     fn lookup(&self) -> Result<std::net::SocketAddr, HostError> {
+        self.lookup_all().map(|all| all[0])
+    }
+
+    /// Every address the host's name looks up to, in the order the resolver gave them;
+    /// never empty.
+    fn lookup_all(&self) -> Result<Vec<std::net::SocketAddr>, HostError> {
         use std::net::ToSocketAddrs;
         let host = self
             .address
@@ -285,7 +309,8 @@ impl HostClient {
         (host, self.address.port)
             .to_socket_addrs()
             .ok()
-            .and_then(|mut all| all.next())
+            .map(Iterator::collect::<Vec<_>>)
+            .filter(|all| !all.is_empty())
             .ok_or_else(|| {
                 HostError::Unreachable(tr!("client-cannot-find", host = self.address.host.as_str()))
             })
@@ -391,7 +416,18 @@ impl HostClient {
         path: &str,
         host: &str,
     ) -> Result<T, HostError> {
-        let url = format!("{}{}", self.address.base_url(), path);
+        self.post_json_at(&self.address.base_url(), path, host)
+    }
+
+    /// [`Self::post_json`] to `base` in place of the host's own address: the same host
+    /// at one address its name looks up to. Signed as for the host's address.
+    fn post_json_at<T: serde::de::DeserializeOwned>(
+        &self,
+        base: &str,
+        path: &str,
+        host: &str,
+    ) -> Result<T, HostError> {
+        let url = format!("{base}{path}");
         let mut request = self.agent.post(&url);
         if let Some(p) = self.proof("POST", path) {
             request = request.header(proof::HEADER, p);
@@ -508,26 +544,35 @@ impl HostClient {
             .map_err(|e| HostError::Bad(tr!("client-probe-unreadable", why = e.to_string())))
     }
 
-    /// The host's address with the name looked up, for a player that resolves names on
-    /// its own and may not ask the tailnet's DNS: `http://100.64.0.1:8790`. When the last
-    /// hello said the files need a ticket (#558), a fresh one goes on the end, so a player
-    /// that cannot sign its requests plays them: `http://192.168.1.5:8790/t/<token>`.
-    pub fn stream_base(&self) -> Result<String, HostError> {
+    /// Where a player finds `file` and its other routes, with the name looked up, for a
+    /// player that resolves names on its own and may not ask the tailnet's DNS:
+    /// `http://100.64.0.1:8790`. When the last hello said the files need a ticket (#558),
+    /// a fresh one for `file` goes on the end, so a player that cannot sign its requests
+    /// plays it: `http://192.168.1.5:8790/t/<token>`. Put [`api::file_path`] of the same
+    /// file, or a path under it, after the base.
+    pub fn stream_base(&self, file: u64) -> Result<String, HostError> {
         // A SocketAddr writes an IPv6 address in brackets, as a URL wants it, and one made
         // afresh drops a link's scope, which a URL cannot carry as it is.
-        let base = self
-            .lookup()
-            .map(|a| format!("http://{}", std::net::SocketAddr::new(a.ip(), a.port())))?;
+        let base_of = |a: std::net::SocketAddr| {
+            format!("http://{}", std::net::SocketAddr::new(a.ip(), a.port()))
+        };
         if !ticketed().contains(&self.address.base_url()) {
-            return Ok(base);
+            return self.lookup().map(base_of);
         }
-        let ticket = self.ticket()?;
+        // On the home network a name such as desk.local may look up to a global IPv6
+        // address too, which the host does not listen on. The ticket is asked for at the
+        // address the player will use, so it is bound to the source address the phone
+        // uses for it.
+        let all = self.lookup_all()?;
+        let base = base_of(pick_stream_addr(&all).unwrap_or(all[0]));
+        let ticket = self.ticket_at(&base, file)?;
         Ok(format!("{base}{}", api::ticket_base(&ticket.token)))
     }
 
-    /// A ticket for the host's file routes, asked for with a signed request (#558).
-    pub fn ticket(&self) -> Result<api::Ticket, HostError> {
-        let ticket: api::Ticket = self.post_json(api::TICKETS, &self.address.display())?;
+    /// A ticket for `file`'s routes at `base`, asked for with a signed request (#558).
+    fn ticket_at(&self, base: &str, file: u64) -> Result<api::Ticket, HostError> {
+        let path = api::tickets_query(file);
+        let ticket: api::Ticket = self.post_json_at(base, &path, &self.address.display())?;
         // The token goes into a path as it is, so anything but hex is not a ticket.
         if ticket.token.is_empty() || !ticket.token.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(HostError::Bad(tr!(
@@ -782,6 +827,26 @@ mod proof_tests {
     }
 
     #[test]
+    fn a_player_off_the_tailnet_uses_an_address_the_host_listens_on() {
+        use std::net::{IpAddr, Ipv6Addr, SocketAddr};
+        let at = |ip: IpAddr| SocketAddr::new(ip, 8790);
+        let global6 = at(IpAddr::from(Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 5)));
+        let local6 = at("fd12::5".parse().unwrap());
+        let tailnet6 = at(IpAddr::from(Ipv6Addr::new(
+            0xfd7a, 0x115c, 0xa1e0, 0, 0, 0, 0, 5,
+        )));
+        let home = at("192.168.1.5".parse().unwrap());
+        let public4 = at("198.51.100.5".parse().unwrap());
+        // A dual-stack name: the global IPv6 address comes first, the home one is used.
+        assert_eq!(pick_stream_addr(&[global6, local6, home]), Some(home));
+        assert_eq!(pick_stream_addr(&[global6, local6]), Some(local6));
+        // Tailscale's own IPv6 prefix is not the home network.
+        assert_eq!(pick_stream_addr(&[global6, tailnet6, local6]), Some(local6));
+        assert_eq!(pick_stream_addr(&[global6, tailnet6, public4]), None);
+        assert_eq!(pick_stream_addr(&[]), None);
+    }
+
+    #[test]
     fn a_hello_that_says_tickets_plays_the_files_under_a_fresh_ticket() {
         let host_key = DeviceKey::from_seed([9; 32]).public();
         let phone = DeviceKey::from_seed([7; 32]);
@@ -790,17 +855,24 @@ mod proof_tests {
             serde_json::from_str(&hello(&[api::FEATURE_PROOF], &host_key, now)).unwrap();
         hello_json["tickets"] = true.into();
         let token = "ab".repeat(32);
-        let ticket = serde_json::json!({ "token": token, "idle_for": 600 }).to_string();
+        let ticket = serde_json::json!({ "token": token, "file": 7, "idle_for": 600 }).to_string();
         let (address, seen) = host_answering(vec![hello_json.to_string(), ticket]);
         let client = HostClient::new(agent(), address.clone()).with_key(phone.clone());
         client.hello().unwrap();
         seen.recv().unwrap();
 
-        let base = client.stream_base().unwrap();
+        let base = client.stream_base(7).unwrap();
         assert_eq!(base, format!("{}/t/{token}", address.base_url()));
         let (line, header) = seen.recv().unwrap();
-        assert!(line.starts_with("POST /api/v1/tickets "), "{line}");
-        let proven = proof::check(&header.unwrap(), &host_key, "POST", api::TICKETS, now).unwrap();
+        assert!(line.starts_with("POST /api/v1/tickets?file=7 "), "{line}");
+        let proven = proof::check(
+            &header.unwrap(),
+            &host_key,
+            "POST",
+            &api::tickets_query(7),
+            now,
+        )
+        .unwrap();
         assert_eq!(proven.key, phone.public());
 
         // On the tailnet the hello says nothing of tickets, and the base is the address.
@@ -808,7 +880,7 @@ mod proof_tests {
         let client = HostClient::new(agent(), address.clone()).with_key(phone);
         client.hello().unwrap();
         seen.recv().unwrap();
-        assert_eq!(client.stream_base().unwrap(), address.base_url());
+        assert_eq!(client.stream_base(7).unwrap(), address.base_url());
         assert!(seen.try_recv().is_err(), "no ticket asked for");
     }
 }
