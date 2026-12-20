@@ -56,6 +56,10 @@ Item {
     // "Winter 2027" in the words the page uses
     function labelOf(q, year) { return words.t("airing-season", { season: names[q], year: year }) }
 
+    // The page follows a moment after the last change. Kept here, not in the pane's view, which
+    // is torn down when the pane closes: a change made just before closing is flushed on close.
+    Timer { id: settle; interval: 220; onTriggered: pop.commit() }
+
     QC.Popup {
         id: pop
         readonly property real inset: theme.space(2.5)
@@ -110,7 +114,7 @@ Item {
         closePolicy: QC.Popup.CloseOnEscape | QC.Popup.CloseOnPressOutside
         onOpened: if (typeof frame !== "undefined" && frame.escapeStack) frame.escapeStack.push("popover", pop)
         property real closedAt: 0
-        onClosed: { closedAt = Date.now(); if (typeof frame !== "undefined" && frame.escapeStack) frame.escapeStack.pop(pop) }
+        onClosed: { if (settle.running) { settle.stop(); pop.commit() } closedAt = Date.now(); if (typeof frame !== "undefined" && frame.escapeStack) frame.escapeStack.pop(pop) }
         Component.onDestruction: if (typeof frame !== "undefined" && frame.escapeStack) frame.escapeStack.pop(pop)
 
         contentItem: Corner {
@@ -180,7 +184,6 @@ Item {
             focus: true
             Component.onCompleted: forceActiveFocus()
             // The page follows a moment after the last change
-            Timer { id: settle; interval: 220; onTriggered: pop.commit() }
             function set(q, year) {
                 pop.q = q
                 pop.year = Math.max(root.oldest, Math.min(root.newest, year))
@@ -196,6 +199,9 @@ Item {
             Keys.onDownPressed: set(pop.q, pop.year - 1)
             Keys.onReturnPressed: pop.close()
             Keys.onEnterPressed: pop.close()
+            // The popup's own Escape shortcut would take the key first: with the year grid open,
+            // Escape is the grid's
+            Keys.onShortcutOverride: function(e) { if (e.key === Qt.Key_Escape && yearList) e.accepted = true }
             Keys.onEscapePressed: function(e) { if (yearList) yearList = false; else e.accepted = false }
 
             // The year: a glass button each side of a big glass capsule that opens the years

@@ -882,7 +882,9 @@ Item {
             width: thumb.width; height: thumb.height
             Image {
                 anchors.fill: parent
-                source: thumb.source
+                // Only once the card's own (asynchronous) load has cached the picture, so this one
+                // reads the texture and never decodes on the GUI thread
+                source: thumb.ready ? thumb.source : ""
                 sourceSize: thumb.sourceSize
                 fillMode: Image.PreserveAspectCrop
                 smooth: true
@@ -1540,7 +1542,11 @@ Item {
                                 width: parent.width
                                 height: Math.max(0, wordsBox.height - lower.implicitHeight - theme.space(3))
                                 readonly property bool logoShown: logo.status === Image.Ready
-                                readonly property bool failed: logo.status === Image.Error
+                                // Latched per source: showing the title changes this item's height, so the
+                                // logo's decode size and reloads it; without the latch that reload would
+                                // clear `failed`, hide the title and start over
+                                property url failedSource: ""
+                                readonly property bool failed: failedSource.toString() !== "" && failedSource === logo.source
                                 readonly property real ratio: logoShown ? logo.implicitWidth / Math.max(1, logo.implicitHeight) : 1
                                 readonly property real logoW: Math.round(Math.min(Math.sqrt(theme.space(64) * theme.space(64) * ratio), width, height * ratio))
                                 Image {
@@ -1556,6 +1562,7 @@ Item {
                                     horizontalAlignment: Image.AlignLeft
                                     verticalAlignment: Image.AlignTop
                                     asynchronous: true
+                                    onStatusChanged: if (status === Image.Error) logoArea.failedSource = source
                                     smooth: true
                                     mipmap: true
                                 }
@@ -1671,6 +1678,22 @@ Item {
                 y: hero.topPad + hero.contentH - height
                 width: strip.width
                 height: theme.space(4)
+                // The keyboard's way to step the hero: Tab here, Left and Right step
+                activeFocusOnTab: visible
+                Keys.onLeftPressed: hero.show(hero.index - 1)
+                Keys.onRightPressed: hero.show(hero.index + 1)
+                Accessible.role: Accessible.Slider
+                Accessible.name: { var s = slides.itemAt(hero.index); return s && s.c ? s.c.title || "" : "" }
+                Accessible.onIncreaseAction: hero.show(hero.index + 1)
+                Accessible.onDecreaseAction: hero.show(hero.index - 1)
+                Rectangle {
+                    anchors.centerIn: strip
+                    width: strip.width + theme.space(4); height: strip.height + theme.space(3)
+                    radius: height / 2
+                    color: "transparent"
+                    border.width: 1; border.color: theme.focusRing
+                    visible: stepper.activeFocus
+                }
                 // The shown series counted without wrapping, so a step from the last to the
                 // first still slides forward
                 property int along: 0
