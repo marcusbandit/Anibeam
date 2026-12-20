@@ -39,23 +39,58 @@ pub struct Hosting {
     pub linger: bool,
     /// Why the last change did not go through, as the tool put it; empty when it did.
     pub error: String,
+    /// This is the answer to a change, not a plain read: only it ends the change in QML.
+    pub changed: bool,
 }
 
-/// The unit's name: the packaged one, or a sandbox's own.
-fn unit(root: Option<&Path>) -> &'static str {
+/// A sandbox root as the user manager will see it: absolute, since the service runs in the
+/// manager's directory, not this one.
+fn sandbox_root(root: &Path) -> PathBuf {
+    std::path::absolute(root).unwrap_or_else(|_| root.to_path_buf())
+}
+
+/// The unit's name: the packaged one, or one per sandbox root, so two sandboxes never take
+/// each other's service for their own.
+fn unit(root: Option<&Path>) -> String {
+    use std::hash::{Hash, Hasher};
     match root {
-        Some(_) => "anibeam-host-sandbox.service",
-        None => "anibeam-host.service",
+        Some(root) => {
+            // DefaultHasher::new has fixed keys, so a root keeps its name across runs
+            let mut hash = std::collections::hash_map::DefaultHasher::new();
+            sandbox_root(root).hash(&mut hash);
+            format!("anibeam-host-sandbox-{:08x}.service", hash.finish() as u32)
+        }
+        None => "anibeam-host.service".into(),
+    }
+}
+
+/// `/proc/self/exe` of a file replaced under the running process (a Dev install, a
+/// self-update) reads `<path> (deleted)`; the file now at `<path>` is the one to run.
+fn undeleted(exe: PathBuf) -> PathBuf {
+    match exe.to_str().and_then(|s| s.strip_suffix(" (deleted)")) {
+        Some(path) => PathBuf::from(path),
+        None => exe,
     }
 }
 
 /// The binary the unit runs: an AppImage's own file rather than its mount, which is gone
-/// once the window closes.
-fn binary() -> Option<PathBuf> {
-    if let Some(image) = std::env::var_os("APPIMAGE").filter(|v| !v.is_empty()) {
-        return Some(PathBuf::from(image));
+/// once the window closes. `$APPIMAGE` is inherited by everything an AppImage starts, so it
+/// counts only for a binary inside that AppImage's mount, as in `Install::classify`.
+fn binary() -> Result<PathBuf, String> {
+    let exe = undeleted(std::env::current_exe().map_err(|e| format!("this program: {e}"))?);
+    let image = std::env::var_os("APPIMAGE")
+        .map(PathBuf::from)
+        .zip(std::env::var_os("APPDIR").map(PathBuf::from))
+        .filter(|(image, dir)| {
+            image.is_absolute() && !dir.as_os_str().is_empty() && exe.starts_with(dir)
+        })
+        .map(|(image, _)| image);
+    let binary = image.unwrap_or(exe);
+    if binary.exists() {
+        Ok(binary)
+    } else {
+        Err(format!("{}: not found", binary.display()))
     }
-    std::env::current_exe().ok()
 }
 
 /// One word of an `ExecStart=` line, quoted the way systemd reads it: `%` and `$` doubled,
@@ -166,6 +201,15 @@ mod linux {
         !Path::new("/.flatpak-info").exists() && systemctl(&["show-environment"]).is_ok()
     }
 
+    /// The user manager's own environment: it decides where user units are read from.
+    fn manager_env(name: &str) -> Option<String> {
+        let env = systemctl(&["show-environment"]).ok()?;
+        env.lines()
+            .find_map(|l| l.strip_prefix(name)?.strip_prefix('='))
+            .filter(|v| !v.is_empty())
+            .map(str::to_string)
+    }
+
     fn shown(unit: &str) -> String {
         systemctl(&[
             "show",
@@ -190,11 +234,15 @@ mod linux {
                 ..Hosting::default()
             };
         }
-        let shown = shown(unit(root));
+        let shown = shown(&unit(root));
         let active = property(&shown, "ActiveState").to_string();
         let enabled = match root {
-            // A transient unit is never enabled: it is on while it runs.
-            Some(_) => matches!(active.as_str(), "active" | "activating" | "reloading"),
+            // A transient unit is never enabled: it is on while it is loaded, and one that
+            // failed stays loaded so the failure shows.
+            Some(_) => matches!(
+                active.as_str(),
+                "active" | "activating" | "reloading" | "failed"
+            ),
             None => property(&shown, "UnitFileState") == "enabled",
         };
         Hosting {
@@ -204,53 +252,74 @@ mod linux {
             service,
             linger: root.is_none() && lingering(),
             error: String::new(),
+            changed: false,
         }
     }
 
     pub fn set(on: bool, root: Option<&Path>) -> Result<(), String> {
         let unit = unit(root);
+        let unit = unit.as_str();
+        let shown = shown(unit);
+        let load = property(&shown, "LoadState");
         match (on, root) {
             (true, Some(root)) => {
-                let binary = binary().ok_or("no path to this program")?;
+                let binary = binary()?;
                 let _ = systemctl(&["reset-failed", unit]);
-                // The user manager runs the unit in its own directory, not this one
-                let root =
-                    std::path::absolute(root).map_err(|e| format!("{}: {e}", root.display()))?;
+                let root = sandbox_root(root);
                 let (binary, root) = (binary.to_string_lossy(), root.to_string_lossy());
                 let name = format!("--unit={unit}");
-                run(
-                    "systemd-run",
-                    &[
-                        "--user",
-                        "--collect",
-                        "--quiet",
-                        &name,
-                        &binary,
-                        "--root",
-                        &root,
-                        "serve",
-                    ],
-                )
-                .map(drop)
+                // The manager's environment would drop what a dev or capture sandbox set for
+                // itself (a bind address, a stand-in tailscale status): pass those on by name.
+                let setenv: Vec<String> = std::env::vars_os()
+                    .filter_map(|(k, _)| k.into_string().ok())
+                    .filter(|k| k.starts_with("ANIBEAM_"))
+                    .map(|k| format!("--setenv={k}"))
+                    .collect();
+                // No --collect: a service that fails at once stays loaded as failed, so the
+                // switch can say so; switching off resets it.
+                let mut args = vec!["--user", "--quiet", &name];
+                args.extend(setenv.iter().map(String::as_str));
+                args.extend([&*binary, "--root", &*root, "serve"]);
+                run("systemd-run", &args).map(drop)
             }
-            (false, Some(_)) => systemctl(&["stop", unit]).map(drop),
+            (false, Some(_)) => {
+                if load == "not-found" {
+                    return Ok(());
+                }
+                let stopped = systemctl(&["stop", unit]).map(drop);
+                let _ = systemctl(&["reset-failed", unit]);
+                stopped
+            }
             (true, None) => {
-                let shown = shown(unit);
-                if property(&shown, "LoadState") != "loaded" || stale(&shown)? {
-                    write_unit(unit)?;
+                let path = unit_dir()?.join(unit);
+                let ours = std::fs::read_to_string(&path).is_ok_and(|t| t.starts_with(WRITTEN));
+                if load == "loaded" {
+                    if stale(&shown)? {
+                        write_unit(&path)?;
+                        systemctl(&["daemon-reload"])?;
+                    }
+                } else if !path.exists() || ours {
+                    write_unit(&path)?;
                     systemctl(&["daemon-reload"])?;
+                } else {
+                    // A unit someone else wrote, that systemd cannot load: theirs to fix
+                    return Err(format!("{}: {load}", path.display()));
                 }
                 let _ = systemctl(&["reset-failed", unit]);
                 systemctl(&["enable", "--now", unit])?;
-                if !lingering() {
-                    // logind lets a user in an active session linger without a password.
-                    run("loginctl", &["enable-linger"])?;
+                // The host runs either way; without lingering it runs while logged in, and
+                // the switch says so through `linger`.
+                if !lingering() && run("loginctl", &["enable-linger"]).is_ok() {
                     let _ = std::fs::write(linger_marker(), "");
                 }
                 Ok(())
             }
             (false, None) => {
-                let stopped = systemctl(&["disable", "--now", unit]).map(drop);
+                let stopped = if load == "not-found" {
+                    Ok(())
+                } else {
+                    systemctl(&["disable", "--now", unit]).map(drop)
+                };
                 if linger_marker().exists() {
                     run("loginctl", &["disable-linger"])?;
                     let _ = std::fs::remove_file(linger_marker());
@@ -260,12 +329,16 @@ mod linux {
         }
     }
 
+    /// Where the user manager reads user units from: its own `$XDG_CONFIG_HOME`, else its
+    /// `$HOME/.config`. The window's environment may say otherwise, and systemd would never
+    /// read a unit written there.
     fn unit_dir() -> Result<PathBuf, String> {
-        Ok(std::env::var_os("XDG_CONFIG_HOME")
+        let config = manager_env("XDG_CONFIG_HOME")
             .map(PathBuf::from)
+            .or_else(|| manager_env("HOME").map(|h| PathBuf::from(h).join(".config")))
             .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
-            .ok_or("no config directory")?
-            .join("systemd/user"))
+            .ok_or("no config directory")?;
+        Ok(config.join("systemd/user"))
     }
 
     /// The loaded unit is one this switch wrote, for a binary that is no longer this one: an
@@ -280,53 +353,59 @@ mod linux {
         let Ok(text) = std::fs::read_to_string(fragment) else {
             return Ok(false);
         };
-        let binary = binary().ok_or("no path to this program")?;
-        Ok(text.starts_with(WRITTEN) && text != unit_text(&binary))
+        Ok(text.starts_with(WRITTEN) && text != unit_text(&binary()?))
     }
 
-    fn write_unit(unit: &str) -> Result<(), String> {
-        let binary = binary().ok_or("no path to this program")?;
-        let dir = unit_dir()?;
-        std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-        let path = dir.join(unit);
-        std::fs::write(&path, unit_text(&binary)).map_err(|e| format!("{}: {e}", path.display()))
+    fn write_unit(path: &Path) -> Result<(), String> {
+        let binary = binary()?;
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        }
+        std::fs::write(path, unit_text(&binary)).map_err(|e| format!("{}: {e}", path.display()))
     }
 }
 
-/// What the switch shows now.
+/// What the switch shows now. Also lets go of a host the window held for a service that has
+/// since stopped, as `Shell.hostService` does, so the switch never reads off while the
+/// window still answers devices for a service that is gone.
 pub fn read() -> Hosting {
     let root = crate::runtime::args().root.as_deref();
     let socket = crate::runtime::paths().service_socket();
     #[cfg(target_os = "linux")]
-    {
-        linux::read(root, &socket)
-    }
+    let state = linux::read(root, &socket);
     #[cfg(not(target_os = "linux"))]
-    {
+    let state = {
         let _ = root;
         Hosting {
             service: crate::serve::status(&socket).map_or(String::new(), |s| s.word().into()),
             ..Hosting::default()
         }
-    }
+    };
+    crate::runtime::core().hold_host(!state.service.is_empty());
+    state
 }
 
 /// Starts the host service and keeps it across logout, or stops it and lets lingering go
 /// if this switch turned it on. Returns what the switch shows after, with the error when
 /// the change did not go through.
 pub fn set(on: bool) -> Hosting {
+    let args = crate::runtime::args();
+    // A drive or a shot clicks through the app and must leave the account as it found it,
+    // as every other path that touches the system does
+    let scripted = args.drive.is_some() || args.shoot.is_some();
     #[cfg(target_os = "linux")]
-    let result = if linux::background() {
-        linux::set(on, crate::runtime::args().root.as_deref())
+    let result = if !scripted && linux::background() {
+        linux::set(on, args.root.as_deref())
     } else {
         Ok(())
     };
     #[cfg(not(target_os = "linux"))]
     let result: Result<(), String> = {
-        let _ = on;
+        let _ = (on, scripted);
         Ok(())
     };
     let mut after = read();
+    after.changed = true;
     if let Err(e) = result {
         after.error = e;
     }
@@ -360,6 +439,28 @@ mod tests {
     fn a_sandbox_never_names_the_real_unit() {
         assert_eq!(unit(None), "anibeam-host.service");
         assert_ne!(unit(Some(Path::new("/tmp/x"))), unit(None));
+        // One name per root, the same each time
+        assert_ne!(
+            unit(Some(Path::new("/tmp/x"))),
+            unit(Some(Path::new("/tmp/y")))
+        );
+        assert_eq!(
+            unit(Some(Path::new("/tmp/x"))),
+            unit(Some(Path::new("/tmp/x")))
+        );
+        assert!(unit(Some(Path::new("/tmp/x"))).starts_with("anibeam-host-sandbox-"));
+    }
+
+    #[test]
+    fn a_replaced_binary_is_named_by_its_path() {
+        assert_eq!(
+            undeleted(PathBuf::from("/opt/example/anibeam (deleted)")),
+            PathBuf::from("/opt/example/anibeam")
+        );
+        assert_eq!(
+            undeleted(PathBuf::from("/opt/example/anibeam")),
+            PathBuf::from("/opt/example/anibeam")
+        );
     }
 
     #[test]

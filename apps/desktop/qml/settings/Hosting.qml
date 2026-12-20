@@ -10,14 +10,15 @@ import com.marcusrosado.Anibeam
 QtObject {
     id: root
     property var host: ({ enabled: false, urls: [], message: "" })
-    property var state: ({ background: false, enabled: false, active: "", service: "", linger: false, error: "" })
+    property var state: ({ background: false, enabled: false, active: "", service: "", linger: false, error: "", changed: false })
     property var devices: []
     // Where a change is going while it is on its way: 1 on, 0 off, -1 none
     property int pending: -1
     // The way the last change went, for Try again and the failure line
     property bool lastWant: true
     property bool read: false
-    // Reads left while a change settles, so a unit stopped by hand is not read forever
+    // Reads left while an enabled unit sits inactive after a change, so one stopped by hand
+    // is not read forever; `activating` keeps being read until it lands on active or failed
     property int settleLeft: 0
 
     readonly property bool sharing: !!Door.preferences.share_over_tailscale
@@ -66,7 +67,11 @@ QtObject {
     property Connections shellLink: Connections {
         target: Shell
         function onHostingRead(json) {
-            root.state = JSON.parse(json)
+            var s = JSON.parse(json)
+            // A read that set off before a change would end it early: only the change's own
+            // answer ends it
+            if (root.pending >= 0 && !s.changed) return
+            root.state = s
             root.read = true
             root.pending = -1
             root.reloadHost()
@@ -81,8 +86,8 @@ QtObject {
     property Timer settle: Timer {
         interval: 1500
         repeat: true
-        running: root.settleLeft > 0 && root.pending < 0 && root.state.background && root.state.enabled
-            && (root.state.active === "activating" || root.state.active === "inactive")
-        onTriggered: { root.settleLeft--; Shell.readHosting() }
+        running: root.pending < 0 && root.state.background && root.state.enabled
+            && (root.state.active === "activating" || (root.state.active === "inactive" && root.settleLeft > 0))
+        onTriggered: { if (root.state.active === "inactive") root.settleLeft--; Shell.readHosting() }
     }
 }

@@ -33,6 +33,12 @@
     "wait": 400
   },
   {
+    "click": "onboarding-skip"
+  },
+  {
+    "wait": 300
+  },
+  {
     "shot": "room-setup-3-ready"
   },
   {

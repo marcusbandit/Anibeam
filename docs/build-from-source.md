@@ -120,7 +120,7 @@ systemctl --user edit anibeam-host
 
 ## The phone's door
 
-With Share over Tailscale on, Anibeam listens on port 8790 on this computer's Tailscale
+With the Host switch on (Settings > Connections), Anibeam listens on port 8790 on this computer's Tailscale
 addresses only. See what it serves with `curl http://<address>:8790/api/v1/hello` and
 `/api/v1/snapshot`; `crates/host-api/src/lib.rs` describes the JSON. `ANIBEAM_HOST_BIND=127.0.0.1:8790`
 picks the address by hand, and `0.0.0.0:8790` lets an Android emulator reach it at

@@ -2329,7 +2329,12 @@ Item {
                                     anchors.centerIn: parent
                                     spacing: theme.space(2)
                                     Icon { anchors.verticalCenter: parent.verticalCenter; glyph: hosting.deviceIcon(dev.modelData); size: theme.space(4); color: dev.lit ? theme.yellow : theme.textDim }
-                                    Label { anchors.verticalCenter: parent.verticalCenter; text: dev.modelData.name; font.pointSize: theme.typeSmall * 1.05 }
+                                    PrivacyBlur {
+                                        id: devBlur
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        active: hostStep.real
+                                        Label { text: devBlur.blurred ? devBlur.mask(dev.modelData.name) : dev.modelData.name; font.pointSize: theme.typeSmall * 1.05 }
+                                    }
                                     Rectangle {
                                         visible: dev.lit
                                         anchors.verticalCenter: parent.verticalCenter
@@ -2395,7 +2400,8 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             checked: hosting.on
                             enabled: hosting.ready
-                            onToggled: function(want) { hosting.setHost(want) }
+                            opacity: enabled ? 1 : theme.disabledOpacity
+                            onToggled: function(want) { checked = Qt.binding(function() { return hosting.on }); hosting.setHost(want) }
                         }
                     }
                 }

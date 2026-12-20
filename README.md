@@ -279,7 +279,7 @@ Please don't name or link a site, or a list of sites, in an issue or pull reques
 
 The phone app works standalone with its own local library and libmpv playback, syncing to the same AniList or MyAnimeList account.
 
-It can also browse and stream your computer's library from anywhere over [Tailscale](https://tailscale.com) with automatic transcoding and per-person progress: sign in to Tailscale on both devices, then turn on **Settings > Accounts > Phone app > Share over Tailscale** on your computer. Only devices on your tailnet can connect. To keep sharing when the desktop window is closed, run `anibeam serve` (or enable the `anibeam-host` systemd user service on Linux). See [apps/phone/README.md](apps/phone/README.md) for full details.
+It can also browse and stream your computer's library from anywhere over [Tailscale](https://tailscale.com) with automatic transcoding and per-person progress: sign in to Tailscale on both devices, then turn on **Settings > Connections > Host** on your computer. Only devices on your tailnet can connect. On Linux the Host switch keeps the host running as a user service after the window closes and after logout; elsewhere, or without the desktop app, run `anibeam serve` or `anibeam-cli serve`. See [apps/phone/README.md](apps/phone/README.md) for full details.
 
 ## Troubleshooting
 

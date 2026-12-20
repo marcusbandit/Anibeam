@@ -28,7 +28,9 @@ Panel {
                 objectName: "settings-host-switch"
                 checked: hosting.on
                 enabled: hosting.ready
-                onToggled: function(want) { hosting.setHost(want) }
+                opacity: enabled ? 1 : theme.disabledOpacity
+                // The answer comes back later and may disagree: keep showing it, not the click
+                onToggled: function(want) { checked = Qt.binding(function() { return hosting.on }); hosting.setHost(want) }
             }
         }
     }
@@ -53,14 +55,19 @@ Panel {
             spacing: theme.space(1.5)
             Repeater {
                 model: chipsRow.visible ? hosting.reach : []
-                Chip {
+                // Device names often carry a person's name, so Privacy mode hides them
+                PrivacyBlur {
+                    id: chipBlur
                     required property var modelData
-                    small: true
-                    mono: false
-                    icon: hosting.deviceIcon(modelData)
-                    text: modelData.name
-                    dimmed: !modelData.online
-                    accessibleName: modelData.name + ", " + (modelData.online ? words.t("settings-phone-online") : words.t("settings-phone-offline"))
+                    readonly property string name: blurred ? mask(modelData.name) : modelData.name
+                    Chip {
+                        small: true
+                        mono: false
+                        icon: hosting.deviceIcon(chipBlur.modelData)
+                        text: chipBlur.name
+                        dimmed: !chipBlur.modelData.online
+                        accessibleName: chipBlur.name + ", " + (chipBlur.modelData.online ? words.t("settings-phone-online") : words.t("settings-phone-offline"))
+                    }
                 }
             }
         }

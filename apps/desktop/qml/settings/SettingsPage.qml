@@ -171,7 +171,7 @@ FocusScope {
         ["tracking", words.t("settings-accounts-move-on-hold"), words.t("settings-find-on-hold.words"), words.t("settings-accounts-lists")],
         ["connections", words.t("settings-playback-discord"), words.t("settings-find-discord.words")],
         ["connections", words.t("settings-host-switch"), words.t("settings-find-share-tailscale.words")],
-        ["connections", words.t("settings-phone-stream"), words.t("settings-find-stream.words")],
+        ["connections", words.t("settings-phone-stream"), words.t("settings-find-stream.words"), words.t("settings-host-switch")],
         ["browse", words.t("settings-browse-show-recommended"), words.t("settings-find-show-recommended.words")],
         ["browse", words.t("settings-appearance-out-now"), words.t("settings-find-out-now.words")],
         ["browse", words.t("settings-appearance-out-now-grid"), words.t("settings-find-out-now-cards.words"), words.t("settings-appearance-out-now")],
