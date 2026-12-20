@@ -182,8 +182,8 @@ Item {
                         anchors.centerIn: parent
                         text: entry.badge > 99 ? "99+" : String(entry.badge)
                         role: "ledger"
-                        font.pointSize: theme.typeSmall * 0.85
-                        font.weight: 600
+                        font.pointSize: theme.typeSmall
+                        font.weight: theme.roleWeight("title")
                         color: theme.inkOn(theme.accent)
                     }
                 }

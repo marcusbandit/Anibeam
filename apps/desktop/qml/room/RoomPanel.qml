@@ -332,7 +332,7 @@ Sheet {
                             text: root.info ? (roomCodeBlur.blurred ? roomCodeBlur.mask(root.info.code) : root.info.code) : ""
                             role: "ledger"
                             font.pointSize: theme.typeHeading
-                            font.weight: 600
+                            font.weight: theme.roleWeight("title")
                             font.letterSpacing: theme.space(1)
                         }
                     }
@@ -487,7 +487,7 @@ Sheet {
                                     Label {
                                         anchors.centerIn: parent
                                         text: root.initial(member.m.name)
-                                        role: "ui"; font.weight: 600
+                                        role: "ui"; font.weight: theme.roleWeight("title")
                                         color: member.m.host ? theme.accent : theme.text
                                     }
                                 }

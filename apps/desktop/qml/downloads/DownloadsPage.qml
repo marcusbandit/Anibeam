@@ -2196,7 +2196,7 @@ Item {
                             anchors.rightMargin: theme.space(5)
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: theme.space(1)
-                            Label { width: parent.width; text: srow.c ? page.nameOfCard(srow.c, page.matchText) : page.nameOfHit(srow.h, page.matchText); role: "display"; font.pointSize: theme.typeHeading; font.variableAxes: ({ "wdth": 70, "wght": 420 }); elide: Text.ElideRight }
+                            Label { width: parent.width; text: srow.c ? page.nameOfCard(srow.c, page.matchText) : page.nameOfHit(srow.h, page.matchText); role: "heading"; elide: Text.ElideRight }
                             Label {
                                 width: parent.width
                                 text: {
@@ -2300,7 +2300,7 @@ Item {
                 id: noSourcesWords
                 width: parent.width
                 spacing: theme.space(5)
-                Label { width: parent.width; msg: "downloads-no-sources"; role: "title"; font.pointSize: theme.typeLarge * 1.2; wrapMode: Text.Wrap }
+                Label { width: parent.width; msg: "downloads-no-sources"; role: "title"; font.pointSize: theme.typeHero; wrapMode: Text.Wrap }
                 SourceAttach {
                     id: noSourcesAttach
                     width: parent.width
@@ -2499,7 +2499,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: theme.space(1.5)
                     Label { msg: "downloads-suggest-in-library"; role: "ledger"; color: theme.textDim }
-                    Label { width: parent.width; text: page.searchShow ? page.searchShow.title : ""; role: "title"; font.pointSize: theme.typeLarge * 0.8; elide: Text.ElideRight }
+                    Label { width: parent.width; text: page.searchShow ? page.searchShow.title : ""; role: "title"; font.pointSize: theme.typeNormal; elide: Text.ElideRight }
                     Label {
                         width: parent.width
                         text: {
@@ -2830,7 +2830,7 @@ Item {
                             anchors.rightMargin: theme.space(5)
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: theme.space(2)
-                            Label { width: parent.width; text: gap.modelData.title; role: "display"; font.pointSize: theme.typeHeading; font.variableAxes: ({ "wdth": 70, "wght": 420 }); wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; lineHeight: 0.92 }
+                            Label { width: parent.width; text: gap.modelData.title; role: "heading"; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; lineHeight: theme.lineTight }
                             Label { width: parent.width; text: page.gapWords(gap.modelData); role: "ui"; color: String(gap.modelData.cubes).indexOf("m") >= 0 ? theme.yellow : theme.textDim; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight }
                             EpisodeCubes { width: parent.width; height: implicitHeight; codes: gap.modelData.cubes || ""; cubeSize: theme.space(2.5); minSize: 2; maxRows: 2 }
                         }
@@ -3172,7 +3172,7 @@ Item {
         width: parent ? parent.width : 0
         height: theme.space(10)
         Rectangle { id: secDot; anchors.verticalCenter: secTitle.verticalCenter; width: theme.space(2.5); height: width; radius: width / 2; color: sec.dot }
-        Label { id: secTitle; anchors.left: secDot.right; anchors.leftMargin: theme.space(2); anchors.verticalCenter: parent.verticalCenter; text: sec.title; role: "title"; font.pointSize: theme.typeNormal * 1.15 }
+        Label { id: secTitle; anchors.left: secDot.right; anchors.leftMargin: theme.space(2); anchors.verticalCenter: parent.verticalCenter; text: sec.title; role: "title"; font.pointSize: theme.typeNormal }
         Label { id: secCount; anchors.left: secTitle.right; anchors.leftMargin: theme.space(2); anchors.baseline: secTitle.baseline; text: sec.count; role: "ledger"; color: theme.textDim }
         Row { id: extraRow; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; spacing: theme.space(2) }
     }

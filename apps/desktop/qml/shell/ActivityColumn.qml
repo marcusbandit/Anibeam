@@ -174,7 +174,7 @@ Item {
             width: parent.width
             spacing: theme.space(5)
             Item { width: 1; height: theme.space(5) }
-            Label { msg: "activity-column-title"; role: "display"; font.pointSize: theme.typeHeading * 1.2; font.variableAxes: ({ "wdth": 68, "wght": 380 }) }
+            Label { msg: "activity-column-title"; role: "display" }
             Row {
                 spacing: theme.space(4)
                 visible: root.connected
@@ -248,7 +248,7 @@ Item {
                             id: logText
                             x: theme.space(5)
                             width: parent.width - x
-                            Label { text: modelData.time; role: "figure"; font.pointSize: theme.typeSmall * 0.95; color: theme.textDim }
+                            Label { text: modelData.time; role: "figure"; font.pointSize: theme.typeSmall; color: theme.textDim }
                             Label { width: parent.width; text: root.lineText(modelData); role: "ui"; color: theme.textDim; wrapMode: Text.Wrap; maximumLineCount: 4; elide: Text.ElideRight }
                         }
                     }
@@ -364,7 +364,6 @@ Item {
                 width: parent.width
                 text: root.titleOf(line.t)
                 role: "ui"
-                font.pointSize: theme.typeNormal * 1.25
                 elide: Text.ElideRight
             }
             Label {
@@ -373,14 +372,14 @@ Item {
                 width: parent.width
                 text: root.kindOf(line.t)
                 role: "ui"
-                font.pointSize: theme.typeSmall * 1.08
+                font.pointSize: theme.typeSmall
                 elide: Text.ElideRight
             }
             // Bytes, then time left; the second goes under the first when the row is narrow
             Flow {
                 width: parent.width
                 spacing: theme.space(2)
-                Label { id: sizeText; text: line.done ? words.bytes(line.t.size || 0) : words.t("activity-column-size-of", { got: words.bytes(Math.round((line.t.size || 0) * (line.t.progress || 0))), total: words.bytes(line.t.size || 0) }); role: "figure"; font.pointSize: theme.typeSmall * 0.95; color: theme.textDim }
+                Label { id: sizeText; text: line.done ? words.bytes(line.t.size || 0) : words.t("activity-column-size-of", { got: words.bytes(Math.round((line.t.size || 0) * (line.t.progress || 0))), total: words.bytes(line.t.size || 0) }); role: "figure"; font.pointSize: theme.typeSmall; color: theme.textDim }
                 // Stopped needs no word: the play button says it
                 Label {
                     id: leftText
@@ -388,7 +387,7 @@ Item {
                     text: line.broken ? words.t("activity-column-files-missing") : root.stopped(line.t) && !line.done ? "" : line.done ? Qt.formatTime(new Date(line.t.completion_on * 1000), words.t("activity-column-time-format"))
                         : line.t.eta > 0 && line.t.eta < 8640000 ? words.t("activity-column-left", { time: words.countdown(line.t.eta) }) : line.t.dlspeed > 0 ? words.t("room-panel-speed", { speed: words.bytes(line.t.dlspeed) }) : words.t("activity-column-waiting-peers")
                     role: line.broken ? "ui" : "figure"
-                    font.pointSize: theme.typeSmall * 0.95
+                    font.pointSize: theme.typeSmall
                     color: line.broken ? theme.red : theme.textDim
                 }
             }
@@ -396,7 +395,7 @@ Item {
             Label {
                 visible: !line.done && line.eps.length > 1
                 text: words.t("activity-column-episodes-done", { done: line.epsDone, count: line.eps.length })
-                role: "ui"; font.pointSize: theme.typeSmall * 0.95; color: theme.textDim
+                role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim
             }
             // Six to a row, so a season reads as two short rows
             EpisodeCubes {

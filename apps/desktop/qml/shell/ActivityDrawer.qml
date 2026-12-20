@@ -489,7 +489,7 @@ Item {
                         width: parent.width - (rated.visible ? rated.width + theme.space(3) : 0)
                         text: told.heading ? "" : told.card.title || told.modelData.title
                         role: "ui"
-                        font.weight: told.show ? Font.DemiBold : Font.Normal
+                        font.weight: theme.roleWeight(told.show ? "title" : "ui")
                         wrapMode: told.show ? Text.NoWrap : Text.Wrap
                         elide: told.show ? Text.ElideRight : Text.ElideNone
                     }

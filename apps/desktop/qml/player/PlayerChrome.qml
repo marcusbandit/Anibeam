@@ -430,7 +430,7 @@ Item {
                 NumberAnimation on width { running: page.nextCounting; from: nextButton.height; to: nextButton.width; duration: page.nextCountMs } }
             // Its own label, since a long episode title has to elide
             Label { id: nextLabel; anchors.centerIn: parent; width: Math.min(implicitWidth, theme.space(90)); elide: Text.ElideRight
-                text: page.nextLine; role: "ui"; font.pointSize: theme.typeNormal * 1.1 }
+                text: page.nextLine; role: "ui" }
         }
     }
 

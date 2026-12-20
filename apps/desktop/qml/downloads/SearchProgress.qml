@@ -46,7 +46,7 @@ Tile {
                 spacing: theme.space(1.25)
                 Row {
                     spacing: theme.space(3)
-                    Label { id: phase; text: root.label === "" ? words.t("search-progress-searching") : root.label; role: "title"; font.pointSize: theme.typeNormal * 1.15 }
+                    Label { id: phase; text: root.label === "" ? words.t("search-progress-searching") : root.label; role: "title"; font.pointSize: theme.typeNormal }
                     Label { anchors.baseline: phase.baseline; text: words.t("search-progress-seconds", { seconds: Math.floor(root.elapsed) }); role: "ledger"; color: root.slow ? theme.yellow : theme.textDim }
                 }
                 Label {
