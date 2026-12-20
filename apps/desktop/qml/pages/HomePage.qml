@@ -197,6 +197,8 @@ Item {
         function onTrackersChanged() { recDebounce.restart() }
     }
     Component.onCompleted: {
+        // The other computers' libraries are read again on the way in (#1778)
+        Door.call("LookAtHosts", {})
         reload()
         loadRecommended()
         // AniList only when the last fit is stale; the fit ends in RecommendedRefreshed

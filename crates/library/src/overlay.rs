@@ -191,7 +191,7 @@ pub fn overlay_places<'a>(
     }
     for (i, host) in hosts.iter().enumerate() {
         for s in &host.snapshot.series {
-            if s.episodes.is_empty() && s.episodes_on_disk == 0 {
+            if !holds(s) {
                 continue;
             }
             let count =
@@ -398,7 +398,13 @@ fn host_episode(host: &HostLibrary, e: &wire::Episode) -> Episode {
     }
 }
 
-/// The host's series this card is, from the first host that holds it.
+/// Whether a host's series holds anything: a followed show with no folder there is
+/// listed in its snapshot and holds nothing.
+pub fn holds(s: &wire::Series) -> bool {
+    !s.episodes.is_empty() || s.episodes_on_disk > 0
+}
+
+/// The host's series this card is, from each host that holds it.
 fn host_series<'a>(
     card: &SeriesCard,
     hosts: &'a [HostLibrary],
@@ -409,7 +415,7 @@ fn host_series<'a>(
             h.snapshot
                 .series
                 .iter()
-                .find(|s| same_series(card, s))
+                .find(|s| holds(s) && same_series(card, s))
                 .map(|s| (h, s))
         })
         .collect()
@@ -753,6 +759,26 @@ mod tests {
         assert!(detail.absent.is_empty(), "episode 2 is on the host now");
         // Nothing watched yet: this device's own episode 1 stays next.
         assert_eq!(detail.next_up, None);
+    }
+
+    #[test]
+    fn a_followed_record_with_nothing_on_the_host_hides_none_of_its_folder() {
+        let hosts = [host(
+            1,
+            "desk",
+            vec![
+                wire_series(9, "Show", Some(5), &[]),
+                wire_series(10, "Show", Some(5), &[1.0, 2.0]),
+            ],
+        )];
+        let mut detail =
+            host_detail(remote(1, 10).unwrap(), &hosts, SystemTime::UNIX_EPOCH).unwrap();
+        detail.card = local(1, "Show", Some(5), 0);
+        detail.episodes = Vec::new();
+        detail.next_up = None;
+        overlay_detail(&mut detail, &hosts);
+        let files: Vec<u64> = detail.episodes.iter().map(|e| e.file).collect();
+        assert_eq!(files, [remote(1, 100).unwrap(), remote(1, 101).unwrap()]);
     }
 
     #[test]

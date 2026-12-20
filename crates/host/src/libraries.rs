@@ -43,6 +43,12 @@ const SEND_FOR: Duration = Duration::from_secs(20);
 const SNAPSHOT_MAX: usize = 64 * 1024 * 1024;
 /// A poster bigger than this is not a poster.
 const POSTER_MAX: usize = 8 * 1024 * 1024;
+/// Posters fetched from one host at a time.
+const POSTERS_AT_ONCE: usize = 4;
+/// One host's poster folder grows no bigger than this: past it, the rest show without.
+const POSTERS_MAX_BYTES: u64 = 256 * 1024 * 1024;
+/// The poster folder of an address that has not answered for this long goes.
+const POSTERS_UNUSED_FOR: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 /// When a forwarded session asks the host for the skip windows it found: a few seconds
 /// after the chapters went over, then further apart while the host has none yet.
 const SKIP_AFTER: [Duration; 5] = [
@@ -72,6 +78,8 @@ pub struct Libraries {
     http: OnceLock<reqwest::Client>,
     /// The hosts a tick is on its way to: the next tick waits for none, it is dropped.
     ticking: Mutex<HashSet<u16>>,
+    /// The hosts whose posters are on their way.
+    fetching: Mutex<HashSet<u16>>,
 }
 
 impl Libraries {
@@ -136,10 +144,6 @@ impl anibeam_library::Hosts for Host {
     fn libraries(&self) -> Arc<Vec<HostLibrary>> {
         self.libraries.libraries()
     }
-
-    fn looked(self: Arc<Self>) {
-        read(&self, false);
-    }
 }
 
 /// Reads every host again, on a worker, unless reading is off, a read is running, or
@@ -175,20 +179,47 @@ pub fn read_now(host: &Arc<Host>) {
     blocking(|| services.handle.block_on(refresh(host, fixed)));
 }
 
-/// One read of every host, with `reading` already taken.
+/// One read of every host, with `reading` already taken. The hosts are read at once, so
+/// a slow one holds back none of the others, and what they hold shows before their
+/// posters: those come after, and the cards are told again when they land.
 async fn refresh(host: &Arc<Host>, fixed: Option<Vec<String>>) {
     let bases = match fixed {
         Some(bases) => bases,
         None => discover(host).await,
     };
-    let mut read = Vec::new();
-    for base in bases {
-        match read_one(host, &base).await {
-            Ok(Some(library)) => read.push(library),
+    let mut reads = tokio::task::JoinSet::new();
+    for (order, base) in bases.into_iter().enumerate() {
+        let host = host.clone();
+        reads.spawn(async move {
+            let read = read_one(&host, &base).await;
+            (order, base, read)
+        });
+    }
+    let mut found = Vec::new();
+    while let Some(done) = reads.join_next().await {
+        let Ok((order, base, read)) = done else {
+            continue;
+        };
+        match read {
+            Ok(Some(one)) => found.push((order, one)),
             Ok(None) => {}
             Err(e) => tracing::debug!("host libraries: {base}: {e}"),
         }
     }
+    found.sort_by_key(|(order, _)| *order);
+    let mut read = Vec::new();
+    let mut wanted = Vec::new();
+    for (_, (library, want)) in found {
+        if !want.posters.is_empty() {
+            wanted.push((library.index, want));
+        }
+        read.push(library);
+    }
+    let dirs: Vec<PathBuf> = read
+        .iter()
+        .filter_map(|l| host.libraries.base(l.index))
+        .map(|b| poster_dir(&host.services.paths.cache_dir, &b))
+        .collect();
     let before = std::mem::replace(&mut *recover(&host.libraries.read), Arc::new(read));
     host.libraries.reading.store(false, Ordering::SeqCst);
     if !same(&before, &host.libraries.libraries()) {
@@ -196,6 +227,10 @@ async fn refresh(host: &Arc<Host>, fixed: Option<Vec<String>>) {
         // The cards are a store read: off the runtime's own threads
         let _ = tokio::task::spawn_blocking(move || announce(&host)).await;
     }
+    for (index, want) in wanted {
+        fetch_posters(host, index, want);
+    }
+    forget_old_posters(&host.services.paths.cache_dir, &dirs).await;
 }
 
 /// Whether two reads show the same: the same hosts holding the same series.
@@ -303,8 +338,19 @@ async fn fetch(
     Ok((bytes, kind))
 }
 
-/// One host's library, or None when what answers is not an Anibeam.
-async fn read_one(host: &Arc<Host>, base: &str) -> Result<Option<HostLibrary>, CoreError> {
+/// The posters one read of a host still wants, and the room its folder has left.
+#[derive(Default)]
+struct Wanted {
+    posters: Vec<(u64, String)>,
+    kept_bytes: u64,
+}
+
+/// One host's library with the posters already here, and the posters it still wants;
+/// None when what answers is not an Anibeam.
+async fn read_one(
+    host: &Arc<Host>,
+    base: &str,
+) -> Result<Option<(HostLibrary, Wanted)>, CoreError> {
     let http = anibeam_net::lan_client(READ_FOR)?;
     let (body, _) = fetch(&http, &format!("{base}{}", wire::HELLO), 64 * 1024).await?;
     let Ok(hello) = serde_json::from_slice::<wire::Hello>(&body) else {
@@ -330,31 +376,38 @@ async fn read_one(host: &Arc<Host>, base: &str) -> Result<Option<HostLibrary>, C
             e.versions.clear();
         }
     }
+    // Only a series that holds something shows, so only its poster is kept or fetched.
+    let tags: HashMap<u64, &str> = snapshot
+        .series
+        .iter()
+        .filter(|s| overlay::holds(s))
+        .filter_map(|s| Some((s.id, s.poster.as_deref()?)))
+        .collect();
     let dir = poster_dir(&host.services.paths.cache_dir, base);
-    let kept = kept_posters(&dir).await;
-    let mut posters = HashMap::new();
-    for s in &snapshot.series {
-        let Some(tag) = s.poster.as_deref() else {
-            continue;
-        };
-        match poster(&http, base, &dir, &kept, s.id, tag).await {
-            Ok(path) => {
-                posters.insert(s.id, path.to_string_lossy().into_owned());
-            }
-            Err(e) => tracing::debug!("host libraries: a poster from {base}: {e}"),
-        }
-    }
+    let (posters, kept_bytes) = kept_posters(&dir, &tags).await;
+    let mut wanted: Vec<(u64, String)> = tags
+        .iter()
+        .filter(|(id, _)| !posters.contains_key(id))
+        .map(|(id, tag)| (*id, (*tag).to_string()))
+        .collect();
+    wanted.sort_unstable();
     let name = if hello.host.is_empty() {
         snapshot.host.clone()
     } else {
         hello.host.clone()
     };
-    Ok(Some(HostLibrary {
-        index,
-        name,
-        snapshot,
-        posters,
-    }))
+    Ok(Some((
+        HostLibrary {
+            index,
+            name,
+            snapshot,
+            posters,
+        },
+        Wanted {
+            posters: wanted,
+            kept_bytes,
+        },
+    )))
 }
 
 /// Where one host's posters are kept: a folder per host, named for its address.
@@ -364,7 +417,11 @@ fn poster_dir(cache: &str, base: &str) -> PathBuf {
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
         .collect();
-    Path::new(cache).join("hosts").join(name)
+    hosts_dir(cache).join(name)
+}
+
+fn hosts_dir(cache: &str) -> PathBuf {
+    Path::new(cache).join("hosts")
 }
 
 /// A short, stable name for a poster tag.
@@ -377,59 +434,151 @@ fn tag_name(tag: &str) -> String {
     format!("{h:016x}")
 }
 
-/// The posters one host's folder holds, read once per read of the host. A poster left
-/// half written by a stop goes.
-async fn kept_posters(dir: &Path) -> Vec<String> {
-    let mut kept = Vec::new();
+/// The id and tag name a poster's file is named for: `<id>-<tag name>.<ext>`.
+fn poster_name(name: &str) -> Option<(u64, &str)> {
+    let (id, rest) = name.split_once('-')?;
+    let (tag, ext) = rest.split_once('.')?;
+    (ext != "part").then_some(())?;
+    Some((id.parse().ok()?, tag))
+}
+
+/// The posters in one host's folder that are still the poster of a series it holds, and
+/// the bytes they take. Every other file goes: a poster half written by a stop, an older
+/// poster of a series, the poster of a series the host no longer holds.
+async fn kept_posters(dir: &Path, tags: &HashMap<u64, &str>) -> (HashMap<u64, String>, u64) {
+    let mut kept = HashMap::new();
+    let mut bytes = 0;
     let Ok(mut entries) = tokio::fs::read_dir(dir).await else {
-        return kept;
+        return (kept, bytes);
     };
     while let Ok(Some(entry)) = entries.next_entry().await {
         let name = entry.file_name().to_string_lossy().into_owned();
-        if name.ends_with(".part") {
+        let current = poster_name(&name).is_some_and(|(id, tag)| {
+            tags.get(&id).is_some_and(|t| tag_name(t) == tag) && !kept.contains_key(&id)
+        });
+        if !current {
             let _ = tokio::fs::remove_file(entry.path()).await;
-        } else {
-            kept.push(name);
+            continue;
+        }
+        if let Some((id, _)) = poster_name(&name) {
+            bytes += entry.metadata().await.map(|m| m.len()).unwrap_or(0);
+            kept.insert(id, entry.path().to_string_lossy().into_owned());
         }
     }
-    kept
+    (kept, bytes)
 }
 
-/// The local copy of one series' poster: fetched once per tag, the copy of an older tag
-/// taken away.
+/// Fetches one host's missing posters on a worker, a few at a time and no more than its
+/// folder has room for, then tells the cards they are here.
+fn fetch_posters(host: &Arc<Host>, index: u16, want: Wanted) {
+    if !recover(&host.libraries.fetching).insert(index) {
+        return;
+    }
+    let host = host.clone();
+    let handle = host.services.handle.clone();
+    handle.spawn(async move {
+        let got = posters(&host, index, want).await;
+        recover(&host.libraries.fetching).remove(&index);
+        if got.is_empty() {
+            return;
+        }
+        {
+            let mut read = recover(&host.libraries.read);
+            let mut next = (**read).clone();
+            let Some(library) = next.iter_mut().find(|l| l.index == index) else {
+                return;
+            };
+            library.posters.extend(got);
+            *read = Arc::new(next);
+        }
+        let _ = tokio::task::spawn_blocking(move || announce(&host)).await;
+    });
+}
+
+/// The posters one host still wants, fetched `POSTERS_AT_ONCE` at a time, by series id.
+async fn posters(host: &Arc<Host>, index: u16, want: Wanted) -> HashMap<u64, String> {
+    let mut got = HashMap::new();
+    let Some(base) = host.libraries.base(index) else {
+        return got;
+    };
+    let Ok(http) = anibeam_net::lan_client(READ_FOR) else {
+        return got;
+    };
+    let dir = poster_dir(&host.services.paths.cache_dir, &base);
+    if tokio::fs::create_dir_all(&dir).await.is_err() {
+        return got;
+    }
+    let room = Arc::new(Mutex::new(
+        POSTERS_MAX_BYTES.saturating_sub(want.kept_bytes),
+    ));
+    let gate = Arc::new(tokio::sync::Semaphore::new(POSTERS_AT_ONCE));
+    let mut set = tokio::task::JoinSet::new();
+    let mut take = |done: Result<Option<(u64, PathBuf)>, tokio::task::JoinError>| {
+        if let Ok(Some((id, path))) = done {
+            got.insert(id, path.to_string_lossy().into_owned());
+        }
+    };
+    for (id, tag) in want.posters {
+        let Ok(permit) = gate.clone().acquire_owned().await else {
+            break;
+        };
+        while let Some(done) = set.try_join_next() {
+            take(done);
+        }
+        if *recover(&room) == 0 {
+            break;
+        }
+        let (http, base, dir, room) = (http.clone(), base.clone(), dir.clone(), room.clone());
+        set.spawn(async move {
+            let _permit = permit;
+            match poster(&http, &base, &dir, &room, id, &tag).await {
+                Ok(path) => Some((id, path)),
+                Err(e) => {
+                    tracing::debug!("host libraries: a poster from {base}: {e}");
+                    None
+                }
+            }
+        });
+    }
+    while let Some(done) = set.join_next().await {
+        take(done);
+    }
+    got
+}
+
+/// Fetches one series' poster into the host's folder, as `<id>-<tag name>.<ext>`, if the
+/// folder has room for it.
 async fn poster(
     http: &reqwest::Client,
     base: &str,
     dir: &Path,
-    kept: &[String],
+    room: &Mutex<u64>,
     id: u64,
     tag: &str,
 ) -> Result<PathBuf, CoreError> {
-    let stem = format!("{id}-{}", tag_name(tag));
     let io = |e: std::io::Error| CoreError::internal(format!("poster: {e}"));
-    let mut have = None;
-    for name in kept {
-        if name.starts_with(&format!("{stem}.")) {
-            have = Some(dir.join(name));
-        } else if name.starts_with(&format!("{id}-")) {
-            let _ = tokio::fs::remove_file(dir.join(name)).await;
-        }
-    }
-    if let Some(path) = have {
-        return Ok(path);
-    }
-    tokio::fs::create_dir_all(dir).await.map_err(io)?;
+    let left = usize::try_from(*recover(room)).unwrap_or(usize::MAX);
     let (bytes, kind) = fetch(
         http,
         &format!("{base}{}", wire::poster_path(id)),
-        POSTER_MAX,
+        POSTER_MAX.min(left),
     )
     .await?;
+    {
+        let mut room = recover(room);
+        let len = bytes.len() as u64;
+        if len > *room {
+            *room = 0;
+            return Err(CoreError::internal("the poster folder is full"));
+        }
+        *room -= len;
+    }
     let ext = match kind.as_deref() {
         Some(k) if k.contains("png") => "png",
         Some(k) if k.contains("webp") => "webp",
         _ => "jpg",
     };
+    let stem = format!("{id}-{}", tag_name(tag));
     let path = dir.join(format!("{stem}.{ext}"));
     // Written beside and moved in, so a poster read halfway is never shown.
     let part = dir.join(format!("{stem}.part"));
@@ -438,14 +587,38 @@ async fn poster(
     Ok(path)
 }
 
+/// Takes away the poster folders of addresses that answered no read for a month: a host
+/// that moved, or one gone for good. The folders of the hosts just read stay.
+async fn forget_old_posters(cache: &str, read: &[PathBuf]) {
+    let Ok(mut entries) = tokio::fs::read_dir(hosts_dir(cache)).await else {
+        return;
+    };
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        let path = entry.path();
+        if read.contains(&path) {
+            continue;
+        }
+        let old = entry
+            .metadata()
+            .await
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|at| at.elapsed().ok())
+            .is_some_and(|age| age > POSTERS_UNUSED_FOR);
+        if old {
+            let _ = tokio::fs::remove_dir_all(&path).await;
+        }
+    }
+}
+
 /// The playback calls that name what a host holds, answered by that host. None for any
 /// other call, which the core answers itself.
 pub fn route(host: &Arc<Host>, call: &Call) -> Option<Result<Reply, CoreError>> {
     let remote = |id: u64| overlay::split(id);
-    let (index, call) = match call {
+    match call {
         Call::OpenPlayback { file } => {
             let (index, file) = remote(*file)?;
-            return Some(open(host, index, file));
+            Some(open(host, index, file))
         }
         Call::Tick {
             session,
@@ -465,7 +638,7 @@ pub fn route(host: &Arc<Host>, call: &Call) -> Option<Result<Reply, CoreError>> 
                     recover(&host.libraries.ticking).remove(&index);
                 });
             }
-            return Some(Ok(Reply::Ok));
+            Some(Ok(Reply::Ok))
         }
         Call::ClosePlayback {
             session,
@@ -473,14 +646,15 @@ pub fn route(host: &Arc<Host>, call: &Call) -> Option<Result<Reply, CoreError>> 
             reason,
         } => {
             let (index, session) = remote(*session)?;
-            (
-                index,
-                Call::ClosePlayback {
-                    session,
-                    position: *position,
-                    reason: *reason,
-                },
-            )
+            let call = Call::ClosePlayback {
+                session,
+                position: *position,
+                reason: *reason,
+            };
+            // Nothing waits on the close: a host gone to sleep must not hold the window,
+            // and the host keeps the last tick's place if this one never arrives.
+            send(host, index, call, |_, _, _| {});
+            Some(Ok(Reply::Ok))
         }
         Call::ReportChapters {
             session,
@@ -500,7 +674,7 @@ pub fn route(host: &Arc<Host>, call: &Call) -> Option<Result<Reply, CoreError>> 
                     skip_later(host, index, theirs, ours);
                 }
             });
-            return Some(Ok(Reply::Ok));
+            Some(Ok(Reply::Ok))
         }
         Call::SetTrackChoice {
             series,
@@ -514,7 +688,7 @@ pub fn route(host: &Arc<Host>, call: &Call) -> Option<Result<Reply, CoreError>> 
                 subtitle: subtitle.clone(),
             };
             send(host, index, call, |_, _, _| {});
-            return Some(Ok(Reply::Ok));
+            Some(Ok(Reply::Ok))
         }
         Call::MarkEpisode { series, episode } => {
             let (index, series) = remote(*series)?;
@@ -524,11 +698,10 @@ pub fn route(host: &Arc<Host>, call: &Call) -> Option<Result<Reply, CoreError>> 
             };
             // The host's job runs on the host, so its number means nothing here: the
             // mark went over, and that is the answer.
-            return Some(forward(host, index, &call).map(|_| Reply::Ok));
+            Some(forward(host, index, &call).map(|_| Reply::Ok))
         }
-        _ => return None,
-    };
-    Some(forward(host, index, &call))
+        _ => None,
+    }
 }
 
 /// Whether a call names something a host holds, so this core would hand it on. A call
@@ -636,6 +809,14 @@ fn open(host: &Arc<Host>, index: u16, file: u64) -> Result<Reply, CoreError> {
     for (i, sidecar) in session.sidecars.iter_mut().enumerate() {
         sidecar.path = format!("{base}{}", wire::sidecar_path(file, i));
     }
+    // The subtitles look the way this device's settings say, not the host's.
+    if let Ok(settings) = host
+        .services
+        .store
+        .read(anibeam_foundation::prefs::load_settings)
+    {
+        session.subtitle_defaults = settings.subtitle_defaults;
+    }
     // The host's artwork is a path on the host; the poster read with its library is here.
     session.artwork = host
         .libraries
@@ -711,6 +892,37 @@ mod tests {
         assert!(!names_a_host(&tick(5)));
         assert!(names_a_host(&Call::OpenPlayback { file: theirs }));
         assert!(!names_a_host(&Call::About));
+    }
+
+    #[test]
+    fn a_hosts_folder_keeps_only_the_posters_of_what_it_holds_now() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = |name: &str, bytes: usize| {
+            std::fs::write(dir.path().join(name), vec![0u8; bytes]).unwrap();
+        };
+        let (old, new) = (tag_name("a"), tag_name("b"));
+        file(&format!("1-{new}.jpg"), 10);
+        file(&format!("2-{old}.jpg"), 20);
+        file(&format!("3-{old}.png"), 30);
+        file(&format!("4-{old}.part"), 40);
+        file("stray.txt", 50);
+        let tags: HashMap<u64, &str> = [(1, "b"), (2, "b"), (4, "a")].into();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let (kept, bytes) = rt.block_on(kept_posters(dir.path(), &tags));
+        assert_eq!(kept.keys().copied().collect::<Vec<_>>(), [1]);
+        assert_eq!(bytes, 10);
+        let mut left: Vec<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(
+            left,
+            [format!("1-{new}.jpg")],
+            "a new tag, a series gone, a half write and a stranger all go"
+        );
     }
 
     #[test]

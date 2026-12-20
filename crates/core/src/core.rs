@@ -566,6 +566,10 @@ impl Core {
                 id: 0,
             });
         }
+        // Nor does it make this device read the hosts it reads.
+        if matches!(call, Call::LookAtHosts) {
+            return Ok(Reply::Ok);
+        }
         if profile == crate::profiles::OWNER {
             return self.call(call);
         }
@@ -1147,6 +1151,10 @@ impl Core {
 
             // Host: the tailnet host, export and import
             Call::GetHost => host::status_call(&self.host),
+            Call::LookAtHosts => {
+                host::libraries::read(&self.host, false);
+                Ok(Reply::Ok)
+            }
             Call::ListTailnetDevices => host::devices_call(&self.host),
             Call::SetTailnetDeviceTrust { device, trusted } => {
                 host::set_device_trust(&self.host, device, trusted)

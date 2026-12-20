@@ -640,8 +640,13 @@ impl App {
                         crate::remote::series(Some(c), &self.anilist, &self.remote_art, id, now)?;
                     Some((c, host))
                 });
+                let tracked = d
+                    .card
+                    .match_info
+                    .as_ref()
+                    .is_some_and(|m| m.anilist_id.is_some() || m.mal_id.is_some());
                 match host {
-                    Some((c, host)) => (head, crate::places::lines(lines, host, c)),
+                    Some((c, host)) => (head, crate::places::lines(lines, host, c, tracked)),
                     None => (head, lines),
                 }
             }),

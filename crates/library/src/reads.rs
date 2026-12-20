@@ -224,10 +224,6 @@ pub fn list_library(
     sort_key: Sort,
     direction: Direction,
 ) -> Result<Reply, CoreError> {
-    // The library page opening is when the hosts are read again, never a timer.
-    if let Some(hosts) = library.hosts.get() {
-        hosts.looked();
-    }
     let show_watched = library
         .services
         .store

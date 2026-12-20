@@ -1079,11 +1079,12 @@ export component PosterTile inherits Rectangle {
         text: root.data.flag;
         dot: Theme.purple;
     }
-    // Where it lives (#1778), under the download's share when there is one.
+    // Where it lives (#1778): on the top row when that row is free, else under the airing
+    // badge and the download's share, so it never covers either.
     if root.data.place != "": GlassTag {
         most: parent.width - Theme.unit * 4;
         x: parent.width - self.width - Theme.unit * 2;
-        y: Theme.unit * (root.data.flag != "" ? 9 : 2);
+        y: Theme.unit * (root.data.flag != "" || root.data.badge != "" ? 9 : 2);
         text: root.data.place;
         ink: root.data.remote ? Theme.on-poster : Theme.on-poster-dim;
     }

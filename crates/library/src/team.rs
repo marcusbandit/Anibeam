@@ -44,9 +44,6 @@ pub trait Incoming: Send + Sync {
 pub trait Hosts: Send + Sync {
     /// The host libraries as last read; empty while none is.
     fn libraries(&self) -> Arc<Vec<crate::overlay::HostLibrary>>;
-    /// A page that shows the library opened: the hosts are read again when the last read
-    /// is old enough. Never waits; a read that changes anything says so on the bus.
-    fn looked(self: Arc<Self>);
 }
 
 pub struct Library {

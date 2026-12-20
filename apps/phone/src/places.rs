@@ -95,11 +95,13 @@ fn slot(l: &EpisodeLine) -> (i32, f32) {
 /// A phone show's page with the computer's episodes laid in: a row both hold says it is
 /// also on the computer, and an episode only the computer holds takes the place of the
 /// phone's absent row, or joins in number order, and streams from there. Not while picking
-/// files to delete: those are the phone's own.
+/// files to delete: those are the phone's own. A row the computer fills in is marked as
+/// the phone's was, held for the mark sheet when a tracker keeps the show (`tracked`).
 pub fn lines(
     mut phone: Vec<EpisodeLine>,
     host: Vec<EpisodeLine>,
     cache: &Cache,
+    tracked: bool,
 ) -> Vec<EpisodeLine> {
     let (on, also) = (on_host(cache), also_on_host(cache));
     for theirs in host.into_iter().filter(|l| l.remote && l.file != 0) {
@@ -110,9 +112,12 @@ pub fn lines(
                 phone[i].place = also.clone().into();
             }
             Some(i) if phone[i].file == 0 => {
-                // The phone's own code, so the column reads one way down the page.
+                // The phone's own code, so the column reads one way down the page, and its
+                // own mark, so holding the row still opens the mark sheet.
                 phone[i] = EpisodeLine {
                     code: phone[i].code.clone(),
+                    markable: phone[i].markable,
+                    watched: phone[i].watched,
                     place: on.clone().into(),
                     ..theirs
                 };
@@ -123,10 +128,13 @@ pub fn lines(
                     .iter()
                     .position(|l| l.cube == 5 || slot(l) > at)
                     .unwrap_or(phone.len());
+                // Not on the phone: only a tracker keeps its mark, as for an absent row.
+                let markable = tracked && theirs.number >= 1.0 && theirs.season != 0;
                 phone.insert(
                     i,
                     EpisodeLine {
                         place: on.clone().into(),
+                        markable,
                         ..theirs
                     },
                 );
@@ -163,15 +171,18 @@ mod tests {
             line(5.0, 0, false, 5),
         ];
         phone[1].code = "EP 2".into();
+        phone[1].markable = true;
+        phone[1].watched = true;
         phone.insert(2, line(3.0, 0, false, 2));
         phone[2].downloading = true;
         let host = vec![
             line(1.0, 21, true, 2),
             line(2.0, 22, true, 2),
             line(3.0, 23, true, 2),
-            line(4.0, 0, false, 2),
+            line(4.0, 24, true, 2),
+            line(4.5, 0, false, 2),
         ];
-        let out = lines(phone, host, &cache);
+        let out = lines(phone, host, &cache, true);
         let got: Vec<(f32, i32, bool, bool)> = out
             .iter()
             .map(|l| (l.number, l.file, l.remote, l.place.is_empty()))
@@ -182,6 +193,7 @@ mod tests {
                 (1.0, 11, false, false),
                 (2.0, 22, true, false),
                 (3.0, 0, false, false),
+                (4.0, 24, true, false),
                 (5.0, 0, false, true),
             ]
         );
@@ -192,5 +204,12 @@ mod tests {
             "EP 2",
             "a filled row keeps the phone's code"
         );
+        assert!(
+            out[1].markable && out[1].watched,
+            "a filled row keeps the phone's mark"
+        );
+        assert!(out[3].markable, "a tracked show's new row takes a mark");
+        let untracked = lines(vec![], vec![line(4.0, 24, true, 2)], &cache, false);
+        assert!(!untracked[0].markable);
     }
 }
