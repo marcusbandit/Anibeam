@@ -18,10 +18,11 @@
 //! The folders under `<config>` are watched: dropping an SVG or an add-on in shows it without
 //! a restart.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use anibeam_core::net::{Http, HttpRequest};
 
@@ -44,6 +45,12 @@ const MAX_SVG: u64 = 256 * 1024;
 
 /// One fetch's ceiling, body included.
 const FETCH_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// How long a glyph whose fetch never reached the provider waits before it is tried again,
+/// doubled on each failure up to the ceiling: an app started offline gets its glyphs once the
+/// network is back, without asking every second while it is not.
+const RETRY_FIRST: Duration = Duration::from_secs(60);
+const RETRY_CEILING: Duration = Duration::from_secs(15 * 60);
 
 /// Where an add-on's files are: a folder on disk, or the binary's own resources, which only
 /// the default UI has (Rust cannot list a qrc folder, so its one icon folder is the
@@ -106,17 +113,46 @@ pub struct Fetch {
     pub license: Option<(PathBuf, String)>,
 }
 
+/// Why a fetch kept nothing.
+#[derive(Clone, Debug, PartialEq)]
+pub enum FetchError {
+    /// The provider was not reached, or could not answer now: offline, a timeout, a 5xx, a
+    /// full disk. Tried again later.
+    Unreachable(String),
+    /// The provider answered, and not with a glyph to keep: a 404, or an SVG `clean_svg`
+    /// refuses. Not tried again this run.
+    Refused(String),
+}
+
+impl std::fmt::Display for FetchError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            FetchError::Unreachable(m) => write!(f, "unreachable: {m}"),
+            FetchError::Refused(m) => f.write_str(m),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 enum Seen {
     At(String),
     Pending,
     Missing,
+    /// The placeholder until then, after a fetch that did not reach the provider.
+    Retry(Instant),
 }
 
 pub struct Registry {
     layout: Layout,
     providers: Vec<Provider>,
+    /// Answers by full name, `lucide:cherry`, so a bare and a prefixed spelling share one.
     seen: HashMap<String, Seen>,
+    /// The cache file of every fetch under way. A reload keeps it, so a name asked again
+    /// while its glyph is still coming waits for that fetch rather than starting a second
+    /// one into the same file.
+    inflight: HashSet<PathBuf>,
+    /// Failed tries in a row per name, for the retry's back-off.
+    failures: HashMap<String, u32>,
     problems: Vec<String>,
 }
 
@@ -127,6 +163,8 @@ impl Registry {
             layout,
             providers: Vec::new(),
             seen: HashMap::new(),
+            inflight: HashSet::new(),
+            failures: HashMap::new(),
             problems: Vec::new(),
         };
         r.reload();
@@ -143,14 +181,18 @@ impl Registry {
             roots.push(Root::Disk(dev.clone()));
         }
         roots.push(Root::Resources);
+        let mut ids = HashSet::new();
         match addons::parse(addons::BUILT_IN) {
-            Ok(m) => self.register(&m, &roots),
+            Ok(m) => {
+                ids.insert(m.addon.id.clone());
+                self.register(&m, &roots);
+            }
             Err(e) => self.problems.push(format!("built-in add-on: {e}")),
         }
         let (found, problems) = addons::discover(&self.layout.addons);
         self.problems.extend(problems);
         for (m, folder) in found {
-            if self.providers.iter().any(|p| p.addon == m.addon.id) {
+            if !ids.insert(m.addon.id.clone()) {
                 self.problems.push(format!(
                     "add-on {}: id {} is already loaded",
                     folder.display(),
@@ -215,34 +257,76 @@ impl Registry {
     }
 
     pub fn resolve(&mut self, raw: &str) -> Step {
-        match self.seen.get(raw) {
+        self.resolve_at(raw, Instant::now())
+    }
+
+    fn resolve_at(&mut self, raw: &str, now: Instant) -> Step {
+        let Some((prefix, glyph)) = split(raw) else {
+            return Step::Show(PLACEHOLDER.into());
+        };
+        let key = format!("{prefix}:{glyph}");
+        match self.seen.get(&key) {
             Some(Seen::At(url)) => return Step::Show(url.clone()),
             Some(Seen::Pending) => return Step::Wait,
             Some(Seen::Missing) => return Step::Show(PLACEHOLDER.into()),
-            None => {}
+            Some(Seen::Retry(after)) if now < *after => return Step::Show(PLACEHOLDER.into()),
+            Some(Seen::Retry(_)) | None => {}
         }
-        let step = self.find(raw);
+        let mut step = self.find(&key);
+        if let Step::Fetch(job) = &step
+            && !self.inflight.insert(job.dest.clone())
+        {
+            step = Step::Wait;
+        }
         let seen = match &step {
             Step::Show(url) if url == PLACEHOLDER => Seen::Missing,
             Step::Show(url) => Seen::At(url.clone()),
             Step::Wait | Step::Fetch(_) => Seen::Pending,
         };
-        self.seen.insert(raw.to_string(), seen);
+        self.seen.insert(key, seen);
         step
     }
 
-    /// A fetch is over. A kept glyph is found in the cache by the next `resolve`; a failed
-    /// one shows the placeholder until a folder changes or the app starts again.
-    pub fn finish(&mut self, key: &str, kept: bool) {
-        if kept {
-            self.seen.remove(key);
-        } else {
-            self.seen.insert(key.to_string(), Seen::Missing);
+    /// A fetch is over. Every name still waiting asks again on the next `resolve`, which finds
+    /// a kept glyph in the cache. A refused one shows the placeholder for this run; one that
+    /// never reached the provider shows it until the delay this returns, after which the
+    /// caller moves the revision so it is asked for again.
+    pub fn finish(&mut self, job: &Fetch, outcome: &Result<(), FetchError>) -> Option<Duration> {
+        self.finish_at(job, outcome, Instant::now())
+    }
+
+    fn finish_at(
+        &mut self,
+        job: &Fetch,
+        outcome: &Result<(), FetchError>,
+        now: Instant,
+    ) -> Option<Duration> {
+        self.inflight.remove(&job.dest);
+        self.seen.retain(|_, s| *s != Seen::Pending);
+        match outcome {
+            Ok(()) => {
+                self.failures.remove(&job.key);
+                None
+            }
+            Err(FetchError::Refused(_)) => {
+                self.seen.insert(job.key.clone(), Seen::Missing);
+                None
+            }
+            Err(FetchError::Unreachable(_)) => {
+                let tries = self.failures.entry(job.key.clone()).or_insert(0);
+                *tries += 1;
+                let delay = RETRY_FIRST
+                    .saturating_mul(1 << (*tries - 1).min(8))
+                    .min(RETRY_CEILING);
+                self.seen.insert(job.key.clone(), Seen::Retry(now + delay));
+                Some(delay)
+            }
         }
     }
 
-    fn find(&self, raw: &str) -> Step {
-        let Some((prefix, glyph)) = split(raw) else {
+    /// `key` is a full name, `prefix:glyph`.
+    fn find(&self, key: &str) -> Step {
+        let Some((prefix, glyph)) = split(key) else {
             return Step::Show(PLACEHOLDER.into());
         };
         let provider = self.providers.iter().find(|p| p.prefix == prefix);
@@ -283,7 +367,7 @@ impl Registry {
             (kept.join("LICENSE"), text)
         });
         Step::Fetch(Fetch {
-            key: raw.to_string(),
+            key: key.to_string(),
             url: template.replace("{name}", glyph),
             dest,
             license,
@@ -348,31 +432,51 @@ pub fn clean_svg(body: &[u8]) -> Result<Vec<u8>, String> {
             return Err(format!("an icon may not hold {banned}"));
         }
     }
+    // Read with every space taken out, so `href = "..."` and `url (...)` are caught too
+    let squashed: String = lower.chars().filter(|c| !c.is_whitespace()).collect();
     let outside = |key: &str| {
-        lower.match_indices(key).any(|(at, _)| {
-            let rest = lower[at + key.len()..].trim_start_matches(['"', '\'', ' ']);
+        squashed.match_indices(key).any(|(at, _)| {
+            let rest = squashed[at + key.len()..].trim_start_matches(['"', '\'']);
             !rest.starts_with('#')
         })
     };
     if outside("href=") || outside("url(") {
         return Err("an icon may not refer to anything outside itself".into());
     }
-    Ok(text.replace("currentColor", "#000000").into_bytes())
+    // CSS reads the keyword in any case. The lower-case copy has the same byte offsets.
+    let mut out = String::with_capacity(text.len());
+    let mut from = 0;
+    for (at, _) in lower.match_indices("currentcolor") {
+        out.push_str(&text[from..at]);
+        out.push_str("#000000");
+        from = at + "currentcolor".len();
+    }
+    out.push_str(&text[from..]);
+    Ok(out.into_bytes())
 }
 
-/// Fetches one glyph and keeps it, licence first. Written to a temporary name and moved
-/// into place, so a dropped connection never leaves half a file that would read as an icon.
-pub async fn fetch(http: &dyn Http, job: &Fetch) -> Result<(), String> {
+/// Fetches one glyph and keeps it, licence first. Written to a temporary name of its own and
+/// moved into place, so a dropped connection never leaves half a file that would read as an
+/// icon, and two writers never share one.
+pub async fn fetch(http: &dyn Http, job: &Fetch) -> Result<(), FetchError> {
     let req = HttpRequest::get(&job.url).timeout(FETCH_TIMEOUT);
-    let res = http.send(req).await.map_err(|e| e.message)?;
+    let res = http
+        .send(req)
+        .await
+        .map_err(|e| FetchError::Unreachable(e.message))?;
     if !res.is_success() {
-        return Err(format!("answered {}", res.status));
+        let said = format!("answered {}", res.status);
+        return Err(match res.status {
+            408 | 429 | 500..=599 => FetchError::Unreachable(said),
+            _ => FetchError::Refused(said),
+        });
     }
-    let svg = clean_svg(&res.body)?;
-    keep(job, &svg).map_err(|e| e.to_string())
+    let svg = clean_svg(&res.body).map_err(FetchError::Refused)?;
+    keep(job, &svg).map_err(|e| FetchError::Unreachable(e.to_string()))
 }
 
 fn keep(job: &Fetch, svg: &[u8]) -> std::io::Result<()> {
+    static PART: AtomicU64 = AtomicU64::new(0);
     let dir = job.dest.parent().unwrap_or(Path::new("."));
     std::fs::create_dir_all(dir)?;
     if let Some((path, text)) = &job.license
@@ -381,11 +485,24 @@ fn keep(job: &Fetch, svg: &[u8]) -> std::io::Result<()> {
         std::fs::write(path, text)?;
     }
     let tmp = dir.join(format!(
-        ".{}.part",
-        job.dest.file_name().unwrap_or_default().to_string_lossy()
+        ".{}.{}.{}.part",
+        job.dest.file_name().unwrap_or_default().to_string_lossy(),
+        std::process::id(),
+        PART.fetch_add(1, Ordering::Relaxed)
     ));
     std::fs::write(&tmp, svg)?;
-    std::fs::rename(&tmp, &job.dest)
+    match std::fs::rename(&tmp, &job.dest) {
+        Ok(()) => Ok(()),
+        // Another copy of the app kept the same glyph first
+        Err(_) if job.dest.is_file() => {
+            let _ = std::fs::remove_file(&tmp);
+            Ok(())
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp);
+            Err(e)
+        }
+    }
 }
 
 static DEV_ROOT: OnceLock<PathBuf> = OnceLock::new();
@@ -432,7 +549,7 @@ pub fn report(r: &Registry) {
     }
 }
 
-/// Watches the person's two folders. On a change the manifests are read again, every answer
+/// Watches the person's two folders, and a dev build's `assets/icons`. On a change the manifests are read again, every answer
 /// forgotten, and `changed` runs, which moves `Icons.revision` so every icon looks again.
 pub fn watch(changed: impl Fn() + Send + 'static) {
     use notify_debouncer_full::notify::RecursiveMode;
@@ -473,7 +590,12 @@ pub fn watch(changed: impl Fn() + Send + 'static) {
                 return;
             }
         };
-        for dir in [&l.addons, &l.user] {
+        // A checkout's own assets/icons too, so a glyph added there shows without a rebuild
+        let dev = l.dev_root.as_ref().map(|d| d.join("assets/icons"));
+        for dir in [Some(&l.addons), Some(&l.user), dev.as_ref()]
+            .into_iter()
+            .flatten()
+        {
             if let Err(e) = debouncer.watch(dir, RecursiveMode::Recursive) {
                 eprintln!("anibeam: could not watch {}: {e}", dir.display());
             }
@@ -617,8 +739,9 @@ mod tests {
         let Step::Fetch(job) = r.resolve("cherry") else {
             panic!("expected a fetch")
         };
-        block(fetch(&Fake(200, SNOWFLAKE), &job)).unwrap();
-        r.finish(&job.key, true);
+        let outcome = block(fetch(&Fake(200, SNOWFLAKE), &job));
+        assert_eq!(outcome, Ok(()));
+        assert_eq!(r.finish(&job, &outcome), None);
         let kept = std::fs::read_to_string(&job.dest).unwrap();
         assert!(kept.contains("stroke=\"#000000\"") && !kept.contains("currentColor"));
         assert!(job.dest.with_file_name("LICENSE").is_file());
@@ -639,11 +762,78 @@ mod tests {
         let Step::Fetch(job) = r.resolve("no-such-glyph") else {
             panic!("expected a fetch")
         };
-        assert!(block(fetch(&Fake(404, "Not found"), &job)).is_err());
-        assert!(block(fetch(&Fake(200, "<html>a captive portal</html>"), &job)).is_err());
-        r.finish(&job.key, false);
+        assert!(matches!(
+            block(fetch(&Fake(200, "<html>a captive portal</html>"), &job)),
+            Err(FetchError::Refused(_))
+        ));
+        let outcome = block(fetch(&Fake(404, "Not found"), &job));
+        assert!(matches!(outcome, Err(FetchError::Refused(_))));
+        assert_eq!(r.finish(&job, &outcome), None);
         assert!(!job.dest.exists());
+        let left = std::fs::read_dir(job.dest.parent().unwrap())
+            .into_iter()
+            .flatten()
+            .filter(|e| {
+                let name = e.as_ref().unwrap().file_name();
+                name.to_string_lossy().ends_with(".part")
+            })
+            .count();
+        assert_eq!(left, 0);
         assert_eq!(shown(r.resolve("no-such-glyph")), PLACEHOLDER);
+        assert_eq!(shown(r.resolve("lucide:no-such-glyph")), PLACEHOLDER);
+    }
+
+    #[test]
+    fn a_fetch_that_never_reached_the_provider_is_tried_again_later() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut r = Registry::load(layout(dir.path()));
+        let start = Instant::now();
+        let Step::Fetch(job) = r.resolve_at("cherry", start) else {
+            panic!("expected a fetch")
+        };
+        let offline = Err(FetchError::Unreachable("no route".into()));
+        assert_eq!(r.finish_at(&job, &offline, start), Some(RETRY_FIRST));
+        assert_eq!(shown(r.resolve_at("cherry", start)), PLACEHOLDER);
+        let later = start + RETRY_FIRST + Duration::from_secs(1);
+        let Step::Fetch(again) = r.resolve_at("cherry", later) else {
+            panic!("expected a second fetch")
+        };
+        // Each failure in a row waits twice as long, up to the ceiling
+        assert_eq!(r.finish_at(&again, &offline, later), Some(RETRY_FIRST * 2));
+        let mut t = later;
+        for _ in 0..10 {
+            t += RETRY_CEILING * 2;
+            let Step::Fetch(j) = r.resolve_at("cherry", t) else {
+                panic!("expected a fetch")
+            };
+            assert!(r.finish_at(&j, &offline, t).unwrap() <= RETRY_CEILING);
+        }
+        assert!(matches!(
+            block(fetch(&Fake(503, "busy"), &job)),
+            Err(FetchError::Unreachable(_))
+        ));
+    }
+
+    #[test]
+    fn one_glyph_is_fetched_once_whatever_it_is_called() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut r = Registry::load(layout(dir.path()));
+        let Step::Fetch(job) = r.resolve("cherry") else {
+            panic!("expected a fetch")
+        };
+        assert_eq!(job.key, "lucide:cherry");
+        assert_eq!(r.resolve("lucide:cherry"), Step::Wait);
+        // A folder change while it is still coming starts no second fetch into the same file
+        r.reload();
+        assert_eq!(r.resolve("cherry"), Step::Wait);
+        let outcome = block(fetch(&Fake(200, SNOWFLAKE), &job));
+        r.finish(&job, &outcome);
+        assert!(shown(r.resolve("cherry")).contains("/cherry.svg?v="));
+        // A second copy of the app keeping the same glyph is no failure
+        assert_eq!(
+            keep(&job, SNOWFLAKE.as_bytes()).map_err(|e| e.kind()),
+            Ok(())
+        );
     }
 
     #[test]
@@ -656,13 +846,16 @@ mod tests {
             wrap("<use xlink:href='other.svg#x'/>"),
             wrap("<path style=\"fill:url(https://example.com/x)\"/>"),
             wrap("<foreignObject/>"),
+            wrap("<use href = \"https://example.com/a.svg#x\"/>"),
+            wrap("<path style=\"fill: url (https://example.com/x)\"/>"),
             format!("<!DOCTYPE svg [<!ENTITY a \"b\">]>{}", wrap("")),
             "x".repeat(MAX_SVG as usize + 1),
         ] {
             assert!(clean_svg(bad.as_bytes()).is_err(), "{bad:.60}");
         }
-        let ok = wrap("<use href=\"#a\"/><path fill=\"url(#g)\"/>");
-        assert!(clean_svg(ok.as_bytes()).is_ok());
+        let ok = wrap("<use href = \"#a\"/><path fill=\"url(#g)\" stroke=\"CurrentColor\"/>");
+        let kept = String::from_utf8(clean_svg(ok.as_bytes()).unwrap()).unwrap();
+        assert!(kept.contains("stroke=\"#000000\""), "{kept}");
     }
 
     #[test]
@@ -690,6 +883,11 @@ mod tests {
         );
         write(&addon.join("LICENSE"), "MIT License, in full\n");
         write(&addon.join("glyphs/house.svg"), SNOWFLAKE);
+        // The same id again, with no icons at all, is still a second copy
+        write(
+            &dir.path().join("config/addons/zz-copy/addon.toml"),
+            "[addon]\nid = \"my-icons\"\napi = 1\n",
+        );
         let mut r = Registry::load(layout(dir.path()));
         assert_eq!(
             r.prefixes(),
@@ -698,8 +896,9 @@ mod tests {
                 ("ph".to_string(), "my-icons".to_string())
             ]
         );
-        assert_eq!(r.problems().len(), 1);
+        assert_eq!(r.problems().len(), 2, "{:?}", r.problems());
         assert!(r.problems()[0].contains("already belongs to anibeam.default"));
+        assert!(r.problems()[1].contains("id my-icons is already loaded"));
         assert!(shown(r.resolve("ph:house")).contains("/my-icons/glyphs/house.svg"));
         // Lucide's own house still comes from the resources
         assert!(shown(r.resolve("lucide:house")).starts_with(RESOURCES));

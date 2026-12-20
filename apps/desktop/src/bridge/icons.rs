@@ -95,22 +95,30 @@ impl qobject::Icons {
             Step::Fetch(job) => {
                 let qt = self.qt_thread();
                 crate::runtime::runtime().spawn(async move {
-                    let kept = match FETCHES.acquire().await {
+                    let outcome = match FETCHES.acquire().await {
                         Ok(_turn) => match http() {
                             Ok(http) => icons::fetch(http.as_ref(), &job).await,
-                            Err(e) => Err(e),
+                            Err(e) => Err(icons::FetchError::Unreachable(e)),
                         },
-                        Err(e) => Err(e.to_string()),
+                        Err(e) => Err(icons::FetchError::Unreachable(e.to_string())),
                     };
-                    if let Err(e) = &kept {
+                    if let Err(e) = &outcome {
                         eprintln!("anibeam: icon {}: {} {e}", job.key, job.url);
                     }
-                    icons::registry()
+                    let retry = icons::registry()
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
-                        .finish(&job.key, kept.is_ok());
-                    qt.queue(|icons: Pin<&mut qobject::Icons>| icons.bump())
-                        .ok();
+                        .finish(&job, &outcome);
+                    let bump = |qt: &cxx_qt::CxxQtThread<qobject::Icons>| {
+                        qt.queue(|icons: Pin<&mut qobject::Icons>| icons.bump())
+                            .ok();
+                    };
+                    bump(&qt);
+                    // Asked again once the wait is over: offline at start is not offline for good
+                    if let Some(delay) = retry {
+                        tokio::time::sleep(delay).await;
+                        bump(&qt);
+                    }
                 });
                 QString::default()
             }

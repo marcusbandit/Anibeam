@@ -111,7 +111,8 @@ pub fn parse(text: &str) -> Result<Manifest, String> {
             && (!(1..=32).contains(&v.len())
                 || !v
                     .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || ".+_-".contains(c)))
+                    .all(|c| c.is_ascii_alphanumeric() || ".+_-".contains(c))
+                || v.chars().all(|c| c == '.'))
         {
             return Err(format!(
                 "version {v:?} of icon prefix {:?} is not a plain version",
@@ -236,6 +237,7 @@ mod tests {
                 "twice",
             ),
             (GOOD.replace("\"2.1.0\"", "\"../2\""), "plain version"),
+            (GOOD.replace("\"2.1.0\"", "\"..\""), "plain version"),
         ];
         for (text, needle) in cases {
             let err = parse(&text).unwrap_err();

@@ -200,8 +200,9 @@ fn main() {
         "cpp/keyboard.cpp",
     ])
     // qrc:/qt/qml/com/marcusrosado/Anibeam/assets/...: the fixed files below, then every SVG in
-    // assets/icons, read from the folder so an icon added there always ships (Icon.qml finds
-    // it on disk in a dev build before any rebuild, and a hand-kept list could leave it out).
+    // assets/icons, read from the folder so an icon added there always ships (a dev build
+    // reads and watches the checkout's folder, src/icons.rs, so it shows before any rebuild,
+    // and a hand-kept list could leave it out).
     .qrc_resources(
         [
             "shaders/poster.vert.qsb",
