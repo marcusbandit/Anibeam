@@ -171,8 +171,8 @@ Corner {
                             anchors.centerIn: parent
                             text: badgePill.shown ? (typeof badgePill.val === "number" && badgePill.val > 99 ? "99+" : String(badgePill.val)) : "" // i18n: none
                             role: "ledger"
-                            font.pointSize: theme.typeSmall * 0.85
-                            font.weight: 700
+                            font.pointSize: theme.typeSmall
+                            font.weight: theme.roleWeight("title")
                             color: theme.inkOn(badgePill.pillColor)
                         }
                     }

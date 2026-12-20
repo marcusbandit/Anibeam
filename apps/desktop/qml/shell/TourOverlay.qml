@@ -26,25 +26,25 @@ Item {
 
     readonly property var stops: {
         var list = [
-            { page: "home", tab: "", target: "home-hero", fallback: "rail-home", icon: "house", tint: theme.cyan,
+            { page: "home", tab: "", target: "home-hero", fallback: "rail-home", icon: "house",
               title: words.t("tour-home-title"), body: words.t("tour-home-body") }
         ]
         list.push(
-            { page: "library", tab: "", target: "sort-menu", fallback: "rail-library", icon: "sliders-horizontal", tint: theme.green,
+            { page: "library", tab: "", target: "sort-menu", fallback: "rail-library", icon: "sliders-horizontal",
               title: words.t("tour-library-tools-title"), body: words.t("tour-library-tools-body") },
-            { page: "airing", tab: "", target: "airing-out-now", fallback: "rail-airing", icon: "radio", tint: theme.blue,
+            { page: "airing", tab: "", target: "airing-out-now", fallback: "rail-airing", icon: "radio",
               title: words.t("tour-airing-title"), body: words.t("tour-airing-body") },
-            { page: "downloads", tab: "", target: "source-attach", fallback: "rail-downloads", icon: "download", tint: theme.purple,
+            { page: "downloads", tab: "", target: "source-attach", fallback: "rail-downloads", icon: "download",
               title: words.t("tour-downloads-title"), body: words.t("tour-downloads-body") },
-            { page: "downloads", tab: "", target: "rail-room", fallback: "", icon: "users", tint: theme.cyan,
+            { page: "downloads", tab: "", target: "rail-room", fallback: "", icon: "users",
               title: words.t("tour-together-title"), body: words.t("tour-together-body") },
-            { page: "settings", tab: "appearance", target: "settings-tabs-appearance", fallback: "rail-settings", icon: "palette", tint: theme.cyan,
+            { page: "settings", tab: "appearance", target: "settings-tabs-appearance", fallback: "rail-settings", icon: "palette",
               title: words.t("tour-settings-appearance-title"), body: words.t("tour-settings-appearance-body") },
-            { page: "settings", tab: "library", target: "settings-tabs-library", fallback: "rail-settings", icon: "folder-open", tint: theme.green,
+            { page: "settings", tab: "library", target: "settings-tabs-library", fallback: "rail-settings", icon: "folder-open",
               title: words.t("tour-settings-library-title"), body: words.t("tour-settings-library-body") },
-            { page: "settings", tab: "tracking", target: "settings-tabs-tracking", fallback: "rail-settings", icon: "user-check", tint: theme.blue,
+            { page: "settings", tab: "tracking", target: "settings-tabs-tracking", fallback: "rail-settings", icon: "user-check",
               title: words.t("tour-settings-tracking-title"), body: words.t("tour-settings-tracking-body") },
-            { page: "settings", tab: "plugins", target: "settings-tabs-plugins", fallback: "rail-settings", icon: "sparkles", tint: theme.purple,
+            { page: "settings", tab: "plugins", target: "settings-tabs-plugins", fallback: "rail-settings", icon: "sparkles",
               title: words.t("tour-settings-plugins-title"), body: words.t("tour-settings-plugins-body") }
         )
         return list
@@ -222,8 +222,7 @@ Item {
         radius: theme.radiusTile
         color: "transparent"
         border.width: 2
-        border.color: root.currentStop ? root.currentStop.tint : theme.accent
-        Behavior on border.color { ColorAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
+        border.color: theme.accent
     }
 
     // Floating callout card moving in exact lockstep with the spotlight
@@ -235,27 +234,14 @@ Item {
         width: Math.min(theme.space(96), Math.max(theme.space(68), root.width - theme.space(16)))
         padding: theme.space(5)
         height: cardCol.implicitHeight + padding * 2
-        raised: true
         clip: true
-        readonly property color tint: root.currentStop ? root.currentStop.tint : theme.accent
-        borderColor: theme.edgeOf(tint)
+        // A floating layer over the scrim, drawn like a sheet or a menu: the opaque float
+        // glass and the strong edge
+        color: theme.glassFloat
+        borderColor: theme.lineStrong
         borderWidth: 1
-        Behavior on borderColor { ColorAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
 
         MouseArea { anchors.fill: parent; anchors.margins: -card.padding }
-
-        Rectangle {
-            anchors.fill: parent; anchors.margins: -card.padding + 1
-            radius: Math.max(0, card.radius - 1)
-            gradient: Gradient {
-                GradientStop {
-                    position: 0.0
-                    color: theme.softOf(card.tint)
-                    Behavior on color { ColorAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
-                }
-                GradientStop { position: 0.75; color: "transparent" }
-            }
-        }
 
         Column {
             id: cardCol
@@ -268,15 +254,15 @@ Item {
                 Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     width: theme.space(9); height: width; radius: width / 2
-                    color: theme.softOf(card.tint)
-                    border.width: 1; border.color: theme.edgeOf(card.tint)
-                    Icon { anchors.centerIn: parent; glyph: root.currentStop ? root.currentStop.icon : "sparkles"; size: theme.space(4.5); color: card.tint }
+                    color: theme.accentSoft
+                    border.width: 1; border.color: theme.accentEdge
+                    Icon { anchors.centerIn: parent; glyph: root.currentStop ? root.currentStop.icon : "sparkles"; size: theme.space(4.5); color: theme.accent }
                 }
                 Column {
                     width: Math.max(0, parent.width - theme.space(12))
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: theme.space(1)
-                    Label { width: parent.width; text: root.currentStop ? root.currentStop.title : ""; role: "title"; font.pointSize: theme.typeLarge * 1.05; elide: Text.ElideRight }
+                    Label { width: parent.width; text: root.currentStop ? root.currentStop.title : ""; role: "title"; font.pointSize: theme.typeLarge; elide: Text.ElideRight }
                     Row {
                         spacing: theme.space(1)
                         Repeater {
@@ -285,7 +271,7 @@ Item {
                                 required property int index
                                 width: index === root.step ? theme.space(3.5) : theme.space(1.4)
                                 height: theme.space(0.75); radius: height / 2
-                                color: index <= root.step ? card.tint : theme.lineStrong
+                                color: index <= root.step ? theme.accent : theme.lineStrong
                                 Behavior on width { NumberAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
                                 Behavior on color { ColorAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
                             }
@@ -299,7 +285,7 @@ Item {
                 text: root.currentStop ? root.currentStop.body : ""
                 color: theme.textDim
                 wrapMode: Text.WordWrap
-                lineHeight: 1.25
+                lineHeight: theme.lineBody
             }
 
             Item {

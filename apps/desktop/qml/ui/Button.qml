@@ -142,9 +142,9 @@ Corner {
             text: root.text
             color: root.ink
             role: "ui"
-            font.pointSize: root.large ? theme.typeNormal * 1.1 : root.small ? theme.typeSmall : theme.typeNormal
-            font.weight: root.primary ? 600 : theme.roleWeight("ui")
-            font.variableAxes: ({ "wdth": 100, "wght": root.primary ? 600 : theme.roleWeight("ui") })
+            font.pointSize: root.small ? theme.typeSmall : theme.typeNormal
+            font.weight: theme.roleWeight(root.primary ? "title" : "ui")
+            font.variableAxes: ({ "wdth": 100, "wght": theme.roleWeight(root.primary ? "title" : "ui") })
         }
     }
     FocusRing {}

@@ -111,7 +111,7 @@ Item {
         glyphColor: theme.textDim
         FocusRing { shown: root.activeFocus }
 
-        // Compact Grid overlay: scrim (only over a real poster) + title + "N releases · Franchise"
+        // Compact Grid overlay: scrim (only over a real poster) + title + "Franchise"
         Rectangle {
             visible: !root.comfortable && posterBox.ready
             anchors.left: parent.left
@@ -145,7 +145,6 @@ Item {
             Label {
                 width: parent.width
                 msg: "library-franchise-meta"
-                msgArgs: ({ count: root.releaseCount })
                 role: "ledger"
                 color: posterBox.ready ? theme.onPosterDim : theme.textDim
                 maximumLineCount: 1
@@ -173,7 +172,7 @@ Item {
                 msg: "library-franchise-releases"
                 msgArgs: ({ count: root.releaseCount })
                 role: "ledger"
-                font.pointSize: theme.typeSmall * 0.9
+                font.pointSize: theme.typeSmall
                 color: theme.onPoster
             }
         }
@@ -198,7 +197,6 @@ Item {
         Label {
             width: parent.width
             msg: "library-franchise-meta"
-            msgArgs: ({ count: root.releaseCount })
             role: "ledger"
             color: theme.textDim
             maximumLineCount: 1

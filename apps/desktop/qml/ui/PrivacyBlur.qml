@@ -1,11 +1,11 @@
-// Blurs sensitive content when Privacy mode is on (frame.prefs.privacyMode).
-// Callers pass `blurred ? mask(realText) : realText` so the text behind the blur
-// is a deterministic random decoy string (no solid block, and unrecoverable from
-// screenshots). Hover does nothing; an active click opens a compact "Show content"
+// Hides sensitive content when Privacy mode is on (frame.prefs.privacyMode).
+// Callers pass `blurred ? mask(realText) : realText` so what shows is a deterministic
+// random decoy string (no solid block, and unrecoverable from screenshots), drawn faint.
+// No live blur: the decoy already hides the content, and DESIGN.md dropped live blur
+// for its cost. Hover does nothing; an active click opens a compact "Show content"
 // popover with an eye icon in frame.overlay. Clicking that reveals the real content
 // until the pointer moves away, or the tab/page changes.
 import QtQuick
-import QtQuick.Effects
 import com.marcusrosado.Anibeam
 
 Item {
@@ -66,27 +66,13 @@ Item {
         if (typeof frame !== "undefined" && frame && frame.closePrivacyReveal) frame.closePrivacyReveal(root)
     }
 
-    // The wrapped content. Hidden from direct paint while MultiEffect renders it blurred.
+    // The wrapped content: the decoy, drawn faint while hidden
     Item {
         id: host
         anchors.fill: parent
         implicitWidth: childrenRect.width
         implicitHeight: childrenRect.height
-        visible: !root.blurred
-    }
-
-    // Real Gaussian blur over the decoy string via QtQuick.Effects.MultiEffect.
-    Loader {
-        id: blurLoader
-        anchors.fill: parent
-        active: root.blurred && root.width > 0 && root.height > 0
-        sourceComponent: MultiEffect {
-            source: host
-            blurEnabled: true
-            blur: 0.75
-            blurMax: 18
-            autoPaddingEnabled: true
-        }
+        opacity: root.blurred ? 0.35 : 1
     }
 
     // Active click gate while blurred: hovering does nothing; clicking asks to show content.

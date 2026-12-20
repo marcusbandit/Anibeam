@@ -196,8 +196,6 @@ Item {
                 backdrop: page.s.backdrop || ""
                 backdropTop: !!page.s.backdrop && page.s.backdrop === page.s.banner
                 poster: page.s.poster || ""
-                fadeStart: Math.max(0.05, (band.topPad - theme.space(24) - y) / height)
-                fadeSolid: Math.min(0.98, (band.topPad + band.contentH * 0.8 - y) / height)
             }
 
             PosterImage {
@@ -256,7 +254,7 @@ Item {
                         wrapMode: Text.Wrap
                         maximumLineCount: 2
                         elide: Text.ElideRight
-                        lineHeight: 0.92
+                        lineHeight: theme.lineTight
                     }
                 }
 
@@ -329,7 +327,7 @@ Item {
                     visible: (page.s.studios || []).length > 0
                     spacing: theme.space(1.5)
                     Label { msg: "series-studio"; role: "ui"; color: page.inkDim }
-                    Label { text: (page.s.studios || [])[0] || ""; role: "ui"; font.weight: 600; color: page.ink }
+                    Label { text: (page.s.studios || [])[0] || ""; role: "ui"; font.weight: theme.roleWeight("title"); color: page.ink }
                 }
                 // Not in the library, said plainly where a series shows its progress
                 Row {

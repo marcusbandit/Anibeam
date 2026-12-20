@@ -109,7 +109,7 @@ Item {
             y: theme.space(5)
             width: parent.width - theme.space(10)
             spacing: theme.space(3)
-            Label { width: parent.width; text: root.spec.heading || ""; role: "title"; font.pointSize: theme.typeNormal * 1.08; wrapMode: Text.Wrap }
+            Label { width: parent.width; text: root.spec.heading || ""; role: "title"; font.pointSize: theme.typeNormal; wrapMode: Text.Wrap }
             Label { width: parent.width; visible: text !== ""; text: root.spec.base || ""; role: "ui"; color: theme.textDim; wrapMode: Text.Wrap }
             Repeater {
                 model: root.choices

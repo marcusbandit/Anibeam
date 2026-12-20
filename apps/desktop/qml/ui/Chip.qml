@@ -33,6 +33,9 @@ Corner {
     property color dot: "transparent"
     property bool onPoster: false
     property real maxLabelWidth: -1
+    // A count that belongs with the label (a facet's releases), set apart by space in its own
+    // label, never joined into the text
+    property string count: ""
     property bool iconClickable: false
     property string iconTip: ""
     // The pointer on the clickable glyph, so a tip on the whole chip can stand aside
@@ -102,6 +105,14 @@ Corner {
             font.pointSize: root.small ? theme.typeSmall : theme.typeNormal
             width: root.maxLabelWidth >= 0 ? Math.min(implicitWidth, root.maxLabelWidth) : implicitWidth
             elide: root.maxLabelWidth >= 0 ? Text.ElideMiddle : Text.ElideNone
+        }
+        Label {
+            visible: root.count !== ""
+            anchors.verticalCenter: parent.verticalCenter
+            text: root.count
+            color: root.selected ? root.ink : theme.textDim
+            role: "ledger"
+            font.pointSize: label.font.pointSize
         }
     }
     FocusRing {}

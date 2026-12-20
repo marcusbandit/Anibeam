@@ -938,7 +938,7 @@ Item {
                     wrapMode: Text.Wrap
                     maximumLineCount: 2
                     elide: Text.ElideRight
-                    lineHeight: 0.9
+                    lineHeight: theme.lineTight
                 }
                 Flow {
                     width: parent.width
@@ -956,7 +956,7 @@ Item {
                             if (s.total > 0) out.push(words.t("get-show-total-episodes", { count: s.total }))
                             return out
                         }
-                        Label { required property string modelData; text: modelData; role: "ui"; font.pointSize: theme.typeNormal * 1.1; color: theme.textDim }
+                        Label { required property string modelData; text: modelData; role: "ui"; color: theme.textDim }
                     }
                 }
             }
@@ -972,7 +972,7 @@ Item {
                     text: root.downloading ? words.t("get-show-downloading-episodes", { count: root.downloadingCount })
                         : root.activeTorrents.length ? words.t("get-show-downloading-torrents", { count: root.activeTorrents.length })
                         : root.inLibrary ? words.t("get-show-in-library") : words.t("get-show-not-in-library")
-                    role: "ui"; font.pointSize: theme.typeNormal * 1.1; color: theme.textDim
+                    role: "ui"; color: theme.textDim
                 }
                 EpisodeCubes {
                     width: Math.min(parent.width, theme.space(220))
@@ -1242,7 +1242,6 @@ Item {
                     width: parent.width
                     text: root.current ? (root.current.state === "error" ? root.current.error : words.t("get-show-searching-elapsed", { label: root.current.label || words.t("get-show-searching-source", { name: root.active }), seconds: Math.floor(root.current.elapsed || 0) })) : ""
                     role: "ui"
-                    font.pointSize: theme.typeLarge
                     color: root.current && root.current.state === "error" ? theme.red : theme.textDim
                     wrapMode: Text.Wrap
                 }
@@ -1266,7 +1265,7 @@ Item {
                     Label {
                         width: parent.width
                         text: root.planHeading
-                        role: "display"; font.pointSize: theme.typeHeading; font.variableAxes: ({ "wdth": 70, "wght": 420 })
+                        role: "heading"
                         wrapMode: Text.Wrap
                     }
                     Label {
@@ -1282,8 +1281,8 @@ Item {
                         visible: text !== ""
                         role: "ui"; color: theme.textDim; wrapMode: Text.Wrap
                     }
-                    // Flat left-ruled note when a picked batch carries extra content or names
-                    // another show: no nested card inside planTile.
+                    // A soft-filled note when a picked batch carries extra content or names
+                    // another show: orange when it matters, glass otherwise, never a bar.
                     Repeater {
                         model: root.planList.length > 0 ? root.pickedBatchNotices : []
                         Item {
@@ -1294,21 +1293,19 @@ Item {
                             readonly property bool strong: isOther || (sc && sc.extraStrong)
                             objectName: "get-plan-scope"
                             width: parent.width
-                            implicitHeight: scopeCol.implicitHeight + theme.space(1)
+                            implicitHeight: scopeCol.implicitHeight + theme.space(4)
                             height: implicitHeight
                             Rectangle {
-                                x: 0
-                                y: theme.space(0.5)
-                                width: theme.space(0.5)
-                                height: parent.height - theme.space(1)
-                                radius: width / 2
-                                color: scopeNote.strong ? theme.orange : theme.lineStrong
+                                anchors.fill: parent
+                                radius: theme.radiusSm
+                                color: scopeNote.strong ? theme.alpha(theme.orange, theme.dark ? 0.16 : 0.14) : theme.raised
                             }
                             Column {
                                 id: scopeCol
                                 anchors.left: parent.left
-                                anchors.leftMargin: theme.space(3.5)
+                                anchors.leftMargin: theme.space(3)
                                 anchors.right: parent.right
+                                anchors.rightMargin: theme.space(3)
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: theme.space(1)
                                 Row {

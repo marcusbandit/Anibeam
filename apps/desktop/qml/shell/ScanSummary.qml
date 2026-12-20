@@ -82,7 +82,7 @@ Sheet {
             width: parent.width
             text: root.headline
             role: "title"
-            font.pointSize: theme.typeLarge * 1.2
+            font.pointSize: theme.typeHero
             wrapMode: Text.Wrap
         }
         // The three counts, the one that needs the user lit

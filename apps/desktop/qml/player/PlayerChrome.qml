@@ -182,7 +182,8 @@ Item {
         function show(secs, centerX) {
             x = Math.max(theme.grout, Math.min(centerX - width / 2, page.width - width - theme.grout))
             var name = chapterAt(secs)
-            stamp.text = name ? Fmt.clock(secs) + "  \u00b7  " + name : Fmt.clock(secs)
+            stamp.text = Fmt.clock(secs)
+            chapterStamp.text = name
             shown = true
             if (loaded) previewVideo.setPropertyAsync("time-pos", secs)
         }
@@ -198,7 +199,24 @@ Item {
             }
             onLoaded: preview.loaded = true
         }
-        Label { id: stamp; anchors.bottom: parent.bottom; anchors.horizontalCenter: parent.horizontalCenter; width: Math.min(implicitWidth, parent.width); elide: Text.ElideRight; height: theme.space(6); verticalAlignment: Text.AlignVCenter; role: "ledger" }
+        // The time and the chapter it falls in, two labels apart, never one joined string
+        Row {
+            anchors.bottom: parent.bottom; anchors.horizontalCenter: parent.horizontalCenter
+            width: Math.min(implicitWidth, parent.width)
+            height: theme.space(6)
+            spacing: theme.space(2)
+            Label { id: stamp; height: parent.height; verticalAlignment: Text.AlignVCenter; role: "ledger" }
+            Label {
+                id: chapterStamp
+                visible: text !== ""
+                height: parent.height
+                width: Math.min(implicitWidth, preview.width - preview.padding * 2 - stamp.width - parent.spacing)
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideRight
+                role: "ledger"
+                color: theme.textDim
+            }
+        }
     }
 
     // Whether the volume shows in the controls; a narrow window hides it (PlayerPage's
@@ -430,7 +448,7 @@ Item {
                 NumberAnimation on width { running: page.nextCounting; from: nextButton.height; to: nextButton.width; duration: page.nextCountMs } }
             // Its own label, since a long episode title has to elide
             Label { id: nextLabel; anchors.centerIn: parent; width: Math.min(implicitWidth, theme.space(90)); elide: Text.ElideRight
-                text: page.nextLine; role: "ui"; font.pointSize: theme.typeNormal * 1.1 }
+                text: page.nextLine; role: "ui" }
         }
     }
 
