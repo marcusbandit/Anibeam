@@ -3011,6 +3011,7 @@ settings-phone-offline = Не в сети
 settings-phone-untrusted = Нет доступа к этому компьютеру
 settings-phone-stream = Стриминг серий
 settings-phone-host-service = Служба хоста
+settings-tailnet-home-network = Share on home network
 settings-phone-not-running = Не запущена
 settings-phone-running = Работает
 settings-phone-copy-command = Копировать команду

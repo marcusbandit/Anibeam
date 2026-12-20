@@ -3062,6 +3062,7 @@ settings-phone-offline = Offline
 settings-phone-untrusted = Brak dostępu do tego komputera
 settings-phone-stream = Przesyłaj odcinki
 settings-phone-host-service = Usługa hosta
+settings-tailnet-home-network = Share on home network
 settings-phone-not-running = Nie działa
 settings-phone-running = Działa
 settings-phone-copy-command = Kopiuj polecenie

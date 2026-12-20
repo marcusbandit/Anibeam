@@ -2313,6 +2313,7 @@ settings-phone-offline = オフライン
 settings-phone-untrusted = このパソコンへのアクセスなし
 settings-phone-stream = エピソードをストリーミング
 settings-phone-host-service = ホストサービス
+settings-tailnet-home-network = Share on home network
 settings-phone-not-running = 停止中
 settings-phone-running = 動作中
 settings-phone-copy-command = コマンドをコピー

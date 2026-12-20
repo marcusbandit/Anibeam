@@ -2745,6 +2745,7 @@ settings-phone-offline = Offline
 settings-phone-untrusted = Geen toegang tot deze computer
 settings-phone-stream = Afleveringen streamen
 settings-phone-host-service = Hostdienst
+settings-tailnet-home-network = Share on home network
 settings-phone-not-running = Draait niet
 settings-phone-running = Draait
 settings-phone-copy-command = Commando kopiëren

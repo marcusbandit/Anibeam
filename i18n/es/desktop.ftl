@@ -2750,6 +2750,7 @@ settings-phone-offline = Sin conexión
 settings-phone-untrusted = Sin acceso a este ordenador
 settings-phone-stream = Emitir episodios
 settings-phone-host-service = Servicio host
+settings-tailnet-home-network = Share on home network
 settings-phone-not-running = Detenido
 settings-phone-running = En marcha
 settings-phone-copy-command = Copiar comando
