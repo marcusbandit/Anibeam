@@ -113,6 +113,6 @@ Corner {
         enabled: root.clickable
         hoverEnabled: root.clickable
         cursorShape: enabled ? Qt.PointingHandCursor : undefined
-        onClicked: { root.forceActiveFocus(); root.clicked() }
+        onClicked: root.clicked()
     }
 }

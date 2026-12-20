@@ -149,7 +149,9 @@ Corner {
         objectName: root.trailingObjectName
         visible: root.trailingIcon !== ""
         takesFocus: root.interactive && visible
-        enabled: root.interactive
+        // Out of play with the pill, not dimmed on top of the row that dims it
+        interactive: root.interactive
+        opacity: 1
         accessibleName: root.trailingTip || theme.glyphWords(root.trailingIcon)
         anchors.right: parent.right
         anchors.rightMargin: theme.space(1)
@@ -298,6 +300,9 @@ Corner {
                             color: slot.index === root.index ? theme.accent : theme.text
                         }
                         PressArea {
+                            // The list owns Up, Down and Return; its rows are not Tab stops
+                            takesFocus: false
+                            ring: false
                             Accessible.role: Accessible.MenuItem
                             Accessible.name: String(slot.modelData)
                             Accessible.checkable: true

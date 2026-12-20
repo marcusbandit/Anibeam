@@ -41,6 +41,9 @@ Corner {
     property bool hover: false
     property bool press: false
     readonly property bool hovered: mouse.containsMouse || hover
+    // The pointer anywhere on the grown hit area, for a Tooltip on this button
+    readonly property bool hitHovered: mouse.containsMouse
+    readonly property Item hitArea: mouse
     readonly property bool pressed: mouse.pressed || press
     // The pointer's reach: at least hitMin each way, centred on the drawn button
     property real hitWidth: Math.max(width, theme.hitMin)

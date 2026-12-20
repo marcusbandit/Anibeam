@@ -1782,7 +1782,9 @@ Item {
                         for (var i = 0; i < dots.count; i++) {
                             var d = dots.itemAt(i)
                             if (!d || !d.visible) continue
-                            var dd = Math.abs(d.x + d.width / 2 - sx)
+                            // To the dot's nearest edge, 0 on the dot itself, so the wide lit
+                            // pill keeps every click that lands on it
+                            var dd = Math.max(0, d.x - sx, sx - (d.x + d.width))
                             if (dd < bestD) { bestD = dd; best = d }
                         }
                         return best ? best.at : stepper.along

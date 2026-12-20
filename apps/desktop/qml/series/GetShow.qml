@@ -1768,11 +1768,11 @@ Item {
             codes: gr.codes
             fills: gr.fills
             numbered: true
-            // A long show takes more rows before it folds episodes together: a season keeps
-            // big cubes, and a cube never shrinks under 20 px, since each one is a click
+            // A season keeps big cubes, and a cube never shrinks under 20 px, since each one is
+            // a click: a long show folds episodes together past ten rows instead
             cubeSize: root.total <= 60 ? theme.space(6) : theme.space(5)
             minSize: theme.space(5)
-            maxRows: root.total <= 60 ? 4 : 40
+            maxRows: root.total <= 60 ? 4 : 10
             // Past two digits the numbers no longer fit in the cubes: each line names its
             // first episode, and a source's row keeps only the lines it has episodes on
             lineLabels: root.total > 99

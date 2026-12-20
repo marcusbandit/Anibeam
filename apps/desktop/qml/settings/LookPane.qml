@@ -190,7 +190,7 @@ Corner {
         // Samples: they show hover but take no keyboard and say nothing to a screen reader
         Row {
             spacing: theme.space(3)
-            Switch { anchors.verticalCenter: parent.verticalCenter; checked: true; accessibleName: words.t("look-pane-sample-switch"); activeFocusOnTab: false; Accessible.ignored: true }
+            Switch { property bool sample: true; anchors.verticalCenter: parent.verticalCenter; checked: sample; onToggled: function(v) { sample = v }; accessibleName: words.t("look-pane-sample-switch"); activeFocusOnTab: false; Accessible.ignored: true }
             Button { anchors.verticalCenter: parent.verticalCenter; msg: "look-pane-button"; takesFocus: false; Accessible.ignored: true }
             Button { anchors.verticalCenter: parent.verticalCenter; msg: "action-remove"; icon: "trash-2"; danger: true; takesFocus: false; Accessible.ignored: true }
         }
