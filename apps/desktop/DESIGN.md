@@ -117,7 +117,7 @@ below where they disagree:
   thin line, Match and Refresh as small flat buttons, a hairline under each row, two to
   a line on a wide window. Settings is the head row (the title, the section switch at the
   right) over each tab's sections: `Panel.qml` is now a flat section, a heading in the
-  display cut at `typeLarge` with its glyph before it and the rows under it, each
+  heading cut at `typeLarge` with its glyph before it and the rows under it, each
   `SettingRow` closed by a hairline, no tile around any of it; the stat figures
   (`Tiles.qml`) stand on the ground as a figure over its caption. The Appearance previews
   keep their panes inside their section. A card without a poster (`Card.qml`) is a plain
@@ -127,7 +127,7 @@ below where they disagree:
   glyph, the name and one live line on how it stands ("Syncing to AniList", "qBittorrent
   answered"), in four runs (library and accounts; look and play; downloads and the phone;
   the app). Beside it the open section at a readable measure: its name in the display cut,
-  one plain sentence, then groups. A group (`Panel.qml`) is a heading in the display cut at
+  one plain sentence, then groups. A group (`Panel.qml`) is a heading in the heading cut at
   `typeLarge` over one flat pane of rows with hairlines between them, never a pane in a
   pane. Subtitles leads with its preview; Appearance sets it right under Colors, so the
   knobs people reach for most stay at the top and the preview stays in view of them. Search swaps the section for the matching settings; picking one opens its section,
@@ -189,7 +189,7 @@ The killed idioms (below) still hold.
   room folds several episodes into a cube that keeps the most urgent state, so a gap is never
   averaged away. Progress that is not episodes (bytes, a job) draws as step cubes
   (`theme.cubeSteps`). Numbers stand in B612, the `figure` role; page titles are `typePage`
-  (4x) and section headings `typeHeading` (2.2x).
+  (4x) and section headings the `heading` role at `typeHeading` (2.2x).
 - **Downloads is shows first (#69).** The field suggests shows as you type and searches release
   names on Return, asking every source that is on; a Sources row of chips (lit on, grey off)
   switches providers. A release list opened from a show's grid has Back to the grid (and Escape). Four lenses (Gaps, Airing, Following, Downloaded) and
@@ -230,22 +230,42 @@ dark, since it is a dark room either way.
 List statuses are quiet too: the accent for Watching and Rewatching, greys for the rest. The
 other hues stay in the palette for the accent picker and for themes, not for surfaces.
 
-Type: **Archivo**, one variable family (`wdth` 62 to 125, `wght` 100 to 900):
+Type: **Archivo**, one variable family (`wdth` 62 to 125, `wght` 100 to 900), and **B612** for
+numbers standing on their own. `qml/ui/Tokens.qml` is the source; this list follows it.
 
-- Display (page titles, the hero tile's title): `wdth` 125, weight 760, `typeDisplay`. The
-  wide cut is the futuristic note.
-- Titles (titles on posters, section names): `wdth` 112, weight 650, `typeLarge` or
-  `typeNormal`.
+- Display (page titles, a show's or a step's own title, the hero tile's title): `wdth` 68,
+  weight 330, `typeDisplay`. Tall, condensed and light.
+- Heading (section headings, the titles on the downloads lenses' cards): `wdth` 70, weight
+  450, `typeHeading`.
+- Title (titles on posters, section names, a sheet's title): `wdth` 86, weight 600,
+  `typeLarge` or `typeNormal`.
 - UI (controls, body): `wdth` 100, weight 450, `typeNormal`.
 - Ledger (tables, episode lists, counts, times): `wdth` 88, weight 500, tabular figures,
   `typeSmall`.
+- Figure (speeds, sizes, counts, percentages): B612, weight 400, tabular figures, `typeSmall`.
 
-Four sizes only (small 0.85, normal 1, large 1.5, display 2.2 of the system size); widths and
-weights do the rest. No monospace, no ALL CAPS.
+Seven sizes, each a multiple of the system size (never under 11 pt, times Text size in
+Appearance), and nothing set between them:
+
+| Step | Scale | Use |
+|---|---|---|
+| `typeSmall` | 0.85 | ledger lines, counts, captions, badges; the floor for all text |
+| `typeNormal` | 1 | body, controls, titles in rows and on posters |
+| `typeLarge` | 1.5 | a sheet's or a group's title, a figure that leads its row |
+| `typeHero` | 1.8 | the hero poster's title, a summary sheet's lead line |
+| `typeHeading` | 2.2 | a section's heading |
+| `typeDisplay` | 2.8 | a show's or a step's own title |
+| `typePage` | 4 | a page's title |
+
+Text laid out by pixel arithmetic (the numbers in and under episode cubes) uses
+`typeSmallPx`, the small step in pixels, as its floor. The weights are the roles' own (330,
+450, 500, 600, and B612's 400): emphasis inside a role steps up to the title weight, never to a
+weight of its own. Two line heights: `lineTight` (0.95) for titles that wrap to a second line,
+`lineBody` (1.25) for wrapped prose; a single line keeps the font's. No monospace, no ALL CAPS.
 
 Geometry: rounded panes, plain circular corners, no squircle smoothing. Every tile, poster,
-menu, tooltip, sheet, rail tile and player island takes `theme.radiusTile` (3.5 spacing units,
-14 px at normal density); a control (button, chip, segmented switch, dropdown, the title
+menu, tooltip, sheet, rail tile and player island takes `theme.radiusTile` (4.5 spacing units,
+18 px at normal density); a control (button, chip, segmented switch, dropdown, the title
 language square) is a pill at half its height; a row nested inside a tile takes
 `theme.radiusInner(padding)`, so the two curves stay concentric. `Corner.qml` draws the radius
 it is given (`smoothing` is accepted and ignored; `highlight` draws the top line, inset past

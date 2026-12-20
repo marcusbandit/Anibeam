@@ -39,7 +39,7 @@ Item {
             font.underline: link.containsMouse
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
-            lineHeight: 0.95
+            lineHeight: theme.lineTight
         }
         Label {
             width: parent.width

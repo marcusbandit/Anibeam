@@ -941,7 +941,7 @@ Item {
                     wrapMode: Text.Wrap
                     maximumLineCount: 2
                     elide: Text.ElideRight
-                    lineHeight: 0.9
+                    lineHeight: theme.lineTight
                 }
                 Flow {
                     width: parent.width
@@ -957,7 +957,7 @@ Item {
                             if (s.total > 0) out.push(words.t("get-show-total-episodes", { count: s.total }))
                             return out
                         }
-                        Label { required property string modelData; text: modelData; role: "ui"; font.pointSize: theme.typeNormal * 1.1; color: theme.textDim }
+                        Label { required property string modelData; text: modelData; role: "ui"; color: theme.textDim }
                     }
                 }
             }
@@ -973,7 +973,7 @@ Item {
                     text: root.downloading ? words.t("get-show-downloading-episodes", { count: root.downloadingCount })
                         : root.activeTorrents.length ? words.t("get-show-downloading-torrents", { count: root.activeTorrents.length })
                         : root.inLibrary ? words.t("get-show-in-library") : words.t("get-show-not-in-library")
-                    role: "ui"; font.pointSize: theme.typeNormal * 1.1; color: theme.textDim
+                    role: "ui"; color: theme.textDim
                 }
                 EpisodeCubes {
                     width: Math.min(parent.width, theme.space(220))
@@ -1240,7 +1240,6 @@ Item {
                     width: parent.width
                     text: root.current ? (root.current.state === "error" ? root.current.error : words.t("get-show-searching-elapsed", { label: root.current.label || words.t("get-show-searching-source", { name: root.active }), seconds: Math.floor(root.current.elapsed || 0) })) : ""
                     role: "ui"
-                    font.pointSize: theme.typeLarge
                     color: root.current && root.current.state === "error" ? theme.red : theme.textDim
                     wrapMode: Text.Wrap
                 }
@@ -1264,7 +1263,7 @@ Item {
                     Label {
                         width: parent.width
                         text: root.planHeading
-                        role: "display"; font.pointSize: theme.typeHeading; font.variableAxes: ({ "wdth": 70, "wght": 420 })
+                        role: "heading"
                         wrapMode: Text.Wrap
                     }
                     Label {

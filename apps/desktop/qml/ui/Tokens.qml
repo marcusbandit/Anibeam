@@ -271,25 +271,45 @@ Item {
     // There is no monospace anywhere; tabular figures come from the ledger role.
     readonly property string fontUi: fontFamily
     readonly property string fontSerif: fontFamily
-    // Four sizes only; widths and weights do the rest
-    readonly property real typeDisplay: basePointSize * 2.8
-    readonly property real typeNormal: basePointSize
+    // The type scale (DESIGN.md, Type): seven steps of the one base size, and no size in the
+    // shell sits between them. Widths and weights do the rest.
+    //   small 0.85    ledger lines, counts, captions, badges; the smallest text anywhere
+    //   normal 1      body, controls, titles in rows and on posters
+    //   large 1.5     a sheet's or a group's title, a figure that leads its row
+    //   hero 1.8      the hero poster's title and a summary sheet's lead line
+    //   heading 2.2   a section's heading
+    //   display 2.8   a show's or a step's own title
+    //   page 4        a page's title, the first thing read on it
     readonly property real typeSmall: basePointSize * 0.85
+    readonly property real typeNormal: basePointSize
     readonly property real typeLarge: basePointSize * 1.5
-    // A page's own title (Library, Feed, Downloads) and a section's heading: bigger than the
-    // display cut's default, the first thing read on a page
-    readonly property real typePage: basePointSize * 4
+    readonly property real typeHero: basePointSize * 1.8
     readonly property real typeHeading: basePointSize * 2.2
-    // The four cuts of the face, by role (DESIGN.md, Type). Label.qml applies one with
+    readonly property real typeDisplay: basePointSize * 2.8
+    readonly property real typePage: basePointSize * 4
+    // The small step in pixels, for text laid out by pixel arithmetic (the numbers in and
+    // under episode cubes), so nothing drawn that way falls below the smallest step
+    readonly property real typeSmallPx: typeSmall * Screen.logicalPixelDensity * 25.4 / 72
+    // Line heights, as a fraction of the font's own: tight for titles that wrap to a second
+    // line (posters, headings), body for wrapped prose. Single lines keep the font's.
+    readonly property real lineTight: 0.95
+    readonly property real lineBody: 1.25
+    // The cuts of the face, by role (DESIGN.md, Type). Label.qml applies one with
     // `role: "title"`; a plain Text can take the same through these functions:
     //   font.variableAxes: theme.roleAxes(r)   font.weight: theme.roleWeight(r)
     //   font.pointSize: theme.roleSize(r)      font.features: theme.roleFeatures(r)
     //   display  page titles, the hero tile's title   wdth 68, wght 330, typeDisplay (tall, condensed, light)
+    //   heading  section headings, card titles on the downloads lenses
+    //                                                 wdth 70, wght 450, typeHeading
     //   title    titles on posters, section names     wdth 86, wght 600, typeLarge or typeNormal
     //   ui       controls, body                      wdth 100, wght 450, typeNormal
     //   ledger   tables, episode lists, counts, times wdth 88, wght 500, tabular, typeSmall
+    //   figure   numbers on their own, in B612       wght 400, tabular, typeSmall
+    // These four weights (330, 450, 500, 600, and B612's 400) are the only ones in the shell:
+    // emphasis inside a role steps up to the title weight, never to a weight of its own.
     readonly property var roles: ({
         display: { wdth: 68, wght: 330 },
+        heading: { wdth: 70, wght: 450 },
         title: { wdth: 86, wght: 600 },
         ui: { wdth: 100, wght: 450 },
         ledger: { wdth: 88, wght: 500 },
@@ -298,7 +318,7 @@ Item {
     function roleOf(r) { return roles[r] || roles.ui }
     function roleAxes(r) { var c = roleOf(r); return { "wdth": c.wdth, "wght": c.wght } }
     function roleWeight(r) { return roleOf(r).wght }
-    function roleSize(r) { return r === "display" ? typeDisplay : r === "title" ? typeLarge : r === "ledger" ? typeSmall : r === "figure" ? typeSmall : typeNormal }
+    function roleSize(r) { return r === "display" ? typeDisplay : r === "heading" ? typeHeading : r === "title" ? typeLarge : r === "ledger" ? typeSmall : r === "figure" ? typeSmall : typeNormal }
     function roleFeatures(r) { return r === "ledger" || r === "figure" ? { "tnum": 1 } : {} }
     function roleFamily(r) { return r === "figure" ? fontFigure : fontFamily }
     // Exponential smoothing toward a target, bandit shell's rate: x += (target - x) * k

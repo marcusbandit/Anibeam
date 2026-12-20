@@ -320,7 +320,7 @@ Item {
             x: theme.space(3); width: parent.width - theme.space(6)
             y: parent.height - height - theme.space(3)
             spacing: theme.space(0.5)
-            Label { width: parent.width; text: top.modelData.title; role: "title"; font.pointSize: theme.typeNormal; color: theme.onPoster; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; lineHeight: 0.95 }
+            Label { width: parent.width; text: top.modelData.title; role: "title"; font.pointSize: theme.typeNormal; color: theme.onPoster; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; lineHeight: theme.lineTight }
             Label { width: parent.width; msg: "count-episodes"; msgArgs: ({ count: top.modelData.episodes }); role: "ledger"; color: theme.onPosterDim; elide: Text.ElideRight }
         }
         Rectangle {
@@ -463,7 +463,7 @@ Item {
                         Column {
                             id: recapHead
                             spacing: theme.space(1)
-                            Label { text: page.stats ? String(page.stats.year) : ""; role: "display"; font.pointSize: theme.typePage * 1.5; color: theme.accent }
+                            Label { text: page.stats ? String(page.stats.year) : ""; role: "display"; font.pointSize: theme.typePage; color: theme.accent }
                             Label { msg: "stats-recap-title"; role: "title" }
                         }
                         Grid {

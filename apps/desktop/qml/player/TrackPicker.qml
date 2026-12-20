@@ -101,7 +101,7 @@ Sheet {
                 color: Qt.rgba(1, 1, 1, 0.50)
                 font.family: theme.fontSans
                 font.pointSize: theme.typeSmall
-                font.weight: Font.DemiBold
+                font.weight: theme.roleWeight("title")
                 width: column.width
                 height: root.headerHeight
                 verticalAlignment: Text.AlignVCenter
@@ -135,7 +135,7 @@ Sheet {
                         color: row.active ? "#ffffff" : Qt.rgba(1, 1, 1, 0.85)
                         font.family: theme.fontSans
                         font.pointSize: theme.typeNormal
-                        font.weight: row.active ? Font.DemiBold : Font.Normal
+                        font.weight: theme.roleWeight(row.active ? "title" : "ui")
                         elide: Text.ElideRight
                     }
                     Rectangle {

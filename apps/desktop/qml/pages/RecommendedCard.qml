@@ -129,7 +129,7 @@ Item {
             role: "title"; font.pointSize: theme.typeNormal
             color: root.comfortable ? theme.text : theme.onPoster
             wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
-            lineHeight: 0.95
+            lineHeight: theme.lineTight
         }
         Label {
             width: parent.width

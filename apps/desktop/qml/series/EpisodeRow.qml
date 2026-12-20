@@ -272,8 +272,8 @@ Corner {
                     width: Math.min(implicitWidth, parent.width - (tags.width > 0 ? tags.width + parent.spacing : 0))
                     text: root.title
                     role: "ui"
-                    font.weight: root.nextUp || root.rich ? 600 : theme.roleWeight("ui")
-                    font.variableAxes: ({ "wdth": 100, "wght": root.nextUp || root.rich ? 600 : theme.roleWeight("ui") })
+                    font.weight: theme.roleWeight(root.nextUp || root.rich ? "title" : "ui")
+                    font.variableAxes: ({ "wdth": 100, "wght": theme.roleWeight(root.nextUp || root.rich ? "title" : "ui") })
                     color: root.absent || root.upcoming ? theme.textFaint : root.downloading || (root.watched && !root.nextUp) ? theme.textDim : theme.text
                     elide: Text.ElideRight
                 }

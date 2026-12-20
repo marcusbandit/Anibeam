@@ -129,11 +129,13 @@ Item {
     // ---- The numbers. A cube holds its number from 16 px for two digits, 22 px for three
     readonly property int digits: String(Math.max(1, numberAt(count - 1))).length
     readonly property real numberFits: digits <= 2 ? theme.space(4) : digits === 3 ? theme.space(5.5) : theme.space(7.5)
-    // The figure's size inside a cube; under 9 px it cannot be read, and the scale takes over
-    readonly property int numberPx: Math.round(size * (digits <= 2 ? 0.42 : digits === 3 ? 0.36 : 0.3))
-    readonly property bool numbersInside: numbered && count > 0 && fold === 1 && size >= numberFits && numberPx >= 9
+    // The figure's size inside a cube, never under the small step; a cube too small to hold
+    // it at that size leaves its number to the scale
+    readonly property int numberPx: Math.max(Math.ceil(theme.typeSmallPx), Math.round(size * (digits <= 2 ? 0.42 : digits === 3 ? 0.36 : 0.3)))
+    readonly property bool numbersInside: numbered && count > 0 && fold === 1 && size >= numberFits
+        && digits * numberPx * 0.62 <= size - theme.space(1) && numberPx <= size * 0.7
     readonly property bool numberScale: numbered && count > 0 && !numbersInside && !lineLabels
-    readonly property real scaleText: Math.max(9, theme.space(2.5))
+    readonly property real scaleText: theme.typeSmallPx
     readonly property real scaleRoom: numberScale ? Math.round(scaleText * 1.5) : 0
     // One row of cubes to the next: the cube, the gap, and the scale under it when there is one
     readonly property real rowStep: size + gap + scaleRoom
@@ -405,7 +407,7 @@ Item {
                     anchors.centerIn: parent
                     text: root.extraBadge
                     role: "figure"
-                    font.pointSize: theme.typeSmall * 0.92
+                    font.pointSize: theme.typeSmall
                     color: root.extraStrong
                         ? (root.spanChosen || root.spanHot ? theme.text : theme.orange)
                         : (root.spanChosen ? theme.accent : root.spanHot ? theme.text : theme.textDim)
@@ -475,8 +477,8 @@ Item {
                 anchors.centerIn: parent
                 text: root.extraBadge
                 font.family: theme.fontFigure
-                font.pixelSize: Math.max(10, root.numberPx)
-                font.weight: Font.Medium
+                font.pixelSize: root.numberPx
+                font.weight: theme.roleWeight("ledger")
                 color: root.extraStrong
                     ? (root.spanChosen || root.spanHot ? theme.text : theme.orange)
                     : (root.spanChosen ? theme.accent : root.spanHot ? theme.text : theme.textDim)
@@ -505,7 +507,7 @@ Item {
             color: theme.raised
             border.width: 1
             border.color: theme.line
-            Label { id: badgeLabel; anchors.centerIn: parent; text: root.badgeText; role: "figure"; font.pointSize: theme.typeSmall * 0.9; color: theme.text }
+            Label { id: badgeLabel; anchors.centerIn: parent; text: root.badgeText; role: "figure"; font.pointSize: theme.typeSmall; color: theme.text }
         }
 
         HoverHandler { id: hover }

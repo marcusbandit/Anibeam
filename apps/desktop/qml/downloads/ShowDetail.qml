@@ -212,7 +212,7 @@ Column {
                 width: Math.min(parent.width, theme.space(200))
                 text: root.standing
                 role: "ui"
-                font.pointSize: theme.typeNormal * 1.08
+                font.pointSize: theme.typeNormal
                 color: root.complete ? theme.text : theme.textDim
                 wrapMode: Text.Wrap
             }
@@ -231,7 +231,7 @@ Column {
                     y: theme.space(4)
                     width: parent.width - theme.space(8)
                     spacing: theme.space(2)
-                    Label { msg: "show-detail-feed-finds-nothing"; role: "title"; font.pointSize: theme.typeNormal * 1.05; color: theme.text }
+                    Label { msg: "show-detail-feed-finds-nothing"; role: "title"; font.pointSize: theme.typeNormal; color: theme.text }
                     Label {
                         width: parent.width
                         text: {
@@ -379,7 +379,7 @@ Column {
                     anchors.bottom: parent.bottom
                     anchors.bottomMargin: theme.space(2)
                     spacing: theme.space(3)
-                    Label { id: feedTitle; msg: "show-detail-in-the-feed"; role: "display"; font.pointSize: theme.typeLarge * 0.85; font.variableAxes: ({ "wdth": 74, "wght": 500 }) }
+                    Label { id: feedTitle; msg: "show-detail-in-the-feed"; role: "title" }
                     Label { anchors.baseline: feedTitle.baseline; visible: root.entries.length > 0; text: root.entries.length; role: "ledger"; color: theme.textFaint }
                     Label {
                         anchors.baseline: feedTitle.baseline
@@ -450,7 +450,7 @@ Column {
                     anchors.bottom: parent.bottom
                     anchors.bottomMargin: theme.space(2)
                     spacing: theme.space(3)
-                    Label { id: trTitle; msg: "show-detail-torrents"; role: "display"; font.pointSize: theme.typeLarge * 0.85; font.variableAxes: ({ "wdth": 74, "wght": 500 }) }
+                    Label { id: trTitle; msg: "show-detail-torrents"; role: "title" }
                     Label { anchors.baseline: trTitle.baseline; visible: root.torrents.length > 0; text: root.torrents.length; role: "ledger"; color: theme.textFaint }
                     Label { anchors.baseline: trTitle.baseline; text: root.torrents.length ? (root.movingCount > 0 ? words.t("show-detail-torrents-moving", { count: root.movingCount }) : words.t("show-detail-torrents-held")) : (root.watching ? words.t("show-detail-torrents-waiting") : words.t("show-detail-torrents-none")); role: "ui"; color: theme.textDim }
                 }

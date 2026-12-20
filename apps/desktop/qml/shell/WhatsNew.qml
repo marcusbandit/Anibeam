@@ -138,7 +138,7 @@ Sheet {
                             id: number
                             text: release.modelData.version
                             role: "display"
-                            font.pointSize: theme.typeLarge * 1.25
+                            font.pointSize: theme.typeHero
                             color: release.dim ? theme.textDim : theme.text
                         }
                         // A version's own name, when its heading gives one
@@ -172,7 +172,7 @@ Sheet {
                                 text: block.modelData.kind === "paragraph" ? block.modelData.rich : ""
                                 textFormat: Text.StyledText
                                 wrapMode: Text.Wrap
-                                lineHeight: 1.35
+                                lineHeight: theme.lineBody
                                 color: release.dim ? theme.textDim : theme.text
                             }
 
@@ -212,7 +212,7 @@ Sheet {
                                             text: change.modelData.rich
                                             textFormat: Text.StyledText
                                             wrapMode: Text.Wrap
-                                            lineHeight: 1.32
+                                            lineHeight: theme.lineBody
                                             color: release.dim ? theme.textDim : theme.text
                                         }
                                     }
@@ -237,7 +237,7 @@ Sheet {
                             height: theme.space(7)
                             radius: height / 2
                             color: theme.accent
-                            Label { id: lineWords; anchors.centerIn: parent; text: root.view.line; role: "ui"; font.weight: Font.DemiBold; color: theme.accentText }
+                            Label { id: lineWords; anchors.centerIn: parent; text: root.view.line; role: "ui"; font.weight: theme.roleWeight("title"); color: theme.accentText }
                         }
                         Rectangle { anchors.left: pill.right; anchors.leftMargin: theme.space(3); anchors.right: parent.right; anchors.verticalCenter: pill.verticalCenter; height: 2; radius: 1; color: theme.accent }
                     }

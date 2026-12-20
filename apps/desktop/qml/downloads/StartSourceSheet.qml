@@ -80,7 +80,7 @@ Item {
             y: theme.space(5)
             width: parent.width - theme.space(10)
             spacing: theme.space(3)
-            Label { width: parent.width; text: words.t("start-source-title", { service: root.service, name: root.name }); role: "title"; font.pointSize: theme.typeNormal * 1.08; wrapMode: Text.Wrap }
+            Label { width: parent.width; text: words.t("start-source-title", { service: root.service, name: root.name }); role: "title"; font.pointSize: theme.typeNormal; wrapMode: Text.Wrap }
             Label {
                 width: parent.width
                 text: root.busy

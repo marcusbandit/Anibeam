@@ -94,17 +94,18 @@ void CardStyle::set(const QVariantMap &t)
     const qreal small = t.value(QStringLiteral("typeSmall"), 9.0).toReal();
     const qreal normal = t.value(QStringLiteral("typeNormal"), 10.5).toReal();
     const qreal large = t.value(QStringLiteral("typeLarge"), 15.0).toReal();
+    const qreal hero = t.value(QStringLiteral("typeHero"), large * 1.2).toReal();
     // Tokens.roles: display 68/330, title 86/600, ui 100/450, ledger 88/500
     d.title = roleFont(family, normal, 86, 600, false);
-    d.heroTitle = roleFont(family, large * 1.2, 68, 330, false);
+    d.heroTitle = roleFont(family, hero, 68, 330, false);
     d.ledger = roleFont(family, small, 88, 500, true);
-    d.ledgerStrong = roleFont(family, small, 88, 650, true);
+    d.ledgerStrong = roleFont(family, small, 88, 600, true);
     d.heroScore = roleFont(family, normal, 88, 500, true);
     d.ui = roleFont(family, small, 100, 450, false);
     // The hero's next-episode line: the ui role at its own size, as the QML Label had it
     d.heroUi = roleFont(family, normal, 100, 450, false);
     d.tag = d.ledger;
-    d.heroTag = roleFont(family, normal * 0.92, 88, 500, true);
+    d.heroTag = roleFont(family, normal, 88, 500, true);
     d.text = colorOf(t.value(QStringLiteral("text")), Qt::white);
     d.textDim = colorOf(t.value(QStringLiteral("textDim")), QColor(170, 170, 170));
     d.textFaint = colorOf(t.value(QStringLiteral("textFaint")), QColor(120, 120, 120));

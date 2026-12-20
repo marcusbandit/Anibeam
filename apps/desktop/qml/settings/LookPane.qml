@@ -66,7 +66,7 @@ Corner {
                 color: theme.text
                 font.family: theme.fontDisplay
                 font.pointSize: theme.typeLarge
-                font.weight: Font.DemiBold
+                font.weight: theme.roleWeight("title")
             }
             Chip {
                 anchors.verticalCenter: parent.verticalCenter
@@ -165,7 +165,7 @@ Corner {
             wrapMode: Text.Wrap
             font.family: theme.fontDisplay
             font.pointSize: theme.typeLarge
-            font.weight: Font.DemiBold
+            font.weight: theme.roleWeight("title")
         }
         Text {
             width: parent.width

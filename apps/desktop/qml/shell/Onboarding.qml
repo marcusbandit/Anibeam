@@ -415,7 +415,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     text: srow.stepData.label
                     role: "ui"
-                    font.weight: srow.current ? Font.DemiBold : Font.Normal
+                    font.weight: theme.roleWeight(srow.current ? "title" : "ui")
                     color: srow.current || srowMouse.containsMouse ? theme.text : theme.textDim
                     Behavior on color { ColorAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } }
                     elide: Text.ElideRight
@@ -438,7 +438,7 @@ Item {
             }
 
             id: sideWide
-            Label { id: mark; text: "Anibeam"; role: "display"; font.pointSize: theme.typeHeading * 1.15 }
+            Label { id: mark; text: "Anibeam"; role: "display"; font.pointSize: theme.typeDisplay }
             Column {
                 anchors.top: mark.bottom
                 anchors.topMargin: theme.space(6)
@@ -462,7 +462,7 @@ Item {
                             msg: "onboarding-group-setup"
                             role: "ui"
                             font.pointSize: theme.typeSmall
-                            font.weight: Font.DemiBold
+                            font.weight: theme.roleWeight("title")
                             color: theme.textFaint
                         }
                         Row {
@@ -487,7 +487,7 @@ Item {
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: sideWide.doneCount + "/" + sideWide.setupCount // i18n: none
                                 role: "figure"
-                                font.pointSize: theme.typeSmall * 0.92
+                                font.pointSize: theme.typeSmall
                                 color: sideWide.doneCount === sideWide.setupCount ? theme.green : theme.textFaint
                                 Behavior on color { ColorAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } }
                             }
@@ -534,7 +534,7 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         text: "Anibeam"
                         role: "display"
-                        font.pointSize: theme.typeHeading * 0.95
+                        font.pointSize: theme.typeHeading
                     }
                     Label {
                         anchors.verticalCenter: parent.verticalCenter
@@ -581,7 +581,7 @@ Item {
                                 text: pill.modelData.label
                                 role: "ui"
                                 font.pointSize: theme.typeSmall
-                                font.weight: pill.current ? Font.DemiBold : Font.Normal
+                                font.weight: theme.roleWeight(pill.current ? "title" : "ui")
                                 color: pill.current || pillMouse.containsMouse ? theme.text : theme.textDim
                                 elide: Text.ElideRight
                             }
@@ -674,9 +674,9 @@ Item {
                                 words.t("onboarding-title-ready")
                             ][root.step]
                             role: "display"
-                            font.pointSize: root.narrow ? theme.typeHeading * 1.2 : root.tight ? theme.typeHeading * 1.35 : theme.typeDisplay * 1.1
+                            font.pointSize: theme.typeDisplay
                             wrapMode: Text.WordWrap
-                            lineHeight: 0.96
+                            lineHeight: theme.lineTight
                         }
                         Label {
                             width: parent.width
@@ -691,10 +691,10 @@ Item {
                                 words.t("onboarding-body-ready")
                             ][root.step]
                             role: "ui"
-                            font.pointSize: root.narrow ? theme.typeSmall * 1.05 : theme.typeNormal * 1.05
+                            font.pointSize: root.narrow ? theme.typeSmall : theme.typeNormal
                             color: theme.textDim
                             wrapMode: Text.WordWrap
-                            lineHeight: 1.25
+                            lineHeight: theme.lineBody
                         }
                     }
                     Loader {
@@ -844,8 +844,8 @@ Item {
                             Label {
                                 text: "Anibeam" // i18n: none
                                 role: "display"
-                                font.pointSize: theme.typeHeading * 1.35
-                                lineHeight: 0.95
+                                font.pointSize: theme.typeDisplay
+                                lineHeight: theme.lineTight
                             }
                             Label {
                                 msg: "onboarding-step-welcome"
@@ -894,18 +894,18 @@ Item {
                             width: parent.width
                             text: words.t("onboarding-title-welcome")
                             role: "display"
-                            font.pointSize: root.narrow ? theme.typeHeading * 1.35 : welcome.split ? theme.typeDisplay * 1.32 : theme.typeDisplay * 1.08
+                            font.pointSize: theme.typeDisplay
                             wrapMode: Text.WordWrap
-                            lineHeight: 0.94
+                            lineHeight: theme.lineTight
                         }
                         Label {
                             width: Math.min(parent.width, theme.space(105))
                             msg: "onboarding-about"
                             role: "ui"
-                            font.pointSize: root.narrow ? theme.typeNormal : theme.typeLarge * 0.92
+                            font.pointSize: root.narrow ? theme.typeNormal : theme.typeLarge
                             color: theme.textDim
                             wrapMode: Text.WordWrap
-                            lineHeight: 1.25
+                            lineHeight: theme.lineBody
                         }
                     }
 
@@ -1030,7 +1030,7 @@ Item {
                                                 width: epFig.implicitWidth + theme.space(2.5)
                                                 radius: height / 2
                                                 color: Qt.rgba(0, 0, 0, 0.52)
-                                                Label { id: epFig; anchors.centerIn: parent; text: modelData.ep; role: "figure"; font.pointSize: theme.typeSmall * 0.82; color: theme.onPoster } // i18n: none
+                                                Label { id: epFig; anchors.centerIn: parent; text: modelData.ep; role: "figure"; font.pointSize: theme.typeSmall; color: theme.onPoster } // i18n: none
                                             }
                                             // Foot with EpisodeCubes
                                             Column {
@@ -1147,8 +1147,8 @@ Item {
                                                 Column {
                                                     width: Math.max(0, parent.width - theme.space(9))
                                                     spacing: theme.space(0.5)
-                                                    Label { width: parent.width; msg: "onboarding-preview-on-list"; role: "title"; font.pointSize: theme.typeNormal * 1.05; wrapMode: Text.WordWrap }
-                                                    Label { width: parent.width; msg: "onboarding-preview-set-by"; font.pointSize: theme.typeSmall; color: theme.textDim; wrapMode: Text.WordWrap; lineHeight: 1.15 }
+                                                    Label { width: parent.width; msg: "onboarding-preview-on-list"; role: "title"; font.pointSize: theme.typeNormal; wrapMode: Text.WordWrap }
+                                                    Label { width: parent.width; msg: "onboarding-preview-set-by"; font.pointSize: theme.typeSmall; color: theme.textDim; wrapMode: Text.WordWrap; lineHeight: theme.lineBody }
                                                 }
                                             }
                                             Rectangle {
@@ -1209,7 +1209,7 @@ Item {
                                                         color: modelData.fg
                                                     }
                                                 }
-                                                Label { anchors.verticalCenter: parent.verticalCenter; text: modelData.name; role: "ui"; font.pointSize: theme.typeSmall; font.weight: Font.DemiBold; color: theme.text } // i18n: none
+                                                Label { anchors.verticalCenter: parent.verticalCenter; text: modelData.name; role: "ui"; font.pointSize: theme.typeSmall; font.weight: theme.roleWeight("title"); color: theme.text } // i18n: none
                                                 Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "check"; size: theme.space(3.5); color: theme.green }
                                             }
                                         }
@@ -1242,7 +1242,7 @@ Item {
                                                 anchors.left: parent.left; anchors.right: dlPct.left; anchors.rightMargin: theme.space(2)
                                                 spacing: theme.space(2.5)
                                                 Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "download"; size: theme.space(5); color: theme.purple }
-                                                Label { anchors.verticalCenter: parent.verticalCenter; width: Math.max(0, parent.width - theme.space(7.5)); msg: "onboarding-preview-show"; role: "title"; font.pointSize: theme.typeNormal * 1.05; elide: Text.ElideRight }
+                                                Label { anchors.verticalCenter: parent.verticalCenter; width: Math.max(0, parent.width - theme.space(7.5)); msg: "onboarding-preview-show"; role: "title"; font.pointSize: theme.typeNormal; elide: Text.ElideRight }
                                             }
                                             Label { id: dlPct; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: "68%"; role: "figure"; color: theme.purple } // i18n: none
                                         }
@@ -1326,7 +1326,7 @@ Item {
                                             text: seg.modelData.title
                                             role: "ui"
                                             font.pointSize: theme.typeSmall
-                                            font.weight: seg.on ? Font.DemiBold : Font.Normal
+                                            font.weight: theme.roleWeight(seg.on ? "title" : "ui")
                                             color: seg.on ? theme.text : theme.textDim
                                             elide: Text.ElideRight
                                         }
@@ -1348,7 +1348,7 @@ Item {
                         font.pointSize: theme.typeSmall
                         color: theme.textDim
                         wrapMode: Text.WordWrap
-                        lineHeight: 1.2
+                        lineHeight: theme.lineBody
                     }
                 }
             }
@@ -1410,8 +1410,8 @@ Item {
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: Math.max(0, parent.width - chooseBadge.width - parent.spacing)
                                 spacing: theme.space(0.75)
-                                Label { width: parent.width; msg: "onboarding-choose-folder"; role: "title"; font.pointSize: theme.typeLarge * (root.narrow ? 1.1 : 1.2); wrapMode: Text.WordWrap }
-                                Label { width: parent.width; msg: "onboarding-ready-library-none"; font.pointSize: theme.typeSmall * 1.05; color: theme.textDim; wrapMode: Text.WordWrap }
+                                Label { width: parent.width; msg: "onboarding-choose-folder"; role: "title"; font.pointSize: root.narrow ? theme.typeLarge : theme.typeHero; wrapMode: Text.WordWrap }
+                                Label { width: parent.width; msg: "onboarding-ready-library-none"; font.pointSize: theme.typeSmall; color: theme.textDim; wrapMode: Text.WordWrap }
                             }
                         }
                         Button {
@@ -1470,7 +1470,7 @@ Item {
                                         spacing: theme.space(2)
                                         Icon { anchors.verticalCenter: parent.verticalCenter; glyph: modelData.icon; size: theme.space(3.5); color: modelData.tag !== "" ? theme.textDim : theme.text }
                                         Rectangle { visible: modelData.tag === ""; anchors.verticalCenter: parent.verticalCenter; width: modelData.barW; height: theme.space(1.8); radius: 2; color: Qt.rgba(1, 1, 1, 0.45) }
-                                        Label { visible: modelData.tag !== ""; anchors.verticalCenter: parent.verticalCenter; text: modelData.tag; role: "figure"; font.pointSize: theme.typeSmall * 0.85; color: theme.textDim } // i18n: none
+                                        Label { visible: modelData.tag !== ""; anchors.verticalCenter: parent.verticalCenter; text: modelData.tag; role: "figure"; font.pointSize: theme.typeSmall; color: theme.textDim } // i18n: none
                                     }
                                 }
                             }
@@ -1518,7 +1518,7 @@ Item {
                                         anchors.top: parent.top; anchors.right: parent.right; anchors.margins: theme.space(2)
                                         height: theme.space(4.5); width: lpEp.implicitWidth + theme.space(2.5); radius: height / 2
                                         color: Qt.rgba(0, 0, 0, 0.52)
-                                        Label { id: lpEp; anchors.centerIn: parent; text: modelData.ep; role: "figure"; font.pointSize: theme.typeSmall * 0.78; color: theme.onPoster } // i18n: none
+                                        Label { id: lpEp; anchors.centerIn: parent; text: modelData.ep; role: "figure"; font.pointSize: theme.typeSmall; color: theme.onPoster } // i18n: none
                                     }
                                     Column {
                                         anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
@@ -1586,7 +1586,7 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     spacing: theme.space(3)
                                     Icon { id: fIcon; glyph: "folder"; color: libraryRoot.stateTint; anchors.verticalCenter: parent.verticalCenter }
-                                    Label { width: Math.max(0, parent.width - fIcon.width - parent.spacing); text: fRow.modelData.path; font.weight: Font.Medium; elide: Text.ElideMiddle; anchors.verticalCenter: parent.verticalCenter }
+                                    Label { width: Math.max(0, parent.width - fIcon.width - parent.spacing); text: fRow.modelData.path; font.weight: theme.roleWeight("ledger"); elide: Text.ElideMiddle; anchors.verticalCenter: parent.verticalCenter }
                                 }
                                 Rectangle {
                                     id: rmBtn
@@ -1630,7 +1630,7 @@ Item {
                                 anchors.centerIn: parent
                                 spacing: theme.space(2)
                                 Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "folder-plus"; size: theme.space(4); color: addAnotherMouse.containsMouse ? theme.text : theme.textDim; Behavior on color { ColorAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } } }
-                                Label { anchors.verticalCenter: parent.verticalCenter; msg: "onboarding-add-another"; font.pointSize: theme.typeSmall * 1.05; font.weight: Font.Medium; color: addAnotherMouse.containsMouse ? theme.text : theme.textDim; Behavior on color { ColorAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } } }
+                                Label { anchors.verticalCenter: parent.verticalCenter; msg: "onboarding-add-another"; font.pointSize: theme.typeSmall; font.weight: theme.roleWeight("ledger"); color: addAnotherMouse.containsMouse ? theme.text : theme.textDim; Behavior on color { ColorAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } } }
                             }
                             PressArea {
                                 id: addAnotherMouse
@@ -1661,7 +1661,7 @@ Item {
                                     width: Math.max(0, parent.width - spin.width - parent.spacing)
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: root.scanLine
-                                    font.pointSize: theme.typeSmall * 1.05
+                                    font.pointSize: theme.typeSmall
                                     color: libraryRoot.isEmptyDone ? theme.orange : theme.textDim
                                     wrapMode: Text.WordWrap
                                 }
@@ -1723,7 +1723,7 @@ Item {
                                     anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
                                     anchors.margins: theme.space(2.5)
                                     text: sCard.modelData.title
-                                    font.pointSize: theme.typeSmall * 0.9
+                                    font.pointSize: theme.typeSmall
                                     color: theme.textDim
                                     wrapMode: Text.Wrap
                                     maximumLineCount: 3
@@ -1788,7 +1788,7 @@ Item {
                             width: parent.width
                             horizontalAlignment: Text.AlignHCenter
                             text: libraryRoot.isBusy ? root.scanLine : words.t("onboarding-empty-hint")
-                            font.pointSize: theme.typeSmall * 1.05
+                            font.pointSize: theme.typeSmall
                             color: theme.textDim
                             wrapMode: Text.WordWrap
                         }
@@ -2052,8 +2052,8 @@ Item {
                             anchors.top: ciWrap.bottom; anchors.topMargin: root.narrow ? theme.space(3) : theme.space(4)
                             width: parent.width
                             spacing: theme.space(1.5)
-                            Label { id: ct; width: parent.width; text: modelData.title; role: "title"; font.pointSize: theme.typeLarge * (choices.columns === 3 ? 1.0 : 1.1); wrapMode: Text.WordWrap }
-                            Label { width: parent.width; text: modelData.line; font.pointSize: theme.typeSmall * 1.05; color: theme.textDim; wrapMode: Text.WordWrap; lineHeight: 1.2 }
+                            Label { id: ct; width: parent.width; text: modelData.title; role: "title"; font.pointSize: theme.typeLarge; wrapMode: Text.WordWrap }
+                            Label { width: parent.width; text: modelData.line; font.pointSize: theme.typeSmall; color: theme.textDim; wrapMode: Text.WordWrap; lineHeight: theme.lineBody }
                         }
                         PressArea { id: choiceMouse; anchors.fill: parent; anchors.margins: -choice.padding; onActivated: { root.torrentMode = modelData.mode; root.saveTorrentMode() }
                             Accessible.role: Accessible.RadioButton; Accessible.name: modelData.title; Accessible.checked: choice.on }
@@ -2094,7 +2094,7 @@ Item {
                                 x: 0; y: whereHead.stackHead ? 0 : Math.round((whereHead.height - implicitHeight) / 2)
                                 width: whereHead.stackHead ? whereHead.width : Math.max(0, whereHead.width - srcTabs.width - theme.space(3))
                                 spacing: theme.space(0.5)
-                                Label { width: parent.width; msg: "onboarding-search-title"; role: "title"; font.pointSize: theme.typeLarge * 1.05; elide: Text.ElideRight }
+                                Label { width: parent.width; msg: "onboarding-search-title"; role: "title"; font.pointSize: theme.typeLarge; elide: Text.ElideRight }
                                 Label { width: parent.width; text: root.endpointCount > 0 ? words.t("onboarding-search-ready", { count: root.endpointCount }) : words.t("onboarding-search-optional"); font.pointSize: theme.typeSmall; color: root.endpointCount > 0 ? theme.green : theme.textDim; wrapMode: Text.WordWrap }
                             }
                             Rectangle {
@@ -2120,7 +2120,7 @@ Item {
                                             height: theme.space(7)
                                             width: stLbl.implicitWidth + theme.space(4)
                                             radius: height / 2
-                                            Label { id: stLbl; anchors.centerIn: parent; text: modelData; role: "ui"; font.pointSize: theme.typeSmall; font.weight: on ? Font.DemiBold : Font.Normal; color: on ? theme.text : theme.textDim }
+                                            Label { id: stLbl; anchors.centerIn: parent; text: modelData; role: "ui"; font.pointSize: theme.typeSmall; font.weight: theme.roleWeight(on ? "title" : "ui"); color: on ? theme.text : theme.textDim }
                                             MouseArea { id: stMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: dlCol.sourceTab = index }
                                         }
                                     }
@@ -2296,7 +2296,7 @@ Item {
                         Column {
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: theme.space(0.5)
-                            Label { msg: "onboarding-host-this-computer"; role: "title"; font.pointSize: theme.typeNormal * 1.05 }
+                            Label { msg: "onboarding-host-this-computer"; role: "title"; font.pointSize: theme.typeNormal }
                             Label {
                                 visible: hosting.on
                                 msg: "onboarding-host-sharing"
@@ -2333,7 +2333,7 @@ Item {
                                         id: devBlur
                                         anchors.verticalCenter: parent.verticalCenter
                                         active: hostStep.real
-                                        Label { text: devBlur.blurred ? devBlur.mask(dev.modelData.name) : dev.modelData.name; font.pointSize: theme.typeSmall * 1.05 }
+                                        Label { text: devBlur.blurred ? devBlur.mask(dev.modelData.name) : dev.modelData.name; font.pointSize: theme.typeSmall }
                                     }
                                     Rectangle {
                                         visible: dev.lit
@@ -2373,14 +2373,14 @@ Item {
                             width: parent.width
                             msg: "settings-host-switch"
                             role: "title"
-                            font.pointSize: theme.typeLarge * (root.narrow ? 1.15 : 1.25)
+                            font.pointSize: theme.typeHero
                             wrapMode: Text.WordWrap
                         }
                         Label {
                             width: parent.width
                             visible: text !== ""
                             text: hosting.stateLine
-                            font.pointSize: theme.typeSmall * 1.05
+                            font.pointSize: theme.typeSmall
                             color: hosting.failed ? theme.red : theme.textDim
                             wrapMode: Text.WordWrap
                         }
@@ -2468,13 +2468,13 @@ Item {
                             width: parent.width
                             msg: "onboarding-together-name"
                             role: "title"
-                            font.pointSize: theme.typeLarge * (root.narrow ? 1.15 : 1.25)
+                            font.pointSize: theme.typeHero
                             wrapMode: Text.WordWrap
                         }
                         Label {
                             width: parent.width
                             msg: "onboarding-together-name-sub"
-                            font.pointSize: theme.typeSmall * 1.05
+                            font.pointSize: theme.typeSmall
                             color: theme.textDim
                             wrapMode: Text.WordWrap
                         }
@@ -2515,7 +2515,7 @@ Item {
                             anchors.left: parent.left; anchors.right: syncPill.left; anchors.rightMargin: theme.space(3)
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: theme.space(0.5)
-                            Label { width: parent.width; msg: "onboarding-together-episode"; role: "title"; font.pointSize: theme.typeNormal * 1.05; elide: Text.ElideRight }
+                            Label { width: parent.width; msg: "onboarding-together-episode"; role: "title"; font.pointSize: theme.typeNormal; elide: Text.ElideRight }
                             Label {
                                 width: parent.width
                                 text: root.torrentMode === "None" ? words.t("onboarding-together-hint-local") : words.t("onboarding-together-hint-app")
@@ -2596,8 +2596,8 @@ Item {
                                         Label {
                                             anchors.centerIn: parent
                                             text: person.modelData.name.slice(0, 1).toUpperCase()
-                                            font.pointSize: theme.typeSmall * 0.92
-                                            font.weight: Font.DemiBold
+                                            font.pointSize: theme.typeSmall
+                                            font.weight: theme.roleWeight("title")
                                             color: person.modelData.me ? theme.cyan : theme.textDim
                                         }
                                     }
@@ -2605,7 +2605,7 @@ Item {
                                         anchors.verticalCenter: parent.verticalCenter
                                         width: Math.min(implicitWidth, Math.max(theme.space(10), parent.width - theme.space(9) - (hostChip.visible ? hostChip.width + parent.spacing : 0) - (youChip.visible ? youChip.width + parent.spacing : 0)))
                                         text: person.modelData.name
-                                        font.weight: person.modelData.me ? Font.DemiBold : Font.Normal
+                                        font.weight: theme.roleWeight(person.modelData.me ? "title" : "ui")
                                         color: person.modelData.me ? theme.text : theme.textDim
                                         elide: Text.ElideRight
                                     }
@@ -2692,7 +2692,7 @@ Item {
                                 ? words.t("onboarding-ready-library-series", { count: root.sources.length, series: root.seriesCount })
                                 : words.t("onboarding-ready-library-scanning", { count: root.sources.length })
                             role: "title"
-                            font.pointSize: theme.typeLarge * 1.15
+                            font.pointSize: theme.typeHero
                             wrapMode: Text.WordWrap
                         }
                         Label {
@@ -2750,7 +2750,7 @@ Item {
                             anchors.right: sRight.left; anchors.rightMargin: theme.space(3)
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: theme.space(0.5)
-                            Label { width: parent.width; text: sItem.titleText; role: "title"; font.pointSize: theme.typeNormal * 1.05; elide: Text.ElideRight }
+                            Label { width: parent.width; text: sItem.titleText; role: "title"; font.pointSize: theme.typeNormal; elide: Text.ElideRight }
                             Label { width: parent.width; text: sItem.detailText; font.pointSize: theme.typeSmall; color: theme.textDim; elide: Text.ElideRight }
                         }
                         Row {
@@ -2770,7 +2770,7 @@ Item {
                                     anchors.centerIn: parent
                                     spacing: theme.space(1.5)
                                     Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 6; height: 6; radius: 3; color: sItem.pillTint }
-                                    Label { anchors.verticalCenter: parent.verticalCenter; text: sItem.pillText; font.pointSize: theme.typeSmall; font.weight: Font.DemiBold; color: sItem.pillTint }
+                                    Label { anchors.verticalCenter: parent.verticalCenter; text: sItem.pillText; font.pointSize: theme.typeSmall; font.weight: theme.roleWeight("title"); color: sItem.pillTint }
                                 }
                             }
                             Label {

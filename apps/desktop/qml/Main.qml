@@ -63,7 +63,7 @@ Window {
     QtObject {
         id: cardTokens
         readonly property var tokens: ({
-            fontFamily: theme.fontFamily, typeSmall: theme.typeSmall, typeNormal: theme.typeNormal, typeLarge: theme.typeLarge,
+            fontFamily: theme.fontFamily, typeSmall: theme.typeSmall, typeNormal: theme.typeNormal, typeLarge: theme.typeLarge, typeHero: theme.typeHero,
             space: 4 * theme.densityFactor, radiusTile: theme.radiusTile, radiusSm: theme.radiusSm, scrimReach: theme.scrimReach,
             text: theme.text, textDim: theme.textDim, textFaint: theme.textFaint, accent: theme.accent, focusRing: theme.focusRing,
             onPoster: theme.onPoster, onPosterDim: theme.onPosterDim, accentOnPoster: theme.accentOnPoster, posterScrim: theme.posterScrim,
@@ -428,7 +428,7 @@ Window {
                 color: faceMouse.containsMouse ? theme.text : theme.textDim
                 Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
                 font.family: theme.fontFamily
-                font.pixelSize: 42
+                font.pointSize: theme.typeDisplay
                 horizontalAlignment: Text.AlignHCenter
                 scale: faceMouse.pressed ? 0.94 : 1.0
                 Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
@@ -445,8 +445,8 @@ Window {
                 text: "QML reload error" // i18n: none
                 color: theme.text
                 font.family: theme.fontFamily
-                font.pixelSize: theme.typeLarge
-                font.weight: Font.DemiBold
+                font.pointSize: theme.typeLarge
+                font.weight: theme.roleWeight("title")
                 horizontalAlignment: Text.AlignHCenter
             }
             Text {
@@ -454,7 +454,7 @@ Window {
                 text: window.reloadError
                 color: theme.textDim
                 font.family: theme.fontFamily
-                font.pixelSize: theme.typeNormal
+                font.pointSize: theme.typeNormal
                 wrapMode: Text.WordWrap
                 horizontalAlignment: Text.AlignHCenter
             }
@@ -479,8 +479,8 @@ Window {
                     text: window.reloadingQml ? "Retrying..." : "Retry" // i18n: none
                     color: theme.accentText
                     font.family: theme.fontFamily
-                    font.pixelSize: theme.typeNormal
-                    font.weight: Font.DemiBold
+                    font.pointSize: theme.typeNormal
+                    font.weight: theme.roleWeight("title")
                 }
                 MouseArea {
                     id: retryMouse

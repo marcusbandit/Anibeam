@@ -572,9 +572,7 @@ Item {
                     Label {
                         id: outTitle
                         msg: "airing-out-now"
-                        role: "display"
-                        font.pointSize: theme.typeHeading
-                        font.variableAxes: ({ "wdth": 70, "wght": 420 })
+                        role: "heading"
                         color: theme.accent
                     }
                     Label {

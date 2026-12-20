@@ -31,10 +31,9 @@ Grid {
                 width: parent.width
                 elide: Text.ElideRight
                 text: modelData.value
-                role: "ledger"
+                role: "title"
                 font.pointSize: theme.typeDisplay
-                font.weight: 700
-                font.variableAxes: ({ "wdth": 88, "wght": 700 })
+                font.features: { "tnum": 1 }
             }
             Label {
                 width: parent.width

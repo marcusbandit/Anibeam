@@ -65,7 +65,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.title
                 role: "title"
-                font.pointSize: theme.typeNormal * 1.12
+                font.pointSize: theme.typeNormal
                 elide: Text.ElideRight
             }
             Row {

@@ -146,7 +146,7 @@ Item {
             wrapMode: Text.Wrap
             maximumLineCount: 2
             elide: Text.ElideRight
-            lineHeight: 0.95
+            lineHeight: theme.lineTight
         }
         Label {
             visible: !actionButton.visible || root.compact
