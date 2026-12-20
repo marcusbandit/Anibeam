@@ -487,6 +487,7 @@ Item {
                 }
                 Dropdown {
                     objectName: "arrange-menu"
+                    keepOpen: true
                     visible: page.franchiseId === ""
                     prefix: words.t("library-group")
                     minWidth: theme.space(42)
