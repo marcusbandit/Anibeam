@@ -14,7 +14,9 @@
 //! A device in the middle has to fix its side towards the host before it
 //! learns the host's nonce, and its side towards the device before it learns
 //! the device's, so it can match the two codes only by luck: one in a
-//! million per try, and every try is a request the host's person sees.
+//! million per try, and the host makes each try wait longer than the last
+//! (`anibeam_host::pairing`), since a device in the middle learns the host's
+//! code before the person sees it.
 
 use sha2::{Digest, Sha256};
 

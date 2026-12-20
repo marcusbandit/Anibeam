@@ -60,14 +60,13 @@ pub async fn start(
         Instant::now(),
         time::now_secs(),
     );
-    match started {
-        // A retry answers its own id as the one it "ended": nothing to say, and
-        // its timer is already running.
-        Ok((id, started, ended)) if ended == Some(id) => json(&started),
-        Ok((id, started, ended)) => {
-            if let Some(old) = ended {
-                super::pair_ended(&team, old, false);
-            }
+    if let Some(old) = started.ended {
+        super::pair_ended(&team, old, false);
+    }
+    match started.outcome {
+        // A retry changes nothing: its timer is already running.
+        Ok((_, started, true)) => json(&started),
+        Ok((id, started, false)) => {
             // One timer per pairing that ends it when it runs out, so the
             // person's dialog closes even when the device never answers.
             let weak = Arc::downgrade(&team);

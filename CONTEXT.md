@@ -393,6 +393,14 @@ _Avoid_: auth header, token
 A device whose device key the host keeps. Its requests are answered on any network the host listens on, unless the person switched it off on the tailnet.
 _Avoid_: linked device, registered device
 
+**Pairing**:
+How a device becomes a paired device: it asks the host, both show the same pairing code, and the person taps Trust on both. Either side refusing, or two minutes passing, ends it. One device pairs at a time, and after a pairing that did not end paired the next waits, longer each time in a row (#557).
+_Avoid_: linking, registration, handshake
+
+**Pairing code**:
+The six digits both sides show during a pairing, made from both device keys and a random number from each side. The asking device commits to its number before it hears the host's, so a device in the middle cannot choose its way to a match.
+_Avoid_: PIN, passcode, verification code
+
 ### Watch together
 
 **Room**:

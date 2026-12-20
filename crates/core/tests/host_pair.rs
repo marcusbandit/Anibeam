@@ -6,6 +6,7 @@ mod common;
 
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use anibeam_core::*;
@@ -43,20 +44,16 @@ struct Device {
     key: DeviceKey,
     base: String,
     host_key: String,
-    n: std::cell::Cell<u32>,
+    n: AtomicU32,
 }
 
 impl Device {
     /// A signed `POST` of `path`: the status and the JSON answer.
     async fn post(&self, path: &str) -> (u16, serde_json::Value) {
-        self.n.set(self.n.get() + 1);
-        let proof = self.key.sign(
-            &self.host_key,
-            now(),
-            &format!("n{}", self.n.get()),
-            "POST",
-            path,
-        );
+        let n = self.n.fetch_add(1, Ordering::Relaxed) + 1;
+        let proof = self
+            .key
+            .sign(&self.host_key, now(), &format!("n{n}"), "POST", path);
         let r = reqwest::Client::builder()
             .timeout(Duration::from_secs(30))
             .build()
@@ -85,7 +82,7 @@ fn device(rt: &tokio::runtime::Runtime, base: &str, seed: u8) -> Device {
         key: DeviceKey::from_seed([seed; 32]),
         base: base.to_string(),
         host_key: hello.key,
-        n: std::cell::Cell::new(0),
+        n: AtomicU32::new(0),
     }
 }
 
@@ -99,7 +96,10 @@ async fn ask(d: &Device, nonce_seed: u8) -> (String, String) {
     let host_nonce = started["host_nonce"].as_str().unwrap().to_string();
     let (status, body) = d.post(&api::pair_reveal_query(&nonce)).await;
     assert_eq!(status, 200, "{body}");
-    (pair::code(&me, &d.host_key, &nonce, &host_nonce), host_nonce)
+    (
+        pair::code(&me, &d.host_key, &nonce, &host_nonce),
+        host_nonce,
+    )
 }
 
 fn request(core: &Core) -> Option<PairRequest> {
@@ -144,7 +144,7 @@ fn both_sides_see_one_code_and_trusting_on_both_keeps_the_key() {
                 key,
                 base,
                 host_key,
-                n: std::cell::Cell::new(100),
+                n: AtomicU32::new(100),
             };
             d.post(&path).await
         })
@@ -188,8 +188,7 @@ fn a_refusal_here_keeps_nothing_and_a_second_device_waits_its_turn() {
     let (status, _) = rt.block_on(other.post(&api::pair_start_query(&commit, "Other")));
     assert_eq!(status, 409);
     // Nor can it answer for the phone's pairing.
-    let (status, _) =
-        rt.block_on(other.post(&api::pair_answer_query(&host_nonce, true)));
+    let (status, _) = rt.block_on(other.post(&api::pair_answer_query(&host_nonce, true)));
     assert_eq!(status, 410);
 
     let id = request(&core).unwrap().id;
