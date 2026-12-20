@@ -270,7 +270,31 @@ Item {
         width: parent ? parent.width : 0
         height: Math.max(thumb.height, info.implicitHeight, actions.implicitHeight) + theme.space(4)
         Rectangle { anchors.fill: parent; radius: theme.radiusMd; color: lineMouse.containsMouse ? theme.glassFloat : "transparent" }
-        PressArea { id: lineMouse; anchors.fill: parent; ringRadius: theme.radiusMd; onActivated: root.openShow(line.t.grouped ? line.t.members[0] : line.t); Accessible.name: theme.nameNear(parent) }
+        PressArea {
+            id: lineMouse
+            anchors.fill: parent
+            ringRadius: theme.radiusMd
+            onActivated: root.openShow(line.t.grouped ? line.t.members[0] : line.t)
+            Accessible.name: theme.nameNear(parent)
+            // Torrent names run long in this narrow column: a cut name or kind shows whole on
+            // hover. Read from this area's own pointer, so no handler on the labels lies over
+            // it and takes the row's hover
+            Tooltip {
+                id: lineTip
+                manual: true
+                function cut(l) {
+                    if (!l.visible || !l.truncated) return false
+                    var p = lineMouse.mapToItem(l, lineMouse.mouseX, lineMouse.mouseY)
+                    return p.x >= 0 && p.y >= 0 && p.x < l.width && p.y < l.height
+                }
+                readonly property Item under: !lineMouse.containsMouse ? null : cut(titleText) ? titleText : cut(kindText) ? kindText : null
+                area: under
+                held: under !== null
+                text: under ? under.text : ""
+                // The next tick, once `text` has followed `under`
+                onUnderChanged: Qt.callLater(function() { if (lineTip.under) lineTip.show(); else lineTip.release() })
+            }
+        }
         HoverHandler { id: lineHover; onHoveredChanged: root.hoverLine(line, line.t, hovered) }
         Component.onDestruction: root.hoverLine(line, null, false)
         // Stop or start, and cancel (the torrent goes, and what it wrote so far, asked
@@ -335,7 +359,6 @@ Item {
             anchors.top: parent.top
             anchors.topMargin: theme.space(1)
             spacing: theme.space(0.75)
-            // Torrent names run long in this narrow column: the whole name shows on hover
             Label {
                 id: titleText
                 width: parent.width
@@ -343,7 +366,6 @@ Item {
                 role: "ui"
                 font.pointSize: theme.typeNormal * 1.25
                 elide: Text.ElideRight
-                Tooltip { text: titleText.truncated ? titleText.text : "" }
             }
             Label {
                 id: kindText
@@ -353,7 +375,6 @@ Item {
                 role: "ui"
                 font.pointSize: theme.typeSmall * 1.08
                 elide: Text.ElideRight
-                Tooltip { text: kindText.truncated ? kindText.text : "" }
             }
             // Bytes, then time left; the second goes under the first when the row is narrow
             Flow {
