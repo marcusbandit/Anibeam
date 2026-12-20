@@ -471,3 +471,75 @@ fn a_person_on_the_tailnet_connects_their_own_tracker() {
     let (_, reply) = call(&rt, &tablet, &Call::GetTrackers);
     assert_eq!(reply["Trackers"]["state"]["anilist"]["connected"], false);
 }
+
+fn profiles(core: &Arc<Core>) -> (Vec<ProfileEntry>, bool, Vec<TailnetPerson>, String) {
+    match core.call(Call::ListProfiles).unwrap() {
+        Reply::Profiles {
+            profiles,
+            tagged,
+            users,
+            owner_user,
+        } => (profiles, tagged, users, owner_user),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// #1785: Settings lists every profile, the owner's first, with the devices the host
+/// serves each and the trackers they connected; on a tagged computer it also offers
+/// the people who could own it, Tailscale's tagged-devices user left out.
+#[test]
+fn settings_lists_each_profile_with_its_devices() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (_dir, core, _c) = common::open_core();
+    core.set_tailscale_status(Some(STATUS.to_vec()));
+    // The friend's tablet asks once, which makes their profile.
+    watched(&rt, &serve_as(&rt, &core, TABLET));
+    let (list, tagged, users, picked) = profiles(&core);
+    let shown: Vec<(u64, &str, bool, u32, bool)> = list
+        .iter()
+        .map(|p| {
+            (
+                p.id,
+                p.name.as_str(),
+                p.owner,
+                p.devices,
+                p.anilist || p.mal,
+            )
+        })
+        .collect();
+    assert_eq!(
+        shown,
+        [(1, "Owner", true, 1, false), (2, "Friend", false, 1, false)]
+    );
+    assert!(!tagged);
+    assert_eq!(picked, "");
+    let names: Vec<&str> = users.iter().map(|u| u.name.as_str()).collect();
+    assert_eq!(names, ["Friend", "Owner"]);
+
+    let tagged_status = String::from_utf8(STATUS.to_vec()).unwrap().replace(
+        r#""UserID": 100, "TailscaleIPs": ["100.64.0.1"]"#,
+        r#""UserID": 900, "Tags": ["tag:server"], "TailscaleIPs": ["100.64.0.1"]"#,
+    );
+    let tagged_users = tagged_status.replace(
+        r#""User": {"#,
+        r#""User": {"900": {"ID": 900, "LoginName": "tagged-devices", "DisplayName": "Tagged Devices"},"#,
+    );
+    core.set_tailscale_status(Some(tagged_users.into_bytes()));
+    core.call(Call::ListTailnetDevices).unwrap();
+    // The read runs on a worker; the next list sees it.
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while !profiles(&core).1 {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the tagged read never landed"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    core.call(Call::SetTailnetOwner { user: "100".into() })
+        .unwrap();
+    let (_, tagged, users, picked) = profiles(&core);
+    assert!(tagged);
+    assert_eq!(picked, "100");
+    let names: Vec<(&str, bool)> = users.iter().map(|u| (u.name.as_str(), u.owner)).collect();
+    assert_eq!(names, [("Friend", false), ("Owner", true)]);
+}

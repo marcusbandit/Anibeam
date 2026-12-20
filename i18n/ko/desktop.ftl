@@ -3241,3 +3241,18 @@ settings-playback-together = 함께 보기
 settings-playback-room-name = 함께 보기 방에서 쓸 이름
 settings-playback-room-name-placeholder = 이름
 settings-playback-room-relay = 방 서버
+
+# Experimental section: profiles (#1785)
+settings-section-experimental = 실험
+settings-about-experimental = 실험 기능
+settings-experimental-profiles = 프로필
+settings-experimental-profile-devices =
+    { $count ->
+        [0] 기기 없음
+       *[other] 기기 { $count }대
+    }
+settings-experimental-profile-no-trackers = 트래커 없음
+settings-experimental-owner = 이 컴퓨터의 소유자
+settings-experimental-owner-nobody = 선택 안 함
+settings-find-experimental =
+    .words = 실험 프로필

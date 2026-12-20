@@ -35,7 +35,8 @@ FocusScope {
         { id: "advanced", name: words.t("settings-section-advanced"), icon: "sliders-horizontal" },
         { id: "about", name: words.t("settings-section-about"), icon: "info", groupBreak: true },
         { id: "supporters", name: words.t("settings-section-supporters"), icon: "heart" }
-    ].concat(frame.devOn ? [{ id: "developer", name: words.t("settings-section-developer"), icon: "bug", groupBreak: true }] : [])
+    ].concat(frame.experimentalKept.enabled ? [{ id: "experimental", name: words.t("settings-section-experimental"), icon: "flask-conical", groupBreak: true }] : [])
+     .concat(frame.devOn ? [{ id: "developer", name: words.t("settings-section-developer"), icon: "bug", groupBreak: !frame.experimentalKept.enabled }] : [])
     // Old tab names still open the section that took their place
     readonly property var aliases: ({ playback: "player", subtitles: "player", accounts: "tracking", trackers: "tracking", phone: "connections", data: "storage", privacy: "security", tailnet: "advanced", help: "about" })
     function sectionIndex(id) { for (var i = 0; i < sections.length; i++) if (sections[i].id === id) return i; return -1 }
@@ -190,6 +191,7 @@ FocusScope {
         ["advanced", words.t("settings-phone-devices"), words.t("settings-find-devices.words")],
         ["advanced", words.t("settings-playback-room-relay"), words.t("settings-find-room-relay.words")],
         ["advanced", words.t("settings-about-developer"), words.t("settings-find-developer-options.words"), "", "unforced"],
+        ["advanced", words.t("settings-about-experimental"), words.t("settings-find-experimental.words")],
         ["advanced", words.t("settings-about-setup"), words.t("settings-find-setup.words")],
         ["advanced", words.t("settings-help-folders"), words.t("settings-find-help-folders.words")],
         ["advanced", words.t("settings-help-more"), words.t("settings-find-help-else.words")],
@@ -373,7 +375,7 @@ FocusScope {
             source: "Settings" + ({ appearance: "Appearance", library: "Library", player: "Player", keys: "Keys",
                                      downloads: "Downloads", tracking: "Tracking", connections: "Connections", plugins: "Plugins", browse: "Browse",
                                      storage: "Storage", security: "Security", advanced: "Advanced", about: "About",
-                                     supporters: "Supporters", developer: "Developer", hidden: "HiddenAiring" })[page.current] + "Tab.qml"
+                                     supporters: "Supporters", experimental: "Experimental", developer: "Developer", hidden: "HiddenAiring" })[page.current] + "Tab.qml"
             onLoaded: {
                 item.contentY = frame.settingsScroll[page.current] || 0
                 if (page.pendingFocus !== "") focusLater.restart()

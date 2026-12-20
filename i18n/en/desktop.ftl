@@ -3796,3 +3796,19 @@ about-episode-no-season = None
 about-episode-episode = Episode
 about-episode-extra = Extra
 about-episode-torrent = Torrent
+
+# Experimental section: profiles (#1785)
+settings-section-experimental = Experimental
+settings-about-experimental = Experimental features
+settings-experimental-profiles = Profiles
+settings-experimental-profile-devices =
+    { $count ->
+        [0] No devices
+        [one] { $count } device
+       *[other] { $count } devices
+    }
+settings-experimental-profile-no-trackers = No trackers
+settings-experimental-owner = This computer belongs to
+settings-experimental-owner-nobody = No one selected
+settings-find-experimental =
+    .words = experimental profiles people tailnet

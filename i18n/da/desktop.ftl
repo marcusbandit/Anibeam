@@ -3487,3 +3487,19 @@ settings-playback-together = Se sammen
 settings-playback-room-name = Dit navn i se sammen-rum
 settings-playback-room-name-placeholder = Dit navn
 settings-playback-room-relay = Rumserver
+
+# Experimental section: profiles (#1785)
+settings-section-experimental = Eksperimentelt
+settings-about-experimental = Eksperimentelle funktioner
+settings-experimental-profiles = Profiler
+settings-experimental-profile-devices =
+    { $count ->
+        [0] Ingen enheder
+        [one] { $count } enhed
+       *[other] { $count } enheder
+    }
+settings-experimental-profile-no-trackers = Ingen trackere
+settings-experimental-owner = Denne computer tilhører
+settings-experimental-owner-nobody = Ingen valgt
+settings-find-experimental =
+    .words = eksperimentel profiler personer

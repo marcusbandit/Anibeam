@@ -166,7 +166,7 @@ pub(crate) fn connected(conn: &Connection, t: Tracker) -> Result<Option<Row>, Co
 }
 
 /// [`connected`] for one profile's account.
-pub(crate) fn connected_for(
+pub fn connected_for(
     conn: &Connection,
     t: Tracker,
     profile: u64,

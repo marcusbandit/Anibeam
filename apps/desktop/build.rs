@@ -174,6 +174,7 @@ fn main() {
             .qml_file("qml/dev/DevHud.qml")
             .qml_file("qml/dev/HitboxOverlay.qml")
             .qml_file("qml/settings/SettingsDeveloperTab.qml")
+            .qml_file("qml/settings/SettingsExperimentalTab.qml")
             .qml_file("qml/ui/LazyTile.qml"),
     )
     .qt_module("Quick")

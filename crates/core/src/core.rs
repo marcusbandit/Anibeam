@@ -1115,6 +1115,7 @@ impl Core {
                 host::set_device_trust(&self.host, device, trusted)
             }
             Call::SetTailnetOwner { user } => host::set_tailnet_owner(&self.host, user),
+            Call::ListProfiles => crate::profile_list::list(self),
             Call::Export { path, private } => Ok(started(transfer::export::start(
                 &self.services,
                 path,

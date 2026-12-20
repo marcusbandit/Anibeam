@@ -417,6 +417,11 @@ pub enum Call {
         device: String,
         trusted: bool,
     },
+    /// Every profile, the owner's first, for the Experimental section of Settings
+    /// (#1785), with whether this computer is tagged and so has its owner picked
+    /// (`SetTailnetOwner`). Never waits on `tailscale`: device counts are as last
+    /// read, and a fresh read arrives as `TailnetDevicesChanged`. Answers `Profiles`.
+    ListProfiles,
     /// On a computer tagged in the tailnet's ACLs, names the Tailscale user this
     /// computer belongs to (#663), by the user id the status gives: profile 1 takes
     /// them, and every other person's devices get their own profile. Empty forgets
@@ -1095,6 +1100,7 @@ impl Call {
             Call::ListTailnetDevices => "ListTailnetDevices",
             Call::SetTailnetDeviceTrust { .. } => "SetTailnetDeviceTrust",
             Call::SetTailnetOwner { .. } => "SetTailnetOwner",
+            Call::ListProfiles => "ListProfiles",
             Call::GetPresence => "GetPresence",
             Call::DiscordAnswer { .. } => "DiscordAnswer",
             Call::DiscordBlocked => "DiscordBlocked",
@@ -1324,6 +1330,17 @@ pub enum Reply {
     },
     Host {
         status: HostStatus,
+    },
+    Profiles {
+        profiles: Vec<ProfileEntry>,
+        /// This computer is tagged in the tailnet's ACLs, so whose it is comes from
+        /// a pick (`SetTailnetOwner`, #663) rather than from the status.
+        tagged: bool,
+        /// The people the tailnet names who could own it, for the pick: every
+        /// Tailscale user with a device that is not tagged.
+        users: Vec<TailnetPerson>,
+        /// The Tailscale user id picked, or empty.
+        owner_user: String,
     },
     TailnetDevices {
         devices: Vec<TailnetDevice>,

@@ -3484,3 +3484,19 @@ settings-playback-together = Samen kijken
 settings-playback-room-name = Je naam in kamers om samen te kijken
 settings-playback-room-name-placeholder = Je naam
 settings-playback-room-relay = Kamerserver
+
+# Experimental section: profiles (#1785)
+settings-section-experimental = Experimenteel
+settings-about-experimental = Experimentele functies
+settings-experimental-profiles = Profielen
+settings-experimental-profile-devices =
+    { $count ->
+        [0] Geen apparaten
+        [one] { $count } apparaat
+       *[other] { $count } apparaten
+    }
+settings-experimental-profile-no-trackers = Geen trackers
+settings-experimental-owner = Deze computer is van
+settings-experimental-owner-nobody = Niemand gekozen
+settings-find-experimental =
+    .words = experimenteel profielen personen
