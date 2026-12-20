@@ -315,6 +315,11 @@ impl HostClient {
                 host = self.address.display()
             )));
         }
+        // Still limited: this phone is not paired there, or no longer is. Pairing is
+        // the way on, not an update.
+        if hello.limited {
+            return Err(HostError::Bad(tr!("core-host-pair-first")));
+        }
         Ok(hello)
     }
 
@@ -750,14 +755,17 @@ mod proof_tests {
     }
 
     #[test]
-    fn a_limited_hello_from_a_computer_not_paired_here_is_taken_as_it_is() {
+    fn a_limited_hello_from_a_computer_not_paired_here_says_to_pair_first() {
         let host_key = DeviceKey::from_seed([9; 32]).public();
         let other = DeviceKey::from_seed([3; 32]).public();
         let now = crate::now();
         // Never paired with this one.
         let (address, seen) = host_answering(vec![limited(&host_key, now)]);
         let client = HostClient::new(agent(), address).with_key(DeviceKey::from_seed([7; 32]));
-        assert!(client.hello().unwrap().limited);
+        match client.hello() {
+            Err(HostError::Bad(why)) => assert_eq!(why, tr!("core-host-pair-first")),
+            other => panic!("{other:?}"),
+        }
         assert_eq!(seen.recv().unwrap().1, None);
         assert!(seen.try_recv().is_err(), "asked once");
 

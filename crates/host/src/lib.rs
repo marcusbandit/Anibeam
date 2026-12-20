@@ -128,6 +128,9 @@ pub struct Host {
     reading: Mutex<()>,
     /// A status document a test sets on one core, read in place of the CLI.
     fixed_status: Mutex<Option<Vec<u8>>>,
+    /// The tailnet name Tailscale gave this machine, once read, which a
+    /// request may name it by (`server::host_allowed_as`).
+    dns_name: Mutex<Option<String>>,
     /// When each other computer's history was last pulled, by its base URL.
     pub(crate) pulled: Mutex<std::collections::HashMap<String, Instant>>,
     /// This machine's key and the keys it is paired with (#555).
@@ -203,6 +206,7 @@ impl Host {
             rebind: Arc::new(tokio::sync::Notify::new()),
             off: Mutex::new(Vec::new()),
             owner_pick: Mutex::new(String::new()),
+            dns_name: Mutex::new(None),
             tailnet: Mutex::new((None, None)),
             reading: Mutex::new(()),
             fixed_status: Mutex::new(None),
@@ -211,6 +215,11 @@ impl Host {
             pairing: pairing::Pairing::default(),
             tickets: tickets::Tickets::default(),
         }
+    }
+
+    /// The tailnet name Tailscale gave this machine, once the host read it.
+    pub fn dns_name(&self) -> Option<String> {
+        recover(&self.dns_name).clone()
     }
 
     /// Whether the host also listens on the home network (#558).
@@ -878,6 +887,9 @@ async fn supervise(
                                 && bind.is_none()
                                 && let Some(name) = magic_dns_name().await
                             {
+                                if let Some(host) = host.upgrade() {
+                                    *recover(&host.dns_name) = Some(name.clone());
+                                }
                                 s.name = Some(name);
                                 status.put(Some(&cancel), s.status());
                             }

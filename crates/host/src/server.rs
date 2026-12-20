@@ -101,7 +101,10 @@ pub fn router(team: Weak<Host>) -> Router {
             served.clone(),
             trusted,
         ))
-        .layer(axum::middleware::from_fn(known_host))
+        .layer(axum::middleware::from_fn_with_state(
+            served.clone(),
+            known_host,
+        ))
         .with_state(served);
     // A ticket's prefix comes off before the routes are matched, so the file
     // routes answer under it unchanged (#558).
@@ -146,13 +149,18 @@ async fn ticketed(mut request: axum::extract::Request, next: axum::middleware::N
 /// so a web page that rebinds its own domain to a tailnet or home address
 /// cannot read the library. An address, the machine's name, that name under
 /// `.local`, a tailnet name or localhost passes (`host_allowed`).
-async fn known_host(request: axum::extract::Request, next: axum::middleware::Next) -> Response {
+async fn known_host(
+    State(st): State<Arc<Served>>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
     let host = request
         .headers()
         .get(header::HOST)
         .and_then(|h| h.to_str().ok())
         .unwrap_or("");
-    if host_allowed(host, &hostname()) {
+    let dns_name = st.live().and_then(|team| team.dns_name());
+    if host_allowed_as(host, &hostname(), dns_name.as_deref()) {
         next.run(request).await
     } else {
         error(StatusCode::MISDIRECTED_REQUEST, "unknown host")
@@ -434,6 +442,13 @@ pub struct Limited;
 /// under `.ts.net`, or localhost. Anything else is some other site's name,
 /// and the request is refused.
 pub fn host_allowed(host: &str, machine: &str) -> bool {
+    host_allowed_as(host, machine, None)
+}
+
+/// [`host_allowed`], and also the tailnet name Tailscale gave this machine,
+/// `dns_name`, whatever its domain: a Headscale tailnet's names do not end
+/// in `.ts.net`.
+pub fn host_allowed_as(host: &str, machine: &str, dns_name: Option<&str>) -> bool {
     let name = match host.strip_prefix('[') {
         Some(v6) => {
             let Some((ip, rest)) = v6.split_once(']') else {
@@ -453,6 +468,12 @@ pub fn host_allowed(host: &str, machine: &str) -> bool {
         return true;
     }
     if name == "localhost" || name.ends_with(".ts.net") {
+        return true;
+    }
+    if dns_name.is_some_and(|d| {
+        let d = d.trim_end_matches('.');
+        !d.is_empty() && d.eq_ignore_ascii_case(&name)
+    }) {
         return true;
     }
     let machine = machine.trim_end_matches('.').to_ascii_lowercase();
@@ -862,7 +883,7 @@ async fn history_document(
 
 #[cfg(test)]
 mod tests {
-    use super::{host_allowed, limited_hello, off_tailnet};
+    use super::{host_allowed, host_allowed_as, limited_hello, off_tailnet};
     use anibeam_host_api as wire;
 
     #[test]
@@ -909,6 +930,13 @@ mod tests {
         ] {
             assert!(!host_allowed(host, "desk"), "{host}");
         }
+        // The tailnet name Tailscale gave this machine passes whatever its domain,
+        // as on a Headscale tailnet; another machine's name there does not.
+        let dns = Some("desk.tail.example.");
+        assert!(host_allowed_as("desk.tail.example:8790", "desk", dns));
+        assert!(host_allowed_as("DESK.tail.example.", "desk", dns));
+        assert!(!host_allowed_as("laptop.tail.example", "desk", dns));
+        assert!(!host_allowed_as("desk.tail.example", "desk", None));
         // A machine named with a domain also answers to its short name.
         assert!(host_allowed("desk.home.example", "desk.home.example"));
         assert!(host_allowed("desk", "desk.home.example"));
