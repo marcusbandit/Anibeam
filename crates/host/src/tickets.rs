@@ -19,7 +19,7 @@ use super::trust::canonical;
 
 /// How long a ticket lasts unused. A paused episode longer than this needs a
 /// new one, which the phone asks for when it opens the episode again.
-pub const IDLE: Duration = Duration::from_secs(600);
+pub const IDLE: Duration = Duration::from_secs(3600);
 /// More tickets than this and the one unused longest goes, so a device that
 /// asks over and over cannot grow the list without end.
 const MOST: usize = 256;

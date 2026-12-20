@@ -406,7 +406,7 @@ The tailnet host also listening on the computer's private home network addresses
 _Avoid_: LAN mode, local sharing, Wi-Fi sharing
 
 **Ticket**:
-A short-lived token a paired device off the tailnet asks the host for, so its video player can fetch the episode files without signing each request. It works only from the address that asked, only for the file routes, lapses after ten minutes unused, and ends when the device is unpaired. Kept in memory only.
+A short-lived token a paired device off the tailnet asks the host for, so its video player can fetch the episode files without signing each request. It works only from the address that asked, only for the file routes, lapses after an hour unused, and ends when the device is unpaired. Kept in memory only.
 _Avoid_: session token, stream key, link
 
 **Pairing code**:
