@@ -207,9 +207,11 @@ pub fn read_status(json: &[u8]) -> Option<Tailnet> {
     users.sort_by(|a, b| a.id.cmp(&b.id));
     // A tagged machine reports Tailscale's shared tagged-devices user, which is no person.
     let me_tagged = tagged(&v["Self"]);
-    let me_user = Some(&v["Self"])
-        .filter(|_| !me_tagged)
-        .and_then(|s| user_id(&s["UserID"]));
+    let me_user = if me_tagged {
+        None
+    } else {
+        user_id(&v["Self"]["UserID"])
+    };
     Some(Tailnet {
         me,
         peers,
