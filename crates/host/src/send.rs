@@ -41,19 +41,15 @@ pub const CHUNK: usize = 8 * 1024 * 1024;
 const OFFER_FOR: Duration = Duration::from_secs(60);
 /// How long one chunk may take over a slow path.
 const CHUNK_FOR: Duration = Duration::from_secs(120);
-/// How long the last chunk may take: the host scans the file in and merges the history
-/// before it answers.
-const LAST_FOR: Duration = Duration::from_secs(180);
+/// How long the last chunk may take: the host scans the file in, which can take two
+/// scans of a library folder, and merges the history before it answers.
+const LAST_FOR: Duration = Duration::from_secs(2 * 120 + 120);
 /// How long the host waits for the scan that takes a new file in before it merges.
 const SCAN_FOR: Duration = Duration::from_secs(120);
 /// A token nothing was put to for this long is dropped, with what it had written.
 const IDLE_FOR: Duration = Duration::from_secs(10 * 60);
 /// A document bigger than this is not one episode's.
 const OFFER_MAX: usize = 4 * 1024 * 1024;
-
-/// What the owner's devices are told when someone else's device sends an episode.
-pub const OWNER_ONLY: &str =
-    "Only the devices of the person this computer belongs to can send episodes to it.";
 
 // ---- The sending side ----------------------------------------------------------------
 
@@ -198,7 +194,8 @@ pub fn start(host: &Arc<Host>, file: u64, device: String, copy: bool) -> Result<
         ));
     }
     let local = read_local(host, file)?;
-    let under = place_under(&local).ok_or_else(|| CoreError::invalid("file", "no place"))?;
+    let under = place_under(&local)
+        .ok_or_else(|| CoreError::invalid("file", i18n::tr("core-send-not-here", &[])))?;
     let owner = host.clone();
     Ok(host
         .services
@@ -302,8 +299,10 @@ async fn put_file(
         ctx.progress(at, Some(total), &label);
         if last || filled == 0 {
             if at != total {
-                return Err(CoreError::internal(
-                    "the episode changed size while it was sent",
+                return Err(CoreError::service(
+                    "host",
+                    "conflict",
+                    i18n::tr("core-send-changed", &[]),
                 ));
             }
             return Ok(reply);
@@ -326,6 +325,10 @@ async fn answer<T: serde::de::DeserializeOwned>(
         .await
         .map_err(|_| CoreError::internal(format!("{device} answered {status}")))?;
     if !status.is_success() {
+        // The host's own error where it sends one, as the call route does.
+        if let Ok(error) = serde_json::from_value::<CoreError>(body["core"].clone()) {
+            return Err(error);
+        }
         let why = body["error"].as_str().unwrap_or_default().to_string();
         return Err(CoreError::service("host", "refused", why));
     }
@@ -339,6 +342,9 @@ pub(crate) struct Incoming {
     /// Where it goes, and where it is written until it is whole.
     dest: PathBuf,
     part: PathBuf,
+    /// The show's folder when this transfer made it, so a transfer that never finishes
+    /// leaves no empty folder in the library.
+    made: Option<PathBuf>,
     size: u64,
     written: u64,
     /// The history to merge once the file is in the library.
@@ -359,10 +365,21 @@ impl Inbox {
         incoming.retain(|_, i| {
             let keep = i.touched.elapsed() < IDLE_FOR;
             if !keep {
-                let _ = std::fs::remove_file(&i.part);
+                i.discard();
             }
             keep
         });
+    }
+}
+
+impl Incoming {
+    /// What a transfer that will not finish wrote: its part file, and the show's folder
+    /// when it made it and nothing else is in it.
+    fn discard(&self) {
+        let _ = std::fs::remove_file(&self.part);
+        if let Some(made) = &self.made {
+            let _ = std::fs::remove_dir(made);
+        }
     }
 }
 
@@ -371,7 +388,12 @@ fn conflict(message: String) -> CoreError {
 }
 
 fn owner_only(profile: u64) -> Option<Response> {
-    (profile != anibeam_foundation::trust::OWNER).then(|| error(StatusCode::FORBIDDEN, OWNER_ONLY))
+    (profile != anibeam_foundation::trust::OWNER).then(|| {
+        refused_with(
+            StatusCode::FORBIDDEN,
+            &CoreError::service("host", "not-yours", i18n::tr("core-send-owner-only", &[])),
+        )
+    })
 }
 
 fn json_reply(received: &wire::Received) -> Response {
@@ -386,13 +408,22 @@ fn json_reply(received: &wire::Received) -> Response {
     }
 }
 
+/// A refused offer or chunk, in the call route's shape: the plain message, and the
+/// core's error for the sender to show as its own.
 fn refused(e: &CoreError) -> Response {
     let status = match e {
         CoreError::Invalid { .. } => StatusCode::BAD_REQUEST,
         CoreError::Service { code, .. } if code == "conflict" => StatusCode::CONFLICT,
         _ => StatusCode::UNPROCESSABLE_ENTITY,
     };
-    error(status, &e.to_string())
+    refused_with(status, e)
+}
+
+fn refused_with(status: StatusCode, e: &CoreError) -> Response {
+    match serde_json::to_vec(&crate::stream::CallError::from(e)) {
+        Ok(body) => (status, [(header::CONTENT_TYPE, "application/json")], body).into_response(),
+        Err(_) => error(status, &e.to_string()),
+    }
 }
 
 /// Where a file there goes here: under the series here that is the same show, else in a
@@ -513,15 +544,46 @@ fn source_holding(services: &anibeam_foundation::services::Services, dest: &Path
         .map(|(id, _)| id)
 }
 
-/// Scans a file that just landed into the library, waits for that scan, then merges the
-/// history that came with it. The scan is of its series when one here holds it, else of
-/// the library folder it landed in.
-async fn take_in(host: &Arc<Host>, dest: PathBuf, series: Option<u64>, doc: Document) -> u64 {
-    let scope = match series.or_else(|| series_holding(&host.services, &dest).map(|(s, _)| s)) {
-        Some(id) => Some(anibeam_library::scan::ScanScope::Series(id)),
-        None => source_holding(&host.services, &dest).map(anibeam_library::scan::ScanScope::Source),
-    };
-    if let Some(scope) = scope {
+/// Whether the library here lists the file at `dest` yet.
+fn listed(services: &anibeam_foundation::services::Services, dest: &Path) -> bool {
+    let path = dest.to_string_lossy().into_owned();
+    services
+        .store
+        .read(move |c| {
+            Ok(
+                c.query_row("SELECT 1 FROM files WHERE path = ?1", [&path], |_| Ok(()))
+                    .optional()?
+                    .is_some(),
+            )
+        })
+        .unwrap_or(false)
+}
+
+/// How many scans a landed file gets before its history is merged anyway: a scan that
+/// was already running when it landed may have walked past it.
+const SCANS: usize = 2;
+
+/// Scans a file that just landed into the library until the library lists it, then merges
+/// the history that came with it. The scan is of its series when one here holds it, else
+/// of the library folder it landed in. A scan already running answers the start with its
+/// own id and walks the new file only if it had not passed it, hence the second scan.
+async fn take_in(
+    host: &Arc<Host>,
+    dest: PathBuf,
+    series: Option<u64>,
+    doc: Document,
+) -> Result<u64, CoreError> {
+    for _ in 0..SCANS {
+        if listed(&host.services, &dest) {
+            break;
+        }
+        let scope = match series.or_else(|| series_holding(&host.services, &dest).map(|(s, _)| s)) {
+            Some(id) => anibeam_library::scan::ScanScope::Series(id),
+            None => match source_holding(&host.services, &dest) {
+                Some(id) => anibeam_library::scan::ScanScope::Source(id),
+                None => break,
+            },
+        };
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         struct Relay(tokio::sync::mpsc::UnboundedSender<Event>);
         impl EventListener for Relay {
@@ -535,6 +597,7 @@ async fn take_in(host: &Arc<Host>, dest: PathBuf, series: Option<u64>, doc: Docu
             Arc::new(Relay(tx)),
         );
         let job = anibeam_library::scan::start(&host.library, scope);
+        // Finished is the one end a job has, failed or not.
         let _ = tokio::time::timeout(SCAN_FOR, async {
             while let Some(event) = rx.recv().await {
                 if event
@@ -551,14 +614,11 @@ async fn take_in(host: &Arc<Host>, dest: PathBuf, series: Option<u64>, doc: Docu
     merge(host, doc).await
 }
 
-async fn merge(host: &Host, doc: Document) -> u64 {
-    match history::merge(&host.services, doc).await {
-        Ok(m) => m.views + m.completed + m.resume_points + m.removed,
-        Err(e) => {
-            tracing::warn!("send to host: the history did not merge: {e}");
-            0
-        }
-    }
+/// Merges an offer's history here. A merge that fails is the sender's to hear about: it
+/// would otherwise say the host has the progress when it does not.
+async fn merge(host: &Host, doc: Document) -> Result<u64, CoreError> {
+    let m = history::merge(&host.services, doc).await?;
+    Ok(m.views + m.completed + m.resume_points + m.removed)
 }
 
 /// `POST /api/v1/receive`: an episode offered by one of the owner's devices.
@@ -612,7 +672,10 @@ pub async fn offer(
         if series.is_none() {
             return refused(&conflict(i18n::tr("core-send-not-on-host", &[])));
         }
-        let merged = merge(&team, doc).await;
+        let merged = match merge(&team, doc).await {
+            Ok(merged) => merged,
+            Err(e) => return refused(&e),
+        };
         st.forget().await;
         return json_reply(&wire::Received {
             merged,
@@ -623,6 +686,10 @@ pub async fn offer(
         Ok(m) if m.len() == offer.size => {
             let merged = take_in(&team, dest, series, doc).await;
             st.forget().await;
+            let merged = match merged {
+                Ok(merged) => merged,
+                Err(e) => return refused(&e),
+            };
             return json_reply(&wire::Received {
                 merged,
                 had: true,
@@ -635,6 +702,10 @@ pub async fn offer(
         Err(_) => {}
     }
     let token = token();
+    let made = dest
+        .parent()
+        .filter(|folder| !folder.exists())
+        .map(Path::to_path_buf);
     let mut part = dest.clone().into_os_string();
     part.push(format!(".{}.part", &token[..8]));
     recover(&st.inbox.incoming).insert(
@@ -642,6 +713,7 @@ pub async fn offer(
         Incoming {
             dest,
             part: PathBuf::from(part),
+            made,
             size: offer.size,
             written: 0,
             document: doc,
@@ -689,13 +761,14 @@ pub async fn put(
     let Some(team) = st.live() else {
         return error(StatusCode::SERVICE_UNAVAILABLE, "core is shutting down");
     };
+    st.inbox.sweep();
     // Taken out while the chunk is written, so a second request with the token finds
     // nothing rather than writing beside it.
     let Some(mut incoming) = recover(&st.inbox.incoming).remove(&token) else {
         return error(StatusCode::NOT_FOUND, "no such transfer");
     };
     let fail = |incoming: &Incoming, status: StatusCode, why: &str| {
-        let _ = std::fs::remove_file(&incoming.part);
+        incoming.discard();
         error(status, why)
     };
     if at != incoming.written {
@@ -742,6 +815,10 @@ pub async fn put(
         .flatten();
     let merged = take_in(&team, incoming.dest, series, incoming.document).await;
     st.forget().await;
+    let merged = match merged {
+        Ok(merged) => merged,
+        Err(e) => return refused(&e),
+    };
     json_reply(&wire::Received {
         merged,
         ..Default::default()

@@ -483,6 +483,9 @@ core-send-copying = Copia su { $device }
 core-send-no-folder = Quel computer non ha una cartella della libreria in cui salvare l'episodio.
 core-send-not-on-host = Quel computer non ha ancora questa serie. Copia anche l'episodio.
 core-send-other-file = Quel computer ha già un altro file con questo nome.
+core-send-owner-only = Quel computer accetta episodi solo dal suo proprietario.
+core-send-changed = L'episodio è cambiato durante l'invio. Riprova.
+core-target-not-forwarded = Quel computer non inoltra download o episodi a un altro computer.
 core-host-port-taken = La porta { $port } è occupata
 core-host-cannot-listen-on = Impossibile mettersi in ascolto su { $address }: { $error }
 

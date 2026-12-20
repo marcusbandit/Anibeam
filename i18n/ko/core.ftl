@@ -479,6 +479,9 @@ core-send-copying = { $device }(으)로 복사 중
 core-send-no-folder = 그 컴퓨터에 에피소드를 저장할 라이브러리 폴더가 없어요.
 core-send-not-on-host = 그 컴퓨터에 아직 이 작품이 없어요. 에피소드도 함께 복사하세요.
 core-send-other-file = 그 컴퓨터에 같은 이름의 다른 파일이 이미 있어요.
+core-send-owner-only = 그 컴퓨터는 소유자가 보낸 에피소드만 받아요.
+core-send-changed = 보내는 동안 에피소드가 바뀌었어요. 다시 시도하세요.
+core-target-not-forwarded = 그 컴퓨터는 다운로드나 에피소드를 다른 컴퓨터로 전달하지 않아요.
 core-host-port-taken = 포트 { $port }이(가) 사용 중이에요
 core-host-cannot-listen-on = { $address }에서 대기할 수 없어요: { $error }
 

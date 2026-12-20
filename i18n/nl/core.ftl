@@ -486,6 +486,9 @@ core-send-copying = Kopiëren naar { $device }
 core-send-no-folder = Die computer heeft geen bibliotheekmap om de aflevering in op te slaan.
 core-send-not-on-host = Die computer heeft deze serie nog niet. Kopieer de aflevering ook.
 core-send-other-file = Die computer heeft al een ander bestand met deze naam.
+core-send-owner-only = Die computer accepteert alleen afleveringen van de eigenaar.
+core-send-changed = De aflevering is veranderd tijdens het versturen. Probeer het opnieuw.
+core-target-not-forwarded = Die computer stuurt geen downloads of afleveringen door naar een andere computer.
 core-host-port-taken = Poort { $port } is bezet
 core-host-cannot-listen-on = Kon niet luisteren op { $address }: { $error }
 

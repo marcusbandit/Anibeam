@@ -574,8 +574,8 @@ impl Core {
         if crate::host::targets::aims_at_a_host(&call) {
             return Err(CoreError::service(
                 "host",
-                "refused",
-                "a call from another device is not sent on to a host",
+                "not-forwarded",
+                crate::i18n::tr("core-target-not-forwarded", &[]),
             ));
         }
         if profile == crate::profiles::OWNER {

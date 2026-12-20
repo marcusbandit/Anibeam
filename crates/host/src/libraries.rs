@@ -251,6 +251,7 @@ fn same(a: &[HostLibrary], b: &[HostLibrary]) -> bool {
         && a.iter().zip(b).all(|(a, b)| {
             a.index == b.index
                 && a.name == b.name
+                && a.features == b.features
                 && a.snapshot.series == b.snapshot.series
                 && a.posters == b.posters
         })

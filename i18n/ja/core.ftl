@@ -503,6 +503,9 @@ core-send-copying = { $device }にコピー中
 core-send-no-folder = そのパソコンにはエピソードを保存するライブラリのフォルダがありません。
 core-send-not-on-host = そのパソコンにはまだこの作品がありません。エピソードもコピーしてください。
 core-send-other-file = そのパソコンには同じ名前の別のファイルがすでにあります。
+core-send-owner-only = そのパソコンは持ち主からのエピソードしか受け付けていません。
+core-send-changed = 送信中にエピソードが変わりました。もう一度お試しください。
+core-target-not-forwarded = そのパソコンはダウンロードやエピソードを別のパソコンに転送しません。
 core-host-port-taken = ポート{ $port }は使用中です
 core-host-cannot-listen-on = { $address }で待ち受けできませんでした: { $error }
 

@@ -524,6 +524,9 @@ core-send-copying = Копирование на { $device }
 core-send-no-folder = На том компьютере нет папки библиотеки, куда можно сохранить серию.
 core-send-not-on-host = На том компьютере ещё нет этого сериала. Скопируйте также серию.
 core-send-other-file = На том компьютере уже есть другой файл с таким именем.
+core-send-owner-only = Тот компьютер принимает серии только от своего владельца.
+core-send-changed = Серия изменилась во время отправки. Попробуйте снова.
+core-target-not-forwarded = Тот компьютер не передаёт загрузки и серии на другой компьютер.
 core-host-port-taken = Порт { $port } занят
 core-host-cannot-listen-on = Не удалось слушать { $address }: { $error }
 

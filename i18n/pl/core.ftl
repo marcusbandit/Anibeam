@@ -522,6 +522,9 @@ core-send-copying = Kopiowanie na { $device }
 core-send-no-folder = Tamten komputer nie ma folderu biblioteki, do którego można zapisać odcinek.
 core-send-not-on-host = Tamten komputer nie ma jeszcze tego serialu. Skopiuj też odcinek.
 core-send-other-file = Tamten komputer ma już inny plik o tej nazwie.
+core-send-owner-only = Tamten komputer przyjmuje odcinki tylko od swojego właściciela.
+core-send-changed = Odcinek zmienił się podczas wysyłania. Spróbuj ponownie.
+core-target-not-forwarded = Tamten komputer nie przekazuje pobrań ani odcinków na inny komputer.
 core-host-port-taken = Port { $port } jest zajęty
 core-host-cannot-listen-on = Nie można nasłuchiwać na { $address }: { $error }
 

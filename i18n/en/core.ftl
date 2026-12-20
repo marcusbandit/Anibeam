@@ -529,6 +529,9 @@ core-send-copying = Copying to { $device }
 core-send-no-folder = That computer has no library folder to save the episode in.
 core-send-not-on-host = That computer does not have this show yet. Copy the episode too.
 core-send-other-file = That computer already has a different file with this name.
+core-send-owner-only = That computer only accepts episodes from its owner.
+core-send-changed = The episode changed while it was being sent. Try again.
+core-target-not-forwarded = That computer does not pass downloads or episodes on to another computer.
 core-host-port-taken = Port { $port } is taken
 core-host-cannot-listen-on = Could not listen on { $address }: { $error }
 

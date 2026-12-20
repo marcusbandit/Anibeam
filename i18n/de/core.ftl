@@ -485,6 +485,9 @@ core-send-copying = Kopiere auf { $device }
 core-send-no-folder = Der Computer hat keinen Bibliotheksordner, um die Folge darin zu speichern.
 core-send-not-on-host = Der Computer hat diese Serie noch nicht. Kopiere die Folge mit.
 core-send-other-file = Auf dem Computer gibt es schon eine andere Datei mit diesem Namen.
+core-send-owner-only = Der Computer nimmt nur Folgen von seinem Besitzer an.
+core-send-changed = Die Folge hat sich beim Senden geändert. Versuch es nochmal.
+core-target-not-forwarded = Der Computer leitet keine Downloads oder Folgen an einen anderen Computer weiter.
 core-host-port-taken = Port { $port } ist belegt
 core-host-cannot-listen-on = Konnte nicht auf { $address } lauschen: { $error }
 

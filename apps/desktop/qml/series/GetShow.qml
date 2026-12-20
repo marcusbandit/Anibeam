@@ -693,7 +693,8 @@ Item {
     readonly property var hadOnTheWay: hadPicked.filter(function(p) { return root.onTheWay(p.n) })
     readonly property bool replacing: replaceOn && hadPicked.length > 0 && !toHost
     // What Get will fetch
-    readonly property var planList: replacing ? pickList : pickList.filter(function(p) { return !root.have(p.n) })
+    // To a host, what this device has is no reason to skip an episode: the host may not have it
+    readonly property var planList: replacing || toHost ? pickList : pickList.filter(function(p) { return !root.have(p.n) })
     // The torrents behind the picks: a batch is one however many episodes it covers
     readonly property var pickItems: {
         var seen = {}, out = []

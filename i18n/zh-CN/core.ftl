@@ -470,6 +470,9 @@ core-send-copying = 正在复制到 { $device }
 core-send-no-folder = 那台电脑没有用来保存这一集的媒体库文件夹。
 core-send-not-on-host = 那台电脑上还没有这部番剧。请一并复制这一集。
 core-send-other-file = 那台电脑上已有另一个同名文件。
+core-send-owner-only = 那台电脑只接受来自它主人的剧集。
+core-send-changed = 这一集在发送时发生了变化，请重试。
+core-target-not-forwarded = 那台电脑不会把下载或剧集转发给另一台电脑。
 core-host-port-taken = 端口 { $port } 已被占用
 core-host-cannot-listen-on = 无法在 { $address } 上监听：{ $error }
 

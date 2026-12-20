@@ -485,6 +485,9 @@ core-send-copying = Kopierer til { $device }
 core-send-no-folder = Den computer har ingen biblioteksmappe at gemme afsnittet i.
 core-send-not-on-host = Den computer har ikke denne serie endnu. Kopier også afsnittet.
 core-send-other-file = Den computer har allerede en anden fil med dette navn.
+core-send-owner-only = Den computer tager kun imod afsnit fra sin ejer.
+core-send-changed = Afsnittet ændrede sig, mens det blev sendt. Prøv igen.
+core-target-not-forwarded = Den computer sender ikke downloads eller afsnit videre til en anden computer.
 core-host-port-taken = Port { $port } er optaget
 core-host-cannot-listen-on = Kunne ikke lytte på { $address }: { $error }
 

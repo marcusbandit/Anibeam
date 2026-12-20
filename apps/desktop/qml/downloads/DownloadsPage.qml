@@ -85,8 +85,15 @@ Item {
         if (!r.error && r.reply) page.hosts = r.reply.hosts || []
     }
     Settings { id: targetPref; location: Shell.settingsUrl; category: "downloads"; property string device: "" }
-    readonly property var downloadHosts: page.hosts.filter(function(h) { return h.downloads })
-    readonly property string target: page.downloadHosts.some(function(h) { return h.device === targetPref.device }) ? targetPref.device : ""
+    // The hosts to pick from: each that takes downloads, and the picked one even while it is
+    // away, so a download never lands on this device in its place without a word. The core
+    // says the host is away when it does not answer
+    readonly property var downloadHosts: {
+        var out = page.hosts.filter(function(h) { return h.downloads }).map(function(h) { return h.device })
+        if (targetPref.device !== "" && out.indexOf(targetPref.device) < 0) out.push(targetPref.device)
+        return out
+    }
+    readonly property string target: targetPref.device
     // The target as a call names it: an empty list is this device
     function to() { return page.target !== "" ? [{ holder: "Host", device: page.target }] : [] }
     // Who takes what is sent: the host, or this device's torrent client
@@ -2095,12 +2102,12 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 small: true
                 accessibleName: words.t("downloads-target")
-                options: [{ text: words.t("downloads-target-here"), icon: "hard-drive", name: "here" }].concat(page.downloadHosts.map(function(h) { return { text: h.device, icon: "monitor", name: h.device } }))
+                options: [{ text: words.t("downloads-target-here"), icon: "hard-drive", name: "here" }].concat(page.downloadHosts.map(function(d) { return { text: d, icon: "monitor", name: d } }))
                 index: {
-                    for (var i = 0; i < page.downloadHosts.length; i++) if (page.downloadHosts[i].device === page.target) return i + 1
-                    return 0
+                    var at = page.downloadHosts.indexOf(page.target)
+                    return at < 0 ? 0 : at + 1
                 }
-                onPicked: function(i) { targetPref.device = i === 0 ? "" : page.downloadHosts[i - 1].device }
+                onPicked: function(i) { targetPref.device = i === 0 ? "" : page.downloadHosts[i - 1] }
                 Tooltip { msg: "downloads-target" }
             }
             Label {
