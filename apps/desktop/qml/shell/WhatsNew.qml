@@ -185,8 +185,7 @@ Sheet {
                                 bottomPadding: theme.space(0.5)
                                 text: block.modelData.kind === "heading" ? block.modelData.text : ""
                                 role: "title"
-                                font.pointSize: theme.typeSmall
-                                font.letterSpacing: 0.4
+                                font.pointSize: theme.typeNormal
                                 color: release.dim ? theme.textFaint : theme.textDim
                             }
 

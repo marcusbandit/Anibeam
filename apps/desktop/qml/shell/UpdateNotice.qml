@@ -215,10 +215,9 @@ Frost {
             id: detailLine
             objectName: "update-detail"
             visible: text !== ""
-            // The command is what gets typed, so it reads at full strength in a fixed face;
-            // the progress line keeps its digits still
-            role: root.phase === "downloading" ? "ledger" : "ui"
-            font.family: root.phase === "offer" && root.how === "command" ? "monospace" : theme.roleFamily(role)
+            // The command is what gets typed, so it reads at full strength; it and the
+            // progress line take the ledger cut, whose tabular figures keep digits still
+            role: root.phase === "downloading" || (root.phase === "offer" && root.how === "command") ? "ledger" : "ui"
             font.pointSize: theme.typeSmall
             color: root.phase === "offer" && root.how === "command" ? theme.text : theme.textDim
             text: root.detail

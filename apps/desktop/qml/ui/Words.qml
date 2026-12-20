@@ -50,6 +50,14 @@ QtObject {
         return lang, generation, Tr.lookup(id, args || ({}))
     }
 
+    // Facts that belong on one line, as a comma list in the language's own comma. Empty
+    // parts drop out. Never a middle-dot join.
+    function join(parts) {
+        var kept = parts.filter(function(x) { return x !== undefined && x !== null && x !== "" })
+        if (!kept.length) return ""
+        return kept.reduce(function(a, b) { return t("frame-join-comma", { first: a, second: b }) })
+    }
+
     // Fmt's readouts that hold words, through the same language read, so they follow a
     // switch too. QML calls these, never Fmt's own.
     function relative(ts, now) { return lang, generation, Fmt.relative(ts, now) }

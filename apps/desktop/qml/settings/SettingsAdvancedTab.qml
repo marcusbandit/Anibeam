@@ -86,13 +86,13 @@ SettingsTab {
         if (d.person) parts.push(d.person)
         if (d.nobody) parts.push(words.t("settings-phone-nobody"))
         else if (!d.trusted) parts.push(words.t("settings-phone-untrusted"))
-        return parts.join(" · ")
+        return words.join(parts)
     }
     function personLine(p) {
         var parts = []
         if (p.login && p.login !== p.name) parts.push(p.login)
         parts.push(words.t(p.owner ? "settings-phone-person-own-devices" : "settings-phone-person-devices", { count: p.devices }))
-        return parts.join(" · ")
+        return words.join(parts)
     }
     function readPhone() { reloadHost(); reloadDevices(); service = Shell.hostService() }
 
