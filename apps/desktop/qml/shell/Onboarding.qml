@@ -143,6 +143,8 @@ Item {
     readonly property bool sharing: !!Door.preferences.share_over_tailscale
     property var pairRequest: null
     property string pairedName: ""
+    // The request this side answered last: its end arrives after the reply cleared it
+    property var answered: null
     // Where the phone reaches this computer, once sharing is on: the address step 2 types
     property string hostAddress: ""
     function readHostAddress(status) {
@@ -159,8 +161,10 @@ Item {
     }
     function answerPair(trust) {
         if (!pairRequest) return
-        var r = Door.call("AnswerPairRequest", { id: pairRequest.id, trust: trust })
+        var asked = pairRequest
+        var r = Door.call("AnswerPairRequest", { id: asked.id, trust: trust })
         if (r.error) { frame.fail(r.error); loadPairing(); return }
+        answered = asked
         pairRequest = r.reply.request || null
     }
     Connections {
@@ -170,9 +174,13 @@ Item {
         function onEvent(envelope) {
             var b = envelope.body
             if (envelope.kind === "PairRequested") root.pairRequest = b.request
-            else if (envelope.kind === "PairRequestEnded" && root.pairRequest && b.id === root.pairRequest.id) {
-                if (b.paired) root.pairedName = root.pairRequest.name
-                root.pairRequest = null
+            else if (envelope.kind === "PairRequestEnded") {
+                var ended = root.pairRequest && b.id === root.pairRequest.id ? root.pairRequest
+                    : root.answered && b.id === root.answered.id ? root.answered : null
+                if (!ended) return
+                if (b.paired) root.pairedName = ended.name
+                if (root.pairRequest && b.id === root.pairRequest.id) root.pairRequest = null
+                root.answered = null
             }
         }
     }
@@ -404,13 +412,14 @@ Item {
         height: root.stacked ? topBar.implicitHeight + padding * 2 : parent.height - theme.grout * 2
         padding: root.stacked ? theme.space(4) : theme.space(7)
 
-        // Wide layout: 3-phase vertical sidebar: Intro (Welcome), 4 Setup actions with live
-        // X/4 progress pill, and Finish (Ready)
+        // Wide layout: 3-phase vertical sidebar: Intro (Welcome), the setup steps with a live
+        // X/N progress pill, and Finish (Ready)
         Item {
             visible: !root.stacked
             anchors.fill: parent
             readonly property var stepTints: [theme.accent, theme.green, theme.blue, theme.purple, theme.cyan, theme.orange, theme.green]
-            readonly property int doneCount: 4 - root.laterCount
+            readonly property int setupCount: root.steps.length - 2
+            readonly property int doneCount: setupCount - root.laterCount
 
             component SideStepRow: Item {
                 id: srow
@@ -424,6 +433,7 @@ Item {
                     : idx === 2 ? root.tracked
                     : idx === 3 ? root.downloadsReady
                     : idx === 4 ? (root.roomName !== "" || root.typedName.trim() !== "")
+                    : idx === 5 ? root.pairedName !== ""
                     : false
                 readonly property color tint: sideWide.stepTints[idx] || theme.accent
                 width: parent ? parent.width : 0
@@ -510,7 +520,7 @@ Item {
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: theme.space(1)
                                 Repeater {
-                                    model: 4
+                                    model: sideWide.setupCount
                                     Rectangle {
                                         required property int index
                                         readonly property bool filled: index < sideWide.doneCount
@@ -522,10 +532,10 @@ Item {
                             }
                             Label {
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: sideWide.doneCount + "/4" // i18n: none
+                                text: sideWide.doneCount + "/" + sideWide.setupCount // i18n: none
                                 role: "figure"
                                 font.pointSize: theme.typeSmall * 0.92
-                                color: sideWide.doneCount === 4 ? theme.green : theme.textFaint
+                                color: sideWide.doneCount === sideWide.setupCount ? theme.green : theme.textFaint
                                 Behavior on color { ColorAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } }
                             }
                         }
@@ -534,7 +544,7 @@ Item {
                         width: parent.width
                         spacing: theme.space(1)
                         Repeater {
-                            model: [1, 2, 3, 4]
+                            model: [1, 2, 3, 4, 5]
                             SideStepRow { required property int modelData; idx: modelData }
                         }
                     }
@@ -545,7 +555,7 @@ Item {
                     width: parent.width
                     spacing: theme.space(2.5)
                     Rectangle { width: parent.width; height: 1; color: theme.line }
-                    SideStepRow { idx: 5 }
+                    SideStepRow { idx: root.steps.length - 1 }
                 }
             }
         }
@@ -788,7 +798,7 @@ Item {
     // Skip stands beside Continue only where the step asks for something not yet given
     readonly property bool skippable: (step === 1 && sources.length === 0) || (step === 2 && !tracked) || (step === 4 && roomName === "")
     readonly property bool downloadsReady: torrentMode === "None" || (torrentMode !== "Existing" && endpointCount > 0)
-    readonly property int laterCount: (sources.length === 0 ? 1 : 0) + (tracked ? 0 : 1) + (downloadsReady ? 0 : 1) + ((roomName === "" && typedName.trim() === "") ? 1 : 0)
+    readonly property int laterCount: (sources.length === 0 ? 1 : 0) + (tracked ? 0 : 1) + (downloadsReady ? 0 : 1) + ((roomName === "" && typedName.trim() === "") ? 1 : 0) + (pairedName === "" ? 1 : 0)
     // Leaves the walkthrough for a Settings section, for a thing it cannot finish itself
     function finishAt(tab) {
         kept.done = true

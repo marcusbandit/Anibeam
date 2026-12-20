@@ -18,12 +18,17 @@ use anibeam_foundation::time;
 
 /// What a pairing request without a proof is told: pairing needs the
 /// device's key, which an older Anibeam does not send.
-const UNSIGNED: &str = "Pairing needs a newer Anibeam on that device.";
+fn unsigned() -> Response {
+    error(
+        StatusCode::FORBIDDEN,
+        &anibeam_contract::i18n::tr("core-pair-unsigned", &[]),
+    )
+}
 
 fn refused(r: Refused) -> Response {
     error(
         StatusCode::from_u16(r.status()).unwrap_or(StatusCode::BAD_REQUEST),
-        r.message(),
+        &r.message(),
     )
 }
 
@@ -44,7 +49,7 @@ pub async fn start(
     uri: Uri,
 ) -> Response {
     let Some(axum::Extension(Signed(key))) = signed else {
-        return error(StatusCode::FORBIDDEN, UNSIGNED);
+        return unsigned();
     };
     let Some(team) = st.live() else {
         return error(StatusCode::SERVICE_UNAVAILABLE, "core is shutting down");
@@ -90,13 +95,13 @@ pub async fn reveal(
     uri: Uri,
 ) -> Response {
     let Some(axum::Extension(Signed(key))) = signed else {
-        return error(StatusCode::FORBIDDEN, UNSIGNED);
+        return unsigned();
     };
     let Some(team) = st.live() else {
         return error(StatusCode::SERVICE_UNAVAILABLE, "core is shutting down");
     };
     let Some(host_key) = team.keys.mine_now() else {
-        return error(StatusCode::FORBIDDEN, UNSIGNED);
+        return unsigned();
     };
     let Some(nonce) = value(&uri, "nonce") else {
         return refused(Refused::Bad);
@@ -121,7 +126,7 @@ pub async fn answer(
     uri: Uri,
 ) -> Response {
     let Some(axum::Extension(Signed(key))) = signed else {
-        return error(StatusCode::FORBIDDEN, UNSIGNED);
+        return unsigned();
     };
     let Some(team) = st.live() else {
         return error(StatusCode::SERVICE_UNAVAILABLE, "core is shutting down");

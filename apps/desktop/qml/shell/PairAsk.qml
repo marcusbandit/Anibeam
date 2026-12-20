@@ -21,6 +21,8 @@ Frost {
     property bool hidden: false
     // The onboarding's device step shows the request itself and asks this one to keep out
     property bool covered: false
+    // The request answered here last: its end arrives after the reply cleared it
+    property var answered: null
     readonly property string shownCode: request ? String(request.code).slice(0, 3) + " " + String(request.code).slice(3) : "" // i18n: none
 
     function load() {
@@ -29,8 +31,10 @@ Frost {
     }
     function answer(trust) {
         if (!request) return
-        var r = Door.call("AnswerPairRequest", { id: request.id, trust: trust })
+        var asked = request
+        var r = Door.call("AnswerPairRequest", { id: asked.id, trust: trust })
         if (r.error) { frame.fail(r.error); load(); return }
+        answered = asked
         request = r.reply.request || null
     }
     Connections {
@@ -38,10 +42,13 @@ Frost {
         function onEvent(envelope) {
             var b = envelope.body
             if (envelope.kind === "PairRequested") { root.request = b.request; root.hidden = false }
-            else if (envelope.kind === "PairRequestEnded" && root.request && b.id === root.request.id) {
-                var name = root.request.name
-                root.request = null
-                if (b.paired) frame.toast(words.t("pair-ask-paired", { name: name }))
+            else if (envelope.kind === "PairRequestEnded") {
+                var ended = root.request && b.id === root.request.id ? root.request
+                    : root.answered && b.id === root.answered.id ? root.answered : null
+                if (!ended) return
+                if (root.request && b.id === root.request.id) root.request = null
+                root.answered = null
+                if (b.paired) frame.toast(words.t("pair-ask-paired", { name: ended.name }))
             }
         }
     }

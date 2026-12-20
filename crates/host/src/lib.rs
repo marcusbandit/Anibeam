@@ -542,7 +542,7 @@ pub fn answer_pair_call(host: &Host, id: u64, trust: bool) -> Result<Reply, Core
         .answer_here(id, trust, Instant::now())
         .map_err(|r| CoreError::Invalid {
             field: "id".into(),
-            message: r.message().to_string(),
+            message: r.message(),
         })?;
     settle(host, step)?;
     pair_request_call(host)
@@ -559,6 +559,9 @@ pub(crate) fn settle(host: &Host, step: pairing::Step) -> Result<(), CoreError> 
         }
         pairing::Step::Paired { id, key, name } => {
             let kept = keys::pair(host, &key, &name);
+            // The device hears it only now, so it never pins a host that
+            // failed to keep its key, nor syncs before the key is there.
+            host.pairing.tell(id, kept.is_ok());
             pair_ended(host, id, kept.is_ok());
             kept?;
             paired_changed(host);

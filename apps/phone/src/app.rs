@@ -187,6 +187,9 @@ struct App {
     /// The last sync's end, while the computer's line still shows it, so a language change
     /// words it again without asking the computer.
     synced: Option<(i64, Option<String>)>,
+    /// The computer's address as last saved. The field is bound both ways, so it holds
+    /// what was just typed, not what was kept.
+    saved_host: String,
 }
 
 thread_local! {
@@ -2008,6 +2011,8 @@ impl App {
     fn save_host(&mut self, text: &str) {
         if text.trim().is_empty() {
             self.data().set_host_address("".into());
+            self.saved_host.clear();
+            self.data().set_host_paired(false);
             self.data().set_host_tone(2);
             self.data().set_host_result(tr!("host-none").into());
             let _ = self.commands.send(Command::Forget);
@@ -2015,9 +2020,10 @@ impl App {
         }
         match HostAddress::parse(text) {
             Ok(address) => {
-                if self.data().get_host_address().trim() != address.display() {
+                if self.saved_host != address.display() {
                     self.data().set_host_paired(false);
                 }
+                self.saved_host = address.display();
                 self.data().set_pair_state(0);
                 self.data().set_host_address(address.display().into());
                 self.synced = None;
@@ -2385,7 +2391,13 @@ pub fn run(
     crate::show_match::install(&window);
     crate::schedule::install(&window);
     let data = window.global::<AppData>();
-    data.set_host_address(address.map(|a| a.display()).unwrap_or_default().into());
+    data.set_host_address(
+        address
+            .as_ref()
+            .map(|a| a.display())
+            .unwrap_or_default()
+            .into(),
+    );
     data.set_host_paired(paired);
 
     let home_shelves = Shelves::new();
@@ -2693,6 +2705,7 @@ pub fn run(
         service_shown: false,
         asked_at: None,
         synced: None,
+        saved_host: address.as_ref().map(|a| a.display()).unwrap_or_default(),
     };
     app.show_prefs();
     app.start_notes();

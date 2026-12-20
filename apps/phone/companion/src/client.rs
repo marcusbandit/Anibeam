@@ -124,6 +124,8 @@ pub struct Pairing {
     /// The computer's name, from its hello.
     pub host: String,
     host_nonce: String,
+    /// How far the computer's clock is ahead of this phone's, from its hello.
+    ahead: i64,
 }
 
 impl Pairing {
@@ -167,12 +169,17 @@ impl HostClient {
         if path == api::HELLO {
             return None;
         }
-        let key = self.key.as_ref()?;
         let (host, ahead) = hosts().get(&self.address.base_url())?.clone();
+        self.proof_to(&host, ahead, method, path)
+    }
+
+    /// A proof for the computer with key `host`, whose clock is `ahead`.
+    fn proof_to(&self, host: &str, ahead: i64, method: &str, path: &str) -> Option<String> {
+        let key = self.key.as_ref()?;
         let mut nonce = [0u8; 16];
         getrandom::fill(&mut nonce).ok()?;
         Some(key.sign(
-            &host,
+            host,
             crate::now() + ahead,
             &proof::hex(&nonce),
             method,
@@ -300,21 +307,23 @@ impl HostClient {
         let nonce = pair::nonce(random);
         let commit = pair::commit(&me, &hello.key, &nonce);
         let started: api::PairStarted =
-            self.post_json(&api::pair_start_query(&commit, name), 64 * 1024)?;
+            self.post_json(&api::pair_start_query(&commit, name), &hello.host)?;
         // What the computer answers the reveal is the same nonce again; the code comes
         // from what it said first, before it could know this phone's nonce.
-        let _: api::PairStarted = self.post_json(&api::pair_reveal_query(&nonce), 64 * 1024)?;
+        let _: api::PairStarted = self.post_json(&api::pair_reveal_query(&nonce), &hello.host)?;
         if !pair::is_nonce(&started.host_nonce) {
             return Err(HostError::Bad(tr!(
                 "client-pair-failed",
                 why = "bad nonce".to_string()
             )));
         }
+        let ahead = hello.now - crate::now();
         Ok(Pairing {
             code: pair::code(&me, &hello.key, &nonce, &started.host_nonce),
             host_key: hello.key,
             host: hello.host,
             host_nonce: started.host_nonce,
+            ahead,
         })
     }
 
@@ -329,27 +338,30 @@ impl HostClient {
             .config()
             .timeout_global(Some(Duration::from_secs(150)))
             .build();
-        if let Some(p) = self.proof("POST", &path) {
+        // Signed to the key this pairing started with, not the pinned one: a sync
+        // meanwhile may have dropped a pin that no longer matches this computer.
+        if let Some(p) = self.proof_to(&pairing.host_key, pairing.ahead, "POST", &path) {
             request = request.header(proof::HEADER, p);
         }
         let (status, body) = self.answer(request.send_empty(), 64 * 1024)?;
-        let outcome: api::PairOutcome = self.read_answer(status, &body, &path)?;
+        let outcome: api::PairOutcome = self.read_answer(status, &body, &path, &pairing.host)?;
         Ok(outcome.paired)
     }
 
-    /// `POST`s with an empty body and reads a 200 answer as `T`.
+    /// `POST`s a pairing step with an empty body and reads a 200 answer as `T`. `host`
+    /// is the computer's name, for the line that says why it refused.
     fn post_json<T: serde::de::DeserializeOwned>(
         &self,
         path: &str,
-        limit: u64,
+        host: &str,
     ) -> Result<T, HostError> {
         let url = format!("{}{}", self.address.base_url(), path);
         let mut request = self.agent.post(&url);
         if let Some(p) = self.proof("POST", path) {
             request = request.header(proof::HEADER, p);
         }
-        let (status, body) = self.answer(request.send_empty(), limit)?;
-        self.read_answer(status, &body, path)
+        let (status, body) = self.answer(request.send_empty(), 64 * 1024)?;
+        self.read_answer(status, &body, path, host)
     }
 
     fn read_answer<T: serde::de::DeserializeOwned>(
@@ -357,7 +369,18 @@ impl HostClient {
         status: u16,
         body: &[u8],
         path: &str,
+        host: &str,
     ) -> Result<T, HostError> {
+        // The refusals a pairing knows, in this phone's language.
+        let known = match status {
+            409 => Some(tr!("pair-busy", host = host)),
+            429 => Some(tr!("pair-too-soon", host = host)),
+            410 => Some(tr!("pair-gone", host = host)),
+            _ => None,
+        };
+        if let Some(why) = known {
+            return Err(HostError::Bad(why));
+        }
         if status != 200 {
             // Pairing refusals (busy, too soon, over) say why in the same shape.
             let why = serde_json::from_slice::<serde_json::Value>(body)

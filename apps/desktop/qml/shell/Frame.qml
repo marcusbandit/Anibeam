@@ -783,7 +783,9 @@ FocusScope {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.top: discordAsk.visible ? discordAsk.bottom : parent.top
             anchors.topMargin: theme.space(4)
-            covered: frame.onboardingShown
+            // Onboarding's devices step shows the request itself; every other step lets
+            // the island through
+            covered: frame.onboardingShown && frame.onboarding.steps[frame.onboarding.step].key === "devices"
         }
         UpdateNotice {
             id: updateNotice

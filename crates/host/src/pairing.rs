@@ -59,13 +59,16 @@ impl Refused {
         }
     }
 
-    pub fn message(self) -> &'static str {
-        match self {
-            Refused::Busy => "Another device is pairing with this computer. Try again in a moment.",
-            Refused::TooSoon => "A pairing just ended. Try again in a little while.",
-            Refused::Gone => "That pairing is over. Start again.",
-            Refused::Bad => "That pairing request could not be read.",
-        }
+    /// In this computer's language. A device words the refusals it knows
+    /// from the status, in its own.
+    pub fn message(self) -> String {
+        let id = match self {
+            Refused::Busy => "core-pair-busy",
+            Refused::TooSoon => "core-pair-too-soon",
+            Refused::Gone => "core-pair-gone",
+            Refused::Bad => "core-pair-bad",
+        };
+        anibeam_contract::i18n::tr(id, &[])
     }
 }
 
@@ -124,6 +127,12 @@ struct State {
     fails: u32,
     /// When the last pairing ended.
     last_end: Option<Instant>,
+    /// A pairing that ended paired, whose device hears so only once its key
+    /// is kept (`Pairing::tell`).
+    untold: Option<(u64, watch::Sender<Option<bool>>)>,
+    /// A pairing that ran out inside a step that has no way to say so. The
+    /// pairing's own timer says it instead (`Pairing::expire`).
+    ran_out: Option<u64>,
 }
 
 /// The wait after the `fails`-th pairing in a row that did not end paired.
@@ -223,7 +232,7 @@ impl Pairing {
         now: Instant,
     ) -> Result<(PairStarted, PairRequest, bool), Refused> {
         let mut st = recover(&self.state);
-        expire(&mut st, now);
+        quietly_expire(&mut st, now);
         let p = st
             .pending
             .as_mut()
@@ -249,7 +258,7 @@ impl Pairing {
         now: Instant,
     ) -> Result<(Step, watch::Receiver<Option<bool>>, Instant), Refused> {
         let mut st = recover(&self.state);
-        expire(&mut st, now);
+        quietly_expire(&mut st, now);
         let p = st
             .pending
             .as_mut()
@@ -269,7 +278,7 @@ impl Pairing {
     /// This side's answer to the pairing with `id`.
     pub fn answer_here(&self, id: u64, trust: bool, now: Instant) -> Result<Step, Refused> {
         let mut st = recover(&self.state);
-        expire(&mut st, now);
+        quietly_expire(&mut st, now);
         let p = st
             .pending
             .as_mut()
@@ -287,13 +296,26 @@ impl Pairing {
     }
 
     /// Ends the pairing with `id` when it has run out by `now`. Answers its
-    /// id when it did.
+    /// id when it did, or when a step already ended it that way unsaid.
     pub fn expire(&self, id: u64, now: Instant) -> Option<u64> {
         let mut st = recover(&self.state);
         if st.pending.as_ref().is_some_and(|p| p.id == id) {
             expire(&mut st, now)
+        } else if st.ran_out == Some(id) {
+            st.ran_out.take()
         } else {
             None
+        }
+    }
+
+    /// Tells the device of the pairing with `id`, which ended paired, whether
+    /// its key was kept. Until then its answer waits.
+    pub fn tell(&self, id: u64, paired: bool) {
+        let mut st = recover(&self.state);
+        if st.untold.as_ref().is_some_and(|(i, _)| *i == id)
+            && let Some((_, done)) = st.untold.take()
+        {
+            let _ = done.send(Some(paired));
         }
     }
 
@@ -342,12 +364,25 @@ fn expire(st: &mut State, now: Instant) -> Option<u64> {
     None
 }
 
-/// Ends the pairing waiting now and says so to the device.
+/// Ends a pairing that ran out inside a step that cannot say so; its timer
+/// says so instead.
+fn quietly_expire(st: &mut State, now: Instant) {
+    if let Some(id) = expire(st, now) {
+        st.ran_out = Some(id);
+    }
+}
+
+/// Ends the pairing waiting now. The device hears an unpaired end at once and
+/// a paired one from `Pairing::tell`, once its key is kept.
 fn end(st: &mut State, paired: bool, now: Instant) -> u64 {
     let Some(p) = st.pending.take() else {
         return 0;
     };
-    let _ = p.done.send(Some(paired));
+    if paired {
+        st.untold = Some((p.id, p.done));
+    } else {
+        let _ = p.done.send(Some(false));
+    }
     if paired {
         st.fails = 0;
         st.quiet_until = None;
@@ -437,6 +472,9 @@ mod tests {
                 name: "Pixel".into()
             }
         );
+        // The device hears it once the key is kept, not before.
+        assert_eq!(*rx.borrow(), None);
+        t.pairing.tell(id, true);
         assert_eq!(*rx.borrow(), Some(true));
         assert_eq!(t.pairing.waiting(), None);
 
@@ -562,6 +600,22 @@ mod tests {
         assert_eq!(t.pairing.expire(id, t.t0), None);
         assert_eq!(t.pairing.expire(id, t.t0 + LASTS), Some(id));
         assert_eq!(t.pairing.waiting(), None);
+    }
+
+    #[test]
+    fn a_pairing_that_runs_out_inside_an_answer_is_still_announced_once() {
+        let t = two();
+        let (id, hn, _) = shown(&t, &t.phone, t.t0);
+        let late = t.t0 + LASTS;
+        assert_eq!(
+            t.pairing
+                .answer_device(&t.phone, &hn, true, late)
+                .unwrap_err(),
+            Refused::Gone
+        );
+        // The answer could not say it ended, so the pairing's timer does.
+        assert_eq!(t.pairing.expire(id, late), Some(id));
+        assert_eq!(t.pairing.expire(id, late), None);
     }
 
     #[test]

@@ -105,7 +105,8 @@ pub const FEATURE_PAIR: &str = "pair-v1";
 /// `POST`, signed: a device asks to pair. The query carries
 /// `commit=<hex>` ([`pair::commit`]) and `name=<percent-encoded name>`; the
 /// answer is [`PairStarted`]. Only one device pairs at a time: another one
-/// gets `429`.
+/// gets `409`. After a pairing that did not end paired the next one waits,
+/// and gets `429` until then.
 pub const PAIR_START: &str = "/api/v1/pair/start";
 /// `POST`, signed: the device's nonce, `nonce=<hex>`, which must match its
 /// commit. The answer is [`PairStarted`] again, and from now on the host
