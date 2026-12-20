@@ -39,10 +39,10 @@ below where they disagree:
   from the user's own library at runtime.
 - **A width cap.** Pages sit in a centred column no wider than `theme.contentMax`, so an
   ultrawide window shows a readable page instead of an endless wall.
-- **The series' own colour.** The home band takes the tone of its poster (`PosterTone.qml`,
-  the most saturated common hue, read off a thumbnail) as its wash, its Resume button and a
-  glow into the page's head. The one place the chrome takes a colour, and it changes with
-  what you are watching.
+- **The home band is the page's own ground** (2026-12-20, design audit #1795). It once took
+  its poster's tone as a wash, a Resume button and a glow; that was a poster-toned surface
+  and is gone. The backdrop sits under one flat scrim and ends on the band's foot, and
+  Resume is the accent.
 - **The week.** Airing series sit in seven day columns from today, on the day their next
   episode lands, with a Later column for the rest. A card with an episode out and unseen
   carries a "New" tag in the accent.
@@ -58,7 +58,7 @@ below where they disagree:
   there, because Qt's own wheel moves 72 px and drops the rest of a notch when the next one
   comes. The arrow keys share that target. A touchpad's pixels go on 1:1.
 - **The series page is a band and two columns.** The head is Home's hero again: a band in
-  the poster's tone with the banner art fading in from the right, the poster, the title in
+  the poster's tone with the banner art under one flat scrim, ending on the band's foot, the poster, the title in
   the display cut, the other titles on one quiet line, the facts as one ledger line, Continue
   in the band's ink accent with the progress beside it, and the actions as ghost pills on
   the band. Under it the episodes as flat rows at the left (the next one up on a filled row,

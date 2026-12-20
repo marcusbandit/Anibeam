@@ -574,27 +574,25 @@ void CardFace::updatePolish()
     };
 
     // A small card's one line under the title: the episodes or the countdown, then the score
-    // behind a star
+    // behind a star, set apart by space alone (no middle-dot join)
     auto metaRow = [&](qreal x, qreal cy, qreal room) {
-        const qreal gap = u * 1.25, starGap = u * 0.75;
-        qreal dotW = 0, dotH = 0, starW = 0, sW = 0, sH = 0;
-        int dotAt = -1, starAt = -1, sAt = -1;
+        const qreal gap = u * 1.75, starGap = u * 0.75;
+        qreal starW = 0, sW = 0, sH = 0;
+        int starAt = -1, sAt = -1;
         const bool led = airs || !ledgerText.isEmpty();
         bool scored = !scoreText.isEmpty();
         // The countdown comes before the score when a narrow card has no room for both
         if (scored && airs) {
             const qreal need = lfm.horizontalAdvance(airingEpisode) + QFontMetricsF(st.ledgerStrong).horizontalAdvance(airingTime)
                 + std::round(ledgerH * 0.85) + u * 2.5 + gap * 2 + starGap
-                + lfm.horizontalAdvance(QStringLiteral("\u00b7\u2605") + scoreText);
+                + lfm.horizontalAdvance(QStringLiteral("\u2605") + scoreText);
             scored = need <= room;
         }
         if (scored) {
-            if (led)
-                dotAt = addText(QStringLiteral("\u00b7"), st.ledger, 0, &dotW, &dotH);
             starAt = addText(QStringLiteral("\u2605"), st.ledger, 0, &starW, nullptr);
             sAt = addText(scoreText, st.ledger, 0, &sW, &sH);
         }
-        const qreal tail = scored ? (led ? dotW + gap * 2 : 0) + starW + starGap + sW : 0;
+        const qreal tail = scored ? (led ? gap * 2 : 0) + starW + starGap + sW : 0;
         const qreal ledRoom = std::max<qreal>(1, room - tail);
         qreal used = 0;
         if (airs) {
@@ -607,10 +605,8 @@ void CardFace::updatePolish()
         if (!scored)
             return;
         qreal sx = x + used;
-        if (led) {
-            m_runs.push_back({dotAt, QPointF(sx + gap, cy - dotH / 2), inkDim});
-            sx += dotW + gap * 2;
-        }
+        if (led)
+            sx += gap * 2;
         // The star can fall back to a taller font, so it sits on the score's baseline
         const qreal starY = cy - sH / 2 + m_layouts[sAt]->lineAt(0).ascent() - m_layouts[starAt]->lineAt(0).ascent();
         m_runs.push_back({starAt, QPointF(sx, starY), (below || isBare) ? st.star : QColor(0xf5, 0xc4, 0x51)});

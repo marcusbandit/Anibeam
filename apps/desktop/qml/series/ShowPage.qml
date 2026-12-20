@@ -196,8 +196,6 @@ Item {
                 backdrop: page.s.backdrop || ""
                 backdropTop: !!page.s.backdrop && page.s.backdrop === page.s.banner
                 poster: page.s.poster || ""
-                fadeStart: Math.max(0.05, (band.topPad - theme.space(24) - y) / height)
-                fadeSolid: Math.min(0.98, (band.topPad + band.contentH * 0.8 - y) / height)
             }
 
             PosterImage {

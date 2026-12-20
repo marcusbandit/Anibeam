@@ -922,9 +922,6 @@ Item {
                 backdrop: page.hasBackdrop ? page.detail.backdrop : ""
                 backdropTop: !!page.detail && page.detail.backdrop === page.detail.banner
                 poster: page.card.poster || ""
-                // The fade starts above the poster and is solid by the actions
-                fadeStart: Math.max(0.05, (band.topPad - theme.space(24) - y) / height)
-                fadeSolid: Math.min(0.98, (band.topPad + band.contentH * 0.8 - y) / height)
             }
 
             // The poster

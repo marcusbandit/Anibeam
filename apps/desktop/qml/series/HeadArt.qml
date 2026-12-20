@@ -1,7 +1,7 @@
 // The art behind a series head (#1452, #1475), shared by SeriesPage and ShowPage (#1745):
 // the backdrop over the band's tone, or without one the poster decoded tiny and drawn large,
-// under one flat scrim. The page places it and says, as a fraction of its height, where the
-// art ends and the page's own colour starts (fadeSolid; fadeStart is no longer used).
+// under one flat scrim. The page places and sizes it; the art ends on its foot, below the
+// actions, on a plain edge with no fade.
 import QtQuick
 import QtQuick.Window
 import com.marcusrosado.Anibeam
@@ -14,18 +14,13 @@ Item {
     // A banner strip keeps its top; a 16:9 background crops about its middle
     property bool backdropTop: false
     property color base: theme.bg
-    property real fadeStart: 0.05
-    property real fadeSolid: 0.98
     readonly property bool hasArt: art.visible || soft.visible
     clip: true
 
-    // The art ends where the page's own colour used to take over (fadeSolid), on a hard
-    // line: no gradient washes or fades, only one flat scrim
+    // No gradient washes or fades, only one flat scrim
     Item {
         id: artArea
-        width: parent.width
-        height: Math.round(parent.height * hero.fadeSolid)
-        clip: true
+        anchors.fill: parent
         Rectangle { anchors.fill: parent; color: hero.base }
         Image {
             id: art
