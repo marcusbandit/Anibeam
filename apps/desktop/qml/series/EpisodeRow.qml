@@ -190,9 +190,9 @@ Corner {
                 width: theme.space(4.5); height: width
                 radius: width / 2
                 color: root.picked ? theme.red : "transparent"
-                border.width: root.picked ? 0 : 1.5
+                border.width: root.picked ? 0 : 1
                 border.color: markHover.containsMouse || hover.containsMouse ? theme.textDim : theme.lineStrong
-                Icon { visible: root.picked; anchors.centerIn: parent; glyph: "check"; size: theme.space(3); color: theme.contrast(theme.red, Qt.rgba(1, 1, 1, 1)) >= 4.5 ? "#ffffff" : "#0d0e11" }
+                Icon { visible: root.picked; anchors.centerIn: parent; glyph: "check"; size: theme.space(3); color: theme.inkOn(theme.red) }
             }
             Item {
                 objectName: "episode-cube"
@@ -211,7 +211,7 @@ Corner {
                     visible: mark.stateIcon === ""
                     anchors.centerIn: parent
                     width: theme.space(3.5); height: width
-                    radius: Math.max(1, width * 0.3)
+                    radius: theme.radiusCube(width)
                     color: root.cubeState.fill
                     border.width: markHover.containsMouse && root.trackable ? 1 : root.cubeState.edge === "transparent" ? 0 : 1
                     border.color: markHover.containsMouse && root.trackable ? theme.accent : root.cubeState.edge
@@ -272,7 +272,7 @@ Corner {
                 height: stillCode.implicitHeight + theme.space(1)
                 radius: theme.radiusSm
                 antialiasing: true
-                color: Qt.rgba(8 / 255, 9 / 255, 11 / 255, 0.68)
+                color: theme.posterTag
                 Label { id: stillCode; anchors.centerIn: parent; text: root.episode.code || ""; role: "ledger"; color: root.nextUp ? theme.accentOnPoster : theme.onPoster }
             }
             // Its length on the corner, as for a film
@@ -284,7 +284,7 @@ Corner {
                 height: stillLength.implicitHeight + theme.space(1)
                 radius: theme.radiusSm
                 antialiasing: true
-                color: Qt.rgba(8 / 255, 9 / 255, 11 / 255, 0.68)
+                color: theme.posterTag
                 Label { id: stillLength; anchors.centerIn: parent; text: words.runtime(root.lengthMinutes); role: "ledger"; color: theme.onPoster }
             }
         }
@@ -314,7 +314,7 @@ Corner {
                     role: "ui"
                     font.weight: root.nextUp || root.rich ? 600 : theme.roleWeight("ui")
                     font.variableAxes: ({ "wdth": 100, "wght": root.nextUp || root.rich ? 600 : theme.roleWeight("ui") })
-                    color: root.absent || root.upcoming ? theme.textFaint : root.downloading || (root.watched && !root.nextUp) ? theme.textDim : theme.text
+                    color: root.absent || root.upcoming || root.downloading || (root.watched && !root.nextUp) ? theme.textDim : theme.text
                     elide: Text.ElideRight
                 }
                 Row {
@@ -358,7 +358,7 @@ Corner {
                         anchors.verticalCenter: parent.verticalCenter
                         text: root.getting && hover.containsMouse ? words.t("episode-row-get") : root.cubeState.label
                         role: "ledger"
-                        color: root.getting && hover.containsMouse ? theme.accent : root.cube === "m" ? theme.yellow : root.cube === "e" ? theme.red : theme.textFaint
+                        color: root.getting && hover.containsMouse ? theme.accent : root.cube === "m" ? theme.yellow : root.cube === "e" ? theme.red : theme.textDim
                     }
                     Label {
                         objectName: "episode-predicted"
@@ -368,7 +368,7 @@ Corner {
                         role: "ledger"
                         color: theme.textDim
                     }
-                    Label { visible: root.extra; anchors.verticalCenter: parent.verticalCenter; msg: "episode-row-extra"; role: "ledger"; color: theme.textFaint }
+                    Label { visible: root.extra; anchors.verticalCenter: parent.verticalCenter; msg: "episode-row-extra"; role: "ledger"; color: theme.textDim }
                     Label {
                         visible: root.resumeFraction > 0 && root.resumeFraction < 0.97 && !root.downloading
                         anchors.verticalCenter: parent.verticalCenter
@@ -386,7 +386,7 @@ Corner {
                 textFormat: Text.PlainText
                 role: "ui"
                 font.pointSize: theme.typeSmall
-                color: root.absent || root.upcoming ? theme.textFaint : theme.textDim
+                color: theme.textDim
                 wrapMode: Text.Wrap
                 maximumLineCount: 2
                 elide: Text.ElideRight
@@ -406,7 +406,7 @@ Corner {
             anchors.verticalCenter: parent.verticalCenter
             text: root.dateText
             role: "ledger"
-            color: theme.textFaint
+            color: theme.textDim
         }
     }
     // The download along the foot of the row, in the downloading purple over a faint track
@@ -417,7 +417,7 @@ Corner {
         height: theme.space(0.5)
         anchors.bottom: parent.bottom; anchors.bottomMargin: theme.space(1)
         radius: height / 2
-        color: Qt.rgba(root.downloadColor.r, root.downloadColor.g, root.downloadColor.b, 0.22)
+        color: theme.softOf(root.downloadColor)
         Rectangle {
             objectName: "episode-download-bar"
             width: parent.width * root.downloadFraction

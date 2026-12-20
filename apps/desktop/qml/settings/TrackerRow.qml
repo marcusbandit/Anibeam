@@ -22,8 +22,8 @@ Item {
 
     readonly property string name: frame.trackerName(tracker)
     readonly property string brandIcon: tracker === "Anilist" ? "anilist" : "myanimelist" // i18n: none
-    readonly property color brandBg: tracker === "Anilist" ? "#0B1622" : "#2E51A2"
-    readonly property color brandFg: tracker === "Anilist" ? "#02A9FF" : "#FFFFFF"
+    readonly property color brandBg: tracker === "Anilist" ? theme.brand.anilistGround : theme.brand.mal
+    readonly property color brandFg: tracker === "Anilist" ? theme.brand.anilist : theme.brand.malInk
     readonly property bool connected: account.connected === true
     // A confirm left up must not greet the next connection: any way the row stops being
     // connected (the confirm's own Disconnect, a revoked token) puts the question away
@@ -64,8 +64,8 @@ Item {
             radius: theme.radiusTile
             smoothing: theme.cornerSmoothing
             color: root.brandBg
-            borderColor: root.connected ? theme.accent : Qt.rgba(1, 1, 1, 0.1)
-            borderWidth: root.connected ? 1.5 : 1
+            borderColor: root.connected ? theme.accent : theme.line
+            borderWidth: 1
             Image {
                 visible: root.tracker === "Anilist"
                 anchors.centerIn: parent

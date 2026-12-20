@@ -27,7 +27,7 @@ Corner {
     signal stepped(int by)
     width: Math.min(parent ? parent.width : theme.space(120), theme.space(120))
     height: large ? theme.space(15) : theme.controlHeight
-    radius: Math.min(theme.radiusTile, height / 2)
+    radius: height / 2
     smoothing: theme.cornerSmoothing
     color: input.activeFocus ? theme.raised : theme.tile
     // Focus is the accent edge

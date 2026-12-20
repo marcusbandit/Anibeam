@@ -180,11 +180,11 @@ Item {
                 visible: root.connected
                 Column {
                     Label { text: words.t("room-panel-speed", { speed: words.bytes(root.transfer ? root.transfer.dl_speed || 0 : 0) }); role: "figure"; font.pointSize: theme.typeLarge }
-                    Label { msg: "activity-column-down"; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textFaint }
+                    Label { msg: "activity-column-down"; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim }
                 }
                 Column {
                     Label { text: words.t("room-panel-speed", { speed: words.bytes(root.transfer ? root.transfer.up_speed || 0 : 0) }); role: "figure"; font.pointSize: theme.typeLarge; color: theme.textDim }
-                    Label { msg: "activity-column-up"; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textFaint }
+                    Label { msg: "activity-column-up"; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim }
                 }
             }
             Label { visible: !root.connected; width: parent.width; text: words.t("activity-column-not-connected", { client: root.clientName }); role: "ui"; color: theme.textDim; wrapMode: Text.Wrap }
@@ -234,7 +234,7 @@ Item {
                 width: parent.width
                 spacing: 0
                 Label { msg: "activity-column-today"; role: "title"; font.pointSize: theme.typeNormal; color: theme.textDim; bottomPadding: theme.space(3) }
-                Label { visible: root.lines.length === 0; width: parent.width; msg: "activity-column-today-empty"; role: "ui"; color: theme.textFaint; wrapMode: Text.Wrap }
+                Label { visible: root.lines.length === 0; width: parent.width; msg: "activity-column-today-empty"; role: "ui"; color: theme.textDim; wrapMode: Text.Wrap }
                 Repeater {
                     model: root.lines
                     Item {
@@ -242,13 +242,13 @@ Item {
                         required property int index
                         width: parent.width
                         height: logText.implicitHeight + theme.space(4)
-                        Rectangle { x: theme.space(0.5); y: theme.space(1.5); width: theme.space(1.75); height: width; radius: width * 0.3; color: modelData.level === "Error" ? theme.red : modelData.level === "Warn" ? theme.yellow : index === 0 ? theme.text : theme.textFaint }
+                        Rectangle { x: theme.space(0.5); y: theme.space(1.5); width: theme.space(1.75); height: width; radius: theme.radiusCube(width); color: modelData.level === "Error" ? theme.red : modelData.level === "Warn" ? theme.yellow : index === 0 ? theme.text : theme.textFaint }
                         Rectangle { visible: index < root.lines.length - 1; x: theme.space(1.25); y: theme.space(4.5); width: 1; height: parent.height - theme.space(4); color: theme.line }
                         Column {
                             id: logText
                             x: theme.space(5)
                             width: parent.width - x
-                            Label { text: modelData.time; role: "figure"; font.pointSize: theme.typeSmall * 0.95; color: theme.textFaint }
+                            Label { text: modelData.time; role: "figure"; font.pointSize: theme.typeSmall * 0.95; color: theme.textDim }
                             Label { width: parent.width; text: root.lineText(modelData); role: "ui"; color: theme.textDim; wrapMode: Text.Wrap; maximumLineCount: 4; elide: Text.ElideRight }
                         }
                     }

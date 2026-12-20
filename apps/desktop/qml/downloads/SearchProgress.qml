@@ -83,7 +83,7 @@ Tile {
                 height: parent.height
                 radius: height / 2
                 color: theme.yellow
-                Behavior on width { enabled: !theme.reducedMotion; NumberAnimation { duration: 900 } }
+                Behavior on width { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionAmbient } }
             }
             Rectangle {
                 id: sweep
@@ -97,7 +97,7 @@ Tile {
                 SequentialAnimation on x {
                     running: sweep.visible && !theme.reducedMotion && root.visible
                     loops: Animation.Infinite
-                    NumberAnimation { from: -sweep.width; to: track.width; duration: 1400; easing.type: Easing.InOutQuad }
+                    NumberAnimation { from: -sweep.width; to: track.width; duration: theme.sweepPeriod; easing.type: theme.easeInOut }
                 }
             }
         }

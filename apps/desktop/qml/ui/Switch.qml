@@ -26,7 +26,7 @@ Corner {
     radius: height / 2
     smoothing: theme.cornerSmoothing
     color: theme.tone(theme.tile, theme.accentSoft, on)
-    borderColor: (hover.containsMouse ? theme.lineStrong : theme.tone(theme.line, Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.55), on))
+    borderColor: (hover.containsMouse ? theme.lineStrong : theme.tone(theme.line, theme.accentEdge, on))
     borderWidth: 1
     activeFocusOnTab: true
 
@@ -54,7 +54,7 @@ Corner {
         smoothing: theme.cornerSmoothing
         color: theme.tone(theme.textDim, theme.accent, root.on)
         scale: theme.reducedMotion || !hover.pressed ? 1 : 0.85
-        Behavior on scale { NumberAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } }
+        Behavior on scale { NumberAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
     }
     FocusRing {}
     MouseArea {

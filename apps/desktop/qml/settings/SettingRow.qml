@@ -23,12 +23,13 @@ Item {
     signal clicked()
     readonly property bool settingTarget: true
     property real flash: 0
+    // Under reduced motion the row still lights for the hold, it only skips the fades
     function pulse() { flashAnim.restart() }
     SequentialAnimation {
         id: flashAnim
-        NumberAnimation { target: root; property: "flash"; to: 1; duration: 160 }
-        PauseAnimation { duration: 700 }
-        NumberAnimation { target: root; property: "flash"; to: 0; duration: 600 }
+        NumberAnimation { target: root; property: "flash"; to: 1; duration: theme.motionFast }
+        PauseAnimation { duration: theme.motionHold }
+        NumberAnimation { target: root; property: "flash"; to: 0; duration: theme.reducedMotion ? 0 : theme.motionSlow }
     }
     default property alias control: slot.data
 
@@ -49,7 +50,8 @@ Item {
         visible: root.clickable && root.rowEnabled && rowMouse.containsMouse
         x: -theme.space(3); width: root.width + theme.space(6)
         y: 1; height: root.height - 2
-        radius: theme.radiusSm
+        // Nested in the panel's curve: the wash stops space(2) inside the pane's edge
+        radius: theme.radiusInner(theme.space(2))
         color: theme.raised
     }
     // The search highlight: a soft accent wash under the row, reaching past its sides into
@@ -58,7 +60,7 @@ Item {
         visible: root.flash > 0
         x: -theme.space(3); width: root.width + theme.space(6)
         y: 1; height: root.height - 2
-        radius: theme.radiusSm
+        radius: theme.radiusInner(theme.space(2))
         color: theme.accentSoft
         opacity: root.flash
     }

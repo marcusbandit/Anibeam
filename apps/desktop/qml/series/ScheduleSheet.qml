@@ -386,7 +386,7 @@ Sheet {
                 visible: root.asking || root.agentError !== ""
                 width: parent.width
                 height: agentCol.implicitHeight + theme.space(3) * 2
-                radius: theme.radiusTile
+                radius: theme.radiusInner(root.pad)
                 smoothing: theme.cornerSmoothing
                 color: theme.tile
                 borderColor: theme.line
@@ -439,7 +439,7 @@ Sheet {
                 Corner {
                     width: parent.width
                     height: theme.space(32)
-                    radius: theme.radiusTile
+                    radius: theme.radiusInner(root.pad)
                     smoothing: theme.cornerSmoothing
                     color: input.activeFocus ? theme.raised : theme.tile
                     borderColor: input.activeFocus ? theme.focusRing : theme.line

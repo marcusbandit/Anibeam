@@ -42,13 +42,13 @@ Column {
     }
     Rectangle {
         objectName: "room-gate-bar"
-        width: parent.width; height: 4; radius: 2
+        width: parent.width; height: theme.space(1); radius: height / 2
         color: theme.line
         Rectangle {
             width: Math.max(root.fraction > 0 ? height : 0, parent.width * root.fraction)
             height: parent.height; radius: parent.radius
             color: theme.accent
-            Behavior on width { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionNormal; easing.type: Easing.OutCubic } }
+            Behavior on width { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
         }
     }
     Flow {

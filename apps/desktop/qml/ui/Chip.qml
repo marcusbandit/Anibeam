@@ -57,8 +57,8 @@ Corner {
     readonly property bool hovered: clickable && hover.containsMouse
     color: selected ? (hovered ? theme.tone(theme.accentSoft, theme.accent, 0.14) : theme.accentSoft)
          : hovered ? theme.glassPressed : dimmed ? "transparent"
-         : onPoster ? Qt.rgba(8 / 255, 9 / 255, 11 / 255, 0.72) : theme.raised
-    borderColor: selected ? Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, hovered ? 0.8 : 0.5) : hovered ? theme.lineStrong : onPoster ? Qt.rgba(1, 1, 1, 0.14) : theme.line
+         : onPoster ? theme.posterTag : theme.raised
+    borderColor: selected ? (hovered ? theme.alpha(theme.accent, 0.8) : theme.accentEdge) : hovered ? theme.lineStrong : onPoster ? theme.artEdge : theme.line
     borderWidth: 1
     scale: theme.reducedMotion ? 1 : (hover.pressed ? 0.98 : 1)
 

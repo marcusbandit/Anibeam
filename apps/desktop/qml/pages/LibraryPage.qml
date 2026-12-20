@@ -538,12 +538,12 @@ Item {
                         readonly property real originY: displayBtn.height / 2 - displayPop.y
                         property real grow: 0
                         enter: Transition {
-                            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: theme.reducedMotion ? 0 : 120; easing.type: Easing.OutCubic }
-                            NumberAnimation { target: displayPop; property: "grow"; from: 0; to: 1; duration: theme.reducedMotion ? 0 : 220; easing.type: Easing.OutCubic }
+                            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: theme.motionFast; easing.type: theme.easeOut }
+                            NumberAnimation { target: displayPop; property: "grow"; from: 0; to: 1; duration: theme.motionNormal; easing.type: theme.easeOut }
                         }
                         exit: Transition {
-                            NumberAnimation { property: "opacity"; to: 0; duration: theme.reducedMotion ? 0 : 120; easing.type: Easing.InCubic }
-                            NumberAnimation { target: displayPop; property: "grow"; to: 0; duration: theme.reducedMotion ? 0 : 140; easing.type: Easing.InCubic }
+                            NumberAnimation { property: "opacity"; to: 0; duration: theme.motionFast; easing.type: theme.easeInOut }
+                            NumberAnimation { target: displayPop; property: "grow"; to: 0; duration: theme.motionFast; easing.type: theme.easeInOut }
                         }
                         onOpened: { if (typeof frame !== "undefined" && frame.escapeStack) frame.escapeStack.push("popover", displayPop) }
                         onClosed: if (typeof frame !== "undefined" && frame.escapeStack) frame.escapeStack.pop(displayPop)
@@ -552,7 +552,7 @@ Item {
                                 origin.x: displayPop.originX; origin.y: displayPop.originY
                                 xScale: 0.6 + 0.4 * displayPop.grow; yScale: xScale
                             }
-                            radius: theme.radiusMd
+                            radius: theme.radiusTile
                             smoothing: theme.cornerSmoothing
                             color: theme.glassFloat
                             borderColor: theme.lineStrong

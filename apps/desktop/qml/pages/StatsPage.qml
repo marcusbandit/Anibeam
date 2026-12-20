@@ -59,7 +59,7 @@ Item {
     // How far the bars and tracks have grown, 0 to 1: it runs once each time a year opens
     property real grown: 1
     property int grownYear: 0
-    NumberAnimation { id: growIn; target: page; property: "grown"; from: 0; to: 1; duration: 900; easing.type: Easing.OutCubic }
+    NumberAnimation { id: growIn; target: page; property: "grown"; from: 0; to: 1; duration: theme.motionAmbient; easing.type: theme.easeOut }
     function growFor(y) {
         if (y === grownYear) return
         grownYear = y
@@ -180,7 +180,7 @@ Item {
                     y: parent.lineY - height / 2
                     horizontalAlignment: Text.AlignRight
                     text: chart.tick(modelData)
-                    role: "ledger"; color: theme.textFaint
+                    role: "ledger"; color: theme.textDim
                 }
             }
         }
@@ -249,7 +249,7 @@ Item {
         readonly property real rowHeight: theme.space(11)
         height: theme.space(20) + Math.max(1, slots) * rowHeight
         Label { id: rankedTitle; text: ranked.heading; role: "title" }
-        Label { visible: ranked.rows.length === 0; anchors.top: rankedTitle.bottom; anchors.topMargin: theme.space(4); msg: "stats-nothing-yet"; role: "ui"; color: theme.textFaint }
+        Label { visible: ranked.rows.length === 0; anchors.top: rankedTitle.bottom; anchors.topMargin: theme.space(4); msg: "stats-nothing-yet"; role: "ui"; color: theme.textDim }
         Column {
             anchors.top: rankedTitle.bottom; anchors.topMargin: theme.space(4)
             width: parent.width
@@ -328,7 +328,7 @@ Item {
             height: Math.max(parent.height * theme.scrimReach, topLines.height + theme.space(10))
             gradient: Gradient {
                 GradientStop { position: 0; color: "transparent" }
-                GradientStop { position: 0.45; color: Qt.rgba(theme.posterScrim.r, theme.posterScrim.g, theme.posterScrim.b, theme.posterScrim.a * (hit.containsMouse ? 0.8 : 0.66)) }
+                GradientStop { position: 0.45; color: theme.scrimAt(theme.posterScrim.a * (hit.containsMouse ? 0.8 : 0.66)) }
                 GradientStop { position: 1; color: theme.posterScrim }
             }
         }
@@ -336,8 +336,8 @@ Item {
             x: theme.space(2); y: theme.space(2)
             width: Math.max(height, rank.implicitWidth + theme.space(3)); height: rank.implicitHeight + theme.space(1.5)
             radius: theme.radiusSm; antialiasing: true
-            color: Qt.rgba(8 / 255, 9 / 255, 11 / 255, 0.7)
-            border.color: Qt.rgba(1, 1, 1, 0.14); border.width: 1
+            color: theme.posterTag
+            border.color: theme.artEdge; border.width: 1
             Label { id: rank; anchors.centerIn: parent; text: page.num(top.index + 1); role: "ledger"; color: top.index === 0 ? theme.accentOnPoster : theme.onPoster }
         }
         Column {
@@ -596,7 +596,7 @@ Item {
                     Label {
                         visible: page.topScore < 0
                         anchors.centerIn: scoreChart
-                        msg: "stats-nothing-yet"; role: "ui"; color: theme.textFaint
+                        msg: "stats-nothing-yet"; role: "ui"; color: theme.textDim
                     }
                 }
             }

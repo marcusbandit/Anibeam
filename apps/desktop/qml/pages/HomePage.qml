@@ -420,8 +420,8 @@ Item {
         readonly property var parts: drop ? page.countdownCompact(drop.at - page.nowMs / 1000) : []
         readonly property color base: theme.bandBase(spotTone.tone, 0.5)
         readonly property color inkAccent: theme.bandAccent(spotTone.tone, base)
-        readonly property color ink: "#f4f6f8"
-        readonly property color inkDim: Qt.rgba(1, 1, 1, 0.7)
+        readonly property color ink: theme.onArt
+        readonly property color inkDim: theme.onArtDim
         readonly property real pad: theme.space(4)
         readonly property real artW: Math.round(width * 0.48)
         readonly property real wordsW: width - pad * 2 - artW * 0.3
@@ -434,7 +434,7 @@ Item {
         Keys.onReturnPressed: page.openSeries(card)
         Keys.onEnterPressed: page.openSeries(card)
         Keys.onSpacePressed: page.openSeries(card)
-        scale: theme.reducedMotion ? 1 : (sm.pressed ? 0.99 : 1)
+        scale: theme.reducedMotion ? 1 : (sm.pressed ? 0.98 : 1)
         PosterTone { id: spotTone; source: spot.card.poster ? Fmt.fileUrl(spot.card.poster) : "" }
         PosterImage {
             id: spotPoster
@@ -455,9 +455,9 @@ Item {
                 orientation: Gradient.Horizontal
                 GradientStop { position: 0.0; color: spot.base }
                 GradientStop { position: 0.3; color: spot.base }
-                GradientStop { position: 0.58; color: Qt.rgba(spot.base.r, spot.base.g, spot.base.b, 0.72) }
-                GradientStop { position: 0.85; color: Qt.rgba(spot.base.r, spot.base.g, spot.base.b, 0.16) }
-                GradientStop { position: 1.0; color: Qt.rgba(spot.base.r, spot.base.g, spot.base.b, 0.0) }
+                GradientStop { position: 0.58; color: theme.alpha(spot.base, 0.72) }
+                GradientStop { position: 0.85; color: theme.alpha(spot.base, 0.16) }
+                GradientStop { position: 1.0; color: theme.alpha(spot.base, 0) }
             }
         }
         Corner {
@@ -467,7 +467,7 @@ Item {
             smoothing: spot.smoothing
             color: "transparent"
             // Focus draws the hover edge and the one ring outside it
-            borderColor: spot.activeFocus || sm.containsMouse ? spot.inkAccent : Qt.rgba(spot.inkAccent.r, spot.inkAccent.g, spot.inkAccent.b, 0.55)
+            borderColor: spot.activeFocus || sm.containsMouse ? spot.inkAccent : theme.edgeOf(spot.inkAccent)
             borderWidth: 1
             FocusRing { shown: spot.activeFocus }
         }
@@ -567,7 +567,7 @@ Item {
         readonly property int toWatch: aired ? page.toWatchOf(card) : 0
         objectName: (aired ? "recent-" : "coming-") + (card.id || 0) + (drop ? "-" + drop.episode : "")
         height: Math.max(theme.space(22), cText.implicitHeight + theme.space(5))
-        radius: theme.radiusMd
+        radius: theme.radiusTile
         smoothing: theme.cornerSmoothing
         color: cm.containsMouse ? theme.raised : theme.tile
         // Focus draws the hover edge and the one ring outside it
@@ -583,7 +583,7 @@ Item {
             x: theme.space(2.5)
             anchors.verticalCenter: parent.verticalCenter
             height: theme.space(17); width: Math.round(height * 2 / 3)
-            radius: theme.radiusSm
+            radius: theme.radiusInner(cThumb.x)
             source: ctile.card.poster ? Fmt.fileUrl(ctile.card.poster) : ""
             sourceSize: Qt.size(Math.ceil(cThumb.width * 2), Math.ceil(cThumb.height * 2))
         }
@@ -662,7 +662,7 @@ Item {
         readonly property bool gridStop: true
         objectName: "nodate-" + (card.id || 0)
         height: Math.max(theme.space(18), ndText.implicitHeight + theme.space(4))
-        radius: theme.radiusMd
+        radius: theme.radiusTile
         smoothing: theme.cornerSmoothing
         color: ndm.containsMouse ? theme.raised : theme.tile
         // Focus draws the hover edge and the one ring outside it
@@ -678,7 +678,7 @@ Item {
             x: theme.space(2.5)
             anchors.verticalCenter: parent.verticalCenter
             height: theme.space(13); width: Math.round(height * 2 / 3)
-            radius: theme.radiusSm
+            radius: theme.radiusInner(ndThumb.x)
             source: ndCard.card.poster ? Fmt.fileUrl(ndCard.card.poster) : ""
             sourceSize: Qt.size(Math.ceil(ndThumb.width * 2), Math.ceil(ndThumb.height * 2))
         }
@@ -722,7 +722,7 @@ Item {
         objectName: "hold-" + (card.id || 0)
         onActiveFocusChanged: if (!hm.containsMouse) frame.hoverCard(hold, hold.card, activeFocus)
         height: holdArt.height + theme.space(5)
-        radius: theme.radiusMd
+        radius: theme.radiusTile
         smoothing: theme.cornerSmoothing
         color: hm.containsMouse ? theme.raised : theme.tile
         // Focus draws the hover edge and the one ring outside it
@@ -737,7 +737,7 @@ Item {
             id: holdArt
             x: theme.space(2.5); y: theme.space(2.5)
             width: theme.space(21); height: Math.round(width * 1.5)
-            radius: theme.radiusSm
+            radius: theme.radiusInner(holdArt.x)
             source: hold.card.poster ? Fmt.fileUrl(hold.card.poster) : ""
         }
         Column {
@@ -886,7 +886,7 @@ Item {
         readonly property real frac: page.resumeFrac(entry)
         // 0 at rest, 1 hovered: how far the shade has spread up the picture
         property real spread: em.containsMouse ? 1 : 0
-        Behavior on spread { enabled: !theme.reducedMotion; NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+        Behavior on spread { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
         height: thumb.height + theme.space(2.5) + text.height
         activeFocusOnTab: reachable
         Keys.onReturnPressed: page.playEntry(entry)
@@ -895,7 +895,7 @@ Item {
         Accessible.role: Accessible.Button
         Accessible.name: (card.title || "") + ", " + page.episodeLabel(ep)
         Accessible.onPressAction: page.playEntry(entry)
-        scale: theme.reducedMotion ? 1 : (em.pressed ? 0.985 : 1)
+        scale: theme.reducedMotion ? 1 : (em.pressed ? 0.98 : 1)
         Behavior on scale { NumberAnimation { duration: theme.motionFast } }
         Item {
             id: shaded
@@ -918,10 +918,10 @@ Item {
                 anchors.fill: parent
                 gradient: Gradient {
                     orientation: Gradient.Vertical
-                    GradientStop { position: 0; color: Qt.rgba(0, 0, 0, 0.22 * ecard.spread) }
-                    GradientStop { position: 0.66 * (1 - ecard.spread); color: Qt.rgba(0, 0, 0, 0.22 * ecard.spread) }
-                    GradientStop { position: 0.83 - 0.3 * ecard.spread; color: Qt.rgba(0, 0, 0, ecard.frac > 0 ? 0.5 : 0.2) }
-                    GradientStop { position: 1; color: Qt.rgba(0, 0, 0, ecard.frac > 0 ? 0.92 : 0.4) }
+                    GradientStop { position: 0; color: theme.scrimAt(0.22 * ecard.spread) }
+                    GradientStop { position: 0.66 * (1 - ecard.spread); color: theme.scrimAt(0.22 * ecard.spread) }
+                    GradientStop { position: 0.83 - 0.3 * ecard.spread; color: theme.scrimAt(ecard.frac > 0 ? 0.5 : 0.2) }
+                    GradientStop { position: 1; color: theme.scrimAt(ecard.frac > 0 ? 0.92 : 0.4) }
                 }
             }
         }
@@ -940,12 +940,12 @@ Item {
             Rectangle {
                 anchors.centerIn: parent
                 width: theme.space(12); height: width; radius: width / 2
-                color: Qt.rgba(0, 0, 0, 0.5)
-                border.color: Qt.rgba(1, 1, 1, 0.35); border.width: 1
+                color: theme.artGlass
+                border.color: theme.artEdgeStrong; border.width: 1
                 // Not on a card under the right edge's shadow, where the row's arrow comes up
                 opacity: (em.containsMouse && ecard.reachable) || ecard.activeFocus ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: theme.motionNormal } }
-                Icon { anchors.centerIn: parent; anchors.horizontalCenterOffset: theme.space(0.25); glyph: "play"; size: theme.space(5); color: "#ffffff" }
+                Icon { anchors.centerIn: parent; anchors.horizontalCenterOffset: theme.space(0.25); glyph: "play"; size: theme.space(5); color: theme.onArt }
             }
             Label {
                 visible: ecard.frac > 0
@@ -953,7 +953,7 @@ Item {
                 anchors.bottom: bar.top; anchors.bottomMargin: theme.space(2)
                 text: words.t("home-hero-min-left", { count: page.minutesLeft(ecard.entry) })
                 role: "ledger"
-                color: "#f4f6f8"
+                color: theme.onArt
             }
             // How far into the episode, along the frame's foot
             Rectangle {
@@ -964,7 +964,7 @@ Item {
                 anchors.margins: theme.space(3)
                 height: theme.space(1)
                 radius: height / 2
-                color: Qt.rgba(1, 1, 1, 0.25)
+                color: theme.artEdgeStrong
                 Rectangle {
                     width: Math.max(height, parent.width * ecard.frac); height: parent.height
                     radius: height / 2
@@ -1121,8 +1121,8 @@ Item {
         NumberAnimation {
             id: glide
             target: row; property: "pos"
-            duration: 380
-            easing.type: Easing.InOutCubic
+            duration: theme.motionSlow
+            easing.type: theme.easeInOut
         }
         // Steps the row and the hero together, as the hero's own arrows do
         signal step(int by)
@@ -1205,9 +1205,9 @@ Item {
                             anchors.fill: parent
                             gradient: Gradient {
                                 orientation: Gradient.Horizontal
-                                GradientStop { position: 0; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, edge.leftSide ? 0.8 : 0) }
-                                GradientStop { position: 0.45; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0.3) }
-                                GradientStop { position: 1; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, edge.leftSide ? 0 : 0.8) }
+                                GradientStop { position: 0; color: theme.alpha(theme.bg, edge.leftSide ? 0.8 : 0) }
+                                GradientStop { position: 0.45; color: theme.alpha(theme.bg, 0.3) }
+                                GradientStop { position: 1; color: theme.alpha(theme.bg, edge.leftSide ? 0 : 0.8) }
                             }
                         }
                         Item {
@@ -1232,18 +1232,18 @@ Item {
                                 x: edge.leftSide ? hit.inset : hit.width - hit.inset - width
                                 y: Math.round(row.cardWidth * 9 / 32 + theme.space(1) - height / 2)
                                 width: hit.size; height: width; radius: width / 2
-                                color: Qt.rgba(0, 0, 0, hit.engaged ? 0.7 : 0.4)
-                                border.color: Qt.rgba(1, 1, 1, hit.engaged ? 0.6 : 0.2); border.width: 1
+                                color: hit.engaged ? theme.posterTag : theme.artGlass
+                                border.color: hit.engaged ? theme.onArtFaint : theme.artEdgeStrong; border.width: 1
                                 // A little bigger while the pointer is on it; a press takes it back in
                                 property real grip: theme.reducedMotion ? 1 : hit.down ? 0.92 : hit.engaged ? 1.12 : 1
-                                Behavior on grip { NumberAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } }
+                                Behavior on grip { NumberAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
                                 scale: grip
-                                Behavior on color { ColorAnimation { duration: 120 } }
+                                Behavior on color { ColorAnimation { duration: theme.motionFast } }
                                 Icon {
                                     anchors.centerIn: parent
                                     glyph: edge.leftSide ? "chevron-left" : "chevron-right"
                                     size: theme.space(5)
-                                    color: hit.engaged ? "#ffffff" : "#d8dce2"
+                                    color: hit.engaged ? theme.onArt : theme.onArtDim
                                 }
                             }
                             // No Tab stop: the hero's own arrows step the row from the keys
@@ -1361,8 +1361,8 @@ Item {
                 id: fadeIn
                 target: hero; property: "fade"
                 from: 0; to: 1
-                duration: 900
-                easing.type: Easing.InOutQuad
+                duration: theme.motionAmbient
+                easing.type: theme.easeInOut
                 onFinished: {
                     hero.prevId = -1
                     var next = hero.indexOf(hero.pendingId)
@@ -1445,8 +1445,8 @@ Item {
                     PosterTone { id: tone; source: slide.loaded && slide.poster ? Fmt.fileUrl(slide.poster) : "" }
                     readonly property color bandBase: theme.bandBase(tone.tone, slide.poster ? 0.5 : 0.25)
                     readonly property color inkAccent: theme.bandAccent(tone.tone, bandBase)
-                    readonly property color ink: "#f4f6f8"
-                    readonly property color inkDim: Qt.rgba(1, 1, 1, 0.72)
+                    readonly property color ink: theme.onArt
+                    readonly property color inkDim: theme.onArtDim
 
                     Item {
                         id: back
@@ -1485,15 +1485,15 @@ Item {
                             opacity: 0.8
                             asynchronous: true
                         }
-                        Rectangle { visible: back.hasArt; anchors.fill: parent; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0.35) }
+                        Rectangle { visible: back.hasArt; anchors.fill: parent; color: theme.alpha(theme.bg, 0.35) }
                         Rectangle {
                             visible: back.hasArt
                             anchors.fill: parent
                             gradient: Gradient {
                                 orientation: Gradient.Horizontal
-                                GradientStop { position: 0; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0.7) }
-                                GradientStop { position: 0.5; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0.3) }
-                                GradientStop { position: 0.85; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0) }
+                                GradientStop { position: 0; color: theme.alpha(theme.bg, 0.7) }
+                                GradientStop { position: 0.5; color: theme.alpha(theme.bg, 0.3) }
+                                GradientStop { position: 0.85; color: theme.alpha(theme.bg, 0) }
                             }
                         }
                         Rectangle {
@@ -1502,10 +1502,10 @@ Item {
                             readonly property real start: Math.max(0.05, (hero.topPad - theme.space(24) - back.y) / back.height)
                             readonly property real solid: Math.min(0.98, (hero.topPad + hero.contentH + hero.reach * 0.7 - back.y) / back.height)
                             gradient: Gradient {
-                                GradientStop { position: 0; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0) }
-                                GradientStop { position: fade.start; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0) }
-                                GradientStop { position: fade.start + (fade.solid - fade.start) * 0.5; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0.6) }
-                                GradientStop { position: fade.solid; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, back.hasArt ? 0.97 : 1) }
+                                GradientStop { position: 0; color: theme.alpha(theme.bg, 0) }
+                                GradientStop { position: fade.start; color: theme.alpha(theme.bg, 0) }
+                                GradientStop { position: fade.start + (fade.solid - fade.start) * 0.5; color: theme.alpha(theme.bg, 0.6) }
+                                GradientStop { position: fade.solid; color: theme.alpha(theme.bg, back.hasArt ? 0.97 : 1) }
                                 GradientStop { position: 1; color: theme.bg }
                             }
                         }
@@ -1562,7 +1562,7 @@ Item {
                                     // Hover lifts it a touch, so it reads as the link it is
                                     scale: theme.reducedMotion ? 1 : logoMouse.pressed ? 0.98 : logoMouse.containsMouse ? 1.02 : 1
                                     transformOrigin: Item.TopLeft
-                                    Behavior on scale { NumberAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } }
+                                    Behavior on scale { NumberAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
                                 }
                                 // A pointer shortcut to Open series, which is the keyboard's way
                                 // in, so this is no Tab stop
@@ -1708,7 +1708,7 @@ Item {
                 property int lastId: -1
                 Component.onCompleted: { lastIndex = hero.index; lastId = hero.shownId }
                 property real pos: along
-                Behavior on pos { enabled: !theme.reducedMotion; NumberAnimation { duration: 380; easing.type: Easing.OutCubic } }
+                Behavior on pos { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionSlow; easing.type: theme.easeOut } }
                 Connections {
                     target: hero
                     function onIndexChanged() {
@@ -1754,7 +1754,7 @@ Item {
                             Rectangle {
                                 anchors.fill: parent
                                 radius: height / 2
-                                color: Qt.rgba(1, 1, 1, stripArea.hoverAt === dot.at && dot.near < 0.5 ? 0.6 : 0.3)
+                                color: stripArea.hoverAt === dot.at && dot.near < 0.5 ? theme.onArtFaint : theme.artEdgeStrong
                             }
                             // The lit pill fills toward the next turn; with reduced motion it
                             // stands full
@@ -1763,7 +1763,7 @@ Item {
                                 height: parent.height
                                 width: theme.reducedMotion ? parent.width : Math.max(height, parent.width * hero.progress)
                                 radius: height / 2
-                                color: "white"
+                                color: theme.onArt
                             }
                         }
                     }

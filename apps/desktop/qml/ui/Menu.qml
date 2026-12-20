@@ -43,8 +43,8 @@ Item {
     property Item opener: null
     // 0 to 1 as the menu opens, for the fade and scale; straight to 1 with reduced motion
     property real shown: 0
-    NumberAnimation { id: showAnim; target: root; property: "shown"; to: 1; duration: 160; easing.type: Easing.OutCubic }
-    NumberAnimation { id: hideAnim; target: root; property: "shown"; to: 0; duration: 120; easing.type: Easing.InCubic }
+    NumberAnimation { id: showAnim; target: root; property: "shown"; to: 1; duration: theme.motionNormal; easing.type: theme.easeOut }
+    NumberAnimation { id: hideAnim; target: root; property: "shown"; to: 0; duration: theme.motionFast; easing.type: theme.easeOut }
     // The keyboard highlight; -1 until Up or Down, and the hovered row follows the pointer
     property int hi: -1
     // Which half of a split row the keys are on
@@ -254,7 +254,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             spacing: theme.space(2)
             layoutDirection: mr.entry.trailing ? Qt.RightToLeft : Qt.LeftToRight
-            opacity: mr.usable ? 1 : 0.4
+            opacity: mr.usable ? 1 : theme.disabledOpacity
             Icon { id: rowIcon; visible: !!mr.entry.icon; glyph: mr.entry.icon || ""; anchors.verticalCenter: parent.verticalCenter; size: theme.space(4); color: mr.entry.iconColor ? mr.entry.iconColor : mr.highlighted ? theme.text : theme.textDim }
             // No tip for the cut words: tips stand down while a popover such as this is up;
             // the spoken name still reads the whole text

@@ -1163,13 +1163,13 @@ FocusScope {
         property bool shown: false
         visible: opacity > 0
         opacity: shown ? 1 : 0
-        Behavior on opacity { enabled: !theme.reducedMotion && !hud.shown; NumberAnimation { duration: 300 } }
+        Behavior on opacity { enabled: !theme.reducedMotion && !hud.shown; NumberAnimation { duration: theme.motionSlow } }
         // Under the rating prompt while that is up, so neither covers the other
         anchors.top: rating.visible ? rating.bottom : parent.top
         anchors.topMargin: rating.visible ? theme.space(3) : theme.space(20)
         anchors.horizontalCenter: parent.horizontalCenter
         width: hudText.implicitWidth + theme.space(6); height: theme.controlHeight
-        color: theme.glassVideo; borderColor: Qt.rgba(1, 1, 1, 0.1); borderWidth: 1; highlight: theme.glassHighlight
+        color: theme.glassVideo; borderColor: theme.glassVideoEdge; borderWidth: 1; highlight: theme.glassHighlight
         // Which key owns the line on screen, so an observation that lands afterwards can
         // rewrite its own line and no other. An omitted kind belongs to nobody.
         property string kind: ""
@@ -1199,7 +1199,7 @@ FocusScope {
             else page.updateNext()
         }
         raised: true
-        color: theme.glassVideo; borderColor: Qt.rgba(1, 1, 1, 0.1)
+        color: theme.glassVideo; borderColor: theme.glassVideoEdge
         padding: theme.space(3)
         anchors.horizontalCenter: parent.horizontalCenter; anchors.top: parent.top; anchors.topMargin: theme.space(24)
         width: ratingRow.implicitWidth + padding * 2; height: ratingRow.implicitHeight + padding * 2

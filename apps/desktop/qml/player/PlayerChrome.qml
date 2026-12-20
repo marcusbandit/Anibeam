@@ -46,7 +46,7 @@ Item {
         id: header
         objectName: "player-header"
         raised: true
-        color: theme.glassVideo; borderColor: Qt.rgba(1, 1, 1, 0.1)
+        color: theme.glassVideo; borderColor: theme.glassVideoEdge
         padding: theme.space(3)
         anchors.left: stage.left; anchors.top: parent.top
         anchors.leftMargin: theme.grout; anchors.topMargin: theme.grout
@@ -119,7 +119,7 @@ Item {
         id: roomTile
         objectName: "player-room-tile"
         raised: true
-        color: theme.glassVideo; borderColor: Qt.rgba(1, 1, 1, 0.1)
+        color: theme.glassVideo; borderColor: theme.glassVideoEdge
         padding: theme.space(1.5)
         anchors.right: helpTile.left; anchors.top: parent.top
         anchors.rightMargin: theme.grout; anchors.topMargin: theme.grout
@@ -145,7 +145,7 @@ Item {
         id: helpTile
         objectName: "player-help-tile"
         raised: true
-        color: theme.glassVideo; borderColor: Qt.rgba(1, 1, 1, 0.1)
+        color: theme.glassVideo; borderColor: theme.glassVideoEdge
         padding: theme.space(1.5)
         anchors.right: stage.right; anchors.top: parent.top
         anchors.rightMargin: theme.grout; anchors.topMargin: theme.grout
@@ -164,7 +164,7 @@ Item {
     Tile {
         id: preview
         raised: true
-        color: theme.glassVideo; borderColor: Qt.rgba(1, 1, 1, 0.1)
+        color: theme.glassVideo; borderColor: theme.glassVideoEdge
         padding: theme.space(1)
         // It hides with the chrome as well as on exit: the island can go while the pointer
         // rests on the bar, and the bar goes with it, so no exit would ever arrive.
@@ -294,7 +294,7 @@ Item {
         property bool lit: false
         // How much of the second check is drawn, 0 to 1
         property real drawn: both ? 1 : 0
-        Behavior on drawn { enabled: !theme.reducedMotion; NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
+        Behavior on drawn { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionSlow; easing.type: theme.easeOut } }
         property color ink: lit ? theme.green : theme.text
         Behavior on ink { enabled: !theme.reducedMotion; ColorAnimation { duration: theme.motionFast } }
         width: size; height: size
@@ -325,7 +325,7 @@ Item {
         id: controls
         objectName: "player-controls"
         raised: true
-        color: theme.glassVideo; borderColor: Qt.rgba(1, 1, 1, 0.1)
+        color: theme.glassVideo; borderColor: theme.glassVideoEdge
         padding: theme.space(3)
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom; anchors.bottomMargin: theme.grout
@@ -400,8 +400,8 @@ Item {
     // with no tile around it.
     component GlassButton: Button {
         large: true; takesFocus: false
-        color: theme.tone(theme.glassVideo, Qt.rgba(0.35, 0.36, 0.39, 0.7), lift / 2)
-        borderColor: Qt.rgba(1, 1, 1, 0.1 + 0.1 * hoverPhase)
+        color: theme.tone(theme.glassVideo, theme.glassVideoLift, lift / 2)
+        borderColor: theme.alpha(theme.glassVideoEdge, theme.glassVideoEdge.a * (1 + hoverPhase))
         highlight: theme.glassHighlight
     }
 
@@ -426,7 +426,7 @@ Item {
             onClicked: page.openNext()
             // The countdown, filling the button from a full round end so it never leaves its shape
             Corner { id: countFill; visible: page.nextCounting; height: parent.height; width: height; radius: height / 2
-                color: Qt.rgba(1, 1, 1, 0.22)
+                color: theme.videoFillPressed
                 NumberAnimation on width { running: page.nextCounting; from: nextButton.height; to: nextButton.width; duration: page.nextCountMs } }
             // Its own label, since a long episode title has to elide
             Label { id: nextLabel; anchors.centerIn: parent; width: Math.min(implicitWidth, theme.space(90)); elide: Text.ElideRight
@@ -469,7 +469,7 @@ Item {
         objectName: "player-cast-tile"
         visible: page.casting
         raised: true
-        color: theme.glassVideo; borderColor: Qt.rgba(1, 1, 1, 0.1)
+        color: theme.glassVideo; borderColor: theme.glassVideoEdge
         padding: theme.space(5)
         anchors.centerIn: parent
         width: castCol.implicitWidth + padding * 2; height: castCol.implicitHeight + padding * 2

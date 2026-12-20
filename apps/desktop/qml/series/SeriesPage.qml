@@ -649,10 +649,10 @@ Item {
     // No poster, no tone: the base stays close to the dark ground
     readonly property color bandBase: theme.bandBase(bandTone, card.poster ? 0.5 : 0.25)
     readonly property color inkAccent: theme.bandAccent(bandTone, bandBase)
-    readonly property color ink: "#f4f6f8"
-    readonly property color inkDim: Qt.rgba(1, 1, 1, 0.68)
+    readonly property color ink: theme.onArt
+    readonly property color inkDim: theme.onArtDim
     // The downloading purple, lifted toward white like the accent so it holds on the band
-    readonly property color downloadInk: theme.tone(theme.cubeState("t").fill, Qt.rgba(1, 1, 1, 1), 0.3)
+    readonly property color downloadInk: theme.tone(theme.cubeState("t").fill, theme.inkLight, 0.3)
 
     // The film's own block: a 16:9 frame that plays it, the resume point along its
     // foot and its length on the corner, then its description and watched, versions,
@@ -681,16 +681,16 @@ Item {
             Rectangle {
                 anchors.fill: parent
                 radius: parent.reach
-                color: Qt.rgba(0, 0, 0, filmMouse.containsMouse ? 0.35 : 0.2)
-                Behavior on color { enabled: !theme.reducedMotion; ColorAnimation { duration: 120 } }
+                color: theme.scrimAt(filmMouse.containsMouse ? 0.35 : 0.2)
+                Behavior on color { enabled: !theme.reducedMotion; ColorAnimation { duration: theme.motionFast } }
             }
             Rectangle {
                 anchors.centerIn: parent
                 width: theme.space(16); height: width; radius: width / 2
-                color: Qt.rgba(1, 1, 1, filmMouse.containsMouse ? 0.95 : 0.85)
+                color: theme.alpha(theme.onArt, filmMouse.containsMouse ? 0.95 : 0.85)
                 scale: filmMouse.pressed ? 0.94 : filmMouse.containsMouse ? 1.06 : 1
-                Behavior on scale { enabled: !theme.reducedMotion; NumberAnimation { duration: 120 } }
-                Icon { anchors.centerIn: parent; anchors.horizontalCenterOffset: theme.space(0.5); glyph: "play"; size: theme.space(7); color: "black" }
+                Behavior on scale { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionFast } }
+                Icon { anchors.centerIn: parent; anchors.horizontalCenterOffset: theme.space(0.5); glyph: "play"; size: theme.space(7); color: theme.inkOn(theme.onArt) }
             }
             // How long it runs, on the frame's corner like a video's length: the file's own
             // length once played, else the provider's, as EpisodeRow reads it
@@ -703,8 +703,8 @@ Item {
                 width: filmLength.implicitWidth + theme.space(4)
                 height: filmLength.implicitHeight + theme.space(1.5)
                 radius: theme.radiusSm
-                color: Qt.rgba(0, 0, 0, 0.7)
-                Label { id: filmLength; anchors.centerIn: parent; text: words.runtime(parent.mins); role: "ledger"; color: "white" }
+                color: theme.posterTag
+                Label { id: filmLength; anchors.centerIn: parent; text: words.runtime(parent.mins); role: "ledger"; color: theme.onArt }
             }
             // The resume point along the foot, inset past the rounded corners so it stays
             // inside the frame
@@ -714,7 +714,7 @@ Item {
                 x: parent.reach
                 width: parent.width - parent.reach * 2; height: theme.space(1)
                 radius: height / 2
-                color: Qt.rgba(1, 1, 1, 0.25)
+                color: theme.artEdgeStrong
                 Rectangle { width: Math.max(parent.height, parent.width * filmPanel.fraction); height: parent.height; radius: height / 2; color: theme.accent }
             }
             PressArea {
@@ -941,7 +941,7 @@ Item {
                 y: band.topPad + Math.max(0, band.contentH - band.posterH)
                 height: band.posterH
                 width: Math.round(height * 2 / 3)
-                color: Qt.rgba(0, 0, 0, 0.3)
+                color: theme.artGlass
                 source: card.poster ? Fmt.fileUrl(card.poster) : ""
                 sourceSize: Qt.size(theme.posterDecodeSize.width * 2, theme.posterDecodeSize.height * 2)
                 Label { visible: !card.poster; anchors.centerIn: parent; msg: "series-no-poster"; color: page.inkDim; role: "ui"; font.pointSize: theme.typeSmall }
@@ -1105,12 +1105,12 @@ Item {
                     }
                     add: Transition {
                         enabled: !theme.reducedMotion && page.factsFolding
-                        NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 180; easing.type: Easing.OutCubic }
-                        NumberAnimation { property: "scale"; from: 0.85; to: 1; duration: 180; easing.type: Easing.OutCubic }
+                        NumberAnimation { property: "opacity"; from: 0; to: 1; duration: theme.motionNormal; easing.type: theme.easeOut }
+                        NumberAnimation { property: "scale"; from: 0.85; to: 1; duration: theme.motionNormal; easing.type: theme.easeOut }
                     }
                     move: Transition {
                         enabled: !theme.reducedMotion
-                        NumberAnimation { properties: "x,y"; duration: 180; easing.type: Easing.OutCubic }
+                        NumberAnimation { properties: "x,y"; duration: theme.motionNormal; easing.type: theme.easeOut }
                     }
                 }
                 // The genres, quieter than the facts
@@ -1780,8 +1780,8 @@ Item {
         height: theme.space(small ? 5 : 7)
         radius: height / 2
         antialiasing: true
-        color: here ? theme.accent : Qt.rgba(8 / 255, 9 / 255, 11 / 255, 0.62)
-        border.color: Qt.rgba(1, 1, 1, here ? 0 : 0.18)
+        color: here ? theme.accent : theme.posterTag
+        border.color: here ? "transparent" : theme.artEdge
         border.width: 1
         Label {
             id: badgeLabel
@@ -1825,8 +1825,8 @@ Item {
             Rectangle {
                 x: theme.space(1.5)
                 width: parent.width - theme.space(3.5)
-                height: 2
-                radius: 1
+                height: theme.space(0.5)
+                radius: height / 2
                 anchors.verticalCenter: parent.verticalCenter
                 color: theme.textFaint
             }
@@ -1862,8 +1862,8 @@ Item {
             radius: theme.radiusTile
             antialiasing: true
             gradient: Gradient {
-                GradientStop { position: 0; color: Qt.rgba(theme.posterScrim.r, theme.posterScrim.g, theme.posterScrim.b, 0.15) }
-                GradientStop { position: 0.4; color: Qt.rgba(theme.posterScrim.r, theme.posterScrim.g, theme.posterScrim.b, scMouse.containsMouse ? 0.55 : 0.4) }
+                GradientStop { position: 0; color: theme.scrimAt(0.15) }
+                GradientStop { position: 0.4; color: theme.scrimAt(scMouse.containsMouse ? 0.55 : 0.4) }
                 GradientStop { position: 1; color: theme.posterScrim }
             }
         }
@@ -1878,8 +1878,8 @@ Item {
             height: theme.space(7)
             radius: theme.radiusSm
             antialiasing: true
-            color: Qt.rgba(8 / 255, 9 / 255, 11 / 255, 0.62)
-            border.color: Qt.rgba(1, 1, 1, 0.14)
+            color: theme.posterTag
+            border.color: theme.artEdge
             border.width: 1
             Label { id: hereLabel; anchors.centerIn: parent; msg: "series-seasons-here"; role: "ledger"; color: theme.accentOnPoster }
         }
@@ -2021,7 +2021,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     text: rc.season ? rc.season.title : ""
                     role: "ledger"
-                    color: theme.textFaint
+                    color: theme.textDim
                     elide: Text.ElideRight
                 }
                 Tooltip { id: rcTip; manual: true; held: rcSeasonRow.pointed; text: rc.season ? words.t("series-relations-joins", { title: rc.season.title }) : "" }

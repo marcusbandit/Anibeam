@@ -93,23 +93,23 @@ Item {
         width: viewW + inset * 2
         height: inset * 2 + viewH
         onWidthChanged: if (visible) root.place()
-        Behavior on height { enabled: pop.opened && !theme.reducedMotion; NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
+        Behavior on height { enabled: pop.opened && !theme.reducedMotion; NumberAnimation { duration: theme.motionSlow; easing.type: theme.easeOut } }
         margins: edge
         padding: 0
         focus: true
         background: null
         // Grows out of the element that opened it and fades in; collapses back into it
         enter: Transition {
-            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: theme.reducedMotion ? 0 : 140; easing.type: Easing.OutCubic }
+            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: theme.motionFast; easing.type: theme.easeOut }
             NumberAnimation {
                 target: pop; property: "grow"; from: 0; to: 1
-                duration: theme.reducedMotion ? 0 : 280
-                easing.type: Easing.OutBack; easing.overshoot: 0.6
+                duration: theme.reducedMotion ? 0 : theme.motionSlow
+                easing.type: theme.easeOut
             }
         }
         exit: Transition {
-            NumberAnimation { property: "opacity"; to: 0; duration: theme.reducedMotion ? 0 : 140; easing.type: Easing.InCubic }
-            NumberAnimation { target: pop; property: "grow"; to: 0; duration: theme.reducedMotion ? 0 : 160; easing.type: Easing.InCubic }
+            NumberAnimation { property: "opacity"; to: 0; duration: theme.motionFast; easing.type: theme.easeInOut }
+            NumberAnimation { target: pop; property: "grow"; to: 0; duration: theme.motionNormal; easing.type: theme.easeInOut }
         }
         // Any press outside the pane closes it, the other cells of the switch under it included
         closePolicy: QC.Popup.CloseOnEscape | QC.Popup.CloseOnPressOutside
@@ -177,7 +177,7 @@ Item {
             property bool yearList: false
             // 0 seasons, 1 years: the years grow out of the year capsule and fold back into it
             property real yg: yearList ? 1 : 0
-            Behavior on yg { enabled: !theme.reducedMotion; NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+            Behavior on yg { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
             readonly property real bodyH: yearList ? cell * 4 : row
             implicitHeight: row + gap + bodyH
             // Away from this season: the way back appears inside the year capsule
@@ -308,7 +308,7 @@ Item {
                         scale: pressedCell ? 1.04 : 1
                         property bool pressedCell: false
                         // A glide with no overshoot: a long jump (Winter to Fall) stops on its cell
-                        Behavior on x { enabled: !theme.reducedMotion; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+                        Behavior on x { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
                         Behavior on scale { enabled: !theme.reducedMotion; SpringAnimation { spring: 5; damping: 0.3; epsilon: 0.002 } }
                     }
                     Repeater {
