@@ -63,7 +63,11 @@ QtObject {
         if (!ready) return
         lastWant = want
         pending = want ? 1 : 0
-        var prefs = want ? { share_over_tailscale: true, stream_over_tailscale: true } : { share_over_tailscale: false }
+        // Switching on from off turns streaming on too; a restart while sharing (Try again on
+        // a stopped unit) leaves Stream episodes as the person set it
+        var prefs = !want ? { share_over_tailscale: false }
+            : sharing ? { share_over_tailscale: true }
+            : { share_over_tailscale: true, stream_over_tailscale: true }
         // A failed save retries the whole change, unit included, not the preferences alone
         // (onboarding's own Hosting may be gone by the time the toast's Try again is clicked)
         // Captured as values: once this Hosting is gone its ids no longer resolve

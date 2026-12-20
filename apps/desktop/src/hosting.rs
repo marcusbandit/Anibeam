@@ -137,41 +137,21 @@ fn unit_text(binary: &Path) -> String {
 /// package wrote, and rewrite only its own.
 const WRITTEN: &str = "# Written by Anibeam's Host switch";
 
-/// The entries of a path list as `systemctl show` prints it: separated by spaces, and an
-/// entry with a space in it double-quoted with backslash escapes (`"/srv/a b" /srv/c`).
-fn path_words(list: &str) -> Vec<String> {
-    let mut words = Vec::new();
-    let mut chars = list.chars().peekable();
-    loop {
-        while chars.next_if(|c| c.is_whitespace()).is_some() {}
-        if chars.peek().is_none() {
-            return words;
-        }
-        let mut word = String::new();
-        while let Some(c) = chars.next_if(|c| !c.is_whitespace()) {
-            match c {
-                '"' | '\'' => {
-                    while let Some(q) = chars.next() {
-                        match q {
-                            _ if q == c => break,
-                            '\\' if c == '"' => word.extend(chars.next()),
-                            _ => word.push(q),
-                        }
-                    }
-                }
-                '\\' => word.extend(chars.next()),
-                _ => word.push(c),
-            }
-        }
-        words.push(word);
-    }
+/// The entries of the manager's `UnitPath` from `busctl --json=short get-property`, which
+/// prints `{"type":"as","data":[...]}`. `systemctl show` cannot be used for it: it prints
+/// `[unprintable]` for an entry with a space in it.
+fn unit_path_entries(json: &str) -> Vec<String> {
+    serde_json::from_str::<serde_json::Value>(json)
+        .ok()
+        .and_then(|v| v.get("data").cloned())
+        .and_then(|d| serde_json::from_value(d).ok())
+        .unwrap_or_default()
 }
 
 /// The person's own unit folder: the first of `candidates` (`$XDG_CONFIG_HOME/systemd/user`,
 /// then `$HOME/.config/systemd/user`) that is an entry of the manager's `UnitPath`, so a home
 /// under `/var` (Fedora's atomic desktops) or with a space in it works.
-fn own_unit_dir(paths: &str, candidates: &[PathBuf]) -> Option<PathBuf> {
-    let entries = path_words(paths);
+fn own_unit_dir(entries: &[String], candidates: &[PathBuf]) -> Option<PathBuf> {
     candidates
         .iter()
         .find(|c| c.is_absolute() && entries.iter().any(|e| Path::new(e) == c.as_path()))
@@ -335,7 +315,12 @@ mod linux {
         let shown = shown(unit);
         let load = property(&shown, "LoadState");
         match (on, root) {
-            (true, Some(_)) if !sandbox_service() => Ok(()),
+            // No service of its own: a failed one left from an earlier run is cleared, so the
+            // sandbox drops back to sharing while it is open
+            (true, Some(_)) if !sandbox_service() => {
+                let _ = systemctl(&["reset-failed", unit]);
+                Ok(())
+            }
             (true, Some(root)) => {
                 let binary = binary()?;
                 let _ = systemctl(&["reset-failed", unit]);
@@ -411,8 +396,19 @@ mod linux {
     /// manager's search path (`UnitPath`, fixed when it started) holds. Only a unit that
     /// is not loaded yet needs it.
     fn unit_dir() -> Result<PathBuf, String> {
-        let paths = systemctl(&["show", "--property=UnitPath", "--value"])?;
-        own_unit_dir(&paths, &unit_dir_candidates())
+        let json = run(
+            "busctl",
+            &[
+                "--user",
+                "--json=short",
+                "get-property",
+                "org.freedesktop.systemd1",
+                "/org/freedesktop/systemd1",
+                "org.freedesktop.systemd1.Manager",
+                "UnitPath",
+            ],
+        )?;
+        own_unit_dir(&unit_path_entries(&json), &unit_dir_candidates())
             .ok_or_else(|| "no user unit folder in the user manager's search path".into())
     }
 
@@ -552,33 +548,24 @@ mod tests {
     #[test]
     fn the_own_unit_folder_comes_from_the_managers_search_path() {
         let home = PathBuf::from("/var/home/Alex Example/.config/systemd/user");
-        // As systemd prints it: an entry with a space comes quoted
-        let paths = "\"/var/home/Alex Example/.config/systemd/user.control\" /run/user/1000/systemd/transient \
-                     \"/var/home/Alex Example/.config/systemd/user\" /etc/systemd/user /usr/lib/systemd/user";
+        // As busctl prints it
+        let json = r#"{"type":"as","data":["/var/home/Alex Example/.config/systemd/user.control","/run/user/1000/systemd/transient","/var/home/Alex Example/.config/systemd/user","/etc/systemd/user"]}"#;
+        let entries = unit_path_entries(json);
+        assert_eq!(entries.len(), 4);
         let elsewhere = PathBuf::from("/srv/example/config/systemd/user");
         assert_eq!(
-            own_unit_dir(paths, &[elsewhere.clone(), home.clone()]),
+            own_unit_dir(&entries, &[elsewhere, home.clone()]),
             Some(home.clone())
         );
+        assert_eq!(own_unit_dir(&["/etc/systemd/user".into()], &[home]), None);
         assert_eq!(
             own_unit_dir(
-                "/srv/example/config/systemd/user",
-                std::slice::from_ref(&elsewhere)
-            ),
-            Some(elsewhere)
-        );
-        assert_eq!(own_unit_dir("/etc/systemd/user", &[home]), None);
-        assert_eq!(
-            own_unit_dir(
-                "relative/systemd/user",
+                &["relative/systemd/user".into()],
                 &[PathBuf::from("relative/systemd/user")]
             ),
             None
         );
-        assert_eq!(
-            path_words(r#"/a "/b c" '/d e' /f\ g"#),
-            vec!["/a", "/b c", "/d e", "/f g"]
-        );
+        assert!(unit_path_entries("not json").is_empty());
     }
 
     #[test]
