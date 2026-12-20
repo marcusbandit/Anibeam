@@ -148,8 +148,9 @@ fn refused(name: &str) -> Option<&'static str> {
 pub fn parse_call(name: &str, json: Option<&str>) -> Result<Call, String> {
     let value = match json {
         Some(j) => {
-            let fields: serde_json::Value =
+            let mut fields: serde_json::Value =
                 serde_json::from_str(j).map_err(|e| format!("bad --json: {e}"))?;
+            absolute_paths(&mut fields);
             serde_json::json!({ name: fields })
         }
         None => serde_json::Value::String(name.to_string()),
@@ -318,6 +319,24 @@ fn here(file: String) -> String {
     std::path::absolute(&file).map_or(file, |p| p.display().to_string())
 }
 
+/// The paths in a call's `--json` (`AddSource`, `MoveSource`, `Lookup`, `Import`, `Export`,
+/// `ExportUsage` name a `path`, `SetSaveFolder` a `folder`), made absolute the same way, so
+/// `call AddSource --json '{"path":"."}'` means the folder the command ran in.
+fn absolute_paths(fields: &mut serde_json::Value) {
+    let Some(map) = fields.as_object_mut() else {
+        return;
+    };
+    for key in ["path", "folder"] {
+        if let Some(serde_json::Value::String(p)) = map.get_mut(key)
+            && !p.is_empty()
+            && !p.contains("://")
+            && !std::path::Path::new(p.as_str()).is_absolute()
+        {
+            *p = here(std::mem::take(p));
+        }
+    }
+}
+
 /// Prints a call's reply, or its error, and follows the jobs it started.
 fn report(
     answer: Result<Reply, CoreError>,
@@ -373,8 +392,8 @@ fn follow(events: impl IntoIterator<Item = Event>, mut jobs: HashSet<u64>, print
             return code;
         }
     }
-    // Only when the event stream closes with jobs unfinished. The CLI's own
-    // subscription keeps it open today, so this is a guard, not a path.
+    // The event stream closed with jobs unfinished: the host service let the library go
+    // to a window, or stopped, while they ran. The CLI's own core never closes it.
     eprintln!("the core stopped before its jobs finished");
     1
 }
@@ -472,7 +491,7 @@ fn run_show(link: &Link, series: u64) {
 /// Prints the ring's recent events at or above `level`, then with `follow`
 /// set, blocks on the live stream until the channel closes (Ctrl-C ends
 /// the process through the default handler).
-fn run_events(link: &Link, follow: bool, level: &str) {
+fn run_events(link: &Link, follow: bool, level: &str) -> i32 {
     let min = Level::from_column(level).unwrap_or(Level::Info);
     if let Ok(Reply::Events { events }) = link.call(Call::RecentEvents { limit: 2000 }) {
         for e in events.into_iter().filter(|e| e.level >= min) {
@@ -485,7 +504,12 @@ fn run_events(link: &Link, follow: bool, level: &str) {
                 println!("{}", serde_json::to_string(&event).unwrap());
             }
         }
+        // The CLI's own core never ends its stream; the service's ends when it lets the
+        // library go to a window, or stops.
+        eprintln!("anibeam-cli: the host service let the library go; no more events");
+        return 1;
     }
+    0
 }
 
 /// The usage subcommands. A send without `--yes` sends nothing and exits 2.
@@ -524,10 +548,7 @@ fn main() {
     let link = Link::new(cli.root);
     let code = match cli.command {
         Command::Call { name, json, wait } => run_call(&link, &name, json.as_deref(), wait),
-        Command::Events { follow, level } => {
-            run_events(&link, follow, &level);
-            0
-        }
+        Command::Events { follow, level } => run_events(&link, follow, &level),
         Command::Sources => {
             run_sources(&link);
             0
@@ -780,6 +801,26 @@ mod tests {
     /// A CLI service in a sandbox, with its host on a loopback port of its own, and a second
     /// CLI run whose calls it answers: the second run never opens a core, and what one call
     /// changes the next one reads back from the service's.
+    // "/srv/anime" is not absolute on Windows, which wants a drive.
+    #[cfg(unix)]
+    #[test]
+    fn paths_in_a_calls_json_resolve_where_the_cli_runs() {
+        let here = std::env::current_dir().unwrap();
+        let Call::AddSource { path } =
+            super::parse_call("AddSource", Some(r#"{"path":"lib"}"#)).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(std::path::PathBuf::from(path), here.join("lib"));
+        let Call::AddSource { path } =
+            super::parse_call("AddSource", Some(r#"{"path":"/srv/anime"}"#)).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(path, "/srv/anime", "an absolute path stays as typed");
+    }
+
+    #[cfg(unix)]
     #[test]
     fn calls_go_to_a_running_service_and_never_open_a_second_core() {
         let dir = tempfile::tempdir().unwrap();

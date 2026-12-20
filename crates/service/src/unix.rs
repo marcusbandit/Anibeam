@@ -86,6 +86,7 @@ pub fn send_usage(socket: &Path) -> Option<std::io::Result<Remote>> {
 
 /// Every event the service's core sends from now on, or `None` when it holds none.
 pub fn events(socket: &Path) -> Option<impl Iterator<Item = Event> + use<>> {
+    status(socket)?;
     let mut conn = UnixStream::connect(socket).ok()?;
     conn.write_all(format!("{}\n", wire::EVENTS).as_bytes())
         .ok()?;
@@ -97,6 +98,10 @@ pub fn events(socket: &Path) -> Option<impl Iterator<Item = Event> + use<>> {
 
 fn request(socket: &Path, line: &str) -> Option<std::io::Result<Remote>> {
     use std::io::{Error, ErrorKind};
+    // A service that does not answer its status in time (stopped, or stuck) is no service:
+    // the caller runs the call itself rather than wait on a read with no end. A call's own
+    // answer has no deadline, as a call may take long.
+    status(socket)?;
     let mut conn = UnixStream::connect(socket).ok()?;
     conn.write_all(format!("{line}\n").as_bytes()).ok()?;
     let mut reader = BufReader::new(conn);
@@ -192,17 +197,17 @@ impl Held {
     fn put(&self, core: Arc<Core>) {
         *self.core.lock().unwrap_or_else(|e| e.into_inner()) = Some(core);
     }
-    /// Takes the core away from the connections and closes it, once the calls still running
-    /// on it have let it go or a while has passed.
+    /// Takes the core away from the connections, so no new call starts on it, then closes it
+    /// once the calls still running on it have let it go, or a while has passed.
     fn close(&self) {
         let taken = self.core.lock().unwrap_or_else(|e| e.into_inner()).take();
         self.epoch.fetch_add(1, Ordering::SeqCst);
         let Some(core) = taken else { return };
-        core.shutdown();
         let deadline = Instant::now() + DRAIN;
         while Arc::strong_count(&core) > 1 && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(20));
         }
+        core.shutdown();
     }
 }
 
@@ -338,7 +343,7 @@ impl Service {
 /// file already there was left by a service that died, and is cleared.
 fn bind(socket: &Path) -> Result<UnixListener, String> {
     if let Some(dir) = socket.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        crate::private_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
     // $XDG_RUNTIME_DIR always fits; a deep --root may not.
     if socket.as_os_str().len() >= SOCKET_PATH_MAX {
@@ -688,6 +693,11 @@ mod tests {
             .permissions()
             .mode();
         assert_eq!(mode & 0o777, 0o600, "only the owner may connect");
+        let dir_mode = std::fs::metadata(root.join("runtime"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(dir_mode & 0o777, 0o700, "nor reach the socket's directory");
 
         // A second service on the same socket is refused and says why.
         let (code, second) = bind(root, &Told::default()).err().unwrap();

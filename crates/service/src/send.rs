@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 
 use anibeam_core::events::Subscription;
-use anibeam_core::{Call, Core, CoreError, Event, EventListener, Reply};
+use anibeam_core::{Call, Core, CoreError, Event, EventListener, JobKind, Reply};
 
 /// Forwards every event it sees into a channel, which the follower reads with a blocking
 /// `recv`, so nothing ever sleep-polls.
@@ -35,17 +35,32 @@ pub struct Sent {
     _sub: Arc<Subscription>,
 }
 
+/// The kinds of job a call starts on the side, beside what its reply says: the scan behind
+/// adding or moving a source. Only these are looked for, so a job the core started for its
+/// own reasons meanwhile (a catch-up scan, the schedule agent, another client's call) is
+/// never taken for this call's.
+fn side_jobs(call: &Call) -> &'static [JobKind] {
+    match call {
+        Call::AddSource { .. } | Call::MoveSource { .. } => &[JobKind::Scan],
+        _ => &[],
+    }
+}
+
 /// Sends one call and works out which jobs it started: the reply's own `Started` job, and
-/// any job it started on the side, such as the scan behind `AddSource`.
+/// any job it starts on the side (`side_jobs`), such as the scan behind `AddSource`.
 pub fn send(core: &Core, call: Call) -> Result<Sent, CoreError> {
     // Subscribed before the call goes in, so a fast job's first events are never missed
     // racing the reply.
     let (sub, events) = subscribe(core);
+    let kinds = side_jobs(&call);
     // A job is registered as running before the call that starts it returns, so the
-    // difference between these two lists is what the call started.
-    let before = running_jobs(core);
+    // difference between these two lists, of the kinds the call starts, is what it started.
+    let before = running_jobs(core, kinds);
     let reply = core.call(call)?;
-    let mut jobs: HashSet<u64> = running_jobs(core).difference(&before).copied().collect();
+    let mut jobs: HashSet<u64> = running_jobs(core, kinds)
+        .difference(&before)
+        .copied()
+        .collect();
     // Listed even when it already finished, or joined a run that was going before the
     // call: its Finished event is still on its way.
     if let Reply::Started { job } = reply {
@@ -59,9 +74,16 @@ pub fn send(core: &Core, call: Call) -> Result<Sent, CoreError> {
     })
 }
 
-fn running_jobs(core: &Core) -> HashSet<u64> {
+fn running_jobs(core: &Core, kinds: &[JobKind]) -> HashSet<u64> {
+    if kinds.is_empty() {
+        return HashSet::new();
+    }
     match core.call(Call::ListJobs) {
-        Ok(Reply::Jobs { jobs }) => jobs.into_iter().map(|j| j.id).collect(),
+        Ok(Reply::Jobs { jobs }) => jobs
+            .into_iter()
+            .filter(|j| kinds.contains(&j.kind))
+            .map(|j| j.id)
+            .collect(),
         _ => HashSet::new(),
     }
 }

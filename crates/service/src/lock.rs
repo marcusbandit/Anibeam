@@ -10,7 +10,7 @@ pub struct Lock(#[allow(dead_code)] File);
 
 fn lock_file(path: &Path) -> std::io::Result<File> {
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
+        crate::private_dir(parent)?;
     }
     OpenOptions::new()
         .read(true)

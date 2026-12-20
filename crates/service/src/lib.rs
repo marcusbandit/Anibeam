@@ -34,7 +34,6 @@ pub mod send;
 mod unix;
 pub mod wire;
 
-#[cfg(unix)]
 pub use send::Remote;
 #[cfg(unix)]
 pub use unix::{Service, Stopper, ask_to_yield, call, events, run, send_usage, status};
@@ -85,6 +84,24 @@ pub fn runtime_dir(root: Option<&Path>) -> Result<PathBuf, String> {
         return Ok(std::env::temp_dir());
     }
     Err("XDG_RUNTIME_DIR is not set".to_string())
+}
+
+/// Makes `dir` and any parent missing, readable by the owner alone, so a socket bound in a
+/// `--root` runtime directory is never open to other users between its bind and its chmod.
+/// A directory already there keeps its mode: `$XDG_RUNTIME_DIR` is the owner's already.
+pub fn private_dir(dir: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir)
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::create_dir_all(dir)
+    }
 }
 
 /// The single-instance lock the window and the service take turns holding.
