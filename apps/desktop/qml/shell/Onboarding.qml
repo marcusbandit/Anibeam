@@ -152,7 +152,8 @@ Item {
     property string hostAddress: ""
     function readHostAddress(status) {
         var urls = status && status.urls ? status.urls : []
-        hostAddress = urls.length > 0 ? String(urls[0]).replace(/^https?:\/\//, "") : ""
+        // The last is the tailnet name when there is one; home addresses come first (#558)
+        hostAddress = urls.length > 0 ? String(urls[urls.length - 1]).replace(/^https?:\/\//, "") : ""
     }
     function loadPairing() {
         var h = Door.call("GetHost", {})
