@@ -143,7 +143,15 @@ Item {
     readonly property bool sharing: !!Door.preferences.share_over_tailscale
     property var pairRequest: null
     property string pairedName: ""
+    // Where the phone reaches this computer, once sharing is on: the address step 2 types
+    property string hostAddress: ""
+    function readHostAddress(status) {
+        var urls = status && status.urls ? status.urls : []
+        hostAddress = urls.length > 0 ? String(urls[0]).replace(/^https?:\/\//, "") : ""
+    }
     function loadPairing() {
+        var h = Door.call("GetHost", {})
+        if (!h.error) readHostAddress(h.reply.status)
         var r = Door.call("GetPairRequest", {})
         if (!r.error) pairRequest = r.reply.request || null
         var p = Door.call("ListPairedDevices", {})
@@ -158,6 +166,7 @@ Item {
     Connections {
         target: Door
         enabled: root.visible
+        function onHostChanged(status) { root.readHostAddress(status) }
         function onEvent(envelope) {
             var b = envelope.body
             if (envelope.kind === "PairRequested") root.pairRequest = b.request
@@ -2596,11 +2605,23 @@ Item {
                                 color: Qt.rgba(theme.orange.r, theme.orange.g, theme.orange.b, 0.16)
                                 Label { anchors.centerIn: parent; text: String(index + 1); role: "figure"; color: theme.orange } // i18n: none
                             }
-                            Label {
+                            Column {
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: stepsCol.width - theme.space(10)
-                                msg: modelData
-                                wrapMode: Text.WordWrap
+                                spacing: theme.space(1)
+                                Label {
+                                    width: parent.width
+                                    msg: modelData
+                                    wrapMode: Text.WordWrap
+                                }
+                                // The address to type, as soon as this computer shares
+                                Label {
+                                    objectName: "onboarding-devices-address"
+                                    visible: index === 1 && root.sharing && root.hostAddress !== ""
+                                    text: root.hostAddress
+                                    role: "figure"
+                                    color: theme.orange
+                                }
                             }
                         }
                     }
