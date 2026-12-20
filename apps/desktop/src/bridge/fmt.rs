@@ -140,7 +140,7 @@ const SCHEMES: [&str; 5] = ["file:", "qrc:", "http:", "https:", "image:"];
 
 /// A local path as a URL. `windows` turns backslashes into slashes and puts a drive path
 /// under `file:///`; a `\\host\share` path becomes `file://host/share`.
-fn file_url(path: &str, windows: bool) -> String {
+pub(crate) fn file_url(path: &str, windows: bool) -> String {
     if path.is_empty() || SCHEMES.iter().any(|s| path.starts_with(s)) {
         return path.to_string();
     }

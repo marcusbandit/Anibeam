@@ -180,6 +180,7 @@ fn main() {
         "src/bridge/door.rs",
         "src/bridge/fmt.rs",
         "src/bridge/helpers.rs",
+        "src/bridge/icons.rs",
         "src/bridge/player.rs",
         "src/bridge/shell.rs",
         "src/bridge/theme.rs",
@@ -199,8 +200,9 @@ fn main() {
         "cpp/keyboard.cpp",
     ])
     // qrc:/qt/qml/com/marcusrosado/Anibeam/assets/...: the fixed files below, then every SVG in
-    // assets/icons, read from the folder so an icon added there always ships (Icon.qml finds
-    // it on disk in a dev build before any rebuild, and a hand-kept list could leave it out).
+    // assets/icons, read from the folder so an icon added there always ships (a dev build
+    // reads and watches the checkout's folder, src/icons.rs, so it shows before any rebuild,
+    // and a hand-kept list could leave it out).
     .qrc_resources(
         [
             "shaders/poster.vert.qsb",
@@ -208,6 +210,8 @@ fn main() {
             // The Default icon this kind of build shows, and Dark.
             icon.as_str(),
             "assets/icon-dark.png",
+            // What Icon.qml shows for a name nothing resolves (src/icons.rs)
+            "assets/icon-placeholder.svg",
             "assets/fonts/Archivo-Variable-Regular.ttf",
             "assets/fonts/Archivo-Variable-SemiBold.ttf",
             "assets/fonts/Archivo-Variable-ExtraBold.ttf",
@@ -304,18 +308,26 @@ fn app_icon() -> String {
     file
 }
 
-/// Every SVG in assets/icons as a resource path, sorted so the generated qrc is stable.
+/// Every SVG in assets/icons as a resource path, sorted so the generated qrc is stable. The
+/// glyph names go to `$OUT_DIR/bundled_icons.rs` too: the icon registry (src/icons.rs) reads
+/// the default UI's resource folder from that list, since Rust cannot list a qrc directory.
 fn icon_resources() -> Vec<String> {
     println!("cargo:rerun-if-changed=assets/icons");
-    let mut icons: Vec<String> = std::fs::read_dir("assets/icons")
+    let mut names: Vec<String> = std::fs::read_dir("assets/icons")
         .expect("assets/icons is readable")
         .filter_map(|e| e.ok())
         .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|n| n.ends_with(".svg"))
-        .map(|n| format!("assets/icons/{n}"))
+        .filter_map(|n| n.strip_suffix(".svg").map(str::to_string))
         .collect();
-    icons.sort();
-    icons
+    names.sort();
+    let list: String = names.iter().map(|n| format!("    {n:?},\n")).collect();
+    let out = std::path::Path::new(&std::env::var("OUT_DIR").expect("cargo sets OUT_DIR"))
+        .join("bundled_icons.rs");
+    std::fs::write(&out, format!("&[\n{list}]\n")).expect("OUT_DIR is writable");
+    names
+        .iter()
+        .map(|n| format!("assets/icons/{n}.svg"))
+        .collect()
 }
 
 /// The version information Windows shows for anibeam.exe (#1748). SignPath checks the

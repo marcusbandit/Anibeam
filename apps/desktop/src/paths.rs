@@ -160,6 +160,20 @@ impl ShellPaths {
     }
 }
 
+/// What add-ons and icons read (docs/addons/README.md): the add-ons the person installed, the
+/// glyphs they dropped in, and the glyphs fetched on first use.
+impl ShellPaths {
+    pub fn addons_dir(&self) -> PathBuf {
+        self.config_dir().join("addons")
+    }
+    pub fn user_icons_dir(&self) -> PathBuf {
+        self.config_dir().join("icons")
+    }
+    pub fn icon_cache_dir(&self) -> PathBuf {
+        self.cache_dir().join("icons")
+    }
+}
+
 /// What the player reads: player.toml, the three mpv.conf layers, and the lock file the
 /// single instance is held by.
 impl ShellPaths {
@@ -241,6 +255,15 @@ mod tests {
         );
         assert_eq!(p.bundled_mpv_conf(), share_dir().join("mpv.conf"));
         assert_eq!(p.cache_dir(), PathBuf::from("/tmp/sandbox/cache"));
+        assert_eq!(p.addons_dir(), PathBuf::from("/tmp/sandbox/config/addons"));
+        assert_eq!(
+            p.user_icons_dir(),
+            PathBuf::from("/tmp/sandbox/config/icons")
+        );
+        assert_eq!(
+            p.icon_cache_dir(),
+            PathBuf::from("/tmp/sandbox/cache/icons")
+        );
     }
 
     #[test]
