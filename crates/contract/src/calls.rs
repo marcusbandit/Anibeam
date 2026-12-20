@@ -404,6 +404,15 @@ pub enum Call {
         device: String,
         trusted: bool,
     },
+    /// On a computer tagged in the tailnet's ACLs, names the Tailscale user this
+    /// computer belongs to (#663), by the user id the status gives: profile 1 takes
+    /// them, and every other person's devices get their own profile. Empty forgets
+    /// the pick, so every device is the owner's again. Ignored on an untagged
+    /// computer, which reads its user from the status. The saved preferences arrive
+    /// as `PreferencesChanged`.
+    SetTailnetOwner {
+        user: String,
+    },
     /// Whether this build can show what plays on Discord, and whether it is
     /// talking to a Discord client right now. Never touches the socket.
     GetPresence,
@@ -1071,6 +1080,7 @@ impl Call {
             Call::GetHost => "GetHost",
             Call::ListTailnetDevices => "ListTailnetDevices",
             Call::SetTailnetDeviceTrust { .. } => "SetTailnetDeviceTrust",
+            Call::SetTailnetOwner { .. } => "SetTailnetOwner",
             Call::GetPresence => "GetPresence",
             Call::DiscordAnswer { .. } => "DiscordAnswer",
             Call::DiscordBlocked => "DiscordBlocked",

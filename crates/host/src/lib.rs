@@ -105,6 +105,9 @@ pub struct Host {
     streaming: AtomicBool,
     /// The ids of the tailnet devices the person switched off.
     off: Mutex<Vec<String>>,
+    /// On a tagged machine, the Tailscale user id the person named as theirs (#663),
+    /// from the preference; empty for none.
+    owner_pick: Mutex<String>,
     /// When the tailnet was last read, and the last read that worked: a
     /// failed read keeps the one before it, so one hiccup of `tailscale`
     /// does not make every device unplaceable.
@@ -181,6 +184,7 @@ impl Host {
             held: AtomicBool::new(false),
             streaming: AtomicBool::new(true),
             off: Mutex::new(Vec::new()),
+            owner_pick: Mutex::new(String::new()),
             tailnet: Mutex::new((None, None)),
             reading: Mutex::new(()),
             fixed_status: Mutex::new(None),
@@ -201,6 +205,16 @@ impl Host {
     /// The tailnet devices the person switched off, by Tailscale id.
     pub fn set_switched_off(&self, ids: Vec<String>) {
         *recover(&self.off) = ids;
+    }
+
+    /// Whose computer this is when it is tagged (#663), by Tailscale user id: the
+    /// tailnet as last read takes it at once, and every read after.
+    pub fn set_owner_pick(&self, user: String) {
+        let mut slot = recover(&self.tailnet);
+        if let Some(t) = slot.1.take() {
+            slot.1 = Some(Arc::new(trust::Tailnet::clone(&t).owned_by(&user)));
+        }
+        *recover(&self.owner_pick) = user;
     }
 
     /// For a test: read this status document instead of asking `tailscale`.
@@ -232,7 +246,11 @@ impl Host {
             }
         }
         let json = recover(&self.fixed_status).clone().or_else(status_json);
-        let read = json.as_deref().and_then(trust::read_status).map(Arc::new);
+        let picked = recover(&self.owner_pick).clone();
+        let read = json
+            .as_deref()
+            .and_then(trust::read_status)
+            .map(|t| Arc::new(t.owned_by(&picked)));
         let mut slot = recover(&self.tailnet);
         slot.0 = Some(Instant::now());
         if read.is_some() {
@@ -369,6 +387,7 @@ impl Host {
 pub fn apply_preferences(host: &Arc<Host>, p: &Preferences) {
     host.set_streaming(p.stream_over_tailscale);
     host.set_switched_off(p.tailnet_switched_off.clone());
+    host.set_owner_pick(p.tailnet_owner.clone());
     host.follow(p.share_over_tailscale);
 }
 
@@ -380,6 +399,7 @@ pub fn sync(host: &Arc<Host>) {
         Ok(p) => {
             host.set_streaming(p.stream_over_tailscale);
             host.set_switched_off(p.tailnet_switched_off);
+            host.set_owner_pick(p.tailnet_owner);
             p.share_over_tailscale
         }
         Err(e) => {
@@ -438,6 +458,26 @@ pub fn set_device_trust(host: &Host, device: String, trusted: bool) -> Result<Re
         Ok(p)
     })?;
     host.set_switched_off(preferences.tailnet_switched_off.clone());
+    prefs::changed(&host.services, preferences)
+}
+
+/// `SetTailnetOwner`: names the Tailscale user a tagged computer belongs to (#663),
+/// the only write that changes it. A user the status does not name is refused, so a
+/// typo cannot hand the owner's profile to nobody.
+pub fn set_tailnet_owner(host: &Host, user: String) -> Result<Reply, CoreError> {
+    if !user.is_empty() && !host.tailnet_now().is_some_and(|t| t.user(&user).is_some()) {
+        return Err(CoreError::Invalid {
+            field: "user".into(),
+            message: "That Tailscale user is not on the tailnet.".into(),
+        });
+    }
+    let preferences = host.services.store.write(move |c| {
+        let mut p = prefs::load_preferences(c)?;
+        p.tailnet_owner = user;
+        prefs::save_preferences(c, &p)?;
+        Ok(p)
+    })?;
+    host.set_owner_pick(preferences.tailnet_owner.clone());
     prefs::changed(&host.services, preferences)
 }
 
@@ -930,6 +970,64 @@ mod tests {
         let (devices, people) = listing(&t, &[]);
         assert!(people.is_empty());
         assert!(devices.iter().all(|d| d.person.is_empty()));
+    }
+
+    /// #663: on a tagged computer the person names the Tailscale user that is theirs,
+    /// and from then on the host tells people apart as on an untagged one. A pick made
+    /// after the read applies to it at once; forgetting it makes everyone the owner's.
+    #[test]
+    fn a_tagged_computer_belongs_to_the_user_picked_for_it() {
+        let tagged = String::from_utf8(STATUS.to_vec()).unwrap().replace(
+            r#""UserID": 1, "TailscaleIPs": ["100.64.0.1"]"#,
+            r#""UserID": 9, "Tags": ["tag:desk"], "TailscaleIPs": ["100.64.0.1"]"#,
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let teams = Teams::open(dir.path());
+        let host = &teams.host;
+        host.set_status(Some(tagged.into_bytes()));
+        let t = host.tailnet(false).unwrap();
+        assert!(t.me_tagged);
+        assert_eq!(t.me_user, None);
+        let phone: std::net::IpAddr = "100.64.0.2".parse().unwrap();
+        let tablet: std::net::IpAddr = "100.64.0.3".parse().unwrap();
+        assert_eq!(host.asker(tablet).0, Asker::Owner, "nobody picked yet");
+
+        assert!(
+            set_tailnet_owner(host, "42".into()).is_err(),
+            "a user the tailnet does not name"
+        );
+        set_tailnet_owner(host, "3".into()).unwrap();
+        let (asker, me) = host.asker(tablet);
+        assert_eq!(asker, Asker::Owner, "Sam's tablet is the owner's now");
+        assert_eq!(me.map(|u| u.name), Some("Sam".to_string()));
+        assert!(
+            matches!(host.asker(phone).0, Asker::Person(u) if u.id == "1"),
+            "the other person's phone gets their own profile"
+        );
+        let (_, people) = listed(host);
+        assert_eq!(
+            people.first().map(|p| (p.name.as_str(), p.owner)),
+            Some(("Sam", true))
+        );
+        let saved = host.services.store.read(prefs::load_preferences).unwrap();
+        assert_eq!(saved.tailnet_owner, "3");
+
+        // A fresh read keeps the pick.
+        assert_eq!(host.tailnet(true).unwrap().me_user.as_deref(), Some("3"));
+        set_tailnet_owner(host, String::new()).unwrap();
+        assert_eq!(
+            host.asker(phone).0,
+            Asker::Owner,
+            "forgotten: everyone is the owner's"
+        );
+    }
+
+    /// An untagged computer reads its user from the status, whatever the pick says.
+    #[test]
+    fn an_untagged_computer_ignores_the_pick() {
+        let t = trust::read_status(STATUS).unwrap();
+        assert!(!t.me_tagged);
+        assert_eq!(t.owned_by("3").me_user.as_deref(), Some("1"));
     }
 
     #[test]

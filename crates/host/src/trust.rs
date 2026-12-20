@@ -47,8 +47,12 @@ pub struct Tailnet {
     pub me: Vec<IpAddr>,
     pub peers: Vec<Peer>,
     /// The Tailscale user this machine belongs to. None for a tagged machine, which
-    /// belongs to no person, so the host cannot tell whose computer it is.
+    /// belongs to no person, so the host cannot tell whose computer it is, until the
+    /// person names the user that is theirs ([`Tailnet::owned_by`], #663).
     pub me_user: Option<String>,
+    /// This machine is tagged in the tailnet's ACLs, so the status names no person
+    /// as its own.
+    pub me_tagged: bool,
     /// Every user the status names, by id.
     pub users: Vec<TailnetUser>,
 }
@@ -65,6 +69,17 @@ impl Tailnet {
     /// The person this machine belongs to, when the status names them.
     pub fn owner(&self) -> Option<&TailnetUser> {
         self.me_user.as_deref().and_then(|id| self.user(id))
+    }
+
+    /// This tailnet with a tagged machine's owner taken from `picked`, the Tailscale
+    /// user id the person named as theirs (#663), so profiles work there as on an
+    /// untagged one. An untagged machine reads its user from the status and keeps it;
+    /// an empty pick leaves a tagged one with nobody, so every device is the owner's.
+    pub fn owned_by(mut self, picked: &str) -> Tailnet {
+        if self.me_tagged {
+            self.me_user = Some(picked.to_string()).filter(|id| !id.is_empty());
+        }
+        self
     }
 }
 
@@ -191,13 +206,17 @@ pub fn read_status(json: &[u8]) -> Option<Tailnet> {
         .unwrap_or_default();
     users.sort_by(|a, b| a.id.cmp(&b.id));
     // A tagged machine reports Tailscale's shared tagged-devices user, which is no person.
-    let me_user = Some(&v["Self"])
-        .filter(|s| !tagged(s))
-        .and_then(|s| user_id(&s["UserID"]));
+    let me_tagged = tagged(&v["Self"]);
+    let me_user = if me_tagged {
+        None
+    } else {
+        user_id(&v["Self"]["UserID"])
+    };
     Some(Tailnet {
         me,
         peers,
         me_user,
+        me_tagged,
         users,
     })
 }
