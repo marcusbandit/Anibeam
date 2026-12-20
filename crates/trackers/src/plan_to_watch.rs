@@ -13,6 +13,7 @@ use anibeam_contract::*;
 use anibeam_foundation::jobs::{Finished, JobCtx};
 use anibeam_foundation::prefs;
 use anibeam_foundation::titles::{self, fallback_title};
+use anibeam_foundation::trust::OWNER;
 
 /// The `PlanToWatch` call: Planning on every connected tracker that does
 /// not list the show yet. A show already on a list keeps its status there,
@@ -68,7 +69,7 @@ pub fn plan_to_watch(trackers: &Arc<Trackers>, anilist_id: u64) -> Result<Reply,
             };
             connected = true;
             let Some(id) = id else { continue };
-            if cache::cached(c, t, id)?.is_some() {
+            if cache::cached(c, OWNER, t, id)?.is_some() {
                 listed = true;
             } else {
                 targets.push((t, id, row.user_id));
@@ -133,7 +134,7 @@ async fn plan(
     for (t, media_id, user_id) in targets {
         ctx.checkpoint()?;
         let attempt = async {
-            let remote = writes::Remote::connect(&trackers, t, media_id).await?;
+            let remote = writes::Remote::connect(&trackers, OWNER, t, media_id).await?;
             if let Some(live) = remote.read_live(user_id).await?
                 && let Some(status) = live.status
             {

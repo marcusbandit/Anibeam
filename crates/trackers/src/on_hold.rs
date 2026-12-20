@@ -35,6 +35,7 @@ use anibeam_contract::*;
 use anibeam_foundation::jobs::{Finished, JobCtx};
 use anibeam_foundation::prefs;
 use anibeam_foundation::time;
+use anibeam_foundation::trust::OWNER;
 use anibeam_foundation::watch::{ON_HOLD_MAX_DAYS, ON_HOLD_MIN_DAYS};
 use anibeam_library::cards;
 use anibeam_metadata::apply::card_for;
@@ -207,7 +208,7 @@ fn local(
     // hold: that stamp is the move, quite possibly this sweep's own, and
     // counting it would keep the entry here from ever following.
     let other_touched = match other_id {
-        Some(id) => cache::cached(conn, other, id as u64)?
+        Some(id) => cache::cached(conn, OWNER, other, id as u64)?
             .filter(|e| e.status != Some(ListStatus::Paused))
             .and_then(|e| e.updated_at),
         None => None,
@@ -436,7 +437,7 @@ async fn run(trackers: Arc<Trackers>, ctx: Arc<JobCtx>) -> Result<Finished, Core
     let mut passes: Vec<Pass> = Vec::new();
     for t in [Tracker::Anilist, Tracker::Mal] {
         ctx.checkpoint()?;
-        let Some(row) = accounts::connected_async(&trackers.services, t).await? else {
+        let Some(row) = accounts::connected_async(&trackers.services, t, OWNER).await? else {
             continue;
         };
         // A list past the window is not decided on: the sweep runs behind
@@ -610,7 +611,7 @@ async fn move_one(
     let cached = trackers
         .services
         .store
-        .write_async(move |c| cache::cached(c, t, media_id))
+        .write_async(move |c| cache::cached(c, OWNER, t, media_id))
         .await?;
     if !cached
         .is_some_and(|c| c.status == Some(ListStatus::Watching) && c.updated_at == entry.updated_at)
@@ -619,6 +620,7 @@ async fn move_one(
     }
     let remote = writes::Remote {
         trackers,
+        profile: OWNER,
         t,
         media_id,
         token: token.to_string(),
@@ -812,7 +814,8 @@ fn paused_entries(
         let Some(row) = accounts::connected(conn, t)? else {
             continue;
         };
-        if cache::cached(conn, t, id)?.is_some_and(|e| e.status == Some(ListStatus::Paused)) {
+        if cache::cached(conn, OWNER, t, id)?.is_some_and(|e| e.status == Some(ListStatus::Paused))
+        {
             out.push((t, id, row.user_id));
         }
     }
@@ -832,7 +835,7 @@ async fn back_to_watching(
     for (t, media_id, user_id) in paused {
         ctx.checkpoint()?;
         let attempt = async {
-            let remote = writes::Remote::connect(&trackers, t, media_id).await?;
+            let remote = writes::Remote::connect(&trackers, OWNER, t, media_id).await?;
             let live = remote.read_live(user_id).await?;
             if live.is_none_or(|l| l.status != Some(ListStatus::Paused)) {
                 return Ok(false);

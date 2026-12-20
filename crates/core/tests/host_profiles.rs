@@ -174,8 +174,8 @@ fn each_person_on_the_tailnet_sees_their_own_progress() {
         .unwrap();
     assert_eq!(profiles, vec![(2, "Friend".to_string())]);
 
-    // The owner's tracker is not the friend's to mark, and an owner's session is not the
-    // friend's to move.
+    // The friend has no tracker account here, so a mark has nowhere to go and never
+    // reaches the owner's; and an owner's session is not the friend's to move.
     let (status, _) = call(
         &rt,
         &tablet,
@@ -357,4 +357,117 @@ fn on_a_tagged_computer_the_person_picks_which_user_is_theirs() {
         })
         .unwrap();
     assert_eq!(owner, ("100".to_string(), "Owner".to_string()));
+}
+
+/// #632: a friend's tablet hands over the AniList sign-in it made itself. It is checked
+/// with AniList, kept as the friend's, and the friend's marks go to it; the owner's
+/// accounts stay as they were, and the owner cannot be signed out from the tablet.
+#[test]
+fn a_person_on_the_tailnet_connects_their_own_tracker() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let http = anibeam_core::net::FakeHttp::new();
+    let (_dir, core, c) = common::open_core_with_http(http.clone());
+    core.set_tailscale_status(Some(STATUS.to_vec()));
+    let src = fixtures::insert_source(&core, "/lib");
+    let series = fixtures::insert_series(&core, src, SeriesKind::Show, "/lib/Show", "Show");
+    fixtures::media(77, "Show").insert(&core);
+    fixtures::match_series(&core, series, Some(77), None);
+    let tablet = serve_as(&rt, &core, TABLET);
+    let phone = serve_as(&rt, &core, PHONE);
+    // Who the tablet becomes known as, before anything else.
+    assert_eq!(
+        get(&rt, &format!("{tablet}{}", anibeam_host_api::HELLO)).0,
+        200
+    );
+
+    http.push_json(
+        200,
+        serde_json::json!({ "data": { "Viewer": { "id": 9, "name": "friend" } } }),
+    );
+    let (status, reply) = call(
+        &rt,
+        &tablet,
+        &Call::HandOverTracker {
+            tracker: Tracker::Anilist,
+            access_token: "friend-token".into(),
+            refresh_token: None,
+            expires_at: None,
+            client_id: Some("123".into()),
+        },
+    );
+    assert_eq!(status, 200, "{reply}");
+    assert_eq!(reply["Trackers"]["state"]["anilist"]["username"], "friend");
+    assert_eq!(reply["Trackers"]["state"]["anilist"]["connected"], true);
+
+    // The owner's own state is untouched, and the owner's phone sees the owner's.
+    let mine = match core.call(Call::GetTrackers).unwrap() {
+        Reply::Trackers { state } => state,
+        other => panic!("{other:?}"),
+    };
+    assert!(!mine.anilist.connected);
+    let (status, reply) = call(&rt, &phone, &Call::GetTrackers);
+    assert_eq!(status, 200, "{reply}");
+    assert_eq!(reply["Trackers"]["state"]["anilist"]["connected"], false);
+    let (status, reply) = call(&rt, &tablet, &Call::GetTrackers);
+    assert_eq!(status, 200, "{reply}");
+    assert_eq!(reply["Trackers"]["state"]["anilist"]["username"], "friend");
+
+    // The friend's mark reads the friend's list and writes it with the friend's token.
+    http.push_json(
+        200,
+        serde_json::json!({ "data": { "MediaList": { "progress": 1, "status": "CURRENT" } } }),
+    );
+    http.push_json(
+        200,
+        serde_json::json!({ "data": { "SaveMediaListEntry": { "progress": 2, "status": "CURRENT", "updatedAt": 1900000000 } } }),
+    );
+    let (status, reply) = call(
+        &rt,
+        &tablet,
+        &Call::MarkEpisode {
+            series,
+            episode: 2.0,
+        },
+    );
+    assert_eq!(status, 200, "{reply}");
+    let job = reply["Started"]["job"].as_u64().unwrap();
+    common::wait_job(&c, job);
+    let entries: Vec<(i64, i64)> = core
+        .store()
+        .read(|c| {
+            let mut stmt = c.prepare(
+                "SELECT profile_id, progress FROM tracker_entries WHERE media_id = 77 ORDER BY profile_id",
+            )?;
+            let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            Ok(rows.collect::<Result<Vec<_>, _>>()?)
+        })
+        .unwrap();
+    assert_eq!(entries, vec![(2, 2)], "only the friend's list moved");
+    let tokens: Vec<String> = http
+        .requests()
+        .iter()
+        .filter_map(|r| {
+            r.headers
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case("authorization"))
+        })
+        .map(|(_, v)| v.clone())
+        .collect();
+    assert!(!tokens.is_empty());
+    assert!(
+        tokens.iter().all(|t| t.contains("friend-token")),
+        "{tokens:?}"
+    );
+
+    // Signing out from the tablet signs the friend out, never the owner.
+    let (status, _) = call(
+        &rt,
+        &tablet,
+        &Call::DisconnectTracker {
+            tracker: Tracker::Anilist,
+        },
+    );
+    assert_eq!(status, 200);
+    let (_, reply) = call(&rt, &tablet, &Call::GetTrackers);
+    assert_eq!(reply["Trackers"]["state"]["anilist"]["connected"], false);
 }
