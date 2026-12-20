@@ -344,7 +344,7 @@ Sheet {
                         objectName: "room-panel-qr"
                         width: share.width; height: width
                         radius: theme.radiusMd
-                        color: "#ffffff"
+                        color: theme.inkLight
                         Image {
                             anchors.fill: parent
                             anchors.margins: theme.space(1)
@@ -517,7 +517,7 @@ Sheet {
                                         anchors.verticalCenter: parent.verticalCenter
                                         visible: member.me
                                         msg: "room-panel-you"
-                                        color: theme.textFaint; font.pointSize: theme.typeSmall
+                                        color: theme.textDim; font.pointSize: theme.typeSmall
                                     }
                                 }
                                 // Remove, at the row's end; the confirm opens under the row
@@ -551,7 +551,7 @@ Sheet {
                                         glyph: member.look.icon; size: theme.space(4); color: member.look.color
                                         RotationAnimation on rotation {
                                             running: member.look.spin && status.visible && !theme.reducedMotion
-                                            from: 0; to: 360; duration: 1200; loops: Animation.Infinite
+                                            from: 0; to: 360; duration: theme.spinPeriod; loops: Animation.Infinite
                                             onRunningChanged: if (!running) statusIcon.rotation = 0
                                         }
                                     }
@@ -638,13 +638,13 @@ Sheet {
                                         id: track
                                         anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
                                         width: parent.width - (etaText.visible ? etaText.implicitWidth + theme.space(3) : 0)
-                                        height: 3; radius: 1.5
+                                        height: theme.space(0.75); radius: height / 2
                                         color: theme.line
                                         Rectangle {
                                             width: Math.max(height, parent.width * member.percent / 100)
                                             height: parent.height; radius: parent.radius
                                             color: theme.accent
-                                            Behavior on width { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionNormal; easing.type: Easing.OutCubic } }
+                                            Behavior on width { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
                                         }
                                     }
                                     Label {

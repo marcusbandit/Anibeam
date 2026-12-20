@@ -156,7 +156,7 @@ Panel {
         model: root.repos
         SettingRow {
             required property var modelData
-            label: modelData.name + (modelData.nsfw ? "  (18+)" : "")
+            label: modelData.nsfw ? words.t("endpoint-repos-panel-adult-name", { name: modelData.name }) : modelData.name
             line: words.t("endpoint-repos-panel-fingerprint", { fingerprint: modelData.fingerprint })
             status: modelData.error ? modelData.url + "\n" + words.t("endpoint-repos-panel-unreadable") : modelData.url
             Button { msg: "action-remove"; icon: "trash-2"; flat: true; small: true; onClicked: root.remove(modelData.url) }
@@ -218,7 +218,7 @@ Panel {
         model: root.offered
         SettingRow {
             required property var modelData
-            label: modelData.name + (modelData.nsfw ? "  (18+)" : "")
+            label: modelData.nsfw ? words.t("endpoint-repos-panel-adult-name", { name: modelData.name }) : modelData.name
             line: root.hostLine(modelData)
             status: modelData.auth.length > 0 ? words.t("endpoint-repos-panel-asks-for", { fields: modelData.auth.map(function(a) { return a.label }).join(", ") }) : ""
             Button { msg: "endpoint-repos-panel-install"; icon: "download"; small: true; onClicked: root.install(modelData) }

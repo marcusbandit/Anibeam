@@ -1240,7 +1240,7 @@ Item {
     readonly property var subSections: {
         var defs = [
             { key: "nofeed", title: words.t("downloads-sub-nofeed"), dot: theme.red },
-            { key: "complete", title: words.t("downloads-sub-complete"), dot: theme.red },
+            { key: "complete", title: words.t("downloads-sub-complete"), dot: theme.textDim },
             { key: "airing", title: words.t("downloads-sub-airing"), dot: theme.accent },
             { key: "incomplete", title: words.t("downloads-sub-incomplete"), dot: theme.yellow },
             { key: "missing", title: words.t("downloads-sub-missing"), dot: theme.textFaint }
@@ -1300,7 +1300,8 @@ Item {
         return words.t("downloads-torrents", { count: g.torrents.length }) + ", " + words.bytes(g.size)
     }
     function stateDot(key) {
-        return key === "complete" || key === "broken" || key === "nofeed" ? theme.red : key === "downloading" ? theme.purple : key === "airing" ? theme.accent
+        // Complete is a done state, so a grey: red stays for what is broken
+        return key === "broken" || key === "nofeed" ? theme.red : key === "complete" ? theme.textDim : key === "downloading" ? theme.purple : key === "airing" ? theme.accent
              : key === "incomplete" ? theme.yellow : key === "seeding" ? theme.green : theme.textFaint
     }
     function groupWord(key) { return words.t(key === "downloading" ? "downloads-group-downloading" : key === "seeding" ? "downloads-group-seeding" : key === "done" ? "downloads-group-done" : key === "broken" ? "downloads-group-broken" : "downloads-group-stopped") }
@@ -2070,7 +2071,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 text: page.searchReady ? words.t("downloads-chip-search-ready") : page.connecting ? words.t("downloads-chip-search-starting") : words.t("downloads-chip-search-off")
                 role: "ledger"; font.pointSize: theme.typeNormal
-                color: page.searchReady || page.connecting ? (searchChipMouse.containsMouse ? theme.text : theme.textFaint) : theme.red
+                color: page.searchReady || page.connecting ? (searchChipMouse.containsMouse ? theme.text : theme.textDim) : theme.red
                 font.underline: searchChipMouse.containsMouse
                 // The words alone; the area reaches the click floor around them
                 PressArea { id: searchChipMouse; anchors.fill: parent; onActivated: frame.go("settings", { tab: "downloads" }); Accessible.name: theme.nameNear(parent) }
@@ -2081,7 +2082,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 text: page.settingUp ? page.setupLabel : page.torrentOn ? words.t("downloads-chip-client-on", { client: page.activeClientName, version: page.torrent.version }) : words.t("downloads-chip-client-off", { client: page.activeClientName })
                 role: "ledger"; font.pointSize: theme.typeNormal
-                color: page.torrentOn || page.settingUp ? (clientChipMouse.containsMouse ? theme.text : theme.textFaint) : theme.red
+                color: page.torrentOn || page.settingUp ? (clientChipMouse.containsMouse ? theme.text : theme.textDim) : theme.red
                 font.underline: clientChipMouse.containsMouse
                 // The words alone; the area reaches the click floor around them
                 PressArea {
@@ -2175,7 +2176,7 @@ Item {
                         readonly property bool current: page.suggestIndex === index + 1
                         width: parent.width
                         height: theme.space(22)
-                        Rectangle { anchors.fill: parent; radius: theme.radiusMd; color: srow.current || sMouse.containsMouse ? theme.glassFloat : "transparent" }
+                        Rectangle { anchors.fill: parent; radius: theme.radiusInner(suggestTile.padding); color: srow.current || sMouse.containsMouse ? theme.glassFloat : "transparent" }
                         // The search field walks these rows with the arrows and Return, so no Tab stop of their own
                         PressArea { id: sMouse; anchors.fill: parent; takesFocus: false; onActivated: page.pickSuggestion(srow.modelData); Accessible.name: theme.nameNear(parent) }
                         PosterImage {
@@ -2238,7 +2239,7 @@ Item {
                                 maxRows: 2
                                 tipLimit: 0
                             }
-                            Label { anchors.right: parent.right; text: srow.c ? words.t("downloads-suggest-in-library") : words.t("downloads-suggest-on-anilist"); role: "ui"; font.pointSize: theme.typeSmall; color: theme.textFaint }
+                            Label { anchors.right: parent.right; text: srow.c ? words.t("downloads-suggest-in-library") : words.t("downloads-suggest-on-anilist"); role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim }
                             // A hit on AniList can go on the list from here, without opening it (#734)
                             Button {
                                 objectName: "suggest-plan"
@@ -2258,7 +2259,7 @@ Item {
                     width: parent.width
                     height: visible ? theme.space(14) : 0
                     readonly property bool current: page.suggestIndex === page.suggestRows.length + 1
-                    Rectangle { anchors.fill: parent; radius: theme.radiusMd; color: parent.current || filmRowMouse.containsMouse ? theme.glassFloat : "transparent" }
+                    Rectangle { anchors.fill: parent; radius: theme.radiusInner(suggestTile.padding); color: parent.current || filmRowMouse.containsMouse ? theme.glassFloat : "transparent" }
                     Label {
                         x: theme.space(4)
                         anchors.verticalCenter: parent.verticalCenter
@@ -2275,7 +2276,7 @@ Item {
                     visible: page.canSearchReleases
                     width: parent.width
                     height: theme.space(14)
-                    Rectangle { anchors.fill: parent; radius: theme.radiusMd; color: page.suggestIndex === 0 || releaseRowMouse.containsMouse ? theme.glassFloat : "transparent" }
+                    Rectangle { anchors.fill: parent; radius: theme.radiusInner(suggestTile.padding); color: page.suggestIndex === 0 || releaseRowMouse.containsMouse ? theme.glassFloat : "transparent" }
                     Label {
                         x: theme.space(4)
                         anchors.verticalCenter: parent.verticalCenter
@@ -2332,7 +2333,18 @@ Item {
                 Button { msg: "action-back"; icon: "arrow-left"; flat: true; small: true; enabled: page.history.length > 0; anchors.verticalCenter: parent.verticalCenter; onClicked: page.back() }
                 Label { visible: !!page.state; text: page.state ? page.state.query : ""; role: "title"; font.pointSize: theme.typeNormal; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideMiddle; width: Math.min(implicitWidth, parent.width * 0.5) }
                 Label { visible: !!page.state; text: page.state ? words.t("downloads-releases-on", { count: page.items.length, name: page.state.endpoint }) : ""; role: "ledger"; color: theme.textDim; anchors.verticalCenter: parent.verticalCenter }
-                Label { visible: page.notice !== "" && !page.searching; text: page.notice; role: "ui"; color: theme.textDim; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight }
+                // The last in the row, so it gets what is left of it and elides there
+                Label {
+                    id: searchNotice
+                    visible: page.notice !== "" && !page.searching
+                    text: page.notice
+                    role: "ui"
+                    color: theme.textDim
+                    anchors.verticalCenter: parent.verticalCenter
+                    elide: Text.ElideRight
+                    width: Math.max(0, Math.min(implicitWidth, parent.width - x))
+                    Tooltip { text: searchNotice.truncated ? page.notice : "" }
+                }
             }
             // On a line of its own: the words wrap and Details opens under them
             ErrorLine {
@@ -2368,7 +2380,7 @@ Item {
                 spacing: theme.space(2)
                 // Label and Check stand as tall as the chips beside them
                 readonly property real chipHeight: sourceChips.count > 0 && sourceChips.itemAt(0) ? sourceChips.itemAt(0).height : theme.space(6)
-                Label { height: parent.chipHeight; verticalAlignment: Text.AlignVCenter; msg: "downloads-sources"; role: "ui"; color: theme.textFaint; rightPadding: theme.space(1) }
+                Label { height: parent.chipHeight; verticalAlignment: Text.AlignVCenter; msg: "downloads-sources"; role: "ui"; color: theme.textDim; rightPadding: theme.space(1) }
                 Repeater {
                     id: sourceChips
                     model: page.endpoints
@@ -2486,7 +2498,7 @@ Item {
                     anchors.rightMargin: theme.space(5)
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: theme.space(1.5)
-                    Label { msg: "downloads-suggest-in-library"; role: "ledger"; color: theme.textFaint }
+                    Label { msg: "downloads-suggest-in-library"; role: "ledger"; color: theme.textDim }
                     Label { width: parent.width; text: page.searchShow ? page.searchShow.title : ""; role: "title"; font.pointSize: theme.typeLarge * 0.8; elide: Text.ElideRight }
                     Label {
                         width: parent.width
@@ -2517,7 +2529,7 @@ Item {
                         }
                         role: "ui"
                         font.pointSize: theme.typeSmall
-                        color: theme.textFaint
+                        color: theme.textDim
                         elide: Text.ElideRight
                     }
                 }
@@ -2767,8 +2779,8 @@ Item {
                 options: [
                     { text: words.t("downloads-lens-gaps-count", { count: page.gapCards.length }) },
                     { text: words.t("downloads-lens-airing-count", { count: page.airingCards.length }) },
-                    // The rail badge counts complete subscriptions; the dot shows they live here
-                    { text: words.t("downloads-lens-following-count", { count: page.followed.length }), dot: page.completeRules.length ? theme.red : "" },
+                    // The rail badge counts complete subscriptions; the dot, in the badge's accent, shows they live here
+                    { text: words.t("downloads-lens-following-count", { count: page.followed.length }), dot: page.completeRules.length ? theme.accent : "" },
                     { text: words.t("downloads-lens-downloaded-count", { count: page.downloadedCount }) }
                 ]
                 index: ["gaps", "airing", "following", "downloaded"].indexOf(page.lens)
@@ -2799,14 +2811,14 @@ Item {
                         height: theme.space(36)
                         radius: theme.radiusTile
                         smoothing: theme.cornerSmoothing
-                        color: gapMouse.containsMouse ? theme.glassFloatHover : theme.glassFloat
+                        color: gapMouse.containsMouse ? theme.raised : theme.tile
                         PressArea { id: gapMouse; anchors.fill: parent; onActivated: page.openGet(page.showFromCard(gap.modelData)); onContainsMouseChanged: frame.hoverCard(gap, gap.modelData, containsMouse); Accessible.name: theme.nameNear(parent) }
                         Component.onDestruction: frame.hoverCard(gap, null, false)
                         PosterImage {
                             id: gapPoster
                             x: theme.space(3); y: theme.space(3)
                             width: (parent.height - theme.space(6)) / 1.45; height: parent.height - theme.space(6)
-                            radius: theme.radiusMd
+                            radius: theme.radiusInner(theme.space(3))
                             smoothing: theme.cornerSmoothing
                             source: gap.modelData.poster ? Fmt.fileUrl(gap.modelData.poster) : ""
                             sourceSize: Qt.size(160, 232)
@@ -3108,7 +3120,7 @@ Item {
         visible: entries.length > 0
         width: parent ? parent.width : 0
         spacing: theme.space(3)
-        Label { id: facetTitle; width: theme.space(26); anchors.verticalCenter: parent.verticalCenter; text: facet.title; role: "ledger"; color: theme.textFaint }
+        Label { id: facetTitle; width: theme.space(26); anchors.verticalCenter: parent.verticalCenter; text: facet.title; role: "ledger"; color: theme.textDim }
         Flow {
             width: facet.width - facetTitle.width - facet.spacing
             spacing: theme.space(1.5)
@@ -3161,7 +3173,7 @@ Item {
         height: theme.space(10)
         Rectangle { id: secDot; anchors.verticalCenter: secTitle.verticalCenter; width: theme.space(2.5); height: width; radius: width / 2; color: sec.dot }
         Label { id: secTitle; anchors.left: secDot.right; anchors.leftMargin: theme.space(2); anchors.verticalCenter: parent.verticalCenter; text: sec.title; role: "title"; font.pointSize: theme.typeNormal * 1.15 }
-        Label { id: secCount; anchors.left: secTitle.right; anchors.leftMargin: theme.space(2); anchors.baseline: secTitle.baseline; text: sec.count; role: "ledger"; color: theme.textFaint }
+        Label { id: secCount; anchors.left: secTitle.right; anchors.leftMargin: theme.space(2); anchors.baseline: secTitle.baseline; text: sec.count; role: "ledger"; color: theme.textDim }
         Row { id: extraRow; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; spacing: theme.space(2) }
     }
 
@@ -3218,7 +3230,7 @@ Item {
                     chips: {
                         var c = [{ text: page.groupWord(gl.state), dot: page.stateDot(gl.state) }]
                         if (modelData.rule) c.push({ text: words.t("downloads-chip-subscribed"), dot: theme.accent })
-                        if (modelData.show && modelData.show.complete) c.push({ text: words.t("downloads-sub-complete"), dot: theme.red })
+                        if (modelData.show && modelData.show.complete) c.push({ text: words.t("downloads-sub-complete"), dot: theme.textDim })
                         return c
                     }
                     facts: page.groupLedger(modelData) + (gl.state === "downloading" ? ", " + words.t("downloads-torrents", { count: modelData.torrents.length }) : modelData.upspeed > 0 ? ", " + words.t("downloads-speed-up", { speed: words.bytes(modelData.upspeed) }) : "")

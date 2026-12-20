@@ -1,6 +1,7 @@
-// The search field: a square pane of glass with the glass edge and an accent line along its foot on focus, placeholder
-// in faint text, the "/ or Ctrl+K" shortcut in its hover tip, an X once there is text. Escape clears and
-// leaves it, unless a layer is open, which Escape closes first.
+// The search field: a pill of glass at the usual height (rounded at the tile radius when
+// large) whose edge turns to the focus ring on focus, placeholder in faint text, the "/ or
+// Ctrl+K" shortcut in its hover tip, an X once there is text. Escape clears and leaves it,
+// unless a layer is open, which Escape closes first.
 import QtQuick
 import com.marcusrosado.Anibeam
 
@@ -26,7 +27,7 @@ Corner {
     signal stepped(int by)
     width: Math.min(parent ? parent.width : theme.space(120), theme.space(120))
     height: large ? theme.space(15) : theme.controlHeight
-    radius: Math.min(theme.radiusTile, height / 2)
+    radius: height / 2
     smoothing: theme.cornerSmoothing
     color: input.activeFocus ? theme.raised : theme.tile
     // Focus is the accent edge

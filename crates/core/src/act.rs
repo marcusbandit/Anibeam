@@ -19,7 +19,12 @@ pub(crate) fn act_on_series(
     action: SeriesAction,
 ) -> Result<Reply, CoreError> {
     let mut seen = HashSet::with_capacity(series.len());
-    let picks: Vec<u64> = series.into_iter().filter(|id| seen.insert(*id)).collect();
+    // A card only a host holds (#1778) has nothing here to act on: a pick that takes it
+    // in, Select all for one, acts on the rest.
+    let picks: Vec<u64> = series
+        .into_iter()
+        .filter(|id| crate::library::overlay::split(*id).is_none() && seen.insert(*id))
+        .collect();
     if picks.is_empty() {
         return Err(CoreError::invalid(
             "series",

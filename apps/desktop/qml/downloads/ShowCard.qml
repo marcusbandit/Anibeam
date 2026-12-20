@@ -46,13 +46,13 @@ FocusScope {
         onTriggered: root.lift = theme.follow(root.lift, hov.hovered ? 1 : 0, frameTime)
     }
     HoverHandler { id: hov }
-    scale: theme.reducedMotion ? 1 : (press.pressed ? 0.985 : 1)
+    scale: theme.reducedMotion ? 1 : (press.pressed ? 0.98 : 1)
 
     Corner {
         anchors.fill: parent
         radius: theme.radiusTile
         color: root.lift > 0.02 ? theme.tone(theme.tile, theme.tileHover, root.lift) : theme.tile
-        borderColor: Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.6 * root.lift)
+        borderColor: theme.alpha(theme.accent, 0.6 * root.lift)
         borderWidth: root.lift > 0.02 ? 1 : 0
     }
     Icon {
@@ -96,7 +96,7 @@ FocusScope {
         antialiasing: true
         gradient: Gradient {
             GradientStop { position: 0; color: "transparent" }
-            GradientStop { position: 0.45; color: Qt.rgba(theme.posterScrim.r, theme.posterScrim.g, theme.posterScrim.b, theme.posterScrim.a * (0.7 + 0.12 * root.lift)) }
+            GradientStop { position: 0.45; color: theme.scrimAt(theme.posterScrim.a * (0.7 + 0.12 * root.lift)) }
             GradientStop { position: 1; color: theme.posterScrim }
         }
     }

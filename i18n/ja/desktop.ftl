@@ -442,7 +442,6 @@ watching-episodes-waiting = 未視聴のエピソード
 watching-series-behind = 遅れている作品{ $count }件
 watching-up-to-date = 最新
 watching-anilist-only = AniListのみ
-watching-planning-summary = 視聴予定{ $count }作品、ディスク上に{ $here }作品。
 watching-summary-waiting = 未視聴のエピソードがある作品が{ $count }件あります。
 watching-caught-up = すべて追いつきました。
 watching-start-watching = 見始める
@@ -454,10 +453,9 @@ watching-connect-waiting = ブラウザを待っています
 watching-connect-anilist = AniListを連携
 watching-load-failed-title = 視聴中リストを読み込めませんでした
 watching-planning-failed-title = 視聴予定リストを読み込めませんでした
-watching-planning-empty-title = 視聴予定リストは空です
-watching-airing-now = 放送中
 watching-empty-title = 視聴中リストは空です
 watching-open-anilist = AniListを開く
+watching-planning-on-disk = ディスク上に{ $count }件
 
 ## LibraryPage.qml
 
@@ -719,6 +717,14 @@ airing-library-empty-title = ライブラリにあるものはありません
 airing-show-everything = すべて表示
 airing-picked = { $count }件選択中
 airing-undo = 元に戻す
+airing-season-name =
+    { $season ->
+        [Winter] 冬
+        [Spring] 春
+        [Summer] 夏
+        [Fall] 秋
+       *[other] { $season }
+    }
 
 ## EpisodeRow.qml
 
@@ -822,6 +828,8 @@ show-detail-download = ダウンロード
 show-detail-torrents = トレント
 show-detail-torrents-waiting = ルールで取得したものをqBittorrentが追加するのを待っています。
 show-detail-torrents-none = このフォルダのトレントはクライアントにありません。
+show-detail-episode-code = S{ $season }E{ $number }
+show-detail-source-host = { $source }（{ $host }）
 
 ## SeriesPage.qml
 
@@ -1574,6 +1582,7 @@ player-cast-playing = 再生中
 player-cast-paused = 一時停止中
 player-cast-finished = 終了
 player-cast-stopped = 停止
+player-cast-device = { $device }、{ $kind }
 player-rate-prompt = 最終話を記録しました。この作品を評価しますか?
 player-rate = 評価
 player-not-now = 今はしない
@@ -1611,6 +1620,7 @@ endpoint-repos-panel-link-ask = リンクからこのソースリストを追加
 endpoint-repos-panel-link-no-url = このリンクにはソースリストのアドレスがありません。
 endpoint-repos-panel-link-not-a-url = このリンクのソースリストのアドレスを読み取れませんでした。
 endpoint-repos-panel-link-not-https = このリンクのソースリストのアドレスは https ではないため、何も追加されませんでした。
+endpoint-repos-panel-adult-name = { $name }（18+）
 
 ## SourceAttach.qml
 
@@ -1682,6 +1692,7 @@ show-add-to-list = リストに追加
 show-moving-to = 「{ $list }」へ移動中
 show-moved-to = 「{ $list }」へ移動しました
 show-relation-related = 関連
+show-relation-format = { $relation }、{ $format }
 show-no-poster = ポスターなし
 show-reading-anilist = AniListを読み込み中
 show-not-in-library = ライブラリになし
@@ -2672,6 +2683,10 @@ card-no-poster = ポスターなし
 card-tag-new = 新着
 card-tag-downloading = ダウンロード中
 card-tag-hidden = 非表示
+place-on-host = { $device }内
+place-also-on-host = { $device }にも
+place-on-hosts = { $count }台のパソコン
+place-also-on-hosts = { $count }台のパソコンにも
 card-watched-of = { $watched } / { $total }
 card-watched-of-estimate = { $watched } / { $total }+
 card-watched = { $watched }話視聴済み
@@ -2876,6 +2891,16 @@ player-chrome-watch-together = 一緒に見る
 player-chrome-room = ルーム { $code } · { $count ->
    *[other] { $count }人
 }
+player-chrome-back = 戻る
+player-chrome-previous = 前のエピソード
+player-chrome-no-previous = 前のエピソードなし
+player-chrome-no-next = 次のエピソードなし
+player-chrome-play = 再生
+player-chrome-pause = 一時停止
+player-chrome-next = 次のエピソード
+player-chrome-mute = ミュート
+player-chrome-unmute = ミュート解除
+player-chrome-more = その他
 room-name-empty = ルームの他の人に表示される名前を入力してください。
 room-name-bad = その名前は使えません。1〜32文字にしてください。
 room-error-not-found = そのコードのルームはありません。送ってくれた人に確認してください。ルームが終了した可能性があります。
@@ -3006,3 +3031,5 @@ settings-experimental-owner = このパソコンの持ち主
 settings-experimental-owner-nobody = 未選択
 settings-find-experimental =
     .words = 実験 プロフィール
+
+usage-bar-legend = { $label } { $value }

@@ -126,6 +126,7 @@ Item {
                     text: row.modelData.title
                     role: "ui"
                     elide: Text.ElideRight
+                    Tooltip { text: parent.truncated ? row.modelData.title : "" }
                 }
                 Button {
                     id: again

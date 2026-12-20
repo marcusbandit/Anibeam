@@ -186,7 +186,7 @@ Item {
                     color: row.ticked ? theme.accentSoft : rowHover.hovered ? theme.raised : row.lit ? theme.glassOf(theme.dark ? 0.04 : 0.05) : "transparent"
                 }
                 // A ticked row also carries a bar at its left edge, so it reads from across the table
-                Rectangle { visible: row.ticked; x: 0; y: theme.space(2); width: 2; height: parent.height - theme.space(4); radius: 1; color: theme.accent }
+                Rectangle { visible: row.ticked; x: 0; y: theme.space(2); width: theme.space(0.5); height: parent.height - theme.space(4); radius: width / 2; color: theme.accent }
                 // The pointer on a row hands it to the frame's right-click menu: copy its link
                 HoverHandler { id: rowHover; onHoveredChanged: frame.hoverRelease(row.item, hovered) }
                 // The row itself is the Tab stop and draws the ring
@@ -219,7 +219,7 @@ Item {
                             text: words.t("release-table-via", { source: row.item.source })
                             role: "ledger"
                             font.pointSize: theme.typeSmall
-                            color: theme.textFaint
+                            color: theme.textDim
                         }
                     }
                 }
@@ -262,7 +262,8 @@ Item {
                         width: root.wDate
                         readonly property var at: root.published(row.i)
                         opacity: row.offered ? 0 : 1
-                        text: at ? words.relative(at, root.nowMs / 1000) : (root.datesState === "loading" ? "..." : "")
+                        // Empty until the date is known, loading or not, the way the seeder count is
+                        text: at ? words.relative(at, root.nowMs / 1000) : ""
                         ink: at ? theme.textDim : theme.textFaint
                         Tooltip { visible: !!parent.at; text: parent.at ? new Date(parent.at * 1000).toLocaleString(Qt.locale(), words.t("release-table-date-format")) : "" }
                     }
@@ -358,8 +359,8 @@ Item {
         radius: theme.radiusSm
         color: on ? theme.accent : "transparent"
         border.color: on ? theme.accent : checkMouse.containsMouse ? theme.text : theme.lineStrong
-        border.width: 1.5
-        Icon { visible: parent.on; anchors.centerIn: parent; glyph: "check"; size: theme.space(3.25); color: theme.contrast(theme.accent, Qt.rgba(1, 1, 1, 1)) >= 3 ? "#ffffff" : "#0d0e11" }
+        border.width: 1
+        Icon { visible: parent.on; anchors.centerIn: parent; glyph: "check"; size: theme.space(3.25); color: theme.inkOn(theme.accent) }
         PressArea { id: checkMouse; anchors.fill: parent; takesFocus: parent.takesFocus; onActivated: parent.clicked(); Accessible.role: Accessible.CheckBox; Accessible.name: words.t("release-table-pick"); Accessible.checkable: true; Accessible.checked: parent.on }
     }
 }

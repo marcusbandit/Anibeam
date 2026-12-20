@@ -68,6 +68,7 @@ Sheet {
         anchors.bottom: buttons.top; anchors.margins: theme.space(2)
         clip: true
         model: root.values
+        WheelStep { flick: list }
         delegate: Corner {
             required property string modelData
             required property int index

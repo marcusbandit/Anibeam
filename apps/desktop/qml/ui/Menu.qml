@@ -43,8 +43,8 @@ Item {
     property Item opener: null
     // 0 to 1 as the menu opens, for the fade and scale; straight to 1 with reduced motion
     property real shown: 0
-    NumberAnimation { id: showAnim; target: root; property: "shown"; to: 1; duration: 160; easing.type: Easing.OutCubic }
-    NumberAnimation { id: hideAnim; target: root; property: "shown"; to: 0; duration: 120; easing.type: Easing.InCubic }
+    NumberAnimation { id: showAnim; target: root; property: "shown"; to: 1; duration: theme.motionNormal; easing.type: theme.easeOut }
+    NumberAnimation { id: hideAnim; target: root; property: "shown"; to: 0; duration: theme.motionFast; easing.type: theme.easeOut }
     // The keyboard highlight; -1 until Up or Down, and the hovered row follows the pointer
     property int hi: -1
     // Which half of a split row the keys are on
@@ -111,7 +111,9 @@ Item {
             var row = rows.itemAt(i)
             if (row) w = Math.max(w, row.contentWidth + theme.space(6))
         }
-        return w
+        // No wider than the window leaves inside the panel's margins: a long row is cut
+        // short instead of running the panel off a narrow window
+        return Math.min(w, Math.max(theme.space(20), root.width - panel.margin * 2 - root.pad * 2))
     }
 
     // The shield: a press of any button outside the panel closes the menu, and neither it
@@ -235,7 +237,9 @@ Item {
         property var entry: ({})
         property bool highlighted: false
         readonly property bool usable: entry.enabled !== false
-        readonly property real contentWidth: line.implicitWidth
+        // The words' natural width, not the Row's, which follows the label once it is cut short
+        readonly property real glyphWidth: rowIcon.visible ? rowIcon.width + line.spacing : 0
+        readonly property real contentWidth: glyphWidth + rowLabel.implicitWidth
         signal hoveredIn()
         signal chosen()
         height: theme.controlHeight
@@ -250,9 +254,11 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             spacing: theme.space(2)
             layoutDirection: mr.entry.trailing ? Qt.RightToLeft : Qt.LeftToRight
-            opacity: mr.usable ? 1 : 0.4
-            Icon { visible: !!mr.entry.icon; glyph: mr.entry.icon || ""; anchors.verticalCenter: parent.verticalCenter; size: theme.space(4); color: mr.entry.iconColor ? mr.entry.iconColor : mr.highlighted ? theme.text : theme.textDim }
-            Label { text: mr.entry.text || ""; role: "ui"; anchors.verticalCenter: parent.verticalCenter }
+            opacity: mr.usable ? 1 : theme.disabledOpacity
+            Icon { id: rowIcon; visible: !!mr.entry.icon; glyph: mr.entry.icon || ""; anchors.verticalCenter: parent.verticalCenter; size: theme.space(4); color: mr.entry.iconColor ? mr.entry.iconColor : mr.highlighted ? theme.text : theme.textDim }
+            // No tip for the cut words: tips stand down while a popover such as this is up;
+            // the spoken name still reads the whole text
+            Label { id: rowLabel; width: Math.min(implicitWidth, Math.max(0, mr.width - theme.space(6) - mr.glyphWidth)); text: mr.entry.text || ""; role: "ui"; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter }
         }
         // The menu owns Up, Down and Return; its rows are not Tab stops of their own
         PressArea { id: m; anchors.fill: parent; takesFocus: false; ring: false; cursorShape: mr.usable ? Qt.PointingHandCursor : Qt.ArrowCursor

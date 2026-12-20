@@ -21,6 +21,7 @@ pub mod build;
 pub mod convert;
 pub mod history;
 pub mod keys;
+pub mod libraries;
 mod pair_routes;
 pub mod pairing;
 pub mod peers;
@@ -124,6 +125,8 @@ pub struct Host {
     pub keys: keys::Keys,
     /// The device pairing with this one right now, if any (#557).
     pub pairing: pairing::Pairing,
+    /// Other Anibeams' libraries, read beside this one (#1778).
+    pub libraries: libraries::Libraries,
 }
 
 struct Run {
@@ -195,6 +198,7 @@ impl Host {
             pulled: Mutex::new(std::collections::HashMap::new()),
             keys: keys::Keys::new(),
             pairing: pairing::Pairing::default(),
+            libraries: libraries::Libraries::default(),
         }
     }
 

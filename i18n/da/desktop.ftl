@@ -519,11 +519,6 @@ watching-series-behind =
     }
 watching-up-to-date = Helt med
 watching-anilist-only = Kun på AniList
-watching-planning-summary =
-    { $count ->
-        [one] { $count } serie planlagt, { $here } på disken.
-       *[other] { $count } serier planlagt, { $here } på disken.
-    }
 watching-summary-waiting =
     { $count ->
         [one] { $count } serie har afsnit, der venter.
@@ -539,10 +534,9 @@ watching-connect-waiting = Venter på browseren
 watching-connect-anilist = Forbind AniList
 watching-load-failed-title = Ser nu-listen kunne ikke indlæses
 watching-planning-failed-title = Planlagt-listen kunne ikke indlæses
-watching-planning-empty-title = Intet på din Planlagt-liste
-watching-airing-now = Sendes nu
 watching-empty-title = Intet på din Ser nu-liste
 watching-open-anilist = Åbn AniList
+watching-planning-on-disk = { $count } på disken
 
 ## LibraryPage.qml
 
@@ -878,6 +872,14 @@ airing-library-empty-title = Intet her er i dit bibliotek
 airing-show-everything = Vis alt
 airing-picked = { $count } valgt
 airing-undo = Fortryd
+airing-season-name =
+    { $season ->
+        [Winter] Vinter
+        [Spring] Forår
+        [Summer] Sommer
+        [Fall] Efterår
+       *[other] { $season }
+    }
 
 ## EpisodeRow.qml
 
@@ -1035,6 +1037,8 @@ show-detail-download = Download
 show-detail-torrents = Torrents
 show-detail-torrents-waiting = Venter på, at qBittorrent tilføjer det, reglen tager.
 show-detail-torrents-none = Ingen torrents i programmet for denne mappe.
+show-detail-episode-code = S{ $season }E{ $number }
+show-detail-source-host = { $source } ({ $host })
 
 ## SeriesPage.qml
 
@@ -1991,6 +1995,7 @@ player-cast-playing = Afspiller
 player-cast-paused = På pause
 player-cast-finished = Færdig
 player-cast-stopped = Stoppet
+player-cast-device = { $device }, { $kind }
 player-rate-prompt = Det sidste afsnit er tracket. Vil du bedømme serien?
 player-rate = Bedøm
 player-not-now = Ikke nu
@@ -2027,6 +2032,7 @@ endpoint-repos-panel-link-ask = Tilføj denne kildeliste fra linket?
 endpoint-repos-panel-link-no-url = Dette link har ingen adresse på en kildeliste.
 endpoint-repos-panel-link-not-a-url = Kildelistens adresse i dette link kunne ikke læses.
 endpoint-repos-panel-link-not-https = Kildelistens adresse i dette link bruger ikke https, så intet blev tilføjet.
+endpoint-repos-panel-adult-name = { $name } (18+)
 
 ## SourceAttach.qml
 
@@ -2095,6 +2101,7 @@ show-add-to-list = Føj til liste
 show-moving-to = Flytter til { $list }
 show-moved-to = Flyttet til { $list }
 show-relation-related = Relateret
+show-relation-format = { $relation }, { $format }
 show-no-poster = Ingen plakat
 show-reading-anilist = Læser AniList
 show-not-in-library = Ikke i dit bibliotek
@@ -3183,6 +3190,18 @@ card-no-poster = Ingen plakat
 card-tag-new = Ny
 card-tag-downloading = Downloader
 card-tag-hidden = Skjult
+place-on-host = På { $device }
+place-also-on-host = Også på { $device }
+place-on-hosts =
+    { $count ->
+        [one] På { $count } computer
+       *[other] På { $count } computere
+    }
+place-also-on-hosts =
+    { $count ->
+        [one] Også på { $count } computer
+       *[other] Også på { $count } computere
+    }
 card-watched-of = { $watched } af { $total }
 card-watched-of-estimate = { $watched } af { $total }+
 card-watched = { $watched } set
@@ -3392,6 +3411,16 @@ player-chrome-room = Rum { $code } · { $count ->
     [one] 1 person
    *[other] { $count } personer
 }
+player-chrome-back = Tilbage
+player-chrome-previous = Forrige afsnit
+player-chrome-no-previous = Intet forrige afsnit
+player-chrome-no-next = Intet næste afsnit
+player-chrome-play = Afspil
+player-chrome-pause = Pause
+player-chrome-next = Næste afsnit
+player-chrome-mute = Slå lyden fra
+player-chrome-unmute = Slå lyden til
+player-chrome-more = Mere
 room-name-empty = Skriv det navn, de andre i rummet skal se.
 room-name-bad = Det navn virker ikke. Brug 1 til 32 tegn.
 room-error-not-found = Intet rum har den kode. Tjek den med den, der sendte den; rummet er måske lukket.
@@ -3524,3 +3553,5 @@ settings-experimental-owner = Denne computer tilhører
 settings-experimental-owner-nobody = Ingen valgt
 settings-find-experimental =
     .words = eksperimentel profiler personer
+
+usage-bar-legend = { $label } { $value }

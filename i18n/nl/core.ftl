@@ -472,6 +472,7 @@ core-host-starting = Starten
 core-host-serving = Bereikbaar op { $addresses }
 core-host-no-tailscale = Tailscale is niet verbonden
 core-host-cannot-listen = Kon niet luisteren
+core-host-library-unreachable = Kon de computer met deze aflevering niet bereiken: { $error }
 core-host-port-taken = Poort { $port } is bezet
 core-host-cannot-listen-on = Kon niet luisteren op { $address }: { $error }
 

@@ -163,6 +163,12 @@ Item {
     // with the toggle on, which is what it was.
     readonly property var arrangements: [["None", "library-group-none"], ["Season", "library-group-season"], ["Type", "library-group-type"], ["Genre", "library-group-genre"], ["WatchState", "library-group-watch-state"]]
     function cutOf(key) { return key === "Related" ? "Season" : key }
+    // A section's title as shown. A season section comes from the core as its code and year,
+    // "Fall 2025", and is worded in the app's language; any other title is shown as it came
+    function sectionTitle(title) {
+        var m = /^(Winter|Spring|Summer|Fall) (\d{4})$/.exec(title)   // i18n: none
+        return m ? words.t("airing-season", { season: m[1], year: m[2] }) : title
+    }
     // Loaded-with copies, not bindings on Door.preferences: seeded once in
     // Component.onCompleted, ordinary state from then on, so the preferences-changed
     // handler below can compare what moved.
@@ -251,13 +257,14 @@ Item {
         if (tab === "Hidden") return words.t("library-count-hidden", { count: n })
         return words.t("library-count-series", { count: n })
     }
-    // Stacked subtitle under each section heading ("7 · Next episode in 8h 11m", "12 series")
-    function sectionSubtitle(sec, fact) {
-        var total = sec.series_count !== undefined ? sec.series_count : sec.count
+    // A section heading's count: the series in it, a stack counting each of its releases
+    function sectionCount(sec) { return sec.series_count !== undefined ? sec.series_count : sec.count }
+    // The fact beside a section heading ("Next episode in 8h 11m"); the watch-state boxes
+    // say all they need in their name, so they carry none
+    function sectionFact(sec, fact) {
         if (sec.box === "In progress" || sec.box === "Caught up" || sec.box === "Not started" || sec.box === "On hold" || sec.box === "Completed")
-            return words.t("library-count-series", { count: total })
-        if (fact && fact !== "") return words.t("library-section-meta", { count: total, fact: fact })
-        return words.t("library-count-series", { count: total })
+            return ""
+        return fact || ""
     }
 
     // The season now, which the Season cut (library_view.rs) keeps airing series out of
@@ -362,6 +369,9 @@ Item {
         function onRevealHiddenChanged() { if (page.tab === "Hidden" && !Door.revealHidden) page.tab = "All"; page.soon() }
     }
     Component.onCompleted: {
+        // The other computers' libraries are read again on the way in, never on a timer
+        // (#1778); what they change comes in as SeriesChanged
+        Door.call("LookAtHosts", {})
         var p = Door.preferences
         tab = p.library_tab || "All"
         sort = p.library_sort || "Alpha"
@@ -528,12 +538,12 @@ Item {
                         readonly property real originY: displayBtn.height / 2 - displayPop.y
                         property real grow: 0
                         enter: Transition {
-                            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: theme.reducedMotion ? 0 : 120; easing.type: Easing.OutCubic }
-                            NumberAnimation { target: displayPop; property: "grow"; from: 0; to: 1; duration: theme.reducedMotion ? 0 : 220; easing.type: Easing.OutCubic }
+                            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: theme.motionFast; easing.type: theme.easeOut }
+                            NumberAnimation { target: displayPop; property: "grow"; from: 0; to: 1; duration: theme.motionNormal; easing.type: theme.easeOut }
                         }
                         exit: Transition {
-                            NumberAnimation { property: "opacity"; to: 0; duration: theme.reducedMotion ? 0 : 120; easing.type: Easing.InCubic }
-                            NumberAnimation { target: displayPop; property: "grow"; to: 0; duration: theme.reducedMotion ? 0 : 140; easing.type: Easing.InCubic }
+                            NumberAnimation { property: "opacity"; to: 0; duration: theme.motionFast; easing.type: theme.easeInOut }
+                            NumberAnimation { target: displayPop; property: "grow"; to: 0; duration: theme.motionFast; easing.type: theme.easeInOut }
                         }
                         onOpened: { if (typeof frame !== "undefined" && frame.escapeStack) frame.escapeStack.push("popover", displayPop) }
                         onClosed: if (typeof frame !== "undefined" && frame.escapeStack) frame.escapeStack.pop(displayPop)
@@ -542,7 +552,7 @@ Item {
                                 origin.x: displayPop.originX; origin.y: displayPop.originY
                                 xScale: 0.6 + 0.4 * displayPop.grow; yScale: xScale
                             }
-                            radius: theme.radiusMd
+                            radius: theme.radiusTile
                             smoothing: theme.cornerSmoothing
                             color: theme.glassFloat
                             borderColor: theme.lineStrong
@@ -630,7 +640,7 @@ Item {
         TrackerNudge { id: nudge; width: parent.width; height: implicitHeight }
 
         // ---- The sections
-        // Each section is a LazyTile of its own known height (stacked heading, then whole
+        // Each section is a LazyTile of its own known height (its SectionHead, then whole
         // rows of cards/stacks), so a page of 300 series builds only what is near the view.
         Repeater {
             id: boxRepeater
@@ -642,7 +652,7 @@ Item {
                 spends: false
                 width: parent.width
                 readonly property int rows: Math.ceil(modelData.count / page.cols)
-                readonly property real headingHeight: modelData.title !== "" ? theme.textSpace(13) : 0
+                readonly property real headingHeight: modelData.title !== "" ? theme.textSpace(12) : 0
                 height: (modelData.title !== "" ? headingHeight + theme.space(3) : 0)
                         + rows * page.cardHeight + Math.max(0, rows - 1) * page.gap
                 sourceComponent: Column {
@@ -653,27 +663,14 @@ Item {
                     objectName: modelData.title !== "" ? "box-" + slug : "box-all"
                     width: parent.width
                     spacing: theme.space(3)
-                    Item {
+                    SectionHead {
                         visible: section.modelData.title !== ""
-                        width: parent.width
                         height: visible ? box.headingHeight : 0
-                        Column {
-                            anchors.left: parent.left
-                            anchors.bottom: parent.bottom
-                            anchors.bottomMargin: theme.space(1)
-                            spacing: theme.space(0.5)
-                            Label {
-                                text: section.modelData.title
-                                role: "title"
-                                font.pointSize: theme.typeLarge
-                                color: section.modelData.airing ? theme.accent : section.modelData.dropped ? theme.textDim : theme.text
-                            }
-                            Label {
-                                text: page.sectionSubtitle(section.modelData, page.facts[section.index] || "")
-                                role: "ledger"
-                                color: theme.textDim
-                            }
-                        }
+                        text: page.sectionTitle(section.modelData.title)
+                        textColor: section.modelData.airing ? theme.accent : section.modelData.dropped ? theme.textDim : theme.text
+                        count: page.sectionCount(section.modelData)
+                        fact: page.sectionFact(section.modelData, page.facts[section.index] || "")
+                        elideFact: true
                     }
                     Flow {
                         // Half a pixel wider than the column so a row of exactly-fitting

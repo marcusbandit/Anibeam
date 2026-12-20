@@ -947,7 +947,9 @@ Item {
                         model: {
                             var s = root.show, out = []
                             if (!s) return out
-                            if (s.format) out.push(s.format)
+                            // The format in words, as the series page shows it; a code with no
+                            // words yet goes as it came, minus its underscores
+                            if (s.format) out.push(words.formatLabel(s.format) || s.format.replace(/_/g, " "))
                             if (s.year) out.push(String(s.year))
                             if (s.airing) out.push(s.nextAiring ? words.t("get-show-next-in", { number: s.nextAiring.episode, wait: words.countdown(s.nextAiring.at - root.nowMs / 1000) }) : words.t("get-show-airing"))
                             else if (s.status === "Finished") out.push(words.t("get-show-finished"))
@@ -1119,7 +1121,7 @@ Item {
                                     anchors.rightMargin: theme.space(4)
                                     anchors.verticalCenter: parent.verticalCenter
                                     spacing: theme.space(4)
-                                    Label { anchors.verticalCenter: parent.verticalCenter; text: root.readyWords(prow.modelData); role: "ui"; color: !prow.modelData.on_demand || prow.modelData.running === true ? theme.text : theme.textFaint }
+                                    Label { anchors.verticalCenter: parent.verticalCenter; text: root.readyWords(prow.modelData); role: "ui"; color: !prow.modelData.on_demand || prow.modelData.running === true ? theme.text : theme.textDim }
                                     Switch {
                                         objectName: "provider-switch-" + prow.modelData.name
                                         accessibleName: words.t("get-show-search-source", { name: prow.modelData.name })
@@ -1225,7 +1227,7 @@ Item {
                             spacing: theme.space(2)
                             Rectangle {
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: theme.space(3); height: width; radius: width * 0.3
+                                width: theme.space(3); height: width; radius: theme.radiusCube(width)
                                 color: theme.cubeState(parent.modelData).fill
                                 border.width: theme.cubeState(parent.modelData).edge === "transparent" ? 0 : 1
                                 border.color: theme.cubeState(parent.modelData).edge
@@ -1297,9 +1299,9 @@ Item {
                             Rectangle {
                                 x: 0
                                 y: theme.space(0.5)
-                                width: 2
+                                width: theme.space(0.5)
                                 height: parent.height - theme.space(1)
-                                radius: 1
+                                radius: width / 2
                                 color: scopeNote.strong ? theme.orange : theme.lineStrong
                             }
                             Column {
@@ -1346,12 +1348,12 @@ Item {
                         width: parent.width
                         spacing: theme.space(6)
                         Column { Label { text: words.bytes(root.pickBytes); role: "figure"; font.pointSize: theme.typeLarge }
-                            Label { text: root.pickedBatchNotices.length > 0 ? words.t("get-show-plan-whole-torrent") : words.t("get-show-together"); role: "ui"; font.pointSize: theme.typeSmall; color: theme.textFaint } }
+                            Label { text: root.pickedBatchNotices.length > 0 ? words.t("get-show-plan-whole-torrent") : words.t("get-show-together"); role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim } }
                         Column { visible: root.pickedTotalFiles > root.planList.length
                             Label { text: String(root.pickedTotalFiles); role: "figure"; font.pointSize: theme.typeLarge }
-                            Label { text: words.t("get-show-plan-videos-unit", { count: root.pickedTotalFiles }); role: "ui"; font.pointSize: theme.typeSmall; color: theme.textFaint } }
+                            Label { text: words.t("get-show-plan-videos-unit", { count: root.pickedTotalFiles }); role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim } }
                         Column { Label { text: String(root.pickItems.length); role: "figure"; font.pointSize: theme.typeLarge }
-                            Label { text: words.t("get-show-torrents-unit", { count: root.pickItems.length }); role: "ui"; font.pointSize: theme.typeSmall; color: theme.textFaint } }
+                            Label { text: words.t("get-show-torrents-unit", { count: root.pickItems.length }); role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim } }
                     }
                     Rectangle { width: parent.width; height: 1; color: theme.line }
                     // The picks include episodes the library has: what replacing them does sits
@@ -1705,7 +1707,7 @@ Item {
         property string value: ""
         width: parent ? parent.width : 0
         height: Math.max(keyLabel.implicitHeight, valueLabel.implicitHeight, openBtn.visible ? openBtn.height : 0)
-        Label { id: keyLabel; width: theme.textSpace(18); text: parent.key; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textFaint }
+        Label { id: keyLabel; width: theme.textSpace(18); text: parent.key; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim }
         Label { id: valueLabel; x: theme.textSpace(18); width: parent.width - x - (openBtn.visible ? openBtn.width + theme.space(2) : 0); text: parent.value; role: "ui"; color: theme.textDim; elide: Text.ElideMiddle }
         // A folder opens from its line
         property bool folder: false

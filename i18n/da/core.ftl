@@ -471,6 +471,7 @@ core-host-starting = Starter
 core-host-serving = Deler på { $addresses }
 core-host-no-tailscale = Tailscale er ikke forbundet
 core-host-cannot-listen = Kunne ikke lytte
+core-host-library-unreachable = Kunne ikke nå computeren med dette afsnit: { $error }
 core-host-port-taken = Port { $port } er optaget
 core-host-cannot-listen-on = Kunne ikke lytte på { $address }: { $error }
 

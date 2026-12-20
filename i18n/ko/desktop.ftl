@@ -467,10 +467,6 @@ watching-series-behind =
     }
 watching-up-to-date = 최신 상태
 watching-anilist-only = AniList에만 있음
-watching-planning-summary =
-    { $count ->
-       *[other] 시청 예정 작품 { $count }개, 디스크에 { $here }개.
-    }
 watching-summary-waiting =
     { $count ->
        *[other] 볼 에피소드가 있는 작품 { $count }개.
@@ -485,10 +481,9 @@ watching-connect-waiting = 브라우저를 기다리는 중
 watching-connect-anilist = AniList 연결
 watching-load-failed-title = 시청 중 목록을 불러오지 못했어요
 watching-planning-failed-title = 시청 예정 목록을 불러오지 못했어요
-watching-planning-empty-title = 시청 예정 목록이 비어 있어요
-watching-airing-now = 방영 중
 watching-empty-title = 시청 중 목록이 비어 있어요
 watching-open-anilist = AniList 열기
+watching-planning-on-disk = 디스크에 { $count }개
 
 ## LibraryPage.qml
 
@@ -801,6 +796,14 @@ airing-library-empty-title = 여기 있는 작품 중 라이브러리에 있는 
 airing-show-everything = 모두 보기
 airing-picked = { $count }개 선택됨
 airing-undo = 되돌리기
+airing-season-name =
+    { $season ->
+        [Winter] 겨울
+        [Spring] 봄
+        [Summer] 여름
+        [Fall] 가을
+       *[other] { $season }
+    }
 
 ## EpisodeRow.qml
 
@@ -929,6 +932,8 @@ show-detail-download = 다운로드
 show-detail-torrents = 토렌트
 show-detail-torrents-waiting = 규칙이 가져온 항목을 qBittorrent가 추가하기를 기다리는 중이에요.
 show-detail-torrents-none = 클라이언트에 이 폴더의 토렌트가 없어요.
+show-detail-episode-code = S{ $season }E{ $number }
+show-detail-source-host = { $source } ({ $host })
 
 ## SeriesPage.qml
 
@@ -1809,6 +1814,7 @@ player-cast-playing = 재생 중
 player-cast-paused = 일시정지
 player-cast-finished = 종료
 player-cast-stopped = 중지됨
+player-cast-device = { $device }, { $kind }
 player-rate-prompt = 마지막 에피소드를 기록했어요. 이 작품을 평가할까요?
 player-rate = 평가
 player-not-now = 나중에
@@ -1845,6 +1851,7 @@ endpoint-repos-panel-link-ask = 링크에서 이 소스 목록을 추가할까�
 endpoint-repos-panel-link-no-url = 이 링크에는 소스 목록 주소가 없어요.
 endpoint-repos-panel-link-not-a-url = 이 링크의 소스 목록 주소를 읽지 못했어요.
 endpoint-repos-panel-link-not-https = 이 링크의 소스 목록 주소는 https를 사용하지 않아 아무것도 추가하지 않았어요.
+endpoint-repos-panel-adult-name = { $name } (18+)
 
 ## SourceAttach.qml
 
@@ -1912,6 +1919,7 @@ show-add-to-list = 목록에 추가
 show-moving-to = 이동 중: { $list }
 show-moved-to = 이동 완료: { $list }
 show-relation-related = 관련
+show-relation-format = { $relation }, { $format }
 show-no-poster = 포스터 없음
 show-reading-anilist = AniList 읽는 중
 show-not-in-library = 라이브러리에 없음
@@ -2949,6 +2957,10 @@ card-no-poster = 포스터 없음
 card-tag-new = 신규
 card-tag-downloading = 다운로드 중
 card-tag-hidden = 숨김
+place-on-host = { $device }에 있음
+place-also-on-host = { $device }에도 있음
+place-on-hosts = 컴퓨터 { $count }대에 있음
+place-also-on-hosts = 컴퓨터 { $count }대에도 있음
 card-watched-of = { $watched } / { $total }
 card-watched-of-estimate = { $watched } / { $total }+
 card-watched = { $watched }화 시청
@@ -3148,6 +3160,16 @@ player-chrome-watch-together = 함께 보기
 player-chrome-room = 방 { $code } · { $count ->
    *[other] { $count }명
 }
+player-chrome-back = 뒤로
+player-chrome-previous = 이전 에피소드
+player-chrome-no-previous = 이전 에피소드 없음
+player-chrome-no-next = 다음 에피소드 없음
+player-chrome-play = 재생
+player-chrome-pause = 일시정지
+player-chrome-next = 다음 에피소드
+player-chrome-mute = 음소거
+player-chrome-unmute = 음소거 해제
+player-chrome-more = 더보기
 room-name-empty = 방에서 다른 사람에게 보일 이름을 입력하세요.
 room-name-bad = 쓸 수 없는 이름이에요. 1~32자로 정하세요.
 room-error-not-found = 그 코드의 방이 없어요. 보낸 사람에게 확인하세요. 방이 닫혔을 수 있어요.
@@ -3277,3 +3299,5 @@ settings-experimental-owner = 이 컴퓨터의 소유자
 settings-experimental-owner-nobody = 선택 안 함
 settings-find-experimental =
     .words = 실험 프로필
+
+usage-bar-legend = { $label } { $value }

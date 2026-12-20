@@ -14,7 +14,8 @@
 // An episode the record has a still for shows it at the left, 16:9, its code on it, unless
 // the page hides stills (#1453); one with no still shows the frame the core took from its own
 // file in its place (#1653). One with a synopsis carries two lines of it under the title.
-// A row with neither stays one line.
+// A row with neither stays one line. Once a host library is read, a row a host holds says
+// so beside the title (#1778): "On desk", or "Also on desk" when this device has it too.
 import QtQuick
 import com.marcusrosado.Anibeam
 
@@ -111,11 +112,28 @@ Corner {
     }
     readonly property var cubeState: theme.cubeState(cube)
     Component.onDestruction: frame.hoverEpisode(root, false)
+    // A row only a host holds plays from there when the host streams it, and is never
+    // picked to delete: the host's files are the host's
     readonly property bool playable: !downloading && !absent && !upcoming
+        && (!onlyThere || (episode.file > 0 && !picking))
     // With a tracker, any aired episode marks there; without one, an episode on disk marks
     // as watched here. An extra (its record names a kind) never marks.
-    readonly property bool trackable: !extra && episode.kind === undefined && !upcoming && (hasTracker || !absent)
+    // A page of a show only a host holds marks nothing here: there is no series here to mark
+    property bool markable: true
+    readonly property bool trackable: markable && !extra && episode.kind === undefined && !upcoming && (hasTracker || !absent)
     readonly property bool downloading: episode.downloading !== undefined && episode.downloading !== null
+    // Where the episode lives (#1778): said only once a host holds it, so a row on this
+    // device alone reads as it always has
+    // Whether the row says where it lives; a page that says it once for every row turns it off
+    property bool placeShown: true
+    readonly property var places: episode.places || []
+    readonly property bool onlyThere: places.length > 0 && !places.some(function(p) { return p.holder === "Here" })
+    readonly property string placeText: {
+        var hosts = places.filter(function(p) { return p.holder === "Host" })
+        if (hosts.length === 0) return ""
+        if (hosts.length === 1) return words.t(onlyThere ? "place-on-host" : "place-also-on-host", { device: hosts[0].device })
+        return words.t(onlyThere ? "place-on-hosts" : "place-also-on-hosts", { count: hosts.length })
+    }
     readonly property bool nextUp: !!episode.next_up && !downloading
     readonly property real downloadFraction: downloading ? Math.max(0, Math.min(1, episode.downloading)) : 0
     readonly property color downloadColor: theme.cubeState("t").fill
@@ -172,9 +190,9 @@ Corner {
                 width: theme.space(4.5); height: width
                 radius: width / 2
                 color: root.picked ? theme.red : "transparent"
-                border.width: root.picked ? 0 : 1.5
+                border.width: root.picked ? 0 : 1
                 border.color: markHover.containsMouse || hover.containsMouse ? theme.textDim : theme.lineStrong
-                Icon { visible: root.picked; anchors.centerIn: parent; glyph: "check"; size: theme.space(3); color: theme.contrast(theme.red, Qt.rgba(1, 1, 1, 1)) >= 4.5 ? "#ffffff" : "#0d0e11" }
+                Icon { visible: root.picked; anchors.centerIn: parent; glyph: "check"; size: theme.space(3); color: theme.inkOn(theme.red) }
             }
             Item {
                 objectName: "episode-cube"
@@ -193,7 +211,7 @@ Corner {
                     visible: mark.stateIcon === ""
                     anchors.centerIn: parent
                     width: theme.space(3.5); height: width
-                    radius: Math.max(1, width * 0.3)
+                    radius: theme.radiusCube(width)
                     color: root.cubeState.fill
                     border.width: markHover.containsMouse && root.trackable ? 1 : root.cubeState.edge === "transparent" ? 0 : 1
                     border.color: markHover.containsMouse && root.trackable ? theme.accent : root.cubeState.edge
@@ -254,7 +272,7 @@ Corner {
                 height: stillCode.implicitHeight + theme.space(1)
                 radius: theme.radiusSm
                 antialiasing: true
-                color: Qt.rgba(8 / 255, 9 / 255, 11 / 255, 0.68)
+                color: theme.posterTag
                 Label { id: stillCode; anchors.centerIn: parent; text: root.episode.code || ""; role: "ledger"; color: root.nextUp ? theme.accentOnPoster : theme.onPoster }
             }
             // Its length on the corner, as for a film
@@ -266,7 +284,7 @@ Corner {
                 height: stillLength.implicitHeight + theme.space(1)
                 radius: theme.radiusSm
                 antialiasing: true
-                color: Qt.rgba(8 / 255, 9 / 255, 11 / 255, 0.68)
+                color: theme.posterTag
                 Label { id: stillLength; anchors.centerIn: parent; text: words.runtime(root.lengthMinutes); role: "ledger"; color: theme.onPoster }
             }
         }
@@ -296,7 +314,7 @@ Corner {
                     role: "ui"
                     font.weight: root.nextUp || root.rich ? 600 : theme.roleWeight("ui")
                     font.variableAxes: ({ "wdth": 100, "wght": root.nextUp || root.rich ? 600 : theme.roleWeight("ui") })
-                    color: root.absent || root.upcoming ? theme.textFaint : root.downloading || (root.watched && !root.nextUp) ? theme.textDim : theme.text
+                    color: root.absent || root.upcoming || root.downloading || (root.watched && !root.nextUp) ? theme.textDim : theme.text
                     elide: Text.ElideRight
                 }
                 Row {
@@ -316,6 +334,16 @@ Corner {
                         onClicked: root.openVersions(versionsChip)
                         Tooltip { text: words.t("episode-row-versions-tip", { count: root.versions.length }) }
                     }
+                    Row {
+                        objectName: "episode-place"
+                        visible: root.placeShown && root.placeText !== ""
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: theme.space(1)
+                        Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "monitor"; size: theme.space(3.25); color: placeLabel.color }
+                        // A long device name is elided, so the title keeps its room
+                        Label { id: placeLabel; anchors.verticalCenter: parent.verticalCenter; text: root.placeText; role: "ledger"; color: root.onlyThere ? theme.textDim : theme.textFaint
+                                width: Math.min(implicitWidth, theme.space(36)); elide: Text.ElideRight }
+                    }
                     Label {
                         objectName: "episode-downloading"
                         visible: root.downloading
@@ -330,7 +358,7 @@ Corner {
                         anchors.verticalCenter: parent.verticalCenter
                         text: root.getting && hover.containsMouse ? words.t("episode-row-get") : root.cubeState.label
                         role: "ledger"
-                        color: root.getting && hover.containsMouse ? theme.accent : root.cube === "m" ? theme.yellow : root.cube === "e" ? theme.red : theme.textFaint
+                        color: root.getting && hover.containsMouse ? theme.accent : root.cube === "m" ? theme.yellow : root.cube === "e" ? theme.red : theme.textDim
                     }
                     Label {
                         objectName: "episode-predicted"
@@ -340,7 +368,7 @@ Corner {
                         role: "ledger"
                         color: theme.textDim
                     }
-                    Label { visible: root.extra; anchors.verticalCenter: parent.verticalCenter; msg: "episode-row-extra"; role: "ledger"; color: theme.textFaint }
+                    Label { visible: root.extra; anchors.verticalCenter: parent.verticalCenter; msg: "episode-row-extra"; role: "ledger"; color: theme.textDim }
                     Label {
                         visible: root.resumeFraction > 0 && root.resumeFraction < 0.97 && !root.downloading
                         anchors.verticalCenter: parent.verticalCenter
@@ -358,7 +386,7 @@ Corner {
                 textFormat: Text.PlainText
                 role: "ui"
                 font.pointSize: theme.typeSmall
-                color: root.absent || root.upcoming ? theme.textFaint : theme.textDim
+                color: theme.textDim
                 wrapMode: Text.Wrap
                 maximumLineCount: 2
                 elide: Text.ElideRight
@@ -378,7 +406,7 @@ Corner {
             anchors.verticalCenter: parent.verticalCenter
             text: root.dateText
             role: "ledger"
-            color: theme.textFaint
+            color: theme.textDim
         }
     }
     // The download along the foot of the row, in the downloading purple over a faint track
@@ -389,7 +417,7 @@ Corner {
         height: theme.space(0.5)
         anchors.bottom: parent.bottom; anchors.bottomMargin: theme.space(1)
         radius: height / 2
-        color: Qt.rgba(root.downloadColor.r, root.downloadColor.g, root.downloadColor.b, 0.22)
+        color: theme.softOf(root.downloadColor)
         Rectangle {
             objectName: "episode-download-bar"
             width: parent.width * root.downloadFraction

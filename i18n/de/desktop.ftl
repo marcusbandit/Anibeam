@@ -519,11 +519,6 @@ watching-series-behind =
     }
 watching-up-to-date = Auf dem Stand
 watching-anilist-only = Nur auf AniList
-watching-planning-summary =
-    { $count ->
-        [one] { $count } Serie geplant, { $here } auf der Platte.
-       *[other] { $count } Serien geplant, { $here } auf der Platte.
-    }
 watching-summary-waiting =
     { $count ->
         [one] { $count } Serie hat wartende Folgen.
@@ -539,10 +534,9 @@ watching-connect-waiting = Warte auf den Browser
 watching-connect-anilist = AniList verbinden
 watching-load-failed-title = Die Liste Schaue ich wurde nicht geladen
 watching-planning-failed-title = Die Liste Geplant wurde nicht geladen
-watching-planning-empty-title = Nichts auf deiner Liste Geplant
-watching-airing-now = Läuft jetzt
 watching-empty-title = Nichts auf deiner Liste Schaue ich
 watching-open-anilist = AniList öffnen
+watching-planning-on-disk = { $count } auf der Platte
 
 ## LibraryPage.qml
 
@@ -878,6 +872,14 @@ airing-library-empty-title = Nichts hier ist in deiner Bibliothek
 airing-show-everything = Alles zeigen
 airing-picked = { $count } ausgewählt
 airing-undo = Rückgängig
+airing-season-name =
+    { $season ->
+        [Winter] Winter
+        [Spring] Frühling
+        [Summer] Sommer
+        [Fall] Herbst
+       *[other] { $season }
+    }
 
 ## EpisodeRow.qml
 
@@ -1035,6 +1037,8 @@ show-detail-download = Laden
 show-detail-torrents = Torrents
 show-detail-torrents-waiting = Warte, bis qBittorrent hinzufügt, was die Regel nimmt.
 show-detail-torrents-none = Keine Torrents im Client für diesen Ordner.
+show-detail-episode-code = S{ $season }E{ $number }
+show-detail-source-host = { $source } ({ $host })
 
 ## SeriesPage.qml
 
@@ -1991,6 +1995,7 @@ player-cast-playing = Läuft
 player-cast-paused = Pausiert
 player-cast-finished = Beendet
 player-cast-stopped = Gestoppt
+player-cast-device = { $device }, { $kind }
 player-rate-prompt = Die letzte Folge ist erfasst. Diese Serie bewerten?
 player-rate = Bewerten
 player-not-now = Nicht jetzt
@@ -2027,6 +2032,7 @@ endpoint-repos-panel-link-ask = Diese Quellenliste aus dem Link hinzufügen?
 endpoint-repos-panel-link-no-url = Dieser Link enthält keine Adresse einer Quellenliste.
 endpoint-repos-panel-link-not-a-url = Die Adresse der Quellenliste in diesem Link konnte nicht gelesen werden.
 endpoint-repos-panel-link-not-https = Die Adresse der Quellenliste in diesem Link nutzt kein https, daher wurde nichts hinzugefügt.
+endpoint-repos-panel-adult-name = { $name } (18+)
 
 ## SourceAttach.qml
 
@@ -2095,6 +2101,7 @@ show-add-to-list = Zur Liste
 show-moving-to = Wechsel zu { $list }
 show-moved-to = Gewechselt zu { $list }
 show-relation-related = Verwandt
+show-relation-format = { $relation }, { $format }
 show-no-poster = Kein Poster
 show-reading-anilist = Lese AniList
 show-not-in-library = Nicht in deiner Bibliothek
@@ -3183,6 +3190,18 @@ card-no-poster = Kein Poster
 card-tag-new = Neu
 card-tag-downloading = Lädt
 card-tag-hidden = Ausgeblendet
+place-on-host = Auf { $device }
+place-also-on-host = Auch auf { $device }
+place-on-hosts =
+    { $count ->
+        [one] Auf { $count } Computer
+       *[other] Auf { $count } Computern
+    }
+place-also-on-hosts =
+    { $count ->
+        [one] Auch auf { $count } Computer
+       *[other] Auch auf { $count } Computern
+    }
 card-watched-of = { $watched } von { $total }
 card-watched-of-estimate = { $watched } von { $total }+
 card-watched = { $watched } geschaut
@@ -3392,6 +3411,16 @@ player-chrome-room = Raum { $code } · { $count ->
     [one] 1 Person
    *[other] { $count } Personen
 }
+player-chrome-back = Zurück
+player-chrome-previous = Vorige Folge
+player-chrome-no-previous = Keine vorige Folge
+player-chrome-no-next = Keine nächste Folge
+player-chrome-play = Abspielen
+player-chrome-pause = Pause
+player-chrome-next = Nächste Folge
+player-chrome-mute = Stummschalten
+player-chrome-unmute = Ton einschalten
+player-chrome-more = Mehr
 room-name-empty = Gib den Namen ein, den andere im Raum sehen.
 room-name-bad = Dieser Name geht nicht. Nutze 1 bis 32 Zeichen.
 room-error-not-found = Kein Raum hat diesen Code. Prüfe ihn mit der Person, die ihn geschickt hat; der Raum ist vielleicht geschlossen.
@@ -3524,3 +3553,5 @@ settings-experimental-owner = Besitzer dieses Computers
 settings-experimental-owner-nobody = Niemand ausgewählt
 settings-find-experimental =
     .words = experimentell profile personen
+
+usage-bar-legend = { $label } { $value }

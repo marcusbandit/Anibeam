@@ -179,12 +179,12 @@ Item {
                 spacing: theme.space(4)
                 visible: root.connected
                 Column {
-                    Label { text: words.bytes(root.transfer ? root.transfer.dl_speed || 0 : 0) + "/s"; role: "figure"; font.pointSize: theme.typeLarge }
-                    Label { msg: "activity-column-down"; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textFaint }
+                    Label { text: words.t("room-panel-speed", { speed: words.bytes(root.transfer ? root.transfer.dl_speed || 0 : 0) }); role: "figure"; font.pointSize: theme.typeLarge }
+                    Label { msg: "activity-column-down"; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim }
                 }
                 Column {
-                    Label { text: words.bytes(root.transfer ? root.transfer.up_speed || 0 : 0) + "/s"; role: "figure"; font.pointSize: theme.typeLarge; color: theme.textDim }
-                    Label { msg: "activity-column-up"; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textFaint }
+                    Label { text: words.t("room-panel-speed", { speed: words.bytes(root.transfer ? root.transfer.up_speed || 0 : 0) }); role: "figure"; font.pointSize: theme.typeLarge; color: theme.textDim }
+                    Label { msg: "activity-column-up"; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim }
                 }
             }
             Label { visible: !root.connected; width: parent.width; text: words.t("activity-column-not-connected", { client: root.clientName }); role: "ui"; color: theme.textDim; wrapMode: Text.Wrap }
@@ -234,7 +234,7 @@ Item {
                 width: parent.width
                 spacing: 0
                 Label { msg: "activity-column-today"; role: "title"; font.pointSize: theme.typeNormal; color: theme.textDim; bottomPadding: theme.space(3) }
-                Label { visible: root.lines.length === 0; width: parent.width; msg: "activity-column-today-empty"; role: "ui"; color: theme.textFaint; wrapMode: Text.Wrap }
+                Label { visible: root.lines.length === 0; width: parent.width; msg: "activity-column-today-empty"; role: "ui"; color: theme.textDim; wrapMode: Text.Wrap }
                 Repeater {
                     model: root.lines
                     Item {
@@ -242,13 +242,13 @@ Item {
                         required property int index
                         width: parent.width
                         height: logText.implicitHeight + theme.space(4)
-                        Rectangle { x: theme.space(0.5); y: theme.space(1.5); width: theme.space(1.75); height: width; radius: width * 0.3; color: modelData.level === "Error" ? theme.red : modelData.level === "Warn" ? theme.yellow : index === 0 ? theme.text : theme.textFaint }
+                        Rectangle { x: theme.space(0.5); y: theme.space(1.5); width: theme.space(1.75); height: width; radius: theme.radiusCube(width); color: modelData.level === "Error" ? theme.red : modelData.level === "Warn" ? theme.yellow : index === 0 ? theme.text : theme.textFaint }
                         Rectangle { visible: index < root.lines.length - 1; x: theme.space(1.25); y: theme.space(4.5); width: 1; height: parent.height - theme.space(4); color: theme.line }
                         Column {
                             id: logText
                             x: theme.space(5)
                             width: parent.width - x
-                            Label { text: modelData.time; role: "figure"; font.pointSize: theme.typeSmall * 0.95; color: theme.textFaint }
+                            Label { text: modelData.time; role: "figure"; font.pointSize: theme.typeSmall * 0.95; color: theme.textDim }
                             Label { width: parent.width; text: root.lineText(modelData); role: "ui"; color: theme.textDim; wrapMode: Text.Wrap; maximumLineCount: 4; elide: Text.ElideRight }
                         }
                     }
@@ -270,7 +270,31 @@ Item {
         width: parent ? parent.width : 0
         height: Math.max(thumb.height, info.implicitHeight, actions.implicitHeight) + theme.space(4)
         Rectangle { anchors.fill: parent; radius: theme.radiusMd; color: lineMouse.containsMouse ? theme.glassFloat : "transparent" }
-        PressArea { id: lineMouse; anchors.fill: parent; ringRadius: theme.radiusMd; onActivated: root.openShow(line.t.grouped ? line.t.members[0] : line.t); Accessible.name: theme.nameNear(parent) }
+        PressArea {
+            id: lineMouse
+            anchors.fill: parent
+            ringRadius: theme.radiusMd
+            onActivated: root.openShow(line.t.grouped ? line.t.members[0] : line.t)
+            Accessible.name: theme.nameNear(parent)
+            // Torrent names run long in this narrow column: a cut name or kind shows whole on
+            // hover. Read from this area's own pointer, so no handler on the labels lies over
+            // it and takes the row's hover
+            Tooltip {
+                id: lineTip
+                manual: true
+                function cut(l) {
+                    if (!l.visible || !l.truncated) return false
+                    var p = lineMouse.mapToItem(l, lineMouse.mouseX, lineMouse.mouseY)
+                    return p.x >= 0 && p.y >= 0 && p.x < l.width && p.y < l.height
+                }
+                readonly property Item under: !lineMouse.containsMouse ? null : cut(titleText) ? titleText : cut(kindText) ? kindText : null
+                area: under
+                held: under !== null
+                text: under ? under.text : ""
+                // The next tick, once `text` has followed `under`
+                onUnderChanged: Qt.callLater(function() { if (lineTip.under) lineTip.show(); else lineTip.release() })
+            }
+        }
         HoverHandler { id: lineHover; onHoveredChanged: root.hoverLine(line, line.t, hovered) }
         Component.onDestruction: root.hoverLine(line, null, false)
         // Stop or start, and cancel (the torrent goes, and what it wrote so far, asked
@@ -335,8 +359,23 @@ Item {
             anchors.top: parent.top
             anchors.topMargin: theme.space(1)
             spacing: theme.space(0.75)
-            Label { width: parent.width; text: root.titleOf(line.t); role: "ui"; font.pointSize: theme.typeNormal * 1.25; elide: Text.ElideRight }
-            Label { visible: text !== ""; width: parent.width; text: root.kindOf(line.t); role: "ui"; font.pointSize: theme.typeSmall * 1.08; elide: Text.ElideRight }
+            Label {
+                id: titleText
+                width: parent.width
+                text: root.titleOf(line.t)
+                role: "ui"
+                font.pointSize: theme.typeNormal * 1.25
+                elide: Text.ElideRight
+            }
+            Label {
+                id: kindText
+                visible: text !== ""
+                width: parent.width
+                text: root.kindOf(line.t)
+                role: "ui"
+                font.pointSize: theme.typeSmall * 1.08
+                elide: Text.ElideRight
+            }
             // Bytes, then time left; the second goes under the first when the row is narrow
             Flow {
                 width: parent.width
@@ -347,7 +386,7 @@ Item {
                     id: leftText
                     visible: text !== ""
                     text: line.broken ? words.t("activity-column-files-missing") : root.stopped(line.t) && !line.done ? "" : line.done ? Qt.formatTime(new Date(line.t.completion_on * 1000), words.t("activity-column-time-format"))
-                        : line.t.eta > 0 && line.t.eta < 8640000 ? words.t("activity-column-left", { time: words.countdown(line.t.eta) }) : line.t.dlspeed > 0 ? words.bytes(line.t.dlspeed) + "/s" : words.t("activity-column-waiting-peers")
+                        : line.t.eta > 0 && line.t.eta < 8640000 ? words.t("activity-column-left", { time: words.countdown(line.t.eta) }) : line.t.dlspeed > 0 ? words.t("room-panel-speed", { speed: words.bytes(line.t.dlspeed) }) : words.t("activity-column-waiting-peers")
                     role: line.broken ? "ui" : "figure"
                     font.pointSize: theme.typeSmall * 0.95
                     color: line.broken ? theme.red : theme.textDim

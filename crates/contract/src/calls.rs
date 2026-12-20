@@ -405,6 +405,10 @@ pub enum Call {
     /// or serving and on which URLs. Never touches the network; changes
     /// arrive as `HostChanged`.
     GetHost,
+    /// A page that shows the library opened (#1778): the other Anibeams' libraries are
+    /// read again when the last read is a minute old. Answers at once; a read that
+    /// changes the cards says so with `SeriesChanged` and `SeriesRemoved`.
+    LookAtHosts,
     /// The devices on the tailnet as `tailscale status` last named them, each
     /// with whether the host answers it, and the people they belong to. Never waits on `tailscale`: it starts
     /// a fresh read, which arrives as `TailnetDevicesChanged`. Empty until the
@@ -1115,6 +1119,7 @@ impl Call {
             Call::GetPreferences => "GetPreferences",
             Call::SetPreferences { .. } => "SetPreferences",
             Call::GetHost => "GetHost",
+            Call::LookAtHosts => "LookAtHosts",
             Call::ListTailnetDevices => "ListTailnetDevices",
             Call::SetTailnetDeviceTrust { .. } => "SetTailnetDeviceTrust",
             Call::SetTailnetOwner { .. } => "SetTailnetOwner",

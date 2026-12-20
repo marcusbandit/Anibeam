@@ -471,6 +471,7 @@ core-host-starting = Startet
 core-host-serving = Erreichbar unter { $addresses }
 core-host-no-tailscale = Tailscale ist nicht verbunden
 core-host-cannot-listen = Konnte nicht lauschen
+core-host-library-unreachable = Computer mit dieser Folge nicht erreichbar: { $error }
 core-host-port-taken = Port { $port } ist belegt
 core-host-cannot-listen-on = Konnte nicht auf { $address } lauschen: { $error }
 

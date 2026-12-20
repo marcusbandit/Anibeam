@@ -85,7 +85,7 @@ Item {
                     && (index === input.text.length || (index === root.length - 1 && input.text.length === root.length))
                 width: root.box
                 height: root.box
-                radius: Math.min(theme.radiusTile, height / 3)
+                radius: theme.radiusTile
                 smoothing: theme.cornerSmoothing
                 color: current ? theme.raised : theme.tile
                 borderColor: root.invalid ? theme.red : current ? theme.focusRing : index < input.text.length ? theme.lineStrong : theme.line
@@ -107,13 +107,13 @@ Item {
                     anchors.centerIn: parent
                     width: 2
                     height: parent.height * 0.42
-                    radius: 1
+                    radius: width / 2
                     color: theme.focusRing
                     SequentialAnimation on opacity {
-                        running: cell.current
+                        running: cell.current && !theme.reducedMotion
                         loops: Animation.Infinite
-                        NumberAnimation { to: 0; duration: 530; easing.type: Easing.InOutQuad }
-                        NumberAnimation { to: 1; duration: 530; easing.type: Easing.InOutQuad }
+                        NumberAnimation { to: 0; duration: theme.caretBlink; easing.type: theme.easeInOut }
+                        NumberAnimation { to: 1; duration: theme.caretBlink; easing.type: theme.easeInOut }
                     }
                 }
             }

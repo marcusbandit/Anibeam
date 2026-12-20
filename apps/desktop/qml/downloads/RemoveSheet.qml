@@ -164,7 +164,7 @@ Item {
             radius: width / 2
             color: "transparent"
             border.color: pick.checked ? theme.accent : (pm.containsMouse ? theme.textDim : theme.lineStrong)
-            border.width: 1.5
+            border.width: 1
             Rectangle { visible: pick.checked; anchors.centerIn: parent; width: parent.width * 0.5; height: width; radius: width / 2; color: theme.accent }
         }
         Label {
@@ -195,8 +195,8 @@ Item {
             radius: theme.radiusSm
             color: check.checked ? theme.red : "transparent"
             border.color: check.checked ? theme.red : (cm.containsMouse ? theme.textDim : theme.lineStrong)
-            border.width: 1.5
-            Icon { visible: check.checked; anchors.centerIn: parent; glyph: "check"; size: theme.space(3.5); color: theme.contrast(theme.red, Qt.rgba(1, 1, 1, 1)) >= 4.5 ? "#ffffff" : "#0d0e11" }
+            border.width: 1
+            Icon { visible: check.checked; anchors.centerIn: parent; glyph: "check"; size: theme.space(3.5); color: theme.inkOn(theme.red) }
         }
         Label {
             id: checkLine
