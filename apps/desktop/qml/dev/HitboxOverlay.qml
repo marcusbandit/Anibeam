@@ -177,7 +177,7 @@ Item {
             Label {
                 anchors.verticalCenter: parent.verticalCenter
                 role: "figure"
-                font.pointSize: theme.typeSmall * 0.9
+                font.pointSize: theme.typeSmall
                 color: "#e2f2ff"
                 text: "HITBOXES · " + overlay.interactiveCount + " · F3+G" // i18n: none
             }

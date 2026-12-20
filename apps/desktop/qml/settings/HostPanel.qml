@@ -20,9 +20,10 @@ Panel {
         Row {
             spacing: theme.space(2)
             Button {
-                visible: hosting.failed && hosting.pending < 0
+                visible: (hosting.failed || hosting.stopped) && hosting.pending < 0
                 msg: "action-try-again"; icon: "refresh-cw"; flat: true; small: true
-                onClicked: hosting.setHost(hosting.lastWant)
+                // A failed change is retried the way it went; a stopped unit is started
+                onClicked: hosting.setHost(hosting.failed ? hosting.lastWant : true)
             }
             Switch {
                 objectName: "settings-host-switch"
@@ -39,7 +40,7 @@ Panel {
         visible: hosting.on && hosting.pending < 0
         hairline: !chipsRow.visible
         label: words.t("settings-host-reach")
-        line: !hosting.host.enabled ? hosting.host.message
+        line: hosting.waiting !== "" ? hosting.waiting
             : hosting.reach.length === 0 ? words.t("settings-host-reach-none") : ""
     }
     // The devices themselves, under their label across the pane's width, online first

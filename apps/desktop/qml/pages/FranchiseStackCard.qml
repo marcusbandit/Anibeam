@@ -172,7 +172,7 @@ Item {
                 msg: "library-franchise-releases"
                 msgArgs: ({ count: root.releaseCount })
                 role: "ledger"
-                font.pointSize: theme.typeSmall * 0.9
+                font.pointSize: theme.typeSmall
                 color: theme.onPoster
             }
         }

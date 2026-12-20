@@ -471,7 +471,7 @@ Item {
                 }
                 role: "ui"
                 font.pointSize: theme.typeSmall
-                font.weight: 600
+                font.weight: theme.roleWeight("title")
                 color: spot.inkAccent
                 elide: Text.ElideRight
             }
@@ -485,9 +485,7 @@ Item {
                         Label {
                             id: fig
                             text: modelData.n
-                            role: "display"
-                            font.pointSize: theme.typeDisplay * 0.85
-                            font.variableAxes: ({ "wdth": 70, "wght": 580 })
+                            role: "heading"
                             color: spot.ink
                             font.features: { "tnum": 1 }
                         }
@@ -509,7 +507,7 @@ Item {
                     text: spot.card.title || ""
                     role: "ui"
                     font.pointSize: theme.typeNormal
-                    font.weight: 600
+                    font.weight: theme.roleWeight("title")
                     color: spot.ink
                     wrapMode: Text.Wrap
                     maximumLineCount: 2
@@ -605,7 +603,7 @@ Item {
                 width: parent.width
                 text: ctile.card.title || ""
                 role: "ui"
-                font.weight: 600
+                font.weight: theme.roleWeight("title")
                 color: cm.containsMouse ? theme.accent : theme.text
                 elide: Text.ElideRight
             }
@@ -674,7 +672,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             text: ndCard.card.title || ""
             role: "ui"
-            font.weight: 600
+            font.weight: theme.roleWeight("title")
             color: ndm.containsMouse ? theme.accent : theme.text
             wrapMode: Text.Wrap
             maximumLineCount: 2
@@ -977,7 +975,7 @@ Item {
                 width: parent.width
                 text: ecard.card.title || ""
                 role: "ui"
-                font.weight: 600
+                font.weight: theme.roleWeight("title")
                 color: em.containsMouse || ecard.lead ? theme.accent : theme.text
                 elide: Text.ElideRight
             }
@@ -1542,14 +1540,14 @@ Item {
                                     width: parent.width
                                     text: slide.c.title || ""
                                     role: "display"
-                                    font.pointSize: theme.typeDisplay * (hero.framed ? 1.2 : 1)
+                                    font.pointSize: theme.typeDisplay
                                     // Hover turns it to the accent, so it reads as the link it is
                                     color: titleMouse.containsMouse ? slide.inkAccent : slide.ink
                                     Behavior on color { ColorAnimation { duration: theme.motionFast } }
                                     wrapMode: Text.Wrap
                                     maximumLineCount: 2
                                     elide: Text.ElideRight
-                                    lineHeight: 0.92
+                                    lineHeight: theme.lineTight
                                     // A pointer shortcut to Open series, which is the keyboard's
                                     // way in, so this is no Tab stop
                                     PressArea {
@@ -1572,7 +1570,7 @@ Item {
                                         width: parent.width
                                         text: page.episodeLabel(slide.ep)
                                         role: "title"
-                                        font.pointSize: theme.typeNormal * 1.15
+                                        font.pointSize: theme.typeNormal
                                         color: slide.ink
                                         elide: Text.ElideRight
                                     }
@@ -1795,9 +1793,7 @@ Item {
                     Label {
                         id: comingTitle
                         msg: "home-coming-up-title"
-                        role: "display"
-                        font.pointSize: theme.typeHeading
-                        font.variableAxes: ({ "wdth": 70, "wght": 420 })
+                        role: "heading"
                     }
                     Corner {
                         visible: comingUpBox.cal.totalUpcoming > 0
@@ -1849,7 +1845,7 @@ Item {
                                         text: rhythmDay.modelData.shortName
                                         role: "ui"
                                         font.pointSize: theme.typeSmall
-                                        font.weight: rhythmDay.modelData.today ? 600 : 400
+                                        font.weight: theme.roleWeight(rhythmDay.modelData.today ? "title" : "ui")
                                         color: rhythmDay.modelData.today ? theme.text
                                              : rhythmDay.modelData.hasEpisodes ? theme.textDim : theme.textFaint
                                     }

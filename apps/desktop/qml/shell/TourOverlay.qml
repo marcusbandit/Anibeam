@@ -262,7 +262,7 @@ Item {
                     width: Math.max(0, parent.width - theme.space(12))
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: theme.space(1)
-                    Label { width: parent.width; text: root.currentStop ? root.currentStop.title : ""; role: "title"; font.pointSize: theme.typeLarge * 1.05; elide: Text.ElideRight }
+                    Label { width: parent.width; text: root.currentStop ? root.currentStop.title : ""; role: "title"; font.pointSize: theme.typeLarge; elide: Text.ElideRight }
                     Row {
                         spacing: theme.space(1)
                         Repeater {
@@ -285,7 +285,7 @@ Item {
                 text: root.currentStop ? root.currentStop.body : ""
                 color: theme.textDim
                 wrapMode: Text.WordWrap
-                lineHeight: 1.25
+                lineHeight: theme.lineBody
             }
 
             Item {

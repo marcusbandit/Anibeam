@@ -81,7 +81,7 @@ Item {
         role: "title"; font.pointSize: theme.typeNormal
         color: theme.onPoster
         wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
-        lineHeight: 0.95
+        lineHeight: theme.lineTight
     }
     StatusDot { id: dot; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: theme.space(2.5); status: rec.list_status || "" }
     Rectangle {

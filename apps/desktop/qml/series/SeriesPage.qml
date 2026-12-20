@@ -735,8 +735,7 @@ Item {
                 width: parent.width
                 text: filmPanel.started ? words.t("episode-row-resume", { time: Fmt.clock(filmPanel.resume.position) })
                       : filmPanel.watched ? words.t("series-film-watched") : words.t("series-film-not-started")
-                role: "display"; font.pointSize: theme.typeHeading
-                font.variableAxes: ({ "wdth": 70, "wght": 420 })
+                role: "heading"
                 wrapMode: Text.Wrap
             }
             // The film's own description, when the provider gave it one apart from the show's
@@ -995,7 +994,7 @@ Item {
                         wrapMode: Text.Wrap
                         maximumLineCount: 2
                         elide: Text.ElideRight
-                        lineHeight: 0.92
+                        lineHeight: theme.lineTight
                     }
                 }
 
@@ -1125,7 +1124,7 @@ Item {
                     visible: !!(page.detail && page.detail.studio)
                     spacing: theme.space(1.5)
                     Label { msg: "series-studio"; role: "ui"; color: page.inkDim }
-                    Label { text: page.detail && page.detail.studio ? page.detail.studio : ""; role: "ui"; font.weight: 600; color: page.ink }
+                    Label { text: page.detail && page.detail.studio ? page.detail.studio : ""; role: "ui"; font.weight: theme.roleWeight("title"); color: page.ink }
                 }
                 // What the user told the season, on one line (#432): the episode count set by hand
                 // (#239, a TVmaze show's is its current season's, #283) and a break in the
@@ -1786,7 +1785,7 @@ Item {
             text: String(parent.number)
             role: "ledger"
             font.pointSize: parent.small ? theme.typeSmall : theme.typeNormal
-            font.weight: 600
+            font.weight: theme.roleWeight("title")
             color: parent.here ? theme.accentText : theme.onPoster
         }
     }
@@ -1896,7 +1895,7 @@ Item {
                 wrapMode: Text.Wrap
                 maximumLineCount: 2
                 elide: Text.ElideRight
-                lineHeight: 0.95
+                lineHeight: theme.lineTight
             }
             Row {
                 width: parent.width

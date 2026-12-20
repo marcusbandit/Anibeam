@@ -517,7 +517,7 @@ Sheet {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 text: String(cell.ep)
                                 role: "ui"
-                                font.weight: 650
+                                font.weight: theme.roleWeight("title")
                                 color: cell.isPicked ? theme.accentText : cell.isOut && !cell.kind ? theme.textFaint : theme.text
                             }
                             Label {
