@@ -84,7 +84,7 @@ too, so its library still shows when it is off.
 
 1. Install the Tailscale app on the phone, sign in to the same tailnet as the desktop, and
    keep it connected. The host only listens on its Tailscale addresses.
-2. On the desktop, switch on **Share over Tailscale** in Anibeam.
+2. On the desktop, switch on **Host** in Anibeam, under Settings > Connections.
 3. Sideload the APK. Either copy `dist/Anibeam-<version>.apk` to the phone and open it
    (Android asks once to allow installs from that app), or with USB debugging on:
 

@@ -11,6 +11,7 @@ mod dbus;
 mod devstats;
 mod discord_link;
 mod format;
+mod hosting;
 mod i18n_watch;
 mod icons;
 mod inhibit;

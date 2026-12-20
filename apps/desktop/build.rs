@@ -134,6 +134,8 @@ fn main() {
             .qml_file("qml/ui/UsageBar.qml")
             .qml_file("qml/settings/SettingsTab.qml")
             .qml_file("qml/settings/SettingsPair.qml")
+            .qml_file("qml/settings/HostPanel.qml")
+            .qml_file("qml/settings/Hosting.qml")
             .qml_file("qml/settings/SourceRow.qml")
             .qml_file("qml/settings/TrackerRow.qml")
             .qml_file("qml/settings/SettingsPage.qml")

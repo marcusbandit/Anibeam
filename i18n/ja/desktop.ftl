@@ -2308,11 +2308,9 @@ settings-accounts-days-unit = 日
 
 ## SettingsAccountsTab: the phone app
 
-settings-phone-title = スマホアプリ
 settings-phone-online = オンライン
 settings-phone-offline = オフライン
 settings-phone-untrusted = このパソコンへのアクセスなし
-settings-phone-share = Tailscaleで共有
 settings-phone-stream = エピソードをストリーミング
 settings-phone-host-service = ホストサービス
 settings-phone-not-running = 停止中
@@ -2336,6 +2334,21 @@ settings-phone-person-devices = デバイス{ $count }台
 settings-phone-devices = tailnet上のデバイス
 settings-phone-copy = コピー
 settings-phone-address-copied = アドレスをコピーしました
+
+## SettingsConnectionsTab: host
+
+settings-host-title = ホスト
+settings-host-switch = 他のデバイス向けにライブラリをホスト
+settings-host-starting = 開始中
+settings-host-stopping = 停止中
+settings-host-failed = 開始できませんでした: { $reason }
+settings-host-stop-failed = 停止できませんでした: { $reason }
+settings-host-failed-unknown = 不明なエラー
+settings-host-on-while-open = Anibeamを開いている間だけホスト
+settings-host-running = 動作中、ログアウトや再起動後も継続
+settings-host-running-session = ログイン中のみ動作
+settings-host-reach = 視聴できるデバイス
+settings-host-reach-none = tailnet上に他のデバイスはまだありません
 
 ## SettingsAboutTab: the questions people ask most
 
@@ -2952,17 +2965,32 @@ shell-update-gone = { -app-name } { $version }はもう提供されていませ�
 ## Watch together (#846)
 
 onboarding-step-together = 一緒に見る
+onboarding-step-host = ホスト
 onboarding-title-together = 友だちと一緒に見る
+onboarding-title-host = 他のデバイスでも見る
 onboarding-body-together = プレーヤーでルームを作り、コードを共有しましょう。各自が自分のエピソードを再生し、再生、一時停止、シークは全員で同期します。
 onboarding-ready-together = 一緒に見る
 onboarding-ready-together-as = { $name }と表示されます。
 onboarding-ready-together-none = 名前はまだありません。初めてルームに参加するか作るときに聞かれます。
+onboarding-ready-host = ホスト
+onboarding-ready-host-on =
+    { $count ->
+        [0] ホスト中、他のデバイスはまだありません
+       *[other] { $count }台のデバイスで視聴可能
+    }
+onboarding-ready-host-none = オフ
+onboarding-ready-host-pill = オン
 onboarding-together-you = あなた
 onboarding-together-code = ルームコード
 onboarding-together-episode = あなたの作品 · 第3話
 onboarding-together-friend-1 = Sam
 onboarding-together-friend-2 = Robin
 onboarding-together-name = ルームでの名前
+onboarding-host-this-computer = このパソコン
+onboarding-host-sharing = Tailscaleで共有中
+onboarding-host-sample-phone = スマホ
+onboarding-host-sample-laptop = ノートPC
+onboarding-host-get-tailscale = Tailscaleを入手
 rail-room = 一緒に見る (Ctrl+J)
 rail-room-in = 一緒に見るルームに参加中 (Ctrl+J)
 rail-join-room = ルームに参加
