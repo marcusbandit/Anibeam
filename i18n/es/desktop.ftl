@@ -3596,3 +3596,26 @@ settings-playback-together = Ver juntos
 settings-playback-room-name = Tu nombre en las salas para ver juntos
 settings-playback-room-name-placeholder = Tu nombre
 settings-playback-room-relay = Servidor de salas
+
+## Pairing (#557)
+pair-ask-wants = { $name } quiere emparejarse
+pair-ask-trust = Confiar
+pair-ask-refuse = Rechazar
+pair-ask-waiting = Esperando a { $name }. Toca Confiar allí.
+pair-ask-paired = Emparejado con { $name }
+settings-paired-title = Dispositivos emparejados
+settings-paired-none = Aún no hay dispositivos emparejados
+settings-paired-since = Emparejado desde { $date }
+settings-paired-unpair = Desemparejar
+onboarding-step-devices = Tus dispositivos
+onboarding-title-devices = Ver en tu móvil
+onboarding-devices-payoff = Toda tu biblioteca en tu móvil, reproducida desde este ordenador
+onboarding-devices-paired = Emparejado con { $name }
+onboarding-devices-share = Compartir con mis dispositivos
+onboarding-devices-step-open = En tu móvil, abre Anibeam y ve a Más y luego a Ordenador.
+onboarding-devices-step-pair = Escribe allí la dirección de este ordenador y toca Emparejar.
+onboarding-devices-step-trust = Comprueba que ambos muestran el mismo código y toca Confiar en los dos.
+onboarding-devices-your-phone = Tu móvil
+onboarding-ready-devices = Tus dispositivos
+onboarding-ready-devices-as = Emparejado con { $name }.
+onboarding-ready-devices-none = Aún sin emparejar. Puedes emparejarlo después desde tu móvil.

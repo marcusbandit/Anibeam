@@ -1546,3 +1546,16 @@ downloads-other-release-on-disk = Anderes Release auf Platte
 
 dates-month-short = %b %Y
 dates-month-long = %B %Y
+
+## Pairing (#557)
+pair-start = Koppeln
+pair-paired = Mit diesem Computer gekoppelt
+pair-asking = Frage Computer an...
+pair-compare = Prüfe, ob { $host } denselben Code zeigt
+pair-trust = Vertrauen
+pair-waiting = Warte auf { $host }. Tippe dort auf Vertrauen.
+pair-done = Mit { $host } gekoppelt
+pair-not-done = { $host } hat abgelehnt oder die Kopplung ist abgelaufen. Du kannst es erneut versuchen.
+client-key-changed = { $host } hat mit einem anderen Schlüssel geantwortet als beim Koppeln. Es könnte ein anderer Computer sein. Kopple neu, wenn Anibeam dort neu installiert wurde.
+client-cannot-pair = Auf { $host } läuft Anibeam { $version }, das noch nicht koppeln kann. Aktualisiere Anibeam dort.
+client-pair-failed = Kopplung konnte nicht abgeschlossen werden: { $why }

@@ -1337,3 +1337,16 @@ downloads-other-release-on-disk = 別のリリースが保存済み
 
 dates-month-short = %Y年%-m月
 dates-month-long = %Y年%-m月
+
+## Pairing (#557)
+pair-start = ペアリング
+pair-paired = このパソコンとペアリング済み
+pair-asking = パソコンに確認中...
+pair-compare = { $host }に同じコードが出ているか確認
+pair-trust = 信頼
+pair-waiting = { $host }を待っています。あちらで「信頼」をタップしてください。
+pair-done = { $host }とペアリングしました
+pair-not-done = { $host }で拒否されたか、時間切れになりました。もう一度試せます。
+client-key-changed = { $host }がペアリング時と異なる鍵で応答しました。別のパソコンかもしれません。そちらでAnibeamを再インストールした場合は、もう一度ペアリングしてください。
+client-cannot-pair = { $host }のAnibeam { $version }はまだペアリングに対応していません。そちらのAnibeamを更新してください。
+client-pair-failed = ペアリングを完了できませんでした: { $why }

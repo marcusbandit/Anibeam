@@ -1416,3 +1416,16 @@ downloads-other-release-on-disk = 다른 릴리스 저장됨
 
 dates-month-short = %Y년 %-m월
 dates-month-long = %Y년 %-m월
+
+## Pairing (#557)
+pair-start = 페어링
+pair-paired = 이 컴퓨터와 페어링됨
+pair-asking = 컴퓨터에 요청 중...
+pair-compare = { $host }에 같은 코드가 뜨는지 확인하세요
+pair-trust = 신뢰
+pair-waiting = { $host }의 응답을 기다리는 중이에요. 그 컴퓨터에서 신뢰를 누르세요.
+pair-done = { $host } 컴퓨터와 페어링했어요
+pair-not-done = { $host }에서 거절했거나 페어링 시간이 지났어요. 다시 시도할 수 있어요.
+client-key-changed = { $host }에서 페어링할 때와 다른 키로 응답했어요. 다른 컴퓨터일 수 있어요. Anibeam을 다시 설치했다면 새로 페어링하세요.
+client-cannot-pair = { $host }의 Anibeam { $version } 버전은 아직 페어링을 지원하지 않아요. 그 컴퓨터의 Anibeam을 업데이트하세요.
+client-pair-failed = 페어링을 마칠 수 없었어요: { $why }

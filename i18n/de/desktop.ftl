@@ -3594,3 +3594,26 @@ settings-playback-together = Gemeinsam schauen
 settings-playback-room-name = Dein Name beim gemeinsamen Schauen
 settings-playback-room-name-placeholder = Dein Name
 settings-playback-room-relay = Raumserver
+
+## Pairing (#557)
+pair-ask-wants = { $name } möchte gekoppelt werden
+pair-ask-trust = Vertrauen
+pair-ask-refuse = Ablehnen
+pair-ask-waiting = Warte auf { $name }. Tippe dort auf Vertrauen.
+pair-ask-paired = Mit { $name } gekoppelt
+settings-paired-title = Gekoppelte Geräte
+settings-paired-none = Noch keine gekoppelten Geräte
+settings-paired-since = Gekoppelt seit { $date }
+settings-paired-unpair = Entkoppeln
+onboarding-step-devices = Deine Geräte
+onboarding-title-devices = Auf dem Handy schauen
+onboarding-devices-payoff = Deine ganze Bibliothek auf deinem Handy, abgespielt von diesem Computer
+onboarding-devices-paired = Mit { $name } gekoppelt
+onboarding-devices-share = Mit meinen Geräten teilen
+onboarding-devices-step-open = Öffne Anibeam auf deinem Handy und gehe zu Mehr und dann Computer.
+onboarding-devices-step-pair = Gib dort die Adresse dieses Computers ein und tippe auf Koppeln.
+onboarding-devices-step-trust = Prüfe, ob beide denselben Code zeigen, und tippe auf beiden auf Vertrauen.
+onboarding-devices-your-phone = Dein Handy
+onboarding-ready-devices = Deine Geräte
+onboarding-ready-devices-as = Mit { $name } gekoppelt.
+onboarding-ready-devices-none = Noch nicht gekoppelt. Du kannst später von deinem Handy aus koppeln.

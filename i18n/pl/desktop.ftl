@@ -3993,3 +3993,26 @@ settings-playback-together = Wspólne oglądanie
 settings-playback-room-name = Twoja nazwa w pokojach wspólnego oglądania
 settings-playback-room-name-placeholder = Twoja nazwa
 settings-playback-room-relay = Serwer pokojów
+
+## Pairing (#557)
+pair-ask-wants = { $name } chce się sparować
+pair-ask-trust = Zaufaj
+pair-ask-refuse = Odrzuć
+pair-ask-waiting = Czekam na { $name }. Dotknij tam Zaufaj.
+pair-ask-paired = Sparowano z { $name }
+settings-paired-title = Sparowane urządzenia
+settings-paired-none = Jeszcze brak sparowanych urządzeń
+settings-paired-since = Sparowano { $date }
+settings-paired-unpair = Rozparuj
+onboarding-step-devices = Twoje urządzenia
+onboarding-title-devices = Oglądaj na telefonie
+onboarding-devices-payoff = Cała Twoja biblioteka na telefonie, odtwarzana z tego komputera
+onboarding-devices-paired = Sparowano z { $name }
+onboarding-devices-share = Udostępniaj moim urządzeniom
+onboarding-devices-step-open = Na telefonie otwórz Anibeam i wejdź w Więcej, a potem Komputer.
+onboarding-devices-step-pair = Wpisz tam adres tego komputera i dotknij Sparuj.
+onboarding-devices-step-trust = Sprawdź, czy oba pokazują ten sam kod, i dotknij Zaufaj na obu.
+onboarding-devices-your-phone = Twój telefon
+onboarding-ready-devices = Twoje urządzenia
+onboarding-ready-devices-as = Sparowano z { $name }.
+onboarding-ready-devices-none = Jeszcze nie sparowano. Możesz to zrobić później z telefonu.

@@ -1699,3 +1699,16 @@ downloads-other-release-on-disk = Другой релиз на диске
 
 dates-month-short = %b %Y
 dates-month-long = %b %Y
+
+## Pairing (#557)
+pair-start = Связать
+pair-paired = Связано с этим компьютером
+pair-asking = Запрос к компьютеру...
+pair-compare = Проверьте, что на { $host } тот же код
+pair-trust = Доверять
+pair-waiting = Ждём { $host }. Нажмите там «Доверять».
+pair-done = Связано с { $host }
+pair-not-done = { $host } отклонил запрос или время вышло. Можно попробовать снова.
+client-key-changed = { $host } ответил с другим ключом, не тем, что при связывании. Возможно, это другой компьютер. Свяжите устройства заново, если там переустановили Anibeam.
+client-cannot-pair = На { $host } работает Anibeam { $version }, который ещё не умеет связываться. Обновите Anibeam там.
+client-pair-failed = Не удалось завершить связывание: { $why }

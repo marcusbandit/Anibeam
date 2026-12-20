@@ -1543,3 +1543,16 @@ downloads-other-release-on-disk = Andere release op schijf
 
 dates-month-short = %b %Y
 dates-month-long = %B %Y
+
+## Pairing (#557)
+pair-start = Koppelen
+pair-paired = Gekoppeld met deze computer
+pair-asking = Computer vragen...
+pair-compare = Controleer of { $host } dezelfde code toont
+pair-trust = Vertrouwen
+pair-waiting = Wachten op { $host }. Tik daar op Vertrouwen.
+pair-done = Gekoppeld met { $host }
+pair-not-done = { $host } heeft geweigerd of het koppelen is verlopen. Je kunt het opnieuw proberen.
+client-key-changed = { $host } antwoordde met een andere sleutel dan bij het koppelen. Mogelijk is dit een andere computer. Koppel opnieuw als Anibeam daar opnieuw is geïnstalleerd.
+client-cannot-pair = Op { $host } draait Anibeam { $version }, dat nog niet kan koppelen. Werk Anibeam daar bij.
+client-pair-failed = Koppelen kon niet worden voltooid: { $why }

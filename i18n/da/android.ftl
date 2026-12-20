@@ -1546,3 +1546,16 @@ downloads-other-release-on-disk = Anden udgivelse på disk
 
 dates-month-short = %b %Y
 dates-month-long = %B %Y
+
+## Pairing (#557)
+pair-start = Par
+pair-paired = Parret med denne computer
+pair-asking = Spørger computeren...
+pair-compare = Tjek at { $host } viser den samme kode
+pair-trust = Stol på
+pair-waiting = Venter på { $host }. Tryk på Stol på dér.
+pair-done = Parret med { $host }
+pair-not-done = { $host } afviste, eller parringen udløb. Du kan prøve igen.
+client-key-changed = { $host } svarede med en anden nøgle end ved parringen. Det kan være en anden computer. Par igen, hvis Anibeam blev geninstalleret dér.
+client-cannot-pair = { $host } kører Anibeam { $version }, som ikke kan parres endnu. Opdater Anibeam dér.
+client-pair-failed = Parringen kunne ikke fuldføres: { $why }

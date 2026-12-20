@@ -3604,3 +3604,26 @@ settings-playback-together = Guarda insieme
 settings-playback-room-name = Il tuo nome nelle stanze Guarda insieme
 settings-playback-room-name-placeholder = Il tuo nome
 settings-playback-room-relay = Server delle stanze
+
+## Pairing (#557)
+pair-ask-wants = { $name } vuole abbinarsi
+pair-ask-trust = Fidati
+pair-ask-refuse = Rifiuta
+pair-ask-waiting = In attesa di { $name }. Tocca Fidati lì.
+pair-ask-paired = Abbinato a { $name }
+settings-paired-title = Dispositivi abbinati
+settings-paired-none = Nessun dispositivo abbinato
+settings-paired-since = Abbinato dal { $date }
+settings-paired-unpair = Dissocia
+onboarding-step-devices = Dispositivi
+onboarding-title-devices = Guarda sul tuo telefono
+onboarding-devices-payoff = Tutta la tua libreria sul telefono, riprodotta da questo computer
+onboarding-devices-paired = Abbinato a { $name }
+onboarding-devices-share = Condividi con i miei dispositivi
+onboarding-devices-step-open = Sul telefono, apri Anibeam e vai su Altro, poi Computer.
+onboarding-devices-step-pair = Inserisci lì l'indirizzo di questo computer e tocca Abbina.
+onboarding-devices-step-trust = Controlla che entrambi mostrino lo stesso codice, poi tocca Fidati su entrambi.
+onboarding-devices-your-phone = Il tuo telefono
+onboarding-ready-devices = Dispositivi
+onboarding-ready-devices-as = Abbinato a { $name }.
+onboarding-ready-devices-none = Non ancora abbinato. Puoi farlo più tardi dal telefono.

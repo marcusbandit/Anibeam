@@ -1548,3 +1548,16 @@ downloads-other-release-on-disk = Autre release sur disque
 
 dates-month-short = %b %Y
 dates-month-long = %B %Y
+
+## Pairing (#557)
+pair-start = Associer
+pair-paired = Associé à cet ordinateur
+pair-asking = Demande à l'ordinateur...
+pair-compare = Vérifiez que { $host } affiche le même code
+pair-trust = Faire confiance
+pair-waiting = En attente de { $host }. Touchez Faire confiance dessus.
+pair-done = Associé à { $host }
+pair-not-done = { $host } a refusé ou l'association a expiré. Vous pouvez réessayer.
+client-key-changed = { $host } a répondu avec une autre clé que lors de l'association. Il s'agit peut-être d'un autre ordinateur. Associez-le à nouveau si Anibeam y a été réinstallé.
+client-cannot-pair = { $host } exécute Anibeam { $version }, qui ne peut pas encore s'associer. Mettez Anibeam à jour dessus.
+client-pair-failed = L'association n'a pas pu aboutir : { $why }

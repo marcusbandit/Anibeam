@@ -1554,3 +1554,16 @@ downloads-other-release-on-disk = Outro release no disco
 
 dates-month-short = %b %Y
 dates-month-long = %B de %Y
+
+## Pairing (#557)
+pair-start = Parear
+pair-paired = Pareado com este computador
+pair-asking = Contatando o computador...
+pair-compare = Confira se { $host } mostra o mesmo código
+pair-trust = Confiar
+pair-waiting = Aguardando { $host }. Toque em Confiar lá.
+pair-done = Pareado com { $host }
+pair-not-done = { $host } recusou ou o pareamento expirou. Você pode tentar de novo.
+client-key-changed = { $host } respondeu com uma chave diferente da usada no pareamento. Pode ser outro computador. Pareie de novo se o Anibeam foi reinstalado lá.
+client-cannot-pair = { $host } usa o Anibeam { $version }, que ainda não suporta pareamento. Atualize o Anibeam lá.
+client-pair-failed = Não foi possível concluir o pareamento: { $why }

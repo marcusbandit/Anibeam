@@ -1545,3 +1545,16 @@ downloads-other-release-on-disk = Otra versión en disco
 
 dates-month-short = %b %Y
 dates-month-long = %B de %Y
+
+## Pairing (#557)
+pair-start = Emparejar
+pair-paired = Emparejado con este ordenador
+pair-asking = Preguntando al ordenador...
+pair-compare = Comprueba que { $host } muestra el mismo código
+pair-trust = Confiar
+pair-waiting = Esperando a { $host }. Toca Confiar allí.
+pair-done = Emparejado con { $host }
+pair-not-done = { $host } rechazó la solicitud o el emparejamiento caducó. Puedes intentarlo de nuevo.
+client-key-changed = { $host } respondió con una clave distinta a la del emparejamiento. Puede ser otro ordenador. Vuelve a emparejarlo si reinstalaste Anibeam allí.
+client-cannot-pair = { $host } usa Anibeam { $version }, que aún no puede emparejarse. Actualiza Anibeam allí.
+client-pair-failed = No se pudo terminar el emparejamiento: { $why }
