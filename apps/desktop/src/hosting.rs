@@ -18,6 +18,9 @@
 //!
 //! Every call here blocks on `systemctl`, so the bridge runs it off the GUI thread.
 
+// The unit, its folder and its text are Linux's alone; elsewhere the switch only shares
+#![cfg_attr(not(target_os = "linux"), allow(dead_code))]
+
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -544,6 +547,8 @@ mod tests {
         assert!(unit(Some(Path::new("/tmp/x"))).starts_with("anibeam-host-sandbox-"));
     }
 
+    // Unix paths: `/srv/...` is not absolute on Windows, and the units are Linux's alone
+    #[cfg(unix)]
     #[test]
     fn the_own_unit_folder_comes_from_the_managers_search_path() {
         let home = PathBuf::from("/var/home/Alex Example/.config/systemd/user");
