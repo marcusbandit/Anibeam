@@ -3129,7 +3129,7 @@ Item {
                 Chip {
                     required property var modelData
                     text: modelData.label
-                    hint: String(modelData.count)
+                    count: String(modelData.count)
                     small: true
                     maxLabelWidth: theme.space(70)
                     clickable: !page.searching
