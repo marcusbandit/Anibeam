@@ -501,6 +501,8 @@ core-pair-too-soon = Parowanie właśnie zakończyło się bez połączenia, wi�
 core-pair-gone = To parowanie dobiegło końca, bo minął czas albo zostało odrzucone. Zacznij od nowa.
 core-pair-bad = Nie udało się odczytać prośby o parowanie.
 core-pair-unsigned = Parowanie wymaga nowszego Anibeam na tamtym urządzeniu.
+core-host-pair-first = Pair this device with that computer first.
+core-host-ticket-refused = That link to the episode no longer works. Open the episode again.
 core-host-starting = Uruchamianie
 # $addresses is a list of address:port, joined with commas.
 core-host-serving = Udostępnia na { $addresses }

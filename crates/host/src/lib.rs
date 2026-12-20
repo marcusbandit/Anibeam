@@ -8,7 +8,9 @@
 //! the Tailscale addresses it finds, and looks again every minute, so a
 //! tailnet that comes up after the core (or an address that changes) is
 //! picked up without a restart. Turning the preference off, or shutting the
-//! core down, ends the task and the servers with it. `ANIBEAM_HOST_BIND`
+//! core down, ends the task and the servers with it. With "Share on home
+//! network" on it binds this machine's private LAN addresses too (#558), and
+//! switching that changes the listeners at once. `ANIBEAM_HOST_BIND`
 //! (`ip:port`) replaces the address search, for development and tests.
 //!
 //! The host team (#854) is this crate: the tailnet host here and the library
@@ -26,6 +28,7 @@ pub mod pairing;
 pub mod peers;
 pub mod server;
 pub mod stream;
+pub mod tickets;
 pub mod transfer;
 pub mod trust;
 
@@ -105,6 +108,13 @@ pub struct Host {
     held: AtomicBool,
     /// Whether the episodes themselves are served, from the preference.
     streaming: AtomicBool,
+    /// Whether the host also listens on the home network, from the
+    /// preference (#558). Shared with the supervisor, which reads it each time
+    /// it looks at the interfaces.
+    home_network: Arc<AtomicBool>,
+    /// Wakes the supervisor when `home_network` changes, so the listeners
+    /// follow at once rather than at the next check.
+    rebind: Arc<tokio::sync::Notify>,
     /// The ids of the tailnet devices the person switched off.
     off: Mutex<Vec<String>>,
     /// On a tagged machine, the Tailscale user id the person named as theirs (#663),
@@ -124,6 +134,8 @@ pub struct Host {
     pub keys: keys::Keys,
     /// The device pairing with this one right now, if any (#557).
     pub pairing: pairing::Pairing,
+    /// The tickets paired devices off the tailnet play the files with (#558).
+    pub tickets: tickets::Tickets,
 }
 
 struct Run {
@@ -187,6 +199,8 @@ impl Host {
             bind: Mutex::new(None),
             held: AtomicBool::new(false),
             streaming: AtomicBool::new(true),
+            home_network: Arc::new(AtomicBool::new(false)),
+            rebind: Arc::new(tokio::sync::Notify::new()),
             off: Mutex::new(Vec::new()),
             owner_pick: Mutex::new(String::new()),
             tailnet: Mutex::new((None, None)),
@@ -195,6 +209,20 @@ impl Host {
             pulled: Mutex::new(std::collections::HashMap::new()),
             keys: keys::Keys::new(),
             pairing: pairing::Pairing::default(),
+            tickets: tickets::Tickets::default(),
+        }
+    }
+
+    /// Whether the host also listens on the home network (#558).
+    pub fn home_network(&self) -> bool {
+        self.home_network.load(Ordering::SeqCst)
+    }
+
+    /// Switches the home network on or off. A running supervisor changes its
+    /// listeners at once; one started later reads it when it starts.
+    pub fn set_home_network(&self, on: bool) {
+        if self.home_network.swap(on, Ordering::SeqCst) != on {
+            self.rebind.notify_one();
         }
     }
 
@@ -373,6 +401,10 @@ impl Host {
             self.status.clone(),
             cancel.clone(),
             bind,
+            Home {
+                on: self.home_network.clone(),
+                changed: self.rebind.clone(),
+            },
         ));
         *run = Some(Run { cancel, task });
     }
@@ -387,10 +419,11 @@ impl Host {
 }
 
 /// What a preferences save hands the host (`SetPreferences`): whether it
-/// streams the episodes, which devices are switched off, and whether it
-/// shares at all.
+/// streams the episodes, which devices are switched off, whether it listens
+/// on the home network too, and whether it shares at all.
 pub fn apply_preferences(host: &Arc<Host>, p: &Preferences) {
     host.set_streaming(p.stream_over_tailscale);
+    host.set_home_network(p.share_on_home_network);
     host.set_switched_off(p.tailnet_switched_off.clone());
     host.set_owner_pick(p.tailnet_owner.clone());
     host.follow(p.share_over_tailscale);
@@ -403,6 +436,7 @@ pub fn sync(host: &Arc<Host>) {
     let on = match host.services.store.read(prefs::load_preferences) {
         Ok(p) => {
             host.set_streaming(p.stream_over_tailscale);
+            host.set_home_network(p.share_on_home_network);
             host.set_switched_off(p.tailnet_switched_off);
             host.set_owner_pick(p.tailnet_owner);
             p.share_over_tailscale
@@ -522,6 +556,7 @@ pub fn paired_call(host: &Host) -> Result<Reply, CoreError> {
 /// `UnpairDevice`.
 pub fn unpair_call(host: &Host, key: &str) -> Result<Reply, CoreError> {
     keys::unpair(host, key)?;
+    host.tickets.forget(key);
     paired_changed(host);
     paired_call(host)
 }
@@ -776,11 +811,19 @@ impl Serving {
     }
 }
 
+/// The home network switch as the supervisor follows it: what it says, and
+/// what wakes it when that changes.
+struct Home {
+    on: Arc<AtomicBool>,
+    changed: Arc<tokio::sync::Notify>,
+}
+
 async fn supervise(
     host: Weak<Host>,
     status: Arc<Status>,
     cancel: CancellationToken,
     bind: Option<String>,
+    home: Home,
 ) {
     let waiting = |message: &str| HostStatus {
         enabled: true,
@@ -789,9 +832,10 @@ async fn supervise(
     };
     let mut serving: Option<Serving> = None;
     loop {
-        match addr::wanted(
+        match addr::wanted_on(
             bind.as_deref(),
             &anibeam_foundation::machine::local_addresses(),
+            home.on.load(Ordering::SeqCst),
         ) {
             Err(message) => {
                 if let Some(old) = serving.take() {
@@ -854,6 +898,7 @@ async fn supervise(
         tokio::select! {
             _ = cancel.cancelled() => break,
             _ = tokio::time::sleep(RECHECK) => {}
+            _ = home.changed.notified() => {}
         }
     }
     if let Some(old) = serving.take() {
@@ -1129,6 +1174,38 @@ mod tests {
             Asker::Owner,
             "forgotten: everyone is the owner's"
         );
+    }
+
+    /// #558: switching the home network wakes the supervisor once per change, so its
+    /// listeners follow at once; saving the same value again wakes nothing.
+    #[test]
+    fn the_home_network_switch_wakes_the_supervisor_only_when_it_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let teams = Teams::open(dir.path());
+        let host = &teams.host;
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        let woke = || {
+            rt.block_on(async {
+                tokio::time::timeout(Duration::from_millis(50), host.rebind.notified())
+                    .await
+                    .is_ok()
+            })
+        };
+        assert!(!host.home_network());
+        let mut p = host.services.store.read(prefs::load_preferences).unwrap();
+        assert!(!p.share_on_home_network, "off by default");
+        p.share_on_home_network = true;
+        apply_preferences(host, &p);
+        assert!(host.home_network());
+        assert!(woke());
+        apply_preferences(host, &p);
+        assert!(!woke(), "the same value again");
+        host.set_home_network(false);
+        assert!(woke());
+        assert!(!host.home_network());
     }
 
     /// An untagged computer reads its user from the status, whatever the pick says.

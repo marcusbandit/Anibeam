@@ -503,6 +503,8 @@ core-pair-too-soon = Связывание только что завершило
 core-pair-gone = Это связывание завершено, так как время вышло или запрос отклонили. Начните заново.
 core-pair-bad = Не удалось прочитать запрос на связывание.
 core-pair-unsigned = Для связывания на том устройстве нужна более новая версия Anibeam.
+core-host-pair-first = Pair this device with that computer first.
+core-host-ticket-refused = That link to the episode no longer works. Open the episode again.
 core-host-starting = Запуск
 # $addresses is a list of address:port, joined with commas.
 core-host-serving = Доступно на { $addresses }

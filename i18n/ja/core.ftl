@@ -485,6 +485,8 @@ core-pair-too-soon = 先ほどのペアリングが完了せずに終わった�
 core-pair-gone = そのペアリングは時間切れか拒否されたため終了しました。最初からやり直してください。
 core-pair-bad = ペアリングのリクエストを読み取れませんでした。
 core-pair-unsigned = ペアリングにはそのデバイス側で新しいAnibeamが必要です。
+core-host-pair-first = Pair this device with that computer first.
+core-host-ticket-refused = That link to the episode no longer works. Open the episode again.
 core-host-starting = 起動中
 # $addresses is a list of address:port, joined with commas.
 core-host-serving = { $addresses }で公開中

@@ -1,5 +1,6 @@
 //! Where the host listens: the addresses Tailscale gave this machine, picked
-//! out of everything its interfaces hold, and the URLs they make.
+//! out of everything its interfaces hold, and with "Share on home network"
+//! on its private LAN addresses too (#558), and the URLs they make.
 
 use std::net::{IpAddr, SocketAddr};
 
@@ -26,19 +27,54 @@ pub fn pick(all: &[IpAddr]) -> Vec<IpAddr> {
     mine
 }
 
+/// A private address of the home network that Tailscale does not own: IPv4
+/// in 10/8, 172.16/12 or 192.168/16, IPv6 in the unique-local fc00::/7. Tailscale's own IPv6 prefix sits inside fc00::/7, so it is taken
+/// out by name.
+pub fn is_home(ip: &IpAddr) -> bool {
+    let private = match ip {
+        IpAddr::V4(v4) => v4.is_private(),
+        IpAddr::V6(v6) => (v6.segments()[0] & 0xfe00) == 0xfc00,
+    };
+    private && !is_tailscale(ip)
+}
+
+/// The home network addresses among `all`: IPv4 first, each once, in order.
+pub fn pick_home(all: &[IpAddr]) -> Vec<IpAddr> {
+    let mut mine: Vec<IpAddr> = all.iter().copied().filter(is_home).collect();
+    mine.sort_by_key(|ip| (ip.is_ipv6(), *ip));
+    mine.dedup();
+    mine
+}
+
 /// The sockets to listen on: the override when there is one
 /// (`ANIBEAM_HOST_BIND`, an `ip:port`), else each Tailscale address on the
 /// default port. Empty when Tailscale is not up. Err is the override's own
 /// text when it is not an address.
 pub fn wanted(bind_override: Option<&str>, all: &[IpAddr]) -> Result<Vec<SocketAddr>, String> {
+    wanted_on(bind_override, all, false)
+}
+
+/// [`wanted`], and with `home` set each home network address after the
+/// Tailscale ones. The override still replaces them all.
+pub fn wanted_on(
+    bind_override: Option<&str>,
+    all: &[IpAddr],
+    home: bool,
+) -> Result<Vec<SocketAddr>, String> {
     match bind_override.map(str::trim).filter(|s| !s.is_empty()) {
         Some(text) => text.parse::<SocketAddr>().map(|a| vec![a]).map_err(|_| {
             anibeam_contract::i18n::tr("core-host-not-an-address", &[("text", text.into())])
         }),
-        None => Ok(pick(all)
-            .into_iter()
-            .map(|ip| SocketAddr::new(ip, DEFAULT_PORT))
-            .collect()),
+        None => {
+            let mut ips = pick(all);
+            if home {
+                ips.extend(pick_home(all));
+            }
+            Ok(ips
+                .into_iter()
+                .map(|ip| SocketAddr::new(ip, DEFAULT_PORT))
+                .collect())
+        }
     }
 }
 
@@ -127,5 +163,102 @@ mod tests {
             vec!["0.0.0.0:8790".parse().unwrap()]
         );
         assert!(wanted(Some("not an address"), &all).is_err());
+    }
+
+    /// An IPv4 address from its octets, so the edges of each range are written as numbers.
+    fn v4(o: [u8; 4]) -> IpAddr {
+        IpAddr::from(o)
+    }
+
+    /// An address in Tailscale's IPv6 prefix.
+    fn tailscale_v6(last: u16) -> IpAddr {
+        IpAddr::from(std::net::Ipv6Addr::new(
+            0xfd7a, 0x115c, 0xa1e0, 0, 0, 0, 0, last,
+        ))
+    }
+
+    #[test]
+    fn the_home_network_is_the_private_ranges_and_nothing_tailscale_owns() {
+        for home in [
+            v4([10, 0, 0, 1]),
+            v4([10, 255, 255, 255]),
+            v4([172, 16, 0, 1]),
+            v4([172, 31, 255, 255]),
+            v4([192, 168, 1, 10]),
+            v4([192, 168, 255, 255]),
+            ip("fc00::1"),
+            ip("fd12:3456:789a::1"),
+            ip("fdff:ffff::1"),
+        ] {
+            assert!(is_home(&home), "{home}");
+        }
+        for not in [
+            // Tailscale's own, both of them, though its IPv6 prefix is unique-local.
+            ip("100.64.0.1"),
+            tailscale_v6(1),
+            // Right beside the private ranges.
+            v4([172, 15, 255, 255]),
+            v4([172, 32, 0, 1]),
+            v4([192, 167, 255, 255]),
+            v4([192, 169, 0, 1]),
+            v4([11, 0, 0, 1]),
+            ip("fbff::1"),
+            ip("fe00::1"),
+            // Loopback, link-local and the public internet.
+            ip("127.0.0.1"),
+            ip("::1"),
+            ip("169.254.1.1"),
+            ip("fe80::1"),
+            ip("198.51.100.7"),
+            ip("2001:db8::1"),
+        ] {
+            assert!(!is_home(&not), "{not}");
+        }
+    }
+
+    #[test]
+    fn the_home_network_is_listened_on_only_when_asked_and_after_the_tailnet() {
+        let all = [
+            ip("192.168.1.20"),
+            ip("127.0.0.1"),
+            ip("fd12::5"),
+            ip("100.64.0.1"),
+            tailscale_v6(5),
+            ip("10.0.0.2"),
+            ip("192.168.1.20"),
+            ip("fe80::1"),
+        ];
+        assert_eq!(
+            pick_home(&all),
+            vec![ip("10.0.0.2"), ip("192.168.1.20"), ip("fd12::5")]
+        );
+        let at = |s: &str| -> SocketAddr { SocketAddr::new(ip(s), DEFAULT_PORT) };
+        assert_eq!(
+            wanted_on(None, &all, false).unwrap(),
+            vec![
+                at("100.64.0.1"),
+                SocketAddr::new(tailscale_v6(5), DEFAULT_PORT)
+            ]
+        );
+        assert_eq!(
+            wanted_on(None, &all, true).unwrap(),
+            vec![
+                at("100.64.0.1"),
+                SocketAddr::new(tailscale_v6(5), DEFAULT_PORT),
+                at("10.0.0.2"),
+                at("192.168.1.20"),
+                at("fd12::5"),
+            ]
+        );
+        // Without Tailscale, the home network alone.
+        assert_eq!(
+            wanted_on(None, &[ip("192.168.1.20")], true).unwrap(),
+            vec![at("192.168.1.20")]
+        );
+        // The override still replaces everything.
+        assert_eq!(
+            wanted_on(Some("127.0.0.1:0"), &all, true).unwrap(),
+            vec!["127.0.0.1:0".parse().unwrap()]
+        );
     }
 }

@@ -125,6 +125,13 @@ impl Keys {
         recover(&self.paired).clone()
     }
 
+    /// Whether this machine is paired with the device whose key is `key`.
+    pub fn is_paired(&self, key: &str) -> bool {
+        recover(&self.paired)
+            .iter()
+            .any(|p| p.key.eq_ignore_ascii_case(key))
+    }
+
     /// What the proof in `header`, if any, says of a `method` request for
     /// `path` at this machine's time `now`.
     pub fn judge(&self, header: Option<&str>, method: &str, path: &str, now: i64) -> Proof {

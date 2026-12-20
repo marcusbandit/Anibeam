@@ -10,6 +10,10 @@
 //! host answers that person's own profile ([`asker`]). This machine and the devices of the
 //! person it belongs to are the owner's.
 //!
+//! With "Share on home network" on (#558), a device on this machine's home network is
+//! answered as far as pairing and no further ([`limited`]): its hello and the pairing
+//! routes. Once paired, its signed requests are answered as a paired device's anywhere.
+//!
 //! Trust follows the address a request comes from, as Tailscale delivers it. A device that
 //! forwards other traffic onto the tailnet (a subnet router that rewrites the source, a
 //! proxy on a trusted device) makes that traffic look like its own, so it is trusted as
@@ -292,6 +296,26 @@ pub(crate) fn canonical(ip: IpAddr) -> IpAddr {
     }
 }
 
+/// Whether a request from `from`, judged `verdict`, may reach the routes a device needs
+/// to pair and no others (#558): only with the home network shared, and only from a
+/// private address of it. A paired device's proof opens everything before this is asked;
+/// anything else off the tailnet stays refused.
+pub fn limited(from: IpAddr, verdict: &Verdict, home_network: bool) -> bool {
+    home_network && *verdict == Verdict::Outside && addr::is_home(&canonical(from))
+}
+
+/// The routes a [`limited`] asker reaches: the hello and the three pairing steps.
+pub fn limited_route(path: &str) -> bool {
+    use anibeam_host_api as wire;
+    [
+        wire::HELLO,
+        wire::PAIR_START,
+        wire::PAIR_REVEAL,
+        wire::PAIR_ANSWER,
+    ]
+    .contains(&path)
+}
+
 /// What a refused device is told.
 pub fn refusal(v: &Verdict) -> Option<&'static str> {
     match v {
@@ -475,6 +499,56 @@ mod tests {
         ] {
             assert_eq!(decide(ip(from), &[], Some(&t)), Verdict::Outside, "{from}");
             assert_eq!(decide(ip(from), &[], None), Verdict::Outside, "{from}");
+        }
+    }
+
+    #[test]
+    fn only_the_home_network_is_limited_and_only_when_it_is_shared() {
+        let outside = Verdict::Outside;
+        for from in [
+            "192.168.1.20",
+            "10.0.2.2",
+            "172.17.0.4",
+            "fd12::5",
+            "::ffff:192.168.1.20",
+        ] {
+            assert!(limited(ip(from), &outside, true), "{from}");
+            assert!(!limited(ip(from), &outside, false), "{from} unshared");
+        }
+        // The public internet and link-local stay refused even when shared.
+        for from in ["198.51.100.7", "8.8.8.8", "fe80::1", "169.254.0.9"] {
+            assert!(!limited(ip(from), &outside, true), "{from}");
+        }
+        // The tailnet and this machine are never limited: they are judged as before.
+        assert!(!limited(ip("100.64.0.2"), &Verdict::Serve, true));
+        assert!(!limited(ip("127.0.0.1"), &Verdict::Serve, true));
+        let off = Verdict::SwitchedOff("pixel".into());
+        assert!(!limited(ip("100.64.0.2"), &off, true));
+    }
+
+    #[test]
+    fn a_limited_asker_reaches_the_hello_and_pairing_alone() {
+        use anibeam_host_api as wire;
+        for path in [
+            wire::HELLO,
+            wire::PAIR_START,
+            wire::PAIR_REVEAL,
+            wire::PAIR_ANSWER,
+        ] {
+            assert!(limited_route(path), "{path}");
+        }
+        for path in [
+            wire::SNAPSHOT,
+            wire::PEERS,
+            wire::HISTORY,
+            wire::CALL,
+            wire::TICKETS,
+            "/api/v1/posters/1",
+            "/api/v1/files/1",
+            "/api/v1/hello/",
+            "/",
+        ] {
+            assert!(!limited_route(path), "{path}");
         }
     }
 

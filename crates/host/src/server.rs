@@ -1,6 +1,7 @@
 //! The routes. Every one is a `GET` and reads, but for the playback calls
-//! (`stream`); anything else is told so in a small JSON error. The snapshot is built at most once every thirty seconds
-//! however many clients ask.
+//! (`stream`), pairing and tickets; anything else is told so in a small JSON
+//! error. The snapshot is built at most once every thirty seconds however
+//! many clients ask.
 
 use std::collections::HashMap;
 use std::path::Path as FsPath;
@@ -11,13 +12,13 @@ use anibeam_host_api as wire;
 use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::extract::{ConnectInfo, Path, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 
 use super::Host;
 use super::build::{self, LibraryPart};
-use super::{convert, history, keys, peers, stream, trust};
+use super::{addr, convert, history, keys, peers, stream, tickets, trust};
 use anibeam_contract::CoreError;
 use anibeam_foundation::machine::hostname;
 use anibeam_foundation::sync::recover;
@@ -83,8 +84,9 @@ pub fn router(team: Weak<Host>) -> Router {
             served.clone(),
             streaming_on,
         ));
-    Router::new()
+    let routes = Router::new()
         .route(wire::HELLO, get(hello))
+        .route(wire::TICKETS, post(ticket))
         .route(wire::SNAPSHOT, get(snapshot))
         .route(wire::PEERS, get(peer_list))
         .route(wire::HISTORY, get(history_document))
@@ -100,13 +102,50 @@ pub fn router(team: Weak<Host>) -> Router {
             trusted,
         ))
         .layer(axum::middleware::from_fn(known_host))
-        .with_state(served)
+        .with_state(served);
+    // A ticket's prefix comes off before the routes are matched, so the file
+    // routes answer under it unchanged (#558).
+    Router::new()
+        .fallback_service(routes)
+        .layer(axum::middleware::from_fn(ticketed))
+}
+
+/// A request under a ticket (`/t/<token>/...`), with the path put back as the
+/// routes read it. Set by [`ticketed`] alone, so no client can claim one any
+/// other way; [`trusted`] checks the token.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TicketClaim(pub String);
+
+/// Takes a ticket's prefix off the path: `/t/<token>/api/v1/files/7` is
+/// answered as `/api/v1/files/7`, marked with the token. Anything else
+/// passes as it is.
+async fn ticketed(mut request: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    let Some(rest) = request.uri().path().strip_prefix(wire::TICKET_PREFIX) else {
+        return next.run(request).await;
+    };
+    let (token, tail) = rest.split_once('/').unwrap_or((rest, ""));
+    let token = token.to_string();
+    let path = match request.uri().query() {
+        Some(query) => format!("/{tail}?{query}"),
+        None => format!("/{tail}"),
+    };
+    let mut parts = request.uri().clone().into_parts();
+    let Ok(path) = path.parse() else {
+        return not_found().await;
+    };
+    parts.path_and_query = Some(path);
+    let Ok(uri) = Uri::from_parts(parts) else {
+        return not_found().await;
+    };
+    *request.uri_mut() = uri;
+    request.extensions_mut().insert(TicketClaim(token));
+    next.run(request).await
 }
 
 /// Refuses a request whose `Host` names somewhere other than this machine,
-/// so a web page that rebinds its own domain to a tailnet address cannot
-/// read the library. An address, the machine's name, or a tailnet name
-/// passes.
+/// so a web page that rebinds its own domain to a tailnet or home address
+/// cannot read the library. An address, the machine's name, that name under
+/// `.local`, a tailnet name or localhost passes (`host_allowed`).
 async fn known_host(request: axum::extract::Request, next: axum::middleware::Next) -> Response {
     let host = request
         .headers()
@@ -153,12 +192,38 @@ async fn streaming_on(
     }
 }
 
+/// What [`trusted`] made of a request.
+enum Judged {
+    /// Refused, and what the device is told.
+    Refused(String),
+    /// From the home network and not a paired device: the hello and pairing
+    /// alone (#558).
+    Limited,
+    /// Answered as this profile, for this person as the tailnet names them.
+    Answered(u64, Option<TailnetUser>),
+    /// Trusted, but the host cannot tell whose device it is.
+    Nobody,
+}
+
+/// What a device that must pair first is told, from the home network.
+fn pair_first() -> String {
+    anibeam_contract::i18n::tr("core-host-pair-first", &[])
+}
+
+/// What a request under a ticket that does not open it is told.
+fn ticket_refused() -> String {
+    anibeam_contract::i18n::tr("core-host-ticket-refused", &[])
+}
+
 /// Refuses a request from a device the person has not trusted: one switched
 /// off in Settings, one the host cannot place on the tailnet while any is,
 /// and anything off the tailnet (`trust::decide`). A request may also carry
 /// a proof of the device that sent it (`keys`): one that does not check out
 /// is refused wherever it comes from, and one from a paired device is
-/// answered from off the tailnet too. It runs before every route.
+/// answered from off the tailnet too. With the home network shared, a device
+/// there that is not paired reaches the hello and pairing alone
+/// (`trust::limited`). A request under a ticket is the ticket's to open
+/// (`tickets`). It runs before every route.
 async fn trusted(
     State(st): State<Arc<Served>>,
     ConnectInfo(from): ConnectInfo<std::net::SocketAddr>,
@@ -168,6 +233,9 @@ async fn trusted(
     let Some(team) = st.live() else {
         return error(StatusCode::SERVICE_UNAVAILABLE, "core is shutting down");
     };
+    if let Some(TicketClaim(token)) = request.extensions().get::<TicketClaim>().cloned() {
+        return under_ticket(team, from, token, request, next).await;
+    }
     let header = request
         .headers()
         .get(wire::proof::HEADER)
@@ -177,6 +245,8 @@ async fn trusted(
         || request.uri().path().to_string(),
         |p| p.as_str().to_string(),
     );
+    let route = request.uri().path().to_string();
+    let home = team.home_network();
     // Reading the tailnet can run `tailscale`, and the key the keyring, so
     // both stay off the async threads.
     let served = st.clone();
@@ -190,12 +260,22 @@ async fn trusted(
         // cannot place there might be the device the person switched off, so it
         // stays refused whatever key it holds.
         let refused = match (&verdict, &proof) {
-            (_, keys::Proof::Refused(why)) => Some(*why),
+            (_, keys::Proof::Refused(why)) => Some((*why).to_string()),
             (trust::Verdict::Outside, keys::Proof::Paired { .. }) => None,
-            _ => trust::refusal(&verdict),
+            // The home network, shared, reaches pairing and nothing else (#558).
+            _ if trust::limited(from.ip(), &verdict, home) => {
+                let judged = if trust::limited_route(&route) {
+                    Judged::Limited
+                } else {
+                    Judged::Refused(pair_first())
+                };
+                return Ok((proof, judged));
+            }
+            _ => trust::refusal(&verdict).map(str::to_string),
         };
-        if refused.is_some() {
-            return Ok((verdict, proof, refused, None));
+        if let Some(why) = refused {
+            tracing::debug!("host refused {from}: {verdict:?}, {proof:?}");
+            return Ok((proof, Judged::Refused(why)));
         }
         // Who asks (#631). A device paired from off the tailnet was paired by the
         // owner, so it is the owner's; a tailnet device is its Tailscale user's.
@@ -216,11 +296,11 @@ async fn trusted(
         let key = match &asker {
             Asker::Owner => String::new(),
             Asker::Person(user) => user.id.clone(),
-            Asker::Unknown => return Ok((verdict, proof, None, None)),
+            Asker::Unknown => return Ok((proof, Judged::Nobody)),
         };
         let known = recover(&served.profiles).get(&key).copied();
         if let Some(id) = known {
-            return Ok((verdict, proof, None, Some((id, who))));
+            return Ok((proof, Judged::Answered(id, who)));
         }
         let now = time::now_secs();
         let learned = me.is_some();
@@ -235,33 +315,85 @@ async fn trusted(
         {
             recover(&served.profiles).insert(key, id);
         }
-        Ok::<_, CoreError>((verdict, proof, None, profile.map(|id| (id, who))))
+        Ok::<_, CoreError>((
+            proof,
+            profile.map_or(Judged::Nobody, |id| Judged::Answered(id, who)),
+        ))
     })
     .await;
-    let (verdict, proof, refused, profile) = match judged {
+    let (proof, judged) = match judged {
         Ok(Ok(judged)) => judged,
         Ok(Err(e)) => return failed(&e),
         Err(_) => (
-            trust::Verdict::Unknown,
             keys::Proof::None,
-            trust::refusal(&trust::Verdict::Unknown),
-            None,
+            Judged::Refused(
+                trust::refusal(&trust::Verdict::Unknown)
+                    .unwrap_or_default()
+                    .to_string(),
+            ),
         ),
     };
-    if let Some(why) = refused {
-        tracing::debug!("host refused {from}: {verdict:?}, {proof:?}");
-        return error(StatusCode::FORBIDDEN, why);
-    }
-    let Some((profile, who)) = profile else {
-        tracing::debug!("host refused {from}: no person for it on the tailnet");
-        return error(StatusCode::FORBIDDEN, trust::UNKNOWN_PERSON);
-    };
     let mut request = request;
-    request.extensions_mut().insert(Profile(profile));
-    request.extensions_mut().insert(Person(who));
-    if let keys::Proof::Paired { key, .. } | keys::Proof::Unpaired { key } = proof {
-        request.extensions_mut().insert(Signed(key));
+    match judged {
+        Judged::Refused(why) => return error(StatusCode::FORBIDDEN, &why),
+        Judged::Nobody => {
+            tracing::debug!("host refused {from}: no person for it on the tailnet");
+            return error(StatusCode::FORBIDDEN, trust::UNKNOWN_PERSON);
+        }
+        Judged::Limited => {
+            request.extensions_mut().insert(Limited);
+        }
+        Judged::Answered(profile, who) => {
+            request.extensions_mut().insert(Profile(profile));
+            request.extensions_mut().insert(Person(who));
+        }
     }
+    match proof {
+        keys::Proof::Paired { key, .. } => {
+            request.extensions_mut().insert(Signed(key.clone()));
+            request.extensions_mut().insert(PairedKey(key));
+        }
+        keys::Proof::Unpaired { key } => {
+            request.extensions_mut().insert(Signed(key));
+        }
+        _ => {}
+    }
+    next.run(request).await
+}
+
+/// A request under a ticket: answered as the ticket's profile when the ticket
+/// is good from this address and the path is a file route. A tailnet device
+/// switched off, or one the host cannot place, stays refused whatever it
+/// holds, as with a paired proof.
+async fn under_ticket(
+    team: Arc<Host>,
+    from: std::net::SocketAddr,
+    token: String,
+    mut request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    if !tickets::opens(request.uri().path()) {
+        return error(StatusCode::FORBIDDEN, &ticket_refused());
+    }
+    let profile = tokio::task::spawn_blocking(move || {
+        let verdict = team.verdict(from.ip());
+        if verdict != trust::Verdict::Outside && trust::refusal(&verdict).is_some() {
+            return None;
+        }
+        team.tickets
+            .check(&token, from.ip(), Instant::now(), |key| {
+                team.keys.is_paired(key)
+            })
+    })
+    .await
+    .ok()
+    .flatten();
+    let Some(profile) = profile else {
+        tracing::debug!("host refused {from}: a ticket that does not open this");
+        return error(StatusCode::FORBIDDEN, &ticket_refused());
+    };
+    request.extensions_mut().insert(Profile(profile));
+    request.extensions_mut().insert(Person(None));
     next.run(request).await
 }
 
@@ -270,13 +402,30 @@ async fn trusted(
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Signed(pub String);
 
+/// The key of the paired device whose proof a request carries, set by
+/// [`trusted`]: what a ticket is made for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PairedKey(pub String);
+
+/// Set by [`trusted`] on a request it answers only as far as pairing (#558).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Limited;
+
+/// Whether `host`, a request's `Host` header, names this machine `machine`:
+/// an address, the machine's name, that name under `.local`, a tailnet name
+/// under `.ts.net`, or localhost. Anything else is some other site's name,
+/// and the request is refused.
 pub fn host_allowed(host: &str, machine: &str) -> bool {
     let name = match host.strip_prefix('[') {
         Some(v6) => {
-            return v6
-                .split(']')
-                .next()
-                .is_some_and(|ip| ip.parse::<std::net::Ipv6Addr>().is_ok());
+            let Some((ip, rest)) = v6.split_once(']') else {
+                return false;
+            };
+            let port = rest.is_empty()
+                || rest
+                    .strip_prefix(':')
+                    .is_some_and(|p| p.parse::<u16>().is_ok());
+            return port && ip.parse::<std::net::Ipv6Addr>().is_ok();
         }
         None => host.rsplit_once(':').map_or(host, |(h, _)| h),
     }
@@ -285,11 +434,12 @@ pub fn host_allowed(host: &str, machine: &str) -> bool {
     if name.parse::<std::net::IpAddr>().is_ok() {
         return true;
     }
-    let machine = machine.to_ascii_lowercase();
-    let first = name.split('.').next().unwrap_or_default();
-    name.ends_with(".ts.net")
-        || name == "localhost"
-        || (!machine.is_empty() && first == machine.split('.').next().unwrap_or_default())
+    if name == "localhost" || name.ends_with(".ts.net") {
+        return true;
+    }
+    let machine = machine.trim_end_matches('.').to_ascii_lowercase();
+    let short = machine.split('.').next().unwrap_or_default();
+    !short.is_empty() && (name == machine || name == short || name == format!("{short}.local"))
 }
 
 pub(super) fn error(status: StatusCode, message: &str) -> Response {
@@ -336,6 +486,7 @@ async fn hello(
     ConnectInfo(from): ConnectInfo<std::net::SocketAddr>,
     profile: Option<axum::Extension<Profile>>,
     person: Option<axum::Extension<Person>>,
+    limited: Option<axum::Extension<Limited>>,
 ) -> Response {
     // Downloads are offered only to the owner's devices, the only ones the call route
     // takes them from (#733).
@@ -347,6 +498,9 @@ async fn hello(
     let key = team
         .as_ref()
         .and_then(|team| team.keys.mine(&team.services.paths.device_key_path()));
+    if limited.is_some() {
+        return send(&limited_hello(&st.host, key.map(|k| k.public())));
+    }
     let streaming = team.as_ref().is_some_and(|team| team.streaming());
     let relayed = team
         .as_ref()
@@ -382,11 +536,78 @@ async fn hello(
         streaming_off: !streaming,
         relayed,
         profile: named,
+        limited: false,
+        tickets: off_tailnet(from.ip()),
     };
-    match serde_json::to_vec(&hello) {
+    send(&hello)
+}
+
+fn send<T: serde::Serialize>(value: &T) -> Response {
+    match serde_json::to_vec(value) {
         Ok(body) => json(Bytes::from(body)),
         Err(e) => failed(&e.into()),
     }
+}
+
+/// The hello a device on the home network gets before it is paired (#558):
+/// who answers, its key and the proof and pair features, so the device can
+/// pair, and nothing about the library or the person.
+fn limited_hello(host: &str, key: Option<String>) -> wire::Hello {
+    let features = if key.is_some() {
+        vec![
+            wire::FEATURE_PROOF.to_string(),
+            wire::FEATURE_PAIR.to_string(),
+        ]
+    } else {
+        Vec::new()
+    };
+    wire::Hello {
+        app: wire::APP.to_string(),
+        api: wire::API_VERSION,
+        version: anibeam_net::VERSION.to_string(),
+        host: host.to_string(),
+        now: time::now_secs(),
+        features,
+        key: key.unwrap_or_default(),
+        streaming_off: false,
+        relayed: false,
+        profile: None,
+        limited: true,
+        tickets: false,
+    }
+}
+
+/// Whether `from` is off the tailnet and this machine, so a player there
+/// needs a ticket for the files.
+fn off_tailnet(from: std::net::IpAddr) -> bool {
+    let from = trust::canonical(from);
+    !from.is_loopback() && !addr::is_tailscale(&from)
+}
+
+/// `POST` [`wire::TICKETS`]: a ticket for the file routes, for a paired
+/// device's signed request only, bound to the address it asks from and the
+/// profile it is answered as (#558).
+async fn ticket(
+    State(st): State<Arc<Served>>,
+    ConnectInfo(from): ConnectInfo<std::net::SocketAddr>,
+    profile: Option<axum::Extension<Profile>>,
+    paired: Option<axum::Extension<PairedKey>>,
+) -> Response {
+    let (Some(axum::Extension(Profile(profile))), Some(axum::Extension(PairedKey(key)))) =
+        (profile, paired)
+    else {
+        return error(StatusCode::FORBIDDEN, &pair_first());
+    };
+    let Some(team) = st.live() else {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "core is shutting down");
+    };
+    let token = wire::proof::hex(&rand::random::<[u8; 32]>());
+    team.tickets
+        .issue(token.clone(), from.ip(), profile, &key, Instant::now());
+    send(&wire::Ticket {
+        token,
+        idle_for: tickets::IDLE.as_secs(),
+    })
 }
 
 /// What this host serves past the snapshot: the list of other Anibeams and
@@ -621,7 +842,95 @@ async fn history_document(
 
 #[cfg(test)]
 mod tests {
-    use super::host_allowed;
+    use super::{host_allowed, limited_hello, off_tailnet};
+    use anibeam_host_api as wire;
+
+    #[test]
+    fn the_host_check_takes_addresses_this_machine_its_local_name_tailnet_names_and_localhost() {
+        for host in [
+            // Address literals, with and without a port.
+            "192.168.1.5",
+            "192.168.1.5:8790",
+            "100.64.0.2",
+            "[fd12::1]",
+            "[fd12::5]:8790",
+            "[::1]:8790",
+            // The machine's exact name, in any case, with a trailing dot.
+            "desk",
+            "DESK:8790",
+            "desk.",
+            // Its name under .local, as mDNS gives it.
+            "desk.local",
+            "Desk.Local.:8790",
+            // Any tailnet name.
+            "desk.example-tailnet.ts.net:8790",
+            "other.example-tailnet.ts.net",
+            "localhost",
+            "localhost:8790",
+        ] {
+            assert!(host_allowed(host, "desk"), "{host}");
+        }
+        for host in [
+            "",
+            "evil.example:8790",
+            // The machine's name as the first label of someone else's domain.
+            "desk.evil.example",
+            "desk.local.evil.example",
+            "desk.lan",
+            "deskx",
+            "xdesk.local",
+            "localhost.evil.example",
+            "ts.net",
+            "desk.example-tailnet.ts.net.evil.example",
+            "[not-an-address]:8790",
+            "[::1]junk",
+            "[::1]:notaport",
+            "[192.168.1.5]",
+        ] {
+            assert!(!host_allowed(host, "desk"), "{host}");
+        }
+        // A machine named with a domain also answers to its short name.
+        assert!(host_allowed("desk.home.example", "desk.home.example"));
+        assert!(host_allowed("desk", "desk.home.example"));
+        assert!(host_allowed("desk.local", "desk.home.example"));
+        assert!(!host_allowed("desk.other.example", "desk.home.example"));
+        // A machine with no name passes only addresses, tailnet names and localhost.
+        assert!(!host_allowed("desk", ""));
+        assert!(!host_allowed(".local", ""));
+        assert!(host_allowed("192.168.1.5", ""));
+    }
+
+    #[test]
+    fn a_limited_hello_names_the_host_and_its_key_and_nothing_more() {
+        let hello = limited_hello("desk", Some("ab12".into()));
+        assert!(hello.limited);
+        assert!(!hello.tickets && !hello.streaming_off && !hello.relayed);
+        assert_eq!(
+            (hello.app.as_str(), hello.api),
+            (wire::APP, wire::API_VERSION)
+        );
+        assert_eq!(hello.host, "desk");
+        assert_eq!(hello.key, "ab12");
+        assert_eq!(hello.features, [wire::FEATURE_PROOF, wire::FEATURE_PAIR]);
+        assert!(hello.profile.is_none());
+        // Without a key there is nothing to pair with.
+        let keyless = limited_hello("desk", None);
+        assert!(keyless.features.is_empty() && keyless.key.is_empty());
+    }
+
+    #[test]
+    fn only_an_asker_off_the_tailnet_needs_tickets() {
+        for from in ["192.168.1.20", "10.0.0.2", "fd12::5", "198.51.100.7"] {
+            assert!(off_tailnet(from.parse().unwrap()), "{from}");
+        }
+        let tailscale_v6 = std::net::IpAddr::from(std::net::Ipv6Addr::new(
+            0xfd7a, 0x115c, 0xa1e0, 0, 0, 0, 0, 2,
+        ));
+        assert!(!off_tailnet(tailscale_v6));
+        for from in ["100.64.0.2", "::ffff:100.64.0.2", "127.0.0.1", "::1"] {
+            assert!(!off_tailnet(from.parse().unwrap()), "{from}");
+        }
+    }
 
     #[test]
     fn only_this_machine_or_an_address_passes_the_host_check() {
