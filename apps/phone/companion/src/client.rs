@@ -94,6 +94,17 @@ fn hosts() -> std::sync::MutexGuard<'static, HashMap<String, (String, i64)>> {
         .unwrap_or_else(|e| e.into_inner())
 }
 
+/// The hosts whose last hello said the file routes need a ticket (#558), by base URL:
+/// the phone is off their tailnet, on the home network.
+static TICKETED: OnceLock<Mutex<std::collections::HashSet<String>>> = OnceLock::new();
+
+fn ticketed() -> std::sync::MutexGuard<'static, std::collections::HashSet<String>> {
+    TICKETED
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
 /// The key each paired host showed when it paired, by base URL (#557). A hello from that
 /// address with another key is someone else's computer, so the phone stops there.
 static PINNED: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
@@ -189,6 +200,16 @@ impl HostClient {
 
     /// One `GET`, whatever status came back: the status and the body.
     fn fetch(&self, path: &str, limit: u64) -> Result<(u16, Vec<u8>), HostError> {
+        self.fetch_signed(path, limit, || self.proof("GET", path))
+    }
+
+    /// [`Self::fetch`], with the proof `sign` makes for each try.
+    fn fetch_signed(
+        &self,
+        path: &str,
+        limit: u64,
+        sign: impl Fn() -> Option<String>,
+    ) -> Result<(u16, Vec<u8>), HostError> {
         let url = format!("{}{}", self.address.base_url(), path);
         // A connection that drops before the answer gets one more try: every route is a
         // GET that changes nothing.
@@ -200,7 +221,7 @@ impl HostClient {
         };
         let call = || {
             let mut request = self.agent.get(&url);
-            if let Some(p) = self.proof("GET", path) {
+            if let Some(p) = sign() {
                 request = request.header(proof::HEADER, p);
             }
             request.call()
@@ -271,10 +292,20 @@ impl HostClient {
     }
 
     /// Asks who is there. Cheap, and the first thing every sync does. A computer this
-    /// phone paired with must still show the key it paired with.
+    /// phone paired with must still show the key it paired with. One that answers only
+    /// as far as pairing, as it does on the home network (#558), is asked again signed
+    /// to the pinned key, so it sees this is the phone it paired with and answers in full.
     pub fn hello(&self) -> Result<Hello, HostError> {
-        let hello = self.hello_unpinned()?;
+        let mut hello = self.hello_unpinned()?;
         let want = pinned().get(&self.address.base_url()).cloned();
+        if hello.limited
+            && self.key.is_some()
+            && let Some(want) = &want
+            && hello.key.eq_ignore_ascii_case(want)
+        {
+            let ahead = hello.now - crate::now();
+            hello = self.hello_signed(want, ahead)?;
+        }
         if let Some(want) = want
             && !hello.key.eq_ignore_ascii_case(&want)
         {
@@ -403,10 +434,23 @@ impl HostClient {
     fn hello_unpinned(&self) -> Result<Hello, HostError> {
         self.lookup()?;
         let (status, body) = self.fetch(api::HELLO, 64 * 1024)?;
+        self.read_hello(status, &body)
+    }
+
+    /// The hello signed to `host_key`, whose clock is `ahead`: the one hello the phone
+    /// signs, for a computer that answered the unsigned one only as far as pairing.
+    fn hello_signed(&self, host_key: &str, ahead: i64) -> Result<Hello, HostError> {
+        let (status, body) = self.fetch_signed(api::HELLO, 64 * 1024, || {
+            self.proof_to(host_key, ahead, "GET", api::HELLO)
+        })?;
+        self.read_hello(status, &body)
+    }
+
+    fn read_hello(&self, status: u16, body: &[u8]) -> Result<Hello, HostError> {
         if status != 200 {
             // A refusal is the computer's own word; any other status on the hello route is
             // a web server that is not Anibeam.
-            return Err(match refusal(status, &body) {
+            return Err(match refusal(status, body) {
                 Some(why) => HostError::Bad(why),
                 None => HostError::NotAnibeam(tr!(
                     "client-not-anibeam-status",
@@ -416,7 +460,7 @@ impl HostClient {
                 )),
             });
         }
-        let hello: Hello = serde_json::from_slice(&body)
+        let hello: Hello = serde_json::from_slice(body)
             .map_err(|_| HostError::NotAnibeam(tr!("client-not-anibeam-hello")))?;
         if hello.app != api::APP {
             return Err(HostError::NotAnibeam(tr!(
@@ -429,9 +473,14 @@ impl HostClient {
         }
         let base = self.address.base_url();
         if hello.features.iter().any(|f| f == api::FEATURE_PROOF) && !hello.key.is_empty() {
-            hosts().insert(base, (hello.key.clone(), hello.now - crate::now()));
+            hosts().insert(base.clone(), (hello.key.clone(), hello.now - crate::now()));
         } else {
             hosts().remove(&base);
+        }
+        if hello.tickets {
+            ticketed().insert(base);
+        } else {
+            ticketed().remove(&base);
         }
         Ok(hello)
     }
@@ -455,12 +504,35 @@ impl HostClient {
     }
 
     /// The host's address with the name looked up, for a player that resolves names on
-    /// its own and may not ask the tailnet's DNS: `http://100.64.0.1:8790`.
+    /// its own and may not ask the tailnet's DNS: `http://100.64.0.1:8790`. When the last
+    /// hello said the files need a ticket (#558), a fresh one goes on the end, so a player
+    /// that cannot sign its requests plays them: `http://192.168.1.5:8790/t/<token>`.
     pub fn stream_base(&self) -> Result<String, HostError> {
         // A SocketAddr writes an IPv6 address in brackets, as a URL wants it, and one made
         // afresh drops a link's scope, which a URL cannot carry as it is.
-        self.lookup()
-            .map(|a| format!("http://{}", std::net::SocketAddr::new(a.ip(), a.port())))
+        let base = self
+            .lookup()
+            .map(|a| format!("http://{}", std::net::SocketAddr::new(a.ip(), a.port())))?;
+        if !ticketed().contains(&self.address.base_url()) {
+            return Ok(base);
+        }
+        let ticket = self.ticket()?;
+        Ok(format!("{base}{}", api::ticket_base(&ticket.token)))
+    }
+
+    /// A ticket for the host's file routes, asked for with a signed request (#558).
+    pub fn ticket(&self) -> Result<api::Ticket, HostError> {
+        let ticket: api::Ticket = self.post_json(api::TICKETS, &self.address.display())?;
+        // The token goes into a path as it is, so anything but hex is not a ticket.
+        if ticket.token.is_empty() || !ticket.token.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(HostError::Bad(tr!(
+                "client-answered",
+                host = self.address.display(),
+                status = "200".to_string(),
+                path = api::TICKETS
+            )));
+        }
+        Ok(ticket)
     }
 
     /// `POST`s JSON and hands back the status and the answer, whatever the status.
@@ -536,11 +608,18 @@ mod proof_tests {
         hello: String,
         count: usize,
     ) -> (HostAddress, mpsc::Receiver<(String, Option<String>)>) {
+        host_answering(vec![hello; count])
+    }
+
+    /// [`host`], answering each request in turn with the next of `answers`.
+    fn host_answering(
+        answers: Vec<String>,
+    ) -> (HostAddress, mpsc::Receiver<(String, Option<String>)>) {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = HostAddress::parse(&l.local_addr().unwrap().to_string()).unwrap();
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
-            for stream in l.incoming().take(count) {
+            for (stream, hello) in l.incoming().zip(answers) {
                 let mut stream = stream.unwrap();
                 let mut reader = BufReader::new(stream.try_clone().unwrap());
                 let mut line = String::new();
@@ -636,5 +715,92 @@ mod proof_tests {
         // Another hello goes unsigned, so a host whose key changed is heard again.
         client.hello().unwrap();
         assert_eq!(seen.recv().unwrap().1, None);
+    }
+
+    /// #558: a computer on the home network answers a hello only as far as pairing.
+    fn limited(key: &str, now: i64) -> String {
+        serde_json::json!({
+            "app": "anibeam", "api": 1, "version": "3.0.0", "host": "desktop",
+            "now": now, "features": [api::FEATURE_PROOF, api::FEATURE_PAIR], "key": key,
+            "limited": true,
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn a_limited_hello_is_asked_again_signed_to_the_key_this_phone_paired_with() {
+        let host_key = DeviceKey::from_seed([9; 32]).public();
+        let phone = DeviceKey::from_seed([7; 32]);
+        let ahead = crate::now() + 3600;
+        let full = hello(&[api::FEATURE_PROOF, api::FEATURE_STREAM], &host_key, ahead);
+        let (address, seen) = host_answering(vec![limited(&host_key, ahead), full]);
+        pin_host_key(&address, Some(&host_key));
+        let client = HostClient::new(agent(), address).with_key(phone.clone());
+
+        let hello = client.hello().unwrap();
+        assert!(!hello.limited, "the signed hello is the full one");
+        assert!(hello.features.iter().any(|f| f == api::FEATURE_STREAM));
+        let (line, first) = seen.recv().unwrap();
+        assert!(line.starts_with("GET /api/v1/hello "), "{line}");
+        assert_eq!(first, None, "the first hello goes unsigned");
+        let (line, header) = seen.recv().unwrap();
+        assert!(line.starts_with("GET /api/v1/hello "), "{line}");
+        let proven = proof::check(&header.unwrap(), &host_key, "GET", api::HELLO, ahead).unwrap();
+        assert_eq!(proven.key, phone.public());
+    }
+
+    #[test]
+    fn a_limited_hello_from_a_computer_not_paired_here_is_taken_as_it_is() {
+        let host_key = DeviceKey::from_seed([9; 32]).public();
+        let other = DeviceKey::from_seed([3; 32]).public();
+        let now = crate::now();
+        // Never paired with this one.
+        let (address, seen) = host_answering(vec![limited(&host_key, now)]);
+        let client = HostClient::new(agent(), address).with_key(DeviceKey::from_seed([7; 32]));
+        assert!(client.hello().unwrap().limited);
+        assert_eq!(seen.recv().unwrap().1, None);
+        assert!(seen.try_recv().is_err(), "asked once");
+
+        // Paired with another key at that address: that is someone else's computer.
+        let (address, seen) = host_answering(vec![limited(&host_key, now)]);
+        pin_host_key(&address, Some(&other));
+        let client = HostClient::new(agent(), address).with_key(DeviceKey::from_seed([7; 32]));
+        assert!(matches!(client.hello(), Err(HostError::Bad(_))));
+        assert_eq!(seen.recv().unwrap().1, None);
+        assert!(
+            seen.try_recv().is_err(),
+            "nothing signed to a key that changed"
+        );
+    }
+
+    #[test]
+    fn a_hello_that_says_tickets_plays_the_files_under_a_fresh_ticket() {
+        let host_key = DeviceKey::from_seed([9; 32]).public();
+        let phone = DeviceKey::from_seed([7; 32]);
+        let now = crate::now();
+        let mut hello_json: serde_json::Value =
+            serde_json::from_str(&hello(&[api::FEATURE_PROOF], &host_key, now)).unwrap();
+        hello_json["tickets"] = true.into();
+        let token = "ab".repeat(32);
+        let ticket = serde_json::json!({ "token": token, "idle_for": 600 }).to_string();
+        let (address, seen) = host_answering(vec![hello_json.to_string(), ticket]);
+        let client = HostClient::new(agent(), address.clone()).with_key(phone.clone());
+        client.hello().unwrap();
+        seen.recv().unwrap();
+
+        let base = client.stream_base().unwrap();
+        assert_eq!(base, format!("{}/t/{token}", address.base_url()));
+        let (line, header) = seen.recv().unwrap();
+        assert!(line.starts_with("POST /api/v1/tickets "), "{line}");
+        let proven = proof::check(&header.unwrap(), &host_key, "POST", api::TICKETS, now).unwrap();
+        assert_eq!(proven.key, phone.public());
+
+        // On the tailnet the hello says nothing of tickets, and the base is the address.
+        let (address, seen) = host_answering(vec![hello(&[api::FEATURE_PROOF], &host_key, now)]);
+        let client = HostClient::new(agent(), address.clone()).with_key(phone);
+        client.hello().unwrap();
+        seen.recv().unwrap();
+        assert_eq!(client.stream_base().unwrap(), address.base_url());
+        assert!(seen.try_recv().is_err(), "no ticket asked for");
     }
 }
