@@ -89,6 +89,7 @@ async fn run(
         views_merged: 0,
         completed_merged: 0,
         resume_points_merged: 0,
+        completed_taken_back: 0,
         accounts_imported: 0,
         fixes_applied: 0,
         fields_ignored: ignored,
@@ -195,12 +196,13 @@ async fn run(
     images::sweep_after(&host.net, "an import").await;
 
     let message = format!(
-        "imported: {} sources, {} series, {} matches, {} views, {} completed, {} resume points, {} accounts, {} fixes, {} fields ignored",
+        "imported: {} sources, {} series, {} matches, {} views, {} completed, {} taken back, {} resume points, {} accounts, {} fixes, {} fields ignored",
         summary.sources_added,
         summary.series_created,
         summary.matches_applied,
         summary.views_merged,
         summary.completed_merged,
+        summary.completed_taken_back,
         summary.resume_points_merged,
         summary.accounts_imported,
         summary.fixes_applied,
@@ -699,6 +701,7 @@ async fn import_history(
     summary.views_merged = merged.views;
     summary.completed_merged = merged.completed;
     summary.resume_points_merged = merged.resume_points;
+    summary.completed_taken_back = merged.removed;
     Ok(())
 }
 

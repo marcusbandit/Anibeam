@@ -313,3 +313,26 @@ fn lowered_progress_stays_lowered_after_both_pull() {
     );
     assert!(removed(&a).is_empty());
 }
+
+/// Review of #651: a count takes back only the finishes this computer has, a file here
+/// or not. Episode 3 came from another computer with no file here, and goes; episode 2
+/// was never watched here, so the count names no take-back for it, and a finish of it
+/// another computer has stays there.
+#[test]
+fn a_count_takes_back_only_finishes_this_computer_has() {
+    let (dir, a, c) = common::open_core();
+    common::library_show(dir.path(), &a, &c);
+    exec(
+        &a,
+        "INSERT INTO completed (series_id, episode_key, at) VALUES (1, '1', 1700000100), (1, '3', 1700000300);",
+    );
+    a.call(Call::SetProgress {
+        series: 1,
+        progress: 1,
+        season: None,
+    })
+    .unwrap();
+    assert_eq!(completed(&a), [("1".to_string(), 1700000100)]);
+    let keys: Vec<String> = removed(&a).into_iter().map(|r| r.0).collect();
+    assert_eq!(keys, ["3"]);
+}
