@@ -114,7 +114,7 @@ Item {
         Rectangle {
             anchors.fill: parent
             radius: parent.radius; antialiasing: true
-            color: Qt.rgba(root.tint.r, root.tint.g, root.tint.b, 0.12)
+            color: theme.alpha(root.tint, 0.12)
         }
         HoverHandler {
             id: cardHover
@@ -206,7 +206,7 @@ Item {
                 width: parent.width
                 spacing: theme.space(2)
                 visible: (root.r.because || []).length > 0
-                Label { msg: "recommended-hover-because"; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textFaint }
+                Label { msg: "recommended-hover-because"; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim }
                 Row {
                     spacing: theme.space(3)
                     Repeater {
@@ -217,10 +217,21 @@ Item {
                             width: root.posterW
                             spacing: theme.space(1.5)
                             PosterImage {
+                                id: yourPoster
                                 width: root.posterW
                                 height: Math.round(root.posterW * 1.5)
                                 smoothing: 0
                                 color: theme.tile
+                                // Hover lifts it and draws the accent outline, as Card does
+                                property real lift: 0
+                                readonly property real liftTarget: yourArea.containsMouse ? 1 : 0
+                                FrameAnimation {
+                                    running: Math.abs(yourPoster.lift - yourPoster.liftTarget) > 0.002
+                                    onTriggered: yourPoster.lift = theme.follow(yourPoster.lift, yourPoster.liftTarget, frameTime)
+                                }
+                                scale: theme.reducedMotion ? 1 : (yourArea.pressed ? 0.98 : 1 + 0.015 * lift)
+                                borderColor: theme.tone(theme.line, theme.accent, lift)
+                                borderWidth: lift > 0.01 ? 1 : 0
                                 source: yours.modelData.poster ? Fmt.fileUrl(yours.modelData.poster) : ""
                                 // Their score, as the list has it
                                 Rectangle {
@@ -228,14 +239,19 @@ Item {
                                     anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: theme.space(1.5)
                                     width: score.implicitWidth + theme.space(3); height: score.implicitHeight + theme.space(1.5)
                                     radius: theme.radiusSm; antialiasing: true
-                                    color: Qt.rgba(8 / 255, 9 / 255, 11 / 255, 0.7)
-                                    border.color: Qt.rgba(1, 1, 1, 0.14); border.width: 1
+                                    color: theme.posterTag
+                                    border.color: theme.artEdge; border.width: 1
                                     Label { id: score; anchors.centerIn: parent; role: "ledger"; text: yours.modelData.score !== null && yours.modelData.score !== undefined ? Number(yours.modelData.score).toFixed(1) : ""; color: theme.onPoster }
                                 }
-                                MouseArea {
+                                // Not a Tab stop: the card closes once focus leaves its tile, so the
+                                // keys open the show from the tile itself
+                                PressArea {
+                                    id: yourArea
                                     anchors.fill: parent
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: { var s = yours.modelData; root.close(); root.opened(s) }
+                                    takesFocus: false
+                                    ring: false
+                                    Accessible.name: yours.modelData.title || ""
+                                    onActivated: { var s = yours.modelData; root.close(); root.opened(s) }
                                 }
                             }
                             Label { width: parent.width; text: yours.modelData.title; role: "ui"; font.pointSize: theme.typeSmall; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight }

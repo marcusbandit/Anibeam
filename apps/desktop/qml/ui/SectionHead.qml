@@ -28,7 +28,7 @@ Item {
         anchors.bottomMargin: root.inset
         spacing: theme.space(3)
         Label { id: headingText; text: root.text; role: "heading"; color: root.textColor }
-        Label { visible: root.count >= 0; anchors.baseline: headingText.baseline; text: String(root.count); role: "ledger"; color: theme.textFaint }
+        Label { visible: root.count >= 0; anchors.baseline: headingText.baseline; text: String(root.count); role: "ledger"; color: theme.textDim }
         Label {
             anchors.baseline: headingText.baseline
             text: root.fact

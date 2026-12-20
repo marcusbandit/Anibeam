@@ -464,6 +464,7 @@ core-host-starting = Iniciando
 core-host-serving = Servindo em { $addresses }
 core-host-no-tailscale = O Tailscale não está conectado
 core-host-cannot-listen = Não foi possível escutar
+core-host-library-unreachable = Não foi possível acessar o computador com este episódio: { $error }
 core-host-port-taken = A porta { $port } está em uso
 core-host-cannot-listen-on = Não foi possível escutar em { $address }: { $error }
 

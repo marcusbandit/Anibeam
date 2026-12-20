@@ -22,6 +22,7 @@ pub mod first_run;
 pub mod foundation;
 pub mod launch;
 pub mod paths;
+pub(crate) mod profile_list;
 pub mod stats;
 pub mod update;
 pub mod usage;

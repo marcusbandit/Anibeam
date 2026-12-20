@@ -171,6 +171,9 @@ impl Core {
         library
             .incoming
             .set(Arc::downgrade(&downloads) as Weak<dyn crate::library::Incoming>);
+        library
+            .hosts
+            .set(Arc::downgrade(&host) as Weak<dyn crate::library::Hosts>);
         releases
             .searcher
             .set(Arc::downgrade(&downloads) as Weak<dyn crate::releases::Searcher>);
@@ -185,12 +188,24 @@ impl Core {
         crate::downloads::watch::listen(&downloads);
         // Every SeriesChanged, from whichever job or scan, carries what is
         // still downloading, the same as a list read does
+        // and where each lives when a host library is read (#1778)
         let weak = Arc::downgrade(&downloads);
+        let hosts = Arc::downgrade(&host);
         services
             .bus
             .set_cards_hook(Arc::new(move |cards: &mut [SeriesCard]| {
                 if let Some(downloads) = weak.upgrade() {
                     crate::downloads::overlay(&downloads, cards);
+                }
+                if let Some(host) = hosts.upgrade() {
+                    let read = host.libraries.libraries();
+                    // A host's own card already says where it lives
+                    let local = cards
+                        .iter()
+                        .all(|c| crate::library::overlay::split(c.id).is_none());
+                    if local {
+                        crate::library::overlay::overlay_places(cards, &read);
+                    }
                 }
             }));
         let usage_on = services
@@ -256,6 +271,14 @@ impl Core {
     #[doc(hidden)]
     pub fn set_host_bind(&self, bind: Option<String>) {
         self.host.set_bind(bind);
+    }
+
+    /// Reads these other Anibeams' libraries now, in place of the tailnet's, and waits for
+    /// the read (#1778). For a test; not part of the contract.
+    #[doc(hidden)]
+    pub fn read_host_libraries(&self, bases: Vec<String>) {
+        self.host.libraries.set_bases(Some(bases));
+        crate::host::libraries::read_now(&self.host);
     }
 
     /// The tailnet host's router over this core's host team, for a test that
@@ -502,6 +525,8 @@ impl Core {
         // The host follows the stored preference from the first moment, so
         // a phone can reach a machine that was left sharing.
         crate::host::sync(&self.host);
+        // Other Anibeams' libraries, once a shell turned reading them on (#1778)
+        crate::host::libraries::read(&self.host, true);
         crate::presence::sync(&self.playback);
         // Off this thread: storing a secret can be a keyring round trip.
         let lifting = self.releases.clone();
@@ -528,11 +553,23 @@ impl Core {
 
     /// A call from a device on the tailnet, answered as `profile` (#631): the
     /// owner's is [`Core::call`] itself. Anyone else's player writes their own
-    /// history and resume points and touches only the sessions it opened. It
-    /// marks nothing on a tracker, since the accounts here are the owner's
-    /// (#632), and changes nothing everyone shares: a track choice is kept as
-    /// it is and Not interested is refused.
+    /// history and resume points and touches only the sessions it opened. Its
+    /// marks and list writes go to that person's own tracker accounts (#632),
+    /// which their device hands over, and changes nothing everyone shares: a
+    /// track choice is kept as it is and Not interested is refused.
     pub fn call_as(&self, profile: u64, call: Call) -> Result<Reply, CoreError> {
+        // A call from another device never reaches through this one to a host it reads
+        // (#1778): those ids are this device's own names for the host's things.
+        if crate::host::libraries::names_a_host(&call) {
+            return Err(CoreError::NotFound {
+                what: Entity::Session,
+                id: 0,
+            });
+        }
+        // Nor does it make this device read the hosts it reads.
+        if matches!(call, Call::LookAtHosts) {
+            return Ok(Reply::Ok);
+        }
         if profile == crate::profiles::OWNER {
             return self.call(call);
         }
@@ -564,7 +601,45 @@ impl Core {
                     });
                 }
             }
-            Call::MarkEpisode { .. } => {
+            Call::MarkEpisode { series, episode } => {
+                return writes::mark_as(&self.trackers, profile, *series, *episode).map(started);
+            }
+            Call::SetProgress {
+                series,
+                progress,
+                season,
+            } => {
+                return writes::set_progress_as(
+                    &self.trackers,
+                    profile,
+                    *series,
+                    *progress,
+                    *season,
+                )
+                .map(started_or_ok);
+            }
+            Call::SetScore { series, score } => {
+                return writes::set_score_as(&self.trackers, profile, *series, *score)
+                    .map(started_or_ok);
+            }
+            Call::SetListStatus { series, status } => {
+                return writes::set_list_status_as(&self.trackers, profile, *series, *status)
+                    .map(started_or_ok);
+            }
+            Call::GetTrackers => {
+                return accounts::state_for(&self.services, profile)
+                    .map(|state| Reply::Trackers { state });
+            }
+            Call::DisconnectTracker { tracker } => {
+                return accounts::disconnect_for(&self.services, *tracker, profile);
+            }
+            Call::HandOverTracker { .. } => return self.hand_over(profile, call),
+            // This computer's sign-in listens on its own loopback, and the app's
+            // credentials and main tracker are its owner's.
+            Call::ConnectTracker { .. }
+            | Call::SetTrackerCredentials { .. }
+            | Call::SetMainTracker { .. }
+            | Call::SetSeriesNotes { .. } => {
                 return Err(CoreError::invalid(
                     "tracker",
                     crate::i18n::tr("core-core-guest-trackers", &[]),
@@ -592,6 +667,37 @@ impl Core {
             _ => {}
         }
         self.call(call)
+    }
+
+    /// [`Call::HandOverTracker`] for `profile`: the token checked with the
+    /// tracker and kept as that person's. Waits on the network.
+    fn hand_over(&self, profile: u64, call: Call) -> Result<Reply, CoreError> {
+        let Call::HandOverTracker {
+            tracker,
+            access_token,
+            refresh_token,
+            expires_at,
+            client_id,
+        } = call
+        else {
+            return Err(CoreError::internal("not a hand-over"));
+        };
+        let expires_at = expires_at
+            .and_then(|s| u64::try_from(s).ok())
+            .map(|s| std::time::UNIX_EPOCH + std::time::Duration::from_secs(s));
+        let trackers = self.trackers.clone();
+        crate::foundation::blocking::blocking(|| {
+            self.services.handle.block_on(oauth::hand_over(
+                &trackers,
+                profile,
+                tracker,
+                access_token,
+                refresh_token,
+                expires_at,
+                client_id,
+            ))
+        })?;
+        accounts::state_for(&self.services, profile).map(|state| Reply::Trackers { state })
     }
 
     /// Returns fast, except the calls that wait on the network, which a
@@ -627,6 +733,10 @@ impl Core {
 
 impl Core {
     fn route(&self, call: Call) -> Result<Reply, CoreError> {
+        // A playback call that names what a host holds goes to that host (#1778)
+        if let Some(reply) = crate::host::libraries::route(&self.host, &call) {
+            return reply;
+        }
         match call {
             // The front door: the core itself, its log, jobs and settings
             Call::About => app::about(&self.services),
@@ -801,6 +911,7 @@ impl Core {
                 oauth::connect(&self.trackers, tracker).map(started)
             }
             Call::DisconnectTracker { tracker } => accounts::disconnect(&self.services, tracker),
+            Call::HandOverTracker { .. } => self.hand_over(crate::profiles::OWNER, call),
             Call::SetMainTracker { tracker } => accounts::set_main(&self.services, tracker),
             Call::MarkEpisode { series, episode } => {
                 writes::mark(&self.trackers, series, episode).map(started)
@@ -1040,11 +1151,16 @@ impl Core {
 
             // Host: the tailnet host, export and import
             Call::GetHost => host::status_call(&self.host),
+            Call::LookAtHosts => {
+                host::libraries::read(&self.host, false);
+                Ok(Reply::Ok)
+            }
             Call::ListTailnetDevices => host::devices_call(&self.host),
             Call::SetTailnetDeviceTrust { device, trusted } => {
                 host::set_device_trust(&self.host, device, trusted)
             }
             Call::SetTailnetOwner { user } => host::set_tailnet_owner(&self.host, user),
+            Call::ListProfiles => crate::profile_list::list(self),
             Call::Export { path, private } => Ok(started(transfer::export::start(
                 &self.services,
                 path,
@@ -1122,6 +1238,16 @@ impl Core {
         self.library.snapshot_cache.store(on, Ordering::Relaxed);
         if !on {
             *recover(&self.library.kept_load) = None;
+        }
+    }
+
+    /// Reads other Anibeams' libraries on the tailnet and shows them beside this one
+    /// (#1778), or stops and forgets them. A shell that shows the library turns it on at
+    /// start; a core nobody turns it on for never asks the tailnet.
+    pub fn set_host_libraries(&self, on: bool) {
+        self.host.libraries.set_on(on);
+        if on && self.started.load(Ordering::SeqCst) {
+            crate::host::libraries::read(&self.host, true);
         }
     }
 

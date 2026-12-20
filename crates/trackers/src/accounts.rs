@@ -21,6 +21,7 @@ use anibeam_foundation::prefs;
 use anibeam_foundation::secrets::{Secrets, StoreKind};
 use anibeam_foundation::services::Services;
 use anibeam_foundation::time;
+use anibeam_foundation::trust::OWNER;
 use anibeam_library::cards;
 use anibeam_net::HttpResponse;
 
@@ -51,11 +52,30 @@ pub(crate) const MAL_WANTS_SECRET: &str = "MyAnimeList requires this app's clien
 
 /// Where a tracker's access token lives, in the keyring's flat key space.
 pub fn access_key(t: Tracker) -> String {
-    format!("{}.access_token", t.as_str())
+    access_key_for(t, OWNER)
 }
 
 pub fn refresh_key(t: Tracker) -> String {
-    format!("{}.refresh_token", t.as_str())
+    refresh_key_for(t, OWNER)
+}
+
+/// [`access_key`] for one profile (#632). The owner's keys are the ones every
+/// build before profiles wrote, so an account connected then stays connected;
+/// another person's carry their profile, so two people's tokens never share a key.
+pub fn access_key_for(t: Tracker, profile: u64) -> String {
+    profile_key(format!("{}.access_token", t.as_str()), profile)
+}
+
+pub fn refresh_key_for(t: Tracker, profile: u64) -> String {
+    profile_key(format!("{}.refresh_token", t.as_str()), profile)
+}
+
+fn profile_key(key: String, profile: u64) -> String {
+    if profile == OWNER {
+        key
+    } else {
+        format!("{key}.profile{profile}")
+    }
 }
 
 pub fn secret_key(t: Tracker) -> String {
@@ -111,11 +131,16 @@ impl Row {
 }
 
 pub fn load_row(conn: &Connection, t: Tracker) -> Result<Option<Row>, CoreError> {
+    load_row_for(conn, t, OWNER)
+}
+
+/// [`load_row`] for one profile's account (#632).
+pub fn load_row_for(conn: &Connection, t: Tracker, profile: u64) -> Result<Option<Row>, CoreError> {
     let row = conn
         .query_row(
             "SELECT user_id, username, client_id, expires_at, connected_at, synced_at, progress_fetched_at, secret_store
-             FROM tracker_accounts WHERE tracker = ?1 AND profile_id = 1",
-            params![t.as_str()],
+             FROM tracker_accounts WHERE tracker = ?1 AND profile_id = ?2",
+            params![t.as_str(), profile as i64],
             |r| {
                 Ok(Row {
                     user_id: r.get::<_, Option<i64>>(0)?.map(|id| id as u64),
@@ -137,15 +162,28 @@ pub fn load_row(conn: &Connection, t: Tracker) -> Result<Option<Row>, CoreError>
 /// with its credentials, so what says an account is connected is the
 /// instant it connected.
 pub(crate) fn connected(conn: &Connection, t: Tracker) -> Result<Option<Row>, CoreError> {
-    Ok(load_row(conn, t)?.filter(|row| row.connected_at.is_some()))
+    connected_for(conn, t, OWNER)
 }
 
-/// [`connected`] from inside a job.
+/// [`connected`] for one profile's account.
+pub fn connected_for(
+    conn: &Connection,
+    t: Tracker,
+    profile: u64,
+) -> Result<Option<Row>, CoreError> {
+    Ok(load_row_for(conn, t, profile)?.filter(|row| row.connected_at.is_some()))
+}
+
+/// [`connected_for`] from inside a job.
 pub(crate) async fn connected_async(
     services: &Services,
     t: Tracker,
+    profile: u64,
 ) -> Result<Option<Row>, CoreError> {
-    services.store.write_async(move |c| connected(c, t)).await
+    services
+        .store
+        .write_async(move |c| connected_for(c, t, profile))
+        .await
 }
 
 // What the shell is told -----------------------------------------------------
@@ -154,11 +192,17 @@ pub(crate) async fn connected_async(
 /// the client secrets, so this belongs on a calling thread; a job asks
 /// through `state_async`.
 pub fn state(services: &Services) -> Result<TrackerState, CoreError> {
+    state_for(services, OWNER)
+}
+
+/// [`state`] as one profile sees it (#632): their own accounts, beside the
+/// app's credentials and main tracker, which are this computer's.
+pub fn state_for(services: &Services, profile: u64) -> Result<TrackerState, CoreError> {
     let (main, anilist, mal) = services.store.read(|c| {
         Ok((
             prefs::load_main_tracker(c)?,
-            load_row(c, Tracker::Anilist)?,
-            load_row(c, Tracker::Mal)?,
+            load_row_for(c, Tracker::Anilist, profile)?,
+            load_row_for(c, Tracker::Mal, profile)?,
         ))
     })?;
     Ok(TrackerState {
@@ -251,13 +295,39 @@ fn pick_secret(
     })
 }
 
-/// `effective_credentials` from inside a job, on the blocking pool for the
-/// keyring's sake.
-pub(crate) async fn credentials_async(
-    services: &Arc<Services>,
+/// The app a profile's tokens were issued to, for refreshing them (#632).
+/// The owner's are [`effective_credentials`]. Another person's tokens came
+/// from the app their own device signed in with, whose id their row keeps:
+/// the owner's pasted secret goes along only when that id is the owner's
+/// own, and the bundled secret only with the bundled id, since a secret
+/// sent with another app's id is a refusal.
+pub fn credentials_for(
+    services: &Services,
     t: Tracker,
+    profile: u64,
 ) -> Result<(String, Option<String>), CoreError> {
-    through_services(services, move |s| effective_credentials(s, t)).await
+    let owner = effective_credentials(services, t);
+    if profile == OWNER {
+        return owner;
+    }
+    let row = services
+        .store
+        .read(|c| load_row_for(c, t, profile))?
+        .unwrap_or_default();
+    let Some(client_id) = row.stored_client_id() else {
+        return owner;
+    };
+    let stored = match owner {
+        Ok((owner_id, secret)) if owner_id == client_id => secret,
+        _ => None,
+    };
+    let secret = pick_secret(
+        &client_id,
+        stored,
+        bundled_client_id(t),
+        bundled_client_secret(t),
+    );
+    Ok((client_id, secret))
 }
 
 // The calls ------------------------------------------------------------------
@@ -285,17 +355,17 @@ pub fn set_credentials(
     };
     services.store.tx(move |tx| {
         tx.execute(
-            "INSERT INTO tracker_accounts (tracker, client_id) VALUES (?1, ?2)
+            "INSERT INTO tracker_accounts (profile_id, tracker, client_id) VALUES (?3, ?1, ?2)
              ON CONFLICT(profile_id, tracker) DO UPDATE SET client_id = excluded.client_id",
-            params![t.as_str(), client_id],
+            params![t.as_str(), client_id, OWNER as i64],
         )?;
         // Only when a secret was actually written: the column is the one
         // record of where this tracker's secrets are, and a save that
         // wrote none must not claim to have moved them.
         if let Some(store) = store {
             tx.execute(
-                "UPDATE tracker_accounts SET secret_store = ?2 WHERE tracker = ?1 AND profile_id = 1",
-                params![t.as_str(), store.as_str()],
+                "UPDATE tracker_accounts SET secret_store = ?2 WHERE tracker = ?1 AND profile_id = ?3",
+                params![t.as_str(), store.as_str(), OWNER as i64],
             )?;
         }
         Ok(())
@@ -308,25 +378,34 @@ pub fn set_credentials(
 /// to fix a bad token should not have to paste their client id back in.
 /// What goes is the account, the progress cache and the tokens.
 pub fn disconnect(services: &Services, t: Tracker) -> Result<Reply, CoreError> {
+    disconnect_for(services, t, OWNER)
+}
+
+/// [`disconnect`] for one profile's account (#632). Another person's
+/// signing out is theirs alone: the owner's shell hears nothing of it.
+pub fn disconnect_for(services: &Services, t: Tracker, profile: u64) -> Result<Reply, CoreError> {
     services.store.tx(move |tx| {
         tx.execute(
             "UPDATE tracker_accounts SET user_id = NULL, username = NULL, expires_at = NULL, connected_at = NULL,
                     synced_at = NULL, progress_fetched_at = NULL
-             WHERE tracker = ?1 AND profile_id = 1",
-            params![t.as_str()],
+             WHERE tracker = ?1 AND profile_id = ?2",
+            params![t.as_str(), profile as i64],
         )?;
         tx.execute(
-            "DELETE FROM tracker_entries WHERE tracker = ?1 AND profile_id = 1",
-            params![t.as_str()],
+            "DELETE FROM tracker_entries WHERE tracker = ?1 AND profile_id = ?2",
+            params![t.as_str(), profile as i64],
         )?;
         Ok(())
     })?;
     let secrets = services.secrets();
     // Both are attempted whatever the first one says: a token left behind
     // is a token that would be used again.
-    let access = secrets.delete(&access_key(t));
-    let refresh = secrets.delete(&refresh_key(t));
+    let access = secrets.delete(&access_key_for(t, profile));
+    let refresh = secrets.delete(&refresh_key_for(t, profile));
     access.and(refresh)?;
+    if profile != OWNER {
+        return Ok(Reply::Ok);
+    }
     emit_trackers_changed(services)?;
     // Every card whose match carries this tracker's id loses the numbers
     // that came off it.
@@ -354,32 +433,50 @@ pub fn set_main(services: &Services, t: Tracker) -> Result<Reply, CoreError> {
 /// Async because a job is the only caller: the keyring reads and writes go
 /// through the blocking pool.
 pub async fn access_token(trackers: &Trackers, t: Tracker) -> Result<Option<String>, CoreError> {
+    access_token_for(trackers, t, OWNER).await
+}
+
+/// [`access_token`] for one profile's account (#632).
+pub async fn access_token_for(
+    trackers: &Trackers,
+    t: Tracker,
+    profile: u64,
+) -> Result<Option<String>, CoreError> {
     let row = trackers
         .services
         .store
-        .write_async(move |c| load_row(c, t))
+        .write_async(move |c| load_row_for(c, t, profile))
         .await?
         .unwrap_or_default();
     let hint = row.secret_store;
-    let token = with_secrets(&trackers.services, move |s| s.get(&access_key(t), hint))
-        .await?
-        .map(|(value, _)| value);
+    let token = with_secrets(&trackers.services, move |s| {
+        s.get(&access_key_for(t, profile), hint)
+    })
+    .await?
+    .map(|(value, _)| value);
     let Some(token) = token else { return Ok(None) };
     // AniList's implicit-grant tokens cannot be refreshed at all; they are
     // good for a year and the flow is run again after that.
     if t != Tracker::Mal || !due_for_refresh(row.expires_at, time::now()) {
         return Ok(Some(token));
     }
-    let refresh = with_secrets(&trackers.services, move |s| s.get(&refresh_key(t), hint))
-        .await?
-        .map(|(value, _)| value);
+    let refresh = with_secrets(&trackers.services, move |s| {
+        s.get(&refresh_key_for(t, profile), hint)
+    })
+    .await?
+    .map(|(value, _)| value);
     let Some(refresh) = refresh else {
         return Ok(Some(token));
     };
-    match refresh_mal(trackers, &refresh).await {
+    match refresh_mal(trackers, &refresh, profile).await {
         Ok(fresh) => Ok(Some(fresh)),
         Err(e) => {
             tracing::debug!("the MAL refresh failed: {e}");
+            // Another person's lapsed sign-in is theirs to redo on their
+            // own device: the owner's log has nothing to act on.
+            if profile != OWNER {
+                return Ok(None);
+            }
             trackers.services.bus.say(
                 Level::Warn,
                 Stage::Trackers,
@@ -395,7 +492,16 @@ pub async fn access_token(trackers: &Trackers, t: Tracker) -> Result<Option<Stri
 /// [`access_token`] for a call that cannot go on without one: no token is
 /// the tracker's failure, in the words a person reads.
 pub(crate) async fn token(trackers: &Trackers, t: Tracker) -> Result<String, CoreError> {
-    access_token(trackers, t)
+    token_for(trackers, t, OWNER).await
+}
+
+/// [`token`] for one profile's account.
+pub(crate) async fn token_for(
+    trackers: &Trackers,
+    t: Tracker,
+    profile: u64,
+) -> Result<String, CoreError> {
+    access_token_for(trackers, t, profile)
         .await?
         .ok_or_else(|| tracker_error(t, crate::no_token()))
 }
@@ -409,8 +515,15 @@ fn due_for_refresh(expires_at: Option<SystemTime>, now: SystemTime) -> bool {
 
 /// The refresh grant. MAL hands back a whole new pair, so both tokens and
 /// the new expiry are stored before the caller sees the access token.
-async fn refresh_mal(trackers: &Trackers, refresh: &str) -> Result<String, CoreError> {
-    let (client_id, client_secret) = credentials_async(&trackers.services, Tracker::Mal).await?;
+async fn refresh_mal(
+    trackers: &Trackers,
+    refresh: &str,
+    profile: u64,
+) -> Result<String, CoreError> {
+    let (client_id, client_secret) = through_services(&trackers.services, move |s| {
+        credentials_for(s, Tracker::Mal, profile)
+    })
+    .await?;
     let form = token_form(
         &client_id,
         client_secret.as_deref(),
@@ -421,15 +534,15 @@ async fn refresh_mal(trackers: &Trackers, refresh: &str) -> Result<String, CoreE
         return Err(token_failure(&response, client_secret.is_some()));
     }
     let tokens = parse_tokens(&response.body, time::now())?;
-    let store = save_tokens(&trackers.services, Tracker::Mal, &tokens).await?;
+    let store = save_tokens(&trackers.services, Tracker::Mal, profile, &tokens).await?;
     let expires_at = time::opt_to_secs(tokens.expires_at);
     trackers
         .services
         .store
         .write_async(move |c| {
             c.execute(
-                "UPDATE tracker_accounts SET expires_at = ?2, secret_store = ?3 WHERE tracker = ?1 AND profile_id = 1",
-                params![Tracker::Mal.as_str(), expires_at, store.as_str()],
+                "UPDATE tracker_accounts SET expires_at = ?2, secret_store = ?3 WHERE tracker = ?1 AND profile_id = ?4",
+                params![Tracker::Mal.as_str(), expires_at, store.as_str(), profile as i64],
             )?;
             Ok(())
         })
@@ -522,26 +635,35 @@ pub(crate) fn parse_tokens(body: &[u8], now: SystemTime) -> Result<Tokens, CoreE
 pub(crate) async fn save_tokens(
     services: &Services,
     t: Tracker,
+    profile: u64,
     tokens: &Tokens,
 ) -> Result<StoreKind, CoreError> {
     let access = tokens.access_token.clone();
-    let store = with_secrets(services, move |s| s.set(&access_key(t), &access)).await?;
+    let store = with_secrets(services, move |s| {
+        s.set(&access_key_for(t, profile), &access)
+    })
+    .await?;
     match tokens.refresh_token.clone() {
         Some(refresh) => {
-            with_secrets(services, move |s| s.set(&refresh_key(t), &refresh)).await?;
+            with_secrets(services, move |s| {
+                s.set(&refresh_key_for(t, profile), &refresh)
+            })
+            .await?;
         }
         // A flow with no refresh token must not leave the last one behind:
         // it belongs to a session that is over.
-        None => with_secrets(services, move |s| s.delete(&refresh_key(t))).await?,
+        None => with_secrets(services, move |s| s.delete(&refresh_key_for(t, profile))).await?,
     }
     Ok(store)
 }
 
 /// The row a finished flow leaves: who signed in, with which id, until
 /// when, and where their tokens went.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn save_connection(
     services: &Services,
     t: Tracker,
+    profile: u64,
     user_id: Option<u64>,
     username: &str,
     client_id: &str,
@@ -556,12 +678,12 @@ pub(crate) async fn save_connection(
     services.store
         .tx_async(move |tx| {
             tx.execute(
-                "INSERT INTO tracker_accounts (tracker, user_id, username, client_id, expires_at, connected_at, secret_store)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                "INSERT INTO tracker_accounts (profile_id, tracker, user_id, username, client_id, expires_at, connected_at, secret_store)
+                 VALUES (?8, ?1, ?2, ?3, ?4, ?5, ?6, ?7)
                  ON CONFLICT(profile_id, tracker) DO UPDATE SET user_id = excluded.user_id, username = excluded.username,
                         client_id = excluded.client_id, expires_at = excluded.expires_at,
                         connected_at = excluded.connected_at, secret_store = excluded.secret_store",
-                params![t.as_str(), user_id, username, client_id, expires_at, connected_at, store.as_str()],
+                params![t.as_str(), user_id, username, client_id, expires_at, connected_at, store.as_str(), profile as i64],
             )?;
             Ok(())
         })

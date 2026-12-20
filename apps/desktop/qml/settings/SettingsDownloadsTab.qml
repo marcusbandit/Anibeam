@@ -292,7 +292,7 @@ SettingsTab {
         width: tab.blockWidth
         height: theme.space(18)
         y: tab.height - (tab.dirty ? height + theme.space(5) : -theme.space(2))
-        Behavior on y { enabled: !Theme.reducedMotion; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+        Behavior on y { enabled: !Theme.reducedMotion; NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
         visible: y < tab.height
         radius: theme.radiusTile
         color: theme.glassFloat

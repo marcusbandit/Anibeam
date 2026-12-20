@@ -21,6 +21,7 @@ pub mod build;
 pub mod convert;
 pub mod history;
 pub mod keys;
+pub mod libraries;
 pub mod peers;
 pub mod server;
 pub mod stream;
@@ -120,6 +121,8 @@ pub struct Host {
     pub(crate) pulled: Mutex<std::collections::HashMap<String, Instant>>,
     /// This machine's key and the keys it is paired with (#555).
     pub keys: keys::Keys,
+    /// Other Anibeams' libraries, read beside this one (#1778).
+    pub libraries: libraries::Libraries,
 }
 
 struct Run {
@@ -190,6 +193,7 @@ impl Host {
             fixed_status: Mutex::new(None),
             pulled: Mutex::new(std::collections::HashMap::new()),
             keys: keys::Keys::new(),
+            libraries: libraries::Libraries::default(),
         }
     }
 
@@ -430,6 +434,36 @@ pub fn devices(host: &Arc<Host>) -> (Vec<TailnetDevice>, Vec<TailnetPerson>) {
         );
     });
     listed(host)
+}
+
+/// Whether this computer is tagged in the tailnet's ACLs, so its owner is picked
+/// (#663), and who could be picked: every Tailscale user with a device that is not
+/// tagged, by name, each with the devices `people` counts for them. Tailscale's own
+/// tagged-devices user owns tagged devices alone, so it is never offered. As last
+/// read: pass the people from [`devices`], which starts a fresh read.
+pub fn owner_choices(host: &Host, people: &[TailnetPerson]) -> (bool, Vec<TailnetPerson>) {
+    let Some(t) = host.tailnet_now() else {
+        return (false, Vec::new());
+    };
+    let mut users: Vec<TailnetPerson> = t
+        .users
+        .iter()
+        .filter(|u| {
+            t.peers
+                .iter()
+                .any(|p| !p.tagged && p.user.as_deref() == Some(u.id.as_str()))
+        })
+        .map(|u| {
+            let mut p = person(u, t.me_user.as_deref() == Some(u.id.as_str()));
+            p.devices = people
+                .iter()
+                .find(|q| q.id == u.id)
+                .map_or(0, |q| q.devices);
+            p
+        })
+        .collect();
+    users.sort_by_key(|p| p.name.to_lowercase());
+    (t.me_tagged, users)
 }
 
 /// `GetHost`: the host's state as last known.

@@ -50,7 +50,7 @@ Item {
     Rectangle {
         visible: hero.hasArt
         anchors.fill: parent
-        color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0.35)
+        color: theme.alpha(theme.bg, 0.35)
     }
     // Darker at the left, where the words sit
     Rectangle {
@@ -58,9 +58,9 @@ Item {
         anchors.fill: parent
         gradient: Gradient {
             orientation: Gradient.Horizontal
-            GradientStop { position: 0; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0.7) }
-            GradientStop { position: 0.5; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0.3) }
-            GradientStop { position: 0.85; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0) }
+            GradientStop { position: 0; color: theme.alpha(theme.bg, 0.7) }
+            GradientStop { position: 0.5; color: theme.alpha(theme.bg, 0.3) }
+            GradientStop { position: 0.85; color: theme.alpha(theme.bg, 0) }
         }
     }
     // A long, even fade into the page: the page's own colour by the time the actions
@@ -68,10 +68,10 @@ Item {
     Rectangle {
         anchors.fill: parent
         gradient: Gradient {
-            GradientStop { position: 0; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0) }
-            GradientStop { position: hero.fadeStart; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0) }
-            GradientStop { position: hero.fadeStart + (hero.fadeSolid - hero.fadeStart) * 0.5; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0.6) }
-            GradientStop { position: hero.fadeSolid; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, hero.hasArt ? 0.97 : 1) }
+            GradientStop { position: 0; color: theme.alpha(theme.bg, 0) }
+            GradientStop { position: hero.fadeStart; color: theme.alpha(theme.bg, 0) }
+            GradientStop { position: hero.fadeStart + (hero.fadeSolid - hero.fadeStart) * 0.5; color: theme.alpha(theme.bg, 0.6) }
+            GradientStop { position: hero.fadeSolid; color: theme.alpha(theme.bg, hero.hasArt ? 0.97 : 1) }
             GradientStop { position: 1; color: theme.bg }
         }
     }

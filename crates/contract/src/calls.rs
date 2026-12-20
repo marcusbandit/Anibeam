@@ -212,6 +212,19 @@ pub enum Call {
     DisconnectTracker {
         tracker: Tracker,
     },
+    /// A tracker sign-in a device made itself, handed to this computer for the
+    /// person the device belongs to (#632): the host's own sign-in listens on
+    /// its loopback, out of another device's reach. The token is checked with
+    /// the tracker before it is kept. `expires_at` is Unix seconds; `client_id`
+    /// is the app the token was issued to, this build's own when absent.
+    /// Replies `Trackers`, as that person sees them.
+    HandOverTracker {
+        tracker: Tracker,
+        access_token: String,
+        refresh_token: Option<String>,
+        expires_at: Option<i64>,
+        client_id: Option<String>,
+    },
     SetMainTracker {
         tracker: Tracker,
     },
@@ -392,6 +405,10 @@ pub enum Call {
     /// or serving and on which URLs. Never touches the network; changes
     /// arrive as `HostChanged`.
     GetHost,
+    /// A page that shows the library opened (#1778): the other Anibeams' libraries are
+    /// read again when the last read is a minute old. Answers at once; a read that
+    /// changes the cards says so with `SeriesChanged` and `SeriesRemoved`.
+    LookAtHosts,
     /// The devices on the tailnet as `tailscale status` last named them, each
     /// with whether the host answers it, and the people they belong to. Never waits on `tailscale`: it starts
     /// a fresh read, which arrives as `TailnetDevicesChanged`. Empty until the
@@ -404,6 +421,11 @@ pub enum Call {
         device: String,
         trusted: bool,
     },
+    /// Every profile, the owner's first, for the Experimental section of Settings
+    /// (#1785), with whether this computer is tagged and so has its owner picked
+    /// (`SetTailnetOwner`). Never waits on `tailscale`: device counts are as last
+    /// read, and a fresh read arrives as `TailnetDevicesChanged`. Answers `Profiles`.
+    ListProfiles,
     /// On a computer tagged in the tailnet's ACLs, names the Tailscale user this
     /// computer belongs to (#663), by the user id the status gives: profile 1 takes
     /// them, and every other person's devices get their own profile. Empty forgets
@@ -1044,6 +1066,7 @@ impl Call {
             Call::SetTrackerCredentials { .. } => "SetTrackerCredentials",
             Call::ConnectTracker { .. } => "ConnectTracker",
             Call::DisconnectTracker { .. } => "DisconnectTracker",
+            Call::HandOverTracker { .. } => "HandOverTracker",
             Call::SetMainTracker { .. } => "SetMainTracker",
             Call::MarkEpisode { .. } => "MarkEpisode",
             Call::SetProgress { .. } => "SetProgress",
@@ -1078,9 +1101,11 @@ impl Call {
             Call::GetPreferences => "GetPreferences",
             Call::SetPreferences { .. } => "SetPreferences",
             Call::GetHost => "GetHost",
+            Call::LookAtHosts => "LookAtHosts",
             Call::ListTailnetDevices => "ListTailnetDevices",
             Call::SetTailnetDeviceTrust { .. } => "SetTailnetDeviceTrust",
             Call::SetTailnetOwner { .. } => "SetTailnetOwner",
+            Call::ListProfiles => "ListProfiles",
             Call::GetPresence => "GetPresence",
             Call::DiscordAnswer { .. } => "DiscordAnswer",
             Call::DiscordBlocked => "DiscordBlocked",
@@ -1310,6 +1335,17 @@ pub enum Reply {
     },
     Host {
         status: HostStatus,
+    },
+    Profiles {
+        profiles: Vec<ProfileEntry>,
+        /// This computer is tagged in the tailnet's ACLs, so whose it is comes from
+        /// a pick (`SetTailnetOwner`, #663) rather than from the status.
+        tagged: bool,
+        /// The people the tailnet names who could own it, for the pick: every
+        /// Tailscale user with a device that is not tagged.
+        users: Vec<TailnetPerson>,
+        /// The Tailscale user id picked, or empty.
+        owner_user: String,
     },
     TailnetDevices {
         devices: Vec<TailnetDevice>,

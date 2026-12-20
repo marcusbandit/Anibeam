@@ -59,7 +59,6 @@ Sheet {
     panel.objectName: "connect-sheet-card"   // the frame's instance is "connect-sheet"
     panelWidth: Math.min(width - theme.space(20), theme.space(root.mode === "setup" ? 170 : 130))
     panelHeight: Math.min(height - theme.space(8), steps.implicitHeight + theme.space(14))
-    radius: theme.radiusLg
     HoverHandler { id: sheetHover }
 
     // The step's square badge: the number while pending, the check once the step's
@@ -86,7 +85,7 @@ Sheet {
             anchors.centerIn: parent
             visible: !parent.done && !parent.working
             text: parent.step
-            color: parent.current ? theme.accent : theme.textFaint
+            color: parent.current ? theme.accent : theme.textDim
             role: "ledger"
             font.weight: theme.roleWeight("title")
         }
@@ -123,7 +122,7 @@ Sheet {
         // The head
         Item {
             width: parent.width
-            height: headTitle.height + headSub.height + theme.space(0.5)
+            height: headTitle.height + (headSub.visible ? headSub.height + theme.space(0.5) : 0)
             Column {
                 anchors.left: parent.left; anchors.right: closeGlyph.left; anchors.rightMargin: theme.space(3)
                 spacing: theme.space(0.5)
@@ -137,12 +136,12 @@ Sheet {
                 }
                 Text {
                     id: headSub
+                    visible: text !== ""
                     width: parent.width
                     wrapMode: Text.Wrap
                     text: root.mode === "done"
                         ? words.t(root.anilist ? "connect-signed-in-anilist" : "connect-signed-in-mal", { account: root.connectedName })
-                        : root.mode === "setup"
-                            ? words.t("connect-setup-lead", { name: root.name })
+                        : root.mode === "setup" ? ""
                             : root.error !== "" ? frame.connectWords(root.tracker)
                             : root.signInUrl !== ""
                                 ? words.t("connect-page-open", { name: root.name })
@@ -152,13 +151,15 @@ Sheet {
                     font.pointSize: theme.typeSmall
                 }
             }
-            Icon {
+            Button {
                 id: closeGlyph
-                glyph: "x"
-                size: theme.space(4.5)
-                color: closeMouse.containsMouse ? theme.text : theme.textDim
+                round: true
+                bare: true
+                icon: "x"
                 anchors.right: parent.right; anchors.top: parent.top
-                PressArea { id: closeMouse; anchors.fill: parent; anchors.margins: -theme.space(1.5); onActivated: root.close(); Accessible.name: words.t("action-close") }
+                anchors.topMargin: -theme.space(1.5); anchors.rightMargin: -theme.space(1.5)
+                accessibleName: words.t("action-close")
+                onClicked: root.close()
             }
         }
 
@@ -205,15 +206,10 @@ Sheet {
                 visible: root.needsSecret
                 width: parent.width
                 spacing: theme.space(2)
-                Text {
-                    width: parent.width
-                    text: words.t("connect-secret-where")
-                    color: theme.textDim
-                    wrapMode: Text.Wrap
-                    font.family: theme.fontUi
-                    font.pointSize: theme.typeSmall
-                }
                 Field { id: secretRetry; width: parent.width; placeholder: words.t("connect-client-secret"); mono: true }
+                // The secret sits on the app's page, so the way there is one click
+                Button { msg: "connect-open-developer-page"; icon: "external-link"; small: true; flat: true
+                    onClicked: frame.openLink(root.developerUrl) }
             }
             Flow {
                 width: parent.width
@@ -259,7 +255,7 @@ Sheet {
                 Flow {
                     width: parent.width
                     spacing: theme.space(2)
-                    Button { msg: "connect-open-developer-page"; icon: "external-link"; small: true; flat: true
+                    Button { msg: "connect-open-developer-page"; icon: "external-link"; flat: true
                         onClicked: frame.openLink(root.developerUrl) }
                     Chip {
                         text: frame.redirectUrl

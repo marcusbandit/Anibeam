@@ -43,7 +43,7 @@ Item {
     readonly property var cubeStates: ({
         w: { id: "tokens-cube-watched-tracked", label: words.t("tokens-cube-watched-tracked"), fill: green, edge: "transparent", order: 0 },
         l: { id: "tokens-cube-watched-here", label: words.t("tokens-cube-watched-here"), fill: Qt.rgba(green.r, green.g, green.b, dark ? 0.2 : 0.16), edge: green, order: 1 },
-        d: { id: "tokens-cube-on-disk", label: words.t("tokens-cube-on-disk"), fill: dark ? "#ffffff" : text, edge: "transparent", order: 2 },
+        d: { id: "tokens-cube-on-disk", label: words.t("tokens-cube-on-disk"), fill: dark ? inkLight : text, edge: "transparent", order: 2 },
         t: { id: "tokens-cube-downloading", label: words.t("tokens-cube-downloading"), fill: purple, edge: "transparent", order: 3 },
         m: { id: "tokens-cube-missing", label: words.t("tokens-cube-missing"), fill: yellow, edge: "transparent", order: 4 },
         e: { id: "tokens-cube-error", label: words.t("tokens-cube-error"), fill: red, edge: "transparent", order: 5 },
@@ -104,7 +104,7 @@ Item {
     // No live blur (the frosted glass was removed for its cost); the glass is translucency
     // and hairlines. The theme's own opaque slots (surface, raised) stay for the code that
     // needs a solid colour.
-    readonly property color ink: dark ? "#ffffff" : text
+    readonly property color ink: dark ? inkLight : text
     function glassOf(a) { return Qt.rgba(ink.r, ink.g, ink.b, a) }
     // Flat (2026-10-13): every pane is one solid step up from the ground, no top highlight,
     // no sheen. The names stay so every surface follows the one change.
@@ -147,6 +147,69 @@ Item {
     // The accent where it is text on the scrim: itself on dark, lifted toward white on light
     // (the light theme's accent is a deep blue that would sink into the near-black scrim)
     readonly property color accentOnPoster: dark ? accent : tone(accent, Qt.rgba(1, 1, 1, 1), 0.5)
+
+    // ---- Ink and glass over imagery. Every surface below sits on a picture (a poster, the
+    // series band, video), so it is the same in both modes. The player forces dark tokens,
+    // but these hold wherever a control lands on art.
+    // Ink on a solid fill: white while it holds 4.5:1, else whichever of white and the dark
+    // ink reads better. The one pick every check, badge and primary button uses.
+    readonly property color inkLight: "#ffffff"
+    readonly property color inkDark: "#0d0e11"
+    function inkOn(fill) {
+        var c = Qt.color(fill)
+        var w = contrast(c, inkLight)
+        return w >= 4.5 || w >= contrast(c, inkDark) ? inkLight : inkDark
+    }
+    // A colour at alpha `a`; for the few washes whose strength is live (a flash, a lift)
+    function alpha(c, a) { c = Qt.color(c); return Qt.rgba(c.r, c.g, c.b, a) }
+    // The soft wash, its hover step and its edge, for any hue: the accent's rule, shared
+    function softOf(c) { return alpha(c, dark ? 0.16 : 0.14) }
+    function softHoverOf(c) { return alpha(c, (dark ? 0.16 : 0.14) + 0.1) }
+    function edgeOf(c) { return alpha(c, 0.5) }
+    // The warning hue's surfaces (a batch that needs a look, an empty feed): gilt per DESIGN
+    readonly property color warnSoft: softOf(yellow)
+    readonly property color warnEdge: alpha(yellow, 0.45)
+    // The batch hue on episode cubes: orange is the cube state's own, so its steps are named
+    readonly property color batchSoft: alpha(orange, dark ? 0.14 : 0.12)
+    readonly property color batchHover: alpha(orange, dark ? 0.24 : 0.2)
+    readonly property color batchEdge: alpha(orange, dark ? 0.48 : 0.45)
+    readonly property color batchStrong: alpha(orange, dark ? 0.78 : 0.72)
+    // Ink on art: the series band, Home's hero, poster tags. White, a dim step, a faint one.
+    readonly property color onArt: "#f4f6f8"
+    readonly property color onArtDim: Qt.rgba(0.957, 0.965, 0.973, 0.72)
+    readonly property color onArtFaint: Qt.rgba(0.957, 0.965, 0.973, 0.55)
+    // Glass on art: a dark pane at rest, a white wash under the pointer, and its edges
+    readonly property color artGlass: Qt.rgba(0, 0, 0, 0.32)
+    readonly property color artGlassHover: Qt.rgba(1, 1, 1, 0.12)
+    readonly property color artGlassPressed: Qt.rgba(1, 1, 1, 0.24)
+    readonly property color artEdge: Qt.rgba(1, 1, 1, 0.14)
+    readonly property color artEdgeStrong: Qt.rgba(1, 1, 1, 0.22)
+    // A tag set on a poster (a state, a code, a length): the scrim's near-black, dense
+    // enough to read on a bright frame, with the art edge
+    readonly property color posterTag: Qt.rgba(8 / 255, 9 / 255, 11 / 255, 0.7)
+    readonly property color posterTagStrong: Qt.rgba(8 / 255, 9 / 255, 11 / 255, 0.85)
+    function scrimAt(a) { return Qt.rgba(posterScrim.r, posterScrim.g, posterScrim.b, a) }
+    // The player's own glass steps (over video, dark in both modes)
+    readonly property color glassVideoEdge: Qt.rgba(1, 1, 1, 0.1)
+    readonly property color videoFill: Qt.rgba(1, 1, 1, 0.1)
+    readonly property color videoFillHover: Qt.rgba(1, 1, 1, 0.16)
+    readonly property color videoFillPressed: Qt.rgba(1, 1, 1, 0.24)
+    readonly property color videoGroove: Qt.rgba(1, 1, 1, 0.14)
+    readonly property color videoInk: "#ffffff"
+    readonly property color videoInkDim: Qt.rgba(1, 1, 1, 0.72)
+    readonly property color videoInkFaint: Qt.rgba(1, 1, 1, 0.5)
+    readonly property color videoWell: "#000000"
+    // Brand colours of real services, the one place they live (logos keep their own colours)
+    readonly property var brand: ({
+        anilist: "#02a9ff", anilistGround: "#0b1622",
+        mal: "#2e51a2", malInk: "#ffffff",
+        imdb: "#f5c518",
+        githubSponsors: "#ea4aaa", kofi: "#ff6433"
+    })
+    // The near-black notch cut into the seek groove (a chapter mark, the room ghost's edge)
+    readonly property color videoNotch: Qt.rgba(0, 0, 0, 0.7)
+    // The lit end of a glass button floating on video, mixed in by its hover lift
+    readonly property color glassVideoLift: Qt.rgba(0.35, 0.36, 0.39, 0.7)
 
     // The mosaic's names for the ramp: the ground is the grout every tile is set in, a tile
     // is a pane of glass on it, a raised tile is hovered or selected, a sunken tile takes
@@ -202,6 +265,9 @@ Item {
     // The radius of a shape nested `padding` inside a tile, so the two curves stay
     // concentric; never below the small step so a nested row still reads as rounded.
     function radiusInner(padding) { return Math.max(radiusSm, radiusTile - padding) }
+    // An episode cube's corner, a share of its side so a cube at any size keeps its shape
+    readonly property real cubeRound: 0.3
+    function radiusCube(size) { return Math.max(1, size * cubeRound) }
     // ---- What a screen reader says for a control with no words of its own
     // The label of the settings row the control sits in
     function rowLabelOf(item) {
@@ -332,11 +398,33 @@ Item {
     readonly property int motionFast: reducedMotion ? 0 : 120
     readonly property int motionNormal: reducedMotion ? 0 : 200
     readonly property int motionSlow: 320
+    // The two curves: everything that arrives or answers eases out; a move between two
+    // resting places (a glide, a crossfade) eases in and out. No overshoot anywhere.
+    readonly property int easeOut: Easing.OutCubic
+    readonly property int easeInOut: Easing.InOutCubic
+    // Ambient motion, slower than any answer to input: a crossfade of art, a bar growing in
+    readonly property int motionAmbient: reducedMotion ? 0 : 900
+    // A held highlight (a search hit's flash) and the pulse of something settling
+    readonly property int motionHold: 700
+    readonly property int pulsePeriod: 2000
+    // One turn of every spinner, one sweep of an indeterminate bar, one caret blink
+    readonly property int spinPeriod: 900
+    readonly property int sweepPeriod: 1400
+    readonly property int caretBlink: 530
     // A length that holds text: space(n), grown with text bigger than Normal, so a label never
     // outgrows its button, row or column. Smaller text keeps the normal size, so a control
     // stays as easy to hit.
     function textSpace(n) { return Math.round(space(n) * Math.max(1, textScale)) }
     readonly property real controlHeight: textSpace(8)
+    // The smallest a click target may be on either side, whatever it draws: a 24 px pill or a
+    // bare glyph keeps its look and takes the pointer over this much (#1798)
+    readonly property real hitMin: controlHeight
+    // How much a target of `size` must grow on each side to reach hitMin
+    function hitPad(size) { return Math.max(0, (hitMin - size) / 2) }
+    // The one focus ring (ui/FocusRing.qml): this wide, this far outside its target
+    readonly property real focusWidth: 2
+    readonly property real focusGap: 2
+    // Every control that is shown but not in play stands at this opacity
     readonly property real disabledOpacity: 0.45
 
     // A colour t of the way from a to b, alpha included; takes Qt colours
@@ -361,7 +449,7 @@ Item {
     readonly property color bandDark: Qt.rgba(0.05, 0.055, 0.07, 1)
     function bandBase(t, mix) {
         var m = mix
-        while (m > 0 && contrast(Qt.color("#f4f6f8"), tone(bandDark, t, m)) < 7) m -= 0.05
+        while (m > 0 && contrast(onArt, tone(bandDark, t, m)) < 7) m -= 0.05
         return tone(bandDark, t, Math.max(0, m))
     }
     // The band's accent: the tone lifted toward white, at least 0.45 and further until it

@@ -208,6 +208,12 @@ SettingsTab {
             } }
     }
     Panel {
+        objectName: "experimental"
+        title: words.t("settings-about-experimental")
+        SettingRow { label: words.t("settings-about-experimental")
+            Switch { objectName: "experimental-on"; checked: frame.experimentalKept.enabled; onToggled: function(on) { frame.experimentalKept.enabled = on; if (on) frame.go("settings", { tab: "experimental" }) } } }
+    }
+    Panel {
         visible: !Dev.forced
         title: words.t("settings-about-developer")
         SettingRow { label: words.t("settings-about-developer")
@@ -222,8 +228,11 @@ SettingsTab {
             Button { objectName: "about-run-tour"; msg: "settings-about-run-tour"; icon: "sparkles"; flat: true
                 onClicked: { frame.go("home"); Qt.callLater(function() { frame.startTour(true) }) } } }
         SettingRow {
+            objectName: "help-folders"
             label: words.t("settings-help-folders")
-            line: words.t("settings-help-folders-example")
+            clickable: true
+            trailingIcon: "external-link"
+            onClicked: frame.openLink("https://anibeam.app/wiki/library/#naming") // i18n: none
         }
         SettingRow {
             label: words.t("settings-help-more")

@@ -452,6 +452,7 @@ core-host-starting = 正在启动
 core-host-serving = 正在 { $addresses } 上提供服务
 core-host-no-tailscale = 未连接 Tailscale
 core-host-cannot-listen = 无法监听
+core-host-library-unreachable = 无法连接存有这一集的电脑：{ $error }
 core-host-port-taken = 端口 { $port } 已被占用
 core-host-cannot-listen-on = 无法在 { $address } 上监听：{ $error }
 

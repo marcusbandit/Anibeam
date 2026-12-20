@@ -429,10 +429,11 @@ pub async fn call(
     };
     let name = call_name(&call);
     let download = wire::DOWNLOAD_CALLS.contains(&name.as_str());
-    if !download && !wire::PLAYER_CALLS.contains(&name.as_str()) {
+    let tracker = wire::TRACKER_CALLS.contains(&name.as_str());
+    if !download && !tracker && !wire::PLAYER_CALLS.contains(&name.as_str()) {
         return error(
             StatusCode::FORBIDDEN,
-            "only playback and download calls are taken here",
+            "only playback, tracker and download calls are taken here",
         );
     }
     // Downloads fill this computer's disk and its torrent client, so only the
@@ -446,8 +447,10 @@ pub async fn call(
     else {
         return error(StatusCode::SERVICE_UNAVAILABLE, "core is shutting down");
     };
+    // A person's own tracker accounts and lists are theirs whether or not
+    // this computer streams.
     let hiding = matches!(name.as_str(), "SetNotInterested" | "ListNotInterested");
-    if !hiding && !download && !team.streaming() {
+    if !hiding && !download && !tracker && !team.streaming() {
         return error(StatusCode::FORBIDDEN, super::server::STREAMING_OFF);
     }
     let reply = tokio::task::spawn_blocking(move || {

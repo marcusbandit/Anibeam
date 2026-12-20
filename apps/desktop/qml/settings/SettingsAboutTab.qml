@@ -84,8 +84,11 @@ SettingsTab {
     }
     Panel {
         title: words.t("settings-about-credits")
-        SettingRow { label: words.t("settings-about-ratings"); line: words.t("settings-about-ratings-helper") }
-        SettingRow { label: words.t("settings-about-series"); line: words.t("settings-about-series-helper") }
+        // IMDb's terms ask for this credit, word for word: the row opens its site
+        SettingRow { objectName: "about-imdb"; label: words.t("settings-about-ratings-helper"); clickable: true; trailingIcon: "external-link"
+                     onClicked: frame.openLink("https://www.imdb.com") } // i18n: none
+        // Where series and episode data come from, credited as their terms ask
+        SettingRow { label: words.t("settings-about-series-helper") }
         // fanart.tv's terms ask for this credit (#1576): the row opens its site
         SettingRow { objectName: "about-fanart"; label: words.t("settings-about-logos-credit"); clickable: true; trailingIcon: "external-link"
                      onClicked: frame.openLink("https://fanart.tv") } // i18n: none
@@ -104,30 +107,19 @@ SettingsTab {
                     { id: "discord", icon: "discord", tip: words.t("settings-about-link-discord"), url: tab.discordUrl },
                     { id: "github", icon: "github", tip: words.t("settings-about-link-github"), url: tab.githubUrl }
                 ]
-                Rectangle {
+                // A link with no address yet is left out rather than shown dead
+                Button {
                     id: socialBtn
                     required property var modelData
                     objectName: "about-link-" + modelData.id
-                    width: theme.space(12)
-                    height: theme.space(12)
-                    radius: theme.radiusTile
-                    color: socialMouse.containsMouse && modelData.url !== "" ? theme.raised : theme.tile
-                    opacity: modelData.url !== "" ? 1 : theme.disabledOpacity
-                    Icon {
-                        anchors.centerIn: parent
-                        glyph: socialBtn.modelData.icon
-                        size: theme.space(5.5)
-                        color: socialMouse.containsMouse && socialBtn.modelData.url !== "" ? theme.accent : theme.text
-                    }
-                    PressArea {
-                        id: socialMouse
-                        anchors.fill: parent
-                        enabled: socialBtn.modelData.url !== ""
-                        cursorShape: enabled ? Qt.PointingHandCursor : undefined
-                        Accessible.name: socialBtn.modelData.tip
-                        onActivated: if (socialBtn.modelData.url !== "") frame.openLink(socialBtn.modelData.url)
-                    }
-                    Tooltip { text: socialBtn.modelData.url !== "" ? socialBtn.modelData.tip : words.t("settings-supporters-coming-soon") }
+                    visible: modelData.url !== ""
+                    large: true
+                    round: true
+                    flat: true
+                    icon: modelData.icon
+                    accessibleName: modelData.tip
+                    onClicked: frame.openLink(socialBtn.modelData.url)
+                    Tooltip { text: socialBtn.modelData.tip }
                 }
             }
         }

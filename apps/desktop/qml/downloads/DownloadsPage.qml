@@ -1194,11 +1194,11 @@ Item {
     readonly property var downloading: showGroups.filter(function(g) { return page.groupState(g) === "downloading" })
     readonly property var dlSections: {
         var defs = [
-            { key: "downloading", title: words.t("downloads-group-downloading"), dot: theme.purple, line: words.t("downloads-group-downloading-line") },
-            { key: "seeding", title: words.t("downloads-group-seeding"), dot: theme.green, line: words.t("downloads-group-seeding-line") },
-            { key: "done", title: words.t("downloads-group-done"), dot: theme.textDim, line: words.t("downloads-group-done-line") },
-            { key: "stopped", title: words.t("downloads-group-stopped"), dot: theme.textFaint, line: words.t("downloads-group-stopped-line") },
-            { key: "broken", title: words.t("downloads-group-broken"), dot: theme.red, line: words.t("downloads-group-broken-line") }
+            { key: "downloading", title: words.t("downloads-group-downloading"), dot: theme.purple },
+            { key: "seeding", title: words.t("downloads-group-seeding"), dot: theme.green },
+            { key: "done", title: words.t("downloads-group-done"), dot: theme.textDim },
+            { key: "stopped", title: words.t("downloads-group-stopped"), dot: theme.textFaint },
+            { key: "broken", title: words.t("downloads-group-broken"), dot: theme.red }
         ]
         var by = {}
         for (var i = 0; i < defs.length; i++) { defs[i].items = []; by[defs[i].key] = defs[i] }
@@ -1239,11 +1239,11 @@ Item {
     readonly property var completeRules: followed.filter(function(r) { return page.subState(r) === "complete" })
     readonly property var subSections: {
         var defs = [
-            { key: "nofeed", title: words.t("downloads-sub-nofeed"), dot: theme.red, line: words.t("downloads-sub-nofeed-line") },
-            { key: "complete", title: words.t("downloads-sub-complete"), dot: theme.red, line: words.t("downloads-sub-complete-line") },
-            { key: "airing", title: words.t("downloads-sub-airing"), dot: theme.accent, line: words.t("downloads-sub-airing-line") },
-            { key: "incomplete", title: words.t("downloads-sub-incomplete"), dot: theme.yellow, line: words.t("downloads-sub-incomplete-line") },
-            { key: "missing", title: words.t("downloads-sub-missing"), dot: theme.textFaint, line: words.t("downloads-sub-missing-line") }
+            { key: "nofeed", title: words.t("downloads-sub-nofeed"), dot: theme.red },
+            { key: "complete", title: words.t("downloads-sub-complete"), dot: theme.textDim },
+            { key: "airing", title: words.t("downloads-sub-airing"), dot: theme.accent },
+            { key: "incomplete", title: words.t("downloads-sub-incomplete"), dot: theme.yellow },
+            { key: "missing", title: words.t("downloads-sub-missing"), dot: theme.textFaint }
         ]
         var by = {}
         for (var i = 0; i < defs.length; i++) { defs[i].items = []; by[defs[i].key] = defs[i] }
@@ -1300,7 +1300,8 @@ Item {
         return words.t("downloads-torrents", { count: g.torrents.length }) + ", " + words.bytes(g.size)
     }
     function stateDot(key) {
-        return key === "complete" || key === "broken" || key === "nofeed" ? theme.red : key === "downloading" ? theme.purple : key === "airing" ? theme.accent
+        // Complete is a done state, so a grey: red stays for what is broken
+        return key === "broken" || key === "nofeed" ? theme.red : key === "complete" ? theme.textDim : key === "downloading" ? theme.purple : key === "airing" ? theme.accent
              : key === "incomplete" ? theme.yellow : key === "seeding" ? theme.green : theme.textFaint
     }
     function groupWord(key) { return words.t(key === "downloading" ? "downloads-group-downloading" : key === "seeding" ? "downloads-group-seeding" : key === "done" ? "downloads-group-done" : key === "broken" ? "downloads-group-broken" : "downloads-group-stopped") }
@@ -1555,8 +1556,7 @@ Item {
             heading: words.t("downloads-unsubscribe-complete-heading", { count: page.completeRules.length }),
             base: words.t("downloads-unsubscribe-complete-base", { client: page.clientName }),
             rule: true, torrentCount: n, canFiles: true,
-            filesWhere: words.t("downloads-files-folders-and-torrents"),
-            note: words.t("downloads-one-at-a-time")
+            filesWhere: words.t("downloads-files-folders-and-torrents")
         }, function(choice) { page.enqueue(ts, choice) })
     }
     function askRemoveGroup(anchor, g) {
@@ -1586,8 +1586,7 @@ Item {
         frame.askRemoval(anchor, {
             heading: words.t("downloads-remove-broken-heading", { count: ts.length }),
             base: words.t("downloads-remove-broken-base", { count: n, client: page.clientName }),
-            rule: false, torrentCount: n, canFiles: false,
-            note: words.t("downloads-one-at-a-time")
+            rule: false, torrentCount: n, canFiles: false
         }, function(choice) { page.enqueue(ts, { torrents: true, files: false }) })
     }
     function askRemoveTorrent(anchor, torrent) {
@@ -1988,7 +1987,8 @@ Item {
             Button {
                 objectName: "activity-open"
                 anchors.horizontalCenter: parent.horizontalCenter
-                width: theme.space(11); height: width
+                large: true
+                round: true
                 icon: "activity"
                 primary: page.activityOpen
                 onClicked: page.activityOpen = !page.activityOpen
@@ -2060,12 +2060,10 @@ Item {
             leading: Button {
                 objectName: "downloads-back"
                 visible: page.getShow !== null
-                width: visible ? theme.space(14) : 0
-                height: theme.space(13)
-                radius: theme.space(5)
+                round: true
                 flat: true
+                icon: "chevron-left"
                 onClicked: page.closeGet()
-                Icon { anchors.centerIn: parent; glyph: "chevron-left"; size: theme.space(8); color: theme.text }
                 Tooltip { msg: "downloads-back" }
             }
             Label {
@@ -2073,8 +2071,9 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 text: page.searchReady ? words.t("downloads-chip-search-ready") : page.connecting ? words.t("downloads-chip-search-starting") : words.t("downloads-chip-search-off")
                 role: "ledger"; font.pointSize: theme.typeNormal
-                color: page.searchReady || page.connecting ? (searchChipMouse.containsMouse ? theme.text : theme.textFaint) : theme.red
+                color: page.searchReady || page.connecting ? (searchChipMouse.containsMouse ? theme.text : theme.textDim) : theme.red
                 font.underline: searchChipMouse.containsMouse
+                // The words alone; the area reaches the click floor around them
                 PressArea { id: searchChipMouse; anchors.fill: parent; onActivated: frame.go("settings", { tab: "downloads" }); Accessible.name: theme.nameNear(parent) }
                 Tooltip { text: page.summary }
             }
@@ -2083,12 +2082,13 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 text: page.settingUp ? page.setupLabel : page.torrentOn ? words.t("downloads-chip-client-on", { client: page.activeClientName, version: page.torrent.version }) : words.t("downloads-chip-client-off", { client: page.activeClientName })
                 role: "ledger"; font.pointSize: theme.typeNormal
-                color: page.torrentOn || page.settingUp ? theme.textFaint : theme.red
+                color: page.torrentOn || page.settingUp ? (clientChipMouse.containsMouse ? theme.text : theme.textDim) : theme.red
+                font.underline: clientChipMouse.containsMouse
+                // The words alone; the area reaches the click floor around them
                 PressArea {
                     id: clientChipMouse
                     Accessible.name: theme.nameNear(parent)
                     anchors.fill: parent
-                    hoverEnabled: false
                     onActivated: {
                         var p = parent.mapToItem(frame, 0, parent.height); frame.openMenu(p.x, p.y, page.clientMenu(), { from: parent })
                     }
@@ -2113,7 +2113,7 @@ Item {
             large: true
             width: parent.width
             placeholder: words.t("downloads-search-placeholder")
-            hint: ""
+            shortcut: ""
             goButton: true
             goBusy: page.searching
             goTip: page.enabledEndpoints.length ? words.t("downloads-search-go-tip", { names: page.enabledEndpoints.map(function(e) { return e.name }).join(", ") }) : words.t("downloads-search-go-off")
@@ -2176,8 +2176,9 @@ Item {
                         readonly property bool current: page.suggestIndex === index + 1
                         width: parent.width
                         height: theme.space(22)
-                        Rectangle { anchors.fill: parent; radius: theme.radiusMd; color: srow.current || sMouse.containsMouse ? theme.glassFloat : "transparent" }
-                        PressArea { id: sMouse; anchors.fill: parent; onActivated: page.pickSuggestion(srow.modelData); Accessible.name: theme.nameNear(parent) }
+                        Rectangle { anchors.fill: parent; radius: theme.radiusInner(suggestTile.padding); color: srow.current || sMouse.containsMouse ? theme.glassFloat : "transparent" }
+                        // The search field walks these rows with the arrows and Return, so no Tab stop of their own
+                        PressArea { id: sMouse; anchors.fill: parent; takesFocus: false; onActivated: page.pickSuggestion(srow.modelData); Accessible.name: theme.nameNear(parent) }
                         PosterImage {
                             id: sPoster
                             x: theme.space(3)
@@ -2238,7 +2239,7 @@ Item {
                                 maxRows: 2
                                 tipLimit: 0
                             }
-                            Label { anchors.right: parent.right; text: srow.c ? words.t("downloads-suggest-in-library") : words.t("downloads-suggest-on-anilist"); role: "ui"; font.pointSize: theme.typeSmall; color: theme.textFaint }
+                            Label { anchors.right: parent.right; text: srow.c ? words.t("downloads-suggest-in-library") : words.t("downloads-suggest-on-anilist"); role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim }
                             // A hit on AniList can go on the list from here, without opening it (#734)
                             Button {
                                 objectName: "suggest-plan"
@@ -2258,7 +2259,7 @@ Item {
                     width: parent.width
                     height: visible ? theme.space(14) : 0
                     readonly property bool current: page.suggestIndex === page.suggestRows.length + 1
-                    Rectangle { anchors.fill: parent; radius: theme.radiusMd; color: parent.current || filmRowMouse.containsMouse ? theme.glassFloat : "transparent" }
+                    Rectangle { anchors.fill: parent; radius: theme.radiusInner(suggestTile.padding); color: parent.current || filmRowMouse.containsMouse ? theme.glassFloat : "transparent" }
                     Label {
                         x: theme.space(4)
                         anchors.verticalCenter: parent.verticalCenter
@@ -2266,7 +2267,7 @@ Item {
                         role: "ui"; color: theme.textDim
                     }
                     Label { visible: parent.current; anchors.right: parent.right; anchors.rightMargin: theme.space(4); anchors.verticalCenter: parent.verticalCenter; msg: "downloads-key-return"; role: "ledger"; color: theme.textFaint }
-                    PressArea { id: filmRowMouse; anchors.fill: parent; onActivated: page.pickSuggestion({ film: true }); Accessible.name: theme.nameNear(parent) }
+                    PressArea { id: filmRowMouse; anchors.fill: parent; takesFocus: false; onActivated: page.pickSuggestion({ film: true }); Accessible.name: theme.nameNear(parent) }
                 }
                 // Searching release names needs a source that is on; without one, Return
                 // closes the box and says which source to turn on
@@ -2275,7 +2276,7 @@ Item {
                     visible: page.canSearchReleases
                     width: parent.width
                     height: theme.space(14)
-                    Rectangle { anchors.fill: parent; radius: theme.radiusMd; color: page.suggestIndex === 0 || releaseRowMouse.containsMouse ? theme.glassFloat : "transparent" }
+                    Rectangle { anchors.fill: parent; radius: theme.radiusInner(suggestTile.padding); color: page.suggestIndex === 0 || releaseRowMouse.containsMouse ? theme.glassFloat : "transparent" }
                     Label {
                         x: theme.space(4)
                         anchors.verticalCenter: parent.verticalCenter
@@ -2283,7 +2284,7 @@ Item {
                         role: "ui"; color: theme.textDim
                     }
                     Label { anchors.right: parent.right; anchors.rightMargin: theme.space(4); anchors.verticalCenter: parent.verticalCenter; msg: "downloads-key-return"; role: "ledger"; color: theme.textFaint }
-                    PressArea { id: releaseRowMouse; anchors.fill: parent; onActivated: page.runSearch(); Accessible.name: theme.nameNear(parent) }
+                    PressArea { id: releaseRowMouse; anchors.fill: parent; takesFocus: false; onActivated: page.runSearch(); Accessible.name: theme.nameNear(parent) }
                 }
             }
         }
@@ -2332,7 +2333,18 @@ Item {
                 Button { msg: "action-back"; icon: "arrow-left"; flat: true; small: true; enabled: page.history.length > 0; anchors.verticalCenter: parent.verticalCenter; onClicked: page.back() }
                 Label { visible: !!page.state; text: page.state ? page.state.query : ""; role: "title"; font.pointSize: theme.typeNormal; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideMiddle; width: Math.min(implicitWidth, parent.width * 0.5) }
                 Label { visible: !!page.state; text: page.state ? words.t("downloads-releases-on", { count: page.items.length, name: page.state.endpoint }) : ""; role: "ledger"; color: theme.textDim; anchors.verticalCenter: parent.verticalCenter }
-                Label { visible: page.notice !== "" && !page.searching; text: page.notice; role: "ui"; color: theme.textDim; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight }
+                // The last in the row, so it gets what is left of it and elides there
+                Label {
+                    id: searchNotice
+                    visible: page.notice !== "" && !page.searching
+                    text: page.notice
+                    role: "ui"
+                    color: theme.textDim
+                    anchors.verticalCenter: parent.verticalCenter
+                    elide: Text.ElideRight
+                    width: Math.max(0, Math.min(implicitWidth, parent.width - x))
+                    Tooltip { text: searchNotice.truncated ? page.notice : "" }
+                }
             }
             // On a line of its own: the words wrap and Details opens under them
             ErrorLine {
@@ -2368,7 +2380,7 @@ Item {
                 spacing: theme.space(2)
                 // Label and Check stand as tall as the chips beside them
                 readonly property real chipHeight: sourceChips.count > 0 && sourceChips.itemAt(0) ? sourceChips.itemAt(0).height : theme.space(6)
-                Label { height: parent.chipHeight; verticalAlignment: Text.AlignVCenter; msg: "downloads-sources"; role: "ui"; color: theme.textFaint; rightPadding: theme.space(1) }
+                Label { height: parent.chipHeight; verticalAlignment: Text.AlignVCenter; msg: "downloads-sources"; role: "ui"; color: theme.textDim; rightPadding: theme.space(1) }
                 Repeater {
                     id: sourceChips
                     model: page.endpoints
@@ -2381,7 +2393,12 @@ Item {
                         readonly property bool down: !!modelData.on_demand && modelData.running !== true
                         readonly property bool starting: page.startJob >= 0 && page.startName === name
                         objectName: "downloads-found-" + name
-                        text: name
+                        // The source's state rides in its label: a count once done, else a word
+                        readonly property string stateWord: starting ? words.t("downloads-source-hint-starting")
+                            : !on ? (down ? words.t("downloads-source-hint-down") : "")
+                            : !res ? "" : res.state === "searching" ? words.t("downloads-found-searching") : res.state === "error" ? words.t("downloads-found-failed") : res.state === "idle" ? words.t("downloads-found-cancelled") : ""
+                        text: on && res && res.state === "done" ? words.t("downloads-releases-on", { count: res.search.items.length, name: name })
+                            : stateWord !== "" ? words.t("downloads-source-with-state", { name: name, state: stateWord }) : name
                         mono: false
                         small: true
                         icon: on ? "check" : "plus"
@@ -2397,9 +2414,6 @@ Item {
                         // plain words, and a click asks that source again
                         clickable: !on || !res || res.state !== "searching"
                         readonly property string why: res && res.state === "error" && res.error ? String(res.error) : ""
-                        hint: starting ? words.t("downloads-source-hint-starting")
-                            : !on ? (down ? words.t("downloads-source-hint-down") : "")
-                            : !res ? "" : res.state === "searching" ? words.t("downloads-found-searching") : res.state === "error" ? words.t("downloads-found-failed") : res.state === "idle" ? words.t("downloads-found-cancelled") : words.t("downloads-releases", { count: res.search.items.length })
                         onClicked: {
                             if (!on) page.switchOnSource(name)
                             else if (res && res.state === "done") page.adoptFrom(name)
@@ -2414,7 +2428,6 @@ Item {
                 }
                 Button {
                     visible: page.endpoints.some(function(e) { return !!e.on_demand })
-                    height: parent.chipHeight
                     text: page.checkJob >= 0 ? words.t("downloads-check-busy") : words.t("downloads-check")
                     icon: "refresh-cw"
                     flat: true
@@ -2485,7 +2498,7 @@ Item {
                     anchors.rightMargin: theme.space(5)
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: theme.space(1.5)
-                    Label { msg: "downloads-suggest-in-library"; role: "ledger"; color: theme.textFaint }
+                    Label { msg: "downloads-suggest-in-library"; role: "ledger"; color: theme.textDim }
                     Label { width: parent.width; text: page.searchShow ? page.searchShow.title : ""; role: "title"; font.pointSize: theme.typeNormal; elide: Text.ElideRight }
                     Label {
                         width: parent.width
@@ -2516,7 +2529,7 @@ Item {
                         }
                         role: "ui"
                         font.pointSize: theme.typeSmall
-                        color: theme.textFaint
+                        color: theme.textDim
                         elide: Text.ElideRight
                     }
                 }
@@ -2535,7 +2548,7 @@ Item {
                         Tooltip { msg: "downloads-tick-missing.tip" }
                     }
                     Button { msg: "downloads-open-in-library"; icon: "layers"; flat: true; onClicked: frame.go("series", { id: page.searchShow.series_id }, page.searchShow.title) }
-                    Button { icon: "x"; flat: true; small: true; onClicked: page.showDismissed = true; Tooltip { msg: "downloads-not-this-show" } }
+                    Button { icon: "x"; flat: true; round: true; onClicked: page.showDismissed = true; Tooltip { msg: "downloads-not-this-show" } }
                 }
             }
             // The releases as a table at the left, the actions at the right, keeping in view
@@ -2558,7 +2571,7 @@ Item {
                     sortKey: page.sortKey
                     sortDesc: page.sortDesc
                     nowMs: page.nowMs
-                    opacity: page.searching ? 0.5 : 1
+                    opacity: page.searching ? theme.disabledOpacity : 1
                     onToggled: function(item) { page.toggle(item) }
                     onToggledAll: function(on) { page.toggleAll(on) }
                     onSortBy: function(key) { page.sortBy(key) }
@@ -2572,7 +2585,6 @@ Item {
                     EmptyState {
                         icon: "search"
                         title: words.t("downloads-no-releases")
-                        body: words.t("downloads-no-releases-body", { name: page.state ? page.state.endpoint : "", query: page.state ? page.state.query : "" })
                         Repeater {
                             model: page.state ? page.endpoints.map(function(e) { return e.name }).filter(function(n) { return n !== page.state.endpoint }) : []
                             Button { required property string modelData; text: words.t("downloads-try-source", { name: modelData }); icon: "search"; flat: true; onClicked: page.searchOn(modelData) }
@@ -2600,8 +2612,9 @@ Item {
                         // What is ticked
                         Label { text: page.selectedCount ? words.t("downloads-ticked", { count: page.selectedCount }) : words.t("downloads-nothing-ticked"); role: "title"; font.pointSize: theme.typeNormal }
                         Label {
+                            visible: text !== ""
                             width: parent.width
-                            text: page.selectedCount ? (page.selectedBytes > 0 ? words.t("downloads-ticked-size", { size: words.bytes(page.selectedBytes) }) : "") : words.t("downloads-tick-hint")
+                            text: page.selectedCount && page.selectedBytes > 0 ? words.t("downloads-ticked-size", { size: words.bytes(page.selectedBytes) }) : ""
                             role: "ui"
                             font.pointSize: theme.typeSmall
                             color: theme.textDim
@@ -2636,14 +2649,6 @@ Item {
                         Rectangle { width: parent.width; height: 1; color: theme.line }
                         // Keeping the show coming
                         Label { msg: "downloads-subscribe"; role: "title"; font.pointSize: theme.typeNormal }
-                        Label {
-                            width: parent.width
-                            msg: "downloads-subscribe-body"
-                            role: "ui"
-                            font.pointSize: theme.typeSmall
-                            color: theme.textDim
-                            wrapMode: Text.Wrap
-                        }
                         Field {
                             objectName: "downloads-name"
                             width: parent.width
@@ -2664,7 +2669,6 @@ Item {
                             text: page.preview ? words.t("downloads-preview-again") : words.t("downloads-preview-show")
                             icon: "eye"
                             flat: true
-                            small: true
                             enabled: !!page.state && page.items.length > 0 && !page.searching && page.followable
                             onClicked: page.previewSubscription()
                         }
@@ -2775,8 +2779,8 @@ Item {
                 options: [
                     { text: words.t("downloads-lens-gaps-count", { count: page.gapCards.length }) },
                     { text: words.t("downloads-lens-airing-count", { count: page.airingCards.length }) },
-                    // The rail badge counts complete subscriptions; the dot shows they live here
-                    { text: words.t("downloads-lens-following-count", { count: page.followed.length }), dot: page.completeRules.length ? theme.red : "" },
+                    // The rail badge counts complete subscriptions; the dot, in the badge's accent, shows they live here
+                    { text: words.t("downloads-lens-following-count", { count: page.followed.length }), dot: page.completeRules.length ? theme.accent : "" },
                     { text: words.t("downloads-lens-downloaded-count", { count: page.downloadedCount }) }
                 ]
                 index: ["gaps", "airing", "following", "downloaded"].indexOf(page.lens)
@@ -2792,7 +2796,7 @@ Item {
             BandHead {
                 text: words.t("downloads-lens-gaps")
                 count: page.gapCards.length || -1
-                fact: page.gapCards.length ? words.t("downloads-lens-gaps-line") : words.t("downloads-lens-gaps-none")
+                fact: page.gapCards.length ? "" : words.t("downloads-lens-gaps-none")
             }
             Flow {
                 width: parent.width + 0.5  // a hair wider so an exact row never wraps
@@ -2807,14 +2811,14 @@ Item {
                         height: theme.space(36)
                         radius: theme.radiusTile
                         smoothing: theme.cornerSmoothing
-                        color: gapMouse.containsMouse ? theme.glassFloatHover : theme.glassFloat
+                        color: gapMouse.containsMouse ? theme.raised : theme.tile
                         PressArea { id: gapMouse; anchors.fill: parent; onActivated: page.openGet(page.showFromCard(gap.modelData)); onContainsMouseChanged: frame.hoverCard(gap, gap.modelData, containsMouse); Accessible.name: theme.nameNear(parent) }
                         Component.onDestruction: frame.hoverCard(gap, null, false)
                         PosterImage {
                             id: gapPoster
                             x: theme.space(3); y: theme.space(3)
                             width: (parent.height - theme.space(6)) / 1.45; height: parent.height - theme.space(6)
-                            radius: theme.radiusMd
+                            radius: theme.radiusInner(theme.space(3))
                             smoothing: theme.cornerSmoothing
                             source: gap.modelData.poster ? Fmt.fileUrl(gap.modelData.poster) : ""
                             sourceSize: Qt.size(160, 232)
@@ -2843,7 +2847,6 @@ Item {
             BandHead {
                 text: words.t("downloads-sub-airing")
                 count: page.airingCards.length || -1
-                fact: words.t("downloads-lens-airing-line")
             }
             // None yet: why, and where they come from
             Item {
@@ -2853,7 +2856,6 @@ Item {
                 EmptyState {
                     icon: "calendar-clock"
                     title: words.t("downloads-lens-airing-none")
-                    body: words.t("downloads-lens-airing-none-body")
                     Button { msg: "downloads-airing-now"; icon: "radio"; onClicked: frame.go("airing") }
                 }
             }
@@ -2891,7 +2893,7 @@ Item {
             BandHead {
                 text: words.t("downloads-lens-following")
                 count: page.followed.length || -1
-                fact: page.rulesError !== "" ? words.t("downloads-rules-unread") : page.rulesLoaded ? (page.followed.length ? words.t("downloads-lens-following-line") : words.t("downloads-none-yet")) : (page.searchReady ? words.t("downloads-reading") : "")
+                fact: page.rulesError !== "" ? words.t("downloads-rules-unread") : page.rulesLoaded ? (page.followed.length ? "" : words.t("downloads-none-yet")) : (page.searchReady ? words.t("downloads-reading") : "")
                 alarm: page.rulesError !== ""
                 view: frame.downloadsSubView
                 viewName: "downloads-sub-view"
@@ -2916,7 +2918,6 @@ Item {
                         title: subSection.modelData.title
                         dot: subSection.modelData.dot
                         count: subSection.modelData.items.length
-                        line: subSection.modelData.line
                         Button {
                             id: allButton
                             objectName: "downloads-unsubscribe-complete"
@@ -2993,7 +2994,7 @@ Item {
                 width: parent.width
                 height: visible ? theme.space(30) : 0
                 EmptyState {
-                    icon: "rss"; title: words.t("downloads-no-rules"); body: words.t("downloads-no-rules-body")
+                    icon: "rss"; title: words.t("downloads-no-rules")
                     Button { objectName: "downloads-no-rules-search"; msg: "downloads-search"; icon: "search"; primary: true; onClicked: page.focusSearch() }
                 }
             }
@@ -3063,7 +3064,6 @@ Item {
                         title: dlSection.modelData.title
                         dot: dlSection.modelData.dot
                         count: dlSection.modelData.items.length
-                        line: dlSection.modelData.line
                         Button {
                             id: brokenButton
                             objectName: "downloads-remove-broken"
@@ -3087,7 +3087,6 @@ Item {
                     title: words.t("downloads-on-disk")
                     dot: theme.textDim
                     count: page.diskOnly.length
-                    line: words.t("downloads-on-disk-line", { client: page.clientName })
                 }
                 DiskList { cards: page.diskOnly; grid: frame.downloadsDlView === "grid" }
             }
@@ -3098,7 +3097,6 @@ Item {
                 EmptyState {
                     icon: page.torrentOn ? "download" : "circle-alert"
                     title: page.torrentOn ? words.t("downloads-nothing-downloaded") : words.t("downloads-client-off-title", { client: page.clientName })
-                    body: page.torrentOn ? words.t("downloads-nothing-downloaded-body") : words.t("downloads-client-off-body")
                     Button { objectName: "downloads-client-reconnect"; visible: !page.torrentOn; msg: "downloads-connect-again"; icon: "refresh-cw"; primary: true; busy: page.connecting || page.settingUp; onClicked: page.connect() }
                     Button { visible: !page.torrentOn; msg: "action-open-settings"; icon: "settings"; flat: true; onClicked: frame.go("settings", { tab: "downloads" }) }
                 }
@@ -3122,7 +3120,7 @@ Item {
         visible: entries.length > 0
         width: parent ? parent.width : 0
         spacing: theme.space(3)
-        Label { id: facetTitle; width: theme.space(26); anchors.verticalCenter: parent.verticalCenter; text: facet.title; role: "ledger"; color: theme.textFaint }
+        Label { id: facetTitle; width: theme.space(26); anchors.verticalCenter: parent.verticalCenter; text: facet.title; role: "ledger"; color: theme.textDim }
         Flow {
             width: facet.width - facetTitle.width - facet.spacing
             spacing: theme.space(1.5)
@@ -3164,30 +3162,18 @@ Item {
     }
 
     // A section's head inside a band: a dot in the section's colour, the title, the count,
-    // one dim line, and anything handed to it at the right
+    // and anything handed to it at the right
     component GroupHead: Item {
         id: sec
         property string title: ""
         property color dot: theme.textFaint
         property int count: 0
-        property string line: ""
         default property alias extra: extraRow.data
         width: parent ? parent.width : 0
         height: theme.space(10)
         Rectangle { id: secDot; anchors.verticalCenter: secTitle.verticalCenter; width: theme.space(2.5); height: width; radius: width / 2; color: sec.dot }
         Label { id: secTitle; anchors.left: secDot.right; anchors.leftMargin: theme.space(2); anchors.verticalCenter: parent.verticalCenter; text: sec.title; role: "title"; font.pointSize: theme.typeNormal }
-        Label { id: secCount; anchors.left: secTitle.right; anchors.leftMargin: theme.space(2); anchors.baseline: secTitle.baseline; text: sec.count; role: "ledger"; color: theme.textFaint }
-        Label {
-            anchors.left: secCount.right
-            anchors.leftMargin: theme.space(3)
-            anchors.right: extraRow.left
-            anchors.rightMargin: theme.space(3)
-            anchors.baseline: secTitle.baseline
-            text: sec.line
-            role: "ui"
-            color: theme.textDim
-            elide: Text.ElideRight
-        }
+        Label { id: secCount; anchors.left: secTitle.right; anchors.leftMargin: theme.space(2); anchors.baseline: secTitle.baseline; text: sec.count; role: "ledger"; color: theme.textDim }
         Row { id: extraRow; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; spacing: theme.space(2) }
     }
 
@@ -3244,7 +3230,7 @@ Item {
                     chips: {
                         var c = [{ text: page.groupWord(gl.state), dot: page.stateDot(gl.state) }]
                         if (modelData.rule) c.push({ text: words.t("downloads-chip-subscribed"), dot: theme.accent })
-                        if (modelData.show && modelData.show.complete) c.push({ text: words.t("downloads-sub-complete"), dot: theme.red })
+                        if (modelData.show && modelData.show.complete) c.push({ text: words.t("downloads-sub-complete"), dot: theme.textDim })
                         return c
                     }
                     facts: page.groupLedger(modelData) + (gl.state === "downloading" ? ", " + words.t("downloads-torrents", { count: modelData.torrents.length }) : modelData.upspeed > 0 ? ", " + words.t("downloads-speed-up", { speed: words.bytes(modelData.upspeed) }) : "")
