@@ -235,3 +235,104 @@ fn a_resume_point_for_an_episode_finished_here_later_stays_gone() {
     pull(&rt, &a, &base);
     assert!(resume(&a).is_empty(), "{:?}", resume(&a));
 }
+
+fn removed(core: &Core) -> Vec<(String, i64)> {
+    rows(
+        core,
+        "SELECT episode_key, at FROM history_removed ORDER BY episode_key",
+    )
+}
+
+/// #651: progress lowered on one computer stays lowered after both pull, and
+/// the episode comes back only once someone watches it again.
+#[test]
+fn lowered_progress_stays_lowered_after_both_pull() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (a_dir, a, a_c) = common::open_core();
+    let (b_dir, b, b_c) = common::open_core();
+    common::library_show(a_dir.path(), &a, &a_c);
+    common::library_show(b_dir.path(), &b, &b_c);
+    // Both computers have both episodes done.
+    let both = "INSERT INTO completed (series_id, episode_key, at) VALUES (1, '1', 1700000100), (1, '2', 1700000200);
+                INSERT INTO watch_log (series_id, episode_key, at, how) VALUES (1, '2', 1700000200, 'imported');";
+    exec(&a, both);
+    exec(&b, both);
+
+    // Here, the count goes back to 1.
+    assert_eq!(
+        a.call(Call::SetProgress {
+            series: 1,
+            progress: 1,
+            season: None,
+        })
+        .unwrap(),
+        Reply::Ok
+    );
+    assert_eq!(completed(&a), [("1".to_string(), 1700000100)]);
+    assert_eq!(removed(&a).len(), 1);
+    assert_eq!(removed(&a)[0].0, "2");
+
+    // This one pulls from that one first: episode 2 does not come back.
+    let base_b = serve(&rt, &b);
+    let base_a = serve(&rt, &a);
+    pull(&rt, &a, &base_b);
+    assert_eq!(completed(&a), [("1".to_string(), 1700000100)]);
+
+    // That one pulls from this one: episode 2 goes there too, with its
+    // imported finish, and the take-back stays there for the next computer.
+    let merged = pull(&rt, &b, &base_a);
+    assert_eq!(merged.removed, 1, "{merged:?}");
+    assert_eq!(completed(&b), [("1".to_string(), 1700000100)]);
+    assert_eq!(removed(&b), removed(&a));
+    let log: i64 = b
+        .store()
+        .read(|c| {
+            Ok(c.query_row(
+                "SELECT count(*) FROM watch_log WHERE episode_key = '2'",
+                [],
+                |r| r.get(0),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(log, 0);
+
+    // Both pull again and nothing moves.
+    assert!(!pull(&rt, &a, &base_b).any());
+    assert!(!pull(&rt, &b, &base_a).any());
+
+    // Watched again there, later: the finish comes back here and clears the take-back.
+    exec(
+        &b,
+        "INSERT INTO completed (series_id, episode_key, at) VALUES (1, '2', 1900000000);",
+    );
+    assert!(removed(&b).is_empty());
+    pull(&rt, &a, &base_b);
+    assert_eq!(
+        completed(&a),
+        [("1".to_string(), 1700000100), ("2".to_string(), 1900000000)]
+    );
+    assert!(removed(&a).is_empty());
+}
+
+/// Review of #651: a count takes back only the finishes this computer has, a file here
+/// or not. Episode 3 came from another computer with no file here, and goes; episode 2
+/// was never watched here, so the count names no take-back for it, and a finish of it
+/// another computer has stays there.
+#[test]
+fn a_count_takes_back_only_finishes_this_computer_has() {
+    let (dir, a, c) = common::open_core();
+    common::library_show(dir.path(), &a, &c);
+    exec(
+        &a,
+        "INSERT INTO completed (series_id, episode_key, at) VALUES (1, '1', 1700000100), (1, '3', 1700000300);",
+    );
+    a.call(Call::SetProgress {
+        series: 1,
+        progress: 1,
+        season: None,
+    })
+    .unwrap();
+    assert_eq!(completed(&a), [("1".to_string(), 1700000100)]);
+    let keys: Vec<String> = removed(&a).into_iter().map(|r| r.0).collect();
+    assert_eq!(keys, ["3"]);
+}

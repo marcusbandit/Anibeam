@@ -33,6 +33,7 @@ use anibeam_foundation::prefs;
 use anibeam_foundation::services::Services;
 use anibeam_foundation::sync::recover;
 use anibeam_foundation::time;
+use anibeam_library::classifier::parse_episode_key;
 use anibeam_library::history::How;
 use anibeam_metadata::apply::card_for;
 use anibeam_metadata::fetch::message_of;
@@ -530,22 +531,56 @@ fn mark_here(
              ON CONFLICT(profile_id, series_id, episode_key) DO NOTHING",
             params![series as i64, past, now, season],
         )?;
-        tx.execute(
-            "DELETE FROM completed WHERE profile_id = 1 AND series_id = ?1 AND episode_key IN (
-                 SELECT episode_key FROM files
+        // The episodes past the count: this computer's files, and a finish pulled
+        // from another computer under a number no file here has (#651).
+        let mut keys: Vec<String> = {
+            let mut stmt = tx.prepare(
+                "SELECT DISTINCT episode_key FROM files
                  WHERE series_id = ?1 AND kind = 'episode' AND COALESCE(season, 1) = ?3
-                   AND number >= ?2)",
-            params![series as i64, past, season],
-        )?;
-        // Taking a count back takes those episodes' finishes with it, all but
-        // the ones the player wrote: those episodes were watched here.
-        tx.execute(
-            "DELETE FROM watch_log WHERE profile_id = 1 AND series_id = ?1 AND how <> ?4 AND episode_key IN (
-                 SELECT episode_key FROM files
-                 WHERE series_id = ?1 AND kind = 'episode' AND COALESCE(season, 1) = ?3
-                   AND number >= ?2)",
-            params![series as i64, past, season, How::Played.as_str()],
-        )?;
+                   AND number >= ?2",
+            )?;
+            stmt.query_map(params![series as i64, past, season], |r| r.get(0))?
+                .collect::<Result<_, _>>()?
+        };
+        {
+            let mut stmt = tx.prepare(
+                "SELECT episode_key FROM completed WHERE profile_id = 1 AND series_id = ?1",
+            )?;
+            let finished: Vec<String> = stmt
+                .query_map(params![series as i64], |r| r.get(0))?
+                .collect::<Result<_, _>>()?;
+            for key in finished {
+                let beyond = parse_episode_key(&key).is_some_and(|(s, n)| s == season && n >= past);
+                if beyond && !keys.contains(&key) {
+                    keys.push(key);
+                }
+            }
+        }
+        for key in &keys {
+            // A finish here is taken back as of now, so the copy another computer
+            // still has does not come back on the next pull (#651). An episode with
+            // no finish here has nothing to take back, so a count raised past what
+            // another computer watched never unwatches it there.
+            let gone = tx.execute(
+                "DELETE FROM completed WHERE profile_id = 1 AND series_id = ?1 AND episode_key = ?2",
+                params![series as i64, key],
+            )?;
+            if gone > 0 {
+                tx.execute(
+                    "INSERT INTO history_removed (series_id, episode_key, at) VALUES (?1, ?2, ?3)
+                     ON CONFLICT(profile_id, series_id, episode_key) DO UPDATE SET at = excluded.at
+                     WHERE excluded.at > history_removed.at",
+                    params![series as i64, key, now],
+                )?;
+            }
+            // Taking a count back takes those episodes' finishes with it, all but
+            // the ones the player wrote: those episodes were watched here.
+            tx.execute(
+                "DELETE FROM watch_log WHERE profile_id = 1 AND series_id = ?1 AND episode_key = ?2
+                   AND how <> ?3",
+                params![series as i64, key, How::Played.as_str()],
+            )?;
+        }
         Ok(())
     })?;
     push_card(services, series, "watched episodes set here");

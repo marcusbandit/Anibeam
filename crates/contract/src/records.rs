@@ -1518,6 +1518,10 @@ pub struct ImportSummary {
     pub views_merged: u64,
     pub completed_merged: u64,
     pub resume_points_merged: u64,
+    /// Finishes here the file took back (#651): the episodes it says were unwatched
+    /// later than this computer watched them.
+    #[serde(default)]
+    pub completed_taken_back: u64,
     pub accounts_imported: u64,
     /// Files whose row an imported quick fix rewrote.
     pub fixes_applied: u64,

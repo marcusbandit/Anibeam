@@ -25,7 +25,9 @@ use anibeam_host_api as wire;
 use rusqlite::Connection;
 
 use crate::Host;
-use crate::transfer::format::{self, Document, History, MatchEntry, ResumeEntry, SeriesEntry};
+use crate::transfer::format::{
+    self, Completed, Document, History, MatchEntry, ResumeEntry, SeriesEntry,
+};
 use crate::transfer::{export, file_name, import};
 use anibeam_contract::*;
 use anibeam_foundation::paths::normalise;
@@ -73,11 +75,13 @@ pub struct Merged {
     pub completed: u64,
     pub resume_points: u64,
     pub matches: u64,
+    /// Finishes here taken back because the other computer took them back (#651).
+    pub removed: u64,
 }
 
 impl Merged {
     pub fn any(&self) -> bool {
-        self.views + self.completed + self.resume_points + self.matches > 0
+        self.views + self.completed + self.resume_points + self.matches + self.removed > 0
     }
 }
 
@@ -269,16 +273,19 @@ fn translate(history: History, paths: &HashMap<String, String>) -> History {
             Some(v)
         })
         .collect();
-    let completed = history
-        .completed
-        .into_iter()
-        .filter_map(|mut c| {
-            let file = file_of(&c.series, c.file.take())?;
-            c.series = series(&c.series)?;
-            c.file = file;
-            Some(c)
-        })
-        .collect();
+    let onto_here = |entries: Vec<Completed>| -> Vec<Completed> {
+        entries
+            .into_iter()
+            .filter_map(|mut c| {
+                let file = file_of(&c.series, c.file.take())?;
+                c.series = series(&c.series)?;
+                c.file = file;
+                Some(c)
+            })
+            .collect()
+    };
+    let completed = onto_here(history.completed);
+    let removed = onto_here(history.removed);
     let resume_points = history
         .resume_points
         .into_iter()
@@ -333,6 +340,7 @@ fn translate(history: History, paths: &HashMap<String, String>) -> History {
         views,
         completed,
         resume_points,
+        removed,
         extra: HashMap::new(),
     }
 }
@@ -375,7 +383,7 @@ pub async fn merge(services: &Services, doc: Document) -> Result<Merged, CoreErr
 
     let history = doc.history.map(|h| translate(h, &paths));
     let ids_by_path: HashMap<&str, u64> = here.iter().map(|l| (l.path.as_str(), l.id)).collect();
-    let (views, completed, resume_points) = match history {
+    let found = match history {
         Some(history) => {
             touched.extend(
                 history
@@ -383,17 +391,19 @@ pub async fn merge(services: &Services, doc: Document) -> Result<Merged, CoreErr
                     .iter()
                     .map(|v| &v.series)
                     .chain(history.completed.iter().map(|c| &c.series))
+                    .chain(history.removed.iter().map(|c| &c.series))
                     .filter_map(|p| ids_by_path.get(p.as_str()).copied()),
             );
             import::merge_history(services, history).await?
         }
-        None => (0, 0, 0),
+        None => import::HistoryMerged::default(),
     };
     let merged = Merged {
-        views,
-        completed,
-        resume_points,
+        views: found.views,
+        completed: found.completed,
+        resume_points: found.resume_points,
         matches,
+        removed: found.removed,
     };
     if merged.any() {
         touched.sort_unstable();
@@ -462,8 +472,9 @@ pub async fn pull(services: &Services, base: &str) -> Result<Merged, CoreError> 
         services.bus.info(
             Stage::Library,
             format!(
-                "Merged history from {name}: {} watched, {} resume points, {} matches",
+                "Merged history from {name}: {} watched, {} taken back, {} resume points, {} matches",
                 merged.views + merged.completed,
+                merged.removed,
                 merged.resume_points,
                 merged.matches
             ),
@@ -669,6 +680,7 @@ mod tests {
                 at: at.clone(),
                 extra: HashMap::new(),
             }],
+            removed: vec![],
             resume_points: vec![
                 ResumeEntry::File {
                     file: "C:\\Anime\\Show\\Show - SP.mkv".into(),
@@ -744,6 +756,7 @@ mod tests {
         let history = History {
             views: vec![],
             completed: vec![],
+            removed: vec![],
             resume_points: vec![ResumeEntry::File {
                 file: "/m/Show/Season 1/Show - 01.mkv".into(),
                 position: 10.0,
