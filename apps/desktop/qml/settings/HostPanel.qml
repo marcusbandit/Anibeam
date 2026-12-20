@@ -22,7 +22,8 @@ Panel {
             Button {
                 visible: (hosting.failed || hosting.stopped) && hosting.pending < 0
                 msg: "action-try-again"; icon: "refresh-cw"; flat: true; small: true
-                onClicked: hosting.setHost(hosting.stopped || hosting.lastWant)
+                // A failed change is retried the way it went; a stopped unit is started
+                onClicked: hosting.setHost(hosting.failed ? hosting.lastWant : true)
             }
             Switch {
                 objectName: "settings-host-switch"

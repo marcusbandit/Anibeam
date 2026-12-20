@@ -23,8 +23,10 @@ QtObject {
 
     readonly property bool sharing: !!Door.preferences.share_over_tailscale
     // A host service this switch did not start (`anibeam-cli serve` by hand) holds the
-    // library: the host is on, and only that service turns it off
-    readonly property bool outside: state.service !== "" && !(state.background && state.enabled)
+    // library: the host is on, and only that service turns it off. An enabled unit of ours
+    // that is not up is not the service answering, so it does not count.
+    readonly property bool outside: state.service !== ""
+        && !(state.background && state.enabled && (state.active === "active" || state.active === "activating" || state.active === "reloading"))
     // The window shares whenever the preference says so, unit or not
     readonly property bool on: pending >= 0 ? pending === 1 : outside || sharing || (state.background && state.enabled)
     // The switch waits for the first read: before it, nothing says whether a unit can start
@@ -33,7 +35,7 @@ QtObject {
     // An enabled unit that stopped (by hand, or a clean exit) and is past settling: it will
     // not come back by itself, so it says so and offers Try again
     readonly property bool stopped: pending < 0 && settleLeft === 0 && state.background && state.enabled
-        && state.active === "inactive"
+        && state.active === "inactive" && state.service === ""
     readonly property bool running: state.background && state.enabled ? state.active === "active" : on
     readonly property string stateLine: pending === 1 ? words.t("settings-host-starting")
         : pending === 0 ? words.t("settings-host-stopping")
@@ -63,7 +65,10 @@ QtObject {
         var prefs = want ? { share_over_tailscale: true, stream_over_tailscale: true } : { share_over_tailscale: false }
         // A failed save retries the whole change, unit included, not the preferences alone
         // (onboarding's own Hosting may be gone by the time the toast's Try again is clicked)
-        var r = frame.setPrefs(prefs, function() { if (Qt.isQtObject(root)) root.setHost(want) })
+        var r = frame.setPrefs(prefs, function() {
+            if (Qt.isQtObject(root) && root.ready) root.setHost(want)
+            else frame.setPrefs(prefs, true)
+        })
         if (r && r.error) { pending = -1; return }
         if (state.background) { settleLeft = 8; Shell.setHosting(want) }
         else { pending = -1; reloadHost() }

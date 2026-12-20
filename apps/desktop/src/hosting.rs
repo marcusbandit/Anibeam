@@ -134,24 +134,44 @@ fn unit_text(binary: &Path) -> String {
 /// package wrote, and rewrite only its own.
 const WRITTEN: &str = "# Written by Anibeam's Host switch";
 
+/// The entries of a path list as `systemctl show` prints it: separated by spaces, and an
+/// entry with a space in it double-quoted with backslash escapes (`"/srv/a b" /srv/c`).
+fn path_words(list: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut chars = list.chars().peekable();
+    loop {
+        while chars.next_if(|c| c.is_whitespace()).is_some() {}
+        if chars.peek().is_none() {
+            return words;
+        }
+        let mut word = String::new();
+        while let Some(c) = chars.next_if(|c| !c.is_whitespace()) {
+            match c {
+                '"' | '\'' => {
+                    while let Some(q) = chars.next() {
+                        match q {
+                            _ if q == c => break,
+                            '\\' if c == '"' => word.extend(chars.next()),
+                            _ => word.push(q),
+                        }
+                    }
+                }
+                '\\' => word.extend(chars.next()),
+                _ => word.push(c),
+            }
+        }
+        words.push(word);
+    }
+}
+
 /// The person's own unit folder: the first of `candidates` (`$XDG_CONFIG_HOME/systemd/user`,
-/// then `$HOME/.config/systemd/user`) that the manager's `UnitPath` holds as a whole entry.
-/// `systemctl show` separates entries with spaces and leaves spaces inside a path as they
-/// are, so each candidate is matched whole rather than the list split; a home under `/var`
-/// (Fedora's atomic desktops) or with a space in it works either way.
+/// then `$HOME/.config/systemd/user`) that is an entry of the manager's `UnitPath`, so a home
+/// under `/var` (Fedora's atomic desktops) or with a space in it works.
 fn own_unit_dir(paths: &str, candidates: &[PathBuf]) -> Option<PathBuf> {
-    let paths = paths.trim();
+    let entries = path_words(paths);
     candidates
         .iter()
-        .find(|c| {
-            let Some(c) = c.to_str().filter(|c| c.starts_with('/')) else {
-                return false;
-            };
-            paths == c
-                || paths.starts_with(&format!("{c} "))
-                || paths.ends_with(&format!(" {c}"))
-                || paths.contains(&format!(" {c} "))
-        })
+        .find(|c| c.is_absolute() && entries.iter().any(|e| Path::new(e) == c.as_path()))
         .cloned()
 }
 
@@ -318,19 +338,22 @@ mod linux {
                 stopped
             }
             (true, None) => {
-                let path = unit_dir()?.join(unit);
-                let ours = std::fs::read_to_string(&path).is_ok_and(|t| t.starts_with(WRITTEN));
                 if load == "loaded" {
-                    if stale(&shown)? {
-                        write_unit(&path)?;
+                    // A packaged or hand-written unit needs nothing written, so no folder
+                    // lookup stands in its way
+                    if let Some(fragment) = stale(&shown) {
+                        write_unit(&fragment)?;
                         systemctl(&["daemon-reload"])?;
                     }
-                } else if !path.exists() || ours {
+                } else {
+                    let path = unit_dir()?.join(unit);
+                    let ours = std::fs::read_to_string(&path).is_ok_and(|t| t.starts_with(WRITTEN));
+                    if path.exists() && !ours {
+                        // A unit someone else wrote, that systemd cannot load: theirs to fix
+                        return Err(format!("{}: {load}", path.display()));
+                    }
                     write_unit(&path)?;
                     systemctl(&["daemon-reload"])?;
-                } else {
-                    // A unit someone else wrote, that systemd cannot load: theirs to fix
-                    return Err(format!("{}: {load}", path.display()));
                 }
                 let _ = systemctl(&["reset-failed", unit]);
                 systemctl(&["enable", "--now", unit])?;
@@ -356,10 +379,10 @@ mod linux {
         }
     }
 
-    /// Where the user manager reads the person's own units from: the entry of its search path
-    /// (`UnitPath`, as it was set when the manager started) that is a `systemd/user` folder
-    /// outside the system's trees. Neither this window's environment nor the manager's
-    /// exported one need agree with it.
+    /// Where the user manager reads the person's own units from: this window's
+    /// `$XDG_CONFIG_HOME/systemd/user` or `$HOME/.config/systemd/user`, whichever the
+    /// manager's search path (`UnitPath`, fixed when it started) holds. Only a unit that
+    /// is not loaded yet needs it.
     fn unit_dir() -> Result<PathBuf, String> {
         let paths = systemctl(&["show", "--property=UnitPath", "--value"])?;
         let mut candidates = Vec::new();
@@ -373,19 +396,14 @@ mod linux {
             .ok_or_else(|| "no user unit folder in the user manager's search path".into())
     }
 
-    /// The loaded unit is one this switch wrote, for a binary that is no longer this one: an
-    /// AppImage updated under a new name, or another build of Anibeam. A unit someone else
-    /// wrote is theirs and stays as it is.
-    fn stale(shown: &str) -> Result<bool, String> {
-        let fragment = Path::new(property(shown, "FragmentPath"));
-        let ours = unit_dir()?;
-        if fragment.parent() != Some(ours.as_path()) {
-            return Ok(false);
-        }
-        let Ok(text) = std::fs::read_to_string(fragment) else {
-            return Ok(false);
-        };
-        Ok(text.starts_with(WRITTEN) && text != unit_text(&binary()?))
+    /// The loaded unit's file, when it is one this switch wrote (its header says so) for a
+    /// binary that is no longer this one: an AppImage updated under a new name, or another
+    /// build of Anibeam. A unit someone else wrote is theirs and stays as it is.
+    fn stale(shown: &str) -> Option<PathBuf> {
+        let fragment = PathBuf::from(property(shown, "FragmentPath"));
+        let text = std::fs::read_to_string(&fragment).ok()?;
+        let binary = binary().ok()?;
+        (text.starts_with(WRITTEN) && text != unit_text(&binary)).then_some(fragment)
     }
 
     fn write_unit(path: &Path) -> Result<(), String> {
@@ -486,25 +504,29 @@ mod tests {
     #[test]
     fn the_own_unit_folder_comes_from_the_managers_search_path() {
         let home = PathBuf::from("/var/home/Alex Example/.config/systemd/user");
-        let paths = "/var/home/Alex Example/.config/systemd/user.control /run/user/1000/systemd/transient \
-                     /var/home/Alex Example/.config/systemd/user /etc/systemd/user /usr/lib/systemd/user";
+        // As systemd prints it: an entry with a space comes quoted
+        let paths = "\"/var/home/Alex Example/.config/systemd/user.control\" /run/user/1000/systemd/transient \
+                     \"/var/home/Alex Example/.config/systemd/user\" /etc/systemd/user /usr/lib/systemd/user";
         let elsewhere = PathBuf::from("/srv/example/config/systemd/user");
         assert_eq!(
             own_unit_dir(paths, &[elsewhere.clone(), home.clone()]),
             Some(home.clone())
         );
-        // `user.control` comes first but is not the folder asked for
         assert_eq!(
-            own_unit_dir(
-                "/srv/example/systemd/user.control",
-                &[PathBuf::from("/srv/example/systemd/user")]
-            ),
-            None
+            own_unit_dir("/srv/example/config/systemd/user", &[elsewhere.clone()]),
+            Some(elsewhere)
         );
         assert_eq!(own_unit_dir("/etc/systemd/user", &[home]), None);
         assert_eq!(
-            own_unit_dir(paths, &[PathBuf::from("relative/systemd/user")]),
+            own_unit_dir(
+                "relative/systemd/user",
+                &[PathBuf::from("relative/systemd/user")]
+            ),
             None
+        );
+        assert_eq!(
+            path_words(r#"/a "/b c" '/d e' /f\ g"#),
+            vec!["/a", "/b c", "/d e", "/f g"]
         );
     }
 
