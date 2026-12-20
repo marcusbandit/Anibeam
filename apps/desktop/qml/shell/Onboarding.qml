@@ -363,13 +363,15 @@ Item {
         height: root.stacked ? topBar.implicitHeight + padding * 2 : parent.height - theme.grout * 2
         padding: root.stacked ? theme.space(4) : theme.space(7)
 
-        // Wide layout: 3-phase vertical sidebar: Intro (Welcome), 4 Setup actions with live
-        // X/4 progress pill, and Finish (Ready)
+        // Wide layout: 3-phase vertical sidebar: Intro (Welcome), the setup actions with a
+        // live done/total pill, and Finish (Ready)
         Item {
             visible: !root.stacked
             anchors.fill: parent
-            readonly property var stepTints: [theme.accent, theme.green, theme.blue, theme.purple, theme.cyan, theme.green]
-            readonly property int doneCount: 4 - root.laterCount
+            readonly property var stepTints: [theme.accent, theme.green, theme.blue, theme.purple, theme.cyan, theme.yellow, theme.green]
+            // Every step between Welcome and Ready
+            readonly property int setupCount: root.steps.length - 2
+            readonly property int doneCount: setupCount - root.laterCount
 
             component SideStepRow: Item {
                 id: srow
@@ -383,6 +385,7 @@ Item {
                     : idx === 2 ? root.tracked
                     : idx === 3 ? root.downloadsReady
                     : idx === 4 ? (root.roomName !== "" || root.typedName.trim() !== "")
+                    : idx === 5 ? hosting.on
                     : false
                 readonly property color tint: sideWide.stepTints[idx] || theme.accent
                 width: parent ? parent.width : 0
@@ -444,7 +447,7 @@ Item {
                 // Group 1: Intro (Welcome)
                 SideStepRow { idx: 0 }
 
-                // Divider + Group 2: The 4 setup actions with live X/4 pill
+                // Divider + Group 2: the setup actions with a live done/total pill
                 Column {
                     width: parent.width
                     spacing: theme.space(2)
@@ -469,7 +472,7 @@ Item {
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: theme.space(1)
                                 Repeater {
-                                    model: 4
+                                    model: sideWide.setupCount
                                     Rectangle {
                                         required property int index
                                         readonly property bool filled: index < sideWide.doneCount
@@ -481,10 +484,10 @@ Item {
                             }
                             Label {
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: sideWide.doneCount + "/4" // i18n: none
+                                text: sideWide.doneCount + "/" + sideWide.setupCount // i18n: none
                                 role: "figure"
                                 font.pointSize: theme.typeSmall * 0.92
-                                color: sideWide.doneCount === 4 ? theme.green : theme.textFaint
+                                color: sideWide.doneCount === sideWide.setupCount ? theme.green : theme.textFaint
                                 Behavior on color { ColorAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } }
                             }
                         }
@@ -493,7 +496,7 @@ Item {
                         width: parent.width
                         spacing: theme.space(1)
                         Repeater {
-                            model: [1, 2, 3, 4]
+                            model: [1, 2, 3, 4, 5]
                             SideStepRow { required property int modelData; idx: modelData }
                         }
                     }
@@ -504,7 +507,7 @@ Item {
                     width: parent.width
                     spacing: theme.space(2.5)
                     Rectangle { width: parent.width; height: 1; color: theme.line }
-                    SideStepRow { idx: 5 }
+                    SideStepRow { idx: 6 }
                 }
             }
         }
@@ -2284,10 +2287,10 @@ Item {
                         Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
                             width: theme.space(10); height: width; radius: theme.radiusMd
-                            color: Qt.rgba(theme.green.r, theme.green.g, theme.green.b, hosting.on ? 0.20 : 0.10)
-                            border.width: 1; border.color: Qt.rgba(theme.green.r, theme.green.g, theme.green.b, hosting.on ? 0.55 : 0.25)
+                            color: Qt.rgba(theme.yellow.r, theme.yellow.g, theme.yellow.b, hosting.on ? 0.20 : 0.10)
+                            border.width: 1; border.color: Qt.rgba(theme.yellow.r, theme.yellow.g, theme.yellow.b, hosting.on ? 0.55 : 0.25)
                             Behavior on color { ColorAnimation { duration: theme.motionFast } }
-                            Icon { anchors.centerIn: parent; glyph: "house"; size: theme.space(5); color: theme.green }
+                            Icon { anchors.centerIn: parent; glyph: "house"; size: theme.space(5); color: theme.yellow }
                         }
                         Column {
                             anchors.verticalCenter: parent.verticalCenter
@@ -2314,22 +2317,22 @@ Item {
                                 height: theme.space(10)
                                 width: devRow.implicitWidth + theme.space(6)
                                 radius: theme.radiusMd
-                                color: lit ? Qt.rgba(theme.green.r, theme.green.g, theme.green.b, theme.dark ? 0.10 : 0.07) : theme.tileSunken
+                                color: lit ? Qt.rgba(theme.yellow.r, theme.yellow.g, theme.yellow.b, theme.dark ? 0.10 : 0.07) : theme.tileSunken
                                 border.width: 1
-                                border.color: lit ? Qt.rgba(theme.green.r, theme.green.g, theme.green.b, 0.40) : theme.line
+                                border.color: lit ? Qt.rgba(theme.yellow.r, theme.yellow.g, theme.yellow.b, 0.40) : theme.line
                                 opacity: hostStep.real ? (dev.modelData.online ? 1 : 0.6) : 0.7
                                 Behavior on color { ColorAnimation { duration: theme.motionFast } }
                                 Row {
                                     id: devRow
                                     anchors.centerIn: parent
                                     spacing: theme.space(2)
-                                    Icon { anchors.verticalCenter: parent.verticalCenter; glyph: hosting.deviceIcon(dev.modelData); size: theme.space(4); color: dev.lit ? theme.green : theme.textDim }
+                                    Icon { anchors.verticalCenter: parent.verticalCenter; glyph: hosting.deviceIcon(dev.modelData); size: theme.space(4); color: dev.lit ? theme.yellow : theme.textDim }
                                     Label { anchors.verticalCenter: parent.verticalCenter; text: dev.modelData.name; font.pointSize: theme.typeSmall * 1.05 }
                                     Rectangle {
                                         visible: dev.lit
                                         anchors.verticalCenter: parent.verticalCenter
                                         width: theme.space(1.6); height: width; radius: width / 2
-                                        color: theme.green
+                                        color: theme.yellow
                                     }
                                 }
                             }
@@ -2345,10 +2348,10 @@ Item {
                 padding: root.narrow ? theme.space(5) : theme.space(6.5)
                 height: hostWords.implicitHeight + padding * 2
                 raised: true
-                borderColor: Qt.rgba(theme.green.r, theme.green.g, theme.green.b, hosting.on ? 0.68 : 0.40)
+                borderColor: Qt.rgba(theme.yellow.r, theme.yellow.g, theme.yellow.b, hosting.on ? 0.68 : 0.40)
                 borderWidth: 1.5
                 Behavior on borderColor { ColorAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } }
-                Wash { tint: theme.green; strong: 0.14; soft: 0.08 }
+                Wash { tint: theme.yellow; strong: 0.14; soft: 0.08 }
                 Item {
                     id: hostWords
                     width: parent.width
@@ -2841,7 +2844,7 @@ Item {
                     SummaryRow {
                         targetStep: 5
                         iconGlyph: "house"
-                        tint: theme.green
+                        tint: theme.yellow
                         configured: hosting.on
                         titleText: words.t("onboarding-ready-host")
                         detailText: hosting.on ? words.t("onboarding-ready-host-on", { count: hosting.reach.length }) : words.t("onboarding-ready-host-none")

@@ -35,15 +35,24 @@ Panel {
     SettingRow {
         objectName: "settings-host-reach"
         visible: hosting.on && hosting.pending < 0
+        hairline: !chipsRow.visible
         label: words.t("settings-host-reach")
         line: !hosting.host.enabled ? hosting.host.message
             : hosting.reach.length === 0 ? words.t("settings-host-reach-none") : ""
+    }
+    // The devices themselves, under their label across the pane's width, online first
+    Item {
+        id: chipsRow
+        property bool hairline: true
+        visible: hosting.on && hosting.pending < 0 && hosting.host.enabled && hosting.reach.length > 0
+        width: parent ? parent.width : 0
+        height: chips.height + theme.space(4)
         Flow {
-            width: Math.min(theme.space(110), implicitWidth)
+            id: chips
+            width: parent.width
             spacing: theme.space(1.5)
-            layoutDirection: Qt.RightToLeft
             Repeater {
-                model: hosting.host.enabled ? hosting.reach : []
+                model: chipsRow.visible ? hosting.reach : []
                 Chip {
                     required property var modelData
                     small: true
