@@ -908,10 +908,9 @@ fn record_view(playback: &Playback, s: &Session) -> Result<(), CoreError> {
 /// The rule has already happened by the time this runs, so whatever the
 /// write answers is the outcome and none of it is a failure of the tick.
 fn mark(playback: &Playback, s: &Session) {
-    // The tracker accounts are the owner's; a guest's own come with #632.
-    if s.profile != anibeam_foundation::trust::OWNER {
-        return;
-    }
+    // Another person's player marks their own accounts (#632). With none
+    // connected, the job finds nothing to write to, as it does for the owner.
+    let owner = s.profile == anibeam_foundation::trust::OWNER;
     // Respect the user's "Update progress after watching" preference.
     let auto_update = playback
         .services
@@ -924,6 +923,10 @@ fn mark(playback: &Playback, s: &Session) {
     }
     let Some(number) = s.number else { return };
     if s.anilist_id.is_none() && s.mal_id.is_none() {
+        // The log is the owner's, and says nothing of another person's playing.
+        if !owner {
+            return;
+        }
         let folder = playback
             .services
             .store
@@ -958,7 +961,7 @@ fn mark(playback: &Playback, s: &Session) {
     if hidden {
         return;
     }
-    if let Err(e) = writes::mark(&playback.trackers, s.series, number) {
+    if let Err(e) = writes::mark_as(&playback.trackers, s.profile, s.series, number) {
         tracing::debug!("the mark rule wrote nothing for series {}: {e}", s.series);
     }
 }

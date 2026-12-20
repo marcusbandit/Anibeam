@@ -547,6 +547,66 @@ mod tests {
         assert!(has(&c));
     }
 
+    /// #632: the list kept here gains a profile. A database at the version before
+    /// keeps every row as the owner's, and a second person's row for the same series
+    /// sits beside it instead of replacing it.
+    #[test]
+    fn the_version_before_local_entries_profiles_keeps_every_row_as_the_owners() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("anibeam.db");
+        {
+            let mut c = rusqlite::Connection::open(&path).unwrap();
+            migrations::MIGRATIONS
+                .to_version(&mut c, migrations::LOCAL_ENTRIES_PROFILES - 1)
+                .unwrap();
+            c.execute_batch(
+                "INSERT INTO sources (id, path, added_at) VALUES (1, '/tv', 0);
+                 INSERT INTO series (id, source_id, kind, path, folder_name, added_at) VALUES
+                   (1, 1, 'show', '/tv/A', 'A', 0), (2, 1, 'show', '/tv/B', 'B', 0);
+                 INSERT INTO local_entries (series_id, status, score, updated_at) VALUES
+                   (1, 'watching', 8.5, 10), (2, 'planning', NULL, 11);",
+            )
+            .unwrap();
+        }
+        let store = Store::open(&path).unwrap();
+        let rows = |sql: &str| -> Vec<(i64, i64, Option<String>, Option<f64>)> {
+            let sql = sql.to_string();
+            store
+                .read(move |c| {
+                    let mut stmt = c.prepare(&sql)?;
+                    let rows =
+                        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+                    Ok(rows.collect::<Result<Vec<_>, _>>()?)
+                })
+                .unwrap()
+        };
+        let all = "SELECT profile_id, series_id, status, score FROM local_entries ORDER BY series_id, profile_id";
+        assert_eq!(
+            rows(all),
+            vec![
+                (1, 1, Some("watching".into()), Some(8.5)),
+                (1, 2, Some("planning".into()), None)
+            ]
+        );
+        store
+            .write(|c| {
+                c.execute_batch(
+                    "INSERT INTO profiles (id, tailnet_user, created_at) VALUES (2, 'u2', 0);
+                     INSERT INTO local_entries (profile_id, series_id, status, updated_at) VALUES (2, 1, 'dropped', 20);
+                     DELETE FROM series WHERE id = 2;",
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(
+            rows(all),
+            vec![
+                (1, 1, Some("watching".into()), Some(8.5)),
+                (2, 1, Some("dropped".into()), None)
+            ]
+        );
+    }
+
     /// #651: a database at the version before finishes taken back keeps all its
     /// history, and the new table starts empty. A finish taken back is cleared by
     /// a later finish of the same episode, never by an earlier one, and the series

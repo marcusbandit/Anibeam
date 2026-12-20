@@ -5,6 +5,7 @@
 //! no tracker entry says otherwise. Connecting a tracker later offers to
 //! move it up; until the person confirms, nothing here leaves the device.
 //! The snapshot and the export read the table with their own queries.
+//! Each person keeps their own (#632): a row belongs to one profile.
 
 use rusqlite::{Connection, params};
 
@@ -13,14 +14,15 @@ use anibeam_contract::*;
 /// A status on the list kept here. The score stays as it was.
 pub fn set_status(
     conn: &Connection,
+    profile: u64,
     series: u64,
     status: ListStatus,
     now: i64,
 ) -> Result<(), CoreError> {
     conn.execute(
-        "INSERT INTO local_entries (series_id, status, score, updated_at) VALUES (?1, ?2, NULL, ?3)
-         ON CONFLICT(series_id) DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at",
-        params![series as i64, status.as_str(), now],
+        "INSERT INTO local_entries (profile_id, series_id, status, score, updated_at) VALUES (?4, ?1, ?2, NULL, ?3)
+         ON CONFLICT(series_id, profile_id) DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at",
+        params![series as i64, status.as_str(), now, profile as i64],
     )?;
     Ok(())
 }
@@ -28,14 +30,15 @@ pub fn set_status(
 /// A score on the list kept here, None for unrated. The status stays.
 pub fn set_score(
     conn: &Connection,
+    profile: u64,
     series: u64,
     score: Option<f64>,
     now: i64,
 ) -> Result<(), CoreError> {
     conn.execute(
-        "INSERT INTO local_entries (series_id, status, score, updated_at) VALUES (?1, NULL, ?2, ?3)
-         ON CONFLICT(series_id) DO UPDATE SET score = excluded.score, updated_at = excluded.updated_at",
-        params![series as i64, score, now],
+        "INSERT INTO local_entries (profile_id, series_id, status, score, updated_at) VALUES (?4, ?1, NULL, ?2, ?3)
+         ON CONFLICT(series_id, profile_id) DO UPDATE SET score = excluded.score, updated_at = excluded.updated_at",
+        params![series as i64, score, now, profile as i64],
     )?;
     Ok(())
 }

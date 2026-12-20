@@ -969,8 +969,14 @@ impl Snapshot {
             Some(ids) => format!(" WHERE series_id IN ({})", placeholders(ids.len())),
             None => String::new(),
         };
+        // The owner's list: another person's kept here is theirs (#632).
+        let owner = if where_sql.is_empty() {
+            " WHERE"
+        } else {
+            " AND"
+        };
         let mut stmt = conn.prepare(&format!(
-            "SELECT series_id, status, score FROM local_entries{where_sql}"
+            "SELECT series_id, status, score FROM local_entries{where_sql}{owner} profile_id = 1"
         ))?;
         let rows = stmt.query_map(params_from_iter(ids_as_i64(scope.unwrap_or(&[]))), |r| {
             Ok((
