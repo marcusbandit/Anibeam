@@ -21,15 +21,18 @@ Corner {
     smoothing: theme.cornerSmoothing
     color: quiet ? "transparent" : Qt.rgba(0, 0, 0, 0.32)
     // A clickable pill takes the keyboard like a button: Tab reaches it, Return or
-    // Space presses it, and the focus ring shows where it is
-    borderColor: activeFocus ? theme.focusRing : Qt.rgba(1, 1, 1, quiet ? 0.22 : 0.14)
-    borderWidth: activeFocus ? 2 : 1
+    // Space presses it, and the one focus ring shows where it is
+    borderColor: Qt.rgba(1, 1, 1, quiet ? 0.22 : 0.14)
+    borderWidth: 1
     activeFocusOnTab: clickable
     Keys.onReturnPressed: if (clickable) pill.clicked()
     Keys.onEnterPressed: if (clickable) pill.clicked()
     Keys.onSpacePressed: if (clickable) pill.clicked()
-    Accessible.role: Accessible.StaticText
+    Accessible.role: clickable ? Accessible.Button : Accessible.StaticText
     Accessible.name: text
+    Accessible.focusable: clickable
+    Accessible.onPressAction: if (clickable) pill.clicked()
+    FocusRing {}
     Row {
         id: pillContent
         anchors.centerIn: parent
@@ -63,11 +66,15 @@ Corner {
         }
         Label { visible: pill.text !== ""; anchors.verticalCenter: parent.verticalCenter; text: pill.text; role: "ui"; font.pointSize: theme.typeSmall; color: pill.ink }
     }
+    // The pill stays one height with the rest; its pointer area grows past it to the click
+    // floor (PressArea's own margins). The pill itself is the Tab stop and the button a
+    // screen reader sees, so this takes neither.
     PressArea {
         id: pillMouse
         visible: pill.clickable
         anchors.fill: parent
-        Accessible.name: pill.Accessible.name
+        takesFocus: false; ring: false
+        Accessible.ignored: true
         onActivated: pill.clicked()
     }
     states: State {

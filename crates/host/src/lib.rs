@@ -479,6 +479,36 @@ pub fn devices(host: &Arc<Host>) -> (Vec<TailnetDevice>, Vec<TailnetPerson>) {
     listed(host)
 }
 
+/// Whether this computer is tagged in the tailnet's ACLs, so its owner is picked
+/// (#663), and who could be picked: every Tailscale user with a device that is not
+/// tagged, by name, each with the devices `people` counts for them. Tailscale's own
+/// tagged-devices user owns tagged devices alone, so it is never offered. As last
+/// read: pass the people from [`devices`], which starts a fresh read.
+pub fn owner_choices(host: &Host, people: &[TailnetPerson]) -> (bool, Vec<TailnetPerson>) {
+    let Some(t) = host.tailnet_now() else {
+        return (false, Vec::new());
+    };
+    let mut users: Vec<TailnetPerson> = t
+        .users
+        .iter()
+        .filter(|u| {
+            t.peers
+                .iter()
+                .any(|p| !p.tagged && p.user.as_deref() == Some(u.id.as_str()))
+        })
+        .map(|u| {
+            let mut p = person(u, t.me_user.as_deref() == Some(u.id.as_str()));
+            p.devices = people
+                .iter()
+                .find(|q| q.id == u.id)
+                .map_or(0, |q| q.devices);
+            p
+        })
+        .collect();
+    users.sort_by_key(|p| p.name.to_lowercase());
+    (t.me_tagged, users)
+}
+
 /// `GetHost`: the host's state as last known.
 pub fn status_call(host: &Host) -> Result<Reply, CoreError> {
     Ok(Reply::Host {

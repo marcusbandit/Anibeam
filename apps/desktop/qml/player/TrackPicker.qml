@@ -148,7 +148,8 @@ Sheet {
                         color: theme.accentOnPoster
                         antialiasing: true
                     }
-                    PressArea { id: m; anchors.fill: parent; Accessible.name: theme.nameNear(parent); onActivated: { root.picked(row.modelData.id); root.close() } }
+                    // The player owns the keys (Up, Down and Return walk the rows), so no Tab stop
+                    PressArea { id: m; anchors.fill: parent; takesFocus: false; ring: false; Accessible.name: theme.nameNear(parent); onActivated: { root.picked(row.modelData.id); root.close() } }
                 }
             }
         }

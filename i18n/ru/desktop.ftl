@@ -3851,3 +3851,20 @@ onboarding-devices-step-trust = Убедитесь, что на обоих ус�
 onboarding-devices-your-phone = Ваш телефон
 onboarding-ready-devices = Устройства
 onboarding-ready-devices-as = Связано с { $name }.
+# Experimental section: profiles (#1785)
+settings-section-experimental = Эксперименты
+settings-about-experimental = Экспериментальные функции
+settings-experimental-profiles = Профили
+settings-experimental-profile-devices =
+    { $count ->
+        [0] Нет устройств
+        [one] { $count } устройство
+        [few] { $count } устройства
+        [many] { $count } устройств
+       *[other] { $count } устройства
+    }
+settings-experimental-profile-no-trackers = Нет трекеров
+settings-experimental-owner = Владелец этого компьютера
+settings-experimental-owner-nobody = Никто не выбран
+settings-find-experimental =
+    .words = эксперименты профили люди

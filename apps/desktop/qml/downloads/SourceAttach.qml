@@ -159,7 +159,7 @@ Column {
         visible: root.picks.length > 0 && !root.busy
         width: parent.width
         spacing: theme.space(2)
-        Label { height: theme.space(7); verticalAlignment: Text.AlignVCenter; msg: "source-attach-recent"; role: "ui"; color: theme.textFaint; rightPadding: theme.space(1) }
+        Label { height: theme.controlHeight; verticalAlignment: Text.AlignVCenter; msg: "source-attach-recent"; role: "ui"; color: theme.textFaint; rightPadding: theme.space(1) }
         Repeater {
             model: root.picks
             Chip {

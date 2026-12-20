@@ -3507,3 +3507,18 @@ onboarding-devices-step-trust = Controleer of beide dezelfde code tonen en tik o
 onboarding-devices-your-phone = Je telefoon
 onboarding-ready-devices = Je apparaten
 onboarding-ready-devices-as = Gekoppeld met { $name }.
+# Experimental section: profiles (#1785)
+settings-section-experimental = Experimenteel
+settings-about-experimental = Experimentele functies
+settings-experimental-profiles = Profielen
+settings-experimental-profile-devices =
+    { $count ->
+        [0] Geen apparaten
+        [one] { $count } apparaat
+       *[other] { $count } apparaten
+    }
+settings-experimental-profile-no-trackers = Geen trackers
+settings-experimental-owner = Deze computer is van
+settings-experimental-owner-nobody = Niemand gekozen
+settings-find-experimental =
+    .words = experimenteel profielen personen

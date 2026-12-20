@@ -147,6 +147,8 @@ Item {
         x: -theme.space(3); width: root.width + theme.space(6)
         y: 0; height: root.height
         cursorShape: enabled ? Qt.PointingHandCursor : undefined
+        // A Tab stop: Space or Return clicks it; the ring follows the hover wash
+        ringRadius: theme.radiusSm
         Accessible.name: root.label
         onActivated: if (root.rowEnabled) root.clicked()
     }

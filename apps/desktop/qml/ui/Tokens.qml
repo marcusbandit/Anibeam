@@ -317,6 +317,15 @@ Item {
     // stays as easy to hit.
     function textSpace(n) { return Math.round(space(n) * Math.max(1, textScale)) }
     readonly property real controlHeight: textSpace(8)
+    // The smallest a click target may be on either side, whatever it draws: a 24 px pill or a
+    // bare glyph keeps its look and takes the pointer over this much (#1798)
+    readonly property real hitMin: controlHeight
+    // How much a target of `size` must grow on each side to reach hitMin
+    function hitPad(size) { return Math.max(0, (hitMin - size) / 2) }
+    // The one focus ring (ui/FocusRing.qml): this wide, this far outside its target
+    readonly property real focusWidth: 2
+    readonly property real focusGap: 2
+    // Every control that is shown but not in play stands at this opacity
     readonly property real disabledOpacity: 0.45
 
     // A colour t of the way from a to b, alpha included; takes Qt colours

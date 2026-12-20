@@ -2993,3 +2993,17 @@ onboarding-devices-step-trust = 両方に同じコードが出ていることを
 onboarding-devices-your-phone = あなたのスマホ
 onboarding-ready-devices = デバイス
 onboarding-ready-devices-as = { $name }とペアリング済みです。
+# Experimental section: profiles (#1785)
+settings-section-experimental = 実験機能
+settings-about-experimental = 実験的な機能
+settings-experimental-profiles = プロフィール
+settings-experimental-profile-devices =
+    { $count ->
+        [0] デバイスなし
+       *[other] デバイス{ $count }台
+    }
+settings-experimental-profile-no-trackers = トラッカーなし
+settings-experimental-owner = このパソコンの持ち主
+settings-experimental-owner-nobody = 未選択
+settings-find-experimental =
+    .words = 実験 プロフィール

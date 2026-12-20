@@ -3520,3 +3520,18 @@ onboarding-devices-step-trust = Controlla che entrambi mostrino lo stesso codice
 onboarding-devices-your-phone = Il tuo telefono
 onboarding-ready-devices = Dispositivi
 onboarding-ready-devices-as = Abbinato a { $name }.
+# Experimental section: profiles (#1785)
+settings-section-experimental = Sperimentale
+settings-about-experimental = Funzioni sperimentali
+settings-experimental-profiles = Profili
+settings-experimental-profile-devices =
+    { $count ->
+        [0] Nessun dispositivo
+        [one] { $count } dispositivo
+       *[other] { $count } dispositivi
+    }
+settings-experimental-profile-no-trackers = Nessun tracker
+settings-experimental-owner = Questo computer appartiene a
+settings-experimental-owner-nobody = Nessuno selezionato
+settings-find-experimental =
+    .words = sperimentale profili persone

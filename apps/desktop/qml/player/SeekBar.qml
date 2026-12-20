@@ -72,6 +72,10 @@ Item {
         id: mouse
         objectName: "player-seek"
         anchors.fill: parent
+        // The groove is a few px; the pointer takes it over the gaps to the time line above
+        // and the buttons below, the click floor at the least
+        anchors.topMargin: -Math.max(theme.space(1), theme.hitPad(root.height))
+        anchors.bottomMargin: -Math.max(theme.space(2), theme.hitPad(root.height))
         hoverEnabled: true
         preventStealing: true
         cursorShape: Qt.PointingHandCursor

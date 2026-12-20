@@ -43,7 +43,11 @@ Item {
     // Where the tip opens from the item: "bottom" (default), "top", "right" or "left". The
     // frame flips it to the opposite side, then clamps it, when it would leave the window.
     property string side: "bottom"
-    readonly property bool over: manual ? held : hh.hovered
+    // The pointer on the target, or on the hit area a Button grows past its drawn edge
+    readonly property bool pointerOn: hh.hovered || (!manual && !!target && target.hitHovered === true)
+    readonly property bool over: manual ? held : pointerOn
+    // What the pointer has to stay inside: the set area, else a Button's grown hit area
+    readonly property Item reach: area ? area : (target && target.hitArea ? target.hitArea : null)
     // The frame that draws the tip. Under Main's tokens page `frame` is Main's Loader, not
     // the Frame, so the Frame is its item there.
     readonly property var host: typeof frame === "undefined" || !frame ? null
@@ -89,12 +93,12 @@ Item {
     // The tip for this item, if the pointer is still on it
     function fire() {
         if (!root.over || !root.host || root.text === "" || root.popoverUp()) return
-        root.host.showTip(root.target, root.text, root.area || undefined, false, false, root.side)
+        root.host.showTip(root.target, root.text, root.reach || undefined, false, false, root.side)
         if (root.group) root.group.shown()
     }
     function hide() { intent.stop(); if (host) host.hideTip() }
     // The pointer left: let the frame keep the tip through the gap to a neighbour
-    function release() { intent.stop(); if (host) { if (host.releaseTip) host.releaseTip(root.area || root.target); else host.hideTip() } }
+    function release() { intent.stop(); if (host) { if (host.releaseTip) host.releaseTip(root.reach || root.target); else host.hideTip() } }
     // The pointer reached the target (again): the tip comes after the hover intent, or at
     // once while another tip is up or has just gone
     function show() {
@@ -112,11 +116,12 @@ Item {
         id: hh
         parent: root.target
         enabled: !root.manual
-        onHoveredChanged: {
-            if (!hovered) { root.release(); root.leaveGroup(); return }
-            root.enterGroup()
-            root.show()
-        }
+    }
+    onPointerOnChanged: {
+        if (root.manual) return
+        if (!pointerOn) { root.release(); root.leaveGroup(); return }
+        root.enterGroup()
+        root.show()
     }
     onTextChanged: if (root.over && text === "") hide()
     // Keyboard focus shows the tip too, after the same pause, and losing it takes it away

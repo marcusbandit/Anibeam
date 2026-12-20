@@ -43,6 +43,7 @@ Row {
                 Accessible.name: words.t(modelData.msg); Accessible.checkable: true; Accessible.checked: on
                 id: m
                 anchors.fill: parent
+                ringRadius: theme.radiusSm
                 onActivated: root.picked(modelData.slot)
             }
         }

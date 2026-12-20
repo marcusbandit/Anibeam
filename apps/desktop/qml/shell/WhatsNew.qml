@@ -97,12 +97,14 @@ Sheet {
             role: "ui"
             color: theme.textDim
         }
-        Icon {
-            glyph: "x"
-            size: theme.space(4.5)
-            color: closeMouse.containsMouse ? theme.text : theme.textDim
+        // The close x: the glyph alone at rest, a round fill on hover, 32 px to the pointer
+        Button {
+            bare: true
+            round: true
+            icon: "x"
             anchors.right: parent.right; anchors.top: parent.top
-            PressArea { id: closeMouse; anchors.fill: parent; anchors.margins: -theme.space(1.5); onActivated: root.close(); Accessible.name: words.t("action-close") }
+            accessibleName: words.t("action-close")
+            onClicked: root.close()
         }
     }
 

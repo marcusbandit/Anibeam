@@ -114,11 +114,21 @@ Item {
             textColor: theme.red
         }
     }
+    // The whole foot band clicks, not only the words: the area runs on right of the strip to
+    // the band's end (maxWidth), as the frame promises a click on the empty band opens the drawer
     PressArea {
         id: mouse
         objectName: "activity-strip"
-        anchors.fill: parent
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.margins: 0
+        width: Math.max(root.width, root.maxWidth)
+        // The ring goes round the strip itself, not round the band
+        ring: false
         onActivated: root.clicked()
         Accessible.name: theme.nameNear(parent)
     }
+    // Drawn just inside the edge: the window's foot and the rail sit right against the strip
+    FocusRing { shown: mouse.activeFocus; outset: 0 }
 }

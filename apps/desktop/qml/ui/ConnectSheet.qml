@@ -158,13 +158,15 @@ Sheet {
                     font.pointSize: theme.typeSmall
                 }
             }
-            Icon {
+            Button {
                 id: closeGlyph
-                glyph: "x"
-                size: theme.space(4.5)
-                color: closeMouse.containsMouse ? theme.text : theme.textDim
+                round: true
+                bare: true
+                icon: "x"
                 anchors.right: parent.right; anchors.top: parent.top
-                PressArea { id: closeMouse; anchors.fill: parent; anchors.margins: -theme.space(1.5); onActivated: root.close(); Accessible.name: words.t("action-close") }
+                anchors.topMargin: -theme.space(1.5); anchors.rightMargin: -theme.space(1.5)
+                accessibleName: words.t("action-close")
+                onClicked: root.close()
             }
         }
 
@@ -260,7 +262,7 @@ Sheet {
                 Flow {
                     width: parent.width
                     spacing: theme.space(2)
-                    Button { msg: "connect-open-developer-page"; icon: "external-link"; small: true; flat: true
+                    Button { msg: "connect-open-developer-page"; icon: "external-link"; flat: true
                         onClicked: frame.openLink(root.developerUrl) }
                     Chip {
                         text: frame.redirectUrl
