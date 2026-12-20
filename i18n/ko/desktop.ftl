@@ -2542,11 +2542,9 @@ settings-accounts-days-unit = 일
 
 ## SettingsAccountsTab: the phone app
 
-settings-phone-title = 휴대전화 앱
 settings-phone-online = 온라인
 settings-phone-offline = 오프라인
 settings-phone-untrusted = 이 컴퓨터에 접근 권한 없음
-settings-phone-share = Tailscale로 공유
 settings-phone-stream = 에피소드 스트리밍
 settings-phone-host-service = 호스트 서비스
 settings-phone-not-running = 실행 안 됨
@@ -2568,6 +2566,20 @@ settings-phone-person-devices =
 settings-phone-devices = tailnet의 기기
 settings-phone-copy = 복사
 settings-phone-address-copied = 주소 복사됨
+
+## SettingsConnectionsTab: host
+
+settings-host-title = 호스트
+settings-host-switch = 다른 기기를 위해 라이브러리 호스트
+settings-host-starting = 시작 중
+settings-host-stopping = 중지 중
+settings-host-failed = 시작하지 못했어요: { $reason }
+settings-host-failed-unknown = 알 수 없는 오류
+settings-host-on-while-open = Anibeam이 열려 있는 동안에만 호스트
+settings-host-running = 실행 중, 로그아웃 및 재시작 후에도 유지
+settings-host-running-session = 로그인한 동안에만 실행 중
+settings-host-reach = 시청할 수 있는 기기
+settings-host-reach-none = tailnet에 다른 기기가 아직 없어요
 
 ## SettingsAboutTab: the questions people ask most
 
@@ -3234,17 +3246,33 @@ shell-update-gone = { -app-name } { $version }은(는) 더 이상 제공되지 �
 ## Watch together (#846)
 
 onboarding-step-together = 함께 보기
+onboarding-step-host = 호스트
 onboarding-title-together = 친구와 함께 보기
+onboarding-title-host = 다른 기기에서도 보기
 onboarding-body-together = 플레이어에서 방을 만들고 코드를 공유하세요. 각자 자기 파일로 에피소드를 재생하고, 재생, 일시정지, 탐색은 모두에게 맞춰져요.
 onboarding-ready-together = 함께 보기
 onboarding-ready-together-as = { $name }(으)로 표시돼요.
 onboarding-ready-together-none = 아직 이름이 없어요. 처음 방에 참여하거나 방을 만들 때 물어봐요.
+onboarding-ready-host = 호스트
+onboarding-ready-host-on =
+    { $count ->
+        [0] 호스트 중, 다른 기기가 아직 없어요
+       *[other] 기기 { $count }대에서 시청 가능
+    }
+onboarding-ready-host-none = 꺼짐
+onboarding-ready-host-pill = 켜짐
 onboarding-together-you = 나
 onboarding-together-code = 방 코드
 onboarding-together-episode = 내 작품 · 3화
 onboarding-together-friend-1 = Sam
 onboarding-together-friend-2 = Robin
 onboarding-together-name = 방에서 쓸 이름
+onboarding-host-this-computer = 이 컴퓨터
+onboarding-host-library-here = 라이브러리가 여기에 있어요
+onboarding-host-sharing = Tailscale로 공유 중
+onboarding-host-sample-phone = 휴대전화
+onboarding-host-sample-laptop = 노트북
+onboarding-host-get-tailscale = Tailscale 받기
 rail-room = 함께 보기(Ctrl+J)
 rail-room-in = 함께 보기 방에 있음(Ctrl+J)
 rail-join-room = 방 참여

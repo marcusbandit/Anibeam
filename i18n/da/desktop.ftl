@@ -2741,11 +2741,9 @@ settings-accounts-days-unit = dage
 
 ## SettingsAccountsTab: the phone app
 
-settings-phone-title = Telefon-app
 settings-phone-online = Online
 settings-phone-offline = Offline
 settings-phone-untrusted = Ingen adgang til denne computer
-settings-phone-share = Del via Tailscale
 settings-phone-stream = Stream afsnit
 settings-phone-host-service = Værtstjeneste
 settings-phone-not-running = Kører ikke
@@ -2769,6 +2767,20 @@ settings-phone-person-devices =
 settings-phone-devices = Enheder på dit tailnet
 settings-phone-copy = Kopier
 settings-phone-address-copied = Adresse kopieret
+
+## SettingsConnectionsTab: host
+
+settings-host-title = Vært
+settings-host-switch = Vær vært for dine andre enheder
+settings-host-starting = Starter
+settings-host-stopping = Stopper
+settings-host-failed = Kunne ikke starte: { $reason }
+settings-host-failed-unknown = ukendt fejl
+settings-host-on-while-open = Deler kun, mens Anibeam er åben
+settings-host-running = Kører, også efter log ud og genstart
+settings-host-running-session = Kører kun, mens du er logget ind
+settings-host-reach = Enheder, der kan se herfra
+settings-host-reach-none = Ingen andre enheder på dit tailnet endnu
 
 ## SettingsAboutTab: the questions people ask most
 
@@ -3479,17 +3491,34 @@ shell-update-gone = { -app-name } { $version } er ikke længere tilgængelig
 ## Watch together (#846)
 
 onboarding-step-together = Se sammen
+onboarding-step-host = Vært
 onboarding-title-together = Se med venner
+onboarding-title-host = Se på dine andre enheder
 onboarding-body-together = Start et rum fra afspilleren, og del koden. Alle afspiller deres egen kopi af afsnittet, mens afspil, pause og spol holdes synkroniseret.
 onboarding-ready-together = Se sammen
 onboarding-ready-together-as = Du vises som { $name }.
 onboarding-ready-together-none = Intet navn endnu. Du bliver spurgt, første gang du går ind i eller starter et rum.
+onboarding-ready-host = Vært
+onboarding-ready-host-on =
+    { $count ->
+        [0] Vært, ingen andre enheder endnu
+        [one] { $count } enhed kan se herfra
+       *[other] { $count } enheder kan se herfra
+    }
+onboarding-ready-host-none = Ikke vært
+onboarding-ready-host-pill = Til
 onboarding-together-you = Dig
 onboarding-together-code = Rumkode
 onboarding-together-episode = Din serie · Afsnit 3
 onboarding-together-friend-1 = Sam
 onboarding-together-friend-2 = Robin
 onboarding-together-name = Dit navn i rum
+onboarding-host-this-computer = Denne computer
+onboarding-host-library-here = Dit bibliotek ligger her
+onboarding-host-sharing = Deler via Tailscale
+onboarding-host-sample-phone = Telefon
+onboarding-host-sample-laptop = Bærbar
+onboarding-host-get-tailscale = Hent Tailscale
 rail-room = Se sammen (Ctrl+J)
 rail-room-in = I et se sammen-rum (Ctrl+J)
 rail-join-room = Gå ind i rum

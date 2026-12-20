@@ -360,6 +360,7 @@ onboarding-step-library = Your library
 onboarding-step-lists = Your list
 onboarding-step-downloads = Downloads
 onboarding-step-together = Watch together
+onboarding-step-host = Host
 onboarding-step-ready = Ready
 onboarding-group-setup = Setup
 onboarding-scan-reading = Reading the folder
@@ -384,6 +385,7 @@ onboarding-title-library = Where is your anime?
 onboarding-title-lists = Connect your anime list
 onboarding-title-downloads = How downloads work
 onboarding-title-together = Watch with friends
+onboarding-title-host = Watch on your other devices
 onboarding-title-ready = You're all set
 onboarding-title-later = { $count ->
     [1] Ready, 1 thing left for later
@@ -481,6 +483,15 @@ onboarding-ready-downloads-state = { $sources ->
 onboarding-ready-together = Watch together
 onboarding-ready-together-as = You will appear as { $name }.
 onboarding-ready-together-none = No name yet. You will be asked the first time you join or start a room.
+onboarding-ready-host = Host
+onboarding-ready-host-on =
+    { $count ->
+        [0] Hosting, no other devices yet
+        [one] { $count } device can watch
+       *[other] { $count } devices can watch
+    }
+onboarding-ready-host-none = Not hosting
+onboarding-ready-host-pill = On
 tour-home-title = Home
 tour-home-body = Your main launchpad. Pick up where you left off and see your library at a glance.
 tour-open-library-title = Open your Library
@@ -523,6 +534,12 @@ onboarding-together-name-sub = How you appear to friends in Watch Together rooms
 onboarding-together-hint-local = Share your file with a friend and watch in sync together.
 onboarding-together-hint-app = Watch anything in sync with anyone who has Anibeam.
 onboarding-together-in-sync = In sync
+onboarding-host-this-computer = This computer
+onboarding-host-library-here = Your library lives here
+onboarding-host-sharing = Sharing over Tailscale
+onboarding-host-sample-phone = Phone
+onboarding-host-sample-laptop = Laptop
+onboarding-host-get-tailscale = Get Tailscale
 onboarding-ready-set-up = Set up now
 
 ## Rail.qml
@@ -2699,7 +2716,7 @@ settings-find-search-sources =
 settings-find-source-lists =
     .words = repo repos endpoint signed endpoints jackett prowlarr
 settings-find-share-tailscale =
-    .words = phone android tailnet remote host
+    .words = phone android tailnet remote host server background service
 settings-find-stream =
     .words = stream play cast episodes phone files
 settings-find-devices =
@@ -3144,11 +3161,9 @@ settings-accounts-days-unit = days
 
 ## SettingsAccountsTab: the phone app
 
-settings-phone-title = Phone app
 settings-phone-online = Online
 settings-phone-offline = Offline
 settings-phone-untrusted = No access to this computer
-settings-phone-share = Share over Tailscale
 settings-phone-stream = Stream episodes
 settings-phone-host-service = Host service
 settings-phone-not-running = Not running
@@ -3177,6 +3192,20 @@ settings-phone-person-devices =
 settings-phone-devices = Devices on your tailnet
 settings-phone-copy = Copy
 settings-phone-address-copied = Address copied
+
+## SettingsConnectionsTab: host
+
+settings-host-title = Host
+settings-host-switch = Host your library for other devices
+settings-host-starting = Starting
+settings-host-stopping = Stopping
+settings-host-failed = Could not start: { $reason }
+settings-host-failed-unknown = unknown error
+settings-host-on-while-open = Hosting only while Anibeam is open
+settings-host-running = Running, even after logout and restarts
+settings-host-running-session = Running only while logged in
+settings-host-reach = Devices that can watch
+settings-host-reach-none = No other devices on your tailnet yet
 
 ## SettingsAboutTab: the questions people ask most
 

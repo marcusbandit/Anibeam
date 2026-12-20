@@ -2244,11 +2244,9 @@ settings-accounts-days-unit = 天
 
 ## SettingsAccountsTab: the phone app
 
-settings-phone-title = 手机应用
 settings-phone-online = 在线
 settings-phone-offline = 离线
 settings-phone-untrusted = 无权访问这台电脑
-settings-phone-share = 通过 Tailscale 共享
 settings-phone-stream = 串流剧集
 settings-phone-host-service = 主机服务
 settings-phone-not-running = 未运行
@@ -2267,6 +2265,20 @@ settings-phone-person-devices = { $count } 台设备
 settings-phone-devices = 你 tailnet 上的设备
 settings-phone-copy = 复制
 settings-phone-address-copied = 已复制地址
+
+## SettingsConnectionsTab: host
+
+settings-host-title = 主机
+settings-host-switch = 为其他设备托管媒体库
+settings-host-starting = 正在启动
+settings-host-stopping = 正在停止
+settings-host-failed = 无法启动：{ $reason }
+settings-host-failed-unknown = 未知错误
+settings-host-on-while-open = 仅在 Anibeam 打开时托管
+settings-host-running = 运行中，注销和重启后仍保持运行
+settings-host-running-session = 仅在登录期间运行
+settings-host-reach = 可观看的设备
+settings-host-reach-none = 你的 tailnet 上还没有其他设备
 
 ## SettingsAboutTab: the questions people ask most
 
@@ -2864,17 +2876,33 @@ shell-update-gone = { -app-name } { $version } 已不再提供
 ## Watch together (#846)
 
 onboarding-step-together = 一起看
+onboarding-step-host = 主机
 onboarding-title-together = 和朋友一起看
+onboarding-title-host = 在其他设备上观看
 onboarding-body-together = 在播放器中创建房间并分享房间代码。每个人播放自己的那份剧集，播放、暂停和跳转保持同步。
 onboarding-ready-together = 一起看
 onboarding-ready-together-as = 你会显示为 { $name }。
 onboarding-ready-together-none = 还没有名字。第一次加入或创建房间时会询问你。
+onboarding-ready-host = 主机
+onboarding-ready-host-on =
+    { $count ->
+        [0] 托管中，还没有其他设备
+       *[other] { $count } 台设备可观看
+    }
+onboarding-ready-host-none = 未托管
+onboarding-ready-host-pill = 开启
 onboarding-together-you = 你
 onboarding-together-code = 房间代码
 onboarding-together-episode = 你的番剧 · 第 3 集
 onboarding-together-friend-1 = Sam
 onboarding-together-friend-2 = Robin
 onboarding-together-name = 你在房间中的名字
+onboarding-host-this-computer = 这台电脑
+onboarding-host-library-here = 你的媒体库在这里
+onboarding-host-sharing = 正通过 Tailscale 共享
+onboarding-host-sample-phone = 手机
+onboarding-host-sample-laptop = 笔记本电脑
+onboarding-host-get-tailscale = 获取 Tailscale
 rail-room = 一起看（Ctrl+J）
 rail-room-in = 正在一起看房间中（Ctrl+J）
 rail-join-room = 加入房间

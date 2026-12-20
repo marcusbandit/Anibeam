@@ -2749,11 +2749,9 @@ settings-accounts-days-unit = dias
 
 ## SettingsAccountsTab: the phone app
 
-settings-phone-title = App do celular
 settings-phone-online = Online
 settings-phone-offline = Offline
 settings-phone-untrusted = Sem acesso a este computador
-settings-phone-share = Compartilhar pelo Tailscale
 settings-phone-stream = Transmitir episódios
 settings-phone-host-service = Serviço de host
 settings-phone-not-running = Parado
@@ -2777,6 +2775,20 @@ settings-phone-person-devices =
 settings-phone-devices = Dispositivos na sua tailnet
 settings-phone-copy = Copiar
 settings-phone-address-copied = Endereço copiado
+
+## SettingsConnectionsTab: host
+
+settings-host-title = Host
+settings-host-switch = Hospedar sua biblioteca para outros dispositivos
+settings-host-starting = Iniciando
+settings-host-stopping = Parando
+settings-host-failed = Não foi possível iniciar: { $reason }
+settings-host-failed-unknown = erro desconhecido
+settings-host-on-while-open = Hospedando só enquanto o Anibeam estiver aberto
+settings-host-running = Rodando, mesmo após sair da sessão e reiniciar
+settings-host-running-session = Rodando só enquanto você estiver na sessão
+settings-host-reach = Dispositivos que podem assistir
+settings-host-reach-none = Ainda não há outros dispositivos na sua tailnet
 
 ## SettingsAboutTab: the questions people ask most
 
@@ -3490,17 +3502,34 @@ shell-update-gone = O { -app-name } { $version } não está mais disponível
 ## Watch together (#846)
 
 onboarding-step-together = Assistir juntos
+onboarding-step-host = Host
 onboarding-title-together = Assista com amigos
+onboarding-title-host = Assista nos seus outros dispositivos
 onboarding-body-together = Crie uma sala no player e compartilhe o código. Cada um reproduz a própria cópia do episódio, enquanto reproduzir, pausar e pular ficam sincronizados.
 onboarding-ready-together = Assistir juntos
 onboarding-ready-together-as = Você vai aparecer como { $name }.
 onboarding-ready-together-none = Ainda sem nome. Ele será pedido na primeira vez que você entrar em uma sala ou criar uma.
+onboarding-ready-host = Host
+onboarding-ready-host-on =
+    { $count ->
+        [0] Hospedando, ainda sem outros dispositivos
+        [one] { $count } dispositivo pode assistir
+       *[other] { $count } dispositivos podem assistir
+    }
+onboarding-ready-host-none = Não está hospedando
+onboarding-ready-host-pill = Ativo
 onboarding-together-you = Você
 onboarding-together-code = Código da sala
 onboarding-together-episode = Sua série · Episódio 3
 onboarding-together-friend-1 = Sam
 onboarding-together-friend-2 = Robin
 onboarding-together-name = Seu nome nas salas
+onboarding-host-this-computer = Este computador
+onboarding-host-library-here = Sua biblioteca fica aqui
+onboarding-host-sharing = Compartilhando pelo Tailscale
+onboarding-host-sample-phone = Celular
+onboarding-host-sample-laptop = Notebook
+onboarding-host-get-tailscale = Baixar Tailscale
 rail-room = Assistir juntos (Ctrl+J)
 rail-room-in = Em uma sala de assistir juntos (Ctrl+J)
 rail-join-room = Entrar na sala

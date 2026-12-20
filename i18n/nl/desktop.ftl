@@ -2740,11 +2740,9 @@ settings-accounts-days-unit = dagen
 
 ## SettingsAccountsTab: the phone app
 
-settings-phone-title = Telefoonapp
 settings-phone-online = Online
 settings-phone-offline = Offline
 settings-phone-untrusted = Geen toegang tot deze computer
-settings-phone-share = Delen via Tailscale
 settings-phone-stream = Afleveringen streamen
 settings-phone-host-service = Hostdienst
 settings-phone-not-running = Draait niet
@@ -2768,6 +2766,20 @@ settings-phone-person-devices =
 settings-phone-devices = Apparaten op je tailnet
 settings-phone-copy = Kopieer
 settings-phone-address-copied = Adres gekopieerd
+
+## SettingsConnectionsTab: host
+
+settings-host-title = Host
+settings-host-switch = Je bibliotheek hosten voor andere apparaten
+settings-host-starting = Starten
+settings-host-stopping = Stoppen
+settings-host-failed = Kon niet starten: { $reason }
+settings-host-failed-unknown = onbekende fout
+settings-host-on-while-open = Host alleen zolang Anibeam open is
+settings-host-running = Draait, ook na uitloggen en herstarten
+settings-host-running-session = Draait alleen zolang je bent ingelogd
+settings-host-reach = Apparaten die kunnen kijken
+settings-host-reach-none = Nog geen andere apparaten op je tailnet
 
 ## SettingsAboutTab: the questions people ask most
 
@@ -3476,17 +3488,34 @@ shell-update-gone = { -app-name } { $version } is niet meer beschikbaar
 ## Watch together (#846)
 
 onboarding-step-together = Samen kijken
+onboarding-step-host = Host
 onboarding-title-together = Kijk met vrienden
+onboarding-title-host = Kijk op je andere apparaten
 onboarding-body-together = Start een kamer vanuit de speler en deel de code. Iedereen speelt zijn eigen kopie van de aflevering, terwijl afspelen, pauzeren en spoelen gelijk blijven.
 onboarding-ready-together = Samen kijken
 onboarding-ready-together-as = Anderen zien je als { $name }.
 onboarding-ready-together-none = Nog geen naam. Daar wordt naar gevraagd als je voor het eerst een kamer start of binnengaat.
+onboarding-ready-host = Host
+onboarding-ready-host-on =
+    { $count ->
+        [0] Host aan, nog geen andere apparaten
+        [one] { $count } apparaat kan kijken
+       *[other] { $count } apparaten kunnen kijken
+    }
+onboarding-ready-host-none = Uit
+onboarding-ready-host-pill = Aan
 onboarding-together-you = Jij
 onboarding-together-code = Kamercode
 onboarding-together-episode = Je serie · Aflevering 3
 onboarding-together-friend-1 = Sam
 onboarding-together-friend-2 = Robin
 onboarding-together-name = Je naam in kamers
+onboarding-host-this-computer = Deze computer
+onboarding-host-library-here = Je bibliotheek staat hier
+onboarding-host-sharing = Delen via Tailscale
+onboarding-host-sample-phone = Telefoon
+onboarding-host-sample-laptop = Laptop
+onboarding-host-get-tailscale = Tailscale downloaden
 rail-room = Samen kijken (Ctrl+J)
 rail-room-in = In een kamer om samen te kijken (Ctrl+J)
 rail-join-room = Kamer betreden

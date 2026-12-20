@@ -81,6 +81,10 @@ pub mod qobject {
         /// has no such setting.
         #[qsignal]
         fn magnet_handler_read(self: Pin<&mut Self>, answer: QString);
+        /// The Host switch's state as JSON (`hosting::Hosting`), after readHosting or
+        /// setHosting (#1777).
+        #[qsignal]
+        fn hosting_read(self: Pin<&mut Self>, state: QString);
 
         /// A second launch, or MPRIS Raise, asked for the window; the token is the launcher's.
         #[qsignal]
@@ -198,6 +202,14 @@ pub mod qobject {
         /// answer: held while a service exists, back to the preference once none does.
         #[qinvokable]
         fn host_service(self: &Self) -> QString;
+        /// Reads off the GUI thread whether the host service runs in the background, and
+        /// answers with hostingRead (#1777).
+        #[qinvokable]
+        fn read_hosting(self: &Self);
+        /// Starts the host service as a user service that survives logout, or stops it,
+        /// off the GUI thread; answers with hostingRead (#1777).
+        #[qinvokable]
+        fn set_hosting(self: &Self, on: bool);
         /// Asks off the GUI thread who opens magnet links on this desktop, first making this
         /// app's entry the default when `make_default` is set (never in a sandbox run: --root,
         /// a drive or a shot). The answer comes back as magnetHandlerRead (#1391).
@@ -828,6 +840,22 @@ impl qobject::Shell {
             };
             let _ = shell
                 .queue(move |shell| shell.magnet_handler_read(QString::from(word.unwrap_or(""))));
+        });
+    }
+
+    pub fn read_hosting(&self) {
+        self.answer_hosting(crate::hosting::read);
+    }
+
+    pub fn set_hosting(&self, on: bool) {
+        self.answer_hosting(move || crate::hosting::set(on));
+    }
+
+    fn answer_hosting(&self, work: impl FnOnce() -> crate::hosting::Hosting + Send + 'static) {
+        let shell = self.qt_thread();
+        crate::runtime::runtime().spawn_blocking(move || {
+            let state = serde_json::to_string(&work()).unwrap_or_default();
+            let _ = shell.queue(move |shell| shell.hosting_read(QString::from(&state)));
         });
     }
 

@@ -3057,11 +3057,9 @@ settings-accounts-days-unit = dni
 
 ## SettingsAccountsTab: the phone app
 
-settings-phone-title = Aplikacja na telefon
 settings-phone-online = Online
 settings-phone-offline = Offline
 settings-phone-untrusted = Brak dostępu do tego komputera
-settings-phone-share = Udostępniaj przez Tailscale
 settings-phone-stream = Przesyłaj odcinki
 settings-phone-host-service = Usługa hosta
 settings-phone-not-running = Nie działa
@@ -3094,6 +3092,20 @@ settings-phone-person-devices =
 settings-phone-devices = Urządzenia w Twoim tailnecie
 settings-phone-copy = Kopiuj
 settings-phone-address-copied = Skopiowano adres
+
+## SettingsConnectionsTab: host
+
+settings-host-title = Host
+settings-host-switch = Hostuj bibliotekę dla innych urządzeń
+settings-host-starting = Uruchamianie
+settings-host-stopping = Zatrzymywanie
+settings-host-failed = Nie udało się uruchomić: { $reason }
+settings-host-failed-unknown = nieznany błąd
+settings-host-on-while-open = Hostuje tylko, gdy Anibeam jest otwarty
+settings-host-running = Działa także po wylogowaniu i ponownym uruchomieniu
+settings-host-running-session = Działa tylko podczas Twojej sesji
+settings-host-reach = Urządzenia, które mogą oglądać
+settings-host-reach-none = Brak innych urządzeń w Twoim tailnecie
 
 ## SettingsAboutTab: the questions people ask most
 
@@ -3872,17 +3884,36 @@ shell-update-gone = { -app-name } { $version } nie jest już dostępny
 ## Watch together (#846)
 
 onboarding-step-together = Wspólne oglądanie
+onboarding-step-host = Host
 onboarding-title-together = Oglądaj ze znajomymi
+onboarding-title-host = Oglądaj na innych urządzeniach
 onboarding-body-together = Utwórz pokój w odtwarzaczu i udostępnij jego kod. Każdy odtwarza własną kopię odcinka, a odtwarzanie, pauza i przewijanie pozostają zsynchronizowane.
 onboarding-ready-together = Wspólne oglądanie
 onboarding-ready-together-as = Inni zobaczą Cię jako { $name }.
 onboarding-ready-together-none = Jeszcze bez nazwy. Anibeam zapyta o nią, gdy pierwszy raz dołączysz do pokoju lub go utworzysz.
+onboarding-ready-host = Host
+onboarding-ready-host-on =
+    { $count ->
+        [0] Hostowanie włączone, brak innych urządzeń
+        [one] { $count } urządzenie może oglądać
+        [few] { $count } urządzenia mogą oglądać
+        [many] { $count } urządzeń może oglądać
+       *[other] { $count } urządzenia może oglądać
+    }
+onboarding-ready-host-none = Nie hostuje
+onboarding-ready-host-pill = Wł.
 onboarding-together-you = Ty
 onboarding-together-code = Kod pokoju
 onboarding-together-episode = Twój serial · Odcinek 3
 onboarding-together-friend-1 = Sam
 onboarding-together-friend-2 = Robin
 onboarding-together-name = Twoja nazwa w pokojach
+onboarding-host-this-computer = Ten komputer
+onboarding-host-library-here = Twoja biblioteka jest tutaj
+onboarding-host-sharing = Udostępnianie przez Tailscale
+onboarding-host-sample-phone = Telefon
+onboarding-host-sample-laptop = Laptop
+onboarding-host-get-tailscale = Pobierz Tailscale
 rail-room = Wspólne oglądanie (Ctrl+J)
 rail-room-in = W pokoju wspólnego oglądania (Ctrl+J)
 rail-join-room = Dołącz do pokoju
