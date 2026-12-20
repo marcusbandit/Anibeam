@@ -148,11 +148,12 @@ pub struct Pairing {
 }
 
 /// A name as a device gave it, cut to something a dialog can show. None when
-/// nothing is left.
+/// nothing is left. Markup characters go too: Qt reads text with tags in it as
+/// rich text, and a device's name is shown as words, never laid out.
 pub fn clean_name(name: &str) -> Option<String> {
     let name: String = name
         .chars()
-        .filter(|c| !c.is_control())
+        .filter(|c| !c.is_control() && !matches!(c, '<' | '>' | '&'))
         .take(NAME_MAX)
         .collect();
     let name = name.trim();
@@ -607,6 +608,10 @@ mod tests {
     fn names_are_cut_to_something_a_dialog_shows() {
         assert_eq!(clean_name("  Pixel\n10 "), Some("Pixel10".into()));
         assert_eq!(clean_name(" \t "), None);
+        assert_eq!(
+            clean_name("<b>Pixel</b> & co").as_deref(),
+            Some("bPixel/b  co")
+        );
         assert_eq!(clean_name(&"x".repeat(200)).unwrap().len(), NAME_MAX);
     }
 }
