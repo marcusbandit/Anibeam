@@ -119,6 +119,8 @@ Corner {
     readonly property bool downloading: episode.downloading !== undefined && episode.downloading !== null
     // Where the episode lives (#1778): said only once a host holds it, so a row on this
     // device alone reads as it always has
+    // Whether the row says where it lives; a page that says it once for every row turns it off
+    property bool placeShown: true
     readonly property var places: episode.places || []
     readonly property bool onlyThere: places.length > 0 && !places.some(function(p) { return p.holder === "Here" })
     readonly property string placeText: {
@@ -329,7 +331,7 @@ Corner {
                     }
                     Row {
                         objectName: "episode-place"
-                        visible: root.placeText !== ""
+                        visible: root.placeShown && root.placeText !== ""
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: theme.space(1)
                         Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "monitor"; size: theme.space(3.25); color: placeLabel.color }

@@ -1059,6 +1059,20 @@ Item {
                         ink: page.downloadInk
                         text: page.isMovie ? words.t("series-downloading-film") : words.t("series-downloading-episodes", { count: page.downloadingNow.length })
                     }
+                    // Where it lives (#1778), once a host holds some of it: the same words as its card
+                    Pill {
+                        objectName: "fact-place"
+                        visible: text !== ""
+                        icon: "monitor"
+                        text: {
+                            var places = card.places || []
+                            var hosts = places.filter(function(p) { return p.holder === "Host" })
+                            if (hosts.length === 0) return ""
+                            var also = !page.hostOnly
+                            if (hosts.length === 1) return words.t(also ? "place-also-on-host" : "place-on-host", { device: hosts[0].device })
+                            return words.t(also ? "place-also-on-hosts" : "place-on-hosts", { count: hosts.length })
+                        }
+                    }
                     Pill {
                         id: factsMore
                         objectName: "fact-details"
@@ -1198,7 +1212,7 @@ Item {
                     Button {
                         id: statusButton
                         objectName: "series-status"
-                        readonly property bool settable: frame.canSetListStatus(card)
+                        readonly property bool settable: frame.canSetListStatus(card) && !page.hostOnly
                         visible: settable
                         ghost: true
                         icon: card.list_status ? frame.listIcon(card.list_status) : "bookmark"
@@ -1217,7 +1231,7 @@ Item {
                     // The phone's Get episodes: primary when there is nothing to play
                     Button {
                         objectName: "series-get"
-                        visible: !!page.detail && !page.isMovie
+                        visible: !!page.detail && !page.isMovie && !page.hostOnly
                         primary: page.playEpisode === null
                         ghost: page.playEpisode !== null
                         tint: page.inkAccent
@@ -1229,7 +1243,7 @@ Item {
                         id: rateButton
                         objectName: "fact-mine"
                         // With no tracker behind the series the score stays on this device (#213)
-                        visible: !card.hidden
+                        visible: !card.hidden && !page.hostOnly
                         ghost: true
                         icon: "star"
                         text: page.hasScore ? words.t("series-your-score", { score: words.score(card.my_score) }) : words.t("series-rate")
@@ -1387,6 +1401,8 @@ Item {
                             Repeater {
                                 model: page.episodeRows
                                 EpisodeRow {
+                                    // A page only a host holds says where once, in its head
+                                    placeShown: !page.hostOnly
                                     required property var modelData
                                     required property int index
                                     objectName: "episode-row-" + index
@@ -1435,6 +1451,8 @@ Item {
                                     Repeater {
                                         model: group
                                         EpisodeRow {
+                                            // A page only a host holds says where once, in its head
+                                            placeShown: !page.hostOnly
                                             required property var modelData
                                             // The file's own facts ride along for the right-click menu and About (#1562)
                                             episode: ({ code: modelData.code, title: modelData.label, resume: modelData.resume, watched: false, next_up: false,
@@ -1466,6 +1484,8 @@ Item {
                             spacing: theme.space(4)
                             Repeater { model: page.detail ? page.detail.unmatched_files : []
                                 EpisodeRow {
+                                    // A page only a host holds says where once, in its head
+                                    placeShown: !page.hostOnly
                                     required property var modelData
                                     episode: modelData; extra: true
                                     title: words.episodeName(modelData.title || "", modelData.number)
