@@ -153,6 +153,25 @@ pub fn overlay_cards(cards: &mut Vec<SeriesCard>, hosts: &[HostLibrary], now: Sy
     if hosts.is_empty() {
         return;
     }
+    let alone = overlay_places(cards, hosts);
+    for (host, s) in alone {
+        if let Some(card) = host_card(&hosts[host], s, now) {
+            cards.push(card);
+        }
+    }
+}
+
+/// Lays the host libraries over cards already made, places only: for a card a scan just
+/// changed, which goes out on the bus without the read that adds the host's own cards.
+/// Hands back the host series no card here is, by the host's place in `hosts`.
+pub fn overlay_places<'a>(
+    cards: &mut [SeriesCard],
+    hosts: &'a [HostLibrary],
+) -> Vec<(usize, &'a wire::Series)> {
+    let mut alone = Vec::new();
+    if hosts.is_empty() {
+        return alone;
+    }
     for card in cards.iter_mut() {
         card.places = if card.distinct_episodes > 0 {
             vec![here(card.distinct_episodes)]
@@ -160,7 +179,7 @@ pub fn overlay_cards(cards: &mut Vec<SeriesCard>, hosts: &[HostLibrary], now: Sy
             Vec::new()
         };
     }
-    for host in hosts {
+    for (i, host) in hosts.iter().enumerate() {
         for s in &host.snapshot.series {
             if s.episodes.is_empty() && s.episodes_on_disk == 0 {
                 continue;
@@ -178,14 +197,11 @@ pub fn overlay_cards(cards: &mut Vec<SeriesCard>, hosts: &[HostLibrary], now: Sy
                         card.places.push(host.place(count));
                     }
                 }
-                None => {
-                    if let Some(card) = host_card(host, s, now) {
-                        cards.push(card);
-                    }
-                }
+                None => alone.push((i, s)),
             }
         }
     }
+    alone
 }
 
 /// A card for a series only a host holds, or None when its id is out of the range.
@@ -392,13 +408,11 @@ fn host_series<'a>(
 /// Lays the host libraries over one local series' page: each episode says where it
 /// lives, and an episode only a host holds joins the rows in its place, out of the
 /// aired episodes with no file.
-pub fn overlay_detail(detail: &mut SeriesDetail, hosts: &[HostLibrary], now: SystemTime) {
+pub fn overlay_detail(detail: &mut SeriesDetail, hosts: &[HostLibrary]) {
     if hosts.is_empty() {
         return;
     }
-    let mut cards = vec![detail.card.clone()];
-    overlay_cards(&mut cards, hosts, now);
-    detail.card = cards.swap_remove(0);
+    overlay_places(std::slice::from_mut(&mut detail.card), hosts);
     for e in &mut detail.episodes {
         e.places = vec![here(1)];
     }
@@ -679,7 +693,7 @@ mod tests {
             still: None,
             synopsis: None,
         }];
-        overlay_detail(&mut detail, &hosts, SystemTime::UNIX_EPOCH);
+        overlay_detail(&mut detail, &hosts);
         let rows: Vec<(u64, Vec<Holder>)> = detail
             .episodes
             .iter()

@@ -20,6 +20,11 @@ export struct Tile {
     ledger-tone: int,
     // One code per episode (Theme.cube); empty for no cube row.
     cubes: [int],
+    // Where it lives, once the computer holds some of it: "Also on desk". Empty for a show
+    // on this phone alone.
+    place: string,
+    // Only the computer holds it: a tap opens the computer's page.
+    remote: bool,
 }
 
 // A titled run of tiles.
@@ -137,6 +142,8 @@ export struct EpisodeLine {
     picked: bool,
     // file is the other device's: a tap streams it from there.
     remote: bool,
+    // Where it lives, once the computer holds it: "On desk", "Also on desk".
+    place: string,
     // The episode's releases when it is on disk more than once; empty for one file. The
     // row plays `file`, and its versions chip offers the others.
     versions: [EpisodeVersionLine],

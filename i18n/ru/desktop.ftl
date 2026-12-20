@@ -3501,6 +3501,22 @@ card-no-poster = Нет постера
 card-tag-new = Новые
 card-tag-downloading = Скачивается
 card-tag-hidden = Скрыто
+place-on-host = На { $device }
+place-also-on-host = Также на { $device }
+place-on-hosts =
+    { $count ->
+        [one] На { $count } компьютере
+        [few] На { $count } компьютерах
+        [many] На { $count } компьютерах
+       *[other] На { $count } компьютерах
+    }
+place-also-on-hosts =
+    { $count ->
+        [one] Также на { $count } компьютере
+        [few] Также на { $count } компьютерах
+        [many] Также на { $count } компьютерах
+       *[other] Также на { $count } компьютерах
+    }
 card-watched-of = { $watched } из { $total }
 card-watched-of-estimate = { $watched } из { $total }+
 card-watched = Просмотрено { $watched }

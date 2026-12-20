@@ -171,6 +171,9 @@ impl Core {
         library
             .incoming
             .set(Arc::downgrade(&downloads) as Weak<dyn crate::library::Incoming>);
+        library
+            .hosts
+            .set(Arc::downgrade(&host) as Weak<dyn crate::library::Hosts>);
         releases
             .searcher
             .set(Arc::downgrade(&downloads) as Weak<dyn crate::releases::Searcher>);
@@ -185,12 +188,24 @@ impl Core {
         crate::downloads::watch::listen(&downloads);
         // Every SeriesChanged, from whichever job or scan, carries what is
         // still downloading, the same as a list read does
+        // and where each lives when a host library is read (#1778)
         let weak = Arc::downgrade(&downloads);
+        let hosts = Arc::downgrade(&host);
         services
             .bus
             .set_cards_hook(Arc::new(move |cards: &mut [SeriesCard]| {
                 if let Some(downloads) = weak.upgrade() {
                     crate::downloads::overlay(&downloads, cards);
+                }
+                if let Some(host) = hosts.upgrade() {
+                    let read = host.libraries.libraries();
+                    // A host's own card already says where it lives
+                    let local = cards
+                        .iter()
+                        .all(|c| crate::library::overlay::split(c.id).is_none());
+                    if local {
+                        crate::library::overlay::overlay_places(cards, &read);
+                    }
                 }
             }));
         let usage_on = services
@@ -256,6 +271,14 @@ impl Core {
     #[doc(hidden)]
     pub fn set_host_bind(&self, bind: Option<String>) {
         self.host.set_bind(bind);
+    }
+
+    /// Reads these other Anibeams' libraries now, in place of the tailnet's, and waits for
+    /// the read (#1778). For a test; not part of the contract.
+    #[doc(hidden)]
+    pub fn read_host_libraries(&self, bases: Vec<String>) {
+        self.host.libraries.set_bases(Some(bases));
+        crate::host::libraries::read_now(&self.host);
     }
 
     /// The tailnet host's router over this core's host team, for a test that
@@ -502,6 +525,8 @@ impl Core {
         // The host follows the stored preference from the first moment, so
         // a phone can reach a machine that was left sharing.
         crate::host::sync(&self.host);
+        // Other Anibeams' libraries, once a shell turned reading them on (#1778)
+        crate::host::libraries::read(&self.host, true);
         crate::presence::sync(&self.playback);
         // Off this thread: storing a secret can be a keyring round trip.
         let lifting = self.releases.clone();
@@ -696,6 +721,10 @@ impl Core {
 
 impl Core {
     fn route(&self, call: Call) -> Result<Reply, CoreError> {
+        // A playback call that names what a host holds goes to that host (#1778)
+        if let Some(reply) = crate::host::libraries::route(&self.host, &call) {
+            return reply;
+        }
         match call {
             // The front door: the core itself, its log, jobs and settings
             Call::About => app::about(&self.services),
@@ -1192,6 +1221,16 @@ impl Core {
         self.library.snapshot_cache.store(on, Ordering::Relaxed);
         if !on {
             *recover(&self.library.kept_load) = None;
+        }
+    }
+
+    /// Reads other Anibeams' libraries on the tailnet and shows them beside this one
+    /// (#1778), or stops and forgets them. A shell that shows the library turns it on at
+    /// start; a core nobody turns it on for never asks the tailnet.
+    pub fn set_host_libraries(&self, on: bool) {
+        self.host.libraries.set_on(on);
+        if on && self.started.load(Ordering::SeqCst) {
+            crate::host::libraries::read(&self.host, true);
         }
     }
 

@@ -492,6 +492,24 @@ void CardFace::updatePolish()
         tags.push_back({st.tagHidden, st.onPosterDim});
     if (m_ghost && !it.value(QStringLiteral("site_url")).toString().isEmpty())
         tags.push_back({QStringLiteral("AniList"), st.onPoster});
+    // Where it lives (#1778): only once a host holds some of it, so a card on this device
+    // alone reads as it always has. Only on a host is the louder of the two.
+    if (!m_ghost) {
+        bool here = false;
+        qint64 hosts = 0;
+        QString device;
+        for (const QVariant &v : it.value(QStringLiteral("places")).toList()) {
+            const QVariantMap place = v.toMap();
+            if (place.value(QStringLiteral("holder")).toString() == QLatin1String("Here")) {
+                here = true;
+            } else if (hosts++ == 0) {
+                device = place.value(QStringLiteral("device")).toString();
+            }
+        }
+        const QString placeText = place_tag(here, hosts, device);
+        if (!placeText.isEmpty())
+            tags.push_back({placeText, here ? st.onPosterDim : st.onPoster});
+    }
 
     // ---- The episode cubes along the foot: how far a show under way has come, in one row the
     // width of the card, a long run folded. A show all watched, untouched or dropped has no

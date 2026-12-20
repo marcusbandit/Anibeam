@@ -3590,6 +3590,12 @@ card-no-poster = No poster
 card-tag-new = New
 card-tag-downloading = Downloading
 card-tag-hidden = Hidden
+# Where a series or an episode lives, when another Anibeam's library shows beside this one.
+# $device is that computer's name.
+place-on-host = On { $device }
+place-also-on-host = Also on { $device }
+place-on-hosts = On { $count } computers
+place-also-on-hosts = Also on { $count } computers
 card-watched-of = { $watched } of { $total }
 card-watched-of-estimate = { $watched } of { $total }+
 card-watched = { $watched } watched

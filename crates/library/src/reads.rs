@@ -137,6 +137,12 @@ fn load_cards(library: &Library) -> Result<Vec<SeriesCard>, CoreError> {
     Ok(load_all(library)?.cards)
 }
 
+/// Every card as the library shows it, host libraries laid over (#1778): for the host
+/// team, to say which cards a new read of a host changed.
+pub fn all_cards(library: &Library) -> Result<Vec<SeriesCard>, CoreError> {
+    load_cards(library)
+}
+
 /// What every card read owes the image cache: the posters it handed out are
 /// marked used, so the sweep can tell a live image from a forgotten one,
 /// and a read that found a gap asks for a fill. The bump is queued on the
@@ -319,7 +325,7 @@ pub fn get_series(
                 frames::Reach::Page => library.frames.want_first(wants),
             }
             // After the frames, so only this device's own files are framed
-            overlay::overlay_detail(&mut detail, &host_libraries(library), now);
+            overlay::overlay_detail(&mut detail, &host_libraries(library));
             // The first background (#1475): marked used when it is on
             // disk, so the cap keeps the ones people open, and fetched on
             // its own when it is not, since only Continue's come up front.

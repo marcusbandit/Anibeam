@@ -3183,6 +3183,18 @@ card-no-poster = Ingen plakat
 card-tag-new = Ny
 card-tag-downloading = Downloader
 card-tag-hidden = Skjult
+place-on-host = På { $device }
+place-also-on-host = Også på { $device }
+place-on-hosts =
+    { $count ->
+        [one] På { $count } computer
+       *[other] På { $count } computere
+    }
+place-also-on-hosts =
+    { $count ->
+        [one] Også på { $count } computer
+       *[other] Også på { $count } computere
+    }
 card-watched-of = { $watched } af { $total }
 card-watched-of-estimate = { $watched } af { $total }+
 card-watched = { $watched } set

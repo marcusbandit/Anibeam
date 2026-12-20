@@ -22,6 +22,10 @@ Item {
     property var detail: null
     property var graph: null
     readonly property var card: detail ? detail.card : ({})
+    // A show only another Anibeam holds (#1778): it plays from there, and nothing here can
+    // fix, rescan, hide or delete its files, so the page offers none of that
+    function onHostOnly(places) { return !!places && places.length > 0 && !places.some(function(p) { return p.holder === "Here" }) }
+    readonly property bool hostOnly: onHostOnly(card.places)
     property string title: card.title || frame.nav.current.label
     // Guarded, not a bare relabel call: title falls back to nav.current.label itself
     // before the first GetSeries reply lands, so an unguarded write here relabels the
@@ -186,6 +190,8 @@ Item {
         frame.toast(said, 6, words.t("series-undo"), function() { Door.call("SetHidden", { series: id, hidden: !hide }) })
     }
     function contextItems() {
+        if (page.hostOnly)
+            return [{ text: words.t("series-open-in-show-info"), icon: "database", action: function() { frame.go("metadata", { q: page.title }) } }]
         return [
             { text: words.t("series-rescan-show"), icon: "refresh-cw", action: page.rescan },
             { text: words.t("series-open-in-show-info"), icon: "database", action: function() { frame.go("metadata", { q: page.title }) } }
@@ -198,12 +204,12 @@ Item {
     property var deletePicked: []
     property string deleteError: ""
     // Every file on the page, and which of them are episodes
-    readonly property var episodeFiles: detail ? detail.episodes.map(function(e) { return e.file }) : []
+    readonly property var episodeFiles: detail ? detail.episodes.filter(function(e) { return !page.onHostOnly(e.places) }).map(function(e) { return e.file }) : []
     readonly property var pageFiles: detail ? episodeFiles
         .concat(detail.extras.map(function(x) { return x.file }), detail.unmatched_files.map(function(e) { return e.file })) : []
     readonly property int filesHere: pageFiles.length
     // The section whose heading carries Delete and whose head the bar sits under
-    readonly property string deleteAt: filesHere === 0 ? ""
+    readonly property string deleteAt: filesHere === 0 || hostOnly ? ""
         : episodeRows.length > 0 ? "episodes" : detail && detail.extras.length > 0 ? "extras" : "stray"
     readonly property string pickNoun: deletePicked.every(function(f) { return page.episodeFiles.indexOf(f) >= 0 })
         ? (isMovie ? "film" : "episode") : "file"
@@ -1261,6 +1267,7 @@ Item {
                     Button {
                         id: moreButton
                         objectName: "series-more"
+                        visible: !page.hostOnly
                         round: true
                         ghost: true
                         icon: "ellipsis"
@@ -1553,7 +1560,7 @@ Item {
                     Heading { text: words.t("series-match") }
                     Row {
                         spacing: theme.space(2)
-                        Button { objectName: "series-find-match"; msg: "series-find-match"; icon: "search"; primary: true; onClicked: matchPanel.openFor(page.props.id, page.title, card.match_info) }
+                        Button { objectName: "series-find-match"; visible: !page.hostOnly; msg: "series-find-match"; icon: "search"; primary: true; onClicked: matchPanel.openFor(page.props.id, page.title, card.match_info) }
                         Button { msg: "series-open-in-show-info"; icon: "database"; flat: true; onClicked: frame.go("metadata", { q: page.title }) }
                     }
                     // What a name that matches looks like (#207): the show's title as AniList

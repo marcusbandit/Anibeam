@@ -38,6 +38,7 @@ mod newer;
 mod notes;
 mod notify;
 mod phone;
+mod places;
 mod platform;
 mod player;
 mod posters;

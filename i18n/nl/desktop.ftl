@@ -3182,6 +3182,18 @@ card-no-poster = Geen poster
 card-tag-new = Nieuw
 card-tag-downloading = Downloaden
 card-tag-hidden = Verborgen
+place-on-host = Op { $device }
+place-also-on-host = Ook op { $device }
+place-on-hosts =
+    { $count ->
+        [one] Op { $count } computer
+       *[other] Op { $count } computers
+    }
+place-also-on-hosts =
+    { $count ->
+        [one] Ook op { $count } computer
+       *[other] Ook op { $count } computers
+    }
 card-watched-of = { $watched } van { $total }
 card-watched-of-estimate = { $watched } van { $total }+
 card-watched = { $watched } gekeken

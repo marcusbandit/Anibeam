@@ -485,6 +485,7 @@ core-host-starting = 起動中
 core-host-serving = { $addresses }で公開中
 core-host-no-tailscale = Tailscaleが接続されていません
 core-host-cannot-listen = 待ち受けできませんでした
+core-host-library-unreachable = このエピソードがあるパソコンに接続できませんでした: { $error }
 core-host-port-taken = ポート{ $port }は使用中です
 core-host-cannot-listen-on = { $address }で待ち受けできませんでした: { $error }
 

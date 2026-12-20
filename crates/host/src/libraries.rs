@@ -143,25 +143,39 @@ pub fn read(host: &Arc<Host>, force: bool) {
     }
     let host = host.clone();
     let handle = host.services.handle.clone();
-    handle.spawn(async move {
-        let bases = match fixed {
-            Some(bases) => bases,
-            None => discover(&host).await,
-        };
-        let mut read = Vec::new();
-        for base in bases {
-            match read_one(&host, &base).await {
-                Ok(Some(library)) => read.push(library),
-                Ok(None) => {}
-                Err(e) => tracing::debug!("host libraries: {base}: {e}"),
-            }
+    handle.spawn(async move { refresh(&host, fixed).await });
+}
+
+/// Reads every host now and waits for it, for a test: the fixed bases, or the tailnet.
+pub fn read_now(host: &Arc<Host>) {
+    let fixed = host.libraries.bases();
+    host.libraries.reading.store(true, Ordering::SeqCst);
+    *recover(&host.libraries.last) = Some(Instant::now());
+    let services = host.services.clone();
+    blocking(|| services.handle.block_on(refresh(host, fixed)));
+}
+
+/// One read of every host, with `reading` already taken.
+async fn refresh(host: &Arc<Host>, fixed: Option<Vec<String>>) {
+    let bases = match fixed {
+        Some(bases) => bases,
+        None => discover(host).await,
+    };
+    let mut read = Vec::new();
+    for base in bases {
+        match read_one(host, &base).await {
+            Ok(Some(library)) => read.push(library),
+            Ok(None) => {}
+            Err(e) => tracing::debug!("host libraries: {base}: {e}"),
         }
-        let before = std::mem::replace(&mut *recover(&host.libraries.read), Arc::new(read));
-        host.libraries.reading.store(false, Ordering::SeqCst);
-        if !same(&before, &host.libraries.libraries()) {
-            announce(&host);
-        }
-    });
+    }
+    let before = std::mem::replace(&mut *recover(&host.libraries.read), Arc::new(read));
+    host.libraries.reading.store(false, Ordering::SeqCst);
+    if !same(&before, &host.libraries.libraries()) {
+        let host = host.clone();
+        // The cards are a store read: off the runtime's own threads
+        let _ = tokio::task::spawn_blocking(move || announce(&host)).await;
+    }
 }
 
 /// Whether two reads show the same: the same hosts holding the same series.
@@ -196,7 +210,11 @@ fn announce(host: &Arc<Host>) {
         .into_iter()
         .filter(|c| now.contains(&c.id) || before.contains(&c.id))
         .collect();
-    let gone: Vec<u64> = before.iter().copied().filter(|id| !all.contains(id)).collect();
+    let gone: Vec<u64> = before
+        .iter()
+        .copied()
+        .filter(|id| !all.contains(id))
+        .collect();
     let bus = &host.services.bus;
     if !changed.is_empty() {
         bus.debug(
@@ -283,7 +301,11 @@ async fn read_one(host: &Arc<Host>, base: &str) -> Result<Option<HostLibrary>, C
         .map_err(|e| CoreError::internal(format!("{base}: the snapshot: {e}")))?;
     // A host that does not stream shows where its episodes are, and none of them plays.
     if !hello.features.iter().any(|f| f == wire::FEATURE_STREAM) {
-        for e in snapshot.series.iter_mut().flat_map(|s| s.episodes.iter_mut()) {
+        for e in snapshot
+            .series
+            .iter_mut()
+            .flat_map(|s| s.episodes.iter_mut())
+        {
             e.file = None;
             e.versions.clear();
         }
@@ -371,7 +393,10 @@ async fn poster(
         _ => "jpg",
     };
     let path = dir.join(format!("{stem}.{ext}"));
-    anibeam_foundation::files::write_atomic(&path, &bytes).map_err(io)?;
+    // Written beside and moved in, so a poster read halfway is never shown.
+    let part = dir.join(format!("{stem}.part"));
+    tokio::fs::write(&part, &bytes).await.map_err(io)?;
+    tokio::fs::rename(&part, &path).await.map_err(io)?;
     Ok(path)
 }
 
@@ -410,7 +435,7 @@ pub fn route(host: &Arc<Host>, call: &Call) -> Option<Result<Reply, CoreError>> 
                 Call::ClosePlayback {
                     session,
                     position: *position,
-                    reason: reason.clone(),
+                    reason: *reason,
                 },
             )
         }
@@ -580,10 +605,7 @@ mod tests {
         assert_eq!(libs.base(2), None);
         assert_eq!(tag_name("x"), tag_name("x"));
         assert_ne!(tag_name("x"), tag_name("y"));
-        assert!(
-            poster_dir("/c", "http://198.51.100.7:8790")
-                .ends_with("hosts/198-51-100-7-8790")
-        );
+        assert!(poster_dir("/c", "http://198.51.100.7:8790").ends_with("hosts/198-51-100-7-8790"));
     }
 
     #[test]
