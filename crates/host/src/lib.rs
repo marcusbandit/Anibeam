@@ -37,7 +37,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
-use anibeam_host_api::DEFAULT_PORT;
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
@@ -779,43 +778,89 @@ fn status_json() -> Option<Vec<u8>> {
     None
 }
 
-/// What the supervisor is serving right now.
+/// One address the host listens on. Each has its own token, a child of the
+/// serving one, so an address that leaves is stopped alone.
+struct Listener {
+    /// The address asked for; `at` is where it took, the port filled in.
+    want: SocketAddr,
+    at: SocketAddr,
+    token: CancellationToken,
+    task: JoinHandle<()>,
+}
+
+/// Stops every one of `listeners`: all are told at once, then each gets
+/// `GRACE` to finish what it serves before it is cut off.
+async fn stop_all(listeners: Vec<Listener>) {
+    for l in &listeners {
+        l.token.cancel();
+    }
+    for l in listeners {
+        let abort = l.task.abort_handle();
+        if tokio::time::timeout(GRACE, l.task).await.is_err() {
+            abort.abort();
+        }
+    }
+}
+
+/// What the supervisor is serving right now: one router, and with it the
+/// streams, conversions and caches it keeps, behind every listener.
 struct Serving {
-    wanted: Vec<SocketAddr>,
-    /// The wanted addresses that took; the rest are tried again each check.
-    took: Vec<SocketAddr>,
-    bound: Vec<SocketAddr>,
+    listeners: Vec<Listener>,
     router: axum::Router,
     name: Option<String>,
     token: CancellationToken,
-    tasks: Vec<JoinHandle<()>>,
+}
+
+/// What [`Serving::follow`] changed.
+struct Followed {
+    /// A listener started or stopped, so the status is out of date.
+    changed: bool,
+    /// A tailnet address took, so the name and the other computers are
+    /// worth asking again.
+    tailnet_added: bool,
+    /// The sentence for the last address that did not take.
+    failure: Option<String>,
 }
 
 impl Serving {
     async fn stop(self) {
         self.token.cancel();
-        for task in self.tasks {
-            let abort = task.abort_handle();
-            if tokio::time::timeout(GRACE, task).await.is_err() {
-                abort.abort();
-            }
-        }
+        stop_all(self.listeners).await;
     }
 
     fn status(&self) -> HostStatus {
-        let mut urls: Vec<String> = self.bound.iter().map(addr::url).collect();
-        if let Some(name) = &self.name {
-            let port = self.bound.first().map_or(DEFAULT_PORT, |a| a.port());
-            urls.push(addr::name_url(name, port));
-        }
-        let shown: Vec<String> = self.bound.iter().map(addr::shown).collect();
+        let bound: Vec<SocketAddr> = self.listeners.iter().map(|l| l.at).collect();
+        let shown: Vec<String> = addr::in_order(&bound).iter().map(addr::shown).collect();
         HostStatus {
             enabled: true,
-            urls,
+            urls: addr::urls(&bound, self.name.as_deref()),
             message: anibeam_contract::i18n::tr(
                 "core-host-serving",
                 &[("addresses", shown.join(", ").into())],
             ),
+        }
+    }
+
+    /// Listens on `wanted` from here on: binds what is new, and what did not
+    /// take before, and stops only the listeners whose address left. The
+    /// router and every listener that stays carry on untouched.
+    async fn follow(&mut self, wanted: &[SocketAddr]) -> Followed {
+        let have: Vec<SocketAddr> = self.listeners.iter().map(|l| l.want).collect();
+        let (bind, stop) = addr::changes(&have, wanted);
+        let (leaving, staying): (Vec<Listener>, Vec<Listener>) =
+            std::mem::take(&mut self.listeners)
+                .into_iter()
+                .partition(|l| stop.contains(&l.want));
+        self.listeners = staying;
+        stop_all(leaving).await;
+        let before = self.listeners.len();
+        let (took, failure) = self.bind(&bind).await;
+        Followed {
+            changed: took > 0 || !stop.is_empty(),
+            tailnet_added: self.listeners[before..]
+                .iter()
+                .any(|l| addr::is_tailscale(&trust::canonical(l.at.ip()))),
+            failure,
         }
     }
 }
@@ -862,47 +907,53 @@ async fn supervise(
                 );
             }
             Ok(wanted) => {
-                if let Some(s) = serving.as_mut()
-                    && s.wanted == wanted
-                    && s.took.len() < wanted.len()
-                {
-                    let missing: Vec<SocketAddr> = wanted
-                        .iter()
-                        .filter(|w| !s.took.contains(w))
-                        .copied()
-                        .collect();
-                    if s.bind(&missing).await.0 > 0 {
-                        status.put(Some(&cancel), s.status());
-                    }
-                }
-                if serving.as_ref().is_none_or(|s| s.wanted != wanted) {
-                    if let Some(old) = serving.take() {
-                        old.stop().await;
-                    }
-                    match listen(&host, wanted).await {
+                // Whether the status changed, and whether a tailnet address
+                // newly took.
+                let mut news = None;
+                match serving.as_mut() {
+                    None => match listen(&host, &wanted).await {
                         Ok(now) => {
-                            status.put(Some(&cancel), now.status());
                             serving = Some(now);
-                            if let Some(s) = serving.as_mut()
-                                && bind.is_none()
-                                && let Some(name) = magic_dns_name().await
-                            {
-                                if let Some(host) = host.upgrade() {
-                                    *recover(&host.dns_name) = Some(name.clone());
-                                }
-                                s.name = Some(name);
-                                status.put(Some(&cancel), s.status());
-                            }
-                            // Serving on the tailnet: catch up with every
-                            // trusted Anibeam that is up. Not on an address a
-                            // test or the env var chose, which is no tailnet.
-                            if bind.is_none()
-                                && let Some(host) = host.upgrade()
-                            {
-                                history::pull_all(&host);
-                            }
+                            news = Some(true);
                         }
                         Err(message) => status.put(Some(&cancel), waiting(&message)),
+                    },
+                    Some(s) => {
+                        let followed = s.follow(&wanted).await;
+                        if s.listeners.is_empty() {
+                            // Nothing took: start over next time, as on the
+                            // first listen.
+                            if let Some(old) = serving.take() {
+                                old.stop().await;
+                            }
+                            let message = followed.failure.unwrap_or_else(|| {
+                                anibeam_contract::i18n::tr("core-host-cannot-listen", &[])
+                            });
+                            status.put(Some(&cancel), waiting(&message));
+                        } else if followed.changed {
+                            news = Some(followed.tailnet_added);
+                        }
+                    }
+                }
+                if let Some(tailnet_added) = news
+                    && let Some(s) = serving.as_mut()
+                {
+                    status.put(Some(&cancel), s.status());
+                    // Serving on the tailnet: learn the name and catch up
+                    // with every trusted Anibeam that is up. Not on an
+                    // address a test or the env var chose, which is no
+                    // tailnet.
+                    if tailnet_added && bind.is_none() {
+                        if let Some(name) = magic_dns_name().await {
+                            if let Some(host) = host.upgrade() {
+                                *recover(&host.dns_name) = Some(name.clone());
+                            }
+                            s.name = Some(name);
+                            status.put(Some(&cancel), s.status());
+                        }
+                        if let Some(host) = host.upgrade() {
+                            history::pull_all(&host);
+                        }
                     }
                 }
             }
@@ -920,18 +971,15 @@ async fn supervise(
 
 /// Binds every wanted address and serves on each that took. Fails with the
 /// sentence for the status only when none did.
-async fn listen(host: &Weak<Host>, wanted: Vec<SocketAddr>) -> Result<Serving, String> {
+async fn listen(host: &Weak<Host>, wanted: &[SocketAddr]) -> Result<Serving, String> {
     let mut serving = Serving {
-        wanted: wanted.clone(),
-        took: Vec::new(),
-        bound: Vec::new(),
+        listeners: Vec::new(),
         router: server::router(host.clone()),
         name: None,
         token: CancellationToken::new(),
-        tasks: Vec::new(),
     };
-    let (_, failure) = serving.bind(&wanted).await;
-    if serving.bound.is_empty() {
+    let (_, failure) = serving.bind(wanted).await;
+    if serving.listeners.is_empty() {
         return Err(
             failure.unwrap_or_else(|| anibeam_contract::i18n::tr("core-host-cannot-listen", &[]))
         );
@@ -962,7 +1010,8 @@ impl Serving {
             match listener {
                 Ok(listener) => {
                     let at = listener.local_addr().unwrap_or(*want);
-                    let stop = self.token.clone();
+                    let token = self.token.child_token();
+                    let stop = token.clone();
                     let mut app = self.router.clone();
                     // A home address takes packets from any source on the network, so
                     // what arrives there is judged as off the tailnet whatever address
@@ -970,7 +1019,7 @@ impl Serving {
                     if addr::is_home(&trust::canonical(at.ip())) {
                         app = app.layer(axum::Extension(server::HomeListener));
                     }
-                    self.tasks.push(tokio::spawn(async move {
+                    let task = tokio::spawn(async move {
                         let app = app.into_make_service_with_connect_info::<SocketAddr>();
                         let served = axum::serve(listener, app)
                             .with_graceful_shutdown(async move { stop.cancelled().await })
@@ -978,9 +1027,13 @@ impl Serving {
                         if let Err(e) = served {
                             tracing::warn!("host server on {at} ended: {e}");
                         }
-                    }));
-                    self.took.push(*want);
-                    self.bound.push(at);
+                    });
+                    self.listeners.push(Listener {
+                        want: *want,
+                        at,
+                        token,
+                        task,
+                    });
                     took += 1;
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
@@ -1224,6 +1277,97 @@ mod tests {
         host.set_home_network(false);
         assert!(woke());
         assert!(!host.home_network());
+    }
+
+    /// Asks for the hello on `stream` and reads the whole answer, so the
+    /// connection can be asked again. The status line, or None when nothing came.
+    fn ask_hello(stream: &mut std::net::TcpStream) -> Option<String> {
+        use std::io::{Read, Write};
+        let at = stream.peer_addr().ok()?;
+        let ask = format!(
+            "GET {} HTTP/1.1\r\nHost: {at}\r\n\r\n",
+            anibeam_host_api::HELLO
+        );
+        stream.write_all(ask.as_bytes()).ok()?;
+        let mut got = Vec::new();
+        let mut byte = [0u8; 1];
+        while !got.ends_with(b"\r\n\r\n") {
+            if stream.read(&mut byte).ok()? == 0 {
+                return None;
+            }
+            got.push(byte[0]);
+        }
+        let head = String::from_utf8_lossy(&got).to_string();
+        let length: usize = head
+            .lines()
+            .find_map(|l| {
+                let (name, value) = l.split_once(':')?;
+                name.eq_ignore_ascii_case("content-length")
+                    .then(|| value.trim().parse().ok())?
+            })
+            .expect("a sized answer");
+        let mut body = vec![0u8; length];
+        stream.read_exact(&mut body).ok()?;
+        head.lines().next().map(str::to_string)
+    }
+
+    /// #558 review: switching home sharing on and off binds and stops the home
+    /// listener alone. A connection held open on the other one, as a phone mid
+    /// episode holds it, is answered before, between and after, by the same router.
+    #[test]
+    fn the_home_switch_leaves_the_other_listeners_serving() {
+        let dir = tempfile::tempdir().unwrap();
+        let teams = Teams::open(dir.path());
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        // Loopback stands in for both: the first for the tailnet address, the
+        // second for the home one.
+        let tailnet: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        let home = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap();
+        let mut serving = rt
+            .block_on(listen(&Arc::downgrade(&teams.host), &[tailnet]))
+            .unwrap();
+        let at = serving.listeners[0].at;
+        let mut kept = std::net::TcpStream::connect(at).unwrap();
+        kept.set_read_timeout(Some(Duration::from_secs(20)))
+            .unwrap();
+        assert!(ask_hello(&mut kept).unwrap().starts_with("HTTP/1.1 "));
+
+        let on = rt.block_on(serving.follow(&[tailnet, home]));
+        assert!(on.changed && on.failure.is_none());
+        assert!(!on.tailnet_added, "only the home address is new");
+        assert_eq!(serving.listeners.len(), 2);
+        assert_eq!(serving.listeners[0].at, at);
+        assert!(!serving.listeners[0].token.is_cancelled());
+        drop(std::net::TcpStream::connect(home).expect("the home listener took"));
+        assert!(
+            ask_hello(&mut kept).is_some(),
+            "the open connection still answers"
+        );
+
+        let off = rt.block_on(serving.follow(&[tailnet]));
+        assert!(off.changed);
+        assert_eq!(serving.listeners.len(), 1);
+        assert_eq!(serving.listeners[0].at, at);
+        assert!(!serving.listeners[0].token.is_cancelled());
+        assert!(
+            std::net::TcpStream::connect(home).is_err(),
+            "the home listener stopped"
+        );
+        assert!(
+            ask_hello(&mut kept).is_some(),
+            "and the open connection still answers"
+        );
+
+        let same = rt.block_on(serving.follow(&[tailnet]));
+        assert!(!same.changed, "nothing to do");
+        rt.block_on(serving.stop());
     }
 
     /// An untagged computer reads its user from the status, whatever the pick says.

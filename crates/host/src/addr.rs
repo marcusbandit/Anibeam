@@ -139,6 +139,55 @@ pub fn name_url(dns_name: &str, port: u16) -> String {
     format!("http://{}:{port}", dns_name.trim_end_matches('.'))
 }
 
+/// What to change when the host listens on `have` and now wants `wanted`:
+/// the addresses to bind, then the ones to stop. Everything in both keeps
+/// its listener, so a tailnet phone mid episode is never cut off by the home
+/// network switch or a new home address.
+pub fn changes(have: &[SocketAddr], wanted: &[SocketAddr]) -> (Vec<SocketAddr>, Vec<SocketAddr>) {
+    let bind = wanted
+        .iter()
+        .filter(|w| !have.contains(w))
+        .copied()
+        .collect();
+    let stop = have
+        .iter()
+        .filter(|h| !wanted.contains(h))
+        .copied()
+        .collect();
+    (bind, stop)
+}
+
+/// `bound` as the status lists it: home network addresses first, then
+/// anything else, then the tailnet ones. The settings page reads the last
+/// URL as the address to give a phone, which should be the tailnet's.
+pub fn in_order(bound: &[SocketAddr]) -> Vec<SocketAddr> {
+    let mut out = bound.to_vec();
+    out.sort_by_key(|a| {
+        if is_tailscale(&a.ip()) {
+            2
+        } else if is_home(&a.ip()) {
+            0
+        } else {
+            1
+        }
+    });
+    out
+}
+
+/// The status URLs for `bound`, in [`in_order`], and last the MagicDNS name
+/// on a tailnet address's port. The name is left out while no tailnet
+/// address is bound, as it would lead nowhere.
+pub fn urls(bound: &[SocketAddr], name: Option<&str>) -> Vec<String> {
+    let bound = in_order(bound);
+    let mut urls: Vec<String> = bound.iter().map(url).collect();
+    if let Some(name) = name
+        && let Some(tailnet) = bound.iter().find(|a| is_tailscale(&a.ip()))
+    {
+        urls.push(name_url(name, tailnet.port()));
+    }
+    urls
+}
+
 /// The address as a person reads it in "Serving on ...": the port only when
 /// it is not the usual one.
 pub fn shown(addr: &SocketAddr) -> String {
@@ -371,6 +420,69 @@ mod tests {
         assert_eq!(
             wanted_on(None, &tailnet, true).unwrap(),
             vec![SocketAddr::new(ip("100.64.0.1"), DEFAULT_PORT)]
+        );
+    }
+
+    fn sock(s: &str) -> SocketAddr {
+        s.parse().unwrap()
+    }
+
+    #[test]
+    fn a_change_binds_only_what_is_new_and_stops_only_what_left() {
+        let tailnet = sock("100.64.0.1:8790");
+        let home = sock("192.168.1.20:8790");
+        let moved = sock("192.168.1.30:8790");
+        // Home sharing on: the tailnet listener stays.
+        assert_eq!(changes(&[tailnet], &[tailnet, home]), (vec![home], vec![]));
+        // And off again.
+        assert_eq!(changes(&[tailnet, home], &[tailnet]), (vec![], vec![home]));
+        // The home address moved.
+        assert_eq!(
+            changes(&[tailnet, home], &[tailnet, moved]),
+            (vec![moved], vec![home])
+        );
+        // Nothing changed: nothing to do.
+        assert_eq!(
+            changes(&[tailnet, home], &[tailnet, home]),
+            (vec![], vec![])
+        );
+        // An address that did not take last time is not had, so it is tried again.
+        assert_eq!(changes(&[tailnet], &[tailnet, home]).0, vec![home]);
+        assert_eq!(changes(&[], &[tailnet]), (vec![tailnet], vec![]));
+    }
+
+    #[test]
+    fn the_status_lists_home_addresses_first_and_the_tailnet_name_last() {
+        let tailnet = sock("100.64.0.1:8790");
+        let tailnet6 = SocketAddr::new(tailscale_v6(1), 8790);
+        let home = sock("192.168.1.20:8790");
+        let name = Some("desk.example-tailnet.ts.net.");
+        let six = url(&tailnet6);
+        assert_eq!(
+            urls(&[tailnet, home, tailnet6], name),
+            vec![
+                "http://192.168.1.20:8790",
+                "http://100.64.0.1:8790",
+                six.as_str(),
+                "http://desk.example-tailnet.ts.net:8790",
+            ]
+        );
+        assert_eq!(
+            urls(&[home, tailnet], None).last().unwrap(),
+            "http://100.64.0.1:8790",
+            "without a name the last is a tailnet address"
+        );
+        // The name rides on a tailnet address's port, wherever that sits.
+        let odd = sock("100.64.0.1:9000");
+        assert_eq!(
+            urls(&[home, odd], name).last().unwrap(),
+            "http://desk.example-tailnet.ts.net:9000"
+        );
+        // No tailnet address bound: the name leads nowhere and is left out.
+        assert_eq!(urls(&[home], name), vec!["http://192.168.1.20:8790"]);
+        assert_eq!(
+            urls(&[sock("127.0.0.1:8790")], None),
+            vec!["http://127.0.0.1:8790"]
         );
     }
 }
