@@ -150,7 +150,7 @@ Item {
                 Label {
                     visible: posterRow.labelled
                     width: theme.space(32)
-                    text: page.relationLabel(modelData.relation) + (modelData.format ? "  " + page.formatLabel(modelData.format) : "")
+                    text: modelData.format ? words.t("show-relation-format", { relation: page.relationLabel(modelData.relation), format: page.formatLabel(modelData.format) }) : page.relationLabel(modelData.relation)
                     role: "ledger"; color: theme.textDim
                     elide: Text.ElideRight
                 }
@@ -429,7 +429,7 @@ Item {
                             onOpened: page.open(modelData)
                         }
                         Label {
-                            text: modelData.score !== null && modelData.score !== undefined ? words.t("show-you-gave-it", { score: Number(modelData.score).toFixed(1) }) : ""
+                            text: modelData.score !== null && modelData.score !== undefined ? words.t("show-you-gave-it", { score: words.score(modelData.score) }) : ""
                             role: "ledger"; color: theme.textDim
                         }
                     }
@@ -444,8 +444,9 @@ Item {
             spacing: theme.space(3)
             visible: !!page.s.synopsis
             Heading { text: words.t("show-story") }
+            // The series page's reading measure, so the two heads read alike
             Label {
-                width: Math.min(parent.width, theme.space(220))
+                width: Math.min(parent.width, theme.space(140))
                 text: page.s.synopsis || ""
                 role: "ui"
                 color: theme.textDim

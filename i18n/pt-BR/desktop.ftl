@@ -519,11 +519,6 @@ watching-series-behind =
     }
 watching-up-to-date = Em dia
 watching-anilist-only = Só no AniList
-watching-planning-summary =
-    { $count ->
-        [one] { $count } série planejada, { $here } no disco.
-       *[other] { $count } séries planejadas, { $here } no disco.
-    }
 watching-summary-waiting =
     { $count ->
         [one] { $count } série tem episódios esperando.
@@ -538,11 +533,9 @@ watching-connect-title = O AniList não está conectado
 watching-connect-waiting = Esperando o navegador
 watching-connect-anilist = Conectar AniList
 watching-load-failed-title = A lista Assistindo não carregou
-watching-planning-failed-title = A lista Planejando não carregou
-watching-planning-empty-title = Nada na sua lista Planejando
-watching-airing-now = No ar agora
 watching-empty-title = Nada na sua lista Assistindo
 watching-open-anilist = Abrir o AniList
+watching-planning-on-disk = { $count } no disco
 
 ## LibraryPage.qml
 
@@ -879,6 +872,14 @@ airing-library-empty-title = Nada aqui está na sua biblioteca
 airing-show-everything = Mostrar tudo
 airing-picked = { $count } selecionadas
 airing-undo = Desfazer
+airing-season-name =
+    { $season ->
+        [Winter] Inverno
+        [Spring] Primavera
+        [Summer] Verão
+        [Fall] Outono
+       *[other] { $season }
+    }
 
 ## EpisodeRow.qml
 
@@ -1036,6 +1037,8 @@ show-detail-download = Baixar
 show-detail-torrents = Torrents
 show-detail-torrents-waiting = Esperando o qBittorrent incluir o que a regra pega.
 show-detail-torrents-none = Nenhum torrent no cliente para esta pasta.
+show-detail-episode-code = T{ $season }E{ $number }
+show-detail-source-host = { $source } ({ $host })
 
 ## SeriesPage.qml
 
@@ -1993,6 +1996,7 @@ player-cast-playing = Reproduzindo
 player-cast-paused = Pausado
 player-cast-finished = Terminado
 player-cast-stopped = Parado
+player-cast-device = { $device }, { $kind }
 player-rate-prompt = O último episódio foi registrado. Avaliar esta série?
 player-rate = Avaliar
 player-not-now = Agora não
@@ -2029,6 +2033,7 @@ endpoint-repos-panel-link-ask = Incluir esta lista de fontes a partir do link?
 endpoint-repos-panel-link-no-url = Este link não tem o endereço de uma lista de fontes.
 endpoint-repos-panel-link-not-a-url = Não foi possível ler o endereço da lista de fontes neste link.
 endpoint-repos-panel-link-not-https = O endereço da lista de fontes neste link não usa https, então nada foi incluído.
+endpoint-repos-panel-adult-name = { $name } (18+)
 
 ## SourceAttach.qml
 
@@ -2097,6 +2102,7 @@ show-add-to-list = Incluir na lista
 show-moving-to = Movendo para { $list }
 show-moved-to = Movido para { $list }
 show-relation-related = Relacionado
+show-relation-format = { $relation }, { $format }
 show-no-poster = Sem pôster
 show-reading-anilist = Lendo o AniList
 show-not-in-library = Fora da sua biblioteca
@@ -3403,6 +3409,16 @@ player-chrome-room = Sala { $code } · { $count ->
     [one] 1 pessoa
    *[other] { $count } pessoas
 }
+player-chrome-back = Voltar
+player-chrome-previous = Episódio anterior
+player-chrome-no-previous = Sem episódio anterior
+player-chrome-no-next = Sem próximo episódio
+player-chrome-play = Reproduzir
+player-chrome-pause = Pausar
+player-chrome-next = Próximo episódio
+player-chrome-mute = Silenciar
+player-chrome-unmute = Ativar som
+player-chrome-more = Mais
 room-name-empty = Digite o nome que os outros na sala vão ver.
 room-name-bad = Esse nome não funciona. Use de 1 a 32 caracteres.
 room-error-not-found = Nenhuma sala tem esse código. Confira com quem enviou; a sala pode ter sido fechada.
@@ -3514,3 +3530,5 @@ settings-experimental-owner = Este computador pertence a
 settings-experimental-owner-nobody = Ninguém selecionado
 settings-find-experimental =
     .words = experimental perfis pessoas
+
+usage-bar-legend = { $label } { $value }

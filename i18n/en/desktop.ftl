@@ -617,11 +617,6 @@ watching-series-behind =
     }
 watching-up-to-date = Up to date
 watching-anilist-only = On AniList only
-watching-planning-summary =
-    { $count ->
-        [one] { $count } show planned, { $here } on disk.
-       *[other] { $count } shows planned, { $here } on disk.
-    }
 watching-summary-waiting =
     { $count ->
         [one] { $count } series has episodes waiting.
@@ -636,11 +631,10 @@ watching-connect-title = AniList is not connected
 watching-connect-waiting = Waiting for the browser
 watching-connect-anilist = Connect AniList
 watching-load-failed-title = The watching list did not load
-watching-planning-failed-title = The planning list did not load
-watching-planning-empty-title = Nothing on your planning list
-watching-airing-now = Airing now
 watching-empty-title = Nothing on your watching list
 watching-open-anilist = Open AniList
+# $count is how many shows on the Planning list the library already has
+watching-planning-on-disk = { $count } on disk
 
 ## LibraryPage.qml
 
@@ -758,7 +752,6 @@ library-grid-compact = Compact
 library-grid-comfortable = Comfortable
 library-franchises-together = Franchises together
 library-watched-shows = Watched shows
-library-section-meta = { $count } · { $fact }
 library-franchise-releases =
     { $count ->
         [one] 1 release
@@ -1003,6 +996,15 @@ airing-library-empty-title = Nothing here is in your library
 airing-show-everything = Show everything
 airing-picked = { $count } selected
 airing-undo = Undo
+# A season on its own, no year: $season is the code Winter, Spring, Summer or Fall
+airing-season-name =
+    { $season ->
+        [Winter] Winter
+        [Spring] Spring
+        [Summer] Summer
+        [Fall] Fall
+       *[other] { $season }
+    }
 
 ## EpisodeRow.qml
 
@@ -1164,6 +1166,10 @@ show-detail-download = Download
 show-detail-torrents = Torrents
 show-detail-torrents-waiting = Waiting for qBittorrent to add what the rule takes.
 show-detail-torrents-none = No torrents in the client for this folder.
+# A missing episode in a show numbered by season, as release names write it: "S02E05". $season and $number come already zero-padded to two digits.
+show-detail-episode-code = S{ $season }E{ $number }
+# $source is the source's name; $host is the host its feed address points at
+show-detail-source-host = { $source } ({ $host })
 
 ## SeriesPage.qml
 
@@ -2134,6 +2140,26 @@ player-chrome-room = Room { $code } · { $count ->
     [one] 1 person
    *[other] { $count } people
 }
+# Tip and spoken name of the player header's back arrow
+player-chrome-back = Back
+# Tip of the player's previous episode button
+player-chrome-previous = Previous episode
+# Tip of the previous episode button when there is none (dimmed)
+player-chrome-no-previous = No previous episode
+# Tip of the next episode button when there is none (dimmed)
+player-chrome-no-next = No next episode
+# Tip of the play button while paused
+player-chrome-play = Play
+# Tip of the play button while playing
+player-chrome-pause = Pause
+# Tip of the player's next episode button
+player-chrome-next = Next episode
+# Tip of the mute button while sound is on
+player-chrome-mute = Mute
+# Tip of the mute button while muted
+player-chrome-unmute = Unmute
+# Tip of the button that holds the right-hand controls on a narrow window
+player-chrome-more = More
 
 ## Room.qml
 
@@ -2290,6 +2316,8 @@ player-cast-playing = Playing
 player-cast-paused = Paused
 player-cast-finished = Finished
 player-cast-stopped = Stopped
+# A row of the cast picker. $device is the device's own name ("Living room"), $kind its model or "TV"
+player-cast-device = { $device }, { $kind }
 player-rate-prompt = Tracked the final episode. Rate this show?
 player-rate = Rate
 player-not-now = Not now
@@ -2327,6 +2355,8 @@ endpoint-repos-panel-link-ask = Add this source list from the link?
 endpoint-repos-panel-link-no-url = This link has no source list address.
 endpoint-repos-panel-link-not-a-url = The source list address in this link could not be read.
 endpoint-repos-panel-link-not-https = The source list address in this link does not use https, so nothing was added.
+# A source list or source marked as adult content; $name is its name
+endpoint-repos-panel-adult-name = { $name } (18+)
 
 ## SourceAttach.qml
 
@@ -2401,6 +2431,8 @@ show-add-to-list = Add to list
 show-moving-to = Moving to { $list }
 show-moved-to = Moved to { $list }
 show-relation-related = Related
+# Under a related show's poster. $relation is how it relates (Sequel), $format its format in words (TV, Movie)
+show-relation-format = { $relation }, { $format }
 show-no-poster = No poster
 show-reading-anilist = Reading AniList
 show-not-in-library = Not in your library
@@ -3812,3 +3844,6 @@ settings-experimental-owner = This computer belongs to
 settings-experimental-owner-nobody = No one selected
 settings-find-experimental =
     .words = experimental profiles people tailnet
+
+# One legend entry under a storage bar. $label names the part (Library), $value is its formatted size (312 MB)
+usage-bar-legend = { $label } { $value }

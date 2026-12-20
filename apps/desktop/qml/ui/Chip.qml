@@ -1,4 +1,4 @@
-// A square tag of glass, with an optional Lucide glyph before the text.
+// A pill tag of glass, with an optional Lucide glyph before the text.
 // `mono` (the default) sets the label in the ledger cut, tabular figures for counts and
 // codes; off, the ui cut. `maxLabelWidth` is opt-in (-1, the default, leaves the label at
 // its natural width): set it to cap the label and elide the middle instead of growing the

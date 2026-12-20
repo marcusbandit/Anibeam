@@ -179,11 +179,11 @@ Item {
                 spacing: theme.space(4)
                 visible: root.connected
                 Column {
-                    Label { text: words.bytes(root.transfer ? root.transfer.dl_speed || 0 : 0) + "/s"; role: "figure"; font.pointSize: theme.typeLarge }
+                    Label { text: words.t("room-panel-speed", { speed: words.bytes(root.transfer ? root.transfer.dl_speed || 0 : 0) }); role: "figure"; font.pointSize: theme.typeLarge }
                     Label { msg: "activity-column-down"; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textFaint }
                 }
                 Column {
-                    Label { text: words.bytes(root.transfer ? root.transfer.up_speed || 0 : 0) + "/s"; role: "figure"; font.pointSize: theme.typeLarge; color: theme.textDim }
+                    Label { text: words.t("room-panel-speed", { speed: words.bytes(root.transfer ? root.transfer.up_speed || 0 : 0) }); role: "figure"; font.pointSize: theme.typeLarge; color: theme.textDim }
                     Label { msg: "activity-column-up"; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textFaint }
                 }
             }
@@ -335,8 +335,26 @@ Item {
             anchors.top: parent.top
             anchors.topMargin: theme.space(1)
             spacing: theme.space(0.75)
-            Label { width: parent.width; text: root.titleOf(line.t); role: "ui"; font.pointSize: theme.typeNormal * 1.25; elide: Text.ElideRight }
-            Label { visible: text !== ""; width: parent.width; text: root.kindOf(line.t); role: "ui"; font.pointSize: theme.typeSmall * 1.08; elide: Text.ElideRight }
+            // Torrent names run long in this narrow column: the whole name shows on hover
+            Label {
+                id: titleText
+                width: parent.width
+                text: root.titleOf(line.t)
+                role: "ui"
+                font.pointSize: theme.typeNormal * 1.25
+                elide: Text.ElideRight
+                Tooltip { text: titleText.truncated ? titleText.text : "" }
+            }
+            Label {
+                id: kindText
+                visible: text !== ""
+                width: parent.width
+                text: root.kindOf(line.t)
+                role: "ui"
+                font.pointSize: theme.typeSmall * 1.08
+                elide: Text.ElideRight
+                Tooltip { text: kindText.truncated ? kindText.text : "" }
+            }
             // Bytes, then time left; the second goes under the first when the row is narrow
             Flow {
                 width: parent.width
@@ -347,7 +365,7 @@ Item {
                     id: leftText
                     visible: text !== ""
                     text: line.broken ? words.t("activity-column-files-missing") : root.stopped(line.t) && !line.done ? "" : line.done ? Qt.formatTime(new Date(line.t.completion_on * 1000), words.t("activity-column-time-format"))
-                        : line.t.eta > 0 && line.t.eta < 8640000 ? words.t("activity-column-left", { time: words.countdown(line.t.eta) }) : line.t.dlspeed > 0 ? words.bytes(line.t.dlspeed) + "/s" : words.t("activity-column-waiting-peers")
+                        : line.t.eta > 0 && line.t.eta < 8640000 ? words.t("activity-column-left", { time: words.countdown(line.t.eta) }) : line.t.dlspeed > 0 ? words.t("room-panel-speed", { speed: words.bytes(line.t.dlspeed) }) : words.t("activity-column-waiting-peers")
                     role: line.broken ? "ui" : "figure"
                     font.pointSize: theme.typeSmall * 0.95
                     color: line.broken ? theme.red : theme.textDim

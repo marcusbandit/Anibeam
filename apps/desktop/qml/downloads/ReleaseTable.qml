@@ -262,7 +262,8 @@ Item {
                         width: root.wDate
                         readonly property var at: root.published(row.i)
                         opacity: row.offered ? 0 : 1
-                        text: at ? words.relative(at, root.nowMs / 1000) : (root.datesState === "loading" ? "..." : "")
+                        // Empty until the date is known, loading or not, the way the seeder count is
+                        text: at ? words.relative(at, root.nowMs / 1000) : ""
                         ink: at ? theme.textDim : theme.textFaint
                         Tooltip { visible: !!parent.at; text: parent.at ? new Date(parent.at * 1000).toLocaleString(Qt.locale(), words.t("release-table-date-format")) : "" }
                     }

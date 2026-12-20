@@ -66,9 +66,12 @@ Item {
         x: theme.space(1.5); y: theme.space(1.5)
         width: tag.implicitWidth + theme.space(4); height: tag.implicitHeight + theme.space(1.5)
         radius: theme.radiusSm; antialiasing: true
-        color: Qt.rgba(8 / 255, 9 / 255, 11 / 255, 0.62)
-        border.color: Qt.rgba(1, 1, 1, 0.14); border.width: 1
-        Label { id: tag; anchors.centerIn: parent; role: "ledger"; text: rec.owned ? words.t("recommendation-card-available") : "AniList"; color: rec.owned ? theme.accentOnPoster : theme.onPosterDim }
+        // The poster scrim, lighter, with a faint edge in the poster ink: a tag that reads on
+        // any poster
+        color: Qt.rgba(theme.posterScrim.r, theme.posterScrim.g, theme.posterScrim.b, 0.62)
+        border.color: Qt.rgba(theme.onPoster.r, theme.onPoster.g, theme.onPoster.b, 0.14); border.width: 1
+        // AniList is a name and reads the same in every language
+        Label { id: tag; anchors.centerIn: parent; role: "ledger"; text: rec.owned ? words.t("recommendation-card-available") : "AniList"; color: rec.owned ? theme.accentOnPoster : theme.onPosterDim } // i18n: none
     }
     Label {
         id: title

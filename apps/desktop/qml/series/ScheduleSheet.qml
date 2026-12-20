@@ -641,12 +641,18 @@ Sheet {
             Item {
                 width: parent.width
                 height: theme.controlHeight
+                // Cut short before the buttons on a narrow sheet, the whole of it in its tip
                 Label {
+                    anchors.left: parent.left
+                    anchors.right: footButtons.left; anchors.rightMargin: theme.space(4)
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.summary
                     role: "ui"; color: theme.textDim
+                    elide: Text.ElideRight
+                    Tooltip { text: parent.truncated ? root.summary : "" }
                 }
                 Row {
+                    id: footButtons
                     anchors.right: parent.right
                     spacing: theme.space(2)
                     Button { flat: true; msg: "action-cancel"; onClicked: root.close() }

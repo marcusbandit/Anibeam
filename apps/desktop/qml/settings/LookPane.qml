@@ -19,6 +19,14 @@ Corner {
     Tokens { id: theme; mode: pane.mode }
 
     readonly property real pad: theme.space(5)
+    // The status strip's stamp: a fixed sample time in the clock format the app is set to,
+    // through the frame when there is one (Main's tokens page has none)
+    readonly property string sampleTime: {
+        var d = new Date(2000, 0, 1, 12, 4)
+        var f = typeof frame === "undefined" || !frame ? null
+            : frame.formatTime ? frame : (frame.item && frame.item.formatTime ? frame.item : null)
+        return f ? f.formatTime(d) : Qt.formatTime(d, words.t("frame-strip-time-format"))
+    }
     // Shown when the library holds nothing with a poster yet, so the pane is never blank.
     readonly property var fallback: ({
         title: words.t("look-pane-sample-series"),
@@ -216,13 +224,13 @@ Corner {
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     width: Math.max(0, Math.min(implicitWidth, stripLine.width - stripStage.width - stripStamp.width - stripLine.spacing * 2))
-                    text: words.t("look-pane-sample-status", { count: 3, title: "Frieren" }) // i18n: none
+                    text: words.t("look-pane-sample-status", { count: 3, title: words.t("look-pane-sample-series") })
                     color: theme.text
                     elide: Text.ElideRight
                     font.family: theme.fontSans
                     font.pointSize: theme.typeSmall
                 }
-                Text { id: stripStamp; anchors.verticalCenter: parent.verticalCenter; text: "12:04"; color: theme.textFaint; font.family: theme.fontUi; font.pointSize: theme.typeSmall }
+                Text { id: stripStamp; anchors.verticalCenter: parent.verticalCenter; text: pane.sampleTime; color: theme.textFaint; font.family: theme.fontUi; font.pointSize: theme.typeSmall }
             }
             Chip {
                 id: stripErrors

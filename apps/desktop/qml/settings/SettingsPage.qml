@@ -441,14 +441,18 @@ FocusScope {
                                     glyph: page.sections[page.sectionIndex(hit.modelData.section)].icon
                                     color: theme.textDim
                                 }
+                                // Bounded by the chevron, so a long setting name is cut short
+                                // before it and the row's tip carries the whole of it
                                 Column {
                                     anchors.left: hitGlyph.right; anchors.leftMargin: theme.space(3.5)
+                                    anchors.right: hitChevron.left; anchors.rightMargin: theme.space(3.5)
                                     anchors.verticalCenter: parent.verticalCenter
                                     spacing: theme.space(0.5)
-                                    Label { text: hit.modelData.label; role: "ui" }
-                                    Label { text: page.sections[page.sectionIndex(hit.modelData.section)].name; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim }
+                                    Label { id: hitName; width: parent.width; text: hit.modelData.label; role: "ui"; elide: Text.ElideRight }
+                                    Label { width: parent.width; text: page.sections[page.sectionIndex(hit.modelData.section)].name; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim; elide: Text.ElideRight }
                                 }
                                 Icon {
+                                    id: hitChevron
                                     anchors.right: parent.right; anchors.rightMargin: theme.space(4)
                                     anchors.verticalCenter: parent.verticalCenter
                                     glyph: "chevron-right"
@@ -459,6 +463,7 @@ FocusScope {
                                             // A Tab stop; Up and Down walk the results
                                             Keys.onUpPressed: page.stepFocus(resultRows, hit.index - 1)
                                             Keys.onDownPressed: page.stepFocus(resultRows, hit.index + 1) }
+                                Tooltip { text: hitName.truncated ? hit.modelData.label : "" }
                             }
                         }
                     }

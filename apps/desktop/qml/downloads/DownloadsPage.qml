@@ -1240,7 +1240,7 @@ Item {
     readonly property var subSections: {
         var defs = [
             { key: "nofeed", title: words.t("downloads-sub-nofeed"), dot: theme.red },
-            { key: "complete", title: words.t("downloads-sub-complete"), dot: theme.red },
+            { key: "complete", title: words.t("downloads-sub-complete"), dot: theme.textDim },
             { key: "airing", title: words.t("downloads-sub-airing"), dot: theme.accent },
             { key: "incomplete", title: words.t("downloads-sub-incomplete"), dot: theme.yellow },
             { key: "missing", title: words.t("downloads-sub-missing"), dot: theme.textFaint }
@@ -1300,7 +1300,8 @@ Item {
         return words.t("downloads-torrents", { count: g.torrents.length }) + ", " + words.bytes(g.size)
     }
     function stateDot(key) {
-        return key === "complete" || key === "broken" || key === "nofeed" ? theme.red : key === "downloading" ? theme.purple : key === "airing" ? theme.accent
+        // Complete is a done state, so a grey: red stays for what is broken
+        return key === "broken" || key === "nofeed" ? theme.red : key === "complete" ? theme.textDim : key === "downloading" ? theme.purple : key === "airing" ? theme.accent
              : key === "incomplete" ? theme.yellow : key === "seeding" ? theme.green : theme.textFaint
     }
     function groupWord(key) { return words.t(key === "downloading" ? "downloads-group-downloading" : key === "seeding" ? "downloads-group-seeding" : key === "done" ? "downloads-group-done" : key === "broken" ? "downloads-group-broken" : "downloads-group-stopped") }
@@ -2332,7 +2333,18 @@ Item {
                 Button { msg: "action-back"; icon: "arrow-left"; flat: true; small: true; enabled: page.history.length > 0; anchors.verticalCenter: parent.verticalCenter; onClicked: page.back() }
                 Label { visible: !!page.state; text: page.state ? page.state.query : ""; role: "title"; font.pointSize: theme.typeNormal; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideMiddle; width: Math.min(implicitWidth, parent.width * 0.5) }
                 Label { visible: !!page.state; text: page.state ? words.t("downloads-releases-on", { count: page.items.length, name: page.state.endpoint }) : ""; role: "ledger"; color: theme.textDim; anchors.verticalCenter: parent.verticalCenter }
-                Label { visible: page.notice !== "" && !page.searching; text: page.notice; role: "ui"; color: theme.textDim; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight }
+                // The last in the row, so it gets what is left of it and elides there
+                Label {
+                    id: searchNotice
+                    visible: page.notice !== "" && !page.searching
+                    text: page.notice
+                    role: "ui"
+                    color: theme.textDim
+                    anchors.verticalCenter: parent.verticalCenter
+                    elide: Text.ElideRight
+                    width: Math.max(0, Math.min(implicitWidth, parent.width - x))
+                    Tooltip { text: searchNotice.truncated ? page.notice : "" }
+                }
             }
             // On a line of its own: the words wrap and Details opens under them
             ErrorLine {
@@ -2768,7 +2780,7 @@ Item {
                     { text: words.t("downloads-lens-gaps-count", { count: page.gapCards.length }) },
                     { text: words.t("downloads-lens-airing-count", { count: page.airingCards.length }) },
                     // The rail badge counts complete subscriptions; the dot shows they live here
-                    { text: words.t("downloads-lens-following-count", { count: page.followed.length }), dot: page.completeRules.length ? theme.red : "" },
+                    { text: words.t("downloads-lens-following-count", { count: page.followed.length }), dot: page.completeRules.length ? theme.textDim : "" },
                     { text: words.t("downloads-lens-downloaded-count", { count: page.downloadedCount }) }
                 ]
                 index: ["gaps", "airing", "following", "downloaded"].indexOf(page.lens)
@@ -3218,7 +3230,7 @@ Item {
                     chips: {
                         var c = [{ text: page.groupWord(gl.state), dot: page.stateDot(gl.state) }]
                         if (modelData.rule) c.push({ text: words.t("downloads-chip-subscribed"), dot: theme.accent })
-                        if (modelData.show && modelData.show.complete) c.push({ text: words.t("downloads-sub-complete"), dot: theme.red })
+                        if (modelData.show && modelData.show.complete) c.push({ text: words.t("downloads-sub-complete"), dot: theme.textDim })
                         return c
                     }
                     facts: page.groupLedger(modelData) + (gl.state === "downloading" ? ", " + words.t("downloads-torrents", { count: modelData.torrents.length }) : modelData.upspeed > 0 ? ", " + words.t("downloads-speed-up", { speed: words.bytes(modelData.upspeed) }) : "")

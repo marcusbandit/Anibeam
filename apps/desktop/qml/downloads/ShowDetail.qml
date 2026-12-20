@@ -74,7 +74,7 @@ Column {
             // A show numbered by season names the season its missing numbers are in
             var season = show.missing_season, pad = function(n) { return n < 10 ? "0" + n : "" + n }
             var shown = missing.slice(0, 8).map(function(n) {
-                return season !== null && season !== undefined ? "S" + pad(season) + "E" + pad(n) : n
+                return season !== null && season !== undefined ? words.t("show-detail-episode-code", { season: pad(season), number: pad(n) }) : n
             }).join(", ")
             parts.push(missing.length > 8 ? words.t("show-detail-missing-more", { list: shown, more: missing.length - 8 })
                 : words.t("show-detail-missing", { count: missing.length, list: shown }))
@@ -162,7 +162,8 @@ Column {
             visible: root.complete
             anchors.verticalCenter: parent.verticalCenter
             msg: "show-detail-complete"
-            dot: theme.red
+            // A done state, so a grey dot: red stays for what is broken
+            dot: theme.textDim
         }
     }
 
@@ -330,7 +331,7 @@ Column {
                 Label { msg: "show-detail-searches"; role: "ledger"; color: theme.textFaint }
                 Label { text: root.rule && root.rule.query ? words.t("show-detail-quoted", { words: root.rule.query }) : words.t("show-detail-whole-feed"); role: "ui"; color: theme.text; elide: Text.ElideRight; width: Math.min(implicitWidth, info.width - theme.space(40)) }
                 Label { msg: "show-detail-from"; role: "ledger"; color: theme.textFaint }
-                Label { text: root.rule ? (root.source !== "" ? root.source + " (" + frame.feedHost(root.rule.feed_url) + ")" : frame.feedHost(root.rule.feed_url)) : ""; role: "ui"; color: theme.textDim }
+                Label { text: root.rule ? (root.source !== "" ? words.t("show-detail-source-host", { source: root.source, host: frame.feedHost(root.rule.feed_url) }) : frame.feedHost(root.rule.feed_url)) : ""; role: "ui"; color: theme.textDim }
                 Label { msg: "show-detail-rule"; role: "ledger"; color: theme.textFaint }
                 Label { text: root.rule && root.rule.followable === false ? words.t("show-detail-rule-unfollowable") : root.rule && root.rule.rule_enabled === false ? words.t("status-paused") : words.t("show-detail-rule-active"); role: "ui"; color: root.rule && root.rule.followable === false ? theme.red : root.rule && root.rule.rule_enabled === false ? theme.textFaint : theme.text; elide: Text.ElideRight; width: Math.min(implicitWidth, info.width - theme.space(40)) }
                 Label { visible: !!root.ruleView && root.ruleView.must_contain !== ""; msg: "show-detail-keeps"; role: "ledger"; color: theme.textFaint }
@@ -389,8 +390,7 @@ Column {
                     readonly property var st: root.entryState(modelData)
                     width: feedCol.width
                     height: theme.space(13)
-                    Rectangle { anchors.fill: parent; radius: theme.radiusSm; color: eh.hovered ? theme.raised : "transparent" }
-                    HoverHandler { id: eh }
+                    // No hover wash: the row itself does nothing on a click, only its button does
                     Column {
                         anchors.left: parent.left
                         anchors.leftMargin: theme.space(2)
