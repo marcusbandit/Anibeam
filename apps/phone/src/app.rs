@@ -416,6 +416,9 @@ impl App {
                 data.set_pair_line("".into());
                 data.set_pair_state(2);
             }
+            // The phone's own Cancel already closed the card: how the computer took it
+            // tells the person nothing.
+            Event::PairDone(_) if self.data().get_pair_state() == 0 => {}
             Event::PairCode(Err(why)) | Event::PairDone(Err(why)) => {
                 self.data().set_pair_line(why.into());
                 self.data().set_pair_state(5);
