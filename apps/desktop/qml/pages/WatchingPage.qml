@@ -126,8 +126,9 @@ Item {
         page.anilistConnected = !t.error ? !!(t.reply.state.anilist.connected) : !!(Door.trackers.anilist && Door.trackers.anilist.connected)
         if (!page.anilistConnected) { page.entries = []; return }
         var r = Door.call("ListWatching", {})
-        // Planning reads its own cache, so a failed Watching read still shows it
-        if (r.error) { page.loadFailed = true; frame.fail(r.error, page.reload); page.readPlanning(); return }
+        // Planning reads its own cache, so a failed Watching read still shows it. Quietly: the
+        // frame keeps one toast, and Watching's, with its retry, is the one to keep
+        if (r.error) { page.loadFailed = true; frame.fail(r.error, page.reload); page.readPlanning(true); return }
         page.loadFailed = false
         page.cutAt = Date.now()
         page.nowMs = page.cutAt
@@ -137,12 +138,13 @@ Item {
     }
     // The toast's Try again: a read the user asked for says its failure again
     function retryPlanning() { page.planningFailed = false; page.readPlanning() }
-    function readPlanning() {
+    // `quiet` leaves a failure to the Planning slot on the page, with no toast
+    function readPlanning(quiet) {
         if (!page.anilistConnected) { page.planned = []; return }
         var r = Door.call("ListPlanning", {})
         if (r.error) {
             // Said once, with a retry; the Planning section then stays away rather than showing old cards
-            if (!page.planningFailed) frame.fail(r.error, page.retryPlanning)
+            if (!page.planningFailed && !quiet) frame.fail(r.error, page.retryPlanning)
             page.planningFailed = true
             page.planned = []
             return
