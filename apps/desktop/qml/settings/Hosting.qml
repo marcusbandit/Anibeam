@@ -23,8 +23,8 @@ QtObject {
 
     readonly property bool sharing: !!Door.preferences.share_over_tailscale
     // A host service this switch did not start (`anibeam-cli serve` by hand) holds the
-    // library: the host is on, and only that service turns it off. An enabled unit of ours
-    // that is not up is not the service answering, so it does not count.
+    // library: the host is on, and only that service turns it off. While our enabled unit
+    // is down, a service that answers is someone else's.
     readonly property bool outside: state.service !== ""
         && !(state.background && state.enabled && (state.active === "active" || state.active === "activating" || state.active === "reloading"))
     // The window shares whenever the preference says so, unit or not
