@@ -30,16 +30,23 @@ QtObject {
     // The switch waits for the first read: before it, nothing says whether a unit can start
     readonly property bool ready: read && pending < 0 && !outside
     readonly property bool failed: state.error !== "" || (state.background && state.enabled && state.active === "failed")
+    // An enabled unit that stopped (by hand, or a clean exit) and is past settling: it will
+    // not come back by itself, so it says so and offers Try again
+    readonly property bool stopped: pending < 0 && settleLeft === 0 && state.background && state.enabled
+        && (state.active === "inactive" || state.active === "deactivating")
     readonly property bool running: state.background && state.enabled ? state.active === "active" : on
     readonly property string stateLine: pending === 1 ? words.t("settings-host-starting")
         : pending === 0 ? words.t("settings-host-stopping")
         : failed ? words.t(lastWant ? "settings-host-failed" : "settings-host-stop-failed",
             { reason: state.error !== "" ? state.error : words.t("settings-host-failed-unknown") })
         : !on ? ""
+        : stopped ? words.t("settings-phone-not-running")
         : outside ? words.t("settings-phone-running")
         : !(state.background && state.enabled) ? words.t("settings-host-on-while-open")
         : running ? (state.linger ? words.t("settings-host-running") : words.t("settings-host-running-session"))
         : words.t("settings-host-starting")
+    // Why an on host has no address yet (Tailscale down, the port taken), in the host's words
+    readonly property string waiting: on && pending < 0 && host.urls.length === 0 ? (host.message || "") : ""
     // The devices the host answers, those online first
     readonly property var reach: devices.filter(function(d) { return d.trusted && !d.nobody })
         .sort(function(a, b) { return (b.online ? 1 : 0) - (a.online ? 1 : 0) || a.name.localeCompare(b.name) })
@@ -54,7 +61,8 @@ QtObject {
         lastWant = want
         pending = want ? 1 : 0
         var prefs = want ? { share_over_tailscale: true, stream_over_tailscale: true } : { share_over_tailscale: false }
-        var r = frame.setPrefs(prefs, true)
+        // A failed save retries the whole change, unit included, not the preferences alone
+        var r = frame.setPrefs(prefs, function() { root.setHost(want) })
         if (r && r.error) { pending = -1; return }
         if (state.background) { settleLeft = 8; Shell.setHosting(want) }
         else { pending = -1; reloadHost() }

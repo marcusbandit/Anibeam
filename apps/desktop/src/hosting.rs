@@ -134,6 +134,16 @@ fn unit_text(binary: &Path) -> String {
 /// package wrote, and rewrite only its own.
 const WRITTEN: &str = "# Written by Anibeam's Host switch";
 
+/// The person's own unit folder in the manager's `UnitPath`: the first `systemd/user` entry
+/// that is not under a system tree (`/etc`, `/run`, `/usr`, `/lib`, `/var`, `/nix`).
+fn own_unit_dir(paths: &str) -> Option<PathBuf> {
+    const SYSTEM: [&str; 6] = ["/etc/", "/run/", "/usr/", "/lib/", "/var/", "/nix/"];
+    paths
+        .split_whitespace()
+        .find(|p| p.ends_with("/systemd/user") && !SYSTEM.iter().any(|s| p.starts_with(s)))
+        .map(PathBuf::from)
+}
+
 /// `Key=Value` lines, as `systemctl show` prints them.
 fn property<'a>(shown: &'a str, key: &str) -> &'a str {
     shown
@@ -197,17 +207,16 @@ mod linux {
         .is_ok_and(|said| said.trim() == "yes")
     }
 
-    pub fn background() -> bool {
-        !Path::new("/.flatpak-info").exists() && systemctl(&["show-environment"]).is_ok()
-    }
-
-    /// The user manager's own environment: it decides where user units are read from.
-    fn manager_env(name: &str) -> Option<String> {
-        let env = systemctl(&["show-environment"]).ok()?;
-        env.lines()
-            .find_map(|l| l.strip_prefix(name)?.strip_prefix('='))
-            .filter(|v| !v.is_empty())
-            .map(str::to_string)
+    /// A user manager to ask, outside a Flatpak, whose sandbox has no systemctl to reach. A
+    /// `--root` sandbox gets one only when `ANIBEAM_SANDBOX_SERVICE=1` asks for it: a
+    /// sandbox's service would outlive its window, so a test window (`anibeam ctl open`)
+    /// shares while it is open and leaves nothing running behind it.
+    pub fn background(root: Option<&Path>) -> bool {
+        let sandbox_ok =
+            root.is_none() || std::env::var("ANIBEAM_SANDBOX_SERVICE").is_ok_and(|v| v == "1");
+        sandbox_ok
+            && !Path::new("/.flatpak-info").exists()
+            && systemctl(&["show-environment"]).is_ok()
     }
 
     fn shown(unit: &str) -> String {
@@ -228,7 +237,7 @@ mod linux {
 
     pub fn read(root: Option<&Path>, socket: &Path) -> Hosting {
         let service = crate::serve::status(socket).map_or(String::new(), |s| s.word().into());
-        if !background() {
+        if !background(root) {
             return Hosting {
                 service,
                 ..Hosting::default()
@@ -329,16 +338,14 @@ mod linux {
         }
     }
 
-    /// Where the user manager reads user units from: its own `$XDG_CONFIG_HOME`, else its
-    /// `$HOME/.config`. The window's environment may say otherwise, and systemd would never
-    /// read a unit written there.
+    /// Where the user manager reads the person's own units from: the entry of its search path
+    /// (`UnitPath`, as it was set when the manager started) that is a `systemd/user` folder
+    /// outside the system's trees. Neither this window's environment nor the manager's
+    /// exported one need agree with it.
     fn unit_dir() -> Result<PathBuf, String> {
-        let config = manager_env("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .or_else(|| manager_env("HOME").map(|h| PathBuf::from(h).join(".config")))
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
-            .ok_or("no config directory")?;
-        Ok(config.join("systemd/user"))
+        let paths = systemctl(&["show", "--property=UnitPath", "--value"])?;
+        own_unit_dir(&paths)
+            .ok_or_else(|| "no user unit folder in the user manager's search path".into())
     }
 
     /// The loaded unit is one this switch wrote, for a binary that is no longer this one: an
@@ -394,7 +401,7 @@ pub fn set(on: bool) -> Hosting {
     // as every other path that touches the system does
     let scripted = args.drive.is_some() || args.shoot.is_some();
     #[cfg(target_os = "linux")]
-    let result = if !scripted && linux::background() {
+    let result = if !scripted && linux::background(args.root.as_deref()) {
         linux::set(on, args.root.as_deref())
     } else {
         Ok(())
@@ -449,6 +456,21 @@ mod tests {
             unit(Some(Path::new("/tmp/x")))
         );
         assert!(unit(Some(Path::new("/tmp/x"))).starts_with("anibeam-host-sandbox-"));
+    }
+
+    #[test]
+    fn the_own_unit_folder_comes_from_the_managers_search_path() {
+        let paths = "/srv/example/.config/systemd/user.control /run/user/1000/systemd/user.control \
+                     /run/user/1000/systemd/transient /srv/example/.config/systemd/user \
+                     /etc/systemd/user /run/user/1000/systemd/user /usr/lib/systemd/user";
+        assert_eq!(
+            own_unit_dir(paths),
+            Some(PathBuf::from("/srv/example/.config/systemd/user"))
+        );
+        assert_eq!(
+            own_unit_dir("/etc/systemd/user /usr/lib/systemd/user"),
+            None
+        );
     }
 
     #[test]
