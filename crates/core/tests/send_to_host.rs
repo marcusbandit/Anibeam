@@ -689,8 +689,10 @@ fn like(file: &str) -> String {
     format!("%{}", file.replace('/', "_"))
 }
 
+/// One season folder is the show itself there, and a second would make it two series, with
+/// the show's match and history left on neither.
 #[test]
-fn a_new_season_leaves_the_hosts_only_one_its_match_and_history() {
+fn a_season_that_would_split_the_hosts_show_is_refused() {
     let p = pair(
         &[
             "Moon Garden/Season 2/Moon Garden - 01.mkv",
@@ -701,36 +703,73 @@ fn a_new_season_leaves_the_hosts_only_one_its_match_and_history() {
             "Moon Garden/Season 1/Moon Garden - 02.mkv",
         ],
     );
-    p.matched(&p.a, "Moon Garden/Season 2/Moon Garden - 01.mkv", 902);
-    p.matched(&p.b, "Moon Garden/Season 1/Moon Garden - 01.mkv", 901);
+    let theirs = "Moon Garden/Season 1/Moon Garden - 02.mkv";
+    p.matched(&p.b, theirs, 901);
     p.on_file(
         &p.b,
-        "Moon Garden/Season 1/Moon Garden - 02.mkv",
+        theirs,
         "INSERT INTO completed (series_id, episode_key, at)
          SELECT series_id, episode_key, 1800000100 FROM files WHERE path LIKE ?1",
     );
-    p.finish("Moon Garden/Season 2/Moon Garden - 01.mkv");
-    // The host's one series is the folder "Moon Garden", and it is not this season.
-    assert!(
-        said(p.send("Moon Garden/Season 2/Moon Garden - 01.mkv", false)).starts_with("conflict: ")
+    let file = "Moon Garden/Season 2/Moon Garden - 01.mkv";
+    p.finish(file);
+    let before = p.series_there();
+    for copy in [false, true] {
+        assert!(said(p.send(file, copy)).starts_with("conflict: "));
+    }
+    assert!(!p.there("Moon Garden/Season 2"));
+    assert_eq!(p.series_there(), before);
+    assert_eq!(p.finished_there(), [theirs]);
+}
+
+#[test]
+fn a_guessed_match_never_puts_a_later_season_among_the_first() {
+    let p = pair(
+        &["Moon Garden/Season 2/Moon Garden - 03.mkv"],
+        &[
+            "Moon Garden/Moon Garden - 01.mkv",
+            "Moon Garden/Moon Garden - 02.mkv",
+            "Moon Garden/Moon Garden - 03.mkv",
+        ],
     );
-    p.send("Moon Garden/Season 2/Moon Garden - 01.mkv", true)
-        .unwrap();
-    assert!(p.there("Moon Garden/Season 2/Moon Garden - 01.mkv"));
-    let ids: Vec<(Option<i64>, i64)> = p.series_there().into_iter().map(|s| (s.1, s.2)).collect();
-    assert_eq!(
-        ids,
-        [(Some(901), 2), (Some(902), 1)],
-        "{:#?}",
-        p.series_there()
+    let file = "Moon Garden/Season 2/Moon Garden - 03.mkv";
+    p.matched(&p.a, file, 901);
+    p.on_file(
+        &p.a,
+        file,
+        "UPDATE series SET confirmed = 0
+         WHERE id = (SELECT series_id FROM files WHERE path LIKE ?1)",
     );
-    assert_eq!(
-        p.finished_there(),
-        [
-            "Moon Garden/Season 1/Moon Garden - 02.mkv",
-            "Moon Garden/Season 2/Moon Garden - 01.mkv"
-        ]
+    p.matched(&p.b, "Moon Garden/Moon Garden - 01.mkv", 901);
+    p.finish(file);
+    assert!(said(p.send(file, false)).starts_with("conflict: "));
+    assert_eq!(p.finished_there(), Vec::<String>::new());
+    p.send(file, true).unwrap();
+    assert!(p.there(file));
+    assert_eq!(p.finished_there(), [file]);
+}
+
+#[test]
+fn a_film_or_a_file_outside_any_show_is_not_sent() {
+    let p = pair(
+        &[
+            "Movies/Paper Lanterns.mkv",
+            "[Group] Moon Garden - 05.mkv",
+            "Quiet Harbor/Quiet Harbor - 01.mkv",
+        ],
+        &[
+            "Moon Garden/Moon Garden - 01.mkv",
+            "Moon Garden/Moon Garden - 02.mkv",
+        ],
     );
+    let before = p.series_there();
+    for file in ["Movies/Paper Lanterns.mkv", "[Group] Moon Garden - 05.mkv"] {
+        for copy in [false, true] {
+            assert!(matches!(p.send(file, copy), Err(CoreError::Invalid { .. })));
+        }
+    }
+    assert_eq!(p.series_there(), before);
+    assert!(!p.there("Movies"));
 }
 
 #[test]
@@ -847,50 +886,6 @@ fn a_season_beside_one_loose_episode_is_refused() {
 }
 
 #[test]
-fn a_film_keeps_its_own_folder_among_the_hosts_films() {
-    let p = pair(
-        &[
-            "Movies/Paper Lanterns (2020)/Paper Lanterns.mkv",
-            "Movies/Quiet Harbor.mkv",
-            "Quiet Harbor Show/Quiet Harbor Show - 01.mkv",
-        ],
-        &[
-            "movies/Other.mkv",
-            "Moon Garden/Moon Garden - 01.mkv",
-            "Moon Garden/Moon Garden - 02.mkv",
-        ],
-    );
-    let film = "Movies/Paper Lanterns (2020)/Paper Lanterns.mkv";
-    p.finish(film);
-    p.send(film, true).unwrap();
-    assert!(p.there("movies/Paper Lanterns (2020)/Paper Lanterns.mkv"));
-    p.send("Movies/Quiet Harbor.mkv", true).unwrap();
-    assert!(p.there("movies/Quiet Harbor.mkv"));
-    assert_eq!(
-        p.finished_there(),
-        ["movies/Paper Lanterns (2020)/Paper Lanterns.mkv"]
-    );
-
-    // Another version of a film it has is not put beside it, nor over it.
-    p.matched(&p.a, film, 903);
-    let theirs = "movies/Paper Lanterns (2020)/Paper Lanterns.mkv";
-    p.matched(&p.b, theirs, 903);
-    let there = p.b_dir.path().join("lib").join(theirs);
-    let renamed = there.with_file_name("Paper Lanterns [1080p].mkv");
-    std::fs::rename(&there, &renamed).unwrap();
-    p.on_file(&p.b, theirs, "UPDATE files SET path = replace(path, 'Lanterns.mkv', 'Lanterns [1080p].mkv') WHERE path LIKE ?1");
-    exec(
-        &p.b,
-        "UPDATE series SET path = replace(path, 'Lanterns.mkv', 'Lanterns [1080p].mkv')",
-    );
-    assert!(said(p.send(film, true)).starts_with("conflict: "));
-    // Its file gone, the new one goes into the same folder under its own name.
-    std::fs::remove_file(&renamed).unwrap();
-    p.send(film, true).unwrap();
-    assert!(there.exists() && !renamed.exists());
-}
-
-#[test]
 fn a_host_that_woke_since_the_last_read_is_found_by_its_id() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let (a_dir, a, a_c) = common::open_core();
@@ -930,6 +925,8 @@ fn slow_host(rt: &tokio::runtime::Runtime) -> (String, Arc<std::sync::Mutex<Vec<
     });
     // A torrent of one file, as an indexer on this machine would serve it.
     let torrent = b"d8:announce22:http://example.com/ann4:infod6:lengthi1e4:name1:aee".to_vec();
+    let private =
+        b"d8:announce22:http://example.com/ann4:infod6:lengthi1e4:name1:a7:privatei1eee".to_vec();
     let app = axum::Router::new()
         .route(
             wire::HELLO,
@@ -946,7 +943,23 @@ fn slow_host(rt: &tokio::runtime::Runtime) -> (String, Arc<std::sync::Mutex<Vec<
                 serde_json::to_string(&Reply::Started { job: 9 }).unwrap()
             }),
         )
-        .route("/dl", axum::routing::get(move || async move { torrent }));
+        .route("/dl", axum::routing::get(move || async move { torrent }))
+        .route(
+            "/private",
+            axum::routing::get(move || async move { private }),
+        )
+        .route(
+            "/magnet",
+            axum::routing::get(|| async {
+                (
+                    axum::http::StatusCode::FOUND,
+                    [(
+                        "location",
+                        "magnet:?xt=urn:btih:0000000000000000000000000000000000000009",
+                    )],
+                )
+            }),
+        );
     let at = rt.block_on(async {
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let at = l.local_addr().unwrap();
@@ -990,11 +1003,20 @@ fn a_host_still_at_it_is_not_said_to_be_done_and_a_local_link_goes_as_a_magnet()
     assert!(sent.contains("magnet:?xt=urn:btih:"), "{sent}");
     assert!(!sent.contains("127.0.0.1"), "{sent}");
 
-    // One that is not there is not passed on for the host to look for on itself.
+    // One that leads to a magnet goes as that one.
+    assert!(failed(&a_c, get(format!("{base}/magnet"))).is_none());
+    let sent = calls.lock().unwrap().pop().unwrap();
     assert!(
-        said(failed(&a_c, get(format!("{base}/gone"))).map_or(Ok(()), Err))
-            .starts_with("local-link: ")
+        sent.contains("0000000000000000000000000000000000000009"),
+        "{sent}"
     );
+
+    // One that is not there is not passed on for the host to look for on itself, and a
+    // magnet would not say that a torrent is private.
+    for (link, why) in [("gone", "Could not get"), ("private", "private")] {
+        let e = said(failed(&a_c, get(format!("{base}/{link}"))).map_or(Ok(()), Err));
+        assert!(e.starts_with("local-link: ") && e.contains(why), "{e}");
+    }
     assert!(calls.lock().unwrap().is_empty());
 
     let job = common::started(

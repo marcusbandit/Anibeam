@@ -348,6 +348,8 @@ fn canonical_path(p: &Path) -> PathBuf {
 struct WalkState {
     listings: HashMap<PathBuf, Rc<Listing>>,
     visited: HashSet<PathBuf>,
+    /// A video read as if it were there already ([`scan_with`]).
+    planned: Option<PathBuf>,
 }
 
 impl WalkState {
@@ -357,6 +359,7 @@ impl WalkState {
         Self {
             listings: HashMap::new(),
             visited,
+            planned: None,
         }
     }
 
@@ -364,7 +367,24 @@ impl WalkState {
         if let Some(l) = self.listings.get(dir) {
             return Rc::clone(l);
         }
-        let raw = list(dir);
+        let mut raw = list(dir);
+        if let Some(rest) = self
+            .planned
+            .as_deref()
+            .and_then(|p| p.strip_prefix(dir).ok())
+            && let Some(name) = rest.iter().next()
+        {
+            let next = dir.join(name);
+            let into = if rest.components().count() == 1 {
+                &mut raw.videos
+            } else {
+                &mut raw.dirs
+            };
+            if !into.contains(&next) {
+                into.push(next);
+                into.sort();
+            }
+        }
         let dirs: Vec<PathBuf> = raw
             .dirs
             .into_iter()
@@ -771,6 +791,12 @@ fn collect(
 /// the root: a mount point whose drive is gone is still a directory, and an
 /// empty answer from one would mark every series under it missing.
 pub fn scan_source(root: &Path) -> Result<Vec<ScannedSeries>, CoreError> {
+    scan_with(root, None)
+}
+
+/// The walk of one source as it would be with the video `planned` in it: what a file about
+/// to land there would be read as, and what it would make of the folders around it.
+pub fn scan_with(root: &Path, planned: Option<&Path>) -> Result<Vec<ScannedSeries>, CoreError> {
     let meta = fs::metadata(root).map_err(|e| CoreError::io_at(root.to_string_lossy(), e))?;
     if !meta.is_dir() {
         return Err(CoreError::Io {
@@ -781,6 +807,7 @@ pub fn scan_source(root: &Path) -> Result<Vec<ScannedSeries>, CoreError> {
     fs::read_dir(root).map_err(|e| CoreError::io_at(root.to_string_lossy(), e))?;
     let mut results = Vec::new();
     let mut state = WalkState::new(root);
+    state.planned = planned.map(Path::to_path_buf);
     collect(&mut state, root, &mut results, true, false, None, None);
     Ok(results)
 }
@@ -856,6 +883,29 @@ mod tests {
         assert_eq!(part_named("2nd Season"), Some(Part::Season(2)));
         assert_eq!(part_named("Season 0"), Some(Part::Special));
         assert_eq!(part_named("Moon Garden"), None);
+    }
+
+    #[test]
+    fn a_planned_file_is_read_as_if_it_were_there() {
+        let tmp = tempfile::tempdir().unwrap();
+        let show = tmp.path().join("Moon Garden");
+        touch(&show.join("Season 1").join("Moon Garden - 01.mkv"));
+        let planned = show.join("Season 2").join("Moon Garden - 01.mkv");
+        let paths = |planned| -> Vec<PathBuf> {
+            scan_with(tmp.path(), planned)
+                .unwrap()
+                .into_iter()
+                .map(|s| s.path.into())
+                .collect()
+        };
+        assert_eq!(paths(None), std::slice::from_ref(&show));
+        assert_eq!(
+            paths(Some(&planned)),
+            [show.join("Season 1"), show.join("Season 2")]
+        );
+        assert!(!planned.exists());
+        touch(&planned);
+        assert_eq!(paths(Some(&planned)), paths(None));
     }
 
     fn touch(p: &Path) {

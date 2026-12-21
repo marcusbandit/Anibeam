@@ -58,6 +58,8 @@ const SCAN_FOR: Duration = Duration::from_secs(120);
 const IDLE_FOR: Duration = Duration::from_secs(10 * 60);
 /// A document bigger than this is not one episode's.
 const OFFER_MAX: usize = 4 * 1024 * 1024;
+/// What the app never asks for: it offers sending on a show's episodes alone.
+const ONE_EPISODE: &str = "only an episode in its show's folder can be sent";
 
 // ---- The sending side ----------------------------------------------------------------
 
@@ -70,10 +72,8 @@ struct Local {
     series_path: String,
     /// The library's own name for the series.
     name: String,
-    /// The series' folder under its library folder, one name each. A film's is the folder
-    /// it has to itself in a Movies folder, or none.
+    /// The series' folder under its library folder, one name each.
     folder: Vec<String>,
-    film: bool,
     /// Whether the person confirmed the series' match, rather than the auto-match.
     confirmed: bool,
     /// Whether the series holds several parts of its show, so its match is the first's.
@@ -108,7 +108,6 @@ fn read_local(services: &Services, file: u64, copy: bool) -> Result<Local, CoreE
                             series_path: String::new(),
                             name: String::new(),
                             folder: Vec::new(),
-                            film: false,
                             confirmed: false,
                             spans: false,
                             key: r.get(4)?,
@@ -127,18 +126,15 @@ fn read_local(services: &Services, file: u64, copy: bool) -> Result<Local, CoreE
     let shelf = place::shelves(services, Some(series))?
         .pop()
         .ok_or_else(gone)?;
-    local.film = shelf.local.is_film();
-    local.folder = if local.film {
-        place::films_own_folder(&local.path, &shelf.source)
-            .into_iter()
-            .collect()
-    } else {
-        place::under_library(&shelf.local.path, &shelf.source)
-    };
+    // A film, or a video the library lists as one because it is in no show's folder.
+    if shelf.local.is_film() {
+        return Err(CoreError::invalid("file", ONE_EPISODE));
+    }
+    local.folder = place::under_library(&shelf.local.path, &shelf.source);
     local.confirmed = shelf.local.confirmed();
-    local.spans = !local.film && place::Spot::of(&shelf).spans();
-    local.series_path = shelf.local.path;
+    local.spans = place::Spot::of(&shelf).spans();
     local.name = shelf.name;
+    local.series_path = shelf.local.path;
     if copy {
         local.size = std::fs::metadata(&local.path)
             .map_err(|_| CoreError::Unavailable {
@@ -149,14 +145,10 @@ fn read_local(services: &Services, file: u64, copy: bool) -> Result<Local, CoreE
     Ok(local)
 }
 
-/// The file's place under its series folder, `/` between folders. A film is its own
-/// series, so its place is its file name.
+/// The file's place under its series folder, `/` between folders.
 fn place_under(local: &Local) -> Option<String> {
     let file = normalise(&local.path);
     let series = normalise(&local.series_path);
-    if local.film || file == series {
-        return Some(crate::transfer::file_name(&file));
-    }
     let names = place::names_below(&file, &series);
     (!names.is_empty()).then(|| names.join("/"))
 }
@@ -164,9 +156,6 @@ fn place_under(local: &Local) -> Option<String> {
 /// Whether a history row is this episode's: by its key when the row names a file, else by
 /// its number and season (a row with no season is the first season's).
 fn same_episode(local: &Local, number: f64, season: Option<u32>, file: Option<&str>) -> bool {
-    if local.film {
-        return true;
-    }
     if let Some(file) = file {
         return is_its_file(local, file);
     }
@@ -181,9 +170,6 @@ fn same_episode(local: &Local, number: f64, season: Option<u32>, file: Option<&s
 fn is_its_file(local: &Local, file: &str) -> bool {
     let file = normalise(file);
     let series = normalise(&local.series_path);
-    if local.film {
-        return file == series;
-    }
     file == normalise(&local.path)
         || file == format!("{}/{}", series.trim_end_matches('/'), local.key)
 }
@@ -642,16 +628,11 @@ fn landing(
         return Err(CoreError::invalid("document", "one series, please"));
     };
     let bad_name = || conflict(i18n::tr("core-send-bad-name", &[]));
-    let film = entry.kind == "movie";
-    let file = segments(&offer.file)
-        .filter(|s| !film || s.len() == 1)
-        .ok_or_else(bad_name)?;
-    let folder = match segments(&offer.folder) {
-        // A film shares its folder with others there, or has one to itself.
-        None if film && offer.folder.is_empty() => Vec::new(),
-        Some(folder) if !film || folder.len() == 1 => folder,
-        _ => return Err(bad_name()),
-    };
+    if entry.kind == "movie" {
+        return Err(CoreError::invalid("document", ONE_EPISODE));
+    }
+    let file = segments(&offer.file).ok_or_else(bad_name)?;
+    let folder = segments(&offer.folder).ok_or_else(bad_name)?;
     let sent = Sent::of(entry, offer, folder, file);
     let here: Vec<Shelf> = place::shelves(services, None)?;
     let landing = if offer.copy {
@@ -664,6 +645,9 @@ fn landing(
         })?;
         let place = place::place(&sent, &here, &sources)?;
         let had = place::already_there(&place, &sent);
+        if !had && !place.dest.exists() {
+            place::keeps_the_rest(&place)?;
+        }
         Landing::File { place, had }
     } else {
         // Only the history: it needs the episode's season here to land on.
@@ -1030,7 +1014,6 @@ mod tests {
             series_path: series.into(),
             name: String::new(),
             folder: place::under_library(series, "/lib"),
-            film: false,
             confirmed: false,
             spans: false,
             key: number.map_or_else(|| crate::transfer::file_name(path), |n| format!("{n}")),
@@ -1049,11 +1032,6 @@ mod tests {
             Some(2),
         );
         assert_eq!(place_under(&e).as_deref(), Some("Season 2/Show - 03.mkv"));
-        let film = Local {
-            film: true,
-            ..local("/lib/Films/A Film.mkv", "/lib/Films/A Film.mkv", None, None)
-        };
-        assert_eq!(place_under(&film).as_deref(), Some("A Film.mkv"));
         assert_eq!(
             place_under(&local("/elsewhere/x.mkv", "/lib/Show", None, None)),
             None

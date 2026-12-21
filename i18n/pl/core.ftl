@@ -531,6 +531,7 @@ core-target-subscribed = { $device } obserwuje teraz { $name }.
 core-target-subscribing = Poproszono { $device } o obserwowanie { $name }. Nadal trwa konfiguracja.
 # The link points at this computer itself, so the host cannot open it.
 core-target-local-link = Nie udało się pobrać { $name } z tego komputera, aby przekazać dalej.
+core-target-private = { $name } to prywatny torrent, który może pobrać tylko ten komputer, więc nie można go przekazać dalej. Pobierz go zamiast tego na tym urządzeniu.
 core-send-not-taken = { $device } nie przyjmuje odcinków z tego urządzenia.
 core-send-not-here = Tego odcinka nie ma na tym urządzeniu.
 core-send-sent = Wysłano Twój postęp na { $device }.
@@ -545,9 +546,8 @@ core-target-failed = { $device } nie mógł wykonać żądania: { $error }
 core-send-downloading = Ten odcinek wciąż się pobiera. Wyślij go, gdy pobieranie się zakończy.
 core-send-offline = Tamten komputer nie ma teraz dostępu do folderu tego serialu. Jego dysk jest odłączony albo offline.
 core-send-other-show = Tamten komputer ma inny serial w folderze o tej nazwie.
-# The show is one loose episode there; a season folder beside it would turn it into a film.
-core-send-would-split = Tamten komputer ma jeden odcinek tego serialu bez folderu sezonu. Przenieś go tam do folderu sezonu, a potem wyślij ponownie.
-core-send-has-film = Tamten komputer ma już inną wersję tego filmu.
+# A new season folder can turn one show into two there, and strand its match and history.
+core-send-would-split = Dodanie tego odcinka zmieniłoby sposób, w jaki tamten komputer odczytuje foldery tego serialu, i serial mógłby stracić tam dopasowanie albo postęp.
 core-send-bad-name = Tamten komputer nie może zapisać pliku ani folderu o tej nazwie.
 core-send-disk-full = Tamten komputer nie ma wystarczająco wolnego miejsca na ten odcinek.
 core-send-cannot-save = Tamten komputer nie mógł zapisać odcinka: { $error }

@@ -12,7 +12,6 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use anibeam_contract::*;
-use anibeam_foundation::names::is_video;
 use anibeam_foundation::services::Services;
 use anibeam_library::classifier;
 use anibeam_library::walk::{self, Part};
@@ -282,7 +281,7 @@ pub(crate) struct Sent<'a> {
 
 impl<'a> Sent<'a> {
     /// `folder` is the series' folder there and `file` the file's place under it, as names
-    /// already found safe ([`crate::send::segments`]); a film's folder may be empty.
+    /// already found safe ([`crate::send::segments`]).
     pub fn of(
         entry: &'a SeriesEntry,
         offer: &anibeam_host_api::Offer,
@@ -309,10 +308,6 @@ impl<'a> Sent<'a> {
         }
     }
 
-    fn film(&self) -> bool {
-        self.entry.kind == "movie"
-    }
-
     /// Whether the sender's match is this episode's: one series of several parts is
     /// matched as its first.
     fn match_is_its(&self) -> bool {
@@ -331,11 +326,13 @@ impl<'a> Sent<'a> {
     }
 
     /// The same, when both devices name the series by one provider's id: a series kept as a
-    /// show of its own here says no season, or counts its own from one.
+    /// show of its own here says no season, or counts its own from one. A guess made on a
+    /// show's name is its first season's, so it says nothing of a later one.
     fn held_by_id(&self, spot: &Spot) -> bool {
         spot.shelf.local.shares_id(self.entry)
             && (self.held_by(spot)
                 || (self.match_is_its()
+                    && (!self.guessed || first(self.part) == Part::Season(1))
                     && !spot.spans()
                     && (self.part.is_none()
                         || spot.says_no_part()
@@ -368,16 +365,12 @@ pub(crate) struct Place {
     /// The library folder it goes under.
     pub root: PathBuf,
     /// Its show's folder: what a scan has to read again once it landed, since a new season
-    /// folder can change what the folders beside it are. A film's is the film.
+    /// folder can change what the folders beside it are.
     pub top: PathBuf,
 }
 
 /// The series here that is the offered episode's, and what of it the history lands on.
 pub(crate) fn progress(sent: &Sent, here: &[Shelf]) -> Option<(u64, Onto)> {
-    if sent.film() {
-        let film = film_here(sent, here)?;
-        return Some((film.local.id, Onto::File(film.local.path.clone().into())));
-    }
     let spots = spots(here);
     let (spot, by_part) = holding(sent, &spots)?;
     let part = by_part.then(|| first(sent.part));
@@ -562,26 +555,41 @@ fn name_says_part(sent: &Sent, spot: &Spot) -> bool {
 }
 
 /// The folder a part the show does not have yet goes into. A show kept loose in its folder
-/// stays loose where the file's name says its season. A folder beside a single loose
-/// episode would have the scan read that episode as a film, so that is refused.
-fn new_part(sent: &Sent, spot: &Spot, spots: &[Spot]) -> Result<PathBuf, CoreError> {
+/// stays loose where the file's name says its season.
+fn new_part(sent: &Sent, spot: &Spot, spots: &[Spot]) -> PathBuf {
     let top = &spot.top_dir;
-    let files = || {
-        spots
-            .iter()
-            .filter(|s| s.same_top(spot))
-            .flat_map(|s| s.shelf.files.iter())
-            .filter_map(|f| f.path.parent())
-    };
-    let loose = files().filter(|dir| dir == top).count();
-    let foldered = files().any(|dir| dir.parent() == Some(top) && is_episode_folder(dir));
-    if (loose > 0 || foldered) && name_says_part(sent, spot) {
-        return Ok(top.clone());
+    let loose = spots
+        .iter()
+        .filter(|s| s.same_top(spot))
+        .flat_map(|s| s.shelf.files.iter())
+        .filter_map(|f| f.path.parent())
+        .any(|dir| dir == top || (dir.parent() == Some(top) && is_episode_folder(dir)));
+    if loose && name_says_part(sent, spot) {
+        top.clone()
+    } else {
+        top.join(part_folder(sent))
     }
-    if loose == 1 || (loose == 0 && foldered) {
-        return Err(conflict(i18n::tr("core-send-would-split", &[])));
+}
+
+/// Refuses a file that would change what the folders around it are: a second season folder
+/// turns the one series a show was into two, with its match and history on neither. The
+/// walk itself says so, read with the file in it and without. An episode it would read as
+/// a film is refused too.
+pub(crate) fn keeps_the_rest(place: &Place) -> Result<(), CoreError> {
+    let now = walk::scan_source(&place.root)?;
+    let then = walk::scan_with(&place.root, Some(&place.dest))?;
+    let kept = now
+        .iter()
+        .all(|s| then.iter().any(|t| t.kind == s.kind && t.path == s.path));
+    let read = then
+        .iter()
+        .find(|t| t.files.iter().any(|f| Path::new(&f.path) == place.dest))
+        .is_some_and(|t| t.kind == SeriesKind::Show);
+    if kept && read {
+        Ok(())
+    } else {
+        Err(conflict(i18n::tr("core-send-would-split", &[])))
     }
-    Ok(top.join(part_folder(sent)))
 }
 
 /// Where an offered episode's file goes: with its season when the host holds that, beside
@@ -591,9 +599,6 @@ pub(crate) fn place(
     here: &[Shelf],
     sources: &[(String, bool)],
 ) -> Result<Place, CoreError> {
-    if sent.film() {
-        return place_film(sent, here, sources);
-    }
     let spots = spots(here);
     let found = match holding(sent, &spots) {
         Some((spot, by_part)) => {
@@ -605,10 +610,7 @@ pub(crate) fn place(
             };
             Some((spot, dir))
         }
-        None => match beside(sent, &spots) {
-            Some(spot) => Some((spot, new_part(sent, spot, &spots)?)),
-            None => None,
-        },
+        None => beside(sent, &spots).map(|spot| (spot, new_part(sent, spot, &spots))),
     };
     if let Some((spot, dir)) = found {
         there(spot.shelf)?;
@@ -663,138 +665,7 @@ fn root(sources: &[(String, bool)], fits: impl Fn(&str) -> bool) -> Result<PathB
         .ok_or_else(|| conflict(i18n::tr("core-send-no-folder", &[])))
 }
 
-/// The film here that is the offered one: by a provider's id, else by its file's name, in a
-/// folder of the same name when it has its own there.
-fn film_here<'a>(sent: &Sent, here: &'a [Shelf]) -> Option<&'a Shelf> {
-    let films = || here.iter().filter(|s| s.local.is_film());
-    let named = |s: &Shelf| has_name(Path::new(&s.local.path), &sent.file);
-    let best = |mut among: Vec<&'a Shelf>| {
-        // The same file first, then one that is there.
-        among.sort_by_key(|s| (!named(s), s.missing));
-        among.first().copied()
-    };
-    best(films().filter(|s| s.local.shares_id(sent.entry)).collect()).or_else(|| {
-        best(
-            films()
-                .filter(|s| named(s) && (sent.guessed || !s.local.at_odds(sent.entry)))
-                .filter(|s| {
-                    sent.top.last().is_none_or(|own| {
-                        Path::new(&s.local.path)
-                            .parent()
-                            .is_some_and(|dir| has_name(dir, own))
-                    })
-                })
-                .collect(),
-        )
-    })
-}
-
-/// A film goes where this library keeps the film it had, else into its Movies folder, in a
-/// folder of its own when it has one there.
-fn place_film(sent: &Sent, here: &[Shelf], sources: &[(String, bool)]) -> Result<Place, CoreError> {
-    if let Some(film) = film_here(sent, here) {
-        there(film)?;
-        let path = PathBuf::from(&film.local.path);
-        if has_name(&path, &sent.file) {
-            return Ok(Place {
-                root: PathBuf::from(&film.source),
-                top: path.clone(),
-                dest: path,
-            });
-        }
-        if path.is_file() {
-            return Err(conflict(i18n::tr("core-send-has-film", &[])));
-        }
-        // Its file is gone: the new one takes its folder, under its own name.
-        if let Some(folder) = path.parent() {
-            let dest = folder.join(&sent.file);
-            return Ok(Place {
-                root: PathBuf::from(&film.source),
-                top: dest.clone(),
-                dest,
-            });
-        }
-    }
-    let there: Vec<&String> = sources
-        .iter()
-        .filter(|(path, available)| *available && Path::new(path).is_dir())
-        .map(|(path, _)| path)
-        .collect();
-    let (root, movies) = match there
-        .iter()
-        .find_map(|source| Some((PathBuf::from(source), movies_folder(source, here)?)))
-    {
-        Some(found) => found,
-        None => {
-            let root = root(sources, |_| true)?;
-            let movies = root.join("Movies");
-            (root, movies)
-        }
-    };
-    let mut dest = movies;
-    dest.extend(&sent.top);
-    dest.push(&sent.file);
-    Ok(Place {
-        top: dest.clone(),
-        dest,
-        root,
-    })
-}
-
-/// The folder a library folder keeps its films in: itself, the one its films are in, or the
-/// one named so directly in it.
-fn movies_folder(source: &str, here: &[Shelf]) -> Option<PathBuf> {
-    let root = PathBuf::from(source);
-    let is_movies = |p: &Path| {
-        p.file_name()
-            .is_some_and(|n| walk::is_movies_folder_name(&n.to_string_lossy()))
-    };
-    if is_movies(&root) {
-        return Some(root);
-    }
-    here.iter()
-        .filter(|s| s.local.is_film() && s.source == source && !s.missing)
-        .find_map(|s| {
-            Path::new(&s.local.path)
-                .ancestors()
-                .skip(1)
-                .take_while(|dir| *dir != root && dir.starts_with(&root))
-                .filter(|dir| is_movies(dir))
-                .last()
-                .map(Path::to_path_buf)
-        })
-        .or_else(|| {
-            std::fs::read_dir(&root)
-                .ok()?
-                .flatten()
-                .map(|e| e.path())
-                .find(|p| is_movies(p) && p.is_dir())
-        })
-}
-
 /// Whether the file at a place is the offered one already, as far as its size says.
 pub(crate) fn already_there(place: &Place, sent: &Sent) -> bool {
     std::fs::metadata(&place.dest).is_ok_and(|m| m.is_file() && m.len() == sent.size)
-}
-
-/// The folder a film has to itself in a Movies folder, None when it shares one.
-pub(crate) fn films_own_folder(film: &str, source: &str) -> Option<String> {
-    let dir = Path::new(film).parent()?;
-    let name = dir.file_name()?.to_string_lossy().into_owned();
-    let in_movies = dir
-        .ancestors()
-        .skip(1)
-        .take_while(|d| d.starts_with(source))
-        .any(|d| {
-            d.file_name()
-                .is_some_and(|n| walk::is_movies_folder_name(&n.to_string_lossy()))
-        });
-    if !in_movies || walk::is_movies_folder_name(&name) || dir == Path::new(source) {
-        return None;
-    }
-    let others = std::fs::read_dir(dir).ok()?.flatten().any(|e| {
-        let own = e.file_name().to_string_lossy().into_owned();
-        !has_name(Path::new(film), &own) && is_video(&own)
-    });
-    (!others).then_some(name)
 }

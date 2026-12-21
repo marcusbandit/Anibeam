@@ -409,18 +409,15 @@ pub(crate) async fn merge_episode(
 
 /// One episode's history rows, all of them, rewritten onto one episode here.
 fn onto_episode(history: History, local: &Local, onto: &Onto) -> History {
-    let film = local.is_film();
-    // A film has one episode and keys by its own path.
     let (number, season, file) = match onto {
         Onto::File(path) => (0.0, None, Some(path.to_string_lossy().into_owned())),
         Onto::Episode { number, season } => (*number, *season, None),
     };
-    let row_file = file.clone().filter(|_| !film);
     let completed = |c: Completed| Completed {
         series: local.path.clone(),
         episode: number,
         season,
-        file: row_file.clone(),
+        file: file.clone(),
         ..c
     };
     History {
@@ -431,7 +428,7 @@ fn onto_episode(history: History, local: &Local, onto: &Onto) -> History {
                 series: local.path.clone(),
                 last_episode: number,
                 season,
-                file: row_file.clone(),
+                file: file.clone(),
                 ..v
             })
             .collect(),

@@ -795,7 +795,8 @@ Item {
             }
             for (var key in by) replace.push({ item: Number(key), episodes: by[key] })
         }
-        if (toHost) return { sequential: sequential, provider: active, series: held && held.series !== null ? held.series : inLibrary ? show.seriesId : null, rolling: rollChoice }
+        // What the switch shows: left out, the host would go by its own settings
+        if (toHost) return { sequential: sequential, provider: active, series: held && held.series !== null ? held.series : inLibrary ? show.seriesId : null, rolling: rolling }
         return { sequential: sequential, provider: active, series: inLibrary ? show.seriesId : null, replace: replace, cancel: replacing ? cancelHashes() : [], rolling: replacing ? false : rollChoice }
     }
     // Get: a download that cancels another asks first
@@ -1403,7 +1404,8 @@ Item {
                         title: words.t("get-show-rolling")
                         checked: root.rolling
                         onToggled: function(on) { root.autoPick = false; root.rollChoice = on }
-                        tip: root.rolling ? words.t(root.rollDefaults.delete_watched !== false ? "get-show-rolling-on-delete" : "get-show-rolling-on", { count: root.rollDefaults.ahead })
+                        // How many at a time and what gets deleted are the host's own settings
+                        tip: root.rolling && root.toHost ? "" : root.rolling ? words.t(root.rollDefaults.delete_watched !== false ? "get-show-rolling-on-delete" : "get-show-rolling-on", { count: root.rollDefaults.ahead })
                             : words.t("get-show-rolling-off")
                     }
                     OptionRow {
@@ -1512,6 +1514,7 @@ Item {
             anchors.leftMargin: theme.space(2)
             anchors.verticalCenter: parent.verticalCenter
             width: theme.space(7); height: theme.space(7)
+            visible: opt.tip !== ""
             Icon { anchors.centerIn: parent; glyph: "info"; size: theme.space(4); color: infoTip.hovered ? theme.text : theme.textFaint }
             Tooltip { id: infoTip; text: opt.tip }
         }

@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anibeam_contract::*;
+use anibeam_downloads::kept::is_private;
 use anibeam_foundation::jobs::Finished;
 use anibeam_foundation::names::title_key;
 use anibeam_foundation::services::Services;
@@ -27,6 +28,8 @@ use crate::libraries;
 const FORWARD_FOR: Duration = Duration::from_secs(25);
 /// How long the .torrent files only this device can reach may take to fetch.
 const FETCH_FOR: Duration = Duration::from_secs(20);
+/// How long an indexer here may take to say where such a link leads.
+const REDIRECT_FOR: Duration = Duration::from_secs(10);
 
 /// The owner's own hosts read last, as targets. Starts a read when the last is a minute
 /// old. Two that go by one name are numbered, in the order of their ids.
@@ -304,8 +307,10 @@ fn is_near(link: &str) -> bool {
 
 /// The links among these, each with its title, that only this device may reach, as links
 /// the host can follow. A `.torrent` from an indexer running here is fetched here and goes
-/// as its magnet; one on this machine that could not be fetched is refused, since the host
-/// would look for it on itself.
+/// as its magnet, and a link that leads to a magnet goes as that one. One on this machine
+/// that gives neither is refused, since the host would look for it on itself, and so is a
+/// private torrent there: a magnet carries no private flag. One on the home network the
+/// host may well reach goes as it is in both cases.
 async fn carried(
     services: &Services,
     links: Vec<(String, String)>,
@@ -318,22 +323,48 @@ async fn carried(
     let got = stats::fetch_torrents(services.http.as_ref(), &wanted, FETCH_FOR).await;
     let mut out = HashMap::new();
     for (title, link) in near {
-        match got.get(&link).and_then(|bytes| magnet_of(bytes, &title)) {
+        let torrent = got
+            .get(&link)
+            .and_then(|bytes| Some((magnet_of(bytes, &title)?, is_private(bytes))));
+        let private = matches!(torrent, Some((_, true)));
+        let magnet = match torrent {
+            Some((magnet, false)) => Some(magnet),
+            Some(_) => None,
+            None => leads_to_magnet(&link).await,
+        };
+        match magnet {
             Some(magnet) => {
                 out.insert(link, magnet);
             }
             None if anibeam_downloads::settings::is_loopback(&link) => {
+                let why = if private {
+                    "core-target-private"
+                } else {
+                    "core-target-local-link"
+                };
                 return Err(CoreError::service(
                     "host",
                     "local-link",
-                    i18n::tr("core-target-local-link", &[("name", title.into())]),
+                    i18n::tr(why, &[("name", title.into())]),
                 ));
             }
-            // The host may well be on the same network.
             None => {}
         }
     }
     Ok(out)
+}
+
+/// The magnet a link redirects to, which is how an indexer answers for a tracker that has
+/// no `.torrent` files. The fetch of the file itself cannot follow one.
+async fn leads_to_magnet(link: &str) -> Option<String> {
+    let http = anibeam_net::lan_client(REDIRECT_FOR).ok()?;
+    let reply = http.get(link).send().await.ok()?;
+    if !reply.status().is_redirection() {
+        return None;
+    }
+    let to = reply.headers().get(reqwest::header::LOCATION)?;
+    let to = magnet::normalize(to.to_str().ok()?);
+    magnet::hash(&to).is_some().then_some(to)
 }
 
 /// A torrent file as a magnet, with every tracker it names.

@@ -533,6 +533,7 @@ core-target-subscribed = На { $device } оформлена подписка н
 core-target-subscribing = Запрос на подписку на «{ $name }» отправлен на { $device }. Настройка ещё идёт.
 # The link points at this computer itself, so the host cannot open it.
 core-target-local-link = Не удалось получить «{ $name }» с этого компьютера для передачи.
+core-target-private = Приватный торрент «{ $name }» может получить только этот компьютер, поэтому его нельзя передать дальше. Лучше скачайте его на этом устройстве.
 core-send-not-taken = { $device } не принимает серии с этого устройства.
 core-send-not-here = Этой серии нет на этом устройстве.
 core-send-sent = Ваш прогресс отправлен на { $device }.
@@ -547,9 +548,8 @@ core-target-failed = { $device } не смог выполнить запрос: 
 core-send-downloading = Эта серия ещё скачивается. Отправьте её, когда загрузка закончится.
 core-send-offline = Тот компьютер сейчас не может открыть папку этого сериала. Диск отключён или недоступен.
 core-send-other-show = На том компьютере в папке с таким именем находится другой сериал.
-# The show is one loose episode there; a season folder beside it would turn it into a film.
-core-send-would-split = На том компьютере одна серия этого сериала лежит без папки сезона. Переместите её там в папку сезона и отправьте снова.
-core-send-has-film = На том компьютере уже есть другая версия этого фильма.
+# A new season folder can turn one show into two there, and strand its match and history.
+core-send-would-split = Добавление этой серии изменит то, как тот компьютер читает папки этого сериала, и сериал там может потерять привязку или прогресс.
 core-send-bad-name = Тот компьютер не может сохранить файл или папку с таким именем.
 core-send-disk-full = На том компьютере недостаточно свободного места для этой серии.
 core-send-cannot-save = Тот компьютер не смог сохранить серию: { $error }
