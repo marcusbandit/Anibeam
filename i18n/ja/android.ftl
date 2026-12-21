@@ -1357,4 +1357,4 @@ pair-gone = { $host }とのペアリングは終了しました。「ペアリ�
 client-key-changed = { $host }がペアリング時と異なる鍵で応答しました。別のパソコンかもしれません。そちらでAnibeamを再インストールした場合は、もう一度ペアリングしてください。
 client-cannot-pair = { $host }のAnibeam { $version }はまだペアリングに対応していません。そちらのAnibeamを更新してください。
 client-pair-failed = ペアリングを完了できませんでした: { $why }
-client-tailscale-only = { $host }にダウンロードするには、Tailscale経由で接続してください。
+client-tailscale-only = { $host }にダウンロードするには、そのTailscaleアドレスに接続してください。

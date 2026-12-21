@@ -824,6 +824,80 @@ fn a_former_owners_phone_is_not_the_new_owners() {
     assert!(!there.owner && there.name == "Owner", "{there:?}");
 }
 
+#[test]
+fn a_computer_that_was_tagged_does_not_go_by_its_old_pick() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (dir, core, _c) = common::open_core();
+    let people = String::from_utf8(PEOPLE.to_vec()).unwrap();
+    let tagged = people.replacen("\"UserID\": 100", "\"Tags\": [\"tag:host\"]", 1);
+    core.set_tailscale_status(Some(tagged.into_bytes()));
+    core.host().tailnet(true);
+    share_home(&core, true);
+    core.call(Call::SetTailnetOwner { user: "200".into() })
+        .unwrap();
+    let tablet = device(&rt, &serve_as(&rt, &core, "100.64.0.3"), 5);
+    tablet.pair(&rt, &core);
+    assert!(tablet.hello(&rt).profile.unwrap().owner);
+
+    // Signed in as the owner now, which the tailnet says once.
+    core.set_tailscale_status(Some(PEOPLE.to_vec()));
+    core.host().tailnet(true);
+    // Then Tailscale is stopped: it runs, and names nobody.
+    let stopped = br#"{"BackendState": "Stopped", "Self": {"ID": "", "UserID": 0}}"#;
+    core.set_tailscale_status(Some(stopped.to_vec()));
+    core.host().tailnet(true);
+    let friends = |hello: Hello| {
+        let profile = hello.profile.unwrap();
+        assert!(!profile.owner && profile.name == "Friend", "{profile:?}");
+    };
+    friends(tablet.at(&serve_home(&rt, &core, OTHER)).hello(&rt));
+
+    // After a restart that cannot read it at all, too.
+    drop(core);
+    let paths = anibeam_core::CorePaths::under(dir.path());
+    let secrets = anibeam_core::trackers::Secrets::file_only(paths.secrets_path());
+    let core = Core::open_with_secrets(paths, secrets).unwrap();
+    core.use_own_qbittorrent(None);
+    core.set_tailscale_status(Some(b"{}".to_vec()));
+    anibeam_core::host::sync(core.host());
+    friends(tablet.at(&serve_home(&rt, &core, OTHER)).hello(&rt));
+}
+
+#[test]
+fn a_phone_that_moved_to_another_account_with_the_computer_is_still_the_owners() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (_dir, core, _c) = common::open_core();
+    core.set_tailscale_status(Some(PEOPLE.to_vec()));
+    share_home(&core, true);
+    let phone = device(&rt, &serve_as(&rt, &core, "100.64.0.2"), 7);
+    phone.pair(&rt, &core);
+    let home = phone.at(&serve_home(&rt, &core, PHONE));
+    let is_owner = |d: &Device| d.hello(&rt).profile.is_none_or(|p| p.owner);
+    assert!(is_owner(&home));
+
+    // Both are in another tailnet now, where each has a new id and a new user.
+    let moved = |phone: &str| {
+        let status = format!(
+            r#"{{"Self": {{"ID": "nSelf2", "UserID": 300, "TailscaleIPs": ["100.64.0.1"]}},
+                "Peer": {{"nodekey:cc": {{"ID": "{phone}", "HostName": "pixel", "UserID": 300,
+                    "TailscaleIPs": ["100.64.0.9"]}}}},
+                "User": {{"300": {{"ID": 300, "LoginName": "new@example.com", "DisplayName": "New"}}}}}}"#
+        );
+        core.set_tailscale_status(Some(status.into_bytes()));
+        core.host().tailnet(true);
+    };
+    moved("nPhone2");
+    // One request over the new tailnet tells the computer.
+    let tailnet = home.at(&serve_as(&rt, &core, "100.64.0.9"));
+    assert!(is_owner(&tailnet));
+    assert!(is_owner(&home));
+
+    // Moved again, and only ever at home since: pairing there does it.
+    moved("nPhone3");
+    home.pair(&rt, &core);
+    assert!(is_owner(&home));
+}
+
 /// Opens `path` at `base` and reads the first bytes of the answer.
 fn start_reading(base: &str, path: &str) -> std::net::TcpStream {
     use std::io::{Read, Write};

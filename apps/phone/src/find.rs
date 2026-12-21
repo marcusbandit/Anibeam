@@ -307,6 +307,17 @@ pub fn tick(changed: bool) {
     });
 }
 
+/// The computer answered a sync, as after the app came to the front or another address was
+/// saved. One that took no downloads because it was off the tailnet is asked again once the
+/// sync found it on it.
+pub fn synced() {
+    with(|f| {
+        if f.desk_off_tailnet && !crate::desk::off_tailnet(&f.data_dir) {
+            f.probe_desk(true);
+        }
+    });
+}
+
 /// The language changed: every line this page pushed as a string is pushed again.
 pub fn relocalize() {
     with(|f| {

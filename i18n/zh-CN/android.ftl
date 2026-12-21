@@ -1353,4 +1353,4 @@ pair-gone = 与 { $host } 的配对已结束。点“配对”重新开始。
 client-key-changed = { $host } 返回的密钥与配对时不同，可能是另一台电脑。如果在那边重装了 Anibeam，请重新配对。
 client-cannot-pair = { $host } 运行的是 Anibeam { $version }，暂不支持配对。请更新那边的 Anibeam。
 client-pair-failed = 无法完成配对：{ $why }
-client-tailscale-only = 要下载到 { $host }，请通过 Tailscale 连接。
+client-tailscale-only = 要下载到 { $host }，请连接它的 Tailscale 地址。

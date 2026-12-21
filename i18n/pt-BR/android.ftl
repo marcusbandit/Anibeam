@@ -1580,4 +1580,4 @@ pair-gone = O pareamento com { $host } acabou. Toque em Parear para começar de 
 client-key-changed = { $host } respondeu com uma chave diferente da usada no pareamento. Pode ser outro computador. Pareie de novo se o Anibeam foi reinstalado lá.
 client-cannot-pair = { $host } usa o Anibeam { $version }, que ainda não suporta pareamento. Atualize o Anibeam lá.
 client-pair-failed = Não foi possível concluir o pareamento: { $why }
-client-tailscale-only = Conecte-se a { $host } pelo Tailscale para baixar lá.
+client-tailscale-only = Para baixar em { $host }, conecte-se ao endereço dele no Tailscale.

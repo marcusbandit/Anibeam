@@ -126,6 +126,9 @@ pub struct Host {
     /// On a tagged machine, the Tailscale user id the person named as theirs (#663),
     /// from the preference; empty for none.
     owner_pick: Mutex<String>,
+    /// The Tailscale user this machine belonged to when the tailnet last said, for
+    /// while it does not. Empty for a tagged machine nobody was picked for.
+    owner_seen: Mutex<String>,
     /// When the tailnet was last read, and the last read that worked: a
     /// failed read keeps the one before it, so one hiccup of `tailscale`
     /// does not make every device unplaceable.
@@ -223,6 +226,7 @@ impl Host {
             rebind: Arc::new(tokio::sync::Notify::new()),
             off: Mutex::new(Vec::new()),
             owner_pick: Mutex::new(String::new()),
+            owner_seen: Mutex::new(String::new()),
             dns_name: Mutex::new(None),
             tailnet: Mutex::new((None, None)),
             reading: Mutex::new(()),
@@ -270,11 +274,37 @@ impl Host {
     /// Whose computer this is when it is tagged (#663), by Tailscale user id: the
     /// tailnet as last read takes it at once, and every read after.
     pub fn set_owner_pick(&self, user: String) {
-        let mut slot = recover(&self.tailnet);
-        if let Some(t) = slot.1.take() {
-            slot.1 = Some(Arc::new(trust::Tailnet::clone(&t).owned_by(&user)));
-        }
+        let now = {
+            let mut slot = recover(&self.tailnet);
+            if let Some(t) = slot.1.take() {
+                slot.1 = Some(Arc::new(trust::Tailnet::clone(&t).owned_by(&user)));
+            }
+            slot.1.clone()
+        };
         *recover(&self.owner_pick) = user;
+        self.see_owner(now.as_deref());
+    }
+
+    /// Keeps whose this machine is by `t`, when that is news.
+    fn see_owner(&self, t: Option<&trust::Tailnet>) {
+        let Some(t) = t.filter(|t| t.says_whose()) else {
+            return;
+        };
+        let owner = t.me_user.clone().unwrap_or_default();
+        let mut seen = recover(&self.owner_seen);
+        if *seen == owner {
+            return;
+        }
+        seen.clone_from(&owner);
+        if let Err(e) = self.services.store.write(move |c| {
+            anibeam_foundation::store::settings::set(
+                c,
+                anibeam_foundation::store::settings::TAILNET_OWNER_SEEN,
+                &owner,
+            )
+        }) {
+            tracing::warn!("host: whose machine this is was not kept: {e}");
+        }
     }
 
     /// For a test: read this status document instead of asking `tailscale`.
@@ -311,6 +341,7 @@ impl Host {
             .as_deref()
             .and_then(trust::read_status)
             .map(|t| Arc::new(t.owned_by(&picked)));
+        self.see_owner(read.as_deref());
         let mut slot = recover(&self.tailnet);
         slot.0 = Some(Instant::now());
         if read.is_some() {
@@ -403,11 +434,13 @@ impl Host {
     }
 
     /// The Tailscale user this machine belongs to: the one the tailnet names, or the
-    /// one picked for a tagged machine, which is known before the tailnet is read.
+    /// one it named last while it does not say. The pick for a tagged machine is not
+    /// asked, since the machine may not be tagged any more.
     fn owner_id(&self) -> Option<String> {
-        self.tailnet_now()
-            .and_then(|t| t.me_user.clone())
-            .or_else(|| Some(recover(&self.owner_pick).clone()).filter(|id| !id.is_empty()))
+        match self.tailnet_now().filter(|t| t.says_whose()) {
+            Some(t) => t.me_user.clone(),
+            None => Some(recover(&self.owner_seen).clone()).filter(|id| !id.is_empty()),
+        }
     }
 
     /// Whether the paired device with `key` is answered off the tailnet.
@@ -531,6 +564,16 @@ pub fn apply_preferences(host: &Arc<Host>, p: &Preferences) {
 /// the core starts, and when a shell holds the host or lets it go.
 pub fn sync(host: &Arc<Host>) {
     keys::load(host);
+    let seen = |c: &_| {
+        anibeam_foundation::store::settings::get_or_default(
+            c,
+            anibeam_foundation::store::settings::TAILNET_OWNER_SEEN,
+        )
+    };
+    match host.services.store.read(seen) {
+        Ok(owner) => *recover(&host.owner_seen) = owner,
+        Err(e) => tracing::warn!("host: whose machine this was could not be read: {e}"),
+    }
     let on = match host.services.store.read(prefs::load_preferences) {
         Ok(p) => {
             host.set_streaming(p.stream_over_tailscale);

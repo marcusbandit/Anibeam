@@ -47,6 +47,14 @@ pub fn probe(data_dir: &Path) -> Probed {
     ask(data_dir).unwrap_or(Probed::Silent)
 }
 
+/// Whether the computer set in More answered off the tailnet last. Asks nothing.
+pub fn off_tailnet(data_dir: &Path) -> bool {
+    Store::open(data_dir)
+        .ok()
+        .and_then(|store| store.settings().host())
+        .is_some_and(|address| HostClient::new(client::agent(), address).off_tailnet())
+}
+
 fn ask(data_dir: &Path) -> Option<Probed> {
     let store = Store::open(data_dir).ok()?;
     let settings = store.settings();

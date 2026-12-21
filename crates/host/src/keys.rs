@@ -18,6 +18,7 @@ use anibeam_host_api::proof::{self, DeviceKey, ProofError};
 use serde::{Deserialize, Serialize};
 
 use crate::Host;
+use crate::trust::Tailnet;
 use anibeam_contract::CoreError;
 use anibeam_foundation::store::settings;
 use anibeam_foundation::sync::recover;
@@ -103,6 +104,15 @@ impl Whose {
     fn may_become(&self, seen: &Whose) -> bool {
         let id = |w: &Whose| w.user.as_ref().map(|u| u.id.clone());
         self.node.is_none() || self.node == seen.node || id(self) == id(seen)
+    }
+
+    /// Whether the device is on the tailnet no more, as last read. Not when it was
+    /// never seen there, nor while the tailnet does not say.
+    fn left(&self, tailnet: Option<&Tailnet>) -> bool {
+        self.node
+            .as_deref()
+            .zip(tailnet)
+            .is_some_and(|(node, t)| t.lacks(node))
     }
 
     /// Who a request from this device is answered as, when this machine
@@ -370,7 +380,8 @@ pub fn load(host: &Host) {
 /// Pairs with the device whose public key is `key`, under `name`, or renames
 /// it when already paired. Kept in the store, newest last. A device paired
 /// before stays whose it was when its new pairing says nothing of that, as from
-/// off the tailnet or while `tailscale` could not be read.
+/// off the tailnet or while `tailscale` could not be read. One that has left the
+/// tailnet and pairs from off it is like a new one there: the owner's.
 pub fn pair(host: &Host, key: &str, name: &str, whose: Option<Whose>) -> Result<(), CoreError> {
     let Some(bytes) = proof::unhex::<32>(key) else {
         return Err(CoreError::Invalid {
@@ -388,13 +399,19 @@ pub fn pair(host: &Host, key: &str, name: &str, whose: Option<Whose>) -> Result<
         whose,
     };
     let _changing = recover(&host.keys.changing);
+    let tailnet = host.tailnet_now();
     let list = host.services.store.write(move |c| {
         let mut list: Vec<Paired> = settings::get_or_default(c, settings::PAIRED_DEVICES)?;
         let known = list
             .iter()
             .find(|p| p.key == entry.key)
             .and_then(|p| p.whose.clone());
-        if known.is_some() && entry.whose.as_ref().is_none_or(|w| w.node.is_none()) {
+        let keeps = match (&entry.whose, &known) {
+            (_, None) => false,
+            (None, _) => true,
+            (Some(new), Some(known)) => new.node.is_none() && !known.left(tailnet.as_deref()),
+        };
+        if keeps {
             entry.whose = known;
         }
         list.retain(|p| p.key != entry.key);
@@ -408,7 +425,8 @@ pub fn pair(host: &Host, key: &str, name: &str, whose: Option<Whose>) -> Result<
 
 /// Keeps whose device the paired `key` is, as a signed request over the
 /// tailnet just showed. Writes only when that is news, and never moves a known
-/// device to another person (`Whose::may_become`).
+/// device to another person (`Whose::may_become`) while the tailnet still lists
+/// it: this machine and the device may both have moved to another account.
 pub fn learn(host: &Host, key: &str, whose: Whose) -> Result<(), CoreError> {
     if host.keys.whose(key).as_ref() == Some(&whose) {
         return Ok(());
@@ -416,6 +434,7 @@ pub fn learn(host: &Host, key: &str, whose: Whose) -> Result<(), CoreError> {
     let _changing = recover(&host.keys.changing);
     if let Some(kept) = host.keys.whose(key)
         && !kept.may_become(&whose)
+        && !kept.left(host.tailnet_now().as_deref())
     {
         tracing::debug!(
             "host: a paired key came from another person's device; it stays whose it was"

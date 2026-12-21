@@ -1729,4 +1729,4 @@ pair-gone = Связывание с { $host } завершено. Нажмите
 client-key-changed = { $host } ответил с другим ключом, не тем, что при связывании. Возможно, это другой компьютер. Свяжите устройства заново, если там переустановили Anibeam.
 client-cannot-pair = На { $host } работает Anibeam { $version }, который ещё не умеет связываться. Обновите Anibeam там.
 client-pair-failed = Не удалось завершить связывание: { $why }
-client-tailscale-only = Подключитесь к { $host } через Tailscale, чтобы скачивать там.
+client-tailscale-only = Чтобы скачивать на { $host }, подключитесь к его адресу Tailscale.

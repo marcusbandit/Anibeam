@@ -59,6 +59,8 @@ pub struct Tailnet {
     pub me_tagged: bool,
     /// Every user the status names, by id.
     pub users: Vec<TailnetUser>,
+    /// Tailscale is up, so a device the status does not list is not on the tailnet.
+    pub running: bool,
 }
 
 impl Tailnet {
@@ -68,6 +70,17 @@ impl Tailnet {
 
     pub fn user(&self, id: &str) -> Option<&TailnetUser> {
         self.users.iter().find(|u| u.id == id)
+    }
+
+    /// Whether the status says whose this machine is: a person's, or tagged. A stopped
+    /// or signed out Tailscale says neither.
+    pub fn says_whose(&self) -> bool {
+        self.me_user.is_some() || self.me_tagged
+    }
+
+    /// Whether the device with the id `node` is on this tailnet no more.
+    pub fn lacks(&self, node: &str) -> bool {
+        self.running && self.says_whose() && self.peers.iter().all(|p| p.id != node)
     }
 
     /// The person this machine belongs to, when the status names them.
@@ -222,6 +235,7 @@ pub fn read_status(json: &[u8]) -> Option<Tailnet> {
         me_user,
         me_tagged,
         users,
+        running: v["BackendState"].as_str().is_none_or(|s| s == "Running"),
     })
 }
 
@@ -448,6 +462,10 @@ mod tests {
         );
         assert_eq!(read_status(b"not json"), None);
         assert_eq!(read_status(b"{}"), None);
+        // A stopped Tailscale says neither whose this is nor who has left.
+        let stopped = read_status(br#"{"BackendState": "Stopped", "Self": {"UserID": 0}}"#);
+        let stopped = stopped.unwrap();
+        assert!(!stopped.says_whose() && !stopped.lacks("nPhone"));
     }
 
     #[test]
