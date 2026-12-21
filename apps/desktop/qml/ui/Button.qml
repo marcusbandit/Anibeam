@@ -26,6 +26,8 @@ Corner {
     property bool flat: false
     property bool primary: false
     property bool ghost: false
+    // Set on the series band, so the focus ring shows on it in either mode
+    property bool onArt: false
     property bool small: false
     property bool large: false
     property bool round: false
@@ -147,7 +149,7 @@ Corner {
             font.variableAxes: ({ "wdth": 100, "wght": theme.roleWeight(root.primary ? "title" : "ui") })
         }
     }
-    FocusRing {}
+    FocusRing { onArt: root.onArt }
     MouseArea {
         id: mouse
         anchors.centerIn: parent
