@@ -470,7 +470,8 @@ Item {
     // ---- A magnet downloads where its row says: into a library show's folder, under the
     // name the show view would give a show not in the library yet, or into the films' folder.
     // The core checks it for a video once the client knows its files
-    // Each magnet sent, by job: { title, client, retry }, until the client has it or it fails
+    // Each magnet and feed entry sent, by job: { title, client, retry }, until the client has
+    // it or it fails
     property var magnetJobs: ({})
     function takeMagnet(link) {
         page.closeGet()
@@ -504,12 +505,15 @@ Item {
             var item = { title: m.name || m.hash, link: link }
             r = Door.downloadReleasesWith([item], show.folderName || show.saveName || show.title, options)
         }
-        var retry = function() { page.sendMagnet(row, link, m, taker) }
-        if (r.error) { frame.fail(r.error, retry); return }
+        if (page.awaitSent(r, title, taker, function() { page.sendMagnet(row, link, m, taker) })) search.text = ""
+    }
+    // Holds a started download until it was taken or failed; false when it did not start
+    function awaitSent(r, title, taker, retry) {
+        if (r.error) { frame.fail(r.error, retry); return false }
         var jobs = Object.assign({}, page.magnetJobs)
         jobs[r.reply.job] = { title: title, client: taker.name, retry: retry }
         page.magnetJobs = jobs
-        search.text = ""
+        return true
     }
 
     // ---- The show view: a show, its providers' releases, the plan
@@ -1476,9 +1480,12 @@ Item {
     function downloadEntry(e) {
         var name = page.detailRule ? page.detailRule.name : Fmt.baseName(page.detail.folder || "")
         var item = { title: e.title, link: e.link, seeders: e.seeders, leechers: e.leechers, downloads: e.downloads, size: e.size, page: e.page }
-        var taker = page.taker()
-        page.downloadTo([item], name, taker)
-        frame.toast(words.t("downloads-sent-to-client", { title: e.title, client: taker.name }))
+        page.sendEntry(item, name, page.detailShow ? page.detailShow.series_id : null, page.taker())
+    }
+    // Said to be sent once the client or the host took it, and a failure shows over the show
+    function sendEntry(item, name, series, taker) {
+        var r = taker.to.length ? Door.downloadReleasesWith([item], name, { to: taker.to, series: series }) : Door.downloadReleases([item], name)
+        page.awaitSent(r, item.title, taker, function() { page.sendEntry(item, name, series, taker) })
     }
     function control(hash, action) { controlMany([hash], action) }
     // The lowest episode a torrent carries, skipped files aside, so the show view and

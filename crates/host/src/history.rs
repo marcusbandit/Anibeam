@@ -31,6 +31,7 @@ use crate::transfer::format::{
 };
 use crate::transfer::{export, file_name, import};
 use anibeam_contract::*;
+use anibeam_foundation::events::Signal;
 use anibeam_foundation::paths::normalise;
 use anibeam_foundation::services::Services;
 use anibeam_foundation::sync::recover;
@@ -53,9 +54,9 @@ pub fn document(services: &Services) -> Result<Document, CoreError> {
     documented(services, false)
 }
 
-/// The same document, with the matches the auto-match only guessed when `guesses` is
-/// set: an episode sent to a host is placed by them, and they go no further (#1779).
-pub(crate) fn documented(services: &Services, guesses: bool) -> Result<Document, CoreError> {
+/// The same document. For an episode `sent` to a host it keeps the matches the auto-match
+/// only guessed, which place it and go no further, and the quick fixes (#1779).
+pub(crate) fn documented(services: &Services, sent: bool) -> Result<Document, CoreError> {
     let mut doc = export::build(services, false, SystemTime::now())?;
     doc.history = Some(export::history_section(services)?);
     doc.sources.clear();
@@ -67,8 +68,10 @@ pub(crate) fn documented(services: &Services, guesses: bool) -> Result<Document,
         Ok(rows)
     })?;
     for series in &mut doc.series {
-        series.fixes.clear();
-        if !guesses && !confirmed.contains(&series.path) {
+        if !sent {
+            series.fixes.clear();
+        }
+        if !sent && !confirmed.contains(&series.path) {
             series.match_ = None;
         }
     }
@@ -519,6 +522,9 @@ async fn merge_here(
             Ok(n)
         })
         .await?;
+    if matches > 0 {
+        services.bus.signal(Signal::MatchTaken);
+    }
 
     let ids_by_path: HashMap<&str, u64> = here.iter().map(|l| (l.path.as_str(), l.id)).collect();
     let found = match history {

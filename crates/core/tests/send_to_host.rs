@@ -571,8 +571,10 @@ fn lay(dir: &std::path::Path, files: &[&str]) {
 
 fn pair(ours: &[&str], theirs: &[&str]) -> Pair {
     let rt = tokio::runtime::Runtime::new().unwrap();
-    let (a_dir, a, a_c) = common::open_core();
-    let (b_dir, b, b_c) = common::open_core();
+    // No provider answers: nothing here is looked up on the real network.
+    let net = anibeam_core::net::FakeHttp::new;
+    let (a_dir, a, a_c) = common::open_core_with_http(net());
+    let (b_dir, b, b_c) = common::open_core_with_http(net());
     lay(a_dir.path(), ours);
     lay(b_dir.path(), theirs);
     shows(a_dir.path(), &a, &a_c, &[]);
@@ -720,6 +722,101 @@ fn a_season_that_would_split_the_hosts_show_is_refused() {
     assert!(!p.there("Moon Garden/Season 2"));
     assert_eq!(p.series_there(), before);
     assert_eq!(p.finished_there(), [theirs]);
+}
+
+/// Two offers of one new show are both fine until the first lands.
+#[test]
+fn a_season_offered_before_the_first_landed_still_never_splits_the_show() {
+    use anibeam_host_api as wire;
+    let first = "Moon Garden/Season 1/Moon Garden - 01.mkv";
+    let p = pair(
+        &[first, "Moon Garden/Season 2/Moon Garden - 01.mkv"],
+        &["Quiet Harbor/Quiet Harbor - 01.mkv"],
+    );
+    let offer = wire::Offer {
+        document: serde_json::json!({
+            "format": "anibeam-export", "version": 2,
+            "series": [{"kind": "series", "path": "/lib/Moon Garden/Season 2"}],
+        })
+        .to_string(),
+        name: "Moon Garden Season 2".into(),
+        folder: "Moon Garden/Season 2".into(),
+        guessed: false,
+        spans: false,
+        number: Some(1.0),
+        season: Some(2),
+        extra: false,
+        file: "Moon Garden - 01.mkv".into(),
+        size: 8,
+        copy: true,
+    };
+    let http = reqwest::Client::new();
+    let base = &p.host.id;
+    let took: wire::Received = p._rt.block_on(async {
+        let post = http.post(format!("{base}{}", wire::RECEIVE)).json(&offer);
+        post.send().await.unwrap().json().await.unwrap()
+    });
+    p.send(first, true).unwrap();
+    let path = wire::receive_path(&took.token.unwrap());
+    let last = p._rt.block_on(async {
+        let put = http.put(format!("{base}{path}?at=0")).body("12345678");
+        put.send().await.unwrap().status()
+    });
+    assert_eq!(last, 409);
+    assert!(p.there(first));
+    assert!(!p.there("Moon Garden/Season 2"), "nothing of it is left");
+    assert_eq!(p.series_there().len(), 2);
+}
+
+#[test]
+fn an_episode_with_a_quick_fix_is_read_the_same_there() {
+    let file = "Moon Garden/Moon Garden - 13.mkv";
+    let p = pair(
+        &[file, "Moon Garden/Moon Garden - 01.mkv"],
+        &["Quiet Harbor/Quiet Harbor - 01.mkv"],
+    );
+    let (id, series) = {
+        let like = like(file);
+        p.a.store()
+            .read(move |c| {
+                Ok(c.query_row(
+                    "SELECT id, series_id FROM files WHERE path LIKE ?1",
+                    [&like],
+                    |r| Ok((r.get::<_, i64>(0)? as u64, r.get::<_, i64>(1)? as u64)),
+                )?)
+            })
+            .unwrap()
+    };
+    p.a.call(Call::FixFiles {
+        series,
+        fixes: vec![FileFix {
+            file: id,
+            reading: Some(FileReading::Episode {
+                number: 1.0,
+                season: Some(2),
+            }),
+        }],
+    })
+    .unwrap();
+    p.finish(file);
+    p.send(file, true).unwrap();
+    assert_eq!(p.finished_there().len(), 1);
+    let read = rows(
+        &p.b,
+        "SELECT 'season ' || season, CAST(number AS INTEGER) FROM files WHERE path LIKE '%13.mkv'",
+    );
+    assert_eq!(read, [("season 2".to_string(), 1)]);
+}
+
+/// The host has only the id of a match that came along, and asks for the show behind it.
+#[test]
+fn a_match_that_came_along_is_looked_up_there() {
+    let file = "Moon Garden/Moon Garden - 01.mkv";
+    let p = pair(&[file], &["Quiet Harbor/Quiet Harbor - 01.mkv"]);
+    p.matched(&p.a, file, 901);
+    p.send(file, true).unwrap();
+    let asked = |e: &Event| e.job.as_ref().is_some_and(|j| j.kind == JobKind::Refresh);
+    common::wait_for(&p.b_c, asked, Duration::from_secs(10));
 }
 
 #[test]

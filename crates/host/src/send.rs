@@ -25,7 +25,9 @@ use anibeam_foundation::jobs::{Finished, JobCtx};
 use anibeam_foundation::paths::normalise;
 use anibeam_foundation::services::Services;
 use anibeam_foundation::sync::recover;
+use anibeam_foundation::time;
 use anibeam_host_api as wire;
+use anibeam_library::fixes;
 use axum::body::Bytes;
 use axum::extract::{Path as UrlPath, State};
 use axum::http::{HeaderMap, StatusCode, header};
@@ -179,6 +181,13 @@ fn is_its_file(local: &Local, file: &str) -> bool {
 fn episode_document(mut doc: Document, local: &Local) -> Document {
     let series = normalise(&local.series_path);
     doc.series.retain(|s| normalise(&s.path) == series);
+    // How its person says this file reads, which its name does not tell the host.
+    let under = place_under(local);
+    for entry in &mut doc.series {
+        entry
+            .fixes
+            .retain(|f| under.as_deref() == Some(f.path.as_str()));
+    }
     doc.sources.clear();
     doc.accounts = None;
     doc.keys = None;
@@ -411,12 +420,8 @@ async fn answer<T: serde::de::DeserializeOwned>(
 
 /// A file on its way here. Dropped before it landed, it takes what it wrote with it.
 pub(crate) struct Incoming {
-    /// Where it goes, and where it is written until it is whole.
-    dest: PathBuf,
-    /// The library folder it goes under, which has to be there for every chunk.
-    root: PathBuf,
-    /// Its show's folder, which is scanned once it landed.
-    top: PathBuf,
+    /// Where it goes once it is whole. Its library folder has to be there for every chunk.
+    place: place::Place,
     wrote: Wrote,
     /// This transfer's note in `CorePaths::receiving_dir`, for a start after a crash.
     note: PathBuf,
@@ -429,12 +434,13 @@ pub(crate) struct Incoming {
     expiry: Option<tokio::task::AbortHandle>,
 }
 
-/// What comes with an episode besides its file: its history, and the match the person there
-/// chose for it.
+/// What comes with an episode besides its file: its history, and the match and the quick
+/// fix the person there chose for it.
 #[derive(Clone, Debug)]
 struct News {
     history: Option<History>,
     match_: Option<format::MatchEntry>,
+    fix: Option<format::FixEntry>,
 }
 
 /// What a transfer leaves in the library until it lands: its part file, and the folders it
@@ -473,6 +479,8 @@ impl Drop for Incoming {
 pub struct Inbox {
     incoming: Arc<Mutex<HashMap<String, Incoming>>>,
     idle: Duration,
+    /// Held while a whole file is moved into place, so each is read against the last.
+    landing: tokio::sync::Mutex<()>,
 }
 
 impl Default for Inbox {
@@ -480,6 +488,7 @@ impl Default for Inbox {
         Inbox {
             incoming: Arc::default(),
             idle: IDLE_FOR,
+            landing: tokio::sync::Mutex::default(),
         }
     }
 }
@@ -657,6 +666,7 @@ fn landing(
     };
     let news = News {
         match_: entry.match_.clone().filter(|_| sent.match_is_kept()),
+        fix: entry.fixes.first().cloned(),
         history: doc.history,
     };
     Ok((landing, news))
@@ -754,7 +764,9 @@ async fn take_in(
         return Err(conflict(i18n::tr("core-send-not-read", &[])));
     };
     // The match is for this one part of the show, so it goes on a series that is new here.
-    let News { history, match_ } = news;
+    let News {
+        history, match_, ..
+    } = news;
     let match_ = match_.filter(|_| alone);
     merge(host, history, match_, series, &Onto::File(dest)).await
 }
@@ -823,7 +835,7 @@ async fn offered(st: &Arc<Served>, offer: wire::Offer) -> Result<wire::Received,
     let (landing, news) = tokio::task::spawn_blocking(move || landing(&services, doc, &offer))
         .await
         .map_err(|e| CoreError::internal(e.to_string()))??;
-    let place::Place { dest, root, top } = match landing {
+    let place = match landing {
         Landing::Progress { series, onto } => {
             let merged = merge(&team, news.history, None, series, &onto).await?;
             st.forget().await;
@@ -843,7 +855,8 @@ async fn offered(st: &Arc<Served>, offer: wire::Offer) -> Result<wire::Received,
         }
         Landing::File { place, had: false } => place,
     };
-    if tokio::fs::symlink_metadata(&dest).await.is_ok() {
+    let (dest, root) = (&place.dest, &place.root);
+    if tokio::fs::symlink_metadata(dest).await.is_ok() {
         return Err(conflict(i18n::tr("core-send-other-file", &[])));
     }
     let token = token();
@@ -854,7 +867,7 @@ async fn offered(st: &Arc<Served>, offer: wire::Offer) -> Result<wire::Received,
         made: dest
             .ancestors()
             .skip(1)
-            .take_while(|folder| *folder != root && !folder.exists())
+            .take_while(|folder| *folder != root.as_path() && !folder.exists())
             .map(Path::to_path_buf)
             .collect(),
     };
@@ -869,9 +882,7 @@ async fn offered(st: &Arc<Served>, offer: wire::Offer) -> Result<wire::Received,
     st.inbox.hold(
         token.clone(),
         Incoming {
-            dest,
-            root,
-            top,
+            place,
             wrote,
             note,
             size,
@@ -944,7 +955,7 @@ async fn chunk(
     if at != incoming.written || incoming.written + body.len() as u64 > incoming.size {
         return Err(stopped());
     }
-    if !incoming.root.is_dir() {
+    if !incoming.place.root.is_dir() {
         return Err(offline());
     }
     // The piece so far has to be there whole: something else cleared it, or wrote to it.
@@ -963,22 +974,77 @@ async fn chunk(
     if part_len(&incoming.wrote.part).await != Some(incoming.size) {
         return Err(stopped());
     }
-    if tokio::fs::symlink_metadata(&incoming.dest).await.is_ok() {
-        return Err(conflict(i18n::tr("core-send-other-file", &[])));
+    let place = incoming.place.clone();
+    {
+        let _alone = st.inbox.landing.lock().await;
+        if tokio::fs::symlink_metadata(&place.dest).await.is_ok() {
+            return Err(conflict(i18n::tr("core-send-other-file", &[])));
+        }
+        // Another file may have landed since the offer was read.
+        let read = place.clone();
+        tokio::task::spawn_blocking(move || place::keeps_the_rest(&read))
+            .await
+            .map_err(|e| CoreError::internal(e.to_string()))??;
+        // Before the file is there, so no scan reads it by its name first.
+        let fixed = match &incoming.news.fix {
+            Some(fix) => keep_fix(&team.services, &place.dest, fix).await?,
+            None => false,
+        };
+        if let Err(e) = tokio::fs::rename(&incoming.wrote.part, &place.dest).await {
+            if fixed {
+                drop_fix(&team.services, &place.dest).await?;
+            }
+            return Err(cannot_save(&e));
+        }
+        incoming.landed = true;
     }
-    tokio::fs::rename(&incoming.wrote.part, &incoming.dest)
-        .await
-        .map_err(|e| cannot_save(&e))?;
-    incoming.landed = true;
-    let _ = std::fs::File::open(&incoming.dest).and_then(|f| f.set_modified(SystemTime::now()));
+    let _ = std::fs::File::open(&place.dest).and_then(|f| f.set_modified(SystemTime::now()));
     tracing::info!("received an episode of {} bytes", incoming.size);
-    let (dest, top) = (incoming.dest.clone(), incoming.top.clone());
-    let merged = take_in(&team, dest, top, incoming.news.clone()).await;
+    let merged = take_in(&team, place.dest, place.top, incoming.news.clone()).await;
     st.forget().await;
     Ok(wire::Received {
         merged: merged?,
         ..Default::default()
     })
+}
+
+/// Stores how the person there says the file about to land at `dest` reads, unless it has a
+/// fix here already. Says whether it did.
+async fn keep_fix(
+    services: &Services,
+    dest: &Path,
+    fix: &format::FixEntry,
+) -> Result<bool, CoreError> {
+    if fixes::check(&fix.reading).is_err() {
+        return Ok(false);
+    }
+    let path = dest.to_string_lossy().into_owned();
+    let was = fix.was.as_ref().filter(|w| fixes::check(w).is_ok());
+    let (reading, was) = (
+        serde_json::to_string(&fix.reading)?,
+        serde_json::to_string(was.unwrap_or(&fix.reading))?,
+    );
+    services
+        .store
+        .write_async(move |c| {
+            Ok(c.execute(
+                "INSERT INTO file_fixes (path, reading, was, fixed_at) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(path) DO NOTHING",
+                rusqlite::params![path, reading, was, time::now_secs()],
+            )? > 0)
+        })
+        .await
+}
+
+async fn drop_fix(services: &Services, dest: &Path) -> Result<(), CoreError> {
+    let path = dest.to_string_lossy().into_owned();
+    services
+        .store
+        .write_async(move |c| {
+            c.execute("DELETE FROM file_fixes WHERE path = ?1", [&path])?;
+            Ok(())
+        })
+        .await
 }
 
 async fn part_len(part: &Path) -> Option<u64> {
@@ -1128,9 +1194,11 @@ mod tests {
         let note = dir.join("note.json");
         std::fs::write(&note, serde_json::to_vec(&wrote).unwrap()).unwrap();
         Incoming {
-            dest: folder.join("ep.mkv"),
-            root: dir.to_path_buf(),
-            top: dir.join("Show"),
+            place: place::Place {
+                dest: folder.join("ep.mkv"),
+                root: dir.to_path_buf(),
+                top: dir.join("Show"),
+            },
             wrote,
             note,
             size: 8,
@@ -1138,6 +1206,7 @@ mod tests {
             news: News {
                 history: None,
                 match_: None,
+                fix: None,
             },
             landed: false,
             expiry: None,

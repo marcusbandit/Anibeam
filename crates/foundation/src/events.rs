@@ -48,6 +48,8 @@ pub enum Signal {
     SchedulesMoved,
     /// A library folder stopped changing and is worth a match.
     FolderSettled,
+    /// Another device's match was taken, an id with nothing fetched behind it yet.
+    MatchTaken,
     /// A tracker list was read again: Recommended fits again.
     TrackersChanged,
 }
