@@ -40,22 +40,30 @@ Item {
     // The hues are the theme's own, so every theme keeps a palette that holds together:
     // watched + tracked is solid green; watched locally is a hollow green ring so both
     // share one "watched" hue while keeping tracker sync visually distinct.
-    readonly property var cubeStates: ({
-        w: { id: "tokens-cube-watched-tracked", label: words.t("tokens-cube-watched-tracked"), fill: green, edge: "transparent", order: 0 },
-        l: { id: "tokens-cube-watched-here", label: words.t("tokens-cube-watched-here"), fill: Qt.rgba(green.r, green.g, green.b, dark ? 0.2 : 0.16), edge: green, order: 1 },
-        d: { id: "tokens-cube-on-disk", label: words.t("tokens-cube-on-disk"), fill: dark ? inkLight : text, edge: "transparent", order: 2 },
-        t: { id: "tokens-cube-downloading", label: words.t("tokens-cube-downloading"), fill: purple, edge: "transparent", order: 3 },
-        m: { id: "tokens-cube-missing", label: words.t("tokens-cube-missing"), fill: yellow, edge: "transparent", order: 4 },
-        e: { id: "tokens-cube-error", label: words.t("tokens-cube-error"), fill: red, edge: "transparent", order: 5 },
-        g: { id: "tokens-cube-not-downloaded", label: words.t("tokens-cube-not-downloaded"), fill: glassOf(dark ? 0.16 : 0.18), edge: "transparent", order: 6 },
-        f: { id: "tokens-cube-not-aired", label: words.t("tokens-cube-not-aired"), fill: "transparent", edge: glassOf(dark ? 0.2 : 0.28), order: 7 },
-        // Downloads-only marks on a provider's row: a release there, and one picked
-        a: { id: "tokens-cube-available", label: words.t("tokens-cube-available"), fill: glassOf(dark ? 0.1 : 0.12), edge: glassOf(dark ? 0.32 : 0.4), order: 8 },
-        p: { id: "tokens-cube-picked", label: words.t("tokens-cube-picked"), fill: blue, edge: "transparent", order: 9 },
-        o: { id: "tokens-cube-already-on-disk", label: words.t("tokens-cube-already-on-disk"), fill: glassOf(dark ? 0.05 : 0.07), edge: "transparent", order: 10 },
-        n: { id: "tokens-cube-no-release", label: words.t("tokens-cube-no-release"), fill: "transparent", edge: "transparent", order: 11 }
-    })
-    function cubeState(code) { return cubeStates[code] || cubeStates.g }
+    readonly property var cubeStates: cubeStatesOn(false)
+    // The same cubes on the series band, which is dark in both modes: a dark theme's are the
+    // ones above, a light theme's take the white glass and lift their hues off the band
+    readonly property var cubeStatesOnArt: dark ? cubeStates : cubeStatesOn(true)
+    function cubeStatesOn(art) {
+        function hue(c) { return art ? onArtHue(c) : c }
+        function glass(onDark, onLight) { return dark || art ? alpha(inkLight, onDark) : alpha(text, onLight) }
+        return {
+            w: { id: "tokens-cube-watched-tracked", label: words.t("tokens-cube-watched-tracked"), fill: hue(green), edge: "transparent", order: 0 },
+            l: { id: "tokens-cube-watched-here", label: words.t("tokens-cube-watched-here"), fill: alpha(hue(green), dark || art ? 0.2 : 0.16), edge: hue(green), order: 1 },
+            d: { id: "tokens-cube-on-disk", label: words.t("tokens-cube-on-disk"), fill: glass(1, 1), edge: "transparent", order: 2 },
+            t: { id: "tokens-cube-downloading", label: words.t("tokens-cube-downloading"), fill: hue(purple), edge: "transparent", order: 3 },
+            m: { id: "tokens-cube-missing", label: words.t("tokens-cube-missing"), fill: hue(yellow), edge: "transparent", order: 4 },
+            e: { id: "tokens-cube-error", label: words.t("tokens-cube-error"), fill: hue(red), edge: "transparent", order: 5 },
+            g: { id: "tokens-cube-not-downloaded", label: words.t("tokens-cube-not-downloaded"), fill: glass(0.16, 0.18), edge: "transparent", order: 6 },
+            f: { id: "tokens-cube-not-aired", label: words.t("tokens-cube-not-aired"), fill: "transparent", edge: glass(0.2, 0.28), order: 7 },
+            // Downloads-only marks on a provider's row: a release there, and one picked
+            a: { id: "tokens-cube-available", label: words.t("tokens-cube-available"), fill: glass(0.1, 0.12), edge: glass(0.32, 0.4), order: 8 },
+            p: { id: "tokens-cube-picked", label: words.t("tokens-cube-picked"), fill: hue(blue), edge: "transparent", order: 9 },
+            o: { id: "tokens-cube-already-on-disk", label: words.t("tokens-cube-already-on-disk"), fill: glass(0.05, 0.07), edge: "transparent", order: 10 },
+            n: { id: "tokens-cube-no-release", label: words.t("tokens-cube-no-release"), fill: "transparent", edge: "transparent", order: 11 }
+        }
+    }
+    function cubeState(code, art) { var states = art ? cubeStatesOnArt : cubeStates; return states[code] || states.g }
     // A fraction as a row of step cubes, for progress that is not episodes (bytes, a job):
     // `steps` cubes, the done share in `on`, the rest in `off`. Rounds down, so a cube
     // lights only once its whole step is done, and 100% is every cube.
@@ -452,6 +460,21 @@ Item {
         while (m > 0 && contrast(onArt, tone(bandDark, t, m)) < 7) m -= 0.05
         return tone(bandDark, t, Math.max(0, m))
     }
+    // The one flat scrim between a band's art and the words on it. The band is dark in both
+    // modes, as its ink is light in both: a dark theme lays its own ground over the art, a
+    // light one the band's dark base, dense enough that the dimmest ink on the band (a ghost
+    // button's label) holds 4.5:1 over white art.
+    readonly property color bandScrim: dark ? alpha(bg, 0.62) : alpha(bandDark, 0.8)
+    // One of the theme's hues as ink on the band: lifted toward white, and on a light theme,
+    // whose hues are deep, further until it holds 4.5:1 on the brightest the band gets there
+    readonly property color bandBrightest: tone(inkLight, alpha(bandScrim, 1), bandScrim.a)
+    function onArtHue(c) {
+        var m = 0.3
+        // A hair over 4.5, so rounding to 8 bits a channel cannot drop it under
+        while (!dark && m < 1 && contrast(tone(c, inkLight, m), bandBrightest) < 4.55) m += 0.05
+        return tone(c, inkLight, Math.min(1, m))
+    }
+    readonly property color focusRingOnArt: dark ? focusRing : onArtHue(focusRing)
     // The band's accent: the tone lifted toward white, at least 0.45 and further until it
     // stands 7:1 off the band, so a highlight never sinks into its own hue
     function bandAccent(t, base) {

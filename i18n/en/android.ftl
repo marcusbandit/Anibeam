@@ -1839,3 +1839,4 @@ pair-no-window = Open Anibeam on { $host }, then tap Pair again.
 client-key-changed = { $host } answered with a different key than when you paired. It may be another computer. Pair again if Anibeam was reinstalled there.
 client-cannot-pair = { $host } runs Anibeam { $version }, which cannot pair yet. Update Anibeam there.
 client-pair-failed = Pairing could not finish: { $why }
+client-tailscale-only = To download to { $host }, connect to its Tailscale address.

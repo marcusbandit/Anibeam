@@ -504,6 +504,8 @@ core-pair-gone = Это связывание завершено, так как �
 core-pair-no-window = Anibeam не открыт на этом компьютере. Откройте его здесь и повторите связывание.
 core-pair-bad = Не удалось прочитать запрос на связывание.
 core-pair-unsigned = Для связывания на том устройстве нужна более новая версия Anibeam.
+core-host-pair-first = Сначала свяжите это устройство с тем компьютером.
+core-host-ticket-refused = Эта ссылка на серию больше не работает. Откройте серию снова.
 core-host-starting = Запуск
 # $addresses is a list of address:port, joined with commas.
 core-host-serving = Доступно на { $addresses }

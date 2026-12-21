@@ -511,6 +511,8 @@ core-pair-gone = That pairing is over because it ran out or was refused. Start a
 core-pair-no-window = Anibeam is not open on this computer. Open it here, then pair again.
 core-pair-bad = The pairing request could not be read.
 core-pair-unsigned = Pairing needs a newer Anibeam on that device.
+core-host-pair-first = Pair this device with that computer first.
+core-host-ticket-refused = That link to the episode no longer works. Open the episode again.
 core-host-starting = Starting
 # $addresses is a list of address:port, joined with commas.
 core-host-serving = Serving on { $addresses }

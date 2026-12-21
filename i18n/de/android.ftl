@@ -1574,3 +1574,4 @@ pair-no-window = Öffne Anibeam auf { $host } und tippe erneut auf Koppeln.
 client-key-changed = { $host } hat mit einem anderen Schlüssel geantwortet als beim Koppeln. Es könnte ein anderer Computer sein. Kopple neu, wenn Anibeam dort neu installiert wurde.
 client-cannot-pair = Auf { $host } läuft Anibeam { $version }, das noch nicht koppeln kann. Aktualisiere Anibeam dort.
 client-pair-failed = Kopplung konnte nicht abgeschlossen werden: { $why }
+client-tailscale-only = Verbinde dich mit der Tailscale-Adresse von { $host }, um dort herunterzuladen.

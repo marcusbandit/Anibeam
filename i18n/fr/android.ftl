@@ -1576,3 +1576,4 @@ pair-no-window = Ouvrez Anibeam sur { $host }, puis touchez Associer à nouveau.
 client-key-changed = { $host } a répondu avec une autre clé que lors de l'association. Il s'agit peut-être d'un autre ordinateur. Associez-le à nouveau si Anibeam y a été réinstallé.
 client-cannot-pair = { $host } exécute Anibeam { $version }, qui ne peut pas encore s'associer. Mettez Anibeam à jour dessus.
 client-pair-failed = L'association n'a pas pu aboutir : { $why }
+client-tailscale-only = Pour télécharger sur { $host }, connectez-vous à son adresse Tailscale.

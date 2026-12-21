@@ -1574,3 +1574,4 @@ pair-no-window = Åbn Anibeam på { $host }, og tryk på Par igen.
 client-key-changed = { $host } svarede med en anden nøgle end ved parringen. Det kan være en anden computer. Par igen, hvis Anibeam blev geninstalleret dér.
 client-cannot-pair = { $host } kører Anibeam { $version }, som ikke kan parres endnu. Opdater Anibeam dér.
 client-pair-failed = Parringen kunne ikke fuldføres: { $why }
+client-tailscale-only = For at downloade til { $host } skal du forbinde til dens Tailscale-adresse.

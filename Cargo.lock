@@ -226,6 +226,8 @@ dependencies = [
  "anibeam-releases",
  "anibeam-trackers",
  "axum",
+ "hmac",
+ "http-body",
  "rand 0.10.2",
  "reqwest",
  "rusqlite",

@@ -1573,3 +1573,4 @@ pair-no-window = Abre Anibeam en { $host } y toca Emparejar de nuevo.
 client-key-changed = { $host } respondió con una clave distinta a la del emparejamiento. Puede ser otro ordenador. Vuelve a emparejarlo si reinstalaste Anibeam allí.
 client-cannot-pair = { $host } usa Anibeam { $version }, que aún no puede emparejarse. Actualiza Anibeam allí.
 client-pair-failed = No se pudo terminar el emparejamiento: { $why }
+client-tailscale-only = Para descargar en { $host }, conéctate a su dirección de Tailscale.

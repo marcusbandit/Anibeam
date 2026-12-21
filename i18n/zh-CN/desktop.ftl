@@ -2162,6 +2162,7 @@ settings-phone-offline = 离线
 settings-phone-untrusted = 无权访问这台电脑
 settings-phone-stream = 串流剧集
 settings-phone-host-service = 主机服务
+settings-tailnet-home-network = 在家庭网络共享
 settings-phone-not-running = 未运行
 settings-phone-running = 运行中
 settings-phone-copy-command = 复制命令

@@ -2646,6 +2646,7 @@ settings-phone-offline = Offline
 settings-phone-untrusted = Ingen adgang til denne computer
 settings-phone-stream = Stream afsnit
 settings-phone-host-service = Værtstjeneste
+settings-tailnet-home-network = Del på hjemmenetværket
 settings-phone-not-running = Kører ikke
 settings-phone-running = Kører
 settings-phone-copy-command = Kopier kommando

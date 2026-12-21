@@ -62,6 +62,20 @@
 //! feature): a request whose proof does not check out is refused, and one from
 //! a key the host paired with is known to be that device.
 //!
+//! A host shared on the home network (#558) also listens on this machine's
+//! private LAN addresses. A device there that is not paired reaches only
+//! [`HELLO`] and the pairing routes: its hello says [`Hello::limited`] and
+//! lists only [`FEATURE_PROOF`] and [`FEATURE_PAIR`]. A paired device signs
+//! its hello there too, and is then answered as on the tailnet. Since a video
+//! player cannot sign each range request, a device off the tailnet asks for a
+//! [`Ticket`] for one file at [`tickets_query`] when its hello says
+//! [`Hello::tickets`], and plays that file's routes under [`ticket_base`].
+//! The connection there is not encrypted, so a signed request also names the
+//! address it was sent to and the hash of its body ([`proof`]), the hello signs
+//! the host's clock when asked at [`hello_query`], and [`DOWNLOAD_CALLS`] and
+//! [`TRACKER_CALLS`], which can carry keys and tokens, are neither offered nor
+//! taken.
+//!
 //! Times are Unix seconds. Every optional field may be absent or `null`, and a
 //! client must ignore fields it does not know: [`API_VERSION`] only moves for a
 //! change an old client would misread.
@@ -79,6 +93,12 @@ pub mod proof;
 pub const DEFAULT_PORT: u16 = 8790;
 /// `GET`: [`Hello`].
 pub const HELLO: &str = "/api/v1/hello";
+/// The [`HELLO`] request of a client that wants the host's clock signed
+/// ([`Hello::seal`]): `nonce` is letters and digits, new each time.
+pub fn hello_query(nonce: &str) -> String {
+    format!("{HELLO}?nonce={nonce}")
+}
+
 /// `GET`: [`Snapshot`].
 pub const SNAPSHOT: &str = "/api/v1/snapshot";
 /// What [`Hello::app`] says, so a client knows it reached Anibeam and not
@@ -135,6 +155,24 @@ pub const PAIR_KEPT_SECS: u64 = 300;
 /// lost the answer asks again with the same nonce, for [`PAIR_KEPT_SECS`] after
 /// the end.
 pub const PAIR_ANSWER: &str = "/api/v1/pair/answer";
+/// `POST`, signed by a paired device, `?file=<id>` required
+/// ([`tickets_query`]): a [`Ticket`] for that file's routes, [`file_path`]
+/// and everything under it.
+pub const TICKETS: &str = "/api/v1/tickets";
+/// What every path under a ticket starts with: `/t/<token>/api/v1/files/...`.
+pub const TICKET_PREFIX: &str = "/t/";
+
+/// The [`TICKETS`] request for a ticket to `file`.
+pub fn tickets_query(file: u64) -> String {
+    format!("{TICKETS}?file={file}")
+}
+
+/// The base the ticket's file routes are played under with ticket `token`:
+/// a player puts [`file_path`] of the ticket's file and the rest after it.
+pub fn ticket_base(token: &str) -> String {
+    format!("{TICKET_PREFIX}{token}")
+}
+
 /// The `Call` variants [`CALL`] takes: the ones a player makes, and the two that keep
 /// Not interested the same on a client as on the host.
 pub const PLAYER_CALLS: &[&str] = &[
@@ -359,6 +397,21 @@ pub struct PairOutcome {
     pub paired: bool,
 }
 
+/// [`TICKETS`] answers this: a token a player puts in front of the file
+/// routes ([`ticket_base`]). It works only from the address that asked, for
+/// the person the device was answered as, and only for the routes of the one
+/// file it was asked for. It lapses once unused for `idle_for` seconds.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ticket {
+    pub token: String,
+    /// The file the ticket opens.
+    #[serde(default)]
+    pub file: u64,
+    /// Seconds unused before the ticket lapses.
+    #[serde(default)]
+    pub idle_for: u64,
+}
+
 /// `GET /api/v1/hello`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Hello {
@@ -400,6 +453,23 @@ pub struct Hello {
     /// nothing rather than a guess.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<Profile>,
+    /// Set when the host answers the asking device only as far as pairing:
+    /// it asked from the home network and is not a paired device. Such a hello
+    /// carries the host, its key and the proof and pair features, nothing
+    /// more. A paired device signs its hello to be answered in full. Absent
+    /// from an older host.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub limited: bool,
+    /// Set when the asking device is off the tailnet: the file routes need a
+    /// [`Ticket`] from [`TICKETS`], since a player cannot sign them. Absent
+    /// from an older host, and on the tailnet.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tickets: bool,
+    /// The host's signature over [`Hello::now`] and the nonce the client sent
+    /// ([`hello_query`]), in hex (`proof::hello_sealed`). Absent when the client
+    /// sent none, and from an older host.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub seal: String,
 }
 
 /// The person a host answers a device as ([`Hello::profile`]), named as
@@ -731,6 +801,50 @@ mod tests {
         assert_eq!(snapshot.series[0].kind, Kind::Movie);
         assert!(snapshot.torrents.is_none());
         assert!(snapshot.subscriptions.is_empty());
+    }
+
+    #[test]
+    fn a_hello_says_limited_and_tickets_only_when_set() {
+        let hello = Hello {
+            app: APP.into(),
+            api: API_VERSION,
+            version: "3.0.0".into(),
+            host: "desk".into(),
+            now: 1,
+            features: vec![FEATURE_PROOF.into(), FEATURE_PAIR.into()],
+            key: "ab".into(),
+            streaming_off: false,
+            relayed: false,
+            profile: None,
+            limited: false,
+            tickets: false,
+            seal: String::new(),
+        };
+        let text = serde_json::to_string(&hello).unwrap();
+        assert!(
+            !text.contains("limited") && !text.contains("tickets") && !text.contains("seal"),
+            "{text}"
+        );
+        let limited = Hello {
+            limited: true,
+            tickets: true,
+            ..hello.clone()
+        };
+        let text = serde_json::to_string(&limited).unwrap();
+        assert!(text.contains(r#""limited":true"#), "{text}");
+        assert!(text.contains(r#""tickets":true"#), "{text}");
+        // An older host says neither.
+        let old: Hello = serde_json::from_str(
+            r#"{"app": "anibeam", "api": 1, "version": "2.0.0", "host": "desk", "now": 1}"#,
+        )
+        .unwrap();
+        assert!(!old.limited && !old.tickets);
+        assert_eq!(ticket_base("abc"), "/t/abc");
+        assert_eq!(tickets_query(7), "/api/v1/tickets?file=7");
+        assert_eq!(
+            format!("{}{}", ticket_base("abc"), file_path(7)),
+            "/t/abc/api/v1/files/7"
+        );
     }
 
     #[test]

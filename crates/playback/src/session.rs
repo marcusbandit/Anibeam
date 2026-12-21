@@ -126,6 +126,13 @@ impl Sessions {
         self.lock().get(&id).map(|s| s.profile)
     }
 
+    /// Whether `profile` has a session open on `file`, playing or paused.
+    pub fn has_open(&self, profile: u64, file: u64) -> bool {
+        self.lock()
+            .values()
+            .any(|s| s.profile == profile && s.file == file)
+    }
+
     /// One session as it stands, cloned so the caller holds no lock while
     /// it works. The skip windows job validates through this and then
     /// carries the clone across its awaits.

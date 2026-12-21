@@ -1724,3 +1724,4 @@ pair-no-window = Otwórz Anibeam na { $host }, a potem ponownie dotknij Sparuj.
 client-key-changed = { $host } odpowiedział innym kluczem niż przy parowaniu. To może być inny komputer. Sparuj ponownie, jeśli Anibeam był tam instalowany od nowa.
 client-cannot-pair = { $host } działa na Anibeam { $version }, który nie obsługuje jeszcze parowania. Zaktualizuj tam Anibeam.
 client-pair-failed = Nie udało się dokończyć parowania: { $why }
+client-tailscale-only = Aby pobierać na { $host }, połącz się z adresem Tailscale tego komputera.

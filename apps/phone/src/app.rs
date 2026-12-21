@@ -390,8 +390,12 @@ impl App {
         match event {
             Event::SyncStarted => {}
             Event::SyncDone { at, error } => {
+                let answered = error.is_none();
                 self.synced = Some((at, error.map(|e| e.to_string())));
                 self.show_synced();
+                if answered {
+                    crate::find::synced();
+                }
             }
             Event::Snapshot(cache) => {
                 crate::player::set_remote_numbers(remote_numbers(&cache));

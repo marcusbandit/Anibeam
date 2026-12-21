@@ -164,6 +164,7 @@ Item {
 
         Button {
             objectName: "show-back"
+            onArt: true
             small: true
             flat: true
             icon: "chevron-left"
@@ -344,6 +345,7 @@ Item {
                     spacing: theme.space(2.5)
                     Button {
                         objectName: "show-get"
+                        onArt: true
                         primary: true
                         tint: page.inkAccent
                         icon: "download"
@@ -353,6 +355,7 @@ Item {
                     Button {
                         id: listButton
                         objectName: "show-list"
+                        onArt: true
                         ghost: true
                         icon: page.s.list_status ? frame.listIcon(page.s.list_status) : "bookmark"
                         text: page.listText(page.s.list_status)
@@ -365,6 +368,7 @@ Item {
                     Button {
                         id: rateButton
                         objectName: "show-score"
+                        onArt: true
                         ghost: true
                         icon: "star"
                         text: page.hasScore ? words.t("series-your-score", { score: words.score(page.s.score) }) : words.t("series-rate")
@@ -375,6 +379,7 @@ Item {
                     }
                     Button {
                         objectName: "show-trailer"
+                        onArt: true
                         visible: !!page.s.trailer
                         ghost: true
                         icon: "clapperboard"
@@ -383,6 +388,7 @@ Item {
                     }
                     Button {
                         objectName: "show-anilist"
+                        onArt: true
                         round: true
                         ghost: true
                         icon: "anilist"
@@ -392,6 +398,7 @@ Item {
                     }
                     Button {
                         objectName: "show-mal"
+                        onArt: true
                         visible: !!page.s.mal_id
                         round: true
                         ghost: true

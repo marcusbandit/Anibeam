@@ -1364,6 +1364,13 @@ pub struct Preferences {
     /// app (`host`). Default off, and per machine: an export never carries it.
     #[serde(default)]
     pub share_over_tailscale: bool,
+    /// Whether the host also listens on this machine's private LAN addresses
+    /// while it shares (#558). A device there that is not paired reaches only
+    /// the hello and pairing; a paired one is answered as on the tailnet.
+    /// Default off, and per machine like `share_over_tailscale`: an export
+    /// never carries it.
+    #[serde(default)]
+    pub share_on_home_network: bool,
     /// Whether the host also serves the episodes themselves while it shares:
     /// the files, their conversions and the playback calls. Default on, so a
     /// phone that streams today keeps streaming. Per machine like
@@ -1638,6 +1645,7 @@ impl Default for Preferences {
             library_arrange: Arrange::Flat,
             library_group_franchises: true,
             share_over_tailscale: false,
+            share_on_home_network: false,
             stream_over_tailscale: true,
             tailnet_switched_off: Vec::new(),
             tailnet_owner: String::new(),
