@@ -475,6 +475,8 @@ export global AppData {
     callback restart-onboarding();
     callback test-host(string);
     callback save-host(string);
+    // Whether a field holds nothing but spaces, which Slint cannot tell by itself.
+    pure callback blank(string) -> bool;
     callback refresh();
     // How downloads roll, the desktop's Keep the next few ready, as the core holds it; the
     // app fills these and the most a roll may keep ahead at start.

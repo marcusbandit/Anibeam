@@ -2127,13 +2127,18 @@ impl App {
     /// yet is saved first, and one that does not read or save says why, as Save does.
     fn start_pair(&mut self) {
         let typed = self.data().get_host_address();
-        let address = HostAddress::parse(&typed);
-        if address.as_ref().map(HostAddress::display).as_ref() != Ok(&self.saved_host) {
+        let (address, unsaved) = match crate::pairs::pairs_with(&typed, &self.saved_host) {
+            Ok(with) => with,
+            Err(why) => {
+                self.data().set_host_tone(1);
+                self.synced = None;
+                self.data().set_host_result(why.into());
+                return;
+            }
+        };
+        if unsaved {
             self.save_host(&typed);
         }
-        let Ok(address) = address else {
-            return;
-        };
         if address.display() != self.saved_host {
             return;
         }
@@ -2676,6 +2681,7 @@ pub fn run(
     data.on_start_pair(|| with_app(App::start_pair));
     data.on_answer_pair(|trust| with_app(|app| app.answer_pair(trust)));
     data.on_save_host(|text| with_app(|app| app.save_host(&text)));
+    data.on_blank(|text| text.trim().is_empty());
     data.on_torrent_action(|hash, action| {
         with_app(|app| app.torrent_action(hash.to_string(), action))
     });

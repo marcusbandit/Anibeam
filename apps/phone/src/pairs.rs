@@ -52,6 +52,15 @@ pub fn save_closes(live: bool, saved: &str, address: &str) -> bool {
     !live || saved != address
 }
 
+/// The computer a tap of Pair asks for with `typed` in the address field, and whether it has
+/// to be saved first. Text that does not read is an error and never saved: to Save, a blank
+/// field means to forget the `saved` computer.
+pub fn pairs_with(typed: &str, saved: &str) -> Result<(HostAddress, bool), String> {
+    let address = HostAddress::parse(typed)?;
+    let unsaved = address.display() != saved;
+    Ok((address, unsaved))
+}
+
 #[derive(Default)]
 struct State {
     /// The attempt under way, or the last one's successor once that is closed.
@@ -562,6 +571,20 @@ mod tests {
         assert!(save_closes(true, "desk:8790", "attic:8790"));
         // Nothing under way: what the last pairing said goes.
         assert!(save_closes(false, "desk:8790", "desk:8790"));
+    }
+
+    #[test]
+    fn pair_saves_only_another_address_that_reads() {
+        let saved = "desk:8790";
+        for blank in ["", " ", "\t ", "http://", "two words"] {
+            assert!(pairs_with(blank, saved).is_err(), "{blank:?}");
+        }
+        let at = |text: &str| HostAddress::parse(text).unwrap();
+        for same in ["desk", " desk:8790 ", "http://desk:8790/"] {
+            assert_eq!(pairs_with(same, saved), Ok((at(saved), false)));
+        }
+        assert_eq!(pairs_with("attic", saved), Ok((at("attic:8790"), true)));
+        assert_eq!(pairs_with("desk", ""), Ok((at(saved), true)));
     }
 
     #[test]
