@@ -375,6 +375,15 @@ impl Pairing {
         }
     }
 
+    /// The device with `key` was unpaired here, so it no longer hears that the last pairing
+    /// ended paired.
+    pub fn unpaired(&self, key: &str) {
+        let mut st = recover(&self.state);
+        if let Some(over) = st.over.take_if(|o| o.key.eq_ignore_ascii_case(key)) {
+            over.done.send_replace(Some(false));
+        }
+    }
+
     /// The id of the pairing waiting now, for a test.
     pub fn waiting(&self) -> Option<u64> {
         recover(&self.state).pending.as_ref().map(|p| p.id)
@@ -662,6 +671,21 @@ mod tests {
             ask(&t.phone, true, t.t0 + LASTS).unwrap_err(),
             Refused::Gone
         );
+    }
+
+    #[test]
+    fn an_unpaired_device_no_longer_hears_that_it_paired() {
+        let t = two();
+        let (id, hn, _) = shown(&t, &t.phone, t.t0);
+        let (_, held, _) = t.pairing.answer_device(&t.phone, &hn, true, t.t0).unwrap();
+        t.pairing.answer_here(id, true, t.t0).unwrap();
+        t.pairing.tell(id, true);
+        let ask = || t.pairing.answer_device(&t.phone, &hn, true, t.t0);
+        t.pairing.unpaired(&DeviceKey::from_seed([8; 32]).public());
+        assert_eq!(*ask().unwrap().1.borrow(), Some(true), "another device");
+        t.pairing.unpaired(&t.phone);
+        assert_eq!(ask().unwrap_err(), Refused::Gone);
+        assert_eq!(*held.borrow(), Some(false));
     }
 
     #[test]

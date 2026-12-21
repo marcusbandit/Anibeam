@@ -556,6 +556,7 @@ pub fn paired_call(host: &Host) -> Result<Reply, CoreError> {
 /// `UnpairDevice`.
 pub fn unpair_call(host: &Host, key: &str) -> Result<Reply, CoreError> {
     keys::unpair(host, key)?;
+    host.pairing.unpaired(key);
     paired_changed(host);
     paired_call(host)
 }

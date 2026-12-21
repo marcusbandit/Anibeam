@@ -277,6 +277,33 @@ fn a_device_that_hangs_up_after_its_trust_is_not_paired() {
 }
 
 #[test]
+fn a_device_unpaired_before_its_retry_is_not_told_it_paired() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (_dir, core, _events) = common::open_core();
+    core.set_tailscale_status(Some(STATUS.to_vec()));
+    core.show_pairings(true);
+    let phone = device(&rt, &serve_as(&rt, &core, "100.64.0.2"), 7);
+    let (_, host_nonce) = rt.block_on(ask(&phone, 1));
+    let id = request(&core).unwrap().id;
+    let waiting = rt.spawn(phone.clone().trust(host_nonce.clone()));
+    std::thread::sleep(Duration::from_millis(300));
+    core.call(Call::AnswerPairRequest { id, trust: true })
+        .unwrap();
+    rt.block_on(waiting).unwrap();
+
+    // A device that lost that answer asks again and hears it, until it is unpaired.
+    let (status, outcome) = rt.block_on(phone.clone().trust(host_nonce.clone()));
+    assert_eq!((status, outcome["paired"].as_bool()), (200, Some(true)));
+    core.call(Call::UnpairDevice {
+        key: phone.key.public(),
+    })
+    .unwrap();
+    let (status, _) = rt.block_on(phone.clone().trust(host_nonce));
+    assert_eq!(status, 410);
+    assert!(paired(&core).is_empty());
+}
+
+#[test]
 fn a_computer_with_no_window_open_refuses_a_pairing_at_once() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let (_dir, core, _events) = common::open_core();
