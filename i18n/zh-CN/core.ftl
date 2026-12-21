@@ -466,7 +466,13 @@ core-target-downloads-sent =
     { $count ->
        *[other] 已向 { $device } 发送 { $count } 个下载。
     }
+core-target-downloads-adding =
+    { $count ->
+       *[other] 已向 { $device } 发送 { $count } 个下载，对方仍在添加中。
+    }
 core-target-subscribed = { $device } 现已追更《{ $name }》。
+core-target-subscribing = 已请求 { $device } 追更《{ $name }》，对方仍在设置中。
+core-target-local-link = 无法从这台电脑获取《{ $name }》以转发。
 core-send-not-taken = { $device } 不接受来自这台设备的剧集。
 core-send-not-here = 这一集不在这台设备上。
 core-send-sent = 已将你的进度发送到 { $device }。
@@ -481,6 +487,8 @@ core-target-failed = { $device } 无法完成请求：{ $error }
 core-send-downloading = 这一集仍在下载。请等下载完成后再发送。
 core-send-offline = 那台电脑目前无法访问这部番剧的文件夹。所在磁盘已拔出或处于离线状态。
 core-send-other-show = 那台电脑上这个名字的文件夹里是另一部番剧。
+core-send-would-split = 那台电脑上这部番剧只有单独一集，没有季文件夹。请先在那边把它放进季文件夹，再重新发送。
+core-send-has-film = 那台电脑上已有这部电影的另一个版本。
 core-send-bad-name = 那台电脑无法保存这个名字的文件或文件夹。
 core-send-disk-full = 那台电脑没有足够的可用空间来保存这一集。
 core-send-cannot-save = 那台电脑无法保存这一集：{ $error }

@@ -31,9 +31,14 @@ Item {
     property bool acting: false
     // The torrent client by name, for what Get says while it sends
     property string clientName: words.t("get-show-the-client")
-    // The download goes to a host (#1779): nothing on this device is replaced, so the plan
+    // The host the download goes to (#1779), or "" for this device. What it holds decides
+    // which episodes are had and which are gaps, and nothing there is replaced, so the plan
     // offers no Replace and sends no episodes to replace or torrents to cancel
-    property bool toHost: false
+    property string hostName: ""
+    // What that host holds of this show: { series, episodes }
+    property var held: null
+    readonly property bool toHost: hostName !== ""
+    readonly property var there: held && held.episodes ? held.episodes : []
     // Set when a Get went through; it clears the picks and is not drawn
     property string actionLine: ""
     property string actionError: ""
@@ -69,7 +74,16 @@ Item {
     property bool planned: false
 
     // ---- The library's row and the episode count the grid runs to
-    readonly property var libCodes: show && show.cubes ? String(show.cubes).split("") : []
+    readonly property var ownCodes: show && show.cubes ? String(show.cubes).split("") : []
+    // To a host, as the phone's grid reads it: an episode with a file there is had, a hole
+    // before the last it has is missing, one that has not aired stays so
+    readonly property var libCodes: {
+        if (!toHost) return ownCodes
+        var out = [], last = there.length ? there[there.length - 1] : 0
+        for (var n = 1; n <= Math.max(ownCodes.length, last); n++)
+            out.push(there.indexOf(n) >= 0 ? "d" : ownCodes[n - 1] === "f" ? "f" : n < last ? "m" : "g")
+        return out
+    }
     readonly property var current: active !== "" && results[active] ? ofShow(results[active]) : null
     // The source to ask first while none has been asked (#1004): the first that is on, which
     // for one that starts on demand means running (`sourceOn`). Its button is the primary one.
@@ -120,6 +134,8 @@ Item {
     // show carries and has not finished; a batch is read file by file
     readonly property var inFlight: {
         var out = {}
+        // This device's torrents bring the host nothing
+        if (toHost) return out
         for (var i = 0; i < torrents.length; i++) {
             var t = torrents[i]
             if ((t.progress || 0) >= 1) continue
@@ -147,7 +163,7 @@ Item {
     // watched with no file here, so with this list only what is in it counts as had (#156).
     // The same rule as the core's releases::grid::library, which the phone uses; keep the two
     // alike.
-    readonly property var here: show && show.here ? show.here : null
+    readonly property var here: toHost ? there : show && show.here ? show.here : null
     readonly property int lastHere: here && here.length ? here[here.length - 1] : 0
     readonly property var library: {
         var out = []
@@ -556,6 +572,12 @@ Item {
         settlePicks()
         if (chosen === "" && rows.length) pickRow(bestRow(), false)
     }
+    // Another library to fill: the automatic pick looks for its gaps, and picks made by hand stay
+    onHeldChanged: Qt.callLater(root.pickAgain)
+    // The releases can name episodes past the count so far, which grows after the rows do
+    onTotalChanged: Qt.callLater(root.pickAgain)
+    onHostNameChanged: { replaceOn = false; confirming = false; Qt.callLater(root.pickAgain) }
+    function pickAgain() { if (rows.length && (autoPick || chosen === "")) pickRow(bestRow(), false) }
     // The rows changed under the user's picks: a batch was counted after it was picked, or the
     // releases changed. Only picks a row still holds stay, a batch picked whole takes the gaps
     // its new count adds, and when the chosen row went the row holding most of what is left
@@ -693,8 +715,7 @@ Item {
     readonly property var hadOnTheWay: hadPicked.filter(function(p) { return root.onTheWay(p.n) })
     readonly property bool replacing: replaceOn && hadPicked.length > 0 && !toHost
     // What Get will fetch
-    // To a host, what this device has is no reason to skip an episode: the host may not have it
-    readonly property var planList: replacing || toHost ? pickList : pickList.filter(function(p) { return !root.have(p.n) })
+    readonly property var planList: replacing ? pickList : pickList.filter(function(p) { return !root.have(p.n) })
     // The torrents behind the picks: a batch is one however many episodes it covers
     readonly property var pickItems: {
         var seen = {}, out = []
@@ -774,7 +795,7 @@ Item {
             }
             for (var key in by) replace.push({ item: Number(key), episodes: by[key] })
         }
-        if (toHost) return { sequential: sequential, provider: active, series: inLibrary ? show.seriesId : null, rolling: rollChoice }
+        if (toHost) return { sequential: sequential, provider: active, series: held && held.series !== null ? held.series : inLibrary ? show.seriesId : null, rolling: rollChoice }
         return { sequential: sequential, provider: active, series: inLibrary ? show.seriesId : null, replace: replace, cancel: replacing ? cancelHashes() : [], rolling: replacing ? false : rollChoice }
     }
     // Get: a download that cancels another asks first
@@ -974,7 +995,8 @@ Item {
                 spacing: theme.space(3)
                 Label {
                     objectName: "get-standing"
-                    text: root.downloading ? words.t("get-show-downloading-episodes", { count: root.downloadingCount })
+                    text: root.toHost ? words.t(root.there.length ? "place-on-host" : "get-show-not-on-host", { device: root.hostName })
+                        : root.downloading ? words.t("get-show-downloading-episodes", { count: root.downloadingCount })
                         : root.activeTorrents.length ? words.t("get-show-downloading-torrents", { count: root.activeTorrents.length })
                         : root.inLibrary ? words.t("get-show-in-library") : words.t("get-show-not-in-library")
                     role: "ui"; color: theme.textDim
@@ -1174,7 +1196,7 @@ Item {
                     }
                     // The library's own row first, so the gaps line up
                     GridRow {
-                        title: words.t("get-show-your-library")
+                        title: root.toHost ? root.hostName : words.t("get-show-your-library")
                         line: {
                             var have = root.library.filter(function(c) { return c === "d" || c === "l" || c === "w" }).length
                             var parts = []
@@ -1280,7 +1302,7 @@ Item {
                                 episodes: root.episodesPhrase(root.planList),
                                 groups: root.pickGroups.reduce(function(a, b) { return words.t("get-show-and", { first: a, second: b }) }),
                                 source: root.active })
-                            if (root.pickList.length) return words.t("get-show-library-has", { count: root.pickList.length, episodes: root.epsWords(root.pickList) })
+                            if (root.pickList.length) return words.t(root.toHost ? "get-show-host-has" : "get-show-library-has", { count: root.pickList.length, episodes: root.epsWords(root.pickList), device: root.hostName })
                             return ""
                         }
                         visible: text !== ""

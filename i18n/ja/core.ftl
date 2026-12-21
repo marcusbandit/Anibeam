@@ -499,7 +499,16 @@ core-target-downloads-sent =
     { $count ->
        *[other] { $count }件のダウンロードを{ $device }に送信しました。
     }
+# The host took them and has not said they are in yet.
+core-target-downloads-adding =
+    { $count ->
+       *[other] { $count }件のダウンロードを{ $device }に送信しました。まだ追加処理中です。
+    }
 core-target-subscribed = { $device }で{ $name }のフォローを始めました。
+# The host was asked to follow a show and has not confirmed yet.
+core-target-subscribing = { $device }に{ $name }のフォローを依頼しました。まだ設定中です。
+# The link points at this computer itself, so the host cannot open it.
+core-target-local-link = このパソコンから{ $name }を取得して転送できませんでした。
 core-send-not-taken = { $device }はこのデバイスからのエピソードを受け付けていません。
 core-send-not-here = このエピソードはこのデバイスにありません。
 core-send-sent = 進捗を{ $device }に送信しました。
@@ -514,6 +523,9 @@ core-target-failed = { $device }でリクエストを処理できませんでし
 core-send-downloading = このエピソードはまだダウンロード中です。完了してから送信してください。
 core-send-offline = そのパソコンは今この作品のフォルダにアクセスできません。ドライブが外れているかオフラインです。
 core-send-other-show = そのパソコンでは、この名前のフォルダに別の作品が入っています。
+# The show is one loose episode there; a season folder beside it would turn it into a film.
+core-send-would-split = そのパソコンでは、この作品の1話だけがシーズンフォルダの外に置かれています。そちらでシーズンフォルダに入れてから、もう一度送信してください。
+core-send-has-film = そのパソコンにはこの映画の別バージョンがすでにあります。
 core-send-bad-name = そのパソコンはこの名前のファイルやフォルダを保存できません。
 core-send-disk-full = そのパソコンにはこのエピソードを保存する空き容量が足りません。
 core-send-cannot-save = そのパソコンでエピソードを保存できませんでした: { $error }

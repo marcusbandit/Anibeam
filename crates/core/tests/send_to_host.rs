@@ -45,7 +45,12 @@ fn shows(dir: &std::path::Path, core: &Core, c: &anibeam_core::events::Collector
     );
 }
 
-/// The host's name as this device reads it.
+/// The target a host is picked as.
+fn aimed(host: &HostTarget) -> Target {
+    Target::host(&host.id, &host.device)
+}
+
+/// The host as this device reads it.
 fn the_host(core: &Core) -> HostTarget {
     let Reply::Targets { hosts } = core.call(Call::ListTargets).unwrap() else {
         panic!()
@@ -122,7 +127,7 @@ fn an_episode_goes_to_the_host_with_its_progress_and_its_file() {
         &a,
         Call::SendToHost {
             file: second,
-            device: host.device.clone(),
+            to: aimed(&host),
             copy: false,
         },
     );
@@ -132,7 +137,7 @@ fn an_episode_goes_to_the_host_with_its_progress_and_its_file() {
     for profile in [1, 7] {
         let call = Call::SendToHost {
             file: first,
-            device: host.device.clone(),
+            to: aimed(&host),
             copy: true,
         };
         assert!(a.call_as(profile, call).is_err(), "profile {profile} sent");
@@ -143,7 +148,7 @@ fn an_episode_goes_to_the_host_with_its_progress_and_its_file() {
         &a,
         Call::SendToHost {
             file: first,
-            device: host.device.clone(),
+            to: aimed(&host),
             copy: true,
         },
     );
@@ -192,7 +197,7 @@ fn an_episode_goes_to_the_host_with_its_progress_and_its_file() {
         &a,
         Call::SendToHost {
             file: second,
-            device: host.device.clone(),
+            to: aimed(&host),
             copy: false,
         },
     );
@@ -219,20 +224,24 @@ fn a_download_aimed_at_the_host_is_answered_there() {
         "link": "magnet:?xt=urn:btih:0000000000000000000000000000000000000000",
     }))
     .unwrap();
-    let to = |device: &str| DownloadOptions {
-        to: vec![Target::host(device)],
+    let to = |target: Target| DownloadOptions {
+        to: vec![target],
         ..DownloadOptions::default()
     };
 
-    // A host this device does not read is refused at once.
-    assert!(
-        a.call(Call::DownloadReleasesWith {
+    // A host is found by its id: a name alone, even the right one, reaches nothing.
+    let job = common::started(
+        &a,
+        Call::DownloadReleasesWith {
             items: vec![release.clone()],
             name: Some("Show".into()),
-            options: to("elsewhere"),
-        })
-        .is_err()
+            options: to(Target::host("elsewhere", &host.device)),
+        },
     );
+    let Some(CoreError::Service { code, .. }) = failed(&a_c, job) else {
+        panic!("sent by its name")
+    };
+    assert_eq!(code, "away");
 
     // The host's core runs the download as its own: its job starts there, not here.
     let job = common::started(
@@ -240,7 +249,7 @@ fn a_download_aimed_at_the_host_is_answered_there() {
         Call::DownloadReleasesWith {
             items: vec![release],
             name: Some("Show".into()),
-            options: to(&host.device),
+            options: to(aimed(&host)),
         },
     );
     // The sandbox has no torrent client: the host says so, and the words name the host.
@@ -267,7 +276,7 @@ fn a_download_aimed_at_the_host_is_answered_there() {
         Call::DownloadMovie {
             link: "magnet:?xt=urn:btih:0000000000000000000000000000000000000001".into(),
             needs_video: false,
-            to: vec![Target::host(&host.device)],
+            to: vec![aimed(&host)],
         },
     );
     there(failed(&a_c, job));
@@ -279,10 +288,15 @@ fn send(
     a: &Core,
     a_c: &anibeam_core::events::Collector,
     path: &std::path::Path,
-    device: &str,
+    host: &HostTarget,
     copy: bool,
 ) -> Result<(), CoreError> {
-    let path = path.to_string_lossy().into_owned();
+    // As the scan wrote it: `join("a/b")` keeps its `/` on Windows.
+    let path = path
+        .components()
+        .collect::<std::path::PathBuf>()
+        .to_string_lossy()
+        .into_owned();
     let file = a
         .store()
         .read(move |c| {
@@ -295,7 +309,7 @@ fn send(
         .unwrap();
     let job = a.call(Call::SendToHost {
         file: file as u64,
-        device: device.to_string(),
+        to: aimed(host),
         copy,
     })?;
     let Reply::Started { job } = job else {
@@ -335,7 +349,7 @@ fn a_season_folder_lands_under_its_own_show_and_only_a_reachable_one() {
             }
         }
     };
-    // One season on disk, so the series is that folder: "Season 2" on both devices.
+    // One season on disk, so each series is the show's own folder.
     seasons(a_dir.path(), "Moon Garden", &[2]);
     seasons(a_dir.path(), "Quiet Harbor", &[1, 2]);
     seasons(b_dir.path(), "Paper Lanterns", &[2]);
@@ -343,14 +357,14 @@ fn a_season_folder_lands_under_its_own_show_and_only_a_reachable_one() {
     shows(b_dir.path(), &b, &b_c, &[]);
     let base = serve(&rt, &b);
     a.read_host_libraries(vec![base]);
-    let device = the_host(&a).device;
+    let host = the_host(&a);
 
     let mine = a_dir
         .path()
         .join("lib/Moon Garden/Season 2/Moon Garden S02E01.mkv");
-    // The other show's "Season 2" is not this one: there is no show to put progress on.
-    assert!(said(send(&a, &a_c, &mine, &device, false)).starts_with("conflict: "));
-    send(&a, &a_c, &mine, &device, true).unwrap();
+    // The other show's second season is not this one's: nothing to put progress on.
+    assert!(said(send(&a, &a_c, &mine, &host, false)).starts_with("conflict: "));
+    send(&a, &a_c, &mine, &host, true).unwrap();
     let there = b_dir.path().join("lib");
     assert!(
         there
@@ -367,7 +381,7 @@ fn a_season_folder_lands_under_its_own_show_and_only_a_reachable_one() {
     // Held now, so it takes the progress, and this device's own drive may be away for it.
     let second = mine.with_file_name("Moon Garden S02E02.mkv");
     std::fs::rename(&second, a_dir.path().join("away.mkv")).unwrap();
-    send(&a, &a_c, &second, &device, false).unwrap();
+    send(&a, &a_c, &second, &host, false).unwrap();
     std::fs::rename(a_dir.path().join("away.mkv"), &second).unwrap();
 
     // A show of two seasons here is one of a single season there: its own folder, and its
@@ -381,9 +395,9 @@ fn a_season_folder_lands_under_its_own_show_and_only_a_reachable_one() {
              SELECT series_id, episode_key, 1800000300 FROM files
              WHERE path LIKE '%Quiet Harbor S02%'",
     );
-    send(&a, &a_c, &first, &device, true).unwrap();
+    send(&a, &a_c, &first, &host, true).unwrap();
     let next = first.with_file_name("Quiet Harbor S02E02.mkv");
-    send(&a, &a_c, &next, &device, true).unwrap();
+    send(&a, &a_c, &next, &host, true).unwrap();
     assert_eq!(
         std::fs::read_dir(there.join("Quiet Harbor/Season 2"))
             .unwrap()
@@ -403,7 +417,7 @@ fn a_season_folder_lands_under_its_own_show_and_only_a_reachable_one() {
 
     // The host's drive is not plugged in: nothing is written where it would hide.
     exec(&b, "UPDATE sources SET available = 0");
-    assert!(said(send(&a, &a_c, &second, &device, true)).starts_with("conflict: "));
+    assert!(said(send(&a, &a_c, &second, &host, true)).starts_with("conflict: "));
     assert!(
         !there
             .join("Moon Garden/Season 2/Moon Garden S02E02.mkv")
@@ -440,8 +454,13 @@ fn an_offer_is_taken_only_from_the_tailnet_and_a_given_up_copy_leaves_nothing() 
             "series": [{"kind": "series", "path": "D:\\Anime\\Quiet Harbor"}],
         })
         .to_string(),
+        name: "Quiet Harbor".into(),
         folder: "Quiet Harbor".into(),
         guessed: false,
+        spans: false,
+        number: Some(1.0),
+        season: None,
+        extra: false,
         file: "Quiet Harbor - 01.mkv".into(),
         size: 8,
         copy: true,
@@ -525,4 +544,510 @@ fn an_offer_is_taken_only_from_the_tailnet_and_a_given_up_copy_leaves_nothing() 
         let late = http.put(format!("{path}?at=4")).body("5678").send().await;
         assert_eq!(late.unwrap().status(), 409);
     });
+}
+
+/// Two devices, this one holding `ours` and the host `theirs`: files under the library
+/// folder, each scanned in. The second reads the first as the host picked.
+struct Pair {
+    _rt: tokio::runtime::Runtime,
+    a_dir: common::Dir,
+    a: Arc<Core>,
+    a_c: Arc<anibeam_core::events::Collector>,
+    b_dir: common::Dir,
+    b: Arc<Core>,
+    b_c: Arc<anibeam_core::events::Collector>,
+    host: HostTarget,
+}
+
+fn lay(dir: &std::path::Path, files: &[&str]) {
+    for file in files {
+        let path = file
+            .split('/')
+            .fold(dir.join("lib"), |at, name| at.join(name));
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, file.repeat(32)).unwrap();
+    }
+}
+
+fn pair(ours: &[&str], theirs: &[&str]) -> Pair {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (a_dir, a, a_c) = common::open_core();
+    let (b_dir, b, b_c) = common::open_core();
+    lay(a_dir.path(), ours);
+    lay(b_dir.path(), theirs);
+    shows(a_dir.path(), &a, &a_c, &[]);
+    shows(b_dir.path(), &b, &b_c, &[]);
+    a.read_host_libraries(vec![serve(&rt, &b)]);
+    let host = the_host(&a);
+    Pair {
+        _rt: rt,
+        a_dir,
+        a,
+        a_c,
+        b_dir,
+        b,
+        b_c,
+        host,
+    }
+}
+
+impl Pair {
+    fn send(&self, file: &str, copy: bool) -> Result<(), CoreError> {
+        let path = self.a_dir.path().join("lib").join(file);
+        send(&self.a, &self.a_c, &path, &self.host, copy)
+    }
+
+    /// Finishes one episode on the device that sends it.
+    fn finish(&self, file: &str) {
+        self.on_file(
+            &self.a,
+            file,
+            "INSERT INTO completed (series_id, episode_key, at)
+             SELECT series_id, episode_key, 1800000400 FROM files WHERE path LIKE ?1",
+        );
+    }
+
+    /// Matches a file's series to an AniList id on one device, as its person chose.
+    fn matched(&self, core: &Core, file: &str, anilist: i64) {
+        core.store()
+            .write(move |c| {
+                c.execute(
+                    "INSERT OR IGNORE INTO anilist_media (id, fetched_at) VALUES (?1, 1)",
+                    [anilist],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        let like = like(file);
+        core.store()
+            .write(move |c| {
+                c.execute(
+                    "UPDATE series SET provider = 'anilist', anilist_id = ?2, confirmed = 1
+                     WHERE id = (SELECT series_id FROM files WHERE path LIKE ?1)",
+                    rusqlite::params![like, anilist],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    fn on_file(&self, core: &Core, file: &str, sql: &'static str) {
+        let like = like(file);
+        let n = core
+            .store()
+            .write(move |c| Ok(c.execute(sql, [like])?))
+            .unwrap();
+        assert_eq!(n, 1, "{file}");
+    }
+
+    /// The files of the host's library folder that are not `theirs`.
+    fn there(&self, file: &str) -> bool {
+        self.b_dir.path().join("lib").join(file).exists()
+    }
+
+    /// The files whose episode the host has as finished.
+    fn finished_there(&self) -> Vec<String> {
+        let lib = self.b_dir.path().join("lib");
+        rows(
+            &self.b,
+            "SELECT f.path, c.at FROM completed c
+             JOIN files f ON f.series_id = c.series_id AND f.episode_key = c.episode_key
+             ORDER BY f.path",
+        )
+        .into_iter()
+        .map(|(path, _)| {
+            std::path::Path::new(&path)
+                .strip_prefix(&lib)
+                .unwrap()
+                .iter()
+                .map(|s| s.to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("/")
+        })
+        .collect()
+    }
+
+    /// The host's series: its folder's name, its AniList id, and how many files it lists.
+    fn series_there(&self) -> Vec<(String, Option<i64>, i64)> {
+        self.b
+            .store()
+            .read(|c| {
+                let mut st = c.prepare(
+                    "SELECT folder_name, anilist_id, (SELECT COUNT(*) FROM files f WHERE f.series_id = s.id)
+                     FROM series s WHERE missing_since IS NULL ORDER BY path",
+                )?;
+                Ok(st
+                    .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                    .collect::<Result<_, _>>()?)
+            })
+            .unwrap()
+    }
+}
+
+/// A file's path for LIKE, whatever the system puts between folders.
+fn like(file: &str) -> String {
+    format!("%{}", file.replace('/', "_"))
+}
+
+#[test]
+fn a_new_season_leaves_the_hosts_only_one_its_match_and_history() {
+    let p = pair(
+        &[
+            "Moon Garden/Season 2/Moon Garden - 01.mkv",
+            "Moon Garden/Season 2/Moon Garden - 02.mkv",
+        ],
+        &[
+            "Moon Garden/Season 1/Moon Garden - 01.mkv",
+            "Moon Garden/Season 1/Moon Garden - 02.mkv",
+        ],
+    );
+    p.matched(&p.a, "Moon Garden/Season 2/Moon Garden - 01.mkv", 902);
+    p.matched(&p.b, "Moon Garden/Season 1/Moon Garden - 01.mkv", 901);
+    p.on_file(
+        &p.b,
+        "Moon Garden/Season 1/Moon Garden - 02.mkv",
+        "INSERT INTO completed (series_id, episode_key, at)
+         SELECT series_id, episode_key, 1800000100 FROM files WHERE path LIKE ?1",
+    );
+    p.finish("Moon Garden/Season 2/Moon Garden - 01.mkv");
+    // The host's one series is the folder "Moon Garden", and it is not this season.
+    assert!(
+        said(p.send("Moon Garden/Season 2/Moon Garden - 01.mkv", false)).starts_with("conflict: ")
+    );
+    p.send("Moon Garden/Season 2/Moon Garden - 01.mkv", true)
+        .unwrap();
+    assert!(p.there("Moon Garden/Season 2/Moon Garden - 01.mkv"));
+    let ids: Vec<(Option<i64>, i64)> = p.series_there().into_iter().map(|s| (s.1, s.2)).collect();
+    assert_eq!(
+        ids,
+        [(Some(901), 2), (Some(902), 1)],
+        "{:#?}",
+        p.series_there()
+    );
+    assert_eq!(
+        p.finished_there(),
+        [
+            "Moon Garden/Season 1/Moon Garden - 02.mkv",
+            "Moon Garden/Season 2/Moon Garden - 01.mkv"
+        ]
+    );
+}
+
+#[test]
+fn an_episode_finds_its_season_whatever_either_device_calls_it() {
+    // Loose here, in season folders there; and a season under another name.
+    let p = pair(
+        &[
+            "Quiet Harbor/Quiet Harbor - 01.mkv",
+            "Quiet Harbor/Quiet Harbor - 03.mkv",
+            "Paper Lanterns/2nd Season/Paper Lanterns - 02.mkv",
+            "Paper Lanterns/2nd Season/Paper Lanterns - 03.mkv",
+        ],
+        &[
+            "Quiet Harbor/Season 1/Quiet Harbor - 01.mkv",
+            "Quiet Harbor/Season 1/Quiet Harbor - 02.mkv",
+            "Quiet Harbor/Season 2/Quiet Harbor - 01.mkv",
+            "Quiet Harbor/Season 2/Quiet Harbor - 02.mkv",
+            "Paper Lanterns/Season 1/Paper Lanterns - 02.mkv",
+            "Paper Lanterns/Season 2/Paper Lanterns S02E01.mkv",
+            "Paper Lanterns/Season 2/Paper Lanterns S02E02.mkv",
+        ],
+    );
+    for file in [
+        "Quiet Harbor/Quiet Harbor - 01.mkv",
+        "Paper Lanterns/2nd Season/Paper Lanterns - 02.mkv",
+    ] {
+        p.finish(file);
+        p.send(file, false).unwrap();
+    }
+    assert_eq!(
+        p.finished_there(),
+        [
+            "Paper Lanterns/Season 2/Paper Lanterns S02E02.mkv",
+            "Quiet Harbor/Season 1/Quiet Harbor - 01.mkv"
+        ]
+    );
+    p.send("Quiet Harbor/Quiet Harbor - 03.mkv", true).unwrap();
+    assert!(p.there("Quiet Harbor/Season 1/Quiet Harbor - 03.mkv"));
+    p.send("Paper Lanterns/2nd Season/Paper Lanterns - 03.mkv", true)
+        .unwrap();
+    assert!(p.there("Paper Lanterns/Season 2/Paper Lanterns - 03.mkv"));
+}
+
+#[test]
+fn one_series_of_two_seasons_gives_each_its_own_place() {
+    // Loose files of both seasons are one series here, matched as the first.
+    let p = pair(
+        &[
+            "Moon Garden/Moon Garden S01E01.mkv",
+            "Moon Garden/Moon Garden S01E02.mkv",
+            "Moon Garden/Moon Garden S02E01.mkv",
+        ],
+        &[
+            "Moon Garden/Season 1/Moon Garden S01E01.mkv",
+            "Moon Garden/Season 1/Moon Garden S01E02.mkv",
+            "Moon Garden/Season 2/Moon Garden S02E02.mkv",
+            "Moon Garden/Season 2/Moon Garden S02E03.mkv",
+        ],
+    );
+    p.matched(&p.a, "Moon Garden/Moon Garden S01E01.mkv", 901);
+    p.matched(&p.b, "Moon Garden/Season 1/Moon Garden S01E01.mkv", 901);
+    p.finish("Moon Garden/Moon Garden S02E01.mkv");
+    p.send("Moon Garden/Moon Garden S02E01.mkv", true).unwrap();
+    assert!(p.there("Moon Garden/Season 2/Moon Garden S02E01.mkv"));
+    assert_eq!(
+        p.finished_there(),
+        ["Moon Garden/Season 2/Moon Garden S02E01.mkv"]
+    );
+    let ids: Vec<Option<i64>> = p.series_there().into_iter().map(|s| s.1).collect();
+    assert_eq!(
+        ids,
+        [Some(901), None],
+        "the first season's match stays the first's"
+    );
+}
+
+#[test]
+fn a_show_of_the_same_name_that_is_another_one_takes_nothing() {
+    let files = [
+        "Moon Garden/Moon Garden - 01.mkv",
+        "Moon Garden/Moon Garden - 02.mkv",
+    ];
+    let p = pair(&files, &files[1..]);
+    lay(p.b_dir.path(), &["Moon Garden/Moon Garden - 03.mkv"]);
+    p.matched(&p.a, files[0], 901);
+    p.matched(&p.b, files[1], 555);
+    p.finish(files[1]);
+    for copy in [false, true] {
+        assert!(said(p.send(files[1], copy)).starts_with("conflict: "));
+    }
+    assert!(said(p.send(files[0], true)).starts_with("conflict: "));
+    assert!(!p.there(files[0]));
+    assert_eq!(p.finished_there(), Vec::<String>::new());
+}
+
+#[test]
+fn a_season_beside_one_loose_episode_is_refused() {
+    let p = pair(
+        &[
+            "Moon Garden/Season 2/Moon Garden - 01.mkv",
+            "Moon Garden/Season 2/Moon Garden - 02.mkv",
+        ],
+        &[
+            "Moon Garden/Moon Garden - 01.mkv",
+            "Quiet Harbor/Quiet Harbor - 01.mkv",
+        ],
+    );
+    let before = p.series_there();
+    assert!(
+        said(p.send("Moon Garden/Season 2/Moon Garden - 01.mkv", true)).starts_with("conflict: ")
+    );
+    assert!(!p.there("Moon Garden/Season 2"));
+    assert_eq!(p.series_there(), before);
+}
+
+#[test]
+fn a_film_keeps_its_own_folder_among_the_hosts_films() {
+    let p = pair(
+        &[
+            "Movies/Paper Lanterns (2020)/Paper Lanterns.mkv",
+            "Movies/Quiet Harbor.mkv",
+            "Quiet Harbor Show/Quiet Harbor Show - 01.mkv",
+        ],
+        &[
+            "movies/Other.mkv",
+            "Moon Garden/Moon Garden - 01.mkv",
+            "Moon Garden/Moon Garden - 02.mkv",
+        ],
+    );
+    let film = "Movies/Paper Lanterns (2020)/Paper Lanterns.mkv";
+    p.finish(film);
+    p.send(film, true).unwrap();
+    assert!(p.there("movies/Paper Lanterns (2020)/Paper Lanterns.mkv"));
+    p.send("Movies/Quiet Harbor.mkv", true).unwrap();
+    assert!(p.there("movies/Quiet Harbor.mkv"));
+    assert_eq!(
+        p.finished_there(),
+        ["movies/Paper Lanterns (2020)/Paper Lanterns.mkv"]
+    );
+
+    // Another version of a film it has is not put beside it, nor over it.
+    p.matched(&p.a, film, 903);
+    let theirs = "movies/Paper Lanterns (2020)/Paper Lanterns.mkv";
+    p.matched(&p.b, theirs, 903);
+    let there = p.b_dir.path().join("lib").join(theirs);
+    let renamed = there.with_file_name("Paper Lanterns [1080p].mkv");
+    std::fs::rename(&there, &renamed).unwrap();
+    p.on_file(&p.b, theirs, "UPDATE files SET path = replace(path, 'Lanterns.mkv', 'Lanterns [1080p].mkv') WHERE path LIKE ?1");
+    exec(
+        &p.b,
+        "UPDATE series SET path = replace(path, 'Lanterns.mkv', 'Lanterns [1080p].mkv')",
+    );
+    assert!(said(p.send(film, true)).starts_with("conflict: "));
+    // Its file gone, the new one goes into the same folder under its own name.
+    std::fs::remove_file(&renamed).unwrap();
+    p.send(film, true).unwrap();
+    assert!(there.exists() && !renamed.exists());
+}
+
+#[test]
+fn a_host_that_woke_since_the_last_read_is_found_by_its_id() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (a_dir, a, a_c) = common::open_core();
+    let (b_dir, b, b_c) = common::open_core();
+    shows(a_dir.path(), &a, &a_c, &["Show"]);
+    shows(b_dir.path(), &b, &b_c, &["Show"]);
+    let base = serve(&rt, &b);
+    // Asleep for the read: nothing answers where it will be.
+    a.read_host_libraries(vec!["http://127.0.0.1:1".into()]);
+    assert_eq!(
+        a.call(Call::ListTargets).unwrap(),
+        Reply::Targets { hosts: Vec::new() }
+    );
+    a.host().libraries.set_bases(Some(vec![base.clone()]));
+    let host = HostTarget {
+        id: base,
+        device: "desk".into(),
+        downloads: true,
+        receives: true,
+    };
+    let path = a_dir.path().join("lib/Show/[Group] Show - 01 (1080p).mkv");
+    send(&a, &a_c, &path, &host, false).unwrap();
+}
+
+/// A host that takes a call and answers that its job is still going, as one with a slow
+/// torrent client does, with what it was sent.
+fn slow_host(rt: &tokio::runtime::Runtime) -> (String, Arc<std::sync::Mutex<Vec<String>>>) {
+    use anibeam_host_api as wire;
+    let calls: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+    let seen = calls.clone();
+    let hello = serde_json::json!({
+        "app": wire::APP, "api": wire::API_VERSION, "version": "0", "host": "desk", "now": 0,
+        "features": [wire::FEATURE_DOWNLOADS],
+    });
+    let snapshot = serde_json::json!({
+        "api": wire::API_VERSION, "host": "desk", "version": "0", "generated_at": 0, "series": [],
+    });
+    // A torrent of one file, as an indexer on this machine would serve it.
+    let torrent = b"d8:announce22:http://example.com/ann4:infod6:lengthi1e4:name1:aee".to_vec();
+    let app = axum::Router::new()
+        .route(
+            wire::HELLO,
+            axum::routing::get(move || async move { hello.to_string() }),
+        )
+        .route(
+            wire::SNAPSHOT,
+            axum::routing::get(move || async move { snapshot.to_string() }),
+        )
+        .route(
+            wire::CALL,
+            axum::routing::post(move |call: String| async move {
+                seen.lock().unwrap().push(call);
+                serde_json::to_string(&Reply::Started { job: 9 }).unwrap()
+            }),
+        )
+        .route("/dl", axum::routing::get(move || async move { torrent }));
+    let at = rt.block_on(async {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let at = l.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(l, app).await });
+        at
+    });
+    (format!("http://{at}"), calls)
+}
+
+#[test]
+fn a_host_still_at_it_is_not_said_to_be_done_and_a_local_link_goes_as_a_magnet() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (_dir, a, a_c) = common::open_core();
+    let (base, calls) = slow_host(&rt);
+    a.read_host_libraries(vec![base.clone()]);
+    let host = the_host(&a);
+    assert!(host.downloads && !host.receives);
+    let release = |link: String| -> Release {
+        serde_json::from_value(serde_json::json!({"title": "Moon Garden - 01", "link": link}))
+            .unwrap()
+    };
+    let get = |link: String| {
+        common::started(
+            &a,
+            Call::DownloadReleasesWith {
+                items: vec![release(link)],
+                name: Some("Moon Garden".into()),
+                options: DownloadOptions {
+                    to: vec![aimed(&host)],
+                    ..DownloadOptions::default()
+                },
+            },
+        )
+    };
+    let job = get(format!("{base}/dl"));
+    assert!(failed(&a_c, job).is_none(), "{:#?}", a_c.events());
+    let added =
+        |e: &Event| matches!(&e.body, EventBody::TorrentsAdded { result } if result.pending);
+    common::wait_for(&a_c, added, Duration::from_secs(5));
+    let sent = calls.lock().unwrap().pop().unwrap();
+    assert!(sent.contains("magnet:?xt=urn:btih:"), "{sent}");
+    assert!(!sent.contains("127.0.0.1"), "{sent}");
+
+    // One that is not there is not passed on for the host to look for on itself.
+    assert!(
+        said(failed(&a_c, get(format!("{base}/gone"))).map_or(Ok(()), Err))
+            .starts_with("local-link: ")
+    );
+    assert!(calls.lock().unwrap().is_empty());
+
+    let job = common::started(
+        &a,
+        Call::Subscribe {
+            query: "Moon Garden".into(),
+            endpoint: "feed".into(),
+            items: Vec::new(),
+            name: None,
+            wire_query: None,
+            series: None,
+            to: vec![aimed(&host)],
+        },
+    );
+    assert!(failed(&a_c, job).is_none());
+    let asked = |e: &Event| matches!(&e.body, EventBody::Subscribed { result } if result.pending);
+    common::wait_for(&a_c, asked, Duration::from_secs(5));
+}
+
+#[test]
+fn what_the_host_holds_of_a_show_is_told_by_its_own_library() {
+    let p = pair(
+        &[
+            "Moon Garden/Moon Garden - 01.mkv",
+            "Moon Garden/Moon Garden - 02.mkv",
+        ],
+        &[
+            "Moon Garden/Moon Garden - 02.mkv",
+            "Moon Garden/Moon Garden - 04.mkv",
+            "Quiet Harbor/Quiet Harbor - 01.mkv",
+            "Quiet Harbor/Quiet Harbor - 02.mkv",
+        ],
+    );
+    let card = common::cards(&p.a, Tab::All, false)
+        .into_iter()
+        .find(|c| c.title == "Moon Garden")
+        .unwrap();
+    let ask = |series: Option<u64>, names: &[&str]| {
+        let Reply::TargetShow { series, episodes } =
+            p.a.call(Call::TargetHas {
+                to: aimed(&p.host),
+                series,
+                anilist: None,
+                names: names.iter().map(|n| n.to_string()).collect(),
+            })
+            .unwrap()
+        else {
+            panic!()
+        };
+        (series.is_some(), episodes)
+    };
+    assert_eq!(ask(Some(card.id), &[]), (true, vec![2, 4]));
+    assert_eq!(ask(None, &["quiet harbor"]), (true, vec![1, 2]));
+    assert_eq!(ask(None, &["Paper Lanterns"]), (false, vec![]));
+    let _ = &p.b_c;
 }

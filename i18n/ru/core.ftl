@@ -520,7 +520,19 @@ core-target-downloads-sent =
         [many] На { $device } отправлено { $count } загрузок.
        *[other] На { $device } отправлено { $count } загрузки.
     }
+# The host took them and has not said they are in yet.
+core-target-downloads-adding =
+    { $count ->
+        [one] На { $device } отправлена { $count } загрузка. Добавление ещё идёт.
+        [few] На { $device } отправлены { $count } загрузки. Добавление ещё идёт.
+        [many] На { $device } отправлено { $count } загрузок. Добавление ещё идёт.
+       *[other] На { $device } отправлено { $count } загрузки. Добавление ещё идёт.
+    }
 core-target-subscribed = На { $device } оформлена подписка на «{ $name }».
+# The host was asked to follow a show and has not confirmed yet.
+core-target-subscribing = Запрос на подписку на «{ $name }» отправлен на { $device }. Настройка ещё идёт.
+# The link points at this computer itself, so the host cannot open it.
+core-target-local-link = Не удалось получить «{ $name }» с этого компьютера для передачи.
 core-send-not-taken = { $device } не принимает серии с этого устройства.
 core-send-not-here = Этой серии нет на этом устройстве.
 core-send-sent = Ваш прогресс отправлен на { $device }.
@@ -535,6 +547,9 @@ core-target-failed = { $device } не смог выполнить запрос: 
 core-send-downloading = Эта серия ещё скачивается. Отправьте её, когда загрузка закончится.
 core-send-offline = Тот компьютер сейчас не может открыть папку этого сериала. Диск отключён или недоступен.
 core-send-other-show = На том компьютере в папке с таким именем находится другой сериал.
+# The show is one loose episode there; a season folder beside it would turn it into a film.
+core-send-would-split = На том компьютере одна серия этого сериала лежит без папки сезона. Переместите её там в папку сезона и отправьте снова.
+core-send-has-film = На том компьютере уже есть другая версия этого фильма.
 core-send-bad-name = Тот компьютер не может сохранить файл или папку с таким именем.
 core-send-disk-full = На том компьютере недостаточно свободного места для этой серии.
 core-send-cannot-save = Тот компьютер не смог сохранить серию: { $error }

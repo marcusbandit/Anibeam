@@ -1357,6 +1357,12 @@ get-show-nothing-picked = No hay nada seleccionado
 get-show-pick-provider = Elige un proveedor
 get-show-plan-line = { $episodes } de { $groups } en { $source }.
 get-show-and = { $first } y { $second }
+get-show-not-on-host = No está en { $device }
+get-show-host-has =
+    { $count ->
+        [one] { $device } ya tiene { $episodes }.
+       *[other] { $device } ya tiene { $episodes }.
+    }
 get-show-library-has =
     { $count ->
         [one] Tu biblioteca ya tiene { $episodes }.
@@ -1621,6 +1627,7 @@ downloads-speed-down = { $speed }/s bajada
 downloads-time-left = faltan { $time }
 downloads-repair-trying = Probando búsquedas más cortas
 downloads-sent-to-client = { $title } enviado a { $client }
+downloads-sent-to-client-adding = { $title } enviado a { $client }. Todavía se está añadiendo.
 downloads-files-torrents = lo que descargaron los torrents
 downloads-files-torrents-remote = lo que descargaron los torrents, eliminado por { $client }
 downloads-files-folder-and = { $folder } y { $torrents }
@@ -1669,6 +1676,7 @@ downloads-summary-client-off = { $client } no está conectado. Revisa su direcci
 downloads-summary-native = Anibeam busca en tus fuentes por sí mismo.
 downloads-summary-native-with = Anibeam busca en tus fuentes por sí mismo. { $client }
 downloads-subscribed-as = Suscrito como { $name }.
+downloads-asked-to-subscribe = Se pidió a { $client } que se suscriba a { $name }. Todavía se está configurando.
 downloads-repaired =
     { $count ->
         [one] { $name } reparado: el feed encuentra { $count } lanzamiento
@@ -1683,6 +1691,11 @@ downloads-sent-torrents =
     { $count ->
         [one] { $count } torrent enviado a { $client }.
        *[other] { $count } torrents enviados a { $client }.
+    }
+downloads-sent-torrents-adding =
+    { $count ->
+        [one] { $count } torrent enviado a { $client }. Todavía se está añadiendo.
+       *[other] { $count } torrents enviados a { $client }. Todavía se están añadiendo.
     }
 downloads-added-torrents =
     { $count ->

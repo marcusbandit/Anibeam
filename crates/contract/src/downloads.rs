@@ -191,6 +191,9 @@ pub struct Subscribed {
     pub must_not_contain: String,
     #[serde(default)]
     pub tags: Vec<String>,
+    /// A host took it and had not answered whether it is made yet (#1779).
+    #[serde(default)]
+    pub pending: bool,
 }
 
 /// Torrents handed to qBittorrent. `hashes` are the info-hashes known up
@@ -203,6 +206,9 @@ pub struct AddedTorrents {
     pub tags: Vec<String>,
     #[serde(default)]
     pub hashes: Vec<String>,
+    /// A host took them and had not answered whether they went in yet (#1779).
+    #[serde(default)]
+    pub pending: bool,
 }
 
 /// One subscription as qBittorrent holds it: an RSS feed and an

@@ -284,17 +284,33 @@ pub struct Offer {
     /// An `anibeam-export` document, as JSON text, with the episode's series alone and
     /// the history of that episode alone, by the paths on the sending device.
     pub document: String,
+    /// The library's own name for the series there, from its folders: which of the folders
+    /// below is the show's, when the library read straight through one.
+    #[serde(default)]
+    pub name: String,
     /// The series' folder under its library folder there, `/` between folders
-    /// (`Show/Season 2`): where a show the host does not hold goes here. Empty for a film.
+    /// (`Show/Season 2`): where a show the host does not hold goes here. A film's is the
+    /// folder it has to itself in a Movies folder, or empty.
     #[serde(default)]
     pub folder: String,
     /// Whether the document's match is only the sending device's guess: the host places
     /// the file by it and keeps nothing of it.
     #[serde(default)]
     pub guessed: bool,
+    /// Whether the series holds several seasons there, so its match is the first one's and
+    /// not this episode's.
+    #[serde(default)]
+    pub spans: bool,
     /// The file's path under its series' folder there, `/` between folders: where it
     /// goes under the same series here. A film's is its file name.
     pub file: String,
+    /// The episode's number and season there; an extra has no number.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub season: Option<u32>,
+    #[serde(default)]
+    pub extra: bool,
     /// The file's size in bytes, which the `PUT` must bring exactly; 0 without a copy.
     pub size: u64,
     /// Whether the file comes too. Without it only the history merges, which needs

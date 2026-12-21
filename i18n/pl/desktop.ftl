@@ -1566,6 +1566,15 @@ get-show-pick-provider = Wybierz dostawcę
 # $groups is the release groups, joined with get-show-and
 get-show-plan-line = { $episodes } od { $groups } z { $source }.
 get-show-and = { $first } i { $second }
+# Where $device is a computer's name.
+get-show-not-on-host = Nie ma na { $device }
+get-show-host-has =
+    { $count ->
+        [one] { $device } ma już { $episodes }.
+        [few] { $device } ma już { $episodes }.
+        [many] { $device } ma już { $episodes }.
+       *[other] { $device } ma już { $episodes }.
+    }
 get-show-library-has =
     { $count ->
         [one] Twoja biblioteka ma już { $episodes }.
@@ -1859,6 +1868,8 @@ downloads-speed-down = ↓ { $speed }/s
 downloads-time-left = Zostało { $time }
 downloads-repair-trying = Próba krótszych wyszukiwań
 downloads-sent-to-client = Wysłano { $title } do { $client }
+# $client is another computer that took it and has not said it is in yet.
+downloads-sent-to-client-adding = Wysłano { $title } do { $client }. Nadal trwa dodawanie.
 downloads-files-torrents = to, co pobrały torrenty
 downloads-files-torrents-remote = to, co pobrały torrenty, usunięte przez { $client }
 downloads-files-folder-and = { $folder } i { $torrents }
@@ -1915,6 +1926,8 @@ downloads-summary-client-off = { $client } nie jest połączony. Sprawdź jego a
 downloads-summary-native = Anibeam sam przeszukuje Twoje źródła.
 downloads-summary-native-with = Anibeam sam przeszukuje Twoje źródła. { $client }
 downloads-subscribed-as = Zasubskrybowano jako { $name }.
+# $client is another computer that was asked and has not said it follows the show yet.
+downloads-asked-to-subscribe = Poproszono { $client } o subskrypcję { $name }. Nadal trwa konfiguracja.
 downloads-repaired =
     { $count ->
         [one] Naprawiono { $name }: kanał znajduje { $count } wydanie
@@ -1935,6 +1948,13 @@ downloads-sent-torrents =
         [few] Wysłano { $count } torrenty do { $client }.
         [many] Wysłano { $count } torrentów do { $client }.
        *[other] Wysłano { $count } torrenta do { $client }.
+    }
+downloads-sent-torrents-adding =
+    { $count ->
+        [one] Wysłano { $count } torrent do { $client }. Nadal jest dodawany.
+        [few] Wysłano { $count } torrenty do { $client }. Nadal są dodawane.
+        [many] Wysłano { $count } torrentów do { $client }. Nadal są dodawane.
+       *[other] Wysłano { $count } torrenta do { $client }. Nadal są dodawane.
     }
 downloads-added-torrents =
     { $count ->

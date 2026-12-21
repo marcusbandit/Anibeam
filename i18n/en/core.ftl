@@ -525,7 +525,17 @@ core-target-downloads-sent =
         [one] Sent 1 download to { $device }.
        *[other] Sent { $count } downloads to { $device }.
     }
+# The host took them and has not said they are in yet.
+core-target-downloads-adding =
+    { $count ->
+        [one] Sent 1 download to { $device }. It is still being added.
+       *[other] Sent { $count } downloads to { $device }. They are still being added.
+    }
 core-target-subscribed = { $device } is now following { $name }.
+# The host was asked to follow a show and has not confirmed yet.
+core-target-subscribing = Asked { $device } to follow { $name }. It is still setting that up.
+# The link points at this computer itself, so the host cannot open it.
+core-target-local-link = Could not get { $name } from this computer to send it on.
 core-send-not-taken = { $device } does not accept episodes from this device.
 core-send-not-here = This episode is not on this device.
 core-send-sent = Sent your progress to { $device }.
@@ -540,6 +550,9 @@ core-target-failed = { $device } could not complete the request: { $error }
 core-send-downloading = This episode is still downloading. Send it when it has finished.
 core-send-offline = That computer cannot reach this show's folder right now. Its drive is unplugged or offline.
 core-send-other-show = That computer has a different show in the folder with this name.
+# The show is one loose episode there; a season folder beside it would turn it into a film.
+core-send-would-split = That computer has one episode of this show without a season folder. Put it in a season folder there, then send again.
+core-send-has-film = That computer already has another version of this movie.
 core-send-bad-name = That computer cannot save a file or folder with this name.
 core-send-disk-full = That computer does not have enough free space for this episode.
 core-send-cannot-save = That computer could not save the episode: { $error }

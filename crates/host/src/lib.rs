@@ -25,6 +25,7 @@ pub mod libraries;
 mod pair_routes;
 pub mod pairing;
 pub mod peers;
+mod place;
 pub mod send;
 pub mod server;
 pub mod stream;

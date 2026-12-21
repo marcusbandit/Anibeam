@@ -24,10 +24,12 @@ use std::time::{Duration, Instant};
 use anibeam_contract::*;
 use anibeam_foundation::blocking::blocking;
 use anibeam_foundation::sync::recover;
+use anibeam_foundation::trust::Asker;
 use anibeam_host_api as wire;
 use anibeam_library::overlay::{self, HostLibrary};
 
 use crate::Host;
+use crate::trust;
 
 /// The env var that names the hosts to read in place of the tailnet.
 pub const LIBRARIES_ENV: &str = "ANIBEAM_HOST_LIBRARIES";
@@ -123,13 +125,12 @@ impl Libraries {
         Ok(self.http.get_or_init(|| http).clone())
     }
 
-    /// The host read under this name, with its number and base URL: the first read
-    /// first, when two answer to one name.
-    pub(crate) fn named(&self, device: &str) -> Option<(HostLibrary, String)> {
+    /// One of the owner's own hosts by its stable id, with its base URL.
+    pub(crate) fn own(&self, id: &str) -> Option<(HostLibrary, String)> {
         let library = self
             .libraries()
             .iter()
-            .find(|l| l.name == device)
+            .find(|l| l.own && l.id == id)
             .cloned()?;
         let base = self.base(library.index)?;
         Some((library, base))
@@ -182,6 +183,43 @@ pub fn read(host: &Arc<Host>, force: bool) {
     handle.spawn(async move { refresh(&host, fixed).await });
 }
 
+/// Reads every host again and waits for it, for a call that names one the last read did not
+/// find: it may have come up since. Nothing while reading is off.
+pub(crate) async fn read_again(host: &Arc<Host>) {
+    let libs = &host.libraries;
+    let fixed = libs.bases();
+    if !libs.on.load(Ordering::SeqCst) && fixed.is_none() {
+        return;
+    }
+    // One already running began before the call did, so it may have asked too early.
+    let give_up = Instant::now() + READ_FOR;
+    while libs.reading.swap(true, Ordering::SeqCst) {
+        if Instant::now() > give_up {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    *recover(&libs.last) = Some(Instant::now());
+    refresh(host, fixed).await;
+}
+
+/// Whether the tailnet still says the owner's device with this id is at `base`: an address
+/// can pass to another device after the last read. True for a host read by its address.
+pub(crate) async fn still_own(host: &Arc<Host>, id: &str, base: &str) -> bool {
+    if host.libraries.bases().is_some() {
+        return true;
+    }
+    let host = host.clone();
+    let (id, base) = (id.to_string(), base.to_string());
+    tokio::task::spawn_blocking(move || {
+        host.tailnet(true)
+            .and_then(|t| at(&t, base))
+            .is_some_and(|found| found.own && found.id == id)
+    })
+    .await
+    .unwrap_or(false)
+}
+
 /// Reads every host now and waits for it, for a test: the fixed bases, or the tailnet.
 pub fn read_now(host: &Arc<Host>) {
     let fixed = host.libraries.bases();
@@ -195,16 +233,23 @@ pub fn read_now(host: &Arc<Host>) {
 /// a slow one holds back none of the others, and what they hold shows before their
 /// posters: those come after, and the cards are told again when they land.
 async fn refresh(host: &Arc<Host>, fixed: Option<Vec<String>>) {
-    let bases = match fixed {
-        Some(bases) => bases,
+    let found = match fixed {
+        Some(bases) => bases
+            .into_iter()
+            .map(|base| Found {
+                id: base.clone(),
+                own: true,
+                base,
+            })
+            .collect(),
         None => discover(host).await,
     };
     let mut reads = tokio::task::JoinSet::new();
-    for (order, base) in bases.into_iter().enumerate() {
+    for (order, one) in found.into_iter().enumerate() {
         let host = host.clone();
         reads.spawn(async move {
-            let read = read_one(&host, &base).await;
-            (order, base, read)
+            let read = read_one(&host, &one).await;
+            (order, one.base, read)
         });
     }
     let mut found = Vec::new();
@@ -250,6 +295,8 @@ fn same(a: &[HostLibrary], b: &[HostLibrary]) -> bool {
     a.len() == b.len()
         && a.iter().zip(b).all(|(a, b)| {
             a.index == b.index
+                && a.id == b.id
+                && a.own == b.own
                 && a.name == b.name
                 && a.features == b.features
                 && a.snapshot.series == b.snapshot.series
@@ -300,25 +347,49 @@ fn announce(host: &Arc<Host>) {
     }
 }
 
-/// The base URL of every trusted Anibeam on the tailnet that answers its hello.
-async fn discover(host: &Arc<Host>) -> Vec<String> {
+/// A host to read: its base URL, its stable id, and whether it is the owner's own.
+#[derive(Clone, Debug, PartialEq)]
+struct Found {
+    base: String,
+    id: String,
+    own: bool,
+}
+
+/// The device the tailnet has at a base URL. Who it is and whose is what Tailscale says of
+/// the address, never what the device says of itself. None for an address of no peer.
+fn at(tailnet: &trust::Tailnet, base: String) -> Option<Found> {
+    let ip = base
+        .strip_prefix("http://")?
+        .parse::<std::net::SocketAddr>()
+        .ok()?
+        .ip();
+    let peer = tailnet.peer(trust::canonical(ip))?;
+    Some(Found {
+        id: peer.id.clone(),
+        // A machine that cannot say whose it is has no devices of the same person.
+        own: tailnet.me_user.is_some() && trust::whose(tailnet, Some(peer)) == Asker::Owner,
+        base,
+    })
+}
+
+/// Every trusted Anibeam on the tailnet that answers its hello.
+async fn discover(host: &Arc<Host>) -> Vec<Found> {
     let reader = host.clone();
     let asked = tokio::task::spawn_blocking(move || {
         let tailnet = reader.tailnet(false)?;
-        Some(crate::peers::candidates(
-            &tailnet,
-            &reader.switched_off(),
-            wire::DEFAULT_PORT,
-        ))
+        let asked = crate::peers::candidates(&tailnet, &reader.switched_off(), wire::DEFAULT_PORT);
+        Some((tailnet, asked))
     })
     .await
     .ok()
-    .flatten()
-    .unwrap_or_default();
+    .flatten();
+    let Some((tailnet, asked)) = asked else {
+        return Vec::new();
+    };
     crate::peers::find(asked)
         .await
         .into_iter()
-        .map(|h| h.url)
+        .filter_map(|h| at(&tailnet, h.url))
         .collect()
 }
 
@@ -362,8 +433,9 @@ struct Wanted {
 /// None when what answers is not an Anibeam.
 async fn read_one(
     host: &Arc<Host>,
-    base: &str,
+    found: &Found,
 ) -> Result<Option<(HostLibrary, Wanted)>, CoreError> {
+    let base = found.base.as_str();
     let http = anibeam_net::lan_client(READ_FOR)?;
     let (body, _) = fetch(&http, &format!("{base}{}", wire::HELLO), 64 * 1024).await?;
     let Ok(hello) = serde_json::from_slice::<wire::Hello>(&body) else {
@@ -412,6 +484,8 @@ async fn read_one(
     Ok(Some((
         HostLibrary {
             index,
+            id: found.id.clone(),
+            own: found.own,
             name,
             snapshot,
             posters,
@@ -885,6 +959,29 @@ fn skip_later(host: &Arc<Host>, index: u16, theirs: u64, ours: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A host is who the tailnet says is at its address, and only the owner's own device
+    /// is one to send to.
+    #[test]
+    fn whose_a_host_is_comes_from_the_tailnet() {
+        let t = trust::read_status(
+            br#"{
+                "Self": {"ID": "nSelf", "UserID": 1, "TailscaleIPs": ["100.64.0.1"]},
+                "Peer": {
+                    "a": {"ID": "nDesk", "HostName": "desk", "UserID": 1, "Online": true, "TailscaleIPs": ["100.64.0.2"]},
+                    "b": {"ID": "nGuest", "HostName": "desk", "UserID": 2, "Online": true, "TailscaleIPs": ["100.64.0.3"]},
+                    "c": {"ID": "nNobody", "HostName": "desk", "Online": true, "TailscaleIPs": ["100.64.0.4"]}
+                },
+                "User": {"1": {"ID": 1}, "2": {"ID": 2}}
+            }"#,
+        )
+        .unwrap();
+        let seen = |ip: &str| at(&t, format!("http://{ip}:8790")).map(|f| (f.id, f.own));
+        assert_eq!(seen("100.64.0.2"), Some(("nDesk".into(), true)));
+        assert_eq!(seen("100.64.0.3"), Some(("nGuest".into(), false)));
+        assert_eq!(seen("100.64.0.4"), Some(("nNobody".into(), false)));
+        assert_eq!(seen("100.64.0.9"), None, "no device of the tailnet");
+    }
 
     #[test]
     fn a_host_keeps_its_number_and_a_poster_its_name() {

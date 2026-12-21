@@ -1288,7 +1288,7 @@ FocusScope {
             var ep = row.episode
             var title = ep.number !== undefined && ep.number !== null ? words.t("episode-number", { number: ep.number }) : row.title
             frame.receivingHosts().forEach(function(h) {
-                out.push({ text: words.t("frame-send-to-host", { device: h.device }), icon: "send", action: function() { sendSheet.openFor(ep, title, h.device) } })
+                out.push({ text: words.t("frame-send-to-host", { device: h.device }), icon: "send", action: function() { sendSheet.openFor(ep, title, h) } })
             })
         }
         return out

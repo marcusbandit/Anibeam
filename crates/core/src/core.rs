@@ -1196,8 +1196,16 @@ impl Core {
             Call::ListTargets => Ok(Reply::Targets {
                 hosts: host::targets::list(&self.host),
             }),
-            Call::SendToHost { file, device, copy } => {
-                host::send::start(&self.host, file, device, copy).map(started)
+            Call::TargetHas {
+                to,
+                series,
+                anilist,
+                names,
+            } => Ok(host::targets::holds(
+                &self.host, &to, series, anilist, &names,
+            )),
+            Call::SendToHost { file, to, copy } => {
+                host::send::start(&self.host, file, to, copy).map(started)
             }
             Call::ListTailnetDevices => host::devices_call(&self.host),
             Call::SetTailnetDeviceTrust { device, trusted } => {

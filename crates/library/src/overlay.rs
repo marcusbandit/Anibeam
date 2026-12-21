@@ -49,7 +49,13 @@ pub struct HostLibrary {
     /// This core's number for the host, the one in [`remote`] ids. Kept for as long as the
     /// core runs, so an id a shell holds goes on naming the same host.
     pub index: u16,
-    /// The host's name, from its hello.
+    /// The host's stable id: its node id on the tailnet, which no hello can change. The
+    /// address, for a host read by its address in development.
+    pub id: String,
+    /// Whether it is one of the owner's own devices, by whose the tailnet says it is. Only
+    /// such a host is sent anything (#1779).
+    pub own: bool,
+    /// The host's name, from its hello: for showing, never for finding it.
     pub name: String,
     pub snapshot: wire::Snapshot,
     /// The local copy of each series' poster, by the host's series id.
@@ -626,6 +632,8 @@ mod tests {
         HostLibrary {
             features: Vec::new(),
             index,
+            id: name.to_string(),
+            own: true,
             name: name.to_string(),
             snapshot: wire::Snapshot {
                 series,

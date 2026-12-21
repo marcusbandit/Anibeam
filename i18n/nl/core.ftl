@@ -482,7 +482,14 @@ core-target-downloads-sent =
         [one] 1 download naar { $device } gestuurd.
        *[other] { $count } downloads naar { $device } gestuurd.
     }
+core-target-downloads-adding =
+    { $count ->
+        [one] 1 download naar { $device } gestuurd. Die wordt nog toegevoegd.
+       *[other] { $count } downloads naar { $device } gestuurd. Ze worden nog toegevoegd.
+    }
 core-target-subscribed = { $device } volgt nu { $name }.
+core-target-subscribing = { $device } gevraagd om { $name } te volgen. Dat wordt nog ingesteld.
+core-target-local-link = Kon { $name } niet van deze computer ophalen om door te sturen.
 core-send-not-taken = { $device } accepteert geen afleveringen van dit apparaat.
 core-send-not-here = Deze aflevering staat niet op dit apparaat.
 core-send-sent = Je voortgang naar { $device } gestuurd.
@@ -497,6 +504,8 @@ core-target-failed = { $device } kon het verzoek niet uitvoeren: { $error }
 core-send-downloading = Deze aflevering wordt nog gedownload. Stuur hem zodra hij klaar is.
 core-send-offline = Die computer kan de map van deze serie nu niet bereiken. De schijf is losgekoppeld of offline.
 core-send-other-show = Die computer heeft een andere serie in de map met deze naam.
+core-send-would-split = Die computer heeft één aflevering van deze serie zonder seizoensmap. Zet die daar in een seizoensmap en stuur opnieuw.
+core-send-has-film = Die computer heeft al een andere versie van deze film.
 core-send-bad-name = Die computer kan geen bestand of map met deze naam opslaan.
 core-send-disk-full = Die computer heeft niet genoeg vrije ruimte voor deze aflevering.
 core-send-cannot-save = Die computer kon de aflevering niet opslaan: { $error }

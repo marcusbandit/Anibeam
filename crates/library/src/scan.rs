@@ -249,7 +249,11 @@ fn previously_tracked(tx: &Transaction, id: u64) -> Result<bool, CoreError> {
 /// show (or a missing direct child): a sample it held or an episode deleted
 /// since need not be there, or else the only one with a match or a
 /// history; a Specials, OVA, Extras or later-season row never moves, and a
-/// new-path row is dropped first only when blank. Returns (moved, dropped).
+/// new-path row is dropped first only when blank.
+///
+/// The other way too: a second season folder beside the only one a show had makes each a
+/// show of its own (`Show` is now `Show/Season 1` and `Show/Season 2`), and the old row,
+/// with its match and history, goes with the files it holds. Returns (moved, dropped).
 fn repoint_moved_shows(
     tx: &Transaction,
     scanned: &[&ScannedSeries],
@@ -334,6 +338,40 @@ fn repoint_moved_shows(
             existing.insert(key, e);
         }
         moved.push(id);
+    }
+    for (path, id, missing) in &orphans {
+        if *missing || moved.contains(id) {
+            continue;
+        }
+        let held: HashSet<String> = tx
+            .prepare_cached("SELECT path FROM files WHERE series_id = ?1")?
+            .query_map(params![*id as i64], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
+        let mut into = scanned.iter().filter(|s| {
+            s.kind == SeriesKind::Show
+                && s.path != *path
+                && under(&s.path, path)
+                && s.files.iter().any(|f| held.contains(&f.path))
+        });
+        let (Some(s), None) = (into.next(), into.next()) else {
+            continue;
+        };
+        let key = (show.to_string(), s.path.clone());
+        if let Some(e) = existing.get(&key) {
+            if !is_blank(tx, e.id)? {
+                continue;
+            }
+            tx.execute("DELETE FROM series WHERE id = ?1", params![e.id as i64])?;
+            deleted.push(e.id);
+        }
+        tx.execute(
+            "UPDATE series SET path = ?2, folder_name = ?3 WHERE id = ?1",
+            params![*id as i64, s.path, s.name],
+        )?;
+        if let Some(e) = existing.remove(&(show.to_string(), path.clone())) {
+            existing.insert(key, e);
+        }
+        moved.push(*id);
     }
     Ok((moved, deleted))
 }
@@ -2312,6 +2350,41 @@ mod tests {
             paths_of(&store)[0],
             (season, "/lib/Show/Season 2".to_string())
         );
+        store.close();
+    }
+
+    /// `Show` with one season folder is one show; a second makes each its own, and the
+    /// first keeps what the person had there.
+    #[test]
+    fn a_second_season_folder_leaves_the_first_its_row() {
+        const S1: &str = "/lib/Show/Season 1/Show - 01.mkv";
+        const S2: &str = "/lib/Show/Season 2/Show - 01.mkv";
+        let (_dir, store) = store_with_source();
+        let id = old_row(&store, "/lib/Show", Some(S1), "provider = 'anilist'");
+        watched(&store, id);
+        let r = store
+            .tx(|tx| {
+                reconcile_source(
+                    tx,
+                    1,
+                    &[
+                        scanned(SeriesKind::Show, "/lib/Show/Season 1", "Show", &[S1]),
+                        scanned(
+                            SeriesKind::Show,
+                            "/lib/Show/Season 2",
+                            "Show Season 2",
+                            &[S2],
+                        ),
+                    ],
+                    Some(&["/lib/Show".to_string()]),
+                    20,
+                )
+            })
+            .unwrap();
+        assert!(r.removed.is_empty(), "{r:?}");
+        assert_eq!(paths_of(&store)[0], (id, "/lib/Show/Season 1".to_string()));
+        assert_eq!(shows(&store).len(), 2);
+        assert!(shows(&store).iter().all(|(.., missing)| !missing));
         store.close();
     }
 

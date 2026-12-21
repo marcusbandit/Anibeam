@@ -25,8 +25,9 @@ use anibeam_host_api as wire;
 use rusqlite::Connection;
 
 use crate::Host;
+use crate::place::Onto;
 use crate::transfer::format::{
-    self, Completed, Document, History, MatchEntry, ResumeEntry, SeriesEntry,
+    self, Completed, Document, History, MatchEntry, ResumeEntry, SeriesEntry, View,
 };
 use crate::transfer::{export, file_name, import};
 use anibeam_contract::*;
@@ -146,8 +147,13 @@ impl Ids {
 }
 
 impl Local {
-    pub(crate) fn is_kind_of(&self, entry: &SeriesEntry) -> bool {
-        self.kind == kind_column(&entry.kind)
+    pub(crate) fn is_film(&self) -> bool {
+        self.kind == "movie"
+    }
+
+    /// Whether the person here chose its match.
+    pub(crate) fn confirmed(&self) -> bool {
+        self.confirmed
     }
 
     /// Whether this is the entry's show by some provider's id.
@@ -377,23 +383,96 @@ pub async fn merge(services: &Services, doc: Document) -> Result<Merged, CoreErr
     merge_mapped(services, doc, here, mapping).await
 }
 
-/// Merges a document of one series onto the series here with that id, whatever the two
-/// are called: an episode sent here was already placed in it (#1779).
-pub(crate) async fn merge_onto(
+/// Merges the history of one episode sent here onto the episode it was placed on (#1779),
+/// whatever either is called or keyed by on the device that sent it. `match_` is the match
+/// its series takes with it, when the person there chose one and the series here is that
+/// episode alone.
+pub(crate) async fn merge_episode(
     services: &Services,
-    doc: Document,
+    history: Option<History>,
+    match_: Option<MatchEntry>,
     series: u64,
+    onto: &Onto,
 ) -> Result<Merged, CoreError> {
     let here = services.store.write_async(|c| locals(c)).await?;
-    let at = here.iter().position(|l| l.id == series);
-    let mapping = doc
-        .series
-        .first()
-        .zip(at)
-        .map(|(entry, i)| (normalise(&entry.path), i))
+    let Some(local) = here.iter().find(|l| l.id == series) else {
+        return Ok(Merged::default());
+    };
+    let adopt = match_
+        .filter(|_| !local.confirmed)
+        .map(|m| (local.id, m))
         .into_iter()
         .collect();
-    merge_mapped(services, doc, here, mapping).await
+    let history = history.map(|h| onto_episode(h, local, onto));
+    merge_here(services, adopt, history, &here).await
+}
+
+/// One episode's history rows, all of them, rewritten onto one episode here.
+fn onto_episode(history: History, local: &Local, onto: &Onto) -> History {
+    let film = local.is_film();
+    // A film has one episode and keys by its own path.
+    let (number, season, file) = match onto {
+        Onto::File(path) => (0.0, None, Some(path.to_string_lossy().into_owned())),
+        Onto::Episode { number, season } => (*number, *season, None),
+    };
+    let row_file = file.clone().filter(|_| !film);
+    let completed = |c: Completed| Completed {
+        series: local.path.clone(),
+        episode: number,
+        season,
+        file: row_file.clone(),
+        ..c
+    };
+    History {
+        views: history
+            .views
+            .into_iter()
+            .map(|v| View {
+                series: local.path.clone(),
+                last_episode: number,
+                season,
+                file: row_file.clone(),
+                ..v
+            })
+            .collect(),
+        completed: history.completed.into_iter().map(completed).collect(),
+        removed: Vec::new(),
+        resume_points: history
+            .resume_points
+            .into_iter()
+            .map(|r| {
+                let (ResumeEntry::Series {
+                    position,
+                    duration,
+                    at,
+                    ..
+                }
+                | ResumeEntry::File {
+                    position,
+                    duration,
+                    at,
+                    ..
+                }) = r;
+                match &file {
+                    Some(file) => ResumeEntry::File {
+                        file: file.clone(),
+                        position,
+                        duration,
+                        at,
+                    },
+                    None => ResumeEntry::Series {
+                        series: local.path.clone(),
+                        episode: number,
+                        season,
+                        position,
+                        duration,
+                        at,
+                    },
+                }
+            })
+            .collect(),
+        extra: HashMap::new(),
+    }
 }
 
 async fn merge_mapped(
@@ -407,8 +486,7 @@ async fn merge_mapped(
         .map(|(there, &i)| (there.clone(), here[i].path.clone()))
         .collect();
 
-    // Matches first, onto series here with none confirmed, so a series that
-    // takes one sorts and tracks right before its history lands.
+    // Only onto series here with none confirmed.
     let adopt: Vec<(u64, MatchEntry)> = doc
         .series
         .iter()
@@ -418,6 +496,18 @@ async fn merge_mapped(
             (!local.confirmed).then_some((local.id, wanted))
         })
         .collect();
+    let history = doc.history.map(|h| translate(h, &paths));
+    merge_here(services, adopt, history, &here).await
+}
+
+/// Writes matches and history already on the paths here. The matches go first, so a
+/// series that takes one sorts and tracks right before its history lands.
+async fn merge_here(
+    services: &Services,
+    adopt: Vec<(u64, MatchEntry)>,
+    history: Option<History>,
+    here: &[Local],
+) -> Result<Merged, CoreError> {
     let now = time::now_secs();
     let mut touched: Vec<u64> = adopt.iter().map(|(id, _)| *id).collect();
     let matches = services
@@ -433,7 +523,6 @@ async fn merge_mapped(
         })
         .await?;
 
-    let history = doc.history.map(|h| translate(h, &paths));
     let ids_by_path: HashMap<&str, u64> = here.iter().map(|l| (l.path.as_str(), l.id)).collect();
     let found = match history {
         Some(history) => {
@@ -619,7 +708,6 @@ pub fn pull_back(host: &Arc<Host>, from: IpAddr) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::transfer::format::{Completed, View};
     use serde_json::json;
     use std::path::Path;
 

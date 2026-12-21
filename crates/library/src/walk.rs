@@ -122,10 +122,61 @@ fn classify_subfolder_label(folder_name: &str) -> Option<SubfolderLabel> {
     extract_season_number(&cleaned).map(SubfolderLabel::Season)
 }
 
-/// Whether a folder's name says which part of a show it holds (`Season 2`, `OVA`,
-/// `Specials`), so two shows can each have a folder called that.
-pub fn names_a_part(folder_name: &str) -> bool {
-    classify_subfolder_label(folder_name).is_some()
+/// A part of a show that has a folder or a season number of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Part {
+    Season(u32),
+    Ova,
+    Special,
+}
+
+impl Part {
+    /// The part a season number names: season 0 is the specials.
+    pub fn of_season(n: u32) -> Part {
+        if n == 0 {
+            Part::Special
+        } else {
+            Part::Season(n)
+        }
+    }
+}
+
+/// The part of a show a folder's name says it holds (`Season 2`, `Show OVA`, `Specials`).
+pub fn part_named(folder_name: &str) -> Option<Part> {
+    classify_subfolder_label(folder_name).map(|label| match label {
+        SubfolderLabel::Season(n) => Part::of_season(n),
+        SubfolderLabel::Ova => Part::Ova,
+        SubfolderLabel::Special => Part::Special,
+    })
+}
+
+/// Whether a folder is only a part of the show in the folder above it: `Season 2`, `OVA`
+/// or `Extras`, bare or after that folder's own title. A label after some other title
+/// (`Other Show OVA`, `Special A`) names a show.
+pub fn is_part_folder(folder_name: &str, above: &str) -> bool {
+    is_bare_label(folder_name, &title_key(&clean_folder_title(above)))
+}
+
+/// Whether a folder is named for one episode, as a torrent of one brings it.
+pub fn names_one_episode(folder_name: &str) -> bool {
+    ONE_EPISODE.is_match(folder_name)
+}
+
+/// Whether nothing but a label is left of a folder's name, or the show's own title.
+fn is_bare_label(folder_name: &str, show: &str) -> bool {
+    let cleaned = clean_folder_title(folder_name);
+    if EXTRAS_FOLDER.is_match(&cleaned) {
+        return true;
+    }
+    if classify_subfolder_label(folder_name).is_none() {
+        return false;
+    }
+    let rest = [&*OVA, &*SPECIAL, &*ORDINAL_SEASON]
+        .into_iter()
+        .chain(SEASON_PATTERNS.iter())
+        .fold(cleaned, |s, re| re.replace_all(&s, " ").into_owned());
+    let rest = title_key(&rest);
+    rest.is_empty() || rest == show
 }
 
 fn ova_season(cleaned: &str) -> Option<u32> {
@@ -373,21 +424,11 @@ fn is_companion_folder(dir: &Path, show: &str) -> bool {
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let cleaned = clean_folder_title(&name);
-    if EXTRAS_FOLDER.is_match(&cleaned) {
-        return true;
-    }
-    match classify_subfolder_label(&name) {
-        None => return false,
-        Some(SubfolderLabel::Season(n)) if n > 1 => return false,
-        Some(_) => {}
-    }
-    let rest = [&*OVA, &*SPECIAL, &*ORDINAL_SEASON]
-        .into_iter()
-        .chain(SEASON_PATTERNS.iter())
-        .fold(cleaned, |s, re| re.replace_all(&s, " ").into_owned());
-    let rest = title_key(&rest);
-    rest.is_empty() || rest == show
+    let later = matches!(
+        classify_subfolder_label(&name),
+        Some(SubfolderLabel::Season(n)) if n > 1
+    );
+    is_bare_label(&name, show) && (!later || EXTRAS_FOLDER.is_match(&clean_folder_title(&name)))
 }
 
 /// A folder that holds one part of a show rather than the show itself:
@@ -791,6 +832,31 @@ mod tests {
     use super::*;
     use std::fs;
     use std::path::Path;
+
+    #[test]
+    fn a_part_of_a_show_is_told_from_a_show_named_like_one() {
+        for part in [
+            "Season 2",
+            "2nd Season",
+            "OVA",
+            "Specials",
+            "Extras",
+            "Moon Garden S2",
+        ] {
+            assert!(is_part_folder(part, "[Group] Moon Garden"), "{part}");
+        }
+        for show in [
+            "Moon Garden",
+            "Quiet Harbor OVA",
+            "Special A",
+            "Quiet Harbor Season 2",
+        ] {
+            assert!(!is_part_folder(show, "Moon Garden"), "{show}");
+        }
+        assert_eq!(part_named("2nd Season"), Some(Part::Season(2)));
+        assert_eq!(part_named("Season 0"), Some(Part::Special));
+        assert_eq!(part_named("Moon Garden"), None);
+    }
 
     fn touch(p: &Path) {
         fs::create_dir_all(p.parent().unwrap()).unwrap();

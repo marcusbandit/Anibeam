@@ -13,26 +13,27 @@ Sheet {
     focusBack: "prev"
     property var file: ({})
     property string rowTitle: ""
-    property string device: ""
+    // The host it goes to, as `ListTargets` gives it: { id, device }
+    property var host: ({ id: "", device: "" })
     property bool copy: true
     property var error: null
     readonly property real pad: theme.space(6)
 
-    function openFor(ep, title, device) {
+    function openFor(ep, title, host) {
         root.file = ep || {}
         root.rowTitle = title || ""
-        root.device = device
+        root.host = host
         root.error = null
         // The host holds this episode already: the progress is what is worth sending
         var places = (ep && ep.places) || []
-        root.copy = !places.some(function(p) { return p.holder === "Host" && p.device === device })
+        root.copy = !places.some(function(p) { return p.holder === "Host" && p.device === host.device })
         root.present()
         sendButton.forceActiveFocus()
     }
     function send() {
-        var r = Door.call("SendToHost", { file: Number(root.file.file), device: root.device, copy: root.copy })
+        var r = Door.call("SendToHost", { file: Number(root.file.file), to: { holder: "Host", id: root.host.id, device: root.host.device }, copy: root.copy })
         if (r.error) { root.error = r.error; return }
-        frame.sendingToHost(r.reply.job, root.device)
+        frame.sendingToHost(r.reply.job, root.host.device)
         root.close()
     }
     function step(dir) {
@@ -45,6 +46,8 @@ Sheet {
 
     panelWidth: fitWidth(theme.space(130))
     panelHeight: fitHeight(body.implicitHeight + root.pad * 2)
+    // Tab is caught on each stop too: the focus chain moves on from the item that has the
+    // focus before the sheet hears the key
     Keys.onTabPressed: function(e) { root.step(1); e.accepted = true }
     Keys.onBacktabPressed: function(e) { root.step(-1); e.accepted = true }
     Keys.onEscapePressed: root.close()
@@ -66,12 +69,14 @@ Sheet {
                 objectName: "send-to-host-title"
                 width: parent.width - closeButton.width - theme.space(4)
                 anchors.verticalCenter: parent.verticalCenter
-                text: words.t("send-to-host-title", { episode: root.rowTitle, device: root.device })
+                text: words.t("send-to-host-title", { episode: root.rowTitle, device: root.host.device })
                 role: "heading"
                 wrapMode: Text.Wrap
             }
             Button {
                 id: closeButton
+                Keys.onTabPressed: function(e) { root.step(1); e.accepted = true }
+                Keys.onBacktabPressed: function(e) { root.step(-1); e.accepted = true }
                 objectName: "send-to-host-close"
                 anchors.right: parent.right
                 anchors.top: parent.top
@@ -110,6 +115,8 @@ Sheet {
                 }
                 Switch {
                     id: copySwitch
+                    Keys.onTabPressed: function(e) { root.step(1); e.accepted = true }
+                    Keys.onBacktabPressed: function(e) { root.step(-1); e.accepted = true }
                     objectName: "send-to-host-copy"
                     anchors.verticalCenter: parent.verticalCenter
                     accessibleName: copyLabel.text
@@ -142,6 +149,8 @@ Sheet {
                 spacing: theme.space(2)
                 Button {
                     id: cancelButton
+                    Keys.onTabPressed: function(e) { root.step(1); e.accepted = true }
+                    Keys.onBacktabPressed: function(e) { root.step(-1); e.accepted = true }
                     objectName: "send-to-host-cancel"
                     flat: true
                     msg: "action-cancel"
@@ -149,6 +158,8 @@ Sheet {
                 }
                 Button {
                     id: sendButton
+                    Keys.onTabPressed: function(e) { root.step(1); e.accepted = true }
+                    Keys.onBacktabPressed: function(e) { root.step(-1); e.accepted = true }
                     objectName: "send-to-host-send"
                     primary: true
                     icon: "send"

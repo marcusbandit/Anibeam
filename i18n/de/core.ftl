@@ -481,7 +481,14 @@ core-target-downloads-sent =
         [one] 1 Download an { $device } gesendet.
        *[other] { $count } Downloads an { $device } gesendet.
     }
+core-target-downloads-adding =
+    { $count ->
+        [one] 1 Download an { $device } gesendet. Er wird noch hinzugefügt.
+       *[other] { $count } Downloads an { $device } gesendet. Sie werden noch hinzugefügt.
+    }
 core-target-subscribed = { $device } hat { $name } jetzt abonniert.
+core-target-subscribing = { $device } gebeten, { $name } zu abonnieren. Es wird noch eingerichtet.
+core-target-local-link = Konnte { $name } nicht von diesem Computer abrufen, um es weiterzuleiten.
 core-send-not-taken = { $device } nimmt keine Folgen von diesem Gerät an.
 core-send-not-here = Diese Folge ist nicht auf diesem Gerät.
 core-send-sent = Deinen Fortschritt an { $device } gesendet.
@@ -496,6 +503,8 @@ core-target-failed = { $device } konnte die Anfrage nicht ausführen: { $error }
 core-send-downloading = Diese Folge wird noch heruntergeladen. Sende sie, wenn sie fertig ist.
 core-send-offline = Der Computer erreicht den Ordner dieser Serie gerade nicht. Sein Laufwerk ist getrennt oder offline.
 core-send-other-show = Der Computer hat eine andere Serie im Ordner mit diesem Namen.
+core-send-would-split = Der Computer hat eine einzelne Folge dieser Serie ohne Staffelordner. Verschiebe sie dort in einen Staffelordner und sende nochmal.
+core-send-has-film = Der Computer hat schon eine andere Version dieses Films.
 core-send-bad-name = Der Computer kann keine Datei und keinen Ordner mit diesem Namen speichern.
 core-send-disk-full = Der Computer hat nicht genug freien Speicherplatz für diese Folge.
 core-send-cannot-save = Der Computer konnte die Folge nicht speichern: { $error }

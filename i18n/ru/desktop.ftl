@@ -1535,6 +1535,13 @@ get-show-pick-provider = Выберите источник
 # $groups is the release groups, joined with get-show-and
 get-show-plan-line = { $episodes } от { $groups } на { $source }.
 get-show-and = { $first } и { $second }
+# Where $device is a computer's name.
+get-show-not-on-host = Нет на { $device }
+get-show-host-has =
+    { $count ->
+        [one] На { $device } уже есть { $episodes }.
+       *[other] На { $device } уже есть { $episodes }.
+    }
 get-show-library-has =
     { $count ->
         [one] В библиотеке уже есть { $episodes }.
@@ -1820,6 +1827,8 @@ downloads-speed-down = ↓ { $speed }/с
 downloads-time-left = Осталось { $time }
 downloads-repair-trying = Пробуем запросы короче
 downloads-sent-to-client = «{ $title }» отправлен в { $client }
+# $client is another computer that took it and has not said it is in yet.
+downloads-sent-to-client-adding = «{ $title }» отправлен на { $client }. Добавление ещё идёт.
 downloads-files-torrents = то, что скачали торренты
 downloads-files-torrents-remote = то, что скачали торренты, удалит { $client }
 downloads-files-folder-and = { $folder } и { $torrents }
@@ -1870,6 +1879,8 @@ downloads-summary-client-off = { $client } не подключён. Провер
 downloads-summary-native = Anibeam сам ищет в ваших источниках.
 downloads-summary-native-with = Anibeam сам ищет в ваших источниках. { $client }
 downloads-subscribed-as = Подписка «{ $name }» оформлена.
+# $client is another computer that was asked and has not said it follows the show yet.
+downloads-asked-to-subscribe = Запрос на подписку на «{ $name }» отправлен на { $client }. Настройка ещё идёт.
 downloads-repaired =
     { $count ->
         [one] «{ $name }» исправлен: лента находит { $count } релиз
@@ -1890,6 +1901,13 @@ downloads-sent-torrents =
         [few] { $count } торрента отправлено в { $client }.
         [many] { $count } торрентов отправлено в { $client }.
        *[other] { $count } торрента отправлено в { $client }.
+    }
+downloads-sent-torrents-adding =
+    { $count ->
+        [one] { $count } торрент отправлен на { $client }. Добавление ещё идёт.
+        [few] { $count } торрента отправлено на { $client }. Добавление ещё идёт.
+        [many] { $count } торрентов отправлено на { $client }. Добавление ещё идёт.
+       *[other] { $count } торрента отправлено на { $client }. Добавление ещё идёт.
     }
 downloads-added-torrents =
     { $count ->

@@ -34,8 +34,10 @@ use rusqlite::OptionalExtension;
 
 use crate::Host;
 use crate::history;
+use crate::place::{self, Onto, Sent, Shelf};
 use crate::server::{OnTailnet, Profile, Served, error};
-use crate::transfer::format::{self, Completed, Document, History, ResumeEntry, SeriesEntry, View};
+use crate::targets;
+use crate::transfer::format::{self, Completed, Document, History, ResumeEntry, View};
 
 /// One chunk of a file on its way. Small enough that a chunk is one quick request and
 /// the job can stop between two, big enough that the requests are few.
@@ -66,11 +68,16 @@ struct Local {
     /// 0 when the file itself stays here.
     size: u64,
     series_path: String,
-    /// The series' folder under its library folder, one name each.
+    /// The library's own name for the series.
+    name: String,
+    /// The series' folder under its library folder, one name each. A film's is the folder
+    /// it has to itself in a Movies folder, or none.
     folder: Vec<String>,
     film: bool,
     /// Whether the person confirmed the series' match, rather than the auto-match.
     confirmed: bool,
+    /// Whether the series holds several parts of its show, so its match is the first's.
+    spans: bool,
     /// The key its history is kept under.
     key: String,
     number: Option<f64>,
@@ -80,44 +87,58 @@ struct Local {
 
 /// Reads the episode, and its file's size when the file goes too: the history alone needs
 /// nothing of the drive the file is on.
-fn read_local(host: &Host, file: u64, copy: bool) -> Result<Local, CoreError> {
-    let found = host.services.store.read(|c| {
-        Ok(c.query_row(
-            "SELECT f.path, s.path, s.kind, f.number, f.season, f.kind, f.episode_key,
-                    s.confirmed, o.path
-             FROM files f JOIN series s ON s.id = f.series_id
-                          JOIN sources o ON o.id = s.source_id
-             WHERE f.id = ?1",
-            [file as i64],
-            |r| {
-                let (series_path, source): (String, String) = (r.get(1)?, r.get(8)?);
-                let film = r.get::<_, String>(2)? == "movie";
-                Ok(Local {
-                    path: r.get(0)?,
-                    size: 0,
-                    folder: if film {
-                        Vec::new()
-                    } else {
-                        folder_under(&series_path, &source)
-                    },
-                    series_path,
-                    film,
-                    confirmed: r.get::<_, i64>(7)? == 1,
-                    key: r.get(6)?,
-                    number: r.get(3)?,
-                    season: r
-                        .get::<_, Option<i64>>(4)?
-                        .and_then(|s| u32::try_from(s).ok()),
-                    kind: r.get(5)?,
-                })
-            },
-        )
-        .optional()?)
-    })?;
-    let mut local = found.ok_or(CoreError::NotFound {
+fn read_local(services: &Services, file: u64, copy: bool) -> Result<Local, CoreError> {
+    let gone = || CoreError::NotFound {
         what: Entity::File,
         id: file,
-    })?;
+    };
+    let (series, mut local) = services
+        .store
+        .read(|c| {
+            Ok(c.query_row(
+                "SELECT f.path, f.number, f.season, f.kind, f.episode_key, f.series_id
+                 FROM files f WHERE f.id = ?1",
+                [file as i64],
+                |r| {
+                    Ok((
+                        r.get::<_, i64>(5)? as u64,
+                        Local {
+                            path: r.get(0)?,
+                            size: 0,
+                            series_path: String::new(),
+                            name: String::new(),
+                            folder: Vec::new(),
+                            film: false,
+                            confirmed: false,
+                            spans: false,
+                            key: r.get(4)?,
+                            number: r.get(1)?,
+                            season: r
+                                .get::<_, Option<i64>>(2)?
+                                .and_then(|s| u32::try_from(s).ok()),
+                            kind: r.get(3)?,
+                        },
+                    ))
+                },
+            )
+            .optional()?)
+        })?
+        .ok_or_else(gone)?;
+    let shelf = place::shelves(services, Some(series))?
+        .pop()
+        .ok_or_else(gone)?;
+    local.film = shelf.local.is_film();
+    local.folder = if local.film {
+        place::films_own_folder(&local.path, &shelf.source)
+            .into_iter()
+            .collect()
+    } else {
+        place::under_library(&shelf.local.path, &shelf.source)
+    };
+    local.confirmed = shelf.local.confirmed();
+    local.spans = !local.film && place::Spot::of(&shelf).spans();
+    local.series_path = shelf.local.path;
+    local.name = shelf.name;
     if copy {
         local.size = std::fs::metadata(&local.path)
             .map_err(|_| CoreError::Unavailable {
@@ -128,27 +149,6 @@ fn read_local(host: &Host, file: u64, copy: bool) -> Result<Local, CoreError> {
     Ok(local)
 }
 
-/// The names from one folder down to a path under it.
-fn names_below(path: &str, root: &str) -> Vec<String> {
-    path.strip_prefix(root.trim_end_matches(std::path::is_separator))
-        .unwrap_or_default()
-        .split(std::path::is_separator)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string)
-        .collect()
-}
-
-/// A series' folder under its library folder. A library folder that is itself the show
-/// gives the show's name.
-fn folder_under(series: &str, source: &str) -> Vec<String> {
-    let names = names_below(series, source);
-    if names.is_empty() {
-        vec![history::last_segment(&normalise(series)).to_string()]
-    } else {
-        names
-    }
-}
-
 /// The file's place under its series folder, `/` between folders. A film is its own
 /// series, so its place is its file name.
 fn place_under(local: &Local) -> Option<String> {
@@ -157,7 +157,7 @@ fn place_under(local: &Local) -> Option<String> {
     if local.film || file == series {
         return Some(crate::transfer::file_name(&file));
     }
-    let names = names_below(&file, &series);
+    let names = place::names_below(&file, &series);
     (!names.is_empty()).then(|| names.join("/"))
 }
 
@@ -233,26 +233,15 @@ fn episode_document(mut doc: Document, local: &Local) -> Document {
     doc
 }
 
-/// Starts sending one episode to the host read under `device`. Ends in `SentToHost`.
-pub fn start(host: &Arc<Host>, file: u64, device: String, copy: bool) -> Result<u64, CoreError> {
-    let (library, base) = host
-        .libraries
-        .named(&device)
-        .ok_or_else(|| crate::targets::away(&device))?;
-    if !library.features.iter().any(|f| f == wire::FEATURE_RECEIVE) {
-        return Err(CoreError::service(
-            "host",
-            "no-receive",
-            i18n::tr("core-send-not-taken", &[("device", device.as_str().into())]),
-        ));
-    }
+/// Starts sending one episode to the host `to` names. Ends in `SentToHost`.
+pub fn start(host: &Arc<Host>, file: u64, to: Target, copy: bool) -> Result<u64, CoreError> {
     if overlay_id(file) {
         return Err(CoreError::invalid(
             "file",
             i18n::tr("core-send-not-here", &[]),
         ));
     }
-    let local = read_local(host, file, copy)?;
+    let local = read_local(&host.services, file, copy)?;
     // Its size is the whole episode's from the start, so a copy would pass for whole.
     if copy && anibeam_downloads::is_writing(&host.downloads, &local.path) {
         return Err(CoreError::service(
@@ -269,6 +258,15 @@ pub fn start(host: &Arc<Host>, file: u64, device: String, copy: bool) -> Result<
         .jobs
         .clone()
         .start(JobKind::SendToHost, move |ctx| async move {
+            let (library, base) = targets::locate(&owner, &to).await?;
+            let device = library.name;
+            if !library.features.iter().any(|f| f == wire::FEATURE_RECEIVE) {
+                return Err(CoreError::service(
+                    "host",
+                    "no-receive",
+                    i18n::tr("core-send-not-taken", &[("device", device.into())]),
+                ));
+            }
             let services = owner.services.clone();
             let built = local.clone();
             let doc = tokio::task::spawn_blocking(move || {
@@ -279,9 +277,14 @@ pub fn start(host: &Arc<Host>, file: u64, device: String, copy: bool) -> Result<
             let offer = wire::Offer {
                 document: serde_json::to_string(&doc)
                     .map_err(|e| CoreError::internal(e.to_string()))?,
+                name: local.name.clone(),
                 folder: local.folder.join("/"),
                 guessed: !local.confirmed,
+                spans: local.spans,
                 file: under,
+                number: local.number.filter(|_| local.kind == "episode"),
+                season: local.season,
+                extra: local.kind != "episode",
                 size: local.size,
                 copy,
             };
@@ -397,7 +400,7 @@ async fn answer<T: serde::de::DeserializeOwned>(
 ) -> Result<T, CoreError> {
     let reply = request.send().await.map_err(|e| {
         tracing::info!("send to host: {device} did not answer: {e}");
-        crate::targets::away(device)
+        targets::away(device)
     })?;
     let status = reply.status();
     let body: serde_json::Value = reply
@@ -407,10 +410,10 @@ async fn answer<T: serde::de::DeserializeOwned>(
     if !status.is_success() {
         // The host's own error where it sends one, as the call route does.
         if let Ok(error) = serde_json::from_value::<CoreError>(body["core"].clone()) {
-            return Err(crate::targets::from_host(error, device));
+            return Err(targets::from_host(error, device));
         }
         let why = body["error"].as_str().unwrap_or_default().to_string();
-        return Err(crate::targets::from_host(
+        return Err(targets::from_host(
             CoreError::service("host", "refused", why),
             device,
         ));
@@ -426,18 +429,26 @@ pub(crate) struct Incoming {
     dest: PathBuf,
     /// The library folder it goes under, which has to be there for every chunk.
     root: PathBuf,
+    /// Its show's folder, which is scanned once it landed.
+    top: PathBuf,
     wrote: Wrote,
     /// This transfer's note in `CorePaths::receiving_dir`, for a start after a crash.
     note: PathBuf,
     size: u64,
     written: u64,
-    /// The series here it goes into, when the host holds the show.
-    series: Option<u64>,
-    /// The history to merge once the file is in the library.
-    document: Document,
+    /// What to merge once the file is in the library.
+    news: News,
     landed: bool,
     /// The timer that drops it when nothing more comes.
     expiry: Option<tokio::task::AbortHandle>,
+}
+
+/// What comes with an episode besides its file: its history, and the match the person there
+/// chose for it.
+#[derive(Clone, Debug)]
+struct News {
+    history: Option<History>,
+    match_: Option<format::MatchEntry>,
 }
 
 /// What a transfer leaves in the library until it lands: its part file, and the folders it
@@ -614,187 +625,57 @@ fn refused_with(status: StatusCode, e: &CoreError) -> Response {
     }
 }
 
-/// A series here with the library folder that holds it.
-struct Shelf {
-    local: history::Local,
-    source: String,
-    available: bool,
+/// Where an offer lands here: the place its file goes to, or without a copy the episode
+/// its history merges onto.
+enum Landing {
+    File { place: place::Place, had: bool },
+    Progress { series: u64, onto: Onto },
 }
 
-fn shelves(services: &Services) -> Result<Vec<Shelf>, CoreError> {
-    services.store.read(|c| {
-        let mut stmt = c.prepare(
-            "SELECT s.id, o.path, o.available FROM series s JOIN sources o ON o.id = s.source_id",
-        )?;
-        let held: HashMap<u64, (String, bool)> = stmt
-            .query_map([], |r| {
-                Ok((
-                    r.get::<_, i64>(0)? as u64,
-                    (r.get(1)?, r.get::<_, i64>(2)? == 1),
-                ))
-            })?
-            .collect::<Result<_, _>>()?;
-        Ok(history::locals(c)?
-            .into_iter()
-            .filter_map(|local| {
-                let (source, available) = held.get(&local.id)?.clone();
-                Some(Shelf {
-                    local,
-                    source,
-                    available,
-                })
-            })
-            .collect())
-    })
-}
-
-/// The series here that is the offered show: the one with its provider id, else the one
-/// whose folder the file would land in from the same place under its library folder, else
-/// the only one of its name. A folder named for a part of a show (`Season 2`) names no
-/// show, so that last never goes by one. `within` is the folder the file is in there: a
-/// show with one season on disk is that season's folder and with two the folder above, so
-/// the same show can be the longer path on either side.
-fn find(
-    entry: &SeriesEntry,
-    folder: &[String],
-    within: &[String],
-    guessed: bool,
-    here: &[Shelf],
-) -> Option<usize> {
-    let kind: Vec<usize> = (0..here.len())
-        .filter(|&i| here[i].local.is_kind_of(entry))
-        .collect();
-    let by_id: Vec<usize> = kind
-        .iter()
-        .copied()
-        .filter(|&i| here[i].local.shares_id(entry))
-        .collect();
-    if let [one] = by_id[..] {
-        return Some(one);
-    }
-    let among: Vec<usize> = if by_id.is_empty() {
-        kind.into_iter()
-            .filter(|&i| guessed || !here[i].local.at_odds(entry))
-            .collect()
-    } else {
-        by_id
-    };
-    let path = normalise(&entry.path);
-    let name = match folder.last() {
-        Some(name) => {
-            let depth = |i: usize| {
-                let there = folder_under(&here[i].local.path, &here[i].source);
-                within.starts_with(&there).then_some(there.len())
-            };
-            let holding = among
-                .iter()
-                .filter_map(|&i| Some((depth(i)?, std::cmp::Reverse(i))))
-                .max();
-            if let Some((_, std::cmp::Reverse(i))) = holding {
-                return Some(i);
-            }
-            if anibeam_library::walk::names_a_part(name) {
-                return None;
-            }
-            name
-        }
-        None => history::last_segment(&path),
-    };
-    let named: Vec<usize> = among
-        .into_iter()
-        .filter(|&i| history::last_segment(&here[i].local.path) == name)
-        .collect();
-    match named[..] {
-        [one] => Some(one),
-        _ => None,
-    }
-}
-
-/// Where an offered episode goes here.
-#[derive(Debug)]
-struct Place {
-    dest: PathBuf,
-    root: PathBuf,
-    /// The series here that is the same show.
-    series: Option<u64>,
-}
-
-/// The series here an offer is for, when this library holds the show, and where its file
-/// goes: under that series, else in the same folders under the first library folder here
-/// that is there.
-fn place(services: &Services, doc: &Document, offer: &wire::Offer) -> Result<Place, CoreError> {
+/// Reads the offer against the library here.
+fn landing(
+    services: &Services,
+    doc: Document,
+    offer: &wire::Offer,
+) -> Result<(Landing, News), CoreError> {
     let [entry] = doc.series.as_slice() else {
         return Err(CoreError::invalid("document", "one series, please"));
     };
     let bad_name = || conflict(i18n::tr("core-send-bad-name", &[]));
     let film = entry.kind == "movie";
-    let under = segments(&offer.file)
+    let file = segments(&offer.file)
         .filter(|s| !film || s.len() == 1)
         .ok_or_else(bad_name)?;
-    let folder = if film {
-        Vec::new()
-    } else {
-        segments(&offer.folder).ok_or_else(bad_name)?
+    let folder = match segments(&offer.folder) {
+        // A film shares its folder with others there, or has one to itself.
+        None if film && offer.folder.is_empty() => Vec::new(),
+        Some(folder) if !film || folder.len() == 1 => folder,
+        _ => return Err(bad_name()),
     };
-    let here = shelves(services)?;
-    let whole = [&folder[..], &under[..]].concat();
-    let within = &whole[..whole.len() - 1];
-    if let Some(i) = find(entry, &folder, within, offer.guessed, &here) {
-        let shelf = &here[i];
-        // Its folder may be the empty mount point of a drive that is not plugged in, where
-        // a file would land under it and out of sight.
-        if offer.copy && !(shelf.available && Path::new(&shelf.source).is_dir()) {
-            return Err(offline());
-        }
-        let mut dest = PathBuf::from(&shelf.local.path);
-        if !film {
-            // From the same place, the file keeps its own; a show kept elsewhere takes it
-            // as it was under its series.
-            let there = folder_under(&shelf.local.path, &shelf.source);
-            dest.extend(if within.starts_with(&there) {
-                &whole[there.len()..]
-            } else {
-                &under[..]
-            });
-        }
-        return Ok(Place {
-            dest,
-            root: PathBuf::from(&shelf.source),
-            series: Some(shelf.local.id),
-        });
-    }
-    if !offer.copy {
-        // Only the history: it needs the show here to land on.
-        return Err(conflict(i18n::tr("core-send-not-on-host", &[])));
-    }
-    let roots: Vec<String> = services.store.read(|c| {
-        let mut stmt = c.prepare("SELECT path FROM sources WHERE available = 1 ORDER BY id")?;
-        let rows = stmt
-            .query_map([], |r| r.get(0))?
-            .collect::<Result<_, _>>()?;
-        Ok(rows)
-    })?;
-    let root = roots
-        .into_iter()
-        .map(PathBuf::from)
-        .find(|r| r.is_dir())
-        .ok_or_else(|| conflict(i18n::tr("core-send-no-folder", &[])))?;
-    let mut dest = root.clone();
-    dest.extend(&folder);
-    // A series here that is not this show has the folder already, or one above it.
-    if !film
-        && here
-            .iter()
-            .any(|s| dest.starts_with(Path::new(&s.local.path)))
-    {
-        return Err(conflict(i18n::tr("core-send-other-show", &[])));
-    }
-    dest.extend(&under);
-    Ok(Place {
-        dest,
-        root,
-        series: None,
-    })
+    let sent = Sent::of(entry, offer, folder, file);
+    let here: Vec<Shelf> = place::shelves(services, None)?;
+    let landing = if offer.copy {
+        let sources: Vec<(String, bool)> = services.store.read(|c| {
+            let mut stmt = c.prepare("SELECT path, available FROM sources ORDER BY id")?;
+            let rows = stmt
+                .query_map([], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? == 1)))?
+                .collect::<Result<_, _>>()?;
+            Ok(rows)
+        })?;
+        let place = place::place(&sent, &here, &sources)?;
+        let had = place::already_there(&place, &sent);
+        Landing::File { place, had }
+    } else {
+        // Only the history: it needs the episode's season here to land on.
+        let (series, onto) = place::progress(&sent, &here)
+            .ok_or_else(|| conflict(i18n::tr("core-send-not-on-host", &[])))?;
+        Landing::Progress { series, onto }
+    };
+    let news = News {
+        match_: entry.match_.clone().filter(|_| sent.match_is_kept()),
+        history: doc.history,
+    };
+    Ok((landing, news))
 }
 
 /// The folders and file of a place under a series, each one plain name: None when one
@@ -815,16 +696,20 @@ fn segments(under: &str) -> Option<Vec<String>> {
     (!out.is_empty()).then_some(out)
 }
 
-/// The series here that lists the file at `dest`, once a scan has it.
-fn series_holding(services: &Services, dest: &Path) -> Option<u64> {
+/// The series here that lists the file at `dest`, once a scan has it, and whether it is
+/// the only file of that series.
+fn series_holding(services: &Services, dest: &Path) -> Option<(u64, bool)> {
     let path = dest.to_string_lossy().into_owned();
     services
         .store
         .read(|c| {
             Ok(c.query_row(
-                "SELECT series_id FROM files WHERE path = ?1",
+                "SELECT series_id,
+                        NOT EXISTS (SELECT 1 FROM files o
+                                    WHERE o.series_id = f.series_id AND o.path <> f.path)
+                 FROM files f WHERE path = ?1",
                 [&path],
-                |r| Ok(r.get::<_, i64>(0)? as u64),
+                |r| Ok((r.get::<_, i64>(0)? as u64, r.get(1)?)),
             )
             .optional()?)
         })
@@ -837,26 +722,22 @@ fn series_holding(services: &Services, dest: &Path) -> Option<u64> {
 const SCANS: usize = 2;
 
 /// Scans a file that just landed into the library until the library lists it, then merges
-/// the history that came with it onto the series that lists it. Only the file's own series
-/// is scanned, or the file alone for a show this library did not hold, never the whole
-/// library folder. A scan already running answers the start with its own id and walks the
-/// new file only if it had not passed it, hence the second scan.
+/// the history that came with it onto the episode the library reads it as. The show's
+/// folder is scanned, never the whole library folder: a new season folder can change what
+/// the ones beside it are. A scan already running answers the start with its own id and
+/// walks the new file only if it had not passed it, hence the second scan.
 async fn take_in(
     host: &Arc<Host>,
     dest: PathBuf,
-    series: Option<u64>,
-    doc: Document,
+    top: PathBuf,
+    news: News,
 ) -> Result<u64, CoreError> {
     for _ in 0..SCANS {
         if series_holding(&host.services, &dest).is_some() {
             break;
         }
-        let scope = match series {
-            Some(id) => anibeam_library::scan::ScanScope::Series(id),
-            None => {
-                anibeam_library::scan::ScanScope::Paths(vec![dest.to_string_lossy().into_owned()])
-            }
-        };
+        let scope =
+            anibeam_library::scan::ScanScope::Paths(vec![top.to_string_lossy().into_owned()]);
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         struct Relay(tokio::sync::mpsc::UnboundedSender<Event>);
         impl EventListener for Relay {
@@ -884,18 +765,27 @@ async fn take_in(
         })
         .await;
     }
-    match series_holding(&host.services, &dest).or(series) {
-        Some(id) => merge(host, doc, id).await,
+    let Some((series, alone)) = series_holding(&host.services, &dest) else {
         // Nothing here to merge onto yet: the sender hears that the progress is not here.
-        None => Err(conflict(i18n::tr("core-send-not-read", &[]))),
-    }
+        return Err(conflict(i18n::tr("core-send-not-read", &[])));
+    };
+    // The match is for this one part of the show, so it goes on a series that is new here.
+    let News { history, match_ } = news;
+    let match_ = match_.filter(|_| alone);
+    merge(host, history, match_, series, &Onto::File(dest)).await
 }
 
-/// Merges an offer's history onto the series here it was placed in. A merge that fails is
+/// Merges an offer's history onto the episode here it was placed on. A merge that fails is
 /// the sender's to hear about: it would otherwise say the host has the progress when it
 /// does not.
-async fn merge(host: &Host, doc: Document, series: u64) -> Result<u64, CoreError> {
-    let m = history::merge_onto(&host.services, doc, series).await?;
+async fn merge(
+    host: &Host,
+    history: Option<History>,
+    match_: Option<format::MatchEntry>,
+    series: u64,
+    onto: &Onto,
+) -> Result<u64, CoreError> {
+    let m = history::merge_episode(&host.services, history, match_, series, onto).await?;
     Ok(m.views + m.completed + m.resume_points)
 }
 
@@ -940,36 +830,26 @@ fn answered(done: Result<wire::Received, CoreError>) -> Response {
 
 async fn offered(st: &Arc<Served>, offer: wire::Offer) -> Result<wire::Received, CoreError> {
     let team = st.live().ok_or_else(stopped)?;
-    let (doc, _) = format::parse(offer.document.as_bytes())?;
-    let services = team.services.clone();
-    let (placed, offer, mut doc) = tokio::task::spawn_blocking(move || {
-        let mut doc = doc;
-        let placed = place(&services, &doc, &offer);
-        if offer.guessed {
-            doc.series.iter_mut().for_each(|s| s.match_ = None);
-        }
-        (placed, offer, doc)
-    })
-    .await
-    .map_err(|e| CoreError::internal(e.to_string()))?;
-    let Place { dest, root, series } = placed?;
+    let (mut doc, _) = format::parse(offer.document.as_bytes())?;
     if let Some(history) = doc.history.as_mut() {
         history.removed.clear();
     }
-    if !offer.copy {
-        let merged = match series {
-            Some(id) => merge(&team, doc, id).await?,
-            None => return Err(conflict(i18n::tr("core-send-not-on-host", &[]))),
-        };
-        st.forget().await;
-        return Ok(wire::Received {
-            merged,
-            ..Default::default()
-        });
-    }
-    match tokio::fs::metadata(&dest).await {
-        Ok(m) if m.len() == offer.size => {
-            let merged = take_in(&team, dest, series, doc).await;
+    let services = team.services.clone();
+    let size = offer.size;
+    let (landing, news) = tokio::task::spawn_blocking(move || landing(&services, doc, &offer))
+        .await
+        .map_err(|e| CoreError::internal(e.to_string()))??;
+    let place::Place { dest, root, top } = match landing {
+        Landing::Progress { series, onto } => {
+            let merged = merge(&team, news.history, None, series, &onto).await?;
+            st.forget().await;
+            return Ok(wire::Received {
+                merged,
+                ..Default::default()
+            });
+        }
+        Landing::File { place, had: true } => {
+            let merged = take_in(&team, place.dest, place.top, news).await;
             st.forget().await;
             return Ok(wire::Received {
                 merged: merged?,
@@ -977,8 +857,10 @@ async fn offered(st: &Arc<Served>, offer: wire::Offer) -> Result<wire::Received,
                 ..Default::default()
             });
         }
-        Ok(_) => return Err(conflict(i18n::tr("core-send-other-file", &[]))),
-        Err(_) => {}
+        Landing::File { place, had: false } => place,
+    };
+    if tokio::fs::symlink_metadata(&dest).await.is_ok() {
+        return Err(conflict(i18n::tr("core-send-other-file", &[])));
     }
     let token = token();
     let mut part = dest.clone().into_os_string();
@@ -999,18 +881,18 @@ async fn offered(st: &Arc<Served>, offer: wire::Offer) -> Result<wire::Received,
     if let Err(e) = noted {
         return Err(cannot_save(&e));
     }
-    tracing::info!("receiving an episode of {} bytes", offer.size);
+    tracing::info!("receiving an episode of {size} bytes");
     st.inbox.hold(
         token.clone(),
         Incoming {
             dest,
             root,
+            top,
             wrote,
             note,
-            size: offer.size,
+            size,
             written: 0,
-            series,
-            document: doc,
+            news,
             landed: false,
             expiry: None,
         },
@@ -1081,6 +963,10 @@ async fn chunk(
     if !incoming.root.is_dir() {
         return Err(offline());
     }
+    // The piece so far has to be there whole: something else cleared it, or wrote to it.
+    if incoming.written > 0 && part_len(&incoming.wrote.part).await != Some(incoming.written) {
+        return Err(stopped());
+    }
     write_chunk(&incoming, body)
         .await
         .map_err(|e| cannot_save(&e))?;
@@ -1090,7 +976,10 @@ async fn chunk(
         return Ok(wire::Received::default());
     }
     // Whole: into place, unless something got there first.
-    if tokio::fs::metadata(&incoming.dest).await.is_ok() {
+    if part_len(&incoming.wrote.part).await != Some(incoming.size) {
+        return Err(stopped());
+    }
+    if tokio::fs::symlink_metadata(&incoming.dest).await.is_ok() {
         return Err(conflict(i18n::tr("core-send-other-file", &[])));
     }
     tokio::fs::rename(&incoming.wrote.part, &incoming.dest)
@@ -1099,8 +988,8 @@ async fn chunk(
     incoming.landed = true;
     let _ = std::fs::File::open(&incoming.dest).and_then(|f| f.set_modified(SystemTime::now()));
     tracing::info!("received an episode of {} bytes", incoming.size);
-    let (dest, doc) = (incoming.dest.clone(), incoming.document.clone());
-    let merged = take_in(&team, dest, incoming.series, doc).await;
+    let (dest, top) = (incoming.dest.clone(), incoming.top.clone());
+    let merged = take_in(&team, dest, top, incoming.news.clone()).await;
     st.forget().await;
     Ok(wire::Received {
         merged: merged?,
@@ -1108,16 +997,21 @@ async fn chunk(
     })
 }
 
+async fn part_len(part: &Path) -> Option<u64> {
+    tokio::fs::metadata(part).await.ok().map(|m| m.len())
+}
+
+/// Writes a chunk at the end of the part file. Only the first makes the file and its
+/// folders; a later one that finds them gone fails, and never starts a file of its own.
 async fn write_chunk(incoming: &Incoming, chunk: &[u8]) -> std::io::Result<()> {
     use tokio::io::AsyncWriteExt;
-    if let Some(parent) = incoming.wrote.part.parent() {
+    let begins = incoming.written == 0;
+    if begins && let Some(parent) = incoming.wrote.part.parent() {
         tokio::fs::create_dir_all(parent).await?;
     }
     let mut file = tokio::fs::OpenOptions::new()
-        .create(true)
-        .write(true)
-        .append(incoming.written > 0)
-        .truncate(incoming.written == 0)
+        .create_new(begins)
+        .append(true)
         .open(&incoming.wrote.part)
         .await?;
     file.write_all(chunk).await?;
@@ -1134,9 +1028,11 @@ mod tests {
             path: path.into(),
             size: 1,
             series_path: series.into(),
-            folder: folder_under(series, "/lib"),
+            name: String::new(),
+            folder: place::under_library(series, "/lib"),
             film: false,
             confirmed: false,
+            spans: false,
             key: number.map_or_else(|| crate::transfer::file_name(path), |n| format!("{n}")),
             number,
             season,
@@ -1204,12 +1100,16 @@ mod tests {
     #[test]
     fn a_folders_place_is_under_its_library_folder() {
         assert_eq!(
-            folder_under("/lib/Show/Season 2", "/lib"),
+            place::under_library("/lib/Show/Season 2", "/lib"),
             ["Show", "Season 2"]
         );
-        assert_eq!(folder_under("/lib/Show", "/lib/"), ["Show"]);
-        // The library folder is the show itself.
-        assert_eq!(folder_under("/lib/Show", "/lib/Show"), ["Show"]);
+        assert_eq!(place::under_library("/lib/Show", "/lib/"), ["Show"]);
+        // The library folder is the show itself, or holds its seasons.
+        assert_eq!(place::under_library("/lib/Show", "/lib/Show"), ["Show"]);
+        assert_eq!(
+            place::under_library("/lib/Show/Season 2", "/lib/Show"),
+            ["Show", "Season 2"]
+        );
     }
 
     #[test]
@@ -1252,13 +1152,15 @@ mod tests {
         Incoming {
             dest: folder.join("ep.mkv"),
             root: dir.to_path_buf(),
+            top: dir.join("Show"),
             wrote,
             note,
             size: 8,
             written: 4,
-            series: None,
-            document: serde_json::from_value(json!({"format": "anibeam-export", "version": 2}))
-                .unwrap(),
+            news: News {
+                history: None,
+                match_: None,
+            },
             landed: false,
             expiry: None,
         }
@@ -1285,6 +1187,19 @@ mod tests {
         );
         assert!(!dir.path().join("note.json").exists());
         assert!(inbox.take("t").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_piece_that_vanished_is_never_started_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let incoming = incoming(dir.path());
+        std::fs::remove_file(&incoming.wrote.part).unwrap();
+        assert!(write_chunk(&incoming, b"rest").await.is_err());
+        assert!(!incoming.wrote.part.exists());
+        // Nor the folder it was in.
+        std::fs::remove_dir_all(dir.path().join("Show")).unwrap();
+        assert!(write_chunk(&incoming, b"rest").await.is_err());
+        assert!(!dir.path().join("Show").exists());
     }
 
     #[test]

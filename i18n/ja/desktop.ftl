@@ -1064,6 +1064,9 @@ get-show-pick-provider = プロバイダーを選択
 # $groups is the release groups, joined with get-show-and
 get-show-plan-line = { $source }の{ $groups }から{ $episodes }。
 get-show-and = { $first }と{ $second }
+# Where $device is a computer's name.
+get-show-not-on-host = { $device }になし
+get-show-host-has = { $device }にはすでに{ $episodes }があります。
 get-show-library-has = ライブラリにはすでに{ $episodes }があります。
 get-show-together = 合計
 get-show-torrents-unit = トレント
@@ -1277,6 +1280,8 @@ downloads-speed-down = 下り { $speed }/秒
 downloads-time-left = 残り{ $time }
 downloads-repair-trying = 短い検索語を試しています
 downloads-sent-to-client = { $title }を{ $client }に送信しました
+# $client is another computer that took it and has not said it is in yet.
+downloads-sent-to-client-adding = { $title }を{ $client }に送信しました。まだ追加処理中です。
 downloads-files-torrents = トレントがダウンロードしたもの
 downloads-files-torrents-remote = トレントがダウンロードしたもの（{ $client }が削除）
 downloads-files-folder-and = { $folder }と{ $torrents }
@@ -1309,9 +1314,12 @@ downloads-summary-client-off = { $client }に接続していません。設定�
 downloads-summary-native = Anibeamがソースを直接検索します。
 downloads-summary-native-with = Anibeamがソースを直接検索します。{ $client }
 downloads-subscribed-as = { $name }として購読しました。
+# $client is another computer that was asked and has not said it follows the show yet.
+downloads-asked-to-subscribe = { $client }に{ $name }の購読を依頼しました。まだ設定中です。
 downloads-repaired = { $name }を修復しました: フィードで{ $count }件のリリースが見つかります
 downloads-repaired-keeps = { $name }を修復しました: フィードで{ $count }件のリリースが見つかり、ルールは「{ $term }」を保持します
 downloads-sent-torrents = { $client }に{ $count }件のトレントを送信しました。
+downloads-sent-torrents-adding = { $client }に{ $count }件のトレントを送信しました。まだ追加処理中です。
 downloads-added-torrents = { $count }件のトレントを追加しました。
 downloads-trashed-paths = { $title }のパス{ $count }件をゴミ箱に移動しました
 downloads-show-gone = その作品はもうライブラリにありません

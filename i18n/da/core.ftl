@@ -481,7 +481,14 @@ core-target-downloads-sent =
         [one] Sendte 1 download til { $device }.
        *[other] Sendte { $count } downloads til { $device }.
     }
+core-target-downloads-adding =
+    { $count ->
+        [one] Sendte 1 download til { $device }. Den bliver stadig tilføjet.
+       *[other] Sendte { $count } downloads til { $device }. De bliver stadig tilføjet.
+    }
 core-target-subscribed = { $device } følger nu { $name }.
+core-target-subscribing = Bad { $device } om at følge { $name }. Det bliver stadig sat op.
+core-target-local-link = Kunne ikke hente { $name } fra denne computer for at sende det videre.
 core-send-not-taken = { $device } tager ikke imod afsnit fra denne enhed.
 core-send-not-here = Dette afsnit er ikke på denne enhed.
 core-send-sent = Sendte din fremgang til { $device }.
@@ -496,6 +503,8 @@ core-target-failed = { $device } kunne ikke udføre anmodningen: { $error }
 core-send-downloading = Dette afsnit downloades stadig. Send det, når det er færdigt.
 core-send-offline = Den computer kan ikke nå mappen til denne serie lige nu. Dens drev er frakoblet eller offline.
 core-send-other-show = Den computer har en anden serie i mappen med dette navn.
+core-send-would-split = Den computer har et enkelt afsnit af denne serie uden en sæsonmappe. Læg det i en sæsonmappe der, og send igen.
+core-send-has-film = Den computer har allerede en anden udgave af denne film.
 core-send-bad-name = Den computer kan ikke gemme en fil eller mappe med dette navn.
 core-send-disk-full = Den computer har ikke nok ledig plads til dette afsnit.
 core-send-cannot-save = Den computer kunne ikke gemme afsnittet: { $error }

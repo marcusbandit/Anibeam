@@ -479,7 +479,14 @@ core-target-downloads-sent =
         [one] Se envió 1 descarga a { $device }.
        *[other] Se enviaron { $count } descargas a { $device }.
     }
+core-target-downloads-adding =
+    { $count ->
+        [one] Se envió 1 descarga a { $device }. Todavía se está añadiendo.
+       *[other] Se enviaron { $count } descargas a { $device }. Todavía se están añadiendo.
+    }
 core-target-subscribed = { $device } ahora sigue { $name }.
+core-target-subscribing = Se pidió a { $device } que siga { $name }. Todavía se está configurando.
+core-target-local-link = No se pudo obtener { $name } desde este ordenador para reenviarlo.
 core-send-not-taken = { $device } no acepta episodios desde este dispositivo.
 core-send-not-here = Este episodio no está en este dispositivo.
 core-send-sent = Se envió tu progreso a { $device }.
@@ -494,6 +501,8 @@ core-target-failed = { $device } no pudo completar la solicitud: { $error }
 core-send-downloading = Este episodio aún se está descargando. Envíalo cuando termine.
 core-send-offline = Ese ordenador no puede acceder a la carpeta de esta serie ahora mismo. Su disco está desconectado o sin conexión.
 core-send-other-show = Ese ordenador tiene otra serie en la carpeta con este nombre.
+core-send-would-split = Ese ordenador tiene un solo episodio de esta serie sin carpeta de temporada. Ponlo en una carpeta de temporada allí y vuelve a enviarlo.
+core-send-has-film = Ese ordenador ya tiene otra versión de esta película.
 core-send-bad-name = Ese ordenador no puede guardar un archivo o una carpeta con este nombre.
 core-send-disk-full = Ese ordenador no tiene suficiente espacio libre para este episodio.
 core-send-cannot-save = Ese ordenador no pudo guardar el episodio: { $error }

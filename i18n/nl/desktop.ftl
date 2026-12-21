@@ -1357,6 +1357,12 @@ get-show-nothing-picked = Niets geselecteerd
 get-show-pick-provider = Kies een bron
 get-show-plan-line = { $episodes } van { $groups } op { $source }.
 get-show-and = { $first } en { $second }
+get-show-not-on-host = Niet op { $device }
+get-show-host-has =
+    { $count ->
+        [one] { $device } heeft { $episodes } al.
+       *[other] { $device } heeft { $episodes } al.
+    }
 get-show-library-has =
     { $count ->
         [one] Je bibliotheek heeft { $episodes } al.
@@ -1621,6 +1627,7 @@ downloads-speed-down = { $speed }/s omlaag
 downloads-time-left = nog { $time }
 downloads-repair-trying = Kortere zoekopdrachten proberen
 downloads-sent-to-client = { $title } naar { $client } gestuurd
+downloads-sent-to-client-adding = { $title } naar { $client } gestuurd. Die wordt nog toegevoegd.
 downloads-files-torrents = wat de torrents downloadden
 downloads-files-torrents-remote = wat de torrents downloadden, gewist door { $client }
 downloads-files-folder-and = { $folder } en { $torrents }
@@ -1669,6 +1676,7 @@ downloads-summary-client-off = { $client } is niet gekoppeld. Controleer het adr
 downloads-summary-native = Anibeam doorzoekt je bronnen zelf.
 downloads-summary-native-with = Anibeam doorzoekt je bronnen zelf. { $client }
 downloads-subscribed-as = Geabonneerd als { $name }.
+downloads-asked-to-subscribe = { $client } gevraagd om zich te abonneren op { $name }. Dat wordt nog ingesteld.
 downloads-repaired =
     { $count ->
         [one] { $name } hersteld: de feed vindt { $count } release
@@ -1683,6 +1691,11 @@ downloads-sent-torrents =
     { $count ->
         [one] { $count } torrent naar { $client } gestuurd.
        *[other] { $count } torrents naar { $client } gestuurd.
+    }
+downloads-sent-torrents-adding =
+    { $count ->
+        [one] { $count } torrent naar { $client } gestuurd. Die wordt nog toegevoegd.
+       *[other] { $count } torrents naar { $client } gestuurd. Ze worden nog toegevoegd.
     }
 downloads-added-torrents =
     { $count ->

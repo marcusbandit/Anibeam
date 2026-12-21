@@ -308,13 +308,17 @@ pub struct Place {
     pub episodes: u32,
 }
 
-/// A device a download or a sent episode goes to (#1779): this device, or a host by its
-/// name as its hello says it. Where a download goes is a list of these in order; today
-/// the first is taken, and #1780 tries the next while one is away or full.
+/// A device a download or a sent episode goes to (#1779): this device, or a host. Where a
+/// download goes is a list of these in order; today the first is taken, and #1780 tries
+/// the next while one is away or full.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, uniffi::Record)]
 pub struct Target {
     pub holder: Holder,
-    /// The host's own name; empty for this device.
+    /// The host's stable id, as `ListTargets` gives it; empty for this device. A host is
+    /// only ever found by this: any device can give itself any name.
+    #[serde(default)]
+    pub id: String,
+    /// The host's name when it was picked, for what is said while it is away.
     #[serde(default)]
     pub device: String,
 }
@@ -323,23 +327,26 @@ impl Target {
     pub fn here() -> Target {
         Target {
             holder: Holder::Here,
+            id: String::new(),
             device: String::new(),
         }
     }
 
-    pub fn host(device: impl Into<String>) -> Target {
+    pub fn host(id: impl Into<String>, device: impl Into<String>) -> Target {
         Target {
             holder: Holder::Host,
+            id: id.into(),
             device: device.into(),
         }
     }
 }
 
-/// A host this device read, as a target (`ListTargets`): its name, whether it takes
-/// downloads from this device (only the owner's devices may send them, #733), and
-/// whether it takes episodes sent to it.
+/// A host this device read, as a target (`ListTargets`): one of the owner's own devices,
+/// by its stable id on the tailnet and the name to show for it, whether it takes downloads
+/// from this device (#733), and whether it takes episodes sent to it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct HostTarget {
+    pub id: String,
     pub device: String,
     pub downloads: bool,
     pub receives: bool,

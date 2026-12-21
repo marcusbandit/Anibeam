@@ -557,6 +557,7 @@ mod tests {
             must_contain: String::new(),
             must_not_contain: String::new(),
             tags: vec![],
+            pending: false,
         };
         let rule: SubscriptionRule = serde_json::from_value(serde_json::json!({
             "name": "Show", "feed_url": FEED, "save_path": "/lib/Show",

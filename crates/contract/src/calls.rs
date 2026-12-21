@@ -412,16 +412,24 @@ pub enum Call {
     /// changes the cards says so with `SeriesChanged` and `SeriesRemoved`.
     LookAtHosts,
     // The hosts a download or an episode can go to (#1779), from the last read of the
-    // host libraries: replies `Targets`. Starts a read when the last is a minute old,
-    // as `LookAtHosts` does. Empty while no host is read.
+    // host libraries: replies `Targets`. Only the owner's own devices. Starts a read when
+    // the last is a minute old, as `LookAtHosts` does. Empty while no host is read.
     ListTargets,
+    // What a host holds of a show, from the last read: replies `TargetShow`. `series` is
+    // the show's id here, when this library has it.
+    TargetHas {
+        to: Target,
+        series: Option<u64>,
+        anilist: Option<u64>,
+        names: Vec<String>,
+    },
     // Sends one episode of this device to a host (#1779): its history and resume point
     // merge into the host's, and with `copy` the file goes too, straight from this
     // device to the host over the tailnet, never through a relay. Nothing here is
     // deleted, so no finish is taken back on either side. Ends in `SentToHost`.
     SendToHost {
         file: u64,
-        device: String,
+        to: Target,
         copy: bool,
     },
     /// The devices on the tailnet as `tailscale status` last named them, each
@@ -1143,6 +1151,7 @@ impl Call {
             Call::GetHost => "GetHost",
             Call::LookAtHosts => "LookAtHosts",
             Call::ListTargets => "ListTargets",
+            Call::TargetHas { .. } => "TargetHas",
             Call::SendToHost { .. } => "SendToHost",
             Call::ListTailnetDevices => "ListTailnetDevices",
             Call::SetTailnetDeviceTrust { .. } => "SetTailnetDeviceTrust",
@@ -1312,6 +1321,12 @@ pub enum Reply {
     /// What `ListTargets` found: the hosts, in the order they were read.
     Targets {
         hosts: Vec<HostTarget>,
+    },
+    /// What `TargetHas` found: the host's series for the show, as an id a download names
+    /// it by, and the episodes it has. None and empty when the host does not hold it.
+    TargetShow {
+        series: Option<u64>,
+        episodes: Vec<u32>,
     },
     /// What `ReadMagnet` read.
     Magnet {

@@ -1357,6 +1357,12 @@ get-show-nothing-picked = Rien de sélectionné
 get-show-pick-provider = Choisissez une source
 get-show-plan-line = { $episodes } de { $groups } sur { $source }.
 get-show-and = { $first } et { $second }
+get-show-not-on-host = Pas sur { $device }
+get-show-host-has =
+    { $count ->
+        [one] { $device } a déjà { $episodes }.
+       *[other] { $device } a déjà { $episodes }.
+    }
 get-show-library-has =
     { $count ->
         [one] Votre bibliothèque a déjà { $episodes }.
@@ -1621,6 +1627,7 @@ downloads-speed-down = { $speed }/s en réception
 downloads-time-left = { $time } restantes
 downloads-repair-trying = Essai de recherches plus courtes
 downloads-sent-to-client = { $title } envoyé à { $client }
+downloads-sent-to-client-adding = { $title } envoyé à { $client }. Il est encore en cours d'ajout.
 downloads-files-torrents = ce que les torrents ont téléchargé
 downloads-files-torrents-remote = ce que les torrents ont téléchargé, supprimé par { $client }
 downloads-files-folder-and = { $folder } et { $torrents }
@@ -1669,6 +1676,7 @@ downloads-summary-client-off = { $client } n'est pas connecté. Vérifiez son ad
 downloads-summary-native = Anibeam cherche lui-même dans vos sources.
 downloads-summary-native-with = Anibeam cherche lui-même dans vos sources. { $client }
 downloads-subscribed-as = Abonné sous { $name }.
+downloads-asked-to-subscribe = Demande envoyée à { $client } pour s'abonner à { $name }. La configuration est encore en cours.
 downloads-repaired =
     { $count ->
         [one] { $name } réparé : le flux trouve { $count } release
@@ -1683,6 +1691,11 @@ downloads-sent-torrents =
     { $count ->
         [one] { $count } torrent envoyé à { $client }.
        *[other] { $count } torrents envoyés à { $client }.
+    }
+downloads-sent-torrents-adding =
+    { $count ->
+        [one] { $count } torrent envoyé à { $client }. Il est encore en cours d'ajout.
+       *[other] { $count } torrents envoyés à { $client }. Ils sont encore en cours d'ajout.
     }
 downloads-added-torrents =
     { $count ->
