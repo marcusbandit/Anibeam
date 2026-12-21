@@ -2068,28 +2068,41 @@ impl App {
     }
 
     fn save_host(&mut self, text: &str) {
+        // Written here and not on the sync thread, so neither the address nor a pairing that
+        // follows waits for a sync under way.
+        let store = Store::open(&self.data_dir);
         if text.trim().is_empty() {
+            if let Err(e) = store.and_then(|s| s.forget_host()) {
+                self.host_not_saved(&e);
+                return;
+            }
             self.close_pair();
             self.data().set_host_address("".into());
             self.saved_host.clear();
             self.data().set_host_paired(false);
             self.data().set_host_tone(2);
             self.data().set_host_result(tr!("host-none").into());
-            let _ = self.commands.send(Command::Forget);
             return;
         }
         match HostAddress::parse(text) {
             Ok(address) => {
+                if let Err(e) = store.and_then(|s| s.save_host(&address)) {
+                    self.host_not_saved(&e);
+                    return;
+                }
+                let live = self.pair_card.is_some();
+                if crate::pairs::save_closes(live, &self.saved_host, &address.display()) {
+                    self.close_pair();
+                }
                 if self.saved_host != address.display() {
                     self.data().set_host_paired(false);
                 }
                 self.saved_host = address.display();
-                self.close_pair();
                 self.data().set_host_address(address.display().into());
                 self.synced = None;
                 self.data().set_host_result(tr!("host-saved").into());
                 self.data().set_host_tone(2);
-                let _ = self.commands.send(Command::SaveAndSync(address));
+                let _ = self.commands.send(Command::Sync);
             }
             Err(why) => {
                 self.data().set_host_tone(1);
@@ -2099,8 +2112,16 @@ impl App {
         }
     }
 
+    /// The computer stays the one it was. Says so where Save reports.
+    fn host_not_saved(&mut self, why: &std::io::Error) {
+        eprintln!("Anibeam: the computer's address was not saved: {why}");
+        self.data().set_host_tone(1);
+        self.synced = None;
+        self.data().set_host_result(tr!("backup-not-saved").into());
+    }
+
     /// Asks the computer in the field to pair, as this phone's model. An address not saved
-    /// yet is saved first, and one that does not read says why, as Save does.
+    /// yet is saved first, and one that does not read or save says why, as Save does.
     fn start_pair(&mut self) {
         let typed = self.data().get_host_address();
         let address = HostAddress::parse(&typed);
@@ -2110,6 +2131,9 @@ impl App {
         let Ok(address) = address else {
             return;
         };
+        if address.display() != self.saved_host {
+            return;
+        }
         self.pair_card = Some(self.pairs.start(address, crate::platform::device_name()));
         let data = self.data();
         data.set_pair_line("".into());
@@ -2780,7 +2804,7 @@ pub fn run(
         asked_at: None,
         synced: None,
         saved_host: address.as_ref().map(|a| a.display()).unwrap_or_default(),
-        pairs: crate::pairs::Pairs::new(commands.clone(), deliver),
+        pairs: crate::pairs::Pairs::new(Store::open(&data_dir)?, commands.clone(), deliver),
         pair_card: None,
     };
     app.show_prefs();

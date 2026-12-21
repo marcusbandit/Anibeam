@@ -38,14 +38,17 @@ pub enum HostError {
     TooNew(u32),
     /// Anibeam answered with an error or something unreadable.
     Bad(String),
+    /// The pairing asked about is not under way there: it ended, or never was.
+    Gone(String),
 }
 
 impl std::fmt::Display for HostError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            HostError::Unreachable(why) | HostError::NotAnibeam(why) | HostError::Bad(why) => {
-                f.write_str(why)
-            }
+            HostError::Unreachable(why)
+            | HostError::NotAnibeam(why)
+            | HostError::Bad(why)
+            | HostError::Gone(why) => f.write_str(why),
             HostError::TooNew(api) => f.write_str(&tr!(
                 "client-too-new",
                 host_api = *api,
@@ -289,7 +292,15 @@ impl HostClient {
 
     /// Asks the computer to pair (#557), as `name`. Hands back the code both sides show
     /// once the computer has it too.
-    pub fn pair_start(&self, name: &str) -> Result<Pairing, HostError> {
+    ///
+    /// `go` is asked once the computer said hello, before it hears of the pairing. On None
+    /// it never does, and this hands back None. What `go` returns is held until the
+    /// computer has the whole request, so a lock in it keeps two of them in order.
+    pub fn pair_start<G>(
+        &self,
+        name: &str,
+        go: impl FnOnce() -> Option<G>,
+    ) -> Result<Option<Pairing>, HostError> {
         use anibeam_host_api::pair;
         let hello = self.hello_unpinned()?;
         let pairs = hello.features.iter().any(|f| f == api::FEATURE_PAIR);
@@ -313,6 +324,9 @@ impl HostClient {
             let proof = self.proof_to(&hello.key, ahead, "POST", path);
             self.post_json(path, &hello.host, proof)
         };
+        let Some(_turn) = go() else {
+            return Ok(None);
+        };
         let started: api::PairStarted = step(&api::pair_start_query(&commit, name))?;
         // What the computer answers the reveal is the same nonce again; the code comes
         // from what it said first, before it could know this phone's nonce.
@@ -323,13 +337,13 @@ impl HostClient {
                 why = "bad nonce".to_string()
             )));
         }
-        Ok(Pairing {
+        Ok(Some(Pairing {
             code: pair::code(&me, &hello.key, &nonce, &started.host_nonce),
             host_key: hello.key,
             host: hello.host,
             host_nonce: started.host_nonce,
             ahead,
-        })
+        }))
     }
 
     /// This phone's answer to `pairing`. Trusting waits until the person at the computer
@@ -377,11 +391,13 @@ impl HostClient {
         path: &str,
         host: &str,
     ) -> Result<T, HostError> {
+        if status == 410 {
+            return Err(HostError::Gone(tr!("pair-gone", host = host)));
+        }
         // The refusals a pairing knows, in this phone's language.
         let known = match status {
             409 => Some(tr!("pair-busy", host = host)),
             429 => Some(tr!("pair-too-soon", host = host)),
-            410 => Some(tr!("pair-gone", host = host)),
             api::PAIR_NO_WINDOW => Some(tr!("pair-no-window", host = host)),
             _ => None,
         };
