@@ -7,9 +7,9 @@
 //! alone, the file's place under its series folder and its size. The host answers with a
 //! one-shot token, and the sender puts the file to it in chunks over the same direct
 //! tailnet connection the call route uses, so a device that does not share its own
-//! library sends all the same and nothing passes through anibeam.app or a relay. Only the
-//! owner's devices may send, as with downloads (#733), and only over the tailnet: a device
-//! paired from elsewhere signs its requests' paths but not their bodies.
+//! library sends all the same and nothing passes through anibeam.app or a relay. Only
+//! devices the tailnet says are the owner's may send ([`trust::receives`]): a device paired
+//! from elsewhere signs its requests' paths but not their bodies.
 //!
 //! Nothing is deleted on either side: the history merges by the export's own rules, the
 //! newer of each row winning, and the finishes this device took back (#651) stay out of
@@ -37,9 +37,10 @@ use rusqlite::OptionalExtension;
 use crate::Host;
 use crate::history;
 use crate::place::{self, Onto, Sent, Shelf};
-use crate::server::{OnTailnet, Profile, Served, error};
+use crate::server::{Profile, Receives, Served, error};
 use crate::targets;
 use crate::transfer::format::{self, Completed, Document, History, ResumeEntry, View};
+use crate::trust;
 
 /// One chunk of a file on its way. Small enough that a chunk is one quick request and
 /// the job can stop between two, big enough that the requests are few.
@@ -574,15 +575,18 @@ fn cannot_save(e: &std::io::Error) -> CoreError {
     })
 }
 
-/// Refuses anyone but the owner, and the owner's own device when it asks from off the
-/// tailnet ([`OnTailnet`]).
-fn not_taken(profile: u64, near: bool) -> Option<Response> {
-    let why = if profile != anibeam_foundation::trust::OWNER {
-        "core-send-owner-only"
-    } else if !near {
-        "core-send-tailnet-only"
-    } else {
-        return None;
+/// Refuses anyone but the owner, on a device the tailnet says is theirs
+/// ([`trust::receives`]).
+fn not_taken(profile: u64, receives: trust::Receives) -> Option<Response> {
+    let why = match receives {
+        trust::Receives::Outside => "core-send-tailnet-only",
+        trust::Receives::NoOwner => "core-send-no-owner",
+        trust::Receives::Unread => "core-send-tailnet-unread",
+        trust::Receives::NotOwners => "core-send-owner-only",
+        trust::Receives::Yes if profile != anibeam_foundation::trust::OWNER => {
+            "core-send-owner-only"
+        }
+        trust::Receives::Yes => return None,
     };
     Some(refused_with(
         StatusCode::FORBIDDEN,
@@ -673,8 +677,21 @@ fn landing(
 }
 
 /// The folders and file of a place under a series, each one plain name: None when one
-/// would climb out (`..`), name a root or a drive, or when there is none.
+/// would climb out (`..`), name a root or a drive, or cannot be saved here, or when there
+/// is none.
 fn segments(under: &str) -> Option<Vec<String>> {
+    plain_names(under, cfg!(windows))
+}
+
+/// Whether Windows keeps this name as it is written. It takes a colon for a stream of
+/// another file and drops a dot or space at the end, so a file by such a name would land
+/// under another one.
+fn windows_keeps(name: &str) -> bool {
+    !name.contains(|c: char| c.is_control() || "<>:\"|?*".contains(c))
+        && !name.ends_with(['.', ' '])
+}
+
+fn plain_names(under: &str, windows: bool) -> Option<Vec<String>> {
     let mut out = Vec::new();
     for s in under.split('/').filter(|s| !s.is_empty()) {
         let mut parts = Path::new(s).components();
@@ -682,6 +699,7 @@ fn segments(under: &str) -> Option<Vec<String>> {
             (parts.next(), parts.next()),
             (Some(Component::Normal(_)), None)
         ) || s.contains('\\')
+            || (windows && !windows_keeps(s))
         {
             return None;
         }
@@ -789,11 +807,11 @@ async fn merge(
 pub async fn offer(
     State(st): State<Arc<Served>>,
     axum::Extension(Profile(profile)): axum::Extension<Profile>,
-    axum::Extension(OnTailnet(near)): axum::Extension<OnTailnet>,
+    axum::Extension(Receives(receives)): axum::Extension<Receives>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    if let Some(no) = not_taken(profile, near) {
+    if let Some(no) = not_taken(profile, receives) {
         return no;
     }
     let is_json = headers
@@ -860,10 +878,9 @@ async fn offered(st: &Arc<Served>, offer: wire::Offer) -> Result<wire::Received,
         return Err(conflict(i18n::tr("core-send-other-file", &[])));
     }
     let token = token();
-    let mut part = dest.clone().into_os_string();
-    part.push(format!(".{}.part", &token[..8]));
     let wrote = Wrote {
-        part: PathBuf::from(part),
+        // Named by the token alone: a file's own name can be as long as a name may be.
+        part: dest.with_file_name(format!(".{}.part", &token[..8])),
         made: dest
             .ancestors()
             .skip(1)
@@ -911,12 +928,12 @@ fn token() -> String {
 pub async fn put(
     State(st): State<Arc<Served>>,
     axum::Extension(Profile(profile)): axum::Extension<Profile>,
-    axum::Extension(OnTailnet(near)): axum::Extension<OnTailnet>,
+    axum::Extension(Receives(receives)): axum::Extension<Receives>,
     UrlPath(token): UrlPath<String>,
     uri: axum::http::Uri,
     body: Bytes,
 ) -> Response {
-    if let Some(no) = not_taken(profile, near) {
+    if let Some(no) = not_taken(profile, receives) {
         return no;
     }
     let at = uri
@@ -933,10 +950,10 @@ pub async fn put(
 pub async fn give_up(
     State(st): State<Arc<Served>>,
     axum::Extension(Profile(profile)): axum::Extension<Profile>,
-    axum::Extension(OnTailnet(near)): axum::Extension<OnTailnet>,
+    axum::Extension(Receives(receives)): axum::Extension<Receives>,
     UrlPath(token): UrlPath<String>,
 ) -> Response {
-    if let Some(no) = not_taken(profile, near) {
+    if let Some(no) = not_taken(profile, receives) {
         return no;
     }
     drop(st.inbox.take(&token));
@@ -1187,7 +1204,7 @@ mod tests {
         let folder = dir.join("Show/Season 2");
         std::fs::create_dir_all(&folder).unwrap();
         let wrote = Wrote {
-            part: folder.join("ep.mkv.ab.part"),
+            part: folder.join(".ab.part"),
             made: vec![folder.clone(), dir.join("Show")],
         };
         std::fs::write(&wrote.part, b"half").unwrap();
@@ -1275,5 +1292,29 @@ mod tests {
         for bad in ["../x.mkv", "a/../../x.mkv", "a\\..\\x.mkv", "", "/", "./"] {
             assert_eq!(segments(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn a_name_windows_would_change_is_refused_there() {
+        for name in [
+            "Show: Part 2.mkv",
+            "Why?.mkv",
+            "a*b.mkv",
+            "a|b.mkv",
+            "<a>.mkv",
+            "a\"b.mkv",
+            "a\u{7}b.mkv",
+            "Show.",
+            "Show ",
+        ] {
+            assert_eq!(plain_names(name, true), None, "{name:?}");
+            assert_eq!(
+                plain_names(&format!("{name}/Show - 01.mkv"), true),
+                None,
+                "{name:?}"
+            );
+            assert!(plain_names(name, false).is_some(), "{name:?}");
+        }
+        assert!(plain_names("Season 2/Show - 03 (1080p) [A&B].mkv", true).is_some());
     }
 }

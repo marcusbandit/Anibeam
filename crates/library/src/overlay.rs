@@ -69,6 +69,7 @@ impl HostLibrary {
     fn place(&self, episodes: u32) -> Place {
         Place {
             holder: Holder::Host,
+            id: self.id.clone(),
             device: self.name.clone(),
             episodes,
         }
@@ -150,6 +151,7 @@ fn distinct(episodes: &[wire::Episode]) -> u32 {
 fn here(episodes: u64) -> Place {
     Place {
         holder: Holder::Here,
+        id: String::new(),
         device: String::new(),
         episodes: episodes.min(u64::from(u32::MAX)) as u32,
     }
@@ -169,7 +171,7 @@ pub fn overlay_cards(cards: &mut Vec<SeriesCard>, hosts: &[HostLibrary], now: Sy
     for (host, s) in alone {
         let host = &hosts[host];
         if let Some(card) = cards[first..].iter_mut().find(|c| same_series(c, s)) {
-            if !card.places.iter().any(|p| p.device == host.name) {
+            if !card.places.iter().any(|p| p.id == host.id) {
                 let count =
                     distinct(&s.episodes).max(s.episodes_on_disk.min(u64::from(u32::MAX)) as u32);
                 card.places.push(host.place(count));
@@ -211,7 +213,7 @@ pub fn overlay_places<'a>(
                     if !card
                         .places
                         .iter()
-                        .any(|p| p.holder == Holder::Host && p.device == host.name)
+                        .any(|p| p.holder == Holder::Host && p.id == host.id)
                     {
                         card.places.push(host.place(count));
                     }
@@ -458,7 +460,7 @@ pub fn overlay_detail(detail: &mut SeriesDetail, hosts: &[HostLibrary]) {
                     if !l
                         .places
                         .iter()
-                        .any(|p| p.holder == Holder::Host && p.device == host.name)
+                        .any(|p| p.holder == Holder::Host && p.id == host.id)
                     {
                         l.places.push(host.place(1));
                     }
@@ -837,6 +839,25 @@ mod tests {
             .map(|p| (p.device.as_str(), p.episodes))
             .collect();
         assert_eq!(places, [("desk", 1), ("laptop", 2)]);
+    }
+
+    #[test]
+    fn two_hosts_of_one_name_are_two_places() {
+        let show = || vec![wire_series(10, "Both", Some(8), &[1.0])];
+        let hosts = [
+            host(1, "desk", show()),
+            HostLibrary {
+                id: "other".into(),
+                ..host(2, "desk", show())
+            },
+        ];
+        let ids = |c: &SeriesCard| c.places.iter().map(|p| p.id.clone()).collect::<Vec<_>>();
+        let mut cards = vec![local(1, "Both", Some(8), 1)];
+        overlay_cards(&mut cards, &hosts, SystemTime::UNIX_EPOCH);
+        assert_eq!(ids(&cards[0]), ["", "desk", "other"]);
+        let mut cards = Vec::new();
+        overlay_cards(&mut cards, &hosts, SystemTime::UNIX_EPOCH);
+        assert_eq!(ids(&cards[0]), ["desk", "other"]);
     }
 
     #[test]

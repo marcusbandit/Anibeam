@@ -103,6 +103,7 @@ Item {
         return null
     }
     function pickTarget(host) {
+        page.heldAway = false
         targetPref.hostName = host ? host.device : ""
         targetPref.hostId = host ? host.id : ""
     }
@@ -114,15 +115,21 @@ Item {
         return page.target ? { to: [{ holder: "Host", id: page.target.id, device: page.target.device }], name: page.target.device }
                            : { to: [], name: page.clientName }
     }
-    // What the picked host holds of the open show, from the last read of it: { series,
-    // episodes }, or null for this device
+    // What the picked host holds of the open show, from the last read of it: { read, series,
+    // episodes }, or null for this device. `read` is false when that read did not find the
+    // host: what it has is not known, and nothing is picked or sent until it is
     property var held: null
+    readonly property bool heldUnread: held !== null && !held.read
+    property bool heldAway: false
+    onHeldUnreadChanged: { heldAway = false; if (!heldUnread) readTargets() }
+    // Asking has the core look for the host again
+    Timer { interval: 2000; repeat: true; running: page.visible && page.heldUnread; onTriggered: { page.readHeld(); page.heldAway = page.heldUnread } }
     function readHeld() {
         var next = null, show = page.getShow
         if (page.target && show) {
             var names = show.names && show.names.length ? show.names : (show.queries || []).concat([show.title || ""])
             var r = Door.call("TargetHas", { to: page.taker().to[0], series: show.seriesId >= 0 ? show.seriesId : null, anilist: show.anilistId > 0 ? show.anilistId : null, names: names.filter(function(n) { return !!n }).map(String) })
-            next = r.error || !r.reply ? { series: null, episodes: [] } : { series: r.reply.series, episodes: r.reply.episodes || [] }
+            next = r.error || !r.reply ? { read: false, series: null, episodes: [] } : { read: r.reply.read, series: r.reply.series, episodes: r.reply.episodes || [] }
         }
         if (JSON.stringify(next) !== JSON.stringify(page.held)) page.held = next
     }
@@ -2817,6 +2824,7 @@ Item {
                 clientName: page.target ? page.target.device : page.activeClientName
                 hostName: page.target ? page.target.device : ""
                 held: page.held
+                away: page.heldAway
                 actionLine: page.getLine
                 actionError: page.getError
                 actionErrorDetail: page.getErrorDetail

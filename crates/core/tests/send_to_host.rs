@@ -546,6 +546,136 @@ fn an_offer_is_taken_only_from_the_tailnet_and_a_given_up_copy_leaves_nothing() 
     });
 }
 
+/// Whose computer the host is decides who may send to it. A tagged one with no owner picked
+/// counts every device as the owner's elsewhere, and so does one whose tailnet cannot be
+/// read; neither takes an episode.
+#[test]
+fn an_episode_is_taken_only_while_the_host_knows_its_owner() {
+    use anibeam_host_api as wire;
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (dir, core, c) = common::open_core();
+    shows(dir.path(), &core, &c, &["Other"]);
+    let reached_from = |ip: &str| {
+        let from: SocketAddr = format!("{ip}:40000").parse().unwrap();
+        let app = core.host_router().layer(MockConnectInfo(from));
+        rt.block_on(async {
+            let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let at = l.local_addr().unwrap();
+            tokio::spawn(async move { axum::serve(l, app).await });
+            format!("http://{at}")
+        })
+    };
+    let status = |tags: &str| {
+        format!(
+            r#"{{"BackendState": "Running",
+                "Self": {{"ID": "nSelf", "UserID": 100, {tags} "TailscaleIPs": ["100.64.0.1"]}},
+                "Peer": {{
+                    "nodekey:aa": {{"ID": "nPhone", "HostName": "phone", "UserID": 100, "TailscaleIPs": ["100.64.0.2"]}},
+                    "nodekey:bb": {{"ID": "nTab", "HostName": "tab", "UserID": 200, "TailscaleIPs": ["100.64.0.3"]}}
+                }},
+                "User": {{
+                    "100": {{"ID": 100, "LoginName": "owner@example.com", "DisplayName": "Owner"}},
+                    "200": {{"ID": 200, "LoginName": "friend@example.com", "DisplayName": "Friend"}}
+                }}}}"#
+        )
+        .into_bytes()
+    };
+    let http = reqwest::Client::new();
+    let offer = wire::Offer {
+        document: serde_json::json!({
+            "format": "anibeam-export", "version": 2,
+            "series": [{"kind": "series", "path": "/anime/Quiet Harbor"}],
+        })
+        .to_string(),
+        name: "Quiet Harbor".into(),
+        folder: "Quiet Harbor".into(),
+        guessed: false,
+        spans: false,
+        number: Some(1.0),
+        season: None,
+        extra: false,
+        file: "Quiet Harbor - 01.mkv".into(),
+        size: 8,
+        copy: true,
+    };
+    // Whether the hello offers it, and each of the three routes' answer.
+    let ask = |ip: &str| {
+        let at = reached_from(ip);
+        rt.block_on(async {
+            let hello: wire::Hello = http
+                .get(format!("{at}{}", wire::HELLO))
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            let posted = http
+                .post(format!("{at}{}", wire::RECEIVE))
+                .json(&offer)
+                .send()
+                .await
+                .unwrap();
+            let status = posted.status();
+            let said: serde_json::Value = posted.json().await.unwrap();
+            let token = format!("{at}{}", wire::receive_path("none"));
+            let put = http.put(format!("{token}?at=0")).body("1234").send().await;
+            let gone = http.delete(&token).send().await;
+            for (route, reply) in [("put", put), ("delete", gone)] {
+                assert_eq!(
+                    reply.unwrap().status() == 403,
+                    status == 403,
+                    "{route} from {ip} answers as the offer does"
+                );
+            }
+            let offered = hello.features.iter().any(|f| f == wire::FEATURE_RECEIVE);
+            assert_eq!(offered, status.is_success(), "the hello from {ip}");
+            (status.is_success(), said)
+        })
+    };
+    let refused = |ip: &str, why: &str| {
+        let (taken, said) = ask(ip);
+        assert!(!taken, "taken from {ip}");
+        let words = anibeam_core::i18n::tr(why, &[]);
+        assert_ne!(words, why, "no such message");
+        assert_eq!(said["core"]["Service"]["message"], words, "{ip}");
+    };
+
+    core.set_tailscale_status(Some(status("")));
+    assert!(ask("100.64.0.2").0, "the owner's own device");
+    refused("100.64.0.3", "core-send-owner-only");
+
+    core.set_tailscale_status(Some(status(r#""Tags": ["tag:server"],"#)));
+    refused("100.64.0.2", "core-send-no-owner");
+    refused("100.64.0.3", "core-send-no-owner");
+    assert!(ask("127.0.0.1").0, "this computer itself");
+    core.call(Call::SetTailnetOwner { user: "200".into() })
+        .unwrap();
+    assert!(ask("100.64.0.3").0, "the picked owner's device");
+    refused("100.64.0.2", "core-send-owner-only");
+
+    core.set_tailscale_status(Some(b"not a status".to_vec()));
+    refused("100.64.0.2", "core-send-tailnet-unread");
+    refused("100.64.0.3", "core-send-tailnet-unread");
+    assert!(ask("127.0.0.1").0, "this computer itself");
+    assert_eq!(
+        std::fs::read_dir(dir.path().join("lib")).unwrap().count(),
+        1,
+        "nothing was written for any of them"
+    );
+}
+
+/// A name as long as a file system takes still has room to be copied under.
+#[test]
+fn an_episode_with_the_longest_name_goes_too() {
+    let name = format!("Moon Garden - 01 {}.mkv", "x".repeat(255 - 21));
+    assert_eq!(name.len(), 255);
+    let file = format!("Moon Garden/{name}");
+    let p = pair(&[&file], &["Quiet Harbor/Quiet Harbor - 01.mkv"]);
+    p.send(&file, true).unwrap();
+    assert!(p.b_dir.path().join("lib").join(&file).exists());
+}
+
 /// Two devices, this one holding `ours` and the host `theirs`: files under the library
 /// folder, each scanned in. The second reads the first as the host picked.
 struct Pair {
@@ -1152,7 +1282,11 @@ fn what_the_host_holds_of_a_show_is_told_by_its_own_library() {
         .find(|c| c.title == "Moon Garden")
         .unwrap();
     let ask = |series: Option<u64>, names: &[&str]| {
-        let Reply::TargetShow { series, episodes } =
+        let Reply::TargetShow {
+            read,
+            series,
+            episodes,
+        } =
             p.a.call(Call::TargetHas {
                 to: aimed(&p.host),
                 series,
@@ -1163,10 +1297,10 @@ fn what_the_host_holds_of_a_show_is_told_by_its_own_library() {
         else {
             panic!()
         };
-        (series.is_some(), episodes)
+        (read, series.is_some(), episodes)
     };
-    assert_eq!(ask(Some(card.id), &[]), (true, vec![2, 4]));
-    assert_eq!(ask(None, &["quiet harbor"]), (true, vec![1, 2]));
-    assert_eq!(ask(None, &["Paper Lanterns"]), (false, vec![]));
+    assert_eq!(ask(Some(card.id), &[]), (true, true, vec![2, 4]));
+    assert_eq!(ask(None, &["quiet harbor"]), (true, true, vec![1, 2]));
+    assert_eq!(ask(None, &["Paper Lanterns"]), (true, false, vec![]));
     let _ = &p.b_c;
 }

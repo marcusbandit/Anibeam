@@ -302,6 +302,10 @@ pub enum Holder {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct Place {
     pub holder: Holder,
+    /// The host's stable id, as `ListTargets` gives it; empty for this device. Two hosts
+    /// can go by one name.
+    #[serde(default)]
+    pub id: String,
     /// The device's own name, as its hello says it; empty for this device.
     pub device: String,
     /// How many different episodes it holds: one on an episode, the count on a card.

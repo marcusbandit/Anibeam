@@ -26,7 +26,7 @@ Sheet {
         root.error = null
         // The host holds this episode already: the progress is what is worth sending
         var places = (ep && ep.places) || []
-        root.copy = !places.some(function(p) { return p.holder === "Host" && p.device === host.device })
+        root.copy = !places.some(function(p) { return p.holder === "Host" && p.id === host.id })
         root.present()
         sendButton.forceActiveFocus()
     }

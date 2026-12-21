@@ -204,6 +204,7 @@ async fn trusted(
     // Reading the tailnet can run `tailscale`, and the key the keyring, so
     // both stay off the async threads.
     let served = st.clone();
+    let host = team.clone();
     let judged = tokio::task::spawn_blocking(move || {
         team.keys.mine(&team.services.paths.device_key_path());
         let verdict = team.verdict(from.ip());
@@ -280,10 +281,10 @@ async fn trusted(
         tracing::debug!("host refused {from}: no person for it on the tailnet");
         return error(StatusCode::FORBIDDEN, trust::UNKNOWN_PERSON);
     };
+    // By the tailnet the asker was just judged by.
+    let receives = trust::receives(from.ip(), host.tailnet_now().as_deref());
     let mut request = request;
-    request
-        .extensions_mut()
-        .insert(OnTailnet(verdict == trust::Verdict::Serve));
+    request.extensions_mut().insert(Receives(receives));
     request.extensions_mut().insert(Profile(profile));
     request.extensions_mut().insert(Person(who));
     if let keys::Proof::Paired { key, .. } | keys::Proof::Unpaired { key } = proof {
@@ -292,12 +293,9 @@ async fn trusted(
     next.run(request).await
 }
 
-/// Whether a request came over the tailnet or from this machine, set by [`trusted`],
-/// rather than from an address only a pairing vouches for. A proof signs the path and not
-/// the body, and off the tailnet nothing else protects the body on the way, so an episode
-/// is taken only from the tailnet (#1779).
+/// Whether an episode is taken from the asking device (#1779), set by [`trusted`].
 #[derive(Clone, Copy, Debug)]
-pub struct OnTailnet(pub bool);
+pub struct Receives(pub trust::Receives);
 
 /// The key a request's proof checked out for, set by [`trusted`]: what the
 /// pairing routes pair with.
@@ -370,9 +368,9 @@ async fn hello(
     ConnectInfo(from): ConnectInfo<std::net::SocketAddr>,
     profile: Option<axum::Extension<Profile>>,
     person: Option<axum::Extension<Person>>,
-    near: Option<axum::Extension<OnTailnet>>,
+    receives: Option<axum::Extension<Receives>>,
 ) -> Response {
-    let near = near.is_some_and(|n| n.0.0);
+    let receives = receives.is_some_and(|r| r.0.0 == trust::Receives::Yes);
     // Downloads are offered only to the owner's devices, the only ones the call route
     // takes them from (#733).
     let owner = profile
@@ -413,7 +411,7 @@ async fn hello(
         version: anibeam_net::VERSION.to_string(),
         host: st.host.clone(),
         now: time::now_secs(),
-        features: features(streaming, key.is_some(), owner, owner && near),
+        features: features(streaming, key.is_some(), owner, owner && receives),
         key: key.map(|k| k.public()).unwrap_or_default(),
         streaming_off: !streaming,
         relayed,
@@ -428,7 +426,7 @@ async fn hello(
 /// What this host serves past the snapshot: the list of other Anibeams and
 /// this one's history always, since neither is streaming; downloads to the
 /// owner's devices, the only ones that may send them, and episodes sent here to
-/// those of them on the tailnet; request proofs while it has its key; streaming while its switch is on;
+/// those the tailnet says are the owner's ([`Receives`]); request proofs while it has its key; streaming while its switch is on;
 /// converting too when ffmpeg and an encoder work here, which the first
 /// hello starts finding out rather than waits for, so hello stays quick.
 fn features(streaming: bool, keyed: bool, owner: bool, receives: bool) -> Vec<String> {

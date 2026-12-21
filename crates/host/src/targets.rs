@@ -169,15 +169,24 @@ fn their_series(host: &Host, library: &HostLibrary, series: Option<u64>) -> Opti
 }
 
 /// What a host holds of a show, from the last read: found by the show here when the library
-/// here has it, else by its AniList id, else by a name no id contradicts.
+/// here has it, else by its AniList id, else by a name no id contradicts. A host the last
+/// read did not find is looked for again, for the next time this is asked.
 pub fn holds(
-    host: &Host,
+    host: &Arc<Host>,
     to: &Target,
     series: Option<u64>,
     anilist: Option<u64>,
     names: &[String],
 ) -> Reply {
-    let found = host.libraries.own(&to.id).and_then(|(library, _)| {
+    let Some((library, _)) = host.libraries.own(&to.id) else {
+        libraries::look_again(host);
+        return Reply::TargetShow {
+            read: false,
+            series: None,
+            episodes: Vec::new(),
+        };
+    };
+    let found = || {
         let shows = || {
             library
                 .snapshot
@@ -194,9 +203,13 @@ pub fn holds(
             overlay::remote(library.index, theirs.id),
             episodes_of(&theirs.episodes),
         ))
-    });
-    let (series, episodes) = found.unwrap_or_default();
-    Reply::TargetShow { series, episodes }
+    };
+    let (series, episodes) = found().unwrap_or_default();
+    Reply::TargetShow {
+        read: true,
+        series,
+        episodes,
+    }
 }
 
 fn named(s: &wire::Series, anilist: Option<u64>, names: &[String]) -> bool {

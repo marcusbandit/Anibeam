@@ -35,6 +35,9 @@ use crate::trust;
 pub const LIBRARIES_ENV: &str = "ANIBEAM_HOST_LIBRARIES";
 /// A library page opening reads the hosts again once the last read is this old.
 const AGAIN_AFTER: Duration = Duration::from_secs(60);
+/// A page waiting for a host that did not answer has them read again this long after the
+/// last read began.
+const LOOK_AGAIN_AFTER: Duration = Duration::from_secs(5);
 /// How long one host's hello, snapshot and posters may take.
 const READ_FOR: Duration = Duration::from_secs(30);
 /// How long a forwarded call the player waits on may take: opening an episode, closing it.
@@ -163,6 +166,16 @@ impl anibeam_library::Hosts for Host {
 /// (without `force`) the last one is recent. A read that changes what the cards show
 /// says so with `SeriesChanged` and `SeriesRemoved`.
 pub fn read(host: &Arc<Host>, force: bool) {
+    read_after(host, if force { Duration::ZERO } else { AGAIN_AFTER });
+}
+
+/// Reads every host again for a page that waits for one of them, as [`read`] does, once
+/// the last read is a few seconds old.
+pub(crate) fn look_again(host: &Arc<Host>) {
+    read_after(host, LOOK_AGAIN_AFTER);
+}
+
+fn read_after(host: &Arc<Host>, age: Duration) {
     let libs = &host.libraries;
     let fixed = libs.bases();
     if !libs.on.load(Ordering::SeqCst) && fixed.is_none() {
@@ -170,7 +183,7 @@ pub fn read(host: &Arc<Host>, force: bool) {
     }
     {
         let mut last = recover(&libs.last);
-        if !force && last.is_some_and(|at| at.elapsed() < AGAIN_AFTER) {
+        if last.is_some_and(|at| at.elapsed() < age) {
             return;
         }
         if libs.reading.swap(true, Ordering::SeqCst) {
