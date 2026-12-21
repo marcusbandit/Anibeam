@@ -307,6 +307,7 @@ version = "2.7.0"
 dependencies = [
  "ed25519-dalek",
  "serde",
+ "sha2 0.10.9",
 ]
 
 [[package]]

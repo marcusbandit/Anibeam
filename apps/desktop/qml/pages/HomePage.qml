@@ -408,8 +408,8 @@ Item {
     }
 
     // ---- Coming up cards (#1660): every card opens its series page on click.
-    // SpotlightCard: the very next episode to air, with its poster fading in on the right,
-    // "Next up · HH:mm", a large two-part countdown, title, and episode line.
+    // SpotlightCard: the very next episode to air, a glass tile with its poster inset on the right,
+    // "Next up, HH:mm", a large two-part countdown, title, and episode line.
     component SpotlightCard: Corner {
         id: spot
         objectName: "home-coming-next"
@@ -418,47 +418,32 @@ Item {
         readonly property var card: entry ? entry.card : ({})
         readonly property var drop: entry ? entry.drop : null
         readonly property var parts: drop ? page.countdownCompact(drop.at - page.nowMs / 1000) : []
-        readonly property color base: theme.bandBase(spotTone.tone, 0.5)
-        readonly property color inkAccent: theme.bandAccent(spotTone.tone, base)
-        readonly property color ink: theme.onArt
-        readonly property color inkDim: theme.onArtDim
+        readonly property color inkAccent: theme.accent
+        readonly property color ink: theme.text
+        readonly property color inkDim: theme.textDim
         readonly property real pad: theme.space(4)
-        readonly property real artW: Math.round(width * 0.48)
-        readonly property real wordsW: width - pad * 2 - artW * 0.3
+        readonly property real artW: Math.round(width * 0.36)
+        readonly property real wordsW: width - pad * 2 - (hasArt ? artW + pad : 0)
         readonly property bool hasArt: spotPoster.ready
         height: Math.max(theme.space(45), spotBody.implicitHeight + pad * 2)
         radius: theme.radiusTile
         smoothing: theme.cornerSmoothing
-        color: base
+        color: sm.containsMouse ? theme.tileHover : theme.tile
         activeFocusOnTab: true
         Keys.onReturnPressed: page.openSeries(card)
         Keys.onEnterPressed: page.openSeries(card)
         Keys.onSpacePressed: page.openSeries(card)
         scale: theme.reducedMotion ? 1 : (sm.pressed ? 0.98 : 1)
-        PosterTone { id: spotTone; source: spot.card.poster ? Fmt.fileUrl(spot.card.poster) : "" }
         PosterImage {
             id: spotPoster
             visible: spot.hasArt
-            anchors.right: parent.right
-            width: spot.artW; height: parent.height
-            radius: spot.radius
+            anchors.right: parent.right; anchors.rightMargin: spot.pad
+            anchors.top: parent.top; anchors.topMargin: spot.pad
+            anchors.bottom: parent.bottom; anchors.bottomMargin: spot.pad
+            width: spot.artW
+            radius: theme.radiusInner(spot.pad)
             smoothing: spot.smoothing
             source: spot.card.poster ? Fmt.fileUrl(spot.card.poster) : ""
-        }
-        Rectangle {
-            visible: spot.hasArt
-            anchors.right: parent.right
-            width: spot.artW + theme.space(14); height: parent.height
-            radius: spot.radius
-            antialiasing: true
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0.0; color: spot.base }
-                GradientStop { position: 0.3; color: spot.base }
-                GradientStop { position: 0.58; color: theme.alpha(spot.base, 0.72) }
-                GradientStop { position: 0.85; color: theme.alpha(spot.base, 0.16) }
-                GradientStop { position: 1.0; color: theme.alpha(spot.base, 0) }
-            }
         }
         Corner {
             z: 2
@@ -467,7 +452,7 @@ Item {
             smoothing: spot.smoothing
             color: "transparent"
             // Focus draws the hover edge and the one ring outside it
-            borderColor: spot.activeFocus || sm.containsMouse ? spot.inkAccent : theme.edgeOf(spot.inkAccent)
+            borderColor: spot.activeFocus || sm.containsMouse ? theme.lineStrong : theme.line
             borderWidth: 1
             FocusRing { shown: spot.activeFocus }
         }
@@ -482,7 +467,7 @@ Item {
                 text: {
                     if (!spot.drop) return ""
                     var base = words.t("home-next-up-at", { time: Qt.formatTime(new Date(spot.drop.at * 1000), words.t("home-time-format")) })
-                    return spot.drop.predicted ? base + " · " + words.t("home-tile-estimated") : base
+                    return spot.drop.predicted ? words.join([base, words.t("home-tile-estimated")]) : base
                 }
                 role: "ui"
                 font.pointSize: theme.typeSmall
@@ -602,11 +587,11 @@ Item {
                         })
                     }
                     if (ctile.overdue) {
-                        return Qt.formatDateTime(new Date(ctile.drop.at * 1000), words.t("home-day-time-format"))
-                            + " · " + words.t("home-tile-not-out")
+                        return words.join([Qt.formatDateTime(new Date(ctile.drop.at * 1000), words.t("home-day-time-format")),
+                                           words.t("home-tile-not-out")])
                     }
                     var t = Qt.formatTime(new Date(ctile.drop.at * 1000), words.t("home-time-format"))
-                    return ctile.guessed ? t + " · " + words.t("home-tile-estimated") : t
+                    return ctile.guessed ? words.join([t, words.t("home-tile-estimated")]) : t
                 }
                 role: "ledger"
                 font.pointSize: theme.typeSmall
@@ -627,8 +612,8 @@ Item {
                 text: {
                     var ep = page.dropEpisodeText(ctile.drop)
                     if (!ep) return ""
-                    if (ctile.aired && ctile.dropSt === "downloading") return ep + " · " + words.t("home-tile-downloading")
-                    if (ctile.aired && ctile.dropSt === "late") return ep + " · " + words.t("home-out-not-downloaded")
+                    if (ctile.aired && ctile.dropSt === "downloading") return words.join([ep, words.t("home-tile-downloading")])
+                    if (ctile.aired && ctile.dropSt === "late") return words.join([ep, words.t("home-out-not-downloaded")])
                     return ctile.aired && ctile.toWatch > 0
                         ? words.t("home-recently-aired-meta", { episode: ep, count: ctile.toWatch })
                         : ep
@@ -1185,8 +1170,8 @@ Item {
                 // from the row's edge in to just past the button, and no further, so the cards
                 // beside it stay cards. The user is clicking the button, which only has a bigger
                 // target: the pointer anywhere in the hitbox hovers and presses the button. A
-                // click steps the row and the hero together. Behind it a light shade, which takes
-                // no clicks, marks the edge; the poster under it stays easy to see.
+                // click steps the row and the hero together. No shade behind it: the button's own
+                // glass marks the edge, and the poster under it stays easy to see.
                 Repeater {
                     model: ["left", "right"]
                     Item {
@@ -1199,15 +1184,6 @@ Item {
                         anchors.right: leftSide ? undefined : parent.right
                         width: scroll.gutter + Math.round(row.cardWidth * 0.3)
                         height: parent.height
-                        Rectangle {
-                            anchors.fill: parent
-                            gradient: Gradient {
-                                orientation: Gradient.Horizontal
-                                GradientStop { position: 0; color: theme.alpha(theme.bg, edge.leftSide ? 0.8 : 0) }
-                                GradientStop { position: 0.45; color: theme.alpha(theme.bg, 0.3) }
-                                GradientStop { position: 1; color: theme.alpha(theme.bg, edge.leftSide ? 0 : 0.8) }
-                            }
-                        }
                         Item {
                             id: hit
                             objectName: "home-continue-" + edge.modelData
@@ -1304,9 +1280,6 @@ Item {
             readonly property bool framed: width >= theme.space(200)
             readonly property real topPad: Math.round(Math.max(theme.space(10), Math.min(theme.space(26), page.height * 0.09)))
             readonly property real tail: theme.space(2)
-            // How far the backdrop runs on below the hero, behind the head and the top of Continue,
-            // which rise into the end of its fade
-            readonly property real reach: theme.space(14)
             // The tallest slide sets the height, so a step never moves Continue
             readonly property real contentH: {
                 var h = framed ? frameH : 0
@@ -1440,24 +1413,23 @@ Item {
                     enabled: current
                     width: hero.width
                     height: hero.height
-                    PosterTone { id: tone; source: slide.loaded && slide.poster ? Fmt.fileUrl(slide.poster) : "" }
-                    readonly property color bandBase: theme.bandBase(tone.tone, slide.poster ? 0.5 : 0.25)
-                    readonly property color inkAccent: theme.bandAccent(tone.tone, bandBase)
-                    readonly property color ink: theme.onArt
-                    readonly property color inkDim: theme.onArtDim
+                    // The page's own ground and inks: no surface takes the poster's hue
+                    readonly property color inkAccent: theme.accent
+                    readonly property color ink: theme.text
+                    readonly property color inkDim: theme.textDim
 
                     Item {
                         id: back
                         x: -scroll.gutter
                         y: -(hero.y + theme.space(7))
                         width: scroll.width
-                        height: hero.height - y + hero.reach
+                        height: hero.height - y
                         clip: true
                         opacity: slide.current ? hero.fade : 1
                         // Faded as one picture, or the scrims would fade apart from the art
                         layer.enabled: opacity < 1
                         readonly property bool hasArt: art.visible || soft.visible
-                        Rectangle { anchors.fill: parent; color: slide.bandBase }
+                        Rectangle { anchors.fill: parent; color: theme.ground }
                         Image {
                             id: art
                             visible: slide.backdrop !== "" && status === Image.Ready
@@ -1483,30 +1455,8 @@ Item {
                             opacity: 0.8
                             asynchronous: true
                         }
-                        Rectangle { visible: back.hasArt; anchors.fill: parent; color: theme.alpha(theme.bg, 0.35) }
-                        Rectangle {
-                            visible: back.hasArt
-                            anchors.fill: parent
-                            gradient: Gradient {
-                                orientation: Gradient.Horizontal
-                                GradientStop { position: 0; color: theme.alpha(theme.bg, 0.7) }
-                                GradientStop { position: 0.5; color: theme.alpha(theme.bg, 0.3) }
-                                GradientStop { position: 0.85; color: theme.alpha(theme.bg, 0) }
-                            }
-                        }
-                        Rectangle {
-                            id: fade
-                            anchors.fill: parent
-                            readonly property real start: Math.max(0.05, (hero.topPad - theme.space(24) - back.y) / back.height)
-                            readonly property real solid: Math.min(0.98, (hero.topPad + hero.contentH + hero.reach * 0.7 - back.y) / back.height)
-                            gradient: Gradient {
-                                GradientStop { position: 0; color: theme.alpha(theme.bg, 0) }
-                                GradientStop { position: fade.start; color: theme.alpha(theme.bg, 0) }
-                                GradientStop { position: fade.start + (fade.solid - fade.start) * 0.5; color: theme.alpha(theme.bg, 0.6) }
-                                GradientStop { position: fade.solid; color: theme.alpha(theme.bg, back.hasArt ? 0.97 : 1) }
-                                GradientStop { position: 1; color: theme.bg }
-                            }
-                        }
+                        // One flat scrim keeps the words readable; the art ends on the hero's foot
+                        Rectangle { visible: back.hasArt; anchors.fill: parent; color: theme.alpha(theme.bg, 0.62) }
                     }
 
                     Item {
@@ -1932,7 +1882,7 @@ Item {
                             objectName: "home-coming-airing"
                             flat: true; small: true
                             msg: "home-coming-airing"
-                            icon: "chevron-right"
+                            icon: "radio"
                             onClicked: frame.go("airing")
                         }
                     }

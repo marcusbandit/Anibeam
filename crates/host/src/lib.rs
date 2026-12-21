@@ -22,6 +22,8 @@ pub mod convert;
 pub mod history;
 pub mod keys;
 pub mod libraries;
+mod pair_routes;
+pub mod pairing;
 pub mod peers;
 pub mod send;
 pub mod server;
@@ -123,6 +125,8 @@ pub struct Host {
     pub(crate) pulled: Mutex<std::collections::HashMap<String, Instant>>,
     /// This machine's key and the keys it is paired with (#555).
     pub keys: keys::Keys,
+    /// The device pairing with this one right now, if any (#557).
+    pub pairing: pairing::Pairing,
     /// Other Anibeams' libraries, read beside this one (#1778).
     pub libraries: libraries::Libraries,
 }
@@ -195,6 +199,7 @@ impl Host {
             fixed_status: Mutex::new(None),
             pulled: Mutex::new(std::collections::HashMap::new()),
             keys: keys::Keys::new(),
+            pairing: pairing::Pairing::default(),
             libraries: libraries::Libraries::default(),
         }
     }
@@ -515,6 +520,110 @@ pub fn set_tailnet_owner(host: &Host, user: String) -> Result<Reply, CoreError> 
     })?;
     host.set_owner_pick(preferences.tailnet_owner.clone());
     prefs::changed(&host.services, preferences)
+}
+
+/// The paired devices for Settings, newest first.
+pub fn paired_devices(host: &Host) -> Vec<PairedDevice> {
+    let mut list: Vec<PairedDevice> = host
+        .keys
+        .paired()
+        .into_iter()
+        .map(|p| PairedDevice {
+            key: p.key,
+            name: p.name,
+            paired_at: p.at,
+        })
+        .collect();
+    list.reverse();
+    list.sort_by_key(|d| std::cmp::Reverse(d.paired_at));
+    list
+}
+
+fn paired_changed(host: &Host) {
+    let devices = paired_devices(host);
+    host.services.bus.info(
+        Stage::System,
+        "Paired devices changed",
+        EventBody::PairedDevicesChanged { devices },
+    );
+}
+
+/// `ListPairedDevices`.
+pub fn paired_call(host: &Host) -> Result<Reply, CoreError> {
+    Ok(Reply::PairedDevices {
+        devices: paired_devices(host),
+    })
+}
+
+/// `UnpairDevice`.
+pub fn unpair_call(host: &Host, key: &str) -> Result<Reply, CoreError> {
+    keys::unpair(host, key)?;
+    paired_changed(host);
+    paired_call(host)
+}
+
+/// `GetPairRequest`.
+pub fn pair_request_call(host: &Host) -> Result<Reply, CoreError> {
+    let (request, ran_out) = host.pairing.request(Instant::now());
+    if let Some(id) = ran_out {
+        pair_ended(host, id, false);
+    }
+    Ok(Reply::PairRequest { request })
+}
+
+/// `AnswerPairRequest`: this side's Trust or refusal.
+pub fn answer_pair_call(host: &Host, id: u64, trust: bool) -> Result<Reply, CoreError> {
+    let step = host
+        .pairing
+        .answer_here(id, trust, Instant::now())
+        .map_err(|r| CoreError::Invalid {
+            field: "id".into(),
+            message: r.message(),
+        })?;
+    settle(host, step)?;
+    pair_request_call(host)
+}
+
+/// Keeps what an answer settled: the device's key once both trusted, and
+/// tells the person either way.
+pub(crate) fn settle(host: &Host, step: pairing::Step) -> Result<(), CoreError> {
+    match step {
+        pairing::Step::Waiting => Ok(()),
+        pairing::Step::Ended { id } => {
+            pair_ended(host, id, false);
+            Ok(())
+        }
+        pairing::Step::Paired { id, key, name } => {
+            let kept = keys::pair(host, &key, &name);
+            // The device hears it only now, so it never pins a host that
+            // failed to keep its key, nor syncs before the key is there.
+            host.pairing.tell(id, kept.is_ok());
+            pair_ended(host, id, kept.is_ok());
+            kept?;
+            paired_changed(host);
+            Ok(())
+        }
+    }
+}
+
+pub(crate) fn pair_requested(host: &Host, request: PairRequest) {
+    host.services.bus.info(
+        Stage::System,
+        format!("{} asks to pair", request.name),
+        EventBody::PairRequested { request },
+    );
+}
+
+pub(crate) fn pair_ended(host: &Host, id: u64, paired: bool) {
+    host.services.bus.info(
+        Stage::System,
+        if paired {
+            "Pairing done"
+        } else {
+            "Pairing ended"
+        },
+        EventBody::PairRequestEnded { id, paired },
+    );
 }
 
 /// Whether Tailscale carries the path to `from` through a relay, as the last

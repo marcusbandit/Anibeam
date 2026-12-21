@@ -63,7 +63,7 @@ update-notice-on-aur = Anibeam { $version } is on the AUR
 update-notice-in-repo = Anibeam { $version } is in the { $manager } repo
 update-notice-out = Anibeam { $version } is available
 update-notice-out-titled = Anibeam { $version } “{ $title }” is available
-update-notice-progress = { $percent }%  ·  { $got } of { $total } MB
+update-notice-progress = { $percent }%, { $got } of { $total } MB
 update-notice-from-source = This copy is built from source: pull and rebuild
 update-notice-no-download = No download available for this computer
 update-notice-retry = Retry
@@ -256,6 +256,7 @@ frame-delete-extras = { $count ->
    *[other] { $count } extras
 }
 frame-delete-and = { $first } and { $second }
+frame-join-comma = { $first }, { $second }
 frame-delete-heading = Delete { $what } of { $title }?
 frame-delete-base = The files and their subtitles will be moved to the trash, so you can recover them there. Their torrents will be removed from the torrent client so they can be downloaded again.
 frame-delete-confirm = Move to trash
@@ -315,9 +316,9 @@ home-coming-up-title = Coming up
 home-coming-feed = Feed
 home-coming-airing = Airing now
 home-recently-aired = Recently aired
-home-recently-aired-when = { $ago } · { $when }
-home-recently-aired-meta = { $episode } · { $count } to watch
-home-next-up-at = Next up · { $time }
+home-recently-aired-when = { $ago }, { $when }
+home-recently-aired-meta = { $episode }, { $count } to watch
+home-next-up-at = Next up, { $time }
 home-unit-days-short = d
 home-tile-estimated = estimated
 home-tile-not-out = not out yet
@@ -334,7 +335,7 @@ home-hero-next = Next show
 home-card-episode = EP { $number }
 home-card-episode-season = S{ $season } EP { $number }
 # $episode is "EP 7" or "S2 EP 7"; $title is the episode's own title
-home-card-episode-titled = { $episode } · { $title }
+home-card-episode-titled = { $episode }, { $title }
 home-added = Recently added
 home-added-fact = { $count } series added in the last 2 weeks
 home-recommended = Recommended for you
@@ -490,7 +491,7 @@ settings-about-tour = Guided tour
 settings-about-run-tour = Take the tour
 onboarding-together-you = You
 onboarding-together-code = Room code
-onboarding-together-episode = Your show · Episode 3
+onboarding-together-episode = Your show, Episode 3
 onboarding-together-friend-1 = Sam
 onboarding-together-friend-2 = Robin
 onboarding-together-name = What should we call you?
@@ -758,11 +759,7 @@ library-franchise-releases =
         [one] 1 release
        *[other] { $count } releases
     }
-library-franchise-meta =
-    { $count ->
-        [one] 1 release · Franchise
-       *[other] { $count } releases · Franchise
-    }
+library-franchise-meta = Franchise
 library-load-failed-title = The library did not load
 library-no-matches = No matches for "{ $query }"
 # $what is the tab: series, films, watched, hidden or shows
@@ -1305,7 +1302,7 @@ series-downloading-film = Downloading
 series-count-season-ends = Season { $season } ends at episode { $number }
 series-count-ends = Ends at episode { $number }
 series-count-gave-way = You set { $count } episodes, which no longer applies
-# $line is what the user set, the parts joined with " · "
+# $line is what the user set, the parts joined with ", "
 series-count-set-by-you = { $line }, set by you
 series-change = Change
 series-get-episodes = Get episodes
@@ -2137,7 +2134,7 @@ player-chrome-skip-outro = Skip outro
 player-chrome-playing-on = Playing on { $device }
 player-chrome-replay = Replay
 player-chrome-watch-together = Watch together
-player-chrome-room = Room { $code } · { $count ->
+player-chrome-room = Room { $code }, { $count ->
     [one] 1 person
    *[other] { $count } people
 }
@@ -2197,7 +2194,7 @@ room-panel-change-name = Change
 room-panel-code-label = Room code
 room-panel-copy = Copy link
 room-panel-link-copied = Room link copied
-room-panel-watching = { $series } · { $episode }
+room-panel-watching = { $series }, { $episode }
 room-panel-open-episode = Open the episode
 room-panel-people = { $count ->
     [one] 1 person
@@ -2245,7 +2242,7 @@ room-panel-next-one-later = Next episode
 room-panel-next-three-later = Next three
 room-panel-after-this-later = All after this
 # The host's ready gate (#922): how many in the room have the episode open
-room-gate-ready = { $ready } of { $total } ready · { $percent }%
+room-gate-ready = { $ready } of { $total } ready, { $percent }%
 room-gate-start = Start anyway
 room-gate-wait = Wait for everyone
 room-gate-waiting = Waiting for everyone
@@ -2878,7 +2875,7 @@ settings-about-title = About
 settings-about-update-failed = The update did not finish. Try again, or get it from the release page.
 settings-about-update-ready = { $version } is ready to install.
 settings-about-update-command = { $version } is available. Update with { $command }
-settings-about-update-progress = { $headline }  ·  { $detail }
+settings-about-update-progress = { $headline }, { $detail }
 settings-about-update-source = { $version } is available. This copy is built from source: pull and rebuild.
 settings-about-update-elsewhere = { $version } is available, with no installer for this computer.
 settings-about-version = Version
@@ -3846,6 +3843,27 @@ about-episode-episode = Episode
 about-episode-extra = Extra
 about-episode-torrent = Torrent
 
+## Pairing (#557)
+pair-ask-wants = { $name } wants to pair
+pair-ask-trust = Trust
+pair-ask-refuse = Refuse
+pair-ask-waiting = Waiting for { $name }. Tap Trust there.
+pair-ask-paired = Paired with { $name }
+settings-paired-title = Paired devices
+settings-paired-none = No paired devices yet
+settings-paired-since = Paired since { $date }
+settings-paired-unpair = Unpair
+onboarding-step-devices = Your devices
+onboarding-title-devices = Watch on your phone
+onboarding-devices-payoff = Your whole library on your phone, played from this computer
+onboarding-devices-paired = Paired with { $name }
+onboarding-devices-share = Share with my devices
+onboarding-devices-step-open = On your phone, open Anibeam and go to More, then Computer.
+onboarding-devices-step-pair = Type this computer's address there and tap Pair.
+onboarding-devices-step-trust = Check both show the same code, then tap Trust on both.
+onboarding-devices-your-phone = Your phone
+onboarding-ready-devices = Your devices
+onboarding-ready-devices-as = Paired with { $name }.
 # Experimental section: profiles (#1785)
 settings-section-experimental = Experimental
 settings-about-experimental = Experimental features

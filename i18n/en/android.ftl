@@ -1821,3 +1821,19 @@ player-speed-not-while-casting = Not while casting
 # A release in the find list for an episode the phone has from another release.
 downloads-other-release-on-disk = Other release on disk
 
+
+## Pairing (#557)
+pair-start = Pair
+pair-paired = Paired with this computer
+pair-asking = Asking the computer...
+pair-compare = Check { $host } shows the same code
+pair-trust = Trust
+pair-waiting = Waiting for { $host }. Tap Trust there.
+pair-done = Paired with { $host }
+pair-not-done = { $host } refused or the pairing ran out. You can try again.
+pair-busy = Another device is pairing with { $host } right now. Try again in a moment.
+pair-too-soon = A pairing with { $host } just ended. Try again in a little while.
+pair-gone = The pairing with { $host } is over. Tap Pair to start again.
+client-key-changed = { $host } answered with a different key than when you paired. It may be another computer. Pair again if Anibeam was reinstalled there.
+client-cannot-pair = { $host } runs Anibeam { $version }, which cannot pair yet. Update Anibeam there.
+client-pair-failed = Pairing could not finish: { $why }

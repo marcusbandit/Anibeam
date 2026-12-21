@@ -45,6 +45,10 @@ pub struct Cache {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Settings {
     pub address: String,
+    /// The key the computer at `address` showed when this phone paired with it (#557):
+    /// a hello there with another key is another computer. Empty until paired.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub host_key: String,
 }
 
 impl Settings {
@@ -117,6 +121,7 @@ impl Store {
     pub fn settings(&self) -> Settings {
         self.read_json("settings.json").unwrap_or_else(|| Settings {
             address: self.cache().map(|c| c.address).unwrap_or_default(),
+            host_key: String::new(),
         })
     }
 

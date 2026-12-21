@@ -462,6 +462,11 @@ core-recommended-no-anime = { -anilist } no tiene el anime { $id }
 ## host/src/lib.rs
 
 core-host-off = Desactivado
+core-pair-busy = Otro dispositivo se está emparejando con este ordenador ahora mismo. Inténtalo de nuevo en un momento.
+core-pair-too-soon = Un emparejamiento acaba de terminar sin completarse y este ordenador espera un poco antes del siguiente. Inténtalo de nuevo en un rato.
+core-pair-gone = Ese emparejamiento terminó porque caducó o fue rechazado. Empieza de nuevo.
+core-pair-bad = No se pudo leer la solicitud de emparejamiento.
+core-pair-unsigned = Para emparejar hace falta un Anibeam más nuevo en ese dispositivo.
 core-host-starting = Iniciando
 core-host-serving = Sirviendo en { $addresses }
 core-host-no-tailscale = Tailscale no está conectado

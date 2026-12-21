@@ -187,6 +187,9 @@ struct App {
     /// The last sync's end, while the computer's line still shows it, so a language change
     /// words it again without asking the computer.
     synced: Option<(i64, Option<String>)>,
+    /// The computer's address as last saved. The field is bound both ways, so it holds
+    /// what was just typed, not what was kept.
+    saved_host: String,
 }
 
 thread_local! {
@@ -406,6 +409,34 @@ impl App {
                 };
                 self.data().set_host_tone(tone);
                 self.data().set_host_result(text.into());
+            }
+            // Pairing (#557): 1 asking, 2 the code shown, 3 waiting for the computer,
+            // 4 paired, 5 over without pairing.
+            Event::PairCode(Ok((code, host))) => {
+                let data = self.data();
+                data.set_pair_code(code.into());
+                data.set_pair_host(host.into());
+                data.set_pair_line("".into());
+                data.set_pair_state(2);
+            }
+            // The phone's own Cancel already closed the card: how the computer took it
+            // tells the person nothing.
+            Event::PairDone(_) if self.data().get_pair_state() == 0 => {}
+            Event::PairCode(Err(why)) | Event::PairDone(Err(why)) => {
+                self.data().set_pair_line(why.into());
+                self.data().set_pair_state(5);
+            }
+            Event::PairDone(Ok(paired)) => {
+                let data = self.data();
+                let host = data.get_pair_host().to_string();
+                if paired {
+                    data.set_host_paired(true);
+                    data.set_pair_line(tr!("pair-done", host = host.as_str()).into());
+                    data.set_pair_state(4);
+                } else {
+                    data.set_pair_line(tr!("pair-not-done", host = host.as_str()).into());
+                    data.set_pair_state(5);
+                }
             }
         }
         self.tick();
@@ -2016,6 +2047,8 @@ impl App {
     fn save_host(&mut self, text: &str) {
         if text.trim().is_empty() {
             self.data().set_host_address("".into());
+            self.saved_host.clear();
+            self.data().set_host_paired(false);
             self.data().set_host_tone(2);
             self.data().set_host_result(tr!("host-none").into());
             let _ = self.commands.send(Command::Forget);
@@ -2023,6 +2056,11 @@ impl App {
         }
         match HostAddress::parse(text) {
             Ok(address) => {
+                if self.saved_host != address.display() {
+                    self.data().set_host_paired(false);
+                }
+                self.saved_host = address.display();
+                self.data().set_pair_state(0);
                 self.data().set_host_address(address.display().into());
                 self.synced = None;
                 self.data().set_host_result(tr!("host-saved").into());
@@ -2035,6 +2073,23 @@ impl App {
                 self.data().set_host_result(why.into());
             }
         }
+    }
+
+    /// Asks the saved computer to pair, as this phone's model.
+    fn start_pair(&mut self) {
+        let data = self.data();
+        data.set_pair_line("".into());
+        data.set_pair_state(1);
+        let _ = self
+            .commands
+            .send(Command::PairStart(crate::platform::device_name()));
+    }
+
+    /// Trust once the codes match, or cancel. A cancel closes the card at once; a Trust
+    /// waits for the computer's own answer.
+    fn answer_pair(&mut self, trust: bool) {
+        self.data().set_pair_state(if trust { 3 } else { 0 });
+        let _ = self.commands.send(Command::PairAnswer(trust));
     }
 
     fn test_host(&mut self, text: &str) {
@@ -2355,6 +2410,7 @@ pub fn run(
     crate::stream::init(data_dir.clone());
     let store = Store::open(&data_dir)?;
     let address = store.settings().host();
+    let paired = address.is_some() && !store.settings().host_key.is_empty();
 
     let window = AppWindow::new()?;
     crate::platform::window_up(&window);
@@ -2371,7 +2427,14 @@ pub fn run(
     crate::show_match::install(&window);
     crate::schedule::install(&window);
     let data = window.global::<AppData>();
-    data.set_host_address(address.map(|a| a.display()).unwrap_or_default().into());
+    data.set_host_address(
+        address
+            .as_ref()
+            .map(|a| a.display())
+            .unwrap_or_default()
+            .into(),
+    );
+    data.set_host_paired(paired);
 
     let home_shelves = Shelves::new();
     let (calendar, coming, library, episodes) = (list(), list(), list(), list());
@@ -2548,6 +2611,8 @@ pub fn run(
         })
     });
     data.on_test_host(|text| with_app(|app| app.test_host(&text)));
+    data.on_start_pair(|| with_app(App::start_pair));
+    data.on_answer_pair(|trust| with_app(|app| app.answer_pair(trust)));
     data.on_save_host(|text| with_app(|app| app.save_host(&text)));
     data.on_torrent_action(|hash, action| {
         with_app(|app| app.torrent_action(hash.to_string(), action))
@@ -2676,6 +2741,7 @@ pub fn run(
         service_shown: false,
         asked_at: None,
         synced: None,
+        saved_host: address.as_ref().map(|a| a.display()).unwrap_or_default(),
     };
     app.show_prefs();
     app.start_notes();

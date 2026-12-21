@@ -3173,7 +3173,8 @@ Item {
                 model: facet.entries
                 Chip {
                     required property var modelData
-                    text: modelData.label + "  " + modelData.count
+                    text: modelData.label
+                    count: String(modelData.count)
                     small: true
                     maxLabelWidth: theme.space(70)
                     clickable: !page.searching

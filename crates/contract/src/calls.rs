@@ -448,6 +448,24 @@ pub enum Call {
     SetTailnetOwner {
         user: String,
     },
+    /// The Anibeams this one is paired with (#557), newest first.
+    ListPairedDevices,
+    /// Forgets the pairing with the device whose public key is `key`: from now
+    /// on its proofs open nothing here. Answers `PairedDevices`.
+    UnpairDevice {
+        key: String,
+    },
+    /// The pairing a device is asking for right now, if any: whose it is and
+    /// the code to compare. Changes arrive as `PairRequested` and
+    /// `PairRequestEnded`.
+    GetPairRequest,
+    /// This side's answer to the pairing with this id: Trust once the code
+    /// matches what the device shows, or refuse. The device is kept once it
+    /// trusted this one too. Answers `PairRequest` with what is still asking.
+    AnswerPairRequest {
+        id: u64,
+        trust: bool,
+    },
     /// Whether this build can show what plays on Discord, and whether it is
     /// talking to a Discord client right now. Never touches the socket.
     GetPresence,
@@ -1124,6 +1142,10 @@ impl Call {
             Call::ListTailnetDevices => "ListTailnetDevices",
             Call::SetTailnetDeviceTrust { .. } => "SetTailnetDeviceTrust",
             Call::SetTailnetOwner { .. } => "SetTailnetOwner",
+            Call::ListPairedDevices => "ListPairedDevices",
+            Call::UnpairDevice { .. } => "UnpairDevice",
+            Call::GetPairRequest => "GetPairRequest",
+            Call::AnswerPairRequest { .. } => "AnswerPairRequest",
             Call::ListProfiles => "ListProfiles",
             Call::GetPresence => "GetPresence",
             Call::DiscordAnswer { .. } => "DiscordAnswer",
@@ -1376,6 +1398,12 @@ pub enum Reply {
         /// names no person.
         #[serde(default)]
         people: Vec<TailnetPerson>,
+    },
+    PairedDevices {
+        devices: Vec<PairedDevice>,
+    },
+    PairRequest {
+        request: Option<PairRequest>,
     },
     /// `available` is false for a build with no Discord application id,
     /// where the switch can do nothing.

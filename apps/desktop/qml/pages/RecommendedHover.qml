@@ -81,7 +81,6 @@ Item {
     onHeightChanged: if (shown) place()
 
     readonly property var r: rec || ({})
-    readonly property color tint: r.color ? r.color : theme.accent
     readonly property real posterW: theme.space(30)
 
     function lengthOf(x) {
@@ -110,12 +109,6 @@ Item {
         radius: theme.radiusTile
         color: theme.glassFloat
         borderColor: theme.lineStrong
-        // The cover's own colour, laid thin over the glass
-        Rectangle {
-            anchors.fill: parent
-            radius: parent.radius; antialiasing: true
-            color: theme.alpha(root.tint, 0.12)
-        }
         HoverHandler {
             id: cardHover
             onHoveredChanged: if (hovered) closeSoon.stop(); else closeSoon.restart()

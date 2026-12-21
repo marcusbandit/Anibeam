@@ -464,6 +464,11 @@ core-recommended-no-anime = { -anilist } hat keinen Anime { $id }
 ## host/src/lib.rs
 
 core-host-off = Aus
+core-pair-busy = Ein anderes Gerät koppelt gerade mit diesem Computer. Versuche es gleich noch einmal.
+core-pair-too-soon = Eine Kopplung wurde gerade nicht abgeschlossen, daher wartet dieser Computer kurz vor der nächsten. Versuche es bald noch einmal.
+core-pair-gone = Diese Kopplung ist vorbei, weil sie abgelaufen ist oder abgelehnt wurde. Starte erneut.
+core-pair-bad = Die Kopplungsanfrage konnte nicht gelesen werden.
+core-pair-unsigned = Für die Kopplung braucht das Gerät eine neuere Version von Anibeam.
 core-host-starting = Startet
 core-host-serving = Erreichbar unter { $addresses }
 core-host-no-tailscale = Tailscale ist nicht verbunden

@@ -482,6 +482,11 @@ core-recommended-no-anime = { -anilist }にアニメ{ $id }はありません
 
 # The tailnet host's status line in Settings.
 core-host-off = オフ
+core-pair-busy = 別のデバイスがこのパソコンとペアリング中です。少し待ってからもう一度お試しください。
+core-pair-too-soon = 先ほどのペアリングが完了せずに終わったため、このパソコンは次の開始まで少し待ちます。少し待ってからもう一度お試しください。
+core-pair-gone = そのペアリングは時間切れか拒否されたため終了しました。最初からやり直してください。
+core-pair-bad = ペアリングのリクエストを読み取れませんでした。
+core-pair-unsigned = ペアリングにはそのデバイス側で新しいAnibeamが必要です。
 core-host-starting = 起動中
 # $addresses is a list of address:port, joined with commas.
 core-host-serving = { $addresses }で公開中

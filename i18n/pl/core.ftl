@@ -498,6 +498,11 @@ core-recommended-no-anime = { -anilist } nie ma anime { $id }
 
 # The tailnet host's status line in Settings.
 core-host-off = Wył.
+core-pair-busy = Inne urządzenie właśnie paruje się z tym komputerem. Spróbuj ponownie za chwilę.
+core-pair-too-soon = Parowanie właśnie zakończyło się bez połączenia, więc ten komputer czeka chwilę przed kolejnym. Spróbuj ponownie za moment.
+core-pair-gone = To parowanie dobiegło końca, bo minął czas albo zostało odrzucone. Zacznij od nowa.
+core-pair-bad = Nie udało się odczytać prośby o parowanie.
+core-pair-unsigned = Parowanie wymaga nowszego Anibeam na tamtym urządzeniu.
 core-host-starting = Uruchamianie
 # $addresses is a list of address:port, joined with commas.
 core-host-serving = Udostępnia na { $addresses }

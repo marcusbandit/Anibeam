@@ -928,9 +928,6 @@ Item {
                 backdrop: page.hasBackdrop ? page.detail.backdrop : ""
                 backdropTop: !!page.detail && page.detail.backdrop === page.detail.banner
                 poster: page.card.poster || ""
-                // The fade starts above the poster and is solid by the actions
-                fadeStart: Math.max(0.05, (band.topPad - theme.space(24) - y) / height)
-                fadeSolid: Math.min(0.98, (band.topPad + band.contentH * 0.8 - y) / height)
             }
 
             // The poster
@@ -1148,7 +1145,7 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         text: countRow.gaveWay && !page.heldLine
                               ? words.t("series-count-gave-way", { count: countRow.set })
-                              : words.t("series-count-set-by-you", { line: [countRow.countText, page.heldLine].filter(Boolean).join(" · ") })
+                              : words.t("series-count-set-by-you", { line: words.join([countRow.countText, page.heldLine]) })
                         role: "ledger"
                         color: page.inkDim
                     }

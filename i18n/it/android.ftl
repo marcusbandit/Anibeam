@@ -1550,3 +1550,19 @@ downloads-other-release-on-disk = Altra release su disco
 
 dates-month-short = %b %Y
 dates-month-long = %B %Y
+
+## Pairing (#557)
+pair-start = Abbina
+pair-paired = Abbinato a questo computer
+pair-asking = Richiesta al computer...
+pair-compare = Controlla che { $host } mostri lo stesso codice
+pair-trust = Fidati
+pair-waiting = In attesa di { $host }. Tocca Fidati lì.
+pair-done = Abbinato a { $host }
+pair-not-done = { $host } ha rifiutato oppure l'abbinamento è scaduto. Puoi riprovare.
+pair-busy = Un altro dispositivo si sta abbinando a { $host } proprio ora. Riprova tra un momento.
+pair-too-soon = Un abbinamento con { $host } è appena finito. Riprova tra poco.
+pair-gone = L'abbinamento con { $host } è finito. Tocca Abbina per ricominciare.
+client-key-changed = { $host } ha risposto con una chiave diversa da quando l'hai abbinato. Potrebbe essere un altro computer. Abbinalo di nuovo se hai reinstallato Anibeam lì.
+client-cannot-pair = { $host } usa Anibeam { $version }, che non supporta ancora l'abbinamento. Aggiorna Anibeam lì.
+client-pair-failed = Impossibile completare l'abbinamento: { $why }

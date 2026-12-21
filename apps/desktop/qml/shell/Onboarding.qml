@@ -1,7 +1,8 @@
-// The first run: a fresh install opens here instead of on an empty library. Seven steps, one
+// The first run: a fresh install opens here instead of on an empty library. Eight steps, one
 // idea each: what Anibeam is, the folder the anime lives in, the tracker, where Downloads
 // searches (a source list, added right on that step, #1003) and how it gets its torrent
-// client, watch together and the name a room shows (#846), the Host switch for the person's other devices (#1777), and a closing screen that says what got set up and offers each skipped step again. It takes the whole window, the rail included, as two panes of the mosaic: the
+// client, watch together and the name a room shows (#846), the Host switch for the person's other devices (#1777), pairing a phone with this
+// computer (#557), and a closing screen that says what got set up and offers each skipped step again. It takes the whole window, the rail included, as two panes of the mosaic: the
 // steps at the left, the step itself at the right.
 //
 // Every step can be skipped, and so can the whole thing. It shows once: `done` lives in
@@ -50,6 +51,7 @@ Item {
         { key: "downloads", label: words.t("onboarding-step-downloads"), icon: "download" },
         { key: "together", label: words.t("onboarding-step-together"), icon: "users" },
         { key: "host", label: words.t("onboarding-step-host"), icon: "house" },
+        { key: "devices", label: words.t("onboarding-step-devices"), icon: "smartphone" },
         { key: "ready", label: words.t("onboarding-step-ready"), icon: "circle-check" }
     ]
     property int step: 0
@@ -144,10 +146,60 @@ Item {
     }
     // Host (#1777): the same switch as Settings, Connections
     Hosting { id: hosting }
+    // Your devices (#557): whether this computer answers them, the pairing asking now, and
+    // the devices paired while the step was open
+    property var pairRequest: null
+    property string pairedName: ""
+    // The request this side answered last: its end arrives after the reply cleared it
+    property var answered: null
+    // Where the phone reaches this computer, once sharing is on: the address step 2 types
+    property string hostAddress: ""
+    function readHostAddress(status) {
+        var urls = status && status.urls ? status.urls : []
+        hostAddress = urls.length > 0 ? String(urls[0]).replace(/^https?:\/\//, "") : ""
+    }
+    function loadPairing() {
+        var h = Door.call("GetHost", {})
+        if (!h.error) readHostAddress(h.reply.status)
+        var r = Door.call("GetPairRequest", {})
+        if (!r.error) pairRequest = r.reply.request || null
+        var p = Door.call("ListPairedDevices", {})
+        if (!p.error && p.reply.devices.length > 0 && pairedName === "") pairedName = p.reply.devices[0].name
+    }
+    function answerPair(trust) {
+        if (!pairRequest) return
+        var asked = pairRequest
+        var r = Door.call("AnswerPairRequest", { id: asked.id, trust: trust })
+        if (r.error) { frame.fail(r.error); loadPairing(); return }
+        answered = asked
+        pairRequest = r.reply.request || null
+    }
+    Connections {
+        target: Door
+        enabled: root.visible
+        function onHostChanged(status) { root.readHostAddress(status) }
+        function onEvent(envelope) {
+            var b = envelope.body
+            if (envelope.kind === "PairRequested") root.pairRequest = b.request
+            else if (envelope.kind === "PairRequestEnded") {
+                var ended = root.pairRequest && b.id === root.pairRequest.id ? root.pairRequest
+                    : root.answered && b.id === root.answered.id ? root.answered : null
+                if (!ended) return
+                if (b.paired) root.pairedName = ended.name
+                if (root.pairRequest && b.id === root.pairRequest.id) root.pairRequest = null
+                root.answered = null
+            }
+        }
+    }
     // Watch together: the name a room shows, as it stands and as typed on the step
     readonly property string roomName: String(Door.preferences.room_name || "").trim()
     property string typedName: ""
-    onStepChanged: { stage.contentY = 0; if (steps[step].key === "host") hosting.reload(); if (step === 4) typedName = roomName !== "" ? roomName : frame.room.suggestedName }
+    onStepChanged: {
+        stage.contentY = 0
+        if (steps[step].key === "host") hosting.reload()
+        if (step === 4) typedName = roomName !== "" ? roomName : frame.room.suggestedName
+        if (steps[step].key === "devices") { hosting.reload(); loadPairing() }
+    }
     function skip() {
         // A skipped name stays unset: the room panel asks for it the first time
         if (steps[step].key === "together") typedName = ""
@@ -223,14 +275,14 @@ Item {
     }
 
     // A step's mark, the same everywhere: a disc that smoothly morphs its icon into a
-    // checkmark (and back) while fading its fill and edge into the done tint.
+    // checkmark (and back) while fading its fill and edge into the accent.
     component Badge: Rectangle {
         id: bdg
         property string glyph: ""
         property bool on: false
         property bool checked: false
-        property color accentColor: theme.accent
-        property color doneColor: theme.green
+        // The current step and the done mark both take the accent
+        readonly property color accentColor: theme.accent
         property real box: theme.space(12)
         // 0 = step icon, 1 = checkmark; drives icon morph, tint, and background fade together
         property real morph: checked ? 1 : 0
@@ -239,13 +291,13 @@ Item {
         property real active: on && !checked ? 1 : 0
         Behavior on active { NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
         width: box; height: box; radius: box / 2
-        readonly property color idleFill: theme.alpha(doneColor, 0)
-        readonly property color onFill: theme.softOf(accentColor)
+        readonly property color idleFill: theme.alpha(accentColor, 0)
+        readonly property color onFill: theme.accentSoft
         readonly property color baseFill: active > 0.001 ? theme.tone(idleFill, onFill, active) : idleFill
-        readonly property color doneFill: theme.softOf(doneColor)
-        readonly property color onEdge: theme.edgeOf(accentColor)
+        readonly property color doneFill: theme.accentSoft
+        readonly property color onEdge: theme.accentEdge
         readonly property color baseEdge: active > 0.001 ? theme.tone(theme.lineStrong, onEdge, active) : theme.lineStrong
-        readonly property color doneEdge: theme.edgeOf(doneColor)
+        readonly property color doneEdge: theme.accentEdge
         color: morph > 0.001 ? theme.tone(baseFill, doneFill, morph) : baseFill
         border.width: 1
         border.color: morph > 0.001 ? theme.tone(baseEdge, doneEdge, morph) : baseEdge
@@ -280,31 +332,11 @@ Item {
             anchors.centerIn: parent
             glyph: "check"
             size: bdg.box / 2
-            color: bdg.doneColor
+            color: bdg.accentColor
             opacity: bdg.morph
             visible: opacity > 0.01
             scale: theme.reducedMotion ? 1 : (0.55 + bdg.morph * 0.45)
             rotation: theme.reducedMotion ? 0 : ((1 - bdg.morph) * -32)
-        }
-    }
-    // A tile's tinted wash: `tint` at its soft strength at the top, gone by `fade`, laid under
-    // the content of the Tile it sits in out to the tile's inner edge. `animated` eases a tint
-    // that follows state.
-    component Wash: Rectangle {
-        id: wash
-        readonly property Tile tile: parent ? parent.parent : null
-        property color tint
-        property real fade: 0.72
-        property bool animated: false
-        anchors.fill: parent; anchors.margins: -tile.padding + 1
-        radius: Math.max(0, tile.radius - 1)
-        gradient: Gradient {
-            GradientStop {
-                position: 0.0
-                color: theme.softOf(wash.tint)
-                Behavior on color { enabled: wash.animated; ColorAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
-            }
-            GradientStop { position: wash.fade; color: "transparent" }
         }
     }
     // The face of one step or pick in a row of them: raised when on, half that under the
@@ -323,7 +355,6 @@ Item {
     component PipeNode: Rectangle {
         id: node
         property string glyph: ""
-        property color accent: theme.accent
         property bool on: false
         property bool checked: false
         default property alias content: nodeWords.data
@@ -339,12 +370,11 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             anchors.left: parent.left; anchors.right: parent.right; anchors.margins: theme.space(3)
             spacing: theme.space(2.5)
-            Badge { anchors.verticalCenter: parent.verticalCenter; box: theme.space(8); glyph: node.glyph; accentColor: node.accent; on: node.on; checked: node.checked }
+            Badge { anchors.verticalCenter: parent.verticalCenter; box: theme.space(8); glyph: node.glyph; on: node.on; checked: node.checked }
             Column { id: nodeWords; width: Math.max(0, parent.width - theme.space(10.5)); anchors.verticalCenter: parent.verticalCenter; spacing: theme.space(0.5) }
         }
     }
     // What getting episodes is set to, as the downloads step and the summary show it
-    readonly property color modeTint: torrentMode === "None" ? theme.green : torrentMode === "Existing" ? theme.blue : theme.purple
     readonly property string modeGlyph: torrentMode === "None" ? "folder-open" : torrentMode === "Existing" ? "hard-drive" : "sparkles"
     readonly property string clientLabel: words.t(torrentMode === "None" ? "onboarding-pipe-client-none" : torrentMode === "Existing" ? "onboarding-pipe-client-existing" : "onboarding-pipe-client-auto")
     readonly property bool scanBusy: scanJob !== null || settling.running
@@ -374,7 +404,6 @@ Item {
         Item {
             visible: !root.stacked
             anchors.fill: parent
-            readonly property var stepTints: [theme.accent, theme.green, theme.blue, theme.purple, theme.cyan, theme.yellow, theme.green]
             // Every step between Welcome and Ready
             readonly property int setupCount: root.steps.length - 2
             readonly property int doneCount: setupCount - root.laterCount
@@ -392,8 +421,8 @@ Item {
                     : idx === 3 ? root.downloadsReady
                     : idx === 4 ? (root.roomName !== "" || root.typedName.trim() !== "")
                     : idx === 5 ? hosting.on
+                    : idx === 6 ? root.pairedName !== ""
                     : false
-                readonly property color tint: sideWide.stepTints[idx] || theme.accent
                 width: parent ? parent.width : 0
                 height: side.height < theme.space(150) ? theme.space(10) : theme.space(11.5)
                 PillFace {
@@ -401,14 +430,13 @@ Item {
                     radius: theme.radiusMd
                     on: srow.current
                     hovered: srowMouse.containsMouse
-                    edge: srow.idx === 0 ? theme.alpha(srow.tint, theme.lineStrong.a) : theme.edgeOf(srow.tint)
+                    edge: theme.accentEdge
                 }
                 Badge {
                     id: dot
                     x: theme.space(3)
                     anchors.verticalCenter: parent.verticalCenter
                     box: theme.space(7)
-                    accentColor: srow.tint
                     on: srow.current
                     checked: srow.passed && !srow.wasSkipped && srow.configured
                     glyph: srow.stepData.icon
@@ -485,7 +513,7 @@ Item {
                                         required property int index
                                         readonly property bool filled: index < sideWide.doneCount
                                         width: theme.space(2.2); height: theme.space(0.75); radius: height / 2
-                                        color: filled ? theme.green : theme.lineStrong
+                                        color: filled ? theme.accent : theme.lineStrong
                                         Behavior on color { ColorAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
                                     }
                                 }
@@ -495,7 +523,7 @@ Item {
                                 text: sideWide.doneCount + "/" + sideWide.setupCount // i18n: none
                                 role: "figure"
                                 font.pointSize: theme.typeSmall
-                                color: sideWide.doneCount === sideWide.setupCount ? theme.green : theme.textDim
+                                color: sideWide.doneCount === sideWide.setupCount ? theme.accent : theme.textDim
                                 Behavior on color { ColorAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
                             }
                         }
@@ -504,7 +532,7 @@ Item {
                         width: parent.width
                         spacing: theme.space(1)
                         Repeater {
-                            model: [1, 2, 3, 4, 5]
+                            model: [1, 2, 3, 4, 5, 6]
                             SideStepRow { required property int modelData; idx: modelData }
                         }
                     }
@@ -515,7 +543,7 @@ Item {
                     width: parent.width
                     spacing: theme.space(2.5)
                     Rectangle { width: parent.width; height: 1; color: theme.line }
-                    SideStepRow { idx: 6 }
+                    SideStepRow { idx: root.steps.length - 1 }
                 }
             }
         }
@@ -679,6 +707,7 @@ Item {
                                 words.t("onboarding-title-downloads"),
                                 words.t("onboarding-title-together"),
                                 words.t("onboarding-title-host"),
+                                words.t("onboarding-title-devices"),
                                 // Ready says what is left, so the summary under it needs no lede
                                 root.laterCount > 0 ? words.t("onboarding-title-later", { count: root.laterCount }) : words.t("onboarding-title-ready")
                             ][root.step]
@@ -692,7 +721,7 @@ Item {
                         id: pane
                         width: parent.width
                         height: body.fills ? Math.max(theme.space(64), stage.height - head.height - block.spacing) : (item ? item.implicitHeight : 0)
-                        sourceComponent: [welcomePane, libraryPane, listsPane, downloadsPane, togetherPane, hostPane, readyPane][root.step]
+                        sourceComponent: [welcomePane, libraryPane, listsPane, downloadsPane, togetherPane, hostPane, devicesPane, readyPane][root.step]
                     }
                 }
             }
@@ -742,7 +771,7 @@ Item {
     // Skip stands beside Continue only where the step asks for something not yet given
     readonly property bool skippable: (step === 1 && sources.length === 0) || (step === 2 && !tracked) || (step === 4 && roomName === "") || (step === 5 && !hosting.on)
     readonly property bool downloadsReady: torrentMode === "None" || (torrentMode !== "Existing" && endpointCount > 0)
-    readonly property int laterCount: (sources.length === 0 ? 1 : 0) + (tracked ? 0 : 1) + (downloadsReady ? 0 : 1) + ((roomName === "" && typedName.trim() === "") ? 1 : 0) + (hosting.on ? 0 : 1)
+    readonly property int laterCount: (sources.length === 0 ? 1 : 0) + (tracked ? 0 : 1) + (downloadsReady ? 0 : 1) + ((roomName === "" && typedName.trim() === "") ? 1 : 0) + (hosting.on ? 0 : 1) + (pairedName === "" ? 1 : 0)
     // Leaves the walkthrough for a Settings section, for a thing it cannot finish itself
     function finishAt(tab) {
         kept.done = true
@@ -763,10 +792,10 @@ Item {
             property bool userPinned: false
             readonly property bool split: width >= theme.space(195)
             readonly property var features: [
-                { icon: "layers", tint: theme.accent, title: words.t("onboarding-payoff-library") },
-                { icon: "circle-play", tint: theme.cyan, title: words.t("onboarding-payoff-plays") },
-                { icon: "user-check", tint: theme.green, title: words.t("onboarding-payoff-list") },
-                { icon: "download", tint: theme.purple, title: words.t("onboarding-payoff-episodes") }
+                { icon: "layers", title: words.t("onboarding-payoff-library") },
+                { icon: "circle-play", title: words.t("onboarding-payoff-plays") },
+                { icon: "user-check", title: words.t("onboarding-payoff-list") },
+                { icon: "download", title: words.t("onboarding-payoff-episodes") }
             ]
             Timer {
                 running: root.visible && root.step === 0 && !welcome.userPinned && !theme.reducedMotion
@@ -775,8 +804,8 @@ Item {
                 onTriggered: welcome.spotlight = (welcome.spotlight + 1) % 4
             }
 
-            // Top banner header: prominent Anibeam emblem inside a subtle atmospheric band,
-            // with the language selector tucked cleanly on the right
+            // Top banner header: prominent Anibeam emblem on a sunken band, with the language
+            // selector tucked cleanly on the right
             Corner {
                 id: welcomeBanner
                 width: parent.width
@@ -788,18 +817,6 @@ Item {
                 borderWidth: 1
                 clip: true
 
-                // Subtle studio-grade atmospheric wash across the banner
-                Rectangle {
-                    anchors.fill: parent; anchors.margins: 1
-                    radius: Math.max(0, parent.radius - 1)
-                    gradient: Gradient {
-                        orientation: Gradient.Horizontal
-                        GradientStop { position: 0.0; color: theme.softOf(theme.blue) }
-                        GradientStop { position: 0.45; color: theme.tone(theme.softOf(theme.cyan), theme.alpha(theme.cyan, 0), 0.5) }
-                        GradientStop { position: 1.0; color: "transparent" }
-                    }
-                }
-
                 Item {
                     anchors.fill: parent
                     anchors.margins: welcomeBanner.padding
@@ -808,17 +825,11 @@ Item {
                         anchors.left: parent.left
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: root.narrow ? theme.space(3) : theme.space(4)
-                        // Prominent, high-DPI Anibeam emblem with soft ambient halo
+                        // Prominent, high-DPI Anibeam emblem
                         Item {
                             width: root.narrow ? theme.space(13) : theme.space(17)
                             height: width
                             anchors.verticalCenter: parent.verticalCenter
-                            Rectangle {
-                                anchors.centerIn: parent
-                                width: parent.width + theme.space(4)
-                                height: width; radius: width / 2
-                                color: theme.softOf(theme.blue)
-                            }
                             Image {
                                 anchors.fill: parent
                                 source: Qt.resolvedUrl("../../assets/" + (Theme.appIcon === "dark" ? "icon-dark.png" : Shell.defaultIcon))
@@ -920,20 +931,6 @@ Item {
                         borderWidth: 1
                         clip: true
 
-                        readonly property color mood: welcome.features[welcome.spotlight].tint
-
-                        // Subtle atmospheric top wash tinted by the active feature's signature Anibeam hue
-                        Rectangle {
-                            anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
-                            anchors.margins: 1
-                            height: parent.height * 0.72
-                            radius: Math.max(0, parent.radius - 1)
-                            gradient: Gradient {
-                                GradientStop { position: 0.0; color: theme.softOf(showcase.mood) }
-                                GradientStop { position: 1.0; color: "transparent" }
-                            }
-                        }
-
                         Item {
                             id: stageCanvas
                             anchors.fill: parent
@@ -956,9 +953,9 @@ Item {
                                     height: parent.cardH + parent.liftPx
                                     Repeater {
                                         model: [
-                                            { ep: "08 / 12", cubes: "wwwwwwwwdddd", top: root.mockArt(theme.blue, 2), mid: root.mockArt(theme.blue, 1), bot: root.mockArt(theme.blue, 0), accent: theme.cyan, lift: false },
-                                            { ep: "24 / 24", cubes: "wwwwwwwwwwww", top: root.mockArt(theme.purple, 2), mid: root.mockArt(theme.purple, 1), bot: root.mockArt(theme.purple, 0), accent: theme.green, lift: true },
-                                            { ep: "04 / 12", cubes: "wwwwddtggggg", top: root.mockArt(theme.brown, 2), mid: root.mockArt(theme.brown, 1), bot: root.mockArt(theme.brown, 0), accent: theme.purple, lift: false }
+                                            { ep: "08 / 12", cubes: "wwwwwwwwdddd", art: root.mockArt(theme.blue, 1), lift: false },
+                                            { ep: "24 / 24", cubes: "wwwwwwwwwwww", art: root.mockArt(theme.purple, 1), lift: true },
+                                            { ep: "04 / 12", cubes: "wwwwddtggggg", art: root.mockArt(theme.brown, 1), lift: false }
                                         ]
                                         Corner {
                                             required property var modelData
@@ -966,26 +963,11 @@ Item {
                                             height: parent.parent.cardH
                                             y: modelData.lift ? 0 : parent.parent.liftPx
                                             radius: theme.radiusMd
-                                            color: modelData.bot
+                                            color: modelData.art
                                             borderColor: modelData.lift ? theme.lineStrong : theme.line
                                             borderWidth: 1
                                             clip: true
-                                            Rectangle {
-                                                anchors.fill: parent
-                                                anchors.margins: 1
-                                                radius: Math.max(0, parent.radius - 1)
-                                                gradient: Gradient {
-                                                    GradientStop { position: 0.0; color: modelData.top }
-                                                    GradientStop { position: 0.55; color: modelData.mid }
-                                                    GradientStop { position: 1.0; color: modelData.bot }
-                                                }
-                                            }
-                                            // Soft poster artwork glow + horizon silhouette
-                                            Rectangle {
-                                                width: parent.width * 0.85; height: width; radius: width / 2
-                                                x: parent.width * 0.2; y: -width * 0.28
-                                                color: theme.softOf(modelData.accent)
-                                            }
+                                            // Horizon silhouette standing in for the artwork
                                             Rectangle {
                                                 width: parent.width * 0.55; height: width; radius: width / 2
                                                 x: -width * 0.22; y: parent.height * 0.28
@@ -1021,11 +1003,11 @@ Item {
                                 }
                             }
 
-                            // Scene 1: Built-in cinema player with atmospheric frame, subtitles & chapter scrub bar
+                            // Scene 1: Built-in player with subtitles & chapter scrub bar
                             Corner {
                                 anchors.fill: parent
                                 radius: theme.radiusMd
-                                color: theme.bandDark
+                                color: root.mockArt(theme.blue, 1)
                                 borderColor: theme.line
                                 borderWidth: 1
                                 clip: true
@@ -1033,20 +1015,6 @@ Item {
                                 visible: opacity > 0.01
                                 Behavior on opacity { NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
 
-                                Rectangle {
-                                    anchors.fill: parent; anchors.margins: 1; radius: Math.max(0, parent.radius - 1)
-                                    gradient: Gradient {
-                                        GradientStop { position: 0.0; color: root.mockArt(theme.blue, 2) }
-                                        GradientStop { position: 0.52; color: root.mockArt(theme.blue, 1) }
-                                        GradientStop { position: 1.0; color: theme.tone(theme.bandDark, theme.videoWell, 0.5) }
-                                    }
-                                }
-                                // Soft cinematic lens bokeh
-                                Rectangle {
-                                    width: parent.width * 0.55; height: width; radius: width / 2
-                                    x: parent.width * 0.52; y: -width * 0.35
-                                    color: theme.softOf(theme.cyan)
-                                }
                                 // Center play emblem
                                 Rectangle {
                                     anchors.centerIn: parent; anchors.verticalCenterOffset: -theme.space(6)
@@ -1069,8 +1037,8 @@ Item {
                                     Item {
                                         width: parent.width; height: theme.space(2.5)
                                         Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: theme.space(1); radius: height / 2; color: theme.videoGroove }
-                                        Rectangle { x: parent.width * 0.08; anchors.verticalCenter: parent.verticalCenter; width: parent.width * 0.14; height: theme.space(1); radius: height / 2; color: theme.edgeOf(theme.cyan) }
-                                        Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width * 0.38; height: theme.space(1); radius: height / 2; color: theme.cyan }
+                                        Rectangle { x: parent.width * 0.08; anchors.verticalCenter: parent.verticalCenter; width: parent.width * 0.14; height: theme.space(1); radius: height / 2; color: theme.accentEdge }
+                                        Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width * 0.38; height: theme.space(1); radius: height / 2; color: theme.accent }
                                         Rectangle { x: parent.width * 0.38 - width / 2; anchors.verticalCenter: parent.verticalCenter; width: theme.space(2.5); height: width; radius: width / 2; color: theme.videoInk }
                                     }
                                     Item {
@@ -1080,7 +1048,7 @@ Item {
                                             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                                             spacing: theme.space(2.5)
                                             Icon { glyph: "captions"; size: theme.space(4.5); color: theme.onPoster }
-                                            Icon { glyph: "skip-forward"; size: theme.space(4.5); color: theme.cyan }
+                                            Icon { glyph: "skip-forward"; size: theme.space(4.5); color: theme.onPoster }
                                             Icon { glyph: "volume-2"; size: theme.space(4.5); color: theme.onPosterDim }
                                         }
                                     }
@@ -1112,15 +1080,15 @@ Item {
                                                 anchors.left: parent.left; anchors.right: syncBadge.left; anchors.rightMargin: theme.space(3)
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 spacing: theme.space(3)
-                                                Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "circle-check"; size: theme.space(6); color: theme.green }
+                                                Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "circle-check"; size: theme.space(6); color: theme.accent }
                                                 Label { anchors.verticalCenter: parent.verticalCenter; width: Math.max(0, parent.width - theme.space(9)); msg: "onboarding-preview-on-list"; role: "title"; font.pointSize: theme.typeNormal; wrapMode: Text.WordWrap }
                                             }
                                             Rectangle {
                                                 id: syncBadge
                                                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                                                 height: theme.space(7.5); width: syncFig.implicitWidth + theme.space(4); radius: height / 2
-                                                color: theme.softOf(theme.green)
-                                                Label { id: syncFig; anchors.centerIn: parent; text: "02 → 03"; role: "figure"; color: theme.green } // i18n: none
+                                                color: theme.accentSoft
+                                                Label { id: syncFig; anchors.centerIn: parent; text: "02 → 03"; role: "figure"; color: theme.accent } // i18n: none
                                             }
                                         }
                                         EpisodeCubes {
@@ -1174,14 +1142,14 @@ Item {
                                                     }
                                                 }
                                                 Label { anchors.verticalCenter: parent.verticalCenter; text: modelData.name; role: "ui"; font.pointSize: theme.typeSmall; font.weight: theme.roleWeight("title"); color: theme.text } // i18n: none
-                                                Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "check"; size: theme.space(3.5); color: theme.green }
+                                                Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "check"; size: theme.space(3.5); color: theme.accent }
                                             }
                                         }
                                     }
                                 }
                             }
 
-                            // Scene 3: Automatic downloads with live purple downloading cube + completed show
+                            // Scene 3: Automatic downloads with a live downloading cube + completed show
                             Column {
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: parent.width
@@ -1205,15 +1173,15 @@ Item {
                                                 id: dlHead
                                                 anchors.left: parent.left; anchors.right: dlPct.left; anchors.rightMargin: theme.space(2)
                                                 spacing: theme.space(2.5)
-                                                Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "download"; size: theme.space(5); color: theme.purple }
+                                                Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "download"; size: theme.space(5); color: theme.accent }
                                                 Label { anchors.verticalCenter: parent.verticalCenter; width: Math.max(0, parent.width - theme.space(7.5)); msg: "onboarding-preview-show"; role: "title"; font.pointSize: theme.typeNormal; elide: Text.ElideRight }
                                             }
-                                            Label { id: dlPct; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: "68%"; role: "figure"; color: theme.purple } // i18n: none
+                                            Label { id: dlPct; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: "68%"; role: "figure"; color: theme.accent } // i18n: none
                                         }
                                         Rectangle {
                                             width: parent.width; height: theme.space(1.25); radius: height / 2
                                             color: theme.line
-                                            Rectangle { width: parent.width * 0.68; height: parent.height; radius: height / 2; color: theme.purple }
+                                            Rectangle { width: parent.width * 0.68; height: parent.height; radius: height / 2; color: theme.accent }
                                         }
                                         EpisodeCubes {
                                             width: parent.width
@@ -1237,7 +1205,7 @@ Item {
                                         Row {
                                             anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
                                             spacing: theme.space(2.5)
-                                            Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "circle-check"; size: theme.space(4.5); color: theme.green }
+                                            Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "circle-check"; size: theme.space(4.5); color: theme.accent }
                                             EpisodeCubes { anchors.verticalCenter: parent.verticalCenter; width: theme.space(38); height: theme.space(3.5); codes: "wwwwwwwwwwww"; cubeSize: theme.space(2.5); maxRows: 1 }
                                         }
                                         Label { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: "12 / 12"; role: "figure"; color: theme.textDim } // i18n: none
@@ -1283,7 +1251,7 @@ Item {
                                     Row {
                                         anchors.centerIn: parent
                                         spacing: theme.space(1.5)
-                                        Icon { anchors.verticalCenter: parent.verticalCenter; glyph: seg.modelData.icon; size: theme.space(3.5); color: seg.on ? seg.modelData.tint : theme.textDim }
+                                        Icon { anchors.verticalCenter: parent.verticalCenter; glyph: seg.modelData.icon; size: theme.space(3.5); color: seg.on ? theme.accent : theme.textDim }
                                         Label {
                                             anchors.verticalCenter: parent.verticalCenter
                                             width: Math.min(implicitWidth, Math.max(0, seg.width - theme.space(7.5)))
@@ -1312,16 +1280,16 @@ Item {
         }
     }
 
-    // ---- The library: action-first across all 3 states: (1) no folder yet: prominent green
-    // Choose folder card over quiet folder-to-shelf diagram; (2) folder with shows: green-accented
-    // folder control bar over live poster shelf; (3) empty folder: amber-tinted control bar when
-    // scan finishes empty + quiet placeholder card with quick action.
+    // ---- The library: action-first across all 3 states: (1) no folder yet: prominent
+    // Choose folder card over quiet folder-to-shelf diagram; (2) folder with shows: an
+    // accent-edged folder control bar over live poster shelf; (3) empty folder: a gilt-edged
+    // control bar (the warning hue) when scan finishes empty + quiet placeholder card.
     Component {
         id: libraryPane
         Item {
             implicitHeight: root.sources.length === 0 ? emptyLibCol.implicitHeight : libraryRoot.height
 
-            // State 1: No folder chosen yet: prominent green CTA card first, quiet diagram below
+            // State 1: No folder chosen yet: prominent CTA card first, quiet diagram below
             Column {
                 id: emptyLibCol
                 visible: root.sources.length === 0
@@ -1336,9 +1304,8 @@ Item {
                     height: chooseActionRow.implicitHeight + padding * 2
                     clip: true
                     raised: true
-                    borderColor: theme.edgeOf(theme.green)
+                    borderColor: theme.accentEdge
                     borderWidth: 1
-                    Wash { tint: theme.green }
                     Item {
                         id: chooseActionRow
                         width: parent.width
@@ -1356,12 +1323,7 @@ Item {
                             Item {
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: chooseBadge.width; height: chooseBadge.height
-                                Rectangle {
-                                    anchors.centerIn: parent
-                                    width: chooseBadge.width + theme.space(3.5); height: width; radius: width / 2
-                                    color: theme.softOf(theme.green)
-                                }
-                                Badge { id: chooseBadge; box: theme.space(12); glyph: "folder-open"; accentColor: theme.green; on: true }
+                                Badge { id: chooseBadge; box: theme.space(12); glyph: "folder-open"; on: true }
                             }
                             Column {
                                 anchors.verticalCenter: parent.verticalCenter
@@ -1410,7 +1372,7 @@ Item {
                                 spacing: theme.space(2.5)
                                 Row {
                                     spacing: theme.space(2)
-                                    Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "folder-open"; size: theme.space(4.5); color: theme.green }
+                                    Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "folder-open"; size: theme.space(4.5); color: theme.text }
                                     Rectangle { anchors.verticalCenter: parent.verticalCenter; width: theme.space(18); height: theme.space(2.2); radius: height / 2; color: theme.textDim }
                                 }
                                 Repeater {
@@ -1437,7 +1399,7 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             glyph: "arrow-right"
                             size: theme.space(5.5)
-                            color: theme.green
+                            color: theme.textDim
                         }
 
                         Row {
@@ -1445,8 +1407,8 @@ Item {
                             spacing: theme.space(3)
                             Repeater {
                                 model: [
-                                    { ep: "08 / 12", cubes: "wwwwwwwwdddd", top: root.mockArt(theme.blue, 2), bot: root.mockArt(theme.blue, 0), accent: theme.cyan, lift: true },
-                                    { ep: "24 / 24", cubes: "wwwwwwwwwwww", top: root.mockArt(theme.purple, 2), bot: root.mockArt(theme.purple, 0), accent: theme.green, lift: false }
+                                    { ep: "08 / 12", cubes: "wwwwwwwwdddd", art: root.mockArt(theme.blue, 1), lift: true },
+                                    { ep: "24 / 24", cubes: "wwwwwwwwwwww", art: root.mockArt(theme.purple, 1), lift: false }
                                 ]
                                 Corner {
                                     required property var modelData
@@ -1454,22 +1416,10 @@ Item {
                                     height: Math.round(width * 1.45)
                                     y: modelData.lift ? 0 : theme.space(2)
                                     radius: theme.radiusMd
-                                    color: modelData.bot
+                                    color: modelData.art
                                     borderColor: modelData.lift ? theme.lineStrong : theme.line
                                     borderWidth: 1
                                     clip: true
-                                    Rectangle {
-                                        anchors.fill: parent; anchors.margins: 1; radius: Math.max(0, parent.radius - 1)
-                                        gradient: Gradient {
-                                            GradientStop { position: 0.0; color: modelData.top }
-                                            GradientStop { position: 1.0; color: modelData.bot }
-                                        }
-                                    }
-                                    Rectangle {
-                                        width: parent.width * 0.85; height: width; radius: width / 2
-                                        x: parent.width * 0.2; y: -width * 0.28
-                                        color: theme.softOf(modelData.accent)
-                                    }
                                     Rectangle {
                                         anchors.top: parent.top; anchors.right: parent.right; anchors.margins: theme.space(2)
                                         height: theme.space(4.5); width: lpEp.implicitWidth + theme.space(2.5); radius: height / 2
@@ -1500,7 +1450,7 @@ Item {
                 spacing: theme.grout
                 readonly property bool isBusy: root.scanBusy
                 readonly property bool isEmptyDone: root.shelfCards.length === 0 && !isBusy
-                readonly property color stateTint: isEmptyDone ? theme.yellow : theme.green
+                readonly property color stateTint: isEmptyDone ? theme.yellow : theme.accent
                 readonly property var sampleCards: {
                     var seen = ({}), out = []
                     for (var i = 0; i < root.shelfCards.length && out.length < 6; i++) {
@@ -1521,7 +1471,6 @@ Item {
                     borderColor: theme.edgeOf(libraryRoot.stateTint)
                     borderWidth: 1
                     Behavior on borderColor { ColorAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
-                    Wash { tint: libraryRoot.stateTint; animated: true }
                     Column {
                         id: folders
                         width: parent.width
@@ -1726,10 +1675,9 @@ Item {
                 height: rows.implicitHeight + padding * 2
                 clip: true
                 raised: true
-                borderColor: theme.edgeOf(root.tracked ? theme.green : theme.blue)
+                borderColor: root.tracked ? theme.accentEdge : theme.lineStrong
                 borderWidth: 1
                 Behavior on borderColor { ColorAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
-                Wash { tint: root.tracked ? theme.green : theme.blue; animated: true }
                 Column {
                     id: rows
                     width: parent.width
@@ -1766,14 +1714,6 @@ Item {
                         color: root.mockArt(theme.blue, 2)
                         borderColor: theme.lineStrong; borderWidth: 1
                         source: show && show.poster !== "" ? "file://" + show.poster : ""
-                        Rectangle {
-                            visible: !thumb.ready && !listPreview.stackPreview
-                            anchors.fill: parent; anchors.margins: 1; radius: Math.max(0, parent.radius - 1)
-                            gradient: Gradient {
-                                GradientStop { position: 0.0; color: root.mockArt(theme.blue, 3) }
-                                GradientStop { position: 1.0; color: root.mockArt(theme.blue, 0) }
-                            }
-                        }
                         Icon { visible: !thumb.ready; anchors.centerIn: parent; glyph: "film"; color: theme.onPosterDim }
                     }
                     Column {
@@ -1785,7 +1725,7 @@ Item {
                         Label { width: parent.width; text: show ? show.title : words.t("onboarding-preview-show"); role: "title"; font.pointSize: theme.typeLarge; elide: Text.ElideRight }
                         Label { width: parent.width; msg: "onboarding-preview-finished"; color: theme.textDim; elide: listPreview.cut; wrapMode: listPreview.fit }
                     }
-                    Icon { id: arrow; visible: !listPreview.stackPreview; anchors.left: watched.right; anchors.leftMargin: theme.space(4); anchors.verticalCenter: parent.verticalCenter; glyph: "arrow-right"; color: theme.green }
+                    Icon { id: arrow; visible: !listPreview.stackPreview; anchors.left: watched.right; anchors.leftMargin: theme.space(4); anchors.verticalCenter: parent.verticalCenter; glyph: "arrow-right"; color: theme.textDim }
                 }
                 Rectangle { visible: listPreview.stackPreview; y: seen.height + theme.space(3); width: parent.width; height: 1; color: theme.line }
                 // Wide, the rest of the row with the result centred in it; narrow, under the rule
@@ -1807,7 +1747,7 @@ Item {
                                 anchors.left: parent.left; anchors.right: listPreview.stackPreview ? parent.right : listFigPill.left; anchors.rightMargin: listPreview.stackPreview ? 0 : theme.space(2)
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: theme.space(2)
-                                Icon { id: listCheck; glyph: "circle-check"; color: theme.green; anchors.verticalCenter: parent.verticalCenter }
+                                Icon { id: listCheck; glyph: "circle-check"; color: theme.accent; anchors.verticalCenter: parent.verticalCenter }
                                 Label { width: Math.max(0, parent.width - listCheck.width - parent.spacing); msg: "onboarding-preview-on-list"; role: "title"; font.pointSize: theme.typeLarge; elide: listPreview.cut; wrapMode: listPreview.fit; anchors.verticalCenter: parent.verticalCenter }
                             }
                             Rectangle {
@@ -1815,8 +1755,8 @@ Item {
                                 visible: !listPreview.stackPreview
                                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                                 height: theme.space(6.5); width: listFigLbl.implicitWidth + theme.space(3.5); radius: height / 2
-                                color: theme.softOf(theme.green)
-                                Label { id: listFigLbl; anchors.centerIn: parent; text: "02 → 03"; role: "figure"; font.pointSize: theme.typeSmall; color: theme.green } // i18n: none
+                                color: theme.accentSoft
+                                Label { id: listFigLbl; anchors.centerIn: parent; text: "02 → 03"; role: "figure"; font.pointSize: theme.typeSmall; color: theme.accent } // i18n: none
                             }
                         }
                         EpisodeCubes { width: parent.width; height: theme.space(4); codes: "wwwdddddgggg"; cubeSize: listPreview.stackPreview ? theme.space(2.5) : theme.space(2.6); maxRows: 1 }
@@ -1858,18 +1798,17 @@ Item {
                 Repeater {
                     id: choiceTiles
                     model: [
-                        { mode: "Auto", icon: "sparkles", tint: theme.purple,
+                        { mode: "Auto", icon: "sparkles",
                           title: words.t("onboarding-fetch-auto"), tag: words.t("onboarding-fetch-recommended") },
-                        { mode: "Existing", icon: "hard-drive", tint: theme.blue,
+                        { mode: "Existing", icon: "hard-drive",
                           title: words.t("onboarding-fetch-existing"), tag: "" },
-                        { mode: "None", icon: "folder-open", tint: theme.green,
+                        { mode: "None", icon: "folder-open",
                           title: words.t("onboarding-fetch-none"), tag: "" }
                     ]
                     Tile {
                         id: choice
                         required property var modelData
                         readonly property bool on: root.torrentMode === modelData.mode
-                        readonly property color tint: modelData.tint
                         objectName: "onboarding-mode-" + modelData.mode
                         width: choices.cell
                         readonly property real need: cw.y + cw.height + padding * 2
@@ -1877,33 +1816,20 @@ Item {
                         height: choices.columns === 1 ? need : Math.max(need, choices.tallest)
                         raised: on || choiceMouse.containsMouse
                         clip: true
-                        borderColor: on ? theme.edgeOf(tint) : choiceMouse.containsMouse ? theme.lineStrong : theme.line
+                        // The picked mode is a selection: the soft accent fill and its edge
+                        color: on ? theme.accentSoft : fill
+                        Behavior on color { ColorAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
+                        borderColor: on ? theme.accentEdge : choiceMouse.containsMouse ? theme.lineStrong : theme.line
                         Behavior on borderColor { ColorAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
                         borderWidth: 1
                         padding: root.narrow ? theme.space(4.5) : theme.space(5.5)
-                        // Signature colored atmospheric wash when selected
-                        Wash {
-                            tint: choice.tint
-                            opacity: choice.on ? 1 : choiceMouse.containsMouse ? 0.35 : 0
-                            Behavior on opacity { NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
-                        }
-                        // Icon badge with subtle colored glow halo + eased pop when chosen
+                        // Icon badge with an eased pop when chosen
                         Item {
                             id: ciWrap
                             width: ci.width; height: ci.height
-                            Rectangle {
-                                anchors.centerIn: parent
-                                width: ci.width + theme.space(3); height: width; radius: width / 2
-                                color: theme.softOf(choice.tint)
-                                opacity: choice.on ? 1 : 0
-                                scale: choice.on ? 1.0 : 0.7
-                                Behavior on opacity { NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
-                                Behavior on scale { NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
-                            }
                             Badge {
                                 id: ci
                                 glyph: modelData.icon
-                                accentColor: choice.tint
                                 on: choice.on
                                 box: root.narrow ? theme.space(9) : theme.space(10)
                                 scale: choice.on ? 1.06 : 1.0
@@ -1920,21 +1846,21 @@ Item {
                                 height: theme.space(5.5)
                                 width: tagLbl.implicitWidth + theme.space(2.5)
                                 radius: height / 2
-                                color: choice.on ? theme.softOf(choice.tint) : theme.tileSunken
+                                color: choice.on ? theme.accentSoft : theme.tileSunken
                                 Behavior on color { ColorAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
-                                border.width: 1; border.color: choice.on ? theme.edgeOf(choice.tint) : theme.line
+                                border.width: 1; border.color: choice.on ? theme.accentEdge : theme.line
                                 Behavior on border.color { ColorAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
-                                Label { id: tagLbl; anchors.centerIn: parent; text: modelData.tag; font.pointSize: theme.typeSmall; color: choice.on ? choice.tint : theme.textDim }
+                                Label { id: tagLbl; anchors.centerIn: parent; text: modelData.tag; font.pointSize: theme.typeSmall; color: choice.on ? theme.accent : theme.textDim }
                             }
                             Rectangle {
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: theme.space(5.5); height: width; radius: width / 2
-                                color: choice.on ? theme.softOf(choice.tint) : "transparent"
+                                color: choice.on ? theme.accentSoft : "transparent"
                                 Behavior on color { ColorAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
-                                border.width: 1; border.color: choice.on ? theme.edgeOf(choice.tint) : theme.lineStrong
+                                border.width: 1; border.color: choice.on ? theme.accent : theme.lineStrong
                                 Behavior on border.color { ColorAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
                                 Icon {
-                                    anchors.centerIn: parent; glyph: "check"; size: theme.space(3.2); color: choice.tint
+                                    anchors.centerIn: parent; glyph: "check"; size: theme.space(3.2); color: theme.accent
                                     opacity: choice.on ? 1 : 0
                                     scale: choice.on ? 1 : 0.6
                                     Behavior on opacity { NumberAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
@@ -1992,7 +1918,7 @@ Item {
                                 width: whereHead.stackHead ? whereHead.width : Math.max(0, whereHead.width - srcTabs.width - theme.space(3))
                                 spacing: theme.space(0.5)
                                 Label { width: parent.width; msg: "onboarding-search-title"; role: "title"; font.pointSize: theme.typeLarge; elide: Text.ElideRight }
-                                Label { visible: root.endpointCount > 0; width: parent.width; text: words.t("onboarding-search-ready", { count: root.endpointCount }); font.pointSize: theme.typeSmall; color: theme.green; wrapMode: Text.WordWrap }
+                                Label { visible: root.endpointCount > 0; width: parent.width; text: words.t("onboarding-search-ready", { count: root.endpointCount }); font.pointSize: theme.typeSmall; color: theme.accent; wrapMode: Text.WordWrap }
                             }
                             // RSS or a source list: the one segmented switch, arrow keys and all
                             Seg {
@@ -2036,7 +1962,6 @@ Item {
                 padding: root.narrow ? theme.space(4) : theme.space(5)
                 height: (stackPipe ? pipeStacked.implicitHeight : pipeRow.implicitHeight) + padding * 2
                 clip: true
-                Wash { tint: root.modeTint; fade: 0.78; animated: true }
 
                 // Wide 3-node horizontal flow
                 Row {
@@ -2052,25 +1977,24 @@ Item {
                         id: pipeSource
                         width: pipeRow.nodeW
                         height: pipeRow.nodeH
-                        border.color: root.endpointCount > 0 && dlCol.wantsDownloads ? theme.edgeOf(theme.green) : theme.line
+                        border.color: root.endpointCount > 0 && dlCol.wantsDownloads ? theme.accentEdge : theme.line
                         opacity: dlCol.wantsDownloads ? 1.0 : 0.42
                         Behavior on opacity { NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
                         Behavior on border.color { ColorAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
-                        glyph: "rss"; accent: root.modeTint; checked: root.endpointCount > 0 && dlCol.wantsDownloads; on: dlCol.wantsDownloads
+                        glyph: "rss"; checked: root.endpointCount > 0 && dlCol.wantsDownloads; on: dlCol.wantsDownloads
                         Label { width: parent.width; msg: "onboarding-pipe-source"; role: "title"; font.pointSize: theme.typeNormal; elide: Text.ElideRight }
                         Label { visible: root.endpointCount > 0; width: parent.width; text: words.t("onboarding-search-ready", { count: root.endpointCount }); font.pointSize: theme.typeSmall; color: theme.textDim; elide: Text.ElideRight }
                     }
 
-                    Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "arrow-right"; size: theme.space(4); color: dlCol.wantsDownloads ? root.modeTint : theme.textFaint; opacity: dlCol.wantsDownloads ? 1 : 0.4; Behavior on opacity { NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } } }
+                    Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "arrow-right"; size: theme.space(4); color: dlCol.wantsDownloads ? theme.accent : theme.textFaint; opacity: dlCol.wantsDownloads ? 1 : 0.4; Behavior on opacity { NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } } }
 
                     // Node 2: Torrent client (live mode + animated cubes)
                     PipeNode {
                         id: pipeClient
                         width: pipeRow.nodeW
                         height: pipeRow.nodeH
-                        border.color: theme.edgeOf(root.modeTint)
-                        Behavior on border.color { ColorAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
-                        glyph: root.modeGlyph; accent: root.modeTint; on: true
+                        border.color: theme.accentEdge
+                        glyph: root.modeGlyph; on: true
                         gap: theme.space(1)
                         Label { width: parent.width; text: root.clientLabel; role: "title"; font.pointSize: theme.typeNormal; elide: Text.ElideRight }
                         EpisodeCubes {
@@ -2086,14 +2010,14 @@ Item {
                         }
                     }
 
-                    Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "arrow-right"; size: theme.space(4); color: theme.green }
+                    Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "arrow-right"; size: theme.space(4); color: theme.accent }
 
                     // Node 3: Your library
                     PipeNode {
                         id: pipeLibrary
                         width: pipeRow.nodeW
                         height: pipeRow.nodeH
-                        border.color: theme.edgeOf(theme.green)
+                        border.color: theme.accentEdge
                         glyph: "film"; checked: true
                         Label { width: parent.width; msg: "onboarding-pipe-library"; role: "title"; font.pointSize: theme.typeNormal; elide: Text.ElideRight }
                     }
@@ -2167,10 +2091,10 @@ Item {
                         Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
                             width: theme.space(10); height: width; radius: theme.radiusMd
-                            color: hosting.on ? theme.softHoverOf(theme.yellow) : theme.softOf(theme.yellow)
-                            border.width: 1; border.color: hosting.on ? theme.edgeOf(theme.yellow) : theme.softHoverOf(theme.yellow)
+                            color: hosting.on ? theme.accentSoft : theme.tileSunken
+                            border.width: 1; border.color: hosting.on ? theme.accentEdge : theme.line
                             Behavior on color { ColorAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
-                            Icon { anchors.centerIn: parent; glyph: "house"; size: theme.space(5); color: theme.yellow }
+                            Icon { anchors.centerIn: parent; glyph: "house"; size: theme.space(5); color: hosting.on ? theme.accent : theme.textDim }
                         }
                         Column {
                             anchors.verticalCenter: parent.verticalCenter
@@ -2198,16 +2122,16 @@ Item {
                                 height: theme.space(10)
                                 width: devRow.implicitWidth + theme.space(6)
                                 radius: theme.radiusMd
-                                color: lit ? theme.softOf(theme.yellow) : theme.tileSunken
+                                color: lit ? theme.accentSoft : theme.tileSunken
                                 border.width: 1
-                                border.color: lit ? theme.edgeOf(theme.yellow) : theme.line
+                                border.color: lit ? theme.accentEdge : theme.line
                                 opacity: hostStep.real ? (dev.modelData.online ? 1 : 0.6) : 0.7
                                 Behavior on color { ColorAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
                                 Row {
                                     id: devRow
                                     anchors.centerIn: parent
                                     spacing: theme.space(2)
-                                    Icon { anchors.verticalCenter: parent.verticalCenter; glyph: hosting.deviceIcon(dev.modelData); size: theme.space(4); color: dev.lit ? theme.yellow : theme.textDim }
+                                    Icon { anchors.verticalCenter: parent.verticalCenter; glyph: hosting.deviceIcon(dev.modelData); size: theme.space(4); color: dev.lit ? theme.accent : theme.textDim }
                                     PrivacyBlur {
                                         id: devBlur
                                         anchors.verticalCenter: parent.verticalCenter
@@ -2218,7 +2142,7 @@ Item {
                                         visible: dev.lit
                                         anchors.verticalCenter: parent.verticalCenter
                                         width: theme.space(1.6); height: width; radius: width / 2
-                                        color: theme.yellow
+                                        color: theme.accent
                                     }
                                 }
                             }
@@ -2234,10 +2158,9 @@ Item {
                 padding: root.narrow ? theme.space(5) : theme.space(6.5)
                 height: hostWords.implicitHeight + padding * 2
                 raised: true
-                borderColor: hosting.on ? theme.edgeOf(theme.yellow) : theme.softHoverOf(theme.yellow)
+                borderColor: hosting.on ? theme.accentEdge : theme.lineStrong
                 borderWidth: 1
                 Behavior on borderColor { ColorAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
-                Wash { tint: theme.yellow }
                 Item {
                     id: hostWords
                     width: parent.width
@@ -2289,7 +2212,7 @@ Item {
     }
 
     // ---- Watch together (#846): primary focus on the display-name input card at the top
-    // (cyan atmospheric hero + prominent auto-focused field), with a calmer live room preview
+    // (badge + prominent auto-focused field), with a calmer live room preview
     // underneath that updates in real time as you type.
     Component {
         id: togetherPane
@@ -2310,27 +2233,18 @@ Item {
                 height: (stackName ? nameWords.implicitHeight : Math.max(nameMarkWrap.height, nameWords.implicitHeight)) + padding * 2
                 clip: true
                 raised: true
-                borderColor: together.hasName ? theme.edgeOf(theme.cyan) : theme.softHoverOf(theme.cyan)
+                borderColor: together.hasName ? theme.accentEdge : theme.lineStrong
                 borderWidth: 1
                 Behavior on borderColor { ColorAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
-                Wash { tint: theme.cyan }
                 Item {
                     id: nameMarkWrap
                     visible: !nameTile.stackName
                     anchors.verticalCenter: nameWords.verticalCenter
                     width: nameMark.width; height: nameMark.height
-                    Rectangle {
-                        anchors.centerIn: parent
-                        width: nameMark.width + theme.space(3.5); height: width; radius: width / 2
-                        color: theme.softOf(theme.cyan)
-                        scale: together.hasName ? 1.05 : 0.92
-                        Behavior on scale { NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
-                    }
                     Badge {
                         id: nameMark
                         box: theme.space(12)
                         glyph: "user-check"
-                        accentColor: theme.cyan
                         on: true
                     }
                 }
@@ -2388,8 +2302,8 @@ Item {
                             id: syncPill
                             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                             height: theme.space(6.5); width: syncPillRow.implicitWidth + theme.space(3.5); radius: height / 2
-                            color: theme.softOf(theme.cyan)
-                            border.width: 1; border.color: theme.edgeOf(theme.cyan)
+                            color: theme.accentSoft
+                            border.width: 1; border.color: theme.accentEdge
                             Row {
                                 id: syncPillRow
                                 anchors.centerIn: parent
@@ -2397,7 +2311,7 @@ Item {
                                 Rectangle {
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: theme.space(1.6); height: width; radius: width / 2
-                                    color: theme.cyan
+                                    color: theme.accent
                                     SequentialAnimation on opacity {
                                         running: !theme.reducedMotion
                                         loops: Animation.Infinite
@@ -2405,7 +2319,7 @@ Item {
                                         NumberAnimation { from: 0.35; to: 1.0; duration: theme.pulsePeriod / 2; easing.type: theme.easeInOut }
                                     }
                                 }
-                                Label { anchors.verticalCenter: parent.verticalCenter; msg: "onboarding-together-in-sync"; font.pointSize: theme.typeSmall; color: theme.cyan }
+                                Label { anchors.verticalCenter: parent.verticalCenter; msg: "onboarding-together-in-sync"; font.pointSize: theme.typeSmall; color: theme.accent }
                             }
                         }
                     }
@@ -2413,13 +2327,13 @@ Item {
                     Row {
                         width: parent.width
                         spacing: theme.space(2.5)
-                        Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "play"; size: theme.space(3.2); color: theme.cyan }
+                        Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "play"; size: theme.space(3.2); color: theme.accent }
                         Item {
                             anchors.verticalCenter: parent.verticalCenter
                             width: Math.max(0, parent.width - theme.space(22))
                             height: theme.space(2)
                             Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: theme.space(0.75); radius: height / 2; color: theme.lineStrong }
-                            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width * 0.52; height: theme.space(0.75); radius: height / 2; color: theme.cyan }
+                            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width * 0.52; height: theme.space(0.75); radius: height / 2; color: theme.accent }
                         }
                         Label { anchors.verticalCenter: parent.verticalCenter; text: "12:04"; role: "figure"; font.pointSize: theme.typeSmall; color: theme.textDim } // i18n: none
                     }
@@ -2439,9 +2353,9 @@ Item {
                                 width: parent.width
                                 height: theme.space(10)
                                 radius: theme.radiusMd
-                                color: person.modelData.me ? theme.softOf(theme.cyan) : theme.tileSunken
+                                color: person.modelData.me ? theme.accentSoft : theme.tileSunken
                                 border.width: 1
-                                border.color: person.modelData.me ? theme.edgeOf(theme.cyan) : theme.line
+                                border.color: person.modelData.me ? theme.accentEdge : theme.line
                                 Row {
                                     anchors.left: parent.left; anchors.leftMargin: theme.space(3)
                                     anchors.right: statusChip.left; anchors.rightMargin: theme.space(2)
@@ -2451,14 +2365,14 @@ Item {
                                     Rectangle {
                                         anchors.verticalCenter: parent.verticalCenter
                                         width: theme.space(6); height: width; radius: width / 2
-                                        color: person.modelData.me ? theme.softOf(theme.cyan) : theme.line
-                                        border.width: 1; border.color: person.modelData.me ? theme.edgeOf(theme.cyan) : theme.line
+                                        color: person.modelData.me ? theme.accentSoft : theme.line
+                                        border.width: 1; border.color: person.modelData.me ? theme.accentEdge : theme.line
                                         Label {
                                             anchors.centerIn: parent
                                             text: person.modelData.name.slice(0, 1).toUpperCase()
                                             font.pointSize: theme.typeSmall
                                             font.weight: theme.roleWeight("title")
-                                            color: person.modelData.me ? theme.cyan : theme.textDim
+                                            color: person.modelData.me ? theme.accent : theme.textDim
                                         }
                                     }
                                     Label {
@@ -2478,7 +2392,7 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     small: true; mono: false
                                     icon: person.modelData.ready ? "circle-check" : "loader-circle"
-                                    textColor: person.modelData.ready ? theme.green : theme.textDim
+                                    textColor: person.modelData.ready ? theme.accent : theme.textDim
                                     msg: person.modelData.ready ? "room-panel-ready" : "room-panel-opening"
                                 }
                             }
@@ -2489,8 +2403,184 @@ Item {
         }
     }
 
+    // ---- Your devices (#557): what pairing gives first, a preview of the code island as it
+    // will look, then the real thing. Sharing has to be on for a phone to reach this computer,
+    // so the switch sits right here; a device that asks shows its code in the pane itself.
+    Component {
+        id: devicesPane
+        Column {
+            id: devices
+            spacing: theme.grout
+            readonly property var live: root.pairRequest
+            readonly property string code: live ? String(live.code).slice(0, 3) + " " + String(live.code).slice(3) : "482 913" // i18n: none
+
+            Tile {
+                id: devicesHero
+                objectName: "onboarding-devices"
+                width: parent.width
+                readonly property bool stackHero: width < theme.space(115)
+                padding: root.narrow ? theme.space(5) : theme.space(6.5)
+                height: heroWords.implicitHeight + padding * 2
+                clip: true
+                raised: true
+                borderColor: hosting.on || root.pairedName !== "" ? theme.accentEdge : theme.lineStrong
+                Behavior on borderColor { ColorAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
+                Badge {
+                    id: devicesMark
+                    visible: !devicesHero.stackHero
+                    anchors.verticalCenter: heroWords.verticalCenter
+                    box: theme.space(12)
+                    glyph: "smartphone"
+                    on: true
+                    checked: root.pairedName !== ""
+                }
+                Column {
+                    id: heroWords
+                    anchors.left: devicesHero.stackHero ? parent.left : devicesMark.right
+                    anchors.leftMargin: devicesHero.stackHero ? 0 : theme.space(5)
+                    anchors.right: parent.right
+                    spacing: theme.space(3)
+                    Label {
+                        width: parent.width
+                        text: root.pairedName !== "" ? words.t("onboarding-devices-paired", { name: root.pairedName }) : words.t("onboarding-devices-payoff")
+                        role: "title"
+                        font.pointSize: theme.typeHero
+                        wrapMode: Text.WordWrap
+                    }
+                    Item {
+                        width: parent.width
+                        height: Math.max(shareLabel.implicitHeight, shareSwitch.height)
+                        Label {
+                            id: shareLabel
+                            anchors.left: parent.left; anchors.right: shareSwitch.left; anchors.rightMargin: theme.space(3)
+                            anchors.verticalCenter: parent.verticalCenter
+                            msg: "onboarding-devices-share"
+                            wrapMode: Text.WordWrap
+                        }
+                        Switch {
+                            id: shareSwitch
+                            objectName: "onboarding-devices-share"
+                            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                            // The Host switch again, for a person who skipped that step
+                            checked: hosting.on
+                            enabled: hosting.ready
+                            onToggled: function(want) { checked = Qt.binding(function() { return hosting.on }); hosting.setHost(want) }
+                        }
+                    }
+                }
+            }
+
+            // The steps on the phone, numbered because their order matters
+            Tile {
+                width: parent.width
+                visible: root.pairedName === ""
+                padding: root.narrow ? theme.space(4) : theme.space(5)
+                height: stepsCol.implicitHeight + padding * 2
+                Column {
+                    id: stepsCol
+                    width: parent.width
+                    spacing: theme.space(3)
+                    Repeater {
+                        model: ["onboarding-devices-step-open", "onboarding-devices-step-pair", "onboarding-devices-step-trust"]
+                        Row {
+                            required property var modelData
+                            required property int index
+                            width: stepsCol.width
+                            spacing: theme.space(3)
+                            Rectangle {
+                                width: theme.space(7); height: width; radius: width / 2
+                                color: theme.accentSoft
+                                border.width: 1; border.color: theme.accentEdge
+                                Label { anchors.centerIn: parent; text: String(index + 1); role: "figure"; color: theme.accent } // i18n: none
+                            }
+                            Column {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: stepsCol.width - theme.space(10)
+                                spacing: theme.space(1)
+                                Label {
+                                    width: parent.width
+                                    msg: modelData
+                                    wrapMode: Text.WordWrap
+                                }
+                                // The address to type, as soon as this computer shares
+                                Label {
+                                    objectName: "onboarding-devices-address"
+                                    visible: index === 1 && hosting.on && root.hostAddress !== ""
+                                    text: root.hostAddress
+                                    role: "figure"
+                                    color: theme.accent
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // The code island as it will look, or the real request once a device asks
+            Tile {
+                objectName: devices.live ? "onboarding-pair-live" : "onboarding-pair-preview"
+                width: parent.width
+                visible: root.pairedName === "" || devices.live !== null
+                padding: root.narrow ? theme.space(4) : theme.space(5)
+                height: askCol.implicitHeight + padding * 2
+                borderColor: devices.live ? theme.accentEdge : theme.line
+                Column {
+                    id: askCol
+                    width: parent.width
+                    spacing: theme.space(3)
+                    opacity: devices.live ? 1 : 0.72
+                    Row {
+                        spacing: theme.space(3)
+                        Rectangle {
+                            id: askFace
+                            width: theme.space(9); height: width; radius: width / 2
+                            color: theme.tone(theme.raised, theme.text, 0.12)
+                            Icon { anchors.centerIn: parent; glyph: "smartphone"; size: theme.space(4.5) }
+                        }
+                        Label {
+                            anchors.verticalCenter: askFace.verticalCenter
+                            width: askCol.width - askFace.width - theme.space(3)
+                            text: words.t("pair-ask-wants", { name: devices.live ? devices.live.name : words.t("onboarding-devices-your-phone") })
+                            wrapMode: Text.Wrap
+                        }
+                    }
+                    Label {
+                        objectName: "onboarding-pair-code"
+                        text: devices.code
+                        role: "figure"
+                        font.pointSize: theme.typeDisplay
+                        font.letterSpacing: theme.space(1)
+                    }
+                    Row {
+                        spacing: theme.space(2)
+                        visible: !devices.live || !devices.live.trusted_here
+                        Button {
+                            objectName: "onboarding-pair-trust"
+                            msg: "pair-ask-trust"; icon: "shield-check"; primary: true
+                            enabled: devices.live !== null
+                            onClicked: root.answerPair(true)
+                        }
+                        Button {
+                            objectName: "onboarding-pair-refuse"
+                            msg: "pair-ask-refuse"; flat: true
+                            enabled: devices.live !== null
+                            onClicked: root.answerPair(false)
+                        }
+                    }
+                    Label {
+                        visible: devices.live !== null && devices.live.trusted_here === true
+                        width: askCol.width
+                        text: devices.live ? words.t("pair-ask-waiting", { name: devices.live.name }) : ""
+                        color: theme.textDim
+                        wrapMode: Text.Wrap
+                    }
+                }
+            }
+        }
+    }
+
     // ---- Ready: calm, celebratory launchpad summarizing your choices in one unified
-    // visual ledger: deduplicated poster showcase on top, 4 crisp clickable rows below
+    // visual ledger: deduplicated poster showcase on top, 5 crisp clickable rows below
     // with right-aligned status pills and zero scattered "Set up now" buttons.
     Component {
         id: readyPane
@@ -2515,8 +2605,6 @@ Item {
                 padding: root.narrow ? theme.space(4) : theme.space(5)
                 height: heroRow.implicitHeight + padding * 2
                 clip: true
-                borderColor: theme.edgeOf(theme.green)
-                Wash { tint: theme.green; fade: 0.78 }
                 Item {
                     id: heroRow
                     width: parent.width
@@ -2566,7 +2654,7 @@ Item {
                 }
             }
 
-            // Unified 4-row summary ledger: every choice aligned cleanly, click any row to adjust
+            // Unified 5-row summary ledger: every choice aligned cleanly, click any row to adjust
             Tile {
                 width: parent.width
                 padding: root.narrow ? theme.space(3) : theme.space(4)
@@ -2580,12 +2668,13 @@ Item {
                         id: sItem
                         property int targetStep: 1
                         property string iconGlyph: ""
-                        property color tint: theme.accent
                         property bool configured: false
+                        // A row that needs a look (a folder that held no shows) takes the gilt
+                        property bool warn: false
                         property string titleText: ""
                         property string detailText: ""
                         property string pillText: ""
-                        property color pillTint: tint
+                        readonly property color pillTint: warn ? theme.yellow : theme.accent
                         width: parent ? parent.width : 0
                         height: Math.max(theme.space(14), sWords.implicitHeight + theme.space(4))
                         Rectangle {
@@ -2600,7 +2689,6 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             box: theme.space(9)
                             glyph: sItem.iconGlyph
-                            accentColor: sItem.tint
                             checked: sItem.configured
                             on: sItem.configured
                         }
@@ -2619,7 +2707,7 @@ Item {
                             anchors.right: parent.right; anchors.rightMargin: theme.space(2.5)
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: theme.space(2.5)
-                            // Configured/active state: crisp tinted dot + subtle tinted badge;
+                            // Configured/active state: crisp accent dot + subtle accent badge;
                             // Unconfigured ("Later"): clean bare muted text, never a dead dark oval.
                             Rectangle {
                                 visible: sItem.pillText !== "" && (sItem.configured || sItem.targetStep === 3)
@@ -2665,7 +2753,7 @@ Item {
                     SummaryRow {
                         targetStep: 1
                         iconGlyph: "folder-open"
-                        tint: (root.sources.length > 0 && root.seriesCount === 0 && !root.scanBusy && !root.starterOnly) ? theme.yellow : theme.green
+                        warn: root.sources.length > 0 && root.seriesCount === 0 && !root.scanBusy && !root.starterOnly
                         configured: root.sources.length > 0
                         titleText: words.t("onboarding-ready-library")
                         detailText: root.sources.length === 0 ? ""
@@ -2680,7 +2768,6 @@ Item {
                     SummaryRow {
                         targetStep: 2
                         iconGlyph: "user-check"
-                        tint: root.anilist.connected === true ? theme.brand.anilist : root.mal.connected === true ? theme.brand.mal : theme.blue
                         configured: root.tracked
                         titleText: words.t("onboarding-ready-lists")
                         detailText: root.anilist.connected === true ? words.t("onboarding-ready-lists-as", { tracker: "AniList", user: root.anilist.username || "?" })
@@ -2692,7 +2779,6 @@ Item {
                     SummaryRow {
                         targetStep: 3
                         iconGlyph: root.torrentMode === "None" ? "folder-open" : root.torrentMode === "Existing" ? "hard-drive" : "download"
-                        tint: root.modeTint
                         configured: root.downloadsReady
                         titleText: words.t("onboarding-ready-downloads")
                         // The client is the pill; Existing finishes in Settings, so it says so
@@ -2705,7 +2791,6 @@ Item {
                     SummaryRow {
                         targetStep: 4
                         iconGlyph: "users"
-                        tint: theme.cyan
                         configured: readyCol.effectiveRoomName !== ""
                         titleText: words.t("onboarding-ready-together")
                         // The name is the pill
@@ -2715,11 +2800,19 @@ Item {
                     SummaryRow {
                         targetStep: 5
                         iconGlyph: "house"
-                        tint: theme.yellow
                         configured: hosting.on
                         titleText: words.t("onboarding-ready-host")
                         detailText: hosting.on ? words.t("onboarding-ready-host-on", { count: hosting.reach.length }) : ""
                         pillText: hosting.on ? words.t("onboarding-ready-host-pill") : words.t("onboarding-step-later")
+                    }
+                    Rectangle { width: parent.width; height: 1; color: theme.line }
+                    SummaryRow {
+                        targetStep: 6
+                        iconGlyph: "smartphone"
+                        configured: root.pairedName !== ""
+                        titleText: words.t("onboarding-ready-devices")
+                        detailText: root.pairedName !== "" ? words.t("onboarding-ready-devices-as", { name: root.pairedName }) : ""
+                        pillText: root.pairedName !== "" ? root.pairedName : words.t("onboarding-step-later")
                     }
                 }
             }

@@ -164,7 +164,7 @@ FocusScope {
         if (session && session.next_is_season) return words.t("player-next-season")
         if (!nextEpisode) return words.t("player-next")
         var name = words.episodeName("", nextEpisode.number)
-        return frame.prefs.nextNamesEpisode && nextEpisode.title ? name + " \u00b7 " + nextEpisode.title : name
+        return frame.prefs.nextNamesEpisode && nextEpisode.title ? words.join([name, nextEpisode.title]) : name
     }
     Component.onDestruction: {
         frame.room.playerClosed(page)

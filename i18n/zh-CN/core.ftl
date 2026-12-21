@@ -450,6 +450,11 @@ core-recommended-no-anime = { -anilist } 上没有动画 { $id }
 ## host/src/lib.rs
 
 core-host-off = 关闭
+core-pair-busy = 另一台设备正在与这台电脑配对。请稍后再试。
+core-pair-too-soon = 刚才的配对未完成就结束了，这台电脑需要稍等片刻才能再次配对。请过一会儿再试。
+core-pair-gone = 这次配对已结束，可能已超时或被拒绝。请重新开始。
+core-pair-bad = 无法读取配对请求。
+core-pair-unsigned = 配对需要那台设备上安装更新版本的 Anibeam。
 core-host-starting = 正在启动
 core-host-serving = 正在 { $addresses } 上提供服务
 core-host-no-tailscale = 未连接 Tailscale

@@ -464,6 +464,11 @@ core-recommended-no-anime = { -anilist } n'a pas d'anime { $id }
 ## host/src/lib.rs
 
 core-host-off = Désactivé
+core-pair-busy = Un autre appareil est en train de s'associer à cet ordinateur. Réessayez dans un instant.
+core-pair-too-soon = Une association vient de se terminer sans aboutir et cet ordinateur attend un peu avant la suivante. Réessayez dans quelques instants.
+core-pair-gone = Cette association est terminée, elle a expiré ou a été refusée. Recommencez.
+core-pair-bad = La demande d'association n'a pas pu être lue.
+core-pair-unsigned = L'association nécessite un Anibeam plus récent sur cet appareil.
 core-host-starting = Démarrage
 core-host-serving = En service sur { $addresses }
 core-host-no-tailscale = Tailscale n'est pas connecté
