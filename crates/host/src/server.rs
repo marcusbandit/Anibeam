@@ -18,7 +18,7 @@ use axum::routing::{get, post};
 
 use super::Host;
 use super::build::{self, LibraryPart};
-use super::{addr, convert, history, keys, peers, stream, tickets, trust};
+use super::{PairedAs, addr, convert, history, keys, peers, stream, tickets, trust};
 use anibeam_contract::CoreError;
 use anibeam_foundation::machine::hostname;
 use anibeam_foundation::sync::recover;
@@ -207,8 +207,9 @@ enum Judged {
     /// From the home network and not a paired device: the hello and pairing
     /// alone (#558).
     Limited,
-    /// Answered as this profile, for this person as the tailnet names them.
-    Answered(u64, Option<TailnetUser>),
+    /// Answered as this profile, for this person as the tailnet names them, and
+    /// whether it came from off the tailnet.
+    Answered(u64, Option<TailnetUser>, bool),
     /// Trusted, but the host cannot tell whose device it is.
     Nobody,
 }
@@ -265,12 +266,44 @@ async fn trusted(
         let proof = team
             .keys
             .judge(header.as_deref(), &method, &path, time::now_secs());
+        let outside = verdict == trust::Verdict::Outside;
+        let mut asker = None;
+        // Whose device this is, for a pairing it starts and to keep beside the key
+        // of one already paired (#558). Off the tailnet that is what was kept; on it,
+        // what the tailnet says now, also of a device switched off there.
+        let mut whose = None;
+        if outside {
+            if let keys::Proof::Paired { key, .. } = &proof {
+                match team.paired_as(key) {
+                    Some(PairedAs::SwitchedOff) => {
+                        let off = trust::Verdict::SwitchedOff(String::new());
+                        let why = trust::refusal(&off).unwrap_or_default().to_string();
+                        return Ok((proof, whose, Judged::Refused(why)));
+                    }
+                    Some(PairedAs::Asker(who, me)) => asker = Some((who, me)),
+                    // Paired before whose it is was kept. It pairs again, or says
+                    // so over the tailnet.
+                    None => {}
+                }
+            }
+            whose = Some(keys::Whose::default());
+        } else if matches!(
+            verdict,
+            trust::Verdict::Serve | trust::Verdict::SwitchedOff(_)
+        ) && !matches!(proof, keys::Proof::None | keys::Proof::Refused(_))
+        {
+            asker = Some(team.asker(from.ip()));
+            whose = team.whose(from.ip());
+            if let (keys::Proof::Paired { key, .. }, Some(whose)) = (&proof, &whose) {
+                keys::learn(&team, key, whose.clone())?;
+            }
+        }
         // A paired proof opens only an address off the tailnet. One the host
         // cannot place there might be the device the person switched off, so it
         // stays refused whatever key it holds.
         let refused = match (&verdict, &proof) {
             (_, keys::Proof::Refused(why)) => Some((*why).to_string()),
-            (trust::Verdict::Outside, keys::Proof::Paired { .. }) => None,
+            (trust::Verdict::Outside, keys::Proof::Paired { .. }) if asker.is_some() => None,
             // The home network, shared, reaches pairing and nothing else (#558).
             _ if trust::limited(from.ip(), &verdict, home) => {
                 let judged = if trust::limited_route(&route) {
@@ -278,23 +311,17 @@ async fn trusted(
                 } else {
                     Judged::Refused(pair_first())
                 };
-                return Ok((proof, judged));
+                return Ok((proof, whose, judged));
             }
             _ => trust::refusal(&verdict).map(str::to_string),
         };
         if let Some(why) = refused {
             tracing::debug!("host refused {from}: {verdict:?}, {proof:?}");
-            return Ok((proof, Judged::Refused(why)));
+            return Ok((proof, whose, Judged::Refused(why)));
         }
-        // Who asks (#631). A device paired from off the tailnet was paired by the
-        // owner, so it is the owner's; a tailnet device is its Tailscale user's.
-        let (asker, me) = match (&verdict, &proof) {
-            (trust::Verdict::Outside, keys::Proof::Paired { .. }) => (
-                Asker::Owner,
-                team.tailnet_now().and_then(|t| t.owner().cloned()),
-            ),
-            _ => team.asker(from.ip()),
-        };
+        // Who asks (#631): a tailnet device is its Tailscale user's, on the tailnet
+        // and, once paired, off it too.
+        let (asker, me) = asker.unwrap_or_else(|| team.asker(from.ip()));
         // Who it is, as the tailnet names them now, for the hello (#633). The profile
         // id below is cached for the launch; the name is read fresh with every request.
         let who = match &asker {
@@ -305,11 +332,11 @@ async fn trusted(
         let key = match &asker {
             Asker::Owner => String::new(),
             Asker::Person(user) => user.id.clone(),
-            Asker::Unknown => return Ok((proof, Judged::Nobody)),
+            Asker::Unknown => return Ok((proof, whose, Judged::Nobody)),
         };
         let known = recover(&served.profiles).get(&key).copied();
         if let Some(id) = known {
-            return Ok((proof, Judged::Answered(id, who)));
+            return Ok((proof, whose, Judged::Answered(id, who, outside)));
         }
         let now = time::now_secs();
         let learned = me.is_some();
@@ -326,15 +353,17 @@ async fn trusted(
         }
         Ok::<_, CoreError>((
             proof,
-            profile.map_or(Judged::Nobody, |id| Judged::Answered(id, who)),
+            whose,
+            profile.map_or(Judged::Nobody, |id| Judged::Answered(id, who, outside)),
         ))
     })
     .await;
-    let (proof, judged) = match judged {
+    let (proof, whose, judged) = match judged {
         Ok(Ok(judged)) => judged,
         Ok(Err(e)) => return failed(&e),
         Err(_) => (
             keys::Proof::None,
+            None,
             Judged::Refused(
                 trust::refusal(&trust::Verdict::Unknown)
                     .unwrap_or_default()
@@ -352,7 +381,13 @@ async fn trusted(
         Judged::Limited => {
             request.extensions_mut().insert(Limited);
         }
-        Judged::Answered(profile, who) => {
+        Judged::Answered(profile, who, outside) => {
+            if outside {
+                request = match signed_body(request).await {
+                    Ok(request) => request,
+                    Err(refused) => return *refused,
+                };
+            }
             request.extensions_mut().insert(Profile(profile));
             request.extensions_mut().insert(Person(who));
         }
@@ -367,13 +402,43 @@ async fn trusted(
         }
         _ => {}
     }
+    if let Some(whose) = whose {
+        request.extensions_mut().insert(DeviceOf(whose));
+    }
     next.run(request).await
+}
+
+/// The most a signed request's body may be: the calls are small JSON.
+const SIGNED_BODY_MAX: usize = 2 * 1024 * 1024;
+
+/// `request` when its body is the one its proof was made for. Off the tailnet
+/// the connection is plain HTTP, so a device on the way could keep a proof and
+/// swap the call under it; there the signed query must hold the body's hash
+/// (`proof::with_body`).
+async fn signed_body(
+    request: axum::extract::Request,
+) -> Result<axum::extract::Request, Box<Response>> {
+    let (parts, body) = request.into_parts();
+    let Ok(body) = axum::body::to_bytes(body, SIGNED_BODY_MAX).await else {
+        return Err(Box::new(error(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "that request is too big",
+        )));
+    };
+    if !wire::proof::body_matches(parts.uri.query(), &body) {
+        return Err(Box::new(error(
+            StatusCode::FORBIDDEN,
+            "That request is not the one that device signed. Update Anibeam there.",
+        )));
+    }
+    Ok(axum::extract::Request::from_parts(parts, Body::from(body)))
 }
 
 /// A request under a ticket: answered as the ticket's profile when the ticket
 /// is good from this address and the path is a file route. A tailnet device
 /// switched off, or one the host cannot place, stays refused whatever it
-/// holds, as with a paired proof.
+/// holds, as with a paired proof, and so does the ticket of a device switched
+/// off since. The ticket counts as used until the answer is sent.
 async fn under_ticket(
     team: Arc<Host>,
     from: std::net::SocketAddr,
@@ -383,26 +448,63 @@ async fn under_ticket(
 ) -> Response {
     let home_listener = request.extensions().get::<HomeListener>().is_some();
     let path = request.uri().path().to_string();
-    let profile = tokio::task::spawn_blocking(move || {
+    let opened = tokio::task::spawn_blocking(move || {
         let verdict = verdict_for(&team, from.ip(), home_listener);
         if verdict != trust::Verdict::Outside && trust::refusal(&verdict).is_some() {
             return None;
         }
-        team.tickets
-            .check(&token, from.ip(), &path, Instant::now(), |key| {
-                team.keys.is_paired(key)
-            })
+        let mine = team.keys.mine(&team.services.paths.device_key_path())?;
+        team.tickets.check(
+            &mine.seed(),
+            &token,
+            from.ip(),
+            &path,
+            Instant::now(),
+            time::now_secs(),
+            |key| matches!(team.paired_as(key), Some(PairedAs::Asker(..))),
+        )
     })
     .await
     .ok()
     .flatten();
-    let Some(profile) = profile else {
+    let Some((profile, in_use)) = opened else {
         tracing::debug!("host refused {from}: a ticket that does not open this");
         return error(StatusCode::FORBIDDEN, &ticket_refused());
     };
     request.extensions_mut().insert(Profile(profile));
     request.extensions_mut().insert(Person(None));
-    next.run(request).await
+    next.run(request).await.map(|body| {
+        Body::new(Held {
+            body,
+            _in_use: in_use,
+        })
+    })
+}
+
+/// An answer's body that keeps its ticket in use until it is sent or dropped.
+struct Held {
+    body: Body,
+    _in_use: tickets::InUse,
+}
+
+impl http_body::Body for Held {
+    type Data = Bytes;
+    type Error = axum::Error;
+
+    fn poll_frame(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Result<http_body::Frame<Bytes>, axum::Error>>> {
+        std::pin::Pin::new(&mut self.body).poll_frame(cx)
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.body.is_end_stream()
+    }
+
+    fn size_hint(&self) -> http_body::SizeHint {
+        self.body.size_hint()
+    }
 }
 
 /// The key a request's proof checked out for, set by [`trusted`]: what the
@@ -414,6 +516,11 @@ pub struct Signed(pub String);
 /// [`trusted`]: what a ticket is made for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PairedKey(pub String);
+
+/// Whose device sent a request, as far as this machine can tell, set by
+/// [`trusted`]: what the pairing routes keep beside the key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeviceOf(pub keys::Whose);
 
 /// On every request that arrived on a home network address (#558). Anyone on
 /// that network can send from a tailnet source address, so such a request is
@@ -437,10 +544,18 @@ pub struct Limited;
 
 /// The domains a home router names its devices under that no public DNS can
 /// hand out: `.local` is mDNS, `.home.arpa` and `.internal` are set aside
-/// for private networks, and `.lan` is not delegated. An outside site cannot point
-/// such a name at this machine, so the name is safe to take. Routers that use
+/// for private networks, and `.lan`, `.home` and `.localdomain` are not
+/// delegated. An outside site cannot point such a name at this machine, so
+/// the name is safe to take. Routers that use
 /// a real domain, such as `.fritz.box`, are not here: someone can own that.
-const HOME_DOMAINS: &[&str] = &["local", "lan", "home.arpa", "internal"];
+const HOME_DOMAINS: &[&str] = &[
+    "local",
+    "lan",
+    "home",
+    "home.arpa",
+    "internal",
+    "localdomain",
+];
 
 /// Whether `host`, a request's `Host` header, names this machine `machine`:
 /// an address, the machine's name, that name under one of [`HOME_DOMAINS`],
@@ -657,15 +772,25 @@ async fn ticket(
     let Some(team) = st.live() else {
         return error(StatusCode::SERVICE_UNAVAILABLE, "core is shutting down");
     };
-    let token = wire::proof::hex(&rand::random::<[u8; 32]>());
-    team.tickets.issue(
-        token.clone(),
-        from.ip(),
-        profile,
-        file,
-        &key,
-        Instant::now(),
-    );
+    // `trusted` read the key to check this request's proof, so it is here.
+    let token = team.keys.mine_now().and_then(|mine| {
+        let asked = tickets::Asked {
+            file,
+            profile,
+            key: &key,
+            ip: from.ip(),
+        };
+        team.tickets.issue(
+            &mine.seed(),
+            &asked,
+            rand::random(),
+            Instant::now(),
+            time::now_secs(),
+        )
+    });
+    let Some(token) = token else {
+        return error(StatusCode::FORBIDDEN, &pair_first());
+    };
     send(&wire::Ticket {
         token,
         file,
@@ -953,6 +1078,8 @@ mod tests {
             "DESK.LAN:8790",
             "desk.home.arpa",
             "desk.internal.",
+            "desk.home",
+            "desk.localdomain:8790",
             // Any tailnet name.
             "desk.example-tailnet.ts.net:8790",
             "other.example-tailnet.ts.net",
@@ -971,7 +1098,6 @@ mod tests {
             "desk.home.arpa.evil.example",
             // Home router domains that are real, ownable names.
             "desk.fritz.box",
-            "desk.home",
             "desk.arpa",
             "laptop.lan",
             "deskx",

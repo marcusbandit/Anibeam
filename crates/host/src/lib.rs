@@ -61,6 +61,9 @@ const BIND_TRIES: u32 = 6;
 const BIND_PAUSE: Duration = Duration::from_millis(500);
 /// How long `tailscale status` gets to name this machine.
 const NAME_LIMIT: Duration = Duration::from_secs(2);
+/// A MagicDNS name Tailscale did not give is read this often in all, one
+/// `RECHECK` apart, and then taken to be off.
+const NAME_TRIES: u32 = 5;
 
 /// The env var that names the one address to listen on.
 pub const BIND_ENV: &str = "ANIBEAM_HOST_BIND";
@@ -141,6 +144,15 @@ pub struct Host {
     pub tickets: tickets::Tickets,
     /// Other Anibeams' libraries, read beside this one (#1778).
     pub libraries: libraries::Libraries,
+}
+
+/// How a paired device is answered off the tailnet ([`Host::paired_as`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PairedAs {
+    /// The person switched it off in Settings.
+    SwitchedOff,
+    /// As this asker, on a machine that belongs to that Tailscale user.
+    Asker(Asker, Option<TailnetUser>),
 }
 
 struct Run {
@@ -356,6 +368,56 @@ impl Host {
         }
         let again = self.tailnet(true);
         (trust::asker(from, again.as_deref()), me(&again))
+    }
+
+    /// Whose device sent a request from the tailnet address `from`, to keep beside
+    /// its key (#558). None for this machine itself, and for one the last read does
+    /// not name: that says nothing of whose it is.
+    pub fn whose(&self, from: std::net::IpAddr) -> Option<keys::Whose> {
+        let from = trust::canonical(from);
+        let t = self.tailnet_now()?;
+        let peer = t.peer(from)?;
+        let person = match trust::whose(&t, Some(peer)) {
+            Asker::Owner => None,
+            Asker::Person(user) => Some(keys::PersonKept {
+                id: user.id,
+                login: user.login,
+                name: user.name,
+            }),
+            Asker::Unknown => return None,
+        };
+        Some(keys::Whose {
+            node: Some(peer.id.clone()),
+            person,
+        })
+    }
+
+    /// How the paired device with `key` is answered off the tailnet, where only its
+    /// key says who it is (#558): as the person it belongs to on the tailnet, and not
+    /// at all while it is switched off there. The tailnet as last read goes before
+    /// what was kept with the key. None when this machine never learnt whose it is.
+    pub fn paired_as(&self, key: &str) -> Option<PairedAs> {
+        let kept = self.keys.whose(key)?;
+        let t = self.tailnet_now();
+        let me = t.as_ref().and_then(|t| t.owner().cloned());
+        let peer = kept
+            .node
+            .as_ref()
+            .zip(t.as_ref())
+            .and_then(|(node, t)| t.peers.iter().find(|p| p.id == *node));
+        if let Some(node) = &kept.node
+            && self.switched_off().contains(node)
+        {
+            return Some(PairedAs::SwitchedOff);
+        }
+        let asker = match (peer, &t) {
+            (Some(peer), Some(t)) => match trust::whose(t, Some(peer)) {
+                Asker::Unknown => kept.asker(me.as_ref()),
+                known => known,
+            },
+            _ => kept.asker(me.as_ref()),
+        };
+        Some(PairedAs::Asker(asker, me))
     }
 
     pub fn status(&self) -> HostStatus {
@@ -597,8 +659,8 @@ pub fn paired_call(host: &Host) -> Result<Reply, CoreError> {
 
 /// `UnpairDevice`.
 pub fn unpair_call(host: &Host, key: &str) -> Result<Reply, CoreError> {
+    // Its tickets go with it: a ticket is good only while its device is paired.
     keys::unpair(host, key)?;
-    host.tickets.forget(key);
     paired_changed(host);
     paired_call(host)
 }
@@ -635,7 +697,7 @@ pub(crate) fn settle(host: &Host, step: pairing::Step) -> Result<(), CoreError> 
             Ok(())
         }
         pairing::Step::Paired { id, key, name } => {
-            let kept = keys::pair(host, &key, &name);
+            let kept = keys::pair(host, &key, &name, host.keys.asked(&key));
             // The device hears it only now, so it never pins a host that
             // failed to keep its key, nor syncs before the key is there.
             host.pairing.tell(id, kept.is_ok());
@@ -919,6 +981,8 @@ async fn supervise(
         message: message.to_string(),
     };
     let mut serving: Option<Serving> = None;
+    // Reads of the MagicDNS name that found none since a tailnet address took.
+    let mut nameless = 0;
     loop {
         match addr::wanted_on(
             bind.as_deref(),
@@ -978,16 +1042,26 @@ async fn supervise(
                     // address a test or the env var chose, which is no
                     // tailnet.
                     if tailnet_added && bind.is_none() {
-                        if let Some(name) = magic_dns_name().await {
-                            if let Some(host) = host.upgrade() {
-                                *recover(&host.dns_name) = Some(name.clone());
-                            }
-                            s.name = Some(name);
+                        nameless = 0;
+                        if name_it(&host, s).await {
                             status.put(Some(&cancel), s.status());
+                        } else {
+                            nameless = 1;
                         }
                         if let Some(host) = host.upgrade() {
                             history::pull_all(&host);
                         }
+                    }
+                } else if (1..NAME_TRIES).contains(&nameless)
+                    && let Some(s) = serving.as_mut()
+                {
+                    // Tailscale may not have been ready to say. Without the name, a
+                    // phone that uses one outside `.ts.net` is refused as unknown.
+                    if name_it(&host, s).await {
+                        nameless = 0;
+                        status.put(Some(&cancel), s.status());
+                    } else {
+                        nameless += 1;
                     }
                 }
             }
@@ -1001,6 +1075,19 @@ async fn supervise(
     if let Some(old) = serving.take() {
         old.stop().await;
     }
+}
+
+/// Reads this machine's MagicDNS name into `serving` and the host. False when
+/// Tailscale gave none.
+async fn name_it(host: &Weak<Host>, serving: &mut Serving) -> bool {
+    let Some(name) = magic_dns_name().await else {
+        return false;
+    };
+    if let Some(host) = host.upgrade() {
+        *recover(&host.dns_name) = Some(name.clone());
+    }
+    serving.name = Some(name);
+    true
 }
 
 /// Binds every wanted address and serves on each that took. Fails with the

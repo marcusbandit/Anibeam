@@ -134,6 +134,49 @@ impl Device {
         rt.block_on(self.signed(reqwest::Method::POST, path))
     }
 
+    /// `call`, signed as the phone signs it, with `sent` as the body that arrives.
+    fn call(&self, rt: &tokio::runtime::Runtime, call: &Call, sent: &Call) -> u16 {
+        let path = wire::proof::with_body(wire::CALL, &serde_json::to_vec(call).unwrap());
+        self.call_at(rt, &path, sent)
+    }
+
+    fn call_at(&self, rt: &tokio::runtime::Runtime, path: &str, sent: &Call) -> u16 {
+        let request = client()
+            .post(format!("{}{path}", self.base))
+            .header(wire::proof::HEADER, self.proof("POST", path))
+            .header("content-type", "application/json")
+            .body(serde_json::to_vec(sent).unwrap());
+        rt.block_on(send(request)).0
+    }
+
+    /// The same device, asking at another address of the host.
+    fn at(&self, base: &str) -> Device {
+        Device {
+            key: self.key.clone(),
+            base: base.to_string(),
+            host_key: self.host_key.clone(),
+            // A proof's nonce is used once, wherever it is used.
+            n: AtomicU32::new(self.n.load(Ordering::Relaxed) + 1000),
+        }
+    }
+
+    fn pair(&self, rt: &tokio::runtime::Runtime, core: &Core) {
+        let nonce = pair::nonce([1; 32]);
+        let commit = pair::commit(&self.key.public(), &self.host_key, &nonce);
+        let (status, started) = self.post(rt, &wire::pair_start_query(&commit, "Phone"));
+        assert_eq!(status, 200, "{started}");
+        let host_nonce = started["host_nonce"].as_str().unwrap().to_string();
+        assert_eq!(self.post(rt, &wire::pair_reveal_query(&nonce)).0, 200);
+        let id = match core.call(Call::GetPairRequest).unwrap() {
+            Reply::PairRequest { request } => request.unwrap().id,
+            other => panic!("{other:?}"),
+        };
+        core.call(Call::AnswerPairRequest { id, trust: true })
+            .unwrap();
+        let (status, outcome) = self.post(rt, &wire::pair_answer_query(&host_nonce, true));
+        assert_eq!((status, outcome["paired"].as_bool()), (200, Some(true)));
+    }
+
     fn hello(&self, rt: &tokio::runtime::Runtime) -> Hello {
         let (status, body) = self.get(rt, HELLO);
         assert_eq!(status, 200, "{body}");
@@ -327,7 +370,13 @@ fn a_ticket_plays_its_file_from_the_address_that_asked_and_opens_nothing_else() 
     share_home(&core, true);
     let lan = serve_as(&rt, &core, PHONE);
     let phone = device(&rt, &lan, 7);
-    anibeam_core::host::keys::pair(core.host(), &phone.key.public(), "pixel").unwrap();
+    anibeam_core::host::keys::pair(
+        core.host(),
+        &phone.key.public(),
+        "pixel",
+        Some(Default::default()),
+    )
+    .unwrap();
 
     let (status, snapshot) = phone.get(&rt, wire::SNAPSHOT);
     assert_eq!(status, 200, "{snapshot}");
@@ -440,4 +489,149 @@ fn a_tailnet_address_claimed_on_the_home_network_is_not_trusted() {
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["limited"], true, "{body}");
     assert_eq!(get(&rt, &format!("{lan}{}", wire::SNAPSHOT)).0, 403);
+}
+
+/// The owner (user 100) has this machine and a phone; a friend (user 200) has a tablet.
+const PEOPLE: &[u8] = br#"{
+    "Self": {"ID": "nSelf", "HostName": "desk", "UserID": 100, "TailscaleIPs": ["100.64.0.1"]},
+    "Peer": {
+        "nodekey:aa": {"ID": "nPhone", "HostName": "pixel", "UserID": 100, "TailscaleIPs": ["100.64.0.2"]},
+        "nodekey:bb": {"ID": "nTablet", "HostName": "tab", "UserID": 200, "TailscaleIPs": ["100.64.0.3"]}
+    },
+    "User": {
+        "100": {"ID": 100, "LoginName": "owner@example.com", "DisplayName": "Owner"},
+        "200": {"ID": 200, "LoginName": "friend@example.com", "DisplayName": "Friend"}
+    }
+}"#;
+
+fn is_owners(hello: &Hello) -> bool {
+    hello.features.iter().any(|f| f == wire::FEATURE_DOWNLOADS)
+}
+
+#[test]
+fn a_friends_paired_device_stays_the_friends_on_the_home_network() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (_dir, core, _c) = common::open_core();
+    core.set_tailscale_status(Some(PEOPLE.to_vec()));
+    share_home(&core, true);
+    let tailnet = serve_as(&rt, &core, "100.64.0.3");
+    let lan = serve_home(&rt, &core, OTHER);
+
+    // Paired over the tailnet, where the host knows whose it is.
+    let tablet = device(&rt, &tailnet, 5);
+    tablet.pair(&rt, &core);
+    let hello = tablet.hello(&rt);
+    assert!(!is_owners(&hello));
+    let home = tablet.at(&lan);
+    let there = home.hello(&rt);
+    assert!(!there.limited && !is_owners(&there), "{there:?}");
+    assert_eq!(there.profile, hello.profile);
+    assert_eq!(there.profile.unwrap().name, "Friend");
+    // Pairing again from the home network does not make it the owner's.
+    home.pair(&rt, &core);
+    assert!(!is_owners(&home.hello(&rt)));
+
+    // The owner's own phone is the owner's on both.
+    let phone = device(&rt, &serve_as(&rt, &core, "100.64.0.2"), 7);
+    phone.pair(&rt, &core);
+    assert!(is_owners(
+        &phone.at(&serve_home(&rt, &core, PHONE)).hello(&rt)
+    ));
+}
+
+#[test]
+fn a_device_paired_at_home_turns_out_to_be_the_friends_once_the_tailnet_says_so() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (_dir, core, _c) = common::open_core();
+    core.set_tailscale_status(Some(PEOPLE.to_vec()));
+    share_home(&core, true);
+    let lan = serve_home(&rt, &core, OTHER);
+    let tablet = device(&rt, &lan, 5);
+    tablet.pair(&rt, &core);
+    assert!(is_owners(&tablet.hello(&rt)), "nothing says otherwise yet");
+    let tailnet = tablet.at(&serve_as(&rt, &core, "100.64.0.3"));
+    assert_eq!(tailnet.get(&rt, wire::SNAPSHOT).0, 200);
+    assert!(!is_owners(&tablet.hello(&rt)));
+}
+
+#[test]
+fn a_device_switched_off_is_off_on_the_home_network_too() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (dir, core, c) = common::open_core();
+    core.set_tailscale_status(Some(PEOPLE.to_vec()));
+    common::library_show(dir.path(), &core, &c);
+    share_home(&core, true);
+    let phone = device(&rt, &serve_as(&rt, &core, "100.64.0.2"), 7);
+    phone.pair(&rt, &core);
+    let lan = serve_home(&rt, &core, PHONE);
+    let home = phone.at(&lan);
+    let (status, snapshot) = home.get(&rt, wire::SNAPSHOT);
+    assert_eq!(status, 200, "{snapshot}");
+    let snapshot: wire::Snapshot = serde_json::from_value(snapshot).unwrap();
+    let file = snapshot.series[0].episodes[0].file.unwrap();
+    let (_, ticket) = home.post(&rt, &wire::tickets_query(file));
+    let ticket: wire::Ticket = serde_json::from_value(ticket).unwrap();
+    let played = format!(
+        "{lan}{}{}",
+        wire::ticket_base(&ticket.token),
+        wire::file_path(file)
+    );
+    assert_eq!(get(&rt, &played).0, 200);
+
+    let trust = |on: bool| {
+        core.call(Call::SetTailnetDeviceTrust {
+            device: "nPhone".into(),
+            trusted: on,
+        })
+        .unwrap();
+    };
+    trust(false);
+    for path in [HELLO, wire::SNAPSHOT] {
+        let (status, body) = home.get(&rt, path);
+        assert_eq!(status, 403, "{path}: {body}");
+        assert!(error(&body).contains("switched off"), "{path}: {body}");
+    }
+    assert_eq!(home.post(&rt, &wire::tickets_query(file)).0, 403);
+    assert_eq!(get(&rt, &played).0, 403, "nor its ticket");
+    trust(true);
+    assert_eq!(home.get(&rt, wire::SNAPSHOT).0, 200);
+    assert_eq!(get(&rt, &played).0, 200);
+}
+
+#[test]
+fn a_key_paired_before_the_host_kept_whose_it_is_waits_for_the_tailnet() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (_dir, core, _c) = common::open_core();
+    core.set_tailscale_status(Some(PEOPLE.to_vec()));
+    share_home(&core, true);
+    let lan = serve_home(&rt, &core, OTHER);
+    let tablet = device(&rt, &lan, 5);
+    anibeam_core::host::keys::pair(core.host(), &tablet.key.public(), "tab", None).unwrap();
+    assert!(tablet.hello(&rt).limited);
+    assert_eq!(tablet.get(&rt, wire::SNAPSHOT).0, 403);
+    let tailnet = tablet.at(&serve_as(&rt, &core, "100.64.0.3"));
+    assert_eq!(tailnet.get(&rt, wire::SNAPSHOT).0, 200);
+    let hello = tablet.hello(&rt);
+    assert!(!hello.limited && !is_owners(&hello));
+}
+
+#[test]
+fn a_call_swapped_on_the_home_network_is_refused() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (_dir, core, _c) = common::open_core();
+    core.set_tailscale_status(Some(STATUS.to_vec()));
+    share_home(&core, true);
+    let lan = serve_home(&rt, &core, PHONE);
+    let phone = device(&rt, &lan, 7);
+    phone.pair(&rt, &core);
+    let asked = Call::ListNotInterested;
+    let swapped = Call::OpenPlayback { file: 1 };
+    assert_eq!(phone.call(&rt, &asked, &asked), 200);
+    assert_eq!(phone.call(&rt, &asked, &swapped), 403);
+    // Nor does a body whose hash was never signed get in.
+    assert_eq!(phone.call_at(&rt, wire::CALL, &asked), 403);
+    // On the tailnet the connection itself is encrypted, and an older phone signs
+    // the path alone.
+    let tailnet = phone.at(&serve_as(&rt, &core, "100.64.0.2"));
+    assert_eq!(tailnet.call_at(&rt, wire::CALL, &asked), 200);
 }

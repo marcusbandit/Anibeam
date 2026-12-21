@@ -46,7 +46,6 @@ pub fn is_home(ip: &IpAddr) -> bool {
 /// itself, so the host does not listen there.
 const VIRTUAL: &[&str] = &[
     "docker",
-    "br-",
     "veth",
     "virbr",
     "vboxnet",
@@ -63,17 +62,48 @@ const VIRTUAL: &[&str] = &[
     "cni",
     "flannel",
     "cali",
+    "incusbr",
+    "vnic",
+    "nordlynx",
+    "proton",
+    "mullvad",
+    "nebula",
+    "ppp",
+    "ipsec",
+];
+
+/// The Hyper-V switches Windows makes for itself, for WSL, containers and its
+/// default VM network. Any other `vEthernet (...)` can be an external switch,
+/// and then it is what holds this machine's own address on the home network.
+const INTERNAL_SWITCHES: &[&str] = &[
+    "vethernet (wsl",
+    "vethernet (default switch",
+    "vethernet (nat",
+    "vethernet (docker",
+    "vethernet (hns",
 ];
 
 /// Whether `interface` names a virtual adapter rather than the machine's own
-/// way onto the home network. Windows names its Hyper-V and WSL switches
-/// `vEthernet (...)`. A VirtualBox or VMware adapter on Windows carries a
-/// plain friendly name such as `Ethernet 2`, which says nothing, so it is
-/// taken as real there. An empty name, from a platform that gives none, is
+/// way onto the home network, as far as the name can tell. A VirtualBox or VPN
+/// adapter on Windows carries a plain friendly name such as `Ethernet 2`, which
+/// says nothing, so it is taken as real there. A Docker network is `br-` and
+/// twelve hex digits, while a router's own LAN is `br-lan`, and macOS numbers
+/// the bridges it makes for VMs from 100. An empty name, from a platform that gives none, is
 /// taken as real too, as before names were read.
 pub fn is_virtual(interface: &str) -> bool {
     let name = interface.trim().to_ascii_lowercase();
-    VIRTUAL.iter().any(|v| name.starts_with(v)) || name.starts_with("vethernet")
+    let docker_network = name
+        .strip_prefix("br-")
+        .is_some_and(|id| id.len() == 12 && id.bytes().all(|b| b.is_ascii_hexdigit()));
+    let vm_bridge = name
+        .strip_prefix("bridge")
+        .and_then(|n| n.parse::<u32>().ok())
+        .is_some_and(|n| n >= 100);
+    docker_network
+        || vm_bridge
+        || INTERNAL_SWITCHES.iter().any(|v| name.starts_with(v))
+        // Windows' `vEthernet` is not Linux's `veth`.
+        || (!name.starts_with("vethernet") && VIRTUAL.iter().any(|v| name.starts_with(v)))
 }
 
 /// The home network addresses among `all`, on real interfaces only: IPv4
@@ -158,13 +188,14 @@ pub fn changes(have: &[SocketAddr], wanted: &[SocketAddr]) -> (Vec<SocketAddr>, 
 }
 
 /// `bound` as the status lists it: home network addresses first, then
-/// anything else, then the tailnet ones. The settings page reads the last
-/// URL as the address to give a phone, which should be the tailnet's.
+/// anything else, then the tailnet ones, IPv4 last. The settings page and the
+/// setup read the last URL as the address to give a phone, so without a
+/// MagicDNS name that is the tailnet's IPv4 one, the one a person can type.
 pub fn in_order(bound: &[SocketAddr]) -> Vec<SocketAddr> {
     let mut out = bound.to_vec();
     out.sort_by_key(|a| {
         if is_tailscale(&a.ip()) {
-            2
+            if a.is_ipv4() { 3 } else { 2 }
         } else if is_home(&a.ip()) {
             0
         } else {
@@ -389,11 +420,28 @@ mod tests {
             "cni0",
             "vEthernet (WSL)",
             "vEthernet (Default Switch)",
+            "vEthernet (nat)",
+            "incusbr0",
+            "vnic0",
+            "bridge100",
+            "nordlynx",
         ] {
             assert!(is_virtual(name), "{name}");
         }
         for name in [
-            "eth0", "enp3s0", "wlan0", "wlp2s0", "en0", "Ethernet", "Wi-Fi", "",
+            "eth0",
+            "enp3s0",
+            "wlan0",
+            "wlp2s0",
+            "en0",
+            "Ethernet",
+            "Wi-Fi",
+            "",
+            // A bridge the machine itself is on the network through.
+            "br0",
+            "br-lan",
+            "bridge0",
+            "vEthernet (External)",
         ] {
             assert!(!is_virtual(name), "{name}");
         }
@@ -462,15 +510,15 @@ mod tests {
             urls(&[tailnet, home, tailnet6], name),
             vec![
                 "http://192.168.1.20:8790",
-                "http://100.64.0.1:8790",
                 six.as_str(),
+                "http://100.64.0.1:8790",
                 "http://desk.example-tailnet.ts.net:8790",
             ]
         );
         assert_eq!(
-            urls(&[home, tailnet], None).last().unwrap(),
+            urls(&[home, tailnet, tailnet6], None).last().unwrap(),
             "http://100.64.0.1:8790",
-            "without a name the last is a tailnet address"
+            "without a name the last is the tailnet's IPv4 address"
         );
         // The name rides on a tailnet address's port, wherever that sits.
         let odd = sock("100.64.0.1:9000");

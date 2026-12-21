@@ -13,7 +13,7 @@ use axum::http::{StatusCode, Uri};
 use axum::response::Response;
 
 use super::pairing::{self, Refused, Step};
-use super::server::{Served, Signed, error};
+use super::server::{DeviceOf, Served, Signed, error};
 use anibeam_foundation::time;
 
 /// What a pairing request without a proof is told: pairing needs the
@@ -46,6 +46,7 @@ fn value(uri: &Uri, key: &str) -> Option<String> {
 pub async fn start(
     State(st): State<Arc<Served>>,
     signed: Option<axum::Extension<Signed>>,
+    device: Option<axum::Extension<DeviceOf>>,
     uri: Uri,
 ) -> Response {
     let Some(axum::Extension(Signed(key))) = signed else {
@@ -72,6 +73,10 @@ pub async fn start(
         // A retry changes nothing: its timer is already running.
         Ok((_, started, true)) => json(&started),
         Ok((id, started, false)) => {
+            // Whose device it is goes with its key once both trust it (#558).
+            if let Some(axum::Extension(DeviceOf(whose))) = device {
+                team.keys.asks(&key, whose);
+            }
             // One timer per pairing that ends it when it runs out, so the
             // person's dialog closes even when the device never answers.
             let weak = Arc::downgrade(&team);

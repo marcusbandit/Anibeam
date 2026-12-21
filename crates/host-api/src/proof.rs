@@ -16,6 +16,10 @@
 //! has seen for as long as a proof stays fresh. A new scheme gets a new first
 //! word, and a host that does not know it treats the proof as unreadable.
 //!
+//! The body is signed through the path: a client puts its hash in the query
+//! ([`with_body`]), and a host off the tailnet, where the connection itself
+//! is not encrypted, refuses a body that does not match ([`body_matches`]).
+//!
 //! A request without a proof is judged as before, by where it comes from; a
 //! proof only adds: a request whose proof does not check out is refused, and
 //! one from a key the host paired with is known to be that device.
@@ -138,6 +142,37 @@ fn message(host: &str, me: &str, time: i64, nonce: &str, method: &str, path: &st
     .into_bytes()
 }
 
+/// The query key that carries the hash of a request's body ([`with_body`]).
+const BODY: &str = "body";
+
+fn body_hash(body: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    hex(&Sha256::digest(body))
+}
+
+/// `path` with the hash of `body` in its query. The proof signs the path with
+/// its query, so signing this path signs the body too: nobody between the two
+/// can keep the proof and swap what it asks for. A host that does not check
+/// it reads past it.
+pub fn with_body(path: &str, body: &[u8]) -> String {
+    let join = if path.contains('?') { '&' } else { '?' };
+    format!("{path}{join}{BODY}={}", body_hash(body))
+}
+
+/// Whether `body` is the one the signed `query` was made for. A request with
+/// no body needs no hash; one whose hash was given twice says nothing.
+pub fn body_matches(query: Option<&str>, body: &[u8]) -> bool {
+    let mut hashes = query
+        .unwrap_or_default()
+        .split('&')
+        .filter_map(|pair| pair.strip_prefix(BODY)?.strip_prefix('='));
+    match (hashes.next(), hashes.next()) {
+        (None, _) => body.is_empty(),
+        (Some(hash), None) => hash.eq_ignore_ascii_case(&body_hash(body)),
+        (Some(_), Some(_)) => false,
+    }
+}
+
 /// Lowercase hex.
 pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
@@ -180,6 +215,21 @@ mod tests {
                 nonce: "n1".into(),
             })
         );
+    }
+
+    #[test]
+    fn a_signed_path_holds_its_body() {
+        let path = with_body("/api/v1/call", b"{\"a\":1}");
+        let query = path.split_once('?').map(|(_, q)| q);
+        assert!(body_matches(query, b"{\"a\":1}"));
+        assert!(!body_matches(query, b"{\"a\":2}"), "a swapped body");
+        assert!(!body_matches(query, b""), "a dropped body");
+        assert!(!body_matches(None, b"x"), "a body nobody signed");
+        assert!(!body_matches(Some("file=7"), b"x"));
+        assert!(body_matches(None, b"") && body_matches(Some("file=7"), b""));
+        let twice = format!("{}&{}", query.unwrap(), query.unwrap());
+        assert!(!body_matches(Some(&twice), b"{\"a\":1}"));
+        assert!(with_body("/x?file=7", b"x").starts_with("/x?file=7&body="));
     }
 
     #[test]

@@ -21,6 +21,7 @@ use crate::Host;
 use anibeam_contract::CoreError;
 use anibeam_foundation::store::settings;
 use anibeam_foundation::sync::recover;
+use anibeam_foundation::trust::{Asker, TailnetUser};
 
 /// More fresh proofs than this at once and new ones are refused, so a
 /// paired device signing as fast as it can cannot grow the list without end.
@@ -39,6 +40,52 @@ pub struct Paired {
     /// When it paired, Unix seconds; 0 for a pairing older than the field.
     #[serde(default)]
     pub at: i64,
+    /// Whose device it is, as this machine last saw it. None for a pairing
+    /// kept before this was: such a device is answered off the tailnet only
+    /// once a signed request over the tailnet says whose it is.
+    #[serde(default)]
+    pub whose: Option<Whose>,
+}
+
+/// Whose device a paired key is (#558). Off the tailnet only the key says who
+/// asks, so what the tailnet said of the device is kept beside it: another
+/// person's phone stays theirs on the home network, and a device switched off
+/// stays off there. The default is the owner's own, never seen on the tailnet:
+/// one paired on the home network, where the owner tapping Trust is all there
+/// is to go by.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Whose {
+    /// Its stable Tailscale id, the one the switches in Settings go by.
+    #[serde(default)]
+    pub node: Option<String>,
+    /// The Tailscale user it belongs to when that is not the owner.
+    #[serde(default)]
+    pub person: Option<PersonKept>,
+}
+
+/// A Tailscale user as kept beside a paired key.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PersonKept {
+    pub id: String,
+    #[serde(default)]
+    pub login: String,
+    #[serde(default)]
+    pub name: String,
+}
+
+impl Whose {
+    /// Who a request from this device is answered as, when this machine
+    /// belongs to `me`.
+    pub fn asker(&self, me: Option<&TailnetUser>) -> Asker {
+        match &self.person {
+            Some(p) if me.is_none_or(|me| me.id != p.id) => Asker::Person(TailnetUser {
+                id: p.id.clone(),
+                login: p.login.clone(),
+                name: p.name.clone(),
+            }),
+            _ => Asker::Owner,
+        }
+    }
 }
 
 /// What a request's proof says about who sent it.
@@ -60,6 +107,8 @@ pub struct Keys {
     mine: Mutex<Mine>,
     paired: Mutex<Vec<Paired>>,
     seen: Mutex<Seen>,
+    /// The device whose pairing was last taken, and whose it was then.
+    asking: Mutex<Option<(String, Whose)>>,
 }
 
 #[derive(Default)]
@@ -88,7 +137,31 @@ impl Keys {
             mine: Mutex::new(Mine::default()),
             paired: Mutex::new(Vec::new()),
             seen: Mutex::new(Seen::default()),
+            asking: Mutex::new(None),
         }
+    }
+
+    /// Notes whose device `key` is as its pairing starts, for when both sides
+    /// trust it.
+    pub fn asks(&self, key: &str, whose: Whose) {
+        *recover(&self.asking) = Some((key.to_ascii_lowercase(), whose));
+    }
+
+    /// Whose device `key` was when its pairing started.
+    pub fn asked(&self, key: &str) -> Option<Whose> {
+        recover(&self.asking)
+            .as_ref()
+            .filter(|(k, _)| k.eq_ignore_ascii_case(key))
+            .map(|(_, whose)| whose.clone())
+    }
+
+    /// Whose device the paired `key` is. None when it is not paired, or this
+    /// machine never learnt whose it is.
+    pub fn whose(&self, key: &str) -> Option<Whose> {
+        recover(&self.paired)
+            .iter()
+            .find(|p| p.key.eq_ignore_ascii_case(key))
+            .and_then(|p| p.whose.clone())
     }
 
     /// This machine's key, kept at `path` and made there on first use. None
@@ -228,8 +301,10 @@ pub fn load(host: &Host) {
 }
 
 /// Pairs with the device whose public key is `key`, under `name`, or renames
-/// it when already paired. Kept in the store, newest last.
-pub fn pair(host: &Host, key: &str, name: &str) -> Result<(), CoreError> {
+/// it when already paired. Kept in the store, newest last. A device already
+/// known from the tailnet stays whose it was when it pairs again from off it:
+/// there its new pairing says nothing of that.
+pub fn pair(host: &Host, key: &str, name: &str, whose: Option<Whose>) -> Result<(), CoreError> {
     let Some(bytes) = proof::unhex::<32>(key) else {
         return Err(CoreError::Invalid {
             field: "key".into(),
@@ -239,15 +314,43 @@ pub fn pair(host: &Host, key: &str, name: &str) -> Result<(), CoreError> {
             ),
         });
     };
-    let entry = Paired {
+    let mut entry = Paired {
         key: proof::hex(&bytes),
         name: name.to_string(),
         at: anibeam_foundation::time::now_secs(),
+        whose,
     };
     let list = host.services.store.write(move |c| {
         let mut list: Vec<Paired> = settings::get_or_default(c, settings::PAIRED_DEVICES)?;
+        let known = list
+            .iter()
+            .find(|p| p.key == entry.key)
+            .and_then(|p| p.whose.clone())
+            .filter(|w| w.node.is_some());
+        if known.is_some() && entry.whose.as_ref().is_none_or(|w| w.node.is_none()) {
+            entry.whose = known;
+        }
         list.retain(|p| p.key != entry.key);
         list.push(entry);
+        settings::set(c, settings::PAIRED_DEVICES, &list)?;
+        Ok(list)
+    })?;
+    host.keys.set_paired(list);
+    Ok(())
+}
+
+/// Keeps whose device the paired `key` is, as a signed request over the
+/// tailnet just showed. Writes only when that is news.
+pub fn learn(host: &Host, key: &str, whose: Whose) -> Result<(), CoreError> {
+    if host.keys.whose(key).as_ref() == Some(&whose) {
+        return Ok(());
+    }
+    let key = key.to_ascii_lowercase();
+    let list = host.services.store.write(move |c| {
+        let mut list: Vec<Paired> = settings::get_or_default(c, settings::PAIRED_DEVICES)?;
+        for p in list.iter_mut().filter(|p| p.key == key) {
+            p.whose = Some(whose.clone());
+        }
         settings::set(c, settings::PAIRED_DEVICES, &list)?;
         Ok(list)
     })?;
@@ -290,6 +393,7 @@ mod tests {
             key: phone().public(),
             name: "pixel".into(),
             at: 0,
+            whose: None,
         }]);
     }
 

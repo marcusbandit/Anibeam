@@ -319,17 +319,21 @@ impl HostClient {
     /// Asks who is there. Cheap, and the first thing every sync does. A computer this
     /// phone paired with must still show the key it paired with. One that answers only
     /// as far as pairing, as it does on the home network (#558), is asked again signed
-    /// to the pinned key, so it sees this is the phone it paired with and answers in full.
+    /// to its key, so it sees this is a phone it paired with and answers in full. That
+    /// needs no pin: one is kept per address, and this may be a new address of a computer
+    /// this phone paired with at another.
     pub fn hello(&self) -> Result<Hello, HostError> {
         let mut hello = self.hello_unpinned()?;
         let want = pinned().get(&self.address.base_url()).cloned();
         if hello.limited
             && self.key.is_some()
-            && let Some(want) = &want
-            && hello.key.eq_ignore_ascii_case(want)
+            && !hello.key.is_empty()
+            && want
+                .as_ref()
+                .is_none_or(|want| hello.key.eq_ignore_ascii_case(want))
         {
             let ahead = hello.now - crate::now();
-            hello = self.hello_signed(want, ahead)?;
+            hello = self.hello_signed(&hello.key, ahead)?;
         }
         if let Some(want) = want
             && !hello.key.eq_ignore_ascii_case(&want)
@@ -518,9 +522,11 @@ impl HostClient {
         } else {
             hosts().remove(&base);
         }
+        // The limited hello says nothing of tickets. It comes before every full one on
+        // the home network, and another thread may be asking for a ticket meanwhile.
         if hello.tickets {
             ticketed().insert(base);
-        } else {
+        } else if !hello.limited {
             ticketed().remove(&base);
         }
         Ok(hello)
@@ -585,8 +591,10 @@ impl HostClient {
         Ok(ticket)
     }
 
-    /// `POST`s JSON and hands back the status and the answer, whatever the status.
+    /// `POST`s JSON and hands back the status and the answer, whatever the status. The
+    /// body's hash goes in the signed path, so nobody on the way can swap the body.
     pub fn post(&self, path: &str, body: &[u8]) -> Result<(u16, Vec<u8>), HostError> {
+        let path = &proof::with_body(path, body);
         let url = format!("{}{}", self.address.base_url(), path);
         let mut request = self
             .agent
@@ -744,7 +752,8 @@ mod proof_tests {
 
         client.post(api::CALL, b"{}").unwrap();
         let (_, header) = seen.recv().unwrap();
-        let again = proof::check(&header.unwrap(), &host_key, "POST", api::CALL, ahead).unwrap();
+        let call = proof::with_body(api::CALL, b"{}");
+        let again = proof::check(&header.unwrap(), &host_key, "POST", &call, ahead).unwrap();
         assert_ne!(again.nonce, proven.nonce, "a nonce is used once");
 
         // A client made for one fetch, which never says hello itself, signs too.
@@ -799,20 +808,43 @@ mod proof_tests {
         assert_eq!(proven.key, phone.public());
     }
 
+    /// A pin belongs to one address. The phone paired with this computer at another.
+    #[test]
+    fn a_paired_computer_at_a_new_address_answers_in_full() {
+        let host_key = DeviceKey::from_seed([9; 32]).public();
+        let now = crate::now();
+        let full = hello(&[api::FEATURE_PROOF, api::FEATURE_STREAM], &host_key, now);
+        let (address, _seen) = host_answering(vec![limited(&host_key, now), full]);
+        let client = HostClient::new(agent(), address).with_key(DeviceKey::from_seed([7; 32]));
+        assert!(!client.hello().unwrap().limited);
+    }
+
+    /// Another thread may be between its hello and its ticket when this one starts.
+    #[test]
+    fn a_limited_hello_leaves_what_the_last_full_one_said_of_tickets() {
+        let host_key = DeviceKey::from_seed([9; 32]).public();
+        let now = crate::now();
+        let (address, _seen) = host_answering(vec![limited(&host_key, now)]);
+        let base = address.base_url();
+        ticketed().insert(base.clone());
+        HostClient::new(agent(), address).hello_unpinned().unwrap();
+        assert!(ticketed().contains(&base));
+    }
+
     #[test]
     fn a_limited_hello_from_a_computer_not_paired_here_says_to_pair_first() {
         let host_key = DeviceKey::from_seed([9; 32]).public();
         let other = DeviceKey::from_seed([3; 32]).public();
         let now = crate::now();
-        // Never paired with this one.
-        let (address, seen) = host_answering(vec![limited(&host_key, now)]);
+        // Never paired with this one: asked again signed, it still answers no further.
+        let (address, seen) = host_answering(vec![limited(&host_key, now); 2]);
         let client = HostClient::new(agent(), address).with_key(DeviceKey::from_seed([7; 32]));
         match client.hello() {
             Err(HostError::Bad(why)) => assert_eq!(why, tr!("core-host-pair-first")),
             other => panic!("{other:?}"),
         }
         assert_eq!(seen.recv().unwrap().1, None);
-        assert!(seen.try_recv().is_err(), "asked once");
+        assert!(seen.recv().unwrap().1.is_some());
 
         // Paired with another key at that address: that is someone else's computer.
         let (address, seen) = host_answering(vec![limited(&host_key, now)]);

@@ -92,7 +92,13 @@ fn a_paired_device_is_answered_where_its_address_alone_is_not() {
     let unpaired = phone.sign(&host, now(), "n1", "GET", HELLO);
     assert_eq!(get(&rt, &lan, HELLO, Some(unpaired)).0, 403);
 
-    anibeam_core::host::keys::pair(core.host(), &phone.public(), "pixel").unwrap();
+    anibeam_core::host::keys::pair(
+        core.host(),
+        &phone.public(),
+        "pixel",
+        Some(Default::default()),
+    )
+    .unwrap();
     let paired = phone.sign(&host, now(), "n2", "GET", HELLO);
     assert_eq!(get(&rt, &lan, HELLO, Some(paired.clone())).0, 200);
 
@@ -148,7 +154,13 @@ fn a_switched_off_device_stays_off_even_when_paired() {
     let tailnet = serve_as(&rt, &core, "100.70.1.2");
     let host = hello(&rt, &tailnet).key;
     let phone = DeviceKey::from_seed([7; 32]);
-    anibeam_core::host::keys::pair(core.host(), &phone.public(), "pixel").unwrap();
+    anibeam_core::host::keys::pair(
+        core.host(),
+        &phone.public(),
+        "pixel",
+        Some(Default::default()),
+    )
+    .unwrap();
     core.call(Call::SetTailnetDeviceTrust {
         device: "nPhone".into(),
         trusted: false,
@@ -165,7 +177,13 @@ fn an_address_the_host_cannot_place_stays_refused_even_when_paired() {
     core.set_tailscale_status(Some(STATUS.to_vec()));
     let host = hello(&rt, &serve_as(&rt, &core, "100.70.1.2")).key;
     let phone = DeviceKey::from_seed([7; 32]);
-    anibeam_core::host::keys::pair(core.host(), &phone.public(), "pixel").unwrap();
+    anibeam_core::host::keys::pair(
+        core.host(),
+        &phone.public(),
+        "pixel",
+        Some(Default::default()),
+    )
+    .unwrap();
     core.call(Call::SetTailnetDeviceTrust {
         device: "nPhone".into(),
         trusted: false,

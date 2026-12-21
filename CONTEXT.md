@@ -402,11 +402,11 @@ How a device becomes a paired device: it asks the host, both show the same pairi
 _Avoid_: linking, registration, handshake
 
 **Home network sharing**:
-The tailnet host also listening on the computer's private home network addresses, on real network adapters and not container, VM or VPN ones, while Share on home network is on (#558). A device there that is not a paired device reaches only the hello and pairing; once paired, its signed requests are answered as on the tailnet. Off by default, and per machine.
+The tailnet host also listening on the computer's private home network addresses, skipping the container, VM and VPN adapters it knows, while Share on home network is on (#558). A device there that is not a paired device reaches only the hello and pairing; once paired, its signed requests are answered as on the tailnet, as the same person and only while it is switched on there. A device paired there that the tailnet never named is the owner's. Off by default, and per machine.
 _Avoid_: LAN mode, local sharing, Wi-Fi sharing
 
 **Ticket**:
-A short-lived token a paired device off the tailnet asks the host for, so its video player can fetch one episode file without signing each request. It works only from the address that asked, only for that file's routes, lapses after an hour unused, and ends when the device is unpaired. Kept in memory only.
+A short-lived token a paired device off the tailnet asks the host for, so its video player can fetch one episode file without signing each request. It works only from the address that asked, only for that file's routes, lapses after an hour unused or a day in all, and ends when the device is unpaired or switched off.
 _Avoid_: session token, stream key, link
 
 **Pairing code**:
