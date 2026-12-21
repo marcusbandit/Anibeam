@@ -463,7 +463,7 @@ Item {
         var link = page.query, m = page.magnet
         var title = m.name || m.show || m.hash
         var r
-        if (row.film) r = Door.call("DownloadMovie", { link: link, needs_video: true })
+        if (row.film) r = Door.call("DownloadMovie", { link: link, needs_video: true, to: page.to() })
         else {
             var show = row.lib ? page.showFromCard(row.lib, m.show) : page.showFromHit(row.ani, m.show)
             // Never rolling: a pasted magnet is fetched whole, as it was asked for
@@ -1143,7 +1143,7 @@ Item {
         var one = selectedItems()
         if (one.length !== 1) { page.actionRetry = null; page.failAction(null); page.actionError = words.t("downloads-movie-tick-one"); return }
         page.actionRetry = page.movie
-        act(Door.call("DownloadMovie", { link: one[0].link }))
+        act(Door.call("DownloadMovie", { link: one[0].link, to: page.to() }))
     }
     function previewSubscription() {
         if (!page.state) return
@@ -1810,7 +1810,8 @@ Item {
             if (job !== page.actionJob) return
             page.acting = false
             page.actionLine = words.t("downloads-subscribed-as", { name: result.name })
-            page.watchSubscription(result)
+            // A host's rule lives there: its result names no folder, and there is nothing here to open
+            if (result.save_path) page.watchSubscription(result)
         }
         function onSubscriptionRepaired(job, name, mustContain, found) {
             if (job !== page.repairJob) return

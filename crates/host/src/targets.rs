@@ -60,13 +60,31 @@ fn downloads_host(host: &Host, device: &str) -> Result<HostLibrary, CoreError> {
     Ok(library)
 }
 
-/// A host that did not answer is away, in the words that name it, not the words for the
-/// computer that holds an episode being played.
-fn unreachable_is_away(e: CoreError, device: &str) -> CoreError {
-    match &e {
-        CoreError::Service { code, .. } if code == "unreachable" => away(device),
-        _ => e,
-    }
+/// An error from asking a host, in words that name it. One it did not answer is away;
+/// one it answered with is its own trouble (its torrent client, its disk), never this
+/// device's, so it is not passed on as if it happened here.
+pub(crate) fn from_host(e: CoreError, device: &str) -> CoreError {
+    let why = match e {
+        CoreError::Service {
+            service,
+            code,
+            message,
+        } if service == "host" => match code.as_str() {
+            "unreachable" => return away(device),
+            "refused" => message,
+            _ => return CoreError::service("host", &code, message),
+        },
+        CoreError::Service { message, .. } => message,
+        e => e.to_string(),
+    };
+    CoreError::service(
+        "host",
+        "failed-there",
+        i18n::tr(
+            "core-target-failed",
+            &[("device", device.into()), ("error", why.into())],
+        ),
+    )
 }
 
 pub(crate) fn away(device: &str) -> CoreError {
@@ -134,15 +152,19 @@ pub fn download(
         name,
         options,
     };
+    Ok(hand_over(host, library.index, call, count, device))
+}
+
+/// The job that sends one download call of `count` items to a host.
+fn hand_over(host: &Arc<Host>, index: u16, call: Call, count: u64, device: String) -> u64 {
     let owner = host.clone();
-    Ok(host
-        .services
+    host.services
         .jobs
         .clone()
         .start(JobKind::Download, move |_| async move {
-            libraries::post(&owner, library.index, &call, FORWARD_FOR)
+            libraries::post(&owner, index, &call, FORWARD_FOR)
                 .await
-                .map_err(|e| unreachable_is_away(e, &device))?;
+                .map_err(|e| from_host(e, &device))?;
             Ok(Finished {
                 plain: Some(words!(
                     "core-target-downloads-sent",
@@ -160,7 +182,25 @@ pub fn download(
                     },
                 },
             })
-        }))
+        })
+}
+
+/// Hands one film to the host `to` names first, as `download` does: it goes into the
+/// host's film folder.
+pub fn movie(
+    host: &Arc<Host>,
+    link: String,
+    needs_video: bool,
+    to: &[Target],
+) -> Result<u64, CoreError> {
+    let device = first_host(to).unwrap_or_default().to_string();
+    let library = downloads_host(host, &device)?;
+    let call = Call::DownloadMovie {
+        link,
+        needs_video,
+        to: Vec::new(),
+    };
+    Ok(hand_over(host, library.index, call, 1, device))
 }
 
 /// Subscribes on the host `to` names first, as `download` does: the host's client follows
@@ -196,7 +236,7 @@ pub fn subscribe(
         .start(JobKind::Subscribe, move |_| async move {
             libraries::post(&owner, library.index, &call, FORWARD_FOR)
                 .await
-                .map_err(|e| unreachable_is_away(e, &device))?;
+                .map_err(|e| from_host(e, &device))?;
             Ok(Finished {
                 plain: Some(words!(
                     "core-target-subscribed",
@@ -224,7 +264,7 @@ pub fn subscribe(
 pub fn aims_at_a_host(call: &Call) -> bool {
     match call {
         Call::DownloadReleasesWith { options, .. } => first_host(&options.to).is_some(),
-        Call::Subscribe { to, .. } => first_host(to).is_some(),
+        Call::Subscribe { to, .. } | Call::DownloadMovie { to, .. } => first_host(to).is_some(),
         Call::SendToHost { .. } | Call::ListTargets => true,
         _ => false,
     }
@@ -253,5 +293,34 @@ mod tests {
         assert!(!aims_at_a_host(&download(Vec::new())));
         assert!(aims_at_a_host(&download(vec![Target::host("desk")])));
         assert!(!aims_at_a_host(&Call::About));
+        assert!(aims_at_a_host(&Call::DownloadMovie {
+            link: String::new(),
+            needs_video: false,
+            to: vec![Target::host("desk")],
+        }));
+    }
+
+    #[test]
+    fn a_hosts_own_trouble_is_said_as_the_hosts() {
+        let code = |service: &str, code: &str| match from_host(
+            CoreError::service(service, code, "why"),
+            "desk",
+        ) {
+            CoreError::Service {
+                service,
+                code,
+                message,
+            } => (service, code, message),
+            e => panic!("{e:?}"),
+        };
+        // Only a host that did not answer is away: its torrent client being down is not.
+        assert_eq!(code("host", "unreachable").1, "away");
+        for there in ["unreachable", "not_running", "unauthorized"] {
+            let (service, code, message) = code("qBittorrent", there);
+            assert_eq!((&*service, &*code), ("host", "failed-there"));
+            assert!(message.contains("desk"), "{message}");
+        }
+        // What the host said in whole sentences stays as it said it.
+        assert_eq!(code("host", "conflict").2, "why");
     }
 }

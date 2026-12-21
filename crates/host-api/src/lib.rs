@@ -139,7 +139,7 @@ pub const PLAYER_CALLS: &[&str] = &[
 pub const FEATURE_DOWNLOADS: &str = "downloads";
 /// The `Call` variants [`CALL`] also takes with [`FEATURE_DOWNLOADS`], from the
 /// owner's devices: the desktop's own download and subscribe.
-pub const DOWNLOAD_CALLS: &[&str] = &["DownloadReleasesWith", "Subscribe"];
+pub const DOWNLOAD_CALLS: &[&str] = &["DownloadReleasesWith", "DownloadMovie", "Subscribe"];
 /// `POST`: an [`Offer`] of one episode from another of the owner's devices (#1779),
 /// with [`FEATURE_RECEIVE`]. The answer is [`Received`]: its history merged, or a
 /// [`Received::token`] to `PUT` the file's bytes to at [`receive_path`].
@@ -272,7 +272,8 @@ pub fn hls_playlist(duration: f64, query: &str) -> Option<String> {
 }
 
 /// `PUT` the file of an [`Offer`] here, with the [`Received::token`] the host answered.
-/// The token is good for one `PUT`, of exactly [`Offer::size`] bytes.
+/// The token is good for one file, of exactly [`Offer::size`] bytes, put in order in
+/// chunks. `DELETE` the same path to give up, and the host drops what it wrote.
 pub fn receive_path(token: &str) -> String {
     format!("{RECEIVE}/{token}")
 }
@@ -283,10 +284,18 @@ pub struct Offer {
     /// An `anibeam-export` document, as JSON text, with the episode's series alone and
     /// the history of that episode alone, by the paths on the sending device.
     pub document: String,
+    /// The series' folder under its library folder there, `/` between folders
+    /// (`Show/Season 2`): where a show the host does not hold goes here. Empty for a film.
+    #[serde(default)]
+    pub folder: String,
+    /// Whether the document's match is only the sending device's guess: the host places
+    /// the file by it and keeps nothing of it.
+    #[serde(default)]
+    pub guessed: bool,
     /// The file's path under its series' folder there, `/` between folders: where it
     /// goes under the same series here. A film's is its file name.
     pub file: String,
-    /// The file's size in bytes, which the `PUT` must bring exactly.
+    /// The file's size in bytes, which the `PUT` must bring exactly; 0 without a copy.
     pub size: u64,
     /// Whether the file comes too. Without it only the history merges, which needs
     /// the series here already.

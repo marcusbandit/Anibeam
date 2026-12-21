@@ -49,6 +49,12 @@ const DOCUMENT_MAX: usize = 64 * 1024 * 1024;
 /// No sources or fixes: those belong to this machine, and a library export
 /// already leaves out accounts, keys and preferences.
 pub fn document(services: &Services) -> Result<Document, CoreError> {
+    documented(services, false)
+}
+
+/// The same document, with the matches the auto-match only guessed when `guesses` is
+/// set: an episode sent to a host is placed by them, and they go no further (#1779).
+pub(crate) fn documented(services: &Services, guesses: bool) -> Result<Document, CoreError> {
     let mut doc = export::build(services, false, SystemTime::now())?;
     doc.history = Some(export::history_section(services)?);
     doc.sources.clear();
@@ -61,7 +67,7 @@ pub fn document(services: &Services) -> Result<Document, CoreError> {
     })?;
     for series in &mut doc.series {
         series.fixes.clear();
-        if !confirmed.contains(&series.path) {
+        if !guesses && !confirmed.contains(&series.path) {
             series.match_ = None;
         }
     }
@@ -139,6 +145,25 @@ impl Ids {
     }
 }
 
+impl Local {
+    pub(crate) fn is_kind_of(&self, entry: &SeriesEntry) -> bool {
+        self.kind == kind_column(&entry.kind)
+    }
+
+    /// Whether this is the entry's show by some provider's id.
+    pub(crate) fn shares_id(&self, entry: &SeriesEntry) -> bool {
+        let ids = entry.match_.as_ref().map(Ids::of).unwrap_or_default();
+        !ids.none() && self.ids.shared(&ids)
+    }
+
+    /// Whether the person here chose a match that differs from the entry's: not the
+    /// same show, whatever its folder is called.
+    pub(crate) fn at_odds(&self, entry: &SeriesEntry) -> bool {
+        let ids = entry.match_.as_ref().map(Ids::of).unwrap_or_default();
+        self.confirmed && !ids.none() && !self.ids.none() && !self.ids.shared(&ids)
+    }
+}
+
 pub(crate) fn locals(conn: &Connection) -> Result<Vec<Local>, CoreError> {
     let mut stmt = conn.prepare(
         "SELECT id, kind, path, anilist_id, mal_id, tvmaze_id, tmdb_id, confirmed FROM series ORDER BY id",
@@ -170,7 +195,7 @@ fn kind_column(kind: &str) -> &'static str {
 }
 
 /// The last segment of a path written on any system, `/` or `\`.
-fn last_segment(path: &str) -> &str {
+pub(crate) fn last_segment(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
 
@@ -210,8 +235,7 @@ pub(crate) fn map(remote: &[SeriesEntry], here: &[Local]) -> HashMap<String, usi
             1 => Some(by_id[0]),
             0 => by_name(&mut (0..here.len())).filter(|&i| {
                 // Both sides chose a match and they differ: not the same show.
-                let local = &here[i];
-                !(local.confirmed && !ids.none() && !local.ids.none() && !local.ids.shared(&ids))
+                !here[i].at_odds(entry)
             }),
             _ => by_name(&mut by_id.iter().copied()),
         };
@@ -350,6 +374,34 @@ pub async fn merge(services: &Services, doc: Document) -> Result<Merged, CoreErr
     // A read, on the writer the async side has, so no runtime thread blocks.
     let here = services.store.write_async(|c| locals(c)).await?;
     let mapping = map(&doc.series, &here);
+    merge_mapped(services, doc, here, mapping).await
+}
+
+/// Merges a document of one series onto the series here with that id, whatever the two
+/// are called: an episode sent here was already placed in it (#1779).
+pub(crate) async fn merge_onto(
+    services: &Services,
+    doc: Document,
+    series: u64,
+) -> Result<Merged, CoreError> {
+    let here = services.store.write_async(|c| locals(c)).await?;
+    let at = here.iter().position(|l| l.id == series);
+    let mapping = doc
+        .series
+        .first()
+        .zip(at)
+        .map(|(entry, i)| (normalise(&entry.path), i))
+        .into_iter()
+        .collect();
+    merge_mapped(services, doc, here, mapping).await
+}
+
+async fn merge_mapped(
+    services: &Services,
+    doc: Document,
+    here: Vec<Local>,
+    mapping: HashMap<String, usize>,
+) -> Result<Merged, CoreError> {
     let paths: HashMap<String, String> = mapping
         .iter()
         .map(|(there, &i)| (there.clone(), here[i].path.clone()))

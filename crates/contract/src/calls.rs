@@ -42,6 +42,8 @@ pub enum SeriesAction {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Enum)]
 pub enum Call {
+    // The long comments below are `//` and not `///`: uniffi keeps every doc comment in one
+    // fixed buffer per enum, and this one is full.
     // Library
     ListSources,
     AddSource {
@@ -553,14 +555,14 @@ pub enum Call {
         endpoint: String,
         items: Vec<Release>,
     },
-    /// Registers an RSS feed and an auto-download rule in qBittorrent,
-    /// through its Web API. `name` defaults to the show name parsed off the first
-    /// item. `wire_query` is the query the endpoint itself was last asked,
-    /// when the page narrowed past it on the engine's side: the
-    /// subscription then reads that query's feed and keeps the narrowing
-    /// words in its rule. `series` is the library show it is for: the
-    /// rule then saves into that show's folder instead of a new one under
-    /// the save base. Ends in `Subscribed`.
+    // Registers an RSS feed and an auto-download rule in qBittorrent,
+    // through its Web API. `name` defaults to the show name parsed off the first
+    // item. `wire_query` is the query the endpoint itself was last asked,
+    // when the page narrowed past it on the engine's side: the
+    // subscription then reads that query's feed and keeps the narrowing
+    // words in its rule. `series` is the library show it is for: the
+    // rule then saves into that show's folder instead of a new one under
+    // the save base. Ends in `Subscribed`.
     Subscribe {
         query: String,
         endpoint: String,
@@ -581,21 +583,24 @@ pub enum Call {
         items: Vec<Release>,
         name: Option<String>,
     },
-    /// `DownloadReleases` with options: download in order, and episodes the
-    /// new torrents replace (see `downloads::replace`). Ends in
-    /// `TorrentsAdded`.
+    // `DownloadReleases` with options: download in order, and episodes the
+    // new torrents replace (see `downloads::replace`). Ends in
+    // `TorrentsAdded`.
     DownloadReleasesWith {
         items: Vec<Release>,
         name: Option<String>,
         options: DownloadOptions,
     },
-    /// One link into the movie folder, no subdirectory. With `needs_video`
-    /// a torrent with no video in it moves to the Downloads folder instead,
-    /// as `DownloadOptions::needs_video` says. Ends in `TorrentsAdded`.
+    // One link into the movie folder, no subdirectory. With `needs_video`
+    // a torrent with no video in it moves to the Downloads folder instead,
+    // as `DownloadOptions::needs_video` says. Ends in `TorrentsAdded`.
     DownloadMovie {
         link: String,
         #[serde(default)]
         needs_video: bool,
+        // Where the film goes, as `DownloadOptions::to`.
+        #[serde(default)]
+        to: Vec<Target>,
     },
     /// What a magnet link names, read at once: replies `Magnet`.
     ReadMagnet {

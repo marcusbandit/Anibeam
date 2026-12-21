@@ -1283,8 +1283,8 @@ FocusScope {
         out.push({ text: words.t("frame-open-folder"), icon: "folder-open", action: function() { frame.openLink(Fmt.fileUrl(path.replace(/[\\/][^\\/]*$/, ""))) } })
         out.push({ text: words.t("frame-copy-path"), icon: "copy", action: function() { frame.copyText(path, words.t("frame-path-copied")) } })
         if (row.trackable && !row.picking) out.push({ text: row.watched ? words.t("frame-mark-unwatched") : words.t("frame-mark-watched"), icon: "check-check", action: function() { row.marker() } })
-        // Send to host (#1779): an episode on this device, to each host that takes one
-        if (!row.onlyThere && row.episode.file !== undefined && Number(row.episode.file) < 4503599627370496) {
+        // Send to host (#1779): a whole episode on this device, to each host that takes one
+        if (row.playable && !row.onlyThere && row.episode.file !== undefined && Number(row.episode.file) < 4503599627370496) {
             var ep = row.episode
             var title = ep.number !== undefined && ep.number !== null ? words.t("episode-number", { number: ep.number }) : row.title
             frame.receivingHosts().forEach(function(h) {

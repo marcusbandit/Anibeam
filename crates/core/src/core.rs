@@ -1026,9 +1026,16 @@ impl Core {
                 options.to.clear();
                 downloads::download_with(&self.downloads, items, name, options).map(started)
             }
-            Call::DownloadMovie { link, needs_video } => {
-                downloads::movie(&self.downloads, link, needs_video).map(started)
+            Call::DownloadMovie {
+                link,
+                needs_video,
+                to,
+            } if host::targets::first_host(&to).is_some() => {
+                host::targets::movie(&self.host, link, needs_video, &to).map(started)
             }
+            Call::DownloadMovie {
+                link, needs_video, ..
+            } => downloads::movie(&self.downloads, link, needs_video).map(started),
             Call::ReadMagnet { link } => Ok(Reply::Magnet {
                 magnet: downloads::read_magnet(&link),
             }),

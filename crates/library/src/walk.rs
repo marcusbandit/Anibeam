@@ -122,6 +122,12 @@ fn classify_subfolder_label(folder_name: &str) -> Option<SubfolderLabel> {
     extract_season_number(&cleaned).map(SubfolderLabel::Season)
 }
 
+/// Whether a folder's name says which part of a show it holds (`Season 2`, `OVA`,
+/// `Specials`), so two shows can each have a folder called that.
+pub fn names_a_part(folder_name: &str) -> bool {
+    classify_subfolder_label(folder_name).is_some()
+}
+
 fn ova_season(cleaned: &str) -> Option<u32> {
     ORDINAL_SEASON
         .captures(cleaned)

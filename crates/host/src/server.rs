@@ -1,6 +1,7 @@
 //! The routes. Every one is a `GET` and reads, but for the playback calls
-//! (`stream`) and an episode one of the owner's devices sends here (`send`); anything else is told so in a small JSON error. The snapshot is built at most once every thirty seconds
-//! however many clients ask.
+//! (`stream`), pairing (`pair_routes`) and an episode one of the owner's devices sends
+//! here (`send`); anything else is told so in a small JSON error. The snapshot is built
+//! at most once every thirty seconds however many clients ask.
 
 use std::collections::HashMap;
 use std::path::Path as FsPath;
@@ -68,6 +69,9 @@ pub fn router(team: Weak<Host>) -> Router {
     // The encoders are tried now, so the first phone to say hello hears
     // whether this machine converts.
     let _ = convert::known();
+    if let Some(host) = team.upgrade() {
+        send::clear_stale(&host.services.paths.receiving_dir());
+    }
     let served = Arc::new(Served {
         team,
         streams: stream::Streams::default(),
@@ -108,7 +112,9 @@ pub fn router(team: Weak<Host>) -> Router {
         .route(wire::RECEIVE, post(send::offer))
         .route(
             "/api/v1/receive/{token}",
-            put(send::put).layer(DefaultBodyLimit::max(send::CHUNK + 64 * 1024)),
+            put(send::put)
+                .delete(send::give_up)
+                .layer(DefaultBodyLimit::max(send::CHUNK + 64 * 1024)),
         )
         .merge(streaming)
         .fallback(not_found)
@@ -275,6 +281,9 @@ async fn trusted(
         return error(StatusCode::FORBIDDEN, trust::UNKNOWN_PERSON);
     };
     let mut request = request;
+    request
+        .extensions_mut()
+        .insert(OnTailnet(verdict == trust::Verdict::Serve));
     request.extensions_mut().insert(Profile(profile));
     request.extensions_mut().insert(Person(who));
     if let keys::Proof::Paired { key, .. } | keys::Proof::Unpaired { key } = proof {
@@ -282,6 +291,13 @@ async fn trusted(
     }
     next.run(request).await
 }
+
+/// Whether a request came over the tailnet or from this machine, set by [`trusted`],
+/// rather than from an address only a pairing vouches for. A proof signs the path and not
+/// the body, and off the tailnet nothing else protects the body on the way, so an episode
+/// is taken only from the tailnet (#1779).
+#[derive(Clone, Copy, Debug)]
+pub struct OnTailnet(pub bool);
 
 /// The key a request's proof checked out for, set by [`trusted`]: what the
 /// pairing routes pair with.
@@ -354,7 +370,9 @@ async fn hello(
     ConnectInfo(from): ConnectInfo<std::net::SocketAddr>,
     profile: Option<axum::Extension<Profile>>,
     person: Option<axum::Extension<Person>>,
+    near: Option<axum::Extension<OnTailnet>>,
 ) -> Response {
+    let near = near.is_some_and(|n| n.0.0);
     // Downloads are offered only to the owner's devices, the only ones the call route
     // takes them from (#733).
     let owner = profile
@@ -395,7 +413,7 @@ async fn hello(
         version: anibeam_net::VERSION.to_string(),
         host: st.host.clone(),
         now: time::now_secs(),
-        features: features(streaming, key.is_some(), owner),
+        features: features(streaming, key.is_some(), owner, owner && near),
         key: key.map(|k| k.public()).unwrap_or_default(),
         streaming_off: !streaming,
         relayed,
@@ -408,12 +426,12 @@ async fn hello(
 }
 
 /// What this host serves past the snapshot: the list of other Anibeams and
-/// this one's history always, since neither is streaming; downloads and episodes
-/// sent here to the owner's devices, the only ones that may send them; request
-/// proofs while it has its key; streaming while its switch is on;
+/// this one's history always, since neither is streaming; downloads to the
+/// owner's devices, the only ones that may send them, and episodes sent here to
+/// those of them on the tailnet; request proofs while it has its key; streaming while its switch is on;
 /// converting too when ffmpeg and an encoder work here, which the first
 /// hello starts finding out rather than waits for, so hello stays quick.
-fn features(streaming: bool, keyed: bool, owner: bool) -> Vec<String> {
+fn features(streaming: bool, keyed: bool, owner: bool, receives: bool) -> Vec<String> {
     let mut out = vec![
         wire::FEATURE_PEERS.to_string(),
         wire::FEATURE_HISTORY.to_string(),
@@ -421,6 +439,8 @@ fn features(streaming: bool, keyed: bool, owner: bool) -> Vec<String> {
     ];
     if owner {
         out.push(wire::FEATURE_DOWNLOADS.to_string());
+    }
+    if receives {
         out.push(wire::FEATURE_RECEIVE.to_string());
     }
     if keyed {

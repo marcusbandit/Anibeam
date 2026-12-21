@@ -46,13 +46,14 @@ fn problem(said: impl Into<String>, next: impl Into<String>, fix: Fix) -> Proble
 }
 
 /// The codes of the host errors whose message is a whole sentence from the catalog.
-const HOST_SAYS: [&str; 6] = [
+const HOST_SAYS: [&str; 7] = [
     "away",
     "no-downloads",
     "no-receive",
     "conflict",
     "not-yours",
     "not-forwarded",
+    "failed-there",
 ];
 
 /// A message from the catalog that takes no arguments.
