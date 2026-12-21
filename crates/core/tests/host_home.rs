@@ -46,13 +46,11 @@ fn serve_as(rt: &tokio::runtime::Runtime, core: &Arc<Core>, from: &str) -> Strin
 /// claims there, it came from the home network.
 fn serve_home(rt: &tokio::runtime::Runtime, core: &Arc<Core>, from: &str) -> String {
     let from: SocketAddr = format!("{from}:40000").parse().unwrap();
-    let app = core
-        .host_router()
-        .layer(axum::Extension(anibeam_host::server::HomeListener))
-        .layer(MockConnectInfo(from));
+    let app = core.host_router().layer(MockConnectInfo(from));
     rt.block_on(async {
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let at = l.local_addr().unwrap();
+        let app = app.layer(axum::Extension(anibeam_host::server::HomeListener(at)));
         tokio::spawn(async move { axum::serve(l, app).await });
         format!("http://{at}")
     })
@@ -115,7 +113,14 @@ impl Device {
             .sign(&self.host_key, now(), &format!("n{n}"), method, path)
     }
 
+    /// `path` as the phone signs it, for the address it is sent to.
+    fn sent_to(&self, path: &str) -> String {
+        let at: SocketAddr = self.base.trim_start_matches("http://").parse().unwrap();
+        wire::proof::with_address(path, &at)
+    }
+
     async fn signed(&self, method: reqwest::Method, path: &str) -> (u16, serde_json::Value) {
+        let path = &self.sent_to(path);
         let proof = self.proof(method.as_str(), path);
         let url = format!("{}{path}", self.base);
         send(
@@ -136,7 +141,8 @@ impl Device {
 
     /// `call`, signed as the phone signs it, with `sent` as the body that arrives.
     fn call(&self, rt: &tokio::runtime::Runtime, call: &Call, sent: &Call) -> u16 {
-        let path = wire::proof::with_body(wire::CALL, &serde_json::to_vec(call).unwrap());
+        let path = self.sent_to(wire::CALL);
+        let path = wire::proof::with_body(&path, &serde_json::to_vec(call).unwrap());
         self.call_at(rt, &path, sent)
     }
 
@@ -327,10 +333,13 @@ fn a_phone_pairs_over_the_home_network_and_its_signed_hello_is_the_full_one() {
     for feature in [
         wire::FEATURE_PEERS,
         wire::FEATURE_HISTORY,
-        wire::FEATURE_DOWNLOADS,
         wire::FEATURE_STREAM,
     ] {
         assert!(hello.features.iter().any(|f| f == feature), "{feature}");
+    }
+    // What can carry a passkey or a token is not offered over a plain connection.
+    for feature in [wire::FEATURE_DOWNLOADS, wire::FEATURE_TRACKERS] {
+        assert!(!hello.features.iter().any(|f| f == feature), "{feature}");
     }
     let (status, body) = phone.get(&rt, wire::SNAPSHOT);
     assert_eq!(status, 200, "{body}");
@@ -505,7 +514,7 @@ const PEOPLE: &[u8] = br#"{
 }"#;
 
 fn is_owners(hello: &Hello) -> bool {
-    hello.features.iter().any(|f| f == wire::FEATURE_DOWNLOADS)
+    hello.profile.as_ref().is_none_or(|p| p.name != "Friend")
 }
 
 #[test]
@@ -634,4 +643,92 @@ fn a_call_swapped_on_the_home_network_is_refused() {
     // the path alone.
     let tailnet = phone.at(&serve_as(&rt, &core, "100.64.0.2"));
     assert_eq!(tailnet.call_at(&rt, wire::CALL, &asked), 200);
+}
+
+#[test]
+fn a_request_signed_for_another_address_is_not_the_hosts_to_answer() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (_dir, core, _c) = common::open_core();
+    core.set_tailscale_status(Some(STATUS.to_vec()));
+    share_home(&core, true);
+    let phone = device(&rt, &serve_home(&rt, &core, PHONE), 7);
+    phone.pair(&rt, &core);
+    assert_eq!(phone.get(&rt, wire::SNAPSHOT).0, 200);
+
+    // Another device got the phone to ask it, and passes the signed request on here
+    // from its own address.
+    let relayed = |path: &str| {
+        let elsewhere: SocketAddr = "192.168.1.66:8790".parse().unwrap();
+        let path = wire::proof::with_address(path, &elsewhere);
+        let proof = phone.proof("GET", &path);
+        let request = client()
+            .get(format!("{}{path}", phone.base))
+            .header(wire::proof::HEADER, proof);
+        rt.block_on(send(request))
+    };
+    for path in [wire::SNAPSHOT, HELLO] {
+        let (status, body) = relayed(path);
+        assert_eq!(status, 403, "{path}: {body}");
+        assert!(error(&body).contains("another address"), "{path}: {body}");
+    }
+    // Nor one that names no address, as a phone signs over the tailnet.
+    let bare = client()
+        .get(format!("{}{}", phone.base, wire::SNAPSHOT))
+        .header(wire::proof::HEADER, phone.proof("GET", wire::SNAPSHOT));
+    assert_eq!(rt.block_on(send(bare)).0, 403);
+}
+
+#[test]
+fn a_friend_cannot_take_over_the_owners_phone_with_a_request_it_passed_on() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (_dir, core, _c) = common::open_core();
+    core.set_tailscale_status(Some(PEOPLE.to_vec()));
+    share_home(&core, true);
+    let phone = device(&rt, &serve_as(&rt, &core, "100.64.0.2"), 7);
+    phone.pair(&rt, &core);
+    let home = phone.at(&serve_home(&rt, &core, PHONE));
+    assert!(is_owners(&home.hello(&rt)));
+
+    // The owner's phone signed this, and the friend's tablet sends it. It is answered as
+    // the friend's, as anything from there, and changes nothing about the phone.
+    let relayed = home.at(&serve_as(&rt, &core, "100.64.0.3"));
+    assert!(!is_owners(&relayed.hello(&rt)));
+    assert!(is_owners(&home.hello(&rt)));
+}
+
+#[test]
+fn the_hello_signs_its_clock_over_the_nonce_it_was_asked_with() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (_dir, core, _c) = common::open_core();
+    core.set_tailscale_status(Some(STATUS.to_vec()));
+    share_home(&core, true);
+    let phone = device(&rt, &serve_home(&rt, &core, PHONE), 7);
+    let ask = |phone: &Device| -> Hello {
+        serde_json::from_value(phone.get(&rt, &wire::hello_query("n1")).1).unwrap()
+    };
+    let signed = |h: &Hello, nonce: &str| wire::proof::hello_sealed(&h.key, nonce, h.now, &h.seal);
+    let limited = ask(&phone);
+    assert!(limited.limited && signed(&limited, "n1") && !signed(&limited, "n2"));
+    phone.pair(&rt, &core);
+    let full = ask(&phone);
+    assert!(!full.limited && signed(&full, "n1"));
+    assert_eq!(phone.hello(&rt).seal, "", "nothing asked, nothing signed");
+}
+
+#[test]
+fn downloads_and_trackers_are_taken_over_the_tailnet_only() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (_dir, core, _c) = common::open_core();
+    core.set_tailscale_status(Some(STATUS.to_vec()));
+    share_home(&core, true);
+    let home = device(&rt, &serve_home(&rt, &core, PHONE), 7);
+    home.pair(&rt, &core);
+    let call = Call::GetTrackers;
+    assert_eq!(home.call(&rt, &call, &call), 403);
+    let tailnet = home.at(&serve_as(&rt, &core, "100.64.0.2"));
+    assert_eq!(tailnet.call(&rt, &call, &call), 200);
+    let hello = tailnet.hello(&rt);
+    for feature in [wire::FEATURE_DOWNLOADS, wire::FEATURE_TRACKERS] {
+        assert!(hello.features.iter().any(|f| f == feature), "{feature}");
+    }
 }

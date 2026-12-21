@@ -187,20 +187,36 @@ pub fn changes(have: &[SocketAddr], wanted: &[SocketAddr]) -> (Vec<SocketAddr>, 
     (bind, stop)
 }
 
+/// The IPv4 address this machine reaches the rest of the world from, which is
+/// the one on its home router's network. A UDP socket that is only connected
+/// sends nothing, it just makes the system pick a route. None without one.
+pub fn way_out() -> Option<IpAddr> {
+    let socket = std::net::UdpSocket::bind((std::net::Ipv4Addr::UNSPECIFIED, 0)).ok()?;
+    // An address set aside for documentation: any outside one picks the same route.
+    socket
+        .connect((std::net::Ipv4Addr::new(192, 0, 2, 1), 9))
+        .ok()?;
+    Some(socket.local_addr().ok()?.ip())
+}
+
 /// `bound` as the status lists it: home network addresses first, then
-/// anything else, then the tailnet ones, IPv4 last. The settings page and the
-/// setup read the last URL as the address to give a phone, so without a
+/// anything else, then the tailnet ones, IPv4 last in each. The settings page
+/// and the setup read the last URL as the address to give a phone, so without a
 /// MagicDNS name that is the tailnet's IPv4 one, the one a person can type.
-pub fn in_order(bound: &[SocketAddr]) -> Vec<SocketAddr> {
+/// Without Tailscale it is the home IPv4 one on the way out (`way_out`), before
+/// one of a VM adapter that a phone cannot reach.
+pub fn in_order(bound: &[SocketAddr], way_out: Option<IpAddr>) -> Vec<SocketAddr> {
     let mut out = bound.to_vec();
     out.sort_by_key(|a| {
-        if is_tailscale(&a.ip()) {
-            if a.is_ipv4() { 3 } else { 2 }
-        } else if is_home(&a.ip()) {
+        let ip = a.ip();
+        let group = if is_tailscale(&ip) {
+            2
+        } else if is_home(&ip) {
             0
         } else {
             1
-        }
+        };
+        (group, a.is_ipv4(), Some(ip) == way_out)
     });
     out
 }
@@ -208,8 +224,8 @@ pub fn in_order(bound: &[SocketAddr]) -> Vec<SocketAddr> {
 /// The status URLs for `bound`, in [`in_order`], and last the MagicDNS name
 /// on a tailnet address's port. The name is left out while no tailnet
 /// address is bound, as it would lead nowhere.
-pub fn urls(bound: &[SocketAddr], name: Option<&str>) -> Vec<String> {
-    let bound = in_order(bound);
+pub fn urls(bound: &[SocketAddr], way_out: Option<IpAddr>, name: Option<&str>) -> Vec<String> {
+    let bound = in_order(bound, way_out);
     let mut urls: Vec<String> = bound.iter().map(url).collect();
     if let Some(name) = name
         && let Some(tailnet) = bound.iter().find(|a| is_tailscale(&a.ip()))
@@ -507,7 +523,7 @@ mod tests {
         let name = Some("desk.example-tailnet.ts.net.");
         let six = url(&tailnet6);
         assert_eq!(
-            urls(&[tailnet, home, tailnet6], name),
+            urls(&[tailnet, home, tailnet6], None, name),
             vec![
                 "http://192.168.1.20:8790",
                 six.as_str(),
@@ -516,21 +532,41 @@ mod tests {
             ]
         );
         assert_eq!(
-            urls(&[home, tailnet, tailnet6], None).last().unwrap(),
+            urls(&[home, tailnet, tailnet6], Some(home.ip()), None)
+                .last()
+                .unwrap(),
             "http://100.64.0.1:8790",
             "without a name the last is the tailnet's IPv4 address"
         );
         // The name rides on a tailnet address's port, wherever that sits.
         let odd = sock("100.64.0.1:9000");
         assert_eq!(
-            urls(&[home, odd], name).last().unwrap(),
+            urls(&[home, odd], None, name).last().unwrap(),
             "http://desk.example-tailnet.ts.net:9000"
         );
         // No tailnet address bound: the name leads nowhere and is left out.
-        assert_eq!(urls(&[home], name), vec!["http://192.168.1.20:8790"]);
+        assert_eq!(urls(&[home], None, name), vec!["http://192.168.1.20:8790"]);
         assert_eq!(
-            urls(&[sock("127.0.0.1:8790")], None),
+            urls(&[sock("127.0.0.1:8790")], None, None),
             vec!["http://127.0.0.1:8790"]
+        );
+    }
+
+    #[test]
+    fn without_tailscale_the_last_address_is_the_one_a_phone_at_home_can_type() {
+        let home = sock("10.0.0.2:8790");
+        let home6 = sock("[fd12:3456:789a::5]:8790");
+        let vm = sock("192.168.1.20:8790");
+        let last = |way_out: Option<IpAddr>| urls(&[home, vm, home6], way_out, None).pop().unwrap();
+        assert_eq!(last(Some(home.ip())), "http://10.0.0.2:8790");
+        assert_eq!(last(Some(vm.ip())), "http://192.168.1.20:8790");
+        // The way out may be a VPN's, or there is none: still never the IPv6 one.
+        for other in [None, Some(ip("100.64.0.1"))] {
+            assert!(!last(other).contains('['));
+        }
+        assert_eq!(
+            urls(&[home, home6], None, None).pop().unwrap(),
+            "http://10.0.0.2:8790"
         );
     }
 }

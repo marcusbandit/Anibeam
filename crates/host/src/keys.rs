@@ -74,6 +74,16 @@ pub struct PersonKept {
 }
 
 impl Whose {
+    /// Whether a request over the tailnet may change what is kept to `seen`: a
+    /// device never seen there may turn out to be anyone's, and one may get
+    /// another Tailscale id, but a known device stays its person's until it
+    /// pairs again. A proof does not say which tailnet address it was sent to, so
+    /// another person's machine could pass one on as if it were its own.
+    fn may_become(&self, seen: &Whose) -> bool {
+        let id = |w: &Whose| w.person.as_ref().map(|p| p.id.clone());
+        self.node.is_none() || id(self) == id(seen)
+    }
+
     /// Who a request from this device is answered as, when this machine
     /// belongs to `me`.
     pub fn asker(&self, me: Option<&TailnetUser>) -> Asker {
@@ -106,6 +116,10 @@ pub struct Keys {
     /// Held while the key is read or made, so two first requests make one.
     mine: Mutex<Mine>,
     paired: Mutex<Vec<Paired>>,
+    /// Held while the list changes in the store and then in `paired`, so two
+    /// changes at once cannot leave the older list in memory, and with it a
+    /// device that was just unpaired.
+    changing: Mutex<()>,
     seen: Mutex<Seen>,
     /// The device whose pairing was last taken, and whose it was then.
     asking: Mutex<Option<(String, Whose)>>,
@@ -136,6 +150,7 @@ impl Keys {
         Keys {
             mine: Mutex::new(Mine::default()),
             paired: Mutex::new(Vec::new()),
+            changing: Mutex::new(()),
             seen: Mutex::new(Seen::default()),
             asking: Mutex::new(None),
         }
@@ -289,6 +304,7 @@ fn load_or_make(path: &Path) -> Option<DeviceKey> {
 
 /// Reads the paired keys from the store into the host.
 pub fn load(host: &Host) {
+    let _changing = recover(&host.keys.changing);
     match host
         .services
         .store
@@ -320,6 +336,7 @@ pub fn pair(host: &Host, key: &str, name: &str, whose: Option<Whose>) -> Result<
         at: anibeam_foundation::time::now_secs(),
         whose,
     };
+    let _changing = recover(&host.keys.changing);
     let list = host.services.store.write(move |c| {
         let mut list: Vec<Paired> = settings::get_or_default(c, settings::PAIRED_DEVICES)?;
         let known = list
@@ -340,9 +357,19 @@ pub fn pair(host: &Host, key: &str, name: &str, whose: Option<Whose>) -> Result<
 }
 
 /// Keeps whose device the paired `key` is, as a signed request over the
-/// tailnet just showed. Writes only when that is news.
+/// tailnet just showed. Writes only when that is news, and never moves a known
+/// device to another person (`Whose::may_become`).
 pub fn learn(host: &Host, key: &str, whose: Whose) -> Result<(), CoreError> {
     if host.keys.whose(key).as_ref() == Some(&whose) {
+        return Ok(());
+    }
+    let _changing = recover(&host.keys.changing);
+    if let Some(kept) = host.keys.whose(key)
+        && !kept.may_become(&whose)
+    {
+        tracing::debug!(
+            "host: a paired key came from another person's device; it stays whose it was"
+        );
         return Ok(());
     }
     let key = key.to_ascii_lowercase();
@@ -361,6 +388,7 @@ pub fn learn(host: &Host, key: &str, whose: Whose) -> Result<(), CoreError> {
 /// Forgets the pairing with `key`.
 pub fn unpair(host: &Host, key: &str) -> Result<(), CoreError> {
     let key = key.to_ascii_lowercase();
+    let _changing = recover(&host.keys.changing);
     let list = host.services.store.write(move |c| {
         let mut list: Vec<Paired> = settings::get_or_default(c, settings::PAIRED_DEVICES)?;
         list.retain(|p| p.key != key);
@@ -395,6 +423,27 @@ mod tests {
             at: 0,
             whose: None,
         }]);
+    }
+
+    #[test]
+    fn a_known_device_stays_its_persons_until_it_pairs_again() {
+        let of = |node: Option<&str>, person: Option<&str>| Whose {
+            node: node.map(str::to_string),
+            person: person.map(|id| PersonKept {
+                id: id.into(),
+                login: String::new(),
+                name: String::new(),
+            }),
+        };
+        let owners = of(Some("nPhone"), None);
+        assert!(!owners.may_become(&of(Some("nTablet"), Some("200"))));
+        assert!(owners.may_become(&of(Some("nNew"), None)), "a new id");
+        let friends = of(Some("nTablet"), Some("200"));
+        assert!(!friends.may_become(&owners));
+        assert!(!friends.may_become(&of(Some("nX"), Some("300"))));
+        assert!(friends.may_become(&of(Some("nY"), Some("200"))));
+        // Paired at home and never seen on the tailnet: that says whose it is.
+        assert!(of(None, None).may_become(&friends));
     }
 
     #[test]

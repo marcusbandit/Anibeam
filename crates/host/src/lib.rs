@@ -87,6 +87,9 @@ pub trait Front: Send + Sync {
     /// The skip windows found so far for an open session
     /// (`playback::session::windows_of`).
     fn skip_windows(&self, session: u64) -> Result<Vec<SkipWindow>, CoreError>;
+    /// Whether `profile` has a session open on `file`, playing or paused
+    /// (`playback::session::Sessions::has_open`).
+    fn is_open(&self, profile: u64, file: u64) -> bool;
 }
 
 /// The host team (#854): the tailnet host the phone reads, its keys and
@@ -926,10 +929,14 @@ impl Serving {
 
     fn status(&self) -> HostStatus {
         let bound: Vec<SocketAddr> = self.listeners.iter().map(|l| l.at).collect();
-        let shown: Vec<String> = addr::in_order(&bound).iter().map(addr::shown).collect();
+        let way_out = addr::way_out();
+        let shown: Vec<String> = addr::in_order(&bound, way_out)
+            .iter()
+            .map(addr::shown)
+            .collect();
         HostStatus {
             enabled: true,
-            urls: addr::urls(&bound, self.name.as_deref()),
+            urls: addr::urls(&bound, way_out, self.name.as_deref()),
             message: anibeam_contract::i18n::tr(
                 "core-host-serving",
                 &[("addresses", shown.join(", ").into())],
@@ -1138,7 +1145,7 @@ impl Serving {
                     // what arrives there is judged as off the tailnet whatever address
                     // it claims (#558).
                     if addr::is_home(&trust::canonical(at.ip())) {
-                        app = app.layer(axum::Extension(server::HomeListener));
+                        app = app.layer(axum::Extension(server::HomeListener(at)));
                     }
                     let task = tokio::spawn(async move {
                         let app = app.into_make_service_with_connect_info::<SocketAddr>();

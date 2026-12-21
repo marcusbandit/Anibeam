@@ -70,6 +70,11 @@
 //! player cannot sign each range request, a device off the tailnet asks for a
 //! [`Ticket`] for one file at [`tickets_query`] when its hello says
 //! [`Hello::tickets`], and plays that file's routes under [`ticket_base`].
+//! The connection there is not encrypted, so a signed request also names the
+//! address it was sent to and the hash of its body ([`proof`]), the hello signs
+//! the host's clock when asked at [`hello_query`], and [`DOWNLOAD_CALLS`] and
+//! [`TRACKER_CALLS`], which can carry keys and tokens, are neither offered nor
+//! taken.
 //!
 //! Times are Unix seconds. Every optional field may be absent or `null`, and a
 //! client must ignore fields it does not know: [`API_VERSION`] only moves for a
@@ -88,6 +93,12 @@ pub mod proof;
 pub const DEFAULT_PORT: u16 = 8790;
 /// `GET`: [`Hello`].
 pub const HELLO: &str = "/api/v1/hello";
+/// The [`HELLO`] request of a client that wants the host's clock signed
+/// ([`Hello::seal`]): `nonce` is letters and digits, new each time.
+pub fn hello_query(nonce: &str) -> String {
+    format!("{HELLO}?nonce={nonce}")
+}
+
 /// `GET`: [`Snapshot`].
 pub const SNAPSHOT: &str = "/api/v1/snapshot";
 /// What [`Hello::app`] says, so a client knows it reached Anibeam and not
@@ -442,6 +453,11 @@ pub struct Hello {
     /// from an older host, and on the tailnet.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub tickets: bool,
+    /// The host's signature over [`Hello::now`] and the nonce the client sent
+    /// ([`hello_query`]), in hex (`proof::hello_sealed`). Absent when the client
+    /// sent none, and from an older host.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub seal: String,
 }
 
 /// The person a host answers a device as ([`Hello::profile`]), named as
@@ -790,10 +806,11 @@ mod tests {
             profile: None,
             limited: false,
             tickets: false,
+            seal: String::new(),
         };
         let text = serde_json::to_string(&hello).unwrap();
         assert!(
-            !text.contains("limited") && !text.contains("tickets"),
+            !text.contains("limited") && !text.contains("tickets") && !text.contains("seal"),
             "{text}"
         );
         let limited = Hello {

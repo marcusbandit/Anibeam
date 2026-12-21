@@ -256,7 +256,8 @@ async fn trusted(
     );
     let route = request.uri().path().to_string();
     let home = team.home_network();
-    let home_listener = request.extensions().get::<HomeListener>().is_some();
+    let arrived = request.extensions().get::<HomeListener>().copied();
+    let home_listener = arrived.is_some();
     // Reading the tailnet can run `tailscale`, and the key the keyring, so
     // both stay off the async threads.
     let served = st.clone();
@@ -295,7 +296,11 @@ async fn trusted(
             asker = Some(team.asker(from.ip()));
             whose = team.whose(from.ip());
             if let (keys::Proof::Paired { key, .. }, Some(whose)) = (&proof, &whose) {
-                keys::learn(&team, key, whose.clone())?;
+                // Kept for the home network. The request itself does not need it, and
+                // the next one tries again.
+                if let Err(e) = keys::learn(&team, key, whose.clone()) {
+                    tracing::warn!("host: whose device a paired key is was not kept: {e}");
+                }
             }
         }
         // A paired proof opens only an address off the tailnet. One the host
@@ -383,6 +388,14 @@ async fn trusted(
         }
         Judged::Answered(profile, who, outside) => {
             if outside {
+                // A request signed for another address was passed on by what answers there.
+                if let Some(HomeListener(at)) = arrived
+                    && !wire::proof::address_matches(request.uri().query(), &at)
+                {
+                    tracing::debug!("host refused {from}: signed for another address than {at}");
+                    return error(StatusCode::FORBIDDEN, SIGNED_ELSEWHERE);
+                }
+                request.extensions_mut().insert(OffTailnet);
                 request = match signed_body(request).await {
                     Ok(request) => request,
                     Err(refused) => return *refused,
@@ -407,6 +420,10 @@ async fn trusted(
     }
     next.run(request).await
 }
+
+/// What a device is told when its request was not signed for the address it came to.
+const SIGNED_ELSEWHERE: &str =
+    "That request was signed for another address than this one. Update Anibeam there.";
 
 /// The most a signed request's body may be: the calls are small JSON.
 const SIGNED_BODY_MAX: usize = 2 * 1024 * 1024;
@@ -462,6 +479,10 @@ async fn under_ticket(
             Instant::now(),
             time::now_secs(),
             |key| matches!(team.paired_as(key), Some(PairedAs::Asker(..))),
+            |profile, file| {
+                let front = team.front.get();
+                front.is_some_and(|front| front.is_open(profile, file))
+            },
         )
     })
     .await
@@ -524,9 +545,15 @@ pub struct DeviceOf(pub keys::Whose);
 
 /// On every request that arrived on a home network address (#558). Anyone on
 /// that network can send from a tailnet source address, so such a request is
-/// judged as off the tailnet whatever its source.
+/// judged as off the tailnet whatever its source. Holds the address it arrived
+/// on, which a paired device's request must be signed for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct HomeListener;
+pub struct HomeListener(pub std::net::SocketAddr);
+
+/// Set by [`trusted`] on a request it answers from off the tailnet, where the
+/// connection is not encrypted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OffTailnet;
 
 /// The verdict for a request from `from`, which arrived on a home network
 /// address when `home_listener`.
@@ -650,6 +677,7 @@ async fn hello(
     person: Option<axum::Extension<Person>>,
     limited: Option<axum::Extension<Limited>>,
     home_listener: Option<axum::Extension<HomeListener>>,
+    uri: Uri,
 ) -> Response {
     // Downloads are offered only to the owner's devices, the only ones the call route
     // takes them from (#733).
@@ -662,7 +690,11 @@ async fn hello(
         .as_ref()
         .and_then(|team| team.keys.mine(&team.services.paths.device_key_path()));
     if limited.is_some() {
-        return send(&limited_hello(&st.host, key.map(|k| k.public())));
+        return send(&sealed(
+            limited_hello(&st.host, key.as_ref().map(|k| k.public())),
+            key.as_deref(),
+            &uri,
+        ));
     }
     let streaming = team.as_ref().is_some_and(|team| team.streaming());
     let relayed = team
@@ -688,21 +720,37 @@ async fn hello(
         .flatten(),
         _ => None,
     };
+    let away = home_listener.is_some() || off_tailnet(from.ip());
     let hello = wire::Hello {
         app: wire::APP.to_string(),
         api: wire::API_VERSION,
         version: anibeam_net::VERSION.to_string(),
         host: st.host.clone(),
         now: time::now_secs(),
-        features: features(streaming, key.is_some(), owner),
-        key: key.map(|k| k.public()).unwrap_or_default(),
+        features: features(streaming, key.is_some(), owner, away),
+        key: key.as_ref().map(|k| k.public()).unwrap_or_default(),
         streaming_off: !streaming,
         relayed,
         profile: named,
         limited: false,
-        tickets: home_listener.is_some() || off_tailnet(from.ip()),
+        tickets: away,
+        seal: String::new(),
     };
-    send(&hello)
+    send(&sealed(hello, key.as_deref(), &uri))
+}
+
+/// `hello` with its clock signed by this machine's `key` over the nonce the
+/// client sent, when it sent one ([`wire::hello_query`]).
+fn sealed(mut hello: wire::Hello, key: Option<&wire::proof::DeviceKey>, uri: &Uri) -> wire::Hello {
+    let nonce = uri
+        .query()
+        .unwrap_or_default()
+        .split('&')
+        .find_map(|pair| pair.strip_prefix("nonce="));
+    if let Some((key, nonce)) = key.zip(nonce) {
+        hello.seal = key.seal_hello(nonce, hello.now).unwrap_or_default();
+    }
+    hello
 }
 
 fn send<T: serde::Serialize>(value: &T) -> Response {
@@ -737,6 +785,7 @@ fn limited_hello(host: &str, key: Option<String>) -> wire::Hello {
         profile: None,
         limited: true,
         tickets: false,
+        seal: String::new(),
     }
 }
 
@@ -813,13 +862,17 @@ fn ticket_file(query: Option<&str>) -> Option<u64> {
 /// proofs while it has its key; streaming while its switch is on;
 /// converting too when ffmpeg and an encoder work here, which the first
 /// hello starts finding out rather than waits for, so hello stays quick.
-fn features(streaming: bool, keyed: bool, owner: bool) -> Vec<String> {
+/// Downloads and trackers are left out off the tailnet (`away`), where the call
+/// route refuses them.
+fn features(streaming: bool, keyed: bool, owner: bool, away: bool) -> Vec<String> {
     let mut out = vec![
         wire::FEATURE_PEERS.to_string(),
         wire::FEATURE_HISTORY.to_string(),
-        wire::FEATURE_TRACKERS.to_string(),
     ];
-    if owner {
+    if !away {
+        out.push(wire::FEATURE_TRACKERS.to_string());
+    }
+    if owner && !away {
         out.push(wire::FEATURE_DOWNLOADS.to_string());
     }
     if keyed {

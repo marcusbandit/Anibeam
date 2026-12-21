@@ -1,6 +1,7 @@
 //! HTTP to the host and to AniList.
 
 use std::collections::HashMap;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -150,22 +151,96 @@ impl Pairing {
     }
 }
 
-/// Of the addresses a host's name looks up to, the one a player off the tailnet should
-/// use: one the host listens on with home network sharing (#558), a private IPv4 address
-/// first, then a unique-local IPv6 one outside Tailscale's. None when there is neither.
-pub fn pick_stream_addr(all: &[std::net::SocketAddr]) -> Option<std::net::SocketAddr> {
-    use std::net::IpAddr;
-    let private_v4 =
-        |a: &&std::net::SocketAddr| matches!(a.ip(), IpAddr::V4(v4) if v4.is_private());
-    let local_v6 = |a: &&std::net::SocketAddr| {
-        matches!(a.ip(), IpAddr::V6(v6)
-            if (v6.segments()[0] & 0xfe00) == 0xfc00
-                && v6.segments()[..3] != [0xfd7a, 0x115c, 0xa1e0])
-    };
-    all.iter()
-        .find(private_v4)
-        .or_else(|| all.iter().find(local_v6))
-        .copied()
+/// The address each host last answered at, by base URL, once its name looked up to one
+/// that is neither the tailnet's nor this device's own. Every later request goes there, so
+/// a ticket is asked for where the player will play, and each names it to the host (#558).
+static REACHED: OnceLock<Mutex<HashMap<String, SocketAddr>>> = OnceLock::new();
+
+fn reached() -> std::sync::MutexGuard<'static, HashMap<String, SocketAddr>> {
+    REACHED
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
+/// An address Tailscale gives out, where the connection itself is encrypted.
+fn on_tailnet(ip: IpAddr) -> bool {
+    match ip.to_canonical() {
+        IpAddr::V4(v4) => v4.octets()[0] == 100 && (64..=127).contains(&v4.octets()[1]),
+        IpAddr::V6(v6) => v6.segments()[..3] == [0xfd7a, 0x115c, 0xa1e0],
+    }
+}
+
+/// The addresses to ask one by one for a host whose name looks up to `all`: its tailnet
+/// ones, then those it listens on with home network sharing (#558), private IPv4 before
+/// unique-local IPv6, then the rest. A name such as desk.local can also give an address the
+/// computer no longer has, or a global one it does not listen on. Empty when all of them
+/// are the tailnet's or this device's own: such a host is asked by its name.
+fn ways_in(all: &[SocketAddr]) -> Vec<SocketAddr> {
+    if all
+        .iter()
+        .all(|a| on_tailnet(a.ip()) || a.ip().to_canonical().is_loopback())
+    {
+        return Vec::new();
+    }
+    let mut ways: Vec<SocketAddr> = Vec::new();
+    for a in all {
+        // Made afresh, which drops a link's scope: a URL cannot carry it as it is.
+        let a = SocketAddr::new(a.ip().to_canonical(), a.port());
+        if !ways.contains(&a) {
+            ways.push(a);
+        }
+    }
+    ways.sort_by_key(|a| match a.ip() {
+        ip if on_tailnet(ip) => 0,
+        IpAddr::V4(v4) if v4.is_private() => 1,
+        IpAddr::V6(v6) if (v6.segments()[0] & 0xfe00) == 0xfc00 => 2,
+        _ => 3,
+    });
+    ways
+}
+
+/// What `ask` got from the first of `ways` that gave an answer, and that way. Otherwise
+/// the first error from something that did answer, or the last one.
+fn first_way<T>(
+    ways: &[SocketAddr],
+    mut ask: impl FnMut(SocketAddr) -> Result<T, HostError>,
+) -> Option<Result<(SocketAddr, T), HostError>> {
+    let mut failed: Option<HostError> = None;
+    for &at in ways {
+        match ask(at) {
+            Ok(got) => return Some(Ok((at, got))),
+            Err(e) => {
+                if failed
+                    .as_ref()
+                    .is_none_or(|f| matches!(f, HostError::Unreachable(_)))
+                {
+                    failed = Some(e);
+                }
+            }
+        }
+    }
+    failed.map(Err)
+}
+
+/// `http://192.168.1.5:8790`, an IPv6 address in brackets, as a URL wants it.
+fn base_of(at: SocketAddr) -> String {
+    format!("http://{}", SocketAddr::new(at.ip(), at.port()))
+}
+
+fn hello_path(nonce: Option<&str>) -> String {
+    nonce.map_or_else(|| api::HELLO.to_string(), api::hello_query)
+}
+
+/// The time to date proofs by, from a hello that answered `nonce`. Off the tailnet anyone
+/// on the way can answer in the computer's place, and with a clock set ahead it would
+/// collect proofs that are good later. So there the computer's clock counts only when its
+/// key signed it, and otherwise the phone goes by its own.
+fn clock(hello: &Hello, nonce: Option<&str>) -> i64 {
+    match nonce {
+        Some(n) if !proof::hello_sealed(&hello.key, n, hello.now, &hello.seal) => crate::now(),
+        _ => hello.now,
+    }
 }
 
 pub struct HostClient {
@@ -191,15 +266,20 @@ impl HostClient {
     }
 
     /// The proof header for one request, when the host reads proofs and the phone has a
-    /// key. Made afresh for every try: a nonce is good once. The hello itself goes
-    /// unsigned: it is how the phone learns the host's key, and a host whose key changed
-    /// would refuse a hello signed to the old one.
+    /// key. Made afresh for every try: a nonce is good once.
     fn proof(&self, method: &str, path: &str) -> Option<String> {
-        if path == api::HELLO {
-            return None;
-        }
         let (host, ahead) = hosts().get(&self.address.base_url())?.clone();
         self.proof_to(&host, ahead, method, path)
+    }
+
+    /// Where a request for `path` goes: the base, and the path with the address in it once
+    /// the host answered at one off the tailnet, for the proof to sign ([`reached`]).
+    fn dial(&self, path: &str) -> (String, String) {
+        let base = self.address.base_url();
+        match reached().get(&base) {
+            Some(at) => (base_of(*at), proof::with_address(path, at)),
+            None => (base, path.to_string()),
+        }
     }
 
     /// A proof for the computer with key `host`, whose clock is `ahead`.
@@ -218,17 +298,20 @@ impl HostClient {
 
     /// One `GET`, whatever status came back: the status and the body.
     fn fetch(&self, path: &str, limit: u64) -> Result<(u16, Vec<u8>), HostError> {
-        self.fetch_signed(path, limit, || self.proof("GET", path))
+        let (base, path) = self.dial(path);
+        self.fetch_signed(&base, &path, limit, || self.proof("GET", &path))
     }
 
-    /// [`Self::fetch`], with the proof `sign` makes for each try.
+    /// [`Self::fetch`] of `path` as it is at `base`, with the proof `sign` makes for each
+    /// try.
     fn fetch_signed(
         &self,
+        base: &str,
         path: &str,
         limit: u64,
         sign: impl Fn() -> Option<String>,
     ) -> Result<(u16, Vec<u8>), HostError> {
-        let url = format!("{}{}", self.address.base_url(), path);
+        let url = format!("{base}{path}");
         // A connection that drops before the answer gets one more try: every route is a
         // GET that changes nothing.
         let dropped = |e: &ureq::Error| {
@@ -293,13 +376,13 @@ impl HostClient {
 
     /// The host's first address, with the name looked up. A hello looks it up first,
     /// because a failed lookup reaches ureq as a bare "Invalid argument" on Android.
-    fn lookup(&self) -> Result<std::net::SocketAddr, HostError> {
+    fn lookup(&self) -> Result<SocketAddr, HostError> {
         self.lookup_all().map(|all| all[0])
     }
 
     /// Every address the host's name looks up to, in the order the resolver gave them;
     /// never empty.
-    fn lookup_all(&self) -> Result<Vec<std::net::SocketAddr>, HostError> {
+    fn lookup_all(&self) -> Result<Vec<SocketAddr>, HostError> {
         use std::net::ToSocketAddrs;
         let host = self
             .address
@@ -396,7 +479,8 @@ impl HostClient {
     /// answers too, up to the two minutes a pairing lasts; true once both trusted.
     pub fn pair_answer(&self, pairing: &Pairing, trust: bool) -> Result<bool, HostError> {
         let path = api::pair_answer_query(&pairing.host_nonce, trust);
-        let url = format!("{}{}", self.address.base_url(), path);
+        let (base, path) = self.dial(&path);
+        let url = format!("{base}{path}");
         let mut request = self
             .agent
             .post(&url)
@@ -420,17 +504,8 @@ impl HostClient {
         path: &str,
         host: &str,
     ) -> Result<T, HostError> {
-        self.post_json_at(&self.address.base_url(), path, host)
-    }
-
-    /// [`Self::post_json`] to `base` in place of the host's own address: the same host
-    /// at one address its name looks up to. Signed as for the host's address.
-    fn post_json_at<T: serde::de::DeserializeOwned>(
-        &self,
-        base: &str,
-        path: &str,
-        host: &str,
-    ) -> Result<T, HostError> {
+        let (base, path) = self.dial(path);
+        let path = path.as_str();
         let url = format!("{base}{path}");
         let mut request = self.agent.post(&url);
         if let Some(p) = self.proof("POST", path) {
@@ -476,22 +551,76 @@ impl HostClient {
             .map_err(|e| HostError::Bad(tr!("client-pair-failed", why = e.to_string())))
     }
 
+    /// The hello itself goes unsigned: it is how the phone learns the host's key, and a
+    /// host whose key changed would refuse a hello signed to the old one.
     fn hello_unpinned(&self) -> Result<Hello, HostError> {
-        self.lookup()?;
-        let (status, body) = self.fetch(api::HELLO, 64 * 1024)?;
-        self.read_hello(status, &body)
+        let ways = ways_in(&self.lookup_all()?);
+        let base = self.address.base_url();
+        let answer = first_way(&ways, |at| {
+            let nonce = self.hello_nonce(at)?;
+            self.hello_at(
+                &base_of(at),
+                &hello_path(nonce.as_deref()),
+                nonce.as_deref(),
+                || None,
+            )
+        });
+        match answer {
+            Some(Ok((at, hello))) => {
+                reached().insert(base, at);
+                Ok(hello)
+            }
+            Some(Err(e)) => {
+                reached().remove(&base);
+                Err(e)
+            }
+            None => {
+                reached().remove(&base);
+                self.hello_at(&base, api::HELLO, None, || None)
+            }
+        }
     }
 
     /// The hello signed to `host_key`, whose clock is `ahead`: the one hello the phone
     /// signs, for a computer that answered the unsigned one only as far as pairing.
     fn hello_signed(&self, host_key: &str, ahead: i64) -> Result<Hello, HostError> {
-        let (status, body) = self.fetch_signed(api::HELLO, 64 * 1024, || {
-            self.proof_to(host_key, ahead, "GET", api::HELLO)
-        })?;
-        self.read_hello(status, &body)
+        let at = reached().get(&self.address.base_url()).copied();
+        let nonce = at.map(|at| self.hello_nonce(at)).transpose()?.flatten();
+        let (base, path) = self.dial(&hello_path(nonce.as_deref()));
+        self.hello_at(&base, &path, nonce.as_deref(), || {
+            self.proof_to(host_key, ahead, "GET", &path)
+        })
     }
 
-    fn read_hello(&self, status: u16, body: &[u8]) -> Result<Hello, HostError> {
+    /// A nonce for the computer at `at` to sign its clock over, off the tailnet.
+    fn hello_nonce(&self, at: SocketAddr) -> Result<Option<String>, HostError> {
+        if on_tailnet(at.ip()) {
+            return Ok(None);
+        }
+        let mut nonce = [0u8; 16];
+        getrandom::fill(&mut nonce).map_err(|e| HostError::Bad(e.to_string()))?;
+        Ok(Some(proof::hex(&nonce)))
+    }
+
+    /// One hello, from `path` at `base`, which asks the computer to sign its clock over
+    /// `nonce` when there is one, with the proof `sign` makes.
+    fn hello_at(
+        &self,
+        base: &str,
+        path: &str,
+        nonce: Option<&str>,
+        sign: impl Fn() -> Option<String>,
+    ) -> Result<Hello, HostError> {
+        let (status, body) = self.fetch_signed(base, path, 64 * 1024, sign)?;
+        self.read_hello(status, &body, nonce)
+    }
+
+    fn read_hello(
+        &self,
+        status: u16,
+        body: &[u8],
+        nonce: Option<&str>,
+    ) -> Result<Hello, HostError> {
         if status != 200 {
             // A refusal is the computer's own word; any other status on the hello route is
             // a web server that is not Anibeam.
@@ -505,7 +634,7 @@ impl HostClient {
                 )),
             });
         }
-        let hello: Hello = serde_json::from_slice(body)
+        let mut hello: Hello = serde_json::from_slice(body)
             .map_err(|_| HostError::NotAnibeam(tr!("client-not-anibeam-hello")))?;
         if hello.app != api::APP {
             return Err(HostError::NotAnibeam(tr!(
@@ -516,6 +645,7 @@ impl HostClient {
         if hello.api > api::API_VERSION {
             return Err(HostError::TooNew(hello.api));
         }
+        hello.now = clock(&hello, nonce);
         let base = self.address.base_url();
         if hello.features.iter().any(|f| f == api::FEATURE_PROOF) && !hello.key.is_empty() {
             hosts().insert(base.clone(), (hello.key.clone(), hello.now - crate::now()));
@@ -557,28 +687,20 @@ impl HostClient {
     /// plays it: `http://192.168.1.5:8790/t/<token>`. Put [`api::file_path`] of the same
     /// file, or a path under it, after the base.
     pub fn stream_base(&self, file: u64) -> Result<String, HostError> {
-        // A SocketAddr writes an IPv6 address in brackets, as a URL wants it, and one made
-        // afresh drops a link's scope, which a URL cannot carry as it is.
-        let base_of = |a: std::net::SocketAddr| {
-            format!("http://{}", std::net::SocketAddr::new(a.ip(), a.port()))
-        };
         if !ticketed().contains(&self.address.base_url()) {
             return self.lookup().map(base_of);
         }
-        // On the home network a name such as desk.local may look up to a global IPv6
-        // address too, which the host does not listen on. The ticket is asked for at the
-        // address the player will use, so it is bound to the source address the phone
-        // uses for it.
-        let all = self.lookup_all()?;
-        let base = base_of(pick_stream_addr(&all).unwrap_or(all[0]));
-        let ticket = self.ticket_at(&base, file)?;
+        // Asked for at the address the player will use, so it is bound to the source
+        // address the phone uses for it.
+        let (base, _) = self.dial("");
+        let ticket = self.ticket(file)?;
         Ok(format!("{base}{}", api::ticket_base(&ticket.token)))
     }
 
-    /// A ticket for `file`'s routes at `base`, asked for with a signed request (#558).
-    fn ticket_at(&self, base: &str, file: u64) -> Result<api::Ticket, HostError> {
+    /// A ticket for `file`'s routes, asked for with a signed request (#558).
+    fn ticket(&self, file: u64) -> Result<api::Ticket, HostError> {
         let path = api::tickets_query(file);
-        let ticket: api::Ticket = self.post_json_at(base, &path, &self.address.display())?;
+        let ticket: api::Ticket = self.post_json(&path, &self.address.display())?;
         // The token goes into a path as it is, so anything but hex is not a ticket.
         if ticket.token.is_empty() || !ticket.token.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(HostError::Bad(tr!(
@@ -594,8 +716,9 @@ impl HostClient {
     /// `POST`s JSON and hands back the status and the answer, whatever the status. The
     /// body's hash goes in the signed path, so nobody on the way can swap the body.
     pub fn post(&self, path: &str, body: &[u8]) -> Result<(u16, Vec<u8>), HostError> {
-        let path = &proof::with_body(path, body);
-        let url = format!("{}{}", self.address.base_url(), path);
+        let (base, path) = self.dial(path);
+        let path = &proof::with_body(&path, body);
+        let url = format!("{base}{path}");
         let mut request = self
             .agent
             .post(&url)
@@ -859,23 +982,100 @@ mod proof_tests {
     }
 
     #[test]
-    fn a_player_off_the_tailnet_uses_an_address_the_host_listens_on() {
-        use std::net::{IpAddr, Ipv6Addr, SocketAddr};
+    fn a_host_off_the_tailnet_is_asked_first_where_it_listens() {
+        use std::net::Ipv6Addr;
         let at = |ip: IpAddr| SocketAddr::new(ip, 8790);
         let global6 = at(IpAddr::from(Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 5)));
         let local6 = at("fd12::5".parse().unwrap());
         let tailnet6 = at(IpAddr::from(Ipv6Addr::new(
             0xfd7a, 0x115c, 0xa1e0, 0, 0, 0, 0, 5,
         )));
-        let home = at("192.168.1.5".parse().unwrap());
+        let tailnet = at("100.64.0.1".parse().unwrap());
+        let (old, home) = (
+            at("192.168.1.4".parse().unwrap()),
+            at("192.168.1.5".parse().unwrap()),
+        );
         let public4 = at("198.51.100.5".parse().unwrap());
-        // A dual-stack name: the global IPv6 address comes first, the home one is used.
-        assert_eq!(pick_stream_addr(&[global6, local6, home]), Some(home));
-        assert_eq!(pick_stream_addr(&[global6, local6]), Some(local6));
-        // Tailscale's own IPv6 prefix is not the home network.
-        assert_eq!(pick_stream_addr(&[global6, tailnet6, local6]), Some(local6));
-        assert_eq!(pick_stream_addr(&[global6, tailnet6, public4]), None);
-        assert_eq!(pick_stream_addr(&[]), None);
+        // A dual-stack name: the global IPv6 address comes first, the home ones are asked first.
+        assert_eq!(
+            ways_in(&[global6, local6, old, home, old]),
+            [old, home, local6, global6]
+        );
+        assert_eq!(ways_in(&[public4, home, tailnet]), [tailnet, home, public4]);
+        // All on the tailnet, or this device: asked by name, as ever.
+        assert!(ways_in(&[tailnet, tailnet6]).is_empty());
+        assert!(ways_in(&[at("127.0.0.1".parse().unwrap())]).is_empty());
+
+        // A lease the computer no longer has is passed over, and what answers is kept.
+        let gone = || HostError::Unreachable("gone".into());
+        let ask = |a: SocketAddr| if a == home { Ok("desk") } else { Err(gone()) };
+        assert_eq!(
+            first_way(&[old, home, local6], ask),
+            Some(Ok((home, "desk")))
+        );
+        // Something else answering there says more than nothing answering elsewhere.
+        let router = HostError::NotAnibeam("router".into());
+        let none = first_way(&[old, home, local6], |a| {
+            Err::<(), _>(if a == home { router.clone() } else { gone() })
+        });
+        assert_eq!(none, Some(Err(router)));
+        assert_eq!(first_way(&[], |_| Ok(())), None);
+    }
+
+    #[test]
+    fn off_the_tailnet_only_a_clock_the_host_signed_counts() {
+        let host_key = DeviceKey::from_seed([9; 32]);
+        let ahead = crate::now() + 3600;
+        let mut said: Hello =
+            serde_json::from_str(&hello(&[api::FEATURE_PROOF], &host_key.public(), ahead)).unwrap();
+        let own = |t: i64| t.abs_diff(crate::now()) < 60;
+        // On the tailnet, as it says.
+        assert_eq!(clock(&said, None), ahead);
+        assert!(own(clock(&said, Some("n1"))), "nothing signed");
+        said.seal = host_key.seal_hello("n1", ahead).unwrap();
+        assert_eq!(clock(&said, Some("n1")), ahead);
+        assert!(own(clock(&said, Some("n2"))), "signed for another hello");
+        said.now += 3600;
+        assert!(own(clock(&said, Some("n1"))), "changed on the way");
+        // Signed by whoever answers, under the computer's key.
+        said.seal = DeviceKey::from_seed([1; 32])
+            .seal_hello("n1", said.now)
+            .unwrap();
+        assert!(own(clock(&said, Some("n1"))));
+    }
+
+    #[test]
+    fn a_request_off_the_tailnet_is_signed_for_the_address_it_goes_to() {
+        let host_key = DeviceKey::from_seed([9; 32]).public();
+        let now = crate::now();
+        let ticket = serde_json::json!({ "token": "ab", "file": 7, "idle_for": 600 }).to_string();
+        let plain = hello(&[api::FEATURE_PROOF], &host_key, now);
+        let (address, seen) = host_answering(vec![plain, "{}".into(), "{}".into(), ticket]);
+        let client =
+            HostClient::new(agent(), address.clone()).with_key(DeviceKey::from_seed([7; 32]));
+        client.hello().unwrap();
+        seen.recv().unwrap();
+        // As if the name had looked up to an address on the home network.
+        let at: SocketAddr = format!("127.0.0.1:{}", address.port).parse().unwrap();
+        reached().insert(address.base_url(), at);
+        ticketed().insert(address.base_url());
+
+        client.get_bytes("/api/v1/posters/3").unwrap();
+        client.post(api::CALL, b"{}").unwrap();
+        let base = client.stream_base(7).unwrap();
+        assert_eq!(base, format!("http://{at}/t/ab"));
+        for (method, path) in [
+            ("GET", proof::with_address("/api/v1/posters/3", &at)),
+            (
+                "POST",
+                proof::with_body(&proof::with_address(api::CALL, &at), b"{}"),
+            ),
+            ("POST", proof::with_address(&api::tickets_query(7), &at)),
+        ] {
+            let (line, header) = seen.recv().unwrap();
+            assert!(line.starts_with(&format!("{method} {path} ")), "{line}");
+            proof::check(&header.unwrap(), &host_key, method, &path, now).unwrap();
+        }
     }
 
     #[test]

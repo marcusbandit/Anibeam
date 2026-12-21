@@ -3,7 +3,7 @@
 //! one file with a signed request and plays it under `/t/<token>/`. A ticket
 //! works only from the address that asked, answers as the profile the device
 //! was answered as, opens that file's routes and nothing else, lapses once
-//! unused for `IDLE`, and never outlives `LASTS`. It is good only while the
+//! unused for `IDLE` with the episode closed, and never outlives `LASTS`. It is good only while the
 //! device stays paired and switched on.
 //!
 //! The token itself says all of that, under a MAC only this machine's key can
@@ -26,8 +26,9 @@ use sha2::{Digest, Sha256};
 use super::addr;
 use super::trust::canonical;
 
-/// How long a ticket lasts unused. A paused episode longer than this needs a
-/// new one, which the phone asks for when it opens the episode again.
+/// How long a ticket lasts unused once its episode is closed. A paused one
+/// keeps its session open here, and its ticket with it: a converted episode
+/// comes in short pieces, so nothing else shows that it is still wanted.
 pub const IDLE: Duration = Duration::from_secs(3600);
 /// How long a ticket lasts however much it is used, in seconds.
 pub const LASTS: i64 = 24 * 3600;
@@ -197,7 +198,9 @@ impl Tickets {
 
     /// The profile a request for `path` with `token` from `ip` is answered
     /// as, when the ticket is good there now, opens `path`, and `may` still
-    /// lets its device in. Keep the second half until the answer is sent.
+    /// lets its device in. `is_open` says whether the profile still has the file
+    /// open, asked only about a ticket long unused. Keep the second half until the
+    /// answer is sent.
     #[allow(clippy::too_many_arguments)]
     pub fn check(
         &self,
@@ -208,6 +211,7 @@ impl Tickets {
         now: Instant,
         now_secs: i64,
         may: impl Fn(&str) -> bool,
+        is_open: impl Fn(u64, u64) -> bool,
     ) -> Option<(u64, InUse)> {
         // One spelling per token, or each would lapse on its own.
         let token = token.to_ascii_lowercase();
@@ -229,7 +233,10 @@ impl Tickets {
         }
         let mut uses = recover(&self.uses);
         let u = uses.get_mut(&token)?;
-        if u.open == 0 && now.saturating_duration_since(u.used) >= IDLE {
+        if u.open == 0
+            && now.saturating_duration_since(u.used) >= IDLE
+            && !is_open(ticket.profile, ticket.file)
+        {
             return None;
         }
         u.open += 1;
@@ -291,8 +298,17 @@ mod tests {
 
     /// The profile `token` is answered as, its answer sent at once.
     fn check(t: &Tickets, token: &str, from: &str, path: &str, now: Instant) -> Option<u64> {
-        t.check(&SEED, token, ip(from), path, now, NOW, |k| k == key())
-            .map(|(profile, _)| profile)
+        t.check(
+            &SEED,
+            token,
+            ip(from),
+            path,
+            now,
+            NOW,
+            |k| k == key(),
+            |_, _| false,
+        )
+        .map(|(profile, _)| profile)
     }
 
     #[test]
@@ -344,7 +360,16 @@ mod tests {
             assert_eq!(check(&t, &bad, PHONE, FILE, now), None, "at {at}");
         }
         // Another machine's key does not read it.
-        let other = t.check(&[8; 32], &tok, ip(PHONE), FILE, now, NOW, |_| true);
+        let other = t.check(
+            &[8; 32],
+            &tok,
+            ip(PHONE),
+            FILE,
+            now,
+            NOW,
+            |_| true,
+            |_, _| false,
+        );
         assert!(other.is_none());
         assert_eq!(check(&t, &tok, PHONE, FILE, now), Some(4));
     }
@@ -370,7 +395,16 @@ mod tests {
         let start = Instant::now();
         let tok = issue(&t, PHONE, 1, 1, start);
         let playing = t
-            .check(&SEED, &tok, ip(PHONE), FILE, start, NOW, |_| true)
+            .check(
+                &SEED,
+                &tok,
+                ip(PHONE),
+                FILE,
+                start,
+                NOW,
+                |_| true,
+                |_, _| false,
+            )
             .unwrap();
         // The player reads the film as one request and seeks only near its end.
         let end = start + IDLE * 2;
@@ -380,13 +414,48 @@ mod tests {
     }
 
     #[test]
+    fn a_ticket_waits_for_an_episode_left_paused_but_not_past_its_day() {
+        let t = Tickets::default();
+        let start = Instant::now();
+        let tok = issue(&t, PHONE, 4, 1, start);
+        let long = start + IDLE * 5;
+        let at = |secs: i64, open: bool| {
+            let is_open = |profile, file| open && (profile, file) == (4, 7);
+            t.check(
+                &SEED,
+                &tok,
+                ip(PHONE),
+                FILE,
+                long,
+                NOW + secs,
+                |_| true,
+                is_open,
+            )
+            .is_some()
+        };
+        assert!(!at(0, false), "closed, it lapsed long ago");
+        assert!(!at(LASTS, true));
+        assert!(at(0, true));
+        assert!(at(0, false), "and it is in use again");
+    }
+
+    #[test]
     fn a_ticket_ends_after_a_day_however_much_it_is_used() {
         let t = Tickets::default();
         let now = Instant::now();
         let tok = issue(&t, PHONE, 1, 1, now);
         let at = |secs: i64| {
-            t.check(&SEED, &tok, ip(PHONE), FILE, now, NOW + secs, |_| true)
-                .is_some()
+            t.check(
+                &SEED,
+                &tok,
+                ip(PHONE),
+                FILE,
+                now,
+                NOW + secs,
+                |_| true,
+                |_, _| false,
+            )
+            .is_some()
         };
         assert!(at(LASTS - 1));
         assert!(!at(LASTS));
@@ -410,7 +479,16 @@ mod tests {
         let t = Tickets::default();
         let now = Instant::now();
         let tok = issue(&t, PHONE, 1, 1, now);
-        let refused = t.check(&SEED, &tok, ip(PHONE), FILE, now, NOW, |_| false);
+        let refused = t.check(
+            &SEED,
+            &tok,
+            ip(PHONE),
+            FILE,
+            now,
+            NOW,
+            |_| false,
+            |_, _| false,
+        );
         assert!(refused.is_none());
     }
 
