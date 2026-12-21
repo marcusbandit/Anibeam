@@ -1436,3 +1436,4 @@ pair-gone = { $host } 컴퓨터와의 페어링이 끝났어요. 다시 시작�
 client-key-changed = { $host }에서 페어링할 때와 다른 키로 응답했어요. 다른 컴퓨터일 수 있어요. Anibeam을 다시 설치했다면 새로 페어링하세요.
 client-cannot-pair = { $host }의 Anibeam { $version } 버전은 아직 페어링을 지원하지 않아요. 그 컴퓨터의 Anibeam을 업데이트하세요.
 client-pair-failed = 페어링을 마칠 수 없었어요: { $why }
+client-tailscale-only = { $host }에 다운로드하려면 해당 컴퓨터의 Tailscale 주소로 연결하세요.

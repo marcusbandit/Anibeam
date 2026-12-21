@@ -1,5 +1,5 @@
-// Advanced: Usage log, Tailnet (Phone app host service, addresses, people, and trusted
-// devices), Watch together relay, Developer options, and Setup & Help.
+// Advanced: Usage log, Tailnet (Phone app host service, home network sharing, addresses,
+// people, and trusted devices), Watch together relay, Developer options, and Setup & Help.
 import QtQuick
 import QtQuick.Dialogs
 import QtCore
@@ -159,6 +159,8 @@ SettingsTab {
                 onClicked: frame.copyText(tab.enableCommand, words.t("settings-phone-command-copied"))
             }
         }
+        SettingRow { label: words.t("settings-tailnet-home-network")
+            Switch { objectName: "share-home-network"; checked: !!Door.preferences.share_on_home_network; onToggled: function(on) { frame.setPrefs({ share_on_home_network: on }, true) } } }
         Repeater {
             model: tab.host.enabled ? tab.host.urls : []
             SettingRow {

@@ -99,7 +99,8 @@ pub struct Host {
     client: Arc<HostClient>,
     /// The calls sent without waiting, in order, through one thread.
     queue: std::sync::Mutex<Option<std::sync::mpsc::Sender<Call>>>,
-    /// `http://100.x.y.z:8790`, the name already looked up.
+    /// `http://100.x.y.z:8790`, the name already looked up, with a ticket for the one
+    /// file this was connected for when the files need one.
     base: String,
     pub can_convert: bool,
     /// The host reaches this phone only through a Tailscale relay.
@@ -108,8 +109,9 @@ pub struct Host {
 }
 
 impl Host {
-    /// Reaches the device set in More, checks it streams, and looks its name up.
-    pub fn connect() -> Result<Host, String> {
+    /// Reaches the device set in More, checks it streams, and looks its name up, to play
+    /// `file`: its routes are all [`Host::url`] reaches.
+    pub fn connect(file: u64) -> Result<Host, String> {
         let dir = DATA_DIR.get().ok_or_else(|| tr!("stream-app-starting"))?;
         let store = Store::open(dir).map_err(|e| e.to_string())?;
         let address = store
@@ -128,7 +130,7 @@ impl Host {
                 version = hello.version.as_str()
             ));
         }
-        let base = client.stream_base().map_err(|e| e.to_string())?;
+        let base = client.stream_base(file).map_err(|e| e.to_string())?;
         Ok(Host {
             can_convert: hello.features.iter().any(|f| f == api::FEATURE_CONVERT),
             relayed: hello.relayed,
@@ -239,7 +241,7 @@ pub struct Opened {
 /// Opens `file` of the host on the host's core and picks how it streams. Blocking: run it
 /// off the UI thread.
 pub fn open(file: u64, quality: Quality, unmetered: bool) -> Result<Opened, String> {
-    let host = Arc::new(Host::connect()?);
+    let host = Arc::new(Host::connect(file)?);
     let mut session = match host.call(&Call::OpenPlayback { file }) {
         Ok(Reply::Playback { session }) => *session,
         Ok(_) => return Err(tr!("stream-no-session")),

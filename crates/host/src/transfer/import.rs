@@ -1113,6 +1113,7 @@ async fn import_preferences(
                 library_group_franchises: current.library_group_franchises,
                 // Whether this machine shares itself is its own business.
                 share_over_tailscale: current.share_over_tailscale,
+                share_on_home_network: current.share_on_home_network,
                 stream_over_tailscale: current.stream_over_tailscale,
                 tailnet_switched_off: current.tailnet_switched_off.clone(),
                 tailnet_owner: current.tailnet_owner.clone(),

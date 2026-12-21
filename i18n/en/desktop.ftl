@@ -3063,6 +3063,7 @@ settings-phone-offline = Offline
 settings-phone-untrusted = No access to this computer
 settings-phone-stream = Stream episodes
 settings-phone-host-service = Host service
+settings-tailnet-home-network = Share on home network
 settings-phone-not-running = Not running
 settings-phone-running = Running
 settings-phone-copy-command = Copy command

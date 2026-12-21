@@ -16,9 +16,23 @@
 //! has seen for as long as a proof stays fresh. A new scheme gets a new first
 //! word, and a host that does not know it treats the proof as unreadable.
 //!
+//! The body is signed through the path: a client puts its hash in the query
+//! ([`with_body`]), and a host off the tailnet, where the connection itself
+//! is not encrypted, refuses a body that does not match ([`body_matches`]).
+//! The address the client dialled goes in the same way ([`with_address`]), so
+//! a request signed for one address and passed on to the host from another is
+//! refused there ([`address_matches`]).
+//!
+//! A client dates its proofs by the host's clock. Off the tailnet anyone on
+//! the way could make that clock up and keep the proofs for later, so there a
+//! client believes it only when the host signed it together with a nonce the
+//! client had just sent ([`DeviceKey::seal_hello`], [`hello_sealed`]).
+//!
 //! A request without a proof is judged as before, by where it comes from; a
 //! proof only adds: a request whose proof does not check out is refused, and
 //! one from a key the host paired with is known to be that device.
+
+use std::net::SocketAddr;
 
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 
@@ -65,6 +79,36 @@ impl DeviceKey {
             hex(&signature.to_bytes())
         )
     }
+
+    /// This host's word that its clock said `now` once a client had sent
+    /// `nonce`, for [`crate::Hello::seal`]. None for a nonce it does not read.
+    pub fn seal_hello(&self, nonce: &str, now: i64) -> Option<String> {
+        is_nonce(nonce)
+            .then(|| self.0.sign(&hello_message(&self.public(), nonce, now)))
+            .map(|signature| hex(&signature.to_bytes()))
+    }
+}
+
+/// Whether `seal` is the host with key `host_key` saying that its clock was at
+/// `now` after it heard `nonce`.
+pub fn hello_sealed(host_key: &str, nonce: &str, now: i64, seal: &str) -> bool {
+    let key = unhex::<32>(host_key).and_then(|k| VerifyingKey::from_bytes(&k).ok());
+    let (Some(key), Some(seal)) = (key, unhex::<64>(seal)) else {
+        return false;
+    };
+    let message = hello_message(&hex(key.as_bytes()), nonce, now);
+    is_nonce(nonce) && key.verify(&message, &Signature::from_bytes(&seal)).is_ok()
+}
+
+/// Begins unlike a proof's message, so neither can pass for the other.
+fn hello_message(host: &str, nonce: &str, now: i64) -> Vec<u8> {
+    format!("anibeam-hello {SCHEME}\n{host}\n{nonce}\n{now}").into_bytes()
+}
+
+fn is_nonce(nonce: &str) -> bool {
+    !nonce.is_empty()
+        && nonce.len() <= NONCE_MAX
+        && nonce.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
 /// A proof that checked out.
@@ -101,11 +145,7 @@ pub fn check(
     let [scheme, key, time, nonce, signature] = parts[..] else {
         return Err(ProofError::Unreadable);
     };
-    if scheme != SCHEME
-        || nonce.is_empty()
-        || nonce.len() > NONCE_MAX
-        || !nonce.bytes().all(|b| b.is_ascii_alphanumeric())
-    {
+    if scheme != SCHEME || !is_nonce(nonce) {
         return Err(ProofError::Unreadable);
     }
     let time: i64 = time.parse().map_err(|_| ProofError::Unreadable)?;
@@ -136,6 +176,70 @@ fn message(host: &str, me: &str, time: i64, nonce: &str, method: &str, path: &st
         method.to_ascii_uppercase()
     )
     .into_bytes()
+}
+
+/// The query key that carries the hash of a request's body ([`with_body`]).
+const BODY: &str = "body";
+/// The query key that carries the address a request was sent to ([`with_address`]).
+const ADDRESS: &str = "at";
+
+/// The one value `query` gives `key`, Err when it gives several.
+fn only<'a>(query: Option<&'a str>, key: &str) -> Result<Option<&'a str>, ()> {
+    let mut values = query
+        .unwrap_or_default()
+        .split('&')
+        .filter_map(|pair| pair.strip_prefix(key)?.strip_prefix('='));
+    match (values.next(), values.next()) {
+        (value, None) => Ok(value),
+        _ => Err(()),
+    }
+}
+
+fn with_value(path: &str, key: &str, value: &str) -> String {
+    let join = if path.contains('?') { '&' } else { '?' };
+    format!("{path}{join}{key}={value}")
+}
+
+/// `at` as the query holds it: `192.168.1.5-8790`, an IPv6 address without
+/// brackets, which some URL readers would rewrite.
+fn address_word(at: &SocketAddr) -> String {
+    format!("{}-{}", at.ip().to_canonical(), at.port())
+}
+
+/// `path` with `at`, the address its request is sent to, in its query. Signed
+/// with the rest, it stops a device the client was talked into asking from
+/// passing the request on to the host. A host that does not check it reads
+/// past it.
+pub fn with_address(path: &str, at: &SocketAddr) -> String {
+    with_value(path, ADDRESS, &address_word(at))
+}
+
+/// Whether the signed `query` was made for the address `at`.
+pub fn address_matches(query: Option<&str>, at: &SocketAddr) -> bool {
+    only(query, ADDRESS) == Ok(Some(address_word(at).as_str()))
+}
+
+fn body_hash(body: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    hex(&Sha256::digest(body))
+}
+
+/// `path` with the hash of `body` in its query. The proof signs the path with
+/// its query, so signing this path signs the body too: nobody between the two
+/// can keep the proof and swap what it asks for. A host that does not check
+/// it reads past it.
+pub fn with_body(path: &str, body: &[u8]) -> String {
+    with_value(path, BODY, &body_hash(body))
+}
+
+/// Whether `body` is the one the signed `query` was made for. A request with
+/// no body needs no hash; one whose hash was given twice says nothing.
+pub fn body_matches(query: Option<&str>, body: &[u8]) -> bool {
+    match only(query, BODY) {
+        Ok(None) => body.is_empty(),
+        Ok(Some(hash)) => hash.eq_ignore_ascii_case(&body_hash(body)),
+        Err(()) => false,
+    }
 }
 
 /// Lowercase hex.
@@ -180,6 +284,62 @@ mod tests {
                 nonce: "n1".into(),
             })
         );
+    }
+
+    #[test]
+    fn a_signed_path_holds_its_body() {
+        let path = with_body("/api/v1/call", b"{\"a\":1}");
+        let query = path.split_once('?').map(|(_, q)| q);
+        assert!(body_matches(query, b"{\"a\":1}"));
+        assert!(!body_matches(query, b"{\"a\":2}"), "a swapped body");
+        assert!(!body_matches(query, b""), "a dropped body");
+        assert!(!body_matches(None, b"x"), "a body nobody signed");
+        assert!(!body_matches(Some("file=7"), b"x"));
+        assert!(body_matches(None, b"") && body_matches(Some("file=7"), b""));
+        let twice = format!("{}&{}", query.unwrap(), query.unwrap());
+        assert!(!body_matches(Some(&twice), b"{\"a\":1}"));
+        assert!(with_body("/x?file=7", b"x").starts_with("/x?file=7&body="));
+    }
+
+    #[test]
+    fn a_signed_path_holds_the_address_it_was_sent_to() {
+        let at = |s: &str| s.parse::<SocketAddr>().unwrap();
+        let home = at("192.168.1.5:8790");
+        let path = with_address("/api/v1/snapshot", &home);
+        assert_eq!(path, "/api/v1/snapshot?at=192.168.1.5-8790");
+        let query = path.split_once('?').map(|(_, q)| q);
+        assert!(address_matches(query, &home));
+        assert!(address_matches(query, &at("[::ffff:192.168.1.5]:8790")));
+        assert!(!address_matches(query, &at("192.168.1.6:8790")));
+        assert!(!address_matches(query, &at("192.168.1.5:8791")));
+        assert!(!address_matches(None, &home), "one that names no address");
+        let twice = format!("{}&at=192.168.1.6-8790", query.unwrap());
+        assert!(!address_matches(Some(&twice), &home));
+        // Beside a body's hash, in either order, and for IPv6.
+        let six = at("[fd12::5]:8790");
+        let path = with_body(&with_address("/x?file=7", &six), b"x");
+        assert!(
+            path.starts_with("/x?file=7&at=fd12::5-8790&body="),
+            "{path}"
+        );
+        let query = path.split_once('?').map(|(_, q)| q);
+        assert!(address_matches(query, &six) && body_matches(query, b"x"));
+    }
+
+    #[test]
+    fn a_sealed_hello_is_the_hosts_own_word_for_one_nonce_and_time() {
+        let host_key = DeviceKey::from_seed([9; 32]);
+        let seal = host_key.seal_hello("n1", NOW).unwrap();
+        assert!(hello_sealed(&host(), "n1", NOW, &seal));
+        assert!(hello_sealed(&host().to_uppercase(), "n1", NOW, &seal));
+        assert!(!hello_sealed(&host(), "n1", NOW + 1, &seal), "another time");
+        assert!(!hello_sealed(&host(), "n2", NOW, &seal), "an old seal");
+        assert!(!hello_sealed(&phone().public(), "n1", NOW, &seal));
+        assert!(!hello_sealed(&host(), "n1", NOW, ""));
+        for nonce in ["", "a b", "a\nb"] {
+            assert_eq!(host_key.seal_hello(nonce, NOW), None, "{nonce:?}");
+        }
+        assert_eq!(host_key.seal_hello(&"n".repeat(65), NOW), None);
     }
 
     #[test]

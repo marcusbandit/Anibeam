@@ -2446,6 +2446,7 @@ settings-phone-offline = 오프라인
 settings-phone-untrusted = 이 컴퓨터에 접근 권한 없음
 settings-phone-stream = 에피소드 스트리밍
 settings-phone-host-service = 호스트 서비스
+settings-tailnet-home-network = 홈 네트워크에서 공유
 settings-phone-not-running = 실행 안 됨
 settings-phone-running = 실행 중
 settings-phone-copy-command = 명령 복사

@@ -8,7 +8,9 @@
 //! the Tailscale addresses it finds, and looks again every minute, so a
 //! tailnet that comes up after the core (or an address that changes) is
 //! picked up without a restart. Turning the preference off, or shutting the
-//! core down, ends the task and the servers with it. `ANIBEAM_HOST_BIND`
+//! core down, ends the task and the servers with it. With "Share on home
+//! network" on it binds this machine's private LAN addresses too (#558), and
+//! switching that changes the listeners at once. `ANIBEAM_HOST_BIND`
 //! (`ip:port`) replaces the address search, for development and tests.
 //!
 //! The host team (#854) is this crate: the tailnet host here and the library
@@ -27,6 +29,7 @@ pub mod pairing;
 pub mod peers;
 pub mod server;
 pub mod stream;
+pub mod tickets;
 pub mod transfer;
 pub mod trust;
 
@@ -35,7 +38,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
-use anibeam_host_api::DEFAULT_PORT;
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
@@ -59,6 +61,9 @@ const BIND_TRIES: u32 = 6;
 const BIND_PAUSE: Duration = Duration::from_millis(500);
 /// How long `tailscale status` gets to name this machine.
 const NAME_LIMIT: Duration = Duration::from_secs(2);
+/// A MagicDNS name Tailscale did not give is read this often in all, one
+/// `RECHECK` apart, and then taken to be off.
+const NAME_TRIES: u32 = 5;
 
 /// The env var that names the one address to listen on.
 pub const BIND_ENV: &str = "ANIBEAM_HOST_BIND";
@@ -82,6 +87,9 @@ pub trait Front: Send + Sync {
     /// The skip windows found so far for an open session
     /// (`playback::session::windows_of`).
     fn skip_windows(&self, session: u64) -> Result<Vec<SkipWindow>, CoreError>;
+    /// Whether `profile` has a session open on `file`, playing or paused
+    /// (`playback::session::Sessions::has_open`).
+    fn is_open(&self, profile: u64, file: u64) -> bool;
 }
 
 /// The host team (#854): the tailnet host the phone reads, its keys and
@@ -106,11 +114,21 @@ pub struct Host {
     held: AtomicBool,
     /// Whether the episodes themselves are served, from the preference.
     streaming: AtomicBool,
+    /// Whether the host also listens on the home network, from the
+    /// preference (#558). Shared with the supervisor, which reads it each time
+    /// it looks at the interfaces.
+    home_network: Arc<AtomicBool>,
+    /// Wakes the supervisor when `home_network` changes, so the listeners
+    /// follow at once rather than at the next check.
+    rebind: Arc<tokio::sync::Notify>,
     /// The ids of the tailnet devices the person switched off.
     off: Mutex<Vec<String>>,
     /// On a tagged machine, the Tailscale user id the person named as theirs (#663),
     /// from the preference; empty for none.
     owner_pick: Mutex<String>,
+    /// The Tailscale user this machine belonged to when the tailnet last said, for
+    /// while it does not. Empty for a tagged machine nobody was picked for.
+    owner_seen: Mutex<String>,
     /// When the tailnet was last read, and the last read that worked: a
     /// failed read keeps the one before it, so one hiccup of `tailscale`
     /// does not make every device unplaceable.
@@ -119,14 +137,28 @@ pub struct Host {
     reading: Mutex<()>,
     /// A status document a test sets on one core, read in place of the CLI.
     fixed_status: Mutex<Option<Vec<u8>>>,
+    /// The tailnet name Tailscale gave this machine, once read, which a
+    /// request may name it by (`server::host_allowed_as`).
+    dns_name: Mutex<Option<String>>,
     /// When each other computer's history was last pulled, by its base URL.
     pub(crate) pulled: Mutex<std::collections::HashMap<String, Instant>>,
     /// This machine's key and the keys it is paired with (#555).
     pub keys: keys::Keys,
     /// The device pairing with this one right now, if any (#557).
     pub pairing: pairing::Pairing,
+    /// The tickets paired devices off the tailnet play the files with (#558).
+    pub tickets: tickets::Tickets,
     /// Other Anibeams' libraries, read beside this one (#1778).
     pub libraries: libraries::Libraries,
+}
+
+/// How a paired device is answered off the tailnet ([`Host::paired_as`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PairedAs {
+    /// The person switched it off in Settings.
+    SwitchedOff,
+    /// As this asker, on a machine that belongs to that Tailscale user.
+    Asker(Asker, Option<TailnetUser>),
 }
 
 struct Run {
@@ -190,15 +222,38 @@ impl Host {
             bind: Mutex::new(None),
             held: AtomicBool::new(false),
             streaming: AtomicBool::new(true),
+            home_network: Arc::new(AtomicBool::new(false)),
+            rebind: Arc::new(tokio::sync::Notify::new()),
             off: Mutex::new(Vec::new()),
             owner_pick: Mutex::new(String::new()),
+            owner_seen: Mutex::new(String::new()),
+            dns_name: Mutex::new(None),
             tailnet: Mutex::new((None, None)),
             reading: Mutex::new(()),
             fixed_status: Mutex::new(None),
             pulled: Mutex::new(std::collections::HashMap::new()),
             keys: keys::Keys::new(),
             pairing: pairing::Pairing::default(),
+            tickets: tickets::Tickets::default(),
             libraries: libraries::Libraries::default(),
+        }
+    }
+
+    /// The tailnet name Tailscale gave this machine, once the host read it.
+    pub fn dns_name(&self) -> Option<String> {
+        recover(&self.dns_name).clone()
+    }
+
+    /// Whether the host also listens on the home network (#558).
+    pub fn home_network(&self) -> bool {
+        self.home_network.load(Ordering::SeqCst)
+    }
+
+    /// Switches the home network on or off. A running supervisor changes its
+    /// listeners at once; one started later reads it when it starts.
+    pub fn set_home_network(&self, on: bool) {
+        if self.home_network.swap(on, Ordering::SeqCst) != on {
+            self.rebind.notify_one();
         }
     }
 
@@ -219,11 +274,37 @@ impl Host {
     /// Whose computer this is when it is tagged (#663), by Tailscale user id: the
     /// tailnet as last read takes it at once, and every read after.
     pub fn set_owner_pick(&self, user: String) {
-        let mut slot = recover(&self.tailnet);
-        if let Some(t) = slot.1.take() {
-            slot.1 = Some(Arc::new(trust::Tailnet::clone(&t).owned_by(&user)));
-        }
+        let now = {
+            let mut slot = recover(&self.tailnet);
+            if let Some(t) = slot.1.take() {
+                slot.1 = Some(Arc::new(trust::Tailnet::clone(&t).owned_by(&user)));
+            }
+            slot.1.clone()
+        };
         *recover(&self.owner_pick) = user;
+        self.see_owner(now.as_deref());
+    }
+
+    /// Keeps whose this machine is by `t`, when that is news.
+    fn see_owner(&self, t: Option<&trust::Tailnet>) {
+        let Some(t) = t.filter(|t| t.says_whose()) else {
+            return;
+        };
+        let owner = t.me_user.clone().unwrap_or_default();
+        let mut seen = recover(&self.owner_seen);
+        if *seen == owner {
+            return;
+        }
+        seen.clone_from(&owner);
+        if let Err(e) = self.services.store.write(move |c| {
+            anibeam_foundation::store::settings::set(
+                c,
+                anibeam_foundation::store::settings::TAILNET_OWNER_SEEN,
+                &owner,
+            )
+        }) {
+            tracing::warn!("host: whose machine this is was not kept: {e}");
+        }
     }
 
     /// For a test: read this status document instead of asking `tailscale`.
@@ -260,6 +341,7 @@ impl Host {
             .as_deref()
             .and_then(trust::read_status)
             .map(|t| Arc::new(t.owned_by(&picked)));
+        self.see_owner(read.as_deref());
         let mut slot = recover(&self.tailnet);
         slot.0 = Some(Instant::now());
         if read.is_some() {
@@ -322,6 +404,79 @@ impl Host {
         (trust::asker(from, again.as_deref()), me(&again))
     }
 
+    /// Whose device sent a request from the tailnet address `from`, to keep beside
+    /// its key (#558). None for this machine itself, and for one the last read does
+    /// not name: that says nothing of whose it is. Its own Tailscale user is kept, the
+    /// owner's too, since a tagged machine can get another owner (#663).
+    pub fn whose(&self, from: std::net::IpAddr) -> Option<keys::Whose> {
+        let from = trust::canonical(from);
+        let t = self.tailnet_now()?;
+        let peer = t.peer(from)?;
+        let was = match trust::whose(&t, Some(peer)) {
+            Asker::Owner if t.me_user.is_none() => keys::Was::Undecided,
+            Asker::Owner => keys::Was::Owner,
+            Asker::Person(_) => keys::Was::Other,
+            Asker::Unknown => return None,
+        };
+        let user = peer.user.as_deref().filter(|_| !peer.tagged).map(|id| {
+            let user = t.user(id).cloned().unwrap_or_default();
+            keys::PersonKept {
+                id: id.to_string(),
+                login: user.login,
+                name: user.name,
+            }
+        });
+        Some(keys::Whose {
+            node: Some(peer.id.clone()),
+            user,
+            was,
+        })
+    }
+
+    /// The Tailscale user this machine belongs to: the one the tailnet names, or the
+    /// one it named last while it does not say. The pick for a tagged machine is not
+    /// asked, since the machine may not be tagged any more.
+    fn owner_id(&self) -> Option<String> {
+        match self.tailnet_now().filter(|t| t.says_whose()) {
+            Some(t) => t.me_user.clone(),
+            None => Some(recover(&self.owner_seen).clone()).filter(|id| !id.is_empty()),
+        }
+    }
+
+    /// Whether the paired device with `key` is answered off the tailnet.
+    pub fn lets_in(&self, key: &str) -> bool {
+        matches!(self.paired_as(key), Some(PairedAs::Asker(who, _)) if who != Asker::Unknown)
+    }
+
+    /// How the paired device with `key` is answered off the tailnet, where only its
+    /// key says who it is (#558): as the person it belongs to on the tailnet, and not
+    /// at all while it is switched off there. The tailnet as last read goes before
+    /// what was kept with the key. None when this machine never learnt whose it is.
+    pub fn paired_as(&self, key: &str) -> Option<PairedAs> {
+        let kept = self.keys.whose(key)?;
+        let t = self.tailnet_now();
+        let me = t.as_ref().and_then(|t| t.owner().cloned());
+        let peer = kept
+            .node
+            .as_ref()
+            .zip(t.as_ref())
+            .and_then(|(node, t)| t.peers.iter().find(|p| p.id == *node));
+        if let Some(node) = &kept.node
+            && self.switched_off().contains(node)
+        {
+            return Some(PairedAs::SwitchedOff);
+        }
+        let by_key = || kept.asker(self.owner_id().as_deref());
+        let asker = match (peer, &t) {
+            (Some(peer), Some(t)) => match trust::whose(t, Some(peer)) {
+                Asker::Unknown => by_key(),
+                known => known,
+            },
+            _ => by_key(),
+        };
+        Some(PairedAs::Asker(asker, me))
+    }
+
     pub fn status(&self) -> HostStatus {
         recover(&self.status.now).clone()
     }
@@ -377,6 +532,10 @@ impl Host {
             self.status.clone(),
             cancel.clone(),
             bind,
+            Home {
+                on: self.home_network.clone(),
+                changed: self.rebind.clone(),
+            },
         ));
         *run = Some(Run { cancel, task });
     }
@@ -391,10 +550,11 @@ impl Host {
 }
 
 /// What a preferences save hands the host (`SetPreferences`): whether it
-/// streams the episodes, which devices are switched off, and whether it
-/// shares at all.
+/// streams the episodes, which devices are switched off, whether it listens
+/// on the home network too, and whether it shares at all.
 pub fn apply_preferences(host: &Arc<Host>, p: &Preferences) {
     host.set_streaming(p.stream_over_tailscale);
+    host.set_home_network(p.share_on_home_network);
     host.set_switched_off(p.tailnet_switched_off.clone());
     host.set_owner_pick(p.tailnet_owner.clone());
     host.follow(p.share_over_tailscale);
@@ -404,9 +564,20 @@ pub fn apply_preferences(host: &Arc<Host>, p: &Preferences) {
 /// the core starts, and when a shell holds the host or lets it go.
 pub fn sync(host: &Arc<Host>) {
     keys::load(host);
+    let seen = |c: &_| {
+        anibeam_foundation::store::settings::get_or_default(
+            c,
+            anibeam_foundation::store::settings::TAILNET_OWNER_SEEN,
+        )
+    };
+    match host.services.store.read(seen) {
+        Ok(owner) => *recover(&host.owner_seen) = owner,
+        Err(e) => tracing::warn!("host: whose machine this was could not be read: {e}"),
+    }
     let on = match host.services.store.read(prefs::load_preferences) {
         Ok(p) => {
             host.set_streaming(p.stream_over_tailscale);
+            host.set_home_network(p.share_on_home_network);
             host.set_switched_off(p.tailnet_switched_off);
             host.set_owner_pick(p.tailnet_owner);
             p.share_over_tailscale
@@ -555,6 +726,7 @@ pub fn paired_call(host: &Host) -> Result<Reply, CoreError> {
 
 /// `UnpairDevice`.
 pub fn unpair_call(host: &Host, key: &str) -> Result<Reply, CoreError> {
+    // Its tickets go with it: a ticket is good only while its device is paired.
     keys::unpair(host, key)?;
     paired_changed(host);
     paired_call(host)
@@ -592,7 +764,7 @@ pub(crate) fn settle(host: &Host, step: pairing::Step) -> Result<(), CoreError> 
             Ok(())
         }
         pairing::Step::Paired { id, key, name } => {
-            let kept = keys::pair(host, &key, &name);
+            let kept = keys::pair(host, &key, &name, host.keys.asked(&key));
             // The device hears it only now, so it never pins a host that
             // failed to keep its key, nor syncs before the key is there.
             host.pairing.tell(id, kept.is_ok());
@@ -769,45 +941,106 @@ fn status_json() -> Option<Vec<u8>> {
     None
 }
 
-/// What the supervisor is serving right now.
+/// One address the host listens on. Each has its own token, a child of the
+/// serving one, so an address that leaves is stopped alone.
+struct Listener {
+    /// The address asked for; `at` is where it took, the port filled in.
+    want: SocketAddr,
+    at: SocketAddr,
+    token: CancellationToken,
+    /// Ends the answers it still sends, which the end of `task` does not.
+    cut: CancellationToken,
+    task: JoinHandle<()>,
+}
+
+/// Stops every one of `listeners`: all are told at once, then each gets
+/// `GRACE` to finish what it serves before it is cut off, an episode in the
+/// middle of an answer included.
+async fn stop_all(listeners: Vec<Listener>) {
+    for l in &listeners {
+        l.token.cancel();
+    }
+    for l in listeners {
+        let abort = l.task.abort_handle();
+        if tokio::time::timeout(GRACE, l.task).await.is_err() {
+            l.cut.cancel();
+            abort.abort();
+        }
+    }
+}
+
+/// What the supervisor is serving right now: one router, and with it the
+/// streams, conversions and caches it keeps, behind every listener.
 struct Serving {
-    wanted: Vec<SocketAddr>,
-    /// The wanted addresses that took; the rest are tried again each check.
-    took: Vec<SocketAddr>,
-    bound: Vec<SocketAddr>,
+    listeners: Vec<Listener>,
     router: axum::Router,
     name: Option<String>,
     token: CancellationToken,
-    tasks: Vec<JoinHandle<()>>,
+}
+
+/// What [`Serving::follow`] changed.
+struct Followed {
+    /// A listener started or stopped, so the status is out of date.
+    changed: bool,
+    /// A tailnet address took, so the name and the other computers are
+    /// worth asking again.
+    tailnet_added: bool,
+    /// The sentence for the last address that did not take.
+    failure: Option<String>,
 }
 
 impl Serving {
     async fn stop(self) {
         self.token.cancel();
-        for task in self.tasks {
-            let abort = task.abort_handle();
-            if tokio::time::timeout(GRACE, task).await.is_err() {
-                abort.abort();
-            }
-        }
+        stop_all(self.listeners).await;
     }
 
     fn status(&self) -> HostStatus {
-        let mut urls: Vec<String> = self.bound.iter().map(addr::url).collect();
-        if let Some(name) = &self.name {
-            let port = self.bound.first().map_or(DEFAULT_PORT, |a| a.port());
-            urls.push(addr::name_url(name, port));
-        }
-        let shown: Vec<String> = self.bound.iter().map(addr::shown).collect();
+        let bound: Vec<SocketAddr> = self.listeners.iter().map(|l| l.at).collect();
+        let way_out = addr::way_out();
+        let shown: Vec<String> = addr::in_order(&bound, way_out)
+            .iter()
+            .map(addr::shown)
+            .collect();
         HostStatus {
             enabled: true,
-            urls,
+            urls: addr::urls(&bound, way_out, self.name.as_deref()),
             message: anibeam_contract::i18n::tr(
                 "core-host-serving",
                 &[("addresses", shown.join(", ").into())],
             ),
         }
     }
+
+    /// Listens on `wanted` from here on: binds what is new, and what did not
+    /// take before, and stops only the listeners whose address left. The
+    /// router and every listener that stays carry on untouched.
+    async fn follow(&mut self, wanted: &[SocketAddr]) -> Followed {
+        let have: Vec<SocketAddr> = self.listeners.iter().map(|l| l.want).collect();
+        let (bind, stop) = addr::changes(&have, wanted);
+        let (leaving, staying): (Vec<Listener>, Vec<Listener>) =
+            std::mem::take(&mut self.listeners)
+                .into_iter()
+                .partition(|l| stop.contains(&l.want));
+        self.listeners = staying;
+        stop_all(leaving).await;
+        let before = self.listeners.len();
+        let (took, failure) = self.bind(&bind).await;
+        Followed {
+            changed: took > 0 || !stop.is_empty(),
+            tailnet_added: self.listeners[before..]
+                .iter()
+                .any(|l| addr::is_tailscale(&trust::canonical(l.at.ip()))),
+            failure,
+        }
+    }
+}
+
+/// The home network switch as the supervisor follows it: what it says, and
+/// what wakes it when that changes.
+struct Home {
+    on: Arc<AtomicBool>,
+    changed: Arc<tokio::sync::Notify>,
 }
 
 async fn supervise(
@@ -815,6 +1048,7 @@ async fn supervise(
     status: Arc<Status>,
     cancel: CancellationToken,
     bind: Option<String>,
+    home: Home,
 ) {
     let waiting = |message: &str| HostStatus {
         enabled: true,
@@ -822,10 +1056,13 @@ async fn supervise(
         message: message.to_string(),
     };
     let mut serving: Option<Serving> = None;
+    // Reads of the MagicDNS name that found none since a tailnet address took.
+    let mut nameless = 0;
     loop {
-        match addr::wanted(
+        match addr::wanted_on(
             bind.as_deref(),
-            &anibeam_foundation::machine::local_addresses(),
+            &anibeam_foundation::machine::local_interfaces(),
+            home.on.load(Ordering::SeqCst),
         ) {
             Err(message) => {
                 if let Some(old) = serving.take() {
@@ -843,44 +1080,63 @@ async fn supervise(
                 );
             }
             Ok(wanted) => {
-                if let Some(s) = serving.as_mut()
-                    && s.wanted == wanted
-                    && s.took.len() < wanted.len()
-                {
-                    let missing: Vec<SocketAddr> = wanted
-                        .iter()
-                        .filter(|w| !s.took.contains(w))
-                        .copied()
-                        .collect();
-                    if s.bind(&missing).await.0 > 0 {
-                        status.put(Some(&cancel), s.status());
-                    }
-                }
-                if serving.as_ref().is_none_or(|s| s.wanted != wanted) {
-                    if let Some(old) = serving.take() {
-                        old.stop().await;
-                    }
-                    match listen(&host, wanted).await {
+                // Whether the status changed, and whether a tailnet address
+                // newly took.
+                let mut news = None;
+                match serving.as_mut() {
+                    None => match listen(&host, &wanted).await {
                         Ok(now) => {
-                            status.put(Some(&cancel), now.status());
                             serving = Some(now);
-                            if let Some(s) = serving.as_mut()
-                                && bind.is_none()
-                                && let Some(name) = magic_dns_name().await
-                            {
-                                s.name = Some(name);
-                                status.put(Some(&cancel), s.status());
-                            }
-                            // Serving on the tailnet: catch up with every
-                            // trusted Anibeam that is up. Not on an address a
-                            // test or the env var chose, which is no tailnet.
-                            if bind.is_none()
-                                && let Some(host) = host.upgrade()
-                            {
-                                history::pull_all(&host);
-                            }
+                            news = Some(true);
                         }
                         Err(message) => status.put(Some(&cancel), waiting(&message)),
+                    },
+                    Some(s) => {
+                        let followed = s.follow(&wanted).await;
+                        if s.listeners.is_empty() {
+                            // Nothing took: start over next time, as on the
+                            // first listen.
+                            if let Some(old) = serving.take() {
+                                old.stop().await;
+                            }
+                            let message = followed.failure.unwrap_or_else(|| {
+                                anibeam_contract::i18n::tr("core-host-cannot-listen", &[])
+                            });
+                            status.put(Some(&cancel), waiting(&message));
+                        } else if followed.changed {
+                            news = Some(followed.tailnet_added);
+                        }
+                    }
+                }
+                if let Some(tailnet_added) = news
+                    && let Some(s) = serving.as_mut()
+                {
+                    status.put(Some(&cancel), s.status());
+                    // Serving on the tailnet: learn the name and catch up
+                    // with every trusted Anibeam that is up. Not on an
+                    // address a test or the env var chose, which is no
+                    // tailnet.
+                    if tailnet_added && bind.is_none() {
+                        nameless = 0;
+                        if name_it(&host, s).await {
+                            status.put(Some(&cancel), s.status());
+                        } else {
+                            nameless = 1;
+                        }
+                        if let Some(host) = host.upgrade() {
+                            history::pull_all(&host);
+                        }
+                    }
+                } else if (1..NAME_TRIES).contains(&nameless)
+                    && let Some(s) = serving.as_mut()
+                {
+                    // Tailscale may not have been ready to say. Without the name, a
+                    // phone that uses one outside `.ts.net` is refused as unknown.
+                    if name_it(&host, s).await {
+                        nameless = 0;
+                        status.put(Some(&cancel), s.status());
+                    } else {
+                        nameless += 1;
                     }
                 }
             }
@@ -888,6 +1144,7 @@ async fn supervise(
         tokio::select! {
             _ = cancel.cancelled() => break,
             _ = tokio::time::sleep(RECHECK) => {}
+            _ = home.changed.notified() => {}
         }
     }
     if let Some(old) = serving.take() {
@@ -895,20 +1152,30 @@ async fn supervise(
     }
 }
 
+/// Reads this machine's MagicDNS name into `serving` and the host. False when
+/// Tailscale gave none.
+async fn name_it(host: &Weak<Host>, serving: &mut Serving) -> bool {
+    let Some(name) = magic_dns_name().await else {
+        return false;
+    };
+    if let Some(host) = host.upgrade() {
+        *recover(&host.dns_name) = Some(name.clone());
+    }
+    serving.name = Some(name);
+    true
+}
+
 /// Binds every wanted address and serves on each that took. Fails with the
 /// sentence for the status only when none did.
-async fn listen(host: &Weak<Host>, wanted: Vec<SocketAddr>) -> Result<Serving, String> {
+async fn listen(host: &Weak<Host>, wanted: &[SocketAddr]) -> Result<Serving, String> {
     let mut serving = Serving {
-        wanted: wanted.clone(),
-        took: Vec::new(),
-        bound: Vec::new(),
+        listeners: Vec::new(),
         router: server::router(host.clone()),
         name: None,
         token: CancellationToken::new(),
-        tasks: Vec::new(),
     };
-    let (_, failure) = serving.bind(&wanted).await;
-    if serving.bound.is_empty() {
+    let (_, failure) = serving.bind(wanted).await;
+    if serving.listeners.is_empty() {
         return Err(
             failure.unwrap_or_else(|| anibeam_contract::i18n::tr("core-host-cannot-listen", &[]))
         );
@@ -939,9 +1206,16 @@ impl Serving {
             match listener {
                 Ok(listener) => {
                     let at = listener.local_addr().unwrap_or(*want);
-                    let stop = self.token.clone();
-                    let app = self.router.clone();
-                    self.tasks.push(tokio::spawn(async move {
+                    let token = self.token.child_token();
+                    let stop = token.clone();
+                    // A home address takes packets from any source on the network, so
+                    // what arrives there is judged as off the tailnet whatever address
+                    // it claims (#558).
+                    let home = addr::is_home(&trust::canonical(at.ip()));
+                    let listening = server::Listening::new(at, home);
+                    let cut = listening.cut.clone();
+                    let app = self.router.clone().layer(axum::Extension(listening));
+                    let task = tokio::spawn(async move {
                         let app = app.into_make_service_with_connect_info::<SocketAddr>();
                         let served = axum::serve(listener, app)
                             .with_graceful_shutdown(async move { stop.cancelled().await })
@@ -949,9 +1223,14 @@ impl Serving {
                         if let Err(e) = served {
                             tracing::warn!("host server on {at} ended: {e}");
                         }
-                    }));
-                    self.took.push(*want);
-                    self.bound.push(at);
+                    });
+                    self.listeners.push(Listener {
+                        want: *want,
+                        at,
+                        token,
+                        cut,
+                        task,
+                    });
                     took += 1;
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
@@ -1163,6 +1442,129 @@ mod tests {
             Asker::Owner,
             "forgotten: everyone is the owner's"
         );
+    }
+
+    /// #558: switching the home network wakes the supervisor once per change, so its
+    /// listeners follow at once; saving the same value again wakes nothing.
+    #[test]
+    fn the_home_network_switch_wakes_the_supervisor_only_when_it_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let teams = Teams::open(dir.path());
+        let host = &teams.host;
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        let woke = || {
+            rt.block_on(async {
+                tokio::time::timeout(Duration::from_millis(50), host.rebind.notified())
+                    .await
+                    .is_ok()
+            })
+        };
+        assert!(!host.home_network());
+        let mut p = host.services.store.read(prefs::load_preferences).unwrap();
+        assert!(!p.share_on_home_network, "off by default");
+        p.share_on_home_network = true;
+        apply_preferences(host, &p);
+        assert!(host.home_network());
+        assert!(woke());
+        apply_preferences(host, &p);
+        assert!(!woke(), "the same value again");
+        host.set_home_network(false);
+        assert!(woke());
+        assert!(!host.home_network());
+    }
+
+    /// Asks for the hello on `stream` and reads the whole answer, so the
+    /// connection can be asked again. The status line, or None when nothing came.
+    fn ask_hello(stream: &mut std::net::TcpStream) -> Option<String> {
+        use std::io::{Read, Write};
+        let at = stream.peer_addr().ok()?;
+        let ask = format!(
+            "GET {} HTTP/1.1\r\nHost: {at}\r\n\r\n",
+            anibeam_host_api::HELLO
+        );
+        stream.write_all(ask.as_bytes()).ok()?;
+        let mut got = Vec::new();
+        let mut byte = [0u8; 1];
+        while !got.ends_with(b"\r\n\r\n") {
+            if stream.read(&mut byte).ok()? == 0 {
+                return None;
+            }
+            got.push(byte[0]);
+        }
+        let head = String::from_utf8_lossy(&got).to_string();
+        let length: usize = head
+            .lines()
+            .find_map(|l| {
+                let (name, value) = l.split_once(':')?;
+                name.eq_ignore_ascii_case("content-length")
+                    .then(|| value.trim().parse().ok())?
+            })
+            .expect("a sized answer");
+        let mut body = vec![0u8; length];
+        stream.read_exact(&mut body).ok()?;
+        head.lines().next().map(str::to_string)
+    }
+
+    /// #558 review: switching home sharing on and off binds and stops the home
+    /// listener alone. A connection held open on the other one, as a phone mid
+    /// episode holds it, is answered before, between and after, by the same router.
+    #[test]
+    fn the_home_switch_leaves_the_other_listeners_serving() {
+        let dir = tempfile::tempdir().unwrap();
+        let teams = Teams::open(dir.path());
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        // Loopback stands in for both: the first for the tailnet address, the
+        // second for the home one.
+        let tailnet: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        let home = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap();
+        let mut serving = rt
+            .block_on(listen(&Arc::downgrade(&teams.host), &[tailnet]))
+            .unwrap();
+        let at = serving.listeners[0].at;
+        let mut kept = std::net::TcpStream::connect(at).unwrap();
+        kept.set_read_timeout(Some(Duration::from_secs(20)))
+            .unwrap();
+        assert!(ask_hello(&mut kept).unwrap().starts_with("HTTP/1.1 "));
+
+        let on = rt.block_on(serving.follow(&[tailnet, home]));
+        assert!(on.changed && on.failure.is_none());
+        assert!(!on.tailnet_added, "only the home address is new");
+        assert_eq!(serving.listeners.len(), 2);
+        assert_eq!(serving.listeners[0].at, at);
+        assert!(!serving.listeners[0].token.is_cancelled());
+        drop(std::net::TcpStream::connect(home).expect("the home listener took"));
+        assert!(
+            ask_hello(&mut kept).is_some(),
+            "the open connection still answers"
+        );
+
+        let off = rt.block_on(serving.follow(&[tailnet]));
+        assert!(off.changed);
+        assert_eq!(serving.listeners.len(), 1);
+        assert_eq!(serving.listeners[0].at, at);
+        assert!(!serving.listeners[0].token.is_cancelled());
+        assert!(
+            std::net::TcpStream::connect(home).is_err(),
+            "the home listener stopped"
+        );
+        assert!(
+            ask_hello(&mut kept).is_some(),
+            "and the open connection still answers"
+        );
+
+        let same = rt.block_on(serving.follow(&[tailnet]));
+        assert!(!same.changed, "nothing to do");
+        rt.block_on(serving.stop());
     }
 
     /// An untagged computer reads its user from the status, whatever the pick says.
