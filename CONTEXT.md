@@ -398,7 +398,7 @@ A device whose device key the host keeps. Its requests are answered on any netwo
 _Avoid_: linked device, registered device
 
 **Pairing**:
-How a device becomes a paired device: it asks the host, both show the same pairing code, and the person taps Trust on both. Either side refusing, or two minutes passing, ends it. One device pairs at a time, and after a pairing that did not end paired the next waits, longer each time in a row (#557).
+How a device becomes a paired device: it asks the host, both show the same pairing code, and the person taps Trust on both. Either side refusing, the device going away after its Trust, or two minutes passing, ends it, and the device may still refuse after its Trust. The host needs a window open to show the code, so the headless service refuses at once. One device pairs at a time, and after a pairing that did not end paired the next waits, longer each time in a row (#557).
 _Avoid_: linking, registration, handshake
 
 **Pairing code**:

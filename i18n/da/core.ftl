@@ -465,6 +465,7 @@ core-host-off = Fra
 core-pair-busy = En anden enhed parrer med denne computer lige nu. Prøv igen om et øjeblik.
 core-pair-too-soon = En parring sluttede lige uden at blive færdig, så denne computer venter lidt før den næste. Prøv igen om lidt.
 core-pair-gone = Den parring er slut, fordi den udløb eller blev afvist. Start igen.
+core-pair-no-window = Anibeam er ikke åben på denne computer. Åbn den her, og par igen.
 core-pair-bad = Parringsanmodningen kunne ikke læses.
 core-pair-unsigned = Parring kræver en nyere Anibeam på den enhed.
 core-host-starting = Starter

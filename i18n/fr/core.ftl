@@ -465,6 +465,7 @@ core-host-off = Désactivé
 core-pair-busy = Un autre appareil est en train de s'associer à cet ordinateur. Réessayez dans un instant.
 core-pair-too-soon = Une association vient de se terminer sans aboutir et cet ordinateur attend un peu avant la suivante. Réessayez dans quelques instants.
 core-pair-gone = Cette association est terminée, elle a expiré ou a été refusée. Recommencez.
+core-pair-no-window = Anibeam n'est pas ouvert sur cet ordinateur. Ouvrez-le ici, puis associez à nouveau.
 core-pair-bad = La demande d'association n'a pas pu être lue.
 core-pair-unsigned = L'association nécessite un Anibeam plus récent sur cet appareil.
 core-host-starting = Démarrage

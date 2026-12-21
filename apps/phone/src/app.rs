@@ -190,6 +190,9 @@ struct App {
     /// The computer's address as last saved. The field is bound both ways, so it holds
     /// what was just typed, not what was kept.
     saved_host: String,
+    /// Pairing with the computer (#557), and the attempt the card shows while it runs.
+    pairs: crate::pairs::Pairs,
+    pair_card: Option<u64>,
 }
 
 thread_local! {
@@ -412,21 +415,28 @@ impl App {
             }
             // Pairing (#557): 1 asking, 2 the code shown, 3 waiting for the computer,
             // 4 paired, 5 over without pairing.
-            Event::PairCode(Ok((code, host))) => {
+            Event::PairCode(attempt, _) | Event::PairDone(attempt, Err(_) | Ok(false))
+                if !self.hears(&attempt, false) => {}
+            Event::PairDone(attempt, Ok(true)) if !self.hears(&attempt, true) => {}
+            Event::PairCode(_, Ok((code, host))) => {
                 let data = self.data();
                 data.set_pair_code(code.into());
                 data.set_pair_host(host.into());
                 data.set_pair_line("".into());
                 data.set_pair_state(2);
             }
-            // The phone's own Cancel already closed the card: how the computer took it
-            // tells the person nothing.
-            Event::PairDone(_) if self.data().get_pair_state() == 0 => {}
-            Event::PairCode(Err(why)) | Event::PairDone(Err(why)) => {
+            Event::PairCode(_, Err(why)) | Event::PairDone(_, Err(why)) => {
+                self.pair_card = None;
                 self.data().set_pair_line(why.into());
                 self.data().set_pair_state(5);
             }
-            Event::PairDone(Ok(paired)) => {
+            Event::PairDone(attempt, Ok(paired)) => {
+                // A pairing the computer finished as its card closed is kept, and a newer
+                // attempt with that computer has nothing left to do.
+                if self.pair_card.is_some_and(|id| id != attempt.id) {
+                    self.pairs.close();
+                }
+                self.pair_card = None;
                 let data = self.data();
                 let host = data.get_pair_host().to_string();
                 if paired {
@@ -2044,8 +2054,22 @@ impl App {
         }
     }
 
+    /// Whether an event of `attempt` is for this screen (`pairs::heard`).
+    fn hears(&self, attempt: &crate::pairs::Attempt, paired: bool) -> bool {
+        crate::pairs::heard(self.pair_card, &self.saved_host, attempt, paired)
+    }
+
+    /// Closes the pairing's card, whatever it shows. The computer hears the pairing is off.
+    fn close_pair(&mut self) {
+        if self.pair_card.take().is_some() {
+            self.pairs.close();
+        }
+        self.data().set_pair_state(0);
+    }
+
     fn save_host(&mut self, text: &str) {
         if text.trim().is_empty() {
+            self.close_pair();
             self.data().set_host_address("".into());
             self.saved_host.clear();
             self.data().set_host_paired(false);
@@ -2060,7 +2084,7 @@ impl App {
                     self.data().set_host_paired(false);
                 }
                 self.saved_host = address.display();
-                self.data().set_pair_state(0);
+                self.close_pair();
                 self.data().set_host_address(address.display().into());
                 self.synced = None;
                 self.data().set_host_result(tr!("host-saved").into());
@@ -2075,21 +2099,32 @@ impl App {
         }
     }
 
-    /// Asks the saved computer to pair, as this phone's model.
+    /// Asks the computer in the field to pair, as this phone's model. An address not saved
+    /// yet is saved first, and one that does not read says why, as Save does.
     fn start_pair(&mut self) {
+        let typed = self.data().get_host_address();
+        let address = HostAddress::parse(&typed);
+        if address.as_ref().map(HostAddress::display).as_ref() != Ok(&self.saved_host) {
+            self.save_host(&typed);
+        }
+        let Ok(address) = address else {
+            return;
+        };
+        self.pair_card = Some(self.pairs.start(address, crate::platform::device_name()));
         let data = self.data();
         data.set_pair_line("".into());
         data.set_pair_state(1);
-        let _ = self
-            .commands
-            .send(Command::PairStart(crate::platform::device_name()));
     }
 
     /// Trust once the codes match, or cancel. A cancel closes the card at once; a Trust
     /// waits for the computer's own answer.
     fn answer_pair(&mut self, trust: bool) {
-        self.data().set_pair_state(if trust { 3 } else { 0 });
-        let _ = self.commands.send(Command::PairAnswer(trust));
+        if trust {
+            self.data().set_pair_state(3);
+            self.pairs.trust();
+        } else {
+            self.close_pair();
+        }
     }
 
     fn test_host(&mut self, text: &str) {
@@ -2676,6 +2711,9 @@ pub fn run(
     crate::look::install(&window, &data_dir);
     crate::newer::install(&window, &data_dir);
 
+    let deliver = |event| {
+        let _ = slint::invoke_from_event_loop(move || with_app(|app| app.handle(event)));
+    };
     let mut app = App {
         window: window.clone_strong(),
         commands: commands.clone(),
@@ -2742,15 +2780,15 @@ pub fn run(
         asked_at: None,
         synced: None,
         saved_host: address.as_ref().map(|a| a.display()).unwrap_or_default(),
+        pairs: crate::pairs::Pairs::new(commands.clone(), deliver),
+        pair_card: None,
     };
     app.show_prefs();
     app.start_notes();
     app.tick();
     APP.with(|cell| *cell.borrow_mut() = Some(app));
 
-    worker::start(Store::open(&data_dir)?, inbox, |event| {
-        let _ = slint::invoke_from_event_loop(move || with_app(|app| app.handle(event)));
-    });
+    worker::start(Store::open(&data_dir)?, inbox, deliver);
     let _ = commands.send(Command::Sync);
 
     let clock = Timer::default();
@@ -2827,7 +2865,14 @@ pub fn run(
     // The loop ends when Android destroys the activity. An episode still open closes its
     // session first, so the mark or resume point its closing tick makes is not lost.
     crate::player::app_ending();
-    APP.with(|cell| cell.borrow_mut().take());
+    let app = APP.with(|cell| cell.borrow_mut().take());
+    // A code nobody can see any more is refused. After a Trust the computer's answer still
+    // counts, so that wait goes on without the screen.
+    if let Some(app) = app
+        && app.data().get_pair_state() < 3
+    {
+        app.pairs.close();
+    }
     ran?;
     Ok(())
 }

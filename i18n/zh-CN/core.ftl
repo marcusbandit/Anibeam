@@ -451,6 +451,7 @@ core-host-off = 关闭
 core-pair-busy = 另一台设备正在与这台电脑配对。请稍后再试。
 core-pair-too-soon = 刚才的配对未完成就结束了，这台电脑需要稍等片刻才能再次配对。请过一会儿再试。
 core-pair-gone = 这次配对已结束，可能已超时或被拒绝。请重新开始。
+core-pair-no-window = 这台电脑上没有打开 Anibeam。请在这里打开，再重新配对。
 core-pair-bad = 无法读取配对请求。
 core-pair-unsigned = 配对需要那台设备上安装更新版本的 Anibeam。
 core-host-starting = 正在启动

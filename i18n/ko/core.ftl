@@ -460,6 +460,7 @@ core-host-off = 꺼짐
 core-pair-busy = 지금 다른 기기가 이 컴퓨터와 페어링하는 중이에요. 잠시 뒤에 다시 시도하세요.
 core-pair-too-soon = 방금 페어링이 완료되지 않고 끝나서 이 컴퓨터가 다음 시도까지 잠시 기다려요. 조금 뒤에 다시 시도하세요.
 core-pair-gone = 시간이 지났거나 거절되어 그 페어링이 끝났어요. 처음부터 다시 시작하세요.
+core-pair-no-window = 이 컴퓨터에서 Anibeam이 열려 있지 않아요. 여기서 연 다음 다시 페어링하세요.
 core-pair-bad = 페어링 요청을 읽을 수 없어요.
 core-pair-unsigned = 페어링하려면 그 기기에 더 새로운 Anibeam이 필요해요.
 core-host-starting = 시작 중

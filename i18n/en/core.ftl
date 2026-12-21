@@ -508,6 +508,7 @@ core-host-off = Off
 core-pair-busy = Another device is pairing with this computer right now. Try again in a moment.
 core-pair-too-soon = A pairing just ended without finishing, so this computer waits before the next one. Try again in a little while.
 core-pair-gone = That pairing is over because it ran out or was refused. Start again.
+core-pair-no-window = Anibeam is not open on this computer. Open it here, then pair again.
 core-pair-bad = The pairing request could not be read.
 core-pair-unsigned = Pairing needs a newer Anibeam on that device.
 core-host-starting = Starting

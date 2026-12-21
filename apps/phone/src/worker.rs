@@ -8,6 +8,8 @@ use anibeam_companion::client::HostError;
 use anibeam_companion::store::{AniListCache, Cache, Settings, Store};
 use anibeam_companion::sync::Syncer;
 
+use crate::pairs::Attempt;
+
 pub enum Command {
     /// Sync with the saved address.
     Sync,
@@ -17,10 +19,8 @@ pub enum Command {
     Test(HostAddress),
     /// Stop reaching a computer: the phone keeps to its own library.
     Forget,
-    /// Ask the saved computer to pair (#557), as this device's name.
-    PairStart(String),
-    /// This phone's answer to the pairing under way.
-    PairAnswer(bool),
+    /// The computer at this address paired (#557, `pairs`): keep this key of its.
+    Paired(Attempt, HostAddress, String),
 }
 
 pub enum Event {
@@ -36,9 +36,9 @@ pub enum Event {
     TestStarted,
     TestDone(Result<String, String>),
     /// The code to compare and the computer's name, or why there is none.
-    PairCode(Result<(String, String), String>),
+    PairCode(Attempt, Result<(String, String), String>),
     /// How the pairing ended: paired, or not, or why it failed.
-    PairDone(Result<bool, String>),
+    PairDone(Attempt, Result<bool, String>),
 }
 
 /// Starts the thread. `deliver` hands each event to the UI thread.
@@ -58,7 +58,6 @@ pub fn start(
             Worker {
                 syncer: Syncer::new(store),
                 deliver,
-                pairing: std::cell::RefCell::new(None),
             }
             .run(inbox)
         })
@@ -68,8 +67,6 @@ pub fn start(
 struct Worker<F: Fn(Event)> {
     syncer: Syncer,
     deliver: F,
-    /// The pairing under way, and with which computer.
-    pairing: std::cell::RefCell<Option<(HostAddress, anibeam_companion::client::Pairing)>>,
 }
 
 impl<F: Fn(Event)> Worker<F> {
@@ -101,9 +98,8 @@ impl<F: Fn(Event)> Worker<F> {
                         });
                         sync = true;
                     }
-                    Command::PairStart(name) => self.pair_start(&name),
-                    Command::PairAnswer(trust) => {
-                        if self.pair_answer(trust) {
+                    Command::Paired(attempt, address, host_key) => {
+                        if self.paired(attempt, &address, host_key) {
                             sync = true;
                         }
                     }
@@ -130,39 +126,19 @@ impl<F: Fn(Event)> Worker<F> {
         }
     }
 
-    fn pair_start(&self, name: &str) {
-        let Some(address) = self.syncer.store().settings().host() else {
-            (self.deliver)(Event::PairCode(Err(tr!("host-none"))));
-            return;
-        };
-        match self.syncer.pair_start(&address, name) {
-            Ok(pairing) => {
-                let shown = (pairing.shown(), pairing.host.clone());
-                *self.pairing.borrow_mut() = Some((address, pairing));
-                (self.deliver)(Event::PairCode(Ok(shown)));
-            }
-            Err(e) => (self.deliver)(Event::PairCode(Err(e.to_string()))),
-        }
-    }
-
-    /// Answers the pairing under way. True when it ended paired, so a sync follows.
-    fn pair_answer(&self, trust: bool) -> bool {
-        let Some((address, pairing)) = self.pairing.borrow_mut().take() else {
+    /// Keeps the key of the computer this phone just paired with, while it is still the
+    /// saved one. True when it is, so a sync follows.
+    fn paired(&self, attempt: Attempt, address: &HostAddress, host_key: String) -> bool {
+        let store = self.syncer.store();
+        let mut settings = store.settings();
+        if settings.address != address.display() {
             return false;
-        };
-        let answered = self.syncer.pair_answer(&address, &pairing, trust);
-        let paired = matches!(answered, Ok(true));
-        if paired {
-            let store = self.syncer.store();
-            let mut settings = store.settings();
-            if settings.address == address.display() {
-                settings.host_key = pairing.host_key.clone();
-                let _ = store.save_settings(&settings);
-            }
-            anibeam_companion::client::pin_host_key(&address, Some(&pairing.host_key));
         }
-        (self.deliver)(Event::PairDone(answered.map_err(|e| e.to_string())));
-        paired
+        settings.host_key = host_key;
+        let _ = store.save_settings(&settings);
+        anibeam_companion::client::pin_host_key(address, Some(&settings.host_key));
+        (self.deliver)(Event::PairDone(attempt, Ok(true)));
+        true
     }
 
     fn test(&self, address: &HostAddress) {

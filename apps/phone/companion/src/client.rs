@@ -306,18 +306,23 @@ impl HostClient {
             .map_err(|e| HostError::Bad(tr!("client-pair-failed", why = e.to_string())))?;
         let nonce = pair::nonce(random);
         let commit = pair::commit(&me, &hello.key, &nonce);
-        let started: api::PairStarted =
-            self.post_json(&api::pair_start_query(&commit, name), &hello.host)?;
+        // Both signed to the key this hello showed, as the answer is: a sync meanwhile may
+        // drop what the shared map holds for a computer whose pin no longer matches.
+        let ahead = hello.now - crate::now();
+        let step = |path: &str| {
+            let proof = self.proof_to(&hello.key, ahead, "POST", path);
+            self.post_json(path, &hello.host, proof)
+        };
+        let started: api::PairStarted = step(&api::pair_start_query(&commit, name))?;
         // What the computer answers the reveal is the same nonce again; the code comes
         // from what it said first, before it could know this phone's nonce.
-        let _: api::PairStarted = self.post_json(&api::pair_reveal_query(&nonce), &hello.host)?;
+        let _: api::PairStarted = step(&api::pair_reveal_query(&nonce))?;
         if !pair::is_nonce(&started.host_nonce) {
             return Err(HostError::Bad(tr!(
                 "client-pair-failed",
                 why = "bad nonce".to_string()
             )));
         }
-        let ahead = hello.now - crate::now();
         Ok(Pairing {
             code: pair::code(&me, &hello.key, &nonce, &started.host_nonce),
             host_key: hello.key,
@@ -348,16 +353,17 @@ impl HostClient {
         Ok(outcome.paired)
     }
 
-    /// `POST`s a pairing step with an empty body and reads a 200 answer as `T`. `host`
-    /// is the computer's name, for the line that says why it refused.
+    /// `POST`s a pairing step with an empty body and its `proof`, and reads a 200 answer
+    /// as `T`. `host` is the computer's name, for the line that says why it refused.
     fn post_json<T: serde::de::DeserializeOwned>(
         &self,
         path: &str,
         host: &str,
+        proof: Option<String>,
     ) -> Result<T, HostError> {
         let url = format!("{}{}", self.address.base_url(), path);
         let mut request = self.agent.post(&url);
-        if let Some(p) = self.proof("POST", path) {
+        if let Some(p) = proof {
             request = request.header(proof::HEADER, p);
         }
         let (status, body) = self.answer(request.send_empty(), 64 * 1024)?;
@@ -376,6 +382,7 @@ impl HostClient {
             409 => Some(tr!("pair-busy", host = host)),
             429 => Some(tr!("pair-too-soon", host = host)),
             410 => Some(tr!("pair-gone", host = host)),
+            api::PAIR_NO_WINDOW => Some(tr!("pair-no-window", host = host)),
             _ => None,
         };
         if let Some(why) = known {
