@@ -74,9 +74,8 @@ pub async fn start(
         Ok((_, started, true)) => json(&started),
         Ok((id, started, false)) => {
             // Whose device it is goes with its key once both trust it (#558).
-            if let Some(axum::Extension(DeviceOf(whose))) = device {
-                team.keys.asks(&key, whose);
-            }
+            team.keys
+                .asks(&key, device.map(|axum::Extension(DeviceOf(whose))| whose));
             // One timer per pairing that ends it when it runs out, so the
             // person's dialog closes even when the device never answers.
             let weak = Arc::downgrade(&team);

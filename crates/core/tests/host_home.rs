@@ -14,7 +14,6 @@ use std::time::Duration;
 use anibeam_core::*;
 use anibeam_host_api::proof::DeviceKey;
 use anibeam_host_api::{self as wire, HELLO, Hello, pair};
-use axum::extract::connect_info::MockConnectInfo;
 
 const STATUS: &[u8] = br#"{
     "Self": {"ID": "nSelf", "HostName": "desk", "TailscaleIPs": ["100.64.0.1"]},
@@ -29,31 +28,13 @@ const PHONE: &str = "192.168.1.20";
 const OTHER: &str = "192.168.1.21";
 
 fn serve_as(rt: &tokio::runtime::Runtime, core: &Arc<Core>, from: &str) -> String {
-    let from: SocketAddr = format!("{from}:40000")
-        .parse()
-        .or_else(|_| format!("[{from}]:40000").parse())
-        .unwrap();
-    let app = core.host_router().layer(MockConnectInfo(from));
-    rt.block_on(async {
-        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let at = l.local_addr().unwrap();
-        tokio::spawn(async move { axum::serve(l, app).await });
-        format!("http://{at}")
-    })
+    common::serve_host(rt, core, from, false)
 }
 
 /// Served as a home network listener would be: whatever address a request
 /// claims there, it came from the home network.
 fn serve_home(rt: &tokio::runtime::Runtime, core: &Arc<Core>, from: &str) -> String {
-    let from: SocketAddr = format!("{from}:40000").parse().unwrap();
-    let app = core.host_router().layer(MockConnectInfo(from));
-    rt.block_on(async {
-        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let at = l.local_addr().unwrap();
-        let app = app.layer(axum::Extension(anibeam_host::server::HomeListener(at)));
-        tokio::spawn(async move { axum::serve(l, app).await });
-        format!("http://{at}")
-    })
+    common::serve_host(rt, core, from, true)
 }
 
 fn share_home(core: &Core, on: bool) {
@@ -694,6 +675,165 @@ fn a_friend_cannot_take_over_the_owners_phone_with_a_request_it_passed_on() {
     let relayed = home.at(&serve_as(&rt, &core, "100.64.0.3"));
     assert!(!is_owners(&relayed.hello(&rt)));
     assert!(is_owners(&home.hello(&rt)));
+}
+
+#[test]
+fn a_phone_paired_at_home_stays_the_owners_when_a_friend_passes_its_request_on() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (_dir, core, _c) = common::open_core();
+    core.set_tailscale_status(Some(PEOPLE.to_vec()));
+    share_home(&core, true);
+    // Never seen on the tailnet, so nothing says yet whose it is.
+    let phone = device(&rt, &serve_home(&rt, &core, PHONE), 7);
+    phone.pair(&rt, &core);
+    let friends = phone.at(&serve_as(&rt, &core, "100.64.0.3"));
+    // Signed for the friend's own machine, or by a phone that names no address.
+    let elsewhere: SocketAddr = "100.64.0.3:8790".parse().unwrap();
+    for path in [
+        wire::proof::with_address(wire::SNAPSHOT, &elsewhere),
+        wire::SNAPSHOT.to_string(),
+    ] {
+        let request = client()
+            .get(format!("{}{path}", friends.base))
+            .header(wire::proof::HEADER, friends.proof("GET", &path));
+        assert_eq!(rt.block_on(send(request)).0, 200);
+        assert!(is_owners(&phone.hello(&rt)), "{path}");
+    }
+}
+
+#[test]
+fn a_request_passed_on_to_the_tailnet_address_from_the_home_network_is_refused() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (_dir, core, _c) = common::open_core();
+    core.set_tailscale_status(Some(STATUS.to_vec()));
+    share_home(&core, true);
+    let phone = device(&rt, &serve_home(&rt, &core, PHONE), 7);
+    phone.pair(&rt, &core);
+    // A device on the Wi-Fi can reach the computer's tailnet address through its home one.
+    let there = phone.at(&serve_as(&rt, &core, OTHER));
+    let passed_on = client()
+        .get(format!("{}{}", there.base, wire::SNAPSHOT))
+        .header(wire::proof::HEADER, there.proof("GET", wire::SNAPSHOT));
+    let (status, body) = rt.block_on(send(passed_on));
+    assert_eq!(status, 403, "{body}");
+    assert!(error(&body).contains("another address"), "{body}");
+    assert_eq!(there.get(&rt, wire::SNAPSHOT).0, 200, "signed for it");
+}
+
+#[test]
+fn a_friends_device_is_not_kept_as_the_owners_while_nobody_is_picked() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (_dir, core, _c) = common::open_core();
+    // The computer is tagged, so until somebody is picked every device is the owner's.
+    let people = String::from_utf8(PEOPLE.to_vec()).unwrap();
+    let tagged = people.replacen("\"UserID\": 100", "\"Tags\": [\"tag:host\"]", 1);
+    core.set_tailscale_status(Some(tagged.clone().into_bytes()));
+    share_home(&core, true);
+    let tablet = device(&rt, &serve_as(&rt, &core, "100.64.0.3"), 5);
+    tablet.pair(&rt, &core);
+    assert!(is_owners(&tablet.hello(&rt)));
+    let home = tablet.at(&serve_home(&rt, &core, OTHER));
+    assert!(is_owners(&home.hello(&rt)), "as on the tailnet");
+
+    // The tablet left the tailnet: only what was kept says whose it is.
+    let gone = tagged.replace("nTablet", "nOther");
+    core.set_tailscale_status(Some(gone.into_bytes()));
+    core.host().tailnet(true);
+    let (status, body) = home.get(&rt, wire::SNAPSHOT);
+    assert_eq!(status, 403, "{body}");
+    core.call(Call::SetTailnetOwner { user: "100".into() })
+        .unwrap();
+    let hello = home.hello(&rt);
+    assert_eq!(hello.profile.unwrap().name, "Friend");
+}
+
+/// Opens `path` at `base` and reads the first bytes of the answer.
+fn start_reading(base: &str, path: &str) -> std::net::TcpStream {
+    use std::io::{Read, Write};
+    let mut s = std::net::TcpStream::connect(base.trim_start_matches("http://")).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+    write!(s, "GET {path} HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
+    let mut first = [0u8; 12];
+    s.read_exact(&mut first).unwrap();
+    assert_eq!(&first, b"HTTP/1.1 200");
+    s
+}
+
+/// How many more bytes come until the answer ends or breaks off.
+fn rest(mut s: std::net::TcpStream) -> u64 {
+    let mut buf = vec![0u8; 1 << 20];
+    let mut all = 0;
+    while let Ok(n) = std::io::Read::read(&mut s, &mut buf) {
+        if n == 0 {
+            break;
+        }
+        all += n as u64;
+    }
+    all
+}
+
+/// An episode far bigger than what two sockets hold, so its answer is still being sent.
+const EPISODE: u64 = 512 << 20;
+
+fn big_episode(dir: &std::path::Path, core: &Core, c: &events::Collector) {
+    let show = common::library_show(dir, core, c);
+    for file in std::fs::read_dir(show).unwrap() {
+        let file = std::fs::File::options()
+            .write(true)
+            .open(file.unwrap().path());
+        file.unwrap().set_len(EPISODE).unwrap();
+    }
+}
+
+#[test]
+fn an_episode_still_playing_ends_when_its_phone_is_unpaired() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (dir, core, c) = common::open_core();
+    core.set_tailscale_status(Some(STATUS.to_vec()));
+    big_episode(dir.path(), &core, &c);
+    share_home(&core, true);
+    let phone = device(&rt, &serve_home(&rt, &core, PHONE), 7);
+    phone.pair(&rt, &core);
+    let (_, ticket) = phone.post(&rt, &wire::tickets_query(1));
+    let ticket: wire::Ticket = serde_json::from_value(ticket).unwrap();
+    let path = format!("{}{}", wire::ticket_base(&ticket.token), wire::file_path(1));
+    let playing = start_reading(&phone.base, &path);
+    let key = phone.key.public();
+    core.call(Call::UnpairDevice { key }).unwrap();
+    // The answer asks again once a second.
+    std::thread::sleep(Duration::from_millis(1200));
+    let sent = rest(playing);
+    assert!(sent < EPISODE / 2, "{sent} bytes after it was unpaired");
+}
+
+#[test]
+fn an_episode_still_playing_ends_when_sharing_is_switched_off() {
+    let (dir, core, c) = common::open_core();
+    big_episode(dir.path(), &core, &c);
+    core.set_host_bind(Some("127.0.0.1:0".into()));
+    let share = |on: bool| {
+        let Reply::Preferences { mut preferences } = core.call(Call::GetPreferences).unwrap()
+        else {
+            panic!()
+        };
+        preferences.share_over_tailscale = on;
+        core.call(Call::SetPreferences { preferences }).unwrap();
+    };
+    share(true);
+    let start = std::time::Instant::now();
+    let base = loop {
+        if let Some(url) = core.host().status().urls.first() {
+            break url.clone();
+        }
+        assert!(start.elapsed() < Duration::from_secs(10), "never served");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let playing = start_reading(&base, &wire::file_path(1));
+    share(false);
+    // What stops gets two seconds to finish what it was sending.
+    std::thread::sleep(Duration::from_secs(3));
+    let sent = rest(playing);
+    assert!(sent < EPISODE / 2, "{sent} bytes after it was switched off");
 }
 
 #[test]

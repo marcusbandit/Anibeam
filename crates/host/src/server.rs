@@ -111,6 +111,7 @@ pub fn router(team: Weak<Host>) -> Router {
     Router::new()
         .fallback_service(routes)
         .layer(axum::middleware::from_fn(ticketed))
+        .layer(axum::middleware::from_fn(cut_off))
 }
 
 /// A request under a ticket (`/t/<token>/...`), with the path put back as the
@@ -256,18 +257,26 @@ async fn trusted(
     );
     let route = request.uri().path().to_string();
     let home = team.home_network();
-    let arrived = request.extensions().get::<HomeListener>().copied();
-    let home_listener = arrived.is_some();
+    let listening = request.extensions().get::<Listening>().cloned();
+    let home_listener = listening.as_ref().is_some_and(|l| l.home);
+    // Whether the device signed this request for the address it came to. One that
+    // was not may have been sent to another machine, which passed it on here.
+    let sent_here = listening
+        .as_ref()
+        .is_some_and(|l| l.signed_for(request.uri().query()));
     // Reading the tailnet can run `tailscale`, and the key the keyring, so
     // both stay off the async threads.
     let served = st.clone();
     let judged = tokio::task::spawn_blocking(move || {
         team.keys.mine(&team.services.paths.device_key_path());
         let verdict = verdict_for(&team, from.ip(), home_listener);
+        let outside = verdict == trust::Verdict::Outside;
+        // Off the tailnet a request can be read on the way, and the nonces this core
+        // has seen say nothing of what was answered before it started.
+        let up = outside.then(|| team.keys.up());
         let proof = team
             .keys
-            .judge(header.as_deref(), &method, &path, time::now_secs());
-        let outside = verdict == trust::Verdict::Outside;
+            .judge(header.as_deref(), &method, &path, time::now_secs(), up);
         let mut asker = None;
         // Whose device this is, for a pairing it starts and to keep beside the key
         // of one already paired (#558). Off the tailnet that is what was kept; on it,
@@ -294,7 +303,9 @@ async fn trusted(
         ) && !matches!(proof, keys::Proof::None | keys::Proof::Refused(_))
         {
             asker = Some(team.asker(from.ip()));
-            whose = team.whose(from.ip());
+            // A request passed on says nothing of whose device signed it, only of
+            // who passed it on.
+            whose = team.whose(from.ip()).filter(|_| sent_here);
             if let (keys::Proof::Paired { key, .. }, Some(whose)) = (&proof, &whose) {
                 // Kept for the home network. The request itself does not need it, and
                 // the next one tries again.
@@ -389,10 +400,8 @@ async fn trusted(
         Judged::Answered(profile, who, outside) => {
             if outside {
                 // A request signed for another address was passed on by what answers there.
-                if let Some(HomeListener(at)) = arrived
-                    && !wire::proof::address_matches(request.uri().query(), &at)
-                {
-                    tracing::debug!("host refused {from}: signed for another address than {at}");
+                if !sent_here {
+                    tracing::debug!("host refused {from}: signed for another address");
                     return error(StatusCode::FORBIDDEN, SIGNED_ELSEWHERE);
                 }
                 request.extensions_mut().insert(OffTailnet);
@@ -463,8 +472,9 @@ async fn under_ticket(
     mut request: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> Response {
-    let home_listener = request.extensions().get::<HomeListener>().is_some();
+    let home_listener = on_home_listener(&request);
     let path = request.uri().path().to_string();
+    let weak = Arc::downgrade(&team);
     let opened = tokio::task::spawn_blocking(move || {
         let verdict = verdict_for(&team, from.ip(), home_listener);
         if verdict != trust::Verdict::Outside && trust::refusal(&verdict).is_some() {
@@ -478,7 +488,7 @@ async fn under_ticket(
             &path,
             Instant::now(),
             time::now_secs(),
-            |key| matches!(team.paired_as(key), Some(PairedAs::Asker(..))),
+            |key| team.lets_in(key),
             |profile, file| {
                 let front = team.front.get();
                 front.is_some_and(|front| front.is_open(profile, file))
@@ -488,24 +498,57 @@ async fn under_ticket(
     .await
     .ok()
     .flatten();
-    let Some((profile, in_use)) = opened else {
+    let Some((profile, key, in_use)) = opened else {
         tracing::debug!("host refused {from}: a ticket that does not open this");
         return error(StatusCode::FORBIDDEN, &ticket_refused());
     };
     request.extensions_mut().insert(Profile(profile));
     request.extensions_mut().insert(Person(None));
+    // One answer can be a whole episode, so whether the device is still let in is
+    // asked again while it is sent.
+    let mut asked = Instant::now();
     next.run(request).await.map(|body| {
         Body::new(Held {
             body,
-            _in_use: in_use,
+            ends: Box::new(move || {
+                let _held = &in_use;
+                if asked.elapsed() < ASK_AGAIN {
+                    return false;
+                }
+                asked = Instant::now();
+                !weak.upgrade().is_some_and(|team| team.lets_in(&key))
+            }),
         })
     })
 }
 
-/// An answer's body that keeps its ticket in use until it is sent or dropped.
+/// How often an answer under a ticket checks that its device is still let in.
+const ASK_AGAIN: Duration = Duration::from_secs(1);
+
+/// Ends the answers still being sent once their listener is cut off: a server
+/// that stops leaves them running, and one can last as long as the episode.
+async fn cut_off(request: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    let cut = request
+        .extensions()
+        .get::<Listening>()
+        .map(|l| l.cut.clone());
+    let response = next.run(request).await;
+    match cut {
+        None => response,
+        Some(cut) => response.map(|body| {
+            Body::new(Held {
+                body,
+                ends: Box::new(move || cut.is_cancelled()),
+            })
+        }),
+    }
+}
+
+/// An answer's body that breaks off once `ends` says so, asked before each
+/// piece of it. What `ends` holds is let go when the answer is sent or dropped.
 struct Held {
     body: Body,
-    _in_use: tickets::InUse,
+    ends: Box<dyn FnMut() -> bool + Send + Sync>,
 }
 
 impl http_body::Body for Held {
@@ -516,6 +559,10 @@ impl http_body::Body for Held {
         mut self: std::pin::Pin<&mut Self>,
         cx: &mut std::task::Context<'_>,
     ) -> std::task::Poll<Option<Result<http_body::Frame<Bytes>, axum::Error>>> {
+        if (self.ends)() {
+            let over = std::io::Error::from(std::io::ErrorKind::ConnectionAborted);
+            return std::task::Poll::Ready(Some(Err(axum::Error::new(over))));
+        }
         std::pin::Pin::new(&mut self.body).poll_frame(cx)
     }
 
@@ -543,12 +590,48 @@ pub struct PairedKey(pub String);
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DeviceOf(pub keys::Whose);
 
-/// On every request that arrived on a home network address (#558). Anyone on
-/// that network can send from a tailnet source address, so such a request is
-/// judged as off the tailnet whatever its source. Holds the address it arrived
-/// on, which a paired device's request must be signed for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct HomeListener(pub std::net::SocketAddr);
+/// The listener a request arrived on, set on every request (#558).
+#[derive(Clone, Debug)]
+pub struct Listening {
+    /// Its address, which a paired device's request must be signed for.
+    at: std::net::SocketAddr,
+    /// Whether it is a home network address. Anyone on that network can send
+    /// from a tailnet source address, so a request there is judged as off the
+    /// tailnet whatever its source.
+    home: bool,
+    /// Cancelled when what it still sends must end.
+    pub(super) cut: tokio_util::sync::CancellationToken,
+}
+
+impl Listening {
+    pub fn new(at: std::net::SocketAddr, home: bool) -> Listening {
+        Listening {
+            at,
+            home,
+            cut: tokio_util::sync::CancellationToken::new(),
+        }
+    }
+
+    /// Whether the signed `query` names this listener's address. One on every
+    /// address, which only `ANIBEAM_HOST_BIND` makes, goes by any of this machine's.
+    fn signed_for(&self, query: Option<&str>) -> bool {
+        let named = |ip| {
+            let at = std::net::SocketAddr::new(ip, self.at.port());
+            wire::proof::address_matches(query, &at)
+        };
+        if self.at.ip().is_unspecified() {
+            let mut mine = anibeam_foundation::machine::local_addresses().into_iter();
+            mine.any(named)
+        } else {
+            named(self.at.ip())
+        }
+    }
+}
+
+fn on_home_listener(request: &axum::extract::Request) -> bool {
+    let listening = request.extensions().get::<Listening>();
+    listening.is_some_and(|l| l.home)
+}
 
 /// Set by [`trusted`] on a request it answers from off the tailnet, where the
 /// connection is not encrypted.
@@ -676,7 +759,7 @@ async fn hello(
     profile: Option<axum::Extension<Profile>>,
     person: Option<axum::Extension<Person>>,
     limited: Option<axum::Extension<Limited>>,
-    home_listener: Option<axum::Extension<HomeListener>>,
+    listening: Option<axum::Extension<Listening>>,
     uri: Uri,
 ) -> Response {
     // Downloads are offered only to the owner's devices, the only ones the call route
@@ -720,7 +803,7 @@ async fn hello(
         .flatten(),
         _ => None,
     };
-    let away = home_listener.is_some() || off_tailnet(from.ip());
+    let away = listening.is_some_and(|l| l.home) || off_tailnet(from.ip());
     let hello = wire::Hello {
         app: wire::APP.to_string(),
         api: wire::API_VERSION,

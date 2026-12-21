@@ -199,8 +199,8 @@ impl Tickets {
     /// The profile a request for `path` with `token` from `ip` is answered
     /// as, when the ticket is good there now, opens `path`, and `may` still
     /// lets its device in. `is_open` says whether the profile still has the file
-    /// open, asked only about a ticket long unused. Keep the second half until the
-    /// answer is sent.
+    /// open, asked only about a ticket long unused. Beside the profile comes the
+    /// device's key, and what to keep until the answer is sent.
     #[allow(clippy::too_many_arguments)]
     pub fn check(
         &self,
@@ -212,7 +212,7 @@ impl Tickets {
         now_secs: i64,
         may: impl Fn(&str) -> bool,
         is_open: impl Fn(u64, u64) -> bool,
-    ) -> Option<(u64, InUse)> {
+    ) -> Option<(u64, String, InUse)> {
         // One spelling per token, or each would lapse on its own.
         let token = token.to_ascii_lowercase();
         let bytes = proof::unhex::<{ CLAIMS + MAC }>(&token)?;
@@ -244,6 +244,7 @@ impl Tickets {
         drop(uses);
         Some((
             ticket.profile,
+            proof::hex(&ticket.key),
             InUse {
                 token,
                 uses: self.uses.clone(),
@@ -308,7 +309,7 @@ mod tests {
             |k| k == key(),
             |_, _| false,
         )
-        .map(|(profile, _)| profile)
+        .map(|(profile, ..)| profile)
     }
 
     #[test]

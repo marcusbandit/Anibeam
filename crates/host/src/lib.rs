@@ -375,24 +375,52 @@ impl Host {
 
     /// Whose device sent a request from the tailnet address `from`, to keep beside
     /// its key (#558). None for this machine itself, and for one the last read does
-    /// not name: that says nothing of whose it is.
+    /// not name: that says nothing of whose it is. While nobody is picked as the owner
+    /// of a tagged machine (#663) every device is answered as the owner's, but that is
+    /// no fact about this one, so its own Tailscale user is kept.
     pub fn whose(&self, from: std::net::IpAddr) -> Option<keys::Whose> {
         let from = trust::canonical(from);
         let t = self.tailnet_now()?;
         let peer = t.peer(from)?;
-        let person = match trust::whose(&t, Some(peer)) {
-            Asker::Owner => None,
-            Asker::Person(user) => Some(keys::PersonKept {
-                id: user.id,
-                login: user.login,
-                name: user.name,
-            }),
+        let its_own = || {
+            let id = peer.user.as_deref().filter(|_| !peer.tagged)?;
+            Some(t.user(id).cloned().unwrap_or_else(|| TailnetUser {
+                id: id.to_string(),
+                ..TailnetUser::default()
+            }))
+        };
+        let (user, undecided) = match trust::whose(&t, Some(peer)) {
+            Asker::Owner if t.me_user.is_none() => {
+                let user = its_own();
+                let undecided = user.is_some();
+                (user, undecided)
+            }
+            Asker::Owner => (None, false),
+            Asker::Person(user) => (Some(user), false),
             Asker::Unknown => return None,
         };
         Some(keys::Whose {
             node: Some(peer.id.clone()),
-            person,
+            person: user.map(|user| keys::PersonKept {
+                id: user.id,
+                login: user.login,
+                name: user.name,
+            }),
+            undecided,
         })
+    }
+
+    /// The Tailscale user this machine belongs to: the one the tailnet names, or the
+    /// one picked for a tagged machine, which is known before the tailnet is read.
+    fn owner_id(&self) -> Option<String> {
+        self.tailnet_now()
+            .and_then(|t| t.me_user.clone())
+            .or_else(|| Some(recover(&self.owner_pick).clone()).filter(|id| !id.is_empty()))
+    }
+
+    /// Whether the paired device with `key` is answered off the tailnet.
+    pub fn lets_in(&self, key: &str) -> bool {
+        matches!(self.paired_as(key), Some(PairedAs::Asker(who, _)) if who != Asker::Unknown)
     }
 
     /// How the paired device with `key` is answered off the tailnet, where only its
@@ -413,12 +441,13 @@ impl Host {
         {
             return Some(PairedAs::SwitchedOff);
         }
+        let by_key = || kept.asker(self.owner_id().as_deref());
         let asker = match (peer, &t) {
             (Some(peer), Some(t)) => match trust::whose(t, Some(peer)) {
-                Asker::Unknown => kept.asker(me.as_ref()),
+                Asker::Unknown => by_key(),
                 known => known,
             },
-            _ => kept.asker(me.as_ref()),
+            _ => by_key(),
         };
         Some(PairedAs::Asker(asker, me))
     }
@@ -884,11 +913,14 @@ struct Listener {
     want: SocketAddr,
     at: SocketAddr,
     token: CancellationToken,
+    /// Ends the answers it still sends, which the end of `task` does not.
+    cut: CancellationToken,
     task: JoinHandle<()>,
 }
 
 /// Stops every one of `listeners`: all are told at once, then each gets
-/// `GRACE` to finish what it serves before it is cut off.
+/// `GRACE` to finish what it serves before it is cut off, an episode in the
+/// middle of an answer included.
 async fn stop_all(listeners: Vec<Listener>) {
     for l in &listeners {
         l.token.cancel();
@@ -896,6 +928,7 @@ async fn stop_all(listeners: Vec<Listener>) {
     for l in listeners {
         let abort = l.task.abort_handle();
         if tokio::time::timeout(GRACE, l.task).await.is_err() {
+            l.cut.cancel();
             abort.abort();
         }
     }
@@ -1140,13 +1173,13 @@ impl Serving {
                     let at = listener.local_addr().unwrap_or(*want);
                     let token = self.token.child_token();
                     let stop = token.clone();
-                    let mut app = self.router.clone();
                     // A home address takes packets from any source on the network, so
                     // what arrives there is judged as off the tailnet whatever address
                     // it claims (#558).
-                    if addr::is_home(&trust::canonical(at.ip())) {
-                        app = app.layer(axum::Extension(server::HomeListener(at)));
-                    }
+                    let home = addr::is_home(&trust::canonical(at.ip()));
+                    let listening = server::Listening::new(at, home);
+                    let cut = listening.cut.clone();
+                    let app = self.router.clone().layer(axum::Extension(listening));
                     let task = tokio::spawn(async move {
                         let app = app.into_make_service_with_connect_info::<SocketAddr>();
                         let served = axum::serve(listener, app)
@@ -1160,6 +1193,7 @@ impl Serving {
                         want: *want,
                         at,
                         token,
+                        cut,
                         task,
                     });
                     took += 1;

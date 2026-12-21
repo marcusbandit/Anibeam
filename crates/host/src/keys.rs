@@ -30,6 +30,10 @@ const SEEN_MAX: usize = 100_000;
 /// so a broken file is not read on every request.
 const RETRY_AFTER: Duration = Duration::from_secs(60);
 
+/// How many seconds a client's idea of this machine's clock may lag: it hears whole
+/// seconds, and a moment late.
+const CLOCKS: i64 = 2;
+
 /// One Anibeam this one is paired with.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Paired {
@@ -61,6 +65,10 @@ pub struct Whose {
     /// The Tailscale user it belongs to when that is not the owner.
     #[serde(default)]
     pub person: Option<PersonKept>,
+    /// It was seen while this machine, tagged, had nobody picked as its owner
+    /// (#663), so `person` may be the owner after all.
+    #[serde(default)]
+    pub undecided: bool,
 }
 
 /// A Tailscale user as kept beside a paired key.
@@ -79,21 +87,29 @@ impl Whose {
     /// another Tailscale id, but a known device stays its person's until it
     /// pairs again. A proof does not say which tailnet address it was sent to, so
     /// another person's machine could pass one on as if it were its own.
-    fn may_become(&self, seen: &Whose) -> bool {
-        let id = |w: &Whose| w.person.as_ref().map(|p| p.id.clone());
+    /// This machine belongs to the Tailscale user `me`.
+    fn may_become(&self, seen: &Whose, me: Option<&str>) -> bool {
+        let id = |w: &Whose| w.other(me).map(|p| p.id.clone());
         self.node.is_none() || id(self) == id(seen)
     }
 
+    /// The person it belongs to, when that is not `me`, the owner.
+    fn other(&self, me: Option<&str>) -> Option<&PersonKept> {
+        self.person.as_ref().filter(|p| Some(p.id.as_str()) != me)
+    }
+
     /// Who a request from this device is answered as, when this machine
-    /// belongs to `me`.
-    pub fn asker(&self, me: Option<&TailnetUser>) -> Asker {
-        match &self.person {
-            Some(p) if me.is_none_or(|me| me.id != p.id) => Asker::Person(TailnetUser {
+    /// belongs to the Tailscale user `me`. Nobody it can name for a device seen
+    /// while nobody was picked, until somebody is.
+    pub fn asker(&self, me: Option<&str>) -> Asker {
+        match self.other(me) {
+            None => Asker::Owner,
+            Some(_) if self.undecided && me.is_none() => Asker::Unknown,
+            Some(p) => Asker::Person(TailnetUser {
                 id: p.id.clone(),
                 login: p.login.clone(),
                 name: p.name.clone(),
             }),
-            _ => Asker::Owner,
         }
     }
 }
@@ -121,6 +137,8 @@ pub struct Keys {
     /// device that was just unpaired.
     changing: Mutex<()>,
     seen: Mutex<Seen>,
+    /// When this core started to remember them.
+    since: Instant,
     /// The device whose pairing was last taken, and whose it was then.
     asking: Mutex<Option<(String, Whose)>>,
 }
@@ -152,14 +170,20 @@ impl Keys {
             paired: Mutex::new(Vec::new()),
             changing: Mutex::new(()),
             seen: Mutex::new(Seen::default()),
+            since: Instant::now(),
             asking: Mutex::new(None),
         }
     }
 
+    /// How long this core has remembered the proofs it answered ([`Keys::judge`]).
+    pub fn up(&self) -> Duration {
+        self.since.elapsed()
+    }
+
     /// Notes whose device `key` is as its pairing starts, for when both sides
-    /// trust it.
-    pub fn asks(&self, key: &str, whose: Whose) {
-        *recover(&self.asking) = Some((key.to_ascii_lowercase(), whose));
+    /// trust it. None when nothing says.
+    pub fn asks(&self, key: &str, whose: Option<Whose>) {
+        *recover(&self.asking) = whose.map(|whose| (key.to_ascii_lowercase(), whose));
     }
 
     /// Whose device `key` was when its pairing started.
@@ -221,8 +245,17 @@ impl Keys {
     }
 
     /// What the proof in `header`, if any, says of a `method` request for
-    /// `path` at this machine's time `now`.
-    pub fn judge(&self, header: Option<&str>, method: &str, path: &str, now: i64) -> Proof {
+    /// `path` at this machine's time `now`. With `up`, one made longer ago than that
+    /// is refused: the core before this one may have answered it already, and this one
+    /// did not see that.
+    pub fn judge(
+        &self,
+        header: Option<&str>,
+        method: &str,
+        path: &str,
+        now: i64,
+        up: Option<Duration>,
+    ) -> Proof {
         let (Some(header), Some(mine)) = (header, self.mine_now()) else {
             return Proof::None;
         };
@@ -241,6 +274,10 @@ impl Keys {
         let Some(name) = paired else {
             return Proof::Unpaired { key: proven.key };
         };
+        let age = now.saturating_sub(proven.time);
+        if up.is_some_and(|up| age > up.as_secs() as i64 + CLOCKS) {
+            return Proof::Refused(STALE);
+        }
         let mut seen = recover(&self.seen);
         // A proof is fresh for `FRESH_FOR` either side of its time, so one
         // seen here more than twice that long ago can no longer come again.
@@ -365,7 +402,7 @@ pub fn learn(host: &Host, key: &str, whose: Whose) -> Result<(), CoreError> {
     }
     let _changing = recover(&host.keys.changing);
     if let Some(kept) = host.keys.whose(key)
-        && !kept.may_become(&whose)
+        && !kept.may_become(&whose, host.owner_id().as_deref())
     {
         tracing::debug!(
             "host: a paired key came from another person's device; it stays whose it was"
@@ -434,16 +471,63 @@ mod tests {
                 login: String::new(),
                 name: String::new(),
             }),
+            undecided: false,
         };
         let owners = of(Some("nPhone"), None);
-        assert!(!owners.may_become(&of(Some("nTablet"), Some("200"))));
-        assert!(owners.may_become(&of(Some("nNew"), None)), "a new id");
+        assert!(!owners.may_become(&of(Some("nTablet"), Some("200")), None));
+        assert!(owners.may_become(&of(Some("nNew"), None), None), "a new id");
         let friends = of(Some("nTablet"), Some("200"));
-        assert!(!friends.may_become(&owners));
-        assert!(!friends.may_become(&of(Some("nX"), Some("300"))));
-        assert!(friends.may_become(&of(Some("nY"), Some("200"))));
+        assert!(!friends.may_become(&owners, None));
+        assert!(!friends.may_become(&of(Some("nX"), Some("300")), None));
+        assert!(friends.may_become(&of(Some("nY"), Some("200")), None));
         // Paired at home and never seen on the tailnet: that says whose it is.
-        assert!(of(None, None).may_become(&friends));
+        assert!(of(None, None).may_become(&friends, None));
+    }
+
+    #[test]
+    fn a_device_seen_before_an_owner_was_picked_waits_to_be_told_whose_it_is() {
+        let of = |person: &str, undecided| Whose {
+            node: Some("nPhone".into()),
+            person: Some(PersonKept {
+                id: person.into(),
+                login: String::new(),
+                name: String::new(),
+            }),
+            undecided,
+        };
+        let seen = of("200", true);
+        assert_eq!(seen.asker(None), Asker::Unknown);
+        assert_eq!(seen.asker(Some("200")), Asker::Owner);
+        let person = |a| matches!(a, Asker::Person(u) if u.id == "200");
+        assert!(person(seen.asker(Some("100"))));
+        // Once somebody is picked, what the tailnet then says is taken.
+        let owners = Whose {
+            person: None,
+            ..of("", false)
+        };
+        assert!(seen.may_become(&owners, Some("200")));
+        assert!(seen.may_become(&of("200", false), Some("100")));
+        assert!(!seen.may_become(&owners, Some("100")));
+        // With somebody picked, a person is theirs also while the tailnet is not read.
+        assert!(person(of("200", false).asker(None)));
+    }
+
+    #[test]
+    fn a_proof_from_before_this_core_started_is_refused_where_it_could_be_read() {
+        let (k, host) = keys();
+        pair_phone(&k);
+        let up = |secs| Some(Duration::from_secs(secs));
+        let made = |nonce: &str| phone().sign(&host, NOW - 60, nonce, "GET", "/");
+        assert_eq!(
+            k.judge(Some(&made("a1")), "GET", "/", NOW, up(30)),
+            Proof::Refused(STALE)
+        );
+        let good = |p| matches!(p, Proof::Paired { .. });
+        assert!(good(k.judge(Some(&made("a1")), "GET", "/", NOW, up(60))));
+        assert!(good(k.judge(Some(&made("a2")), "GET", "/", NOW, None)));
+        // A clock a little behind is no reason to refuse the first requests.
+        let first = phone().sign(&host, NOW - 1, "a3", "GET", "/");
+        assert!(good(k.judge(Some(&first), "GET", "/", NOW, up(0))));
     }
 
     #[test]
@@ -453,9 +537,9 @@ mod tests {
         let unpaired = Proof::Unpaired {
             key: phone().public(),
         };
-        assert_eq!(k.judge(Some(&h), "GET", "/", NOW), unpaired);
+        assert_eq!(k.judge(Some(&h), "GET", "/", NOW, None), unpaired);
         // Its replay opens nothing either, and nothing of it was kept.
-        assert_eq!(k.judge(Some(&h), "GET", "/", NOW), unpaired);
+        assert_eq!(k.judge(Some(&h), "GET", "/", NOW, None), unpaired);
         assert!(recover(&k.seen).ids.is_empty());
     }
 
@@ -465,14 +549,14 @@ mod tests {
         pair_phone(&k);
         let h = phone().sign(&host, NOW, "a1", "GET", "/");
         assert_eq!(
-            k.judge(Some(&h), "GET", "/", NOW),
+            k.judge(Some(&h), "GET", "/", NOW, None),
             Proof::Paired {
                 key: phone().public(),
                 name: "pixel".into()
             }
         );
         assert_eq!(
-            k.judge(Some(&h), "GET", "/", NOW + 1),
+            k.judge(Some(&h), "GET", "/", NOW + 1, None),
             Proof::Refused(REPLAYED)
         );
     }
@@ -483,13 +567,13 @@ mod tests {
         pair_phone(&k);
         let first = phone().sign(&host, NOW, "a1", "GET", "/");
         assert!(matches!(
-            k.judge(Some(&first), "GET", "/", NOW),
+            k.judge(Some(&first), "GET", "/", NOW, None),
             Proof::Paired { .. }
         ));
         let later = NOW + 2 * proof::FRESH_FOR + 1;
         let next = phone().sign(&host, later, "a2", "GET", "/");
         assert!(matches!(
-            k.judge(Some(&next), "GET", "/", later),
+            k.judge(Some(&next), "GET", "/", later, None),
             Proof::Paired { .. }
         ));
         assert_eq!(recover(&k.seen).ids.len(), 1, "the first nonce went");
@@ -500,20 +584,23 @@ mod tests {
         let (k, host) = keys();
         let wrong_host = phone().sign(&phone().public(), NOW, "a1", "GET", "/");
         assert_eq!(
-            k.judge(Some(&wrong_host), "GET", "/", NOW),
+            k.judge(Some(&wrong_host), "GET", "/", NOW, None),
             Proof::Refused(FORGED)
         );
         let old = phone().sign(&host, NOW - proof::FRESH_FOR - 60, "a2", "GET", "/");
-        assert_eq!(k.judge(Some(&old), "GET", "/", NOW), Proof::Refused(STALE));
         assert_eq!(
-            k.judge(Some("v9 x"), "GET", "/", NOW),
+            k.judge(Some(&old), "GET", "/", NOW, None),
+            Proof::Refused(STALE)
+        );
+        assert_eq!(
+            k.judge(Some("v9 x"), "GET", "/", NOW, None),
             Proof::Refused(UNREADABLE)
         );
         // Without a proof, or without a key here, the address decides.
-        assert_eq!(k.judge(None, "GET", "/", NOW), Proof::None);
+        assert_eq!(k.judge(None, "GET", "/", NOW, None), Proof::None);
         let keyless = Keys::new();
         let h = phone().sign(&host, NOW, "a1", "GET", "/");
-        assert_eq!(keyless.judge(Some(&h), "GET", "/", NOW), Proof::None);
+        assert_eq!(keyless.judge(Some(&h), "GET", "/", NOW, None), Proof::None);
     }
 
     #[test]

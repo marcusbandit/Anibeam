@@ -151,9 +151,10 @@ impl Pairing {
     }
 }
 
-/// The address each host last answered at, by base URL, once its name looked up to one
-/// that is neither the tailnet's nor this device's own. Every later request goes there, so
-/// a ticket is asked for where the player will play, and each names it to the host (#558).
+/// The address each host last answered at, by base URL, unless that is this device's own.
+/// Every later request goes there, so a ticket is asked for where the player will play, and
+/// each names it to the host, on the tailnet too: only then does the host take the request
+/// for this phone's own and not one passed on (#558).
 static REACHED: OnceLock<Mutex<HashMap<String, SocketAddr>>> = OnceLock::new();
 
 fn reached() -> std::sync::MutexGuard<'static, HashMap<String, SocketAddr>> {
@@ -175,12 +176,9 @@ fn on_tailnet(ip: IpAddr) -> bool {
 /// ones, then those it listens on with home network sharing (#558), private IPv4 before
 /// unique-local IPv6, then the rest. A name such as desk.local can also give an address the
 /// computer no longer has, or a global one it does not listen on. Empty when all of them
-/// are the tailnet's or this device's own: such a host is asked by its name.
+/// are this device's own: such a host is asked by its name.
 fn ways_in(all: &[SocketAddr]) -> Vec<SocketAddr> {
-    if all
-        .iter()
-        .all(|a| on_tailnet(a.ip()) || a.ip().to_canonical().is_loopback())
-    {
+    if all.iter().all(|a| a.ip().to_canonical().is_loopback()) {
         return Vec::new();
     }
     let mut ways: Vec<SocketAddr> = Vec::new();
@@ -241,6 +239,26 @@ fn clock(hello: &Hello, nonce: Option<&str>) -> i64 {
         Some(n) if !proof::hello_sealed(&hello.key, n, hello.now, &hello.seal) => crate::now(),
         _ => hello.now,
     }
+}
+
+/// The hello out of what asking `base` one address at a time gave, with the address that
+/// answered kept for every later request. None when there was none to ask, and `base` is
+/// asked by its name. When all failed the last one stays: an episode playing goes on
+/// asking there, and the next hello that is answered replaces it.
+fn keep_way<T>(
+    base: &str,
+    asked: Option<Result<(SocketAddr, T), HostError>>,
+) -> Option<Result<T, HostError>> {
+    match &asked {
+        Some(Ok((at, _))) => {
+            reached().insert(base.to_string(), *at);
+        }
+        Some(Err(_)) => {}
+        None => {
+            reached().remove(base);
+        }
+    }
+    asked.map(|answer| answer.map(|(_, got)| got))
 }
 
 pub struct HostClient {
@@ -565,20 +583,7 @@ impl HostClient {
                 || None,
             )
         });
-        match answer {
-            Some(Ok((at, hello))) => {
-                reached().insert(base, at);
-                Ok(hello)
-            }
-            Some(Err(e)) => {
-                reached().remove(&base);
-                Err(e)
-            }
-            None => {
-                reached().remove(&base);
-                self.hello_at(&base, api::HELLO, None, || None)
-            }
-        }
+        keep_way(&base, answer).unwrap_or_else(|| self.hello_at(&base, api::HELLO, None, || None))
     }
 
     /// The hello signed to `host_key`, whose clock is `ahead`: the one hello the phone
@@ -646,6 +651,13 @@ impl HostClient {
             return Err(HostError::TooNew(hello.api));
         }
         hello.now = clock(&hello, nonce);
+        // Asked for off the tailnet, where nothing else vouches for what the hello offers:
+        // a call that hands over a download or a tracker login is not sent there.
+        if nonce.is_some() {
+            hello
+                .features
+                .retain(|f| f != api::FEATURE_DOWNLOADS && f != api::FEATURE_TRACKERS);
+        }
         let base = self.address.base_url();
         if hello.features.iter().any(|f| f == api::FEATURE_PROOF) && !hello.key.is_empty() {
             hosts().insert(base.clone(), (hello.key.clone(), hello.now - crate::now()));
@@ -687,8 +699,12 @@ impl HostClient {
     /// plays it: `http://192.168.1.5:8790/t/<token>`. Put [`api::file_path`] of the same
     /// file, or a path under it, after the base.
     pub fn stream_base(&self, file: u64) -> Result<String, HostError> {
-        if !ticketed().contains(&self.address.base_url()) {
-            return self.lookup().map(base_of);
+        let host = self.address.base_url();
+        if !ticketed().contains(&host) {
+            // Where the hello was answered, which may not be the first address the name
+            // has.
+            let at = reached().get(&host).copied();
+            return at.map_or_else(|| self.lookup().map(base_of), |at| Ok(base_of(at)));
         }
         // Asked for at the address the player will use, so it is bound to the source
         // address the phone uses for it.
@@ -1002,8 +1018,8 @@ mod proof_tests {
             [old, home, local6, global6]
         );
         assert_eq!(ways_in(&[public4, home, tailnet]), [tailnet, home, public4]);
-        // All on the tailnet, or this device: asked by name, as ever.
-        assert!(ways_in(&[tailnet, tailnet6]).is_empty());
+        // On the tailnet too, so the request can name the address it goes to.
+        assert_eq!(ways_in(&[tailnet, tailnet6]), [tailnet, tailnet6]);
         assert!(ways_in(&[at("127.0.0.1".parse().unwrap())]).is_empty());
 
         // A lease the computer no longer has is passed over, and what answers is kept.
@@ -1020,6 +1036,44 @@ mod proof_tests {
         });
         assert_eq!(none, Some(Err(router)));
         assert_eq!(first_way(&[], |_| Ok(())), None);
+    }
+
+    #[test]
+    fn a_failed_hello_keeps_the_address_the_host_last_answered_at() {
+        let base = "http://desk.example:8790";
+        let at: SocketAddr = "192.168.1.5:8790".parse().unwrap();
+        assert_eq!(keep_way(base, Some(Ok((at, 1)))), Some(Ok(1)));
+        let gone = HostError::Unreachable("gone".into());
+        let failed: Option<Result<(SocketAddr, u8), _>> = Some(Err(gone.clone()));
+        assert_eq!(keep_way(base, failed), Some(Err(gone)));
+        assert_eq!(reached().get(base), Some(&at));
+        assert_eq!(keep_way::<u8>(base, None), None);
+        assert_eq!(reached().get(base), None);
+    }
+
+    #[test]
+    fn a_player_goes_where_the_hello_was_answered_with_or_without_a_ticket() {
+        // The name looks up to another address first.
+        let address = HostAddress::parse("127.0.0.1:8791").unwrap();
+        let client = HostClient::new(agent(), address.clone());
+        assert_eq!(client.stream_base(7).unwrap(), "http://127.0.0.1:8791");
+        reached().insert(address.base_url(), "100.64.0.1:8791".parse().unwrap());
+        assert_eq!(client.stream_base(7).unwrap(), "http://100.64.0.1:8791");
+    }
+
+    #[test]
+    fn nobody_off_the_tailnet_can_offer_to_take_a_download_or_a_tracker() {
+        let address = HostAddress::parse("127.0.0.1:8792").unwrap();
+        let client = HostClient::new(agent(), address);
+        let offers = [
+            api::FEATURE_STREAM,
+            api::FEATURE_DOWNLOADS,
+            api::FEATURE_TRACKERS,
+        ];
+        let said = hello(&offers, "", crate::now());
+        let read = |nonce| client.read_hello(200, said.as_bytes(), nonce).unwrap();
+        assert_eq!(read(Some("n1")).features, [api::FEATURE_STREAM]);
+        assert_eq!(read(None).features, offers, "on the tailnet, as it says");
     }
 
     #[test]
