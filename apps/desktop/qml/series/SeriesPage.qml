@@ -652,7 +652,7 @@ Item {
     readonly property color ink: theme.onArt
     readonly property color inkDim: theme.onArtDim
     // The downloading purple, lifted toward white like the accent so it holds on the band
-    readonly property color downloadInk: theme.tone(theme.cubeState("t").fill, theme.inkLight, 0.3)
+    readonly property color downloadInk: theme.onArtHue(theme.cubeState("t").fill)
 
     // The film's own block: a 16:9 frame that plays it, the resume point along its
     // foot and its length on the corner, then its description and watched, versions,
@@ -891,6 +891,7 @@ Item {
         // ---- Back, above the band
         Button {
             objectName: "series-back"
+            onArt: true
             small: true
             flat: true
             icon: "chevron-left"
@@ -1151,6 +1152,7 @@ Item {
                     }
                     Button {
                         objectName: "episode-count-set"
+                        onArt: true
                         small: true; flat: true
                         tint: page.inkAccent
                         icon: "calendar-clock"
@@ -1171,6 +1173,7 @@ Item {
                     readonly property real cubesW: hasCubes ? Math.max(0, Math.min(cubes.implicitWidth, theme.space(70), width - gap - progressLabel.implicitWidth)) : 0
                     EpisodeCubes {
                         id: cubes
+                        onArt: true
                         visible: progressBox.hasCubes && progressBox.cubesW > theme.space(8)
                         anchors.verticalCenter: parent.verticalCenter
                         width: progressBox.cubesW
@@ -1200,6 +1203,7 @@ Item {
                     spacing: theme.space(2.5)
                     Button {
                         objectName: "series-continue"
+                        onArt: true
                         primary: true
                         tint: page.inkAccent
                         icon: page.caughtUp && !page.nextSeason && !page.waitingOnDownload ? "rotate-ccw" : "play"
@@ -1214,6 +1218,7 @@ Item {
                     Button {
                         id: statusButton
                         objectName: "series-status"
+                        onArt: true
                         readonly property bool settable: frame.canSetListStatus(card) && !page.hostOnly
                         visible: settable
                         ghost: true
@@ -1233,6 +1238,7 @@ Item {
                     // The phone's Get episodes: primary when there is nothing to play
                     Button {
                         objectName: "series-get"
+                        onArt: true
                         visible: !!page.detail && !page.isMovie && !page.hostOnly
                         primary: page.playEpisode === null
                         ghost: page.playEpisode !== null
@@ -1244,6 +1250,7 @@ Item {
                     Button {
                         id: rateButton
                         objectName: "fact-mine"
+                        onArt: true
                         // With no tracker behind the series the score stays on this device (#213)
                         visible: !card.hidden && !page.hostOnly
                         ghost: true
@@ -1253,6 +1260,7 @@ Item {
                     }
                     Button {
                         objectName: "series-anilist"
+                        onArt: true
                         visible: page.anilistUrl !== ""
                         round: true
                         ghost: true
@@ -1263,6 +1271,7 @@ Item {
                     }
                     Button {
                         objectName: "series-mal"
+                        onArt: true
                         visible: page.malUrl !== ""
                         round: true
                         ghost: true
@@ -1274,6 +1283,7 @@ Item {
                     // The record's own site when it is neither tracker (TVmaze)
                     Button {
                         objectName: "series-site"
+                        onArt: true
                         visible: !!(page.detail && page.detail.site_url) && page.anilistUrl === "" && page.malUrl === ""
                         ghost: true
                         text: page.siteName
@@ -1283,6 +1293,7 @@ Item {
                     Button {
                         id: moreButton
                         objectName: "series-more"
+                        onArt: true
                         visible: !page.hostOnly
                         round: true
                         ghost: true

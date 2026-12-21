@@ -61,7 +61,9 @@ below where they disagree:
   the poster's tone with the banner art under one flat scrim, ending on the band's foot, the poster, the title in
   the display cut, the other titles on one quiet line, the facts as one ledger line, Continue
   in the band's ink accent with the progress beside it, and the actions as ghost pills on
-  the band. Under it the episodes as flat rows at the left (the next one up on a filled row,
+  the band. The band is dark on light themes too: its ink is light, and so
+  are most shows' logos. `Tokens.bandScrim` holds every word on it at 4.5:1 there, even over
+  white art. Under it the episodes as flat rows at the left (the next one up on a filled row,
   a thin resume bar under a half-watched one, the air date at the right), and the synopsis
   at a readable measure, round character portraits, small recommendation cards, the tags
   and the franchise at the right; one column under about 1100 px. An unmatched series
