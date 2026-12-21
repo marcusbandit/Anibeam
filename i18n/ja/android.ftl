@@ -884,6 +884,7 @@ stream-quality-auto = 自動
 stream-quality-original = オリジナル
 stream-app-starting = アプリは起動中です
 stream-no-computer = まだパソコンがありません。「その他」で追加してください。
+stream-other-library = このエピソードは前のパソコンにあります。新しいパソコンのライブラリはまだ読み込まれていません。
 stream-off-on-host = { $host }でストリーミングがオフです。そちらの設定の「接続」にある「ホスト」で「エピソードをストリーミング」をオンにしてください。
 stream-cannot-stream = { $host }のAnibeam { $version }はまだストリーミングに対応していません。そちらで更新してください。
 stream-no-session = 相手のデバイスからストリームセッションが返りませんでした

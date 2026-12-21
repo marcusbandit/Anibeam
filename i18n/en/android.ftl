@@ -1131,6 +1131,7 @@ stream-quality-auto = Auto
 stream-quality-original = Original
 stream-app-starting = The app is still starting
 stream-no-computer = No computer yet. Add yours in More.
+stream-other-library = This episode is on your previous computer. The library of the new one has not loaded yet.
 # { $host } is the other device's name. "Stream episodes", "Settings", "Connections" and "Host" are names on its screen.
 stream-off-on-host = Streaming is off on { $host }. Turn on Stream episodes there under Settings > Connections > Host.
 # { $host } is the other device's name, { $version } its Anibeam version.

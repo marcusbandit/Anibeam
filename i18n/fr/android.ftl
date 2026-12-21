@@ -994,6 +994,7 @@ stream-quality-auto = Auto
 stream-quality-original = Original
 stream-app-starting = L'appli démarre encore
 stream-no-computer = Pas encore d'ordinateur. Ajoutez le vôtre dans Plus.
+stream-other-library = Cet épisode se trouve sur votre ancien ordinateur. La bibliothèque du nouveau n'est pas encore chargée.
 stream-off-on-host = La diffusion est désactivée sur { $host }. Activez-y Diffuser les épisodes, dans Réglages > Connexions > Hôte.
 stream-cannot-stream = { $host } exécute Anibeam { $version }, qui ne sait pas encore diffuser. Mettez-le à jour là-bas.
 stream-no-session = L'autre appareil n'a renvoyé aucune session de diffusion

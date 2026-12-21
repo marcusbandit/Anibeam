@@ -994,6 +994,7 @@ stream-quality-auto = Auto
 stream-quality-original = Origineel
 stream-app-starting = De app is nog aan het starten
 stream-no-computer = Nog geen computer. Voeg de jouwe toe in Meer.
+stream-other-library = Deze aflevering staat op je vorige computer. De bibliotheek van de nieuwe is nog niet geladen.
 stream-off-on-host = Streamen staat uit op { $host }. Zet daar Afleveringen streamen aan onder Instellingen > Verbindingen > Host.
 stream-cannot-stream = { $host } draait Anibeam { $version }, dat nog niet kan streamen. Werk het daar bij.
 stream-no-session = Het andere apparaat gaf geen streamsessie

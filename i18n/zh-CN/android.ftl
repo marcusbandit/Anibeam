@@ -883,6 +883,7 @@ stream-quality-auto = 自动
 stream-quality-original = 原始
 stream-app-starting = 应用仍在启动
 stream-no-computer = 还没有电脑。请在“更多”中添加。
+stream-other-library = 这一集在你之前的电脑上。新电脑的媒体库还没有加载。
 stream-off-on-host = { $host } 上的串流已关闭。请在那台电脑上打开设置的“连接”，在“主机”中开启“串流剧集”。
 stream-cannot-stream = { $host } 运行的是 Anibeam { $version }，暂不支持串流。请在那里更新。
 stream-no-session = 对方设备没有返回串流会话

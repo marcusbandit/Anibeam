@@ -994,6 +994,7 @@ stream-quality-auto = Auto
 stream-quality-original = Original
 stream-app-starting = Appen starter stadig
 stream-no-computer = Ingen computer endnu. Tilføj din under Mere.
+stream-other-library = Dette afsnit er på din tidligere computer. Den nyes bibliotek er ikke indlæst endnu.
 stream-off-on-host = Streaming er slået fra på { $host }. Slå Stream afsnit til dér under Indstillinger > Forbindelser > Vært.
 stream-cannot-stream = { $host } kører Anibeam { $version }, som ikke kan streame endnu. Opdater den dér.
 stream-no-session = Den anden enhed gav ingen streamsession

@@ -1076,6 +1076,7 @@ stream-quality-auto = Auto
 stream-quality-original = Oryginał
 stream-app-starting = Aplikacja jeszcze się uruchamia
 stream-no-computer = Nie ma jeszcze komputera. Dodaj swój w Więcej.
+stream-other-library = Ten odcinek jest na poprzednim komputerze. Biblioteka nowego nie została jeszcze wczytana.
 stream-off-on-host = Przesyłanie jest wyłączone na { $host }. Włącz tam Przesyłaj odcinki w Ustawieniach, w sekcji Połączenia, pod Host.
 stream-cannot-stream = { $host } działa na Anibeam { $version }, który jeszcze nie umie przesyłać. Zaktualizuj go tam.
 stream-no-session = Drugie urządzenie nie zwróciło sesji przesyłania

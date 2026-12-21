@@ -923,6 +923,7 @@ stream-quality-auto = 자동
 stream-quality-original = 원본
 stream-app-starting = 앱이 아직 시작 중이에요
 stream-no-computer = 아직 컴퓨터가 없어요. 더보기에서 추가하세요.
+stream-other-library = 이 에피소드는 이전 컴퓨터에 있어요. 새 컴퓨터의 라이브러리는 아직 불러오지 않았어요.
 stream-off-on-host = { $host }에서 스트리밍이 꺼져 있어요. 그 기기의 설정, 연결, 호스트에서 에피소드 스트리밍을 켜세요.
 stream-cannot-stream = { $host }의 Anibeam 버전 { $version }에서는 아직 스트리밍할 수 없어요. 그 기기에서 업데이트하세요.
 stream-no-session = 상대 기기가 스트림 세션을 반환하지 않았어요

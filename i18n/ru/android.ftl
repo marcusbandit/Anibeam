@@ -1074,6 +1074,7 @@ stream-quality-auto = Авто
 stream-quality-original = Оригинал
 stream-app-starting = Приложение ещё запускается
 stream-no-computer = Компьютера пока нет. Добавьте свой в разделе «Ещё».
+stream-other-library = Эта серия находится на прежнем компьютере. Библиотека нового ещё не загружена.
 stream-off-on-host = Стриминг на { $host } выключен. Включите там «Стриминг серий» в «Настройки > Подключения > Хост».
 stream-cannot-stream = На { $host } запущен Anibeam { $version }, который пока не умеет стримить. Обновите его там.
 stream-no-session = Другое устройство не вернуло сеанс трансляции
