@@ -195,6 +195,10 @@ struct App {
     pair_card: Option<u64>,
 }
 
+/// The pairings of a screen that ended while a Trust waited for the computer. The next one
+/// shows that wait and can still cancel it.
+static WAITING: std::sync::Mutex<Option<crate::pairs::Pairs>> = std::sync::Mutex::new(None);
+
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
 }
@@ -415,9 +419,9 @@ impl App {
             }
             // Pairing (#557): 1 asking, 2 the code shown, 3 waiting for the computer,
             // 4 paired, 5 over without pairing.
-            Event::PairCode(attempt, _) | Event::PairDone(attempt, Err(_) | Ok(false))
+            Event::PairCode(attempt, _) | Event::PairDone(attempt, Err(_) | Ok((false, _)))
                 if !self.hears(&attempt, false) => {}
-            Event::PairDone(attempt, Ok(true)) if !self.hears(&attempt, true) => {}
+            Event::PairDone(attempt, Ok((true, _))) if !self.hears(&attempt, true) => {}
             Event::PairCode(_, Ok((code, host))) => {
                 let data = self.data();
                 data.set_pair_code(code.into());
@@ -430,7 +434,7 @@ impl App {
                 self.data().set_pair_line(why.into());
                 self.data().set_pair_state(5);
             }
-            Event::PairDone(attempt, Ok(paired)) => {
+            Event::PairDone(attempt, Ok((paired, host))) => {
                 // A pairing the computer finished as its card closed is kept, and a newer
                 // attempt with that computer has nothing left to do.
                 if self.pair_card.is_some_and(|id| id != attempt.id) {
@@ -438,7 +442,6 @@ impl App {
                 }
                 self.pair_card = None;
                 let data = self.data();
-                let host = data.get_pair_host().to_string();
                 if paired {
                     data.set_host_paired(true);
                     data.set_pair_line(tr!("pair-done", host = host.as_str()).into());
@@ -2738,6 +2741,21 @@ pub fn run(
     let deliver = |event| {
         let _ = slint::invoke_from_event_loop(move || with_app(|app| app.handle(event)));
     };
+    let left = WAITING.lock().unwrap_or_else(|e| e.into_inner()).take();
+    let left = left.and_then(|pairs| Some((pairs.waiting()?, pairs)));
+    let (pair_card, pairs) = match left {
+        Some(((id, code, host), pairs)) => {
+            data.set_pair_code(code.into());
+            data.set_pair_host(host.into());
+            data.set_pair_state(3);
+            (Some(id), pairs.on_screen(commands.clone()))
+        }
+        None => {
+            let store = Store::open(&data_dir)?;
+            let pairs = crate::pairs::Pairs::new(store, commands.clone(), deliver);
+            (None, pairs)
+        }
+    };
     let mut app = App {
         window: window.clone_strong(),
         commands: commands.clone(),
@@ -2804,8 +2822,8 @@ pub fn run(
         asked_at: None,
         synced: None,
         saved_host: address.as_ref().map(|a| a.display()).unwrap_or_default(),
-        pairs: crate::pairs::Pairs::new(Store::open(&data_dir)?, commands.clone(), deliver),
-        pair_card: None,
+        pairs,
+        pair_card,
     };
     app.show_prefs();
     app.start_notes();
@@ -2891,11 +2909,14 @@ pub fn run(
     crate::player::app_ending();
     let app = APP.with(|cell| cell.borrow_mut().take());
     // A code nobody can see any more is refused. After a Trust the computer's answer still
-    // counts, so that wait goes on without the screen.
-    if let Some(app) = app
-        && app.data().get_pair_state() < 3
-    {
-        app.pairs.close();
+    // counts, so that wait goes on without the screen, and on the next one.
+    if let Some(app) = app {
+        let state = app.data().get_pair_state();
+        match state {
+            ..3 => app.pairs.close(),
+            3 => *WAITING.lock().unwrap_or_else(|e| e.into_inner()) = Some(app.pairs),
+            _ => {}
+        }
     }
     ran?;
     Ok(())

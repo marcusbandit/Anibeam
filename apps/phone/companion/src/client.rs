@@ -135,6 +135,8 @@ pub struct Pairing {
     pub host_key: String,
     /// The computer's name, from its hello.
     pub host: String,
+    /// How long the computer still waited for both answers when the code came.
+    pub lasts: Duration,
     host_nonce: String,
     /// How far the computer's clock is ahead of this phone's, from its hello.
     ahead: i64,
@@ -339,7 +341,7 @@ impl HostClient {
         let started: api::PairStarted = step(&api::pair_start_query(&commit, name))?;
         // What the computer answers the reveal is the same nonce again; the code comes
         // from what it said first, before it could know this phone's nonce.
-        let _: api::PairStarted = step(&api::pair_reveal_query(&nonce))?;
+        let revealed: api::PairStarted = step(&api::pair_reveal_query(&nonce))?;
         if !pair::is_nonce(&started.host_nonce) {
             return Err(HostError::Bad(tr!(
                 "client-pair-failed",
@@ -350,6 +352,7 @@ impl HostClient {
             code: pair::code(&me, &hello.key, &nonce, &started.host_nonce),
             host_key: hello.key,
             host: hello.host,
+            lasts: Duration::from_secs(revealed.expires_in.min(api::PAIR_LASTS_SECS)),
             host_nonce: started.host_nonce,
             ahead,
         }))

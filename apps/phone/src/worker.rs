@@ -33,8 +33,8 @@ pub enum Event {
     TestDone(Result<String, String>),
     /// The code to compare and the computer's name, or why there is none.
     PairCode(Attempt, Result<(String, String), String>),
-    /// How the pairing ended: paired, or not, or why it failed.
-    PairDone(Attempt, Result<bool, String>),
+    /// How the pairing ended: paired or not and the computer's name, or why it failed.
+    PairDone(Attempt, Result<(bool, String), String>),
 }
 
 /// Starts the thread. `deliver` hands each event to the UI thread.

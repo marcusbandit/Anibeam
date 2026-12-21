@@ -70,6 +70,11 @@ struct Open {
     /// Set once this phone trusted, as from then on the computer may finish the pairing:
     /// until when it is asked how it ended.
     trusted: Option<Instant>,
+    /// When the computer stops waiting for both answers.
+    ends: Instant,
+    /// The computer went silent and `ends` is past: the card is over, and only a late
+    /// "paired" still counts.
+    over: bool,
 }
 
 #[derive(Clone)]
@@ -92,6 +97,22 @@ impl Pairs {
             deliver: Arc::new(deliver),
             commands,
         }
+    }
+
+    /// These attempts on the next screen, whose sync thread hears `commands`.
+    pub fn on_screen(self, commands: Commands) -> Pairs {
+        Pairs { commands, ..self }
+    }
+
+    /// The attempt that trusted and waits for the computer: its id, the code and the
+    /// computer's name.
+    pub fn waiting(&self) -> Option<(u64, String, String)> {
+        let state = self.state();
+        let open = state.open.as_ref()?;
+        (open.trusted.is_some() && !open.over).then(|| {
+            let pairing = &open.pairing;
+            (state.now, pairing.shown(), pairing.host.clone())
+        })
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -128,8 +149,10 @@ impl Pairs {
                     }
                     state.open = Some(Open {
                         address,
+                        ends: Instant::now() + pairing.lasts,
                         pairing,
                         trusted: None,
+                        over: false,
                     });
                     Ok(shown)
                 }
@@ -144,7 +167,9 @@ impl Pairs {
         id
     }
 
-    /// Trusts the computer whose code is shown. `PairDone` says how the pairing ended.
+    /// Trusts the computer whose code is shown. `PairDone` says how the pairing ended. For a
+    /// computer that went silent it says so once the pairing is over, and again if the
+    /// computer turns out to have paired.
     pub fn trust(&self) {
         let until = Instant::now() + ASKS;
         let (id, address, pairing) = {
@@ -163,6 +188,7 @@ impl Pairs {
             let Some(answered) = until_heard(
                 until,
                 || pairs.is_now(id),
+                |why| pairs.silent(id, why),
                 || host.pair_answer(&pairing, true),
             ) else {
                 return;
@@ -182,12 +208,35 @@ impl Pairs {
                         id,
                         address: address.display(),
                     };
-                    let ended = other.map_err(|e| e.to_string());
+                    let ended = other
+                        .map(|paired| (paired, pairing.host.clone()))
+                        .map_err(|e| e.to_string());
                     (pairs.deliver)(Event::PairDone(attempt, ended));
                 }
                 _ => {}
             }
         });
+    }
+
+    /// The computer did not answer the Trust of attempt `id`. Once the pairing is over
+    /// nobody there can trust any more, so the card ends.
+    fn silent(&self, id: u64, why: &HostError) {
+        let attempt = {
+            let mut state = self.state();
+            let now = state.now == id;
+            let Some(open) = state.open.as_mut() else {
+                return;
+            };
+            if !now || open.over || Instant::now() < open.ends {
+                return;
+            }
+            open.over = true;
+            Attempt {
+                id,
+                address: open.address.display(),
+            }
+        };
+        (self.deliver)(Event::PairDone(attempt, Err(why.to_string())));
     }
 
     /// Ends the attempt under way, before or after the Trust, and tells the computer.
@@ -211,18 +260,20 @@ impl Pairs {
             address,
             pairing,
             trusted,
+            ..
         } = open;
         let host = HostClient::new(client::agent(), address.clone());
         let Some(until) = trusted else {
             let _ = host.pair_answer(&pairing, false);
             return;
         };
-        let refused = until_heard(until, || true, || host.pair_answer(&pairing, false));
+        let ask = |trust| until_heard(until, || true, |_| {}, || host.pair_answer(&pairing, trust));
+        let refused = ask(false);
         if !matches!(refused, Some(Err(HostError::Gone(_)))) {
             return;
         }
         // Nothing waits there for this Trust to finish, so it only asks.
-        if let Some(Ok(true)) = until_heard(until, || true, || host.pair_answer(&pairing, true)) {
+        if let Some(Ok(true)) = ask(true) {
             self.keep(id, &address, &pairing);
         }
     }
@@ -238,7 +289,7 @@ impl Pairs {
             state.kept = id;
         }
         let ended = match self.store.keep_host_key(address, &pairing.host_key) {
-            Ok(true) => Ok(true),
+            Ok(true) => Ok((true, pairing.host.clone())),
             Ok(false) => Err(tr!("pair-gone", host = pairing.host.as_str())),
             Err(e) => Err(tr!("client-pair-failed", why = e.to_string())),
         };
@@ -254,16 +305,18 @@ impl Pairs {
     }
 }
 
-/// Asks until the computer answers, as long as it is before `until`. None once the answer
-/// is no longer `wanted`.
+/// Asks until the computer answers, as long as it is before `until`. `silent` hears why each
+/// time it did not. None once the answer is no longer `wanted`.
 fn until_heard(
     until: Instant,
     wanted: impl Fn() -> bool,
+    silent: impl Fn(&HostError),
     ask: impl Fn() -> Result<bool, HostError>,
 ) -> Option<Result<bool, HostError>> {
     loop {
         match ask() {
-            Err(HostError::Unreachable(_)) if wanted() && Instant::now() < until => {
+            Err(why @ HostError::Unreachable(_)) if wanted() && Instant::now() < until => {
+                silent(&why);
                 std::thread::sleep(AGAIN);
                 if !wanted() {
                     return None;
@@ -311,6 +364,10 @@ mod tests {
         cut: bool,
         /// A request whose path starts so waits.
         slow: Option<&'static str>,
+        /// Its name, if not "desk".
+        name: Option<&'static str>,
+        /// How many seconds its pairings last, if not 120.
+        lasts: Option<u64>,
     }
 
     /// A computer that pairs. `asked` hears each request's path.
@@ -343,7 +400,7 @@ mod tests {
                     }
                     let (status, body) = if path == HELLO {
                         let hello = serde_json::json!({
-                            "app": "anibeam", "api": 1, "version": "3.0.0", "host": "desk",
+                            "app": "anibeam", "api": 1, "version": "3.0.0", "host": will.name.unwrap_or("desk"),
                             "now": anibeam_companion::now(),
                             "features": ["proof-v1", anibeam_host_api::FEATURE_PAIR],
                             "key": DeviceKey::from_seed([9; 32]).public(),
@@ -366,7 +423,9 @@ mod tests {
                         }
                     } else {
                         let nonce = "02".repeat(32);
-                        let started = serde_json::json!({ "host_nonce": nonce, "expires_in": 120 });
+                        let lasts = will.lasts.unwrap_or(120);
+                        let started =
+                            serde_json::json!({ "host_nonce": nonce, "expires_in": lasts });
                         (200, started)
                     };
                     let body = body.to_string();
@@ -450,9 +509,14 @@ mod tests {
             }
         }
 
+        /// How a pairing with the computer named "desk" ended.
         fn done(&self) -> (Attempt, Result<bool, String>) {
             match self.said.recv_timeout(LONG).unwrap() {
-                Event::PairDone(attempt, ended) => (attempt, ended),
+                Event::PairDone(attempt, Ok((paired, host))) => {
+                    assert_eq!(host, "desk");
+                    (attempt, Ok(paired))
+                }
+                Event::PairDone(attempt, Err(why)) => (attempt, Err(why)),
                 _ => panic!("not done"),
             }
         }
@@ -683,12 +747,74 @@ mod tests {
             _ => Ok(true),
         };
         let soon = Instant::now() + LONG;
-        assert_eq!(until_heard(soon, || true, ask), Some(Ok(true)));
+        assert_eq!(until_heard(soon, || true, |_| {}, ask), Some(Ok(true)));
         assert_eq!(asked.load(Ordering::Relaxed), 2);
         // Past that, and once nobody waits for it, the silence is the answer.
-        assert_eq!(until_heard(Instant::now(), || true, silent), Some(silent()));
+        let late = until_heard(Instant::now(), || true, |_| {}, silent);
+        assert_eq!(late, Some(silent()));
         // One silent Trust is well within it.
         assert!(ASKS > client::PAIR_ANSWER_WAITS * 2);
+    }
+
+    #[test]
+    fn a_silent_computer_ends_the_card_when_the_pairing_is_over_and_is_still_asked() {
+        let lasts = Duration::from_secs(3);
+        let desk = computer();
+        desk.will(|w| w.lasts = Some(lasts.as_secs()));
+        let since = Instant::now();
+        let (phone, id) = trusting(&desk);
+        desk.will(|w| w.cut = true);
+        let (attempt, ended) = phone.done();
+        assert_eq!((attempt.id, ended.is_err()), (id, true));
+        assert!(since.elapsed() >= lasts, "the computer could still answer");
+        assert_eq!(phone.pairs.waiting(), None);
+        // It had paired, and says so once it is back. The card is closed by then.
+        desk.will(|w| w.finished = true);
+        let (attempt, ended) = phone.done();
+        assert_eq!((attempt.id, ended), (id, Ok(true)));
+        assert!(heard(None, &desk.address.display(), &attempt, true));
+        assert_ne!(phone.store.settings().host_key, "");
+    }
+
+    #[test]
+    fn a_late_pairing_goes_by_its_own_computers_name() {
+        let (desk, attic) = (computer(), computer());
+        attic.will(|w| w.name = Some("attic"));
+        let (phone, id) = trusting(&desk);
+        desk.will(|w| w.cut = true);
+        std::thread::sleep(SOON);
+        // Another computer shows its code, and then the first is saved again.
+        phone.store.save_host(&attic.address).unwrap();
+        phone.pairs.start(attic.address.clone(), "Phone".into());
+        match phone.said.recv_timeout(LONG).unwrap() {
+            Event::PairCode(_, Ok((_, host))) => assert_eq!(host, "attic"),
+            _ => panic!("no code"),
+        }
+        phone.store.save_host(&desk.address).unwrap();
+        phone.pairs.close();
+        desk.will(|w| w.finished = true);
+        // `done` checks that the event names the desk.
+        let (attempt, ended) = phone.done();
+        assert_eq!((attempt.id, ended), (id, Ok(true)));
+    }
+
+    #[test]
+    fn a_waiting_trust_goes_on_to_the_next_screen_and_can_be_cancelled_there() {
+        let desk = computer();
+        let phone = phone(&desk.address);
+        let id = phone.pairs.start(desk.address.clone(), "Phone".into());
+        phone.code();
+        assert_eq!(phone.pairs.waiting(), None, "not trusted yet");
+        phone.pairs.trust();
+        desk.hears("trust=1");
+        let next = phone.pairs.clone().on_screen(mpsc::channel().0);
+        let (waiting, code, host) = next.waiting().unwrap();
+        assert_eq!((waiting, host.as_str()), (id, "desk"));
+        assert_eq!(code.len(), "123 456".len());
+        next.close();
+        desk.hears("trust=0");
+        assert_eq!(next.waiting(), None);
+        phone.says_nothing();
     }
 
     #[test]
