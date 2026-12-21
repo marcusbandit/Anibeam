@@ -8,6 +8,7 @@
 //! The one exception is a pairing the computer had finished by then. It lists this phone,
 //! so the phone keeps it too.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -22,6 +23,15 @@ use crate::worker::{Command, Commands, Event};
 /// again: as long as the computer may still say how the pairing ended.
 const ASKS: Duration = Duration::from_secs(api::PAIR_LASTS_SECS + api::PAIR_KEPT_SECS);
 const AGAIN: Duration = Duration::from_secs(2);
+
+// Both of these are the process's, not one `Pairs`'s. Android can make the screen again in
+// the same process, and what the old screen's attempts still do reaches the new one.
+
+/// The id of the next attempt.
+static NEXT: AtomicU64 = AtomicU64::new(1);
+/// Held from the check that an attempt is still the one under way until the computer has
+/// its whole request, so an old request never lands after a newer one.
+static ASKING: Mutex<()> = Mutex::new(());
 
 /// Which tap of Pair an event is of, and the address it asked.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -65,9 +75,6 @@ struct Open {
 #[derive(Clone)]
 pub struct Pairs {
     state: Arc<Mutex<State>>,
-    /// Held from the check that an attempt is still the one under way until the computer has
-    /// its whole request, so an old request never lands after a newer one.
-    asking: Arc<Mutex<()>>,
     store: Arc<Store>,
     deliver: Arc<dyn Fn(Event) + Send + Sync>,
     commands: Commands,
@@ -81,7 +88,6 @@ impl Pairs {
     ) -> Pairs {
         Pairs {
             state: Arc::default(),
-            asking: Arc::default(),
             store: Arc::new(store),
             deliver: Arc::new(deliver),
             commands,
@@ -108,7 +114,7 @@ impl Pairs {
             };
             let host = HostClient::new(client::agent(), address.clone());
             let started = host.pair_start(&name, || {
-                let turn = pairs.asking.lock().unwrap_or_else(|e| e.into_inner());
+                let turn = ASKING.lock().unwrap_or_else(|e| e.into_inner());
                 pairs.is_now(id).then_some(turn)
             });
             let shown = match started {
@@ -189,7 +195,7 @@ impl Pairs {
         let (id, open) = {
             let mut state = self.state();
             let id = state.now;
-            state.now += 1;
+            state.now = NEXT.fetch_add(1, Ordering::Relaxed);
             (id, state.open.take())
         };
         if let Some(open) = open {
@@ -282,7 +288,7 @@ mod tests {
     use std::io::{BufRead, BufReader, Write};
     use std::net::TcpListener;
     use std::sync::Condvar;
-    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::atomic::AtomicU32;
     use std::sync::mpsc::{self, Receiver};
 
     use anibeam_host_api::proof::DeviceKey;
@@ -413,11 +419,16 @@ mod tests {
         let n = N.fetch_add(1, Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!("anibeam-pairs-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let store = Store::open(&dir).unwrap();
-        store.save_host(saved).unwrap();
+        Store::open(&dir).unwrap().save_host(saved).unwrap();
+        screen(&dir)
+    }
+
+    /// The app's screen over the files in `dir`, which Android may make again in one process.
+    fn screen(dir: &std::path::Path) -> Phone {
+        let store = Store::open(dir).unwrap();
         let (events, said) = mpsc::channel();
         let (commands, sent) = mpsc::channel();
-        let pairs = Pairs::new(Store::open(&dir).unwrap(), commands, move |e| {
+        let pairs = Pairs::new(Store::open(dir).unwrap(), commands, move |e| {
             let _ = events.send(e);
         });
         Phone {
@@ -601,6 +612,50 @@ mod tests {
         desk.will(|w| w.slow = None);
         assert!(desk.next().starts_with(PAIR_REVEAL), "the older one's");
         assert_eq!(phone.code().id, newer);
+    }
+
+    #[test]
+    fn a_pairing_from_an_older_screen_does_not_close_the_new_card() {
+        let desk = computer();
+        let (old, trusted) = trusting(&desk);
+        // Android makes the screen again while that Trust waits, and Pair is tapped.
+        let new = screen(old.store.dir());
+        let card = new.pairs.start(desk.address.clone(), "Phone".into());
+        assert_ne!(card, trusted);
+        let saved = desk.address.display();
+        assert!(heard(Some(card), &saved, &new.code(), false));
+        // The old pairing ends, and its event reaches the screen there is now.
+        desk.end(false);
+        let (attempt, ended) = old.done();
+        assert_eq!((attempt.id, ended), (trusted, Ok(false)));
+        assert!(!heard(Some(card), &saved, &attempt, false));
+        new.says_nothing();
+        // The new card still answers for its own pairing.
+        new.pairs.trust();
+        assert_eq!(new.done().0.id, card);
+    }
+
+    #[test]
+    fn an_older_screens_request_reaches_the_computer_first_too() {
+        let desk = computer();
+        desk.will(|w| w.slow = Some(PAIR_START));
+        let old = phone(&desk.address);
+        old.pairs.start(desk.address.clone(), "Phone".into());
+        assert_eq!(desk.next(), HELLO);
+        assert!(desk.next().starts_with(PAIR_START));
+        // The screen goes, which closes its attempt, and Pair is tapped on the next one.
+        old.pairs.close();
+        let new = screen(old.store.dir());
+        let card = new.pairs.start(desk.address.clone(), "Phone".into());
+        assert_eq!(desk.next(), HELLO);
+        assert!(
+            desk.asked.recv_timeout(SOON).is_err(),
+            "the new screen's request waits its turn"
+        );
+        desk.will(|w| w.slow = None);
+        assert!(desk.next().starts_with(PAIR_REVEAL), "the old screen's");
+        assert_eq!(new.code().id, card);
+        old.says_nothing();
     }
 
     #[test]
