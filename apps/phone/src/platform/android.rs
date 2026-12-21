@@ -668,6 +668,24 @@ pub fn notification_settings() {
     );
 }
 
+/// The name this phone gives a computer it pairs with (#557): its model, as Settings
+/// shows it ("Pixel 10 Pro"). "Android" when Java cannot say.
+pub fn device_name() -> String {
+    let r = with_env(|env, _app| {
+        env.with_local_frame(4, |env| -> Result<String, Box<dyn std::error::Error>> {
+            let model = env
+                .get_static_field("android/os/Build", "MODEL", "Ljava/lang/String;")?
+                .l()?;
+            let model: String = env.get_string(&jni::objects::JString::from(model))?.into();
+            Ok(model)
+        })
+    });
+    r.ok()
+        .map(|m| m.trim().to_string())
+        .filter(|m| !m.is_empty())
+        .unwrap_or_else(|| "Android".to_string()) // i18n: none
+}
+
 /// Whether the app may show notifications: Android 13 and later ask the person first.
 pub fn notifications_allowed() -> bool {
     // Read every second on a thread that stays attached, so its local references go

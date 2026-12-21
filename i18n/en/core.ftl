@@ -505,6 +505,11 @@ core-recommended-no-anime = { -anilist } has no anime { $id }
 
 # The tailnet host's status line in Settings.
 core-host-off = Off
+core-pair-busy = Another device is pairing with this computer right now. Try again in a moment.
+core-pair-too-soon = A pairing just ended without finishing, so this computer waits before the next one. Try again in a little while.
+core-pair-gone = That pairing is over because it ran out or was refused. Start again.
+core-pair-bad = The pairing request could not be read.
+core-pair-unsigned = Pairing needs a newer Anibeam on that device.
 core-host-starting = Starting
 # $addresses is a list of address:port, joined with commas.
 core-host-serving = Serving on { $addresses }

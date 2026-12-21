@@ -3861,6 +3861,27 @@ settings-playback-room-name = Ваше имя в комнатах совмест
 settings-playback-room-name-placeholder = Ваше имя
 settings-playback-room-relay = Сервер комнат
 
+## Pairing (#557)
+pair-ask-wants = { $name } запрашивает связывание
+pair-ask-trust = Доверять
+pair-ask-refuse = Отклонить
+pair-ask-waiting = Ждём { $name }. Нажмите там «Доверять».
+pair-ask-paired = Связано с { $name }
+settings-paired-title = Связанные устройства
+settings-paired-none = Связанных устройств пока нет
+settings-paired-since = Связано { $date }
+settings-paired-unpair = Отвязать
+onboarding-step-devices = Устройства
+onboarding-title-devices = Смотрите на телефоне
+onboarding-devices-payoff = Вся ваша библиотека на телефоне, воспроизводится с этого компьютера
+onboarding-devices-paired = Связано с { $name }
+onboarding-devices-share = Делиться с моими устройствами
+onboarding-devices-step-open = Откройте Anibeam на телефоне и перейдите в «Ещё», затем «Компьютер».
+onboarding-devices-step-pair = Введите там адрес этого компьютера и нажмите «Связать».
+onboarding-devices-step-trust = Убедитесь, что на обоих устройствах один код, и нажмите «Доверять» на обоих.
+onboarding-devices-your-phone = Ваш телефон
+onboarding-ready-devices = Устройства
+onboarding-ready-devices-as = Связано с { $name }.
 # Experimental section: profiles (#1785)
 settings-section-experimental = Эксперименты
 settings-about-experimental = Экспериментальные функции

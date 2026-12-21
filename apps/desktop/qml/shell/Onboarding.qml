@@ -1,7 +1,8 @@
-// The first run: a fresh install opens here instead of on an empty library. Seven steps, one
+// The first run: a fresh install opens here instead of on an empty library. Eight steps, one
 // idea each: what Anibeam is, the folder the anime lives in, the tracker, where Downloads
 // searches (a source list, added right on that step, #1003) and how it gets its torrent
-// client, watch together and the name a room shows (#846), the Host switch for the person's other devices (#1777), and a closing screen that says what got set up and offers each skipped step again. It takes the whole window, the rail included, as two panes of the mosaic: the
+// client, watch together and the name a room shows (#846), the Host switch for the person's other devices (#1777), pairing a phone with this
+// computer (#557), and a closing screen that says what got set up and offers each skipped step again. It takes the whole window, the rail included, as two panes of the mosaic: the
 // steps at the left, the step itself at the right.
 //
 // Every step can be skipped, and so can the whole thing. It shows once: `done` lives in
@@ -50,6 +51,7 @@ Item {
         { key: "downloads", label: words.t("onboarding-step-downloads"), icon: "download" },
         { key: "together", label: words.t("onboarding-step-together"), icon: "users" },
         { key: "host", label: words.t("onboarding-step-host"), icon: "house" },
+        { key: "devices", label: words.t("onboarding-step-devices"), icon: "smartphone" },
         { key: "ready", label: words.t("onboarding-step-ready"), icon: "circle-check" }
     ]
     property int step: 0
@@ -144,10 +146,60 @@ Item {
     }
     // Host (#1777): the same switch as Settings, Connections
     Hosting { id: hosting }
+    // Your devices (#557): whether this computer answers them, the pairing asking now, and
+    // the devices paired while the step was open
+    property var pairRequest: null
+    property string pairedName: ""
+    // The request this side answered last: its end arrives after the reply cleared it
+    property var answered: null
+    // Where the phone reaches this computer, once sharing is on: the address step 2 types
+    property string hostAddress: ""
+    function readHostAddress(status) {
+        var urls = status && status.urls ? status.urls : []
+        hostAddress = urls.length > 0 ? String(urls[0]).replace(/^https?:\/\//, "") : ""
+    }
+    function loadPairing() {
+        var h = Door.call("GetHost", {})
+        if (!h.error) readHostAddress(h.reply.status)
+        var r = Door.call("GetPairRequest", {})
+        if (!r.error) pairRequest = r.reply.request || null
+        var p = Door.call("ListPairedDevices", {})
+        if (!p.error && p.reply.devices.length > 0 && pairedName === "") pairedName = p.reply.devices[0].name
+    }
+    function answerPair(trust) {
+        if (!pairRequest) return
+        var asked = pairRequest
+        var r = Door.call("AnswerPairRequest", { id: asked.id, trust: trust })
+        if (r.error) { frame.fail(r.error); loadPairing(); return }
+        answered = asked
+        pairRequest = r.reply.request || null
+    }
+    Connections {
+        target: Door
+        enabled: root.visible
+        function onHostChanged(status) { root.readHostAddress(status) }
+        function onEvent(envelope) {
+            var b = envelope.body
+            if (envelope.kind === "PairRequested") root.pairRequest = b.request
+            else if (envelope.kind === "PairRequestEnded") {
+                var ended = root.pairRequest && b.id === root.pairRequest.id ? root.pairRequest
+                    : root.answered && b.id === root.answered.id ? root.answered : null
+                if (!ended) return
+                if (b.paired) root.pairedName = ended.name
+                if (root.pairRequest && b.id === root.pairRequest.id) root.pairRequest = null
+                root.answered = null
+            }
+        }
+    }
     // Watch together: the name a room shows, as it stands and as typed on the step
     readonly property string roomName: String(Door.preferences.room_name || "").trim()
     property string typedName: ""
-    onStepChanged: { stage.contentY = 0; if (steps[step].key === "host") hosting.reload(); if (step === 4) typedName = roomName !== "" ? roomName : frame.room.suggestedName }
+    onStepChanged: {
+        stage.contentY = 0
+        if (steps[step].key === "host") hosting.reload()
+        if (step === 4) typedName = roomName !== "" ? roomName : frame.room.suggestedName
+        if (steps[step].key === "devices") { hosting.reload(); loadPairing() }
+    }
     function skip() {
         // A skipped name stays unset: the room panel asks for it the first time
         if (steps[step].key === "together") typedName = ""
@@ -369,6 +421,7 @@ Item {
                     : idx === 3 ? root.downloadsReady
                     : idx === 4 ? (root.roomName !== "" || root.typedName.trim() !== "")
                     : idx === 5 ? hosting.on
+                    : idx === 6 ? root.pairedName !== ""
                     : false
                 width: parent ? parent.width : 0
                 height: side.height < theme.space(150) ? theme.space(10) : theme.space(11.5)
@@ -479,7 +532,7 @@ Item {
                         width: parent.width
                         spacing: theme.space(1)
                         Repeater {
-                            model: [1, 2, 3, 4, 5]
+                            model: [1, 2, 3, 4, 5, 6]
                             SideStepRow { required property int modelData; idx: modelData }
                         }
                     }
@@ -490,7 +543,7 @@ Item {
                     width: parent.width
                     spacing: theme.space(2.5)
                     Rectangle { width: parent.width; height: 1; color: theme.line }
-                    SideStepRow { idx: 6 }
+                    SideStepRow { idx: root.steps.length - 1 }
                 }
             }
         }
@@ -654,6 +707,7 @@ Item {
                                 words.t("onboarding-title-downloads"),
                                 words.t("onboarding-title-together"),
                                 words.t("onboarding-title-host"),
+                                words.t("onboarding-title-devices"),
                                 // Ready says what is left, so the summary under it needs no lede
                                 root.laterCount > 0 ? words.t("onboarding-title-later", { count: root.laterCount }) : words.t("onboarding-title-ready")
                             ][root.step]
@@ -667,7 +721,7 @@ Item {
                         id: pane
                         width: parent.width
                         height: body.fills ? Math.max(theme.space(64), stage.height - head.height - block.spacing) : (item ? item.implicitHeight : 0)
-                        sourceComponent: [welcomePane, libraryPane, listsPane, downloadsPane, togetherPane, hostPane, readyPane][root.step]
+                        sourceComponent: [welcomePane, libraryPane, listsPane, downloadsPane, togetherPane, hostPane, devicesPane, readyPane][root.step]
                     }
                 }
             }
@@ -717,7 +771,7 @@ Item {
     // Skip stands beside Continue only where the step asks for something not yet given
     readonly property bool skippable: (step === 1 && sources.length === 0) || (step === 2 && !tracked) || (step === 4 && roomName === "") || (step === 5 && !hosting.on)
     readonly property bool downloadsReady: torrentMode === "None" || (torrentMode !== "Existing" && endpointCount > 0)
-    readonly property int laterCount: (sources.length === 0 ? 1 : 0) + (tracked ? 0 : 1) + (downloadsReady ? 0 : 1) + ((roomName === "" && typedName.trim() === "") ? 1 : 0) + (hosting.on ? 0 : 1)
+    readonly property int laterCount: (sources.length === 0 ? 1 : 0) + (tracked ? 0 : 1) + (downloadsReady ? 0 : 1) + ((roomName === "" && typedName.trim() === "") ? 1 : 0) + (hosting.on ? 0 : 1) + (pairedName === "" ? 1 : 0)
     // Leaves the walkthrough for a Settings section, for a thing it cannot finish itself
     function finishAt(tab) {
         kept.done = true
@@ -2349,8 +2403,184 @@ Item {
         }
     }
 
+    // ---- Your devices (#557): what pairing gives first, a preview of the code island as it
+    // will look, then the real thing. Sharing has to be on for a phone to reach this computer,
+    // so the switch sits right here; a device that asks shows its code in the pane itself.
+    Component {
+        id: devicesPane
+        Column {
+            id: devices
+            spacing: theme.grout
+            readonly property var live: root.pairRequest
+            readonly property string code: live ? String(live.code).slice(0, 3) + " " + String(live.code).slice(3) : "482 913" // i18n: none
+
+            Tile {
+                id: devicesHero
+                objectName: "onboarding-devices"
+                width: parent.width
+                readonly property bool stackHero: width < theme.space(115)
+                padding: root.narrow ? theme.space(5) : theme.space(6.5)
+                height: heroWords.implicitHeight + padding * 2
+                clip: true
+                raised: true
+                borderColor: hosting.on || root.pairedName !== "" ? theme.accentEdge : theme.lineStrong
+                Behavior on borderColor { ColorAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
+                Badge {
+                    id: devicesMark
+                    visible: !devicesHero.stackHero
+                    anchors.verticalCenter: heroWords.verticalCenter
+                    box: theme.space(12)
+                    glyph: "smartphone"
+                    on: true
+                    checked: root.pairedName !== ""
+                }
+                Column {
+                    id: heroWords
+                    anchors.left: devicesHero.stackHero ? parent.left : devicesMark.right
+                    anchors.leftMargin: devicesHero.stackHero ? 0 : theme.space(5)
+                    anchors.right: parent.right
+                    spacing: theme.space(3)
+                    Label {
+                        width: parent.width
+                        text: root.pairedName !== "" ? words.t("onboarding-devices-paired", { name: root.pairedName }) : words.t("onboarding-devices-payoff")
+                        role: "title"
+                        font.pointSize: theme.typeHero
+                        wrapMode: Text.WordWrap
+                    }
+                    Item {
+                        width: parent.width
+                        height: Math.max(shareLabel.implicitHeight, shareSwitch.height)
+                        Label {
+                            id: shareLabel
+                            anchors.left: parent.left; anchors.right: shareSwitch.left; anchors.rightMargin: theme.space(3)
+                            anchors.verticalCenter: parent.verticalCenter
+                            msg: "onboarding-devices-share"
+                            wrapMode: Text.WordWrap
+                        }
+                        Switch {
+                            id: shareSwitch
+                            objectName: "onboarding-devices-share"
+                            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                            // The Host switch again, for a person who skipped that step
+                            checked: hosting.on
+                            enabled: hosting.ready
+                            onToggled: function(want) { checked = Qt.binding(function() { return hosting.on }); hosting.setHost(want) }
+                        }
+                    }
+                }
+            }
+
+            // The steps on the phone, numbered because their order matters
+            Tile {
+                width: parent.width
+                visible: root.pairedName === ""
+                padding: root.narrow ? theme.space(4) : theme.space(5)
+                height: stepsCol.implicitHeight + padding * 2
+                Column {
+                    id: stepsCol
+                    width: parent.width
+                    spacing: theme.space(3)
+                    Repeater {
+                        model: ["onboarding-devices-step-open", "onboarding-devices-step-pair", "onboarding-devices-step-trust"]
+                        Row {
+                            required property var modelData
+                            required property int index
+                            width: stepsCol.width
+                            spacing: theme.space(3)
+                            Rectangle {
+                                width: theme.space(7); height: width; radius: width / 2
+                                color: theme.accentSoft
+                                border.width: 1; border.color: theme.accentEdge
+                                Label { anchors.centerIn: parent; text: String(index + 1); role: "figure"; color: theme.accent } // i18n: none
+                            }
+                            Column {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: stepsCol.width - theme.space(10)
+                                spacing: theme.space(1)
+                                Label {
+                                    width: parent.width
+                                    msg: modelData
+                                    wrapMode: Text.WordWrap
+                                }
+                                // The address to type, as soon as this computer shares
+                                Label {
+                                    objectName: "onboarding-devices-address"
+                                    visible: index === 1 && hosting.on && root.hostAddress !== ""
+                                    text: root.hostAddress
+                                    role: "figure"
+                                    color: theme.accent
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // The code island as it will look, or the real request once a device asks
+            Tile {
+                objectName: devices.live ? "onboarding-pair-live" : "onboarding-pair-preview"
+                width: parent.width
+                visible: root.pairedName === "" || devices.live !== null
+                padding: root.narrow ? theme.space(4) : theme.space(5)
+                height: askCol.implicitHeight + padding * 2
+                borderColor: devices.live ? theme.accentEdge : theme.line
+                Column {
+                    id: askCol
+                    width: parent.width
+                    spacing: theme.space(3)
+                    opacity: devices.live ? 1 : 0.72
+                    Row {
+                        spacing: theme.space(3)
+                        Rectangle {
+                            id: askFace
+                            width: theme.space(9); height: width; radius: width / 2
+                            color: theme.tone(theme.raised, theme.text, 0.12)
+                            Icon { anchors.centerIn: parent; glyph: "smartphone"; size: theme.space(4.5) }
+                        }
+                        Label {
+                            anchors.verticalCenter: askFace.verticalCenter
+                            width: askCol.width - askFace.width - theme.space(3)
+                            text: words.t("pair-ask-wants", { name: devices.live ? devices.live.name : words.t("onboarding-devices-your-phone") })
+                            wrapMode: Text.Wrap
+                        }
+                    }
+                    Label {
+                        objectName: "onboarding-pair-code"
+                        text: devices.code
+                        role: "figure"
+                        font.pointSize: theme.typeDisplay
+                        font.letterSpacing: theme.space(1)
+                    }
+                    Row {
+                        spacing: theme.space(2)
+                        visible: !devices.live || !devices.live.trusted_here
+                        Button {
+                            objectName: "onboarding-pair-trust"
+                            msg: "pair-ask-trust"; icon: "shield-check"; primary: true
+                            enabled: devices.live !== null
+                            onClicked: root.answerPair(true)
+                        }
+                        Button {
+                            objectName: "onboarding-pair-refuse"
+                            msg: "pair-ask-refuse"; flat: true
+                            enabled: devices.live !== null
+                            onClicked: root.answerPair(false)
+                        }
+                    }
+                    Label {
+                        visible: devices.live !== null && devices.live.trusted_here === true
+                        width: askCol.width
+                        text: devices.live ? words.t("pair-ask-waiting", { name: devices.live.name }) : ""
+                        color: theme.textDim
+                        wrapMode: Text.Wrap
+                    }
+                }
+            }
+        }
+    }
+
     // ---- Ready: calm, celebratory launchpad summarizing your choices in one unified
-    // visual ledger: deduplicated poster showcase on top, 4 crisp clickable rows below
+    // visual ledger: deduplicated poster showcase on top, 5 crisp clickable rows below
     // with right-aligned status pills and zero scattered "Set up now" buttons.
     Component {
         id: readyPane
@@ -2424,7 +2654,7 @@ Item {
                 }
             }
 
-            // Unified 4-row summary ledger: every choice aligned cleanly, click any row to adjust
+            // Unified 5-row summary ledger: every choice aligned cleanly, click any row to adjust
             Tile {
                 width: parent.width
                 padding: root.narrow ? theme.space(3) : theme.space(4)
@@ -2574,6 +2804,15 @@ Item {
                         titleText: words.t("onboarding-ready-host")
                         detailText: hosting.on ? words.t("onboarding-ready-host-on", { count: hosting.reach.length }) : ""
                         pillText: hosting.on ? words.t("onboarding-ready-host-pill") : words.t("onboarding-step-later")
+                    }
+                    Rectangle { width: parent.width; height: 1; color: theme.line }
+                    SummaryRow {
+                        targetStep: 6
+                        iconGlyph: "smartphone"
+                        configured: root.pairedName !== ""
+                        titleText: words.t("onboarding-ready-devices")
+                        detailText: root.pairedName !== "" ? words.t("onboarding-ready-devices-as", { name: root.pairedName }) : ""
+                        pillText: root.pairedName !== "" ? root.pairedName : words.t("onboarding-step-later")
                     }
                 }
             }

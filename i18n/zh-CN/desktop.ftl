@@ -2905,6 +2905,27 @@ settings-playback-room-name = 你在一起看房间中的名字
 settings-playback-room-name-placeholder = 你的名字
 settings-playback-room-relay = 房间服务器
 
+## Pairing (#557)
+pair-ask-wants = { $name } 请求配对
+pair-ask-trust = 信任
+pair-ask-refuse = 拒绝
+pair-ask-waiting = 等待 { $name } 确认。请在那边点“信任”。
+pair-ask-paired = 已与 { $name } 配对
+settings-paired-title = 已配对的设备
+settings-paired-none = 还没有已配对的设备
+settings-paired-since = 配对于 { $date }
+settings-paired-unpair = 取消配对
+onboarding-step-devices = 你的设备
+onboarding-title-devices = 在手机上观看
+onboarding-devices-payoff = 在手机上浏览整个媒体库，直接由这台电脑播放
+onboarding-devices-paired = 已与 { $name } 配对
+onboarding-devices-share = 与我的设备共享
+onboarding-devices-step-open = 在手机上打开 Anibeam，进入“更多”，再打开“电脑”。
+onboarding-devices-step-pair = 在那里输入这台电脑的地址，然后点“配对”。
+onboarding-devices-step-trust = 核对两边显示的代码一致，然后在两边都点“信任”。
+onboarding-devices-your-phone = 你的手机
+onboarding-ready-devices = 你的设备
+onboarding-ready-devices-as = 已与 { $name } 配对。
 # Experimental section: profiles (#1785)
 settings-section-experimental = 实验性
 settings-about-experimental = 实验性功能

@@ -3833,6 +3833,27 @@ about-episode-episode = Episode
 about-episode-extra = Extra
 about-episode-torrent = Torrent
 
+## Pairing (#557)
+pair-ask-wants = { $name } wants to pair
+pair-ask-trust = Trust
+pair-ask-refuse = Refuse
+pair-ask-waiting = Waiting for { $name }. Tap Trust there.
+pair-ask-paired = Paired with { $name }
+settings-paired-title = Paired devices
+settings-paired-none = No paired devices yet
+settings-paired-since = Paired since { $date }
+settings-paired-unpair = Unpair
+onboarding-step-devices = Your devices
+onboarding-title-devices = Watch on your phone
+onboarding-devices-payoff = Your whole library on your phone, played from this computer
+onboarding-devices-paired = Paired with { $name }
+onboarding-devices-share = Share with my devices
+onboarding-devices-step-open = On your phone, open Anibeam and go to More, then Computer.
+onboarding-devices-step-pair = Type this computer's address there and tap Pair.
+onboarding-devices-step-trust = Check both show the same code, then tap Trust on both.
+onboarding-devices-your-phone = Your phone
+onboarding-ready-devices = Your devices
+onboarding-ready-devices-as = Paired with { $name }.
 # Experimental section: profiles (#1785)
 settings-section-experimental = Experimental
 settings-about-experimental = Experimental features

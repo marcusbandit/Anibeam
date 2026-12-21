@@ -94,13 +94,27 @@ SettingsTab {
         parts.push(words.t(p.owner ? "settings-phone-person-own-devices" : "settings-phone-person-devices", { count: p.devices }))
         return words.join(parts)
     }
-    function readPhone() { reloadHost(); reloadDevices(); service = Shell.hostService() }
+    function readPhone() { reloadHost(); reloadDevices(); reloadPaired(); service = Shell.hostService() }
+
+    // ---- Paired devices (#557)
+    property var paired: []
+    function reloadPaired() { var r = Door.call("ListPairedDevices", {}); if (!r.error) paired = r.reply.devices }
+    function unpair(key) {
+        var r = Door.call("UnpairDevice", { key: key })
+        if (r.error) { frame.fail(r.error, function() { tab.unpair(key) }); return }
+        paired = r.reply.devices
+    }
+    function pairedLine(d) {
+        if (!d.paired_at) return ""
+        return words.t("settings-paired-since", { date: Qt.formatDate(new Date(d.paired_at * 1000), Qt.locale().dateFormat(Locale.ShortFormat)) })
+    }
 
     Component.onCompleted: { loadUsage(); Qt.callLater(tab.readPhone) }
     Connections {
         target: Door
         function onTailnetDevicesChanged(devices, people) { tab.devices = devices; tab.people = people }
         function onHostChanged(status) { tab.host = status }
+        function onEvent(envelope) { if (envelope.kind === "PairedDevicesChanged") tab.paired = envelope.body.devices }
     }
 
     Panel {
@@ -192,6 +206,28 @@ SettingsTab {
                 Switch {
                     checked: modelData.trusted
                     onToggled: function(on) { tab.setTrusted(modelData.id, on) }
+                }
+            }
+        }
+    }
+    Panel {
+        objectName: "settings-paired"
+        title: words.t("settings-paired-title")
+        SettingRow {
+            visible: tab.paired.length === 0
+            label: words.t("settings-paired-none")
+        }
+        Repeater {
+            model: tab.paired
+            SettingRow {
+                required property var modelData
+                label: modelData.name
+                line: tab.pairedLine(modelData)
+                redactLabel: true
+                Button {
+                    objectName: "settings-unpair"
+                    msg: "settings-paired-unpair"; icon: "unlink"; flat: true; small: true
+                    onClicked: tab.unpair(modelData.key)
                 }
             }
         }

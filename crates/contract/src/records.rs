@@ -1692,6 +1692,36 @@ pub struct TailnetDevice {
     pub nobody: bool,
 }
 
+/// An Anibeam this one is paired with (#557): its requests carry proof of
+/// its key, and are answered from a trusted local network as well as the
+/// tailnet.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct PairedDevice {
+    /// Its public key, in hex, which `UnpairDevice` takes.
+    pub key: String,
+    /// Its name, as it gave it when it paired.
+    pub name: String,
+    /// When it paired, Unix seconds. 0 for a pairing older than the field.
+    #[serde(default)]
+    pub paired_at: i64,
+}
+
+/// A device asking to pair right now, for the dialog that shows its code.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct PairRequest {
+    /// Which pairing this is, for `AnswerPairRequest`.
+    pub id: u64,
+    /// The name the device gave.
+    pub name: String,
+    /// The six digits the device shows too.
+    pub code: String,
+    /// When the request runs out, Unix seconds.
+    pub expires_at: i64,
+    /// This side already tapped Trust and waits for the device.
+    #[serde(default)]
+    pub trusted_here: bool,
+}
+
 /// A person whose devices the tailnet host serves, for Settings (#633): the Tailscale
 /// user, each answered with their own profile.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]

@@ -498,6 +498,11 @@ core-recommended-no-anime = На { -anilist } нет аниме { $id }
 
 # The tailnet host's status line in Settings.
 core-host-off = Выкл.
+core-pair-busy = С этим компьютером прямо сейчас связывается другое устройство. Попробуйте снова через несколько секунд.
+core-pair-too-soon = Связывание только что завершилось неудачно, поэтому компьютер немного ждёт перед следующим. Попробуйте снова чуть позже.
+core-pair-gone = Это связывание завершено, так как время вышло или запрос отклонили. Начните заново.
+core-pair-bad = Не удалось прочитать запрос на связывание.
+core-pair-unsigned = Для связывания на том устройстве нужна более новая версия Anibeam.
 core-host-starting = Запуск
 # $addresses is a list of address:port, joined with commas.
 core-host-serving = Доступно на { $addresses }

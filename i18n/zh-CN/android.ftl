@@ -1337,3 +1337,19 @@ downloads-other-release-on-disk = 已有其他发布版本
 
 dates-month-short = %Y年%-m月
 dates-month-long = %Y年%-m月
+
+## Pairing (#557)
+pair-start = 配对
+pair-paired = 已与这台电脑配对
+pair-asking = 正在询问电脑…
+pair-compare = 确认 { $host } 上显示的是同一个代码
+pair-trust = 信任
+pair-waiting = 等待 { $host } 确认。请在那边点“信任”。
+pair-done = 已与 { $host } 配对
+pair-not-done = { $host } 拒绝了请求，或配对已超时。你可以重试。
+pair-busy = 另一台设备正在与 { $host } 配对。请稍后再试。
+pair-too-soon = 与 { $host } 的配对刚刚结束。请过一会儿再试。
+pair-gone = 与 { $host } 的配对已结束。点“配对”重新开始。
+client-key-changed = { $host } 返回的密钥与配对时不同，可能是另一台电脑。如果在那边重装了 Anibeam，请重新配对。
+client-cannot-pair = { $host } 运行的是 Anibeam { $version }，暂不支持配对。请更新那边的 Anibeam。
+client-pair-failed = 无法完成配对：{ $why }

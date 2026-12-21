@@ -72,6 +72,8 @@ use serde::{Deserialize, Serialize};
 pub const API_VERSION: u32 = 1;
 
 #[cfg(feature = "proof")]
+pub mod pair;
+#[cfg(feature = "proof")]
 pub mod proof;
 /// The port a host listens on unless told otherwise.
 pub const DEFAULT_PORT: u16 = 8790;
@@ -104,6 +106,23 @@ pub const FEATURE_PEERS: &str = "peers";
 pub const HISTORY: &str = "/api/v1/history";
 /// In [`Hello::features`] when the host answers [`HISTORY`].
 pub const FEATURE_HISTORY: &str = "history";
+/// In [`Hello::features`] when the host pairs with a device that asks, in the
+/// scheme of [`pair`]. A new scheme gets a new word beside it.
+pub const FEATURE_PAIR: &str = "pair-v1";
+/// `POST`, signed: a device asks to pair. The query carries
+/// `commit=<hex>` ([`pair::commit`]) and `name=<percent-encoded name>`; the
+/// answer is [`PairStarted`]. Only one device pairs at a time: another one
+/// gets `409`. After a pairing that did not end paired the next one waits,
+/// and gets `429` until then.
+pub const PAIR_START: &str = "/api/v1/pair/start";
+/// `POST`, signed: the device's nonce, `nonce=<hex>`, which must match its
+/// commit. The answer is [`PairStarted`] again, and from now on the host
+/// shows the code.
+pub const PAIR_REVEAL: &str = "/api/v1/pair/reveal";
+/// `POST`, signed: the device's own answer, `host_nonce=<hex>&trust=1` (or
+/// `0`). The host holds the request until its person answers too, or the
+/// pairing runs out, and answers [`PairOutcome`].
+pub const PAIR_ANSWER: &str = "/api/v1/pair/answer";
 /// The `Call` variants [`CALL`] takes: the ones a player makes, and the two that keep
 /// Not interested the same on a client as on the host.
 pub const PLAYER_CALLS: &[&str] = &[
@@ -243,6 +262,89 @@ pub fn hls_playlist(duration: f64, query: &str) -> Option<String> {
     }
     out.push_str("#EXT-X-ENDLIST\n");
     Some(out)
+}
+
+/// The query of a [`PAIR_START`] request.
+pub fn pair_start_query(commit: &str, name: &str) -> String {
+    format!("{PAIR_START}?commit={commit}&name={}", encode(name))
+}
+
+/// The query of a [`PAIR_REVEAL`] request.
+pub fn pair_reveal_query(nonce: &str) -> String {
+    format!("{PAIR_REVEAL}?nonce={nonce}")
+}
+
+/// The query of a [`PAIR_ANSWER`] request.
+pub fn pair_answer_query(host_nonce: &str, trust: bool) -> String {
+    format!(
+        "{PAIR_ANSWER}?host_nonce={host_nonce}&trust={}",
+        u8::from(trust)
+    )
+}
+
+/// The value of `key` in a query (`a=1&b=2`), percent-decoded. None when it
+/// is not there or does not decode to UTF-8.
+pub fn query_value(query: &str, key: &str) -> Option<String> {
+    query.split('&').find_map(|pair| {
+        let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+        (k == key).then(|| decode(v)).flatten()
+    })
+}
+
+/// Percent-encodes everything but the unreserved characters, so the text
+/// stays one query value whatever it holds.
+pub fn encode(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for b in text.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(char::from(b));
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+fn decode(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'%' => {
+                let hex = text.get(i + 1..i + 3)?;
+                out.push(u8::from_str_radix(hex, 16).ok()?);
+                i += 3;
+            }
+            b'+' => {
+                out.push(b' ');
+                i += 1;
+            }
+            b => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+/// [`PAIR_START`] and [`PAIR_REVEAL`] answer this.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PairStarted {
+    /// The host's nonce, in hex: what the code is made from beside the
+    /// device's own.
+    pub host_nonce: String,
+    /// Seconds left before the pairing runs out.
+    pub expires_in: u64,
+}
+
+/// [`PAIR_ANSWER`] answers this once both sides answered, or the pairing
+/// ran out.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PairOutcome {
+    /// Both tapped Trust: the host keeps the device's key now.
+    pub paired: bool,
 }
 
 /// `GET /api/v1/hello`.

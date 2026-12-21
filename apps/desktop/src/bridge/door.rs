@@ -1283,6 +1283,10 @@ impl qobject::Door {
             | EventBody::DiscordJoinAsk { .. }
             | EventBody::DiscordAskGone { .. }
             | EventBody::DiscordJoin { .. }
+            // Pairing (#557): the island and Settings read these off the envelope.
+            | EventBody::PairRequested { .. }
+            | EventBody::PairRequestEnded { .. }
+            | EventBody::PairedDevicesChanged { .. }
             | EventBody::ShowPageRead { .. } => {}
             EventBody::RoomChanged { room } => {
                 let room = match room {

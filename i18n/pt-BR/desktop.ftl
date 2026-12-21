@@ -3529,6 +3529,27 @@ settings-playback-room-name = Seu nome nas salas de assistir juntos
 settings-playback-room-name-placeholder = Seu nome
 settings-playback-room-relay = Servidor de salas
 
+## Pairing (#557)
+pair-ask-wants = { $name } quer parear
+pair-ask-trust = Confiar
+pair-ask-refuse = Recusar
+pair-ask-waiting = Aguardando { $name }. Toque em Confiar lá.
+pair-ask-paired = Pareado com { $name }
+settings-paired-title = Dispositivos pareados
+settings-paired-none = Nenhum dispositivo pareado ainda
+settings-paired-since = Pareado desde { $date }
+settings-paired-unpair = Desparear
+onboarding-step-devices = Seus dispositivos
+onboarding-title-devices = Assista no celular
+onboarding-devices-payoff = Toda a sua biblioteca no celular, tocando direto deste computador
+onboarding-devices-paired = Pareado com { $name }
+onboarding-devices-share = Compartilhar com meus dispositivos
+onboarding-devices-step-open = No celular, abra o Anibeam e vá em Mais, depois em Computador.
+onboarding-devices-step-pair = Digite lá o endereço deste computador e toque em Parear.
+onboarding-devices-step-trust = Confira se os dois mostram o mesmo código e toque em Confiar nos dois.
+onboarding-devices-your-phone = Seu celular
+onboarding-ready-devices = Seus dispositivos
+onboarding-ready-devices-as = Pareado com { $name }.
 # Experimental section: profiles (#1785)
 settings-section-experimental = Experimental
 settings-about-experimental = Recursos experimentais

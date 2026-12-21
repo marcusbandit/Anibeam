@@ -238,6 +238,20 @@ pub enum EventBody {
         #[serde(default)]
         people: Vec<TailnetPerson>,
     },
+    /// A device asks to pair (#557) and both sides now show its code.
+    PairRequested {
+        request: PairRequest,
+    },
+    /// The pairing with this id is over: both trusted (`paired`), one side
+    /// refused, or it ran out.
+    PairRequestEnded {
+        id: u64,
+        paired: bool,
+    },
+    /// A device was paired or unpaired.
+    PairedDevicesChanged {
+        devices: Vec<PairedDevice>,
+    },
     /// Discord rich presence connected, or let the connection go: Discord
     /// closed, stopped answering, or the switch went off. Also said when only
     /// `problem` changed: no Discord found, or Discord refused (#1029).

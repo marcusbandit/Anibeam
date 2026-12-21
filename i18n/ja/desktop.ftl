@@ -2997,6 +2997,27 @@ settings-playback-room-name = 一緒に見るルームでの名前
 settings-playback-room-name-placeholder = 名前
 settings-playback-room-relay = ルームサーバー
 
+## Pairing (#557)
+pair-ask-wants = { $name }がペアリングを求めています
+pair-ask-trust = 信頼
+pair-ask-refuse = 拒否
+pair-ask-waiting = { $name }を待っています。あちらで「信頼」をタップしてください。
+pair-ask-paired = { $name }とペアリングしました
+settings-paired-title = ペアリング済みのデバイス
+settings-paired-none = ペアリング済みのデバイスはまだありません
+settings-paired-since = { $date }にペアリング
+settings-paired-unpair = 解除
+onboarding-step-devices = デバイス
+onboarding-title-devices = スマホで見る
+onboarding-devices-payoff = ライブラリ全体をスマホで、このパソコンから再生
+onboarding-devices-paired = { $name }とペアリング済み
+onboarding-devices-share = 自分のデバイスと共有
+onboarding-devices-step-open = スマホでAnibeamを開き、「その他」から「パソコン」に進みます。
+onboarding-devices-step-pair = そこにこのパソコンのアドレスを入力し、「ペアリング」をタップします。
+onboarding-devices-step-trust = 両方に同じコードが出ていることを確認し、両方で「信頼」をタップします。
+onboarding-devices-your-phone = あなたのスマホ
+onboarding-ready-devices = デバイス
+onboarding-ready-devices-as = { $name }とペアリング済みです。
 # Experimental section: profiles (#1785)
 settings-section-experimental = 実験機能
 settings-about-experimental = 実験的な機能

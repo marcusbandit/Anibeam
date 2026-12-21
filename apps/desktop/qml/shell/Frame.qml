@@ -786,6 +786,16 @@ FocusScope {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.top: parent.top; anchors.topMargin: theme.space(4)
         }
+        // A device asking to pair (#557): under a Discord ask when both are up
+        PairAsk {
+            id: pairAsk
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.top: discordAsk.visible ? discordAsk.bottom : parent.top
+            anchors.topMargin: theme.space(4)
+            // Onboarding's devices step shows the request itself; every other step lets
+            // the island through
+            covered: frame.onboardingShown && frame.onboarding.steps[frame.onboarding.step].key === "devices"
+        }
         UpdateNotice {
             id: updateNotice
             covered: frame.fullWindow || whatsNew.visible || removeSheet.visible || connectSheet.visible || frame.onboardingShown || scanSummary.visible

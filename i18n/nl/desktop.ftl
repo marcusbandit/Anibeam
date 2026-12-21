@@ -3515,6 +3515,27 @@ settings-playback-room-name = Je naam in kamers om samen te kijken
 settings-playback-room-name-placeholder = Je naam
 settings-playback-room-relay = Kamerserver
 
+## Pairing (#557)
+pair-ask-wants = { $name } wil koppelen
+pair-ask-trust = Vertrouwen
+pair-ask-refuse = Weigeren
+pair-ask-waiting = Wachten op { $name }. Tik daar op Vertrouwen.
+pair-ask-paired = Gekoppeld met { $name }
+settings-paired-title = Gekoppelde apparaten
+settings-paired-none = Nog geen gekoppelde apparaten
+settings-paired-since = Gekoppeld sinds { $date }
+settings-paired-unpair = Ontkoppelen
+onboarding-step-devices = Je apparaten
+onboarding-title-devices = Kijk op je telefoon
+onboarding-devices-payoff = Je hele bibliotheek op je telefoon, afgespeeld vanaf deze computer
+onboarding-devices-paired = Gekoppeld met { $name }
+onboarding-devices-share = Delen met mijn apparaten
+onboarding-devices-step-open = Open Anibeam op je telefoon en ga naar Meer en dan Computer.
+onboarding-devices-step-pair = Typ daar het adres van deze computer in en tik op Koppelen.
+onboarding-devices-step-trust = Controleer of beide dezelfde code tonen en tik op beide op Vertrouwen.
+onboarding-devices-your-phone = Je telefoon
+onboarding-ready-devices = Je apparaten
+onboarding-ready-devices-as = Gekoppeld met { $name }.
 # Experimental section: profiles (#1785)
 settings-section-experimental = Experimenteel
 settings-about-experimental = Experimentele functies

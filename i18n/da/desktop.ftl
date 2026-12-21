@@ -3518,6 +3518,27 @@ settings-playback-room-name = Dit navn i se sammen-rum
 settings-playback-room-name-placeholder = Dit navn
 settings-playback-room-relay = Rumserver
 
+## Pairing (#557)
+pair-ask-wants = { $name } vil parres
+pair-ask-trust = Stol på
+pair-ask-refuse = Afvis
+pair-ask-waiting = Venter på { $name }. Tryk på Stol på dér.
+pair-ask-paired = Parret med { $name }
+settings-paired-title = Parrede enheder
+settings-paired-none = Ingen parrede enheder endnu
+settings-paired-since = Parret siden { $date }
+settings-paired-unpair = Fjern parring
+onboarding-step-devices = Dine enheder
+onboarding-title-devices = Se på din telefon
+onboarding-devices-payoff = Hele dit bibliotek på din telefon, afspillet fra denne computer
+onboarding-devices-paired = Parret med { $name }
+onboarding-devices-share = Del med mine enheder
+onboarding-devices-step-open = Åbn Anibeam på din telefon, og gå til Mere og derefter Computer.
+onboarding-devices-step-pair = Skriv denne computers adresse dér, og tryk på Par.
+onboarding-devices-step-trust = Tjek at begge viser den samme kode, og tryk på Stol på på begge.
+onboarding-devices-your-phone = Din telefon
+onboarding-ready-devices = Dine enheder
+onboarding-ready-devices-as = Parret med { $name }.
 # Experimental section: profiles (#1785)
 settings-section-experimental = Eksperimentelt
 settings-about-experimental = Eksperimentelle funktioner

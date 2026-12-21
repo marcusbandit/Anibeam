@@ -36,6 +36,9 @@ pub struct Paired {
     pub key: String,
     /// Its name, as it said at pairing.
     pub name: String,
+    /// When it paired, Unix seconds; 0 for a pairing older than the field.
+    #[serde(default)]
+    pub at: i64,
 }
 
 /// What a request's proof says about who sent it.
@@ -44,10 +47,10 @@ pub enum Proof {
     /// No proof, or this machine has no key to check one against: the
     /// request is judged by its address alone.
     None,
-    /// A good proof from a device this one is paired with, by name.
-    Paired(String),
+    /// A good proof from a device this one is paired with: its key and name.
+    Paired { key: String, name: String },
     /// A good proof from a key this one is not paired with.
-    Unpaired,
+    Unpaired { key: String },
     /// A proof that does not check out, and what the device is told.
     Refused(&'static str),
 }
@@ -141,7 +144,7 @@ impl Keys {
         // Another key's proof opens nothing, so replaying it gains nothing
         // either, and keeping its nonce would let anyone fill the list.
         let Some(name) = paired else {
-            return Proof::Unpaired;
+            return Proof::Unpaired { key: proven.key };
         };
         let mut seen = recover(&self.seen);
         // A proof is fresh for `FRESH_FOR` either side of its time, so one
@@ -152,6 +155,7 @@ impl Keys {
                 seen.ids.remove(&id);
             }
         }
+        let key = proven.key.clone();
         let id = (proven.key, proven.nonce);
         if seen.ids.contains(&id) {
             return Proof::Refused(REPLAYED);
@@ -161,7 +165,7 @@ impl Keys {
         }
         seen.ids.insert(id.clone());
         seen.order.push_back((now, id));
-        Proof::Paired(name)
+        Proof::Paired { key, name }
     }
 }
 
@@ -217,7 +221,7 @@ pub fn load(host: &Host) {
 }
 
 /// Pairs with the device whose public key is `key`, under `name`, or renames
-/// it when already paired. Kept in the store.
+/// it when already paired. Kept in the store, newest last.
 pub fn pair(host: &Host, key: &str, name: &str) -> Result<(), CoreError> {
     let Some(bytes) = proof::unhex::<32>(key) else {
         return Err(CoreError::Invalid {
@@ -231,6 +235,7 @@ pub fn pair(host: &Host, key: &str, name: &str) -> Result<(), CoreError> {
     let entry = Paired {
         key: proof::hex(&bytes),
         name: name.to_string(),
+        at: anibeam_foundation::time::now_secs(),
     };
     let list = host.services.store.write(move |c| {
         let mut list: Vec<Paired> = settings::get_or_default(c, settings::PAIRED_DEVICES)?;
@@ -277,6 +282,7 @@ mod tests {
         k.set_paired(vec![Paired {
             key: phone().public(),
             name: "pixel".into(),
+            at: 0,
         }]);
     }
 
@@ -284,9 +290,12 @@ mod tests {
     fn a_good_proof_from_another_key_is_only_unpaired_and_never_kept() {
         let (k, host) = keys();
         let h = phone().sign(&host, NOW, "a1", "GET", "/");
-        assert_eq!(k.judge(Some(&h), "GET", "/", NOW), Proof::Unpaired);
+        let unpaired = Proof::Unpaired {
+            key: phone().public(),
+        };
+        assert_eq!(k.judge(Some(&h), "GET", "/", NOW), unpaired);
         // Its replay opens nothing either, and nothing of it was kept.
-        assert_eq!(k.judge(Some(&h), "GET", "/", NOW), Proof::Unpaired);
+        assert_eq!(k.judge(Some(&h), "GET", "/", NOW), unpaired);
         assert!(recover(&k.seen).ids.is_empty());
     }
 
@@ -297,7 +306,10 @@ mod tests {
         let h = phone().sign(&host, NOW, "a1", "GET", "/");
         assert_eq!(
             k.judge(Some(&h), "GET", "/", NOW),
-            Proof::Paired("pixel".into())
+            Proof::Paired {
+                key: phone().public(),
+                name: "pixel".into()
+            }
         );
         assert_eq!(
             k.judge(Some(&h), "GET", "/", NOW + 1),
@@ -312,13 +324,13 @@ mod tests {
         let first = phone().sign(&host, NOW, "a1", "GET", "/");
         assert!(matches!(
             k.judge(Some(&first), "GET", "/", NOW),
-            Proof::Paired(_)
+            Proof::Paired { .. }
         ));
         let later = NOW + 2 * proof::FRESH_FOR + 1;
         let next = phone().sign(&host, later, "a2", "GET", "/");
         assert!(matches!(
             k.judge(Some(&next), "GET", "/", later),
-            Proof::Paired(_)
+            Proof::Paired { .. }
         ));
         assert_eq!(recover(&k.seen).ids.len(), 1, "the first nonce went");
     }

@@ -3528,6 +3528,27 @@ settings-playback-room-name = Votre nom dans les salons
 settings-playback-room-name-placeholder = Votre nom
 settings-playback-room-relay = Serveur des salons
 
+## Pairing (#557)
+pair-ask-wants = { $name } souhaite s'associer
+pair-ask-trust = Faire confiance
+pair-ask-refuse = Refuser
+pair-ask-waiting = En attente de { $name }. Touchez Faire confiance dessus.
+pair-ask-paired = Associé à { $name }
+settings-paired-title = Appareils associés
+settings-paired-none = Aucun appareil associé pour le moment
+settings-paired-since = Associé depuis { $date }
+settings-paired-unpair = Dissocier
+onboarding-step-devices = Vos appareils
+onboarding-title-devices = Regarder sur votre téléphone
+onboarding-devices-payoff = Toute votre bibliothèque sur votre téléphone, lue depuis cet ordinateur
+onboarding-devices-paired = Associé à { $name }
+onboarding-devices-share = Partager avec mes appareils
+onboarding-devices-step-open = Sur votre téléphone, ouvrez Anibeam et allez dans Plus, puis Ordinateur.
+onboarding-devices-step-pair = Saisissez l'adresse de cet ordinateur et touchez Associer.
+onboarding-devices-step-trust = Vérifiez que les deux affichent le même code, puis touchez Faire confiance sur les deux.
+onboarding-devices-your-phone = Votre téléphone
+onboarding-ready-devices = Vos appareils
+onboarding-ready-devices-as = Associé à { $name }.
 # Experimental section: profiles (#1785)
 settings-section-experimental = Expérimental
 settings-about-experimental = Fonctions expérimentales

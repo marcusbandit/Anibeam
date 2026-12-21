@@ -3265,6 +3265,27 @@ settings-playback-room-name = 함께 보기 방에서 쓸 이름
 settings-playback-room-name-placeholder = 이름
 settings-playback-room-relay = 방 서버
 
+## Pairing (#557)
+pair-ask-wants = { $name }에서 페어링을 요청해요
+pair-ask-trust = 신뢰
+pair-ask-refuse = 거절
+pair-ask-waiting = { $name }의 응답을 기다리는 중이에요. 그 기기에서 신뢰를 누르세요.
+pair-ask-paired = { $name } 기기와 페어링했어요
+settings-paired-title = 페어링된 기기
+settings-paired-none = 페어링된 기기가 아직 없어요
+settings-paired-since = { $date }에 페어링됨
+settings-paired-unpair = 페어링 해제
+onboarding-step-devices = 내 기기
+onboarding-title-devices = 휴대전화에서 보기
+onboarding-devices-payoff = 이 컴퓨터의 라이브러리 전체를 휴대전화에서 바로 재생해요
+onboarding-devices-paired = { $name } 기기와 페어링됨
+onboarding-devices-share = 내 기기와 공유
+onboarding-devices-step-open = 휴대전화에서 Anibeam을 열고 더보기, 컴퓨터로 들어가세요.
+onboarding-devices-step-pair = 거기에 이 컴퓨터의 주소를 입력하고 페어링을 누르세요.
+onboarding-devices-step-trust = 양쪽에 같은 코드가 뜨는지 확인하고 둘 다 신뢰를 누르세요.
+onboarding-devices-your-phone = 내 휴대전화
+onboarding-ready-devices = 내 기기
+onboarding-ready-devices-as = { $name } 기기와 페어링했어요.
 # Experimental section: profiles (#1785)
 settings-section-experimental = 실험
 settings-about-experimental = 실험 기능
