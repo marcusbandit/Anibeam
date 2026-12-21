@@ -27,6 +27,15 @@ pub fn agent() -> ureq::Agent {
         .into()
 }
 
+/// How long a Trust waits on the computer before its connection counts as dead: past the
+/// pairing's own end, so the computer always answers first while it can, and short enough
+/// that the computer still knows how the pairing ended when it is asked again.
+pub const PAIR_ANSWER_WAITS: Duration = Duration::from_secs(150);
+const _: () = assert!(
+    PAIR_ANSWER_WAITS.as_secs() > api::PAIR_LASTS_SECS
+        && PAIR_ANSWER_WAITS.as_secs() * 2 <= api::PAIR_KEPT_SECS
+);
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum HostError {
     /// Nothing answered: off, asleep, not sharing, or the tailnet is down.
@@ -355,7 +364,7 @@ impl HostClient {
             .agent
             .post(&url)
             .config()
-            .timeout_global(Some(Duration::from_secs(150)))
+            .timeout_global(Some(PAIR_ANSWER_WAITS))
             .build();
         // Signed to the key this pairing started with, not the pinned one: a sync
         // meanwhile may have dropped a pin that no longer matches this computer.

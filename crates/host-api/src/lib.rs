@@ -122,11 +122,18 @@ pub const PAIR_NO_WINDOW: u16 = 423;
 /// commit. The answer is [`PairStarted`] again, and from now on the host
 /// shows the code.
 pub const PAIR_REVEAL: &str = "/api/v1/pair/reveal";
+/// How long a pairing waits for both sides, in seconds.
+pub const PAIR_LASTS_SECS: u64 = 120;
+/// How long after a pairing ended paired the host still says so to its device, in
+/// seconds. Longer than a device waits on a request that went silent, so one that
+/// lost the answer can ask again.
+pub const PAIR_KEPT_SECS: u64 = 300;
 /// `POST`, signed: the device's own answer, `host_nonce=<hex>&trust=1` (or
 /// `0`). The host holds the request until its person answers too, or the
 /// pairing runs out, and answers [`PairOutcome`]. A `0` after a `1` takes the
 /// Trust back while the pairing waits, and so does hanging up; a device that
-/// lost the answer asks again with the same nonce.
+/// lost the answer asks again with the same nonce, for [`PAIR_KEPT_SECS`] after
+/// the end.
 pub const PAIR_ANSWER: &str = "/api/v1/pair/answer";
 /// The `Call` variants [`CALL`] takes: the ones a player makes, and the two that keep
 /// Not interested the same on a client as on the host.

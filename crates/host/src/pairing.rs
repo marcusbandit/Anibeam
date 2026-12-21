@@ -26,7 +26,11 @@ use anibeam_host_api::{PairStarted, pair};
 use tokio::sync::watch;
 
 /// How long a pairing waits for both answers.
-pub const LASTS: Duration = Duration::from_secs(120);
+pub const LASTS: Duration = Duration::from_secs(anibeam_host_api::PAIR_LASTS_SECS);
+/// How long a device that paired still hears so, from the pairing's end.
+const KEPT: Duration = Duration::from_secs(anibeam_host_api::PAIR_KEPT_SECS);
+/// How many devices' ended pairings are remembered at most.
+const KEPT_MAX: usize = 8;
 /// How long after a pairing that did not end paired before another starts.
 /// Each such end in a row doubles it, up to `QUIET_MAX`.
 pub const QUIET: Duration = Duration::from_secs(10);
@@ -138,9 +142,10 @@ struct State {
     fails: u32,
     /// When the last pairing ended.
     last_end: Option<Instant>,
-    /// The last pairing that ended paired. Its device hears so only once its
-    /// key is kept (`Pairing::tell`), and again if that answer was lost.
-    over: Option<Over>,
+    /// The pairings that ended paired within `KEPT`, the last one of each
+    /// device, oldest first, at most `KEPT_MAX`. A device hears so only once
+    /// its key is kept (`Pairing::tell`), and again if that answer was lost.
+    over: Vec<Over>,
     /// A pairing that ran out inside a step that has no way to say so. The
     /// pairing's own timer says it instead (`Pairing::expire`).
     ran_out: Option<u64>,
@@ -150,6 +155,7 @@ struct Over {
     id: u64,
     key: String,
     host_nonce: String,
+    /// When it is forgotten.
     until: Instant,
     done: watch::Sender<Option<bool>>,
 }
@@ -303,9 +309,9 @@ impl Pairing {
         else {
             return st
                 .over
-                .as_ref()
+                .iter()
                 .filter(|o| trust && o.key == key && now < o.until)
-                .filter(|o| o.host_nonce.eq_ignore_ascii_case(host_nonce))
+                .find(|o| o.host_nonce.eq_ignore_ascii_case(host_nonce))
                 .map(|o| (Step::Waiting, o.done.subscribe(), o.until))
                 .ok_or(Refused::Gone);
         };
@@ -370,18 +376,22 @@ impl Pairing {
     /// Tells the device of the pairing with `id`, which ended paired, whether
     /// its key was kept. Until then its answer waits.
     pub fn tell(&self, id: u64, paired: bool) {
-        if let Some(over) = recover(&self.state).over.as_ref().filter(|o| o.id == id) {
+        if let Some(over) = recover(&self.state).over.iter().find(|o| o.id == id) {
             over.done.send_replace(Some(paired));
         }
     }
 
-    /// The device with `key` was unpaired here, so it no longer hears that the last pairing
-    /// ended paired.
+    /// The device with `key` was unpaired here, so it no longer hears that its
+    /// pairing ended paired.
     pub fn unpaired(&self, key: &str) {
         let mut st = recover(&self.state);
-        if let Some(over) = st.over.take_if(|o| o.key.eq_ignore_ascii_case(key)) {
-            over.done.send_replace(Some(false));
-        }
+        st.over.retain(|o| {
+            let gone = o.key.eq_ignore_ascii_case(key);
+            if gone {
+                o.done.send_replace(Some(false));
+            }
+            !gone
+        });
     }
 
     /// The id of the pairing waiting now, for a test.
@@ -445,11 +455,15 @@ fn end(st: &mut State, paired: bool, now: Instant) -> u64 {
     };
     let id = p.id;
     if paired {
-        st.over = Some(Over {
+        st.over.retain(|o| o.key != p.key && now < o.until);
+        if st.over.len() >= KEPT_MAX {
+            st.over.remove(0);
+        }
+        st.over.push(Over {
             id,
             key: p.key,
             host_nonce: p.host_nonce,
-            until: p.until,
+            until: now + KEPT,
             done: p.done,
         });
     } else {
@@ -515,11 +529,16 @@ mod tests {
 
     /// Starts and reveals as the phone would. Answers the id and host nonce.
     fn shown(t: &Two, key: &str, at: Instant) -> (u64, String, String) {
+        shown_with(t, key, [2; 32], at)
+    }
+
+    /// `shown`, with the host's own random bytes.
+    fn shown_with(t: &Two, key: &str, random: [u8; 32], at: Instant) -> (u64, String, String) {
         let dn = pair::nonce([1; 32]);
         let commit = pair::commit(key, &t.host, &dn);
         let (id, started, _) = t
             .pairing
-            .start(key, "Pixel", &commit, [2; 32], at, 0)
+            .start(key, "Pixel", &commit, random, at, 0)
             .outcome
             .unwrap();
         let (_, request, first) = t.pairing.reveal(key, &t.host, &dn, at).unwrap();
@@ -667,10 +686,61 @@ mod tests {
         let stranger = DeviceKey::from_seed([8; 32]).public();
         assert_eq!(ask(&stranger, true, t.t0).unwrap_err(), Refused::Gone);
         assert_eq!(ask(&t.phone, false, t.t0).unwrap_err(), Refused::Gone);
-        assert_eq!(
-            ask(&t.phone, true, t.t0 + LASTS).unwrap_err(),
-            Refused::Gone
-        );
+    }
+
+    /// Pairs `key` at `at`, trusted by the person here at `ends`, and hands back
+    /// the host's nonce, which is the device's own.
+    fn paired(t: &Two, key: &str, at: Instant, ends: Instant) -> String {
+        let random = anibeam_host_api::proof::unhex(key).unwrap();
+        let (id, hn, _) = shown_with(t, key, random, at);
+        let _held = t.pairing.answer_device(key, &hn, true, at).unwrap();
+        t.pairing.answer_here(id, true, ends).unwrap();
+        t.pairing.tell(id, true);
+        hn
+    }
+
+    #[test]
+    fn a_paired_end_is_remembered_from_the_end_and_for_each_device() {
+        let t = two();
+        let second = Duration::from_secs(1);
+        let ends = t.t0 + LASTS - second;
+        let hn = paired(&t, &t.phone, t.t0, ends);
+        // Another device pairs meanwhile.
+        let tablet = DeviceKey::from_seed([8; 32]).public();
+        let theirs = paired(&t, &tablet, ends + second, ends + second);
+
+        let hears = |key: &str, hn: &str, at| {
+            t.pairing
+                .answer_device(key, hn, true, at)
+                .is_ok_and(|(_, rx, _)| *rx.borrow() == Some(true))
+        };
+        assert!(hears(&t.phone, &hn, ends + KEPT - second));
+        assert!(hears(&tablet, &theirs, ends + KEPT - second));
+        assert!(!hears(&tablet, &hn, ends), "another device's pairing");
+        assert!(!hears(&t.phone, &hn, ends + KEPT));
+
+        // Unpairing one leaves the other's.
+        t.pairing.unpaired(&t.phone);
+        assert!(!hears(&t.phone, &hn, ends));
+        assert!(hears(&tablet, &theirs, ends));
+    }
+
+    #[test]
+    fn only_so_many_ended_pairings_are_remembered() {
+        let t = two();
+        let kept = || recover(&t.pairing.state).over.len();
+        for n in 0..3 {
+            paired(&t, &t.phone, t.t0, t.t0);
+            assert_eq!(kept(), 1, "one a device, after {n} more");
+        }
+        for seed in 20..20 + 2 * KEPT_MAX as u8 {
+            paired(&t, &DeviceKey::from_seed([seed; 32]).public(), t.t0, t.t0);
+        }
+        assert_eq!(kept(), KEPT_MAX);
+        // The old ones go with the next pairing.
+        let later = t.t0 + KEPT;
+        paired(&t, &t.phone, later, later);
+        assert_eq!(kept(), 1);
     }
 
     #[test]

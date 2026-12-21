@@ -12,14 +12,15 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use anibeam_companion::address::HostAddress;
+use anibeam_companion::api;
 use anibeam_companion::client::{self, HostClient, HostError, Pairing};
 use anibeam_companion::store::Store;
 
 use crate::worker::{Command, Commands, Event};
 
-/// How long an answer after a Trust whose connection dropped is asked again: as long as the
-/// computer keeps a pairing.
-const LASTS: Duration = Duration::from_secs(120);
+/// How long after the Trust an answer whose connection dropped or went silent is asked
+/// again: as long as the computer may still say how the pairing ended.
+const ASKS: Duration = Duration::from_secs(api::PAIR_LASTS_SECS + api::PAIR_KEPT_SECS);
 const AGAIN: Duration = Duration::from_secs(2);
 
 /// Which tap of Pair an event is of, and the address it asked.
@@ -56,7 +57,8 @@ struct State {
 struct Open {
     address: HostAddress,
     pairing: Pairing,
-    /// When this phone trusted, if it did. From then on the computer may finish the pairing.
+    /// Set once this phone trusted, as from then on the computer may finish the pairing:
+    /// until when it is asked how it ended.
     trusted: Option<Instant>,
 }
 
@@ -138,14 +140,14 @@ impl Pairs {
 
     /// Trusts the computer whose code is shown. `PairDone` says how the pairing ended.
     pub fn trust(&self) {
-        let since = Instant::now();
+        let until = Instant::now() + ASKS;
         let (id, address, pairing) = {
             let mut state = self.state();
             let id = state.now;
             let Some(open) = state.open.as_mut() else {
                 return;
             };
-            open.trusted = Some(since);
+            open.trusted = Some(until);
             (id, open.address.clone(), open.pairing.clone())
         };
         let pairs = self.clone();
@@ -153,7 +155,7 @@ impl Pairs {
             let host = HostClient::new(client::agent(), address.clone());
             // Closed meanwhile: a Trust must not follow the refusal.
             let Some(answered) = until_heard(
-                since,
+                until,
                 || pairs.is_now(id),
                 || host.pair_answer(&pairing, true),
             ) else {
@@ -205,16 +207,16 @@ impl Pairs {
             trusted,
         } = open;
         let host = HostClient::new(client::agent(), address.clone());
-        let Some(since) = trusted else {
+        let Some(until) = trusted else {
             let _ = host.pair_answer(&pairing, false);
             return;
         };
-        let refused = until_heard(since, || true, || host.pair_answer(&pairing, false));
+        let refused = until_heard(until, || true, || host.pair_answer(&pairing, false));
         if !matches!(refused, Some(Err(HostError::Gone(_)))) {
             return;
         }
         // Nothing waits there for this Trust to finish, so it only asks.
-        if let Some(Ok(true)) = until_heard(since, || true, || host.pair_answer(&pairing, true)) {
+        if let Some(Ok(true)) = until_heard(until, || true, || host.pair_answer(&pairing, true)) {
             self.keep(id, &address, &pairing);
         }
     }
@@ -246,16 +248,16 @@ impl Pairs {
     }
 }
 
-/// Asks until the computer answers, for as long as it keeps a pairing trusted at `since`.
-/// None once the answer is no longer `wanted`.
+/// Asks until the computer answers, as long as it is before `until`. None once the answer
+/// is no longer `wanted`.
 fn until_heard(
-    since: Instant,
+    until: Instant,
     wanted: impl Fn() -> bool,
     ask: impl Fn() -> Result<bool, HostError>,
 ) -> Option<Result<bool, HostError>> {
     loop {
         match ask() {
-            Err(HostError::Unreachable(_)) if wanted() && since.elapsed() < LASTS => {
+            Err(HostError::Unreachable(_)) if wanted() && Instant::now() < until => {
                 std::thread::sleep(AGAIN);
                 if !wanted() {
                     return None;
@@ -615,6 +617,23 @@ mod tests {
         assert_eq!((attempt.id, ended), (id, Ok(true)));
         assert_ne!(phone.store.settings().host_key, "");
         phone.says_nothing();
+    }
+
+    #[test]
+    fn a_silent_answer_is_asked_again_while_the_computer_may_still_know() {
+        let silent = || Err(HostError::Unreachable("no answer".into()));
+        let asked = AtomicU32::new(0);
+        let ask = || match asked.fetch_add(1, Ordering::Relaxed) {
+            0 => silent(),
+            _ => Ok(true),
+        };
+        let soon = Instant::now() + LONG;
+        assert_eq!(until_heard(soon, || true, ask), Some(Ok(true)));
+        assert_eq!(asked.load(Ordering::Relaxed), 2);
+        // Past that, and once nobody waits for it, the silence is the answer.
+        assert_eq!(until_heard(Instant::now(), || true, silent), Some(silent()));
+        // One silent Trust is well within it.
+        assert!(ASKS > client::PAIR_ANSWER_WAITS * 2);
     }
 
     #[test]
