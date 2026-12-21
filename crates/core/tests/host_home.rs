@@ -747,6 +747,36 @@ fn a_friends_device_is_not_kept_as_the_owners_while_nobody_is_picked() {
     assert_eq!(hello.profile.unwrap().name, "Friend");
 }
 
+#[test]
+fn a_former_owners_phone_is_not_the_new_owners() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (_dir, core, _c) = common::open_core();
+    let people = String::from_utf8(PEOPLE.to_vec()).unwrap();
+    let tagged = people.replacen("\"UserID\": 100", "\"Tags\": [\"tag:host\"]", 1);
+    core.set_tailscale_status(Some(tagged.clone().into_bytes()));
+    core.host().tailnet(true);
+    share_home(&core, true);
+    let pick = |user: &str| {
+        core.call(Call::SetTailnetOwner { user: user.into() })
+            .unwrap();
+    };
+    pick("100");
+    let phone = device(&rt, &serve_as(&rt, &core, "100.64.0.2"), 7);
+    phone.pair(&rt, &core);
+    let home = phone.at(&serve_home(&rt, &core, PHONE));
+    assert!(home.hello(&rt).profile.unwrap().owner);
+
+    // The computer is the friend's now, and the phone has left the tailnet.
+    pick("200");
+    let tablet = device(&rt, &serve_as(&rt, &core, "100.64.0.3"), 5);
+    let friend = tablet.hello(&rt).profile.unwrap();
+    assert!(friend.owner && friend.name == "Friend", "{friend:?}");
+    core.set_tailscale_status(Some(tagged.replace("nPhone", "nOther").into_bytes()));
+    core.host().tailnet(true);
+    let there = home.hello(&rt).profile.unwrap();
+    assert!(!there.owner && there.name == "Owner", "{there:?}");
+}
+
 /// Opens `path` at `base` and reads the first bytes of the answer.
 fn start_reading(base: &str, path: &str) -> std::net::TcpStream {
     use std::io::{Read, Write};

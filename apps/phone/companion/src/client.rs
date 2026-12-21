@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anibeam_host_api::proof::{self, DeviceKey};
 
@@ -15,12 +15,14 @@ const POSTER_LIMIT: u64 = 8 * 1024 * 1024;
 /// A snapshot of a few thousand episodes is a few MB of JSON; leave room.
 const SNAPSHOT_LIMIT: u64 = 64 * 1024 * 1024;
 
+/// How long a host gets to take a connection, over all its addresses: a tailnet host that is
+/// off answers nothing at all, so this decides how long "offline" takes to show.
+const CONNECT: Duration = Duration::from_secs(4);
+
 /// One agent for the life of the app, so connections and TLS sessions are reused.
 pub fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
-        // A tailnet host that is off answers nothing at all, so the connect timeout is
-        // what decides how long "offline" takes to show.
-        .timeout_connect(Some(Duration::from_secs(4)))
+        .timeout_connect(Some(CONNECT))
         .timeout_global(Some(Duration::from_secs(20)))
         .http_status_as_error(false)
         .user_agent(concat!("Anibeam-Android/", env!("CARGO_PKG_VERSION")))
@@ -172,12 +174,30 @@ fn on_tailnet(ip: IpAddr) -> bool {
     }
 }
 
+fn is_off_tailnet(at: SocketAddr) -> bool {
+    !on_tailnet(at.ip())
+}
+
+/// Whether `call`, the JSON of a `Call`, is one the host takes on a connection anyone could
+/// read: a playback call, and nothing else.
+fn is_plain(call: &[u8]) -> bool {
+    let call = serde_json::from_slice::<serde_json::Value>(call).ok();
+    let name = match &call {
+        Some(serde_json::Value::String(name)) => Some(name.as_str()),
+        Some(serde_json::Value::Object(call)) => call.keys().next().map(String::as_str),
+        _ => None,
+    };
+    name.is_some_and(|name| api::PLAYER_CALLS.contains(&name))
+}
+
 /// The addresses to ask one by one for a host whose name looks up to `all`: its tailnet
 /// ones, then those it listens on with home network sharing (#558), private IPv4 before
 /// unique-local IPv6, then the rest. A name such as desk.local can also give an address the
 /// computer no longer has, or a global one it does not listen on. Empty when all of them
-/// are this device's own: such a host is asked by its name.
-fn ways_in(all: &[SocketAddr]) -> Vec<SocketAddr> {
+/// are this device's own: such a host is asked by its name. The one it `last` answered at
+/// goes first among its like, but not before a tailnet one: a phone back on the tailnet
+/// uses it.
+fn ways_in(all: &[SocketAddr], last: Option<SocketAddr>) -> Vec<SocketAddr> {
     if all.iter().all(|a| a.ip().to_canonical().is_loopback()) {
         return Vec::new();
     }
@@ -189,24 +209,33 @@ fn ways_in(all: &[SocketAddr]) -> Vec<SocketAddr> {
             ways.push(a);
         }
     }
-    ways.sort_by_key(|a| match a.ip() {
-        ip if on_tailnet(ip) => 0,
-        IpAddr::V4(v4) if v4.is_private() => 1,
-        IpAddr::V6(v6) if (v6.segments()[0] & 0xfe00) == 0xfc00 => 2,
-        _ => 3,
+    ways.sort_by_key(|a| {
+        let group = match a.ip() {
+            ip if on_tailnet(ip) => 0,
+            _ if Some(*a) == last => 1,
+            IpAddr::V4(v4) if v4.is_private() => 2,
+            IpAddr::V6(v6) if (v6.segments()[0] & 0xfe00) == 0xfc00 => 3,
+            _ => 4,
+        };
+        (group, Some(*a) != last)
     });
     ways
 }
 
 /// What `ask` got from the first of `ways` that gave an answer, and that way. Otherwise
-/// the first error from something that did answer, or the last one.
+/// the first error from something that did answer, or the last one. Each is told how long
+/// it may take to connect: an even share of what is left of [`CONNECT`], so a host that is
+/// off takes no longer to show with many addresses than with one.
 fn first_way<T>(
     ways: &[SocketAddr],
-    mut ask: impl FnMut(SocketAddr) -> Result<T, HostError>,
+    mut ask: impl FnMut(SocketAddr, Duration) -> Result<T, HostError>,
 ) -> Option<Result<(SocketAddr, T), HostError>> {
     let mut failed: Option<HostError> = None;
-    for &at in ways {
-        match ask(at) {
+    let start = Instant::now();
+    for (i, &at) in ways.iter().enumerate() {
+        let left = CONNECT.saturating_sub(start.elapsed());
+        let share = left / (ways.len() - i) as u32;
+        match ask(at, share.max(Duration::from_millis(100))) {
             Ok(got) => return Some(Ok((at, got))),
             Err(e) => {
                 if failed
@@ -293,11 +322,24 @@ impl HostClient {
     /// Where a request for `path` goes: the base, and the path with the address in it once
     /// the host answered at one off the tailnet, for the proof to sign ([`reached`]).
     fn dial(&self, path: &str) -> (String, String) {
-        let base = self.address.base_url();
-        match reached().get(&base) {
-            Some(at) => (base_of(*at), proof::with_address(path, at)),
-            None => (base, path.to_string()),
+        self.dial_at(self.last_reached(), path)
+    }
+
+    fn dial_at(&self, at: Option<SocketAddr>, path: &str) -> (String, String) {
+        match at {
+            Some(at) => (base_of(at), proof::with_address(path, &at)),
+            None => (self.address.base_url(), path.to_string()),
         }
+    }
+
+    fn last_reached(&self) -> Option<SocketAddr> {
+        reached().get(&self.address.base_url()).copied()
+    }
+
+    /// Whether the last hello was answered off the tailnet, where the connection is not
+    /// encrypted and the host takes no downloads.
+    pub fn off_tailnet(&self) -> bool {
+        self.last_reached().is_some_and(is_off_tailnet)
     }
 
     /// A proof for the computer with key `host`, whose clock is `ahead`.
@@ -317,16 +359,17 @@ impl HostClient {
     /// One `GET`, whatever status came back: the status and the body.
     fn fetch(&self, path: &str, limit: u64) -> Result<(u16, Vec<u8>), HostError> {
         let (base, path) = self.dial(path);
-        self.fetch_signed(&base, &path, limit, || self.proof("GET", &path))
+        self.fetch_signed(&base, &path, limit, CONNECT, || self.proof("GET", &path))
     }
 
-    /// [`Self::fetch`] of `path` as it is at `base`, with the proof `sign` makes for each
-    /// try.
+    /// [`Self::fetch`] of `path` as it is at `base`, which gets `connect` to take the
+    /// connection, with the proof `sign` makes for each try.
     fn fetch_signed(
         &self,
         base: &str,
         path: &str,
         limit: u64,
+        connect: Duration,
         sign: impl Fn() -> Option<String>,
     ) -> Result<(u16, Vec<u8>), HostError> {
         let url = format!("{base}{path}");
@@ -339,7 +382,8 @@ impl HostClient {
                     | std::io::ErrorKind::ConnectionAborted))
         };
         let call = || {
-            let mut request = self.agent.get(&url);
+            let request = self.agent.get(&url).config();
+            let mut request = request.timeout_connect(Some(connect)).build();
             if let Some(p) = sign() {
                 request = request.header(proof::HEADER, p);
             }
@@ -572,18 +616,21 @@ impl HostClient {
     /// The hello itself goes unsigned: it is how the phone learns the host's key, and a
     /// host whose key changed would refuse a hello signed to the old one.
     fn hello_unpinned(&self) -> Result<Hello, HostError> {
-        let ways = ways_in(&self.lookup_all()?);
         let base = self.address.base_url();
-        let answer = first_way(&ways, |at| {
+        let last = reached().get(&base).copied();
+        let ways = ways_in(&self.lookup_all()?, last);
+        let answer = first_way(&ways, |at, connect| {
             let nonce = self.hello_nonce(at)?;
             self.hello_at(
                 &base_of(at),
                 &hello_path(nonce.as_deref()),
                 nonce.as_deref(),
+                connect,
                 || None,
             )
         });
-        keep_way(&base, answer).unwrap_or_else(|| self.hello_at(&base, api::HELLO, None, || None))
+        keep_way(&base, answer)
+            .unwrap_or_else(|| self.hello_at(&base, api::HELLO, None, CONNECT, || None))
     }
 
     /// The hello signed to `host_key`, whose clock is `ahead`: the one hello the phone
@@ -592,7 +639,7 @@ impl HostClient {
         let at = reached().get(&self.address.base_url()).copied();
         let nonce = at.map(|at| self.hello_nonce(at)).transpose()?.flatten();
         let (base, path) = self.dial(&hello_path(nonce.as_deref()));
-        self.hello_at(&base, &path, nonce.as_deref(), || {
+        self.hello_at(&base, &path, nonce.as_deref(), CONNECT, || {
             self.proof_to(host_key, ahead, "GET", &path)
         })
     }
@@ -614,9 +661,10 @@ impl HostClient {
         base: &str,
         path: &str,
         nonce: Option<&str>,
+        connect: Duration,
         sign: impl Fn() -> Option<String>,
     ) -> Result<Hello, HostError> {
-        let (status, body) = self.fetch_signed(base, path, 64 * 1024, sign)?;
+        let (status, body) = self.fetch_signed(base, path, 64 * 1024, connect, sign)?;
         self.read_hello(status, &body, nonce)
     }
 
@@ -730,9 +778,18 @@ impl HostClient {
     }
 
     /// `POST`s JSON and hands back the status and the answer, whatever the status. The
-    /// body's hash goes in the signed path, so nobody on the way can swap the body.
+    /// body's hash goes in the signed path, so nobody on the way can swap the body. A call
+    /// that can carry a key or a login is not sent off the tailnet, where the connection is
+    /// not encrypted: the host's refusal would come after everyone there could read it.
     pub fn post(&self, path: &str, body: &[u8]) -> Result<(u16, Vec<u8>), HostError> {
-        let (base, path) = self.dial(path);
+        let at = self.last_reached();
+        if path == api::CALL && at.is_some_and(is_off_tailnet) && !is_plain(body) {
+            return Err(HostError::Bad(tr!(
+                "client-tailscale-only",
+                host = self.address.host.as_str()
+            )));
+        }
+        let (base, path) = self.dial_at(at, path);
         let path = &proof::with_body(&path, body);
         let url = format!("{base}{path}");
         let mut request = self
@@ -798,6 +855,9 @@ mod proof_tests {
     use anibeam_host_api::proof::{self, DeviceKey};
 
     use super::*;
+
+    /// A playback call's JSON, which goes to the host wherever it is reached.
+    const LISTED: &[u8] = br#""ListNotInterested""#;
 
     /// A host on loopback that answers `hello` for `count` requests, each on its own
     /// connection, and hands back each request's line and proof header.
@@ -889,9 +949,9 @@ mod proof_tests {
         .unwrap();
         assert_eq!(proven.key, phone.public());
 
-        client.post(api::CALL, b"{}").unwrap();
+        client.post(api::CALL, LISTED).unwrap();
         let (_, header) = seen.recv().unwrap();
-        let call = proof::with_body(api::CALL, b"{}");
+        let call = proof::with_body(api::CALL, LISTED);
         let again = proof::check(&header.unwrap(), &host_key, "POST", &call, ahead).unwrap();
         assert_ne!(again.nonce, proven.nonce, "a nonce is used once");
 
@@ -1014,28 +1074,94 @@ mod proof_tests {
         let public4 = at("198.51.100.5".parse().unwrap());
         // A dual-stack name: the global IPv6 address comes first, the home ones are asked first.
         assert_eq!(
-            ways_in(&[global6, local6, old, home, old]),
+            ways_in(&[global6, local6, old, home, old], None),
             [old, home, local6, global6]
         );
-        assert_eq!(ways_in(&[public4, home, tailnet]), [tailnet, home, public4]);
+        assert_eq!(
+            ways_in(&[public4, home, tailnet], None),
+            [tailnet, home, public4]
+        );
         // On the tailnet too, so the request can name the address it goes to.
-        assert_eq!(ways_in(&[tailnet, tailnet6]), [tailnet, tailnet6]);
-        assert!(ways_in(&[at("127.0.0.1".parse().unwrap())]).is_empty());
+        assert_eq!(ways_in(&[tailnet, tailnet6], None), [tailnet, tailnet6]);
+        assert!(ways_in(&[at("127.0.0.1".parse().unwrap())], None).is_empty());
 
         // A lease the computer no longer has is passed over, and what answers is kept.
         let gone = || HostError::Unreachable("gone".into());
-        let ask = |a: SocketAddr| if a == home { Ok("desk") } else { Err(gone()) };
+        let ask = |a: SocketAddr, _| if a == home { Ok("desk") } else { Err(gone()) };
         assert_eq!(
             first_way(&[old, home, local6], ask),
             Some(Ok((home, "desk")))
         );
         // Something else answering there says more than nothing answering elsewhere.
         let router = HostError::NotAnibeam("router".into());
-        let none = first_way(&[old, home, local6], |a| {
+        let none = first_way(&[old, home, local6], |a, _| {
             Err::<(), _>(if a == home { router.clone() } else { gone() })
         });
         assert_eq!(none, Some(Err(router)));
-        assert_eq!(first_way(&[], |_| Ok(())), None);
+        assert_eq!(first_way(&[], |_, _| Ok(())), None);
+    }
+
+    #[test]
+    fn the_address_that_answered_last_goes_first_but_a_tailnet_one_before_it() {
+        let at = |ip: &str| SocketAddr::new(ip.parse().unwrap(), 8790);
+        let (old, home) = (at("192.168.1.4"), at("192.168.1.5"));
+        let (tailnet, tailnet2) = (at("100.64.0.1"), at("100.64.0.2"));
+        assert_eq!(ways_in(&[old, home], Some(home)), [home, old]);
+        assert_eq!(
+            ways_in(&[tailnet, tailnet2], Some(tailnet2)),
+            [tailnet2, tailnet]
+        );
+        assert_eq!(
+            ways_in(&[old, home, tailnet], Some(home)),
+            [tailnet, home, old]
+        );
+    }
+
+    #[test]
+    fn a_host_that_is_off_takes_no_longer_to_show_with_many_addresses() {
+        let at = |n: u8| SocketAddr::from(([192, 168, 1, n], 8790));
+        let off = |shares: &mut Vec<Duration>, share: Duration| {
+            shares.push(share);
+            Err::<(), _>(HostError::Unreachable("off".into()))
+        };
+        let mut shares = Vec::new();
+        first_way(&[at(1), at(2)], |_, share| off(&mut shares, share));
+        // The first refused at once, so the second has the rest to itself.
+        assert!(shares[0] <= CONNECT / 2, "{shares:?}");
+        assert!(
+            shares[1] > CONNECT / 2 && shares[1] <= CONNECT,
+            "{shares:?}"
+        );
+        let mut shares = Vec::new();
+        first_way(&[at(1)], |_, share| off(&mut shares, share));
+        assert!(shares[0] > CONNECT / 2, "one address has it all");
+    }
+
+    #[test]
+    fn a_download_is_never_sent_where_anyone_could_read_it() {
+        let (address, seen) = host_answering(vec!["{}".into(), "{}".into()]);
+        let client = HostClient::new(agent(), address.clone());
+        // As if the last hello had been answered on the home network.
+        let at: SocketAddr = format!("127.0.0.1:{}", address.port).parse().unwrap();
+        reached().insert(address.base_url(), at);
+        assert!(client.off_tailnet());
+        for call in api::DOWNLOAD_CALLS.iter().chain(api::TRACKER_CALLS) {
+            for body in [
+                serde_json::json!({ *call: { "url": "secret" } }),
+                (*call).into(),
+            ] {
+                let body = serde_json::to_vec(&body).unwrap();
+                let refused = client.post(api::CALL, &body);
+                assert!(matches!(refused, Err(HostError::Bad(_))), "{call}");
+            }
+        }
+        assert!(seen.try_recv().is_err(), "nothing left the phone");
+        client.post(api::CALL, LISTED).unwrap();
+        // By its name it is this device, or not asked yet.
+        reached().remove(&address.base_url());
+        client
+            .post(api::CALL, br#"{"Subscribe":{"url":"secret"}}"#)
+            .unwrap();
     }
 
     #[test]
@@ -1115,14 +1241,14 @@ mod proof_tests {
         ticketed().insert(address.base_url());
 
         client.get_bytes("/api/v1/posters/3").unwrap();
-        client.post(api::CALL, b"{}").unwrap();
+        client.post(api::CALL, LISTED).unwrap();
         let base = client.stream_base(7).unwrap();
         assert_eq!(base, format!("http://{at}/t/ab"));
         for (method, path) in [
             ("GET", proof::with_address("/api/v1/posters/3", &at)),
             (
                 "POST",
-                proof::with_body(&proof::with_address(api::CALL, &at), b"{}"),
+                proof::with_body(&proof::with_address(api::CALL, &at), LISTED),
             ),
             ("POST", proof::with_address(&api::tickets_query(7), &at)),
         ] {

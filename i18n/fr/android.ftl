@@ -1574,3 +1574,4 @@ pair-gone = L'association avec { $host } est terminée. Touchez Associer pour re
 client-key-changed = { $host } a répondu avec une autre clé que lors de l'association. Il s'agit peut-être d'un autre ordinateur. Associez-le à nouveau si Anibeam y a été réinstallé.
 client-cannot-pair = { $host } exécute Anibeam { $version }, qui ne peut pas encore s'associer. Mettez Anibeam à jour dessus.
 client-pair-failed = L'association n'a pas pu aboutir : { $why }
+client-tailscale-only = Connectez-vous à { $host } via Tailscale pour télécharger dessus.

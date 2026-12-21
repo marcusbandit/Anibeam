@@ -62,13 +62,26 @@ pub struct Whose {
     /// Its stable Tailscale id, the one the switches in Settings go by.
     #[serde(default)]
     pub node: Option<String>,
-    /// The Tailscale user it belongs to when that is not the owner.
+    /// The Tailscale user it belongs to, the owner included: a tagged machine can
+    /// get another owner (#663). None when the tailnet named nobody, as for a
+    /// tagged device, which is the owner's.
     #[serde(default)]
-    pub person: Option<PersonKept>,
-    /// It was seen while this machine, tagged, had nobody picked as its owner
-    /// (#663), so `person` may be the owner after all.
+    pub user: Option<PersonKept>,
+    /// Who that was to this machine then.
     #[serde(default)]
-    pub undecided: bool,
+    pub was: Was,
+}
+
+/// Who the user of a paired device was to this machine when it was last seen on
+/// the tailnet: what goes while this machine cannot tell whose it is itself.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Was {
+    #[default]
+    Owner,
+    Other,
+    /// This machine, tagged, had nobody picked as its owner.
+    Undecided,
 }
 
 /// A Tailscale user as kept beside a paired key.
@@ -83,34 +96,35 @@ pub struct PersonKept {
 
 impl Whose {
     /// Whether a request over the tailnet may change what is kept to `seen`: a
-    /// device never seen there may turn out to be anyone's, and one may get
-    /// another Tailscale id, but a known device stays its person's until it
-    /// pairs again. A proof does not say which tailnet address it was sent to, so
-    /// another person's machine could pass one on as if it were its own.
-    /// This machine belongs to the Tailscale user `me`.
-    fn may_become(&self, seen: &Whose, me: Option<&str>) -> bool {
-        let id = |w: &Whose| w.other(me).map(|p| p.id.clone());
-        self.node.is_none() || id(self) == id(seen)
-    }
-
-    /// The person it belongs to, when that is not `me`, the owner.
-    fn other(&self, me: Option<&str>) -> Option<&PersonKept> {
-        self.person.as_ref().filter(|p| Some(p.id.as_str()) != me)
+    /// device never seen there may turn out to be anyone's, the tailnet may say
+    /// something new of the same device, and a person's device may get another
+    /// Tailscale id. Another person's device never takes it over; that takes
+    /// pairing again.
+    fn may_become(&self, seen: &Whose) -> bool {
+        let id = |w: &Whose| w.user.as_ref().map(|u| u.id.clone());
+        self.node.is_none() || self.node == seen.node || id(self) == id(seen)
     }
 
     /// Who a request from this device is answered as, when this machine
-    /// belongs to the Tailscale user `me`. Nobody it can name for a device seen
-    /// while nobody was picked, until somebody is.
+    /// belongs to the Tailscale user `me`. While that is not known it is who the
+    /// device was before, and nobody for one seen while nobody was picked.
     pub fn asker(&self, me: Option<&str>) -> Asker {
-        match self.other(me) {
-            None => Asker::Owner,
-            Some(_) if self.undecided && me.is_none() => Asker::Unknown,
-            Some(p) => Asker::Person(TailnetUser {
-                id: p.id.clone(),
-                login: p.login.clone(),
-                name: p.name.clone(),
-            }),
+        let Some(user) = &self.user else {
+            return Asker::Owner;
+        };
+        let owners = match (me, self.was) {
+            (Some(me), _) => user.id == me,
+            (None, Was::Undecided) => return Asker::Unknown,
+            (None, was) => was == Was::Owner,
+        };
+        if owners {
+            return Asker::Owner;
         }
+        Asker::Person(TailnetUser {
+            id: user.id.clone(),
+            login: user.login.clone(),
+            name: user.name.clone(),
+        })
     }
 }
 
@@ -402,7 +416,7 @@ pub fn learn(host: &Host, key: &str, whose: Whose) -> Result<(), CoreError> {
     }
     let _changing = recover(&host.keys.changing);
     if let Some(kept) = host.keys.whose(key)
-        && !kept.may_become(&whose, host.owner_id().as_deref())
+        && !kept.may_become(&whose)
     {
         tracing::debug!(
             "host: a paired key came from another person's device; it stays whose it was"
@@ -462,54 +476,51 @@ mod tests {
         }]);
     }
 
-    #[test]
-    fn a_known_device_stays_its_persons_until_it_pairs_again() {
-        let of = |node: Option<&str>, person: Option<&str>| Whose {
+    fn whose(node: Option<&str>, user: Option<&str>, was: Was) -> Whose {
+        Whose {
             node: node.map(str::to_string),
-            person: person.map(|id| PersonKept {
+            user: user.map(|id| PersonKept {
                 id: id.into(),
                 login: String::new(),
                 name: String::new(),
             }),
-            undecided: false,
-        };
-        let owners = of(Some("nPhone"), None);
-        assert!(!owners.may_become(&of(Some("nTablet"), Some("200")), None));
-        assert!(owners.may_become(&of(Some("nNew"), None), None), "a new id");
-        let friends = of(Some("nTablet"), Some("200"));
-        assert!(!friends.may_become(&owners, None));
-        assert!(!friends.may_become(&of(Some("nX"), Some("300")), None));
-        assert!(friends.may_become(&of(Some("nY"), Some("200")), None));
-        // Paired at home and never seen on the tailnet: that says whose it is.
-        assert!(of(None, None).may_become(&friends, None));
+            was,
+        }
     }
 
     #[test]
-    fn a_device_seen_before_an_owner_was_picked_waits_to_be_told_whose_it_is() {
-        let of = |person: &str, undecided| Whose {
-            node: Some("nPhone".into()),
-            person: Some(PersonKept {
-                id: person.into(),
-                login: String::new(),
-                name: String::new(),
-            }),
-            undecided,
-        };
-        let seen = of("200", true);
-        assert_eq!(seen.asker(None), Asker::Unknown);
-        assert_eq!(seen.asker(Some("200")), Asker::Owner);
-        let person = |a| matches!(a, Asker::Person(u) if u.id == "200");
-        assert!(person(seen.asker(Some("100"))));
-        // Once somebody is picked, what the tailnet then says is taken.
-        let owners = Whose {
-            person: None,
-            ..of("", false)
-        };
-        assert!(seen.may_become(&owners, Some("200")));
-        assert!(seen.may_become(&of("200", false), Some("100")));
-        assert!(!seen.may_become(&owners, Some("100")));
-        // With somebody picked, a person is theirs also while the tailnet is not read.
-        assert!(person(of("200", false).asker(None)));
+    fn a_known_device_stays_its_persons_until_it_pairs_again() {
+        let owners = whose(Some("nPhone"), Some("100"), Was::Owner);
+        let friends = whose(Some("nTablet"), Some("200"), Was::Other);
+        assert!(!owners.may_become(&friends));
+        assert!(!friends.may_become(&owners));
+        let new_id = whose(Some("nNew"), Some("100"), Was::Owner);
+        assert!(owners.may_become(&new_id));
+        // The same device, which the tailnet now gives to somebody else.
+        assert!(owners.may_become(&whose(Some("nPhone"), Some("200"), Was::Other)));
+        // Paired at home and never seen on the tailnet: that says whose it is.
+        assert!(Whose::default().may_become(&friends));
+    }
+
+    #[test]
+    fn a_device_is_its_users_whoever_this_machine_belongs_to() {
+        let person = |a, id: &str| matches!(a, Asker::Person(u) if u.id == id);
+        let owners = whose(Some("nPhone"), Some("100"), Was::Owner);
+        assert_eq!(owners.asker(Some("100")), Asker::Owner);
+        // A tagged machine got another owner, and this one's device is still theirs.
+        assert!(person(owners.asker(Some("200")), "100"));
+        let friends = whose(Some("nTablet"), Some("200"), Was::Other);
+        assert!(person(friends.asker(Some("100")), "200"));
+        assert_eq!(friends.asker(Some("200")), Asker::Owner);
+        // Before this machine knows whose it is, as when Tailscale is stopped.
+        assert_eq!(owners.asker(None), Asker::Owner);
+        assert!(person(friends.asker(None), "200"));
+        let early = whose(Some("nPhone"), Some("200"), Was::Undecided);
+        assert_eq!(early.asker(None), Asker::Unknown);
+        assert_eq!(early.asker(Some("200")), Asker::Owner);
+        assert!(person(early.asker(Some("100")), "200"));
+        // Nobody's by name, a tagged device or one never seen there: the owner's.
+        assert_eq!(Whose::default().asker(Some("100")), Asker::Owner);
     }
 
     #[test]

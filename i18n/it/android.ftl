@@ -1566,3 +1566,4 @@ pair-gone = L'abbinamento con { $host } è finito. Tocca Abbina per ricominciare
 client-key-changed = { $host } ha risposto con una chiave diversa da quando l'hai abbinato. Potrebbe essere un altro computer. Abbinalo di nuovo se hai reinstallato Anibeam lì.
 client-cannot-pair = { $host } usa Anibeam { $version }, che non supporta ancora l'abbinamento. Aggiorna Anibeam lì.
 client-pair-failed = Impossibile completare l'abbinamento: { $why }
+client-tailscale-only = Collegati a { $host } tramite Tailscale per scaricare lì.

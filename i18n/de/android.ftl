@@ -1572,3 +1572,4 @@ pair-gone = Die Kopplung mit { $host } ist vorbei. Tippe auf Koppeln, um neu zu 
 client-key-changed = { $host } hat mit einem anderen Schlüssel geantwortet als beim Koppeln. Es könnte ein anderer Computer sein. Kopple neu, wenn Anibeam dort neu installiert wurde.
 client-cannot-pair = Auf { $host } läuft Anibeam { $version }, das noch nicht koppeln kann. Aktualisiere Anibeam dort.
 client-pair-failed = Kopplung konnte nicht abgeschlossen werden: { $why }
+client-tailscale-only = Verbinde dich über Tailscale mit { $host }, um dort herunterzuladen.

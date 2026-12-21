@@ -1722,3 +1722,4 @@ pair-gone = Parowanie z { $host } dobiegło końca. Dotknij Sparuj, aby zacząć
 client-key-changed = { $host } odpowiedział innym kluczem niż przy parowaniu. To może być inny komputer. Sparuj ponownie, jeśli Anibeam był tam instalowany od nowa.
 client-cannot-pair = { $host } działa na Anibeam { $version }, który nie obsługuje jeszcze parowania. Zaktualizuj tam Anibeam.
 client-pair-failed = Nie udało się dokończyć parowania: { $why }
+client-tailscale-only = Połącz się z { $host } przez Tailscale, aby tam pobierać.

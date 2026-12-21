@@ -1572,3 +1572,4 @@ pair-gone = Parringen med { $host } er slut. Tryk på Par for at starte igen.
 client-key-changed = { $host } svarede med en anden nøgle end ved parringen. Det kan være en anden computer. Par igen, hvis Anibeam blev geninstalleret dér.
 client-cannot-pair = { $host } kører Anibeam { $version }, som ikke kan parres endnu. Opdater Anibeam dér.
 client-pair-failed = Parringen kunne ikke fuldføres: { $why }
+client-tailscale-only = Forbind til { $host } over Tailscale for at downloade dér.

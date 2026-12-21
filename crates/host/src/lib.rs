@@ -375,38 +375,30 @@ impl Host {
 
     /// Whose device sent a request from the tailnet address `from`, to keep beside
     /// its key (#558). None for this machine itself, and for one the last read does
-    /// not name: that says nothing of whose it is. While nobody is picked as the owner
-    /// of a tagged machine (#663) every device is answered as the owner's, but that is
-    /// no fact about this one, so its own Tailscale user is kept.
+    /// not name: that says nothing of whose it is. Its own Tailscale user is kept, the
+    /// owner's too, since a tagged machine can get another owner (#663).
     pub fn whose(&self, from: std::net::IpAddr) -> Option<keys::Whose> {
         let from = trust::canonical(from);
         let t = self.tailnet_now()?;
         let peer = t.peer(from)?;
-        let its_own = || {
-            let id = peer.user.as_deref().filter(|_| !peer.tagged)?;
-            Some(t.user(id).cloned().unwrap_or_else(|| TailnetUser {
-                id: id.to_string(),
-                ..TailnetUser::default()
-            }))
-        };
-        let (user, undecided) = match trust::whose(&t, Some(peer)) {
-            Asker::Owner if t.me_user.is_none() => {
-                let user = its_own();
-                let undecided = user.is_some();
-                (user, undecided)
-            }
-            Asker::Owner => (None, false),
-            Asker::Person(user) => (Some(user), false),
+        let was = match trust::whose(&t, Some(peer)) {
+            Asker::Owner if t.me_user.is_none() => keys::Was::Undecided,
+            Asker::Owner => keys::Was::Owner,
+            Asker::Person(_) => keys::Was::Other,
             Asker::Unknown => return None,
         };
-        Some(keys::Whose {
-            node: Some(peer.id.clone()),
-            person: user.map(|user| keys::PersonKept {
-                id: user.id,
+        let user = peer.user.as_deref().filter(|_| !peer.tagged).map(|id| {
+            let user = t.user(id).cloned().unwrap_or_default();
+            keys::PersonKept {
+                id: id.to_string(),
                 login: user.login,
                 name: user.name,
-            }),
-            undecided,
+            }
+        });
+        Some(keys::Whose {
+            node: Some(peer.id.clone()),
+            user,
+            was,
         })
     }
 
