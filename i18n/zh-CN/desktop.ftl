@@ -46,7 +46,7 @@ update-notice-on-aur = Anibeam { $version } 已上架 AUR
 update-notice-in-repo = Anibeam { $version } 已上架 { $manager } 软件源
 update-notice-out = Anibeam { $version } 已可更新
 update-notice-out-titled = Anibeam { $version }“{ $title }”已可更新
-update-notice-progress = { $percent }%  ·  { $got } / { $total } MB
+update-notice-progress = { $percent }%，{ $got } / { $total } MB
 update-notice-from-source = 这份副本由源码构建：请拉取并重新构建
 update-notice-no-download = 没有适用于这台电脑的下载
 update-notice-retry = 重试
@@ -202,6 +202,7 @@ frame-delete-files = { $watched ->
     }
 frame-delete-extras = { $count } 个附加内容
 frame-delete-and = { $first }和{ $second }
+frame-join-comma = { $first }，{ $second }
 frame-delete-heading = 删除《{ $title }》的{ $what }？
 frame-delete-base = 文件及其字幕会移到回收站，可以从那里找回。它们的种子会从种子客户端移除，之后可以重新下载。
 frame-delete-confirm = 移到回收站
@@ -240,9 +241,9 @@ home-coming-up-title = 即将播出
 home-coming-feed = 动态
 home-coming-airing = 正在播出
 home-recently-aired = 最近播出
-home-recently-aired-when = { $ago } · { $when }
-home-recently-aired-meta = { $episode } · { $count } 集待看
-home-next-up-at = 下一集 · { $time }
+home-recently-aired-when = { $ago }，{ $when }
+home-recently-aired-meta = { $episode }，{ $count } 集待看
+home-next-up-at = 下一集，{ $time }
 home-unit-days-short = 天
 home-tile-estimated = 估计
 home-tile-not-out = 尚未播出
@@ -258,7 +259,7 @@ home-hero-previous = 上一部作品
 home-hero-next = 下一部作品
 home-card-episode = 第{ $number }集
 home-card-episode-season = 第{ $season }季 第{ $number }集
-home-card-episode-titled = { $episode } · { $title }
+home-card-episode-titled = { $episode }，{ $title }
 home-added = 最近添加
 home-added-fact = 最近两周添加了 { $count } 部番剧
 home-recommended = 为你推荐
@@ -429,7 +430,6 @@ watching-episodes-waiting = 有剧集待看
 watching-series-behind = { $count } 部番剧落后
 watching-up-to-date = 已追上
 watching-anilist-only = 仅在 AniList 上
-watching-planning-summary = 想看 { $count } 部番剧，磁盘上有 { $here } 部。
 watching-summary-waiting = { $count } 部番剧有剧集待看。
 watching-caught-up = 全部追上了。
 watching-start-watching = 开始观看
@@ -441,10 +441,9 @@ watching-connect-waiting = 正在等待浏览器
 watching-connect-anilist = 连接 AniList
 watching-load-failed-title = “在看”列表没有加载
 watching-planning-failed-title = “想看”列表没有加载
-watching-planning-empty-title = “想看”列表是空的
-watching-airing-now = 正在播出
 watching-empty-title = “在看”列表是空的
 watching-open-anilist = 打开 AniList
+watching-planning-on-disk = 磁盘上有 { $count } 部
 
 ## LibraryPage.qml
 
@@ -697,6 +696,14 @@ airing-library-empty-title = 这里没有你媒体库中的番剧
 airing-show-everything = 显示全部
 airing-picked = 已选 { $count } 项
 airing-undo = 撤销
+airing-season-name =
+    { $season ->
+        [Winter] 冬季
+        [Spring] 春季
+        [Summer] 夏季
+        [Fall] 秋季
+       *[other] { $season }
+    }
 
 ## EpisodeRow.qml
 
@@ -792,6 +799,8 @@ show-detail-download = 下载
 show-detail-torrents = 种子
 show-detail-torrents-waiting = 正在等待 qBittorrent 添加规则选中的内容。
 show-detail-torrents-none = 客户端中没有属于这个文件夹的种子。
+show-detail-episode-code = S{ $season }E{ $number }
+show-detail-source-host = { $source }（{ $host }）
 
 ## SeriesPage.qml
 
@@ -1525,6 +1534,7 @@ player-cast-playing = 正在播放
 player-cast-paused = 已暂停
 player-cast-finished = 已结束
 player-cast-stopped = 已停止
+player-cast-device = { $device }，{ $kind }
 player-rate-prompt = 已追踪最后一集。给这部番剧评个分？
 player-rate = 评分
 player-not-now = 以后再说
@@ -1561,6 +1571,7 @@ endpoint-repos-panel-link-ask = 要从链接添加此来源列表吗？
 endpoint-repos-panel-link-no-url = 此链接中没有来源列表地址。
 endpoint-repos-panel-link-not-a-url = 无法读取此链接中的来源列表地址。
 endpoint-repos-panel-link-not-https = 此链接中的来源列表地址未使用 https，因此没有添加任何内容。
+endpoint-repos-panel-adult-name = { $name }（18+）
 
 ## SourceAttach.qml
 
@@ -1626,6 +1637,7 @@ show-add-to-list = 加入列表
 show-moving-to = 正在移到“{ $list }”
 show-moved-to = 已移到“{ $list }”
 show-relation-related = 相关
+show-relation-format = { $relation }，{ $format }
 show-no-poster = 无海报
 show-reading-anilist = 正在读取 AniList
 show-not-in-library = 不在媒体库中
@@ -2018,7 +2030,7 @@ settings-about-title = 关于
 settings-about-update-failed = 更新没有完成。请重试，或从发布页获取。
 settings-about-update-ready = { $version } 已可安装。
 settings-about-update-command = { $version } 已可更新。更新命令：{ $command }
-settings-about-update-progress = { $headline }  ·  { $detail }
+settings-about-update-progress = { $headline }，{ $detail }
 settings-about-update-source = { $version } 已可更新。这份副本由源码构建：请拉取并重新构建。
 settings-about-update-elsewhere = { $version } 已可更新，但没有适用于这台电脑的安装包。
 settings-about-version = 版本
@@ -2592,6 +2604,10 @@ card-no-poster = 无海报
 card-tag-new = 新
 card-tag-downloading = 下载中
 card-tag-hidden = 已隐藏
+place-on-host = 在 { $device } 上
+place-also-on-host = 也在 { $device } 上
+place-on-hosts = 在 { $count } 台电脑上
+place-also-on-hosts = 也在 { $count } 台电脑上
 card-watched-of = { $watched } / { $total }
 card-watched-of-estimate = { $watched } / { $total }+
 card-watched = 已看 { $watched } 集
@@ -2768,7 +2784,7 @@ onboarding-ready-host-on =
 onboarding-ready-host-pill = 开启
 onboarding-together-you = 你
 onboarding-together-code = 房间代码
-onboarding-together-episode = 你的番剧 · 第 3 集
+onboarding-together-episode = 你的番剧，第 3 集
 onboarding-together-friend-1 = Sam
 onboarding-together-friend-2 = Robin
 onboarding-together-name = 你在房间中的名字
@@ -2782,9 +2798,19 @@ rail-room-in = 正在一起看房间中（Ctrl+J）
 rail-join-room = 加入房间
 rail-in-room = 在房间中
 player-chrome-watch-together = 一起看
-player-chrome-room = 房间 { $code } · { $count ->
+player-chrome-room = 房间 { $code }，{ $count ->
    *[other] { $count } 人
 }
+player-chrome-back = 返回
+player-chrome-previous = 上一集
+player-chrome-no-previous = 没有上一集
+player-chrome-no-next = 没有下一集
+player-chrome-play = 播放
+player-chrome-pause = 暂停
+player-chrome-next = 下一集
+player-chrome-mute = 静音
+player-chrome-unmute = 取消静音
+player-chrome-more = 更多
 room-name-empty = 输入房间里其他人会看到的名字。
 room-name-bad = 这个名字不可用。请使用 1 到 32 个字符。
 room-error-not-found = 没有使用该代码的房间。请向发送者核对，房间可能已关闭。
@@ -2815,7 +2841,7 @@ room-panel-change-name = 更改
 room-panel-code-label = 房间代码
 room-panel-copy = 复制链接
 room-panel-link-copied = 已复制房间链接
-room-panel-watching = { $series } · { $episode }
+room-panel-watching = { $series }，{ $episode }
 room-panel-open-episode = 打开这一集
 room-panel-people = { $count ->
    *[other] { $count } 人
@@ -2861,7 +2887,7 @@ room-panel-next-one-later = 下一集
 room-panel-next-three-later = 后三集
 room-panel-after-this-later = 之后全部
 # The host's ready gate (#922): how many in the room have the episode open
-room-gate-ready = { $total } 人中 { $ready } 人就绪 · { $percent }%
+room-gate-ready = { $total } 人中 { $ready } 人就绪，{ $percent }%
 room-gate-start = 仍然开始
 room-gate-wait = 等所有人
 room-gate-waiting = 正在等所有人
@@ -2915,3 +2941,5 @@ settings-experimental-owner = 这台电脑属于
 settings-experimental-owner-nobody = 未选择
 settings-find-experimental =
     .words = 实验 个人资料
+
+usage-bar-legend = { $label } { $value }

@@ -589,7 +589,19 @@ impl App {
                     .flatten()
                     .any(|t| t.to_lowercase().contains(&q))
             };
-            crate::phone::library(self.cards.iter().filter(matches), &self.art, now)
+            let shown: Vec<&SeriesCard> = self.cards.iter().filter(matches).collect();
+            let tiles = crate::phone::library(shown.iter().copied(), &self.art, now);
+            // The computer's shows beside the phone's, each saying where it lives (#1778)
+            crate::places::library(
+                tiles,
+                &shown,
+                &self.cards,
+                self.cache.as_ref(),
+                &self.anilist,
+                &self.remote_art,
+                now,
+                &query,
+            )
         } else {
             crate::remote::library(
                 self.cache.as_ref(),
@@ -646,10 +658,29 @@ impl App {
 
         // The series page.
         let page = match self.open {
-            Some(Open::Phone(_)) => self
-                .detail
-                .as_ref()
-                .map(|d| crate::phone::series(d, &self.art, now, self.deleting)),
+            Some(Open::Phone(_)) => self.detail.as_ref().map(|d| {
+                let (head, lines) = crate::phone::series(d, &self.art, now, self.deleting);
+                // The computer's episodes of the same show (#1778), not while picking to delete
+                let theirs = self
+                    .cache
+                    .as_ref()
+                    .filter(|_| !self.deleting)
+                    .and_then(|c| Some((c, crate::places::host_series(c, &d.card)?.id)));
+                let host = theirs.and_then(|(c, id)| {
+                    let (_, host) =
+                        crate::remote::series(Some(c), &self.anilist, &self.remote_art, id, now)?;
+                    Some((c, host))
+                });
+                let tracked = d
+                    .card
+                    .match_info
+                    .as_ref()
+                    .is_some_and(|m| m.anilist_id.is_some() || m.mal_id.is_some());
+                match host {
+                    Some((c, host)) => (head, crate::places::lines(lines, host, c, tracked)),
+                    None => (head, lines),
+                }
+            }),
             Some(Open::Remote(id)) => crate::remote::series(
                 self.cache.as_ref(),
                 &self.anilist,
@@ -665,8 +696,13 @@ impl App {
                     data.set_series(head);
                 }
                 // A picked file that is gone (deleted, or the scan moved on) is dropped.
-                let files: HashSet<i32> =
-                    lines.iter().map(|l| l.file).filter(|f| *f != 0).collect();
+                // The phone's own files: a row streamed from the computer is never picked.
+                let files: HashSet<i32> = lines
+                    .iter()
+                    .filter(|l| !l.remote)
+                    .map(|l| l.file)
+                    .filter(|f| *f != 0)
+                    .collect();
                 self.picked.retain(|f| files.contains(f));
                 for l in &mut lines {
                     l.picked = self.picked.contains(&l.file);

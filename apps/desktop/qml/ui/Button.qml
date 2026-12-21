@@ -89,20 +89,20 @@ Corner {
     readonly property bool brightTint: theme.luminance(tint) > 0.55
     readonly property color restFill: danger ? theme.redSoft
                                     : primary ? (brightTint ? theme.tone(tint, theme.bg, 0.13) : tint)
-                                    : ghost ? Qt.rgba(1, 1, 1, 0.1) : bare ? "transparent" : flat ? theme.tile : theme.raised
+                                    : ghost ? theme.videoFill : bare ? "transparent" : flat ? theme.tile : theme.raised
     readonly property color hoverFill: danger ? theme.tone(theme.redSoft, theme.red, 0.15)
-                                     : primary ? (brightTint ? tint : theme.tone(tint, Qt.rgba(1, 1, 1, 1), 0.16))
-                                     : ghost ? Qt.rgba(1, 1, 1, 0.16)
+                                     : primary ? (brightTint ? tint : theme.tone(tint, theme.inkLight, 0.16))
+                                     : ghost ? theme.videoFillHover
                                      : bare ? theme.glassOf(0.1)
                                      : flat ? theme.tileHover : theme.raisedHover
     readonly property color pressFill: danger ? theme.tone(theme.redSoft, theme.red, 0.3)
-                                     : primary ? (brightTint ? theme.tone(tint, theme.bg, 0.22) : theme.tone(tint, Qt.rgba(1, 1, 1, 1), 0.28))
-                                     : ghost ? Qt.rgba(1, 1, 1, 0.24)
+                                     : primary ? (brightTint ? theme.tone(tint, theme.bg, 0.22) : theme.tone(tint, theme.inkLight, 0.28))
+                                     : ghost ? theme.videoFillPressed
                                      : bare ? theme.glassOf(0.16)
                                      : theme.glassOf(theme.dark ? 0.12 : 0.15)
     color: lift < 1 ? theme.tone(restFill, hoverFill, lift) : theme.tone(hoverFill, pressFill, lift - 1)
     borderColor: primary || ghost || bare ? "transparent"
-               : danger ? Qt.rgba(theme.red.r, theme.red.g, theme.red.b, 0.3)
+               : danger ? theme.edgeOf(theme.red)
                : hoverPhase > 0.01 ? theme.tone(theme.line, theme.lineStrong, hoverPhase) : theme.line
     borderWidth: 1
     highlight: !flat && !primary && !danger && !ghost && !bare ? theme.glassHighlight : "transparent"
@@ -113,10 +113,10 @@ Corner {
     Keys.onEnterPressed: press_()
     onBusyChanged: if (!busy) glyphIcon.rotation = 0
 
-    // Ink on a primary: the ground, or white when the tint is dark enough to need it
+    // Ink on a primary: the theme's pick of white or dark ink for the tint
     readonly property color ink: danger ? theme.red
-                               : primary ? (theme.contrast(tint, Qt.rgba(1, 1, 1, 1)) >= 3 ? "#ffffff" : "#0d0e11")
-                               : ghost ? Qt.rgba(1, 1, 1, lift < 0.5 ? 0.82 : 1)
+                               : primary ? theme.inkOn(tint)
+                               : ghost ? (lift < 0.5 ? theme.videoInkDim : theme.videoInk)
                                : ((flat || bare) && lift < 0.5 ? theme.textDim : theme.text)
     Row {
         id: content
@@ -132,7 +132,7 @@ Corner {
             readonly property real nudgeDir: (root.icon === "arrow-right" || root.icon === "chevron-right") ? 1
                                            : (root.icon === "arrow-left" || root.icon === "chevron-left") ? -1 : 0
             transform: Translate { x: theme.reducedMotion || root.busy ? 0 : glyphIcon.nudgeDir * root.hoverPhase * 2.5 }
-            RotationAnimation on rotation { running: root.busy; from: 0; to: 360; duration: 900; loops: Animation.Infinite }
+            RotationAnimation on rotation { running: root.busy; from: 0; to: 360; duration: theme.spinPeriod; loops: Animation.Infinite }
         }
         Label {
             id: label
@@ -142,9 +142,9 @@ Corner {
             text: root.text
             color: root.ink
             role: "ui"
-            font.pointSize: root.large ? theme.typeNormal * 1.1 : root.small ? theme.typeSmall : theme.typeNormal
-            font.weight: root.primary ? 600 : theme.roleWeight("ui")
-            font.variableAxes: ({ "wdth": 100, "wght": root.primary ? 600 : theme.roleWeight("ui") })
+            font.pointSize: root.small ? theme.typeSmall : theme.typeNormal
+            font.weight: theme.roleWeight(root.primary ? "title" : "ui")
+            font.variableAxes: ({ "wdth": 100, "wght": theme.roleWeight(root.primary ? "title" : "ui") })
         }
     }
     FocusRing {}

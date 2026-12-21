@@ -341,7 +341,7 @@ Sheet {
                         radius: numberField.radius
                         color: "transparent"
                         border.color: theme.red
-                        border.width: 1.5
+                        border.width: 1
                     }
                 }
                 Item {
@@ -394,8 +394,8 @@ Sheet {
                 radius: theme.radiusSm
                 color: root.report ? theme.accent : "transparent"
                 border.color: root.report ? theme.accent : (checkMouse.containsMouse ? theme.textDim : theme.lineStrong)
-                border.width: 1.5
-                Icon { visible: root.report; anchors.centerIn: parent; glyph: "check"; size: theme.space(3); color: theme.contrast(theme.accent, Qt.rgba(1, 1, 1, 1)) >= 4.5 ? "#ffffff" : "#0d0e11" }
+                border.width: 1
+                Icon { visible: root.report; anchors.centerIn: parent; glyph: "check"; size: theme.space(3); color: theme.inkOn(theme.accent) }
                 // The check's area is the Tab stop; the ring goes round the box it ticks
                 FocusRing { shown: checkMouse.activeFocus }
             }
@@ -443,7 +443,7 @@ Sheet {
     component Caption: Label {
         role: "ui"
         font.pointSize: theme.typeSmall
-        color: theme.textFaint
+        color: theme.textDim
         elide: Text.ElideRight
     }
 }

@@ -46,7 +46,7 @@ update-notice-on-aur = Anibeam { $version }がAURに公開されました
 update-notice-in-repo = Anibeam { $version }が{ $manager }リポジトリに公開されました
 update-notice-out = Anibeam { $version }が利用できます
 update-notice-out-titled = Anibeam { $version }「{ $title }」が利用できます
-update-notice-progress = { $percent }%  ·  { $got } / { $total } MB
+update-notice-progress = { $percent }%、{ $got } / { $total } MB
 update-notice-from-source = このコピーはソースからビルドされています: pullして再ビルドしてください
 update-notice-no-download = このパソコン向けのダウンロードはありません
 update-notice-retry = 再試行
@@ -208,6 +208,7 @@ frame-delete-files = { $watched ->
 }
 frame-delete-extras = 特典映像{ $count }本
 frame-delete-and = { $first }と{ $second }
+frame-join-comma = { $first }、{ $second }
 frame-delete-heading = { $title }の{ $what }を削除しますか?
 frame-delete-base = ファイルと字幕はゴミ箱に移動するので、そこから戻せます。トレントはトレントクライアントから削除されるので、もう一度ダウンロードできます。
 frame-delete-confirm = ゴミ箱に移動
@@ -246,9 +247,9 @@ home-coming-up-title = 近日放送
 home-coming-feed = フィード
 home-coming-airing = 放送中
 home-recently-aired = 最近の放送
-home-recently-aired-when = { $ago } · { $when }
-home-recently-aired-meta = { $episode } · 未視聴{ $count }話
-home-next-up-at = 次の放送 · { $time }
+home-recently-aired-when = { $ago }、{ $when }
+home-recently-aired-meta = { $episode }、未視聴{ $count }話
+home-next-up-at = 次の放送、{ $time }
 home-unit-days-short = 日
 home-tile-estimated = 推定
 home-tile-not-out = 未公開
@@ -264,7 +265,7 @@ home-hero-previous = 前の作品
 home-hero-next = 次の作品
 home-card-episode = 第{ $number }話
 home-card-episode-season = シーズン{ $season } 第{ $number }話
-home-card-episode-titled = { $episode } · { $title }
+home-card-episode-titled = { $episode }、{ $title }
 home-added = 最近追加
 home-added-fact = 過去2週間に追加された作品が{ $count }件
 home-recommended = あなたへのおすすめ
@@ -442,7 +443,6 @@ watching-episodes-waiting = 未視聴のエピソード
 watching-series-behind = 遅れている作品{ $count }件
 watching-up-to-date = 最新
 watching-anilist-only = AniListのみ
-watching-planning-summary = 視聴予定{ $count }作品、ディスク上に{ $here }作品。
 watching-summary-waiting = 未視聴のエピソードがある作品が{ $count }件あります。
 watching-caught-up = すべて追いつきました。
 watching-start-watching = 見始める
@@ -454,10 +454,9 @@ watching-connect-waiting = ブラウザを待っています
 watching-connect-anilist = AniListを連携
 watching-load-failed-title = 視聴中リストを読み込めませんでした
 watching-planning-failed-title = 視聴予定リストを読み込めませんでした
-watching-planning-empty-title = 視聴予定リストは空です
-watching-airing-now = 放送中
 watching-empty-title = 視聴中リストは空です
 watching-open-anilist = AniListを開く
+watching-planning-on-disk = ディスク上に{ $count }件
 
 ## LibraryPage.qml
 
@@ -719,6 +718,14 @@ airing-library-empty-title = ライブラリにあるものはありません
 airing-show-everything = すべて表示
 airing-picked = { $count }件選択中
 airing-undo = 元に戻す
+airing-season-name =
+    { $season ->
+        [Winter] 冬
+        [Spring] 春
+        [Summer] 夏
+        [Fall] 秋
+       *[other] { $season }
+    }
 
 ## EpisodeRow.qml
 
@@ -822,6 +829,8 @@ show-detail-download = ダウンロード
 show-detail-torrents = トレント
 show-detail-torrents-waiting = ルールで取得したものをqBittorrentが追加するのを待っています。
 show-detail-torrents-none = このフォルダのトレントはクライアントにありません。
+show-detail-episode-code = S{ $season }E{ $number }
+show-detail-source-host = { $source }（{ $host }）
 
 ## SeriesPage.qml
 
@@ -908,7 +917,7 @@ series-downloading-episodes = { $count }話をダウンロード中
 series-count-season-ends = シーズン{ $season }は第{ $number }話で終わります
 series-count-ends = 第{ $number }話で終わります
 series-count-gave-way = { $count }話に設定していましたが、もう適用されません
-# $line is what the user set, the parts joined with " · "
+# $line is what the user set, the parts joined with "、"
 series-count-set-by-you = { $line }、手動で設定
 series-change = 変更
 series-get-episodes = エピソードを入手
@@ -1574,6 +1583,7 @@ player-cast-playing = 再生中
 player-cast-paused = 一時停止中
 player-cast-finished = 終了
 player-cast-stopped = 停止
+player-cast-device = { $device }、{ $kind }
 player-rate-prompt = 最終話を記録しました。この作品を評価しますか?
 player-rate = 評価
 player-not-now = 今はしない
@@ -1611,6 +1621,7 @@ endpoint-repos-panel-link-ask = リンクからこのソースリストを追加
 endpoint-repos-panel-link-no-url = このリンクにはソースリストのアドレスがありません。
 endpoint-repos-panel-link-not-a-url = このリンクのソースリストのアドレスを読み取れませんでした。
 endpoint-repos-panel-link-not-https = このリンクのソースリストのアドレスは https ではないため、何も追加されませんでした。
+endpoint-repos-panel-adult-name = { $name }（18+）
 
 ## SourceAttach.qml
 
@@ -1682,6 +1693,7 @@ show-add-to-list = リストに追加
 show-moving-to = 「{ $list }」へ移動中
 show-moved-to = 「{ $list }」へ移動しました
 show-relation-related = 関連
+show-relation-format = { $relation }、{ $format }
 show-no-poster = ポスターなし
 show-reading-anilist = AniListを読み込み中
 show-not-in-library = ライブラリになし
@@ -2080,7 +2092,7 @@ settings-about-title = 情報
 settings-about-update-failed = アップデートが完了しませんでした。もう一度試すか、リリースページから入手してください。
 settings-about-update-ready = { $version }をインストールできます。
 settings-about-update-command = { $version }が利用できます。{ $command }で更新してください
-settings-about-update-progress = { $headline }  ·  { $detail }
+settings-about-update-progress = { $headline }、{ $detail }
 settings-about-update-source = { $version }が利用できます。このコピーはソースからビルドされています: pullして再ビルドしてください。
 settings-about-update-elsewhere = { $version }が利用できますが、このパソコン向けのインストーラーはありません。
 settings-about-version = バージョン
@@ -2673,6 +2685,10 @@ card-no-poster = ポスターなし
 card-tag-new = 新着
 card-tag-downloading = ダウンロード中
 card-tag-hidden = 非表示
+place-on-host = { $device }内
+place-also-on-host = { $device }にも
+place-on-hosts = { $count }台のパソコン
+place-also-on-hosts = { $count }台のパソコンにも
 card-watched-of = { $watched } / { $total }
 card-watched-of-estimate = { $watched } / { $total }+
 card-watched = { $watched }話視聴済み
@@ -2860,7 +2876,7 @@ onboarding-ready-host-on =
 onboarding-ready-host-pill = オン
 onboarding-together-you = あなた
 onboarding-together-code = ルームコード
-onboarding-together-episode = あなたの作品 · 第3話
+onboarding-together-episode = あなたの作品、第3話
 onboarding-together-friend-1 = Sam
 onboarding-together-friend-2 = Robin
 onboarding-together-name = ルームでの名前
@@ -2874,9 +2890,19 @@ rail-room-in = 一緒に見るルームに参加中 (Ctrl+J)
 rail-join-room = ルームに参加
 rail-in-room = ルームに参加中
 player-chrome-watch-together = 一緒に見る
-player-chrome-room = ルーム { $code } · { $count ->
+player-chrome-room = ルーム { $code }、{ $count ->
    *[other] { $count }人
 }
+player-chrome-back = 戻る
+player-chrome-previous = 前のエピソード
+player-chrome-no-previous = 前のエピソードなし
+player-chrome-no-next = 次のエピソードなし
+player-chrome-play = 再生
+player-chrome-pause = 一時停止
+player-chrome-next = 次のエピソード
+player-chrome-mute = ミュート
+player-chrome-unmute = ミュート解除
+player-chrome-more = その他
 room-name-empty = ルームの他の人に表示される名前を入力してください。
 room-name-bad = その名前は使えません。1〜32文字にしてください。
 room-error-not-found = そのコードのルームはありません。送ってくれた人に確認してください。ルームが終了した可能性があります。
@@ -2907,7 +2933,7 @@ room-panel-change-name = 変更
 room-panel-code-label = ルームコード
 room-panel-copy = リンクをコピー
 room-panel-link-copied = ルームのリンクをコピーしました
-room-panel-watching = { $series } · { $episode }
+room-panel-watching = { $series }、{ $episode }
 room-panel-open-episode = エピソードを開く
 room-panel-people = { $count ->
    *[other] { $count }人
@@ -2953,7 +2979,7 @@ room-panel-next-one-later = 次のエピソード
 room-panel-next-three-later = 次の3話
 room-panel-after-this-later = この後すべて
 # The host's ready gate (#922): how many in the room have the episode open
-room-gate-ready = { $total } 人中 { $ready } 人が準備完了 · { $percent }%
+room-gate-ready = { $total } 人中 { $ready } 人が準備完了、{ $percent }%
 room-gate-start = このまま始める
 room-gate-wait = 全員を待つ
 room-gate-waiting = 全員を待っています
@@ -3007,3 +3033,5 @@ settings-experimental-owner = このパソコンの持ち主
 settings-experimental-owner-nobody = 未選択
 settings-find-experimental =
     .words = 実験 プロフィール
+
+usage-bar-legend = { $label } { $value }

@@ -510,6 +510,7 @@ core-host-starting = Запуск
 core-host-serving = Доступно на { $addresses }
 core-host-no-tailscale = Tailscale не подключён
 core-host-cannot-listen = Не удалось открыть порт
+core-host-library-unreachable = Не удалось связаться с компьютером, на котором эта серия: { $error }
 core-host-port-taken = Порт { $port } занят
 core-host-cannot-listen-on = Не удалось слушать { $address }: { $error }
 

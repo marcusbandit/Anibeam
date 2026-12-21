@@ -73,7 +73,7 @@ update-notice-on-aur = Anibeam { $version } есть в AUR
 update-notice-in-repo = Anibeam { $version } есть в репозитории { $manager }
 update-notice-out = Доступен Anibeam { $version }
 update-notice-out-titled = Доступен Anibeam { $version } «{ $title }»
-update-notice-progress = { $percent }%  ·  { $got } из { $total } МБ
+update-notice-progress = { $percent }%, { $got } из { $total } МБ
 update-notice-from-source = Эта копия собрана из исходников: сделайте pull и пересоберите
 update-notice-no-download = Для этого компьютера нет доступной загрузки
 update-notice-retry = Повторить
@@ -282,6 +282,7 @@ frame-delete-extras = { $count ->
    *[other] { $count } доп. материала
 }
 frame-delete-and = { $first } и { $second }
+frame-join-comma = { $first }, { $second }
 frame-delete-heading = Удалить { $what } из «{ $title }»?
 frame-delete-base = Файлы и их субтитры будут перемещены в корзину, оттуда их можно восстановить. Их торренты будут удалены из торрент-клиента, так что их можно будет скачать снова.
 frame-delete-confirm = В корзину
@@ -334,9 +335,9 @@ home-coming-up-title = Скоро
 home-coming-feed = Лента
 home-coming-airing = В эфире
 home-recently-aired = Недавно вышли
-home-recently-aired-when = { $ago } · { $when }
-home-recently-aired-meta = { $episode } · { $count } к просмотру
-home-next-up-at = Далее · { $time }
+home-recently-aired-when = { $ago }, { $when }
+home-recently-aired-meta = { $episode }, { $count } к просмотру
+home-next-up-at = Далее, { $time }
 home-unit-days-short = д
 home-tile-estimated = примерно
 home-tile-not-out = ещё не вышла
@@ -352,7 +353,7 @@ home-hero-previous = Предыдущий сериал
 home-hero-next = Следующий сериал
 home-card-episode = Серия { $number }
 home-card-episode-season = С{ $season } серия { $number }
-home-card-episode-titled = { $episode } · { $title }
+home-card-episode-titled = { $episode }, { $title }
 home-added = Недавно добавлено
 home-added-fact = Добавлено за последние 2 недели: { $count }
 home-recommended = Рекомендуем вам
@@ -583,13 +584,6 @@ watching-series-behind =
     }
 watching-up-to-date = Всё просмотрено
 watching-anilist-only = Только на AniList
-watching-planning-summary =
-    { $count ->
-        [one] В планах { $count } сериал, на диске { $here }.
-        [few] В планах { $count } сериала, на диске { $here }.
-        [many] В планах { $count } сериалов, на диске { $here }.
-       *[other] В планах { $count } сериала, на диске { $here }.
-    }
 watching-summary-waiting =
     { $count ->
         [one] В { $count } сериале ждут новые серии.
@@ -605,10 +599,9 @@ watching-connect-waiting = Ждём браузер
 watching-connect-anilist = Подключить AniList
 watching-load-failed-title = Список «Смотрю» не загрузился
 watching-planning-failed-title = Список «В планах» не загрузился
-watching-planning-empty-title = В списке «В планах» пусто
-watching-airing-now = В эфире
 watching-empty-title = В списке «Смотрю» пусто
 watching-open-anilist = Открыть AniList
+watching-planning-on-disk = На диске: { $count }
 
 ## LibraryPage.qml
 
@@ -983,6 +976,14 @@ airing-library-empty-title = Ничего из этого нет в библио
 airing-show-everything = Показать всё
 airing-picked = Выбрано: { $count }
 airing-undo = Отменить
+airing-season-name =
+    { $season ->
+        [Winter] Зима
+        [Spring] Весна
+        [Summer] Лето
+        [Fall] Осень
+       *[other] { $season }
+    }
 
 ## EpisodeRow.qml
 
@@ -1160,6 +1161,8 @@ show-detail-download = Скачать
 show-detail-torrents = Торренты
 show-detail-torrents-waiting = Ждём, пока qBittorrent добавит то, что берёт правило.
 show-detail-torrents-none = В клиенте нет торрентов для этой папки.
+show-detail-episode-code = S{ $season }E{ $number }
+show-detail-source-host = { $source } ({ $host })
 
 ## SeriesPage.qml
 
@@ -1319,7 +1322,7 @@ series-downloading-episodes =
 series-count-season-ends = Сезон { $season } заканчивается на серии { $number }
 series-count-ends = Заканчивается на серии { $number }
 series-count-gave-way = Вы задали { $count } серий, но это больше не действует
-# $line is what the user set, the parts joined with " · "
+# $line is what the user set, the parts joined with ", "
 series-count-set-by-you = { $line }, задано вами
 series-change = Изменить
 series-get-episodes = Скачать серии
@@ -2225,6 +2228,7 @@ player-cast-playing = Воспроизводится
 player-cast-paused = Пауза
 player-cast-finished = Завершено
 player-cast-stopped = Остановлено
+player-cast-device = { $device }, { $kind }
 player-rate-prompt = Последняя серия отмечена. Оценить сериал?
 player-rate = Оценить
 player-not-now = Не сейчас
@@ -2262,6 +2266,7 @@ endpoint-repos-panel-link-ask = Добавить этот список исто�
 endpoint-repos-panel-link-no-url = В этой ссылке нет адреса списка источников.
 endpoint-repos-panel-link-not-a-url = Не удалось прочитать адрес списка источников в этой ссылке.
 endpoint-repos-panel-link-not-https = Адрес списка источников в этой ссылке не использует https, поэтому ничего не добавлено.
+endpoint-repos-panel-adult-name = { $name } (18+)
 
 ## SourceAttach.qml
 
@@ -2338,6 +2343,7 @@ show-add-to-list = В список
 show-moving-to = Перенос в «{ $list }»
 show-moved-to = Перенесено в «{ $list }»
 show-relation-related = Связанное
+show-relation-format = { $relation }, { $format }
 show-no-poster = Нет постера
 show-reading-anilist = Чтение AniList
 show-not-in-library = Нет в вашей библиотеке
@@ -2746,7 +2752,7 @@ settings-about-title = О программе
 settings-about-update-failed = Обновление не завершилось. Попробуйте снова или скачайте со страницы релиза.
 settings-about-update-ready = { $version } готов к установке.
 settings-about-update-command = Доступен { $version }. Обновите командой { $command }
-settings-about-update-progress = { $headline }  ·  { $detail }
+settings-about-update-progress = { $headline }, { $detail }
 settings-about-update-source = Доступен { $version }. Эта копия собрана из исходников: сделайте pull и пересоберите.
 settings-about-update-elsewhere = Доступен { $version }, но для этого компьютера нет установщика.
 settings-about-version = Версия
@@ -3502,6 +3508,22 @@ card-no-poster = Нет постера
 card-tag-new = Новые
 card-tag-downloading = Скачивается
 card-tag-hidden = Скрыто
+place-on-host = На { $device }
+place-also-on-host = Также на { $device }
+place-on-hosts =
+    { $count ->
+        [one] На { $count } компьютере
+        [few] На { $count } компьютерах
+        [many] На { $count } компьютерах
+       *[other] На { $count } компьютерах
+    }
+place-also-on-hosts =
+    { $count ->
+        [one] Также на { $count } компьютере
+        [few] Также на { $count } компьютерах
+        [many] Также на { $count } компьютерах
+       *[other] Также на { $count } компьютерах
+    }
 card-watched-of = { $watched } из { $total }
 card-watched-of-estimate = { $watched } из { $total }+
 card-watched = Просмотрено { $watched }
@@ -3710,7 +3732,7 @@ onboarding-ready-host-on =
 onboarding-ready-host-pill = Вкл.
 onboarding-together-you = Вы
 onboarding-together-code = Код комнаты
-onboarding-together-episode = Ваш сериал · Серия 3
+onboarding-together-episode = Ваш сериал, Серия 3
 onboarding-together-friend-1 = Sam
 onboarding-together-friend-2 = Robin
 onboarding-together-name = Ваше имя в комнатах
@@ -3724,12 +3746,22 @@ rail-room-in = В комнате совместного просмотра (Ctrl
 rail-join-room = Войти в комнату
 rail-in-room = В комнате
 player-chrome-watch-together = Смотреть вместе
-player-chrome-room = Комната { $code } · { $count ->
+player-chrome-room = Комната { $code }, { $count ->
     [one] { $count } человек
     [few] { $count } человека
     [many] { $count } человек
    *[other] { $count } человека
 }
+player-chrome-back = Назад
+player-chrome-previous = Предыдущая серия
+player-chrome-no-previous = Нет предыдущей серии
+player-chrome-no-next = Нет следующей серии
+player-chrome-play = Воспроизвести
+player-chrome-pause = Пауза
+player-chrome-next = Следующая серия
+player-chrome-mute = Выключить звук
+player-chrome-unmute = Включить звук
+player-chrome-more = Ещё
 room-name-empty = Введите имя, которое увидят остальные в комнате.
 room-name-bad = Это имя не подходит. Используйте от 1 до 32 символов.
 room-error-not-found = Комнаты с таким кодом нет. Уточните его у того, кто прислал; возможно, комната закрылась.
@@ -3760,7 +3792,7 @@ room-panel-change-name = Изменить
 room-panel-code-label = Код комнаты
 room-panel-copy = Копировать ссылку
 room-panel-link-copied = Ссылка на комнату скопирована
-room-panel-watching = { $series } · { $episode }
+room-panel-watching = { $series }, { $episode }
 room-panel-open-episode = Открыть серию
 room-panel-people = { $count ->
     [one] { $count } человек
@@ -3811,7 +3843,7 @@ room-panel-next-one-later = Следующая серия
 room-panel-next-three-later = Следующие три
 room-panel-after-this-later = Все после этой
 # The host's ready gate (#922): how many in the room have the episode open
-room-gate-ready = Готовы { $ready } из { $total } · { $percent } %
+room-gate-ready = Готовы { $ready } из { $total }, { $percent } %
 room-gate-start = Начать всё равно
 room-gate-wait = Подождать всех
 room-gate-waiting = Ждём всех
@@ -3868,3 +3900,5 @@ settings-experimental-owner = Владелец этого компьютера
 settings-experimental-owner-nobody = Никто не выбран
 settings-find-experimental =
     .words = эксперименты профили люди
+
+usage-bar-legend = { $label } { $value }

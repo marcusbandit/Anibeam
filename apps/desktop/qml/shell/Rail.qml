@@ -58,8 +58,8 @@ Item {
         width: size
         height: size
         scale: theme.reducedMotion || !lit ? 1 : litScale
-        Behavior on scale { enabled: !theme.reducedMotion; NumberAnimation { duration: 200; easing.type: Easing.OutBack; easing.overshoot: 1.2 } }
-        Behavior on color { enabled: !theme.reducedMotion; ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
+        Behavior on scale { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
+        Behavior on color { enabled: !theme.reducedMotion; ColorAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
 
         Icon {
             anchors.centerIn: parent
@@ -67,7 +67,7 @@ Item {
             size: g.size
             color: g.color
             opacity: g.lit ? 0 : 1
-            Behavior on opacity { enabled: !theme.reducedMotion; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+            Behavior on opacity { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
         }
         Icon {
             anchors.centerIn: parent
@@ -76,8 +76,8 @@ Item {
             color: g.color
             opacity: g.lit ? 1 : 0
             scale: theme.reducedMotion || g.lit ? 1 : 0.84
-            Behavior on opacity { enabled: !theme.reducedMotion; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
-            Behavior on scale { enabled: !theme.reducedMotion; NumberAnimation { duration: 220; easing.type: Easing.OutBack; easing.overshoot: 1.25 } }
+            Behavior on opacity { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
+            Behavior on scale { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
         }
     }
     // Which place holds each page that is not a place itself. Library's three must match the
@@ -138,9 +138,9 @@ Item {
                 height: root.tileSize
                 radius: theme.radiusTile
                 color: on ? theme.accentSoft : m.containsMouse ? theme.raised : "transparent"
-                Behavior on color { enabled: !theme.reducedMotion; ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                Behavior on color { enabled: !theme.reducedMotion; ColorAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
                 scale: theme.reducedMotion ? 1 : (m.pressed ? 0.96 : 1)
-                Behavior on scale { enabled: !theme.reducedMotion; NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
+                Behavior on scale { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
                 activeFocusOnTab: true
                 Keys.onReturnPressed: root.picked(modelData.key)
                 Keys.onSpacePressed: root.picked(modelData.key)
@@ -164,7 +164,8 @@ Item {
                     onClicked: root.picked(entry.modelData.key)
                 }
                 Tooltip { group: placesTips; side: "right"; text: entry.Accessible.name }
-                // Complete subscriptions on Downloads: a red count over the glyph's top right
+                // Complete subscriptions on Downloads: an accent count over the glyph's top right.
+                // Done is not an error, so not red; the Following lens carries the same dot
                 Rectangle {
                     objectName: "rail-downloads-badge"
                     visible: entry.badge > 0
@@ -173,7 +174,7 @@ Item {
                     radius: height / 2
                     x: entry.width - width * 0.8
                     y: -height * 0.2
-                    color: theme.red
+                    color: theme.accent
                     border.color: theme.tile
                     border.width: 2
                     Label {
@@ -181,9 +182,9 @@ Item {
                         anchors.centerIn: parent
                         text: entry.badge > 99 ? "99+" : String(entry.badge)
                         role: "ledger"
-                        font.pointSize: theme.typeSmall * 0.85
-                        font.weight: 600
-                        color: theme.contrast(theme.red, Qt.rgba(1, 1, 1, 1)) >= 4.5 ? "#ffffff" : "#0d0e11"
+                        font.pointSize: theme.typeSmall
+                        font.weight: theme.roleWeight("title")
+                        color: theme.inkOn(theme.accent)
                     }
                 }
             }
@@ -210,9 +211,9 @@ Item {
             width: root.roundSize; height: width
             radius: width / 2
             color: on ? theme.accentSoft : rm.containsMouse ? theme.raised : "transparent"
-            Behavior on color { enabled: !theme.reducedMotion; ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                Behavior on color { enabled: !theme.reducedMotion; ColorAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
             scale: theme.reducedMotion ? 1 : (rm.pressed ? 0.95 : 1)
-            Behavior on scale { enabled: !theme.reducedMotion; NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
+            Behavior on scale { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
             activeFocusOnTab: true
             Keys.onReturnPressed: root.roomClicked()
             Keys.onSpacePressed: root.roomClicked()
@@ -247,13 +248,12 @@ Item {
             x: (root.itemWidth - width) / 2
             width: root.roundSize; height: width
             radius: width / 2
-            // The one warm thing on the rail: a rose heart, filled on a rose wash while hovered or open
-            readonly property color love: "#E0707F"
+            // The one warm thing on the rail: a red heart, filled on a red wash while hovered or open
             readonly property bool lit: supm.containsMouse || root.supportOpen
-            color: lit ? Qt.rgba(love.r, love.g, love.b, 0.12) : "transparent"
-            Behavior on color { enabled: !theme.reducedMotion; ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
+            color: lit ? theme.redSoft : "transparent"
+            Behavior on color { enabled: !theme.reducedMotion; ColorAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
             scale: theme.reducedMotion ? 1 : (supm.pressed ? 0.95 : 1)
-            Behavior on scale { enabled: !theme.reducedMotion; NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
+            Behavior on scale { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
             activeFocusOnTab: true
             Keys.onReturnPressed: root.supportClicked(supportEntry)
             Keys.onSpacePressed: root.supportClicked(supportEntry)
@@ -264,7 +264,7 @@ Item {
                 size: theme.space(5)
                 lit: supportEntry.lit
                 litScale: 1.1
-                color: supportEntry.love
+                color: theme.red
             }
             FocusRing {}
             // Grown into the gaps around it like the place tiles
@@ -291,9 +291,9 @@ Item {
             width: root.roundSize; height: width
             radius: width / 2
             color: on ? theme.accentSoft : sm.containsMouse ? theme.raised : "transparent"
-            Behavior on color { enabled: !theme.reducedMotion; ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
+            Behavior on color { enabled: !theme.reducedMotion; ColorAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
             scale: theme.reducedMotion ? 1 : (sm.pressed ? 0.95 : 1)
-            Behavior on scale { enabled: !theme.reducedMotion; NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
+            Behavior on scale { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
             activeFocusOnTab: true
             Keys.onReturnPressed: root.picked("settings")
             Keys.onSpacePressed: root.picked("settings")

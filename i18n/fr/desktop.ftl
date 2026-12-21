@@ -61,7 +61,7 @@ update-notice-on-aur = Anibeam { $version } est sur l'AUR
 update-notice-in-repo = Anibeam { $version } est dans le dépôt { $manager }
 update-notice-out = Anibeam { $version } est disponible
 update-notice-out-titled = Anibeam { $version } « { $title } » est disponible
-update-notice-progress = { $percent } %  ·  { $got } sur { $total } Mo
+update-notice-progress = { $percent } %, { $got } sur { $total } Mo
 update-notice-from-source = Cette copie est compilée depuis les sources : faites un pull et recompilez
 update-notice-no-download = Aucun téléchargement disponible pour cet ordinateur
 update-notice-retry = Réessayer
@@ -250,6 +250,7 @@ frame-delete-extras = { $count ->
    *[other] { $count } bonus
 }
 frame-delete-and = { $first } et { $second }
+frame-join-comma = { $first }, { $second }
 frame-delete-heading = Supprimer { $what } de { $title } ?
 frame-delete-base = Les fichiers et leurs sous-titres seront mis à la corbeille, d'où vous pourrez les récupérer. Leurs torrents seront retirés du client torrent pour pouvoir être retéléchargés.
 frame-delete-confirm = Mettre à la corbeille
@@ -297,9 +298,9 @@ home-coming-up-title = À venir
 home-coming-feed = Flux
 home-coming-airing = En diffusion
 home-recently-aired = Diffusés récemment
-home-recently-aired-when = { $ago } · { $when }
-home-recently-aired-meta = { $episode } · { $count } à voir
-home-next-up-at = À suivre · { $time }
+home-recently-aired-when = { $ago }, { $when }
+home-recently-aired-meta = { $episode }, { $count } à voir
+home-next-up-at = À suivre, { $time }
 home-unit-days-short = j
 home-tile-estimated = estimé
 home-tile-not-out = pas encore sorti
@@ -315,7 +316,7 @@ home-hero-previous = Série précédente
 home-hero-next = Série suivante
 home-card-episode = Ép. { $number }
 home-card-episode-season = S{ $season } ép. { $number }
-home-card-episode-titled = { $episode } · { $title }
+home-card-episode-titled = { $episode }, { $title }
 home-added = Ajouté récemment
 home-added-fact = { $count } séries ajoutées ces 2 dernières semaines
 home-recommended = Recommandées pour vous
@@ -519,11 +520,6 @@ watching-series-behind =
     }
 watching-up-to-date = À jour
 watching-anilist-only = Sur AniList seulement
-watching-planning-summary =
-    { $count ->
-        [one] { $count } série prévue, { $here } sur le disque.
-       *[other] { $count } séries prévues, { $here } sur le disque.
-    }
 watching-summary-waiting =
     { $count ->
         [one] { $count } série a des épisodes en attente.
@@ -539,10 +535,9 @@ watching-connect-waiting = En attente du navigateur
 watching-connect-anilist = Connecter AniList
 watching-load-failed-title = La liste En cours n'a pas chargé
 watching-planning-failed-title = La liste À voir n'a pas chargé
-watching-planning-empty-title = Rien dans votre liste À voir
-watching-airing-now = En diffusion
 watching-empty-title = Rien dans votre liste En cours
 watching-open-anilist = Ouvrir AniList
+watching-planning-on-disk = { $count } sur le disque
 
 ## LibraryPage.qml
 
@@ -878,6 +873,14 @@ airing-library-empty-title = Rien ici n'est dans votre bibliothèque
 airing-show-everything = Tout afficher
 airing-picked = { $count } sélectionnées
 airing-undo = Annuler
+airing-season-name =
+    { $season ->
+        [Winter] Hiver
+        [Spring] Printemps
+        [Summer] Été
+        [Fall] Automne
+       *[other] { $season }
+    }
 
 ## EpisodeRow.qml
 
@@ -1035,6 +1038,8 @@ show-detail-download = Télécharger
 show-detail-torrents = Torrents
 show-detail-torrents-waiting = En attente que qBittorrent ajoute ce que la règle prend.
 show-detail-torrents-none = Aucun torrent dans le client pour ce dossier.
+show-detail-episode-code = S{ $season }E{ $number }
+show-detail-source-host = { $source } ({ $host })
 
 ## SeriesPage.qml
 
@@ -1991,6 +1996,7 @@ player-cast-playing = Lecture
 player-cast-paused = En pause
 player-cast-finished = Terminé
 player-cast-stopped = Arrêté
+player-cast-device = { $device }, { $kind }
 player-rate-prompt = Dernier épisode suivi. Noter cette série ?
 player-rate = Noter
 player-not-now = Plus tard
@@ -2027,6 +2033,7 @@ endpoint-repos-panel-link-ask = Ajouter cette liste de sources depuis le lien ?
 endpoint-repos-panel-link-no-url = Ce lien ne contient pas d'adresse de liste de sources.
 endpoint-repos-panel-link-not-a-url = Impossible de lire l'adresse de la liste de sources de ce lien.
 endpoint-repos-panel-link-not-https = L'adresse de la liste de sources de ce lien n'utilise pas https, donc rien n'a été ajouté.
+endpoint-repos-panel-adult-name = { $name } (18+)
 
 ## SourceAttach.qml
 
@@ -2095,6 +2102,7 @@ show-add-to-list = Ajouter à une liste
 show-moving-to = Déplacement vers { $list }
 show-moved-to = Déplacé vers { $list }
 show-relation-related = Liée
+show-relation-format = { $relation }, { $format }
 show-no-poster = Pas d'affiche
 show-reading-anilist = Lecture d'AniList
 show-not-in-library = Pas dans votre bibliothèque
@@ -2494,7 +2502,7 @@ settings-about-title = À propos
 settings-about-update-failed = La mise à jour n'a pas abouti. Réessayez, ou récupérez-la sur la page de la version.
 settings-about-update-ready = { $version } est prête à installer.
 settings-about-update-command = { $version } est disponible. Mettez à jour avec { $command }
-settings-about-update-progress = { $headline }  ·  { $detail }
+settings-about-update-progress = { $headline }, { $detail }
 settings-about-update-source = { $version } est disponible. Cette copie est compilée depuis les sources : faites un pull et recompilez.
 settings-about-update-elsewhere = { $version } est disponible, sans installeur pour cet ordinateur.
 settings-about-version = Version
@@ -3188,6 +3196,18 @@ card-no-poster = Pas d'affiche
 card-tag-new = Nouveau
 card-tag-downloading = Téléchargement
 card-tag-hidden = Masqué
+place-on-host = Sur { $device }
+place-also-on-host = Aussi sur { $device }
+place-on-hosts =
+    { $count ->
+        [one] Sur { $count } ordinateur
+       *[other] Sur { $count } ordinateurs
+    }
+place-also-on-hosts =
+    { $count ->
+        [one] Aussi sur { $count } ordinateur
+       *[other] Aussi sur { $count } ordinateurs
+    }
 card-watched-of = { $watched } sur { $total }
 card-watched-of-estimate = { $watched } sur { $total }+
 card-watched = { $watched } vus
@@ -3385,7 +3405,7 @@ onboarding-ready-host-on =
 onboarding-ready-host-pill = Actif
 onboarding-together-you = Vous
 onboarding-together-code = Code du salon
-onboarding-together-episode = Votre série · Épisode 3
+onboarding-together-episode = Votre série, Épisode 3
 onboarding-together-friend-1 = Sam
 onboarding-together-friend-2 = Robin
 onboarding-together-name = Votre nom dans les salons
@@ -3399,10 +3419,20 @@ rail-room-in = Dans un salon de visionnage (Ctrl+J)
 rail-join-room = Rejoindre un salon
 rail-in-room = Dans un salon
 player-chrome-watch-together = Regarder ensemble
-player-chrome-room = Salon { $code } · { $count ->
+player-chrome-room = Salon { $code }, { $count ->
     [one] { $count } personne
    *[other] { $count } personnes
 }
+player-chrome-back = Retour
+player-chrome-previous = Épisode précédent
+player-chrome-no-previous = Aucun épisode précédent
+player-chrome-no-next = Aucun épisode suivant
+player-chrome-play = Lire
+player-chrome-pause = Mettre en pause
+player-chrome-next = Épisode suivant
+player-chrome-mute = Couper le son
+player-chrome-unmute = Rétablir le son
+player-chrome-more = Plus
 room-name-empty = Saisissez le nom que les autres verront dans le salon.
 room-name-bad = Ce nom ne convient pas. Utilisez de 1 à 32 caractères.
 room-error-not-found = Aucun salon n'a ce code. Vérifiez-le auprès de qui vous l'a envoyé ; le salon est peut-être fermé.
@@ -3433,7 +3463,7 @@ room-panel-change-name = Modifier
 room-panel-code-label = Code du salon
 room-panel-copy = Copier le lien
 room-panel-link-copied = Lien du salon copié
-room-panel-watching = { $series } · { $episode }
+room-panel-watching = { $series }, { $episode }
 room-panel-open-episode = Ouvrir l'épisode
 room-panel-people = { $count ->
     [one] { $count } personne
@@ -3480,7 +3510,7 @@ room-panel-next-one-later = Épisode suivant
 room-panel-next-three-later = Trois suivants
 room-panel-after-this-later = Tous les suivants
 # The host's ready gate (#922): how many in the room have the episode open
-room-gate-ready = { $ready } sur { $total } prêts · { $percent } %
+room-gate-ready = { $ready } sur { $total } prêts, { $percent } %
 room-gate-start = Lancer quand même
 room-gate-wait = Attendre tout le monde
 room-gate-waiting = En attente de tout le monde
@@ -3535,3 +3565,5 @@ settings-experimental-owner = Cet ordinateur appartient à
 settings-experimental-owner-nobody = Personne n'est choisi
 settings-find-experimental =
     .words = expérimental profils personnes
+
+usage-bar-legend = { $label } { $value }

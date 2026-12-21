@@ -48,7 +48,7 @@ update-notice-on-aur = Anibeam { $version }이(가) AUR에 올라왔어요
 update-notice-in-repo = Anibeam { $version }이(가) { $manager } 저장소에 올라왔어요
 update-notice-out = Anibeam { $version } 출시
 update-notice-out-titled = Anibeam { $version } “{ $title }” 출시
-update-notice-progress = { $percent }%  ·  { $total } MB 중 { $got } MB
+update-notice-progress = { $percent }%, { $total } MB 중 { $got } MB
 update-notice-from-source = 소스로 빌드한 사본이에요: pull 후 다시 빌드하세요
 update-notice-no-download = 이 컴퓨터용 다운로드가 없어요
 update-notice-retry = 다시 시도
@@ -216,6 +216,7 @@ frame-delete-extras = { $count ->
    *[other] 번외 { $count }개
 }
 frame-delete-and = { $first }, { $second }
+frame-join-comma = { $first }, { $second }
 frame-delete-heading = { $title }의 { $what }을(를) 삭제할까요?
 frame-delete-base = 파일과 자막은 휴지통으로 옮겨지니 거기서 되살릴 수 있어요. 토렌트는 토렌트 클라이언트에서 제거되므로 다시 다운로드할 수 있어요.
 frame-delete-confirm = 휴지통으로 이동
@@ -258,9 +259,9 @@ home-coming-up-title = 방영 예정
 home-coming-feed = 피드
 home-coming-airing = 방영 중
 home-recently-aired = 최근 방영
-home-recently-aired-when = { $ago } · { $when }
-home-recently-aired-meta = { $episode } · 볼 에피소드 { $count }개
-home-next-up-at = 다음 에피소드 · { $time }
+home-recently-aired-when = { $ago }, { $when }
+home-recently-aired-meta = { $episode }, 볼 에피소드 { $count }개
+home-next-up-at = 다음 에피소드, { $time }
 home-unit-days-short = 일
 home-tile-estimated = 추정
 home-tile-not-out = 아직 공개 안 됨
@@ -276,7 +277,7 @@ home-hero-previous = 이전 작품
 home-hero-next = 다음 작품
 home-card-episode = { $number }화
 home-card-episode-season = 시즌{ $season } { $number }화
-home-card-episode-titled = { $episode } · { $title }
+home-card-episode-titled = { $episode }, { $title }
 home-added = 최근 추가됨
 home-added-fact = 최근 2주 동안 추가된 작품 { $count }개
 home-recommended = 추천 작품
@@ -467,10 +468,6 @@ watching-series-behind =
     }
 watching-up-to-date = 최신 상태
 watching-anilist-only = AniList에만 있음
-watching-planning-summary =
-    { $count ->
-       *[other] 시청 예정 작품 { $count }개, 디스크에 { $here }개.
-    }
 watching-summary-waiting =
     { $count ->
        *[other] 볼 에피소드가 있는 작품 { $count }개.
@@ -485,10 +482,9 @@ watching-connect-waiting = 브라우저를 기다리는 중
 watching-connect-anilist = AniList 연결
 watching-load-failed-title = 시청 중 목록을 불러오지 못했어요
 watching-planning-failed-title = 시청 예정 목록을 불러오지 못했어요
-watching-planning-empty-title = 시청 예정 목록이 비어 있어요
-watching-airing-now = 방영 중
 watching-empty-title = 시청 중 목록이 비어 있어요
 watching-open-anilist = AniList 열기
+watching-planning-on-disk = 디스크에 { $count }개
 
 ## LibraryPage.qml
 
@@ -801,6 +797,14 @@ airing-library-empty-title = 여기 있는 작품 중 라이브러리에 있는 
 airing-show-everything = 모두 보기
 airing-picked = { $count }개 선택됨
 airing-undo = 되돌리기
+airing-season-name =
+    { $season ->
+        [Winter] 겨울
+        [Spring] 봄
+        [Summer] 여름
+        [Fall] 가을
+       *[other] { $season }
+    }
 
 ## EpisodeRow.qml
 
@@ -929,6 +933,8 @@ show-detail-download = 다운로드
 show-detail-torrents = 토렌트
 show-detail-torrents-waiting = 규칙이 가져온 항목을 qBittorrent가 추가하기를 기다리는 중이에요.
 show-detail-torrents-none = 클라이언트에 이 폴더의 토렌트가 없어요.
+show-detail-episode-code = S{ $season }E{ $number }
+show-detail-source-host = { $source } ({ $host })
 
 ## SeriesPage.qml
 
@@ -1809,6 +1815,7 @@ player-cast-playing = 재생 중
 player-cast-paused = 일시정지
 player-cast-finished = 종료
 player-cast-stopped = 중지됨
+player-cast-device = { $device }, { $kind }
 player-rate-prompt = 마지막 에피소드를 기록했어요. 이 작품을 평가할까요?
 player-rate = 평가
 player-not-now = 나중에
@@ -1845,6 +1852,7 @@ endpoint-repos-panel-link-ask = 링크에서 이 소스 목록을 추가할까�
 endpoint-repos-panel-link-no-url = 이 링크에는 소스 목록 주소가 없어요.
 endpoint-repos-panel-link-not-a-url = 이 링크의 소스 목록 주소를 읽지 못했어요.
 endpoint-repos-panel-link-not-https = 이 링크의 소스 목록 주소는 https를 사용하지 않아 아무것도 추가하지 않았어요.
+endpoint-repos-panel-adult-name = { $name } (18+)
 
 ## SourceAttach.qml
 
@@ -1912,6 +1920,7 @@ show-add-to-list = 목록에 추가
 show-moving-to = 이동 중: { $list }
 show-moved-to = 이동 완료: { $list }
 show-relation-related = 관련
+show-relation-format = { $relation }, { $format }
 show-no-poster = 포스터 없음
 show-reading-anilist = AniList 읽는 중
 show-not-in-library = 라이브러리에 없음
@@ -2307,7 +2316,7 @@ settings-about-title = 정보
 settings-about-update-failed = 업데이트를 마치지 못했어요. 다시 시도하거나 릴리스 페이지에서 받으세요.
 settings-about-update-ready = { $version } 설치 준비 완료.
 settings-about-update-command = { $version } 출시. 다음 명령으로 업데이트하세요: { $command }
-settings-about-update-progress = { $headline }  ·  { $detail }
+settings-about-update-progress = { $headline }, { $detail }
 settings-about-update-source = { $version } 출시. 소스로 빌드한 사본이에요: pull 후 다시 빌드하세요.
 settings-about-update-elsewhere = { $version } 출시, 이 컴퓨터용 설치 파일은 없어요.
 settings-about-version = 버전
@@ -2950,6 +2959,10 @@ card-no-poster = 포스터 없음
 card-tag-new = 신규
 card-tag-downloading = 다운로드 중
 card-tag-hidden = 숨김
+place-on-host = { $device }에 있음
+place-also-on-host = { $device }에도 있음
+place-on-hosts = 컴퓨터 { $count }대에 있음
+place-also-on-hosts = 컴퓨터 { $count }대에도 있음
 card-watched-of = { $watched } / { $total }
 card-watched-of-estimate = { $watched } / { $total }+
 card-watched = { $watched }화 시청
@@ -3132,7 +3145,7 @@ onboarding-ready-host-on =
 onboarding-ready-host-pill = 켜짐
 onboarding-together-you = 나
 onboarding-together-code = 방 코드
-onboarding-together-episode = 내 작품 · 3화
+onboarding-together-episode = 내 작품, 3화
 onboarding-together-friend-1 = Sam
 onboarding-together-friend-2 = Robin
 onboarding-together-name = 방에서 쓸 이름
@@ -3146,9 +3159,19 @@ rail-room-in = 함께 보기 방에 있음(Ctrl+J)
 rail-join-room = 방 참여
 rail-in-room = 방에 있음
 player-chrome-watch-together = 함께 보기
-player-chrome-room = 방 { $code } · { $count ->
+player-chrome-room = 방 { $code }, { $count ->
    *[other] { $count }명
 }
+player-chrome-back = 뒤로
+player-chrome-previous = 이전 에피소드
+player-chrome-no-previous = 이전 에피소드 없음
+player-chrome-no-next = 다음 에피소드 없음
+player-chrome-play = 재생
+player-chrome-pause = 일시정지
+player-chrome-next = 다음 에피소드
+player-chrome-mute = 음소거
+player-chrome-unmute = 음소거 해제
+player-chrome-more = 더보기
 room-name-empty = 방에서 다른 사람에게 보일 이름을 입력하세요.
 room-name-bad = 쓸 수 없는 이름이에요. 1~32자로 정하세요.
 room-error-not-found = 그 코드의 방이 없어요. 보낸 사람에게 확인하세요. 방이 닫혔을 수 있어요.
@@ -3179,7 +3202,7 @@ room-panel-change-name = 변경
 room-panel-code-label = 방 코드
 room-panel-copy = 링크 복사
 room-panel-link-copied = 방 링크 복사됨
-room-panel-watching = { $series } · { $episode }
+room-panel-watching = { $series }, { $episode }
 room-panel-open-episode = 에피소드 열기
 room-panel-people = { $count ->
    *[other] { $count }명
@@ -3224,7 +3247,7 @@ room-panel-next-one-later = 다음 에피소드
 room-panel-next-three-later = 다음 3개
 room-panel-after-this-later = 이후 모두
 # The host's ready gate (#922): how many in the room have the episode open
-room-gate-ready = { $total }명 중 { $ready }명 준비됨 · { $percent }%
+room-gate-ready = { $total }명 중 { $ready }명 준비됨, { $percent }%
 room-gate-start = 그래도 시작
 room-gate-wait = 모두 기다리기
 room-gate-waiting = 모두 기다리는 중
@@ -3278,3 +3301,5 @@ settings-experimental-owner = 이 컴퓨터의 소유자
 settings-experimental-owner-nobody = 선택 안 함
 settings-find-experimental =
     .words = 실험 프로필
+
+usage-bar-legend = { $label } { $value }

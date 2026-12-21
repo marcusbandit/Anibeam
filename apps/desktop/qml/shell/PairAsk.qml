@@ -82,7 +82,7 @@ Frost {
             objectName: "pair-ask-code"
             text: root.shownCode
             role: "figure"
-            font.pointSize: theme.typeNormal * 2.6
+            font.pointSize: theme.typeDisplay
             font.letterSpacing: theme.space(1)
         }
         Flow {

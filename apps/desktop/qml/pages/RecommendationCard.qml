@@ -58,7 +58,7 @@ Item {
         height: Math.max(parent.height * theme.scrimReach, title.height + theme.space(10))
         gradient: Gradient {
             GradientStop { position: 0; color: "transparent" }
-            GradientStop { position: 0.45; color: Qt.rgba(theme.posterScrim.r, theme.posterScrim.g, theme.posterScrim.b, theme.posterScrim.a * (m.containsMouse ? 0.76 : 0.62)) }
+            GradientStop { position: 0.45; color: theme.scrimAt(theme.posterScrim.a * (m.containsMouse ? 0.76 : 0.62)) }
             GradientStop { position: 1; color: theme.posterScrim }
         }
     }
@@ -66,9 +66,11 @@ Item {
         x: theme.space(1.5); y: theme.space(1.5)
         width: tag.implicitWidth + theme.space(4); height: tag.implicitHeight + theme.space(1.5)
         radius: theme.radiusSm; antialiasing: true
-        color: Qt.rgba(8 / 255, 9 / 255, 11 / 255, 0.62)
-        border.color: Qt.rgba(1, 1, 1, 0.14); border.width: 1
-        Label { id: tag; anchors.centerIn: parent; role: "ledger"; text: rec.owned ? words.t("recommendation-card-available") : "AniList"; color: rec.owned ? theme.accentOnPoster : theme.onPosterDim }
+        // The poster tag with the art edge: a tag that reads on any poster
+        color: theme.posterTag
+        border.color: theme.artEdge; border.width: 1
+        // AniList is a name and reads the same in every language
+        Label { id: tag; anchors.centerIn: parent; role: "ledger"; text: rec.owned ? words.t("recommendation-card-available") : "AniList"; color: rec.owned ? theme.accentOnPoster : theme.onPosterDim } // i18n: none
     }
     Label {
         id: title
@@ -79,7 +81,7 @@ Item {
         role: "title"; font.pointSize: theme.typeNormal
         color: theme.onPoster
         wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
-        lineHeight: 0.95
+        lineHeight: theme.lineTight
     }
     StatusDot { id: dot; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: theme.space(2.5); status: rec.list_status || "" }
     Rectangle {

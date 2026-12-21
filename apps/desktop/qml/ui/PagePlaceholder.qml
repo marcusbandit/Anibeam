@@ -1,4 +1,5 @@
-// A page that is not built yet. Each page task replaces its use in Frame's page map.
+// The page Frame falls back to for a page id its page map does not hold (a typo in a drive
+// script's `go`, or a page id kept from an older build), so the frame still shows a page.
 import QtQuick
 import com.marcusrosado.Anibeam
 
@@ -6,6 +7,6 @@ PageScroll {
     id: page
     property var props: ({})
     property string title: frame.nav.current.label
-    Text { text: page.title; color: theme.text; font.family: theme.fontDisplay; font.pointSize: theme.typeLarge; font.weight: Font.DemiBold }
-    Text { text: words.t("page-placeholder-coming-soon"); color: theme.textDim; font.family: theme.fontSans; font.pointSize: theme.typeNormal }
+    Label { text: page.title; role: "display" }
+    Label { msg: "page-placeholder-coming-soon"; color: theme.textDim }
 }

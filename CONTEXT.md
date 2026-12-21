@@ -413,6 +413,22 @@ _Avoid_: session token, stream key, link
 The six digits both sides show during a pairing, made from both device keys and a random number from each side. The asking device commits to its number before it hears the host's, so a device in the middle cannot choose its way to a match.
 _Avoid_: PIN, passcode, verification code
 
+**Host library**:
+Another Anibeam's library as this device last read it from that tailnet host's snapshot, laid over this device's own: a series both hold is one card, an episode both hold is one row, and what only the host holds plays from the host directly. Nothing of it goes into this device's tables; it is read when the core starts and when a library page opens, never on a timer.
+_Avoid_: remote library, shared library, synced library
+
+**Place**:
+One device that holds files of an episode, or of some of a series' episodes: this device, or a named host. Cards and episode rows carry their places while a host library is read, and none otherwise.
+_Avoid_: source, origin, copy
+
+**Location**:
+The list of places an episode or a series lives in: this device, a host, or several.
+_Avoid_: storage, where-stored
+
+**Location tag**:
+The tag a card or an episode row shows for its location once a host holds some of it ("On desk", "Also on desk"). Something on this device alone shows none. Never called a mark, which is the tracker's 85 percent rule.
+_Avoid_: location mark, badge, pin
+
 ### Watch together
 
 **Room**:

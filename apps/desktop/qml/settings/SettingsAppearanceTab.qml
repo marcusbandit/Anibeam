@@ -136,7 +136,7 @@ SettingsTab {
                                 width: theme.space(16); height: width
                                 Corner {
                                     anchors.fill: parent
-                                    radius: width * 0.26
+                                    radius: theme.radiusTile
                                     smoothing: theme.cornerSmoothing
                                     borderColor: pick.on ? theme.accent : (m.containsMouse ? theme.lineStrong : "transparent")
                                     borderWidth: theme.space(0.5)
@@ -148,7 +148,7 @@ SettingsTab {
                                     sourceSize: Qt.size(128, 128)
                                     smooth: true
                                 }
-                                FocusRing { shown: m.activeFocus; targetRadius: parent.width * 0.26 }
+                                FocusRing { shown: m.activeFocus; targetRadius: theme.radiusTile }
                             }
                             Text {
                                 anchors.horizontalCenter: parent.horizontalCenter

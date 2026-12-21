@@ -298,6 +298,20 @@ home-note = { $count ->
    *[other] На этом телефоне { $count } сериала
 }
 lib-this-phone = Этот телефон
+lib-place-on-host = На { $device }
+lib-place-also-on-host = Также на { $device }
+lib-place-on-hosts = { $count ->
+    [one] На { $count } компьютере
+    [few] На { $count } компьютерах
+    [many] На { $count } компьютерах
+   *[other] На { $count } компьютерах
+}
+lib-place-also-on-hosts = { $count ->
+    [one] Также на { $count } компьютере
+    [few] Также на { $count } компьютерах
+    [many] Также на { $count } компьютерах
+   *[other] Также на { $count } компьютерах
+}
 lib-note-phone = { $count ->
     [one] Этот телефон, { $count } сериал
     [few] Этот телефон, { $count } сериала

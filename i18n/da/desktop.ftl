@@ -61,7 +61,7 @@ update-notice-on-aur = Anibeam { $version } er på AUR
 update-notice-in-repo = Anibeam { $version } er i { $manager }-arkivet
 update-notice-out = Anibeam { $version } er tilgængelig
 update-notice-out-titled = Anibeam { $version } “{ $title }” er tilgængelig
-update-notice-progress = { $percent } %  ·  { $got } af { $total } MB
+update-notice-progress = { $percent } %, { $got } af { $total } MB
 update-notice-from-source = Denne kopi er bygget fra kildekoden: pull og byg igen
 update-notice-no-download = Ingen download tilgængelig til denne computer
 update-notice-retry = Prøv igen
@@ -250,6 +250,7 @@ frame-delete-extras = { $count ->
    *[other] { $count } ekstra
 }
 frame-delete-and = { $first } og { $second }
+frame-join-comma = { $first }, { $second }
 frame-delete-heading = Slet { $what } af { $title }?
 frame-delete-base = Filerne og deres undertekster flyttes til papirkurven, så du kan gendanne dem derfra. Deres torrents fjernes fra torrentprogrammet, så de kan downloades igen.
 frame-delete-confirm = Flyt til papirkurven
@@ -297,9 +298,9 @@ home-coming-up-title = Kommer snart
 home-coming-feed = Feed
 home-coming-airing = Sendes nu
 home-recently-aired = Sendt for nylig
-home-recently-aired-when = { $ago } · { $when }
-home-recently-aired-meta = { $episode } · { $count } at se
-home-next-up-at = Næste · { $time }
+home-recently-aired-when = { $ago }, { $when }
+home-recently-aired-meta = { $episode }, { $count } at se
+home-next-up-at = Næste, { $time }
 home-unit-days-short = d
 home-tile-estimated = anslået
 home-tile-not-out = ikke udkommet
@@ -315,7 +316,7 @@ home-hero-previous = Forrige serie
 home-hero-next = Næste serie
 home-card-episode = Afs. { $number }
 home-card-episode-season = S{ $season } afs. { $number }
-home-card-episode-titled = { $episode } · { $title }
+home-card-episode-titled = { $episode }, { $title }
 home-added = Tilføjet for nylig
 home-added-fact = { $count } serier tilføjet de sidste 2 uger
 home-recommended = Anbefalet til dig
@@ -519,11 +520,6 @@ watching-series-behind =
     }
 watching-up-to-date = Helt med
 watching-anilist-only = Kun på AniList
-watching-planning-summary =
-    { $count ->
-        [one] { $count } serie planlagt, { $here } på disken.
-       *[other] { $count } serier planlagt, { $here } på disken.
-    }
 watching-summary-waiting =
     { $count ->
         [one] { $count } serie har afsnit, der venter.
@@ -539,10 +535,9 @@ watching-connect-waiting = Venter på browseren
 watching-connect-anilist = Forbind AniList
 watching-load-failed-title = Ser nu-listen kunne ikke indlæses
 watching-planning-failed-title = Planlagt-listen kunne ikke indlæses
-watching-planning-empty-title = Intet på din Planlagt-liste
-watching-airing-now = Sendes nu
 watching-empty-title = Intet på din Ser nu-liste
 watching-open-anilist = Åbn AniList
+watching-planning-on-disk = { $count } på disken
 
 ## LibraryPage.qml
 
@@ -878,6 +873,14 @@ airing-library-empty-title = Intet her er i dit bibliotek
 airing-show-everything = Vis alt
 airing-picked = { $count } valgt
 airing-undo = Fortryd
+airing-season-name =
+    { $season ->
+        [Winter] Vinter
+        [Spring] Forår
+        [Summer] Sommer
+        [Fall] Efterår
+       *[other] { $season }
+    }
 
 ## EpisodeRow.qml
 
@@ -1035,6 +1038,8 @@ show-detail-download = Download
 show-detail-torrents = Torrents
 show-detail-torrents-waiting = Venter på, at qBittorrent tilføjer det, reglen tager.
 show-detail-torrents-none = Ingen torrents i programmet for denne mappe.
+show-detail-episode-code = S{ $season }E{ $number }
+show-detail-source-host = { $source } ({ $host })
 
 ## SeriesPage.qml
 
@@ -1991,6 +1996,7 @@ player-cast-playing = Afspiller
 player-cast-paused = På pause
 player-cast-finished = Færdig
 player-cast-stopped = Stoppet
+player-cast-device = { $device }, { $kind }
 player-rate-prompt = Det sidste afsnit er tracket. Vil du bedømme serien?
 player-rate = Bedøm
 player-not-now = Ikke nu
@@ -2027,6 +2033,7 @@ endpoint-repos-panel-link-ask = Tilføj denne kildeliste fra linket?
 endpoint-repos-panel-link-no-url = Dette link har ingen adresse på en kildeliste.
 endpoint-repos-panel-link-not-a-url = Kildelistens adresse i dette link kunne ikke læses.
 endpoint-repos-panel-link-not-https = Kildelistens adresse i dette link bruger ikke https, så intet blev tilføjet.
+endpoint-repos-panel-adult-name = { $name } (18+)
 
 ## SourceAttach.qml
 
@@ -2095,6 +2102,7 @@ show-add-to-list = Føj til liste
 show-moving-to = Flytter til { $list }
 show-moved-to = Flyttet til { $list }
 show-relation-related = Relateret
+show-relation-format = { $relation }, { $format }
 show-no-poster = Ingen plakat
 show-reading-anilist = Læser AniList
 show-not-in-library = Ikke i dit bibliotek
@@ -2494,7 +2502,7 @@ settings-about-title = Om
 settings-about-update-failed = Opdateringen blev ikke færdig. Prøv igen, eller hent den fra udgivelsessiden.
 settings-about-update-ready = { $version } er klar til at blive installeret.
 settings-about-update-command = { $version } er tilgængelig. Opdater med { $command }
-settings-about-update-progress = { $headline }  ·  { $detail }
+settings-about-update-progress = { $headline }, { $detail }
 settings-about-update-source = { $version } er tilgængelig. Denne kopi er bygget fra kildekoden: pull og byg igen.
 settings-about-update-elsewhere = { $version } er tilgængelig, men der er ingen installationsfil til denne computer.
 settings-about-version = Version
@@ -3184,6 +3192,18 @@ card-no-poster = Ingen plakat
 card-tag-new = Ny
 card-tag-downloading = Downloader
 card-tag-hidden = Skjult
+place-on-host = På { $device }
+place-also-on-host = Også på { $device }
+place-on-hosts =
+    { $count ->
+        [one] På { $count } computer
+       *[other] På { $count } computere
+    }
+place-also-on-hosts =
+    { $count ->
+        [one] Også på { $count } computer
+       *[other] Også på { $count } computere
+    }
 card-watched-of = { $watched } af { $total }
 card-watched-of-estimate = { $watched } af { $total }+
 card-watched = { $watched } set
@@ -3375,7 +3395,7 @@ onboarding-ready-host-on =
 onboarding-ready-host-pill = Til
 onboarding-together-you = Dig
 onboarding-together-code = Rumkode
-onboarding-together-episode = Din serie · Afsnit 3
+onboarding-together-episode = Din serie, Afsnit 3
 onboarding-together-friend-1 = Sam
 onboarding-together-friend-2 = Robin
 onboarding-together-name = Dit navn i rum
@@ -3389,10 +3409,20 @@ rail-room-in = I et se sammen-rum (Ctrl+J)
 rail-join-room = Gå ind i rum
 rail-in-room = I et rum
 player-chrome-watch-together = Se sammen
-player-chrome-room = Rum { $code } · { $count ->
+player-chrome-room = Rum { $code }, { $count ->
     [one] 1 person
    *[other] { $count } personer
 }
+player-chrome-back = Tilbage
+player-chrome-previous = Forrige afsnit
+player-chrome-no-previous = Intet forrige afsnit
+player-chrome-no-next = Intet næste afsnit
+player-chrome-play = Afspil
+player-chrome-pause = Pause
+player-chrome-next = Næste afsnit
+player-chrome-mute = Slå lyden fra
+player-chrome-unmute = Slå lyden til
+player-chrome-more = Mere
 room-name-empty = Skriv det navn, de andre i rummet skal se.
 room-name-bad = Det navn virker ikke. Brug 1 til 32 tegn.
 room-error-not-found = Intet rum har den kode. Tjek den med den, der sendte den; rummet er måske lukket.
@@ -3423,7 +3453,7 @@ room-panel-change-name = Skift
 room-panel-code-label = Rumkode
 room-panel-copy = Kopier link
 room-panel-link-copied = Rumlink kopieret
-room-panel-watching = { $series } · { $episode }
+room-panel-watching = { $series }, { $episode }
 room-panel-open-episode = Åbn afsnittet
 room-panel-people = { $count ->
     [one] 1 person
@@ -3470,7 +3500,7 @@ room-panel-next-one-later = Næste afsnit
 room-panel-next-three-later = Næste tre
 room-panel-after-this-later = Alle efter dette
 # The host's ready gate (#922): how many in the room have the episode open
-room-gate-ready = { $ready } af { $total } klar · { $percent }%
+room-gate-ready = { $ready } af { $total } klar, { $percent }%
 room-gate-start = Start alligevel
 room-gate-wait = Vent på alle
 room-gate-waiting = Venter på alle
@@ -3525,3 +3555,5 @@ settings-experimental-owner = Denne computer tilhører
 settings-experimental-owner-nobody = Ingen valgt
 settings-find-experimental =
     .words = eksperimentel profiler personer
+
+usage-bar-legend = { $label } { $value }

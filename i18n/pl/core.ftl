@@ -508,6 +508,7 @@ core-host-starting = Uruchamianie
 core-host-serving = Udostępnia na { $addresses }
 core-host-no-tailscale = Tailscale nie jest połączony
 core-host-cannot-listen = Nie można nasłuchiwać
+core-host-library-unreachable = Nie udało się połączyć z komputerem, który ma ten odcinek: { $error }
 core-host-port-taken = Port { $port } jest zajęty
 core-host-cannot-listen-on = Nie można nasłuchiwać na { $address }: { $error }
 

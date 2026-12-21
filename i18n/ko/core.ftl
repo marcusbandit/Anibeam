@@ -468,6 +468,7 @@ core-host-starting = 시작 중
 core-host-serving = { $addresses }에서 공유 중
 core-host-no-tailscale = Tailscale이 연결되지 않았어요
 core-host-cannot-listen = 대기할 수 없어요
+core-host-library-unreachable = 이 에피소드가 있는 컴퓨터에 연결하지 못했어요: { $error }
 core-host-port-taken = 포트 { $port }이(가) 사용 중이에요
 core-host-cannot-listen-on = { $address }에서 대기할 수 없어요: { $error }
 

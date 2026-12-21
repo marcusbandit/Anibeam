@@ -305,6 +305,7 @@ Sheet {
         model: root.results
         boundsBehavior: Flickable.StopAtBounds
         QC.ScrollBar.vertical: ThinScrollBar {}
+        WheelStep { flick: list }
         delegate: Corner {
             id: result
             required property var modelData
@@ -334,8 +335,8 @@ Sheet {
                 anchors.right: applyBtn.left; anchors.rightMargin: theme.space(3)
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: theme.space(0.5)
-                Label { width: parent.width; text: result.modelData.title || ""; role: "title"; font.pointSize: theme.typeNormal; elide: Text.ElideRight }
-                Label { visible: !!result.modelData.alt_title; width: parent.width; text: result.modelData.alt_title || ""; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim; elide: Text.ElideRight }
+                Label { id: resultTitle; width: parent.width; text: result.modelData.title || ""; role: "title"; font.pointSize: theme.typeNormal; elide: Text.ElideRight }
+                Label { id: resultAlt; visible: !!result.modelData.alt_title; width: parent.width; text: result.modelData.alt_title || ""; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim; elide: Text.ElideRight }
                 Label {
                     width: parent.width
                     text: root.resultMeta(result.modelData)
@@ -350,6 +351,12 @@ Sheet {
                 msg: "action-apply"
                 small: true
                 onClicked: root.applyResult(result.modelData)
+            }
+            // Two long romaji titles cut at the same spot read alike, so the row's tip carries
+            // each title that was cut short, one to a line
+            Tooltip {
+                text: [resultTitle.truncated ? resultTitle.text : "", resultAlt.visible && resultAlt.truncated ? resultAlt.text : ""]
+                    .filter(function(t) { return t !== "" }).join("\n")   // i18n: none
             }
         }
     }

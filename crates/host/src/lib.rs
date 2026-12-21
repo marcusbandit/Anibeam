@@ -23,6 +23,7 @@ pub mod build;
 pub mod convert;
 pub mod history;
 pub mod keys;
+pub mod libraries;
 mod pair_routes;
 pub mod pairing;
 pub mod peers;
@@ -138,6 +139,8 @@ pub struct Host {
     pub pairing: pairing::Pairing,
     /// The tickets paired devices off the tailnet play the files with (#558).
     pub tickets: tickets::Tickets,
+    /// Other Anibeams' libraries, read beside this one (#1778).
+    pub libraries: libraries::Libraries,
 }
 
 struct Run {
@@ -213,6 +216,7 @@ impl Host {
             keys: keys::Keys::new(),
             pairing: pairing::Pairing::default(),
             tickets: tickets::Tickets::default(),
+            libraries: libraries::Libraries::default(),
         }
     }
 

@@ -9,7 +9,7 @@ Corner {
     property string path: ""
     property string subtitle: ""
     property real startAt: 0
-    radius: theme.radiusMd; smoothing: theme.cornerSmoothing; color: theme.surfaceSunken; borderColor: theme.line; borderWidth: 1
+    radius: theme.radiusTile; smoothing: theme.cornerSmoothing; color: theme.surfaceSunken; borderColor: theme.line; borderWidth: 1
     fillItem: video.isReady ? video : null
     onDefaultsChanged: apply()
     // `path` can arrive either before or after mpv's core finishes initializing (the

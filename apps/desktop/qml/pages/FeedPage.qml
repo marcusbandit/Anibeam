@@ -131,7 +131,8 @@ Item {
     // ---- The grid's geometry: as many columns as the width holds at the poster width
     readonly property real gap: theme.space(4)
     readonly property int cols: theme.gridCols(scroll.innerWidth, theme.posterWidth, gap)
-    readonly property real cardWidth: Math.floor(theme.cellWidth(scroll.innerWidth, cols, gap))
+    // Fractional, as Library keeps it, so the last column meets the head's right edge
+    readonly property real cardWidth: theme.cellWidth(scroll.innerWidth, cols, gap)
 
     PageScroll {
         id: scroll
@@ -170,7 +171,9 @@ Item {
                     fact: section.modelData.fact
                 }
                 Flow {
-                    width: parent.width
+                    // Half a pixel wider than the column so a row of exactly-fitting
+                    // fractional cards never wraps its last card on rounding
+                    width: parent.width + 0.5
                     spacing: page.gap
                     Repeater {
                         model: section.modelData.cards

@@ -49,7 +49,7 @@ Panel {
     function load() { root.again = root.load; take(Door.call("ListRepoEndpoints", {})) }
     function refresh() { root.again = root.refresh; root.busy = true; later("RefreshEndpointRepos", {}, root.take) }
     function remove(url) { root.again = function() { root.remove(url) }; root.take(Door.call("RemoveEndpointRepo", { url: url })) }
-    function hostLine(e) { return e.host + "  " + e.kind + (e.lang ? "  " + e.lang : "") }
+    function hostLine(e) { return words.join([e.host, e.kind, e.lang]) }
     function run(call, args) {
         root.again = function() { root.run(call, args) }
         root.busy = true
@@ -156,7 +156,7 @@ Panel {
         model: root.repos
         SettingRow {
             required property var modelData
-            label: modelData.name + (modelData.nsfw ? "  (18+)" : "")
+            label: modelData.nsfw ? words.t("endpoint-repos-panel-adult-name", { name: modelData.name }) : modelData.name
             line: words.t("endpoint-repos-panel-fingerprint", { fingerprint: modelData.fingerprint })
             status: modelData.error ? modelData.url + "\n" + words.t("endpoint-repos-panel-unreadable") : modelData.url
             Button { msg: "action-remove"; icon: "trash-2"; flat: true; small: true; onClicked: root.remove(modelData.url) }
@@ -201,7 +201,7 @@ Panel {
         SettingRow {
             required property var modelData
             label: modelData.name
-            line: modelData.host + "  " + modelData.kind + "  " + (modelData.custom ? words.t("endpoint-repos-panel-added-by-you") : words.t("endpoint-repos-panel-version", { version: String(modelData.version) }))
+            line: words.join([modelData.host, modelData.kind, modelData.custom ? words.t("endpoint-repos-panel-added-by-you") : words.t("endpoint-repos-panel-version", { version: String(modelData.version) })])
             status: root.installedNote(modelData)
             Row {
                 spacing: theme.space(1.5)
@@ -218,7 +218,7 @@ Panel {
         model: root.offered
         SettingRow {
             required property var modelData
-            label: modelData.name + (modelData.nsfw ? "  (18+)" : "")
+            label: modelData.nsfw ? words.t("endpoint-repos-panel-adult-name", { name: modelData.name }) : modelData.name
             line: root.hostLine(modelData)
             status: modelData.auth.length > 0 ? words.t("endpoint-repos-panel-asks-for", { fields: modelData.auth.map(function(a) { return a.label }).join(", ") }) : ""
             Button { msg: "endpoint-repos-panel-install"; icon: "download"; small: true; onClicked: root.install(modelData) }

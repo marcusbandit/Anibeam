@@ -73,7 +73,7 @@ Sheet {
         Corner {
             width: parent.width
             height: theme.space(48)
-            radius: theme.radiusTile
+            radius: theme.radiusInner(root.pad)
             smoothing: theme.cornerSmoothing
             color: input.activeFocus ? theme.raised : theme.tile
             borderColor: input.activeFocus ? theme.focusRing : theme.line

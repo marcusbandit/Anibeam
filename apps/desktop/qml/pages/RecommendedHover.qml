@@ -81,7 +81,6 @@ Item {
     onHeightChanged: if (shown) place()
 
     readonly property var r: rec || ({})
-    readonly property color tint: r.color ? r.color : theme.accent
     readonly property real posterW: theme.space(30)
 
     function lengthOf(x) {
@@ -110,12 +109,6 @@ Item {
         radius: theme.radiusTile
         color: theme.glassFloat
         borderColor: theme.lineStrong
-        // The cover's own colour, laid thin over the glass
-        Rectangle {
-            anchors.fill: parent
-            radius: parent.radius; antialiasing: true
-            color: Qt.rgba(root.tint.r, root.tint.g, root.tint.b, 0.12)
-        }
         HoverHandler {
             id: cardHover
             onHoveredChanged: if (hovered) closeSoon.stop(); else closeSoon.restart()
@@ -206,7 +199,7 @@ Item {
                 width: parent.width
                 spacing: theme.space(2)
                 visible: (root.r.because || []).length > 0
-                Label { msg: "recommended-hover-because"; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textFaint }
+                Label { msg: "recommended-hover-because"; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim }
                 Row {
                     spacing: theme.space(3)
                     Repeater {
@@ -239,8 +232,8 @@ Item {
                                     anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: theme.space(1.5)
                                     width: score.implicitWidth + theme.space(3); height: score.implicitHeight + theme.space(1.5)
                                     radius: theme.radiusSm; antialiasing: true
-                                    color: Qt.rgba(8 / 255, 9 / 255, 11 / 255, 0.7)
-                                    border.color: Qt.rgba(1, 1, 1, 0.14); border.width: 1
+                                    color: theme.posterTag
+                                    border.color: theme.artEdge; border.width: 1
                                     Label { id: score; anchors.centerIn: parent; role: "ledger"; text: yours.modelData.score !== null && yours.modelData.score !== undefined ? Number(yours.modelData.score).toFixed(1) : ""; color: theme.onPoster }
                                 }
                                 // Not a Tab stop: the card closes once focus leaves its tile, so the

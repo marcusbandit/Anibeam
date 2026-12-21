@@ -76,6 +76,7 @@ component LibraryGrid inherits VerticalLayout {
                 AppData.open-remote(id);
             }
         }
+        open-remote(id) => { AppData.open-remote(id); }
     }
     if AppData.ready && AppData.library.length == 0: EmptyNote {
         title: AppData.library-empty;

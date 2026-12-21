@@ -254,6 +254,10 @@ home-note = { $count ->
    *[other] 이 휴대전화, 작품 { $count }개
 }
 lib-this-phone = 이 휴대전화
+lib-place-on-host = { $device }에 있음
+lib-place-also-on-host = { $device }에도 있음
+lib-place-on-hosts = 컴퓨터 { $count }대에 있음
+lib-place-also-on-hosts = 컴퓨터 { $count }대에도 있음
 lib-note-phone = { $count ->
    *[other] 이 휴대전화, 작품 { $count }개
 }

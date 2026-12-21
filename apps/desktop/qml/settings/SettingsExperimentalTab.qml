@@ -38,8 +38,9 @@ SettingsTab {
         var trackers = []
         if (p.anilist) trackers.push("AniList") // i18n: none
         if (p.mal) trackers.push("MyAnimeList") // i18n: none
-        parts.push(trackers.length > 0 ? trackers.join(", ") : words.t("settings-experimental-profile-no-trackers"))
-        return parts.join(" · ")
+        parts.push(trackers.length === 2 ? words.t("frame-delete-and", { first: trackers[0], second: trackers[1] })
+                   : trackers.length === 1 ? trackers[0] : words.t("settings-experimental-profile-no-trackers"))
+        return words.join(parts)
     }
 
     Component.onCompleted: reload()

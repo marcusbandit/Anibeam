@@ -46,7 +46,7 @@ Tile {
                 spacing: theme.space(1.25)
                 Row {
                     spacing: theme.space(3)
-                    Label { id: phase; text: root.label === "" ? words.t("search-progress-searching") : root.label; role: "title"; font.pointSize: theme.typeNormal * 1.15 }
+                    Label { id: phase; text: root.label === "" ? words.t("search-progress-searching") : root.label; role: "title"; font.pointSize: theme.typeNormal }
                     Label { anchors.baseline: phase.baseline; text: words.t("search-progress-seconds", { seconds: Math.floor(root.elapsed) }); role: "ledger"; color: root.slow ? theme.yellow : theme.textDim }
                 }
                 Label {
@@ -83,7 +83,7 @@ Tile {
                 height: parent.height
                 radius: height / 2
                 color: theme.yellow
-                Behavior on width { enabled: !theme.reducedMotion; NumberAnimation { duration: 900 } }
+                Behavior on width { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionAmbient } }
             }
             Rectangle {
                 id: sweep
@@ -97,7 +97,7 @@ Tile {
                 SequentialAnimation on x {
                     running: sweep.visible && !theme.reducedMotion && root.visible
                     loops: Animation.Infinite
-                    NumberAnimation { from: -sweep.width; to: track.width; duration: 1400; easing.type: Easing.InOutQuad }
+                    NumberAnimation { from: -sweep.width; to: track.width; duration: theme.sweepPeriod; easing.type: theme.easeInOut }
                 }
             }
         }

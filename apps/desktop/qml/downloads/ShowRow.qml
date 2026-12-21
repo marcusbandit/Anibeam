@@ -65,7 +65,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.title
                 role: "title"
-                font.pointSize: theme.typeNormal * 1.12
+                font.pointSize: theme.typeNormal
                 elide: Text.ElideRight
             }
             Row {
@@ -90,7 +90,7 @@ Item {
             Label { text: root.facts; role: "ui"; color: theme.textDim; elide: Text.ElideRight; width: Math.min(implicitWidth, parent.width - troubleLabel.width - parent.spacing) }
             Label { id: troubleLabel; visible: text !== ""; text: root.trouble; role: "ui"; color: theme.red }
         }
-        Label { width: parent.width; visible: text !== ""; text: root.folder; role: "ledger"; color: theme.textFaint; elide: Text.ElideMiddle }
+        Label { width: parent.width; visible: text !== ""; text: root.folder; role: "ledger"; color: theme.textDim; elide: Text.ElideMiddle }
         EpisodeCubes {
             visible: root.cubes !== "" || root.progress >= 0
             width: Math.min(parent.width, theme.space(110))

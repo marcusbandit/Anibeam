@@ -59,7 +59,6 @@ Sheet {
     panel.objectName: "connect-sheet-card"   // the frame's instance is "connect-sheet"
     panelWidth: Math.min(width - theme.space(20), theme.space(root.mode === "setup" ? 170 : 130))
     panelHeight: Math.min(height - theme.space(8), steps.implicitHeight + theme.space(14))
-    radius: theme.radiusLg
     HoverHandler { id: sheetHover }
 
     // The step's square badge: the number while pending, the check once the step's
@@ -82,14 +81,13 @@ Sheet {
             size: theme.space(3.5)
             color: parent.done ? theme.accent : theme.textDim
         }
-        Text {
+        Label {
             anchors.centerIn: parent
             visible: !parent.done && !parent.working
             text: parent.step
-            color: parent.current ? theme.accent : theme.textFaint
-            font.family: theme.fontUi
-            font.pointSize: theme.typeSmall
-            font.weight: Font.DemiBold
+            color: parent.current ? theme.accent : theme.textDim
+            role: "ledger"
+            font.weight: theme.roleWeight("title")
         }
     }
     // One step's heading and the line under it.
@@ -99,12 +97,10 @@ Sheet {
         property color bodyColor: theme.textDim
         width: parent.width
         spacing: theme.space(1)
-        Text {
+        Label {
             text: parent.title
-            color: theme.text
-            font.family: theme.fontUi
+            role: "title"
             font.pointSize: theme.typeNormal
-            font.weight: Font.DemiBold
         }
         Text {
             visible: parent.body !== ""
@@ -130,16 +126,13 @@ Sheet {
             Column {
                 anchors.left: parent.left; anchors.right: closeGlyph.left; anchors.rightMargin: theme.space(3)
                 spacing: theme.space(0.5)
-                Text {
+                Label {
                     id: headTitle
                     text: root.mode === "done" ? words.t("connect-connected-to", { name: root.name })
                         : root.mode === "setup" ? words.t("connect-connect-to", { name: root.name })
                         : root.error !== "" ? words.t("connect-did-not-finish")
                         : words.t("connect-finish-in-browser")
-                    color: theme.text
-                    font.family: theme.fontDisplay
-                    font.pointSize: theme.typeNormal * 1.3
-                    font.weight: Font.DemiBold
+                    role: "title"
                 }
                 Text {
                     id: headSub

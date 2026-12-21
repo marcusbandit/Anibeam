@@ -140,7 +140,7 @@ Sheet {
                             id: number
                             text: release.modelData.version
                             role: "display"
-                            font.pointSize: theme.typeLarge * 1.25
+                            font.pointSize: theme.typeHero
                             color: release.dim ? theme.textDim : theme.text
                         }
                         // A version's own name, when its heading gives one
@@ -156,7 +156,7 @@ Sheet {
                             anchors.baseline: number.baseline
                             text: release.modelData.day
                             role: "ledger"
-                            color: theme.textFaint
+                            color: theme.textDim
                         }
                     }
                     Repeater {
@@ -174,7 +174,7 @@ Sheet {
                                 text: block.modelData.kind === "paragraph" ? block.modelData.rich : ""
                                 textFormat: Text.StyledText
                                 wrapMode: Text.Wrap
-                                lineHeight: 1.35
+                                lineHeight: theme.lineBody
                                 color: release.dim ? theme.textDim : theme.text
                             }
 
@@ -185,8 +185,7 @@ Sheet {
                                 bottomPadding: theme.space(0.5)
                                 text: block.modelData.kind === "heading" ? block.modelData.text : ""
                                 role: "title"
-                                font.pointSize: theme.typeSmall
-                                font.letterSpacing: 0.4
+                                font.pointSize: theme.typeNormal
                                 color: release.dim ? theme.textFaint : theme.textDim
                             }
 
@@ -214,7 +213,7 @@ Sheet {
                                             text: change.modelData.rich
                                             textFormat: Text.StyledText
                                             wrapMode: Text.Wrap
-                                            lineHeight: 1.32
+                                            lineHeight: theme.lineBody
                                             color: release.dim ? theme.textDim : theme.text
                                         }
                                     }
@@ -230,7 +229,7 @@ Sheet {
                         objectName: "whats-new-line"
                         width: release.width
                         height: visible ? pill.height + theme.space(9) : 0
-                        Rectangle { anchors.left: parent.left; anchors.right: pill.left; anchors.rightMargin: theme.space(3); anchors.verticalCenter: pill.verticalCenter; height: 2; radius: 1; color: theme.accent }
+                        Rectangle { anchors.left: parent.left; anchors.right: pill.left; anchors.rightMargin: theme.space(3); anchors.verticalCenter: pill.verticalCenter; height: theme.space(0.5); radius: height / 2; color: theme.accent }
                         Rectangle {
                             id: pill
                             anchors.horizontalCenter: parent.horizontalCenter
@@ -239,9 +238,9 @@ Sheet {
                             height: theme.space(7)
                             radius: height / 2
                             color: theme.accent
-                            Label { id: lineWords; anchors.centerIn: parent; text: root.view.line; role: "ui"; font.weight: Font.DemiBold; color: theme.accentText }
+                            Label { id: lineWords; anchors.centerIn: parent; text: root.view.line; role: "ui"; font.weight: theme.roleWeight("title"); color: theme.accentText }
                         }
-                        Rectangle { anchors.left: pill.right; anchors.leftMargin: theme.space(3); anchors.right: parent.right; anchors.verticalCenter: pill.verticalCenter; height: 2; radius: 1; color: theme.accent }
+                        Rectangle { anchors.left: pill.right; anchors.leftMargin: theme.space(3); anchors.right: parent.right; anchors.verticalCenter: pill.verticalCenter; height: theme.space(0.5); radius: height / 2; color: theme.accent }
                     }
                 }
             }

@@ -197,6 +197,8 @@ Item {
         function onTrackersChanged() { recDebounce.restart() }
     }
     Component.onCompleted: {
+        // The other computers' libraries are read again on the way in (#1778)
+        Door.call("LookAtHosts", {})
         reload()
         loadRecommended()
         // AniList only when the last fit is stale; the fit ends in RecommendedRefreshed
@@ -406,8 +408,8 @@ Item {
     }
 
     // ---- Coming up cards (#1660): every card opens its series page on click.
-    // SpotlightCard: the very next episode to air, with its poster fading in on the right,
-    // "Next up · HH:mm", a large two-part countdown, title, and episode line.
+    // SpotlightCard: the very next episode to air, a glass tile with its poster inset on the right,
+    // "Next up, HH:mm", a large two-part countdown, title, and episode line.
     component SpotlightCard: Corner {
         id: spot
         objectName: "home-coming-next"
@@ -416,47 +418,32 @@ Item {
         readonly property var card: entry ? entry.card : ({})
         readonly property var drop: entry ? entry.drop : null
         readonly property var parts: drop ? page.countdownCompact(drop.at - page.nowMs / 1000) : []
-        readonly property color base: theme.bandBase(spotTone.tone, 0.5)
-        readonly property color inkAccent: theme.bandAccent(spotTone.tone, base)
-        readonly property color ink: "#f4f6f8"
-        readonly property color inkDim: Qt.rgba(1, 1, 1, 0.7)
+        readonly property color inkAccent: theme.accent
+        readonly property color ink: theme.text
+        readonly property color inkDim: theme.textDim
         readonly property real pad: theme.space(4)
-        readonly property real artW: Math.round(width * 0.48)
-        readonly property real wordsW: width - pad * 2 - artW * 0.3
+        readonly property real artW: Math.round(width * 0.36)
+        readonly property real wordsW: width - pad * 2 - (hasArt ? artW + pad : 0)
         readonly property bool hasArt: spotPoster.ready
         height: Math.max(theme.space(45), spotBody.implicitHeight + pad * 2)
         radius: theme.radiusTile
         smoothing: theme.cornerSmoothing
-        color: base
+        color: sm.containsMouse ? theme.tileHover : theme.tile
         activeFocusOnTab: true
         Keys.onReturnPressed: page.openSeries(card)
         Keys.onEnterPressed: page.openSeries(card)
         Keys.onSpacePressed: page.openSeries(card)
-        scale: theme.reducedMotion ? 1 : (sm.pressed ? 0.99 : 1)
-        PosterTone { id: spotTone; source: spot.card.poster ? Fmt.fileUrl(spot.card.poster) : "" }
+        scale: theme.reducedMotion ? 1 : (sm.pressed ? 0.98 : 1)
         PosterImage {
             id: spotPoster
             visible: spot.hasArt
-            anchors.right: parent.right
-            width: spot.artW; height: parent.height
-            radius: spot.radius
+            anchors.right: parent.right; anchors.rightMargin: spot.pad
+            anchors.top: parent.top; anchors.topMargin: spot.pad
+            anchors.bottom: parent.bottom; anchors.bottomMargin: spot.pad
+            width: spot.artW
+            radius: theme.radiusInner(spot.pad)
             smoothing: spot.smoothing
             source: spot.card.poster ? Fmt.fileUrl(spot.card.poster) : ""
-        }
-        Rectangle {
-            visible: spot.hasArt
-            anchors.right: parent.right
-            width: spot.artW + theme.space(14); height: parent.height
-            radius: spot.radius
-            antialiasing: true
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0.0; color: spot.base }
-                GradientStop { position: 0.3; color: spot.base }
-                GradientStop { position: 0.58; color: Qt.rgba(spot.base.r, spot.base.g, spot.base.b, 0.72) }
-                GradientStop { position: 0.85; color: Qt.rgba(spot.base.r, spot.base.g, spot.base.b, 0.16) }
-                GradientStop { position: 1.0; color: Qt.rgba(spot.base.r, spot.base.g, spot.base.b, 0.0) }
-            }
         }
         Corner {
             z: 2
@@ -465,7 +452,7 @@ Item {
             smoothing: spot.smoothing
             color: "transparent"
             // Focus draws the hover edge and the one ring outside it
-            borderColor: spot.activeFocus || sm.containsMouse ? spot.inkAccent : Qt.rgba(spot.inkAccent.r, spot.inkAccent.g, spot.inkAccent.b, 0.55)
+            borderColor: spot.activeFocus || sm.containsMouse ? theme.lineStrong : theme.line
             borderWidth: 1
             FocusRing { shown: spot.activeFocus }
         }
@@ -480,11 +467,11 @@ Item {
                 text: {
                     if (!spot.drop) return ""
                     var base = words.t("home-next-up-at", { time: Qt.formatTime(new Date(spot.drop.at * 1000), words.t("home-time-format")) })
-                    return spot.drop.predicted ? base + " · " + words.t("home-tile-estimated") : base
+                    return spot.drop.predicted ? words.join([base, words.t("home-tile-estimated")]) : base
                 }
                 role: "ui"
                 font.pointSize: theme.typeSmall
-                font.weight: 600
+                font.weight: theme.roleWeight("title")
                 color: spot.inkAccent
                 elide: Text.ElideRight
             }
@@ -498,9 +485,7 @@ Item {
                         Label {
                             id: fig
                             text: modelData.n
-                            role: "display"
-                            font.pointSize: theme.typeDisplay * 0.85
-                            font.variableAxes: ({ "wdth": 70, "wght": 580 })
+                            role: "heading"
                             color: spot.ink
                             font.features: { "tnum": 1 }
                         }
@@ -522,7 +507,7 @@ Item {
                     text: spot.card.title || ""
                     role: "ui"
                     font.pointSize: theme.typeNormal
-                    font.weight: 600
+                    font.weight: theme.roleWeight("title")
                     color: spot.ink
                     wrapMode: Text.Wrap
                     maximumLineCount: 2
@@ -565,7 +550,7 @@ Item {
         readonly property int toWatch: aired ? page.toWatchOf(card) : 0
         objectName: (aired ? "recent-" : "coming-") + (card.id || 0) + (drop ? "-" + drop.episode : "")
         height: Math.max(theme.space(22), cText.implicitHeight + theme.space(5))
-        radius: theme.radiusMd
+        radius: theme.radiusTile
         smoothing: theme.cornerSmoothing
         color: cm.containsMouse ? theme.raised : theme.tile
         // Focus draws the hover edge and the one ring outside it
@@ -581,7 +566,7 @@ Item {
             x: theme.space(2.5)
             anchors.verticalCenter: parent.verticalCenter
             height: theme.space(17); width: Math.round(height * 2 / 3)
-            radius: theme.radiusSm
+            radius: theme.radiusInner(cThumb.x)
             source: ctile.card.poster ? Fmt.fileUrl(ctile.card.poster) : ""
             sourceSize: Qt.size(Math.ceil(cThumb.width * 2), Math.ceil(cThumb.height * 2))
         }
@@ -602,22 +587,23 @@ Item {
                         })
                     }
                     if (ctile.overdue) {
-                        return Qt.formatDateTime(new Date(ctile.drop.at * 1000), words.t("home-day-time-format"))
-                            + " · " + words.t("home-tile-not-out")
+                        return words.join([Qt.formatDateTime(new Date(ctile.drop.at * 1000), words.t("home-day-time-format")),
+                                           words.t("home-tile-not-out")])
                     }
                     var t = Qt.formatTime(new Date(ctile.drop.at * 1000), words.t("home-time-format"))
-                    return ctile.guessed ? t + " · " + words.t("home-tile-estimated") : t
+                    return ctile.guessed ? words.join([t, words.t("home-tile-estimated")]) : t
                 }
                 role: "ledger"
                 font.pointSize: theme.typeSmall
-                color: ctile.aired ? theme.textDim : ctile.overdue ? theme.red : ctile.guessed ? theme.yellow : theme.text
+                // An overdue or estimated time says so in words; neither is an error or a warning
+                color: ctile.aired || ctile.overdue || ctile.guessed ? theme.textDim : theme.text
                 elide: Text.ElideRight
             }
             Label {
                 width: parent.width
                 text: ctile.card.title || ""
                 role: "ui"
-                font.weight: 600
+                font.weight: theme.roleWeight("title")
                 color: cm.containsMouse ? theme.accent : theme.text
                 elide: Text.ElideRight
             }
@@ -626,8 +612,8 @@ Item {
                 text: {
                     var ep = page.dropEpisodeText(ctile.drop)
                     if (!ep) return ""
-                    if (ctile.aired && ctile.dropSt === "downloading") return ep + " · " + words.t("home-tile-downloading")
-                    if (ctile.aired && ctile.dropSt === "late") return ep + " · " + words.t("home-out-not-downloaded")
+                    if (ctile.aired && ctile.dropSt === "downloading") return words.join([ep, words.t("home-tile-downloading")])
+                    if (ctile.aired && ctile.dropSt === "late") return words.join([ep, words.t("home-out-not-downloaded")])
                     return ctile.aired && ctile.toWatch > 0
                         ? words.t("home-recently-aired-meta", { episode: ep, count: ctile.toWatch })
                         : ep
@@ -635,7 +621,7 @@ Item {
                 role: "ui"
                 font.pointSize: theme.typeSmall
                 color: ctile.aired && ctile.dropSt === "downloading" ? theme.accent
-                     : ctile.aired && ctile.dropSt === "late" ? theme.red
+                     : ctile.aired && ctile.dropSt === "late" ? theme.text
                      : theme.textDim
                 elide: Text.ElideRight
             }
@@ -659,7 +645,7 @@ Item {
         readonly property bool gridStop: true
         objectName: "nodate-" + (card.id || 0)
         height: Math.max(theme.space(18), ndText.implicitHeight + theme.space(4))
-        radius: theme.radiusMd
+        radius: theme.radiusTile
         smoothing: theme.cornerSmoothing
         color: ndm.containsMouse ? theme.raised : theme.tile
         // Focus draws the hover edge and the one ring outside it
@@ -675,7 +661,7 @@ Item {
             x: theme.space(2.5)
             anchors.verticalCenter: parent.verticalCenter
             height: theme.space(13); width: Math.round(height * 2 / 3)
-            radius: theme.radiusSm
+            radius: theme.radiusInner(ndThumb.x)
             source: ndCard.card.poster ? Fmt.fileUrl(ndCard.card.poster) : ""
             sourceSize: Qt.size(Math.ceil(ndThumb.width * 2), Math.ceil(ndThumb.height * 2))
         }
@@ -686,7 +672,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             text: ndCard.card.title || ""
             role: "ui"
-            font.weight: 600
+            font.weight: theme.roleWeight("title")
             color: ndm.containsMouse ? theme.accent : theme.text
             wrapMode: Text.Wrap
             maximumLineCount: 2
@@ -719,7 +705,7 @@ Item {
         objectName: "hold-" + (card.id || 0)
         onActiveFocusChanged: if (!hm.containsMouse) frame.hoverCard(hold, hold.card, activeFocus)
         height: holdArt.height + theme.space(5)
-        radius: theme.radiusMd
+        radius: theme.radiusTile
         smoothing: theme.cornerSmoothing
         color: hm.containsMouse ? theme.raised : theme.tile
         // Focus draws the hover edge and the one ring outside it
@@ -733,8 +719,8 @@ Item {
         PosterImage {
             id: holdArt
             x: theme.space(2.5); y: theme.space(2.5)
-            width: theme.space(21); height: Math.round(width * 4 / 3)
-            radius: theme.radiusSm
+            width: theme.space(21); height: Math.round(width * 1.5)
+            radius: theme.radiusInner(holdArt.x)
             source: hold.card.poster ? Fmt.fileUrl(hold.card.poster) : ""
         }
         Column {
@@ -754,8 +740,7 @@ Item {
             Row {
                 spacing: theme.space(1.25)
                 Label { id: holdReached; text: hold.reached; role: "ledger"; color: theme.textDim }
-                Label { visible: holdStar.visible; text: "\u00b7"; role: "ledger"; color: theme.textDim }
-                Label { id: holdStar; anchors.baseline: holdReached.baseline; visible: hold.score !== null && hold.score !== undefined; text: "\u2605"; role: "ledger"; color: theme.yellow }
+                Label { id: holdStar; anchors.baseline: holdReached.baseline; leftPadding: theme.space(1.75); visible: hold.score !== null && hold.score !== undefined; text: "\u2605"; role: "ledger"; color: hold.mine ? theme.accent : theme.textDim }
                 Label { visible: holdStar.visible; text: holdStar.visible ? words.score(hold.score) : ""; role: "ledger"; color: hold.mine ? theme.accent : theme.textDim }
             }
             // How far it got, the width of the card; nothing when none or all of it was seen
@@ -811,7 +796,7 @@ Item {
         property string moreText: words.t("action-see-all")
         signal more()
         readonly property int cols: theme.gridCols(width, minWidth, page.gap)
-        readonly property real cardWidth: Math.floor(theme.cellWidth(width, cols, page.gap))
+        readonly property real cardWidth: theme.cellWidth(width, cols, page.gap)
         readonly property var shown: maxRows > 0 ? list.slice(0, cols * maxRows) : list
         visible: list.length > 0
         spacing: theme.space(3)
@@ -827,7 +812,9 @@ Item {
             }
         }
         Flow {
-            width: shelfBox.width
+            // Half a pixel wider than the column so a row of exactly-fitting
+            // fractional cards never wraps its last card on rounding
+            width: shelfBox.width + 0.5
             spacing: page.gap
             Repeater {
                 model: shelfBox.shown
@@ -882,7 +869,7 @@ Item {
         readonly property real frac: page.resumeFrac(entry)
         // 0 at rest, 1 hovered: how far the shade has spread up the picture
         property real spread: em.containsMouse ? 1 : 0
-        Behavior on spread { enabled: !theme.reducedMotion; NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+        Behavior on spread { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
         height: thumb.height + theme.space(2.5) + text.height
         activeFocusOnTab: reachable
         Keys.onReturnPressed: page.playEntry(entry)
@@ -891,7 +878,7 @@ Item {
         Accessible.role: Accessible.Button
         Accessible.name: (card.title || "") + ", " + page.episodeLabel(ep)
         Accessible.onPressAction: page.playEntry(entry)
-        scale: theme.reducedMotion ? 1 : (em.pressed ? 0.985 : 1)
+        scale: theme.reducedMotion ? 1 : (em.pressed ? 0.98 : 1)
         Behavior on scale { NumberAnimation { duration: theme.motionFast } }
         Item {
             id: shaded
@@ -914,10 +901,10 @@ Item {
                 anchors.fill: parent
                 gradient: Gradient {
                     orientation: Gradient.Vertical
-                    GradientStop { position: 0; color: Qt.rgba(0, 0, 0, 0.22 * ecard.spread) }
-                    GradientStop { position: 0.66 * (1 - ecard.spread); color: Qt.rgba(0, 0, 0, 0.22 * ecard.spread) }
-                    GradientStop { position: 0.83 - 0.3 * ecard.spread; color: Qt.rgba(0, 0, 0, ecard.frac > 0 ? 0.5 : 0.2) }
-                    GradientStop { position: 1; color: Qt.rgba(0, 0, 0, ecard.frac > 0 ? 0.92 : 0.4) }
+                    GradientStop { position: 0; color: theme.scrimAt(0.22 * ecard.spread) }
+                    GradientStop { position: 0.66 * (1 - ecard.spread); color: theme.scrimAt(0.22 * ecard.spread) }
+                    GradientStop { position: 0.83 - 0.3 * ecard.spread; color: theme.scrimAt(ecard.frac > 0 ? 0.5 : 0.2) }
+                    GradientStop { position: 1; color: theme.scrimAt(ecard.frac > 0 ? 0.92 : 0.4) }
                 }
             }
         }
@@ -936,12 +923,12 @@ Item {
             Rectangle {
                 anchors.centerIn: parent
                 width: theme.space(12); height: width; radius: width / 2
-                color: Qt.rgba(0, 0, 0, 0.5)
-                border.color: Qt.rgba(1, 1, 1, 0.35); border.width: 1
+                color: theme.artGlass
+                border.color: theme.artEdgeStrong; border.width: 1
                 // Not on a card under the right edge's shadow, where the row's arrow comes up
                 opacity: (em.containsMouse && ecard.reachable) || ecard.activeFocus ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: theme.motionNormal } }
-                Icon { anchors.centerIn: parent; anchors.horizontalCenterOffset: theme.space(0.25); glyph: "play"; size: theme.space(5); color: "#ffffff" }
+                Icon { anchors.centerIn: parent; anchors.horizontalCenterOffset: theme.space(0.25); glyph: "play"; size: theme.space(5); color: theme.onArt }
             }
             Label {
                 visible: ecard.frac > 0
@@ -949,7 +936,7 @@ Item {
                 anchors.bottom: bar.top; anchors.bottomMargin: theme.space(2)
                 text: words.t("home-hero-min-left", { count: page.minutesLeft(ecard.entry) })
                 role: "ledger"
-                color: "#f4f6f8"
+                color: theme.onArt
             }
             // How far into the episode, along the frame's foot
             Rectangle {
@@ -960,7 +947,7 @@ Item {
                 anchors.margins: theme.space(3)
                 height: theme.space(1)
                 radius: height / 2
-                color: Qt.rgba(1, 1, 1, 0.25)
+                color: theme.artEdgeStrong
                 Rectangle {
                     width: Math.max(height, parent.width * ecard.frac); height: parent.height
                     radius: height / 2
@@ -988,7 +975,7 @@ Item {
                 width: parent.width
                 text: ecard.card.title || ""
                 role: "ui"
-                font.weight: 600
+                font.weight: theme.roleWeight("title")
                 color: em.containsMouse || ecard.lead ? theme.accent : theme.text
                 elide: Text.ElideRight
             }
@@ -1034,7 +1021,7 @@ Item {
         readonly property real minWidth: theme.space(76)
         readonly property int count: entries.length
         readonly property int cols: theme.gridCols(width, minWidth, page.gap)
-        readonly property real cardWidth: Math.floor(theme.cellWidth(width, cols, page.gap))
+        readonly property real cardWidth: theme.cellWidth(width, cols, page.gap)
         readonly property real pitch: cardWidth + page.gap
         readonly property bool loops: count > cols
         // The cards' height, which the track takes, since they sit in it by hand
@@ -1117,8 +1104,8 @@ Item {
         NumberAnimation {
             id: glide
             target: row; property: "pos"
-            duration: 380
-            easing.type: Easing.InOutCubic
+            duration: theme.motionSlow
+            easing.type: theme.easeInOut
         }
         // Steps the row and the hero together, as the hero's own arrows do
         signal step(int by)
@@ -1183,8 +1170,8 @@ Item {
                 // from the row's edge in to just past the button, and no further, so the cards
                 // beside it stay cards. The user is clicking the button, which only has a bigger
                 // target: the pointer anywhere in the hitbox hovers and presses the button. A
-                // click steps the row and the hero together. Behind it a light shade, which takes
-                // no clicks, marks the edge; the poster under it stays easy to see.
+                // click steps the row and the hero together. No shade behind it: the button's own
+                // glass marks the edge, and the poster under it stays easy to see.
                 Repeater {
                     model: ["left", "right"]
                     Item {
@@ -1197,15 +1184,6 @@ Item {
                         anchors.right: leftSide ? undefined : parent.right
                         width: scroll.gutter + Math.round(row.cardWidth * 0.3)
                         height: parent.height
-                        Rectangle {
-                            anchors.fill: parent
-                            gradient: Gradient {
-                                orientation: Gradient.Horizontal
-                                GradientStop { position: 0; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, edge.leftSide ? 0.8 : 0) }
-                                GradientStop { position: 0.45; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0.3) }
-                                GradientStop { position: 1; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, edge.leftSide ? 0 : 0.8) }
-                            }
-                        }
                         Item {
                             id: hit
                             objectName: "home-continue-" + edge.modelData
@@ -1228,18 +1206,18 @@ Item {
                                 x: edge.leftSide ? hit.inset : hit.width - hit.inset - width
                                 y: Math.round(row.cardWidth * 9 / 32 + theme.space(1) - height / 2)
                                 width: hit.size; height: width; radius: width / 2
-                                color: Qt.rgba(0, 0, 0, hit.engaged ? 0.7 : 0.4)
-                                border.color: Qt.rgba(1, 1, 1, hit.engaged ? 0.6 : 0.2); border.width: 1
+                                color: hit.engaged ? theme.posterTag : theme.artGlass
+                                border.color: hit.engaged ? theme.onArtFaint : theme.artEdgeStrong; border.width: 1
                                 // A little bigger while the pointer is on it; a press takes it back in
                                 property real grip: theme.reducedMotion ? 1 : hit.down ? 0.92 : hit.engaged ? 1.12 : 1
-                                Behavior on grip { NumberAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } }
+                                Behavior on grip { NumberAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
                                 scale: grip
-                                Behavior on color { ColorAnimation { duration: 120 } }
+                                Behavior on color { ColorAnimation { duration: theme.motionFast } }
                                 Icon {
                                     anchors.centerIn: parent
                                     glyph: edge.leftSide ? "chevron-left" : "chevron-right"
                                     size: theme.space(5)
-                                    color: hit.engaged ? "#ffffff" : "#d8dce2"
+                                    color: hit.engaged ? theme.onArt : theme.onArtDim
                                 }
                             }
                             // No Tab stop: the hero's own arrows step the row from the keys
@@ -1302,9 +1280,6 @@ Item {
             readonly property bool framed: width >= theme.space(200)
             readonly property real topPad: Math.round(Math.max(theme.space(10), Math.min(theme.space(26), page.height * 0.09)))
             readonly property real tail: theme.space(2)
-            // How far the backdrop runs on below the hero, behind the head and the top of Continue,
-            // which rise into the end of its fade
-            readonly property real reach: theme.space(14)
             // The tallest slide sets the height, so a step never moves Continue
             readonly property real contentH: {
                 var h = framed ? frameH : 0
@@ -1357,8 +1332,8 @@ Item {
                 id: fadeIn
                 target: hero; property: "fade"
                 from: 0; to: 1
-                duration: 900
-                easing.type: Easing.InOutQuad
+                duration: theme.motionAmbient
+                easing.type: theme.easeInOut
                 onFinished: {
                     hero.prevId = -1
                     var next = hero.indexOf(hero.pendingId)
@@ -1438,24 +1413,23 @@ Item {
                     enabled: current
                     width: hero.width
                     height: hero.height
-                    PosterTone { id: tone; source: slide.loaded && slide.poster ? Fmt.fileUrl(slide.poster) : "" }
-                    readonly property color bandBase: theme.bandBase(tone.tone, slide.poster ? 0.5 : 0.25)
-                    readonly property color inkAccent: theme.bandAccent(tone.tone, bandBase)
-                    readonly property color ink: "#f4f6f8"
-                    readonly property color inkDim: Qt.rgba(1, 1, 1, 0.72)
+                    // The page's own ground and inks: no surface takes the poster's hue
+                    readonly property color inkAccent: theme.accent
+                    readonly property color ink: theme.text
+                    readonly property color inkDim: theme.textDim
 
                     Item {
                         id: back
                         x: -scroll.gutter
                         y: -(hero.y + theme.space(7))
                         width: scroll.width
-                        height: hero.height - y + hero.reach
+                        height: hero.height - y
                         clip: true
                         opacity: slide.current ? hero.fade : 1
                         // Faded as one picture, or the scrims would fade apart from the art
                         layer.enabled: opacity < 1
                         readonly property bool hasArt: art.visible || soft.visible
-                        Rectangle { anchors.fill: parent; color: slide.bandBase }
+                        Rectangle { anchors.fill: parent; color: theme.ground }
                         Image {
                             id: art
                             visible: slide.backdrop !== "" && status === Image.Ready
@@ -1481,30 +1455,8 @@ Item {
                             opacity: 0.8
                             asynchronous: true
                         }
-                        Rectangle { visible: back.hasArt; anchors.fill: parent; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0.35) }
-                        Rectangle {
-                            visible: back.hasArt
-                            anchors.fill: parent
-                            gradient: Gradient {
-                                orientation: Gradient.Horizontal
-                                GradientStop { position: 0; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0.7) }
-                                GradientStop { position: 0.5; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0.3) }
-                                GradientStop { position: 0.85; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0) }
-                            }
-                        }
-                        Rectangle {
-                            id: fade
-                            anchors.fill: parent
-                            readonly property real start: Math.max(0.05, (hero.topPad - theme.space(24) - back.y) / back.height)
-                            readonly property real solid: Math.min(0.98, (hero.topPad + hero.contentH + hero.reach * 0.7 - back.y) / back.height)
-                            gradient: Gradient {
-                                GradientStop { position: 0; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0) }
-                                GradientStop { position: fade.start; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0) }
-                                GradientStop { position: fade.start + (fade.solid - fade.start) * 0.5; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, 0.6) }
-                                GradientStop { position: fade.solid; color: Qt.rgba(theme.bg.r, theme.bg.g, theme.bg.b, back.hasArt ? 0.97 : 1) }
-                                GradientStop { position: 1; color: theme.bg }
-                            }
-                        }
+                        // One flat scrim keeps the words readable; the art ends on the hero's foot
+                        Rectangle { visible: back.hasArt; anchors.fill: parent; color: theme.alpha(theme.bg, 0.62) }
                     }
 
                     Item {
@@ -1558,7 +1510,7 @@ Item {
                                     // Hover lifts it a touch, so it reads as the link it is
                                     scale: theme.reducedMotion ? 1 : logoMouse.pressed ? 0.98 : logoMouse.containsMouse ? 1.02 : 1
                                     transformOrigin: Item.TopLeft
-                                    Behavior on scale { NumberAnimation { duration: theme.motionFast; easing.type: Easing.OutCubic } }
+                                    Behavior on scale { NumberAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
                                 }
                                 // A pointer shortcut to Open series, which is the keyboard's way
                                 // in, so this is no Tab stop
@@ -1588,14 +1540,14 @@ Item {
                                     width: parent.width
                                     text: slide.c.title || ""
                                     role: "display"
-                                    font.pointSize: theme.typeDisplay * (hero.framed ? 1.2 : 1)
+                                    font.pointSize: theme.typeDisplay
                                     // Hover turns it to the accent, so it reads as the link it is
                                     color: titleMouse.containsMouse ? slide.inkAccent : slide.ink
                                     Behavior on color { ColorAnimation { duration: theme.motionFast } }
                                     wrapMode: Text.Wrap
                                     maximumLineCount: 2
                                     elide: Text.ElideRight
-                                    lineHeight: 0.92
+                                    lineHeight: theme.lineTight
                                     // A pointer shortcut to Open series, which is the keyboard's
                                     // way in, so this is no Tab stop
                                     PressArea {
@@ -1618,7 +1570,7 @@ Item {
                                         width: parent.width
                                         text: page.episodeLabel(slide.ep)
                                         role: "title"
-                                        font.pointSize: theme.typeNormal * 1.15
+                                        font.pointSize: theme.typeNormal
                                         color: slide.ink
                                         elide: Text.ElideRight
                                     }
@@ -1704,7 +1656,7 @@ Item {
                 property int lastId: -1
                 Component.onCompleted: { lastIndex = hero.index; lastId = hero.shownId }
                 property real pos: along
-                Behavior on pos { enabled: !theme.reducedMotion; NumberAnimation { duration: 380; easing.type: Easing.OutCubic } }
+                Behavior on pos { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionSlow; easing.type: theme.easeOut } }
                 Connections {
                     target: hero
                     function onIndexChanged() {
@@ -1750,7 +1702,7 @@ Item {
                             Rectangle {
                                 anchors.fill: parent
                                 radius: height / 2
-                                color: Qt.rgba(1, 1, 1, stripArea.hoverAt === dot.at && dot.near < 0.5 ? 0.6 : 0.3)
+                                color: stripArea.hoverAt === dot.at && dot.near < 0.5 ? theme.onArtFaint : theme.artEdgeStrong
                             }
                             // The lit pill fills toward the next turn; with reduced motion it
                             // stands full
@@ -1759,7 +1711,7 @@ Item {
                                 height: parent.height
                                 width: theme.reducedMotion ? parent.width : Math.max(height, parent.width * hero.progress)
                                 radius: height / 2
-                                color: "white"
+                                color: theme.onArt
                             }
                         }
                     }
@@ -1841,9 +1793,7 @@ Item {
                     Label {
                         id: comingTitle
                         msg: "home-coming-up-title"
-                        role: "display"
-                        font.pointSize: theme.typeHeading
-                        font.variableAxes: ({ "wdth": 70, "wght": 420 })
+                        role: "heading"
                     }
                     Corner {
                         visible: comingUpBox.cal.totalUpcoming > 0
@@ -1895,7 +1845,7 @@ Item {
                                         text: rhythmDay.modelData.shortName
                                         role: "ui"
                                         font.pointSize: theme.typeSmall
-                                        font.weight: rhythmDay.modelData.today ? 600 : 400
+                                        font.weight: theme.roleWeight(rhythmDay.modelData.today ? "title" : "ui")
                                         color: rhythmDay.modelData.today ? theme.text
                                              : rhythmDay.modelData.hasEpisodes ? theme.textDim : theme.textFaint
                                     }
@@ -1932,7 +1882,7 @@ Item {
                             objectName: "home-coming-airing"
                             flat: true; small: true
                             msg: "home-coming-airing"
-                            icon: "chevron-right"
+                            icon: "radio"
                             onClicked: frame.go("airing")
                         }
                     }
@@ -1970,23 +1920,15 @@ Item {
                         spacing: theme.space(2)
                         Item {
                             width: parent.width
-                            height: Math.max(recentTitleRow.implicitHeight,
+                            height: Math.max(recentTitle.implicitHeight,
                                              dayCols.count > 0 && dayCols.itemAt(0) ? dayCols.itemAt(0).headerTopH : 0)
-                            Row {
-                                id: recentTitleRow
-                                spacing: theme.space(2)
-                                Label {
-                                    msg: "home-recently-aired"
-                                    role: "title"
-                                    font.pointSize: theme.typeNormal
-                                    font.weight: 600
-                                    color: theme.text
-                                }
-                                Rectangle {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: theme.space(1.75); height: width; radius: width / 2
-                                    color: theme.green
-                                }
+                            // Coming up's sub-heads (Recently aired, the day names, No date
+                            // yet) all read in the title cut at the normal size
+                            Label {
+                                id: recentTitle
+                                msg: "home-recently-aired"
+                                role: "title"
+                                font.pointSize: theme.typeNormal
                             }
                         }
                         Rectangle { width: parent.width; height: 1; color: theme.line }
@@ -2048,8 +1990,6 @@ Item {
                                             text: modelData.name
                                             role: "title"
                                             font.pointSize: theme.typeNormal
-                                            font.weight: 600
-                                            color: theme.text
                                             elide: Text.ElideRight
                                         }
                                         Label {
@@ -2104,9 +2044,8 @@ Item {
                 }
                 Label {
                     msg: "home-no-date-yet"
-                    role: "ui"
-                    font.pointSize: theme.typeSmall
-                    color: theme.textDim
+                    role: "title"
+                    font.pointSize: theme.typeNormal
                 }
                 Flow {
                     width: parent.width
@@ -2168,13 +2107,15 @@ Item {
                 }
             }
             Flow {
-                width: parent.width
+                // Half a pixel wider than the column so a row of exactly-fitting
+                // fractional cards never wraps its last card on rounding
+                width: parent.width + 0.5
                 spacing: page.gap
                 Repeater {
                     model: holdBox.shown
                     HoldCard {
                         required property var modelData
-                        width: Math.floor(theme.cellWidth(holdBox.width, holdBox.cols, page.gap))
+                        width: theme.cellWidth(holdBox.width, holdBox.cols, page.gap)
                         card: modelData
                     }
                 }
@@ -2197,7 +2138,7 @@ Item {
             spacing: theme.space(3)
             visible: Door.preferences.browse_show_recommended !== false && !!page.recommended && page.recommended.counts.all > 0
             readonly property int cols: theme.gridCols(width, theme.posterWidth, page.gap)
-            readonly property real cardWidth: Math.floor(theme.cellWidth(width, cols, page.gap))
+            readonly property real cardWidth: theme.cellWidth(width, cols, page.gap)
             readonly property var shown: page.recList.slice(0, cols)
             readonly property var counts: page.recommended ? page.recommended.counts : ({ all: 0, in_library: 0, on_list: 0 })
             Heading {
@@ -2226,7 +2167,9 @@ Item {
                 }
             }
             Flow {
-                width: recBox.width
+                // Half a pixel wider than the column so a row of exactly-fitting
+                // fractional cards never wraps its last card on rounding
+                width: recBox.width + 0.5
                 spacing: page.gap
                 visible: recBox.shown.length > 0
                 Repeater {

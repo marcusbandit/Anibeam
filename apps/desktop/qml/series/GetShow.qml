@@ -938,7 +938,7 @@ Item {
                     wrapMode: Text.Wrap
                     maximumLineCount: 2
                     elide: Text.ElideRight
-                    lineHeight: 0.9
+                    lineHeight: theme.lineTight
                 }
                 Flow {
                     width: parent.width
@@ -947,14 +947,16 @@ Item {
                         model: {
                             var s = root.show, out = []
                             if (!s) return out
-                            if (s.format) out.push(s.format)
+                            // The format in words, as the series page shows it; a code with no
+                            // words yet goes as it came, minus its underscores
+                            if (s.format) out.push(words.formatLabel(s.format) || s.format.replace(/_/g, " "))
                             if (s.year) out.push(String(s.year))
                             if (s.airing) out.push(s.nextAiring ? words.t("get-show-next-in", { number: s.nextAiring.episode, wait: words.countdown(s.nextAiring.at - root.nowMs / 1000) }) : words.t("get-show-airing"))
                             else if (s.status === "Finished") out.push(words.t("get-show-finished"))
                             if (s.total > 0) out.push(words.t("get-show-total-episodes", { count: s.total }))
                             return out
                         }
-                        Label { required property string modelData; text: modelData; role: "ui"; font.pointSize: theme.typeNormal * 1.1; color: theme.textDim }
+                        Label { required property string modelData; text: modelData; role: "ui"; color: theme.textDim }
                     }
                 }
             }
@@ -970,7 +972,7 @@ Item {
                     text: root.downloading ? words.t("get-show-downloading-episodes", { count: root.downloadingCount })
                         : root.activeTorrents.length ? words.t("get-show-downloading-torrents", { count: root.activeTorrents.length })
                         : root.inLibrary ? words.t("get-show-in-library") : words.t("get-show-not-in-library")
-                    role: "ui"; font.pointSize: theme.typeNormal * 1.1; color: theme.textDim
+                    role: "ui"; color: theme.textDim
                 }
                 EpisodeCubes {
                     width: Math.min(parent.width, theme.space(220))
@@ -1119,7 +1121,7 @@ Item {
                                     anchors.rightMargin: theme.space(4)
                                     anchors.verticalCenter: parent.verticalCenter
                                     spacing: theme.space(4)
-                                    Label { anchors.verticalCenter: parent.verticalCenter; text: root.readyWords(prow.modelData); role: "ui"; color: !prow.modelData.on_demand || prow.modelData.running === true ? theme.text : theme.textFaint }
+                                    Label { anchors.verticalCenter: parent.verticalCenter; text: root.readyWords(prow.modelData); role: "ui"; color: !prow.modelData.on_demand || prow.modelData.running === true ? theme.text : theme.textDim }
                                     Switch {
                                         objectName: "provider-switch-" + prow.modelData.name
                                         accessibleName: words.t("get-show-search-source", { name: prow.modelData.name })
@@ -1225,7 +1227,7 @@ Item {
                             spacing: theme.space(2)
                             Rectangle {
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: theme.space(3); height: width; radius: width * 0.3
+                                width: theme.space(3); height: width; radius: theme.radiusCube(width)
                                 color: theme.cubeState(parent.modelData).fill
                                 border.width: theme.cubeState(parent.modelData).edge === "transparent" ? 0 : 1
                                 border.color: theme.cubeState(parent.modelData).edge
@@ -1240,7 +1242,6 @@ Item {
                     width: parent.width
                     text: root.current ? (root.current.state === "error" ? root.current.error : words.t("get-show-searching-elapsed", { label: root.current.label || words.t("get-show-searching-source", { name: root.active }), seconds: Math.floor(root.current.elapsed || 0) })) : ""
                     role: "ui"
-                    font.pointSize: theme.typeLarge
                     color: root.current && root.current.state === "error" ? theme.red : theme.textDim
                     wrapMode: Text.Wrap
                 }
@@ -1264,7 +1265,7 @@ Item {
                     Label {
                         width: parent.width
                         text: root.planHeading
-                        role: "display"; font.pointSize: theme.typeHeading; font.variableAxes: ({ "wdth": 70, "wght": 420 })
+                        role: "heading"
                         wrapMode: Text.Wrap
                     }
                     Label {
@@ -1280,8 +1281,8 @@ Item {
                         visible: text !== ""
                         role: "ui"; color: theme.textDim; wrapMode: Text.Wrap
                     }
-                    // Flat left-ruled note when a picked batch carries extra content or names
-                    // another show: no nested card inside planTile.
+                    // A soft-filled note when a picked batch carries extra content or names
+                    // another show: orange when it matters, glass otherwise, never a bar.
                     Repeater {
                         model: root.planList.length > 0 ? root.pickedBatchNotices : []
                         Item {
@@ -1292,21 +1293,19 @@ Item {
                             readonly property bool strong: isOther || (sc && sc.extraStrong)
                             objectName: "get-plan-scope"
                             width: parent.width
-                            implicitHeight: scopeCol.implicitHeight + theme.space(1)
+                            implicitHeight: scopeCol.implicitHeight + theme.space(4)
                             height: implicitHeight
                             Rectangle {
-                                x: 0
-                                y: theme.space(0.5)
-                                width: 2
-                                height: parent.height - theme.space(1)
-                                radius: 1
-                                color: scopeNote.strong ? theme.orange : theme.lineStrong
+                                anchors.fill: parent
+                                radius: theme.radiusSm
+                                color: scopeNote.strong ? theme.alpha(theme.orange, theme.dark ? 0.16 : 0.14) : theme.raised
                             }
                             Column {
                                 id: scopeCol
                                 anchors.left: parent.left
-                                anchors.leftMargin: theme.space(3.5)
+                                anchors.leftMargin: theme.space(3)
                                 anchors.right: parent.right
+                                anchors.rightMargin: theme.space(3)
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: theme.space(1)
                                 Row {
@@ -1346,12 +1345,12 @@ Item {
                         width: parent.width
                         spacing: theme.space(6)
                         Column { Label { text: words.bytes(root.pickBytes); role: "figure"; font.pointSize: theme.typeLarge }
-                            Label { text: root.pickedBatchNotices.length > 0 ? words.t("get-show-plan-whole-torrent") : words.t("get-show-together"); role: "ui"; font.pointSize: theme.typeSmall; color: theme.textFaint } }
+                            Label { text: root.pickedBatchNotices.length > 0 ? words.t("get-show-plan-whole-torrent") : words.t("get-show-together"); role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim } }
                         Column { visible: root.pickedTotalFiles > root.planList.length
                             Label { text: String(root.pickedTotalFiles); role: "figure"; font.pointSize: theme.typeLarge }
-                            Label { text: words.t("get-show-plan-videos-unit", { count: root.pickedTotalFiles }); role: "ui"; font.pointSize: theme.typeSmall; color: theme.textFaint } }
+                            Label { text: words.t("get-show-plan-videos-unit", { count: root.pickedTotalFiles }); role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim } }
                         Column { Label { text: String(root.pickItems.length); role: "figure"; font.pointSize: theme.typeLarge }
-                            Label { text: words.t("get-show-torrents-unit", { count: root.pickItems.length }); role: "ui"; font.pointSize: theme.typeSmall; color: theme.textFaint } }
+                            Label { text: words.t("get-show-torrents-unit", { count: root.pickItems.length }); role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim } }
                     }
                     Rectangle { width: parent.width; height: 1; color: theme.line }
                     // The picks include episodes the library has: what replacing them does sits
@@ -1705,7 +1704,7 @@ Item {
         property string value: ""
         width: parent ? parent.width : 0
         height: Math.max(keyLabel.implicitHeight, valueLabel.implicitHeight, openBtn.visible ? openBtn.height : 0)
-        Label { id: keyLabel; width: theme.textSpace(18); text: parent.key; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textFaint }
+        Label { id: keyLabel; width: theme.textSpace(18); text: parent.key; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim }
         Label { id: valueLabel; x: theme.textSpace(18); width: parent.width - x - (openBtn.visible ? openBtn.width + theme.space(2) : 0); text: parent.value; role: "ui"; color: theme.textDim; elide: Text.ElideMiddle }
         // A folder opens from its line
         property bool folder: false

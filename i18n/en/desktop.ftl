@@ -63,7 +63,7 @@ update-notice-on-aur = Anibeam { $version } is on the AUR
 update-notice-in-repo = Anibeam { $version } is in the { $manager } repo
 update-notice-out = Anibeam { $version } is available
 update-notice-out-titled = Anibeam { $version } “{ $title }” is available
-update-notice-progress = { $percent }%  ·  { $got } of { $total } MB
+update-notice-progress = { $percent }%, { $got } of { $total } MB
 update-notice-from-source = This copy is built from source: pull and rebuild
 update-notice-no-download = No download available for this computer
 update-notice-retry = Retry
@@ -256,6 +256,7 @@ frame-delete-extras = { $count ->
    *[other] { $count } extras
 }
 frame-delete-and = { $first } and { $second }
+frame-join-comma = { $first }, { $second }
 frame-delete-heading = Delete { $what } of { $title }?
 frame-delete-base = The files and their subtitles will be moved to the trash, so you can recover them there. Their torrents will be removed from the torrent client so they can be downloaded again.
 frame-delete-confirm = Move to trash
@@ -315,9 +316,9 @@ home-coming-up-title = Coming up
 home-coming-feed = Feed
 home-coming-airing = Airing now
 home-recently-aired = Recently aired
-home-recently-aired-when = { $ago } · { $when }
-home-recently-aired-meta = { $episode } · { $count } to watch
-home-next-up-at = Next up · { $time }
+home-recently-aired-when = { $ago }, { $when }
+home-recently-aired-meta = { $episode }, { $count } to watch
+home-next-up-at = Next up, { $time }
 home-unit-days-short = d
 home-tile-estimated = estimated
 home-tile-not-out = not out yet
@@ -334,7 +335,7 @@ home-hero-next = Next show
 home-card-episode = EP { $number }
 home-card-episode-season = S{ $season } EP { $number }
 # $episode is "EP 7" or "S2 EP 7"; $title is the episode's own title
-home-card-episode-titled = { $episode } · { $title }
+home-card-episode-titled = { $episode }, { $title }
 home-added = Recently added
 home-added-fact = { $count } series added in the last 2 weeks
 home-recommended = Recommended for you
@@ -490,7 +491,7 @@ settings-about-tour = Guided tour
 settings-about-run-tour = Take the tour
 onboarding-together-you = You
 onboarding-together-code = Room code
-onboarding-together-episode = Your show · Episode 3
+onboarding-together-episode = Your show, Episode 3
 onboarding-together-friend-1 = Sam
 onboarding-together-friend-2 = Robin
 onboarding-together-name = What should we call you?
@@ -617,11 +618,6 @@ watching-series-behind =
     }
 watching-up-to-date = Up to date
 watching-anilist-only = On AniList only
-watching-planning-summary =
-    { $count ->
-        [one] { $count } show planned, { $here } on disk.
-       *[other] { $count } shows planned, { $here } on disk.
-    }
 watching-summary-waiting =
     { $count ->
         [one] { $count } series has episodes waiting.
@@ -637,10 +633,10 @@ watching-connect-waiting = Waiting for the browser
 watching-connect-anilist = Connect AniList
 watching-load-failed-title = The watching list did not load
 watching-planning-failed-title = The planning list did not load
-watching-planning-empty-title = Nothing on your planning list
-watching-airing-now = Airing now
 watching-empty-title = Nothing on your watching list
 watching-open-anilist = Open AniList
+# $count is how many shows on the Planning list the library already has
+watching-planning-on-disk = { $count } on disk
 
 ## LibraryPage.qml
 
@@ -758,17 +754,12 @@ library-grid-compact = Compact
 library-grid-comfortable = Comfortable
 library-franchises-together = Franchises together
 library-watched-shows = Watched shows
-library-section-meta = { $count } · { $fact }
 library-franchise-releases =
     { $count ->
         [one] 1 release
        *[other] { $count } releases
     }
-library-franchise-meta =
-    { $count ->
-        [one] 1 release · Franchise
-       *[other] { $count } releases · Franchise
-    }
+library-franchise-meta = Franchise
 library-load-failed-title = The library did not load
 library-no-matches = No matches for "{ $query }"
 # $what is the tab: series, films, watched, hidden or shows
@@ -1003,6 +994,15 @@ airing-library-empty-title = Nothing here is in your library
 airing-show-everything = Show everything
 airing-picked = { $count } selected
 airing-undo = Undo
+# A season on its own, no year: $season is the code Winter, Spring, Summer or Fall
+airing-season-name =
+    { $season ->
+        [Winter] Winter
+        [Spring] Spring
+        [Summer] Summer
+        [Fall] Fall
+       *[other] { $season }
+    }
 
 ## EpisodeRow.qml
 
@@ -1164,6 +1164,10 @@ show-detail-download = Download
 show-detail-torrents = Torrents
 show-detail-torrents-waiting = Waiting for qBittorrent to add what the rule takes.
 show-detail-torrents-none = No torrents in the client for this folder.
+# A missing episode in a show numbered by season, as release names write it: "S02E05". $season and $number come already zero-padded to two digits.
+show-detail-episode-code = S{ $season }E{ $number }
+# $source is the source's name; $host is the host its feed address points at
+show-detail-source-host = { $source } ({ $host })
 
 ## SeriesPage.qml
 
@@ -1298,7 +1302,7 @@ series-downloading-film = Downloading
 series-count-season-ends = Season { $season } ends at episode { $number }
 series-count-ends = Ends at episode { $number }
 series-count-gave-way = You set { $count } episodes, which no longer applies
-# $line is what the user set, the parts joined with " · "
+# $line is what the user set, the parts joined with ", "
 series-count-set-by-you = { $line }, set by you
 series-change = Change
 series-get-episodes = Get episodes
@@ -2130,10 +2134,30 @@ player-chrome-skip-outro = Skip outro
 player-chrome-playing-on = Playing on { $device }
 player-chrome-replay = Replay
 player-chrome-watch-together = Watch together
-player-chrome-room = Room { $code } · { $count ->
+player-chrome-room = Room { $code }, { $count ->
     [one] 1 person
    *[other] { $count } people
 }
+# Tip and spoken name of the player header's back arrow
+player-chrome-back = Back
+# Tip of the player's previous episode button
+player-chrome-previous = Previous episode
+# Tip of the previous episode button when there is none (dimmed)
+player-chrome-no-previous = No previous episode
+# Tip of the next episode button when there is none (dimmed)
+player-chrome-no-next = No next episode
+# Tip of the play button while paused
+player-chrome-play = Play
+# Tip of the play button while playing
+player-chrome-pause = Pause
+# Tip of the player's next episode button
+player-chrome-next = Next episode
+# Tip of the mute button while sound is on
+player-chrome-mute = Mute
+# Tip of the mute button while muted
+player-chrome-unmute = Unmute
+# Tip of the button that holds the right-hand controls on a narrow window
+player-chrome-more = More
 
 ## Room.qml
 
@@ -2170,7 +2194,7 @@ room-panel-change-name = Change
 room-panel-code-label = Room code
 room-panel-copy = Copy link
 room-panel-link-copied = Room link copied
-room-panel-watching = { $series } · { $episode }
+room-panel-watching = { $series }, { $episode }
 room-panel-open-episode = Open the episode
 room-panel-people = { $count ->
     [one] 1 person
@@ -2218,7 +2242,7 @@ room-panel-next-one-later = Next episode
 room-panel-next-three-later = Next three
 room-panel-after-this-later = All after this
 # The host's ready gate (#922): how many in the room have the episode open
-room-gate-ready = { $ready } of { $total } ready · { $percent }%
+room-gate-ready = { $ready } of { $total } ready, { $percent }%
 room-gate-start = Start anyway
 room-gate-wait = Wait for everyone
 room-gate-waiting = Waiting for everyone
@@ -2290,6 +2314,8 @@ player-cast-playing = Playing
 player-cast-paused = Paused
 player-cast-finished = Finished
 player-cast-stopped = Stopped
+# A row of the cast picker. $device is the device's own name ("Living room"), $kind its model or "TV"
+player-cast-device = { $device }, { $kind }
 player-rate-prompt = Tracked the final episode. Rate this show?
 player-rate = Rate
 player-not-now = Not now
@@ -2327,6 +2353,8 @@ endpoint-repos-panel-link-ask = Add this source list from the link?
 endpoint-repos-panel-link-no-url = This link has no source list address.
 endpoint-repos-panel-link-not-a-url = The source list address in this link could not be read.
 endpoint-repos-panel-link-not-https = The source list address in this link does not use https, so nothing was added.
+# A source list or source marked as adult content; $name is its name
+endpoint-repos-panel-adult-name = { $name } (18+)
 
 ## SourceAttach.qml
 
@@ -2401,6 +2429,8 @@ show-add-to-list = Add to list
 show-moving-to = Moving to { $list }
 show-moved-to = Moved to { $list }
 show-relation-related = Related
+# Under a related show's poster. $relation is how it relates (Sequel), $format its format in words (TV, Movie)
+show-relation-format = { $relation }, { $format }
 show-no-poster = No poster
 show-reading-anilist = Reading AniList
 show-not-in-library = Not in your library
@@ -2845,7 +2875,7 @@ settings-about-title = About
 settings-about-update-failed = The update did not finish. Try again, or get it from the release page.
 settings-about-update-ready = { $version } is ready to install.
 settings-about-update-command = { $version } is available. Update with { $command }
-settings-about-update-progress = { $headline }  ·  { $detail }
+settings-about-update-progress = { $headline }, { $detail }
 settings-about-update-source = { $version } is available. This copy is built from source: pull and rebuild.
 settings-about-update-elsewhere = { $version } is available, with no installer for this computer.
 settings-about-version = Version
@@ -3591,6 +3621,12 @@ card-no-poster = No poster
 card-tag-new = New
 card-tag-downloading = Downloading
 card-tag-hidden = Hidden
+# Where a series or an episode lives, when another Anibeam's library shows beside this one.
+# $device is that computer's name.
+place-on-host = On { $device }
+place-also-on-host = Also on { $device }
+place-on-hosts = On { $count } computers
+place-also-on-hosts = Also on { $count } computers
 card-watched-of = { $watched } of { $total }
 card-watched-of-estimate = { $watched } of { $total }+
 card-watched = { $watched } watched
@@ -3834,3 +3870,6 @@ settings-experimental-owner = This computer belongs to
 settings-experimental-owner-nobody = No one selected
 settings-find-experimental =
     .words = experimental profiles people tailnet
+
+# One legend entry under a storage bar. $label names the part (Library), $value is its formatted size (312 MB)
+usage-bar-legend = { $label } { $value }
