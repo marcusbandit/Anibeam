@@ -161,6 +161,7 @@ fn subscribe_writes_the_rule_and_feed_through_qbittorrent() {
             must_contain: String::new(),
             must_not_contain: "HEVC".to_string(),
             tags: vec!["Anime".to_string()],
+            pending: false,
         }
     );
 
@@ -732,6 +733,7 @@ fn download_adds_magnets_and_urls_with_savepath_and_tags() {
             tags: vec!["Anime".to_string()],
             // A magnet's hash is known up front; a link qBittorrent fetches is not
             hashes: vec![format!("{:040x}", 1)],
+            pending: false,
         }
     );
     let calls = qbt_calls(&r.http);

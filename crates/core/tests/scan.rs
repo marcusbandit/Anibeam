@@ -267,11 +267,10 @@ fn add_source_scans_reconciles_marks_missing_and_forgets() {
 /// A file only ever moves between series by being reclassified, since a
 /// move on disk changes its path and nothing collides. One season under a
 /// folder makes the folder itself the series; a second season makes it a
-/// wrapper, and the first season's files, at the very same paths, belong to
-/// a new row. Both rows exist inside one transaction, so the scan has to
-/// hand the paths over rather than trip `files.path`'s UNIQUE constraint.
+/// wrapper with a series per season. The first season's row goes along to
+/// its folder, with what the person watched there, and nothing is left behind.
 #[test]
-fn a_reclassified_file_changes_series_without_colliding_on_its_path() {
+fn a_second_season_leaves_the_first_its_row_and_history() {
     let (dir, core, c) = common::open_core();
     let lib = dir.path().join("lib");
     for n in 1..=3 {
@@ -310,7 +309,6 @@ fn a_reclassified_file_changes_series_without_colliding_on_its_path() {
         matches!(done.body, EventBody::ScanFinished { added: 1, .. }),
         "{done:?}"
     );
-    // Watched here, so the old row is kept when its folder stops being one
     let first = common::cards(&core, Tab::All, false)[0].id;
     watched(&core, first);
 
@@ -332,9 +330,9 @@ fn a_reclassified_file_changes_series_without_colliding_on_its_path() {
         matches!(
             done.body,
             EventBody::ScanFinished {
-                added: 2,
-                changed: 0,
-                removed: 1,
+                added: 1,
+                changed: 1,
+                removed: 0,
                 ..
             }
         ),
@@ -345,13 +343,23 @@ fn a_reclassified_file_changes_series_without_colliding_on_its_path() {
     let mut on_disk: Vec<u64> = cards.iter().map(|s| s.episodes_on_disk).collect();
     on_disk.sort_unstable();
     assert_eq!(on_disk, vec![2, 3], "{cards:?}");
-    assert!(
-        cards
-            .iter()
-            .any(|s| s.path == lib.join("Show A").join("Season 1").to_string_lossy())
+    let kept = cards.iter().find(|s| s.id == first).unwrap();
+    assert_eq!(
+        kept.path,
+        lib.join("Show A").join("Season 1").to_string_lossy()
     );
+    let views: i64 = core
+        .store()
+        .write(move |c| {
+            Ok(c.query_row(
+                "SELECT count(*) FROM views WHERE series_id = ?1",
+                [first as i64],
+                |r| r.get(0),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(views, 1);
 
-    // The folder that used to be the series is previously tracked, not deleted.
     let missing = match core
         .call(Call::ListMetadata {
             filter: MetadataFilter::MissingFiles,
@@ -363,8 +371,7 @@ fn a_reclassified_file_changes_series_without_colliding_on_its_path() {
         Reply::Metadata { rows, .. } => rows,
         other => panic!("{other:?}"),
     };
-    assert_eq!(missing.len(), 1);
-    assert_eq!(missing[0].series.path, lib.join("Show A").to_string_lossy());
+    assert!(missing.is_empty(), "{missing:?}");
 }
 
 /// Two sources that overlap would walk one tree twice and fight over every

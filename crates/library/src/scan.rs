@@ -2388,6 +2388,58 @@ mod tests {
         store.close();
     }
 
+    /// A row whose files end up in two series belongs to neither, so it stays behind and
+    /// both new rows take their file at the very path the old one held it.
+    #[test]
+    fn a_row_split_between_two_seasons_hands_its_files_over() {
+        const S1: &str = "/lib/Show/Season 1/Show - 01.mkv";
+        const S2: &str = "/lib/Show/Season 2/Show - 01.mkv";
+        let (_dir, store) = store_with_source();
+        let id = old_row(&store, "/lib/Show", Some(S1), "provider = 'anilist'");
+        store
+            .tx(move |tx| {
+                tx.execute(
+                    "INSERT INTO files (series_id, path, size, mtime, kind, label, episode_key, sidecars, seen_at) VALUES (?1, ?2, 1, 1, 'episode', 'Episode 2', '2', '[]', 10)",
+                    params![id as i64, S2],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        watched(&store, id);
+        let r = store
+            .tx(|tx| {
+                reconcile_source(
+                    tx,
+                    1,
+                    &[
+                        scanned(SeriesKind::Show, "/lib/Show/Season 1", "Show", &[S1]),
+                        scanned(
+                            SeriesKind::Show,
+                            "/lib/Show/Season 2",
+                            "Show Season 2",
+                            &[S2],
+                        ),
+                    ],
+                    Some(&["/lib/Show".to_string()]),
+                    20,
+                )
+            })
+            .unwrap();
+        assert_eq!(r.added.len(), 2, "{r:?}");
+        assert_eq!(paths_of(&store)[0], (id, "/lib/Show".to_string()));
+        let missing: Vec<bool> = shows(&store).iter().map(|s| s.3).collect();
+        assert_eq!(missing, vec![true, false, false]);
+        let holders: Vec<i64> = store
+            .write(|c| {
+                Ok(c.prepare("SELECT series_id FROM files ORDER BY path")?
+                    .query_map([], |r| r.get(0))?
+                    .collect::<Result<_, _>>()?)
+            })
+            .unwrap();
+        assert_eq!(holders, vec![id as i64 + 1, id as i64 + 2]);
+        store.close();
+    }
+
     /// Gives a series a view, the smallest local tracking there is.
     fn watched(store: &Store, id: u64) {
         store
