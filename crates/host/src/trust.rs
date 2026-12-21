@@ -298,10 +298,14 @@ pub(crate) fn canonical(ip: IpAddr) -> IpAddr {
 
 /// Whether a request from `from`, judged `verdict`, may reach the routes a device needs
 /// to pair and no others (#558): only with the home network shared, and only from a
-/// private address of it. A paired device's proof opens everything before this is asked;
-/// anything else off the tailnet stays refused.
+/// private address of it, or from a tailnet one, as when this machine is the subnet
+/// router a device on Tailscale reaches the home network through. A paired device's proof
+/// opens everything before this is asked; anything else off the tailnet stays refused.
 pub fn limited(from: IpAddr, verdict: &Verdict, home_network: bool) -> bool {
-    home_network && *verdict == Verdict::Outside && addr::is_home(&canonical(from))
+    let from = canonical(from);
+    home_network
+        && *verdict == Verdict::Outside
+        && (addr::is_home(&from) || addr::is_tailscale(&from))
 }
 
 /// The routes a [`limited`] asker reaches: the hello and the three pairing steps.
@@ -511,6 +515,8 @@ mod tests {
             "172.17.0.4",
             "fd12::5",
             "::ffff:192.168.1.20",
+            // Through a subnet router, on a home address of this machine.
+            "100.64.0.2",
         ] {
             assert!(limited(ip(from), &outside, true), "{from}");
             assert!(!limited(ip(from), &outside, false), "{from} unshared");
@@ -519,7 +525,7 @@ mod tests {
         for from in ["198.51.100.7", "8.8.8.8", "fe80::1", "169.254.0.9"] {
             assert!(!limited(ip(from), &outside, true), "{from}");
         }
-        // The tailnet and this machine are never limited: they are judged as before.
+        // What the tailnet serves and this machine are never limited: judged as before.
         assert!(!limited(ip("100.64.0.2"), &Verdict::Serve, true));
         assert!(!limited(ip("127.0.0.1"), &Verdict::Serve, true));
         let off = Verdict::SwitchedOff("pixel".into());

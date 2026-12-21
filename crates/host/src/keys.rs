@@ -368,9 +368,9 @@ pub fn load(host: &Host) {
 }
 
 /// Pairs with the device whose public key is `key`, under `name`, or renames
-/// it when already paired. Kept in the store, newest last. A device already
-/// known from the tailnet stays whose it was when it pairs again from off it:
-/// there its new pairing says nothing of that.
+/// it when already paired. Kept in the store, newest last. A device paired
+/// before stays whose it was when its new pairing says nothing of that, as from
+/// off the tailnet or while `tailscale` could not be read.
 pub fn pair(host: &Host, key: &str, name: &str, whose: Option<Whose>) -> Result<(), CoreError> {
     let Some(bytes) = proof::unhex::<32>(key) else {
         return Err(CoreError::Invalid {
@@ -393,8 +393,7 @@ pub fn pair(host: &Host, key: &str, name: &str, whose: Option<Whose>) -> Result<
         let known = list
             .iter()
             .find(|p| p.key == entry.key)
-            .and_then(|p| p.whose.clone())
-            .filter(|w| w.node.is_some());
+            .and_then(|p| p.whose.clone());
         if known.is_some() && entry.whose.as_ref().is_none_or(|w| w.node.is_none()) {
             entry.whose = known;
         }

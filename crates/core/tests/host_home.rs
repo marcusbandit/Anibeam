@@ -467,18 +467,48 @@ fn a_tailnet_address_claimed_on_the_home_network_is_not_trusted() {
     core.set_tailscale_status(Some(STATUS.to_vec()));
     share_home(&core, true);
     // A device on the home network can send from a tailnet address. Arriving on a
-    // home address, it is judged as off the tailnet: unpaired, it is refused.
-    let spoofed = serve_home(&rt, &core, "100.64.0.2");
-    for route in [HELLO, wire::SNAPSHOT, wire::HISTORY] {
-        let (status, body) = get(&rt, &format!("{spoofed}{route}"));
-        assert_eq!(status, 403, "{route}: {body}");
+    // home address, it is judged as off the tailnet, like a home address there:
+    // unpaired, it gets the limited hello and nothing of the library.
+    for from in ["100.64.0.2", PHONE] {
+        let lan = serve_home(&rt, &core, from);
+        let (status, body) = get(&rt, &format!("{lan}{HELLO}"));
+        assert_eq!(status, 200, "{from}: {body}");
+        assert_eq!(body["limited"], true, "{from}: {body}");
+        for route in [wire::SNAPSHOT, wire::HISTORY] {
+            let (status, body) = get(&rt, &format!("{lan}{route}"));
+            assert_eq!(status, 403, "{from} {route}: {body}");
+        }
     }
-    // A home address there still gets the limited hello, and says tickets once paired.
-    let lan = serve_home(&rt, &core, PHONE);
-    let (status, body) = get(&rt, &format!("{lan}{HELLO}"));
-    assert_eq!(status, 200, "{body}");
-    assert_eq!(body["limited"], true, "{body}");
-    assert_eq!(get(&rt, &format!("{lan}{}", wire::SNAPSHOT)).0, 403);
+    // A public address, as when a router forwards the port, reaches nothing at all.
+    let public = serve_home(&rt, &core, "198.51.100.7");
+    assert_eq!(get(&rt, &format!("{public}{HELLO}")).0, 403);
+}
+
+#[test]
+fn a_phone_that_reaches_the_home_address_through_tailscale_pairs_and_plays() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (dir, core, c) = common::open_core();
+    core.set_tailscale_status(Some(PEOPLE.to_vec()));
+    common::library_show(dir.path(), &core, &c);
+    share_home(&core, true);
+    // This machine is the phone's subnet router: a home address, from a tailnet one.
+    let lan = serve_home(&rt, &core, "100.64.0.2");
+    let phone = device(&rt, &lan, 7);
+    phone.pair(&rt, &core);
+    assert!(!phone.hello(&rt).limited);
+    let (status, snapshot) = phone.get(&rt, wire::SNAPSHOT);
+    assert_eq!(status, 200, "{snapshot}");
+    let snapshot: wire::Snapshot = serde_json::from_value(snapshot).unwrap();
+    let file = snapshot.series[0].episodes[0].file.unwrap();
+    let (status, ticket) = phone.post(&rt, &wire::tickets_query(file));
+    assert_eq!(status, 200, "{ticket}");
+    let ticket: wire::Ticket = serde_json::from_value(ticket).unwrap();
+    let played = format!(
+        "{lan}{}{}",
+        wire::ticket_base(&ticket.token),
+        wire::file_path(file)
+    );
+    assert_eq!(get(&rt, &played).0, 200);
 }
 
 /// The owner (user 100) has this machine and a phone; a friend (user 200) has a tablet.
@@ -586,6 +616,23 @@ fn a_device_switched_off_is_off_on_the_home_network_too() {
     trust(true);
     assert_eq!(home.get(&rt, wire::SNAPSHOT).0, 200);
     assert_eq!(get(&rt, &played).0, 200);
+}
+
+#[test]
+fn pairing_again_while_the_tailnet_is_not_read_keeps_the_home_network() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (_dir, core, _c) = common::open_core();
+    core.set_tailscale_status(Some(b"{}".to_vec()));
+    share_home(&core, true);
+    let phone = device(&rt, &serve_home(&rt, &core, PHONE), 7);
+    phone.pair(&rt, &core);
+    assert!(!phone.hello(&rt).limited);
+    // Over the tailnet, whose devices this machine cannot name now.
+    phone
+        .at(&serve_as(&rt, &core, "100.64.0.2"))
+        .pair(&rt, &core);
+    assert!(!phone.hello(&rt).limited);
+    assert_eq!(phone.get(&rt, wire::SNAPSHOT).0, 200);
 }
 
 #[test]
