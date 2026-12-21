@@ -18,6 +18,8 @@ Item {
     property real minSize: theme.space(1.25)
     property real gap: Math.max(theme.space(0.5), Math.round(cubeSize * 0.22))
     property int maxRows: 2
+    // Set on the series band, which stays dark on a light theme (Tokens.cubeStatesOnArt)
+    property bool onArt: false
     // Hover names the episode and its state, up to this many cubes (one tip per cube)
     property int tipLimit: 80
     // The number the first cube stands for
@@ -169,7 +171,7 @@ Item {
         if (code === "n" || code === "o" || code === "f") return theme.textFaint
         if (code === "l") return theme.green
         if (part) return theme.text
-        var c = Qt.color(theme.cubeState(code).fill)
+        var c = Qt.color(theme.cubeState(code, root.onArt).fill)
         if (c.a < 0.5) return theme.textDim
         return theme.inkOn(c)
     }
@@ -550,14 +552,14 @@ Item {
                 required property int index
                 readonly property int line: Math.floor(index / root.perRow)
                 readonly property string code: root.cells[index] || "g"
-                readonly property var st: theme.cubeState(code)
+                readonly property var st: theme.cubeState(code, root.onArt)
                 readonly property real filled: code === "t" && root.fills && root.fold === 1 && typeof root.fills[index] === "number" ? Math.max(0, Math.min(1, root.fills[index])) : -1
                 visible: root.slotOf(line) >= 0
                 x: (index % root.perRow) * (root.size + root.gap)
                 y: root.rowY(line)
                 width: root.size; height: root.size
                 radius: theme.radiusCube(root.size)
-                color: filled >= 0 ? theme.cubeState("g").fill : st.fill
+                color: filled >= 0 ? theme.cubeState("g", root.onArt).fill : st.fill
                 border.width: st.edge === "transparent" ? 0 : 1
                 border.color: st.edge
                 scale: root.scaleOf(cube.index)
@@ -569,7 +571,7 @@ Item {
             Item {
                 required property int modelData
                 readonly property real filled: Math.min(1, root.fills[modelData])
-                readonly property var st: theme.cubeState("t")
+                readonly property var st: theme.cubeState("t", root.onArt)
                 x: (modelData % root.perRow) * (root.size + root.gap)
                 y: root.rowY(Math.floor(modelData / root.perRow)) + root.size - height
                 width: root.size
@@ -606,9 +608,9 @@ Item {
                 x: (index % root.perRow) * (root.size + root.gap) + (root.size - width) / 2
                 y: root.rowY(Math.floor(index / root.perRow)) + (root.size - height) / 2
                 radius: theme.radiusCube(root.size) * (ring ? 1 : shown)
-                color: ring ? "transparent" : theme.cubeState("p").fill
+                color: ring ? "transparent" : theme.cubeState("p", root.onArt).fill
                 border.width: ring ? 2 : 0
-                border.color: theme.cubeState("p").fill
+                border.color: theme.cubeState("p", root.onArt).fill
                 opacity: code === "p" ? 1 : 0.9
                 scale: root.scaleOf(index)
                 Behavior on scale { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionFast } }

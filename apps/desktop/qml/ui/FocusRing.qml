@@ -10,6 +10,8 @@ Rectangle {
     property bool shown: parent ? parent.activeFocus : false
     // The radius of what it rings; a parent that has one gives it
     property real targetRadius: parent && parent.radius !== undefined ? parent.radius : 0
+    // Its target sits on the series band, which stays dark on a light theme
+    property bool onArt: false
     // Pull the ring in to sit on the edge where the space outside is clipped
     property real outset: theme.focusGap + theme.focusWidth
     visible: shown
@@ -19,6 +21,6 @@ Rectangle {
     radius: targetRadius > 0 ? targetRadius + outset : theme.radiusSm
     color: "transparent"
     border.width: theme.focusWidth
-    border.color: theme.focusRing
+    border.color: onArt ? theme.focusRingOnArt : theme.focusRing
     z: 100
 }

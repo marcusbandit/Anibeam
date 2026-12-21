@@ -48,11 +48,11 @@ Item {
             asynchronous: true
         }
         // One flat scrim over the whole art, so it reads as a backdrop and the words on it
-        // stay readable
+        // stay readable in either mode
         Rectangle {
             visible: hero.hasArt
             anchors.fill: parent
-            color: theme.alpha(theme.bg, 0.62)
+            color: theme.bandScrim
         }
     }
 }

@@ -32,7 +32,7 @@ Corner {
     Accessible.name: text
     Accessible.focusable: clickable
     Accessible.onPressAction: if (clickable) pill.clicked()
-    FocusRing {}
+    FocusRing { onArt: true }
     Row {
         id: pillContent
         anchors.centerIn: parent
