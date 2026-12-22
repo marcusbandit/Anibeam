@@ -389,6 +389,9 @@ impl App {
     fn drop_other_snapshot(&mut self) {
         if self.cache.is_some() && !came_from(self.cache.as_ref(), &self.saved_host) {
             self.cache = None;
+            // Series ids on two computers overlap: a poster kept would show on another's show.
+            self.remote_art = Art::default();
+            let _ = self.commands.send(Command::PostersDropped);
             crate::player::set_remote_numbers(HashMap::new());
             self.open_on_desk(false);
             self.tick();
@@ -429,7 +432,8 @@ impl App {
                     self.open_on_desk(true);
                 }
             }
-            Event::Poster(id, decoded) => {
+            Event::Poster(address, ..) if address != self.saved_host => {}
+            Event::Poster(_, id, decoded) => {
                 self.remote_art
                     .posters
                     .insert(id, Image::from_rgba8(decoded.buffer));

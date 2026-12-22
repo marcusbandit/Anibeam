@@ -17,12 +17,15 @@ pub enum Command {
     Sync,
     /// Only ask the host who it is.
     Test(HostAddress),
+    /// The screens let go of every poster, with the computer they came from.
+    PostersDropped,
 }
 
 pub enum Event {
     SyncStarted,
     Snapshot(Box<Cache>),
-    Poster(u64, crate::posters::Decoded),
+    /// A poster, by its series, from the computer at this address.
+    Poster(String, u64, crate::posters::Decoded),
     AniList(AniListCache),
     /// The sync ended; `None` when the host answered.
     SyncDone {
@@ -51,6 +54,7 @@ pub fn start(
             Worker {
                 syncer: Syncer::new(store),
                 deliver,
+                sent_for: None,
             }
             .run(inbox)
         })
@@ -60,15 +64,17 @@ pub fn start(
 struct Worker<F: Fn(Event)> {
     syncer: Syncer,
     deliver: F,
+    /// The computer whose posters on disk the screens have.
+    sent_for: Option<String>,
 }
 
 impl<F: Fn(Event)> Worker<F> {
-    fn run(self, inbox: Receiver<Command>) {
+    fn run(mut self, inbox: Receiver<Command>) {
         // Posters already on disk first, so a cached library has its pictures at once.
-        if let Some(cache) = self.syncer.store().cache() {
-            for series in &cache.snapshot.series {
-                self.send_poster(series.id);
-            }
+        let store = self.syncer.store();
+        let saved = store.settings().host().map(|a| a.display());
+        if let Some(cache) = store.cache().filter(|c| Some(&c.address) == saved.as_ref()) {
+            self.send_posters(&cache);
         }
         while let Ok(first) = inbox.recv() {
             // Several sync requests in a row (launch, resume, the timer) make one sync.
@@ -77,6 +83,7 @@ impl<F: Fn(Event)> Worker<F> {
                 match command {
                     Command::Sync => sync = true,
                     Command::Test(address) => self.test(&address),
+                    Command::PostersDropped => self.sent_for = None,
                 }
             }
             if sync {
@@ -85,14 +92,26 @@ impl<F: Fn(Event)> Worker<F> {
         }
     }
 
-    fn send_poster(&self, series_id: u64) {
+    /// Sends the posters on disk that are this snapshot's own. Series ids on two computers
+    /// overlap, so one whose tag differs is another computer's, or an old one.
+    fn send_posters(&mut self, cache: &Cache) {
+        let store = self.syncer.store();
+        for series in &cache.snapshot.series {
+            if series.poster.is_some() && store.poster_tag(series.id) == series.poster {
+                self.send_poster(&cache.address, series.id);
+            }
+        }
+        self.sent_for = Some(cache.address.clone());
+    }
+
+    fn send_poster(&self, address: &str, series_id: u64) {
         if let Some(decoded) = self
             .syncer
             .store()
             .poster(series_id)
             .and_then(|b| crate::posters::decode(&b))
         {
-            (self.deliver)(Event::Poster(series_id, decoded));
+            (self.deliver)(Event::Poster(address.to_string(), series_id, decoded));
         }
     }
 
@@ -120,7 +139,7 @@ impl<F: Fn(Event)> Worker<F> {
         (self.deliver)(Event::TestDone(result));
     }
 
-    fn sync(&self) {
+    fn sync(&mut self) {
         let store = self.syncer.store();
         // A fresh install has no computer until one is typed in, in onboarding or More (#736).
         // AniList's schedules for what the last computer had still come in.
@@ -145,8 +164,11 @@ impl<F: Fn(Event)> Worker<F> {
                     cache.snapshot.subscriptions.len()
                 );
                 (self.deliver)(Event::Snapshot(Box::new(cache.clone())));
+                if self.sent_for.as_ref() != Some(&cache.address) {
+                    self.send_posters(&cache);
+                }
                 self.syncer
-                    .fetch_posters(&address, &cache, |id| self.send_poster(id));
+                    .fetch_posters(&address, &cache, |id| self.send_poster(&cache.address, id));
                 // Last, so a host slow to ask its tailnet never holds up the screens.
                 if let Some(cache) = self.syncer.fetch_peers(&address, &cache) {
                     (self.deliver)(Event::Snapshot(Box::new(cache)));
