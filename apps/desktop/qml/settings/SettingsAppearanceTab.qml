@@ -72,7 +72,7 @@ SettingsTab {
         function bare(name) { return name.replace(/ (Dark|Light)\b/, "") }
         Theme.themes.forEach(function(t) {
             // One the person made or dropped in goes by its whole name, beside no other
-            var key = t.slots ? "own " + t.name : t.name.split(" ")[0]
+            var key = t.slots ? "+" + t.name : t.name.split(" ")[0]
             if (!groups[key]) { groups[key] = []; list.push(groups[key]) }
             groups[key].push(t)
         })

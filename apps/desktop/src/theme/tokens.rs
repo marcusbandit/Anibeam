@@ -218,7 +218,7 @@ pub fn from_terminal(term: &TerminalPalette, mode: Mode, contrast: bool, steps: 
 }
 
 /// The colour of the slot a theme names as its accent.
-/// A neutral slot makes a monochrome theme: the accent is the text ramp's brightest
+/// A neutral slot makes a monochrome theme, its accent the text ramp's brightest.
 pub fn accent_of(theme: &Base16Theme) -> Rgb {
     let p = &theme.palette;
     match theme.accent.as_str() {

@@ -332,6 +332,13 @@ Sheet {
         }
     }
 
+    // The round handle on the picker
+    component Knob: Rectangle {
+        width: theme.space(4.5); height: width; radius: width / 2
+        border.width: theme.space(0.5); border.color: "#ffffff"
+        Rectangle { anchors.fill: parent; anchors.margins: -1; z: -1; radius: width / 2; color: "transparent"; border.width: 1; border.color: Qt.rgba(0, 0, 0, 0.35) }
+    }
+
     // A square of one hue, paler to the left and darker to the foot, over a strip of every
     // hue. The hue is kept here, since a grey has none to read back.
     component Picker: Column {
@@ -356,11 +363,6 @@ Sheet {
         }
         topPadding: theme.space(1); bottomPadding: theme.space(3)
         spacing: theme.space(3)
-        component Knob: Rectangle {
-            width: theme.space(4.5); height: width; radius: width / 2
-            border.width: theme.space(0.5); border.color: "#ffffff"
-            Rectangle { anchors.fill: parent; anchors.margins: -1; z: -1; radius: width / 2; color: "transparent"; border.width: 1; border.color: Qt.rgba(0, 0, 0, 0.35) }
-        }
         Item {
             id: plane
             objectName: "theme-editor-plane"
