@@ -15,6 +15,17 @@ Item {
     property bool changed: false
     signal undo()
     default property alias control: slot.data
+    // The control's first Tab stop, or a text field, which is none
+    function focusControl() {
+        var next = back.nextItemInFocusChain(true)
+        for (var up = next; up; up = up.parent) if (up === slot) { next.forceActiveFocus(Qt.TabFocusReason); return }
+        var left = [slot]
+        while (left.length) {
+            var it = left.shift()
+            if (it.visible && it.focusInput !== undefined) { it.focusInput(); return }
+            for (var i = 0; i < it.children.length; i++) left.push(it.children[i])
+        }
+    }
     readonly property bool settingTarget: true
     property real flash: 0
     function pulse() { flashAnim.restart() }
@@ -44,6 +55,7 @@ Item {
         Icon { id: mark; visible: cell.icon !== ""; anchors.verticalCenter: parent.verticalCenter; glyph: cell.icon || "type"; size: theme.space(cell.loud ? 6 : 4.5); color: cell.loud ? theme.text : theme.textDim }
         Label { id: name; x: cell.icon !== "" ? mark.width + theme.space(cell.loud ? 2.5 : 2) : 0; anchors.verticalCenter: parent.verticalCenter; text: cell.label; role: "ui"; width: parent.width - x - worth.width - theme.space(12); wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; Tooltip { text: cell.tip !== "" ? cell.tip : name.truncated ? cell.label : "" } }
         Button {
+            id: back
             x: name.x + name.contentWidth + theme.space(1)
             anchors.verticalCenter: parent.verticalCenter
             small: true; round: true; bare: true; icon: "rotate-ccw"
@@ -51,7 +63,8 @@ Item {
             opacity: cell.changed ? 1 : 0
             visible: opacity > 0
             Behavior on opacity { NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
-            onClicked: cell.undo()
+            // It goes once the value is back, so the keyboard moves on to the control first
+            onClicked: { cell.focusControl(); cell.undo() }
             Tooltip { msg: "settings-subtitles-reset" }
         }
         Label { id: worth; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: cell.value; role: "ledger"; color: theme.textDim }
