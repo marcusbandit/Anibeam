@@ -42,9 +42,9 @@ Item {
         width: parent.width - x * 2
         height: Math.max(theme.textSpace(6), name.height)
         Icon { id: mark; visible: cell.icon !== ""; anchors.verticalCenter: parent.verticalCenter; glyph: cell.icon || "type"; size: theme.space(cell.loud ? 6 : 4.5); color: cell.loud ? theme.text : theme.textDim }
-        Label { id: name; x: cell.icon !== "" ? mark.width + theme.space(cell.loud ? 2.5 : 2) : 0; anchors.verticalCenter: parent.verticalCenter; text: cell.label; role: "ui"; width: Math.min(implicitWidth, parent.width - x - worth.width - theme.space(12)); wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; Tooltip { text: cell.tip } }
+        Label { id: name; x: cell.icon !== "" ? mark.width + theme.space(cell.loud ? 2.5 : 2) : 0; anchors.verticalCenter: parent.verticalCenter; text: cell.label; role: "ui"; width: parent.width - x - worth.width - theme.space(12); wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; Tooltip { text: cell.tip !== "" ? cell.tip : name.truncated ? cell.label : "" } }
         Button {
-            anchors.left: name.right; anchors.leftMargin: theme.space(1)
+            x: name.x + name.contentWidth + theme.space(1)
             anchors.verticalCenter: parent.verticalCenter
             small: true; round: true; bare: true; icon: "rotate-ccw"
             accessibleName: words.t("settings-subtitles-reset") + ", " + cell.label
