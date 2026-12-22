@@ -154,7 +154,14 @@ Item {
     property bool clientLost: false
     readonly property bool clientDown: clientFailed && !target
     onTorrentOnChanged: if (torrentOn) { clientFailed = false; clientLost = false }
-    function connectEnded() { page.connecting = false; page.clientFailed = !page.torrentOn }
+    // Whether the client answered when the connect began: gone by its end, it is lost
+    property bool heldBefore: false
+    function connectEnded() {
+        page.connecting = false
+        page.clientFailed = !page.torrentOn
+        if (page.clientFailed && page.heldBefore) page.clientLost = true
+        page.heldBefore = false
+    }
     // Sources are here and every one is switched off
     readonly property bool sourcesOff: endpoints.length > 0 && enabledEndpoints.length === 0
     readonly property int brokenCount: torrents.filter(function(t) { return t.state === "missingFiles" }).length
@@ -278,6 +285,15 @@ Item {
     property bool libRead: false
     // Every series the library knows, on disk or not, the watched and hidden ones too
     property int libTotal: 0
+    property var folders: []
+    // Why there is no library at all, in the states LibraryEmpty tells apart; "" with one
+    readonly property string libEmpty: {
+        if (libTotal > 0) return ""
+        if (folders.length === 0) return "none"
+        var jobs = Door.runningJobs
+        for (var i = 0; i < jobs.length; i++) if (String(jobs[i].kind) === "Scan") return "scanning"
+        return folders.every(function(f) { return f.available === false }) ? "missing" : "nothing"
+    }
     // Every series with a file on disk (#266), the watched and hidden ones too, which the
     // All tab leaves out: what Downloaded lists and the usage line counts
     property var diskCards: []
@@ -290,6 +306,8 @@ Item {
             page.libTotal = r.reply.counts.all + r.reply.counts.watched + r.reply.counts.hidden
         }
         page.diskCards = frame.diskCards(r)
+        var f = Door.call("ListSources", {})
+        page.folders = f.error ? [] : f.reply.sources
     }
     // A delete, a scan or a rescan changes what is on disk: read again, once the burst is over
     Timer { id: libDebounce; interval: 400; onTriggered: page.loadLibrary() }
@@ -907,6 +925,7 @@ Item {
         if (r.error) { frame.fail(r.error, page.connect); return }
         page.connectJob = r.reply.job !== undefined ? r.reply.job : -1
         page.connecting = true
+        page.heldBefore = page.torrentOn
         page.repoll = true
     }
     function loadRules() { frame.readDownloadsRules() }
@@ -932,6 +951,8 @@ Item {
         page.torrents = []
         page.clientLost = false
         page.connect()
+        // What answered was the client before this one
+        page.heldBefore = false
     }
     function pollTorrents() {
         var r = Door.call("ListTorrents", {})
@@ -2063,9 +2084,9 @@ Item {
         }
     }
     // The one poll in the app: the transfers, while this page is up; quick only while
-    // something moves, held while the removal sheet is open (a fresh list would rebuild
+    // something moves and the client answers, held while the removal sheet is open (a fresh list would rebuild
     // what it was opened from).
-    Timer { interval: page.activeTorrents.length || page.watching ? 2000 : 15000; running: page.visible && Door.ready && (page.torrentOn || (page.clientLost && !page.connecting)) && !frame.removalOpen; repeat: true; onTriggered: page.pollTorrents() }
+    Timer { interval: page.torrentOn && (page.activeTorrents.length || page.watching) ? 2000 : 15000; running: page.visible && Door.ready && (page.torrentOn || (page.clientLost && !page.connecting)) && !frame.removalOpen; repeat: true; onTriggered: page.pollTorrents() }
     Component.onCompleted: {
         reload()
         readTargets()
@@ -3040,10 +3061,14 @@ Item {
                 height: visible ? page.emptyHeight : 0
                 EmptyState {
                     objectName: "downloads-gaps-empty"
-                    readonly property bool bare: page.libTotal === 0
-                    icon: bare ? "folder" : "circle-check"
-                    title: bare ? words.t("library-empty-none") : words.t("downloads-nothing-missing")
-                    Button { visible: parent.parent.bare; msg: "library-empty-add-folder"; icon: "folder-plus"; primary: true; onClicked: frame.go("settings", { tab: "library" }) }
+                    readonly property string bare: page.libEmpty
+                    icon: bare === "" ? "circle-check" : "folder"
+                    title: bare === "none" ? words.t("library-empty-none")
+                        : bare === "scanning" ? words.t("library-empty-scanning", { count: page.folders.length })
+                        : bare === "missing" ? words.t("library-empty-missing", { count: page.folders.length })
+                        : bare === "nothing" ? words.t("library-empty-nothing", { count: page.folders.length })
+                        : words.t("downloads-nothing-missing")
+                    Button { visible: page.libEmpty !== "" && page.libEmpty !== "scanning"; msg: "library-empty-add-folder"; icon: "folder-plus"; primary: true; onClicked: frame.go("settings", { tab: "library" }) }
                 }
             }
             Flow {
@@ -3324,14 +3349,17 @@ Item {
                 DiskList { cards: page.diskOnly; grid: frame.downloadsDlView === "grid" }
             }
             Item {
-                // The client is read, or there is none to read: its tile above says so
+                // The client is read, or there is none to read: its tile above says so, or with a
+                // host picked, which hides that tile, this does
                 visible: (page.torrentsRead || page.clientFailed) && page.showGroups.length === 0 && page.diskOnly.length === 0
                 width: parent.width
                 height: visible ? page.emptyHeight : 0
                 EmptyState {
                     objectName: "downloads-nothing"
-                    icon: "download"
-                    title: words.t("downloads-nothing-downloaded")
+                    readonly property bool off: page.clientFailed && !!page.target
+                    icon: off ? "circle-alert" : "download"
+                    title: off ? words.t("downloads-client-off-title", { client: page.activeClientName }) : words.t("downloads-nothing-downloaded")
+                    Button { visible: page.clientFailed && !!page.target; msg: "downloads-connect-again"; icon: "refresh-cw"; primary: true; busy: page.connecting || page.settingUp; onClicked: page.connect() }
                 }
             }
         }
