@@ -4,3 +4,5 @@
 /captures/
 /vendor/
 /ios/*.xcodeproj/
+/swiftui/*.xcodeproj/
+/swiftui/.build/
