@@ -92,5 +92,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: anibeam-arch-x86_64
+          overwrite: true # the failed jobs run again upload it again
           path: dist/Anibeam-*-linux-x86_64.tar.zst*
           if-no-files-found: error

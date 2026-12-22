@@ -304,6 +304,8 @@ core-jobs-start-endpoint = Iniciando una fuente de descarga
     .stopped = El inicio de una fuente de descarga se detuvo por un problema.
 core-jobs-schedule-agent = Pidiendo un horario a tu agente de código
     .stopped = La petición de un horario a tu agente de código se detuvo por un problema.
+core-jobs-send-to-host = Enviando un episodio
+    .stopped = El envío de un episodio se detuvo por un problema.
 
 ## metadata/src/airing_now.rs
 
@@ -463,6 +465,7 @@ core-host-off = Desactivado
 core-pair-busy = Otro dispositivo se está emparejando con este ordenador ahora mismo. Inténtalo de nuevo en un momento.
 core-pair-too-soon = Un emparejamiento acaba de terminar sin completarse y este ordenador espera un poco antes del siguiente. Inténtalo de nuevo en un rato.
 core-pair-gone = Ese emparejamiento terminó porque caducó o fue rechazado. Empieza de nuevo.
+core-pair-no-window = Anibeam no está abierto en este ordenador. Ábrelo aquí y vuelve a emparejar.
 core-pair-bad = No se pudo leer la solicitud de emparejamiento.
 core-pair-unsigned = Para emparejar hace falta un Anibeam más nuevo en ese dispositivo.
 core-host-pair-first = Empareja primero este dispositivo con ese ordenador.
@@ -472,6 +475,49 @@ core-host-serving = Sirviendo en { $addresses }
 core-host-no-tailscale = Tailscale no está conectado
 core-host-cannot-listen = No se pudo escuchar
 core-host-library-unreachable = No se pudo llegar al ordenador que tiene este episodio: { $error }
+core-target-away = { $device } no responde ahora mismo.
+core-target-no-downloads = { $device } no acepta descargas desde este dispositivo.
+core-target-no-films = { $device } necesita un Anibeam más nuevo para descargar películas.
+core-target-downloads-sent =
+    { $count ->
+        [one] Se envió 1 descarga a { $device }.
+       *[other] Se enviaron { $count } descargas a { $device }.
+    }
+core-target-downloads-adding =
+    { $count ->
+        [one] Se envió 1 descarga a { $device }. Todavía se está añadiendo.
+       *[other] Se enviaron { $count } descargas a { $device }. Todavía se están añadiendo.
+    }
+core-target-subscribed = { $device } ahora sigue { $name }.
+core-target-subscribing = Se pidió a { $device } que siga { $name }. Todavía se está configurando.
+core-target-local-link = No se pudo obtener { $name } desde este ordenador para reenviarlo.
+core-target-private = { $name } es un torrent privado que solo este ordenador puede obtener, así que no se puede reenviar. Descárgalo en este dispositivo en su lugar.
+core-send-not-taken = { $device } no acepta episodios desde este dispositivo.
+core-send-not-here = Este episodio no está en este dispositivo.
+core-send-sent = Se envió tu progreso a { $device }.
+core-send-copied = Se copiaron el episodio y tu progreso a { $device }.
+core-send-copying = Copiando a { $device }
+core-send-no-folder = Ese ordenador no tiene ninguna carpeta de la biblioteca donde guardar el episodio.
+core-send-not-on-host = Ese ordenador aún no tiene esta serie. Copia también el episodio.
+core-send-other-file = Ese ordenador ya tiene otro archivo con este nombre.
+core-send-owner-only = Ese ordenador solo acepta episodios de su dueño.
+core-send-changed = El episodio cambió mientras se enviaba. Inténtalo de nuevo.
+core-target-failed = { $device } no pudo completar la solicitud: { $error }
+core-send-downloading = Este episodio aún se está descargando. Envíalo cuando termine.
+core-send-offline = Ese ordenador no puede acceder a la carpeta de esta serie ahora mismo. Su disco está desconectado o sin conexión.
+core-send-other-show = Ese ordenador tiene otra serie en la carpeta con este nombre.
+core-send-would-split = Añadir este episodio cambiaría cómo ese ordenador lee las carpetas de esta serie, y la serie podría perder su correspondencia o su progreso allí.
+core-send-bad-name = Ese ordenador no puede guardar un archivo o una carpeta con este nombre.
+core-send-disk-full = Ese ordenador no tiene suficiente espacio libre para este episodio.
+core-send-cannot-save = Ese ordenador no pudo guardar el episodio: { $error }
+core-send-stopped = La copia se detuvo antes de terminar. Envía el episodio de nuevo.
+core-send-not-read = El episodio está en ese ordenador, pero su biblioteca aún no lo ha detectado, así que tu progreso no llegó. Envía tu progreso de nuevo más tarde.
+core-send-tailnet-only = Ese ordenador solo acepta episodios por Tailscale.
+core-send-no-owner = Ese ordenador no sabe de quién es, así que no acepta episodios. Configura "Este ordenador es de" en Ajustes en ese ordenador.
+core-send-tailnet-unread = Ese ordenador no puede leer su estado de Tailscale ahora mismo, así que no sabe quién envía y no acepta episodios hasta que pueda.
+core-send-episodes-only = Solo se pueden enviar episodios de una serie, no películas.
+core-send-not-video = Ese ordenador solo acepta archivos de vídeo que su biblioteca pueda leer, y este archivo no es uno de ellos.
+core-target-not-forwarded = Ese ordenador no reenvía descargas ni episodios a otro ordenador.
 core-host-port-taken = El puerto { $port } está ocupado
 core-host-cannot-listen-on = No se pudo escuchar en { $address }: { $error }
 

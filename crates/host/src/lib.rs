@@ -27,8 +27,11 @@ pub mod libraries;
 mod pair_routes;
 pub mod pairing;
 pub mod peers;
+mod place;
+pub mod send;
 pub mod server;
 pub mod stream;
+pub mod targets;
 pub mod tickets;
 pub mod transfer;
 pub mod trust;
@@ -728,6 +731,7 @@ pub fn paired_call(host: &Host) -> Result<Reply, CoreError> {
 pub fn unpair_call(host: &Host, key: &str) -> Result<Reply, CoreError> {
     // Its tickets go with it: a ticket is good only while its device is paired.
     keys::unpair(host, key)?;
+    host.pairing.unpaired(key);
     paired_changed(host);
     paired_call(host)
 }
@@ -955,16 +959,18 @@ struct Listener {
 
 /// Stops every one of `listeners`: all are told at once, then each gets
 /// `GRACE` to finish what it serves before it is cut off, an episode in the
-/// middle of an answer included.
+/// middle of an answer included. Each one's socket is closed when this returns:
+/// an aborted server is waited for until its task is gone, as an abort alone
+/// only asks the runtime to drop it later.
 async fn stop_all(listeners: Vec<Listener>) {
     for l in &listeners {
         l.token.cancel();
     }
-    for l in listeners {
-        let abort = l.task.abort_handle();
-        if tokio::time::timeout(GRACE, l.task).await.is_err() {
+    for mut l in listeners {
+        if tokio::time::timeout(GRACE, &mut l.task).await.is_err() {
             l.cut.cancel();
-            abort.abort();
+            l.task.abort();
+            let _ = l.task.await;
         }
     }
 }

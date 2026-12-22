@@ -134,7 +134,7 @@ Item {
             anchors.centerIn: parent
             glyph: "users"
             active: frame.room.inRoom
-            tip: frame.room.inRoom ? words.t("player-chrome-room", { code: frame.room.info.code, count: frame.room.info.members.length })
+            tip: frame.room.inRoom ? words.t("player-chrome-room", { count: frame.room.info.members.length })
                                    : words.t("player-chrome-watch-together")
             onClicked: page.openRoomPanel()
         }

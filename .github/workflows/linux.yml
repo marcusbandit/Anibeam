@@ -302,6 +302,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: anibeam-linux-x86_64
+          overwrite: true # the failed jobs run again upload it again
           path: |
             dist/*.AppImage
             dist/*.deb
@@ -313,6 +314,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: smoke-captures-linux
+          overwrite: true # the failed jobs run again upload it again
           path: |
             smoke/*/*.png
             smoke/*/*.log

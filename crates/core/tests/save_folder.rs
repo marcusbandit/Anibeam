@@ -145,6 +145,7 @@ fn film() -> Call {
     Call::DownloadMovie {
         link: format!("magnet:?xt=urn:btih:{:040x}", 7),
         needs_video: false,
+        to: Vec::new(),
     }
 }
 
