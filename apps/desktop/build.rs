@@ -123,6 +123,8 @@ fn main() {
             .qml_file("qml/room/Room.qml")
             .qml_file("qml/room/RoomPanel.qml")
             .qml_file("qml/room/RoomGate.qml")
+            .qml_file("qml/room/RoomQr.qml")
+            .qml_file("qml/room/RoomSetting.qml")
             .qml_file("qml/ui/Notice.qml")
             .qml_file("qml/player/KeyHelp.qml")
             .qml_file("qml/player/PlayerChrome.qml")
