@@ -84,6 +84,7 @@ Item {
 
     TextInput {
         id: input
+        activeFocusOnTab: true
         objectName: "code-input-text"
         // The size of the field and fully opaque, so the accessibility tree reports it as
         // showing; its text, caret and selection are transparent, since the dots draw them

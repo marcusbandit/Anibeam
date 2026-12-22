@@ -29,6 +29,8 @@ Item {
     default property alias extra: extras.data
     signal clicked()
     readonly property bool settingTarget: true
+    // Privacy mode hides the name now: theme.rowLabelOf must not speak it
+    readonly property bool labelHidden: labelBlur.blurred
     property real flash: 0
     function pulse() { flashAnim.restart() }
     SequentialAnimation {

@@ -22,6 +22,8 @@ Item {
     property bool hairline: true
     signal clicked()
     readonly property bool settingTarget: true
+    // Privacy mode hides the name now: theme.rowLabelOf must not speak it
+    readonly property bool labelHidden: labelBlur.blurred
     property real flash: 0
     // Under reduced motion the row still lights for the hold, it only skips the fades
     function pulse() { flashAnim.restart() }
@@ -151,7 +153,7 @@ Item {
         cursorShape: enabled ? Qt.PointingHandCursor : undefined
         // A Tab stop: Space or Return clicks it; the ring follows the hover wash
         ringRadius: theme.radiusSm
-        Accessible.name: root.label
+        Accessible.name: labelBlur.blurred ? words.t("privacy-hidden-name") : root.label
         onActivated: if (root.rowEnabled) root.clicked()
     }
 }

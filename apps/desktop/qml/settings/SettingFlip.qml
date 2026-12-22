@@ -13,7 +13,9 @@ Item {
     // How many lines of it show; 0 for all, where the end is what matters
     property int lines: 2
     property string icon: ""
+    // What the switch does, over the whole half; `tipSide` "top" keeps it off the switch below
     property string tip: ""
+    property string tipSide: "bottom"
     property bool checked: false
     property bool live: true
     // An answer is on its way, or something else holds it: the switch waits, the words stay whole
@@ -27,6 +29,8 @@ Item {
     default property alias extra: extras.data
     signal toggled(bool on)
     readonly property bool settingTarget: true
+    // Privacy mode hides the name now: theme.rowLabelOf must not speak it
+    readonly property bool labelHidden: labelBlur.blurred
     property real flash: 0
     function pulse() { flashAnim.restart() }
     SequentialAnimation {
@@ -58,7 +62,7 @@ Item {
             id: labelBlur
             active: flip.redactLabel
             width: blurred ? name.contentWidth : parent.width; height: name.implicitHeight
-            Label { id: name; width: names.width; text: labelBlur.blurred ? labelBlur.mask(flip.label) : flip.label; role: "ui"; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight; Tooltip { text: flip.tip !== "" ? flip.tip : name.truncated && !labelBlur.blurred ? flip.label : "" } }
+            Label { id: name; width: names.width; text: labelBlur.blurred ? labelBlur.mask(flip.label) : flip.label; role: "ui"; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight; Tooltip { text: flip.tip === "" && name.truncated && !labelBlur.blurred ? flip.label : "" } }
         }
         PrivacyBlur {
             id: lineBlur
@@ -83,4 +87,5 @@ Item {
         onToggled: function(on) { flip.toggled(on) }
     }
     Row { id: extras; x: flip.width - width - (width > 0 ? theme.space(2.5) : 0); anchors.verticalCenter: parent.verticalCenter; spacing: theme.space(1) }
+    Tooltip { text: flip.tip; side: flip.tipSide }
 }

@@ -37,6 +37,7 @@ Corner {
     property string accessibleName: ""
     TextInput {
         id: input
+        activeFocusOnTab: true
         Accessible.role: Accessible.EditableText
         Accessible.name: theme.spokenName(root.accessibleName, "", root, "") || root.placeholder
         anchors.fill: parent

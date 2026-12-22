@@ -2836,7 +2836,6 @@ settings-phone-person-devices =
        *[other] { $count } appareils
     }
 settings-phone-devices = Appareils sur votre tailnet
-settings-phone-copy = Copier
 settings-phone-address-copied = Adresse copiée
 
 ## SettingsConnectionsTab: host

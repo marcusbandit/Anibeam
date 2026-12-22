@@ -6,7 +6,7 @@
 //
 // Subtitles are set on the picture itself (#1857): the lines are dragged up and down and
 // sized from a corner, and the same two values stand under it with the rest of the look.
-// Everything there is a `Cell`: its name and its value on one line, the control under them,
+// Everything there is a `SettingCell`: its name and its value on one line, the control under them,
 // two or three to a row, and a small undo beside any value that is not the one Anibeam
 // ships with.
 import QtQuick
@@ -101,101 +101,6 @@ SettingsTab {
     }
 
     // ---- The pieces
-
-    // One named control: name and value on a line, the control under them. `changed` brings in
-    // the undo. Search finds it by its name, as it does a SettingRow.
-    component Cell: Item {
-        id: cell
-        property string label: ""
-        property string icon: ""
-        // A bigger, brighter glyph, for two cells told apart by it alone
-        property bool loud: false
-        property string tip: ""
-        property string value: ""
-        property bool changed: false
-        signal undo()
-        default property alias control: slot.data
-        readonly property bool settingTarget: true
-        property real flash: 0
-        function pulse() { flashAnim.restart() }
-        SequentialAnimation {
-            id: flashAnim
-            NumberAnimation { target: cell; property: "flash"; to: 1; duration: theme.motionFast }
-            PauseAnimation { duration: theme.motionHold }
-            NumberAnimation { target: cell; property: "flash"; to: 0; duration: theme.reducedMotion ? 0 : theme.motionSlow }
-        }
-        implicitHeight: head.height + theme.space(2) + slot.height
-        Rectangle {
-            visible: cell.flash > 0
-            anchors.fill: parent
-            anchors.margins: -theme.space(2.5)
-            radius: theme.radiusMd
-            color: theme.accentSoft
-            opacity: cell.flash
-        }
-        Item {
-            id: head
-            width: parent.width
-            height: theme.textSpace(6)
-            Icon { id: mark; visible: cell.icon !== ""; anchors.verticalCenter: parent.verticalCenter; glyph: cell.icon || "type"; size: theme.space(cell.loud ? 6 : 4.5); color: cell.loud ? theme.text : theme.textDim; Tooltip { text: cell.tip; side: "top" } }
-            Label { id: name; x: cell.icon !== "" ? mark.width + theme.space(cell.loud ? 2.5 : 2) : 0; anchors.verticalCenter: parent.verticalCenter; text: cell.label; role: "ui"; width: Math.min(implicitWidth, parent.width - x - theme.space(24)); elide: Text.ElideRight; Tooltip { text: cell.tip; side: "top" } }
-            Button {
-                anchors.left: name.right; anchors.leftMargin: theme.space(1)
-                anchors.verticalCenter: parent.verticalCenter
-                small: true; round: true; bare: true; icon: "rotate-ccw"
-                accessibleName: words.t("settings-subtitles-reset") + ", " + cell.label
-                opacity: cell.changed ? 1 : 0
-                visible: opacity > 0
-                Behavior on opacity { NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
-                onClicked: cell.undo()
-                Tooltip { msg: "settings-subtitles-reset" }
-            }
-            Label { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: cell.value; role: "ledger"; color: theme.textDim }
-        }
-        Item { id: slot; y: head.height + theme.space(2); width: parent.width; height: childrenRect.height }
-    }
-
-    // A slider as wide as its cell, with a notch at the value Anibeam ships with. A drag that
-    // comes near the notch lands on it. The handle is drawn from `value`, the owner's, so it
-    // is always where the value is and never where the pointer went past it.
-    component Dial: QC.Slider {
-        id: dial
-        property real held: 0
-        property real home: 0
-        property string name: ""
-        signal picked(real v)
-        readonly property real frac: to > from ? Math.max(0, Math.min(1, (held - from) / (to - from))) : 0
-        readonly property real homeFrac: (home - from) / (to - from)
-        property real drawn: frac
-        Behavior on drawn { enabled: !dial.pressed; NumberAnimation { duration: theme.reducedMotion ? 0 : 420; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.2, 0, 0, 1, 1, 1] } }
-        width: parent ? parent.width : theme.space(60)
-        height: theme.controlHeight
-        padding: 0
-        value: held
-        Accessible.name: name
-        onMoved: picked(pressed && Math.abs(value - home) < (to - from) * 0.04 ? home : value)
-        HoverHandler { cursorShape: Qt.PointingHandCursor }
-        readonly property real thumb: theme.space(4)
-        background: Item {
-            Rectangle {
-                x: dial.thumb / 2 + dial.homeFrac * (dial.width - dial.thumb) - width / 2
-                y: dial.height / 2 - height / 2
-                width: 2; height: theme.space(3.5); radius: 1
-                color: theme.lineStrong
-            }
-            Rectangle { y: dial.height / 2 - height / 2; width: dial.width; height: theme.space(1); radius: height / 2; color: theme.glassEdgeStrong }
-            Rectangle { y: dial.height / 2 - height / 2; width: dial.thumb / 2 + dial.drawn * (dial.width - dial.thumb); height: theme.space(1); radius: height / 2; color: theme.accent }
-        }
-        handle: Rectangle {
-            x: dial.drawn * (dial.width - width)
-            y: dial.height / 2 - height / 2
-            width: dial.thumb; height: width; radius: width / 2
-            color: theme.accent
-            scale: theme.reducedMotion ? 1 : dial.pressed ? 0.88 : dial.hovered ? 1.12 : 1
-            Behavior on scale { NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
-            FocusRing { shown: dial.visualFocus }
-        }
-    }
 
     // The usual colours as dots, then the hex of the one in use for any other
     component Inks: Flow {
@@ -352,39 +257,6 @@ SettingsTab {
         }
     }
 
-    // A switch in half a row, the whole half its button
-    component Flip: Item {
-        id: flip
-        property string label: ""
-        property string icon: ""
-        property string tip: ""
-        property string tipSide: "bottom"
-        property bool checked: false
-        signal toggled(bool on)
-        readonly property bool settingTarget: true
-        property real flash: 0
-        function pulse() { flipFlash.restart() }
-        SequentialAnimation {
-            id: flipFlash
-            NumberAnimation { target: flip; property: "flash"; to: 1; duration: theme.motionFast }
-            PauseAnimation { duration: theme.motionHold }
-            NumberAnimation { target: flip; property: "flash"; to: 0; duration: theme.reducedMotion ? 0 : theme.motionSlow }
-        }
-        height: theme.textSpace(12)
-        Rectangle {
-            anchors.fill: parent
-            radius: theme.radiusInner(theme.space(1.5))
-            color: flip.flash > 0 ? theme.accentSoft : theme.raised
-            opacity: flip.flash > 0 ? flip.flash : flipMouse.containsMouse ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
-        }
-        MouseArea { id: flipMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: flip.toggled(!flip.checked) }
-        Switch { id: knob; x: theme.space(3.5); anchors.verticalCenter: parent.verticalCenter; checked: flip.checked; accessibleName: flip.label; onToggled: function(on) { flip.toggled(on) } }
-        Icon { id: flipMark; anchors.left: knob.right; anchors.leftMargin: theme.space(3.5); anchors.verticalCenter: parent.verticalCenter; glyph: flip.icon; size: theme.space(4.5); color: theme.textDim }
-        Label { anchors.left: flipMark.right; anchors.leftMargin: theme.space(2); anchors.right: parent.right; anchors.rightMargin: theme.space(3); anchors.verticalCenter: parent.verticalCenter; text: flip.label; role: "ui"; elide: Text.ElideRight }
-        Tooltip { text: flip.tip; side: flip.tipSide }
-    }
-
     // One way to treat a styled file, as a picture of what it does: a line in the maker's look at
     // the maker's size, that look at the size set above, or the look set above
     component Look: Item {
@@ -411,14 +283,18 @@ SettingsTab {
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
             }
-            Rectangle { visible: way.mine && tab.ts.box_opacity > 0; anchors.fill: line; anchors.margins: -theme.space(1); color: Qt.rgba(0, 0, 0, tab.ts.box_opacity) }
+            Rectangle { visible: way.mine && tab.ts.box_opacity > 0; anchors.centerIn: line; width: line.contentWidth + theme.space(2); height: line.height + theme.space(2); color: Qt.rgba(0, 0, 0, tab.ts.box_opacity) }
             Text {
                 id: line
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.bottom: parent.bottom; anchors.bottomMargin: theme.space(4)
+                // Never past the picture's sides: smaller in a narrow one, and a big size stops there
+                width: shot.width - theme.space(4)
+                horizontalAlignment: Text.AlignHCenter
+                fontSizeMode: Text.HorizontalFit; minimumPixelSize: 6
                 text: "Let's head back." // i18n: none
                 font.family: way.mine ? tab.ts.font : theme.fontFamily
-                font.pixelSize: Math.round(theme.space(4.5) * (way.mode === 0 ? 1.6 : tab.scale))
+                font.pixelSize: Math.round(Math.min(theme.space(4.5), shot.width * 0.076) * (way.mode === 0 ? 1.6 : tab.scale))
                 font.bold: !way.mine || !!tab.ts.bold
                 font.italic: !way.mine
                 color: way.mine ? tab.hexOf(tab.ts.colour) : "#ffb3e6"
@@ -453,7 +329,7 @@ SettingsTab {
     }
 
     // One order of languages: the picked ones, most wanted first, then the ones to add
-    component Tongues: Cell {
+    component Tongues: SettingCell {
         id: tongues
         property var codes: []
         property var usual: []
@@ -542,16 +418,11 @@ SettingsTab {
 
     Panel {
         title: words.t("settings-playback-title")
-        Grid {
-            id: flips
-            x: -theme.space(3.5)
-            width: parent.width + theme.space(7)
-            columns: width < theme.space(120) ? 1 : 2
-            readonly property real cellWidth: Math.floor(width / columns)
-            Flip { width: flips.cellWidth; icon: "skip-forward"; label: words.t("settings-playback-skip-intros"); tip: words.t("settings-playback-skip-intros-tip"); tipSide: "top"; checked: !!tab.skip.intro; onToggled: function(on) { tab.setSkip(on, !!tab.skip.outro) } }
-            Flip { width: flips.cellWidth; icon: "chevrons-right"; label: words.t("settings-playback-skip-outros"); tip: words.t("settings-playback-skip-outros-tip"); tipSide: "top"; checked: !!tab.skip.outro; onToggled: function(on) { tab.setSkip(!!tab.skip.intro, on) } }
-            Flip { width: flips.cellWidth; icon: "list-video"; label: words.t("settings-playback-name-next"); tip: words.t("settings-playback-name-next-tip"); checked: frame.prefs.nextNamesEpisode; onToggled: function(on) { frame.prefs.nextNamesEpisode = on } }
-            Flip { objectName: "settings-crop-bars"; width: flips.cellWidth; icon: "crop"; label: words.t("settings-playback-crop-bars"); tip: words.t("settings-playback-crop-bars-tip"); checked: frame.prefs.cropBlackBars; onToggled: function(on) { frame.prefs.cropBlackBars = on } }
+        SettingGrid {
+            SettingFlip { icon: "skip-forward"; label: words.t("settings-playback-skip-intros"); tip: words.t("settings-playback-skip-intros-tip"); tipSide: "top"; checked: !!tab.skip.intro; onToggled: function(on) { tab.setSkip(on, !!tab.skip.outro) } }
+            SettingFlip { icon: "chevrons-right"; label: words.t("settings-playback-skip-outros"); tip: words.t("settings-playback-skip-outros-tip"); tipSide: "top"; checked: !!tab.skip.outro; onToggled: function(on) { tab.setSkip(!!tab.skip.intro, on) } }
+            SettingFlip { icon: "list-video"; label: words.t("settings-playback-name-next"); tip: words.t("settings-playback-name-next-tip"); checked: frame.prefs.nextNamesEpisode; onToggled: function(on) { frame.prefs.nextNamesEpisode = on } }
+            SettingFlip { objectName: "settings-crop-bars"; icon: "crop"; label: words.t("settings-playback-crop-bars"); tip: words.t("settings-playback-crop-bars-tip"); checked: frame.prefs.cropBlackBars; onToggled: function(on) { frame.prefs.cropBlackBars = on } }
         }
     }
 
@@ -821,17 +692,17 @@ SettingsTab {
                     Grid {
                         columns: cells.narrow ? 1 : 2
                         columnSpacing: cells.gap; rowSpacing: cells.spacing
-                        Cell {
+                        SettingCell {
                             width: cells.half; icon: "a-large-small"; label: words.t("settings-subtitles-size"); value: tab.trim(tab.scale, 2) + "\u00d7"
                             changed: tab.scale !== tab.stock.scale; onUndo: tab.setScale(tab.stock.scale)
-                            Dial { id: sizeDial; objectName: "subtitle-size"; name: parent.parent.label; from: 0.5; to: 2; stepSize: 0.05; home: tab.stock.scale; held: tab.scale; onPicked: function(v) { tab.setScale(v) } }
+                            SettingDial { id: sizeDial; objectName: "subtitle-size"; name: parent.parent.label; from: 0.5; to: 2; stepSize: 0.05; home: tab.stock.scale; held: tab.scale; onPicked: function(v) { tab.setScale(v) } }
                         }
-                        Cell {
+                        SettingCell {
                             width: cells.half; icon: "move-vertical"; label: words.t("settings-subtitles-position")
                             changed: tab.spot !== 2; onUndo: tab.setPlace(100)
                             Seg { objectName: "subtitle-place"; accessibleName: parent.parent.label; options: [words.t("settings-subtitles-top"), words.t("settings-subtitles-middle"), words.t("settings-subtitles-bottom")]; index: tab.spot; onPicked: function(i) { tab.setPlace(tab.placeOf(i, tab.scale)) } }
                         }
-                        Cell {
+                        SettingCell {
                             id: fontCell
                             width: cells.half; icon: "type"; label: words.t("settings-subtitles-font")
                             changed: tab.ts.font !== tab.stock.text_style.font || !!tab.ts.bold !== tab.stock.text_style.bold
@@ -852,34 +723,34 @@ SettingsTab {
                                 }
                             }
                         }
-                        Cell {
+                        SettingCell {
                             width: cells.half; icon: "baseline"; label: words.t("settings-subtitles-text-colour")
                             changed: inkText.hex !== tab.hexOf(tab.stock.text_style.colour); onUndo: tab.style("colour", tab.stock.text_style.colour)
                             Inks { id: inkText; objectName: "subtitle-ink"; name: parent.parent.label; hexes: ["#ffffff", "#d0d0d0", "#ffe14d", "#8fe0ff", "#a6f0a0"]; hex: tab.hexOf(tab.ts.colour); onPicked: function(h) { tab.style("colour", tab.colourOf(h)) } }
                         }
-                        Cell {
+                        SettingCell {
                             width: cells.half; icon: "paint-bucket"; label: words.t("settings-subtitles-outline-colour")
                             changed: inkLine.hex !== tab.hexOf(tab.stock.text_style.outline_colour); onUndo: tab.style("outline_colour", tab.stock.text_style.outline_colour)
                             Inks { id: inkLine; name: parent.parent.label; hexes: ["#000000", "#3a3a3a", "#13294b", "#4a1530", "#ffffff"]; hex: tab.hexOf(tab.ts.outline_colour); onPicked: function(h) { tab.style("outline_colour", tab.colourOf(h)) } }
                         }
-                        Cell {
+                        SettingCell {
                             width: cells.half; icon: "type-outline"; label: words.t("settings-subtitles-outline"); value: tab.trim(tab.ts.outline_size, 2)
                             changed: tab.ts.outline_size !== tab.stock.text_style.outline_size; onUndo: tab.style("outline_size", tab.stock.text_style.outline_size)
-                            Dial { name: parent.parent.label; from: 0; to: Math.max(5, tab.ts.outline_size); stepSize: 0.05; home: tab.stock.text_style.outline_size; held: tab.ts.outline_size; onPicked: function(v) { tab.style("outline_size", Number(v.toFixed(2))) } }
+                            SettingDial { name: parent.parent.label; from: 0; to: Math.max(5, tab.ts.outline_size); stepSize: 0.05; home: tab.stock.text_style.outline_size; held: tab.ts.outline_size; onPicked: function(v) { tab.style("outline_size", Number(v.toFixed(2))) } }
                         }
-                        Cell {
+                        SettingCell {
                             width: cells.half; icon: "blend"; label: words.t("settings-subtitles-shadow"); value: tab.trim(tab.ts.shadow_offset, 1)
                             changed: tab.ts.shadow_offset !== tab.stock.text_style.shadow_offset; onUndo: tab.style("shadow_offset", tab.stock.text_style.shadow_offset)
-                            Dial { name: parent.parent.label; from: 0; to: Math.max(5, tab.ts.shadow_offset); stepSize: 0.1; home: tab.stock.text_style.shadow_offset; held: tab.ts.shadow_offset; onPicked: function(v) { tab.style("shadow_offset", Number(v.toFixed(1))) } }
+                            SettingDial { name: parent.parent.label; from: 0; to: Math.max(5, tab.ts.shadow_offset); stepSize: 0.1; home: tab.stock.text_style.shadow_offset; held: tab.ts.shadow_offset; onPicked: function(v) { tab.style("shadow_offset", Number(v.toFixed(1))) } }
                         }
-                        Cell {
+                        SettingCell {
                             width: cells.half; icon: "rectangle-ellipsis"; label: words.t("settings-subtitles-box"); value: Math.round(tab.ts.box_opacity * 100) + "%"
                             changed: tab.ts.box_opacity !== tab.stock.text_style.box_opacity; onUndo: tab.style("box_opacity", tab.stock.text_style.box_opacity)
-                            Dial { name: parent.parent.label; from: 0; to: 1; stepSize: 0.05; home: tab.stock.text_style.box_opacity; held: tab.ts.box_opacity; onPicked: function(v) { tab.style("box_opacity", Number(v.toFixed(2))) } }
+                            SettingDial { name: parent.parent.label; from: 0; to: 1; stepSize: 0.05; home: tab.stock.text_style.box_opacity; held: tab.ts.box_opacity; onPicked: function(v) { tab.style("box_opacity", Number(v.toFixed(2))) } }
                         }
                     }
                     // Files that bring a look of their own, and how much of it to keep
-                    Cell {
+                    SettingCell {
                         width: parent.width; icon: "sparkles"; label: words.t("settings-subtitles-styled"); tip: words.t("settings-subtitles-styled-tip")
                         changed: tab.assMode !== tab.stock.ass_override; onUndo: tab.edit(function(d) { d.ass_override = tab.stock.ass_override })
                         Grid {
@@ -901,20 +772,33 @@ SettingsTab {
     // Watch together (#846): the name others in a room see. Kept per machine, like the relay.
     Panel {
         title: words.t("settings-playback-together")
-        SettingRow { icon: "user-round-pen"; label: words.t("settings-playback-room-name")
-            PrivacyBlur {
-                id: roomNameBlur
-                width: roomNameField.width; height: roomNameField.height
-                Field { id: roomNameField; objectName: "settings-room-name"; text: roomNameBlur.blurred ? roomNameBlur.mask(Door.preferences.room_name || "") : (Door.preferences.room_name || ""); placeholder: roomNameBlur.blurred ? roomNameBlur.mask(frame.room.suggestedName || words.t("settings-playback-room-name-placeholder")) : (frame.room.suggestedName || words.t("settings-playback-room-name-placeholder")); width: theme.space(48)
-                    accessibleName: words.t("settings-playback-room-name")
-                    onEdited: function(t) { if (t.trim() !== "" && t.trim() !== (Door.preferences.room_name || "") && !frame.room.setName(t)) frame.toast(frame.room.error) } }
-            } }
+        SettingGrid {
+            id: roomGrid
+            columns: 1
+            SettingCell {
+                inset: roomGrid.reach
+                icon: "user-round-pen"; label: words.t("settings-playback-room-name")
+                PrivacyBlur {
+                    id: roomNameBlur
+                    width: parent.width; height: roomNameField.height
+                    readonly property string hint: frame.room.suggestedName || words.t("settings-playback-room-name-placeholder")
+                    Field { id: roomNameField; objectName: "settings-room-name"; width: parent.width; accessibleName: words.t("settings-playback-room-name")
+                        text: roomNameBlur.blurred ? roomNameBlur.mask(Door.preferences.room_name || "") : (Door.preferences.room_name || "")
+                        placeholder: roomNameBlur.blurred ? roomNameBlur.mask(roomNameBlur.hint) : roomNameBlur.hint
+                        onEdited: function(t) { if (roomNameBlur.blurred) return; if (t.trim() !== "" && t.trim() !== (Door.preferences.room_name || "") && !frame.room.setName(t)) frame.toast(frame.room.error) } }
+                }
+            }
+        }
     }
     Panel {
         title: words.t("settings-playback-advanced")
-        SettingRow { icon: "file-sliders"; label: words.t("settings-playback-my-mpv")
-            status: Player.configLayers.length ? Player.configLayers.join("\n") : words.t("settings-playback-no-mpv-conf")
-            redactStatus: Player.configLayers.length > 0
-            Switch { checked: Player.useMyMpvConf; onToggled: function(on) { Player.setUseMyMpvConf(on) } } }
+        SettingGrid {
+            columns: 1
+            SettingFlip { icon: "file-sliders"; label: words.t("settings-playback-my-mpv")
+                line: Player.configLayers.length ? Player.configLayers.join("\n") : words.t("settings-playback-no-mpv-conf")
+                lines: 0
+                redactLine: Player.configLayers.length > 0
+                checked: Player.useMyMpvConf; onToggled: function(on) { Player.setUseMyMpvConf(on) } }
+        }
     }
 }
