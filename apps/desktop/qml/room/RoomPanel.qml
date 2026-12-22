@@ -35,7 +35,9 @@ Sheet {
     function place() {
         if (!inPlayer || !anchorItem) {
             panel.x = Math.round((root.width - panel.width) / 2)
-            panel.y = Math.max(theme.space(4), Math.round((root.height - panel.height) / 2))
+            // Centred as tall as it is with the code shown, so showing it only moves the foot
+            var full = panel.height + (root.info ? invite.high - invite.height : 0)
+            panel.y = Math.max(theme.space(4), Math.round((root.height - full) / 2))
             return
         }
         var p = anchorItem.mapToItem(root, anchorItem.width, anchorItem.height)
@@ -124,7 +126,10 @@ Sheet {
     // Whether the invite is on screen: the person's own click, until the panel closes or the
     // room changes
     property bool codeShown: false
-    function hideCode() { codeShown = false; qr.plain = false }
+    onCodeShownChanged: if (!codeShown) qr.plain = false
+    // Off while the code goes at once: another room's code must not be seen fading out
+    property bool codeMoves: true
+    function hideCode() { codeMoves = false; codeShown = false; codeMoves = true }
     readonly property string roomCode: info ? String(info.code) : ""
     onRoomCodeChanged: hideCode()
 
@@ -331,91 +336,100 @@ Sheet {
             spacing: theme.space(4)
 
             // How to come in: hidden until the person shows it, each time the panel opens, so a
-            // shared screen or a glance gives nothing away. Shown, the QR code with the room code,
-            // Copy and Hide beside it; none of it exists before that, for a screen reader either.
+            // shared screen or a glance gives nothing away. `reveal` alone moves everything between
+            // the two states: the tile opens downwards over the QR code, which stands still, and
+            // the Show button, held at the top right, draws in to the eye that hides it again.
             Rectangle {
                 id: invite
                 objectName: "room-panel-invite"
                 readonly property real inset: theme.space(3)
                 readonly property real gap: theme.space(5)
-                // The width the code and its buttons need beside the QR code, in any language
-                readonly property real needed: inset * 2 + qr.width + gap + Math.max(roomCodeText.implicitWidth, codeButtons.implicitWidth) + theme.space(2)
+                // The width the code and Copy need beside the QR code, in any language
+                readonly property real needed: inset * 2 + qr.width + gap + Math.max(roomCodeText.implicitWidth, copyButton.implicitWidth) + theme.space(2)
+                readonly property real low: codeToggle.height + inset * 2
+                readonly property real high: qr.height + inset * 2
+                property real reveal: root.codeShown ? 1 : 0
+                Behavior on reveal {
+                    enabled: root.open && root.codeMoves && !theme.reducedMotion
+                    // Softer than theme.easeInOut, which crosses the middle of a move this tall
+                    // twice as fast
+                    NumberAnimation { duration: theme.motionSlow; easing.type: Easing.InOutSine }
+                }
+                // The closed row is gone by the first third; the open side comes in after it
+                readonly property real closedInk: Math.max(0, 1 - reveal / 0.35)
+                readonly property real openInk: Math.max(0, (reveal - 0.3) / 0.7)
                 width: parent.width
-                height: root.codeShown ? qr.height + inset * 2 : showButton.height + inset * 2
-                Behavior on height { enabled: root.open && !theme.reducedMotion; NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
+                height: Math.round(low + (high - low) * reveal)
                 clip: true
                 radius: theme.radiusTile
                 color: theme.tile
                 border.width: 1
                 border.color: theme.line
                 Row {
-                    visible: !root.codeShown
+                    visible: opacity > 0
+                    opacity: invite.closedInk
                     x: invite.inset + theme.space(1)
-                    y: invite.inset + (showButton.height - height) / 2
+                    y: (invite.low - height) / 2
                     spacing: theme.space(2.5)
                     Repeater {
                         model: 6
                         Rectangle { width: theme.space(2); height: width; radius: width / 2; color: theme.textDim }
                     }
                 }
-                Button {
-                    id: showButton
-                    objectName: "room-panel-show-code"
-                    visible: !root.codeShown
-                    x: invite.width - width - invite.inset; y: invite.inset
-                    msg: "room-panel-show-code"; icon: "eye"; takesFocus: !root.inPlayer
-                    onClicked: root.codeShown = true
-                }
-                PrivacyBlur {
-                    id: qrBlur
-                    visible: root.codeShown
-                    x: invite.inset; y: invite.inset
-                    width: qr.width; height: qr.height
-                    RoomQr {
-                        id: qr
-                        objectName: "room-panel-qr"
-                        width: theme.space(52); height: width
-                        // Dimmed is still scannable: in Privacy mode it is the code of a made-up link
-                        link: !root.info || !root.codeShown ? "" : qrBlur.blurred ? qrBlur.mask(root.info.link) : root.info.link
-                        takesFocus: !root.inPlayer
-                    }
-                }
-                Column {
-                    visible: root.codeShown
-                    x: invite.inset + qr.width + invite.gap
-                    y: invite.inset + (qr.height - height) / 2
-                    spacing: theme.space(4)
+                Item {
+                    objectName: "room-panel-invite-open"
+                    width: parent.width; height: invite.high
+                    visible: invite.reveal > 0
+                    opacity: invite.openInk
                     PrivacyBlur {
-                        id: roomCodeBlur
-                        width: roomCodeText.implicitWidth; height: roomCodeText.implicitHeight
-                        Label {
-                            id: roomCodeText
-                            objectName: "room-panel-code-text"
-                            text: root.info ? (roomCodeBlur.blurred ? roomCodeBlur.mask(root.info.code) : root.info.code) : ""
-                            Accessible.name: words.t("room-panel-code-label") + " " + text
-                            role: "ledger"
-                            font.pointSize: theme.typeHeading
-                            font.weight: theme.roleWeight("title")
-                            font.letterSpacing: theme.space(1)
+                        id: qrBlur
+                        x: invite.inset; y: invite.inset
+                        width: qr.width; height: qr.height
+                        RoomQr {
+                            id: qr
+                            objectName: "room-panel-qr"
+                            width: theme.space(52); height: width
+                            // Dimmed is still scannable: in Privacy mode it is the code of a made-up link
+                            link: !root.info ? "" : qrBlur.blurred ? qrBlur.mask(root.info.link) : root.info.link
+                            takesFocus: !root.inPlayer
                         }
                     }
-                    Row {
-                        id: codeButtons
-                        spacing: theme.space(2)
+                    Column {
+                        x: invite.inset + qr.width + invite.gap
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: theme.space(4)
+                        PrivacyBlur {
+                            id: roomCodeBlur
+                            width: roomCodeText.implicitWidth; height: roomCodeText.implicitHeight
+                            Label {
+                                id: roomCodeText
+                                objectName: "room-panel-code-text"
+                                text: root.info ? (roomCodeBlur.blurred ? roomCodeBlur.mask(root.info.code) : root.info.code) : ""
+                                Accessible.name: words.t("room-panel-code-label") + " " + text
+                                role: "ledger"
+                                font.pointSize: theme.typeHeading
+                                font.weight: theme.roleWeight("title")
+                                font.letterSpacing: theme.space(1)
+                            }
+                        }
                         Button {
+                            id: copyButton
                             objectName: "room-panel-copy"
                             msg: "room-panel-copy"; icon: "copy"; takesFocus: !root.inPlayer
                             onClicked: frame.copyText(root.info.link, words.t("room-panel-link-copied"))
                         }
-                        Button {
-                            objectName: "room-panel-hide-code"
-                            bare: true; round: true; icon: "eye-off"
-                            accessibleName: words.t("room-panel-hide-code")
-                            takesFocus: !root.inPlayer
-                            onClicked: root.hideCode()
-                            Tooltip { msg: "room-panel-hide-code" }
-                        }
                     }
+                }
+                RevealButton {
+                    id: codeToggle
+                    objectName: "room-panel-code-toggle"
+                    x: invite.width - width - invite.inset; y: invite.inset
+                    reveal: invite.reveal
+                    label: words.t("room-panel-show-code")
+                    accessibleName: root.codeShown ? words.t("room-panel-hide-code") : label
+                    takesFocus: !root.inPlayer
+                    onClicked: root.codeShown = !root.codeShown
+                    Tooltip { text: root.codeShown ? words.t("room-panel-hide-code") : "" }
                 }
             }
 
