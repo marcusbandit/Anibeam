@@ -210,7 +210,9 @@ private:
     void relayout();
     int addText(const QString &text, const QFont &font, qreal maxWidth, qreal *width, qreal *height);
     int addTitle(const QString &text, const QFont &font, qreal width, int maxLines, qreal *height, qreal maxHeight = 0);
-    void addTag(const QString &text, const QColor &ink, qreal x, qreal y, bool alignRight, qreal *width);
+    // `maxWidth` > 0 caps the whole tag, its text elided to fit; 0 leaves it its own width.
+    void addTag(const QString &text, const QColor &ink, qreal x, qreal y, bool alignRight, qreal *width,
+                qreal maxWidth = 0);
     void addClock(qreal cx, qreal cy, qreal size, const QColor &c);
 
     QVariantMap m_item;

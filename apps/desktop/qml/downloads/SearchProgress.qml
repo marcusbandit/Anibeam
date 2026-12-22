@@ -1,6 +1,6 @@
 // What a search is doing while it runs, so a slow endpoint never looks like nothing: the
 // phase in a line (Starting a source, Searching it, Reading the results), the seconds since
-// it began, a sentence on why it takes as long as it does, a bar, and the ways out: Cancel,
+// it began, a line once it runs slow, a bar, and the ways out: Cancel,
 // or the same query on another endpoint. An on-demand endpoint's start has a known ceiling
 // (its timeout), so its bar fills toward that; everything else runs a sweep.
 import QtQuick
@@ -27,12 +27,6 @@ Tile {
         && label.indexOf(startShape[0]) === 0
         && label.lastIndexOf(startShape[1]) === label.length - startShape[1].length
     readonly property bool ondemand: total > 0
-    readonly property string why: {
-        if (starting) return words.t("search-progress-why-starting", { endpoint: root.endpoint, seconds: Math.round(root.total) })
-        if (label === words.t("core-downloads-search-reading")) return words.t("search-progress-why-reading")
-        if (root.ondemand) return words.t("search-progress-why-ondemand", { endpoint: root.endpoint })
-        return root.elapsed > 8 ? words.t("search-progress-why-slow", { endpoint: root.endpoint }) : words.t("search-progress-why-usual")
-    }
     readonly property bool slow: elapsed >= (ondemand ? (starting ? total : 35) : 15)
 
     implicitHeight: body.implicitHeight + padding * 2
@@ -52,14 +46,15 @@ Tile {
                 spacing: theme.space(1.25)
                 Row {
                     spacing: theme.space(3)
-                    Label { id: phase; text: root.label === "" ? words.t("search-progress-searching") : root.label; role: "title"; font.pointSize: theme.typeNormal * 1.15 }
+                    Label { id: phase; text: root.label === "" ? words.t("search-progress-searching") : root.label; role: "title"; font.pointSize: theme.typeNormal }
                     Label { anchors.baseline: phase.baseline; text: words.t("search-progress-seconds", { seconds: Math.floor(root.elapsed) }); role: "ledger"; color: root.slow ? theme.yellow : theme.textDim }
                 }
                 Label {
+                    visible: root.slow
                     width: parent.width
-                    text: root.slow ? words.t("search-progress-why-and-slow", { why: root.why }) : root.why
+                    text: words.t("search-progress-why-slow", { endpoint: root.endpoint })
                     role: "ui"
-                    color: theme.textDim
+                    color: theme.yellow
                     wrapMode: Text.Wrap
                 }
             }
@@ -88,7 +83,7 @@ Tile {
                 height: parent.height
                 radius: height / 2
                 color: theme.yellow
-                Behavior on width { enabled: !theme.reducedMotion; NumberAnimation { duration: 900 } }
+                Behavior on width { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionAmbient } }
             }
             Rectangle {
                 id: sweep
@@ -102,7 +97,7 @@ Tile {
                 SequentialAnimation on x {
                     running: sweep.visible && !theme.reducedMotion && root.visible
                     loops: Animation.Infinite
-                    NumberAnimation { from: -sweep.width; to: track.width; duration: 1400; easing.type: Easing.InOutQuad }
+                    NumberAnimation { from: -sweep.width; to: track.width; duration: theme.sweepPeriod; easing.type: theme.easeInOut }
                 }
             }
         }

@@ -33,6 +33,7 @@ use anibeam_foundation::events::Signal;
 use anibeam_foundation::jobs::{Finished, JobCtx};
 use anibeam_foundation::services::Services;
 use anibeam_foundation::time;
+use anibeam_foundation::trust::OWNER;
 use anibeam_library::cards;
 use anibeam_net::anilist::MEDIA_LIST_COLLECTION_QUERY;
 
@@ -220,15 +221,16 @@ pub(crate) struct Cached {
 /// One entry off the cache, None when the list does not hold it.
 pub(crate) fn cached(
     conn: &Connection,
+    profile: u64,
     t: Tracker,
     media_id: u64,
 ) -> Result<Option<Cached>, CoreError> {
     Ok(conn
         .prepare_cached(
             "SELECT status, progress, updated_at FROM tracker_entries
-              WHERE tracker = ?1 AND media_id = ?2 AND profile_id = 1",
+              WHERE tracker = ?1 AND media_id = ?2 AND profile_id = ?3",
         )?
-        .query_row(params![t.as_str(), media_id as i64], |r| {
+        .query_row(params![t.as_str(), media_id as i64, profile as i64], |r| {
             Ok(Cached {
                 status: r
                     .get::<_, Option<String>>(0)?
@@ -248,8 +250,8 @@ pub(crate) fn cached(
 pub fn replace(tx: &Transaction, t: Tracker, entries: &[Entry], now: i64) -> Result<(), CoreError> {
     let mut kept: HashMap<u64, i64> = HashMap::new();
     {
-        let mut stmt = tx.prepare("SELECT media_id, updated_at FROM tracker_entries WHERE tracker = ?1 AND profile_id = 1 AND updated_at IS NOT NULL")?;
-        let rows = stmt.query_map(params![t.as_str()], |r| {
+        let mut stmt = tx.prepare("SELECT media_id, updated_at FROM tracker_entries WHERE tracker = ?1 AND profile_id = ?2 AND updated_at IS NOT NULL")?;
+        let rows = stmt.query_map(params![t.as_str(), OWNER as i64], |r| {
             Ok((r.get::<_, i64>(0)? as u64, r.get::<_, i64>(1)?))
         })?;
         for row in rows {
@@ -258,16 +260,16 @@ pub fn replace(tx: &Transaction, t: Tracker, entries: &[Entry], now: i64) -> Res
         }
     }
     tx.execute(
-        "DELETE FROM tracker_entries WHERE tracker = ?1 AND profile_id = 1",
-        params![t.as_str()],
+        "DELETE FROM tracker_entries WHERE tracker = ?1 AND profile_id = ?2",
+        params![t.as_str(), OWNER as i64],
     )?;
     {
         // `OR REPLACE` rather than a plain insert: a list that named one
         // media twice is the provider's business, and the last word wins
         // the way Electron's map did.
         let mut stmt = tx.prepare(
-            "INSERT OR REPLACE INTO tracker_entries (tracker, media_id, status, progress, score, repeat, updated_at, fetched_at, notes)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            "INSERT OR REPLACE INTO tracker_entries (tracker, media_id, status, progress, score, repeat, updated_at, fetched_at, notes, profile_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         )?;
         for entry in entries {
             stmt.execute(params![
@@ -282,12 +284,13 @@ pub fn replace(tx: &Transaction, t: Tracker, entries: &[Entry], now: i64) -> Res
                     .or_else(|| kept.get(&entry.media_id).copied()),
                 now,
                 entry.notes,
+                OWNER as i64,
             ])?;
         }
     }
     tx.execute(
-        "UPDATE tracker_accounts SET progress_fetched_at = ?2 WHERE tracker = ?1 AND profile_id = 1",
-        params![t.as_str(), now],
+        "UPDATE tracker_accounts SET progress_fetched_at = ?2 WHERE tracker = ?1 AND profile_id = ?3",
+        params![t.as_str(), now, OWNER as i64],
     )?;
     Ok(())
 }
@@ -299,8 +302,10 @@ pub fn replace(tx: &Transaction, t: Tracker, entries: &[Entry], now: i64) -> Res
 /// before the next fetch does; with none the stored stamp stands, since the
 /// column is the tracker's clock and never this machine's. Electron's
 /// `setProgressEntry`.
+#[allow(clippy::too_many_arguments)]
 pub fn patch_progress(
     conn: &Connection,
+    profile: u64,
     t: Tracker,
     media_id: u64,
     progress: u32,
@@ -309,8 +314,8 @@ pub fn patch_progress(
     now: i64,
 ) -> Result<(), CoreError> {
     conn.execute(
-        "INSERT INTO tracker_entries (tracker, media_id, status, progress, score, repeat, updated_at, fetched_at)
-         VALUES (?1, ?2, ?3, ?4, NULL, 0, ?5, ?6)
+        "INSERT INTO tracker_entries (tracker, media_id, status, progress, score, repeat, updated_at, fetched_at, profile_id)
+         VALUES (?1, ?2, ?3, ?4, NULL, 0, ?5, ?6, ?7)
          ON CONFLICT(profile_id, tracker, media_id) DO UPDATE SET
              progress = excluded.progress,
              status = COALESCE(excluded.status, tracker_entries.status),
@@ -322,7 +327,8 @@ pub fn patch_progress(
             status.map(ListStatus::as_str),
             i64::from(progress),
             updated_at,
-            now
+            now,
+            profile as i64
         ],
     )?;
     Ok(())
@@ -332,8 +338,10 @@ pub fn patch_progress(
 /// are left alone, a score of `None` is stored as unrated rather than
 /// dropped, and `updated_at` follows `patch_progress`'s rule. Electron's
 /// `setProgressScoreAndStatus`.
+#[allow(clippy::too_many_arguments)]
 pub fn patch_score(
     conn: &Connection,
+    profile: u64,
     t: Tracker,
     media_id: u64,
     score: Option<f64>,
@@ -342,8 +350,8 @@ pub fn patch_score(
     now: i64,
 ) -> Result<(), CoreError> {
     conn.execute(
-        "INSERT INTO tracker_entries (tracker, media_id, status, progress, score, repeat, updated_at, fetched_at)
-         VALUES (?1, ?2, ?3, 0, ?4, 0, ?5, ?6)
+        "INSERT INTO tracker_entries (tracker, media_id, status, progress, score, repeat, updated_at, fetched_at, profile_id)
+         VALUES (?1, ?2, ?3, 0, ?4, 0, ?5, ?6, ?7)
          ON CONFLICT(profile_id, tracker, media_id) DO UPDATE SET
              score = excluded.score,
              status = COALESCE(excluded.status, tracker_entries.status),
@@ -355,7 +363,8 @@ pub fn patch_score(
             status.map(ListStatus::as_str),
             score,
             updated_at,
-            now
+            now,
+            profile as i64
         ],
     )?;
     Ok(())
@@ -367,6 +376,7 @@ pub fn patch_score(
 /// absent, since On hold only ever moves a cached entry.
 pub fn patch_status(
     conn: &Connection,
+    profile: u64,
     t: Tracker,
     media_id: u64,
     status: ListStatus,
@@ -375,13 +385,14 @@ pub fn patch_status(
 ) -> Result<(), CoreError> {
     conn.execute(
         "UPDATE tracker_entries SET status = ?3, updated_at = COALESCE(?4, updated_at), fetched_at = ?5
-         WHERE tracker = ?1 AND media_id = ?2 AND profile_id = 1",
+         WHERE tracker = ?1 AND media_id = ?2 AND profile_id = ?6",
         params![
             t.as_str(),
             media_id as i64,
             status.as_str(),
             updated_at,
-            now
+            now,
+            profile as i64
         ],
     )?;
     Ok(())
@@ -391,6 +402,7 @@ pub fn patch_status(
 /// cache has it, and an entry not cached yet is added with its notes alone.
 pub fn patch_notes(
     conn: &Connection,
+    profile: u64,
     t: Tracker,
     media_id: u64,
     notes: Option<&str>,
@@ -398,13 +410,13 @@ pub fn patch_notes(
     now: i64,
 ) -> Result<(), CoreError> {
     conn.execute(
-        "INSERT INTO tracker_entries (tracker, media_id, status, progress, score, repeat, updated_at, fetched_at, notes)
-         VALUES (?1, ?2, NULL, 0, NULL, 0, ?3, ?4, ?5)
+        "INSERT INTO tracker_entries (tracker, media_id, status, progress, score, repeat, updated_at, fetched_at, notes, profile_id)
+         VALUES (?1, ?2, NULL, 0, NULL, 0, ?3, ?4, ?5, ?6)
          ON CONFLICT(profile_id, tracker, media_id) DO UPDATE SET
              notes = excluded.notes,
              updated_at = COALESCE(excluded.updated_at, tracker_entries.updated_at),
              fetched_at = excluded.fetched_at",
-        params![t.as_str(), media_id as i64, updated_at, now, notes],
+        params![t.as_str(), media_id as i64, updated_at, now, notes, profile as i64],
     )?;
     Ok(())
 }
@@ -415,6 +427,7 @@ pub fn patch_notes(
 /// evidence for the next one.
 pub fn patch_repeat(
     conn: &Connection,
+    profile: u64,
     t: Tracker,
     media_id: u64,
     repeat: u32,
@@ -422,8 +435,14 @@ pub fn patch_repeat(
 ) -> Result<(), CoreError> {
     conn.execute(
         "UPDATE tracker_entries SET repeat = ?3, updated_at = MAX(COALESCE(updated_at, 0), ?4)
-         WHERE tracker = ?1 AND media_id = ?2 AND profile_id = 1",
-        params![t.as_str(), media_id as i64, i64::from(repeat), now],
+         WHERE tracker = ?1 AND media_id = ?2 AND profile_id = ?5",
+        params![
+            t.as_str(),
+            media_id as i64,
+            i64::from(repeat),
+            now,
+            profile as i64
+        ],
     )?;
     Ok(())
 }
@@ -468,7 +487,7 @@ async fn run(
         ctx.checkpoint()?;
         // Not connected is nothing to fetch, whether the tracker was asked
         // for by name or swept up by a refresh of everything.
-        let Some(row) = accounts::connected_async(&trackers.services, t).await? else {
+        let Some(row) = accounts::connected_async(&trackers.services, t, OWNER).await? else {
             continue;
         };
         if !force && is_fresh(row.progress_fetched_at, time::now()) {

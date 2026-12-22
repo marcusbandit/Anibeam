@@ -1,22 +1,22 @@
-//! The sync thread. It owns the network and every write to the store; the UI thread only
-//! sends it commands and gets events back through the Slint event loop.
+//! The sync thread. It fetches from the computer and writes what came to the store; the UI
+//! thread sends it commands and gets events back through the Slint event loop. The address
+//! and the pairing's key are not its to write: a sync can take minutes, and they must not
+//! wait behind one (`Store::save_host`, `Store::keep_host_key`).
 
 use std::sync::mpsc::{Receiver, Sender};
 
 use anibeam_companion::address::HostAddress;
 use anibeam_companion::client::HostError;
-use anibeam_companion::store::{AniListCache, Cache, Settings, Store};
+use anibeam_companion::store::{AniListCache, Cache, Store};
 use anibeam_companion::sync::Syncer;
+
+use crate::pairs::Attempt;
 
 pub enum Command {
     /// Sync with the saved address.
     Sync,
-    /// Save this address, then sync with it.
-    SaveAndSync(HostAddress),
     /// Only ask the host who it is.
     Test(HostAddress),
-    /// Stop reaching a computer: the phone keeps to its own library.
-    Forget,
 }
 
 pub enum Event {
@@ -31,6 +31,10 @@ pub enum Event {
     },
     TestStarted,
     TestDone(Result<String, String>),
+    /// The code to compare and the computer's name, or why there is none.
+    PairCode(Attempt, Result<(String, String), String>),
+    /// How the pairing ended: paired or not and the computer's name, or why it failed.
+    PairDone(Attempt, Result<(bool, String), String>),
 }
 
 /// Starts the thread. `deliver` hands each event to the UI thread.
@@ -42,6 +46,8 @@ pub fn start(
     std::thread::Builder::new()
         .name("anibeam-sync".into())
         .spawn(move || {
+            // A computer this phone paired with must keep the key it paired with.
+            store.pin_saved_host();
             Worker {
                 syncer: Syncer::new(store),
                 deliver,
@@ -70,16 +76,7 @@ impl<F: Fn(Event)> Worker<F> {
             for command in std::iter::once(first).chain(inbox.try_iter()) {
                 match command {
                     Command::Sync => sync = true,
-                    Command::SaveAndSync(address) => {
-                        let _ = self.syncer.store().save_settings(&Settings {
-                            address: address.display(),
-                        });
-                        sync = true;
-                    }
                     Command::Test(address) => self.test(&address),
-                    Command::Forget => {
-                        let _ = self.syncer.store().save_settings(&Settings::default());
-                    }
                 }
             }
             if sync {

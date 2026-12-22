@@ -505,10 +505,7 @@ impl Snapshot {
         snap.apply_episodes_set();
         snap.load_tracker_entries(conn, profile, scope.map(|_| media_ids.as_slice()))?;
         snap.load_history(conn, profile, scoped_series)?;
-        // The list kept on this device is the owner's until it gets a profile (#632).
-        if profile == anibeam_foundation::trust::OWNER {
-            snap.load_local_entries(conn, scoped_series)?;
-        }
+        snap.load_local_entries(conn, profile, scoped_series)?;
         snap.load_graph_seeds(conn, scope.map(|_| anilist_ids.as_slice()))?;
         snap.imdb = imdb_picks(conn, scoped_series)?;
         snap.mal_scores = mal_scores(conn, scoped_series)?;
@@ -960,19 +957,24 @@ impl Snapshot {
         Ok(())
     }
 
+    /// The list kept on this device for one person (#632): each profile's
+    /// rows are its own.
     fn load_local_entries(
         &mut self,
         conn: &Connection,
+        profile: u64,
         scope: Option<&[u64]>,
     ) -> Result<(), CoreError> {
-        let where_sql = match scope {
-            Some(ids) => format!(" WHERE series_id IN ({})", placeholders(ids.len())),
+        let scope_sql = match scope {
+            Some(ids) => format!(" AND series_id IN ({})", placeholders(ids.len())),
             None => String::new(),
         };
         let mut stmt = conn.prepare(&format!(
-            "SELECT series_id, status, score FROM local_entries{where_sql}"
+            "SELECT series_id, status, score FROM local_lists WHERE profile_id = ?{scope_sql}"
         ))?;
-        let rows = stmt.query_map(params_from_iter(ids_as_i64(scope.unwrap_or(&[]))), |r| {
+        let mut args = vec![profile as i64];
+        args.extend(ids_as_i64(scope.unwrap_or(&[])));
+        let rows = stmt.query_map(params_from_iter(args), |r| {
             Ok((
                 r.get::<_, i64>(0)? as u64,
                 r.get::<_, Option<String>>(1)?

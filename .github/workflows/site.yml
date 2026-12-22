@@ -1,8 +1,7 @@
 name: Site
 
-# Publishes the website in site/ on GitHub Pages whenever it changes on main (#768). A pull
-# request touching it, or the patch notes What's new is built from, only assembles the site,
-# so a broken build shows before the merge. The custom domain is set in the repo's Pages
+# Publishes the website in site/ on GitHub Pages whenever it changes on main (#768). On a
+# pull request ci.yml assembles it, so a broken build shows before the merge. The custom domain is set in the repo's Pages
 # settings, not in a CNAME file. What's new updates whenever CHANGELOG.md changes on main,
 # and nightly.yml and release.yml also deploy the site once a release is public.
 # Every deploy also signs the apt and dnf repos from the newest stable release's packages into
@@ -19,15 +18,6 @@ on:
       - apps/phone/CHANGELOG.md
       - apps/desktop/packaging/linux/repos.sh
       - apps/desktop/packaging/linux/publish-repos.sh
-  pull_request:
-    paths:
-      - site/**
-      - assets/logo/**
-      - .github/workflows/site.yml
-      - apps/desktop/CHANGELOG.md
-      # PRs opened before the move (#1477) still list apps/linux; drop once they merge main.
-      - apps/linux/CHANGELOG.md
-      - apps/phone/CHANGELOG.md
   workflow_dispatch:
 
 permissions:
@@ -40,19 +30,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-      - run: site/build.sh "$RUNNER_TEMP/site"
-
   deploy:
-    if: github.event_name != 'pull_request'
-
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment:

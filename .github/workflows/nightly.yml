@@ -13,6 +13,10 @@ name: Nightly
 # track hears about it; the Stable track never does. release.yml promotes the newest nightly
 # to a stable version. The ten newest nightlies are kept. docs/releasing.md has the whole line.
 #
+# A platform that fails to build is not published: Linux, Windows and macOS share one release,
+# which the updater and the download page read as a whole, so one of them broken holds all three
+# on the last nightly. The failure opens an issue, which closes once the platform builds (#1850).
+#
 # The phone rides the same train under its own number: when the phone or what it builds on
 # changed since its last nightly, a build of its APK from apps/phone/Cargo.toml's version,
 # 2.4.3-nightly.20261030.12, is published as android-v2.4.3-nightly.20261030.12, with the
@@ -86,7 +90,7 @@ jobs:
           desktop_paths=(crates i18n apps/desktop apps/cli Cargo.toml Cargo.lock rust-toolchain.toml)
           desktop_build=(.github/workflows/nightly.yml .github/workflows/macos.yml .github/workflows/linux.yml .github/workflows/windows.yml .github/workflows/arch.yml)
           phone_paths=(apps/phone crates i18n Cargo.toml Cargo.lock rust-toolchain.toml)
-          phone_build=(.github/workflows/nightly.yml .github/workflows/android-apk.yml .github/workflows/ios-ipa.yml)
+          phone_build=(.github/workflows/nightly.yml .github/workflows/android-apk.yml .github/workflows/ios-ipa.yml .github/workflows/android.yml)
           sha="$(git rev-parse HEAD)"
           day="$(date -u +%Y%m%d)"
           here_version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n1)-nightly.$day.$GITHUB_RUN_NUMBER"
@@ -262,9 +266,8 @@ jobs:
       version: ${{ needs.gate.outputs.here_version }}
       tests: ${{ needs.gate.outputs.tests }}
 
-  # The AUR tarball is built only to show it still packs (#993): a pull request builds it only
-  # under the `full ci` label (#986), so a rolling Arch update that breaks it shows up here,
-  # before a release. Not published.
+  # The AUR tarball is built only to show it still packs (#993): no pull request builds
+  # it, so a rolling Arch update that breaks it shows up here, before a release. Not published.
   arch:
     needs: gate
     if: needs.gate.outputs.build == 'true'
@@ -295,11 +298,50 @@ jobs:
       version: ${{ needs.gate.outputs.here_phone_version }}
       nightly: true
 
+  # The phone's tests and clippy. A pull request runs them only for a change in apps/phone/, so
+  # what a change in the core does to them shows here. No nightly waits for it.
+  phone-checks:
+    needs: gate
+    if: needs.gate.outputs.phone == 'true'
+    uses: ./.github/workflows/android.yml
+    with:
+      ref: ${{ needs.gate.outputs.here_sha }}
+
+  # Pull requests are checked on Linux only (#1848), so this is where a break on another
+  # platform shows: each one that failed gets an issue, or its open one updated, and one that
+  # builds again has its issue closed.
+  issues:
+    needs: [gate, macos, linux, windows, arch, android, ios, phone-checks]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (needs.gate.outputs.build == 'true' || needs.gate.outputs.phone == 'true') }}
+    runs-on: ubuntu-latest
+    # A push's run and a dispatched one can end together, and must not both open the issue. The
+    # workflow's own group runs one of each at a time, so no third job drops the one waiting here.
+    concurrency:
+      group: nightly-issues
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: The script's own test
+        run: scripts/ci/nightly-issues.py --self-test
+      # Its name is how a later run sees this one reported (REPORT in the script).
+      - name: An issue for each platform that broke
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULTS: ${{ toJSON(needs) }}
+          SHA: ${{ needs.gate.outputs.here_sha }}
+          FORCE: ${{ inputs.force || 'false' }}
+        run: scripts/ci/nightly-issues.py
+
   # A build of main records what it built, so a later nightly can publish it without building
-  # again. An app counts as built only when every one of its builds succeeded.
+  # again. An app counts as built only when every one of its builds succeeded. A dispatched
+  # nightly records too, for nightly-issues.py to know its commit; only main's builds are reused.
   record:
     needs: [gate, macos, linux, windows, android, ios]
-    if: ${{ !cancelled() && github.event_name == 'push' && (needs.gate.outputs.build == 'true' || needs.gate.outputs.phone == 'true') }}
+    if: ${{ !cancelled() && (needs.gate.outputs.build == 'true' || needs.gate.outputs.phone == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - name: Write the record
@@ -320,6 +362,8 @@ jobs:
         with:
           name: nightly-build
           path: record/build.env
+          # Running the failed jobs again writes it again.
+          overwrite: true
 
   publish:
     needs: [gate, macos, linux, windows]

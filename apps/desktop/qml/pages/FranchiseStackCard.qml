@@ -66,13 +66,13 @@ Item {
     }
 
     // ---- Stacked card edges peeking above the lead poster
-    readonly property real stackDrop: 8
+    readonly property real stackDrop: theme.space(2)
     Rectangle {
         x: theme.space(3)
         y: 0
         width: Math.max(0, root.posterWidth - theme.space(6))
         height: theme.radiusTile + root.stackDrop
-        radius: theme.radiusMd
+        radius: theme.radiusTile
         antialiasing: true
         color: theme.surfaceRaised
         border.color: theme.lineStrong
@@ -81,10 +81,10 @@ Item {
     }
     Rectangle {
         x: theme.space(1.5)
-        y: 4
+        y: theme.space(1)
         width: Math.max(0, root.posterWidth - theme.space(3))
         height: theme.radiusTile + root.stackDrop
-        radius: theme.radiusMd
+        radius: theme.radiusTile
         antialiasing: true
         color: theme.raised
         border.color: theme.lineStrong
@@ -101,14 +101,17 @@ Item {
         height: Math.max(1, root.posterHeight - root.stackDrop)
         smoothing: theme.cornerSmoothing
         color: theme.tile
-        borderColor: root.activeFocus ? theme.focusRing : root.lift > 0.01 ? theme.tone(theme.line, theme.accent, root.lift) : theme.line
-        borderWidth: root.activeFocus ? 2 : 1
+        // Focus draws the hover outline at full strength, and the one ring outside the
+        // poster, as Card does, so focus never reads as hover
+        borderColor: root.activeFocus ? theme.accent : root.lift > 0.01 ? theme.tone(theme.line, theme.accent, root.lift) : theme.line
+        borderWidth: 1
         source: root.lead && root.lead.poster ? Fmt.fileUrl(root.lead.poster) : ""
         glyph: "layers"
         glyphSize: theme.space(7)
         glyphColor: theme.textDim
+        FocusRing { shown: root.activeFocus }
 
-        // Compact Grid overlay: scrim (only over a real poster) + title + "N releases · Franchise"
+        // Compact Grid overlay: scrim (only over a real poster) + title + "Franchise"
         Rectangle {
             visible: !root.comfortable && posterBox.ready
             anchors.left: parent.left
@@ -118,7 +121,7 @@ Item {
             radius: posterBox.radius
             gradient: Gradient {
                 GradientStop { position: 0.0; color: "transparent" }
-                GradientStop { position: 0.45; color: Qt.rgba(theme.posterScrim.r, theme.posterScrim.g, theme.posterScrim.b, 0.62) }
+                GradientStop { position: 0.45; color: theme.scrimAt(0.62) }
                 GradientStop { position: 1.0; color: theme.posterScrim }
             }
         }
@@ -142,7 +145,6 @@ Item {
             Label {
                 width: parent.width
                 msg: "library-franchise-meta"
-                msgArgs: ({ count: root.releaseCount })
                 role: "ledger"
                 color: posterBox.ready ? theme.onPosterDim : theme.textDim
                 maximumLineCount: 1
@@ -161,8 +163,8 @@ Item {
             height: pillText.implicitHeight + theme.space(1.5)
             width: pillText.implicitWidth + theme.space(3)
             radius: theme.radiusSm
-            color: Qt.rgba(8 / 255, 9 / 255, 11 / 255, 0.78)
-            border.color: Qt.rgba(1, 1, 1, 0.16)
+            color: theme.posterTag
+            border.color: theme.artEdge
             border.width: 1
             Label {
                 id: pillText
@@ -170,7 +172,7 @@ Item {
                 msg: "library-franchise-releases"
                 msgArgs: ({ count: root.releaseCount })
                 role: "ledger"
-                font.pointSize: theme.typeSmall * 0.9
+                font.pointSize: theme.typeSmall
                 color: theme.onPoster
             }
         }
@@ -188,14 +190,13 @@ Item {
             text: root.displayTitle
             role: "title"
             font.pointSize: theme.typeNormal
-            color: theme.tone(theme.text, theme.accent, root.lift)
+            color: theme.tone(theme.text, theme.accentInk, root.lift)
             maximumLineCount: 1
             elide: Text.ElideRight
         }
         Label {
             width: parent.width
             msg: "library-franchise-meta"
-            msgArgs: ({ count: root.releaseCount })
             role: "ledger"
             color: theme.textDim
             maximumLineCount: 1

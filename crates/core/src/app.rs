@@ -57,9 +57,11 @@ pub(crate) fn set_preferences(core: &Core, preferences: Preferences) -> Result<R
         let before = prefs::load_preferences(c)?;
         // Only SetTailnetDeviceTrust changes which devices are off,
         // so a stale copy of the preferences saved from a page
-        // can never switch a device back on.
+        // can never switch a device back on. The same goes for whose
+        // computer this is, which only SetTailnetOwner changes.
         let mut p = p;
         p.tailnet_switched_off = before.tailnet_switched_off.clone();
+        p.tailnet_owner = before.tailnet_owner.clone();
         prefs::save_preferences(c, &p)?;
         Ok((before, p))
     })?;

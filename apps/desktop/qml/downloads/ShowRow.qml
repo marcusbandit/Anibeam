@@ -26,18 +26,18 @@ Item {
     property string glyph: "rss"
     property bool busy: false
     signal opened()
-    Accessible.role: Accessible.Button
-    Accessible.name: title
-    Accessible.onPressAction: opened()
     signal action(Item anchor)
 
     width: parent ? parent.width : theme.space(100)
     height: theme.space(23)
-    opacity: busy ? 0.45 : 1
+    opacity: busy ? theme.disabledOpacity : 1
+    // Over the rows beside it, so its focus ring shows whole
+    z: press.activeFocus || actionButton.activeFocus ? 1 : 0
 
     Rectangle { anchors.fill: parent; radius: theme.radiusSm; color: hov.hovered ? theme.raised : "transparent" }
     HoverHandler { id: hov }
-    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.opened() }
+    // The row is a Tab stop: Return opens it, and Tab goes on to its action
+    PressArea { id: press; anchors.fill: parent; ringRadius: theme.radiusSm; Accessible.name: root.title; onActivated: root.opened() }
 
     PosterImage {
         id: thumb
@@ -65,7 +65,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.title
                 role: "title"
-                font.pointSize: theme.typeNormal * 1.12
+                font.pointSize: theme.typeNormal
                 elide: Text.ElideRight
             }
             Row {
@@ -74,22 +74,12 @@ Item {
                 spacing: theme.space(1.5)
                 Repeater {
                     model: root.chips
-                    Rectangle {
-                        id: chip
+                    // A static tag: a small Chip with its state dot
+                    Chip {
                         required property var modelData
-                        radius: theme.radiusSm
-                        width: chipInner.implicitWidth + theme.space(2) * 2
-                        height: chipInner.implicitHeight + theme.space(0.75) * 2
-                        color: theme.raised
-                        border.color: theme.line
-                        border.width: 1
-                        Row {
-                            id: chipInner
-                            anchors.centerIn: parent
-                            spacing: theme.space(1.25)
-                            Rectangle { visible: !!chip.modelData.dot; anchors.verticalCenter: parent.verticalCenter; width: theme.space(2); height: width; radius: width / 2; color: chip.modelData.dot || "transparent" }
-                            Label { text: chip.modelData.text; role: "ledger"; font.pointSize: theme.typeSmall; color: theme.text }
-                        }
+                        small: true
+                        text: modelData.text
+                        dot: modelData.dot || "transparent"
                     }
                 }
             }
@@ -100,7 +90,7 @@ Item {
             Label { text: root.facts; role: "ui"; color: theme.textDim; elide: Text.ElideRight; width: Math.min(implicitWidth, parent.width - troubleLabel.width - parent.spacing) }
             Label { id: troubleLabel; visible: text !== ""; text: root.trouble; role: "ui"; color: theme.red }
         }
-        Label { width: parent.width; visible: text !== ""; text: root.folder; role: "ledger"; color: theme.textFaint; elide: Text.ElideMiddle }
+        Label { width: parent.width; visible: text !== ""; text: root.folder; role: "ledger"; color: theme.textDim; elide: Text.ElideMiddle }
         EpisodeCubes {
             visible: root.cubes !== "" || root.progress >= 0
             width: Math.min(parent.width, theme.space(110))
@@ -122,6 +112,8 @@ Item {
         text: root.actionText
         icon: root.actionIcon
         small: true
+        // The whole row height clicks it
+        hitHeight: root.height
         onClicked: root.action(actionButton)
     }
     Rectangle { anchors.bottom: parent.bottom; x: theme.space(2); width: parent.width - theme.space(4); height: 1; color: theme.line; opacity: 0.5 }

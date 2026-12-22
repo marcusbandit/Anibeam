@@ -105,8 +105,8 @@ Item {
     PosterTone { id: toneOf; source: page.s.poster ? Fmt.fileUrl(page.s.poster) : "" }
     readonly property color bandBase: theme.bandBase(toneOf.tone, page.s.poster ? 0.5 : 0.25)
     readonly property color inkAccent: theme.bandAccent(toneOf.tone, bandBase)
-    readonly property color ink: "#f4f6f8"
-    readonly property color inkDim: Qt.rgba(1, 1, 1, 0.68)
+    readonly property color ink: theme.onArt
+    readonly property color inkDim: theme.onArtDim
     readonly property bool hasBackdrop: !!page.s.backdrop
     readonly property bool hasHeadArt: hasBackdrop || !!page.s.poster
     readonly property bool isAiring: page.s.status === "RELEASING"
@@ -150,7 +150,7 @@ Item {
                 Label {
                     visible: posterRow.labelled
                     width: theme.space(32)
-                    text: page.relationLabel(modelData.relation) + (modelData.format ? "  " + page.formatLabel(modelData.format) : "")
+                    text: modelData.format ? words.t("show-relation-format", { relation: page.relationLabel(modelData.relation), format: page.formatLabel(modelData.format) }) : page.relationLabel(modelData.relation)
                     role: "ledger"; color: theme.textDim
                     elide: Text.ElideRight
                 }
@@ -164,6 +164,7 @@ Item {
 
         Button {
             objectName: "show-back"
+            onArt: true
             small: true
             flat: true
             icon: "chevron-left"
@@ -196,8 +197,6 @@ Item {
                 backdrop: page.s.backdrop || ""
                 backdropTop: !!page.s.backdrop && page.s.backdrop === page.s.banner
                 poster: page.s.poster || ""
-                fadeStart: Math.max(0.05, (band.topPad - theme.space(24) - y) / height)
-                fadeSolid: Math.min(0.98, (band.topPad + band.contentH * 0.8 - y) / height)
             }
 
             PosterImage {
@@ -206,7 +205,7 @@ Item {
                 y: band.topPad + Math.max(0, band.contentH - band.posterH)
                 height: band.posterH
                 width: Math.round(height * 2 / 3)
-                color: Qt.rgba(0, 0, 0, 0.3)
+                color: theme.artGlass
                 source: page.s.poster ? Fmt.fileUrl(page.s.poster) : ""
                 sourceSize: Qt.size(theme.posterDecodeSize.width * 2, theme.posterDecodeSize.height * 2)
                 Label { visible: !page.s.poster; anchors.centerIn: parent; msg: "show-no-poster"; color: page.inkDim; role: "ui"; font.pointSize: theme.typeSmall }
@@ -256,7 +255,7 @@ Item {
                         wrapMode: Text.Wrap
                         maximumLineCount: 2
                         elide: Text.ElideRight
-                        lineHeight: 0.92
+                        lineHeight: theme.lineTight
                     }
                 }
 
@@ -307,12 +306,12 @@ Item {
                     }
                     add: Transition {
                         enabled: !theme.reducedMotion && page.factsFolding
-                        NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 180; easing.type: Easing.OutCubic }
-                        NumberAnimation { property: "scale"; from: 0.85; to: 1; duration: 180; easing.type: Easing.OutCubic }
+                        NumberAnimation { property: "opacity"; from: 0; to: 1; duration: theme.motionNormal; easing.type: theme.easeOut }
+                        NumberAnimation { property: "scale"; from: 0.85; to: 1; duration: theme.motionNormal; easing.type: theme.easeOut }
                     }
                     move: Transition {
                         enabled: !theme.reducedMotion
-                        NumberAnimation { properties: "x,y"; duration: 180; easing.type: Easing.OutCubic }
+                        NumberAnimation { properties: "x,y"; duration: theme.motionNormal; easing.type: theme.easeOut }
                     }
                 }
                 // The genres, quieter than the facts
@@ -329,7 +328,7 @@ Item {
                     visible: (page.s.studios || []).length > 0
                     spacing: theme.space(1.5)
                     Label { msg: "series-studio"; role: "ui"; color: page.inkDim }
-                    Label { text: (page.s.studios || [])[0] || ""; role: "ui"; font.weight: 600; color: page.ink }
+                    Label { text: (page.s.studios || [])[0] || ""; role: "ui"; font.weight: theme.roleWeight("title"); color: page.ink }
                 }
                 // Not in the library, said plainly where a series shows its progress
                 Row {
@@ -346,6 +345,7 @@ Item {
                     spacing: theme.space(2.5)
                     Button {
                         objectName: "show-get"
+                        onArt: true
                         primary: true
                         tint: page.inkAccent
                         icon: "download"
@@ -355,18 +355,20 @@ Item {
                     Button {
                         id: listButton
                         objectName: "show-list"
+                        onArt: true
                         ghost: true
                         icon: page.s.list_status ? frame.listIcon(page.s.list_status) : "bookmark"
                         text: page.listText(page.s.list_status)
                         onClicked: {
                             if (!page.tracked) { frame.openConnect("Anilist"); return }
                             var p = listButton.mapToItem(null, 0, listButton.height + theme.space(1))
-                            frame.openMenu(p.x, p.y, page.statusItems())
+                            frame.openMenu(p.x, p.y, page.statusItems(), { from: listButton })
                         }
                     }
                     Button {
                         id: rateButton
                         objectName: "show-score"
+                        onArt: true
                         ghost: true
                         icon: "star"
                         text: page.hasScore ? words.t("series-your-score", { score: words.score(page.s.score) }) : words.t("series-rate")
@@ -377,6 +379,7 @@ Item {
                     }
                     Button {
                         objectName: "show-trailer"
+                        onArt: true
                         visible: !!page.s.trailer
                         ghost: true
                         icon: "clapperboard"
@@ -385,7 +388,8 @@ Item {
                     }
                     Button {
                         objectName: "show-anilist"
-                        width: height
+                        onArt: true
+                        round: true
                         ghost: true
                         icon: "anilist"
                         accessibleName: words.t("series-open-anilist")
@@ -394,8 +398,9 @@ Item {
                     }
                     Button {
                         objectName: "show-mal"
+                        onArt: true
                         visible: !!page.s.mal_id
-                        width: height
+                        round: true
                         ghost: true
                         icon: "myanimelist"
                         accessibleName: words.t("series-open-mal")
@@ -406,123 +411,124 @@ Item {
             }
         }
 
-        Item { width: 1; height: theme.space(4) }
-
-        // ---- Because you watched: the user's own shows this one is most like
-        Column {
-            objectName: "show-because"
-            width: parent.width
-            spacing: theme.space(3)
-            visible: (page.s.because || []).length > 0 || (page.s.hidden_loved || 0) > 0
-            Heading { text: words.t("show-because-you-watched"); fact: (page.s.hidden_loved || 0) > 0 ? words.t("show-hidden-loved", { count: page.s.hidden_loved }) : "" }
-            Flow {
-                width: parent.width
-                spacing: theme.space(4)
-                Repeater {
-                    model: page.s.because || []
-                    Column {
-                        required property var modelData
-                        spacing: theme.space(1.5)
-                        RecommendationCard {
-                            width: theme.space(40)
-                            rec: { "anilist_id": modelData.anilist_id, "title": modelData.title, "poster": modelData.poster, "owned": modelData.owned, "list_status": "" }
-                            onOpened: page.open(modelData)
-                        }
-                        Label {
-                            text: modelData.score !== null && modelData.score !== undefined ? words.t("show-you-gave-it", { score: Number(modelData.score).toFixed(1) }) : ""
-                            role: "ledger"; color: theme.textDim
-                        }
-                    }
-                }
-            }
-            Item { width: 1; height: theme.space(2) }
-        }
-
-        // ---- The story
+        // ---- The sections under the head, one gap between each and a wider one above the first
         Column {
             width: parent.width
-            spacing: theme.space(3)
-            visible: !!page.s.synopsis
-            Heading { text: words.t("show-story") }
-            Label {
-                width: Math.min(parent.width, theme.space(220))
-                text: page.s.synopsis || ""
-                role: "ui"
-                color: theme.textDim
-                wrapMode: Text.Wrap
-            }
-            Item { width: 1; height: theme.space(2) }
-        }
+            topPadding: theme.space(8)
+            spacing: theme.space(9)
 
-        // ---- The other titles, as on a series page: selectable, to copy into a search
-        Column {
-            objectName: "show-other-titles"
-            width: parent.width
-            spacing: theme.space(3)
-            visible: page.otherTitles.length > 0
-            Heading { text: words.t("series-other-titles") }
+            // ---- Because you watched: the user's own shows this one is most like
             Column {
-                width: Math.min(parent.width, theme.space(140))
-                spacing: theme.space(1.5)
-                Repeater {
-                    model: page.otherTitles
-                    TextEdit {
-                        required property string modelData
-                        width: parent.width
-                        text: modelData
-                        readOnly: true
-                        selectByMouse: true
-                        color: theme.textDim
-                        selectionColor: theme.accentSoft
-                        selectedTextColor: theme.text
-                        wrapMode: TextEdit.Wrap
-                        font.family: theme.roleFamily("ui"); font.pointSize: theme.roleSize("ui"); font.weight: theme.roleWeight("ui")
-                        font.variableAxes: theme.roleAxes("ui")
+                objectName: "show-because"
+                width: parent.width
+                spacing: theme.space(3)
+                visible: (page.s.because || []).length > 0 || (page.s.hidden_loved || 0) > 0
+                Heading { text: words.t("show-because-you-watched"); fact: (page.s.hidden_loved || 0) > 0 ? words.t("show-hidden-loved", { count: page.s.hidden_loved }) : "" }
+                Flow {
+                    width: parent.width
+                    spacing: theme.space(4)
+                    Repeater {
+                        model: page.s.because || []
+                        Column {
+                            required property var modelData
+                            spacing: theme.space(1.5)
+                            RecommendationCard {
+                                width: theme.space(40)
+                                rec: { "anilist_id": modelData.anilist_id, "title": modelData.title, "poster": modelData.poster, "owned": modelData.owned, "list_status": "" }
+                                onOpened: page.open(modelData)
+                            }
+                            Label {
+                                text: modelData.score !== null && modelData.score !== undefined ? words.t("show-you-gave-it", { score: words.score(modelData.score) }) : ""
+                                role: "ledger"; color: theme.textDim
+                            }
+                        }
                     }
                 }
             }
-            Item { width: 1; height: theme.space(2) }
-        }
 
-        // ---- The tags; the genres sit in the head, and a spoiler tag is never among them
-        Column {
-            width: parent.width
-            spacing: theme.space(3)
-            visible: (page.s.tags || []).length > 0
-            Heading { text: words.t("series-tags") }
-            Flow {
+            // ---- The story
+            Column {
                 width: parent.width
-                spacing: theme.space(1.5)
-                Repeater { model: (page.s.tags || []).slice(0, 16); Chip { required property var modelData; text: modelData.name; mono: false; hint: modelData.rank ? modelData.rank + "%" : "" } }
+                spacing: theme.space(3)
+                visible: !!page.s.synopsis
+                Heading { text: words.t("show-story") }
+                // The series page's reading measure, so the two heads read alike
+                Label {
+                    width: Math.min(parent.width, theme.space(140))
+                    text: page.s.synopsis || ""
+                    role: "ui"
+                    color: theme.textDim
+                    wrapMode: Text.Wrap
+                }
             }
-            Item { width: 1; height: theme.space(2) }
-        }
 
-        // ---- Related shows, prequels and sequels first
-        Column {
-            objectName: "show-relations"
-            width: parent.width
-            spacing: theme.space(3)
-            visible: (page.s.relations || []).length > 0
-            Heading { text: words.t("show-related") }
-            PosterRow { items: page.s.relations || []; labelled: true }
-            Item { width: 1; height: theme.space(2) }
-        }
+            // ---- The other titles, as on a series page: selectable, to copy into a search
+            Column {
+                objectName: "show-other-titles"
+                width: parent.width
+                spacing: theme.space(3)
+                visible: page.otherTitles.length > 0
+                Heading { text: words.t("series-other-titles") }
+                Column {
+                    width: Math.min(parent.width, theme.space(140))
+                    spacing: theme.space(1.5)
+                    Repeater {
+                        model: page.otherTitles
+                        TextEdit {
+                            required property string modelData
+                            width: parent.width
+                            text: modelData
+                            readOnly: true
+                            selectByMouse: true
+                            color: theme.textDim
+                            selectionColor: theme.accentSoft
+                            selectedTextColor: theme.text
+                            wrapMode: TextEdit.Wrap
+                            font.family: theme.roleFamily("ui"); font.pointSize: theme.roleSize("ui"); font.weight: theme.roleWeight("ui")
+                            font.variableAxes: theme.roleAxes("ui")
+                        }
+                    }
+                }
+            }
 
-        // ---- AniList's own recommendations
-        Column {
-            objectName: "show-recommendations"
-            width: parent.width
-            spacing: theme.space(3)
-            visible: (page.s.recommendations || []).length > 0
-            Heading { text: words.t("show-recommendations"); fact: words.t("show-from-anilist") }
-            PosterRow { items: page.s.recommendations || [] }
+            // ---- The tags; the genres sit in the head, and a spoiler tag is never among them
+            Column {
+                width: parent.width
+                spacing: theme.space(3)
+                visible: (page.s.tags || []).length > 0
+                Heading { text: words.t("series-tags") }
+                Flow {
+                    width: parent.width
+                    spacing: theme.space(1.5)
+                    Repeater { model: (page.s.tags || []).slice(0, 16); Chip { required property var modelData; text: modelData.rank ? modelData.name + " " + modelData.rank + "%" : modelData.name; mono: false } }
+                }
+            }
+
+            // ---- Related shows, prequels and sequels first
+            Column {
+                objectName: "show-relations"
+                width: parent.width
+                spacing: theme.space(3)
+                visible: (page.s.relations || []).length > 0
+                Heading { text: words.t("show-related") }
+                PosterRow { items: page.s.relations || []; labelled: true }
+            }
+
+            // ---- AniList's own recommendations
+            Column {
+                objectName: "show-recommendations"
+                width: parent.width
+                spacing: theme.space(3)
+                visible: (page.s.recommendations || []).length > 0
+                Heading { text: words.t("show-recommendations"); fact: words.t("show-from-anilist") }
+                PosterRow { items: page.s.recommendations || [] }
+            }
         }
 
         Label {
             visible: page.reading !== null
             text: words.t("show-reading-rest")
-            role: "ui"; color: theme.textFaint
+            role: "ui"; color: theme.textDim
         }
     }
 

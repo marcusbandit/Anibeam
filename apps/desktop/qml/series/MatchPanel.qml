@@ -239,7 +239,7 @@ Sheet {
                 objectName: "match-search"
                 width: parent.width - providerSeg.width - parent.spacing
                 placeholder: words.t("match-search-placeholder", { provider: root.providerName })
-                hint: ""
+                shortcut: ""
                 onTextChanged: if (root.visible) { searchDebounce.restart(); list.currentIndex = -1 }
                 // Up and Down walk the results, Return applies the one walked to, else the first
                 onStepped: function(by) { if (root.results.length) list.currentIndex = Math.max(0, Math.min(root.results.length - 1, list.currentIndex + by)) }
@@ -305,6 +305,7 @@ Sheet {
         model: root.results
         boundsBehavior: Flickable.StopAtBounds
         QC.ScrollBar.vertical: ThinScrollBar {}
+        WheelStep { flick: list }
         delegate: Corner {
             id: result
             required property var modelData
@@ -315,9 +316,11 @@ Sheet {
             radius: theme.radiusInner(theme.space(1))
             smoothing: theme.cornerSmoothing
             color: resultMouse.pressed ? theme.surfacePressed : resultMouse.containsMouse || ListView.isCurrentItem ? theme.floatHover : "transparent"
-            borderColor: ListView.isCurrentItem ? theme.focusRing : "transparent"; borderWidth: ListView.isCurrentItem ? 1 : 0
-            // The whole row applies, not only its button
-            PressArea { id: resultMouse; anchors.fill: parent; onActivated: root.applyResult(result.modelData); Accessible.name: theme.nameNear(parent) }
+            // The search field owns the keys and walks the rows: the row it is on draws the one
+            // focus ring, on its edge since the list clips what is outside
+            FocusRing { shown: result.ListView.isCurrentItem; outset: 0 }
+            // The whole row applies, not only its button; no Tab stop of its own
+            PressArea { id: resultMouse; anchors.fill: parent; takesFocus: false; ring: false; onActivated: root.applyResult(result.modelData); Accessible.name: theme.nameNear(parent) }
             PosterImage {
                 id: cover
                 x: theme.space(2)
@@ -332,8 +335,8 @@ Sheet {
                 anchors.right: applyBtn.left; anchors.rightMargin: theme.space(3)
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: theme.space(0.5)
-                Label { width: parent.width; text: result.modelData.title || ""; role: "title"; font.pointSize: theme.typeNormal; elide: Text.ElideRight }
-                Label { visible: !!result.modelData.alt_title; width: parent.width; text: result.modelData.alt_title || ""; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim; elide: Text.ElideRight }
+                Label { id: resultTitle; width: parent.width; text: result.modelData.title || ""; role: "title"; font.pointSize: theme.typeNormal; elide: Text.ElideRight }
+                Label { id: resultAlt; visible: !!result.modelData.alt_title; width: parent.width; text: result.modelData.alt_title || ""; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim; elide: Text.ElideRight }
                 Label {
                     width: parent.width
                     text: root.resultMeta(result.modelData)
@@ -348,6 +351,12 @@ Sheet {
                 msg: "action-apply"
                 small: true
                 onClicked: root.applyResult(result.modelData)
+            }
+            // Two long romaji titles cut at the same spot read alike, so the row's tip carries
+            // each title that was cut short, one to a line
+            Tooltip {
+                text: [resultTitle.truncated ? resultTitle.text : "", resultAlt.visible && resultAlt.truncated ? resultAlt.text : ""]
+                    .filter(function(t) { return t !== "" }).join("\n")   // i18n: none
             }
         }
     }

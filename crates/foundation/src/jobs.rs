@@ -595,6 +595,7 @@ mod tests {
 
     fn card(id: u64) -> SeriesCard {
         SeriesCard {
+            places: Vec::new(),
             id,
             kind: SeriesKind::Show,
             path: format!("/lib/series-{id}"),

@@ -39,14 +39,14 @@ impl ShellPaths {
         match root {
             Some(r) => Ok(ShellPaths {
                 core: CorePaths::under(r),
-                runtime_dir: r.join("runtime"),
+                runtime_dir: anibeam_service::runtime_dir(Some(r))?,
                 builtin_themes,
                 bundled_mpv_conf_override,
                 mpv_config_home: None,
             }),
             None => {
                 let core = CorePaths::xdg().map_err(|e| e.to_string())?;
-                let runtime_dir = user_runtime_dir()?;
+                let runtime_dir = anibeam_service::runtime_dir(None)?;
                 Ok(ShellPaths {
                     core,
                     runtime_dir,
@@ -130,20 +130,6 @@ fn mpv_config_home() -> Option<PathBuf> {
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
 }
 
-/// The per-user directory the lock lives in. Linux has `$XDG_RUNTIME_DIR` for exactly
-/// this; macOS has no such thing, and its `$TMPDIR` is already per user
-/// (`/var/folders/.../T/`), so that is where a Mac keeps it.
-fn user_runtime_dir() -> Result<PathBuf, String> {
-    if let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR") {
-        return Ok(PathBuf::from(dir));
-    }
-    // Windows' temp directory is per user too.
-    if cfg!(any(target_os = "macos", windows)) {
-        return Ok(std::env::temp_dir());
-    }
-    Err("XDG_RUNTIME_DIR is not set".to_string())
-}
-
 /// What the theme engine reads: theme.toml and the two theme directories.
 impl ShellPaths {
     pub fn config_dir(&self) -> PathBuf {
@@ -157,6 +143,20 @@ impl ShellPaths {
     }
     pub fn builtin_themes_dir(&self) -> PathBuf {
         self.builtin_themes.clone()
+    }
+}
+
+/// What add-ons and icons read (docs/addons/README.md): the add-ons the person installed, the
+/// glyphs they dropped in, and the glyphs fetched on first use.
+impl ShellPaths {
+    pub fn addons_dir(&self) -> PathBuf {
+        self.config_dir().join("addons")
+    }
+    pub fn user_icons_dir(&self) -> PathBuf {
+        self.config_dir().join("icons")
+    }
+    pub fn icon_cache_dir(&self) -> PathBuf {
+        self.cache_dir().join("icons")
     }
 }
 
@@ -182,12 +182,14 @@ impl ShellPaths {
             .clone()
             .unwrap_or_else(|| share_dir().join("mpv.conf"))
     }
+    /// The lock and the socket sit where `anibeam-cli serve` looks for them too, so the
+    /// window and either service hand the library to each other.
     pub fn lock_path(&self) -> PathBuf {
-        self.runtime_dir.join("anibeam.lock")
+        anibeam_service::lock_path(&self.runtime_dir)
     }
-    /// Where `anibeam serve` answers the window that wants the library back.
+    /// Where the host service answers the window that wants the library back.
     pub fn service_socket(&self) -> PathBuf {
-        self.runtime_dir.join("anibeam-host.sock")
+        anibeam_service::socket_path(&self.runtime_dir)
     }
     /// Where the open window takes `anibeam ctl` requests (#1205).
     pub fn control_socket(&self) -> PathBuf {
@@ -241,6 +243,15 @@ mod tests {
         );
         assert_eq!(p.bundled_mpv_conf(), share_dir().join("mpv.conf"));
         assert_eq!(p.cache_dir(), PathBuf::from("/tmp/sandbox/cache"));
+        assert_eq!(p.addons_dir(), PathBuf::from("/tmp/sandbox/config/addons"));
+        assert_eq!(
+            p.user_icons_dir(),
+            PathBuf::from("/tmp/sandbox/config/icons")
+        );
+        assert_eq!(
+            p.icon_cache_dir(),
+            PathBuf::from("/tmp/sandbox/cache/icons")
+        );
     }
 
     #[test]

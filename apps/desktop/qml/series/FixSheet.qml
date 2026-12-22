@@ -192,11 +192,11 @@ Sheet {
                 id: heading
                 width: parent.width - closeBtn.width - rescanBtn.width - theme.space(5)
                 spacing: theme.space(3)
-                Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "wrench"; size: theme.space(5); color: theme.accent }
+                Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "wrench"; size: theme.space(5); color: theme.accentInk }
                 Column {
                     width: parent.width - theme.space(8)
                     Label { msg: "fix-title"; role: "title" }
-                    Label { width: parent.width; msg: "fix-lede"; msgArgs: ({ title: root.seriesTitle }); role: "ui"; color: theme.textDim; elide: Text.ElideRight }
+                    Label { width: parent.width; text: root.seriesTitle; role: "ui"; color: theme.textDim; elide: Text.ElideRight }
                 }
             }
             // Files is one place for what is on disk (#432): read the folder again from here
@@ -230,7 +230,7 @@ Sheet {
                 width: parent.width - theme.space(8)
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: theme.space(3)
-                Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "sparkles"; size: theme.space(4.5); color: theme.accent }
+                Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "sparkles"; size: theme.space(4.5); color: theme.accentInk }
                 Label {
                     anchors.verticalCenter: parent.verticalCenter
                     width: parent.width - theme.space(7.5) - useBtn.width - parent.spacing * 2
@@ -310,7 +310,7 @@ Sheet {
                     width: root.readWidth
                     spacing: theme.space(2)
                     Label { anchors.verticalCenter: parent.verticalCenter; text: root.describe(line.modelData.reading); role: "ui"; color: theme.textDim; elide: Text.ElideRight }
-                    Label { visible: line.modelData.fixed; anchors.verticalCenter: parent.verticalCenter; msg: "fix-fixed"; role: "ledger"; color: theme.accent }
+                    Label { visible: line.modelData.fixed; anchors.verticalCenter: parent.verticalCenter; msg: "fix-fixed"; role: "ledger"; color: theme.accentInk }
                 }
                 Dropdown {
                     objectName: "fix-kind-" + line.index
@@ -320,7 +320,7 @@ Sheet {
                     options: root.kinds
                     index: line.st.kind
                     interactive: !line.st.undo && !root.applying
-                    opacity: line.st.undo ? 0.4 : 1
+                    opacity: line.st.undo ? theme.disabledOpacity : 1
                     onPicked: function(i) { root.setEdit(line.modelData, { kind: i, undo: false }) }
                 }
                 Field {
@@ -332,7 +332,7 @@ Sheet {
                     placeholder: line.st.kind === 0 ? words.t("fix-number-placeholder") : words.t("fix-index-placeholder")
                     text: line.st.number
                     enabled: !line.st.undo && !root.applying
-                    opacity: line.st.undo ? 0.4 : 1
+                    opacity: line.st.undo ? theme.disabledOpacity : 1
                     onTextChanged: if (text !== String(line.st.number)) root.setEdit(line.modelData, { number: text, undo: false })
                     // A number this kind cannot take: the field's edge in red
                     Rectangle {
@@ -341,7 +341,7 @@ Sheet {
                         radius: numberField.radius
                         color: "transparent"
                         border.color: theme.red
-                        border.width: 1.5
+                        border.width: 1
                     }
                 }
                 Item {
@@ -354,7 +354,7 @@ Sheet {
                         anchors.centerIn: parent
                         visible: parent.edited || line.modelData.fixed
                         enabled: !root.applying
-                        small: true; flat: true
+                        round: true; flat: true
                         icon: parent.edited ? "x" : "rotate-ccw"
                         text: ""
                         onClicked: if (parent.edited) root.clearEdit(line.modelData); else root.setEdit(line.modelData, { undo: true })
@@ -394,8 +394,10 @@ Sheet {
                 radius: theme.radiusSm
                 color: root.report ? theme.accent : "transparent"
                 border.color: root.report ? theme.accent : (checkMouse.containsMouse ? theme.textDim : theme.lineStrong)
-                border.width: 1.5
-                Icon { visible: root.report; anchors.centerIn: parent; glyph: "check"; size: theme.space(3); color: theme.contrast(theme.accent, Qt.rgba(1, 1, 1, 1)) >= 4.5 ? "#ffffff" : "#0d0e11" }
+                border.width: 1
+                Icon { visible: root.report; anchors.centerIn: parent; glyph: "check"; size: theme.space(3); color: theme.inkOn(theme.accent) }
+                // The check's area is the Tab stop; the ring goes round the box it ticks
+                FocusRing { shown: checkMouse.activeFocus }
             }
             Column {
                 id: reportText
@@ -404,15 +406,11 @@ Sheet {
                 anchors.right: parent.right
                 spacing: theme.space(0.5)
                 Label { width: parent.width; msg: "fix-report"; role: "ui"; font.pointSize: theme.typeSmall; color: theme.text }
-                Label {
-                    width: parent.width
-                    visible: root.report
-                    text: root.agent !== "" ? words.t("fix-report-body-agent", { agent: root.agent }) : words.t("fix-report-body")
-                    role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim; wrapMode: Text.Wrap
-                }
             }
-            MouseArea { id: checkMouse; anchors.fill: parent; hoverEnabled: true; enabled: !root.applying; cursorShape: enabled ? Qt.PointingHandCursor : undefined; onClicked: root.report = !root.report; Accessible.role: Accessible.CheckBox; Accessible.name: theme.nameNear(parent); Accessible.checkable: true; Accessible.checked: root.report
-                Accessible.onPressAction: root.report = !root.report }
+            // The box and its words are one check: a click anywhere on them, or Space on it,
+            // ticks it
+            PressArea { id: checkMouse; anchors.fill: parent; ring: false; enabled: !root.applying; cursorShape: enabled ? Qt.PointingHandCursor : undefined; onActivated: root.report = !root.report
+                Accessible.role: Accessible.CheckBox; Accessible.name: theme.nameNear(parent); Accessible.checkable: true; Accessible.checked: root.report }
         }
         Row {
             id: buttons
@@ -445,7 +443,7 @@ Sheet {
     component Caption: Label {
         role: "ui"
         font.pointSize: theme.typeSmall
-        color: theme.textFaint
+        color: theme.textDim
         elide: Text.ElideRight
     }
 }

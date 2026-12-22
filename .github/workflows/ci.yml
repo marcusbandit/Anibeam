@@ -1,104 +1,82 @@
 name: CI
 
-# Fast checks on every pull request: formatting for the whole workspace, then clippy and
-# the tests for the crates the pull request changed and every crate that builds on them
-# (scripts/ci/affected-crates.py, #1075). A file only one test target reads, such as a patch
-# note, runs that target alone (#1086). The Qt shell (apps/desktop, package
-# anibeam) needs Qt 6.11, MpvQt, libmpv and lld, which an ubuntu runner lacks, so its
-# tests and clippy run in scripts/local-ci.sh, and in linux.yml under the `full ci` label
-# (#986), which sets those up for the AppImage. Runs on main
-# too, so rust-cache keeps a cache every pull request can restore. The toolchain comes from
-# rust-toolchain.toml, which every workflow reads (#526).
-# A change that only touches markdown, docs/ or the website (site/ and site.yml) skips Cargo
-# checks on a pull request (#428, #1548); site.yml checks the website. The two CHANGELOG.md
-# files still run them (the apps compile them in and crates/core/tests/changelog.rs checks them),
-# and ARCHITECTURE.md still triggers pushes on main so the repo structure guard runs on edits to it.
-# Later patterns win, so those lines have to stay after the markdown exclusion. A pull request
-# always starts the workflow, checks repo structure, and makes the code-change call in `changes`,
-# so the `ci` job at the end reports on every pull request: main's ruleset requires it to pass.
+# The one set of checks a pull request waits for, all on Linux, the platform Anibeam is
+# developed on. It compiles what the pull request changed, runs those tests, and checks lint
+# and formatting. Windows, macOS, Arch, the APK and the IPA are built after the merge by
+# nightly.yml, which is where a break on another platform shows. To try one of those before
+# a merge, run its workflow by hand on the branch (gh workflow run windows.yml --ref <branch>),
+# or put the `test build` label on the pull request for installers of everything.
+#
+# `pick` reads which files changed and turns on only the jobs they need:
+#   quick          always: formatting, repo rules, strings, patch notes; no compiler
+#   lint, test     the crates the change touches and every crate that builds on them
+#                  (scripts/ci/affected-crates.py, #1075), the Qt shell aside
+#   desktop        the Qt shell, three jobs side by side: its tests, the app opening its pages,
+#                  and its clippy
+#   phone          only when apps/phone/ changes
+#   ios            only when a file just the iPhone reads changes
+#   site           only when the website or a patch note changes
+# `ci` at the end is the check main's ruleset requires, and the only one automerge.yml reads.
+# scripts/local-ci.sh runs the same checks on a machine. Runs on main too, so rust-cache keeps
+# caches every pull request can restore.
 on:
   push:
     branches: [main]
-    paths:
-      - '**'
-      - '!**.md'
-      - '!docs/**'
-      - 'ARCHITECTURE.md'
-      - '**/CHANGELOG.md'
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A new push to a pull request replaces its running checks. A run on main always finishes, since
+# only a finished one saves the caches; the runs waiting behind it make way for the newest.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   CARGO_TERM_COLOR: always
+  # Nobody attaches a debugger here, and leaving debug info out makes the test builds smaller
+  # and faster. A panic still names its file and line.
+  CARGO_PROFILE_DEV_DEBUG: '0'
 
 jobs:
-  # Whether this run touches anything but markdown, docs/ and the website. The push paths
-  # above skip only markdown and docs/, so main still checks after a site change. Only a
-  # pull request can skip; main and a run by hand always check.
-  changes:
+  pick:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      code: ${{ steps.pick.outputs.code }}
+      args: ${{ steps.pick.outputs.args }}
+      crates: ${{ steps.pick.outputs.crates }}
+      desktop: ${{ steps.pick.outputs.desktop }}
+      phone: ${{ steps.pick.outputs.phone }}
+      ios: ${{ steps.pick.outputs.ios }}
+      site: ${{ steps.pick.outputs.site }}
+    env:
+      # A pull request stacked on another branch holds that branch's change too, which main has
+      # not seen, so it checks every crate (#1550). So do main and a run by hand.
+      EVERYTHING: ${{ github.event_name != 'pull_request' || github.event.pull_request.base.ref != github.event.repository.default_branch }}
+      MAIN: origin/${{ github.event.repository.default_branch }}
     steps:
+      # The merge commit and its first parent: the base a pull request merges into, or the
+      # commit before on main. A stack and a run by hand are compared with where they left main,
+      # which takes the history.
       - uses: actions/checkout@v4
         with:
-          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
-
-      - name: Repo structure
-        run: python3 scripts/ci/check-structure.py
-
-      - name: Fences
-        run: python3 scripts/ci/fences.py
-
-      - id: pick
-        env:
-          EVENT: ${{ github.event_name }}
-        run: |
-          code=true
-          if [ "$EVENT" = pull_request ]; then
-            code=false
-            while IFS= read -r f; do
-              case "$f" in
-                */CHANGELOG.md|CHANGELOG.md) code=true ;;
-                *.md|docs/*|site/*|.github/workflows/site.yml) ;;
-                *) code=true ;;
-              esac
-            done < <(git diff --name-only --no-renames HEAD^1 HEAD)
-          fi
-          echo "code=$code" >> "$GITHUB_OUTPUT"
-          echo "code: $code"
-
-  fmt:
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
+          fetch-depth: ${{ env.EVERYTHING == 'true' && github.event_name != 'push' && '0' || '2' }}
 
       - name: Rust toolchain
+        run: scripts/ci/rust-toolchain.sh
+
+      # `shell: bash` fails the step when pick-jobs.sh fails, not only when tee does.
+      - name: What the change needs
+        id: pick
+        shell: bash
         run: |
-          rustup toolchain install
-          # A runner can hold a partial toolchain without rustc (#674)
-          rustup component add rustc cargo rust-std
+          base='HEAD^1'
+          if [ "$EVERYTHING" = true ] && [ "$GITHUB_EVENT_NAME" != push ]; then base="$(git merge-base "$MAIN" HEAD)"; fi
+          scripts/ci/pick-jobs.sh "$base" | tee -a "$GITHUB_OUTPUT"
 
-      - run: cargo fmt --all --check
-
-  # A patch note this pull request adds has to sit under the newest heading (#480). The
-  # checkout is the merge commit, so its first parent is the base the PR merges into. A PR
-  # that went green before main moved to a new heading can still squash its line under the
-  # old one, so main runs it too, against the commit before: then main goes red instead.
-  changelog:
-    needs: changes
-    if: needs.changes.outputs.code == 'true' && github.event_name != 'workflow_dispatch'
+  quick:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -106,79 +84,200 @@ jobs:
         with:
           fetch-depth: 2
 
-      - run: scripts/ci/changelog-newest.sh HEAD^1
+      - name: Rust toolchain
+        run: scripts/ci/rust-toolchain.sh
 
-  check:
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
+      - run: scripts/local-ci.sh --quick --base HEAD^1
+
+  lint:
+    needs: pick
+    if: needs.pick.outputs.crates == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    env:
-      # The Qt shell needs Qt, MpvQt and libmpv, which this runner lacks; local-ci.sh on a
-      # machine and linux.yml under the `full ci` label check it.
-      SKIP: anibeam
     steps:
       - uses: actions/checkout@v4
         with:
-          # The merge commit and its first parent, the base it merges into, for the crates
-          # the pull request changed.
           fetch-depth: 2
 
       - name: Rust toolchain
-        run: |
-          rustup toolchain install
-          # A runner can hold a partial toolchain without rustc (#674)
-          rustup component add rustc cargo rust-std
-
-      # Only the crates this pull request changed and every crate that builds on them (#1075).
-      # The log lists what was picked, why, and what was not checked. Main and a run by hand
-      # check every crate, so main keeps the full signal and a cache every PR can restore.
-      - name: Affected crates
-        id: affected
-        env:
-          EVENT: ${{ github.event_name }}
-        run: |
-          python3 scripts/ci/affected-crates.py --self-test
-          if [ "$EVENT" = pull_request ]; then pick="--base HEAD^1"; else pick=--all; fi
-          echo "pick=$pick" >> "$GITHUB_OUTPUT"
-          python3 scripts/ci/affected-crates.py $pick --skip "$SKIP" --github-output
+        run: scripts/ci/rust-toolchain.sh
 
       - uses: Swatinem/rust-cache@v2
-        if: steps.affected.outputs.crates != '' || steps.affected.outputs.tests != ''
         with:
-          # Only main saves (#986): a PR restores main's cache and saves none, so PR caches no
-          # longer push the repo past its 10 GB and evict the ones every PR needs.
+          # Only main saves (#986): a PR restores main's cache and saves none, so PR caches do
+          # not push the repo past its 10 GB and evict the ones every PR needs.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Clippy
+        env:
+          ARGS: ${{ needs.pick.outputs.args }}
+        run: scripts/local-ci.sh --lint --skip anibeam $ARGS
+
+  test:
+    needs: pick
+    if: needs.pick.outputs.crates == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Rust toolchain
+        run: scripts/ci/rust-toolchain.sh
+
+      - uses: Swatinem/rust-cache@v2
+        with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # cargo-nextest runs every test binary at once, where cargo test runs them one after
       # another (#1086). .config/nextest.toml holds its ci profile.
       - uses: taiki-e/install-action@v2
-        if: steps.affected.outputs.crates != '' || steps.affected.outputs.tests != ''
         with:
           tool: cargo-nextest@0.9.151
 
-      # Clippy for the picked crates, each crate another builds on by itself, the phone and
-      # cast features, the tests, the doctests, any test target picked by itself and the lock:
-      # the same steps local-ci.sh runs on a machine, written down there only. It picks the
-      # crates again from the same arguments, so it checks what the step above gated on.
-      - name: Clippy and tests
-        if: steps.affected.outputs.crates != '' || steps.affected.outputs.tests != '' || steps.affected.outputs.lock == 'true'
+      - name: Tests
         env:
-          PICK: ${{ steps.affected.outputs.pick }}
-        run: scripts/local-ci.sh --cargo --no-build --skip "$SKIP" $PICK
+          ARGS: ${{ needs.pick.outputs.args }}
+        run: scripts/local-ci.sh --test --skip anibeam $ARGS
 
-  # The one check main's ruleset requires. It passes when every job above passed or was
-  # skipped as docs-only, and fails when any failed or was cancelled.
+  # The Qt shell needs Qt 6.11, MpvQt and a lean libmpv, set up the way linux.yml does for the
+  # AppImage. The dependency cache is that workflow's own, under the same key, so the apt list
+  # and the key's recipe stay the same as there.
+  desktop:
+    needs: pick
+    if: needs.pick.outputs.desktop == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [test, pages, lint]
+    name: desktop ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: apt packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config meson ninja-build cmake nasm \
+            libdav1d-dev libgnutls28-dev libwebp-dev libbz2-dev zlib1g-dev \
+            libplacebo-dev libass-dev liblcms2-dev libuchardet-dev libzimg-dev libffmpeg-nvenc-dev \
+            libegl-dev libgl-dev libdrm-dev libdisplay-info-dev libgbm-dev \
+            libwayland-dev libwayland-bin wayland-protocols libxkbcommon-dev \
+            libx11-dev libx11-xcb-dev libxcb1-dev libxcb-dri3-dev libxext-dev libxfixes-dev \
+            libxrandr-dev libxss-dev libxpresent-dev \
+            libasound2-dev libpulse-dev libfontconfig1-dev libfreetype-dev libglib2.0-dev libdbus-1-dev \
+            libxcb-cursor0 libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+            libxcb-render-util0 libxcb-xinerama0 libxcb-xkb1 libxcb-shape0 libxcb-randr0 \
+            libxcb-sync1 libxcb-xfixes0 \
+            xvfb xauth libgl1-mesa-dri
+
+      - name: Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.11.3'
+          host: linux
+          target: desktop
+          arch: linux_gcc_64
+          cache: true
+          set-env: true
+
+      - name: Build environment
+        id: env
+        run: |
+          {
+            echo "QMAKE=$QT_ROOT_DIR/bin/qmake"
+            echo "DEPS_PREFIX=$HOME/anibeam-deps"
+            echo "MPVQT_PREFIX=$HOME/anibeam-deps"
+            echo "MPV_PREFIX=$HOME/anibeam-deps"
+          } >> "$GITHUB_ENV"
+          key="$( { cat apps/desktop/packaging/linux/deps.sh
+                    dpkg-query -W nasm libdav1d-dev libgnutls28-dev libwebp-dev libbz2-dev zlib1g-dev libffmpeg-nvenc-dev \
+                      libplacebo-dev libass-dev liblcms2-dev libuchardet-dev libzimg-dev libdrm-dev libwayland-dev
+                    "$QT_ROOT_DIR/bin/qmake" -query QT_VERSION
+                  } | sha256sum | cut -c1-16)"
+          echo "key=ubuntu-24.04-deps-$key" >> "$GITHUB_OUTPUT"
+
+      - name: Restore FFmpeg, libmpv and MpvQt
+        id: deps
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/anibeam-deps
+          key: ${{ steps.env.outputs.key }}
+
+      - name: Build libva, FFmpeg, libmpv and MpvQt
+        if: steps.deps.outputs.cache-hit != 'true'
+        run: apps/desktop/packaging/linux/deps.sh "$DEPS_PREFIX"
+
+      - name: Save libva, FFmpeg, libmpv and MpvQt
+        if: steps.deps.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' && matrix.part == 'test'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/anibeam-deps
+          key: ${{ steps.env.outputs.key }}
+
+      - name: Rust toolchain
+        run: scripts/ci/rust-toolchain.sh
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.part }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Clippy
+        if: matrix.part == 'lint'
+        run: cargo clippy --locked -p anibeam --all-targets -- -D warnings
+
+      # The build compiles the QML into the shell with qmlcachegen, which fails on a broken file.
+      - name: Tests
+        if: matrix.part == 'test'
+        run: LD_LIBRARY_PATH="$DEPS_PREFIX/lib:$LD_LIBRARY_PATH" cargo test --locked -p anibeam
+
+      # A QML file can compile and still fail to load, so open every page once.
+      - name: The pages open
+        if: matrix.part == 'pages'
+        run: |
+          cargo build --locked -p anibeam
+          export LD_LIBRARY_PATH="$DEPS_PREFIX/lib:$LD_LIBRARY_PATH" QT_FORCE_STDERR_LOGGING=1
+          xvfb-run -a -s "-screen 0 1920x1080x24" target/debug/anibeam --root "$RUNNER_TEMP/root" \
+            --drive apps/desktop/scripts/drive/ci-pages.json --out "$RUNNER_TEMP/pages" \
+            --width 1600 --height 1000
+
+  phone:
+    needs: pick
+    if: needs.pick.outputs.phone == 'true'
+    uses: ./.github/workflows/android.yml
+
+  ios:
+    needs: pick
+    if: needs.pick.outputs.ios == 'true'
+    uses: ./.github/workflows/ios.yml
+
+  site:
+    needs: pick
+    if: needs.pick.outputs.site == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: site/build.sh "$RUNNER_TEMP/site"
+
+  # The one check main's ruleset requires: keep its name. It passes when every job above passed
+  # or was not needed, and fails when any failed or was cancelled, or when `pick` said nothing.
   ci:
     if: always()
-    needs: [changes, fmt, changelog, check]
+    needs: [pick, quick, lint, test, desktop, phone, ios, site]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
+          PICKED: ${{ needs.pick.outputs.crates && needs.pick.outputs.site }}
         run: |
           echo "results: $RESULTS"
+          [ -n "$PICKED" ] || { echo "::error::pick did not say which jobs are needed."; exit 1; }
           case " $RESULTS " in
             *" failure "*|*" cancelled "*) exit 1 ;;
           esac

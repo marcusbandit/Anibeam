@@ -67,12 +67,14 @@ Sheet {
                 text: root.folder
                 role: "ui"; color: theme.textDim; elide: Text.ElideMiddle
             }
-            Icon {
-                glyph: "x"
-                size: theme.space(4.5)
-                color: closeMouse.containsMouse ? theme.text : theme.textDim
+            // The close x: the glyph alone at rest, a round fill on hover, 32 px to the pointer
+            Button {
+                bare: true
+                round: true
+                icon: "x"
                 anchors.right: parent.right; anchors.top: parent.top
-                PressArea { id: closeMouse; anchors.fill: parent; anchors.margins: -theme.space(1.5); onActivated: root.close(); Accessible.name: words.t("action-close") }
+                accessibleName: words.t("action-close")
+                onClicked: root.close()
             }
         }
         Label {
@@ -80,7 +82,7 @@ Sheet {
             width: parent.width
             text: root.headline
             role: "title"
-            font.pointSize: theme.typeLarge * 1.2
+            font.pointSize: theme.typeHero
             wrapMode: Text.Wrap
         }
         // The three counts, the one that needs the user lit
@@ -88,7 +90,15 @@ Sheet {
             width: parent.width
             spacing: theme.grout
             readonly property real cell: (width - spacing * 2) / 3
+            // The tallest tile's words: a longer translation wraps, and all three grow with it
+            // so the row stays even
+            readonly property real tallest: {
+                var m = 0
+                for (var i = 0; i < countTiles.count; i++) { var t = countTiles.itemAt(i); if (t) m = Math.max(m, t.need) }
+                return m
+            }
             Repeater {
+                id: countTiles
                 model: [
                     { n: root.summary.shows, label: words.t("scan-summary-count-found"), icon: "folder-open", lit: false },
                     { n: root.summary.recognised, label: words.t("scan-summary-count-recognised"), icon: "circle-check", lit: false },
@@ -96,15 +106,17 @@ Sheet {
                 ]
                 Tile {
                     required property var modelData
+                    readonly property real need: countWords.implicitHeight
                     width: parent.cell
-                    height: theme.space(24)
+                    height: Math.max(theme.space(24), parent.tallest + padding * 2)
                     raised: modelData.lit
                     borderColor: modelData.lit ? theme.accentEdge : theme.line
-                    Icon { anchors.right: parent.right; anchors.top: parent.top; glyph: modelData.icon; color: modelData.lit ? theme.accent : theme.textDim }
+                    Icon { anchors.right: parent.right; anchors.top: parent.top; glyph: modelData.icon; color: modelData.lit ? theme.accentInk : theme.textDim }
                     Column {
-                        anchors.left: parent.left; anchors.bottom: parent.bottom
+                        id: countWords
+                        anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
                         Label { text: String(modelData.n); role: "display"; font.pointSize: theme.typeHeading }
-                        Label { text: modelData.label; color: theme.textDim }
+                        Label { width: parent.width; text: modelData.label; color: theme.textDim; wrapMode: Text.Wrap }
                     }
                 }
             }

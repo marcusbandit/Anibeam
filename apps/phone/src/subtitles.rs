@@ -78,7 +78,7 @@ fn mode_index(m: &AssOverride) -> i32 {
 fn show(d: &SubtitleData, defaults: &SubtitleDefaults, bad: &[&str]) {
     let s = &defaults.text_style;
     d.set_scale(defaults.scale as f32);
-    d.set_position(s.position as f32);
+    d.set_position(s.position.clamp(0.0, 100.0) as f32);
     d.set_ass_mode(mode_index(&defaults.ass_override));
     d.set_bold(s.bold);
     d.set_box_opacity(s.box_opacity as f32);
@@ -193,7 +193,7 @@ pub fn install(window: &AppWindow) {
     d.on_set_scale(|v| edit(None, |d| d.scale = (v as f64).clamp(0.5, 2.0)));
     d.on_set_position(|v| {
         edit(None, |d| {
-            d.text_style.position = (v as f64).clamp(0.0, 150.0)
+            d.text_style.position = (v as f64).clamp(0.0, 100.0)
         })
     });
     d.on_set_ass_mode(|i| {

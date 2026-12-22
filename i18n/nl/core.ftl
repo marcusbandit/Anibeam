@@ -220,11 +220,14 @@ core-playback-region-latin-america = Latijns-Amerika
 core-playback-region-spain = Spanje
 core-playback-region-simplified = vereenvoudigd
 core-playback-region-traditional = traditioneel
+core-playback-languages-no-ffprobe = Installeer ffmpeg om je bibliotheek te scannen.
 
 ## contract/src/enums.rs
 
 core-jobs-scan = Je mappen controleren
     .stopped = Mappen controleren stopte door een probleem.
+core-jobs-scan-languages = Talen lezen
+    .stopped = Talen lezen stopte door een probleem.
 core-jobs-auto-match = Series koppelen
     .stopped = Series koppelen stopte door een probleem.
 core-jobs-search = Een serie zoeken
@@ -307,6 +310,8 @@ core-jobs-start-endpoint = Een downloadbron starten
     .stopped = Een downloadbron starten stopte door een probleem.
 core-jobs-schedule-agent = Je codeeragent om een schema vragen
     .stopped = Je codeeragent om een schema vragen stopte door een probleem.
+core-jobs-send-to-host = Een aflevering versturen
+    .stopped = Een aflevering versturen stopte door een probleem.
 
 ## metadata/src/airing_now.rs
 
@@ -463,10 +468,62 @@ core-recommended-no-anime = { -anilist } heeft geen anime { $id }
 ## host/src/lib.rs
 
 core-host-off = Uit
+core-pair-busy = Een ander apparaat koppelt nu met deze computer. Probeer het zo meteen opnieuw.
+core-pair-too-soon = Een koppeling is net niet gelukt, dus deze computer wacht even voor de volgende. Probeer het straks opnieuw.
+core-pair-gone = Die koppeling is voorbij omdat hij is verlopen of geweigerd. Begin opnieuw.
+core-pair-no-window = Anibeam is niet open op deze computer. Open het hier en koppel opnieuw.
+core-pair-bad = Het koppelverzoek kon niet worden gelezen.
+core-pair-unsigned = Voor koppelen is een nieuwere Anibeam op dat apparaat nodig.
+core-host-pair-first = Koppel dit apparaat eerst met die computer.
+core-host-ticket-refused = Die link naar de aflevering werkt niet meer. Open de aflevering opnieuw.
 core-host-starting = Starten
 core-host-serving = Bereikbaar op { $addresses }
 core-host-no-tailscale = Tailscale is niet verbonden
 core-host-cannot-listen = Kon niet luisteren
+core-host-library-unreachable = Kon de computer met deze aflevering niet bereiken: { $error }
+core-target-away = { $device } reageert nu niet.
+core-target-no-downloads = { $device } accepteert geen downloads van dit apparaat.
+core-target-no-films = { $device } heeft een nieuwere Anibeam nodig om films te downloaden.
+core-target-downloads-sent =
+    { $count ->
+        [one] 1 download naar { $device } gestuurd.
+       *[other] { $count } downloads naar { $device } gestuurd.
+    }
+core-target-downloads-adding =
+    { $count ->
+        [one] 1 download naar { $device } gestuurd. Die wordt nog toegevoegd.
+       *[other] { $count } downloads naar { $device } gestuurd. Ze worden nog toegevoegd.
+    }
+core-target-subscribed = { $device } volgt nu { $name }.
+core-target-subscribing = { $device } gevraagd om { $name } te volgen. Dat wordt nog ingesteld.
+core-target-local-link = Kon { $name } niet van deze computer ophalen om door te sturen.
+core-target-private = { $name } is een privétorrent die alleen deze computer kan ophalen, dus die kan niet worden doorgestuurd. Download hem in plaats daarvan op dit apparaat.
+core-send-not-taken = { $device } accepteert geen afleveringen van dit apparaat.
+core-send-not-here = Deze aflevering staat niet op dit apparaat.
+core-send-sent = Je voortgang naar { $device } gestuurd.
+core-send-copied = De aflevering en je voortgang naar { $device } gekopieerd.
+core-send-copying = Kopiëren naar { $device }
+core-send-no-folder = Die computer heeft geen bibliotheekmap om de aflevering in op te slaan.
+core-send-not-on-host = Die computer heeft deze serie nog niet. Kopieer de aflevering ook.
+core-send-other-file = Die computer heeft al een ander bestand met deze naam.
+core-send-owner-only = Die computer accepteert alleen afleveringen van de eigenaar.
+core-send-changed = De aflevering is veranderd tijdens het versturen. Probeer het opnieuw.
+core-target-failed = { $device } kon het verzoek niet uitvoeren: { $error }
+core-send-downloading = Deze aflevering wordt nog gedownload. Stuur hem zodra hij klaar is.
+core-send-offline = Die computer kan de map van deze serie nu niet bereiken. De schijf is losgekoppeld of offline.
+core-send-other-show = Die computer heeft een andere serie in de map met deze naam.
+core-send-would-split = Het toevoegen van deze aflevering zou veranderen hoe die computer de mappen van deze serie leest, en de serie kan daar zijn koppeling of voortgang verliezen.
+core-send-bad-name = Die computer kan geen bestand of map met deze naam opslaan.
+core-send-disk-full = Die computer heeft niet genoeg vrije ruimte voor deze aflevering.
+core-send-cannot-save = Die computer kon de aflevering niet opslaan: { $error }
+core-send-stopped = Het kopiëren stopte voordat het klaar was. Stuur de aflevering opnieuw.
+core-send-not-read = De aflevering staat op die computer, maar de bibliotheek heeft hem nog niet opgepikt, dus je voortgang is niet aangekomen. Stuur je voortgang later opnieuw.
+core-send-tailnet-only = Die computer accepteert alleen afleveringen via Tailscale.
+core-send-no-owner = Die computer weet niet van wie hij is, dus hij accepteert geen afleveringen. Stel "Deze computer is van" in bij Instellingen op die computer.
+core-send-tailnet-unread = Die computer kan zijn Tailscale-status nu niet lezen, dus hij weet niet wie er stuurt en accepteert geen afleveringen totdat dat kan.
+core-send-episodes-only = Alleen afleveringen van een serie kunnen worden verstuurd, geen films.
+core-send-not-video = Die computer accepteert alleen videobestanden die zijn bibliotheek kan lezen, en dit bestand is er daar niet een van.
+core-target-not-forwarded = Die computer stuurt geen downloads of afleveringen door naar een andere computer.
 core-host-port-taken = Poort { $port } is bezet
 core-host-cannot-listen-on = Kon niet luisteren op { $address }: { $error }
 

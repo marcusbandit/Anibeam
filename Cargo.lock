@@ -71,6 +71,7 @@ name = "anibeam"
 version = "2.7.0"
 dependencies = [
  "anibeam-core",
+ "anibeam-service",
  "base64 0.23.1",
  "cxx",
  "cxx-qt",
@@ -90,6 +91,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "toml",
  "toml_edit",
  "winresource",
  "zbus",
@@ -100,6 +102,7 @@ name = "anibeam-cli"
 version = "2.7.0"
 dependencies = [
  "anibeam-core",
+ "anibeam-service",
  "clap",
  "serde_json",
  "tempfile",
@@ -223,6 +226,8 @@ dependencies = [
  "anibeam-releases",
  "anibeam-trackers",
  "axum",
+ "hmac",
+ "http-body",
  "rand 0.10.2",
  "reqwest",
  "rusqlite",
@@ -244,6 +249,7 @@ dependencies = [
  "ed25519-dalek",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
 ]
 
 [[package]]
@@ -401,6 +407,17 @@ dependencies = [
  "percent-encoding",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "anibeam-service"
+version = "2.7.0"
+dependencies = [
+ "anibeam-core",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

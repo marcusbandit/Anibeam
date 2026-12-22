@@ -35,11 +35,11 @@ Item {
             width: parent.width
             text: root.person.name || words.t("person-card-unknown")
             role: "ui"
-            color: link.containsMouse ? theme.accent : theme.text
+            color: link.containsMouse ? theme.accentInk : theme.text
             font.underline: link.containsMouse
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
-            lineHeight: 0.95
+            lineHeight: theme.lineTight
         }
         Label {
             width: parent.width
@@ -65,6 +65,8 @@ Item {
         enabled: root.linked
         hoverEnabled: enabled
         cursorShape: enabled ? Qt.PointingHandCursor : undefined
+        // A Tab stop when linked; the card itself has no corner, so the ring takes the tile's
+        ringRadius: theme.radiusMd
         onActivated: frame.openLink("https://anilist.co/character/" + root.person.anilist_id)
     }
     Tooltip { text: root.linked ? words.t("person-card-open", { name: root.person.name || words.t("person-card-the-character") }) : "" }

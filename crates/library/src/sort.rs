@@ -136,6 +136,7 @@ mod tests {
         status: Option<ListStatus>,
     ) -> SeriesCard {
         SeriesCard {
+            places: Vec::new(),
             id: 0,
             kind: SeriesKind::Show,
             path: String::new(),

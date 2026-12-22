@@ -27,7 +27,11 @@ Frost {
     // One width for every state, wider only when the words need it, so the island does not
     // jump about as the update moves along
     readonly property real pad: theme.space(4)
-    width: Math.max(theme.space(116), lines.implicitWidth + actions.implicitWidth + pad * 2 + theme.space(6))
+    // Never past the window: a long failure or command wraps to two lines in what is left
+    // beside the buttons, and the whole of it shows on hover
+    readonly property real widest: parent ? parent.width - theme.space(8) : theme.space(200)
+    readonly property real textRoom: Math.max(theme.space(40), widest - actions.implicitWidth - pad * 2 - theme.space(6))
+    width: Math.min(widest, Math.max(theme.space(116), lines.implicitWidth + actions.implicitWidth + pad * 2 + theme.space(6)))
     height: Math.max(lines.implicitHeight, actions.implicitHeight) + theme.space(6)
 
     property bool shown: false
@@ -184,12 +188,11 @@ Frost {
     }
     readonly property string detail: {
         if (phase === "downloading") return words.t("update-notice-progress", { percent: Math.floor(progress * 100), got: mb(got), total: mb(total) })
-        if (phase === "ready") return words.t("update-notice-restart-hint")
         if (phase === "failed") return failure
         if (how === "command") return command
         if (how === "source") return words.t("update-notice-from-source")
         if (how === "page") return words.t("update-notice-no-download")
-        return words.t("update-notice-install-hint")
+        return ""
     }
 
     Column {
@@ -198,19 +201,31 @@ Frost {
         anchors.verticalCenter: parent.verticalCenter
         spacing: theme.space(1)
         Label {
+            id: headLine
             objectName: "update-line"
+            width: Math.min(implicitWidth, root.textRoom)
+            wrapMode: Text.Wrap
+            maximumLineCount: 2
+            elide: Text.ElideRight
             role: "ui"
             text: root.headline
+            Tooltip { side: "top"; text: headLine.truncated ? root.headline : "" }
         }
         Label {
+            id: detailLine
             objectName: "update-detail"
-            // The command is what gets typed, so it reads at full strength in a fixed face;
-            // the progress line keeps its digits still
-            role: root.phase === "downloading" ? "ledger" : "ui"
-            font.family: root.phase === "offer" && root.how === "command" ? "monospace" : theme.roleFamily(role)
+            visible: text !== ""
+            // The command is what gets typed, so it reads at full strength; it and the
+            // progress line take the ledger cut, whose tabular figures keep digits still
+            role: root.phase === "downloading" || (root.phase === "offer" && root.how === "command") ? "ledger" : "ui"
             font.pointSize: theme.typeSmall
             color: root.phase === "offer" && root.how === "command" ? theme.text : theme.textDim
             text: root.detail
+            width: Math.min(implicitWidth, root.textRoom)
+            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+            maximumLineCount: 2
+            elide: Text.ElideRight
+            Tooltip { side: "top"; text: detailLine.truncated ? root.detail : "" }
         }
     }
 
@@ -224,38 +239,38 @@ Frost {
             visible: (root.phase === "offer" && root.how === "install") || root.phase === "failed"
             text: root.phase === "failed" ? root.retryText : words.t("update-notice-update")
             icon: root.phase === "failed" ? "rotate-cw" : "download"
-            primary: true; small: true
+            primary: true
             onClicked: root.install()
         }
         Button {
             objectName: "update-restart"
             visible: root.phase === "ready"
-            text: root.restartText; icon: "refresh-cw"; primary: true; small: true
+            text: root.restartText; icon: "refresh-cw"; primary: true
             onClicked: root.restart()
         }
         Button {
             objectName: "update-copy"
             visible: root.phase === "offer" && root.how === "command"
             text: root.copyText; icon: root.copied ? "check" : "copy"
-            primary: true; small: true
+            primary: true
             onClicked: root.copyCommand()
         }
         Button {
             objectName: "update-page"
             visible: root.phase === "offer" && root.how === "page"
-            text: root.pageText; icon: "external-link"; primary: true; small: true
+            text: root.pageText; icon: "external-link"; primary: true
             onClicked: { root.shown = false; frame.openLink(root.url) }
         }
         Button {
             objectName: "update-cancel"
             visible: root.phase === "downloading"
-            text: root.cancelText; icon: "x"; small: true
+            text: root.cancelText; icon: "x"
             onClicked: root.cancel()
         }
         Button {
             objectName: "update-later"
             visible: root.phase !== "downloading"
-            msg: "update-notice-later"; icon: "clock"; small: true
+            msg: "update-notice-later"; icon: "clock"
             onClicked: root.later()
         }
     }
@@ -264,13 +279,13 @@ Frost {
     Rectangle {
         visible: root.phase === "downloading"
         anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
-        anchors.leftMargin: theme.space(3); anchors.rightMargin: theme.space(3); anchors.bottomMargin: 3
-        height: 3; radius: 1.5
-        color: Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.22)
+        anchors.leftMargin: theme.space(3); anchors.rightMargin: theme.space(3); anchors.bottomMargin: theme.space(0.75)
+        height: theme.space(0.75); radius: height / 2
+        color: theme.accentSoft
         Rectangle {
             objectName: "update-progress"
             width: parent.width * root.progress
-            height: parent.height; radius: 1.5
+            height: parent.height; radius: height / 2
             color: theme.accent
         }
     }

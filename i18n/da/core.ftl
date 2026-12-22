@@ -219,11 +219,14 @@ core-playback-region-latin-america = Latinamerika
 core-playback-region-spain = Spanien
 core-playback-region-simplified = Forenklet
 core-playback-region-traditional = Traditionelt
+core-playback-languages-no-ffprobe = Installer ffmpeg for at scanne dit bibliotek.
 
 ## contract/src/enums.rs
 
 core-jobs-scan = Tjekker dine mapper
     .stopped = Tjek af dine mapper stoppede med et problem.
+core-jobs-scan-languages = Læser sprog
+    .stopped = Læsning af sprog stoppede med et problem.
 core-jobs-auto-match = Matcher serier
     .stopped = Matchning af serier stoppede med et problem.
 core-jobs-search = Søger efter en serie
@@ -306,6 +309,8 @@ core-jobs-start-endpoint = Starter en downloadkilde
     .stopped = Start af en downloadkilde stoppede med et problem.
 core-jobs-schedule-agent = Spørger din kodeagent om en sendeplan
     .stopped = Spørgsmålet til din kodeagent om en sendeplan stoppede med et problem.
+core-jobs-send-to-host = Sender et afsnit
+    .stopped = Afsendelse af et afsnit stoppede med et problem.
 
 ## metadata/src/airing_now.rs
 
@@ -462,10 +467,62 @@ core-recommended-no-anime = { -anilist } har ingen anime { $id }
 ## host/src/lib.rs
 
 core-host-off = Fra
+core-pair-busy = En anden enhed parrer med denne computer lige nu. Prøv igen om et øjeblik.
+core-pair-too-soon = En parring sluttede lige uden at blive færdig, så denne computer venter lidt før den næste. Prøv igen om lidt.
+core-pair-gone = Den parring er slut, fordi den udløb eller blev afvist. Start igen.
+core-pair-no-window = Anibeam er ikke åben på denne computer. Åbn den her, og par igen.
+core-pair-bad = Parringsanmodningen kunne ikke læses.
+core-pair-unsigned = Parring kræver en nyere Anibeam på den enhed.
+core-host-pair-first = Par denne enhed med den computer først.
+core-host-ticket-refused = Linket til afsnittet virker ikke længere. Åbn afsnittet igen.
 core-host-starting = Starter
 core-host-serving = Deler på { $addresses }
 core-host-no-tailscale = Tailscale er ikke forbundet
 core-host-cannot-listen = Kunne ikke lytte
+core-host-library-unreachable = Kunne ikke nå computeren med dette afsnit: { $error }
+core-target-away = { $device } svarer ikke lige nu.
+core-target-no-downloads = { $device } tager ikke imod downloads fra denne enhed.
+core-target-no-films = { $device } skal bruge en nyere Anibeam for at downloade film.
+core-target-downloads-sent =
+    { $count ->
+        [one] Sendte 1 download til { $device }.
+       *[other] Sendte { $count } downloads til { $device }.
+    }
+core-target-downloads-adding =
+    { $count ->
+        [one] Sendte 1 download til { $device }. Den bliver stadig tilføjet.
+       *[other] Sendte { $count } downloads til { $device }. De bliver stadig tilføjet.
+    }
+core-target-subscribed = { $device } følger nu { $name }.
+core-target-subscribing = Bad { $device } om at følge { $name }. Det bliver stadig sat op.
+core-target-local-link = Kunne ikke hente { $name } fra denne computer for at sende det videre.
+core-target-private = { $name } er en privat torrent, som kun denne computer kan hente, så den kan ikke sendes videre. Download den på denne enhed i stedet.
+core-send-not-taken = { $device } tager ikke imod afsnit fra denne enhed.
+core-send-not-here = Dette afsnit er ikke på denne enhed.
+core-send-sent = Sendte din fremgang til { $device }.
+core-send-copied = Kopierede afsnittet og din fremgang til { $device }.
+core-send-copying = Kopierer til { $device }
+core-send-no-folder = Den computer har ingen biblioteksmappe at gemme afsnittet i.
+core-send-not-on-host = Den computer har ikke denne serie endnu. Kopier også afsnittet.
+core-send-other-file = Den computer har allerede en anden fil med dette navn.
+core-send-owner-only = Den computer tager kun imod afsnit fra sin ejer.
+core-send-changed = Afsnittet ændrede sig, mens det blev sendt. Prøv igen.
+core-target-failed = { $device } kunne ikke udføre anmodningen: { $error }
+core-send-downloading = Dette afsnit downloades stadig. Send det, når det er færdigt.
+core-send-offline = Den computer kan ikke nå mappen til denne serie lige nu. Dens drev er frakoblet eller offline.
+core-send-other-show = Den computer har en anden serie i mappen med dette navn.
+core-send-would-split = At tilføje dette afsnit ville ændre, hvordan den computer læser denne series mapper, og serien kunne miste sit match eller sin fremgang der.
+core-send-bad-name = Den computer kan ikke gemme en fil eller mappe med dette navn.
+core-send-disk-full = Den computer har ikke nok ledig plads til dette afsnit.
+core-send-cannot-save = Den computer kunne ikke gemme afsnittet: { $error }
+core-send-stopped = Kopieringen stoppede, før den blev færdig. Send afsnittet igen.
+core-send-not-read = Afsnittet er på den computer, men dens bibliotek har ikke fundet det endnu, så din fremgang nåede ikke frem. Send din fremgang igen senere.
+core-send-tailnet-only = Den computer tager kun imod afsnit over Tailscale.
+core-send-no-owner = Den computer ved ikke, hvem den tilhører, så den tager ikke imod afsnit. Indstil "Denne computer tilhører" i Indstillinger på den computer.
+core-send-tailnet-unread = Den computer kan ikke læse sin Tailscale-status lige nu, så den kan ikke se, hvem der sender, og tager ikke imod afsnit, før den kan.
+core-send-episodes-only = Kun afsnit af en serie kan sendes, ikke film.
+core-send-not-video = Den computer tager kun imod videofiler, som dens bibliotek kan læse, og denne fil er ikke en af dem.
+core-target-not-forwarded = Den computer sender ikke downloads eller afsnit videre til en anden computer.
 core-host-port-taken = Port { $port } er optaget
 core-host-cannot-listen-on = Kunne ikke lytte på { $address }: { $error }
 

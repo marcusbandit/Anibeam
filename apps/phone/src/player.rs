@@ -1075,6 +1075,15 @@ impl Player {
             self.mpv.set(k, &v);
         }
         self.lift_subtitles();
+        self.even_subtitle_size();
+    }
+
+    /// A styled file brings its own text size, and no two releases agree on one. With the
+    /// track in, its header says which, and the scale evens it out (#1857).
+    fn even_subtitle_size(&mut self) {
+        let header = self.mpv.get("sub-ass-extradata").unwrap_or_default();
+        let scale = options::subtitle_scale(&self.session.subtitle_defaults, &header);
+        self.mpv.set("sub-scale", &scale.to_string());
     }
 
     /// While the controls are up they cover the foot of the picture, where the subtitles
@@ -1373,6 +1382,7 @@ impl Player {
             ("sid", v) => {
                 self.sid = track_id(&v);
                 self.show_tracks();
+                self.even_subtitle_size();
             }
             _ => {}
         }

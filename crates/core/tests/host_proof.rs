@@ -85,41 +85,50 @@ fn a_paired_device_is_answered_where_its_address_alone_is_not() {
     let host = hello(&rt, &serve_as(&rt, &core, "100.70.1.2")).key;
     let phone = DeviceKey::from_seed([7; 32]);
     let stranger = DeviceKey::from_seed([8; 32]);
-    let lan = serve_as(&rt, &core, "192.168.1.9");
+    let lan = common::serve_host(&rt, &core, "192.168.1.9", false);
+    // As the phone signs it, for the address it goes to.
+    let at = lan.trim_start_matches("http://").parse().unwrap();
+    let here = &proof::with_address(HELLO, &at);
 
     // Off the tailnet and unpaired: refused, with or without a proof.
     assert_eq!(get(&rt, &lan, HELLO, None).0, 403);
-    let unpaired = phone.sign(&host, now(), "n1", "GET", HELLO);
-    assert_eq!(get(&rt, &lan, HELLO, Some(unpaired)).0, 403);
+    let unpaired = phone.sign(&host, now(), "n1", "GET", here);
+    assert_eq!(get(&rt, &lan, here, Some(unpaired)).0, 403);
 
-    anibeam_core::host::keys::pair(core.host(), &phone.public(), "pixel").unwrap();
-    let paired = phone.sign(&host, now(), "n2", "GET", HELLO);
-    assert_eq!(get(&rt, &lan, HELLO, Some(paired.clone())).0, 200);
+    anibeam_core::host::keys::pair(
+        core.host(),
+        &phone.public(),
+        "pixel",
+        Some(Default::default()),
+    )
+    .unwrap();
+    let paired = phone.sign(&host, now(), "n2", "GET", here);
+    assert_eq!(get(&rt, &lan, here, Some(paired.clone())).0, 200);
 
     // The same proof again, a stale one, and one signed by another key under
     // the phone's name are all refused.
-    let (status, why) = get(&rt, &lan, HELLO, Some(paired));
+    let (status, why) = get(&rt, &lan, here, Some(paired));
     assert_eq!(status, 403);
     assert!(why.contains("already used"), "{why}");
-    let stale = phone.sign(&host, now() - proof::FRESH_FOR - 60, "n3", "GET", HELLO);
-    let (status, why) = get(&rt, &lan, HELLO, Some(stale));
+    let stale = phone.sign(&host, now() - proof::FRESH_FOR - 60, "n3", "GET", here);
+    let (status, why) = get(&rt, &lan, here, Some(stale));
     assert_eq!(status, 403);
     assert!(why.contains("too old"), "{why}");
-    let forged = stranger.sign(&host, now(), "n4", "GET", HELLO);
+    let forged = stranger.sign(&host, now(), "n4", "GET", here);
     let forged = forged.replacen(&stranger.public(), &phone.public(), 1);
-    let (status, why) = get(&rt, &lan, HELLO, Some(forged));
+    let (status, why) = get(&rt, &lan, here, Some(forged));
     assert_eq!(status, 403);
     assert!(why.contains("did not check out"), "{why}");
 
     // A proof for one route does not open another.
     let snapshot = anibeam_host_api::SNAPSHOT;
-    let for_hello = phone.sign(&host, now(), "n5", "GET", HELLO);
+    let for_hello = phone.sign(&host, now(), "n5", "GET", here);
     assert_eq!(get(&rt, &lan, snapshot, Some(for_hello)).0, 403);
 
     // Unpairing closes it again.
     anibeam_core::host::keys::unpair(core.host(), &phone.public()).unwrap();
-    let after = phone.sign(&host, now(), "n6", "GET", HELLO);
-    assert_eq!(get(&rt, &lan, HELLO, Some(after)).0, 403);
+    let after = phone.sign(&host, now(), "n6", "GET", here);
+    assert_eq!(get(&rt, &lan, here, Some(after)).0, 403);
 }
 
 #[test]
@@ -148,7 +157,13 @@ fn a_switched_off_device_stays_off_even_when_paired() {
     let tailnet = serve_as(&rt, &core, "100.70.1.2");
     let host = hello(&rt, &tailnet).key;
     let phone = DeviceKey::from_seed([7; 32]);
-    anibeam_core::host::keys::pair(core.host(), &phone.public(), "pixel").unwrap();
+    anibeam_core::host::keys::pair(
+        core.host(),
+        &phone.public(),
+        "pixel",
+        Some(Default::default()),
+    )
+    .unwrap();
     core.call(Call::SetTailnetDeviceTrust {
         device: "nPhone".into(),
         trusted: false,
@@ -165,7 +180,13 @@ fn an_address_the_host_cannot_place_stays_refused_even_when_paired() {
     core.set_tailscale_status(Some(STATUS.to_vec()));
     let host = hello(&rt, &serve_as(&rt, &core, "100.70.1.2")).key;
     let phone = DeviceKey::from_seed([7; 32]);
-    anibeam_core::host::keys::pair(core.host(), &phone.public(), "pixel").unwrap();
+    anibeam_core::host::keys::pair(
+        core.host(),
+        &phone.public(),
+        "pixel",
+        Some(Default::default()),
+    )
+    .unwrap();
     core.call(Call::SetTailnetDeviceTrust {
         device: "nPhone".into(),
         trusted: false,

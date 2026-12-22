@@ -136,9 +136,9 @@
   <h2 id="tailscale-issues">Phone app can't reach my computer</h2>
   <ul>
     <li>Make sure the Tailscale app is connected on <b>both</b> your computer and your phone, signed into the same tailnet.</li>
-    <li>Confirm <b class="ui">Share over Tailscale</b> is turned on in <span class="where"><b>Settings</b><b>Accounts</b></span> on your computer, and that your computer's Anibeam (or <code>anibeam serve</code> / <code>anibeam-host</code>) is running.</li>
+    <li>Confirm <b class="ui">Host your library for other devices</b> is turned on under <b>Host</b> in <span class="where"><b>Settings</b><b>Connections</b></span> on your computer. On Linux it keeps the host running in the background, even after logout; elsewhere, keep Anibeam open or run <code>anibeam serve</code>.</li>
     <li>If a short name like <code>my-computer:8790</code> doesn't connect, try the full MagicDNS name (<code>my-computer.example.ts.net:8790</code>) or your computer's <code>100.x.y.z:8790</code> Tailscale IP address shown in Settings.</li>
-    <li>Check <b>Devices on your tailnet</b> in <span class="where"><b>Settings</b><b>Accounts</b></span> to make sure your phone hasn't been toggled off.</li>
+    <li>Check <b>Devices on your tailnet</b> under <span class="where"><b>Settings</b><b>Connections</b></span> &gt; <b class="ui">Tailnet addresses and devices</b> to make sure your phone hasn't been toggled off.</li>
   </ul>
 </section>
 

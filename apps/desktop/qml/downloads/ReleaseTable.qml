@@ -103,19 +103,23 @@ Item {
 
     // ---- The columns: the tick, the name, group and resolution, then the numbers, then the
     // room for the date, which the row's Download button replaces on hover. Leechers and downloads wait for a wide table.
-    readonly property bool wide: width >= theme.space(235)
+    readonly property bool wide: width >= fullWidth + theme.textSpace(60)
+    // The least the columns need beside a readable name; under it the rip, the group,
+    // the resolution and the size go in turn; the full name in the row's tip still says most of it
+    readonly property real fullWidth: theme.space(49) + theme.textSpace(126)
+    readonly property bool slim: width < fullWidth
     readonly property real wCheck: theme.space(9)
-    readonly property real wGroup: theme.space(20)
-    readonly property real wRes: theme.space(14)
-    readonly property real wRip: theme.space(17)
-    readonly property real wEp: theme.space(13)
-    readonly property real wSize: theme.space(19)
-    readonly property real wSeed: theme.space(17)
-    readonly property real wLeech: wide ? theme.space(17) : 0
-    readonly property real wDl: wide ? theme.space(19) : 0
-    readonly property real wDate: theme.space(26)
+    readonly property real wGroup: width < fullWidth - theme.textSpace(17) ? 0 : theme.textSpace(20)
+    readonly property real wRes: width < fullWidth - theme.textSpace(37) ? 0 : theme.textSpace(14)
+    readonly property real wRip: slim ? 0 : theme.textSpace(17)
+    readonly property real wEp: theme.textSpace(13)
+    readonly property real wSize: width < fullWidth - theme.textSpace(51) ? 0 : theme.textSpace(19)
+    readonly property real wSeed: theme.textSpace(17)
+    readonly property real wLeech: wide ? theme.textSpace(17) : 0
+    readonly property real wDl: wide ? theme.textSpace(19) : 0
+    readonly property real wDate: theme.textSpace(26)
     readonly property real wTitle: Math.max(theme.space(40), width - wCheck - wGroup - wRes - wRip - wEp - wSize - wSeed - wLeech - wDl - wDate)
-    readonly property real rowHeight: theme.space(14)
+    readonly property real rowHeight: theme.textSpace(14)
     readonly property var columns: [
         { key: "group", text: words.t("release-table-col-group"), w: wGroup, left: true },
         { key: "resolution", text: words.t("release-table-col-res"), w: wRes },
@@ -172,22 +176,24 @@ Item {
                 readonly property var seeders: root.count(i, "seeders")
                 width: body.width
                 height: root.rowHeight
-                // A Tab stop: Space or Return ticks it
+                // A Tab stop: Space or Return ticks it, and Tab goes on to its Download
                 activeFocusOnTab: true
                 Keys.onSpacePressed: root.toggled(row.item)
                 Keys.onReturnPressed: root.toggled(row.item)
-                Rectangle { anchors.fill: parent; visible: row.activeFocus; color: "transparent"; radius: theme.radiusSm; border.width: 2; border.color: theme.focusRing; z: 5 }
+                // Over the rows beside it, so its ring shows whole
+                z: activeFocus || download.activeFocus ? 1 : 0
+                readonly property bool offered: rowHover.hovered || row.activeFocus || download.activeFocus
+                FocusRing { targetRadius: theme.radiusSm }
                 Rectangle {
                     anchors.fill: parent
                     radius: theme.radiusSm
                     color: row.ticked ? theme.accentSoft : rowHover.hovered ? theme.raised : row.lit ? theme.glassOf(theme.dark ? 0.04 : 0.05) : "transparent"
                 }
-                // A ticked row also carries a bar at its left edge, so it reads from across the table
-                Rectangle { visible: row.ticked; x: 0; y: theme.space(2); width: 2; height: parent.height - theme.space(4); radius: 1; color: theme.accent }
                 // The pointer on a row hands it to the frame's right-click menu: copy its link
                 HoverHandler { id: rowHover; onHoveredChanged: frame.hoverRelease(row.item, hovered) }
-                PressArea { anchors.fill: parent; hoverEnabled: false; onActivated: root.toggled(row.item); Accessible.role: Accessible.CheckBox; Accessible.name: theme.nameNear(parent); Accessible.checkable: true; Accessible.checked: row.ticked }
-                Check { x: (root.wCheck - width) / 2; anchors.verticalCenter: parent.verticalCenter; on: row.ticked; onClicked: root.toggled(row.item) }
+                // The row itself is the Tab stop and draws the ring
+                PressArea { anchors.fill: parent; hoverEnabled: false; takesFocus: false; ring: false; onActivated: root.toggled(row.item); Accessible.role: Accessible.CheckBox; Accessible.name: theme.nameNear(parent); Accessible.checkable: true; Accessible.checked: row.ticked }
+                Check { x: (root.wCheck - width) / 2; anchors.verticalCenter: parent.verticalCenter; takesFocus: false; on: row.ticked; onClicked: root.toggled(row.item) }
 
                 Column {
                     x: root.wCheck
@@ -215,7 +221,7 @@ Item {
                             text: words.t("release-table-via", { source: row.item.source })
                             role: "ledger"
                             font.pointSize: theme.typeSmall
-                            color: theme.textFaint
+                            color: theme.textDim
                         }
                     }
                 }
@@ -223,6 +229,7 @@ Item {
                     x: root.wCheck + root.wTitle
                     height: parent.height
                     Item {
+                        visible: root.wGroup > 0
                         width: root.wGroup
                         height: parent.height
                         Label {
@@ -237,8 +244,8 @@ Item {
                             Tooltip { text: row.fact.group && parent.truncated ? row.fact.group : "" }
                         }
                     }
-                    Cell { width: root.wRes; ink: theme.textDim; text: row.fact.resolution || "" }
-                    Cell { width: root.wRip; ink: theme.textDim; text: row.fact.rip || "" }
+                    Cell { visible: root.wRes > 0; width: root.wRes; ink: theme.textDim; text: row.fact.resolution || "" }
+                    Cell { visible: root.wRip > 0; width: root.wRip; ink: theme.textDim; text: row.fact.rip || "" }
                     Cell {
                         width: root.wEp
                         // A batch names its range when its title gives one (#1004)
@@ -246,7 +253,7 @@ Item {
                               : row.fact.batch && row.fact.first_episode ? words.t("release-table-episode-range", { first: row.fact.first_episode, last: row.fact.last_episode || row.fact.first_episode }) : ""
                         text: ep !== "" && row.fact.season && row.fact.season > 1 ? words.t("release-table-season-episode", { season: row.fact.season, episode: ep }) : ep
                     }
-                    Cell { width: root.wSize; text: { var b = root.bytes(row.i); return b ? words.bytes(b) : (row.item.size || "") } }
+                    Cell { visible: root.wSize > 0; width: root.wSize; text: { var b = root.bytes(row.i); return b ? words.bytes(b) : (row.item.size || "") } }
                     Cell {
                         width: root.wSeed
                         text: row.seeders === null ? "" : String(row.seeders)
@@ -257,24 +264,31 @@ Item {
                     Cell {
                         width: root.wDate
                         readonly property var at: root.published(row.i)
-                        opacity: rowHover.hovered ? 0 : 1
-                        text: at ? words.relative(at, root.nowMs / 1000) : (root.datesState === "loading" ? "..." : "")
+                        opacity: row.offered ? 0 : 1
+                        // Empty until the date is known, loading or not, the way the seeder count is
+                        text: at ? words.relative(at, root.nowMs / 1000) : ""
                         ink: at ? theme.textDim : theme.textFaint
                         Tooltip { visible: !!parent.at; text: parent.at ? new Date(parent.at * 1000).toLocaleString(Qt.locale(), words.t("release-table-date-format")) : "" }
                     }
                 }
+                // Offered on hover, and to the keyboard while the row or the button holds focus.
+                // Kept in the tree when not offered (only faded out), so Tab from the row
+                // always has it to land on; the pointer only reaches it over the row.
                 Button {
+                    id: download
                     anchors.right: parent.right
                     anchors.rightMargin: theme.space(2)
                     anchors.verticalCenter: parent.verticalCenter
-                    visible: rowHover.hovered
+                    opacity: row.offered ? 1 : 0
                     msg: "release-table-download"
                     icon: "download"
                     flat: true
                     small: true
+                    // The whole row height clicks it
+                    hitHeight: row.height
                     onClicked: root.downloadOne(row.item)
                 }
-                Rectangle { anchors.bottom: parent.bottom; x: theme.space(2); width: parent.width - theme.space(4); height: 1; color: theme.line; opacity: 0.45 }
+                Rectangle { anchors.bottom: parent.bottom; x: theme.space(2); width: parent.width - theme.space(4); height: 1; color: theme.line; opacity: 0.5 }
             }
         }
     }
@@ -310,14 +324,14 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 text: hc.text
                 role: "ledger"
-                color: hc.active ? theme.accent : hh.hovered ? theme.text : theme.textDim
+                color: hc.active ? theme.accentInk : hh.hovered ? theme.text : theme.textDim
             }
             Icon {
                 visible: hc.active
                 anchors.verticalCenter: parent.verticalCenter
                 glyph: root.sortDesc ? "chevron-down" : "chevron-up"
                 size: theme.space(3.5)
-                color: theme.accent
+                color: theme.accentInk
             }
         }
     }
@@ -334,33 +348,22 @@ Item {
             color: parent.ink
         }
     }
-    component Tag: Rectangle {
-        id: tag
-        property string text: ""
-        property color dot: "transparent"
-        radius: theme.radiusSm
-        height: tagRow.implicitHeight + theme.space(0.5) * 2
-        width: tagRow.implicitWidth + theme.space(1.5) * 2
-        color: theme.raised
-        border.color: theme.line
-        border.width: 1
-        Row {
-            id: tagRow
-            anchors.centerIn: parent
-            spacing: theme.space(1)
-            Rectangle { visible: tag.dot.a > 0; anchors.verticalCenter: parent.verticalCenter; width: theme.space(1.75); height: width; radius: width / 2; color: tag.dot }
-            Label { text: tag.text; role: "ledger"; font.pointSize: theme.typeSmall; color: theme.textDim }
-        }
+    // A static tag: a small Chip with its state dot
+    component Tag: Chip {
+        small: true
+        textColor: theme.textDim
     }
     component Check: Rectangle {
         property bool on: false
+        // Off in a row, which is the Tab stop itself
+        property bool takesFocus: true
         signal clicked()
         width: theme.space(4.5); height: width
         radius: theme.radiusSm
         color: on ? theme.accent : "transparent"
         border.color: on ? theme.accent : checkMouse.containsMouse ? theme.text : theme.lineStrong
-        border.width: 1.5
-        Icon { visible: parent.on; anchors.centerIn: parent; glyph: "check"; size: theme.space(3.25); color: theme.contrast(theme.accent, Qt.rgba(1, 1, 1, 1)) >= 3 ? "#ffffff" : "#0d0e11" }
-        PressArea { id: checkMouse; anchors.fill: parent; anchors.margins: -theme.space(1.5); onActivated: parent.clicked(); Accessible.role: Accessible.CheckBox; Accessible.name: words.t("release-table-pick"); Accessible.checkable: true; Accessible.checked: parent.on }
+        border.width: 1
+        Icon { visible: parent.on; anchors.centerIn: parent; glyph: "check"; size: theme.space(3.25); color: theme.inkOn(theme.accent) }
+        PressArea { id: checkMouse; anchors.fill: parent; takesFocus: parent.takesFocus; onActivated: parent.clicked(); Accessible.role: Accessible.CheckBox; Accessible.name: words.t("release-table-pick"); Accessible.checkable: true; Accessible.checked: parent.on }
     }
 }

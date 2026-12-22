@@ -29,6 +29,9 @@ Corner {
     property real minWidth: theme.space(40)
     property bool interactive: true
     property int dividerAfter: -1
+    // A list that stays up after a pick (a sort, tried one after another): only a press on the
+    // pill again, a press outside, or Escape closes it
+    property bool keepOpen: false
     // A dim word inside the pill before the value ("Sort", "Group"), so the pill names what it
     // sets without a label beside it; the list shows the values alone
     property string prefix: ""
@@ -54,9 +57,10 @@ Corner {
     radius: height / 2
     smoothing: theme.cornerSmoothing
     color: hover.containsMouse || pop.opened ? theme.raised : theme.tile
-    borderColor: root.activeFocus || pop.opened ? theme.focusRing : hover.containsMouse ? theme.lineStrong : theme.line
+    borderColor: pop.opened ? theme.focusRing : hover.containsMouse ? theme.lineStrong : theme.line
     borderWidth: 1
     activeFocusOnTab: root.interactive
+    FocusRing { shown: root.activeFocus && !pop.opened }
 
     function open() {
         if (!root.interactive || root.options.length === 0) return
@@ -66,7 +70,7 @@ Corner {
     }
     function pick(i) {
         if (i < 0 || i >= root.options.length) return
-        pop.close()
+        if (!root.keepOpen) pop.close()
         root.picked(i)
     }
 
@@ -81,6 +85,7 @@ Corner {
         var above = top - pop.gap - pop.edge
         var up = below < pop.wanted && above > below
         pop.height = Math.max(pop.rowHeight + pop.inset * 2, Math.min(pop.wanted, up ? above : below))
+        pop.up = up
         pop.y = up ? -pop.height - pop.gap : root.height + pop.gap
         // As wide as the longest option, so no name is cut ("Tokyo Night Storm" in a pill
         // sized for the current one); never narrower than the pill, never past the window.
@@ -137,41 +142,30 @@ Corner {
         cursorShape: enabled ? Qt.PointingHandCursor : undefined
         onClicked: { root.forceActiveFocus(); pop.opened ? pop.close() : root.open() }
     }
-    Rectangle {
+    // The value cut short in the pill is said in full in its tip; the trailing button's own
+    // tip takes over while the pointer is on it
+    Tooltip { text: label.truncated && !(trailingBtn.visible && trailingBtn.hitHovered) ? root.current : "" }
+    // The trailing glyph (the sort direction): a bare round Button inside the pill, taking the
+    // pointer over the pill's full height (#1798)
+    Button {
         id: trailingBtn
         objectName: root.trailingObjectName
         visible: root.trailingIcon !== ""
-        activeFocusOnTab: root.interactive && visible
-        Accessible.role: Accessible.Button
-        Accessible.name: root.trailingTip || theme.glyphWords(root.trailingIcon)
-        Accessible.focusable: activeFocusOnTab
-        Accessible.onPressAction: root.trailingClicked()
-        Keys.onSpacePressed: root.trailingClicked()
-        Keys.onReturnPressed: root.trailingClicked()
-        Keys.onEnterPressed: root.trailingClicked()
+        takesFocus: root.interactive && visible
+        // Out of play with the pill, not dimmed on top of the row that dims it
+        interactive: root.interactive
+        opacity: 1
+        accessibleName: root.trailingTip || theme.glyphWords(root.trailingIcon)
         anchors.right: parent.right
-        anchors.rightMargin: theme.space(1.5)
+        anchors.rightMargin: theme.space(1)
         anchors.verticalCenter: parent.verticalCenter
-        width: theme.space(6.5)
-        height: theme.space(6.5)
-        radius: width / 2
-        color: trailingArea.pressed ? theme.surfacePressed : trailingArea.containsMouse ? theme.tileHover : "transparent"
-        border.width: trailingBtn.activeFocus ? 1.5 : 0
-        border.color: theme.focusRing
-        Icon {
-            anchors.centerIn: parent
-            glyph: root.trailingIcon
-            size: theme.space(3.75)
-            color: trailingArea.containsMouse || trailingBtn.activeFocus ? theme.text : theme.textDim
-        }
-        MouseArea {
-            id: trailingArea
-            anchors.fill: parent
-            enabled: root.interactive
-            hoverEnabled: root.interactive
-            cursorShape: enabled ? Qt.PointingHandCursor : undefined
-            onClicked: { trailingBtn.forceActiveFocus(); root.trailingClicked() }
-        }
+        small: true
+        round: true
+        bare: true
+        icon: root.trailingIcon
+        glyphSize: theme.space(3.75)
+        hitHeight: Math.max(root.height, theme.hitMin)
+        onClicked: root.trailingClicked()
         Tooltip { text: root.trailingTip }
     }
 
@@ -194,6 +188,20 @@ Corner {
         background: null
         closePolicy: QC.Popup.CloseOnEscape | QC.Popup.CloseOnPressOutsideParent
 
+        // A classic drop-down: the list is revealed from the edge that faces the pill (its top,
+        // or its bottom when it opens upward) and covered again on close. `grow` (0 closed, 1
+        // open) drives the fade and the height of the window over it
+        property bool up: false
+        property real grow: 0
+        enter: Transition {
+            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: theme.motionFast; easing.type: theme.easeOut }
+            NumberAnimation { target: pop; property: "grow"; from: 0; to: 1; duration: theme.motionNormal; easing.type: theme.easeOut }
+        }
+        exit: Transition {
+            NumberAnimation { property: "opacity"; to: 0; duration: theme.motionNormal; easing.type: theme.easeOut }
+            NumberAnimation { target: pop; property: "grow"; to: 0; duration: theme.motionNormal; easing.type: theme.easeInOut }
+        }
+
         onOpened: {
             list.positionViewAtIndex(pop.hi, ListView.Center)
             list.forceActiveFocus()
@@ -213,7 +221,19 @@ Corner {
         }
         Component.onDestruction: if (typeof frame !== "undefined" && frame.escapeStack) frame.escapeStack.pop(pop)
 
-        contentItem: Corner {
+        // A reveal: the list sits where it will stay and a window over it opens from the edge
+        // that faces the pill, uncovering the rows in place (nothing scales or moves)
+        contentItem: Item {
+          Item {
+            id: reveal
+            clip: true
+            width: parent.width
+            height: pop.height * pop.grow
+            y: pop.up ? parent.height - height : 0
+          Corner {
+            id: panel
+            width: reveal.width; height: pop.height
+            y: pop.up ? reveal.height - pop.height : 0
             // A named Dropdown names its list "<name>-popup" and rows "<name>-option-<i>",
             // for a --drive script; the popup lives under the window's overlay, not here.
             objectName: root.objectName !== "" ? root.objectName + "-popup" : ""
@@ -232,6 +252,9 @@ Corner {
                 currentIndex: pop.hi
                 keyNavigationEnabled: false
                 boundsBehavior: Flickable.StopAtBounds
+                // Past eight rows the list scrolls, natively, with the thin bar
+                QC.ScrollBar.vertical: ThinScrollBar {}
+                WheelStep { flick: list }
                 function move(to) { pop.hi = Math.max(0, Math.min(root.options.length - 1, to)); positionViewAtIndex(pop.hi, ListView.Contain) }
                 Keys.onUpPressed: move(pop.hi - 1)
                 Keys.onDownPressed: move(pop.hi + 1)
@@ -280,9 +303,12 @@ Corner {
                             text: String(slot.modelData)
                             elide: Text.ElideRight
                             role: "ui"
-                            color: slot.index === root.index ? theme.accent : theme.text
+                            color: slot.index === root.index ? theme.accentInk : theme.text
                         }
                         PressArea {
+                            // The list owns Up, Down and Return; its rows are not Tab stops
+                            takesFocus: false
+                            ring: false
                             Accessible.role: Accessible.MenuItem
                             Accessible.name: String(slot.modelData)
                             Accessible.checkable: true
@@ -294,6 +320,8 @@ Corner {
                     }
                 }
             }
+          }
+          }
         }
     }
 }

@@ -295,6 +295,20 @@ home-note = { $count ->
    *[other] W telefonie: { $count } seriali
 }
 lib-this-phone = Ten telefon
+lib-place-on-host = Na { $device }
+lib-place-also-on-host = Też na { $device }
+lib-place-on-hosts = { $count ->
+    [one] Na { $count } komputerze
+    [few] Na { $count } komputerach
+    [many] Na { $count } komputerach
+   *[other] Na { $count } komputerach
+}
+lib-place-also-on-hosts = { $count ->
+    [one] Też na { $count } komputerze
+    [few] Też na { $count } komputerach
+    [many] Też na { $count } komputerach
+   *[other] Też na { $count } komputerach
+}
 lib-note-phone = { $count ->
     [one] Ten telefon: 1 serial
     [few] Ten telefon: { $count } seriale
@@ -373,7 +387,7 @@ more-words-add-repo = repo repozytorium endpoint zaufaj odcisk adres url
 more-words-add-site = własny endpoint kanał rss torznab jackett prowlarr adres
 more-words-feeds = kanał rss źródło usuń
 more-words-check = sieć dns test https bezpieczne połączenie internet
-more-words-computer = tailscale tailnet host adres komputer biblioteka przesyłanie test zapisz urządzenie
+more-words-computer = tailscale tailnet host adres komputer biblioteka przesyłanie test zapisz urządzenie sparuj parowanie sparowane rozparuj kod zaufaj
 more-words-whats-new = dziennik zmian changelog nowości aktualizacja
 more-words-onboarding = wprowadzenie pierwsze uruchomienie początek od nowa
 more-words-updates = kompilacja wersja build info stabilny nightly kanał sprawdź aktualizacje
@@ -1062,7 +1076,8 @@ stream-quality-auto = Auto
 stream-quality-original = Oryginał
 stream-app-starting = Aplikacja jeszcze się uruchamia
 stream-no-computer = Nie ma jeszcze komputera. Dodaj swój w Więcej.
-stream-off-on-host = Przesyłanie jest wyłączone na { $host }. Włącz tam Przesyłaj odcinki w Ustawieniach, w sekcji Konta (Aplikacja na telefon).
+stream-other-library = Ten odcinek jest na poprzednim komputerze. Biblioteka nowego nie została jeszcze wczytana.
+stream-off-on-host = Przesyłanie jest wyłączone na { $host }. Włącz tam Przesyłaj odcinki w Ustawieniach, w sekcji Połączenia, pod Host.
 stream-cannot-stream = { $host } działa na Anibeam { $version }, który jeszcze nie umie przesyłać. Zaktualizuj go tam.
 stream-no-session = Drugie urządzenie nie zwróciło sesji przesyłania
 stream-answer-unreadable = Nie udało się odczytać odpowiedzi: { $why }
@@ -1258,7 +1273,7 @@ fmt-bytes-tb = { $value } TB
 client-not-found = Telefon nie może znaleźć nazwy { $host }. Czy Tailscale jest połączony?
 client-timeout = { $host } nie odpowiada. Czy jest włączony i czy Tailscale jest połączony na obu urządzeniach?
 client-connect-failed = Nie udało się połączyć z { $host }. Czy jest włączony i czy Tailscale jest połączony na obu urządzeniach?
-client-refused = { $host } jest włączony, ale Anibeam na nim jest zamknięty albo niczego nie udostępnia. Otwórz na nim Anibeam i włącz Udostępniaj przez Tailscale w Ustawieniach, w sekcji Konta.
+client-refused = { $host } jest osiągalny, ale Anibeam na nim nie hostuje. Włącz Host w Ustawieniach, w sekcji Połączenia, na tym komputerze.
 client-no-route = Brak trasy do { $host }. Czy Tailscale jest połączony?
 client-invalid-input = Nie udało się połączyć z { $host }
 client-unreachable = Nie udało się połączyć z { $host }: { $why }
@@ -1692,3 +1707,21 @@ downloads-other-release-on-disk = Inne wydanie na dysku
 
 dates-month-short = %b %Y
 dates-month-long = %b %Y
+
+## Pairing (#557)
+pair-start = Sparuj
+pair-paired = Sparowano z tym komputerem
+pair-asking = Pytam komputer...
+pair-compare = Sprawdź, czy { $host } pokazuje ten sam kod
+pair-trust = Zaufaj
+pair-waiting = Czekam na { $host }. Dotknij tam Zaufaj.
+pair-done = Sparowano z { $host }
+pair-not-done = { $host } odrzucił prośbę albo czas parowania minął. Możesz spróbować ponownie.
+pair-busy = Inne urządzenie właśnie paruje się z { $host }. Spróbuj ponownie za chwilę.
+pair-too-soon = Parowanie z { $host } właśnie się zakończyło. Spróbuj ponownie za moment.
+pair-gone = Parowanie z { $host } dobiegło końca. Dotknij Sparuj, aby zacząć od nowa.
+pair-no-window = Otwórz Anibeam na { $host }, a potem ponownie dotknij Sparuj.
+client-key-changed = { $host } odpowiedział innym kluczem niż przy parowaniu. To może być inny komputer. Sparuj ponownie, jeśli Anibeam był tam instalowany od nowa.
+client-cannot-pair = { $host } działa na Anibeam { $version }, który nie obsługuje jeszcze parowania. Zaktualizuj tam Anibeam.
+client-pair-failed = Nie udało się dokończyć parowania: { $why }
+client-tailscale-only = Aby pobierać na { $host }, połącz się z adresem Tailscale tego komputera.

@@ -91,8 +91,11 @@ Sheet {
                 wrapMode: TextEdit.WrapAtWordBoundaryOrAnywhere
                 text: root.text
                 color: theme.text
-                font.family: "monospace"
-                font.pointSize: theme.typeSmall
+                font.family: theme.roleFamily("ledger")
+                font.variableAxes: theme.roleAxes("ledger")
+                font.weight: theme.roleWeight("ledger")
+                font.features: theme.roleFeatures("ledger")
+                font.pointSize: theme.roleSize("ledger")
                 selectionColor: theme.accentSoft
                 selectedTextColor: theme.text
             }

@@ -90,6 +90,10 @@ pub enum EventBody {
     ImagesCleared {
         removed: u64,
     },
+    /// The language scan ended (#1857): how many files it has read.
+    LanguagesScanned {
+        files: u64,
+    },
     TrackersChanged {
         state: TrackerState,
     },
@@ -238,6 +242,20 @@ pub enum EventBody {
         #[serde(default)]
         people: Vec<TailnetPerson>,
     },
+    /// A device asks to pair (#557) and both sides now show its code.
+    PairRequested {
+        request: PairRequest,
+    },
+    /// The pairing with this id is over: both trusted (`paired`), one side
+    /// refused, or it ran out.
+    PairRequestEnded {
+        id: u64,
+        paired: bool,
+    },
+    /// A device was paired or unpaired.
+    PairedDevicesChanged {
+        devices: Vec<PairedDevice>,
+    },
     /// Discord rich presence connected, or let the connection go: Discord
     /// closed, stopped answering, or the switch went off. Also said when only
     /// `problem` changed: no Discord found, or Discord refused (#1029).
@@ -293,6 +311,15 @@ pub enum EventBody {
     },
     TorrentsAdded {
         result: AddedTorrents,
+    },
+    /// An episode went to a host (`SendToHost`): `copied` when its file went too (false
+    /// when the host had it already or none was asked for), `merged` the history rows
+    /// the host took.
+    SentToHost {
+        file: u64,
+        device: String,
+        copied: bool,
+        merged: u64,
     },
     SubscriptionsRead {
         rules: Vec<SubscriptionRule>,

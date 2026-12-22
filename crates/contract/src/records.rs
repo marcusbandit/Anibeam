@@ -206,6 +206,10 @@ pub struct SeriesCard {
     /// MyAnimeList has no score for it.
     #[serde(default)]
     pub mal_score: Option<f64>,
+    /// Where the series' episodes live (#1778), one place per device holding any,
+    /// this device first. Empty while no host library is read.
+    #[serde(default)]
+    pub places: Vec<Place>,
 }
 
 /// One franchise as the library page groups it: the connected component of
@@ -283,6 +287,75 @@ pub struct EpisodeDownload {
     pub progress: f64,
 }
 
+/// Who a device holding files is to the device reading the library (#1778).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, uniffi::Enum)]
+pub enum Holder {
+    /// This device: its own library on its own disk.
+    Here,
+    /// Another Anibeam's tailnet host, whose library this device reads beside its own.
+    Host,
+}
+
+/// One device that holds files of an episode, or of some of a series' episodes (#1778).
+/// A location is the list of these: an episode on this device and the host has two.
+/// What #1779 and #1780 add, where a file could go, is a list of the same beside it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct Place {
+    pub holder: Holder,
+    /// The host's stable id, as `ListTargets` gives it; empty for this device. Two hosts
+    /// can go by one name.
+    #[serde(default)]
+    pub id: String,
+    /// The device's own name, as its hello says it; empty for this device.
+    pub device: String,
+    /// How many different episodes it holds: one on an episode, the count on a card.
+    pub episodes: u32,
+}
+
+/// A device a download or a sent episode goes to (#1779): this device, or a host. Where a
+/// download goes is a list of these in order; today the first is taken, and #1780 tries
+/// the next while one is away or full.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, uniffi::Record)]
+pub struct Target {
+    pub holder: Holder,
+    /// The host's stable id, as `ListTargets` gives it; empty for this device. A host is
+    /// only ever found by this: any device can give itself any name.
+    #[serde(default)]
+    pub id: String,
+    /// The host's name when it was picked, for what is said while it is away.
+    #[serde(default)]
+    pub device: String,
+}
+
+impl Target {
+    pub fn here() -> Target {
+        Target {
+            holder: Holder::Here,
+            id: String::new(),
+            device: String::new(),
+        }
+    }
+
+    pub fn host(id: impl Into<String>, device: impl Into<String>) -> Target {
+        Target {
+            holder: Holder::Host,
+            id: id.into(),
+            device: device.into(),
+        }
+    }
+}
+
+/// A host this device read, as a target (`ListTargets`): one of the owner's own devices,
+/// by its stable id on the tailnet and the name to show for it, whether it takes downloads
+/// from this device (#733), and whether it takes episodes sent to it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct HostTarget {
+    pub id: String,
+    pub device: String,
+    pub downloads: bool,
+    pub receives: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
 pub struct Episode {
     pub file: u64,
@@ -338,6 +411,11 @@ pub struct Episode {
     /// has listed it (`file_origins`, #241); None for a file it never did.
     #[serde(default)]
     pub torrent: Option<String>,
+    /// Where the episode lives (#1778): this device, a host, or both. Empty while no
+    /// host library is read, so a device on its own reads as it always has. An episode
+    /// only a host holds has a `file` the core streams from there and no `path`.
+    #[serde(default)]
+    pub places: Vec<Place>,
 }
 
 /// One file of an episode that is on disk more than once: two releases of it.
@@ -1084,6 +1162,27 @@ pub struct SubtitleDefaults {
     pub text_style: TextStyle,
 }
 
+/// One language the library's files carry, every spelling of it counted together (#1857).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
+pub struct LibraryLanguage {
+    /// What a language order stores: the two letter code where there is one, else the tag.
+    pub code: String,
+    pub name: String,
+    /// How many files carry it, each once however many tracks it has in it.
+    pub files: u32,
+    /// The ways the files spell it, the commonest first: "eng", "en-US", "English".
+    pub spellings: Vec<String>,
+}
+
+/// What the language scan knows, the commonest language first (#1857).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, uniffi::Record)]
+pub struct LibraryLanguages {
+    /// The library's files the scan has read. None yet is a library never scanned.
+    pub scanned: u32,
+    pub subtitles: Vec<LibraryLanguage>,
+    pub audio: Vec<LibraryLanguage>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, uniffi::Record)]
 pub struct AutoSkip {
     pub intro: bool,
@@ -1334,6 +1433,13 @@ pub struct Preferences {
     /// app (`host`). Default off, and per machine: an export never carries it.
     #[serde(default)]
     pub share_over_tailscale: bool,
+    /// Whether the host also listens on this machine's private LAN addresses
+    /// while it shares (#558). A device there that is not paired reaches only
+    /// the hello and pairing; a paired one is answered as on the tailnet.
+    /// Default off, and per machine like `share_over_tailscale`: an export
+    /// never carries it.
+    #[serde(default)]
+    pub share_on_home_network: bool,
     /// Whether the host also serves the episodes themselves while it shares:
     /// the files, their conversions and the playback calls. Default on, so a
     /// phone that streams today keeps streaming. Per machine like
@@ -1345,6 +1451,14 @@ pub struct Preferences {
     /// `share_over_tailscale`: an export never carries it.
     #[serde(default)]
     pub tailnet_switched_off: Vec<String>,
+    /// On a computer tagged in the tailnet's ACLs, which reports no person as its
+    /// own, the Tailscale user id the person picked as theirs (#663): profile 1
+    /// takes that user, so the other people on the tailnet get their own profiles.
+    /// Empty for none. Ignored on an untagged computer, which reads its user from
+    /// the status. Per machine like `share_over_tailscale`: an export never
+    /// carries it, and only `SetTailnetOwner` changes it.
+    #[serde(default)]
+    pub tailnet_owner: String,
     /// Whether the core moves a Watching entry nobody has touched in
     /// `on_hold_days` days to On hold on every connected tracker (AniList's
     /// Paused, MAL's On Hold), after each tracker refresh (`trackers::on_hold`).
@@ -1510,6 +1624,10 @@ pub struct ImportSummary {
     pub views_merged: u64,
     pub completed_merged: u64,
     pub resume_points_merged: u64,
+    /// Finishes here the file took back (#651): the episodes it says were unwatched
+    /// later than this computer watched them.
+    #[serde(default)]
+    pub completed_taken_back: u64,
     pub accounts_imported: u64,
     /// Files whose row an imported quick fix rewrote.
     pub fixes_applied: u64,
@@ -1596,8 +1714,10 @@ impl Default for Preferences {
             library_arrange: Arrange::Flat,
             library_group_franchises: true,
             share_over_tailscale: false,
+            share_on_home_network: false,
             stream_over_tailscale: true,
             tailnet_switched_off: Vec::new(),
+            tailnet_owner: String::new(),
             on_hold_auto: true,
             on_hold_days: ON_HOLD_DAYS,
             discord_presence: false,
@@ -1649,6 +1769,36 @@ pub struct TailnetDevice {
     pub nobody: bool,
 }
 
+/// An Anibeam this one is paired with (#557): its requests carry proof of
+/// its key, and are answered from a trusted local network as well as the
+/// tailnet.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct PairedDevice {
+    /// Its public key, in hex, which `UnpairDevice` takes.
+    pub key: String,
+    /// Its name, as it gave it when it paired.
+    pub name: String,
+    /// When it paired, Unix seconds. 0 for a pairing older than the field.
+    #[serde(default)]
+    pub paired_at: i64,
+}
+
+/// A device asking to pair right now, for the dialog that shows its code.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct PairRequest {
+    /// Which pairing this is, for `AnswerPairRequest`.
+    pub id: u64,
+    /// The name the device gave.
+    pub name: String,
+    /// The six digits the device shows too.
+    pub code: String,
+    /// When the request runs out, Unix seconds.
+    pub expires_at: i64,
+    /// This side already tapped Trust and waits for the device.
+    #[serde(default)]
+    pub trusted_here: bool,
+}
+
 /// A person whose devices the tailnet host serves, for Settings (#633): the Tailscale
 /// user, each answered with their own profile.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
@@ -1664,6 +1814,26 @@ pub struct TailnetPerson {
     /// How many of their devices the host serves: on the tailnet and not switched
     /// off, this computer left out.
     pub devices: u32,
+}
+
+/// One profile, for the Experimental section of Settings (#1785): a person the host
+/// answers with progress and tracker accounts of their own (#562).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct ProfileEntry {
+    pub id: u64,
+    /// The name Tailscale shows for them, as last seen. Empty while the host has never
+    /// learned one, as for the owner of a tagged computer nobody picked a user for.
+    pub name: String,
+    /// Their Tailscale login. May be empty.
+    pub login: String,
+    /// Profile 1, the person this computer belongs to.
+    pub owner: bool,
+    /// How many of their devices the host serves now, this computer left out.
+    pub devices: u32,
+    /// Whether they connected an AniList account here.
+    pub anilist: bool,
+    /// Whether they connected a MyAnimeList account here.
+    pub mal: bool,
 }
 
 /// What the tailnet host is doing, for the Settings page: whether the

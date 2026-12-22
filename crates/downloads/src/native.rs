@@ -131,6 +131,7 @@ pub(super) async fn subscribe(
         must_contain: spec.must_contain,
         must_not_contain: spec.must_not_contain,
         tags,
+        pending: false,
     })
 }
 
@@ -357,6 +358,7 @@ async fn add_links(
         save_path: save_path.to_string(),
         tags: qbt::clean_tags(&saving.tags),
         hashes,
+        pending: false,
     })
 }
 

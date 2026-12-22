@@ -277,6 +277,16 @@ home-note = { $count ->
    *[other] Sur ce téléphone, { $count } séries
 }
 lib-this-phone = Ce téléphone
+lib-place-on-host = Sur { $device }
+lib-place-also-on-host = Aussi sur { $device }
+lib-place-on-hosts = { $count ->
+    [one] Sur { $count } ordinateur
+   *[other] Sur { $count } ordinateurs
+}
+lib-place-also-on-hosts = { $count ->
+    [one] Aussi sur { $count } ordinateur
+   *[other] Aussi sur { $count } ordinateurs
+}
 lib-note-phone = { $count ->
     [one] Ce téléphone, 1 série
    *[other] Ce téléphone, { $count } séries
@@ -353,7 +363,7 @@ more-words-add-repo = dépôt repo endpoint confiance empreinte adresse url
 more-words-add-site = personnalisé endpoint flux rss torznab jackett prowlarr adresse
 more-words-feeds = flux feed rss source retirer
 more-words-check = réseau dns test https sécurisé joindre internet
-more-words-computer = tailscale tailnet hôte adresse bureau bibliothèque diffusion test enregistrer appareil
+more-words-computer = tailscale tailnet hôte adresse bureau bibliothèque diffusion test enregistrer appareil associer association associé dissocier code confiance
 more-words-whats-new = nouveautés changelog notes changements mise à jour
 more-words-onboarding = premier lancement recommencer configuration
 more-words-updates = build version à propos stable nightly canal vérifier mise jour
@@ -984,7 +994,8 @@ stream-quality-auto = Auto
 stream-quality-original = Original
 stream-app-starting = L'appli démarre encore
 stream-no-computer = Pas encore d'ordinateur. Ajoutez le vôtre dans Plus.
-stream-off-on-host = La diffusion est désactivée sur { $host }. Activez-y Diffuser les épisodes, dans Réglages > Comptes (Appli mobile).
+stream-other-library = Cet épisode se trouve sur votre ancien ordinateur. La bibliothèque du nouveau n'est pas encore chargée.
+stream-off-on-host = La diffusion est désactivée sur { $host }. Activez-y Diffuser les épisodes, dans Réglages > Connexions > Hôte.
 stream-cannot-stream = { $host } exécute Anibeam { $version }, qui ne sait pas encore diffuser. Mettez-le à jour là-bas.
 stream-no-session = L'autre appareil n'a renvoyé aucune session de diffusion
 stream-answer-unreadable = Impossible de lire la réponse : { $why }
@@ -1157,7 +1168,7 @@ fmt-bytes-tb = { $value } To
 client-not-found = { $host } n'est pas un nom que le téléphone trouve. Tailscale est-il connecté ?
 client-timeout = { $host } ne répond pas. Est-il allumé, et Tailscale connecté sur les deux appareils ?
 client-connect-failed = Impossible de joindre { $host }. Est-il allumé, et Tailscale connecté sur les deux appareils ?
-client-refused = { $host } est allumé, mais Anibeam y est fermé ou ne partage pas. Ouvrez Anibeam dessus et activez Partager via Tailscale dans Réglages > Comptes.
+client-refused = { $host } est joignable, mais Anibeam n'y héberge pas. Activez Hôte dans Réglages > Connexions sur cet ordinateur.
 client-no-route = Aucune route vers { $host }. Tailscale est-il connecté ?
 client-invalid-input = Impossible de se connecter à { $host }
 client-unreachable = Impossible de joindre { $host } : { $why }
@@ -1548,3 +1559,21 @@ downloads-other-release-on-disk = Autre release sur disque
 
 dates-month-short = %b %Y
 dates-month-long = %B %Y
+
+## Pairing (#557)
+pair-start = Associer
+pair-paired = Associé à cet ordinateur
+pair-asking = Demande à l'ordinateur...
+pair-compare = Vérifiez que { $host } affiche le même code
+pair-trust = Faire confiance
+pair-waiting = En attente de { $host }. Touchez Faire confiance dessus.
+pair-done = Associé à { $host }
+pair-not-done = { $host } a refusé ou l'association a expiré. Vous pouvez réessayer.
+pair-busy = Un autre appareil est en train de s'associer à { $host }. Réessayez dans un instant.
+pair-too-soon = Une association avec { $host } vient de se terminer. Réessayez dans quelques instants.
+pair-gone = L'association avec { $host } est terminée. Touchez Associer pour recommencer.
+pair-no-window = Ouvrez Anibeam sur { $host }, puis touchez Associer à nouveau.
+client-key-changed = { $host } a répondu avec une autre clé que lors de l'association. Il s'agit peut-être d'un autre ordinateur. Associez-le à nouveau si Anibeam y a été réinstallé.
+client-cannot-pair = { $host } exécute Anibeam { $version }, qui ne peut pas encore s'associer. Mettez Anibeam à jour dessus.
+client-pair-failed = L'association n'a pas pu aboutir : { $why }
+client-tailscale-only = Pour télécharger sur { $host }, connectez-vous à son adresse Tailscale.

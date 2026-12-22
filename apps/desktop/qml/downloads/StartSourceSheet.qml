@@ -18,8 +18,9 @@ Item {
     property string error: ""
     // The core's own words behind `error`, under Details
     property string detail: ""
-    // What the service is called to a person; the endpoint's name is what the chip says
-    readonly property string service: "Jackett"
+    // What the service is called to a person; the endpoint's name is what the chip says. The
+    // product's own name, the same in every language, and the endpoint record does not carry it
+    readonly property string service: "Jackett" // i18n: none
     property Item prevFocus: null
     property var anchorRect: null
     signal startRequested(string name)
@@ -80,7 +81,7 @@ Item {
             y: theme.space(5)
             width: parent.width - theme.space(10)
             spacing: theme.space(3)
-            Label { width: parent.width; text: words.t("start-source-title", { service: root.service, name: root.name }); role: "title"; font.pointSize: theme.typeNormal * 1.08; wrapMode: Text.Wrap }
+            Label { width: parent.width; text: words.t("start-source-title", { service: root.service, name: root.name }); role: "title"; font.pointSize: theme.typeNormal; wrapMode: Text.Wrap }
             Label {
                 width: parent.width
                 text: root.busy

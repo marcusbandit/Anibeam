@@ -13,8 +13,8 @@ const DARK_GROUND: &str = "#101216";
 const LIGHT_GROUND: &str = "#f6f7fa";
 const DARK_TEXT: &str = "#e4e7ee";
 const LIGHT_TEXT: &str = "#1b1e26";
-/// The Anibeam teal, the seed when the portal has no accent.
-const ANIBEAM_TEAL: &str = "#46e0c4";
+/// The logo's yellow, the seed when the portal has no accent.
+const ANIBEAM_YELLOW: &str = "#fdc901";
 pub const SCRIM_ALPHA: f64 = 0.8;
 
 fn hex(s: &str) -> Rgb {
@@ -58,6 +58,19 @@ fn finish(
         label,
     } = parts;
     let [_red, orange, yellow, green, cyan, blue, purple, brown] = hues;
+    // Text and dim text hold body contrast on the ground and the resting tile in every
+    // theme; a theme whose own slots fall short (base16 files that put a hairline in the dim
+    // slot) is lifted toward the text, the text toward the ink's extreme. Faint follows
+    // from the lifted dim, so the three steps stay in order.
+    let grounds = [bg, mixed.surface];
+    // The ink's extreme: white on a dark theme, black on a light one
+    let extreme = away(match mode {
+        Mode::Dark => Mode::Light,
+        Mode::Light => Mode::Dark,
+    });
+    let text = legible(text, &[extreme], TEXT_MIN_CONTRAST, &grounds);
+    let text_dim = legible(mixed.dim, &[text], TEXT_MIN_CONTRAST, &grounds);
+    let text_faint = legible(mixed.faint, &[text_dim, text], FAINT_MIN_CONTRAST, &grounds);
     // The ink on an accent fill: whichever of the ground, the text and the raised surface
     // reads best on it. The raised surface is the candidate a light theme needs, where it is
     // the lightest of the three and a mid-dark accent wants near-white ink.
@@ -68,7 +81,6 @@ fn finish(
             best
         }
     });
-    let text_faint = legible_faint(mixed.faint, mixed.dim, text, &[bg, mixed.surface]);
     Palette {
         bg,
         surface: mixed.surface,
@@ -78,7 +90,7 @@ fn finish(
         line: mixed.line,
         line_strong: mixed.line_strong,
         text,
-        text_dim: mixed.dim,
+        text_dim,
         text_faint,
         accent,
         accent_text,
@@ -102,17 +114,22 @@ fn finish(
 /// The faintest text still worth printing holds 3:1 against the ground and the resting tile.
 pub const FAINT_MIN_CONTRAST: f64 = 3.0;
 
-/// `faint` as a source gave it, or the first step from it toward `dim` (then toward `text`)
-/// that holds `FAINT_MIN_CONTRAST` against every ground. A base16 theme's faint slot is its
-/// line colour (base03), which is a hairline, not a text colour: on most dark themes it
-/// sits under 2:1, near-invisible as text.
-fn legible_faint(faint: Rgb, dim: Rgb, text: Rgb, grounds: &[Rgb]) -> Rgb {
-    let holds = |c: Rgb| grounds.iter().all(|g| c.contrast(*g) >= FAINT_MIN_CONTRAST);
-    (0..=20)
-        .map(|i| faint.mix(dim, f64::from(i) / 20.0))
-        .chain((1..=20).map(|i| dim.mix(text, f64::from(i) / 20.0)))
-        .find(|c| holds(*c))
-        .unwrap_or(text)
+/// Body text and dim text hold 4.5:1 against the ground and the resting tile.
+pub const TEXT_MIN_CONTRAST: f64 = 4.5;
+
+/// `colour` as the source gave it, or the first step from it toward each of `toward` in
+/// turn that holds `min` against every ground. A base16 theme's faint slot is its line
+/// colour (base03), a hairline rather than a text colour, and some themes put a hairline in
+/// the dim slot (base04) too: on most dark themes those sit under 2:1, near-invisible as text.
+fn legible(colour: Rgb, toward: &[Rgb], min: f64, grounds: &[Rgb]) -> Rgb {
+    let holds = |c: Rgb| grounds.iter().all(|g| c.contrast(*g) >= min);
+    let mut from = colour;
+    let mut steps = vec![colour];
+    for &to in toward {
+        steps.extend((1..=20).map(|i| from.mix(to, f64::from(i) / 20.0)));
+        from = to;
+    }
+    steps.iter().copied().find(|c| holds(*c)).unwrap_or(from)
 }
 
 fn mixes(bg: Rgb, text: Rgb, contrast: bool, s: &Steps) -> Mixed {
@@ -143,21 +160,16 @@ fn away(mode: Mode) -> Rgb {
     }
 }
 
-/// `slot` is 1 to 6 for a terminal colour, 7 for the derived orange.
-pub fn from_terminal(
-    term: &TerminalPalette,
-    mode: Mode,
-    slot: u8,
-    contrast: bool,
-    steps: &Steps,
-) -> Palette {
+/// The terminal slot the accent comes from, its blue: a theme brings its own accent (#1855).
+const ACCENT_SLOT: usize = 4;
+
+pub fn from_terminal(term: &TerminalPalette, mode: Mode, contrast: bool, steps: &Steps) -> Palette {
     let native = Mode::of_ground(term.background);
-    let slot = slot.clamp(1, 7) as usize;
     let mut c = term.colors;
     let (bg, text, forced) = if native == mode {
         (term.background, term.foreground, false)
     } else {
-        let tint = c[slot.min(6)];
+        let tint = c[ACCENT_SLOT];
         let ground = match mode {
             Mode::Dark => hex(DARK_GROUND),
             Mode::Light => hex(LIGHT_GROUND),
@@ -176,14 +188,8 @@ pub fn from_terminal(
     let (red, green, yellow, blue, purple, cyan) = (c[1], c[2], c[3], c[4], c[5], c[6]);
     let orange = hue_between(red, yellow);
     let brown = browned(orange);
-    let accent = if slot == 7 { orange } else { c[slot] };
-    let focus = if slot == 7 {
-        orange
-    } else if term.colors[slot].to_hex() == term.colors[slot + 8].to_hex() {
-        accent
-    } else {
-        c[slot + 8]
-    };
+    let accent = c[ACCENT_SLOT];
+    let focus = c[ACCENT_SLOT + 8];
     let mixed = mixes(bg, text, contrast, steps);
     let sunken = bg.mix(away(mode), steps.sunken);
     let label = format!(
@@ -280,7 +286,7 @@ fn rgb_to_argb(c: Rgb) -> Argb {
 /// table says, `text.faint` is the mix step, and the hues are generated at the seed's
 /// chroma from fixed HCT hue angles.
 pub fn from_portal(portal: &Portal, mode: Mode, contrast: bool, steps: &Steps) -> Palette {
-    let seed = portal.accent.unwrap_or_else(|| hex(ANIBEAM_TEAL));
+    let seed = portal.accent.unwrap_or_else(|| hex(ANIBEAM_YELLOW));
     let seed_hct = Hct::new(rgb_to_argb(seed));
     let high = contrast || portal.contrast;
     let level = if high { Some(1.0) } else { Some(0.0) };
@@ -375,7 +381,7 @@ mod tests {
 
     #[test]
     fn a_terminal_palette_in_its_own_mode_keeps_bg_text_and_slots() {
-        let p = from_terminal(&rose_pine(), Mode::Dark, 4, false, &Steps::default());
+        let p = from_terminal(&rose_pine(), Mode::Dark, false, &Steps::default());
         assert_eq!(p.bg.to_hex(), "#191724");
         assert_eq!(p.text.to_hex(), "#e0def4");
         assert_eq!(p.red.to_hex(), "#eb6f92");
@@ -393,7 +399,7 @@ mod tests {
 
     #[test]
     fn a_forced_mode_derives_a_neutral_ground_and_retones_the_hues() {
-        let p = from_terminal(&rose_pine(), Mode::Light, 4, false, &Steps::default());
+        let p = from_terminal(&rose_pine(), Mode::Light, false, &Steps::default());
         let ground = Rgb::hex("#f6f7fa")
             .unwrap()
             .mix(Rgb::hex("#9ccfd8").unwrap(), 0.03);
@@ -446,7 +452,10 @@ mod tests {
         assert!(p.text_faint.contrast(p.bg) >= FAINT_MIN_CONTRAST);
         assert!(p.text_faint.contrast(p.surface) >= FAINT_MIN_CONTRAST);
         assert_ne!(p.text_faint.to_hex(), "#45475a");
-        assert_eq!(p.text_dim.to_hex(), "#585b70");
+        // Mocha's base04 is under 3:1 as text, so dim is walked toward the text to 4.5:1
+        assert_ne!(p.text_dim.to_hex(), "#585b70");
+        assert!(p.text_dim.contrast(p.bg) >= TEXT_MIN_CONTRAST);
+        assert!(p.text_dim.contrast(p.surface) >= TEXT_MIN_CONTRAST);
         assert_eq!(p.text.to_hex(), "#cdd6f4");
         assert_eq!(p.red.to_hex(), "#f38ba8");
         assert_eq!(p.brown.to_hex(), "#f2cdcd");
@@ -474,6 +483,42 @@ mod tests {
         assert_eq!(contrasted.line.to_hex(), "#313244");
         assert_eq!(contrasted.line_strong.to_hex(), "#45475a");
         assert_eq!(contrasted.text_faint.to_hex(), p.text_faint.to_hex());
+    }
+
+    /// Every bundled theme keeps text and dim text at body contrast on the ground and the
+    /// resting tile, faint at 3:1, and the three in order (text strongest)
+    #[test]
+    fn every_bundled_theme_keeps_its_text_legible() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("themes");
+        let mut seen = 0;
+        for entry in std::fs::read_dir(&dir).expect("the themes folder") {
+            let path = entry.unwrap().path();
+            if path.extension().and_then(|e| e.to_str()) != Some("yaml") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            let stem = path.file_stem().unwrap().to_string_lossy().to_string();
+            let theme = crate::theme::base16::parse(&stem, &text).expect("a base16 theme");
+            let p = from_base16(&theme, false, &Steps::default());
+            for g in [p.bg, p.surface] {
+                assert!(p.text.contrast(g) >= TEXT_MIN_CONTRAST, "{stem}: text");
+                assert!(p.text_dim.contrast(g) >= TEXT_MIN_CONTRAST, "{stem}: dim");
+                assert!(
+                    p.text_faint.contrast(g) >= FAINT_MIN_CONTRAST,
+                    "{stem}: faint"
+                );
+            }
+            assert!(
+                p.text.contrast(p.bg) >= p.text_dim.contrast(p.bg),
+                "{stem}: text over dim"
+            );
+            assert!(
+                p.text_dim.contrast(p.bg) >= p.text_faint.contrast(p.bg),
+                "{stem}: dim over faint"
+            );
+            seen += 1;
+        }
+        assert!(seen >= 30, "found {seen} themes");
     }
 
     #[test]

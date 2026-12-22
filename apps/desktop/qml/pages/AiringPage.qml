@@ -48,8 +48,8 @@ Item {
     property bool hideOwned: !!props.hideOwned
     // The season grid's order, any field AniList gives a show. The pick and its direction are
     // kept across launches; the value is what ascending runs over, `asc` the direction a field
-    // starts in and `words` what the direction button says for ascending and descending, each
-    // by message ID.
+    // starts in and `words` what the direction arrow's tip says for ascending and descending,
+    // each by message ID.
     readonly property var sorts: [
         { key: "popular", label: "airing-sort-popular", asc: true, words: ["airing-dir-most-popular", "airing-dir-least-popular"] },
         { key: "score", label: "airing-sort-score", asc: false, words: ["airing-dir-lowest", "airing-dir-highest"] },
@@ -304,6 +304,17 @@ Item {
         page.refresh(false)
         scroll.contentY = 0
     }
+    // The season one step on, across years: Winter to Spring, Fall 2026 to Winter 2027, and back.
+    // Now counts as the quarter this moment is in. Null past 1940 or the year after this one.
+    function seasonStep(d) {
+        var names = ["Winter", "Spring", "Summer", "Fall"]
+        var date = new Date(nowMs)
+        var base = page.season === "Now" ? names[Math.floor(date.getUTCMonth() / 3)] + " " + date.getUTCFullYear() : page.seasonLabel
+        var parts = base.split(" ")
+        var idx = parseInt(parts[1]) * 4 + names.indexOf(parts[0]) + d
+        if (idx < 1940 * 4 || idx > (date.getUTCFullYear() + 1) * 4 + 3) return null
+        return names[idx % 4] + " " + Math.floor(idx / 4)
+    }
     // The next episode due among the cards: when it comes, the cache read moves it to Out now
     function armDue() {
         var soonest = 0, now = Date.now() / 1000
@@ -378,7 +389,7 @@ Item {
     }
     function openActions(s, anchor) {
         var p = anchor.mapToItem(frame, theme.space(3), anchor.height * 0.55)
-        frame.openMenu(p.x, p.y, page.actionsFor(s))
+        frame.openMenu(p.x, p.y, page.actionsFor(s), { from: anchor })
     }
 
     Timer { id: debounce; interval: 400; onTriggered: page.reload() }
@@ -443,33 +454,74 @@ Item {
             }
         }
 
-        // ---- The season, the filter, and what to leave out
+        // ---- The season, the filter, and what to leave out. One row when it all fits, the
+        // hides at the right; on a narrower window the hides drop under the rest, and the
+        // season and filter wrap too, as Library's controls do
         Item {
+            id: airingControls
             width: parent.width
-            height: theme.controlHeight + theme.space(2)
-            Row {
-                anchors.left: parent.left
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: theme.space(3)
-                Seg {
-                    id: seasonSeg
-                    objectName: "airing-season"
-                    // The third cell opens every season; it is never the one showing
-                    options: [{ text: words.t("airing-title"), icon: "radio", name: "now" },
-                              { text: page.seasonText(page.seasonLabel), icon: "calendar-clock", name: "next" },
-                              { icon: "chevron-down", name: "seasons", tip: words.t("airing-pick-season") }]
-                    index: page.season === "Now" ? 0 : 1
-                    onPicked: function(i) {
-                        if (i === 0) page.pickSeason("Now")
-                        else if (i === 1) { if (page.season === "Now") page.pickSeason("Next") }
-                        else picker.open()
+            readonly property real gap: theme.space(3)
+            readonly property real rowHeight: theme.controlHeight + theme.space(2)
+            readonly property bool oneLine: seasonFilter.naturalWidth + gap + hideRow.width <= width
+            height: oneLine ? rowHeight : seasonFilter.height + gap + hideRow.height
+            Flow {
+                id: seasonFilter
+                spacing: airingControls.gap
+                // Every control side by side, read from the children so it never drifts
+                // from what is in the row
+                readonly property real naturalWidth: {
+                    var w = 0, n = 0
+                    for (var i = 0; i < children.length; i++) {
+                        if (!children[i].visible) continue
+                        w += children[i].width
+                        n++
                     }
-                    SeasonPicker {
-                        id: picker
-                        anchors.fill: parent
-                        current: page.season === "Now" ? "" : page.seasonLabel
-                        nowMs: page.nowMs
-                        onPicked: function(name, year) { page.pickSeason(name + " " + year) }
+                    return w + Math.max(0, n - 1) * spacing
+                }
+                // A pixel of slack: Flow sums the widths in its own order, and a rounding
+                // step must not wrap the last control while oneLine still says one row
+                width: airingControls.oneLine ? Math.ceil(naturalWidth) + 1 : airingControls.width
+                y: airingControls.oneLine ? Math.round((airingControls.rowHeight - height) / 2) : 0
+                // The season control with its two steps beside it
+                Row {
+                    spacing: theme.space(1.5)
+                    Seg {
+                        id: seasonSeg
+                        objectName: "airing-season"
+                        // The third cell opens every season; it is never the one showing
+                        options: [{ text: words.t("airing-title"), icon: "radio", name: "now" },
+                                  { text: page.seasonText(page.seasonLabel), icon: "calendar-clock", name: "next" },
+                                  { icon: "chevron-down", name: "seasons", tip: words.t("airing-pick-season") }]
+                        index: page.season === "Now" ? 0 : 1
+                        onPicked: function(i) {
+                            if (i === 0) page.pickSeason("Now")
+                            else if (i === 1) { if (page.season === "Now") page.pickSeason("Next") }
+                            else picker.toggle(seasonSeg.cellItem(2))
+                        }
+                        SeasonPicker {
+                            id: picker
+                            anchors.fill: parent
+                            current: page.season === "Now" ? "" : page.seasonLabel
+                            nowMs: page.nowMs
+                            onPicked: function(name, year) { page.pickSeason(name + " " + year) }
+                        }
+                    }
+                    // Previous and next season: round buttons at the control height
+                    Repeater {
+                        model: [-1, 1]
+                        Button {
+                            id: stepBtn
+                            required property int modelData
+                            readonly property var target: page.seasonStep(modelData)
+                            objectName: modelData < 0 ? "airing-season-previous" : "airing-season-next"
+                            round: true
+                            flat: true
+                            icon: modelData < 0 ? "chevron-left" : "chevron-right"
+                            interactive: !!target
+                            accessibleName: target ? page.seasonText(target) : ""
+                            onClicked: page.pickSeason(stepBtn.target)
+                            Tooltip { text: stepBtn.target ? page.seasonText(stepBtn.target) : "" }
+                        }
                     }
                 }
                 Seg {
@@ -489,8 +541,9 @@ Item {
                 }
             }
             Row {
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
+                id: hideRow
+                x: airingControls.oneLine ? airingControls.width - width : 0
+                y: airingControls.oneLine ? Math.round((airingControls.rowHeight - height) / 2) : seasonFilter.height + airingControls.gap
                 spacing: theme.space(2)
                 ToggleChip {
                     objectName: "airing-hide-lists"
@@ -521,33 +574,14 @@ Item {
             visible: page.aired.length > 0
             width: parent.width
             spacing: theme.space(3)
-            topPadding: theme.space(2)
             bottomPadding: theme.space(6)
-            Item {
-                width: parent.width
-                height: outTitle.implicitHeight
-                Row {
-                    spacing: theme.space(3)
-                    Label {
-                        id: outTitle
-                        msg: "airing-out-now"
-                        role: "display"
-                        font.pointSize: theme.typeHeading
-                        font.variableAxes: ({ "wdth": 70, "wght": 420 })
-                        color: theme.accent
-                    }
-                    Label {
-                        anchors.baseline: outTitle.baseline
-                        msg: "airing-out-last-day"; msgArgs: ({ count: page.aired.length })
-                        role: "ui"
-                        color: theme.textDim
-                    }
-                }
-                Button {
+            SectionHead {
+                text: words.t("airing-out-now")
+                textColor: theme.accent
+                fact: words.t("airing-out-last-day", { count: page.aired.length })
+                action: Button {
                     objectName: "airing-out-all"
                     visible: page.aired.length > page.outFirst
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
                     small: true
                     flat: true
                     icon: page.allOut ? "chevron-up" : "chevron-down"
@@ -570,13 +604,19 @@ Item {
                         objectName: "airing-out-" + modelData.anilist_id + "-" + modelData.episode
                         width: page.outCellWidth
                         height: page.outCellHeight
+                        // A Tab stop and a stop for the page's arrow keys, as the cards below are;
+                        // Return, Enter or Space opens it, and focus draws the one ring
                         activeFocusOnTab: true
-                        scale: theme.reducedMotion || page.outList ? 1 : (pm.pressed ? 0.985 : 1)
+                        readonly property bool gridStop: true
+                        scale: theme.reducedMotion || page.outList ? 1 : (pm.pressed ? 0.98 : 1)
                         function open() {
                             if (pill.show) page.openActions(pill.show, pill)
                             else frame.openLink("https://anilist.co/anime/" + pill.modelData.anilist_id)
                         }
                         Keys.onReturnPressed: pill.open()
+                        Keys.onEnterPressed: pill.open()
+                        Keys.onSpacePressed: function(e) { if (!e.isAutoRepeat) pill.open() }
+                        FocusRing { targetRadius: page.outList ? theme.radiusSm : theme.radiusTile }
                         // One look per pill, built only for the style Settings picked
                         Loader {
                             anchors.fill: parent
@@ -603,26 +643,38 @@ Item {
                                     cache: true
                                 }
                                 Corner {
+                                    id: bareFill
                                     anchors.fill: parent
                                     radius: theme.radiusTile
                                     smoothing: theme.cornerSmoothing
                                     color: theme.tileSunken
                                     fillItem: outPoster.status === Image.Ready ? outPoster : null
+                                    // No picture to draw (a show from an earlier season has none cached,
+                                    // or the file would not decode): a tint of the show's own, so the tile
+                                    // is never a black box. One hue per show, steady from run to run.
+                                    readonly property bool bare: outPoster.source == "" || outPoster.status === Image.Error
+                                    readonly property real hue: ((pill.modelData.anilist_id * 0.61803398875) % 1)
+                                    fillGradient: bare ? tint : null
+                                    LinearGradient {
+                                        id: tint
+                                        x1: 0; y1: 0; x2: pill.width; y2: pill.height
+                                        GradientStop { position: 0; color: Qt.hsla(bareFill.hue, 0.38, 0.34, 1) }
+                                        GradientStop { position: 1; color: Qt.hsla((bareFill.hue + 0.08) % 1, 0.34, 0.18, 1) }
+                                    }
                                 }
-                                // The shade: light at the top, near black under the words
+                                // The shade: the poster scrim, clear at the top, near black under
+                                // the words; hover lifts it rather than deepening it
                                 Corner {
                                     anchors.fill: parent
                                     radius: theme.radiusTile
                                     smoothing: theme.cornerSmoothing
                                     // No outline: on a light banner it read as a gap round the tile.
-                                    // Only keyboard focus draws a ring; hover lifts the shade instead
-                                    borderColor: pill.activeFocus ? theme.focusRing : "transparent"
-                                    borderWidth: pill.activeFocus ? 2 : 0
+                                    // Keyboard focus draws the pill's ring; hover lifts the shade
                                     fillGradient: LinearGradient {
                                         x1: 0; y1: 0; x2: 0; y2: pill.height
-                                        GradientStop { position: 0; color: Qt.rgba(0, 0, 0, pm.containsMouse ? 0.05 : 0.2) }
-                                        GradientStop { position: 0.45; color: Qt.rgba(0, 0, 0, pm.containsMouse ? 0.35 : 0.5) }
-                                        GradientStop { position: 1; color: Qt.rgba(0, 0, 0, 0.88) }
+                                        GradientStop { position: 0; color: "transparent" }
+                                        GradientStop { position: 0.45; color: theme.scrimAt(theme.posterScrim.a * (pm.containsMouse ? 0.4 : 0.55)) }
+                                        GradientStop { position: 1; color: theme.posterScrim }
                                     }
                                 }
                                 Column {
@@ -635,13 +687,13 @@ Item {
                                         width: parent.width
                                         text: pill.modelData.title
                                         role: "ui"
-                                        color: "white"
+                                        color: theme.onArt
                                         elide: Text.ElideRight
                                     }
                                     Row {
                                         spacing: theme.space(2)
-                                        Label { text: words.episodeName("", pill.modelData.episode); role: "ledger"; color: Qt.rgba(1, 1, 1, 0.72) }
-                                        Label { text: page.ago(pill.modelData.at); role: "ledger"; color: pill.today ? theme.accent : Qt.rgba(1, 1, 1, 0.55) }
+                                        Label { text: words.episodeName("", pill.modelData.episode); role: "ledger"; color: theme.onArtDim }
+                                        Label { text: page.ago(pill.modelData.at); role: "ledger"; color: pill.today ? theme.accentOnPoster : theme.onArtDim }
                                     }
                                 }
                             }
@@ -655,8 +707,6 @@ Item {
                                     anchors.fill: parent
                                     radius: theme.radiusSm
                                     color: pm.containsMouse ? theme.raised : "transparent"
-                                    border.color: pill.activeFocus ? theme.focusRing : "transparent"
-                                    border.width: 1
                                 }
                                 PosterImage {
                                     id: thumb
@@ -684,12 +734,13 @@ Item {
                                     Row {
                                         spacing: theme.space(2)
                                         Label { text: words.episodeName("", pill.modelData.episode); role: "ledger"; color: theme.textDim }
-                                        Label { text: page.ago(pill.modelData.at); role: "ledger"; color: pill.today ? theme.accent : theme.textFaint }
+                                        Label { text: page.ago(pill.modelData.at); role: "ledger"; color: pill.today ? theme.accentInk : theme.textDim }
                                     }
                                 }
                             }
                         }
-                        PressArea { id: pm; anchors.fill: parent; onActivated: pill.open(); Accessible.name: theme.nameNear(parent) }
+                        // The pill is the Tab stop and draws the ring; this is its pointer
+                        PressArea { id: pm; anchors.fill: parent; anchors.margins: 0; takesFocus: false; ring: false; onPressed: pill.forceActiveFocus(); onActivated: pill.open(); Accessible.name: theme.nameNear(parent) }
                     }
                 }
             }
@@ -701,25 +752,24 @@ Item {
             visible: page.shows.length > 0
             width: parent.width
             height: theme.controlHeight
-            Row {
-                spacing: theme.space(2)
-                Dropdown {
-                    objectName: "airing-sort"
-                    prefix: words.t("airing-sort")
-                    minWidth: theme.space(58)
-                    options: page.sorts.map(function(s) { return words.t(s.label) })
-                    index: page.sortAt
-                    onPicked: function(i) { page.pickSort(i) }
-                }
-                Button {
-                    objectName: "airing-sort-direction"
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: Math.max(implicitWidth, theme.space(48))
-                    flat: true
-                    icon: page.sortAsc ? "arrow-up-narrow-wide" : "arrow-down-wide-narrow"
-                    text: words.t(page.sorts[page.sortAt].words[page.sortAsc ? 0 : 1])
-                    onClicked: page.flipSort()
-                }
+            // The direction is the pill's trailing arrow, as on Library's sort
+            Dropdown {
+                objectName: "airing-sort"
+                anchors.verticalCenter: parent.verticalCenter
+                keepOpen: true
+                prefix: words.t("airing-sort")
+                // Sized for the widest sort label + prefix + trailing direction arrow so
+                // changing sorts never widens the pill
+                minWidth: theme.space(66)
+                options: page.sorts.map(function(s) { return words.t(s.label) })
+                index: page.sortAt
+                // Down is most, highest, newest or longest first on every field. Popular counts
+                // its rank up, so its ascending order is the most popular first: flipped here
+                trailingIcon: (page.sorts[page.sortAt].key === "popular" ? !page.sortAsc : page.sortAsc) ? "arrow-up" : "arrow-down"
+                trailingTip: words.t(page.sorts[page.sortAt].words[page.sortAsc ? 0 : 1])
+                trailingObjectName: "airing-sort-direction"
+                onPicked: function(i) { page.pickSort(i) }
+                onTrailingClicked: page.flipSort()
             }
             Label {
                 anchors.right: parent.right
@@ -763,7 +813,7 @@ Item {
             }
         }
 
-        // ---- Nothing to show: why, and what to do
+        // ---- Nothing to show: a title and the way forward
         Item {
             visible: page.shows.length === 0
             width: parent.width
@@ -772,7 +822,6 @@ Item {
                 visible: page.loadFailed
                 icon: "triangle-alert"
                 title: words.t("airing-load-failed-title")
-                body: words.t("airing-load-failed-body")
                 Button { msg: "action-try-again"; icon: "refresh-cw"; onClicked: { page.reload(); page.refresh(true) } }
             }
             EmptyState {
@@ -783,9 +832,6 @@ Item {
                 title: page.refreshing ? words.t("airing-reading-title")
                      : readEmpty ? (page.season === "Now" ? words.t("airing-nothing-now") : words.t("airing-nothing-for", { season: page.seasonText(page.listed.label) }))
                      : words.t("airing-nothing-read")
-                body: page.refreshing ? words.t("airing-reading-body")
-                    : readEmpty ? words.t("airing-nothing-body")
-                    : words.t("airing-nothing-read-body")
                 Button { visible: !page.refreshing; msg: "action-refresh"; icon: "refresh-cw"; onClicked: page.refresh(true) }
             }
             EmptyState {
@@ -794,9 +840,6 @@ Item {
                 title: page.hidesEmptied ? words.t("airing-hides-empty-title")
                      : page.filter === 1 ? words.t("airing-lists-empty-title")
                      : words.t("airing-library-empty-title")
-                body: page.hidesEmptied ? words.t("airing-hides-empty-body")
-                    : page.filter === 1 ? words.t("airing-lists-empty-body")
-                    : words.t("airing-library-empty-body")
                 Button {
                     msg: "airing-show-everything"
                     onClicked: { page.filter = 0; page.hideListed = false; page.hideOwned = false; page.keepView() }
@@ -807,6 +850,7 @@ Item {
 
     // ---- Picking: how many, and the two things to do with them
     Rectangle {
+        id: pickBar
         objectName: "airing-picked"
         visible: page.selecting
         anchors.horizontalCenter: parent.horizontalCenter
@@ -818,6 +862,9 @@ Item {
         color: theme.raised
         border.color: theme.accent
         border.width: 1
+        // A click on the bar's own ground stays on the bar, not on the card under it
+        MouseArea { anchors.fill: parent }
+        // Small buttons on the bar take the pointer over its whole height (#1798)
         Row {
             id: pickRow
             anchors.centerIn: parent
@@ -827,14 +874,15 @@ Item {
                 msg: "airing-picked"; msgArgs: ({ count: page.pickedCount })
                 role: "ui"
             }
-            Button { objectName: "airing-picked-plan"; small: true; msg: "airing-plan-to-watch"; icon: "bookmark"; onClicked: page.planPicked() }
-            Button { objectName: "airing-picked-dismiss"; small: true; msg: "airing-not-interested"; icon: "eye-off"; onClicked: page.dismissPicked() }
-            Button { objectName: "airing-picked-cancel"; small: true; flat: true; msg: "action-cancel"; onClicked: page.clearPicks() }
+            Button { objectName: "airing-picked-plan"; small: true; hitHeight: pickBar.height; msg: "airing-plan-to-watch"; icon: "bookmark"; onClicked: page.planPicked() }
+            Button { objectName: "airing-picked-dismiss"; small: true; hitHeight: pickBar.height; msg: "airing-not-interested"; icon: "eye-off"; onClicked: page.dismissPicked() }
+            Button { objectName: "airing-picked-cancel"; small: true; flat: true; hitHeight: pickBar.height; msg: "action-cancel"; onClicked: page.clearPicks() }
         }
     }
 
     // ---- Undo, at the foot, for the shows just marked
     Rectangle {
+        id: undoBar
         objectName: "airing-undo"
         visible: !!page.undo && !page.selecting
         anchors.horizontalCenter: parent.horizontalCenter
@@ -846,6 +894,8 @@ Item {
         color: theme.raised
         border.color: theme.line
         border.width: 1
+        // A click on the bar's own ground stays on the bar, not on the card under it
+        MouseArea { anchors.fill: parent }
         Row {
             id: undoRow
             anchors.centerIn: parent
@@ -857,7 +907,7 @@ Item {
                 role: "ui"
                 elide: Text.ElideRight
             }
-            Button { objectName: "airing-undo-button"; small: true; msg: "airing-undo"; icon: "rotate-ccw"; onClicked: page.takeBack() }
+            Button { objectName: "airing-undo-button"; small: true; hitHeight: undoBar.height; msg: "airing-undo"; icon: "rotate-ccw"; onClicked: page.takeBack() }
         }
     }
 }

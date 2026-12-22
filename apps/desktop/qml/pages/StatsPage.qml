@@ -1,16 +1,17 @@
 // Stats (#216, #1668): what a year of watching adds up to, from the history the core keeps.
 // The shared Library header with the year's dropdown, four boxed figures (hours, episodes,
-// series finished, the busiest month), the year's five most watched series as posters, a bar
+// series finished, the busiest month; two by two on a narrow window), the year's five most
+// watched series as posters, a bar
 // per month over hour gridlines, the top genres, studios and seasons as ranked cards with a
 // full-width track per row, then two cards side by side: the recap (one card for the year
 // with the shows watched most, which Save as image writes to a PNG) and how the year's series
 // were scored, with the average in a pill. GetStats reads only; the page reads again when a
 // series changes.
 //
-// The posters carry the colour (DESIGN.md). A hue elsewhere says something: a month's bar and
-// a season's track take the anime season's hue (winter, spring, summer, fall), so the two
-// charts read together, and a score's bar runs from red for a low score to green for a high
-// one. The bars and tracks grow in when a year opens.
+// The posters carry the colour (DESIGN.md). The charts stay grey with one accent: the busiest
+// month, the most given score and each ranked card's leader, plus the average score's pill.
+// Red and gilt say errors and warnings elsewhere, so no bar takes them. The bars and tracks
+// grow in when a year opens.
 import QtCore
 import QtQuick
 import QtQuick.Dialogs
@@ -49,23 +50,16 @@ Item {
         return best
     }
 
-    // The anime season of each month, Winter from January, and each season's hue
-    readonly property var monthSeasons: ["winter", "winter", "winter", "spring", "spring", "spring",
-                                         "summer", "summer", "summer", "fall", "fall", "fall"]
-    function seasonHue(season) {
-        return season === "winter" ? theme.blue : season === "spring" ? theme.green
-             : season === "summer" ? theme.yellow : season === "fall" ? theme.orange : theme.textFaint
-    }
-    // A season row is named by the core in English, "Fall 2025"
-    function seasonOfRow(name) { return String(name).split(" ")[0].toLowerCase() }
-    function scoreHue(score) {
-        return score <= 4 ? theme.red : score <= 6 ? theme.orange : score <= 7 ? theme.yellow : theme.green
+    // A season row is named by the core by its code, "Fall 2025": said in the app's language
+    function seasonRowName(name) {
+        var parts = String(name).split(" ")
+        return parts.length === 2 ? words.t("airing-season", { season: parts[0], year: parts[1] }) : String(name)
     }
 
     // How far the bars and tracks have grown, 0 to 1: it runs once each time a year opens
     property real grown: 1
     property int grownYear: 0
-    NumberAnimation { id: growIn; target: page; property: "grown"; from: 0; to: 1; duration: 900; easing.type: Easing.OutCubic }
+    NumberAnimation { id: growIn; target: page; property: "grown"; from: 0; to: 1; duration: theme.motionAmbient; easing.type: theme.easeOut }
     function growFor(y) {
         if (y === grownYear) return
         grownYear = y
@@ -106,21 +100,36 @@ Item {
     onVisibleChanged: if (visible && stale) reload()
     Component.onCompleted: reload()
 
-    // A figure: a dim word and its glyph over a big number, in its own box
+    // A figure: a dim word and its glyph over a big number, in its own box. `need` is the
+    // width the number takes whole, which the row reads to decide four across or two by two.
     component Figure: Tile {
         id: figure
         property string value: ""
         property string label: ""
         property string glyph: ""
+        readonly property real need: Math.max(figureValue.implicitWidth, captionSize.width + theme.space(2) + figureGlyph.width) + 2 * padding
+        // Recap says the same words after a number, so the catalogs hold them in lowercase
+        readonly property string caption: label.charAt(0).toLocaleUpperCase() + label.slice(1)
+        TextMetrics { id: captionSize; font: figureLabel.font; text: figure.caption }
         height: theme.space(34)
         Icon { id: figureGlyph; anchors.right: parent.right; anchors.top: parent.top; glyph: figure.glyph; size: theme.space(5.5); color: theme.textFaint }
-        Label { anchors.left: parent.left; anchors.right: figureGlyph.left; anchors.rightMargin: theme.space(2); anchors.top: parent.top; text: figure.label; role: "ui"; color: theme.textDim; elide: Text.ElideRight }
-        Label { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; text: figure.value; role: "display"; font.pointSize: theme.typePage; elide: Text.ElideRight }
+        Label {
+            id: figureLabel
+            anchors.left: parent.left; anchors.right: figureGlyph.left; anchors.rightMargin: theme.space(2); anchors.top: parent.top
+            text: figure.caption; role: "ui"; color: theme.textDim; elide: Text.ElideRight
+            Tooltip { text: figureLabel.truncated ? figure.caption : "" }
+        }
+        Label {
+            id: figureValue
+            anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+            text: figure.value; role: "display"; font.pointSize: theme.typePage; elide: Text.ElideRight
+            Tooltip { text: figureValue.truncated ? figure.value : "" }
+        }
     }
 
     // A bar chart over horizontal gridlines: a tick label at the left of each line, a bar per
-    // value standing on the zero line, its label under it. `hueOf` colours a bar by its index;
-    // the peak and the hovered bar show at full strength, the rest dimmer. `tick` words a
+    // value standing on the zero line, its label under it. `hueOf` colours a bar by its index:
+    // the peak in the accent, the hovered bar a lighter grey than the rest. `tick` words a
     // gridline's value; `valueOf` words a bar's, drawn above the peak and the hovered bar, or
     // above every bar that has one. The bars rise with `page.grown`, left to right.
     component BarChart: Item {
@@ -133,7 +142,7 @@ Item {
         property real minStep: 0
         property var tick: function(v) { return String(v) }
         property var valueOf: function(v) { return String(v) }
-        property var hueOf: function(i) { return theme.accent }
+        property var hueOf: function(i) { return i === chart.peak ? theme.accent : i === chart.hovered ? theme.textDim : theme.textFaint }
         property int hovered: -1
         // A redrawn bar never reports the pointer leaving, so a new set of values starts unlit
         onValuesChanged: hovered = -1
@@ -174,7 +183,7 @@ Item {
                     y: parent.lineY - height / 2
                     horizontalAlignment: Text.AlignRight
                     text: chart.tick(modelData)
-                    role: "ledger"; color: theme.textFaint
+                    role: "ledger"; color: theme.textDim
                 }
             }
         }
@@ -200,8 +209,7 @@ Item {
                     y: chart.baseY - height
                     radius: Math.min(theme.radiusSm, width / 2)
                     color: chart.hueOf(index)
-                    opacity: parent.lit ? 1 : 0.72
-                    Behavior on opacity { NumberAnimation { duration: theme.motionFast } }
+                    Behavior on color { ColorAnimation { duration: theme.motionFast } }
                 }
                 Label {
                     visible: modelData > 0 && (chart.everyValue || parent.lit)
@@ -237,12 +245,14 @@ Item {
         property string heading: ""
         property var rows: []
         property int slots: rows.length
-        // A row's track colour: the leader in the accent, the rest grey, unless it says more
+        // A row's track colour: the leader in the accent, the rest grey
         property var hueOf: function(row, i) { return i === 0 ? theme.accent : theme.textFaint }
+        // A row's name as shown; seasons come as codes and are worded on the way
+        property var nameOf: function(row) { return row.name }
         readonly property real rowHeight: theme.space(11)
         height: theme.space(20) + Math.max(1, slots) * rowHeight
         Label { id: rankedTitle; text: ranked.heading; role: "title" }
-        Label { visible: ranked.rows.length === 0; anchors.top: rankedTitle.bottom; anchors.topMargin: theme.space(4); msg: "stats-nothing-yet"; role: "ui"; color: theme.textFaint }
+        Label { visible: ranked.rows.length === 0; anchors.top: rankedTitle.bottom; anchors.topMargin: theme.space(4); msg: "stats-nothing-yet"; role: "ui"; color: theme.textDim }
         Column {
             anchors.top: rankedTitle.bottom; anchors.topMargin: theme.space(4)
             width: parent.width
@@ -254,7 +264,12 @@ Item {
                     width: parent.width
                     height: ranked.rowHeight
                     Label { id: rankCount; anchors.right: parent.right; anchors.top: parent.top; msg: "stats-ranked-episodes"; msgArgs: ({ count: modelData.episodes }); role: "ledger"; color: theme.textDim }
-                    Label { anchors.left: parent.left; anchors.right: rankCount.left; anchors.rightMargin: theme.space(3); anchors.top: parent.top; elide: Text.ElideRight; text: modelData.name; role: "ui" }
+                    Label {
+                        id: rankName
+                        anchors.left: parent.left; anchors.right: rankCount.left; anchors.rightMargin: theme.space(3); anchors.top: parent.top
+                        elide: Text.ElideRight; text: ranked.nameOf(modelData); role: "ui"
+                        Tooltip { text: rankName.truncated ? rankName.text : "" }
+                    }
                     Rectangle {
                         id: track
                         anchors.left: parent.left; anchors.right: parent.right
@@ -273,20 +288,33 @@ Item {
     }
 
     // One of the year's most watched: the poster, its rank in a tag, the title and the
-    // episodes watched on the scrim. Hover lifts it; a click opens the series.
+    // episodes watched on the scrim. Hover lifts it; a click, Return or Space opens the series.
+    // Focus draws the hover outline at full strength and the one ring outside, as Card does,
+    // and the page's arrow keys walk the row (GridKeys).
     component TopPoster: Item {
         id: top
         required property var modelData
         required property int index
         height: Math.round(width * 1.5)
+        function open() { frame.go("series", { id: top.modelData.series }, top.modelData.title) }
+        readonly property bool gridStop: true
+        activeFocusOnTab: true
+        Accessible.role: Accessible.Button
+        Accessible.name: top.modelData.title || ""
+        Accessible.focusable: true
+        Accessible.onPressAction: top.open()
+        Keys.onReturnPressed: top.open()
+        Keys.onEnterPressed: top.open()
+        Keys.onSpacePressed: function(e) { if (!e.isAutoRepeat) top.open() }
+        FocusRing { targetRadius: theme.radiusTile }
         property real lift: 0
         readonly property real liftTarget: hit.containsMouse ? 1 : 0
         FrameAnimation {
             running: Math.abs(top.lift - top.liftTarget) > 0.002
             onTriggered: top.lift = theme.follow(top.lift, top.liftTarget, frameTime)
         }
-        scale: theme.reducedMotion ? 1 : (hit.pressed ? 0.98 : 1 + 0.02 * lift)
-        z: lift > 0.01 ? 1 : 0
+        scale: theme.reducedMotion ? 1 : (hit.pressed ? 0.98 : 1 + 0.015 * lift)
+        z: lift > 0.01 || activeFocus ? 1 : 0
 
         PosterImage {
             anchors.fill: parent
@@ -303,7 +331,7 @@ Item {
             height: Math.max(parent.height * theme.scrimReach, topLines.height + theme.space(10))
             gradient: Gradient {
                 GradientStop { position: 0; color: "transparent" }
-                GradientStop { position: 0.45; color: Qt.rgba(theme.posterScrim.r, theme.posterScrim.g, theme.posterScrim.b, theme.posterScrim.a * (hit.containsMouse ? 0.8 : 0.66)) }
+                GradientStop { position: 0.45; color: theme.scrimAt(theme.posterScrim.a * (hit.containsMouse ? 0.8 : 0.66)) }
                 GradientStop { position: 1; color: theme.posterScrim }
             }
         }
@@ -311,8 +339,8 @@ Item {
             x: theme.space(2); y: theme.space(2)
             width: Math.max(height, rank.implicitWidth + theme.space(3)); height: rank.implicitHeight + theme.space(1.5)
             radius: theme.radiusSm; antialiasing: true
-            color: Qt.rgba(8 / 255, 9 / 255, 11 / 255, 0.7)
-            border.color: Qt.rgba(1, 1, 1, 0.14); border.width: 1
+            color: theme.posterTag
+            border.color: theme.artEdge; border.width: 1
             Label { id: rank; anchors.centerIn: parent; text: page.num(top.index + 1); role: "ledger"; color: top.index === 0 ? theme.accentOnPoster : theme.onPoster }
         }
         Column {
@@ -320,12 +348,12 @@ Item {
             x: theme.space(3); width: parent.width - theme.space(6)
             y: parent.height - height - theme.space(3)
             spacing: theme.space(0.5)
-            Label { width: parent.width; text: top.modelData.title; role: "title"; font.pointSize: theme.typeNormal; color: theme.onPoster; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; lineHeight: 0.95 }
+            Label { width: parent.width; text: top.modelData.title; role: "title"; font.pointSize: theme.typeNormal; color: theme.onPoster; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; lineHeight: theme.lineTight }
             Label { width: parent.width; msg: "count-episodes"; msgArgs: ({ count: top.modelData.episodes }); role: "ledger"; color: theme.onPosterDim; elide: Text.ElideRight }
         }
         Rectangle {
             anchors.fill: parent
-            visible: hit.containsMouse
+            visible: hit.containsMouse || top.activeFocus
             radius: theme.radiusTile; antialiasing: true
             color: "transparent"
             border.color: theme.accent; border.width: 1
@@ -335,7 +363,8 @@ Item {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: frame.go("series", { id: top.modelData.series }, top.modelData.title)
+            onPressed: top.forceActiveFocus()
+            onClicked: top.open()
         }
     }
 
@@ -343,11 +372,12 @@ Item {
         id: scroll
         anchors.fill: parent
 
-        // ---- The shared Library header: title, year summary, centred LibraryTabs, year picker
+        // ---- The shared Library header: title, centred LibraryTabs, year picker. The year
+        // stands beside the title only when there is no picker to show it
         LibraryHeader {
             here: "stats"
             title: words.t("stats-title")
-            subtitle: page.stats ? words.t("stats-year-summary", { year: String(page.stats.year) }) : ""
+            subtitle: page.hasYear && page.yearOptions.length <= 1 ? String(page.stats.year) : ""
 
             Dropdown {
                 objectName: "stats-year"
@@ -360,8 +390,6 @@ Item {
             }
         }
 
-        Item { width: parent.width; height: theme.grout }
-
         // ---- Nothing watched yet
         Item {
             visible: !!page.stats && page.stats.years.length === 0
@@ -369,7 +397,6 @@ Item {
             EmptyState {
                 icon: "chart-pie"
                 title: words.t("stats-empty-title")
-                body: words.t("stats-empty-body")
                 Button { msg: "stats-open-library"; icon: "layers"; onClicked: frame.go("library") }
             }
         }
@@ -379,15 +406,18 @@ Item {
             width: parent.width
             spacing: theme.grout
 
-            // ---- Four figures
-            Row {
+            // ---- Four figures: in one row while every number and caption fits whole, else two by two
+            Grid {
+                id: figures
                 width: parent.width
                 spacing: theme.grout
-                readonly property real cell: (width - 3 * spacing) / 4
-                Figure { width: parent.cell; objectName: "stats-hours"; glyph: "clock"; value: page.stats ? page.num(page.hours(page.stats.minutes)) : ""; label: words.t("stats-hours-watched") }
-                Figure { width: parent.cell; glyph: "play"; value: page.stats ? String(page.stats.episodes) : ""; label: words.t("stats-episodes-label", { count: page.stats ? page.stats.episodes : 0 }) }
-                Figure { width: parent.cell; glyph: "circle-check"; value: page.stats ? String(page.stats.series_completed) : ""; label: words.t("stats-series-finished") }
-                Figure { width: parent.cell; glyph: "calendar"; value: page.busiest >= 0 ? words.t(page.monthIds[page.busiest]) : words.t("stats-none"); label: words.t("stats-busiest-month") }
+                readonly property real need: Math.max(hoursFigure.need, episodesFigure.need, finishedFigure.need, monthFigure.need)
+                columns: (width - 3 * spacing) / 4 >= need ? 4 : 2
+                readonly property real cell: (width - (columns - 1) * spacing) / columns
+                Figure { id: hoursFigure; width: parent.cell; objectName: "stats-hours"; glyph: "clock"; value: page.stats ? page.num(page.hours(page.stats.minutes)) : ""; label: words.t("stats-hours-watched") }
+                Figure { id: episodesFigure; width: parent.cell; glyph: "play"; value: page.stats ? String(page.stats.episodes) : ""; label: words.t("stats-episodes-label", { count: page.stats ? page.stats.episodes : 0 }) }
+                Figure { id: finishedFigure; width: parent.cell; glyph: "circle-check"; value: page.stats ? String(page.stats.series_completed) : ""; label: words.t("stats-series-finished") }
+                Figure { id: monthFigure; width: parent.cell; glyph: "calendar"; value: page.busiest >= 0 ? words.t(page.monthIds[page.busiest]) : words.t("stats-none"); label: words.t("stats-busiest-month") }
             }
 
             // ---- The year's most watched series, as posters
@@ -423,7 +453,6 @@ Item {
                     values: page.monthHours
                     labels: page.monthIds.map(function(id) { return words.t(id) })
                     peak: page.busiest
-                    hueOf: function(i) { return page.seasonHue(page.monthSeasons[i]) }
                     minStep: 0.5
                     tick: function(v) { return words.t("stats-month-hours", { hours: page.num(v) }) }
                     valueOf: function(v) { return words.t("stats-month-hours", { hours: page.num(page.hours(v * 60)) }) }
@@ -439,7 +468,7 @@ Item {
                 readonly property int slots: page.stats ? Math.max(page.stats.genres.length, page.stats.studios.length, page.stats.seasons.length) : 0
                 Ranked { width: parent.cell; slots: rankedRow.slots; heading: words.t("stats-top-genres"); rows: page.stats ? page.stats.genres : [] }
                 Ranked { width: parent.cell; slots: rankedRow.slots; heading: words.t("stats-top-studios"); rows: page.stats ? page.stats.studios : [] }
-                Ranked { width: parent.cell; slots: rankedRow.slots; heading: words.t("stats-seasons-watched"); rows: page.stats ? page.stats.seasons : []; hueOf: function(row, i) { return page.seasonHue(page.seasonOfRow(row.name)) } }
+                Ranked { width: parent.cell; slots: rankedRow.slots; heading: words.t("stats-seasons-watched"); rows: page.stats ? page.stats.seasons : []; nameOf: function(row) { return page.seasonRowName(row.name) } }
             }
 
             // ---- The recap beside how the year's series were scored
@@ -463,7 +492,7 @@ Item {
                         Column {
                             id: recapHead
                             spacing: theme.space(1)
-                            Label { text: page.stats ? String(page.stats.year) : ""; role: "display"; font.pointSize: theme.typePage * 1.5; color: theme.accent }
+                            Label { text: page.stats ? String(page.stats.year) : ""; role: "display"; font.pointSize: theme.typePage; color: theme.accentInk }
                             Label { msg: "stats-recap-title"; role: "title" }
                         }
                         Grid {
@@ -542,9 +571,8 @@ Item {
                         width: averageText.implicitWidth + theme.space(4) * 2
                         radius: height / 2
                         smoothing: theme.cornerSmoothing
-                        readonly property color hue: visible ? page.scoreHue(Math.round(page.stats.average_score)) : theme.accent
-                        color: Qt.rgba(hue.r, hue.g, hue.b, theme.dark ? 0.16 : 0.14)
-                        borderColor: hue
+                        color: theme.accentSoft
+                        borderColor: theme.accentEdge
                         borderWidth: 1
                         Label {
                             id: averageText
@@ -552,7 +580,7 @@ Item {
                             msg: "stats-average-score"
                             msgArgs: ({ score: averagePill.visible ? Number(page.stats.average_score).toLocaleString(page.numLocale(), "f", 1) : "" })
                             role: "ui"
-                            color: averagePill.hue
+                            color: theme.accentInk
                         }
                     }
                     BarChart {
@@ -563,14 +591,13 @@ Item {
                         values: page.scoreCounts
                         labels: page.stats && page.stats.scores ? page.stats.scores.map(function(b) { return String(b.score) }) : []
                         peak: page.topScore
-                        hueOf: function(i) { return page.scoreHue(i + 1) }
                         everyValue: true
                         whole: true
                     }
                     Label {
                         visible: page.topScore < 0
                         anchors.centerIn: scoreChart
-                        msg: "stats-nothing-yet"; role: "ui"; color: theme.textFaint
+                        msg: "stats-nothing-yet"; role: "ui"; color: theme.textDim
                     }
                 }
             }

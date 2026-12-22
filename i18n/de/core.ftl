@@ -219,11 +219,14 @@ core-playback-region-latin-america = Lateinamerika
 core-playback-region-spain = Spanien
 core-playback-region-simplified = Vereinfacht
 core-playback-region-traditional = Traditionell
+core-playback-languages-no-ffprobe = Installiere ffmpeg, um deine Bibliothek zu scannen.
 
 ## contract/src/enums.rs
 
 core-jobs-scan = Prüfe deine Ordner
     .stopped = Prüfen deiner Ordner wegen eines Problems gestoppt.
+core-jobs-scan-languages = Lese Sprachen
+    .stopped = Lesen der Sprachen wegen eines Problems gestoppt.
 core-jobs-auto-match = Ordne Serien zu
     .stopped = Zuordnen der Serien wegen eines Problems gestoppt.
 core-jobs-search = Suche eine Serie
@@ -306,6 +309,8 @@ core-jobs-start-endpoint = Starte eine Downloadquelle
     .stopped = Starten einer Downloadquelle wegen eines Problems gestoppt.
 core-jobs-schedule-agent = Frage deinen Coding-Agent nach einem Zeitplan
     .stopped = Frage an deinen Coding-Agent nach einem Zeitplan wegen eines Problems gestoppt.
+core-jobs-send-to-host = Sende eine Folge
+    .stopped = Senden einer Folge wegen eines Problems gestoppt.
 
 ## metadata/src/airing_now.rs
 
@@ -462,10 +467,62 @@ core-recommended-no-anime = { -anilist } hat keinen Anime { $id }
 ## host/src/lib.rs
 
 core-host-off = Aus
+core-pair-busy = Ein anderes Gerät koppelt gerade mit diesem Computer. Versuche es gleich noch einmal.
+core-pair-too-soon = Eine Kopplung wurde gerade nicht abgeschlossen, daher wartet dieser Computer kurz vor der nächsten. Versuche es bald noch einmal.
+core-pair-gone = Diese Kopplung ist vorbei, weil sie abgelaufen ist oder abgelehnt wurde. Starte erneut.
+core-pair-no-window = Anibeam ist auf diesem Computer nicht geöffnet. Öffne es hier und kopple erneut.
+core-pair-bad = Die Kopplungsanfrage konnte nicht gelesen werden.
+core-pair-unsigned = Für die Kopplung braucht das Gerät eine neuere Version von Anibeam.
+core-host-pair-first = Kopple dieses Gerät zuerst mit dem Computer.
+core-host-ticket-refused = Der Link zur Folge funktioniert nicht mehr. Öffne die Folge erneut.
 core-host-starting = Startet
 core-host-serving = Erreichbar unter { $addresses }
 core-host-no-tailscale = Tailscale ist nicht verbunden
 core-host-cannot-listen = Konnte nicht lauschen
+core-host-library-unreachable = Computer mit dieser Folge nicht erreichbar: { $error }
+core-target-away = { $device } reagiert gerade nicht.
+core-target-no-downloads = { $device } nimmt keine Downloads von diesem Gerät an.
+core-target-no-films = { $device } braucht eine neuere Version von Anibeam, um Filme herunterzuladen.
+core-target-downloads-sent =
+    { $count ->
+        [one] 1 Download an { $device } gesendet.
+       *[other] { $count } Downloads an { $device } gesendet.
+    }
+core-target-downloads-adding =
+    { $count ->
+        [one] 1 Download an { $device } gesendet. Er wird noch hinzugefügt.
+       *[other] { $count } Downloads an { $device } gesendet. Sie werden noch hinzugefügt.
+    }
+core-target-subscribed = { $device } hat { $name } jetzt abonniert.
+core-target-subscribing = { $device } gebeten, { $name } zu abonnieren. Es wird noch eingerichtet.
+core-target-local-link = Konnte { $name } nicht von diesem Computer abrufen, um es weiterzuleiten.
+core-target-private = { $name } ist ein privater Torrent, den nur dieser Computer abrufen kann, und lässt sich deshalb nicht weiterleiten. Lade ihn stattdessen auf diesem Gerät herunter.
+core-send-not-taken = { $device } nimmt keine Folgen von diesem Gerät an.
+core-send-not-here = Diese Folge ist nicht auf diesem Gerät.
+core-send-sent = Deinen Fortschritt an { $device } gesendet.
+core-send-copied = Folge und Fortschritt auf { $device } kopiert.
+core-send-copying = Kopiere auf { $device }
+core-send-no-folder = Der Computer hat keinen Bibliotheksordner, um die Folge darin zu speichern.
+core-send-not-on-host = Der Computer hat diese Serie noch nicht. Kopiere die Folge mit.
+core-send-other-file = Auf dem Computer gibt es schon eine andere Datei mit diesem Namen.
+core-send-owner-only = Der Computer nimmt nur Folgen von seinem Besitzer an.
+core-send-changed = Die Folge hat sich beim Senden geändert. Versuch es nochmal.
+core-target-failed = { $device } konnte die Anfrage nicht ausführen: { $error }
+core-send-downloading = Diese Folge wird noch heruntergeladen. Sende sie, wenn sie fertig ist.
+core-send-offline = Der Computer erreicht den Ordner dieser Serie gerade nicht. Sein Laufwerk ist getrennt oder offline.
+core-send-other-show = Der Computer hat eine andere Serie im Ordner mit diesem Namen.
+core-send-would-split = Das Hinzufügen dieser Folge würde ändern, wie der Computer die Ordner dieser Serie liest, und die Serie könnte dort ihre Zuordnung oder ihren Fortschritt verlieren.
+core-send-bad-name = Der Computer kann keine Datei und keinen Ordner mit diesem Namen speichern.
+core-send-disk-full = Der Computer hat nicht genug freien Speicherplatz für diese Folge.
+core-send-cannot-save = Der Computer konnte die Folge nicht speichern: { $error }
+core-send-stopped = Das Kopieren hat gestoppt, bevor es fertig war. Sende die Folge nochmal.
+core-send-not-read = Die Folge ist auf dem Computer, aber seine Bibliothek hat sie noch nicht erfasst, sodass dein Fortschritt nicht angekommen ist. Sende deinen Fortschritt später nochmal.
+core-send-tailnet-only = Der Computer nimmt Folgen nur über Tailscale an.
+core-send-no-owner = Der Computer weiß nicht, wem er gehört, und nimmt daher keine Folgen an. Lege auf dem Computer in den Einstellungen „Besitzer dieses Computers“ fest.
+core-send-tailnet-unread = Der Computer kann seinen Tailscale-Status gerade nicht lesen. Er weiß also nicht, wer sendet, und nimmt solange keine Folgen an.
+core-send-episodes-only = Es lassen sich nur Folgen einer Serie senden, keine Filme.
+core-send-not-video = Der Computer nimmt nur Videodateien an, die seine Bibliothek lesen kann, und diese Datei ist keine davon.
+core-target-not-forwarded = Der Computer leitet keine Downloads oder Folgen an einen anderen Computer weiter.
 core-host-port-taken = Port { $port } ist belegt
 core-host-cannot-listen-on = Konnte nicht auf { $address } lauschen: { $error }
 

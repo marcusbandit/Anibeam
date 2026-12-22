@@ -52,6 +52,12 @@ impl CorePaths {
         Path::new(&self.data_dir).join("anibeam.db")
     }
 
+    /// One note per episode on its way here from another device, naming what it has
+    /// written so far, so the next start clears what a crash left behind (#1779).
+    pub fn receiving_dir(&self) -> PathBuf {
+        Path::new(&self.data_dir).join("receiving")
+    }
+
     /// The calendar feed's iCal file, kept current while the switch is on.
     pub fn calendar_path(&self) -> PathBuf {
         Path::new(&self.data_dir).join("anibeam.ics")
@@ -86,6 +92,12 @@ impl CorePaths {
     /// file per video, named like its frame, so a scan runs once per file.
     pub fn crops_dir(&self) -> PathBuf {
         Path::new(&self.cache_dir).join("crops")
+    }
+
+    /// Which languages each library file carries, as the last language scan read
+    /// them (`anibeam_playback::languages`).
+    pub fn languages_file(&self) -> PathBuf {
+        Path::new(&self.cache_dir).join("languages.json")
     }
 }
 

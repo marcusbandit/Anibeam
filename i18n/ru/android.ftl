@@ -298,6 +298,20 @@ home-note = { $count ->
    *[other] На этом телефоне { $count } сериала
 }
 lib-this-phone = Этот телефон
+lib-place-on-host = На { $device }
+lib-place-also-on-host = Также на { $device }
+lib-place-on-hosts = { $count ->
+    [one] На { $count } компьютере
+    [few] На { $count } компьютерах
+    [many] На { $count } компьютерах
+   *[other] На { $count } компьютерах
+}
+lib-place-also-on-hosts = { $count ->
+    [one] Также на { $count } компьютере
+    [few] Также на { $count } компьютерах
+    [many] Также на { $count } компьютерах
+   *[other] Также на { $count } компьютерах
+}
 lib-note-phone = { $count ->
     [one] Этот телефон, { $count } сериал
     [few] Этот телефон, { $count } сериала
@@ -376,7 +390,7 @@ more-words-add-repo = список источников репозиторий �
 more-words-add-site = свой сайт лента rss torznab jackett prowlarr адрес
 more-words-feeds = лента rss источник удалить
 more-words-check = сеть dns проверка https защищённое соединение интернет
-more-words-computer = tailscale tailnet хост адрес компьютер библиотека стриминг проверка сохранить устройство
+more-words-computer = tailscale tailnet хост адрес компьютер библиотека стриминг проверка сохранить устройство связать связывание связанные отвязать код доверие доверять
 more-words-whats-new = изменения список изменений обновление
 more-words-onboarding = первый запуск настройка заново сначала
 more-words-updates = сборка версия стабильная nightly канал проверить обновления
@@ -1060,7 +1074,8 @@ stream-quality-auto = Авто
 stream-quality-original = Оригинал
 stream-app-starting = Приложение ещё запускается
 stream-no-computer = Компьютера пока нет. Добавьте свой в разделе «Ещё».
-stream-off-on-host = Стриминг на { $host } выключен. Включите там «Стриминг серий» в «Настройки > Аккаунты» (Телефон).
+stream-other-library = Эта серия находится на прежнем компьютере. Библиотека нового ещё не загружена.
+stream-off-on-host = Стриминг на { $host } выключен. Включите там «Стриминг серий» в «Настройки > Подключения > Хост».
 stream-cannot-stream = На { $host } запущен Anibeam { $version }, который пока не умеет стримить. Обновите его там.
 stream-no-session = Другое устройство не вернуло сеанс трансляции
 stream-answer-unreadable = Не удалось прочитать ответ: { $why }
@@ -1258,7 +1273,7 @@ fmt-bytes-tb = { $value } ТБ
 client-not-found = Телефон не находит «{ $host }». Tailscale подключён?
 client-timeout = { $host } не отвечает. Он включён, и Tailscale подключён на обоих устройствах?
 client-connect-failed = Не удалось связаться с { $host }. Он включён, и Tailscale подключён на обоих устройствах?
-client-refused = { $host } включён, но Anibeam на нём закрыт или не делится библиотекой. Откройте на нём Anibeam и включите «Открыть доступ через Tailscale» в «Настройки > Аккаунты».
+client-refused = { $host } доступен, но Anibeam на нём не работает как хост. Включите «Хост» в «Настройки > Подключения» на этом компьютере.
 client-no-route = Нет маршрута до { $host }. Tailscale подключён?
 client-invalid-input = Не удалось подключиться к { $host }
 client-unreachable = Не удалось связаться с { $host }: { $why }
@@ -1699,3 +1714,21 @@ downloads-other-release-on-disk = Другой релиз на диске
 
 dates-month-short = %b %Y
 dates-month-long = %b %Y
+
+## Pairing (#557)
+pair-start = Связать
+pair-paired = Связано с этим компьютером
+pair-asking = Запрос к компьютеру...
+pair-compare = Проверьте, что на { $host } тот же код
+pair-trust = Доверять
+pair-waiting = Ждём { $host }. Нажмите там «Доверять».
+pair-done = Связано с { $host }
+pair-not-done = { $host } отклонил запрос или время вышло. Можно попробовать снова.
+pair-busy = С { $host } прямо сейчас связывается другое устройство. Попробуйте снова через несколько секунд.
+pair-too-soon = Связывание с { $host } только что завершилось. Попробуйте снова чуть позже.
+pair-gone = Связывание с { $host } завершено. Нажмите «Связать», чтобы начать заново.
+pair-no-window = Откройте Anibeam на { $host } и снова нажмите «Связать».
+client-key-changed = { $host } ответил с другим ключом, не тем, что при связывании. Возможно, это другой компьютер. Свяжите устройства заново, если там переустановили Anibeam.
+client-cannot-pair = На { $host } работает Anibeam { $version }, который ещё не умеет связываться. Обновите Anibeam там.
+client-pair-failed = Не удалось завершить связывание: { $why }
+client-tailscale-only = Чтобы скачивать на { $host }, подключитесь к его адресу Tailscale.

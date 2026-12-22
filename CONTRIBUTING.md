@@ -81,7 +81,7 @@ Include:
 - How you verified it (screenshot or recording for visible changes, test output otherwise).
 - `Closes #<issue>` on its own line.
 
-Every PR closes an open issue (`Closes`, `Fixes`, or `Resolves`), enforced by the `PR issue` check. Bare mentions (`Part of #N`, `See #N`) or links to already-closed issues do not satisfy the check: file a sub-issue or follow-up issue instead. Maintainers may apply the `no issue` label for typo-sized PRs; do not add `no issue` to your own PR to get past the check.
+Every PR closes an open issue (`Closes`, `Fixes`, or `Resolves`), typo-sized ones aside. `Part of #N` and `See #N` close nothing: file a sub-issue or follow-up issue instead.
 
 ## Patch notes
 
@@ -128,6 +128,6 @@ Anibeam never ships copyrighted anime titles, character names, artwork, stills, 
 
 ## Checks on GitHub
 
-Pull requests run fast affected-crate checks (`scripts/ci/affected-crates.py`), fmt, strings, no-sites, repo structure, PR checks, and mobile checks when phone or core code changes. Installing [cargo-nextest](https://nexte.st) (`cargo install --locked cargo-nextest`) speeds up `scripts/local-ci.sh` to match CI.
+A PR waits for one workflow, `CI` (`.github/workflows/ci.yml`), and merges once its `ci` check is green. It runs on Linux and takes about 10 minutes. `scripts/ci/pick-jobs.sh` turns on only what the change needs: formatting and repo rules always; clippy and tests for the affected crates (`scripts/ci/affected-crates.py`); the Qt shell's clippy, tests and a run that opens its pages; the phone's checks when `apps/phone/` changes, the iPhone's when its own files do; the website build when `site/` does. Installing [cargo-nextest](https://nexte.st) (`cargo install --locked cargo-nextest`) speeds up `scripts/local-ci.sh` to match CI.
 
-When a PR is ready for full cross-platform verification (Linux AppImage and distro smoke tests, Windows, macOS, Arch tarball, iOS IPA), maintainers apply the `full ci` label. For release promotion, hotfixes, and automerge details, see [docs/releasing.md](docs/releasing.md).
+Windows, macOS, Arch, the APK and the IPA are not built before a merge. `nightly.yml` builds them after it, and opens an issue for a platform that broke, to be fixed in a follow-up PR; no nightly goes out with a broken platform. If your change is about one of those platforms, build it on your branch first: `gh workflow run windows.yml --ref <branch>` (or `macos.yml`, `linux.yml`, `arch.yml`, `android.yml`, `ios.yml`), or ask a maintainer for the `test build` label, which attaches installers for every platform to the PR. For release promotion, hotfixes and automerge, see [docs/releasing.md](docs/releasing.md).

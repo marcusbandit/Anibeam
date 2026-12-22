@@ -30,6 +30,12 @@ Item {
     property bool supportOpen: false
     signal supportClicked(var anchor)
 
+    // Tip modes, one per group of tiles (see Tooltip.Group): the four places are one group, the
+    // round buttons at the foot another. Each has its own delay before the first tip and its own
+    // time to stay in tip mode after the pointer has left.
+    Tooltip.Group { id: placesTips; showDelay: 600; grace: 500 }
+    Tooltip.Group { id: footTips; showDelay: 600; grace: 500 }
+
     // `key` names the --drive target (rail-<key>) and the page it opens, `msg` the words
     readonly property var places: [
         { key: "home", msg: "rail-home", icon: "house", activeIcon: "house-filled" },
@@ -52,8 +58,8 @@ Item {
         width: size
         height: size
         scale: theme.reducedMotion || !lit ? 1 : litScale
-        Behavior on scale { enabled: !theme.reducedMotion; NumberAnimation { duration: 200; easing.type: Easing.OutBack; easing.overshoot: 1.2 } }
-        Behavior on color { enabled: !theme.reducedMotion; ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
+        Behavior on scale { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
+        Behavior on color { enabled: !theme.reducedMotion; ColorAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
 
         Icon {
             anchors.centerIn: parent
@@ -61,7 +67,7 @@ Item {
             size: g.size
             color: g.color
             opacity: g.lit ? 0 : 1
-            Behavior on opacity { enabled: !theme.reducedMotion; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+            Behavior on opacity { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
         }
         Icon {
             anchors.centerIn: parent
@@ -70,8 +76,8 @@ Item {
             color: g.color
             opacity: g.lit ? 1 : 0
             scale: theme.reducedMotion || g.lit ? 1 : 0.84
-            Behavior on opacity { enabled: !theme.reducedMotion; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
-            Behavior on scale { enabled: !theme.reducedMotion; NumberAnimation { duration: 220; easing.type: Easing.OutBack; easing.overshoot: 1.25 } }
+            Behavior on opacity { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
+            Behavior on scale { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
         }
     }
     // Which place holds each page that is not a place itself. Library's three must match the
@@ -132,24 +138,34 @@ Item {
                 height: root.tileSize
                 radius: theme.radiusTile
                 color: on ? theme.accentSoft : m.containsMouse ? theme.raised : "transparent"
-                Behavior on color { enabled: !theme.reducedMotion; ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                border.color: entry.activeFocus ? theme.focusRing : "transparent"
-                border.width: 1
+                Behavior on color { enabled: !theme.reducedMotion; ColorAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
                 scale: theme.reducedMotion ? 1 : (m.pressed ? 0.96 : 1)
-                Behavior on scale { enabled: !theme.reducedMotion; NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
+                Behavior on scale { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
                 activeFocusOnTab: true
                 Keys.onReturnPressed: root.picked(modelData.key)
                 Keys.onSpacePressed: root.picked(modelData.key)
+                Keys.onEnterPressed: root.picked(modelData.key)
                 RailGlyph {
                     outlineGlyph: entry.modelData.icon
                     filledGlyph: entry.modelData.activeIcon
                     size: theme.space(6)
                     lit: entry.on
-                    color: entry.on ? theme.accent : (m.containsMouse ? theme.text : theme.textDim)
+                    color: entry.on ? theme.accentInk : (m.containsMouse ? theme.text : theme.textDim)
                 }
-                MouseArea { id: m; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.picked(entry.modelData.key) }
-                Tooltip { text: entry.Accessible.name }
-                // Complete subscriptions on Downloads: a red count over the glyph's top right
+                FocusRing {}
+                // Grown into the rail's gaps, half a gap up and down and the side gap across,
+                // so no point on the column between two tiles is dead
+                MouseArea {
+                    id: m
+                    anchors.fill: parent
+                    anchors.topMargin: -root.pad / 2; anchors.bottomMargin: -root.pad / 2
+                    anchors.leftMargin: -root.pad; anchors.rightMargin: -root.pad
+                    hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                    onClicked: root.picked(entry.modelData.key)
+                }
+                Tooltip { group: placesTips; side: "right"; text: entry.Accessible.name }
+                // Complete subscriptions on Downloads: an accent count over the glyph's top right.
+                // Done is not an error, so not red; the Following lens carries the same dot
                 Rectangle {
                     objectName: "rail-downloads-badge"
                     visible: entry.badge > 0
@@ -158,7 +174,7 @@ Item {
                     radius: height / 2
                     x: entry.width - width * 0.8
                     y: -height * 0.2
-                    color: theme.red
+                    color: theme.accent
                     border.color: theme.tile
                     border.width: 2
                     Label {
@@ -166,9 +182,9 @@ Item {
                         anchors.centerIn: parent
                         text: entry.badge > 99 ? "99+" : String(entry.badge)
                         role: "ledger"
-                        font.pointSize: theme.typeSmall * 0.85
-                        font.weight: 600
-                        color: theme.contrast(theme.red, Qt.rgba(1, 1, 1, 1)) >= 4.5 ? "#ffffff" : "#0d0e11"
+                        font.pointSize: theme.typeSmall
+                        font.weight: theme.roleWeight("title")
+                        color: theme.inkOn(theme.accent)
                     }
                 }
             }
@@ -195,23 +211,31 @@ Item {
             width: root.roundSize; height: width
             radius: width / 2
             color: on ? theme.accentSoft : rm.containsMouse ? theme.raised : "transparent"
-            Behavior on color { enabled: !theme.reducedMotion; ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
-            border.color: roomEntry.activeFocus ? theme.focusRing : "transparent"
-            border.width: 1
+                Behavior on color { enabled: !theme.reducedMotion; ColorAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
             scale: theme.reducedMotion ? 1 : (rm.pressed ? 0.95 : 1)
-            Behavior on scale { enabled: !theme.reducedMotion; NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
+            Behavior on scale { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
             activeFocusOnTab: true
             Keys.onReturnPressed: root.roomClicked()
             Keys.onSpacePressed: root.roomClicked()
+            Keys.onEnterPressed: root.roomClicked()
             RailGlyph {
                 outlineGlyph: "users"
                 filledGlyph: "users-filled"
                 size: theme.space(5)
                 lit: roomEntry.on
-                color: roomEntry.on ? theme.accent : (rm.containsMouse ? theme.text : theme.textDim)
+                color: roomEntry.on ? theme.accentInk : (rm.containsMouse ? theme.text : theme.textDim)
             }
-            MouseArea { id: rm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.roomClicked() }
-            Tooltip { text: root.inRoom ? words.t("rail-room-in") : words.t("rail-room") }
+            FocusRing {}
+            // Grown into the gaps around it like the place tiles
+            MouseArea {
+                id: rm
+                anchors.fill: parent
+                anchors.topMargin: -root.pad / 2; anchors.bottomMargin: -root.pad / 2
+                anchors.leftMargin: -root.pad; anchors.rightMargin: -root.pad
+                hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                onClicked: root.roomClicked()
+            }
+            Tooltip { group: footTips; side: "right"; text: root.inRoom ? words.t("rail-room-in") : words.t("rail-room") }
         }
 
         // Support Anibeam (#1028): opens a popover menu with GitHub Sponsors and Ko-fi
@@ -224,28 +248,35 @@ Item {
             x: (root.itemWidth - width) / 2
             width: root.roundSize; height: width
             radius: width / 2
-            // The one warm thing on the rail: a rose heart, filled on a rose wash while hovered or open
-            readonly property color love: "#E0707F"
+            // The one warm thing on the rail: a red heart, filled on a red wash while hovered or open
             readonly property bool lit: supm.containsMouse || root.supportOpen
-            color: lit ? Qt.rgba(love.r, love.g, love.b, 0.12) : "transparent"
-            Behavior on color { enabled: !theme.reducedMotion; ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
-            border.color: supportEntry.activeFocus ? theme.focusRing : "transparent"
-            border.width: 1
+            color: lit ? theme.redSoft : "transparent"
+            Behavior on color { enabled: !theme.reducedMotion; ColorAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
             scale: theme.reducedMotion ? 1 : (supm.pressed ? 0.95 : 1)
-            Behavior on scale { enabled: !theme.reducedMotion; NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
+            Behavior on scale { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
             activeFocusOnTab: true
             Keys.onReturnPressed: root.supportClicked(supportEntry)
             Keys.onSpacePressed: root.supportClicked(supportEntry)
+            Keys.onEnterPressed: root.supportClicked(supportEntry)
             RailGlyph {
                 outlineGlyph: "heart"
                 filledGlyph: "heart-filled"
                 size: theme.space(5)
                 lit: supportEntry.lit
                 litScale: 1.1
-                color: supportEntry.love
+                color: theme.red
             }
-            MouseArea { id: supm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.supportClicked(supportEntry) }
-            Tooltip { text: words.t("rail-support") }
+            FocusRing {}
+            // Grown into the gaps around it like the place tiles
+            MouseArea {
+                id: supm
+                anchors.fill: parent
+                anchors.topMargin: -root.pad / 2; anchors.bottomMargin: -root.pad / 2
+                anchors.leftMargin: -root.pad; anchors.rightMargin: -root.pad
+                hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                onClicked: root.supportClicked(supportEntry)
+            }
+            Tooltip { group: footTips; side: "right"; text: words.t("rail-support") }
         }
 
         Rectangle {
@@ -260,23 +291,31 @@ Item {
             width: root.roundSize; height: width
             radius: width / 2
             color: on ? theme.accentSoft : sm.containsMouse ? theme.raised : "transparent"
-            Behavior on color { enabled: !theme.reducedMotion; ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
-            border.color: settingsEntry.activeFocus ? theme.focusRing : "transparent"
-            border.width: 1
+            Behavior on color { enabled: !theme.reducedMotion; ColorAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
             scale: theme.reducedMotion ? 1 : (sm.pressed ? 0.95 : 1)
-            Behavior on scale { enabled: !theme.reducedMotion; NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
+            Behavior on scale { enabled: !theme.reducedMotion; NumberAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
             activeFocusOnTab: true
             Keys.onReturnPressed: root.picked("settings")
             Keys.onSpacePressed: root.picked("settings")
+            Keys.onEnterPressed: root.picked("settings")
             RailGlyph {
                 outlineGlyph: "settings"
                 filledGlyph: "settings-filled"
                 size: theme.space(5)
                 lit: settingsEntry.on
-                color: settingsEntry.on ? theme.accent : (sm.containsMouse ? theme.text : theme.textDim)
+                color: settingsEntry.on ? theme.accentInk : (sm.containsMouse ? theme.text : theme.textDim)
             }
-            MouseArea { id: sm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.picked("settings") }
-            Tooltip { text: root.settingsBadge && root.settingsNote !== "" ? words.t("rail-settings-note", { note: root.settingsNote }) : words.t("rail-settings") }
+            FocusRing {}
+            // Grown into the gaps around it like the place tiles
+            MouseArea {
+                id: sm
+                anchors.fill: parent
+                anchors.topMargin: -root.pad / 2; anchors.bottomMargin: -root.pad
+                anchors.leftMargin: -root.pad; anchors.rightMargin: -root.pad
+                hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                onClicked: root.picked("settings")
+            }
+            Tooltip { group: footTips; side: "right"; text: root.settingsBadge && root.settingsNote !== "" ? words.t("rail-settings-note", { note: root.settingsNote }) : words.t("rail-settings") }
             // An update waits: a red dot over the glyph's top right
             Rectangle {
                 objectName: "rail-settings-badge"

@@ -78,11 +78,11 @@ Sheet {
 
     panel.objectName: root.objectName !== "" ? root.objectName + "-panel" : "track-picker-panel"
     panelWidth: theme.space(70); panelHeight: Math.min(root.maxHeight, column.implicitHeight + root.panelPadding * 2)
-    radius: theme.space(3)
+    radius: theme.radiusTile
     // Translucent dark glass over video: always dark so the picture never washes the rows out
     color: theme.glassVideoPanel
-    borderColor: Qt.rgba(1, 1, 1, 0.10)
-    highlight: Qt.rgba(1, 1, 1, 0.08)
+    borderColor: theme.glassVideoEdge
+    highlight: theme.glassHighlight
     // The list's length can change while open (tracks arrive late); keep the foot put
     onPanelHeightChanged: if (root.open) root.place()
     Flickable {
@@ -98,10 +98,10 @@ Sheet {
             spacing: root.rowSpacing
             Text {
                 text: root.title
-                color: Qt.rgba(1, 1, 1, 0.50)
+                color: theme.videoInkDim
                 font.family: theme.fontSans
                 font.pointSize: theme.typeSmall
-                font.weight: Font.DemiBold
+                font.weight: theme.roleWeight("title")
                 width: column.width
                 height: root.headerHeight
                 verticalAlignment: Text.AlignVCenter
@@ -118,10 +118,10 @@ Sheet {
                     readonly property bool active: modelData.id === root.selected
                     readonly property bool lit: m.containsMouse || index === root.cursor
                     width: column.width; height: theme.controlHeight
-                    radius: theme.space(2)
+                    radius: theme.radiusInner(root.panelPadding)
                     color: active
-                         ? (m.pressed ? Qt.rgba(1, 1, 1, 0.18) : lit ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.10))
-                         : (m.pressed ? Qt.rgba(1, 1, 1, 0.08) : lit ? Qt.rgba(1, 1, 1, 0.06) : "transparent")
+                         ? (m.pressed ? theme.videoFillPressed : lit ? theme.videoFillHover : theme.videoFill)
+                         : (m.pressed ? theme.videoFillHover : lit ? theme.videoFill : "transparent")
                     // The panel is dark in every theme, so the ring and the dot take the
                     // accent lifted for dark ground, never a light theme's near-black accent
                     borderColor: index === root.cursor ? theme.accentOnPoster : "transparent"; borderWidth: index === root.cursor ? 1 : 0
@@ -132,10 +132,10 @@ Sheet {
                         anchors.rightMargin: theme.space(2.25)
                         anchors.verticalCenter: parent.verticalCenter
                         text: row.modelData.label
-                        color: row.active ? "#ffffff" : Qt.rgba(1, 1, 1, 0.85)
+                        color: theme.videoInk
                         font.family: theme.fontSans
                         font.pointSize: theme.typeNormal
-                        font.weight: row.active ? Font.DemiBold : Font.Normal
+                        font.weight: theme.roleWeight(row.active ? "title" : "ui")
                         elide: Text.ElideRight
                     }
                     Rectangle {
@@ -148,7 +148,8 @@ Sheet {
                         color: theme.accentOnPoster
                         antialiasing: true
                     }
-                    PressArea { id: m; anchors.fill: parent; Accessible.name: theme.nameNear(parent); onActivated: { root.picked(row.modelData.id); root.close() } }
+                    // The player owns the keys (Up, Down and Return walk the rows), so no Tab stop
+                    PressArea { id: m; anchors.fill: parent; takesFocus: false; ring: false; Accessible.name: theme.nameNear(parent); onActivated: { root.picked(row.modelData.id); root.close() } }
                 }
             }
         }

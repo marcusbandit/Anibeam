@@ -1,6 +1,6 @@
 // A switch written as a chip: its words, a check while on, faint while off. The control
 // height, so it lines up with the pills and buttons beside it. A Tab stop: Space, Return
-// or Enter flips it as a click does, and focus draws the focus ring (#325).
+// or Enter flips it as a click does (Chip's own keys), and focus draws the one ring (#325).
 import QtQuick
 import com.marcusrosado.Anibeam
 
@@ -20,12 +20,7 @@ Chip {
     icon: checked ? "check" : "plus"
     // Shown but not in play: what it switches has no effect right now
     property bool interactive: true
-    opacity: interactive ? 1 : 0.45
-    activeFocusOnTab: interactive
-    borderColor: activeFocus ? theme.focusRing : selected ? Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.5) : theme.line
+    opacity: interactive ? 1 : theme.disabledOpacity
     function flip() { if (interactive) root.toggled(!checked) }
     onClicked: flip()
-    Keys.onSpacePressed: flip()
-    Keys.onReturnPressed: flip()
-    Keys.onEnterPressed: flip()
 }

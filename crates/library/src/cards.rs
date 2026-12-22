@@ -876,6 +876,7 @@ impl Snapshot {
             .collect::<HashSet<_>>()
             .len() as u64;
         let mut card = SeriesCard {
+            places: Vec::new(),
             id: row.id,
             film: false,
             kind: row.kind,
@@ -1327,6 +1328,7 @@ mod tests {
     fn card() -> SeriesCard {
         use std::time::UNIX_EPOCH;
         SeriesCard {
+            places: Vec::new(),
             id: 1,
             kind: SeriesKind::Show,
             path: String::new(),

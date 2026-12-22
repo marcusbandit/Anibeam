@@ -377,8 +377,12 @@ _Avoid_: changelog dialog, update popup, splash
 The core serving its library, downloads and episodes to the person's other devices on Tailscale while Share over Tailscale is on.
 _Avoid_: server, sync server
 
+**Host service**:
+The tailnet host run without a window: `anibeam-cli serve`, or the user service the Host switch in Settings, Connections starts so the host keeps answering after logout and restarts. When the window opens on the same computer the service hands it the library, and takes it back when the window closes.
+_Avoid_: daemon, background server
+
 **Trusted device**:
-A device the tailnet host answers. Every device on the tailnet is trusted until the person switches it off in Settings, Phone app; nothing off the tailnet is.
+A device the tailnet host answers. Every device on the tailnet is trusted until the person switches it off in Settings, Advanced; nothing off the tailnet is.
 _Avoid_: allowed device, whitelisted device
 
 **Device key**:
@@ -392,6 +396,46 @@ _Avoid_: auth header, token
 **Paired device**:
 A device whose device key the host keeps. Its requests are answered on any network the host listens on, unless the person switched it off on the tailnet.
 _Avoid_: linked device, registered device
+
+**Pairing**:
+How a device becomes a paired device: it asks the host, both show the same pairing code, and the person taps Trust on both. Either side refusing, the device going away after its Trust, or two minutes passing, ends it, and the device may still refuse after its Trust. The host needs a window open to show the code, so the headless service refuses at once. One device pairs at a time, and after a pairing that did not end paired the next waits, longer each time in a row (#557).
+_Avoid_: linking, registration, handshake
+
+**Home network sharing**:
+The tailnet host also listening on the computer's private home network addresses, skipping the container, VM and VPN adapters it knows, while Share on home network is on (#558). A device there that is not a paired device reaches only the hello and pairing; once paired, its signed requests are answered as on the tailnet, as the same person and only while it is switched on there, but for downloads and trackers, which stay on the tailnet. A device paired there that the tailnet never named is the owner's. Off by default, and per machine.
+_Avoid_: LAN mode, local sharing, Wi-Fi sharing
+
+**Ticket**:
+A short-lived token a paired device off the tailnet asks the host for, so its video player can fetch one episode file without signing each request. It works only from the address that asked, only for that file's routes, lapses after an hour unused once the episode is closed, or a day in all, and ends when the device is unpaired or switched off.
+_Avoid_: session token, stream key, link
+
+**Pairing code**:
+The six digits both sides show during a pairing, made from both device keys and a random number from each side. The asking device commits to its number before it hears the host's, so a device in the middle cannot choose its way to a match.
+_Avoid_: PIN, passcode, verification code
+
+**Host library**:
+Another Anibeam's library as this device last read it from that tailnet host's snapshot, laid over this device's own: a series both hold is one card, an episode both hold is one row, and what only the host holds plays from the host directly. Nothing of it goes into this device's tables; it is read when the core starts and when a library page opens, never on a timer.
+_Avoid_: remote library, shared library, synced library
+
+**Place**:
+One device that holds files of an episode, or of some of a series' episodes: this device, or a named host. Cards and episode rows carry their places while a host library is read, and none otherwise.
+_Avoid_: source, origin, copy
+
+**Location**:
+The list of places an episode or a series lives in: this device, a host, or several.
+_Avoid_: storage, where-stored
+
+**Location tag**:
+The tag a card or an episode row shows for its location once a host holds some of it ("On desk", "Also on desk"). Something on this device alone shows none. Never called a mark, which is the tracker's 85 percent rule.
+_Avoid_: location mark, badge, pin
+
+**Target**:
+Where a download or a subscription goes: this device, or a host by name. Downloads hold an ordered list of targets and the first one decides; an empty list is this device, as on a device with no host. Picked once on the Downloads page and kept.
+_Avoid_: destination, download location, save to
+
+**Send to host**:
+Moving an episode's history and progress from this device to a host, and its file too when the person leaves Copy the file on. The file goes straight from this device to the host over the tailnet, never through anibeam.app or a relay; this device keeps its own copy and rows.
+_Avoid_: upload, move, sync, transfer
 
 ### Watch together
 

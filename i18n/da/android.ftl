@@ -277,6 +277,16 @@ home-note = { $count ->
    *[other] På denne telefon, { $count } serier
 }
 lib-this-phone = Denne telefon
+lib-place-on-host = På { $device }
+lib-place-also-on-host = Også på { $device }
+lib-place-on-hosts = { $count ->
+    [one] På { $count } computer
+   *[other] På { $count } computere
+}
+lib-place-also-on-hosts = { $count ->
+    [one] Også på { $count } computer
+   *[other] Også på { $count } computere
+}
 lib-note-phone = { $count ->
     [one] Denne telefon, 1 serie
    *[other] Denne telefon, { $count } serier
@@ -353,7 +363,7 @@ more-words-add-repo = repo endpoint stol fingeraftryk adresse url
 more-words-add-site = egen endpoint feed rss torznab jackett prowlarr adresse
 more-words-feeds = feed rss kilde fjern
 more-words-check = netværk dns test https sikker nå internet
-more-words-computer = tailscale tailnet vært adresse desktop bibliotek stream test gem enhed
+more-words-computer = tailscale tailnet vært adresse desktop bibliotek stream test gem enhed par parring parret fjern kode stol
 more-words-whats-new = ændringslog nyheder ændringer opdatering
 more-words-onboarding = introduktion første start forfra
 more-words-updates = build om stabil nightly kanal tjek opdatering
@@ -984,7 +994,8 @@ stream-quality-auto = Auto
 stream-quality-original = Original
 stream-app-starting = Appen starter stadig
 stream-no-computer = Ingen computer endnu. Tilføj din under Mere.
-stream-off-on-host = Streaming er slået fra på { $host }. Slå Stream afsnit til dér under Indstillinger > Konti (Telefon-app).
+stream-other-library = Dette afsnit er på din tidligere computer. Den nyes bibliotek er ikke indlæst endnu.
+stream-off-on-host = Streaming er slået fra på { $host }. Slå Stream afsnit til dér under Indstillinger > Forbindelser > Vært.
 stream-cannot-stream = { $host } kører Anibeam { $version }, som ikke kan streame endnu. Opdater den dér.
 stream-no-session = Den anden enhed gav ingen streamsession
 stream-answer-unreadable = Kunne ikke læse svaret: { $why }
@@ -1157,7 +1168,7 @@ fmt-bytes-tb = { $value } TB
 client-not-found = { $host } er ikke et navn, telefonen kan finde. Er Tailscale forbundet?
 client-timeout = { $host } svarede ikke. Er den tændt, og er Tailscale forbundet på begge enheder?
 client-connect-failed = Kunne ikke nå { $host }. Er den tændt, og er Tailscale forbundet på begge enheder?
-client-refused = { $host } er tændt, men Anibeam dér er lukket eller deler ikke. Åbn Anibeam på den, og slå Del via Tailscale til under Indstillinger > Konti.
+client-refused = { $host } kan nås, men Anibeam er ikke vært dér. Slå Vært til under Indstillinger > Forbindelser på den computer.
 client-no-route = Ingen rute til { $host }. Er Tailscale forbundet?
 client-invalid-input = Kunne ikke oprette forbindelse til { $host }
 client-unreachable = Kunne ikke nå { $host }: { $why }
@@ -1546,3 +1557,21 @@ downloads-other-release-on-disk = Anden udgivelse på disk
 
 dates-month-short = %b %Y
 dates-month-long = %B %Y
+
+## Pairing (#557)
+pair-start = Par
+pair-paired = Parret med denne computer
+pair-asking = Spørger computeren...
+pair-compare = Tjek at { $host } viser den samme kode
+pair-trust = Stol på
+pair-waiting = Venter på { $host }. Tryk på Stol på dér.
+pair-done = Parret med { $host }
+pair-not-done = { $host } afviste, eller parringen udløb. Du kan prøve igen.
+pair-busy = En anden enhed parrer med { $host } lige nu. Prøv igen om et øjeblik.
+pair-too-soon = En parring med { $host } er lige sluttet. Prøv igen om lidt.
+pair-gone = Parringen med { $host } er slut. Tryk på Par for at starte igen.
+pair-no-window = Åbn Anibeam på { $host }, og tryk på Par igen.
+client-key-changed = { $host } svarede med en anden nøgle end ved parringen. Det kan være en anden computer. Par igen, hvis Anibeam blev geninstalleret dér.
+client-cannot-pair = { $host } kører Anibeam { $version }, som ikke kan parres endnu. Opdater Anibeam dér.
+client-pair-failed = Parringen kunne ikke fuldføres: { $why }
+client-tailscale-only = For at downloade til { $host } skal du forbinde til dens Tailscale-adresse.

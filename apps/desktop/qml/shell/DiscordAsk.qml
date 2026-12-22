@@ -56,7 +56,7 @@ Frost {
                     anchors.centerIn: parent
                     visible: !face.ready
                     text: root.ask ? String.fromCodePoint(String(root.ask.name || "?").codePointAt(0)).toUpperCase() : ""
-                    role: "ui"; font.weight: 600
+                    role: "ui"; font.weight: theme.roleWeight("title")
                 }
             }
             Label {

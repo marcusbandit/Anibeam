@@ -10,8 +10,8 @@
 // rail's Support heart): the point is the middle of the menu's left edge, so it grows out
 // sideways from the opener's centre.
 //
-// It opens with a short fade and a scale up from the corner or edge it is anchored to, and
-// closes the same way back.
+// It opens with a short fade and a scale up from the element that opened it (`from`, its centre),
+// or from the point it is anchored to when there is none, and closes the same way back.
 //
 // `popover`, for a menu that should not take over the window (the Support menu): no shield.
 // A press outside closes it and still reaches what it landed on, and hover, the wheel and
@@ -35,13 +35,16 @@ Item {
     property bool above: false
     property bool centred: false
     property bool popover: false
+    // The element that opened the menu, when there is one: the menu grows out of its centre and
+    // folds back into it. Without one (a right-click) it grows out of the point it was opened at.
+    property Item from: null
     property string tag: ""
     // A popover's opener: a press on it is left to the opener, which toggles the menu itself
     property Item opener: null
     // 0 to 1 as the menu opens, for the fade and scale; straight to 1 with reduced motion
     property real shown: 0
-    NumberAnimation { id: showAnim; target: root; property: "shown"; to: 1; duration: 160; easing.type: Easing.OutCubic }
-    NumberAnimation { id: hideAnim; target: root; property: "shown"; to: 0; duration: 120; easing.type: Easing.InCubic }
+    NumberAnimation { id: showAnim; target: root; property: "shown"; to: 1; duration: theme.motionNormal; easing.type: theme.easeOut }
+    NumberAnimation { id: hideAnim; target: root; property: "shown"; to: 0; duration: theme.motionFast; easing.type: theme.easeOut }
     // The keyboard highlight; -1 until Up or Down, and the hovered row follows the pointer
     property int hi: -1
     // Which half of a split row the keys are on
@@ -51,17 +54,19 @@ Item {
     z: 1000
 
     property Item prevFocus: null
-    // `opts`: { above, centred, popover, tag, opener }, each false or empty when left out
+    // `opts`: { above, centred, popover, tag, opener, from }, each false or empty when left out
     function openAt(x, y, list, opts) {
         var o = opts || {}
         var fresh = !open
         if (!open) prevFocus = frame.hostWindow ? frame.hostWindow.activeFocusItem : null
         items = list; originX = x; originY = y; above = !!o.above; centred = !!o.centred
-        popover = !!o.popover; tag = o.tag || ""; opener = o.opener || null; hi = -1; side = 0; open = true
+        popover = !!o.popover; tag = o.tag || ""; opener = o.opener || null; hi = -1; side = 0
+        from = o.from || null; open = true
         if (fresh) {
             hideAnim.stop(); showAnim.stop()
+            // A right-click menu has no opener to grow from: it just appears, no animation
             // Reopened while still fading out: it grows back from where it is
-            if (theme.reducedMotion) shown = 1
+            if (theme.reducedMotion || !from) shown = 1
             else showAnim.start()
         }
         frame.escapeStack.push("popover", root)
@@ -73,7 +78,7 @@ Item {
         open = false; tag = ""; opener = null
         frame.escapeStack.pop(root); frame.focusPage(root, prevFocus); prevFocus = null
         showAnim.stop()
-        if (theme.reducedMotion) shown = 0
+        if (theme.reducedMotion || !from) shown = 0
         else hideAnim.start()
     }
     // The mouse and the keyboard share one path: close first, so an action that navigates
@@ -106,7 +111,9 @@ Item {
             var row = rows.itemAt(i)
             if (row) w = Math.max(w, row.contentWidth + theme.space(6))
         }
-        return w
+        // No wider than the window leaves inside the panel's margins: a long row is cut
+        // short instead of running the panel off a narrow window
+        return Math.min(w, Math.max(theme.space(20), root.width - panel.margin * 2 - root.pad * 2))
     }
 
     // The shield: a press of any button outside the panel closes the menu, and neither it
@@ -138,8 +145,12 @@ Item {
         x: Math.max(margin, Math.min(root.above ? root.originX - width : root.originX, root.width - width - margin))
         y: Math.max(margin, Math.min(root.above ? root.originY - height : root.centred ? root.originY - height / 2 : root.originY, root.height - height - margin))
         opacity: root.shown
-        scale: 0.92 + 0.08 * root.shown
-        transformOrigin: root.above ? Item.BottomRight : root.centred ? Item.Left : Item.TopLeft
+        // Scales from the opener's centre, or the anchor point when there is no opener
+        transform: Scale {
+            origin.x: (root.from ? root.from.mapToItem(root, root.from.width / 2, 0).x : root.originX) - panel.x
+            origin.y: (root.from ? root.from.mapToItem(root, 0, root.from.height / 2).y : root.originY) - panel.y
+            xScale: 0.6 + 0.4 * root.shown; yScale: xScale
+        }
         width: root.rowWidth + root.pad * 2
         height: column.implicitHeight + root.pad * 2
         radius: theme.radiusTile
@@ -226,7 +237,9 @@ Item {
         property var entry: ({})
         property bool highlighted: false
         readonly property bool usable: entry.enabled !== false
-        readonly property real contentWidth: line.implicitWidth
+        // The words' natural width, not the Row's, which follows the label once it is cut short
+        readonly property real glyphWidth: rowIcon.visible ? rowIcon.width + line.spacing : 0
+        readonly property real contentWidth: glyphWidth + rowLabel.implicitWidth
         signal hoveredIn()
         signal chosen()
         height: theme.controlHeight
@@ -241,11 +254,14 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             spacing: theme.space(2)
             layoutDirection: mr.entry.trailing ? Qt.RightToLeft : Qt.LeftToRight
-            opacity: mr.usable ? 1 : 0.4
-            Icon { visible: !!mr.entry.icon; glyph: mr.entry.icon || ""; anchors.verticalCenter: parent.verticalCenter; size: theme.space(4); color: mr.entry.iconColor ? mr.entry.iconColor : mr.highlighted ? theme.text : theme.textDim }
-            Label { text: mr.entry.text || ""; role: "ui"; anchors.verticalCenter: parent.verticalCenter }
+            opacity: mr.usable ? 1 : theme.disabledOpacity
+            Icon { id: rowIcon; visible: !!mr.entry.icon; glyph: mr.entry.icon || ""; anchors.verticalCenter: parent.verticalCenter; size: theme.space(4); color: mr.entry.iconColor ? mr.entry.iconColor : mr.highlighted ? theme.text : theme.textDim }
+            // No tip for the cut words: tips stand down while a popover such as this is up;
+            // the spoken name still reads the whole text
+            Label { id: rowLabel; width: Math.min(implicitWidth, Math.max(0, mr.width - theme.space(6) - mr.glyphWidth)); text: mr.entry.text || ""; role: "ui"; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter }
         }
-        PressArea { id: m; anchors.fill: parent; cursorShape: mr.usable ? Qt.PointingHandCursor : Qt.ArrowCursor
+        // The menu owns Up, Down and Return; its rows are not Tab stops of their own
+        PressArea { id: m; anchors.fill: parent; takesFocus: false; ring: false; cursorShape: mr.usable ? Qt.PointingHandCursor : Qt.ArrowCursor
             Accessible.role: Accessible.MenuItem; Accessible.name: theme.nameNear(parent)
             onEntered: mr.hoveredIn(); onActivated: if (mr.usable) mr.chosen() }
     }

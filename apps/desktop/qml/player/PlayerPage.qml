@@ -91,7 +91,16 @@ FocusScope {
     Component.onCompleted: {
         carriedCast = frame.castCarry
         frame.castCarry = null
-        var r = Door.call("OpenPlayback", { file: props.file })
+        forceActiveFocus()
+        // Another computer's episode (#1778) opens over the network, so the window does
+        // not wait on it
+        if (Number(props.file) >= page.hostIds
+            && frame.callAsync("OpenPlayback", { file: props.file }, page.opened, page) >= 0) return
+        opened(Door.call("OpenPlayback", { file: props.file }))
+    }
+    // Ids from this one up name what another computer holds (#1778)
+    readonly property real hostIds: 4503599627370496
+    function opened(r) {
         if (r.error) { frame.fail(r.error); Qt.callLater(frame.nav.back); return }
         session = r.reply.session
         readSeries()
@@ -100,7 +109,6 @@ FocusScope {
         // showChrome looks around the network up front, so the cast button only shows with a
         // device to cast to. Quiet: a build without casting just never shows it.
         showChrome()
-        forceActiveFocus()
     }
     // The session carries the series and the file, not the episode number and not the
     // tracker ids, so the detail is read once here. A failure costs the mark button and the
@@ -111,6 +119,9 @@ FocusScope {
     // job runs, and the outcome settles it.
     property bool tracked: false
     property real markJob: -1
+    // An episode streamed from another computer (#1778): its session is that computer's,
+    // so Cast and Watch together, which need a session here, are not offered
+    readonly property bool fromHost: !!session && session.session >= hostIds
     readonly property bool marked: tracked || markJob >= 0
     property var seriesTitles: ({})
     property real episodeNumber: -1
@@ -153,7 +164,7 @@ FocusScope {
         if (session && session.next_is_season) return words.t("player-next-season")
         if (!nextEpisode) return words.t("player-next")
         var name = words.episodeName("", nextEpisode.number)
-        return frame.prefs.nextNamesEpisode && nextEpisode.title ? name + " \u00b7 " + nextEpisode.title : name
+        return frame.prefs.nextNamesEpisode && nextEpisode.title ? words.join([name, nextEpisode.title]) : name
     }
     Component.onDestruction: {
         frame.room.playerClosed(page)
@@ -175,7 +186,10 @@ FocusScope {
         // The auto-next countdown is deliberately not stopped here: the end of the file
         // closes the session and the countdown is what carries us into the next episode.
         // Every other caller destroys the page, and the timer goes with it.
-        Door.call("ClosePlayback", { session: session.session, position: timePos, reason })
+        var args = { session: session.session, position: timePos, reason }
+        // A host's session closes over the network: the window does not wait on it (#1778)
+        if (!fromHost || frame.callAsync("ClosePlayback", args, function() {}, frame) < 0)
+            Door.call("ClosePlayback", args)
     }
     function leave() { close("Stopped"); frame.nav.back() }
     // The speed goes along: someone watching at 1.5x wants the next episode at 1.5x too
@@ -232,6 +246,13 @@ FocusScope {
             video.setProperty(opts[i][0], opts[i][1])
         }
         video.setProperty("sub-pos", subPos)
+        evenSize()
+    }
+    // A styled file brings its own text size, and no two releases agree on one. With the
+    // track in, its header says which, and the scale evens it out (#1857).
+    function evenSize() {
+        var s = Player.subtitleScale(session.subtitle_defaults, String(video.getProperty("sub-ass-extradata") || ""))
+        if (s > 0) video.setProperty("sub-scale", s)
     }
     // ---- The subtitle lift. While the controls tile is up it covers the foot of the
     // picture, where the subtitles are, so mpv's sub-pos (percent of the picture's height,
@@ -247,11 +268,40 @@ FocusScope {
     // These go on after the file is loaded, not with the options before it: sub-add acts
     // on the file mpv is playing, and before loadfile there is none, so mpv answers
     // MPV_ERROR_COMMAND and the sidecar never reaches the list the pick reads.
+    // A host's sidecars come over the network (#1778), so they are added without waiting
+    // and the subtitle pick is made again once they are all in the track list.
     function addSidecars() {
         for (var j = 0; j < session.sidecars.length; j++) {
             var s = session.sidecars[j]
-            video.commandBlocking(["sub-add", s.path, "auto", s.title || "", s.language || ""])
+            var add = ["sub-add", s.path, "auto", s.title || "", s.language || ""]
+            if (fromHost) video.command(add)
+            else video.commandBlocking(add)
         }
+        sidecarsComing = fromHost && session.sidecars.length > 0
+        if (sidecarsComing) sidecarsLate.restart()
+    }
+    property bool sidecarsComing: false
+    property int pickedSid: -1
+    function sidecarsIn(list) {
+        return session.sidecars.every(function(s) {
+            return list.some(function(t) { return t.type === "sub" && t.external && t["external-filename"] === s.path })
+        })
+    }
+    // The pick again with the sidecars in, unless the viewer has picked since
+    function sidecarsArrived() {
+        sidecarsComing = false
+        sidecarsLate.stop()
+        if (sid !== pickedSid) return
+        var p = Player.pickTracks(trackList, session.track_choice, session.subtitle_defaults)
+        if (p.sid < 0 || p.sid === sid) return
+        pickedSid = p.sid
+        lastSid = p.sid
+        video.setProperty("sid", String(p.sid))
+    }
+    Timer {
+        id: sidecarsLate
+        interval: 60000
+        onTriggered: if (page.sidecarsComing) { page.sidecarsComing = false; page.checkSidecars(page.trackList) }
     }
     // commandBlocking's own answer says nothing usable: mpv returns an empty node on
     // success, which reaches JS as undefined, and MpvQt wraps a failure in an ErrorReturn
@@ -358,10 +408,11 @@ FocusScope {
     function onFileLoaded() {
         addSidecars()
         trackList = asArray(video.getProperty("track-list"))
-        checkSidecars(trackList)
+        if (!sidecarsComing) checkSidecars(trackList)
         var p = Player.pickTracks(trackList, session.track_choice, session.subtitle_defaults)
         video.setProperty("aid", p.aid >= 0 ? String(p.aid) : "no")
         video.setProperty("sid", p.sid >= 0 ? String(p.sid) : "no")
+        pickedSid = p.sid
         if (p.sid >= 0) lastSid = p.sid
         if (carriedCast) { var c = carriedCast; carriedCast = null; startCast(c, session.resume_from || 0, p.aid, p.sid, true); return }
         // Picked up where it was left: say so, with the way back to the start
@@ -372,9 +423,12 @@ FocusScope {
         }
     }
     function onObserved(name, value) {
-        if (name === "track-list") trackList = asArray(value)
+        if (name === "track-list") {
+            trackList = asArray(value)
+            if (sidecarsComing && sidecarsIn(trackList)) sidecarsArrived()
+        }
         else if (name === "aid") aid = value === "no" || value === null ? -1 : Number(value)
-        else if (name === "sid") { sid = value === "no" || value === null ? -1 : Number(value); if (sid >= 0) lastSid = sid }
+        else if (name === "sid") { sid = value === "no" || value === null ? -1 : Number(value); if (sid >= 0) lastSid = sid; evenSize() }
         else if (name === "sub-delay" || name === "audio-delay") {
             var v = Number(value || 0)
             if (name === "sub-delay") subDelay = v; else audioDelay = v
@@ -394,9 +448,12 @@ FocusScope {
     // Back from the end, by a seek or Home: the core closed the session at the end, so a
     // fresh one opens and the rewatch keeps its own place, and the replay button goes.
     function reopen() {
-        var r = Door.call("OpenPlayback", { file: props.file })
         // Tried once: a file gone since the end would otherwise be asked for every frame
         ended = false
+        if (fromHost && frame.callAsync("OpenPlayback", { file: props.file }, page.reopened, page) >= 0) return
+        reopened(Door.call("OpenPlayback", { file: props.file }))
+    }
+    function reopened(r) {
         if (r.error) { page.sayError(r.error, page.reopen); return }
         closed = false
         replayVisible = false
@@ -737,9 +794,18 @@ FocusScope {
     // The series and episode are kept, so a retry marks the one that failed, not the one
     // playing by the time it is pressed
     function markEpisode(series, episode) {
-        var r = Door.call("MarkEpisode", { series, episode })
+        // A host's episode is marked over the network: the window does not wait on it (#1778)
+        if (series >= hostIds
+            && frame.callAsync("MarkEpisode", { series, episode }, function(r) { page.markDone(r, series, episode) }, page) >= 0) return
+        markDone(Door.call("MarkEpisode", { series, episode }), series, episode)
+    }
+    function markDone(r, series, episode) {
         if (r.error) page.sayError(r.error, function() { page.markEpisode(series, episode) })
-        else if (page.session && series === page.session.series && episode === page.episodeNumber) markJob = r.reply.job
+        else if (page.session && series === page.session.series && episode === page.episodeNumber) {
+            // A host's episode is marked on the host, with no job here to follow (#1778)
+            if (r.reply && r.reply.job !== undefined) markJob = r.reply.job
+            else tracked = true
+        }
     }
     // A score kept on this device has no job to report back, so it says so here (#213)
     function saveScore(v) {
@@ -886,7 +952,7 @@ FocusScope {
     // The track picker that is up, for the keys: null when neither is
     readonly property var openPicker: audioPicker.open ? audioPicker : subPicker.open ? subPicker : castPicker.open ? castPicker : null
     function openSubPicker(anchor) { subPicker.openAt(anchor) }
-    function openCastPicker(anchor) { lookForDevices(); castPicker.openAt(anchor) }
+    function openCastPicker(anchor) { if (fromHost) return; lookForDevices(); castPicker.openAt(anchor) }
     function openDelays(anchor) { delays.openAt(anchor) }
     // The chrome closes these when its right-hand group folds or unfolds: each is anchored on
     // a button the change hides.
@@ -941,7 +1007,7 @@ FocusScope {
     readonly property var castRows: {
         var rows = []
         if (casting) rows.push({ id: -2, label: words.t("player-cast-stop", { device: castDevice.name }) })
-        for (var i = 0; i < castDevices.length; i++) rows.push({ id: i, label: castDevices[i].name + "   " + castKind(castDevices[i]) })
+        for (var i = 0; i < castDevices.length; i++) rows.push({ id: i, label: words.t("player-cast-device", { device: castDevices[i].name, kind: castKind(castDevices[i]) }) })
         return rows
     }
     readonly property int castSelected: {
@@ -1074,7 +1140,7 @@ FocusScope {
     function placeGhost() { roomGhost = roomDetached ? frame.room.roomPosition() : -1 }
     Timer { interval: 250; repeat: true; running: page.roomDetached && frame.room.info.playing && page.chromeVisible; onTriggered: page.placeGhost() }
     Connections { target: frame.room; function onInfoChanged() { page.placeGhost() } }
-    function openRoomPanel() { roomPanel.openAt(chrome.roomAnchor) }
+    function openRoomPanel() { if (!fromHost) roomPanel.openAt(chrome.roomAnchor) }
     function toggleRoomPanel() { if (roomPanel.open) roomPanel.close(); else openRoomPanel() }
     RoomPanel { id: roomPanel; player: page }
     // The host's ready gate (#922) over the picture, while the room panel is closed: the room
@@ -1104,13 +1170,13 @@ FocusScope {
         property bool shown: false
         visible: opacity > 0
         opacity: shown ? 1 : 0
-        Behavior on opacity { enabled: !theme.reducedMotion && !hud.shown; NumberAnimation { duration: 300 } }
+        Behavior on opacity { enabled: !theme.reducedMotion && !hud.shown; NumberAnimation { duration: theme.motionSlow } }
         // Under the rating prompt while that is up, so neither covers the other
         anchors.top: rating.visible ? rating.bottom : parent.top
         anchors.topMargin: rating.visible ? theme.space(3) : theme.space(20)
         anchors.horizontalCenter: parent.horizontalCenter
         width: hudText.implicitWidth + theme.space(6); height: theme.controlHeight
-        color: theme.glassVideo; borderColor: Qt.rgba(1, 1, 1, 0.1); borderWidth: 1; highlight: theme.glassHighlight
+        color: theme.glassVideo; borderColor: theme.glassVideoEdge; borderWidth: 1; highlight: theme.glassHighlight
         // Which key owns the line on screen, so an observation that lands afterwards can
         // rewrite its own line and no other. An omitted kind belongs to nobody.
         property string kind: ""
@@ -1140,7 +1206,7 @@ FocusScope {
             else page.updateNext()
         }
         raised: true
-        color: theme.glassVideo; borderColor: Qt.rgba(1, 1, 1, 0.1)
+        color: theme.glassVideo; borderColor: theme.glassVideoEdge
         padding: theme.space(3)
         anchors.horizontalCenter: parent.horizontalCenter; anchors.top: parent.top; anchors.topMargin: theme.space(24)
         width: ratingRow.implicitWidth + padding * 2; height: ratingRow.implicitHeight + padding * 2
@@ -1153,8 +1219,8 @@ FocusScope {
             anchors.centerIn: parent; spacing: theme.space(3)
             Icon { glyph: "check-check"; size: theme.space(4); anchors.verticalCenter: parent.verticalCenter }
             Label { anchors.verticalCenter: parent.verticalCenter; role: "ui"; msg: "player-rate-prompt" }
-            Button { id: rateBtn; objectName: "player-rate"; anchors.verticalCenter: parent.verticalCenter; msg: "player-rate"; primary: true; small: true; takesFocus: false; onClicked: ratingPicker.openAt(rateBtn, -1) }
-            Button { anchors.verticalCenter: parent.verticalCenter; msg: "player-not-now"; flat: true; small: true; takesFocus: false; onClicked: rating.visible = false }
+            Button { id: rateBtn; objectName: "player-rate"; anchors.verticalCenter: parent.verticalCenter; msg: "player-rate"; primary: true; takesFocus: false; onClicked: ratingPicker.openAt(rateBtn, -1) }
+            Button { anchors.verticalCenter: parent.verticalCenter; msg: "player-not-now"; flat: true; takesFocus: false; onClicked: rating.visible = false }
         }
     }
     // ScorePicker pushes itself on the frame's escape stack and pops on destruction, but it

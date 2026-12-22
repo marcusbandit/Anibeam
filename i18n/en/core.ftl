@@ -239,6 +239,7 @@ core-playback-region-latin-america = Latin America
 core-playback-region-spain = Spain
 core-playback-region-simplified = Simplified
 core-playback-region-traditional = Traditional
+core-playback-languages-no-ffprobe = Install ffmpeg to scan your library.
 
 ## contract/src/enums.rs
 
@@ -246,6 +247,8 @@ core-playback-region-traditional = Traditional
 # ended in a problem.
 core-jobs-scan = Checking your folders
     .stopped = Checking your folders stopped with a problem.
+core-jobs-scan-languages = Reading languages
+    .stopped = Reading languages stopped with a problem.
 core-jobs-auto-match = Matching shows
     .stopped = Matching shows stopped with a problem.
 core-jobs-search = Searching for a show
@@ -330,6 +333,8 @@ core-jobs-start-endpoint = Starting a download source
     .stopped = Starting a download source stopped with a problem.
 core-jobs-schedule-agent = Asking your coding agent for a schedule
     .stopped = Asking your coding agent for a schedule stopped with a problem.
+core-jobs-send-to-host = Sending an episode
+    .stopped = Sending an episode stopped with a problem.
 
 ## metadata/src/airing_now.rs
 
@@ -505,11 +510,68 @@ core-recommended-no-anime = { -anilist } has no anime { $id }
 
 # The tailnet host's status line in Settings.
 core-host-off = Off
+core-pair-busy = Another device is pairing with this computer right now. Try again in a moment.
+core-pair-too-soon = A pairing just ended without finishing, so this computer waits before the next one. Try again in a little while.
+core-pair-gone = That pairing is over because it ran out or was refused. Start again.
+core-pair-no-window = Anibeam is not open on this computer. Open it here, then pair again.
+core-pair-bad = The pairing request could not be read.
+core-pair-unsigned = Pairing needs a newer Anibeam on that device.
+core-host-pair-first = Pair this device with that computer first.
+core-host-ticket-refused = That link to the episode no longer works. Open the episode again.
 core-host-starting = Starting
 # $addresses is a list of address:port, joined with commas.
 core-host-serving = Serving on { $addresses }
 core-host-no-tailscale = Tailscale is not connected
 core-host-cannot-listen = Could not listen
+core-host-library-unreachable = Could not reach the computer with this episode: { $error }
+core-target-away = { $device } is not responding right now.
+core-target-no-downloads = { $device } does not accept downloads from this device.
+core-target-no-films = { $device } needs a newer Anibeam to download movies.
+core-target-downloads-sent =
+    { $count ->
+        [one] Sent 1 download to { $device }.
+       *[other] Sent { $count } downloads to { $device }.
+    }
+# The host took them and has not said they are in yet.
+core-target-downloads-adding =
+    { $count ->
+        [one] Sent 1 download to { $device }. It is still being added.
+       *[other] Sent { $count } downloads to { $device }. They are still being added.
+    }
+core-target-subscribed = { $device } is now following { $name }.
+# The host was asked to follow a show and has not confirmed yet.
+core-target-subscribing = Asked { $device } to follow { $name }. It is still setting that up.
+# The link points at this computer itself, so the host cannot open it.
+core-target-local-link = Could not get { $name } from this computer to send it on.
+# A private torrent sent on as a magnet would lose its private flag.
+core-target-private = { $name } is a private torrent that only this computer can fetch, so it cannot be sent on. Download it on this device instead.
+core-send-not-taken = { $device } does not accept episodes from this device.
+core-send-not-here = This episode is not on this device.
+core-send-sent = Sent your progress to { $device }.
+core-send-copied = Copied the episode and your progress to { $device }.
+core-send-copying = Copying to { $device }
+core-send-no-folder = That computer has no library folder to save the episode in.
+core-send-not-on-host = That computer does not have this show yet. Copy the episode too.
+core-send-other-file = That computer already has a different file with this name.
+core-send-owner-only = That computer only accepts episodes from its owner.
+core-send-changed = The episode changed while it was being sent. Try again.
+core-target-failed = { $device } could not complete the request: { $error }
+core-send-downloading = This episode is still downloading. Send it when it has finished.
+core-send-offline = That computer cannot reach this show's folder right now. Its drive is unplugged or offline.
+core-send-other-show = That computer has a different show in the folder with this name.
+# A new season folder can turn one show into two there, and strand its match and history.
+core-send-would-split = Adding this episode would change how that computer reads this show's folders, and the show could lose its match or progress there.
+core-send-bad-name = That computer cannot save a file or folder with this name.
+core-send-disk-full = That computer does not have enough free space for this episode.
+core-send-cannot-save = That computer could not save the episode: { $error }
+core-send-stopped = The copy stopped before it finished. Send the episode again.
+core-send-not-read = The episode is on that computer, but its library has not picked it up yet, so your progress did not arrive. Send your progress again later.
+core-send-tailnet-only = That computer only accepts episodes over Tailscale.
+core-send-no-owner = That computer does not know who it belongs to, so it does not accept episodes. Set "This computer belongs to" in Settings on that computer.
+core-send-tailnet-unread = That computer cannot read its Tailscale status right now, so it cannot tell who is sending and does not accept episodes until it can.
+core-send-episodes-only = Only episodes of a show can be sent, not movies.
+core-send-not-video = That computer only accepts video files its library can read, and this file is not one.
+core-target-not-forwarded = That computer does not pass downloads or episodes on to another computer.
 core-host-port-taken = Port { $port } is taken
 core-host-cannot-listen-on = Could not listen on { $address }: { $error }
 

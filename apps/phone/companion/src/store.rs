@@ -14,12 +14,15 @@
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+use crate::address::HostAddress;
 use crate::anilist::Schedule;
 use crate::api::Snapshot;
+use crate::client::pin_host_key;
 
 /// The last snapshot and where it came from.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -45,6 +48,10 @@ pub struct Cache {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Settings {
     pub address: String,
+    /// The key the computer at `address` showed when this phone paired with it (#557):
+    /// a hello there with another key is another computer. Empty until paired.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub host_key: String,
 }
 
 impl Settings {
@@ -68,6 +75,15 @@ pub struct AniListCache {
 
 pub struct Store {
     dir: PathBuf,
+}
+
+/// Held while settings.json is read, changed and written, and the key it holds pinned: the
+/// screen saves the address and a pairing thread saves the key (#1820), each through a
+/// `Store` of its own.
+static SETTINGS: Mutex<()> = Mutex::new(());
+
+fn settings_turn() -> MutexGuard<'static, ()> {
+    SETTINGS.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl Store {
@@ -117,11 +133,55 @@ impl Store {
     pub fn settings(&self) -> Settings {
         self.read_json("settings.json").unwrap_or_else(|| Settings {
             address: self.cache().map(|c| c.address).unwrap_or_default(),
+            host_key: String::new(),
         })
     }
 
-    pub fn save_settings(&self, settings: &Settings) -> std::io::Result<()> {
-        self.write_json("settings.json", settings)
+    /// Points the phone at `address`. The same computer keeps its pairing; another one has
+    /// none yet.
+    pub fn save_host(&self, address: &HostAddress) -> std::io::Result<()> {
+        let _turn = settings_turn();
+        let old = self.settings();
+        let settings = Settings {
+            host_key: if old.address == address.display() {
+                old.host_key
+            } else {
+                String::new()
+            },
+            address: address.display(),
+        };
+        self.write_json("settings.json", &settings)?;
+        pin_host_key(address, Some(&settings.host_key));
+        Ok(())
+    }
+
+    /// Stops reaching a computer: the phone keeps to its own library.
+    pub fn forget_host(&self) -> std::io::Result<()> {
+        let _turn = settings_turn();
+        self.write_json("settings.json", &Settings::default())
+    }
+
+    /// Keeps the key of the computer at `address`, which this phone just paired with.
+    /// False, with nothing written, when another computer is the saved one by now.
+    pub fn keep_host_key(&self, address: &HostAddress, host_key: &str) -> std::io::Result<bool> {
+        let _turn = settings_turn();
+        let mut settings = self.settings();
+        if settings.address != address.display() {
+            return Ok(false);
+        }
+        settings.host_key = host_key.to_string();
+        self.write_json("settings.json", &settings)?;
+        pin_host_key(address, Some(host_key));
+        Ok(true)
+    }
+
+    /// Makes the saved computer keep the key this phone paired with, from the start.
+    pub fn pin_saved_host(&self) {
+        let _turn = settings_turn();
+        let settings = self.settings();
+        if let Some(address) = settings.host() {
+            pin_host_key(&address, Some(&settings.host_key));
+        }
     }
 
     pub fn cache(&self) -> Option<Cache> {
@@ -243,12 +303,33 @@ mod tests {
         };
         store.save_cache(&cache).unwrap();
         assert_eq!(store.settings().address, "desktop:8790");
-        store.save_settings(&Settings::default()).unwrap();
+        store.forget_host().unwrap();
         assert_eq!(
             store.settings().host(),
             None,
             "a removed computer stays removed"
         );
+    }
+
+    #[test]
+    fn a_pairing_key_is_kept_only_for_the_computer_that_is_saved() {
+        let store = Store::open(scratch("host-key")).unwrap();
+        let at = |text: &str| HostAddress::parse(text).unwrap();
+        let (desk, attic) = (at("desk.example:8790"), at("attic.example:8790"));
+        assert!(!store.keep_host_key(&desk, "aa").unwrap(), "none is saved");
+        assert_eq!(store.settings(), Settings::default());
+
+        store.save_host(&desk).unwrap();
+        // A pairing thread writes through a store of its own.
+        let other = Store::open(store.dir().to_path_buf()).unwrap();
+        assert!(other.keep_host_key(&desk, "aa").unwrap());
+        store.save_host(&desk).unwrap();
+        assert_eq!(store.settings().host_key, "aa", "saved again, still paired");
+
+        store.save_host(&attic).unwrap();
+        assert_eq!(store.settings().host_key, "", "another computer");
+        assert!(!other.keep_host_key(&desk, "aa").unwrap());
+        assert_eq!(store.settings().address, attic.display());
     }
 
     #[test]

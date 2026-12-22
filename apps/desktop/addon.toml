@@ -1,0 +1,18 @@
+# The default UI's add-on manifest. The default UI registers itself through the same manifest
+# and the same calls any add-on uses; it gets nothing an add-on cannot have
+# (docs/addons/README.md). It is compiled in, and its folders are the binary's resources.
+
+[addon]
+id = "anibeam.default"
+name = "Anibeam"
+api = 1
+
+# Lucide, the icon set the default UI draws with. The glyphs it names ship in assets/icons;
+# any other Lucide name is fetched once from the pinned package and kept in the cache.
+[[icon_provider]]
+prefix = "lucide"
+folder = "assets/icons"
+fetch = "https://cdn.jsdelivr.net/npm/lucide-static@1.41.0/icons/{name}.svg"
+version = "1.41.0"
+license = "ISC"
+license_file = "assets/icons/LICENSE"

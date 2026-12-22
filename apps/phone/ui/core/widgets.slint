@@ -84,7 +84,9 @@ export component GlassTag inherits Rectangle {
     in property <string> text;
     in property <color> dot: transparent;
     in property <color> ink: Theme.on-poster;
-    width: row.preferred-width + 4 * Theme.unit;
+    // The widest it may be; a longer text ends in an ellipsis.
+    in property <length> most: 100000px;
+    width: min(row.preferred-width + 4 * Theme.unit, root.most);
     height: 6 * Theme.unit;
     border-radius: Theme.radius-small;
     background: Theme.chip;
@@ -106,6 +108,7 @@ export component GlassTag inherits Rectangle {
             font-size: Theme.small - 1px;
             font-family: Theme.figure;
             vertical-alignment: center;
+            overflow: elide;
         }
     }
 }
@@ -1035,6 +1038,8 @@ export component PosterTile inherits Rectangle {
     // slow tap elsewhere still opens the show.
     in property <bool> holdable;
     callback held(int, string);
+    // A tile only the computer holds opens the computer's page.
+    callback open-remote(int);
     border-radius: Theme.radius;
     clip: true;
     background: Theme.surface;
@@ -1073,6 +1078,15 @@ export component PosterTile inherits Rectangle {
         y: Theme.unit * 2;
         text: root.data.flag;
         dot: Theme.purple;
+    }
+    // Where it lives (#1778): on the top row when that row is free, else under the airing
+    // badge and the download's share, so it never covers either.
+    if root.data.place != "": GlassTag {
+        most: parent.width - Theme.unit * 4;
+        x: parent.width - self.width - Theme.unit * 2;
+        y: Theme.unit * (root.data.flag != "" || root.data.badge != "" ? 9 : 2);
+        text: root.data.place;
+        ink: root.data.remote ? Theme.on-poster : Theme.on-poster-dim;
     }
     foot := VerticalLayout {
         x: 0;
@@ -1127,7 +1141,10 @@ export component PosterTile inherits Rectangle {
             }
         }
         clicked => {
-            if (!root.was-held) {
+            if (root.was-held) {
+            } else if (root.data.remote) {
+                root.open-remote(root.data.id);
+            } else {
                 root.open(root.data.id);
             }
         }
@@ -1144,6 +1161,7 @@ export component TileGrid inherits Rectangle {
     // size it is going to, so the grid lays out once instead of re-flowing every frame.
     in property <length> fit-width: self.width;
     callback open(int);
+    callback open-remote(int);
     callback held(int, string);
     property <int> columns: Math.max(1, Math.floor((self.fit-width + Theme.gap) / (self.tile-min + Theme.gap)));
     property <length> tile-width: (self.fit-width - (self.columns - 1) * Theme.gap) / self.columns;
@@ -1159,8 +1177,9 @@ export component TileGrid inherits Rectangle {
         // A new column count glides the tiles to their places, in step with the panes.
         animate x, y, width, height { duration: Fold.glide; easing: ease-in-out; }
         data: tile;
-        holdable: root.holdable;
+        holdable: root.holdable && !tile.remote;
         open(id) => { root.open(id); }
+        open-remote(id) => { root.open-remote(id); }
         held(id, title) => { root.held(id, title); }
     }
 }

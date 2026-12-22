@@ -119,7 +119,7 @@ SettingsTab {
                             model: [[words.t("settings-developer-col-page"), 16], [words.t("settings-developer-col-built"), 8], [words.t("settings-developer-col-painted"), 8], [words.t("settings-developer-col-settled"), 8],
                                     [words.t("settings-developer-col-calls"), 12], [words.t("settings-developer-col-decodes"), 18], [words.t("settings-developer-col-items"), 8],
                                     [words.t("settings-developer-col-offscreen"), 12], [words.t("settings-developer-col-memory"), 10]]
-                            Label { required property var modelData; width: tab.col(modelData[1]); text: modelData[0]; role: "ledger"; color: theme.textFaint }
+                            Label { required property var modelData; width: tab.col(modelData[1]); text: modelData[0]; role: "ledger"; color: theme.textDim }
                         }
                     }
                 }
@@ -127,9 +127,11 @@ SettingsTab {
                     model: tab.rec.loads.slice(0, 20)
                     Rectangle {
                         required property var modelData
-                        width: parent.width; height: theme.space(7)
+                        // At the click floor, so the rows' hit areas never overlap
+                        width: parent.width; height: theme.hitMin
                         color: tab.picked === modelData ? theme.accentSoft : rowMouse.containsMouse ? theme.tile : "transparent"
-                        radius: theme.space(1)
+                        // Nested in the panel: its rows sit the panel's inset, space(5), inside its edge
+                        radius: theme.radiusInner(theme.space(5))
                         Row {
                             anchors.verticalCenter: parent.verticalCenter
                             Label { width: tab.col(16); role: "ledger"; text: modelData.images ? modelData.label : words.t("settings-developer-load-no-images", { page: modelData.label }); elide: Text.ElideRight }
@@ -190,7 +192,7 @@ SettingsTab {
                         Label { required property var modelData; width: parent.width; role: "ledger"; elide: Text.ElideMiddle; color: theme.textDim
                             text: words.t("settings-developer-decode", { ms: modelData.ms.toFixed(1), srcW: modelData.srcW, srcH: modelData.srcH, w: modelData.w, h: modelData.h, size: tab.rec.kb(modelData.bytes) }) }
                     }
-                    Label { visible: l.decodes.n === 0; text: l.images ? words.t("settings-developer-decodes-none") : words.t("settings-developer-images-were-off"); role: "ledger"; color: theme.textFaint }
+                    Label { visible: l.decodes.n === 0; text: l.images ? words.t("settings-developer-decodes-none") : words.t("settings-developer-images-were-off"); role: "ledger"; color: theme.textDim }
                 }
                 Column {
                     width: detailCols.third
@@ -220,7 +222,7 @@ SettingsTab {
                         model: [[words.t("settings-developer-col-page"), 14], [words.t("settings-developer-col-built-on"), 11], [words.t("settings-developer-col-built-off"), 11],
                                 [words.t("settings-developer-col-settled-on"), 11], [words.t("settings-developer-col-settled-off"), 11], [words.t("settings-developer-col-items"), 9],
                                 [words.t("settings-developer-col-decodes-time"), 13], [words.t("settings-developer-col-data"), 10], [words.t("settings-developer-col-memory"), 10]]
-                        Label { required property var modelData; anchors.verticalCenter: parent.verticalCenter; width: tab.col(modelData[1]); text: modelData[0]; role: "ledger"; color: theme.textFaint }
+                        Label { required property var modelData; anchors.verticalCenter: parent.verticalCenter; width: tab.col(modelData[1]); text: modelData[0]; role: "ledger"; color: theme.textDim }
                     }
                 }
                 Repeater {
@@ -272,10 +274,10 @@ SettingsTab {
                     Row {
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: theme.space(2)
-                        Label { width: theme.space(14); role: "ledger"; color: theme.textFaint; text: words.t("settings-developer-seconds", { seconds: (modelData.at / 1000).toFixed(1) }) }
+                        Label { width: theme.space(14); role: "ledger"; color: theme.textDim; text: words.t("settings-developer-seconds", { seconds: (modelData.at / 1000).toFixed(1) }) }
                         Label { width: theme.space(10); role: "ledger"; text: String(modelData.level); color: modelData.level === "Error" ? theme.red : modelData.level === "Warn" ? theme.yellow : modelData.level === "Debug" ? theme.textFaint : theme.textDim }
                         Label { width: theme.space(22); role: "ledger"; color: theme.textDim; text: String(modelData.kind); elide: Text.ElideRight }
-                        Label { width: theme.space(12); role: "ledger"; color: theme.textFaint; text: tab.rec.kb(modelData.bytes) }
+                        Label { width: theme.space(12); role: "ledger"; color: theme.textDim; text: tab.rec.kb(modelData.bytes) }
                         Label { width: list.width - theme.space(66); role: "ledger"; elide: Text.ElideRight; color: theme.text
                             text: modelData.plain ? words.t("settings-developer-event-plain", { message: modelData.message, plain: modelData.plain }) : modelData.message }
                     }

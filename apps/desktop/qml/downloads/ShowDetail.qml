@@ -74,7 +74,7 @@ Column {
             // A show numbered by season names the season its missing numbers are in
             var season = show.missing_season, pad = function(n) { return n < 10 ? "0" + n : "" + n }
             var shown = missing.slice(0, 8).map(function(n) {
-                return season !== null && season !== undefined ? "S" + pad(season) + "E" + pad(n) : n
+                return season !== null && season !== undefined ? words.t("show-detail-episode-code", { season: pad(season), number: pad(n) }) : n
             }).join(", ")
             parts.push(missing.length > 8 ? words.t("show-detail-missing-more", { list: shown, more: missing.length - 8 })
                 : words.t("show-detail-missing", { count: missing.length, list: shown }))
@@ -109,7 +109,7 @@ Column {
         }
         if (!root.ruleView) return { word: "", ink: theme.textDim, torrent: null }
         if (root.matchingKeys[root.key(e.title)]) return { word: root.watching ? words.t("show-detail-taken-adding") : words.t("show-detail-taken"), ink: theme.green, torrent: null, taken: true }
-        return { word: words.t("show-detail-left-out"), ink: theme.textFaint, torrent: null, taken: false }
+        return { word: words.t("show-detail-left-out"), ink: theme.textDim, torrent: null, taken: false }
     }
     // What the rule takes of the feed as it reads now (qBittorrent can still hold articles
     // an earlier version of the feed found; those are not counted)
@@ -142,7 +142,7 @@ Column {
     }
 
     spacing: theme.space(5)
-    opacity: removing ? 0.6 : 1
+    opacity: removing ? theme.disabledOpacity : 1
 
     // ---- The head: Back, the title
     Row {
@@ -157,21 +157,13 @@ Column {
             font.pointSize: theme.typeLarge
             elide: Text.ElideRight
         }
-        Rectangle {
+        // A static tag: a Chip with its state dot
+        Chip {
             visible: root.complete
             anchors.verticalCenter: parent.verticalCenter
-            radius: theme.radiusSm
-            width: completeRow.implicitWidth + theme.space(4); height: completeRow.implicitHeight + theme.space(1.5)
-            color: theme.raised
-            border.color: theme.line
-            border.width: 1
-            Row {
-                id: completeRow
-                anchors.centerIn: parent
-                spacing: theme.space(1.25)
-                Rectangle { anchors.verticalCenter: parent.verticalCenter; width: theme.space(2); height: width; radius: width / 2; color: theme.red }
-                Label { msg: "show-detail-complete"; role: "ledger"; color: theme.text }
-            }
+            msg: "show-detail-complete"
+            // A done state, so a grey dot: red stays for what is broken
+            dot: theme.textDim
         }
     }
 
@@ -212,7 +204,7 @@ Column {
                 width: Math.min(parent.width, theme.space(200))
                 text: root.standing
                 role: "ui"
-                font.pointSize: theme.typeNormal * 1.08
+                font.pointSize: theme.typeNormal
                 color: root.complete ? theme.text : theme.textDim
                 wrapMode: Text.Wrap
             }
@@ -222,8 +214,8 @@ Column {
                 width: Math.min(parent.width, theme.space(200))
                 height: emptyBody.implicitHeight + theme.space(4) * 2
                 radius: theme.radiusSm
-                color: Qt.rgba(theme.yellow.r, theme.yellow.g, theme.yellow.b, 0.08)
-                border.color: Qt.rgba(theme.yellow.r, theme.yellow.g, theme.yellow.b, 0.45)
+                color: theme.warnSoft
+                border.color: theme.warnEdge
                 border.width: 1
                 Column {
                     id: emptyBody
@@ -231,7 +223,7 @@ Column {
                     y: theme.space(4)
                     width: parent.width - theme.space(8)
                     spacing: theme.space(2)
-                    Label { msg: "show-detail-feed-finds-nothing"; role: "title"; font.pointSize: theme.typeNormal * 1.05; color: theme.text }
+                    Label { msg: "show-detail-feed-finds-nothing"; role: "title"; font.pointSize: theme.typeNormal; color: theme.text }
                     Label {
                         width: parent.width
                         text: {
@@ -279,8 +271,8 @@ Column {
                         SequentialAnimation on opacity {
                             running: root.watching && !theme.reducedMotion
                             loops: Animation.Infinite
-                            NumberAnimation { from: 1; to: 0.25; duration: 700 }
-                            NumberAnimation { from: 0.25; to: 1; duration: 700 }
+                            NumberAnimation { from: 1; to: 0.25; duration: theme.pulsePeriod / 2; easing.type: theme.easeInOut }
+                            NumberAnimation { from: 0.25; to: 1; duration: theme.pulsePeriod / 2; easing.type: theme.easeInOut }
                         }
                     }
                     Label { width: parent.width - settleDot.width - parent.spacing; text: root.settling; role: "ui"; color: theme.text; wrapMode: Text.Wrap }
@@ -336,26 +328,26 @@ Column {
                 columns: 2
                 columnSpacing: theme.space(5)
                 rowSpacing: theme.space(1.5)
-                Label { msg: "show-detail-searches"; role: "ledger"; color: theme.textFaint }
+                Label { msg: "show-detail-searches"; role: "ledger"; color: theme.textDim }
                 Label { text: root.rule && root.rule.query ? words.t("show-detail-quoted", { words: root.rule.query }) : words.t("show-detail-whole-feed"); role: "ui"; color: theme.text; elide: Text.ElideRight; width: Math.min(implicitWidth, info.width - theme.space(40)) }
-                Label { msg: "show-detail-from"; role: "ledger"; color: theme.textFaint }
-                Label { text: root.rule ? (root.source !== "" ? root.source + " (" + frame.feedHost(root.rule.feed_url) + ")" : frame.feedHost(root.rule.feed_url)) : ""; role: "ui"; color: theme.textDim }
-                Label { msg: "show-detail-rule"; role: "ledger"; color: theme.textFaint }
+                Label { msg: "show-detail-from"; role: "ledger"; color: theme.textDim }
+                Label { text: root.rule ? (root.source !== "" ? words.t("show-detail-source-host", { source: root.source, host: frame.feedHost(root.rule.feed_url) }) : frame.feedHost(root.rule.feed_url)) : ""; role: "ui"; color: theme.textDim }
+                Label { msg: "show-detail-rule"; role: "ledger"; color: theme.textDim }
                 Label { text: root.rule && root.rule.followable === false ? words.t("show-detail-rule-unfollowable") : root.rule && root.rule.rule_enabled === false ? words.t("status-paused") : words.t("show-detail-rule-active"); role: "ui"; color: root.rule && root.rule.followable === false ? theme.red : root.rule && root.rule.rule_enabled === false ? theme.textFaint : theme.text; elide: Text.ElideRight; width: Math.min(implicitWidth, info.width - theme.space(40)) }
-                Label { visible: !!root.ruleView && root.ruleView.must_contain !== ""; msg: "show-detail-keeps"; role: "ledger"; color: theme.textFaint }
+                Label { visible: !!root.ruleView && root.ruleView.must_contain !== ""; msg: "show-detail-keeps"; role: "ledger"; color: theme.textDim }
                 Label { visible: !!root.ruleView && root.ruleView.must_contain !== ""; text: root.ruleView ? words.t("show-detail-keeps-value", { words: root.ruleView.must_contain }) : ""; role: "ui"; color: theme.text }
-                Label { visible: !!root.ruleView && root.ruleView.must_not_contain !== ""; msg: "show-detail-drops"; role: "ledger"; color: theme.textFaint }
+                Label { visible: !!root.ruleView && root.ruleView.must_not_contain !== ""; msg: "show-detail-drops"; role: "ledger"; color: theme.textDim }
                 Label { visible: !!root.ruleView && root.ruleView.must_not_contain !== ""; text: root.ruleView ? words.t("show-detail-drops-value", { words: root.ruleView.must_not_contain.split("|").map(function(w) { return words.t("show-detail-quoted", { words: w }) }).reduce(function(a, b) { return words.t("show-detail-or", { first: a, second: b }) }) }) : ""; role: "ui"; color: theme.text }
-                Label { visible: !!root.ruleView && root.ruleView.last_match !== ""; msg: "show-detail-last-took"; role: "ledger"; color: theme.textFaint }
+                Label { visible: !!root.ruleView && root.ruleView.last_match !== ""; msg: "show-detail-last-took"; role: "ledger"; color: theme.textDim }
                 Label { visible: !!root.ruleView && root.ruleView.last_match !== ""; text: root.ruleView ? root.ruleView.last_match : ""; role: "ui"; color: theme.textDim }
-                Label { msg: "show-detail-saves-to"; role: "ledger"; color: theme.textFaint }
+                Label { msg: "show-detail-saves-to"; role: "ledger"; color: theme.textDim }
                 Label { text: root.folder; role: "ledger"; color: theme.textDim; elide: Text.ElideMiddle; width: Math.min(implicitWidth, info.width - theme.space(40)) }
             }
             Grid {
                 visible: !root.rule
                 columns: 2
                 columnSpacing: theme.space(5)
-                Label { msg: "show-detail-folder"; role: "ledger"; color: theme.textFaint }
+                Label { msg: "show-detail-folder"; role: "ledger"; color: theme.textDim }
                 Label { text: root.folder; role: "ledger"; color: theme.textDim; elide: Text.ElideMiddle; width: Math.min(implicitWidth, info.width - theme.space(40)) }
             }
         }
@@ -379,11 +371,11 @@ Column {
                     anchors.bottom: parent.bottom
                     anchors.bottomMargin: theme.space(2)
                     spacing: theme.space(3)
-                    Label { id: feedTitle; msg: "show-detail-in-the-feed"; role: "display"; font.pointSize: theme.typeLarge * 0.85; font.variableAxes: ({ "wdth": 74, "wght": 500 }) }
-                    Label { anchors.baseline: feedTitle.baseline; visible: root.entries.length > 0; text: root.entries.length; role: "ledger"; color: theme.textFaint }
+                    Label { id: feedTitle; msg: "show-detail-in-the-feed"; role: "title" }
+                    Label { anchors.baseline: feedTitle.baseline; visible: root.entries.length > 0; text: root.entries.length; role: "ledger"; color: theme.textDim }
                     Label {
                         anchors.baseline: feedTitle.baseline
-                        text: !root.feed || root.feed.loading ? words.t("show-detail-feed-reading") : root.feed.error ? root.feed.error : root.entries.length ? words.t("show-detail-feed-offers") : words.t("show-detail-feed-is-empty")
+                        text: !root.feed || root.feed.loading ? words.t("show-detail-feed-reading") : root.feed.error ? root.feed.error : root.entries.length ? "" : words.t("show-detail-feed-is-empty")
                         role: "ui"
                         color: root.feed && root.feed.error ? theme.red : theme.textDim
                     }
@@ -398,8 +390,7 @@ Column {
                     readonly property var st: root.entryState(modelData)
                     width: feedCol.width
                     height: theme.space(13)
-                    Rectangle { anchors.fill: parent; radius: theme.radiusSm; color: eh.hovered ? theme.raised : "transparent" }
-                    HoverHandler { id: eh }
+                    // No hover wash: the row itself does nothing on a click, only its button does
                     Column {
                         anchors.left: parent.left
                         anchors.leftMargin: theme.space(2)
@@ -430,7 +421,7 @@ Column {
                         width: stateWord.implicitWidth + (getButton.visible ? getButton.implicitWidth + theme.space(2) : 0)
                         height: theme.controlHeight
                         Label { id: stateWord; visible: entryRow.st.word !== ""; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: entryRow.st.word; role: "ledger"; color: entryRow.st.ink }
-                        Button { id: getButton; anchors.rightMargin: stateWord.visible ? stateWord.implicitWidth + theme.space(2) : 0; visible: !entryRow.st.torrent && !entryRow.st.taken && !!entryRow.modelData.link; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; msg: "show-detail-download"; icon: "download"; flat: true; small: true; onClicked: root.downloadEntry(entryRow.modelData) }
+                        Button { id: getButton; anchors.rightMargin: stateWord.visible ? stateWord.implicitWidth + theme.space(2) : 0; visible: !entryRow.st.torrent && !entryRow.st.taken && !!entryRow.modelData.link; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; msg: "show-detail-download"; icon: "download"; flat: true; small: true; hitHeight: entryRow.height; onClicked: root.downloadEntry(entryRow.modelData) }
                     }
                     Rectangle { anchors.bottom: parent.bottom; x: theme.space(2); width: parent.width - theme.space(4); height: 1; color: theme.line; opacity: 0.5 }
                 }
@@ -450,9 +441,9 @@ Column {
                     anchors.bottom: parent.bottom
                     anchors.bottomMargin: theme.space(2)
                     spacing: theme.space(3)
-                    Label { id: trTitle; msg: "show-detail-torrents"; role: "display"; font.pointSize: theme.typeLarge * 0.85; font.variableAxes: ({ "wdth": 74, "wght": 500 }) }
-                    Label { anchors.baseline: trTitle.baseline; visible: root.torrents.length > 0; text: root.torrents.length; role: "ledger"; color: theme.textFaint }
-                    Label { anchors.baseline: trTitle.baseline; text: root.torrents.length ? (root.movingCount > 0 ? words.t("show-detail-torrents-moving", { count: root.movingCount }) : words.t("show-detail-torrents-held")) : (root.watching ? words.t("show-detail-torrents-waiting") : words.t("show-detail-torrents-none")); role: "ui"; color: theme.textDim }
+                    Label { id: trTitle; msg: "show-detail-torrents"; role: "title" }
+                    Label { anchors.baseline: trTitle.baseline; visible: root.torrents.length > 0; text: root.torrents.length; role: "ledger"; color: theme.textDim }
+                    Label { anchors.baseline: trTitle.baseline; visible: root.torrents.length === 0; text: root.watching ? words.t("show-detail-torrents-waiting") : words.t("show-detail-torrents-none"); role: "ui"; color: theme.textDim }
                 }
             }
             Repeater {

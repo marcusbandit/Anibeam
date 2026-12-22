@@ -222,6 +222,7 @@ core-playback-region-latin-america = 中南米
 core-playback-region-spain = スペイン
 core-playback-region-simplified = 簡体字
 core-playback-region-traditional = 繁体字
+core-playback-languages-no-ffprobe = ライブラリをスキャンするにはffmpegをインストールしてください。
 
 ## contract/src/enums.rs
 
@@ -229,6 +230,8 @@ core-playback-region-traditional = 繁体字
 # ended in a problem.
 core-jobs-scan = フォルダを確認中
     .stopped = フォルダの確認が問題で停止しました。
+core-jobs-scan-languages = 言語を読み込み中
+    .stopped = 言語の読み込みが問題で停止しました。
 core-jobs-auto-match = 作品を照合中
     .stopped = 作品の照合が問題で停止しました。
 core-jobs-search = 作品を検索中
@@ -311,6 +314,8 @@ core-jobs-start-endpoint = ダウンロードソースを起動中
     .stopped = ダウンロードソースの起動が問題で停止しました。
 core-jobs-schedule-agent = コーディングエージェントにスケジュールを問い合わせ中
     .stopped = コーディングエージェントへのスケジュールの問い合わせが問題で停止しました。
+core-jobs-send-to-host = エピソードを送信中
+    .stopped = エピソードの送信が問題で停止しました。
 
 ## metadata/src/airing_now.rs
 
@@ -480,11 +485,65 @@ core-recommended-no-anime = { -anilist }にアニメ{ $id }はありません
 
 # The tailnet host's status line in Settings.
 core-host-off = オフ
+core-pair-busy = 別のデバイスがこのパソコンとペアリング中です。少し待ってからもう一度お試しください。
+core-pair-too-soon = 先ほどのペアリングが完了せずに終わったため、このパソコンは次の開始まで少し待ちます。少し待ってからもう一度お試しください。
+core-pair-gone = そのペアリングは時間切れか拒否されたため終了しました。最初からやり直してください。
+core-pair-no-window = このパソコンでAnibeamが開いていません。ここで開いてから、もう一度ペアリングしてください。
+core-pair-bad = ペアリングのリクエストを読み取れませんでした。
+core-pair-unsigned = ペアリングにはそのデバイス側で新しいAnibeamが必要です。
+core-host-pair-first = 先にこのデバイスとそのパソコンをペアリングしてください。
+core-host-ticket-refused = エピソードへのリンクが使えなくなりました。エピソードをもう一度開いてください。
 core-host-starting = 起動中
 # $addresses is a list of address:port, joined with commas.
 core-host-serving = { $addresses }で公開中
 core-host-no-tailscale = Tailscaleが接続されていません
 core-host-cannot-listen = 待ち受けできませんでした
+core-host-library-unreachable = このエピソードがあるパソコンに接続できませんでした: { $error }
+core-target-away = { $device }は今応答していません。
+core-target-no-downloads = { $device }はこのデバイスからのダウンロードを受け付けていません。
+core-target-no-films = { $device }で映画をダウンロードするには新しいAnibeamが必要です。
+core-target-downloads-sent =
+    { $count ->
+       *[other] { $count }件のダウンロードを{ $device }に送信しました。
+    }
+# The host took them and has not said they are in yet.
+core-target-downloads-adding =
+    { $count ->
+       *[other] { $count }件のダウンロードを{ $device }に送信しました。まだ追加処理中です。
+    }
+core-target-subscribed = { $device }で{ $name }のフォローを始めました。
+# The host was asked to follow a show and has not confirmed yet.
+core-target-subscribing = { $device }に{ $name }のフォローを依頼しました。まだ設定中です。
+# The link points at this computer itself, so the host cannot open it.
+core-target-local-link = このパソコンから{ $name }を取得して転送できませんでした。
+core-target-private = { $name }はこのパソコンでしか取得できないプライベートトレントのため、転送できません。代わりにこのデバイスでダウンロードしてください。
+core-send-not-taken = { $device }はこのデバイスからのエピソードを受け付けていません。
+core-send-not-here = このエピソードはこのデバイスにありません。
+core-send-sent = 進捗を{ $device }に送信しました。
+core-send-copied = エピソードと進捗を{ $device }にコピーしました。
+core-send-copying = { $device }にコピー中
+core-send-no-folder = そのパソコンにはエピソードを保存するライブラリのフォルダがありません。
+core-send-not-on-host = そのパソコンにはまだこの作品がありません。エピソードもコピーしてください。
+core-send-other-file = そのパソコンには同じ名前の別のファイルがすでにあります。
+core-send-owner-only = そのパソコンは持ち主からのエピソードしか受け付けていません。
+core-send-changed = 送信中にエピソードが変わりました。もう一度お試しください。
+core-target-failed = { $device }でリクエストを処理できませんでした: { $error }
+core-send-downloading = このエピソードはまだダウンロード中です。完了してから送信してください。
+core-send-offline = そのパソコンは今この作品のフォルダにアクセスできません。ドライブが外れているかオフラインです。
+core-send-other-show = そのパソコンでは、この名前のフォルダに別の作品が入っています。
+# A new season folder can turn one show into two there, and strand its match and history.
+core-send-would-split = このエピソードを追加すると、そのパソコンでのこの作品のフォルダの読み取り方が変わり、そちらで照合や進捗が失われる可能性があります。
+core-send-bad-name = そのパソコンはこの名前のファイルやフォルダを保存できません。
+core-send-disk-full = そのパソコンにはこのエピソードを保存する空き容量が足りません。
+core-send-cannot-save = そのパソコンでエピソードを保存できませんでした: { $error }
+core-send-stopped = コピーが完了する前に止まりました。エピソードをもう一度送信してください。
+core-send-not-read = エピソードはそのパソコンにありますが、ライブラリがまだ読み込んでいないため、進捗は届きませんでした。あとで進捗をもう一度送信してください。
+core-send-tailnet-only = そのパソコンはTailscale経由のエピソードしか受け付けていません。
+core-send-no-owner = そのパソコンは誰のものか分からないため、エピソードを受け付けていません。そのパソコンの設定で「このパソコンの持ち主」を選んでください。
+core-send-tailnet-unread = そのパソコンは今Tailscaleの状態を読み取れないため、誰が送っているか分からず、読み取れるようになるまでエピソードを受け付けていません。
+core-send-episodes-only = 送信できるのは作品のエピソードだけで、映画は送れません。
+core-send-not-video = そのパソコンはライブラリが読み込める動画ファイルしか受け付けておらず、このファイルは対応していません。
+core-target-not-forwarded = そのパソコンはダウンロードやエピソードを別のパソコンに転送しません。
 core-host-port-taken = ポート{ $port }は使用中です
 core-host-cannot-listen-on = { $address }で待ち受けできませんでした: { $error }
 

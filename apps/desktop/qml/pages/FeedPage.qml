@@ -64,7 +64,7 @@ Item {
         if (sort === "Recent") {
             var fresh = tail.filter(function(e) { return e.at > 0 && now - e.at <= week })
             var earlier = tail.filter(function(e) { return !(e.at > 0 && now - e.at <= week) })
-            if (fresh.length) out.push({ name: "this-week", title: words.t("feed-section-this-week"), cards: fresh, accent: true, fact: words.t("feed-new-episodes", { count: fresh.length }) })
+            if (fresh.length) out.push({ name: "this-week", title: words.t("feed-section-this-week"), cards: fresh, accent: true, fact: "" })
             if (earlier.length) out.push({ name: "earlier", title: words.t("feed-section-earlier"), cards: earlier, accent: false,
                                            fact: earlier[0].at > 0 ? words.t("feed-latest-out", { when: words.relative(earlier[0].at, now) }) : "" })
             return out
@@ -131,7 +131,8 @@ Item {
     // ---- The grid's geometry: as many columns as the width holds at the poster width
     readonly property real gap: theme.space(4)
     readonly property int cols: theme.gridCols(scroll.innerWidth, theme.posterWidth, gap)
-    readonly property real cardWidth: Math.floor(theme.cellWidth(scroll.innerWidth, cols, gap))
+    // Fractional, as Library keeps it, so the last column meets the head's right edge
+    readonly property real cardWidth: theme.cellWidth(scroll.innerWidth, cols, gap)
 
     PageScroll {
         id: scroll
@@ -170,7 +171,9 @@ Item {
                     fact: section.modelData.fact
                 }
                 Flow {
-                    width: parent.width
+                    // Half a pixel wider than the column so a row of exactly-fitting
+                    // fractional cards never wraps its last card on rounding
+                    width: parent.width + 0.5
                     spacing: page.gap
                     Repeater {
                         model: section.modelData.cards
@@ -195,7 +198,7 @@ Item {
             }
         }
 
-        // Nothing to show: what to do, in a plain box in the column
+        // Nothing to show: a title and the way forward, in a plain box in the column
         Item {
             visible: page.sections.length === 0
             width: parent.width
@@ -204,9 +207,6 @@ Item {
                 objectName: "feed-empty"
                 icon: page.loadFailed ? "circle-alert" : "rss"
                 title: page.loadFailed ? words.t("feed-failed-title") : words.t("feed-empty-title")
-                body: page.loadFailed ? words.t("feed-failed-body")
-                    : page.hasFolders ? words.t("feed-empty-body-folders")
-                    : words.t("feed-empty-body")
                 Button { visible: page.loadFailed; msg: "action-try-again"; icon: "refresh-cw"; primary: true; onClicked: page.reload() }
                 Button { visible: !page.loadFailed && !page.hasFolders; msg: "feed-add-folder"; icon: "folder-plus"; primary: true; onClicked: frame.go("settings", { tab: "library" }) }
                 Button { visible: !page.loadFailed && page.hasFolders; msg: "feed-airing-now"; icon: "radio"; onClicked: frame.go("airing") }

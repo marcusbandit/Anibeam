@@ -1,0 +1,17 @@
+[package]
+name = "anibeam-service"
+description = "Anibeam's host service: the library and its tailnet host with no window, shared by the desktop app and the CLI"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+anibeam-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["signal"] }
+
+[dev-dependencies]
+tempfile = "3"

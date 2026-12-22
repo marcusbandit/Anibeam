@@ -23,6 +23,7 @@ pub mod hostview;
 pub mod labels;
 pub mod logo;
 mod mounts;
+pub mod overlay;
 pub mod readings;
 pub mod reads;
 pub mod report;
@@ -38,5 +39,6 @@ pub mod trash;
 pub mod walk;
 pub mod watcher;
 
+pub use team::Hosts;
 pub use team::Incoming;
 pub use team::Library;

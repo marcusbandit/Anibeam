@@ -1,0 +1,15 @@
+[
+  {"log": "every page of the rail opens on a fresh install; ci.yml runs this"},
+  {"pages": [
+    {"page": "home", "shot": "ci-home"},
+    {"page": "library", "shot": "ci-library"},
+    {"page": "airing", "shot": "ci-airing"},
+    {"page": "feed", "shot": "ci-feed"},
+    {"page": "watching", "shot": "ci-watching"},
+    {"page": "stats", "shot": "ci-stats"},
+    {"page": "metadata", "shot": "ci-metadata"},
+    {"page": "downloads", "shot": "ci-downloads"},
+    {"page": "recommended", "shot": "ci-recommended"},
+    {"page": "settings", "shot": "ci-settings"}
+  ]}
+]

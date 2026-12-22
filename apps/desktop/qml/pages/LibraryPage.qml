@@ -138,7 +138,7 @@ Item {
                 var n = page.pickedCount
                 page.act({ ListStatus: { status: l.status } }, words.t("library-moving", { count: n, list: l.text }))
             } }
-        }))
+        }), { from: anchor })
     }
     function rescanPicked() { var n = page.pickedCount; page.act("Rescan", words.t("library-rescanning", { count: n })) }
     function matchPicked() {
@@ -163,6 +163,12 @@ Item {
     // with the toggle on, which is what it was.
     readonly property var arrangements: [["None", "library-group-none"], ["Season", "library-group-season"], ["Type", "library-group-type"], ["Genre", "library-group-genre"], ["WatchState", "library-group-watch-state"]]
     function cutOf(key) { return key === "Related" ? "Season" : key }
+    // A section's title as shown. A season section comes from the core as its code and year,
+    // "Fall 2025", and is worded in the app's language; any other title is shown as it came
+    function sectionTitle(title) {
+        var m = /^(Winter|Spring|Summer|Fall) (\d{4})$/.exec(title)   // i18n: none
+        return m ? words.t("airing-season", { season: m[1], year: m[2] }) : title
+    }
     // Loaded-with copies, not bindings on Door.preferences: seeded once in
     // Component.onCompleted, ordinary state from then on, so the preferences-changed
     // handler below can compare what moved.
@@ -251,13 +257,14 @@ Item {
         if (tab === "Hidden") return words.t("library-count-hidden", { count: n })
         return words.t("library-count-series", { count: n })
     }
-    // Stacked subtitle under each section heading ("7 · Next episode in 8h 11m", "12 series")
-    function sectionSubtitle(sec, fact) {
-        var total = sec.series_count !== undefined ? sec.series_count : sec.count
+    // A section heading's count: the series in it, a stack counting each of its releases
+    function sectionCount(sec) { return sec.series_count !== undefined ? sec.series_count : sec.count }
+    // The fact beside a section heading ("Next episode in 8h 11m"); the watch-state boxes
+    // say all they need in their name, so they carry none
+    function sectionFact(sec, fact) {
         if (sec.box === "In progress" || sec.box === "Caught up" || sec.box === "Not started" || sec.box === "On hold" || sec.box === "Completed")
-            return words.t("library-count-series", { count: total })
-        if (fact && fact !== "") return words.t("library-section-meta", { count: total, fact: fact })
-        return words.t("library-count-series", { count: total })
+            return ""
+        return fact || ""
     }
 
     // The season now, which the Season cut (library_view.rs) keeps airing series out of
@@ -362,6 +369,9 @@ Item {
         function onRevealHiddenChanged() { if (page.tab === "Hidden" && !Door.revealHidden) page.tab = "All"; page.soon() }
     }
     Component.onCompleted: {
+        // The other computers' libraries are read again on the way in, never on a timer
+        // (#1778); what they change comes in as SeriesChanged
+        Door.call("LookAtHosts", {})
         var p = Door.preferences
         tab = p.library_tab || "All"
         sort = p.library_sort || "Alpha"
@@ -471,6 +481,7 @@ Item {
 
                 Dropdown {
                     objectName: "sort-menu"
+                    keepOpen: true
                     visible: page.franchiseId === ""
                     prefix: words.t("library-sort")
                     // Sized for the widest sort label + prefix + trailing direction arrow so
@@ -486,6 +497,7 @@ Item {
                 }
                 Dropdown {
                     objectName: "arrange-menu"
+                    keepOpen: true
                     visible: page.franchiseId === ""
                     prefix: words.t("library-group")
                     minWidth: theme.space(42)
@@ -521,10 +533,26 @@ Item {
                         width: Math.max(theme.space(66), displayCol.implicitWidth + theme.space(8))
                         padding: theme.space(4)
                         closePolicy: QC.Popup.CloseOnEscape | QC.Popup.CloseOnPressOutsideParent
-                        onOpened: if (typeof frame !== "undefined" && frame.escapeStack) frame.escapeStack.push("popover", displayPop)
+                        // Grows out of the Display button and folds back into it
+                        readonly property real originX: displayBtn.width / 2 - displayPop.x
+                        readonly property real originY: displayBtn.height / 2 - displayPop.y
+                        property real grow: 0
+                        enter: Transition {
+                            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: theme.motionFast; easing.type: theme.easeOut }
+                            NumberAnimation { target: displayPop; property: "grow"; from: 0; to: 1; duration: theme.motionNormal; easing.type: theme.easeOut }
+                        }
+                        exit: Transition {
+                            NumberAnimation { property: "opacity"; to: 0; duration: theme.motionFast; easing.type: theme.easeInOut }
+                            NumberAnimation { target: displayPop; property: "grow"; to: 0; duration: theme.motionFast; easing.type: theme.easeInOut }
+                        }
+                        onOpened: { if (typeof frame !== "undefined" && frame.escapeStack) frame.escapeStack.push("popover", displayPop) }
                         onClosed: if (typeof frame !== "undefined" && frame.escapeStack) frame.escapeStack.pop(displayPop)
                         background: Corner {
-                            radius: theme.radiusMd
+                            transform: Scale {
+                                origin.x: displayPop.originX; origin.y: displayPop.originY
+                                xScale: 0.6 + 0.4 * displayPop.grow; yScale: xScale
+                            }
+                            radius: theme.radiusTile
                             smoothing: theme.cornerSmoothing
                             color: theme.glassFloat
                             borderColor: theme.lineStrong
@@ -533,6 +561,10 @@ Item {
                         contentItem: Column {
                             id: displayCol
                             spacing: theme.space(3.5)
+                            transform: Scale {
+                                origin.x: displayPop.originX - displayPop.padding; origin.y: displayPop.originY - displayPop.padding
+                                xScale: 0.6 + 0.4 * displayPop.grow; yScale: xScale
+                            }
 
                             // Grid style switch (activates automatically when #1662 is present)
                             Column {
@@ -559,9 +591,31 @@ Item {
                                 width: parent.width; height: 1; color: theme.line
                             }
                             Item {
+                                id: watchedRow
+                                readonly property bool live: page.tab !== "Watched" && page.tab !== "Hidden"
                                 width: parent.width
                                 height: theme.controlHeight
-                                opacity: page.tab !== "Watched" && page.tab !== "Hidden" ? 1 : theme.disabledOpacity
+                                opacity: live ? 1 : theme.disabledOpacity
+                                // Hover wash, as a clickable setting row has
+                                Rectangle {
+                                    visible: watchedRow.live && watchedRowArea.containsMouse
+                                    x: -theme.space(2); width: parent.width + theme.space(4)
+                                    height: parent.height
+                                    radius: theme.radiusSm
+                                    color: theme.raised
+                                }
+                                // The whole row flips the switch, label included; the switch
+                                // is the Tab stop and what a screen reader names
+                                PressArea {
+                                    id: watchedRowArea
+                                    anchors.fill: parent
+                                    anchors.margins: 0
+                                    enabled: watchedRow.live
+                                    takesFocus: false
+                                    ring: false
+                                    Accessible.ignored: true
+                                    onActivated: page.pickShowWatched(!page.showWatched)
+                                }
                                 Label {
                                     anchors.left: parent.left
                                     anchors.verticalCenter: parent.verticalCenter
@@ -572,7 +626,7 @@ Item {
                                     objectName: "show-watched"
                                     anchors.right: parent.right
                                     anchors.verticalCenter: parent.verticalCenter
-                                    enabled: page.tab !== "Watched" && page.tab !== "Hidden"
+                                    enabled: watchedRow.live
                                     checked: page.showWatched
                                     onToggled: function(on) { page.pickShowWatched(on) }
                                 }
@@ -586,7 +640,7 @@ Item {
         TrackerNudge { id: nudge; width: parent.width; height: implicitHeight }
 
         // ---- The sections
-        // Each section is a LazyTile of its own known height (stacked heading, then whole
+        // Each section is a LazyTile of its own known height (its SectionHead, then whole
         // rows of cards/stacks), so a page of 300 series builds only what is near the view.
         Repeater {
             id: boxRepeater
@@ -598,7 +652,7 @@ Item {
                 spends: false
                 width: parent.width
                 readonly property int rows: Math.ceil(modelData.count / page.cols)
-                readonly property real headingHeight: modelData.title !== "" ? theme.textSpace(13) : 0
+                readonly property real headingHeight: modelData.title !== "" ? theme.textSpace(12) : 0
                 height: (modelData.title !== "" ? headingHeight + theme.space(3) : 0)
                         + rows * page.cardHeight + Math.max(0, rows - 1) * page.gap
                 sourceComponent: Column {
@@ -609,27 +663,14 @@ Item {
                     objectName: modelData.title !== "" ? "box-" + slug : "box-all"
                     width: parent.width
                     spacing: theme.space(3)
-                    Item {
+                    SectionHead {
                         visible: section.modelData.title !== ""
-                        width: parent.width
                         height: visible ? box.headingHeight : 0
-                        Column {
-                            anchors.left: parent.left
-                            anchors.bottom: parent.bottom
-                            anchors.bottomMargin: theme.space(1)
-                            spacing: theme.space(0.5)
-                            Label {
-                                text: section.modelData.title
-                                role: "title"
-                                font.pointSize: theme.typeLarge
-                                color: section.modelData.airing ? theme.accent : section.modelData.dropped ? theme.textDim : theme.text
-                            }
-                            Label {
-                                text: page.sectionSubtitle(section.modelData, page.facts[section.index] || "")
-                                role: "ledger"
-                                color: theme.textDim
-                            }
-                        }
+                        text: page.sectionTitle(section.modelData.title)
+                        textColor: section.modelData.airing ? theme.accent : section.modelData.dropped ? theme.textDim : theme.text
+                        count: page.sectionCount(section.modelData)
+                        fact: page.sectionFact(section.modelData, page.facts[section.index] || "")
+                        elideFact: true
                     }
                     Flow {
                         // Half a pixel wider than the column so a row of exactly-fitting
@@ -696,11 +737,6 @@ Item {
                      : page.query !== "" ? words.t("library-no-matches", { query: page.query })
                      : page.genre !== "" ? words.t("library-none-in-genre", { genre: page.genre, what: parent.what })
                      : words.t("library-none-here", { what: parent.what })
-                body: page.loadFailed ? words.t("library-load-failed-body")
-                    : page.query !== "" ? words.t("library-no-matches-body")
-                    : page.genre !== "" ? words.t("library-none-in-genre-body")
-                    : page.tab !== "All" ? words.t("library-none-in-tab-body")
-                    : words.t("library-all-filtered-body")
                 Button { visible: page.loadFailed; msg: "action-try-again"; icon: "refresh-cw"; primary: true; onClicked: page.reload() }
                 Button { visible: !page.loadFailed && page.query !== ""; msg: "library-clear-search"; icon: "x"; onClicked: { search.text = ""; queryDebounce.stop(); page.query = ""; page.syncProps(); page.reload() } }
                 Button { visible: !page.loadFailed && page.query === "" && page.franchiseId !== ""; msg: "library-all-library"; icon: "arrow-left"; onClicked: page.clearFranchise() }
@@ -713,6 +749,7 @@ Item {
     // ---- Picking: how many, and what to do with all of them. Each action is greyed out when
     // no pick can take it: Rate and a list need a tracker, Find a match a pick without one.
     Rectangle {
+        id: pickBar
         objectName: "library-picked"
         visible: page.selecting
         anchors.horizontalCenter: parent.horizontalCenter
@@ -726,6 +763,8 @@ Item {
         border.width: 1
         // A click on the bar's own ground stays on the bar, not on the card under it
         MouseArea { anchors.fill: parent }
+        // Small buttons on the bar take the pointer over its whole height (#1798); a greyed
+        // action stays hoverable so its tip says why
         Row {
             id: pickRow
             anchors.centerIn: parent
@@ -739,6 +778,7 @@ Item {
             Button {
                 objectName: "library-picked-all"
                 small: true; flat: true
+                hitHeight: pickBar.height
                 visible: page.pickedCount < page.shownIds().length
                 msg: "library-pick-all"; icon: "check-check"
                 onClicked: page.pickAll()
@@ -747,6 +787,7 @@ Item {
             Button {
                 objectName: "library-picked-hide"
                 small: true
+                hitHeight: pickBar.height
                 text: page.tab === "Hidden" ? words.t("library-unhide") : words.t("library-hide")
                 icon: page.tab === "Hidden" ? "eye" : "eye-off"
                 onClicked: page.hidePicked()
@@ -755,23 +796,26 @@ Item {
                 id: rateButton
                 objectName: "library-picked-rate"
                 small: true
-                enabled: page.pickedTracked
+                hitHeight: pickBar.height
+                interactive: page.pickedTracked
                 msg: "library-rate"; icon: "star"
                 onClicked: pickScore.openAt(rateButton, -1)
-                Tooltip { text: rateButton.enabled ? words.t("library-rate-tip") : words.t("library-needs-tracker") }
+                Tooltip { text: rateButton.interactive ? words.t("library-rate-tip") : words.t("library-needs-tracker") }
             }
             Button {
                 id: listButton
                 objectName: "library-picked-list"
                 small: true
-                enabled: page.pickedTracked
+                hitHeight: pickBar.height
+                interactive: page.pickedTracked
                 msg: "library-move-to-list"; icon: "bookmark"
                 onClicked: page.listPicked(listButton)
-                Tooltip { text: listButton.enabled ? "" : words.t("library-needs-tracker") }
+                Tooltip { text: listButton.interactive ? "" : words.t("library-needs-tracker") }
             }
             Button {
                 objectName: "library-picked-rescan"
                 small: true
+                hitHeight: pickBar.height
                 msg: "library-rescan"; icon: "refresh-cw"
                 onClicked: page.rescanPicked()
             }
@@ -779,12 +823,13 @@ Item {
                 id: matchButton
                 objectName: "library-picked-match"
                 small: true
-                enabled: page.pickedUnmatched
+                hitHeight: pickBar.height
+                interactive: page.pickedUnmatched
                 msg: "library-find-match"; icon: "link"
                 onClicked: page.matchPicked()
-                Tooltip { text: matchButton.enabled ? words.t("library-find-match-tip") : words.t("library-all-matched") }
+                Tooltip { text: matchButton.interactive ? words.t("library-find-match-tip") : words.t("library-all-matched") }
             }
-            Button { objectName: "library-picked-cancel"; small: true; flat: true; msg: "action-cancel"; onClicked: page.clearPicks() }
+            Button { objectName: "library-picked-cancel"; small: true; flat: true; hitHeight: pickBar.height; msg: "action-cancel"; onClicked: page.clearPicks() }
         }
     }
     ScorePicker {

@@ -61,11 +61,9 @@ update-notice-on-aur = Anibeam { $version } staat in de AUR
 update-notice-in-repo = Anibeam { $version } staat in de { $manager }-repo
 update-notice-out = Anibeam { $version } is beschikbaar
 update-notice-out-titled = Anibeam { $version } “{ $title }” is beschikbaar
-update-notice-progress = { $percent }%  ·  { $got } van { $total } MB
-update-notice-restart-hint = Herstart nu, of de update volgt de volgende keer dat je Anibeam opent
+update-notice-progress = { $percent }%, { $got } van { $total } MB
 update-notice-from-source = Deze kopie is uit de broncode gebouwd: pull en bouw opnieuw
 update-notice-no-download = Geen download beschikbaar voor deze computer
-update-notice-install-hint = Installeert de update en herstart Anibeam
 update-notice-retry = Opnieuw
 update-notice-update = Bijwerken
 update-notice-restart = Herstarten
@@ -145,7 +143,6 @@ activity-column-cancelling = Annuleren
 activity-column-cancel-all-tip = Deze downloads annuleren
 activity-column-cancel-tip = Deze download annuleren
 activity-column-size-of = { $got } van { $total }
-activity-column-files-missing = Bestanden ontbreken
 activity-column-time-format = HH:mm
 activity-column-left = nog { $time }
 activity-column-waiting-peers = Wachten op peers
@@ -222,6 +219,11 @@ frame-delete-all = { $count ->
        *[episode] Alle { $count } afleveringen wissen
     }
 }
+frame-delete-all-unfollow =
+    { $count ->
+        [one] Wissen en stoppen met volgen
+       *[other] Alles wissen en stoppen met volgen
+    }
 frame-series-gone = Die serie is weg
 frame-delete-none-watched = Geen gekeken afleveringen van { $title } op schijf
 frame-delete-none = Niets van { $title } op schijf
@@ -252,9 +254,24 @@ frame-delete-extras = { $count ->
    *[other] { $count } extra's
 }
 frame-delete-and = { $first } en { $second }
+frame-join-comma = { $first }, { $second }
 frame-delete-heading = { $what } van { $title } wissen?
 frame-delete-base = De bestanden en hun ondertitels worden naar de prullenbak verplaatst, dus je kunt ze daar terughalen. Hun torrents worden uit de torrentclient verwijderd, zodat ze opnieuw gedownload kunnen worden.
 frame-delete-confirm = Naar prullenbak
+frame-delete-unfollow-base =
+    { $count ->
+        [one] Het abonnement { $names } wordt ook verwijderd, zodat er geen nieuwe afleveringen meer worden gedownload.
+       *[other] De abonnementen { $names } worden ook verwijderd, zodat er geen nieuwe afleveringen meer worden gedownload.
+    }
+frame-delete-unfollow-confirm = Wissen en stoppen met volgen
+frame-delete-downloading =
+    { $kind ->
+        [film] De film is nog aan het downloaden. Die download stopt en het onvoltooide bestand wordt gewist.
+       *[episode] { $count ->
+                [one] Aflevering { $episodes } is nog aan het downloaden. Die download stopt en het onvoltooide bestand wordt gewist.
+               *[other] Afleveringen { $episodes } zijn nog aan het downloaden. Die downloads stoppen en hun onvoltooide bestanden worden gewist.
+            }
+    }
 frame-delete-done = { $what } van { $title } naar de prullenbak verplaatst
 frame-delete-watched-done = { $count ->
     [one] { $count } aflevering
@@ -299,9 +316,9 @@ home-coming-up-title = Binnenkort
 home-coming-feed = Feed
 home-coming-airing = Nu uitgezonden
 home-recently-aired = Recent uitgezonden
-home-recently-aired-when = { $ago } · { $when }
-home-recently-aired-meta = { $episode } · { $count } te kijken
-home-next-up-at = Hierna · { $time }
+home-recently-aired-when = { $ago }, { $when }
+home-recently-aired-meta = { $episode }, { $count } te kijken
+home-next-up-at = Hierna, { $time }
 home-unit-days-short = d
 home-tile-estimated = geschat
 home-tile-not-out = nog niet uit
@@ -317,21 +334,17 @@ home-hero-previous = Vorige serie
 home-hero-next = Volgende serie
 home-card-episode = Afl. { $number }
 home-card-episode-season = S{ $season } afl. { $number }
-home-card-episode-titled = { $episode } · { $title }
+home-card-episode-titled = { $episode }, { $title }
 home-added = Recent toegevoegd
 home-added-fact = { $count } series toegevoegd in de afgelopen 2 weken
 home-recommended = Aanbevolen voor jou
-home-recommended-fact = Uit je eigen lijst
 home-recommended-scope = Aanbevolen uit
 home-recommended-all = Alles
 home-recommended-in-library = In bibliotheek
 home-recommended-on-list = Op lijst
-home-recommended-none-library = Niets meer aan te raden in je bibliotheek. Kies Alles om series te zien die je nog niet hebt.
-home-recommended-none-list = Niets meer aan te raden van je lijsten. Kies Alles om series te zien die niet op je lijsten staan.
 home-fresh = Begin iets nieuws
 home-fresh-fact = { $count } series niet begonnen
 home-failed-title = Start is niet geladen
-home-failed-body = Anibeam kon de bibliotheek nu niet lezen. Probeer het zo opnieuw.
 
 ## Onboarding
 
@@ -341,19 +354,23 @@ onboarding-step-library = Je bibliotheek
 onboarding-step-lists = Je lijst
 onboarding-step-downloads = Downloads
 onboarding-step-ready = Klaar
+onboarding-group-setup = Introductie
 onboarding-scan-reading = De map lezen
-onboarding-scan-found = { $count } series gevonden. Je kunt verder wanneer je wilt; de rest wordt vanzelf aangevuld.
-onboarding-scan-starter-empty = Je nieuwe map is voorlopig leeg. Series die je erin zet verschijnen hier vanzelf.
+onboarding-scan-found =
+    { $count ->
+        [one] { $count } serie gevonden
+       *[other] { $count } series gevonden
+    }
+onboarding-scan-starter-empty = Je nieuwe map is voorlopig leeg
 onboarding-scan-no-video = Geen videobestanden gevonden. Controleer of je de juiste map hebt gekozen.
 onboarding-scan-your-shows = je series
 onboarding-scan-looking-up = { $what } opzoeken
-onboarding-scan-looking-up-tally = { $what } opzoeken, { $posters } van { $count } gevonden
+onboarding-scan-looking-up-tally = { $what } opzoeken op de achtergrond, { $posters } van { $count } gevonden
 onboarding-scan-posters = Posters ophalen
-onboarding-scan-posters-tally = Posters ophalen, { $posters } van { $count } gevonden
+onboarding-scan-posters-tally = Posters ophalen op de achtergrond, { $posters } van { $count } gevonden
 onboarding-scan-seasons = Verwante seizoenen zoeken
-onboarding-scan-seasons-tally = Verwante seizoenen zoeken, { $posters } van { $count } gevonden
+onboarding-scan-seasons-tally = Verwante seizoenen zoeken op de achtergrond, { $posters } van { $count } gevonden
 onboarding-choose-folder = Kies je animemap
-onboarding-about = Duurt een minuut. Je bibliotheek wordt op de achtergrond verder gescand.
 onboarding-step-later = Later
 onboarding-skip-setup = Overslaan
 onboarding-title-welcome = Welkom bij Anibeam
@@ -371,19 +388,14 @@ onboarding-body-welcome = Anibeam houdt je anime op één plek. Het vindt de ser
 onboarding-body-library = Kies de map waarin je je series bewaart. Elke submap wordt een serie met poster, afleveringen en kijkvoortgang. Anibeam leest je map alleen en verplaatst of hernoemt nooit bestanden.
 onboarding-body-lists = Log één keer in en elke aflevering die je afkijkt wordt vanzelf op je lijst gemarkeerd. Inloggen gebeurt in je browser, dus Anibeam ziet je wachtwoord nooit.
 onboarding-body-downloads = Volg een serie op de pagina Downloads en nieuwe afleveringen worden in je bibliotheek gedownload zodra ze uitkomen. Daarvoor zijn twee dingen nodig: een bron om te doorzoeken en een torrentclient om mee te downloaden.
-onboarding-body-ready = Je kunt dit later allemaal wijzigen in Instellingen, of deze installatie opnieuw doorlopen via Instellingen > Over.
 onboarding-skip-step = Nu overslaan
 onboarding-get-started = Aan de slag
 onboarding-open-app = Anibeam openen
 onboarding-continue = Verder
 onboarding-payoff-library = Je bibliotheek
-onboarding-payoff-library-line = Posters, afleveringen en wat er hierna komt, voor elke serie in je mappen.
 onboarding-payoff-plays = Ingebouwde speler
-onboarding-payoff-plays-line = Ondertitels, intro overslaan en verder kijken waar je was gebleven.
 onboarding-payoff-list = Je lijst, gesynct
-onboarding-payoff-list-line = Kijk een aflevering af en hij telt mee op AniList of MyAnimeList.
 onboarding-payoff-episodes = Automatische downloads
-onboarding-payoff-episodes-line = Volg een serie en nieuwe afleveringen worden in je bibliotheek gedownload zodra ze uitkomen.
 onboarding-films-too = Een map met films werkt ook: noem hem Movies.
 onboarding-choose-folder-button = Map kiezen
 onboarding-no-folder = Ik heb nog geen map
@@ -393,22 +405,26 @@ onboarding-shelf-more = meer
 onboarding-preview-show = Je serie
 onboarding-preview-finished = Aflevering 3 hier afgekeken
 onboarding-preview-on-list = Op je lijst: 3 gekeken
-onboarding-preview-set-by = Vanzelf bijgewerkt als je een aflevering afkijkt
-onboarding-lists-connected = Gekoppeld. Wat je hier kijkt telt nu mee op je lijst.
-onboarding-lists-no-account = Nog geen account? Beide zijn gratis, en je hebt er maar één nodig. Je kunt altijd ontkoppelen in Instellingen > Accounts.
 onboarding-search-title = Downloadbronnen
+onboarding-search-tab-rss = RSS-zoekfeed
+onboarding-search-tab-list = Bronlijst
+onboarding-search-rss-added = { $name } toegevoegd als zoekfeed.
+onboarding-search-terms-note = Voorwaarden: Anibeam bevat geen bronnen
 onboarding-search-ready = { $count ->
     [one] { $count } bron klaar om te doorzoeken.
    *[other] { $count } bronnen klaar om te doorzoeken.
 }
+onboarding-pipe-source = Bronfeed
+onboarding-pipe-client-auto = Ingebouwde client
+onboarding-pipe-client-existing = Je qBittorrent
+onboarding-pipe-client-none = Alleen lokale bibliotheek
+onboarding-pipe-library = Je bibliotheek
 onboarding-fetch-title = Torrentclient
 onboarding-fetch-auto = Laat Anibeam het regelen
 onboarding-fetch-recommended = Aanbevolen
-onboarding-fetch-auto-line = Anibeam heeft een ingebouwde qBittorrent en draait die stil op de achtergrond. Niets extra in te stellen.
 onboarding-fetch-existing = Ik gebruik al qBittorrent
-onboarding-fetch-existing-line = Anibeam koppelt met de qBittorrent die je al draait. Na de installatie vul je het adres en de login in bij Instellingen.
+onboarding-fetch-none = Ik heb mijn eigen bestanden
 onboarding-ready-library = Bibliotheek
-onboarding-ready-library-none = Nog geen map. Je kunt er altijd een toevoegen in Instellingen > Bibliotheek.
 onboarding-ready-library-series = { $count ->
     [one] { $count } map
    *[other] { $count } mappen
@@ -423,20 +439,13 @@ onboarding-ready-library-scanning = { $count ->
 }, scannen
 onboarding-ready-lists = Je lijst
 onboarding-ready-lists-as = { $tracker }, als { $user }
-onboarding-ready-lists-none = Nog niet gekoppeld. Je kunt altijd koppelen in Instellingen > Accounts.
 onboarding-ready-downloads = Downloads
-onboarding-ready-downloads-state = { $sources ->
+onboarding-ready-downloads-sources = { $sources ->
     [0] Nog geen bronnen
     [one] { $sources } bron
    *[other] { $sources } bronnen
-}, { $client ->
-    [own] je eigen qBittorrent.
-   *[bundled] de ingebouwde qBittorrent van Anibeam.
-} { $next ->
-    [ready] Alles klaar.
-    [opens] Instellingen > Downloads opent hierna.
-   *[sources] Voeg een bronlijst toe om te beginnen met zoeken.
 }
+onboarding-ready-downloads-opens = Downloadinstellingen openen hierna
 onboarding-ready-set-up = Nu instellen
 
 ## Rail.qml
@@ -465,7 +474,6 @@ fix-reads-season-episode = Seizoen { $season } aflevering { $number }
 fix-reads-extra = { $kind } { $index }
 fix-apply-not-started = { -app-name } kon de correcties niet starten. Druk op Toepassen om het opnieuw te proberen.
 fix-title = Corrigeer hoe bestanden worden gelezen
-fix-lede = { $title }. Zeg wat elk bestand echt is; elke scan hierna houdt dat aan.
 fix-rescan = Map opnieuw scannen
 fix-rescan-started = De map wordt opnieuw gelezen
 fix-filled-in = Ingevuld
@@ -479,9 +487,7 @@ fix-index-placeholder = Geen
 fix-keep = Correctie houden
 fix-leave-as-read = Laat dit bestand zoals het gelezen wordt
 fix-read-by-name = Lees dit bestand weer op naam
-fix-report = Issue melden op GitHub
-fix-report-body = Opent een vooraf ingevuld issue dat je kunt nakijken en versturen. Het is openbaar en bevat deze bestandsnamen.
-fix-report-body-agent = Opent een vooraf ingevuld issue dat je kunt nakijken en versturen. Het is openbaar en bevat deze bestandsnamen. { $agent } kijkt er eerst naar.
+fix-report = Openbaar issue melden op GitHub
 fix-close-unapplied =
     { $count ->
         [one] Sluiten zonder { $count } correctie toe te passen?
@@ -524,33 +530,15 @@ match-look-up = Opzoeken
 match-searching = { $provider } doorzoeken
 match-type-more = Typ minstens twee letters om op { $provider } te zoeken.
 match-no-results = Geen titels gevonden op { $provider }.
-
-## WatchingPage.qml
-
-watching-episode-code = Afl. { $number }
 watching-on-disk = Op schijf
 watching-on-anilist = Op AniList
-watching-ready-to-start = Klaar om te beginnen
 watching-not-in-library = Niet in de bibliotheek
-watching-get-to-start = Haal afleveringen op om te beginnen
 watching-anilist-updated = AniList bijgewerkt { $when }
 watching-airing = Loopt
 watching-next-in = Volgende: { $title } over { $wait }
 watching-episodes-waiting = Afleveringen wachten
-watching-series-behind =
-    { $count ->
-        [one] { $count } serie achter
-       *[other] { $count } series achter
-    }
 watching-up-to-date = Bij
 watching-anilist-only = Alleen op AniList
-watching-planning-summary-off = Wat je van plan bent te kijken op AniList.
-watching-planning-summary =
-    { $count ->
-        [one] { $count } serie gepland, { $here } op schijf.
-       *[other] { $count } series gepland, { $here } op schijf.
-    }
-watching-summary-off = Wat je kijkt of herkijkt op AniList.
 watching-summary-waiting =
     { $count ->
         [one] { $count } serie heeft afleveringen die wachten.
@@ -562,19 +550,13 @@ watching-play-next = Volgende afspelen
 watching-open-on-anilist = Openen op AniList
 watching-refreshing = Vernieuwen
 watching-connect-title = AniList is niet gekoppeld
-watching-connect-body = Koppel het en deze pagina toont de series die je op AniList kijkt of herkijkt, met Afspelen bij de series die je hebt en een aftelling bij de series die lopen.
 watching-connect-waiting = Wachten op de browser
 watching-connect-anilist = AniList koppelen
 watching-load-failed-title = De kijklijst is niet geladen
-watching-load-failed-body = Kon AniList niet bereiken. De lijst wordt bij de volgende vernieuwing opnieuw geladen.
 watching-planning-failed-title = De planlijst is niet geladen
-watching-planning-failed-body = Kon de opgeslagen lijst niet lezen. Probeer het opnieuw, of wacht op de volgende vernieuwing.
-watching-planning-empty-title = Niets op je planlijst
-watching-planning-empty-body = Klik op Later kijken bij Nu uitgezonden, of kies Gepland in het lijstmenu van een serie, om hier een serie toe te voegen.
-watching-airing-now = Nu uitgezonden
 watching-empty-title = Niets op je kijklijst
-watching-empty-body = Zet een serie op Kijken op AniList en hij verschijnt hier.
 watching-open-anilist = AniList openen
+watching-planning-on-disk = { $count } op schijf
 
 ## LibraryPage.qml
 
@@ -651,13 +633,10 @@ library-empty-missing = { $count ->
     [1] Deze map is er niet
    *[other] Deze mappen zijn er niet
 }
-library-empty-more-folders = { $count ->
-    [one] en nog { $count } map
-   *[other] en nog { $count } mappen
-}
 library-empty-guide = Aan de slag
 library-empty-add-folder = Map toevoegen
 library-empty-get = Iets zoeken om te kijken
+library-empty-airing = Lopende series bekijken
 library-empty-scan-again = Opnieuw scannen
 library-empty-settings = Bibliotheekinstellingen
 library-empty-pick-folder = Kies een map voor je bibliotheek
@@ -667,6 +646,7 @@ library-tab-movies = Films
 library-tab-watched = Gekeken
 library-tab-hidden = Verborgen
 library-tab-on-my-list = Op mijn lijst
+library-tab-health = Bibliotheekstatus
 library-tab-stats = Statistieken
 library-tab-fix-matches = Koppelingen herstellen
 library-count-movies =
@@ -683,11 +663,22 @@ library-count-series =
     }
 library-title = Bibliotheek
 library-all-genres = Alle genres
+library-all-library = Hele bibliotheek
 library-search-placeholder = Zoek titels of mappen
 library-sort = Sorteren
 library-group = Groeperen
+library-display = Weergave
+library-grid-style = Rasterstijl
+library-grid-compact = Compact
+library-grid-comfortable = Ruim
 library-franchises-together = Franchises samen
 library-watched-shows = Gekeken series
+library-franchise-releases =
+    { $count ->
+        [one] 1 uitgave
+       *[other] { $count } uitgaven
+    }
+library-franchise-meta = Franchise
 library-load-failed-title = De bibliotheek is niet geladen
 library-no-matches = Geen resultaten voor "{ $query }"
 library-none-in-genre =
@@ -706,11 +697,6 @@ library-none-here =
         [hidden] Geen verborgen series hier
        *[shows] Geen series hier
     }
-library-load-failed-body = Anibeam kon de bibliotheek nu niet lezen. Probeer het zo opnieuw.
-library-no-matches-body = Controleer de spelling, of doorzoek de hele bibliotheek vanuit Alles.
-library-none-in-genre-body = Niets in deze weergave heeft dat genre. Alle genres toont de rest.
-library-none-in-tab-body = Je bibliotheek heeft hier nog niets van. Alles toont alles wat erin staat.
-library-all-filtered-body = Alles in je bibliotheek is uit deze weergave gefilterd.
 library-clear-search = Zoekopdracht wissen
 library-show-all = Alles tonen
 library-picked = { $count } geselecteerd
@@ -806,11 +792,6 @@ metadata-nothing-under =
         [MissingFiles] Niets onder Ontbreekt
        *[other] Niets onder { $filter }
     }
-metadata-load-failed-body = Anibeam kon de bibliotheek nu niet lezen. Probeer het zo opnieuw.
-metadata-empty-scanned-body = Anibeam vond geen series in de mappen die het bewaakt. Scan ze opnieuw, of controleer de mappen in Instellingen.
-metadata-empty-body = Je bibliotheek is leeg. Voeg de map toe waar je anime staat en Anibeam scant hem.
-metadata-no-matches-body = Geen titel in deze weergave bevat die woorden.
-metadata-nothing-under-body = Geen van je series past nu bij dit filter. Alles toont de rest.
 metadata-scan-all = Alles scannen
 metadata-add-folder = Map toevoegen
 metadata-clear-search = Zoekopdracht wissen
@@ -914,23 +895,24 @@ airing-out-fewer = Minder
 airing-out-all = Alle { $count }
 airing-sort = Sorteren
 airing-load-failed-title = AniList was niet bereikbaar
-airing-load-failed-body = Lopende series komen van AniList. Ze verschijnen weer bij de volgende vernieuwing.
 airing-reading-title = Lopende series laden
 airing-nothing-now = Er loopt nu niets
 airing-nothing-for = Niets op tv in { $season }
 airing-nothing-read = Nog niets geladen
-airing-reading-body = Elke serie die dit seizoen loopt, van AniList. De eerste keer duurt dit een paar seconden.
-airing-nothing-body = AniList heeft nog geen series voor dit seizoen. Klik op Vernieuwen om opnieuw te kijken, of kies een ander seizoen.
-airing-nothing-read-body = Klik op Vernieuwen om lopende series van AniList te laden.
 airing-hides-empty-title = Alles hier wordt door je filters verborgen
 airing-lists-empty-title = Niets hier staat op je lijsten
 airing-library-empty-title = Niets hier staat in je bibliotheek
-airing-hides-empty-body = Elke serie hier staat op je lijsten of in je bibliotheek, en die filters verbergen ze.
-airing-lists-empty-body = Klik op Later kijken op een kaart om hem op je lijst te zetten.
-airing-library-empty-body = Klik op Afleveringen ophalen op een kaart om hem in je bibliotheek te downloaden.
 airing-show-everything = Alles tonen
 airing-picked = { $count } geselecteerd
 airing-undo = Ongedaan maken
+airing-season-name =
+    { $season ->
+        [Winter] Winter
+        [Spring] Lente
+        [Summer] Zomer
+        [Fall] Herfst
+       *[other] { $season }
+    }
 
 ## EpisodeRow.qml
 
@@ -1077,7 +1059,6 @@ show-detail-saves-to = Opslaan in
 show-detail-folder = Map
 show-detail-in-the-feed = In de feed
 show-detail-feed-reading = De feed lezen.
-show-detail-feed-offers = Wat de feed nu aanbiedt, nieuwste eerst.
 show-detail-feed-is-empty = De feed is leeg.
 show-detail-read-again = Opnieuw lezen
 show-detail-seeders =
@@ -1087,14 +1068,10 @@ show-detail-seeders =
     }
 show-detail-download = Download
 show-detail-torrents = Torrents
-show-detail-torrents-moving =
-    { $count ->
-        [one] { $count } wordt nu gedownload; de balken vullen zich gaandeweg.
-       *[other] { $count } worden nu gedownload; de balken vullen zich gaandeweg.
-    }
-show-detail-torrents-held = Torrents in de client voor deze map.
 show-detail-torrents-waiting = Wachten tot qBittorrent toevoegt wat de regel neemt.
 show-detail-torrents-none = Geen torrents in de client voor deze map.
+show-detail-episode-code = S{ $season }E{ $number }
+show-detail-source-host = { $source } ({ $host })
 
 ## SeriesPage.qml
 
@@ -1159,7 +1136,6 @@ series-delete-move-picked =
         }
     }
 series-delete-click = Klik op de bestanden om te wissen.
-series-delete-where = Ze worden naar de prullenbak verplaatst, zodat je ze kunt terughalen. Wat je keek blijft bijgehouden.
 series-delete-move = Naar de prullenbak
 series-pick-none = Niets selecteren
 series-pick-all = Alles selecteren
@@ -1223,6 +1199,7 @@ series-downloading-episodes =
         [one] { $count } aflevering downloaden
        *[other] { $count } afleveringen downloaden
     }
+series-downloading-film = Downloaden
 series-count-season-ends = Seizoen { $season } eindigt bij aflevering { $number }
 series-count-ends = Eindigt bij aflevering { $number }
 series-count-gave-way = Je stelde { $count } afleveringen in, en dat geldt niet meer
@@ -1267,19 +1244,12 @@ series-extras-specials = Specials
 series-extras-other = Overig
 series-extras-group = { $kind }, { $count }
 series-extra-files = Extra bestanden
-series-extra-files-warning =
-    { $count ->
-        [one] Eén bestand gaat boven de { $total } verwachte afleveringen uit: verkeerd benoemd, dubbel of een special. Hernoem het of haal het weg.
-       *[other] { $count } bestanden gaan boven de { $total } verwachte afleveringen uit: verkeerd benoemd, dubbel of specials. Hernoem ze of haal ze weg.
-    }
 series-synopsis = Samenvatting
 series-other-titles = Andere titels
 series-less = Minder
 series-more = Meer
 series-match = Koppelen
-series-not-matched = Nog niet gekoppeld, dus geen poster, samenvatting of bijhouden. Zoek de serie-info op AniList of TVmaze.
 series-naming-title = Namen die passen
-series-naming-body = De map is de titel van de serie, zoals AniList hem schrijft, met het seizoen erachter als het niet het eerste is. Elk bestand bevat het afleveringsnummer.
 series-fix-how-files-read = Corrigeer hoe bestanden worden gelezen
 series-characters = Personages
 series-related-filling = Wordt nog aangevuld vanuit AniList.
@@ -1420,10 +1390,16 @@ get-show-nothing-picked = Niets geselecteerd
 get-show-pick-provider = Kies een bron
 get-show-plan-line = { $episodes } van { $groups } op { $source }.
 get-show-and = { $first } en { $second }
+get-show-not-on-host = Niet op { $device }
+get-show-host-has =
+    { $count ->
+        [one] { $device } heeft { $episodes } al.
+       *[other] { $device } heeft { $episodes } al.
+    }
 get-show-library-has =
     { $count ->
-        [one] Je bibliotheek heeft { $episodes } al. Zet hieronder Huidige afleveringen vervangen aan om hem te vervangen.
-       *[other] Je bibliotheek heeft { $episodes } al. Zet hieronder Huidige afleveringen vervangen aan om ze te vervangen.
+        [one] Je bibliotheek heeft { $episodes } al.
+       *[other] Je bibliotheek heeft { $episodes } al.
     }
 get-show-together = totaal
 get-show-torrents-unit =
@@ -1431,7 +1407,7 @@ get-show-torrents-unit =
         [one] torrent
        *[other] torrents
     }
-get-show-replace = Huidige afleveringen vervangen
+get-show-replace = Afleveringen die je al hebt vervangen
 get-show-sequential = Op volgorde downloaden
 get-show-sequential-on = Aan: elke nieuwe torrent haalt zijn stukken vanaf het begin, dus de eerste afleveringen zijn eerst klaar en je kunt kijken terwijl de rest downloadt. In totaal iets trager.
 get-show-sequential-off = Uit: de client haalt stukken in de volgorde die de swarm aanbiedt.
@@ -1491,6 +1467,54 @@ get-show-cube-no-release = Aflevering { $number }: geen release van { $group }
 get-show-seeders = { $count } seeders
 get-show-cube-on-disk = al op schijf, klik om te vervangen
 get-show-cube-downloading = wordt nu gedownload, klik om te vervangen
+get-show-extra-complete-series = Complete serie
+get-show-extra-multi-season = Meerdere seizoenen
+get-show-extra-ova = OVA
+get-show-extra-ovas = OVA's
+get-show-extra-specials = Specials
+get-show-extra-movie = Film
+get-show-extra-movies = Films
+get-show-extra-extras = Extra's
+get-show-extra-ep = Afl. { $runs }
+get-show-extra-badge-count = +{ $count }
+get-show-extra-badge-more = +meer
+get-show-other-zero = { $title } 0
+get-show-span-note-plus = + { $items }
+get-show-extra-count =
+    { $count ->
+        [one] + { $count } extra
+       *[other] + { $count } extra's
+    }
+get-show-extra-videos =
+    { $count ->
+        [one] { $count } video
+       *[other] { $count } video's
+    }
+get-show-extra-episodes-more = { $episodes } + meer
+get-show-batch-counting-short = tellen…
+get-show-plan-also = Ook in deze torrent
+get-show-plan-different-show = Andere serie
+get-show-plan-whole-torrent = hele torrent
+get-show-plan-videos-unit =
+    { $count ->
+        [one] video
+       *[other] video's
+    }
+get-show-plan-other-summary = Deze torrent is voor { $other }, niet voor { $show }.
+get-show-plan-other-fallback = deze serie
+get-show-plan-complete-with = Complete serie met { $items }.
+get-show-plan-complete-only = Compleet seriepakket.
+get-show-plan-includes = Bevat { $items }.
+get-show-plan-items = { $items }.
+get-show-plan-extra-beyond =
+    { $count ->
+        [one] { $count } extra video naast deze afleveringen.
+       *[other] { $count } extra video's naast deze afleveringen.
+    }
+get-show-go-other = { $title } ophalen
+get-show-go-other-batch = Batch van { $title } ophalen
+get-show-go-more-count = { $base } + { $count } meer
+get-show-go-more = { $base } + meer
 
 ## TorrentRow
 
@@ -1542,12 +1566,7 @@ start-source-starting = Starten
 
 ## SearchProgress
 
-search-progress-why-starting = { $endpoint } loopt via een hulp die start als een zoekopdracht hem nodig heeft. De eerste zoekopdracht wacht erop, tot { $seconds } seconden; de volgende slaan dit over.
-search-progress-why-reading = De releases in groepen verdelen en vergelijken met de bibliotheek.
-search-progress-why-ondemand = Een hulp doorzoekt { $endpoint } opnieuw voor elke nieuwe zoekopdracht, wat meestal 10 tot 20 seconden duurt.
 search-progress-why-slow = { $endpoint } reageert nu traag.
-search-progress-why-usual = Dit duurt meestal een seconde of twee.
-search-progress-why-and-slow = { $why } Dit duurt langer dan normaal; annuleer om een andere bron te proberen.
 search-progress-searching = Zoeken
 search-progress-seconds = { $seconds } s
 search-progress-try = Probeer { $endpoint }
@@ -1649,25 +1668,15 @@ downloads-refine-empty = Typ een term om op te verfijnen.
 downloads-refine-no-change = Dat verandert niets.
 downloads-movie-tick-one = Selecteer één release en klik dan op Downloaden als film.
 downloads-group-downloading = Downloaden
-downloads-group-downloading-line = Nu bezig; zie Activiteit rechts voor details.
 downloads-group-seeding = Seeden
-downloads-group-seeding-line = Gedownload en nog aan het delen.
 downloads-group-done = Klaar
-downloads-group-done-line = Gedownload; de client deelt ze niet.
 downloads-group-stopped = Gestopt
-downloads-group-stopped-line = Gestopt voordat ze klaar waren.
 downloads-group-broken = Bestanden ontbreken
-downloads-group-broken-line = De client vindt de bestanden niet: ze wijzen naar een map die er niet is. De torrents weghalen ruimt de client op.
 downloads-sub-nofeed = Kan niet volgen
-downloads-sub-nofeed-line = Hun bron beantwoordt zoekopdrachten maar heeft geen feed, dus er komen geen nieuwe afleveringen. Zeg op en volg de serie op een bron die er wel een heeft.
 downloads-sub-complete = Compleet
-downloads-sub-complete-line = Elke aflevering staat in de bibliotheek en er wordt niets meer uitgezonden: deze abonnementen hebben niets meer te doen.
 downloads-sub-airing = Loopt
-downloads-sub-airing-line = Nieuwe afleveringen komen nog, de eerstvolgende eerst.
 downloads-sub-incomplete = Incompleet
-downloads-sub-incomplete-line = Uitzending afgelopen met afleveringen die er niet zijn, of niets zegt hoe de serie ervoor staat.
 downloads-sub-missing = Niet in de bibliotheek
-downloads-sub-missing-line = Hun map bevat niets dat de bibliotheek heeft gevonden: er is nog niets binnen, of het slaat op waar de bibliotheek niet kijkt.
 downloads-torrents =
     { $count ->
         [one] { $count } torrent
@@ -1699,15 +1708,23 @@ downloads-speed-down = { $speed }/s omlaag
 downloads-time-left = nog { $time }
 downloads-repair-trying = Kortere zoekopdrachten proberen
 downloads-sent-to-client = { $title } naar { $client } gestuurd
+downloads-sent-to-client-adding = { $title } naar { $client } gestuurd. Die wordt nog toegevoegd.
 downloads-files-torrents = wat de torrents downloadden
 downloads-files-torrents-remote = wat de torrents downloadden, gewist door { $client }
 downloads-files-folder-and = { $folder } en { $torrents }
 downloads-unsubscribe-heading = Abonnement op { $title } opzeggen?
+downloads-followed-times = { $count } keer gevolgd
+downloads-keep-one = Eén houden
+downloads-keep-heading = Eén abonnement voor { $title } houden
+downloads-keep-confirm =
+    { $count ->
+        [one] De andere verwijderen
+       *[other] De andere { $count } verwijderen
+    }
 downloads-unsubscribe-base = De feed en downloadregel worden uit { $client } verwijderd, dus er worden geen nieuwe afleveringen gedownload.
 downloads-unsubscribe-complete-heading = Alle { $count } complete series opzeggen?
 downloads-unsubscribe-complete-base = Hun feeds en downloadregels worden uit { $client } verwijderd. Al hun afleveringen staan al in je bibliotheek.
 downloads-files-folders-and-torrents = hun mappen en wat hun torrents downloadden
-downloads-one-at-a-time = Ze gaan één voor één; de pagina toont elke stap.
 downloads-subscription-stays = { $base } Het abonnement blijft.
 downloads-cancel-heading = { $title } annuleren?
 downloads-cancel-group-base =
@@ -1741,6 +1758,7 @@ downloads-cancel-many-heading =
        *[other] { $count } downloads annuleren?
     }
 downloads-cancel-many-base = Alle downloads van deze serie stoppen en worden uit { $client } verwijderd.
+downloads-cancel-many-finished = { $base } De voltooide ({ $count }) worden ook uit { $client } verwijderd, en hun bestanden blijven.
 downloads-cancel-all = Alles annuleren
 downloads-summary-connecting = Verbinden.
 downloads-summary-client-on = { $client } { $version } is gekoppeld.
@@ -1748,6 +1766,7 @@ downloads-summary-client-off = { $client } is niet gekoppeld. Controleer het adr
 downloads-summary-native = Anibeam doorzoekt je bronnen zelf.
 downloads-summary-native-with = Anibeam doorzoekt je bronnen zelf. { $client }
 downloads-subscribed-as = Geabonneerd als { $name }.
+downloads-asked-to-subscribe = { $client } gevraagd om zich te abonneren op { $name }. Dat wordt nog ingesteld.
 downloads-repaired =
     { $count ->
         [one] { $name } hersteld: de feed vindt { $count } release
@@ -1762,6 +1781,11 @@ downloads-sent-torrents =
     { $count ->
         [one] { $count } torrent naar { $client } gestuurd.
        *[other] { $count } torrents naar { $client } gestuurd.
+    }
+downloads-sent-torrents-adding =
+    { $count ->
+        [one] { $count } torrent naar { $client } gestuurd. Die wordt nog toegevoegd.
+       *[other] { $count } torrents naar { $client } gestuurd. Ze worden nog toegevoegd.
     }
 downloads-added-torrents =
     { $count ->
@@ -1805,7 +1829,6 @@ downloads-suggest-airing-span =
        *[no] Loopt, afleveringen { $episode } t/m { $through } over { $time }
     }
 downloads-suggest-finished = Afgelopen
-downloads-suggest-episodes = { $count } afleveringen
 downloads-suggest-in-library = In je bibliotheek
 downloads-suggest-on-anilist = Op AniList, niet in je bibliotheek
 downloads-plan-to-watch = Later kijken
@@ -1816,6 +1839,7 @@ downloads-magnet-film = Als film downloaden
 downloads-sources = Bronnen
 downloads-source-hint-starting = starten
 downloads-source-hint-down = draait niet
+downloads-source-with-state = { $name }: { $state }
 downloads-source-tip-down = { $name } heeft een hulpdienst nodig die niet draait. Klik om hem te starten.
 downloads-source-tip-on = Zoekopdrachten gaan naar { $name }. Klik om het uit te zetten.
 downloads-source-tip-off = Uitgezet. Klik om { $name } weer te vragen.
@@ -1833,11 +1857,6 @@ downloads-releases-on =
 downloads-found-searching = zoeken
 downloads-found-failed = mislukt
 downloads-found-cancelled = geannuleerd
-downloads-releases =
-    { $count ->
-        [one] { $count } release
-       *[other] { $count } releases
-    }
 downloads-found-retry-tip =
     { $why }
     Klik om het opnieuw te proberen
@@ -1890,7 +1909,6 @@ downloads-tick-missing =
 downloads-open-in-library = Openen in bibliotheek
 downloads-not-this-show = Niet deze serie
 downloads-no-releases = Geen releases
-downloads-no-releases-body = Niets op { $name } past bij “{ $query }”. Een andere bron, of minder woorden, vindt het misschien.
 downloads-try-source = Probeer { $name }
 downloads-ticked =
     { $count ->
@@ -1899,7 +1917,6 @@ downloads-ticked =
     }
 downloads-nothing-ticked = Niets geselecteerd
 downloads-ticked-size = { $size } totaal.
-downloads-tick-hint = Selecteer releases in de tabel, of download ze allemaal.
 downloads-tick-all = Alles selecteren
 downloads-working = Bezig
 downloads-download-ticked =
@@ -1912,7 +1929,6 @@ downloads-download-all = Alle { $count } downloaden
 downloads-download-movie = Downloaden als film
     .tip = Eén geselecteerde release, direct in de filmmap opgeslagen
 downloads-subscribe = Abonneren
-downloads-subscribe-body = Nieuwe releases die bij deze zoekopdracht passen worden vanzelf gedownload in de map die hier staat.
 downloads-name-placeholder = Uit de eerste release gehaald
 downloads-subscribe-search = Abonneren op deze zoekopdracht
 downloads-subscribe-no-feed = Hier is geen feed om op te abonneren
@@ -1926,12 +1942,19 @@ downloads-lens-gaps-count = Gaten in je bibliotheek  { $count }
 downloads-lens-airing-count = Loopt  { $count }
 downloads-lens-following-count = Gevolgd  { $count }
 downloads-lens-downloaded-count = Gedownload  { $count }
-downloads-lens-gaps = Gaten in je bibliotheek
-downloads-lens-gaps-line = Uitgezonden afleveringen die niet op je schijf staan. Open een serie om ze te zoeken.
-downloads-lens-gaps-none = Er ontbreekt niets: elke uitgezonden aflevering van elke serie staat op schijf.
-downloads-lens-airing-line = Series in je bibliotheek met afleveringen die nog komen. Open er een om hem te volgen.
+downloads-nothing-missing = Niets ontbreekt
+downloads-need-files =
+    { $count ->
+        [one] Bij { $count } download ontbreken bestanden
+       *[other] Bij { $count } downloads ontbreken bestanden
+    }
+downloads-need-errors =
+    { $count ->
+        [one] { $count } download is gestopt door een fout
+       *[other] { $count } downloads zijn gestopt door een fout
+    }
+downloads-need-show = Tonen
 downloads-lens-airing-none = Niets in je bibliotheek loopt
-downloads-lens-airing-none-body = Series verschijnen hier zodra ze in je bibliotheek staan en er nog afleveringen komen. Kijk bij Nu uitgezonden voor alles wat nu loopt.
 downloads-airing-now = Nu uitgezonden
 downloads-lens-following = Gevolgd
 downloads-card-next =
@@ -1944,37 +1967,21 @@ downloads-card-next-span =
         [yes] Afleveringen { $episode } t/m { $through } verwacht over { $time }
        *[no] Afleveringen { $episode } t/m { $through } over { $time }
     }
-downloads-rules-unread = Je abonnementen konden niet worden gelezen.
-downloads-lens-following-line = Feeds die Anibeam volgt, als de series die ze vullen.
-downloads-none-yet = Nog geen.
-downloads-reading = Lezen.
 downloads-rules-error = Anibeam kon je abonnementen niet lezen. Probeer het zo opnieuw.
 downloads-removing-to-go = Weghalen, nog { $count }
 downloads-unsubscribe-all = Alle { $count } opzeggen
 downloads-unsubscribe = Opzeggen
 downloads-no-rules = Geen abonnementen
-downloads-no-rules-body = Zoek hierboven en abonneer om een serie binnen te laten komen.
 downloads-search = Zoeken
-downloads-lens-downloaded = Gedownload
-downloads-dl-line = { $size } op schijf. { $rest }
-downloads-dl-client-off = { $client } is niet gekoppeld.
-downloads-dl-unread = De downloadlijst kon niet worden gelezen.
-downloads-dl-in-client =
-    { $count ->
-        [one] { $count } torrent, { $size } in { $client }.
-       *[other] { $count } torrents, { $size } in { $client }.
-    }
 downloads-usage-watched = Gekeken
 downloads-usage-not-watched = Niet gekeken
 downloads-deleting = Wissen
 downloads-delete-watched = Gekeken wissen
+downloads-delete-watched-frees = { $size } gekeken wissen
 downloads-remove-all = Alle { $count } weghalen
 downloads-on-disk = Op schijf
-downloads-on-disk-line = In je bibliotheek zonder torrent in { $client }, de grootste eerst. Klik met rechts om er een te wissen.
 downloads-nothing-downloaded = Niets gedownload
-downloads-nothing-downloaded-body = Wat je downloadt of waarop je abonneert verschijnt hier, per serie.
 downloads-client-off-title = { $client } is niet gekoppeld
-downloads-client-off-body = Controleer of hij draait en verbind dan opnieuw. Het adres en wachtwoord vind je in Instellingen > Downloads.
 downloads-connect-again = Opnieuw verbinden
 downloads-view-grid = Raster
 downloads-view-list = Lijst
@@ -2090,6 +2097,7 @@ player-cast-playing = Speelt
 player-cast-paused = Gepauzeerd
 player-cast-finished = Afgelopen
 player-cast-stopped = Gestopt
+player-cast-device = { $device }, { $kind }
 player-rate-prompt = De laatste aflevering is bijgehouden. Deze serie een score geven?
 player-rate = Score geven
 player-not-now = Niet nu
@@ -2100,11 +2108,7 @@ endpoint-repos-panel-title = Bronlijsten
 endpoint-repos-panel-could-not-start = Anibeam kon dat niet starten. Probeer het zo opnieuw.
 endpoint-repos-panel-needs-value = { $name } heeft een waarde nodig
 endpoint-repos-panel-values-of = Waarden van { $name }
-endpoint-repos-panel-secret-note = Bewaard in de geheimenopslag van deze machine, nooit in de bibliotheek of een export.
-endpoint-repos-panel-secret-note-keep = Bewaard in de geheimenopslag van deze machine, nooit in de bibliotheek of een export. Een leeg veld behoudt wat is opgeslagen.
 endpoint-repos-panel-asks-again = { $name } versie { $version } vraagt het opnieuw
-endpoint-repos-panel-update-sends-to = De nieuwe versie stuurt dit naar { $host }.
-endpoint-repos-panel-fields-changed = De velden zijn veranderd.
 endpoint-repos-panel-needs-fields = Heeft { $fields } nodig voordat het zoekt.
 endpoint-repos-panel-no-longer-offered = Wordt niet meer aangeboden door de bronlijst.
 endpoint-repos-panel-update-requests-to = De update stuurt verzoeken naar { $host }.
@@ -2130,6 +2134,7 @@ endpoint-repos-panel-link-ask = Deze bronlijst uit de link toevoegen?
 endpoint-repos-panel-link-no-url = Deze link bevat geen adres van een bronlijst.
 endpoint-repos-panel-link-not-a-url = Het adres van de bronlijst in deze link kon niet worden gelezen.
 endpoint-repos-panel-link-not-https = Het adres van de bronlijst in deze link gebruikt geen https, dus er is niets toegevoegd.
+endpoint-repos-panel-adult-name = { $name } (18+)
 
 ## SourceAttach.qml
 
@@ -2177,10 +2182,7 @@ schedule-agent-looking = { $agent } zoekt de data op. Er wordt niets opgeslagen 
 schedule-agent-stopped = { $agent } is gestopt: { $error }
 schedule-stop = Stop
 schedule-paste-placeholder = Plak een releaselijst, een tabel of een bericht
-schedule-paste-helper = Wat Anibeam leest verschijnt bij de afleveringen hieronder.
-schedule-agent-hint = Met Claude Code op deze computer kan Anibeam het vragen de data voor je op te zoeken.
 schedule-show-more = Meer afleveringen tonen
-schedule-pick-hint = Klik op een aflevering om hem een datum te geven. Shift-klik kiest een reeks.
 schedule-picked-one = Aflevering { $number }:
 schedule-picked = { $count ->
     [one] { $count } aflevering:
@@ -2201,6 +2203,7 @@ show-add-to-list = Op lijst zetten
 show-moving-to = Naar { $list } zetten
 show-moved-to = Naar { $list } gezet
 show-relation-related = Verwant
+show-relation-format = { $relation }, { $format }
 show-no-poster = Geen poster
 show-reading-anilist = AniList lezen
 show-not-in-library = Niet in je bibliotheek
@@ -2227,13 +2230,11 @@ connect-did-not-finish = Het inloggen is niet afgerond
 connect-finish-in-browser = Rond af in je browser
 connect-signed-in-anilist = Ingelogd als { $account }. Je lijst staat op de pagina Kijken.
 connect-signed-in-mal = Ingelogd als { $account }. Afleveringen worden daar gemarkeerd terwijl je kijkt.
-connect-setup-lead = { $name } logt Anibeam in via een eigen app van jou. Dat kost één keer ongeveer een minuut.
 connect-page-open = De inlogpagina van { $name } staat open in je browser. Keur Anibeam daar goed en dit venster sluit vanzelf.
 connect-page-opening = De inlogpagina van { $name } openen in je browser.
 connect-open-watching = Kijken openen
 connect-done = Klaar
 connect-open-again = Open de inlogpagina opnieuw
-connect-secret-where = Het is de lange tekenreeks onder "Client Secret" op de pagina van de app op myanimelist.net/apiconfig.
 connect-client-secret = Client secret
 connect-save-try-again = Opslaan en opnieuw proberen
 connect-change-client-id = Client ID wijzigen
@@ -2256,13 +2257,21 @@ settings-title = Instellingen
 settings-search-placeholder = Instellingen zoeken
 settings-needs-attention = Vraagt aandacht
 settings-section-library = Bibliotheek
+settings-section-player = Speler
 settings-section-accounts = Accounts
 settings-section-appearance = Weergave
 settings-section-playback = Afspelen
 settings-section-keys = Toetsenbord
 settings-section-downloads = Downloads
+settings-section-tracking = Bijhouden
+settings-section-connections = Verbindingen
 settings-section-plugins = Plug-ins
+settings-section-browse = Ontdekken
+settings-section-storage = Gegevens en opslag
+settings-section-security = Beveiliging en privacy
+settings-section-advanced = Geavanceerd
 settings-section-about = Over
+settings-section-supporters = Supporters
 settings-section-developer = Ontwikkelaar
 settings-results =
     { $count ->
@@ -2294,14 +2303,8 @@ settings-find-title-language =
     .words = titel romaji engels japans naam
 settings-find-mode =
     .words = donker licht systeem thema nacht
-settings-find-colours-from =
-    .words = kleur kleuren terminal bureaublad systeem thema bron kitty
-settings-find-dark-theme =
-    .words = kleurenschema base16
-settings-find-light-theme =
-    .words = kleurenschema base16
-settings-find-accent =
-    .words = kleur markering
+settings-find-theme =
+    .words = kleur kleuren terminal bureaublad systeem thema bron kitty kleurenschema base16 markering
 settings-find-text-size =
     .words = lettertype tekst woorden groter kleiner zoom schaal lezen toegankelijkheid
 settings-find-density =
@@ -2364,6 +2367,8 @@ settings-find-next-few =
     .words = doorlopend afleveringen vooruit wissen gekeken houden bewaren schijfruimte
 settings-find-unsubscribe =
     .words = opzeggen feeds afgelopen
+settings-find-delete-watched =
+    .words = wissen verwijderen gekeken afgerond series schijfruimte vrijmaken opruimen prullenbak
 settings-find-last-search =
     .words = downloads zoekopdracht onthouden
 settings-find-search-sources =
@@ -2376,6 +2381,8 @@ settings-find-stream =
     .words = streamen afspelen casten afleveringen telefoon bestanden
 settings-find-devices =
     .words = vertrouwen vertrouwd uitzetten blokkeren apparaat tailscale
+settings-find-paired =
+    .words = koppelen koppeling gekoppeld ontkoppelen telefoon apparaat verwijderen code
 settings-find-back-up =
     .words = exporteren back-up bestand json
 settings-find-restore =
@@ -2400,6 +2407,26 @@ settings-find-ratings =
     .words = imdb bronvermelding beoordelingen
 settings-find-tmdb =
     .words = tmdb themoviedb bronvermelding credits films bioscoopfilms
+settings-find-usage =
+    .words = gebruikslog telemetrie statistieken versturen exporteren
+settings-find-licenses =
+    .words = open source licenties gpl juridisch
+settings-find-privacy-policy =
+    .words = privacybeleid juridisch privacy
+settings-find-supporters =
+    .words = steunen doneren patreon ko-fi kofi sponsor discord
+settings-find-time-format =
+    .words = klok tijd 12u 24u uur notatie am pm
+settings-find-date-format =
+    .words = datum kalender jjjj yyyy mm dd notatie
+settings-find-update-after-watching =
+    .words = auto markeren voortgang bijwerken tracker gekeken
+settings-find-open-menu-on-add =
+    .words = bijhouden menu toevoegen bibliotheek vragen
+settings-find-show-airing-time =
+    .words = volgende aflevering uitzending aftellen schema tijd
+settings-find-show-recommended =
+    .words = aanbevolen voor jou ontdekken start verbergen tonen
 
 ## SettingsDownloadsTab
 
@@ -2416,7 +2443,6 @@ settings-downloads-which-client = Welke client
 settings-downloads-pick-for-me = Auto
 settings-downloads-my-own = Mijn eigen
 settings-downloads-built-in = Ingebouwd
-settings-downloads-saved-clients = Bewaarde clients
 settings-downloads-add-client = Toevoegen
 settings-downloads-name = Naam
 settings-downloads-name-placeholder = Genoemd naar het adres
@@ -2427,7 +2453,6 @@ settings-downloads-secret-saved = Opgeslagen
 settings-downloads-secret-unset = Niet ingesteld
 settings-downloads-save-to = Opslaan in
 settings-downloads-save-to-client = De eigen map van qBittorrent
-settings-downloads-save-to-choose = Map kiezen
 settings-downloads-save-to-reset = Herstellen
 settings-downloads-save-to-pick = Downloads opslaan in
 settings-downloads-connection = Verbinding
@@ -2442,8 +2467,11 @@ settings-downloads-roll-ahead = Afleveringen vooruit
 settings-downloads-unit-episodes = afleveringen
 settings-downloads-roll-over = Doorlopend bij series langer dan
 settings-downloads-roll-watched = Gekeken afleveringen
-settings-downloads-keep-all = Alles houden
+settings-downloads-roll-delete = Gekeken afleveringen wissen
 settings-downloads-keep-behind = Gekeken afleveringen bewaren
+settings-downloads-disk-title = Schijfruimte
+settings-downloads-watched-on-disk = Gekeken afleveringen op schijf
+settings-downloads-watched-none = Geen
 settings-downloads-subscriptions-title = Abonnementen en zoekopdrachten
 settings-downloads-last-search = Laatste zoekopdracht houden
 settings-downloads-prune = Afgelopen series opzeggen
@@ -2464,6 +2492,7 @@ settings-developer-seconds = { $seconds } s
 settings-developer-switches = Schakelaars
 settings-developer-load-images = Afbeeldingen laden
 settings-developer-overlay = Overlay paginaladen
+settings-developer-hitboxes = Hitbox-overlay (F3+G)
 settings-developer-read-cache = Bibliotheekleesacties bewaren
 settings-developer-poster-pool = Posters vooraf laden
 settings-developer-options = Ontwikkelaarsopties
@@ -2549,7 +2578,7 @@ key-help-key-ctrl-right = Ctrl+Rechts
 key-help-key-backspace = Backspace
 key-help-key-up-down = Omhoog / Omlaag
 key-help-key-hold = Video ingedrukt houden
-key-help-key-page = Page Up / Down
+key-help-key-page = Page Up / Page Down
 key-help-key-home-end = Home / End
 key-help-key-escape = Esc
 key-help-key-alt-left = Alt+Links
@@ -2557,6 +2586,7 @@ key-help-key-alt-right = Alt+Rechts
 key-help-key-shift-f10 = Shift+F10
 key-help-key-ctrl-k = Ctrl+K
 key-help-key-search = / of Ctrl+F
+key-help-key-ctrl-f = Ctrl+F
 key-help-key-ctrl-space = Ctrl+Spatie
 key-help-key-shift-space = Shift+Spatie
 key-help-key-ctrl-a = Ctrl+A
@@ -2601,7 +2631,7 @@ settings-about-title = Over
 settings-about-update-failed = De update is niet afgerond. Probeer het opnieuw, of haal hem van de releasepagina.
 settings-about-update-ready = { $version } staat klaar om te installeren.
 settings-about-update-command = { $version } is beschikbaar. Werk bij met { $command }
-settings-about-update-progress = { $headline }  ·  { $detail }
+settings-about-update-progress = { $headline }, { $detail }
 settings-about-update-source = { $version } is beschikbaar. Deze kopie is uit de broncode gebouwd: pull en bouw opnieuw.
 settings-about-update-elsewhere = { $version } is beschikbaar, zonder installer voor deze computer.
 settings-about-version = Versie
@@ -2640,10 +2670,27 @@ settings-usage-send-not-started = Kon het versturen niet starten. Het bestand st
 settings-usage-cleared = Gebruikslog leeggemaakt
 settings-about-ratings = Beoordelingen
 settings-about-ratings-helper = Information courtesy of IMDb (https://www.imdb.com). Used with permission.
-settings-about-series = Series en afleveringen
 settings-about-series-helper = AniList en TVmaze. Afleveringsdetails en afbeeldingen van ani.zip, met gegevens van AniDB en TheTVDB. Overslaantijden van AniSkip.
 settings-about-logos-credit = Transparante logo's met dank aan fanart.tv
 settings-about-tmdb-credit = Dit product gebruikt de TMDB API, maar is niet goedgekeurd of gecertificeerd door TMDB.
+settings-about-contribute = Bijdragen
+settings-about-help-contribute = Helpen bijdragen
+settings-about-help-translate = Helpen vertalen
+settings-about-legal = Juridisch en credits
+settings-about-licenses = Open-sourcelicenties
+settings-about-privacy-policy = Privacybeleid
+settings-about-link-website = Website
+settings-about-link-discord = Discord
+settings-about-link-github = GitHub
+settings-player-title = Speler
+settings-tracking-title = Bijhouden
+settings-tracking-behavior = Gedrag
+settings-tracking-update-after-watching = Voortgang bijwerken na het kijken
+settings-tracking-open-menu-on-add = Bijhoudmenu openen bij toevoegen aan bibliotheek
+settings-tracking-show-airing-time = Uitzendtijd van volgende aflevering tonen
+settings-connections-title = Verbindingen
+settings-connections-tailnet-details = Tailnet-adressen en apparaten
+settings-connections-open-advanced = Openen in Geavanceerd
 
 ## SettingsPluginsTab
 
@@ -2662,18 +2709,45 @@ settings-plugins-language-problems =
        *[other] { $count } fouten in de bestanden
     }
 settings-plugins-open-folder = Talenmap openen
+settings-browse-title = Ontdekken
+settings-browse-discovery = Ontdekking
+settings-browse-show-recommended = Aanbevolen voor jou tonen
+settings-browse-airing = Nu uitgezonden
+settings-appearance-datetime = Datum en tijd
+settings-appearance-time-format = Tijdnotatie
+settings-appearance-date-format = Datumnotatie
+settings-appearance-format-system = Systeem
+settings-appearance-time-24h = 24-uurs
+settings-appearance-time-12h = 12-uurs
+settings-storage-title = Gegevens en opslag
+settings-security-title = Beveiliging en privacy
+settings-advanced-title = Geavanceerd
+settings-advanced-tailnet = Tailnet
+settings-supporters-title = Supporters
+settings-supporters-ways = Steun Anibeam
+settings-supporters-coming-soon = Binnenkort
+settings-supporters-contact = Community
+settings-supporters-join-discord = Lid worden op Discord
 
 ## SettingsPlaybackTab
 
 settings-playback-title = Afspelen
-settings-playback-skipping = Overslaan
 settings-playback-skip-intros = Intro's overslaan
 settings-playback-skip-outros = Outro's overslaan
-settings-playback-next-episode = Volgende aflevering
 settings-playback-name-next = Titel volgende aflevering tonen
+settings-playback-crop-bars = Zwarte balken bijsnijden
 settings-playback-languages = Talen
 settings-playback-subtitle-languages = Ondertiteltalen
 settings-playback-audio-languages = Audiotalen
+settings-playback-language-more = Meer
+settings-playback-language-up = { $language } omhoog
+settings-playback-language-remove = { $language } weghalen
+settings-playback-language-files = { $count ->
+    [one] { $count } bestand: { $spellings }
+   *[other] { $count } bestanden: { $spellings }
+}
+settings-playback-scan = Bibliotheek scannen
+settings-playback-scan-stop = Scannen stoppen
 settings-playback-discord = Toon op Discord wat je kijkt
 settings-playback-discord-check-failed = Anibeam kon Discord nu niet controleren. Probeer het zo opnieuw.
 settings-playback-discord-unavailable = Deze build heeft geen Discord-applicatie.
@@ -2692,6 +2766,8 @@ room-panel-discord-invite = Alleen op uitnodiging
 room-panel-control = Wie het afspelen bedient
 room-panel-control-everyone = Iedereen
 room-panel-control-host = Alleen de host
+room-panel-control-about = Bepaalt wie voor de hele kamer kan afspelen, pauzeren en spoelen
+room-panel-control-about-episode = Alleen de host kiest welke aflevering de kamer kijkt
 settings-playback-advanced = Geavanceerd
 settings-playback-my-mpv = Mijn mpv-instellingen gebruiken
 settings-playback-no-mpv-conf = Geen mpv-instellingenbestand gevonden. Zet je opties in mpv.conf en zet dit dan aan.
@@ -2700,20 +2776,6 @@ settings-playback-no-mpv-conf = Geen mpv-instellingenbestand gevonden. Zet je op
 
 slider-row-spoken-unit = { $name }, in { $unit }
 slider-row-readout = { $value } { $unit }
-
-## Swatches
-
-swatches-accent-red = Accent rood
-swatches-accent-orange = Accent oranje
-swatches-accent-yellow = Accent geel
-swatches-accent-green = Accent groen
-swatches-accent-cyan = Accent cyaan
-swatches-accent-blue = Accent blauw
-
-## LookPreview
-
-look-preview-dark = Donker
-look-preview-light = Licht
 
 ## SettingsAccountsTab
 
@@ -2729,24 +2791,20 @@ settings-accounts-local-lists-helper =
         [one] Eén serie heeft
        *[other] { $count } series hebben
     } alleen hier een status of score.
-settings-accounts-review-move = Bekijken en verhuizen
 settings-accounts-nothing-to-move = Niets meer te verhuizen
 settings-accounts-sync-now = Nu syncen
-settings-accounts-sync = Syncen
 settings-accounts-move-on-hold = Naar In de wacht
-settings-accounts-after = Na
 settings-accounts-after-line = Dagen zonder een aflevering af te spelen
 settings-accounts-days-unit = dagen
 
 ## SettingsAccountsTab: the phone app
 
-settings-phone-title = Telefoonapp
 settings-phone-online = Online
 settings-phone-offline = Offline
 settings-phone-untrusted = Geen toegang tot deze computer
-settings-phone-share = Delen via Tailscale
 settings-phone-stream = Afleveringen streamen
 settings-phone-host-service = Hostdienst
+settings-tailnet-home-network = Delen op thuisnetwerk
 settings-phone-not-running = Draait niet
 settings-phone-running = Draait
 settings-phone-copy-command = Commando kopiëren
@@ -2769,14 +2827,25 @@ settings-phone-devices = Apparaten op je tailnet
 settings-phone-copy = Kopieer
 settings-phone-address-copied = Adres gekopieerd
 
+## SettingsConnectionsTab: host
+
+settings-host-title = Host
+settings-host-switch = Je bibliotheek hosten voor andere apparaten
+settings-host-starting = Starten
+settings-host-stopping = Stoppen
+settings-host-failed = Kon niet starten: { $reason }
+settings-host-stop-failed = Kon niet stoppen: { $reason }
+settings-host-failed-unknown = onbekende fout
+settings-host-on-while-open = Host alleen zolang Anibeam open is
+settings-host-running = Draait, ook na uitloggen en herstarten
+settings-host-running-session = Draait alleen zolang je bent ingelogd
+settings-host-reach = Apparaten die kunnen kijken
+settings-host-reach-none = Nog geen andere apparaten op je tailnet
+
 ## SettingsAboutTab: the questions people ask most
 
 settings-about-help = Hulp
 settings-help-folders = Hoe moeten mijn mappen eruitzien?
-settings-help-folders-example =
-    Anime / Frieren / Frieren - 01.mkv
-    Anime / Frieren / Season 2 / Frieren S02E01.mkv
-    Anime / Movies / Suzume.mkv
 settings-help-more = Iets anders?
 settings-help-report = Probleem melden
 
@@ -2784,27 +2853,31 @@ settings-help-report = Probleem melden
 
 settings-subtitles-title = Ondertitels
 settings-subtitles-reset-done = Ondertitelstijl teruggezet naar standaard
-settings-subtitles-size-place = Grootte en plek
 settings-subtitles-size = Grootte
 settings-subtitles-position = Positie
-settings-subtitles-style = Stijl
+settings-subtitles-top = Boven
+settings-subtitles-middle = Midden
+settings-subtitles-bottom = Onder
 settings-subtitles-styled = Opgemaakte ondertitels
-settings-subtitles-as-made = Origineel
-settings-subtitles-size-only = Alleen grootte
-settings-subtitles-mine = Overschrijven
+settings-subtitles-styled-tip = Sommige ondertitels hebben hun eigen lettertypen, kleuren en groottes. Kies hoeveel je daarvan wilt houden.
+settings-subtitles-as-made = Zoals gemaakt
+settings-subtitles-as-made-tip = Precies zoals de maker ze heeft opgemaakt. Geen van je instellingen hierboven geldt.
+settings-subtitles-size-only = Mijn grootte
+settings-subtitles-size-only-tip = Behoudt de lettertypen en kleuren van de maker, met jouw grootte en positie.
+settings-subtitles-mine = Mijn stijl
+settings-subtitles-mine-tip = Gebruikt jouw lettertype, kleuren en grootte voor wat er gezegd wordt. Borden in beeld blijven zoals gemaakt.
 settings-subtitles-font = Lettertype
-settings-subtitles-font-invalid = Typ een lettertypenaam, zoals Noto Sans.
+settings-subtitles-font-default = Standaard
+settings-subtitles-font-search = Zoek lettertypen
 settings-subtitles-bold = Vet
 settings-subtitles-text-colour = Tekstkleur
-settings-subtitles-colour-invalid = Typ een kleur zoals #ffcc00.
 settings-subtitles-outline = Omlijning
-settings-subtitles-outline-invalid = De breedte is een getal, 0 of meer.
-settings-subtitles-outline-colour-invalid = Typ een kleur zoals #000000.
+settings-subtitles-outline-colour = Omlijningskleur
 settings-subtitles-shadow = Schaduw
-settings-subtitles-shadow-invalid = Een getal, 0 of meer. 0 betekent geen schaduw.
 settings-subtitles-box = Achtergrondvak
 settings-subtitles-start-over = Ondertitelstijl terugzetten
 settings-subtitles-reset = Herstellen
+privacy-hidden-name = Verborgen
 
 ## SettingsAboutTab: storage and backup
 
@@ -2860,10 +2933,8 @@ settings-data-backup = Back-up
 settings-data-back-up-library = Back-up van de bibliotheek
 settings-data-last-written = Laatst geschreven naar { $path }
 settings-data-open-folder = Map openen
-settings-data-back-up = Back-up maken
 settings-data-private = Aanmeldingen meenemen, opgeslagen als platte tekst
 settings-data-restore-from = Herstellen uit een back-up
-settings-data-restore = Herstellen
 settings-data-image-cache = Afbeeldingscache
 settings-data-cache-unmeasured = De afbeeldingscache kon niet worden gemeten
 settings-data-cache-size =
@@ -2904,18 +2975,13 @@ settings-library-tried-nth = Als { $number }e geprobeerd
 settings-library-folders = Mappen
 settings-library-rescan-started = Opnieuw scannen gestart
 settings-library-load-failed = Je mappen konden niet worden gelezen
-settings-library-no-folders = Nog geen mappen
 settings-library-scanned = Gescand { $when }
 settings-library-add-a-folder = Map toevoegen
 settings-library-scan-all = Alles scannen
 settings-library-scan-started = Scan gestart
-settings-library-add-folder = Map toevoegen
 settings-library-matching = Koppelen
-settings-library-try-later = Later proberen
 settings-library-try-first = Eerst proberen
 settings-library-check-matches = Koppelingen controleren
-settings-library-open-show-info = Serie-info openen
-settings-library-hidden-shows = Verborgen series
 settings-library-show-hidden = Verborgen series tonen
 settings-library-hidden-from-airing = Verborgen in Nu uitgezonden
 settings-library-hidden-from-airing-empty = Nog niets
@@ -2926,14 +2992,13 @@ settings-hidden-airing-ended =
         [one] Eén serie die niet meer wordt uitgezonden is van de lijst gehaald
        *[other] { $count } series die niet meer worden uitgezonden zijn van de lijst gehaald
     }
-settings-library-calendar = Agenda
 settings-library-calendar-feed = Uitzendtijden in een agenda
 settings-library-calendar-file = Agendabestand
-settings-library-copy = Kopieer
 settings-library-path-copied = Pad gekopieerd
 settings-library-open-folder = Map openen
 settings-library-notifications = Meldingen
-settings-library-new-episodes = Nieuwe afleveringen
+settings-library-shows = Series
+settings-library-notify-new = Melding bij nieuwe afleveringen
 settings-library-folder-added = Map toegevoegd, scannen
 
 ## SettingsAppearanceTab
@@ -2957,18 +3022,12 @@ settings-appearance-text-large = Groot
 settings-appearance-text-larger = Groter
 settings-appearance-text-largest = Grootst
 settings-appearance-title = Weergave
-settings-appearance-colours = Kleuren
 settings-appearance-mode = Modus
 settings-appearance-mode-dark = Donker
 settings-appearance-mode-light = Licht
 settings-appearance-mode-system = Systeem
-settings-appearance-colours-from = Kleurbron
-settings-appearance-from-desktop = Bureaublad
-settings-appearance-from-theme = Thema
-settings-appearance-dark-theme = Donker thema
-settings-appearance-light-theme = Licht thema
-settings-appearance-accent = Accent
-settings-appearance-icon = Icoon
+settings-appearance-theme-desktop = Bureaublad
+settings-appearance-theme = Thema
 settings-appearance-app-icon = App-icoon
 settings-appearance-icon-default = Standaard
 settings-appearance-icon-default-name = Standaard app-icoon
@@ -2984,49 +3043,17 @@ settings-appearance-poster-size = Postergrootte
 settings-appearance-poster-small = Klein
 settings-appearance-poster-medium = Middel
 settings-appearance-poster-large = Groot
-settings-appearance-grid-display = Rasterweergave
-settings-appearance-grid-compact = Compact raster
-settings-appearance-grid-comfortable = Ruim raster
+settings-appearance-grid-display = Titels
+settings-appearance-grid-compact = Op de poster
+settings-appearance-grid-comfortable = Eronder
 settings-appearance-out-now = Stijl van "Nu uit" bij Nu uitgezonden
 settings-appearance-out-now-cards = Kaarten
 settings-appearance-out-now-list = Lijst
 settings-appearance-out-now-grid = Rastergrootte "Nu uit"
 settings-appearance-grid = { $columns } × { $rows }
-settings-appearance-reduce-motion = Minder beweging
-
-## LookPane
-
-look-pane-sample-series = Voorbeeldserie
-look-pane-episode-code = Afl. { $number }
-look-pane-library = Bibliotheek
-look-pane-series-count =
-    { $count ->
-        [one] { $count } serie
-       *[other] { $count } series
-    }
-look-pane-search = Zoek titels of mappen
-look-pane-search-hint = / of Ctrl+K
-look-pane-all = Alles
-look-pane-series = Series
-look-pane-movies = Films
-look-pane-plain = Gewoon
-look-pane-selected = Geselecteerd
-look-pane-errors =
-    { $count ->
-        [one] { $count } fout
-       *[other] { $count } fouten
-    }
-look-pane-type-large = Groot
-look-pane-type-normal = Normaal
-look-pane-type-small = Klein, gedimd
-look-pane-sample-switch = Voorbeeldschakelaar
-look-pane-button = Knop
-look-pane-scan = Scannen
-look-pane-sample-status =
-    { $count ->
-        [one] { $count } nieuwe afl. in { $title }
-       *[other] { $count } nieuwe afl. in { $title }
-    }
+settings-appearance-motion = Beweging
+settings-appearance-motion-full = Volledig
+settings-appearance-motion-reduced = Verminderd
 
 ## FeedPage
 
@@ -3034,11 +3061,6 @@ feed-title = Feed
 feed-aired = { $episode } uitgezonden { $when }
 feed-downloaded = Bestand gedownload { $when }
 feed-section-this-week = Deze week
-feed-new-episodes =
-    { $count ->
-        [one] { $count } nieuwe aflevering
-       *[other] { $count } nieuwe afleveringen
-    }
 feed-section-earlier = Eerder
 feed-latest-out = Laatst uit { $when }
 feed-section-coming-soon = Binnenkort
@@ -3057,9 +3079,6 @@ feed-sort-recent = Recent uitgekomen
 feed-sort-upcoming = Binnenkort
 feed-failed-title = De feed is niet geladen
 feed-empty-title = Hier staat nog niets
-feed-failed-body = Anibeam kon de feed nu niet lezen. Probeer het zo opnieuw.
-feed-empty-body-folders = De feed vult zich als afleveringen uitkomen en binnenkomen. Nu uitgezonden toont wat er dit seizoen loopt.
-feed-empty-body = Voeg de map toe waar je anime staat en de feed vult zich met de afleveringen.
 feed-add-folder = Map toevoegen
 feed-airing-now = Nu uitgezonden
 
@@ -3079,11 +3098,6 @@ recommended-no-scores-title = Geef eerst een paar series een score
 recommended-no-list-title = Nog niets om van te leren
 recommended-never-fitted-title = Je series rangschikken
 recommended-nothing-left-title = Hier is niets meer
-recommended-no-scores-body = Aanbevelingen leren van de scores op je lijst. Geef een paar series een score op AniList en ze verschijnen hier.
-recommended-no-list-body = Koppel AniList in Instellingen, of houd een lokale lijst bij op dit apparaat, voor aanbevelingen op basis van je scores.
-recommended-never-fitted-body = Het eerste rangschikken leest AniList een minuut of twee. Het loopt op de achtergrond.
-recommended-nothing-left-library-body = Alles in je bibliotheek dat past is gekeken. Alles vindt series die je nog niet hebt.
-recommended-nothing-left-body = Alles op je lijsten dat past is gekeken. Alles vindt series die niet op je lijsten staan.
 
 ## MoveListsSheet
 
@@ -3094,17 +3108,11 @@ move-lists-moving =
     }
 move-lists-score = score { $score }
 move-lists-title = Verhuis je lijst naar { $site }
-move-lists-body =
-    { $count ->
-        [one] Eén serie heeft
-       *[other] { $count } series hebben
-    } alleen op deze computer een status of score. Verhuizen zet ze op je { $site }-lijst, waar je telefoon en je profiel ze zien. Voor deze series wordt vervangen wat { $site } nu heeft. Er wordt niets verstuurd tot je op Verhuizen drukt.
 move-lists-head-show = Serie
 move-lists-head-here = Op deze computer
 move-lists-head-tracker = Nu op { $site }
 move-lists-nothing = Niets
 move-lists-not-on-list = Niet op je lijst
-move-lists-later-hint = Later: Instellingen > Accounts
 move-lists-not-now = Niet nu
 move-lists-move =
     { $count ->
@@ -3133,9 +3141,7 @@ stats-ranked-episodes =
         [one] { $count } afl.
        *[other] { $count } afl.
     }
-stats-year-summary = Wat je keek in { $year }
 stats-empty-title = Nog niets gekeken
-stats-empty-body = Kijk een aflevering af en hij telt hier mee: uren, genres en de seizoenen die je keek.
 stats-open-library = Bibliotheek
 stats-hours-watched = uur gekeken
 stats-episodes-label =
@@ -3171,6 +3177,7 @@ tracker-row-unknown-user = ?
 tracker-row-never = nooit
 tracker-row-waiting = Wacht tot je goedkeurt in de browser
 tracker-row-not-connected = Niet gekoppeld
+tracker-row-link = Koppelen
 tracker-row-open-again = Opnieuw openen
 tracker-row-open-again-tip = Open de inlogpagina opnieuw
 tracker-row-disconnect = Ontkoppelen
@@ -3179,7 +3186,6 @@ tracker-row-secret-saved = Er is een client secret voor deze app opgeslagen.
 tracker-row-remove-secret = Weghalen
 tracker-row-secret-removed = Client secret weggehaald
 tracker-row-add-secret = Client secret toevoegen
-tracker-row-secret-where = Het is de lange tekenreeks onder "Client Secret" op de pagina van de app op myanimelist.net/apiconfig.
 tracker-row-secret-placeholder = Client secret
 tracker-row-save-connect = Opslaan en koppelen
 
@@ -3199,20 +3205,19 @@ remove-also-torrents =
         [one] Ook de torrent weghalen
        *[other] Ook de { $count } torrents weghalen
     }
-remove-torrents-go-with-files = Met de bestanden worden ook hun torrents verwijderd.
-remove-torrents-files-stay = Verwijdert ze uit de client en bewaart de bestanden.
-remove-also-files = Ook de bestanden wissen
+remove-also-torrents-keep-files =
+    { $count ->
+        [one] Ook de torrent weghalen en de bestanden bewaren
+       *[other] Ook de { $count } torrents weghalen en de bestanden bewaren
+    }
+remove-also-trash = Ook { $where } naar de prullenbak verplaatsen
 remove-files-default-where = wat de torrents downloadden
-remove-files-detail-rule = Verplaatst { $where } naar de prullenbak en haalt de torrents weg.
-remove-files-detail = Verplaatst { $where } naar de prullenbak.
 
 ## NotesSheet
 
-notes-your-tracker = je tracker
 notes-title = Notities
 notes-placeholder = Waar je bleef, wie het aanraadde, welke release je moet halen
 notes-over-limit = { $count } tekens boven de limiet
-notes-saved-to = Opgeslagen bij { $sites }
 
 ## RecommendationCard
 
@@ -3252,8 +3257,7 @@ status-dot-on-list = Op je lijst: { $status }
 
 ## TrackerNudge
 
-tracker-nudge-title = Koppel je animelijst
-tracker-nudge-body = Anibeam markeert afleveringen op AniList of MyAnimeList terwijl je kijkt.
+tracker-nudge-title = Afleveringen op je animelijst markeren terwijl je kijkt
 tracker-nudge-connect-anilist = AniList koppelen
 tracker-nudge-connect-mal = MyAnimeList koppelen
 tracker-nudge-not-now = Niet nu
@@ -3302,6 +3306,28 @@ card-no-poster = Geen poster
 card-tag-new = Nieuw
 card-tag-downloading = Downloaden
 card-tag-hidden = Verborgen
+place-on-host = Op { $device }
+place-also-on-host = Ook op { $device }
+place-on-hosts =
+    { $count ->
+        [one] Op { $count } computer
+       *[other] Op { $count } computers
+    }
+place-also-on-hosts =
+    { $count ->
+        [one] Ook op { $count } computer
+       *[other] Ook op { $count } computers
+    }
+downloads-target = Downloaden naar
+downloads-target-here = Dit apparaat
+frame-send-to-host = Naar { $device } sturen
+frame-sending-to-host = Sturen naar { $device }
+frame-sent-to-host = { $device } heeft je voortgang
+frame-sent-to-host-copied = { $device } heeft de aflevering en je voortgang
+send-to-host-title = { $episode } naar { $device } sturen
+send-to-host-progress = Je voortgang
+send-to-host-copy = Bestand kopiëren
+send-to-host-send = Sturen
 card-watched-of = { $watched } van { $total }
 card-watched-of-estimate = { $watched } van { $total }+
 card-watched = { $watched } gekeken
@@ -3429,6 +3455,7 @@ library-view-type-music = Muziek
 library-view-type-unknown = Onbekend
 library-view-no-genre = Ongekoppeld
 library-view-state-caught-up = Bij
+library-view-state-in-progress = Bezig
 library-view-state-not-started = Niet begonnen
 library-view-next-episode = Volgende aflevering over { $span }
 library-view-in-progress = { $count } bezig
@@ -3472,30 +3499,111 @@ door-not-a-torrent-action = { $value } is geen torrentactie
 
 shell-starter-folder-failed = Kon { $folder } niet aanmaken: { $error }
 shell-update-gone = { -app-name } { $version } is niet meer beschikbaar
+privacy-show-content = Inhoud tonen
+privacy-blurred-content = Verborgen inhoud, klik om te tonen
+settings-privacy-title = Privacy
+settings-privacy-mode = Persoonlijke gegevens vervagen
+settings-find-privacy =
+    .words = privacy streamermodus vervagen verbergen persoonlijke gegevens email naam tailscale apparaten ip mac adres pad opnemen
+downloads-chip-client-private = Verbonden
+frame-about-episode = Over de aflevering
+frame-about-file = Over het bestand
+frame-about-film = Over de film
+about-episode-title = Titel
+about-episode-file-name = Bestandsnaam
+about-episode-folder = Map
+about-episode-size = Grootte
+about-episode-season = Seizoen
+about-episode-no-season = Geen
+about-episode-episode = Aflevering
+about-episode-extra = Extra
+about-episode-torrent = Torrent
+settings-privacy-off = Zichtbaar
+settings-privacy-on = Vervaagd
 
 ## Watch together (#846)
 
 onboarding-step-together = Samen kijken
+onboarding-step-host = Host
 onboarding-title-together = Kijk met vrienden
+onboarding-title-host = Kijk op je andere apparaten
 onboarding-body-together = Start een kamer vanuit de speler en deel de code. Iedereen speelt zijn eigen kopie van de aflevering, terwijl afspelen, pauzeren en spoelen gelijk blijven.
 onboarding-ready-together = Samen kijken
-onboarding-ready-together-as = Anderen zien je als { $name }.
-onboarding-ready-together-none = Nog geen naam. Daar wordt naar gevraagd als je voor het eerst een kamer start of binnengaat.
+onboarding-ready-host = Host
+onboarding-ready-host-on =
+    { $count ->
+        [0] Host aan, nog geen andere apparaten
+        [one] { $count } apparaat kan kijken
+       *[other] { $count } apparaten kunnen kijken
+    }
+onboarding-ready-host-pill = Aan
+tour-home-title = Start
+tour-home-body = Je startpunt. Ga verder waar je gebleven was en zie je bibliotheek in één oogopslag.
+tour-open-library-title = Open je bibliotheek
+tour-open-library-body = Klik op Bibliotheek in de linkerbalk om alles in je mappen te bekijken.
+tour-library-tools-title = Filteren en sorteren
+tour-library-tools-body = Doorzoek je bibliotheek, filter op kijkstatus of sorteer op titel, beoordeling en recente activiteit.
+tour-open-airing-title = Bekijk Nu uitgezonden
+tour-open-airing-body = Klik op Uitzending in de linkerbalk om het schema van dit seizoen te zien.
+tour-airing-title = Dit seizoen uitgezonden
+tour-airing-body = Bekijk lopende series, komende afleveringen en kies series om te volgen.
+tour-open-downloads-title = Open Downloads
+tour-open-downloads-body = Klik op Downloads in de linkerbalk om zoekopdrachten en abonnementen te beheren.
+tour-downloads-title = Downloads
+tour-downloads-body = Doorzoek je bronnen, volg lopende series voor automatische downloads en bekijk actieve overdrachten.
+tour-together-title = Samen kijken
+tour-together-body = Start wanneer je wilt een gesynchroniseerde Samen kijken-kamer met vrienden of sluit aan.
+tour-open-settings-title = Open Instellingen
+tour-open-settings-body = Klik onderaan de balk op Instellingen om Anibeam naar wens in te stellen.
+tour-settings-appearance-title = Weergave
+tour-settings-appearance-body = Kies je thema, donkere of lichte modus, dichtheid en taal.
+tour-settings-library-title = Bibliotheekmappen
+tour-settings-library-body = Voeg animemappen toe of verwijder ze en stel in hoe je bibliotheek wordt gescand.
+tour-settings-tracking-title = Bijhouden
+tour-settings-tracking-body = Koppel AniList of MyAnimeList zodat gekeken afleveringen automatisch worden gesynchroniseerd.
+tour-settings-plugins-title = Plug-ins
+tour-settings-plugins-body = Breid Anibeam altijd uit met optionele plug-ins. Je kunt aan de slag.
+tour-click-hint = Klik op de gemarkeerde knop (of druk op Volgende)
+tour-skip = Rondleiding overslaan
+tour-next = Volgende
+tour-done = Begrepen
+settings-about-tour = Rondleiding
+settings-about-run-tour = Rondleiding starten
 onboarding-together-you = Jij
 onboarding-together-code = Kamercode
-onboarding-together-episode = Je serie · Aflevering 3
+onboarding-together-episode = Je serie, Aflevering 3
 onboarding-together-friend-1 = Sam
 onboarding-together-friend-2 = Robin
 onboarding-together-name = Je naam in kamers
+onboarding-together-in-sync = Gelijk
+onboarding-host-this-computer = Deze computer
+onboarding-host-sharing = Delen via Tailscale
+onboarding-host-sample-phone = Telefoon
+onboarding-host-sample-laptop = Laptop
+onboarding-host-get-tailscale = Tailscale downloaden
 rail-room = Samen kijken (Ctrl+J)
 rail-room-in = In een kamer om samen te kijken (Ctrl+J)
 rail-join-room = Kamer betreden
 rail-in-room = In een kamer
+rail-support = Steun Anibeam
+rail-support-github-sponsors = GitHub Sponsors
+rail-support-kofi = Ko-fi
+rail-support-patreon = Patreon
 player-chrome-watch-together = Samen kijken
-player-chrome-room = Kamer { $code } · { $count ->
+player-chrome-room = Kamer, { $count ->
     [one] 1 persoon
    *[other] { $count } personen
 }
+player-chrome-back = Terug
+player-chrome-previous = Vorige aflevering
+player-chrome-no-previous = Geen vorige aflevering
+player-chrome-no-next = Geen volgende aflevering
+player-chrome-play = Afspelen
+player-chrome-pause = Pauzeren
+player-chrome-next = Volgende aflevering
+player-chrome-mute = Dempen
+player-chrome-unmute = Dempen opheffen
+player-chrome-more = Meer
 room-name-empty = Typ de naam die anderen in de kamer zien.
 room-name-bad = Die naam werkt niet. Gebruik 1 tot 32 tekens.
 room-error-not-found = Geen kamer met die code. Controleer hem bij wie hem stuurde; de kamer is misschien gesloten.
@@ -3511,22 +3619,24 @@ room-error-needs-episode = Die kamerserver heeft een aflevering nodig om een kam
 room-error-not-host = Alleen de host kan wijzigen wie het afspelen bedient.
 room-panel-title = Samen kijken
 room-panel-close = Sluiten
-room-panel-connected = Verbonden
 room-panel-reconnecting = Opnieuw verbinden
 room-panel-name-label = Je naam in kamers
 room-panel-name-placeholder = Je naam
 room-panel-name-start = Kamer starten
 room-panel-name-join = Kamer binnengaan
 room-panel-start = Een kamer starten
-room-panel-or-join = Of doe mee met een code
 room-panel-join-label = Kamercode
 room-panel-join = Meedoen
-room-panel-you-are = Zichtbaar als { $name }
-room-panel-change-name = Wijzigen
 room-panel-code-label = Kamercode
+room-panel-show-code = Kamercode tonen
+room-panel-hide-code = Kamercode verbergen
 room-panel-copy = Link kopiëren
+room-panel-copy-code = Kamercode kopiëren
+room-panel-qr-plain = Gewone QR-code tonen
+room-panel-qr-soft = Gestileerde QR-code tonen
 room-panel-link-copied = Kamerlink gekopieerd
-room-panel-watching = { $series } · { $episode }
+room-panel-code-copied = Kamercode gekopieerd
+room-panel-watching = { $series }, { $episode }
 room-panel-open-episode = Aflevering openen
 room-panel-people = { $count ->
     [one] 1 persoon
@@ -3544,6 +3654,12 @@ room-panel-seconds = { $value } s
 room-panel-suggested = De intro's wijzen op { $offset }
 room-panel-use-suggested = Gebruiken
 room-panel-leave = Kamer verlaten
+room-panel-paste = Plakken en meedoen
+room-panel-paste-none = Geen kamercode of link
+room-panel-edit-name = Je naam wijzigen
+room-panel-leave-question = Je bent geen host meer als je de kamer verlaat en terugkomt
+room-panel-leave-confirm = Verlaten
+room-panel-leave-stay = Blijven
 room-panel-remove = Uit de kamer verwijderen
 room-panel-remove-question = { $name } verwijderen?
 room-panel-get-media = Aflevering ophalen
@@ -3557,6 +3673,7 @@ room-panel-route-swarm = Torrent van de host
 room-panel-route-sources = Eigen bronnen
 room-panel-route-seed = Seed van de host
 room-panel-speed = { $speed }/s
+room-panel-speed-left = { $speed }, { $left }
 room-panel-peers =
     { $count ->
         [one] { $count } peer, { $seeds } seedend
@@ -3573,7 +3690,7 @@ room-panel-next-one-later = Volgende aflevering
 room-panel-next-three-later = Volgende drie
 room-panel-after-this-later = Alles hierna
 # The host's ready gate (#922): how many in the room have the episode open
-room-gate-ready = { $ready } van { $total } klaar · { $percent }%
+room-gate-ready = { $ready } van { $total } klaar, { $percent }%
 room-gate-start = Toch starten
 room-gate-wait = Op iedereen wachten
 room-gate-waiting = Wacht op iedereen
@@ -3591,3 +3708,42 @@ settings-playback-together = Samen kijken
 settings-playback-room-name = Je naam in kamers om samen te kijken
 settings-playback-room-name-placeholder = Je naam
 settings-playback-room-relay = Kamerserver
+
+## Pairing (#557)
+pair-ask-wants = { $name } wil koppelen
+pair-ask-trust = Vertrouwen
+pair-ask-refuse = Weigeren
+pair-ask-waiting = Wachten op { $name }. Tik daar op Vertrouwen.
+pair-ask-paired = Gekoppeld met { $name }
+settings-paired-title = Gekoppelde apparaten
+settings-paired-none = Nog geen gekoppelde apparaten
+settings-paired-since = Gekoppeld sinds { $date }
+settings-paired-unpair = Ontkoppelen
+onboarding-step-devices = Je apparaten
+onboarding-title-devices = Kijk op je telefoon
+onboarding-devices-payoff = Je hele bibliotheek op je telefoon, afgespeeld vanaf deze computer
+onboarding-devices-paired = Gekoppeld met { $name }
+onboarding-devices-share = Delen met mijn apparaten
+onboarding-devices-step-open = Open Anibeam op je telefoon en ga naar Meer en dan Computer.
+onboarding-devices-step-pair = Typ daar het adres van deze computer in en tik op Koppelen.
+onboarding-devices-step-trust = Controleer of beide dezelfde code tonen en tik op beide op Vertrouwen.
+onboarding-devices-your-phone = Je telefoon
+onboarding-ready-devices = Je apparaten
+onboarding-ready-devices-as = Gekoppeld met { $name }.
+# Experimental section: profiles (#1785)
+settings-section-experimental = Experimenteel
+settings-about-experimental = Experimentele functies
+settings-experimental-profiles = Profielen
+settings-experimental-profile-devices =
+    { $count ->
+        [0] Geen apparaten
+        [one] { $count } apparaat
+       *[other] { $count } apparaten
+    }
+settings-experimental-profile-no-trackers = Geen trackers
+settings-experimental-owner = Deze computer is van
+settings-experimental-owner-nobody = Niemand gekozen
+settings-find-experimental =
+    .words = experimenteel profielen personen
+
+usage-bar-legend = { $label } { $value }

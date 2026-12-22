@@ -254,6 +254,10 @@ home-note = { $count ->
    *[other] 이 휴대전화, 작품 { $count }개
 }
 lib-this-phone = 이 휴대전화
+lib-place-on-host = { $device }에 있음
+lib-place-also-on-host = { $device }에도 있음
+lib-place-on-hosts = 컴퓨터 { $count }대에 있음
+lib-place-also-on-hosts = 컴퓨터 { $count }대에도 있음
 lib-note-phone = { $count ->
    *[other] 이 휴대전화, 작품 { $count }개
 }
@@ -328,7 +332,7 @@ more-words-add-repo = 소스 목록 저장소 repo endpoint 신뢰 지문 주소
 more-words-add-site = 사이트 소스 직접 추가 endpoint 피드 rss torznab jackett prowlarr 주소
 more-words-feeds = 피드 rss 소스 제거
 more-words-check = 네트워크 dns 테스트 https 보안 연결 인터넷
-more-words-computer = tailscale tailnet 호스트 주소 데스크톱 컴퓨터 라이브러리 스트리밍 테스트 저장 기기
+more-words-computer = tailscale tailnet 호스트 주소 데스크톱 컴퓨터 라이브러리 스트리밍 테스트 저장 기기 페어링 페어링됨 해제 코드 신뢰
 more-words-whats-new = 변경 내역 패치 노트 변경 사항 업데이트 새로운 기능 changelog
 more-words-onboarding = 온보딩 첫 실행 다시 시작 설정
 more-words-updates = 빌드 버전 정보 안정 nightly 채널 확인 업데이트
@@ -919,7 +923,8 @@ stream-quality-auto = 자동
 stream-quality-original = 원본
 stream-app-starting = 앱이 아직 시작 중이에요
 stream-no-computer = 아직 컴퓨터가 없어요. 더보기에서 추가하세요.
-stream-off-on-host = { $host }에서 스트리밍이 꺼져 있어요. 그 기기의 설정, 계정(휴대전화 앱)에서 에피소드 스트리밍을 켜세요.
+stream-other-library = 이 에피소드는 이전 컴퓨터에 있어요. 새 컴퓨터의 라이브러리는 아직 불러오지 않았어요.
+stream-off-on-host = { $host }에서 스트리밍이 꺼져 있어요. 그 기기의 설정, 연결, 호스트에서 에피소드 스트리밍을 켜세요.
 stream-cannot-stream = { $host }의 Anibeam 버전 { $version }에서는 아직 스트리밍할 수 없어요. 그 기기에서 업데이트하세요.
 stream-no-session = 상대 기기가 스트림 세션을 반환하지 않았어요
 stream-answer-unreadable = 응답을 읽지 못했어요: { $why }
@@ -1068,7 +1073,7 @@ fmt-bytes-tb = { $value } TB
 client-not-found = 휴대전화가 { $host } 이름을 찾을 수 없어요. Tailscale이 연결돼 있나요?
 client-timeout = { $host }이(가) 응답하지 않았어요. 켜져 있고 두 기기 모두 Tailscale에 연결돼 있나요?
 client-connect-failed = { $host }에 연결할 수 없어요. 켜져 있고 두 기기 모두 Tailscale에 연결돼 있나요?
-client-refused = { $host }은(는) 켜져 있지만 그 기기의 Anibeam이 닫혀 있거나 공유하지 않아요. 그 기기에서 Anibeam을 열고 설정, 계정에서 Tailscale로 공유를 켜세요.
+client-refused = { $host }에 연결할 수 있지만 그곳의 Anibeam이 호스트하고 있지 않아요. 그 컴퓨터의 설정, 연결에서 호스트를 켜세요.
 client-no-route = { $host } 경로가 없어요. Tailscale이 연결돼 있나요?
 client-invalid-input = { $host }에 연결하지 못했어요
 client-unreachable = { $host }에 연결하지 못했어요: { $why }
@@ -1416,3 +1421,21 @@ downloads-other-release-on-disk = 다른 릴리스 저장됨
 
 dates-month-short = %Y년 %-m월
 dates-month-long = %Y년 %-m월
+
+## Pairing (#557)
+pair-start = 페어링
+pair-paired = 이 컴퓨터와 페어링됨
+pair-asking = 컴퓨터에 요청 중...
+pair-compare = { $host }에 같은 코드가 뜨는지 확인하세요
+pair-trust = 신뢰
+pair-waiting = { $host }의 응답을 기다리는 중이에요. 그 컴퓨터에서 신뢰를 누르세요.
+pair-done = { $host } 컴퓨터와 페어링했어요
+pair-not-done = { $host }에서 거절했거나 페어링 시간이 지났어요. 다시 시도할 수 있어요.
+pair-busy = 지금 다른 기기가 { $host } 컴퓨터와 페어링하는 중이에요. 잠시 뒤에 다시 시도하세요.
+pair-too-soon = 방금 { $host } 컴퓨터와의 페어링이 끝났어요. 조금 뒤에 다시 시도하세요.
+pair-gone = { $host } 컴퓨터와의 페어링이 끝났어요. 다시 시작하려면 페어링을 누르세요.
+pair-no-window = { $host }에서 Anibeam을 연 다음 페어링을 다시 누르세요.
+client-key-changed = { $host }에서 페어링할 때와 다른 키로 응답했어요. 다른 컴퓨터일 수 있어요. Anibeam을 다시 설치했다면 새로 페어링하세요.
+client-cannot-pair = { $host }의 Anibeam { $version } 버전은 아직 페어링을 지원하지 않아요. 그 컴퓨터의 Anibeam을 업데이트하세요.
+client-pair-failed = 페어링을 마칠 수 없었어요: { $why }
+client-tailscale-only = { $host }에 다운로드하려면 해당 컴퓨터의 Tailscale 주소로 연결하세요.

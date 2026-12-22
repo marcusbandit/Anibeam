@@ -103,6 +103,9 @@ FocusScope {
     // Settings edits not saved yet, by tab, for this run
     property var settingsDrafts: ({})
 
+    // The series Home's hero left off on and how far through its turn, for the next visit
+    property var heroTurn: null
+
     function leavingScroll() { return page.item && page.item.scrollY !== undefined ? page.item.scrollY : 0 }
     function go(name, props, label) { nav.open(name, props, label, leavingScroll()) }
     // The next episode of a series in the library, else the series itself when nothing is
@@ -159,6 +162,15 @@ FocusScope {
         property bool posterPool: true
     }
     readonly property alias devKept: devKept
+    // Experimental features (#1785): off until the switch in Settings, Advanced turns on the
+    // Experimental section. Kept in shell.conf beside the developer switch.
+    Settings {
+        id: experimentalKept
+        location: Shell.settingsUrl
+        category: "experimental"
+        property bool enabled: false
+    }
+    readonly property alias experimentalKept: experimentalKept
     readonly property alias devRecorder: devRecorder
     readonly property bool devOn: Dev.forced || devKept.enabled
     function devApply() { Dev.configure(frame.devOn, devKept.images, devKept.readCache) }
@@ -197,7 +209,7 @@ FocusScope {
     // reclaimFrameOwned() keeps their entries, in this same handler, so Escape still
     // reaches them; a second Connections on nav.changed would race this one with no
     // ordering guarantee between them.
-    Connections { target: nav; function onChanged() { frame.loadPage(); frame.hideTip(); frame.closeMenu(); removeSheet.close(); aboutSheet.close(); whatsNew.close(); scanSummary.close(); frame.reclaimFrameOwned() } }
+    Connections { target: nav; function onChanged() { frame.loadPage(); frame.hideTip(); frame.closeMenu(); removeSheet.close(); aboutSheet.close(); sendSheet.close(); whatsNew.close(); scanSummary.close(); frame.reclaimFrameOwned() } }
 
     Rail {
         id: rail
@@ -230,11 +242,11 @@ FocusScope {
             if (frame.menuTag === "support") { menu.close(); return }
             var p = anchor.mapToItem(frame, anchor.width + rail.pad + theme.space(2), anchor.height / 2)
             frame.openMenu(p.x, p.y, [
-                { text: words.t("rail-support-github-sponsors"), icon: "githubsponsors", iconColor: "#EA4AAA", action: function() { frame.openLink(frame.sponsorsUrl) } },
+                { text: words.t("rail-support-github-sponsors"), icon: "githubsponsors", iconColor: theme.brand.githubSponsors, action: function() { frame.openLink(frame.sponsorsUrl) } },
                 // Patreon's brand colour is black; its logo goes white on a dark surface
-                { text: words.t("rail-support-patreon"), icon: "patreon", iconColor: "#FFFFFF", action: function() { frame.openLink(frame.patreonUrl) } },
-                { text: words.t("rail-support-kofi"), icon: "kofi", iconColor: "#FF6433", action: function() { frame.openLink(frame.kofiUrl) } }
-            ], { centred: true, popover: true, tag: "support", opener: anchor })
+                { text: words.t("rail-support-patreon"), icon: "patreon", iconColor: theme.inkLight, action: function() { frame.openLink(frame.patreonUrl) } },
+                { text: words.t("rail-support-kofi"), icon: "kofi", iconColor: theme.brand.kofi, action: function() { frame.openLink(frame.kofiUrl) } }
+            ], { centred: true, popover: true, tag: "support", opener: anchor, from: anchor })
         }
     }
 
@@ -312,7 +324,9 @@ FocusScope {
             // Nothing has happened yet this run: it says so, rather than a bare stage chip
             stage: frame.devOn ? (job ? wordsOf(job.kind) : (line && line.stage ? wordsOf(line.stage) : words.t("frame-strip-ready"))) : ""
             readonly property string doing: job ? (frame.devOn ? (job.label || wordsOf(job.kind)) : (job.doing || wordsOf(job.kind))) : ""
-            message: job ? (job.total > 0 ? words.t("frame-strip-progress", { doing: doing, done: job.done, total: job.total }) : doing)
+            // A copy counts bytes, which read as sizes; every other job counts things
+            readonly property bool inBytes: !!job && job.kind === "SendToHost"
+            message: job ? (job.total > 0 ? words.t("frame-strip-progress", { doing: doing, done: inBytes ? words.bytes(job.done) : job.done, total: inBytes ? words.bytes(job.total) : job.total }) : doing)
                          : (line ? (frame.devOn ? line.message : plainOf(line)) || words.t("frame-strip-idle") : words.t("frame-strip-idle"))
             time: job || !line || !line.at || (!frame.devOn && plainOf(line) === "") ? "" : frame.formatTime(new Date(line.at * 1000))
             running: job !== null
@@ -770,23 +784,37 @@ FocusScope {
         RemoveSheet { id: removeSheet }
         MoveListsSheet { id: moveListsSheet }
         AboutEpisodeSheet { id: aboutSheet }
+        SendToHostSheet { id: sendSheet }
         WhatsNew { id: whatsNew }
         ScanSummary { id: scanSummary }
         DiscordAsk {
             id: discordAsk
+            z: 22
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.top: parent.top; anchors.topMargin: theme.space(4)
         }
+        // A device asking to pair (#557): under a Discord ask when both are up
+        PairAsk {
+            id: pairAsk
+            z: 22
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.top: discordAsk.visible ? discordAsk.bottom : parent.top
+            anchors.topMargin: theme.space(4)
+            // Onboarding's devices step shows the request itself; every other step lets
+            // the island through
+            covered: frame.onboardingShown && frame.onboarding.steps[frame.onboarding.step].key === "devices"
+        }
         UpdateNotice {
             id: updateNotice
-            covered: frame.fullWindow || whatsNew.visible || removeSheet.visible || connectSheet.visible || frame.onboardingShown || scanSummary.visible
-                     || aboutSheet.visible || moveListsSheet.visible
+            covered: frame.fullWindow || whatsNew.visible || removeSheet.visible || connectSheet.visible || roomSheet.visible || frame.onboardingShown || scanSummary.visible
+                     || aboutSheet.visible || sendSheet.visible || moveListsSheet.visible
             anchors.right: parent.right; anchors.rightMargin: theme.space(4)
             anchors.bottom: parent.bottom; anchors.bottomMargin: rail.footHeight + theme.space(4)
         }
         Frost {
             id: tip
             visible: false
+            z: 23
             radius: theme.radiusTile
             width: tipText.implicitWidth + theme.space(4); height: tipText.implicitHeight + theme.space(2)
             Label { id: tipText; anchors.centerIn: parent; role: "ui"; font.pointSize: theme.typeSmall }
@@ -834,7 +862,7 @@ FocusScope {
                     id: privacyPillRow
                     anchors.centerIn: parent
                     spacing: theme.space(1.5)
-                    Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "eye"; size: theme.space(4); color: theme.accent }
+                    Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "eye"; size: theme.space(4); color: theme.accentInk }
                     Label { anchors.verticalCenter: parent.verticalCenter; msg: "privacy-show-content"; role: "ui"; font.pointSize: theme.typeSmall; color: theme.text }
                 }
                 PressArea {
@@ -855,6 +883,7 @@ FocusScope {
             id: toastBox
             objectName: "frame-toast"
             visible: false
+            z: 22
             radius: theme.radiusTile
             // Centred at the foot, and never on the update island: moved left of it where
             // it fits there, clear of the rail, and set above it where it does not (#1108)
@@ -869,8 +898,8 @@ FocusScope {
             x: !meetsIsland ? centredX : besideIsland ? updateNotice.x - gap - width : centredX
             y: meetsIsland && !besideIsland ? Math.max(0, updateNotice.y - gap - height) : footY
             // An island coming or going under a toast that is up moves it, never jumps it
-            Behavior on x { enabled: toastBox.visible; NumberAnimation { duration: theme.motionNormal; easing.type: Easing.OutCubic } }
-            Behavior on y { enabled: toastBox.visible; NumberAnimation { duration: theme.motionNormal; easing.type: Easing.OutCubic } }
+            Behavior on x { enabled: toastBox.visible; NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
+            Behavior on y { enabled: toastBox.visible; NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
             width: Math.min(parent.width - theme.space(8), toastRow.implicitWidth + theme.space(4))
             height: toastCol.implicitHeight + theme.space(1)
             property var action: null
@@ -892,13 +921,15 @@ FocusScope {
                     width: Math.min(implicitWidth, toastBox.parent.width - theme.space(toastBox.detail !== "" ? 60 : 40))
                     elide: Text.ElideRight
                     role: "ui"
+                    // The whole line when the window cuts it; hovering also holds the toast up
+                    Tooltip { side: "top"; text: toastText.truncated ? toastText.text : "" }
                 }
                 Button {
                     id: toastAct
                     objectName: "frame-toast-action"
                     anchors.verticalCenter: parent.verticalCenter
                     visible: text !== ""
-                    small: true; flat: true; takesFocus: false
+                    flat: true; takesFocus: false
                     onClicked: { var a = toastBox.action; toastBox.visible = false; if (a) a() }
                 }
                 Button {
@@ -906,7 +937,7 @@ FocusScope {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: toastBox.detail !== ""
                     text: toastBox.detailOpen ? words.t("frame-toast-hide-details") : words.t("frame-toast-details")
-                    small: true; flat: true; takesFocus: false
+                    flat: true; takesFocus: false
                     onClicked: {
                         toastBox.detailOpen = !toastBox.detailOpen
                         if (toastBox.detailOpen) frame.copyQuiet(toastBox.detail)
@@ -916,7 +947,7 @@ FocusScope {
                 Button {
                     objectName: "frame-toast-close"
                     anchors.verticalCenter: parent.verticalCenter
-                    small: true; flat: true; takesFocus: false
+                    round: true; flat: true; takesFocus: false
                     icon: "x"
                     onClicked: toastBox.visible = false
                     Tooltip { msg: "action-close" }
@@ -928,7 +959,7 @@ FocusScope {
                     visible: toastBox.detailOpen
                     width: parent.width
                     leftPadding: theme.space(2); rightPadding: theme.space(2); bottomPadding: theme.space(2)
-                    text: toastBox.detail + "\nCopied."
+                    text: toastBox.detail + "\n" + words.t("frame-copied")
                     role: "ledger"; color: theme.textDim
                     wrapMode: Text.Wrap
                 }
@@ -1145,7 +1176,7 @@ FocusScope {
             else if (!tipGrace.running) tipGrace.start()
         }
     }
-    Timer { id: tipRetry; interval: 32; property var ask: null; onTriggered: if (ask) frame.showTip(ask.item, ask.text, ask.area, true) }
+    Timer { id: tipRetry; interval: 32; property var ask: null; onTriggered: if (ask) frame.showTip(ask.item, ask.text, ask.area, true, false, ask.side) }
     Timer { id: tipGrace; interval: 150; onTriggered: if (!frame.tipStillTrue()) frame.hideTip() }
     // A hover leaving `area`: its tip goes after the grace, unless another item's tip has
     // already taken over (the next item's hover can arrive before this one's leave)
@@ -1153,10 +1184,13 @@ FocusScope {
     // The item's own hover can reach it before the frame's pointerWatch has seen the same
     // move, so a tip refused for a pointer not yet inside is asked again once, a frame on
     // `byFocus`: the item took keyboard focus, so where the pointer is does not matter
-    function showTip(item, text, area, retried, byFocus) {
+    // `side` is where the tip opens from the item: "bottom" (the default, flipping above when
+    // there is no room), "top", "right" or "left" (vertically centred on the item). Every side
+    // flips to the opposite one when it would leave the window, and is clamped inside it after.
+    function showTip(item, text, area, retried, byFocus, side) {
         area = area || item
         if (!byFocus) {
-            if (item && !retried && !frame.pointerInside(area)) { tipRetry.ask = { item: item, text: text, area: area }; tipRetry.restart(); return }
+            if (item && !retried && !frame.pointerInside(area)) { tipRetry.ask = { item: item, text: text, area: area, side: side }; tipRetry.restart(); return }
             if (!item || !frame.pointerInside(area)) { frame.hideTip(); return }
         }
         tipRetry.stop()
@@ -1164,17 +1198,30 @@ FocusScope {
         tipArea = area
         tipOrigin = tipCentre(area)
         tipByFocus = !!byFocus
-        var p = item.mapToItem(overlay, item.width / 2, item.height)
         tipText.text = text
-        tip.x = Math.max(theme.space(2), Math.min(p.x - tip.width / 2, overlay.width - tip.width - theme.space(2)))
-        // Below the item, or above it when there is no room below (the player's controls
-        // island sits at the window's foot); never over the item it describes. Inside the
-        // player's controls tile, always above, right on the button it names.
-        var top = item.mapToItem(overlay, 0, 0).y, inTile = false
+        var gap = theme.space(1), edge = theme.space(2)
+        var box = item.mapToItem(overlay, 0, 0)
+        var inTile = false
         for (var a = item; a; a = a.parent) if (a.objectName === "player-controls") { inTile = true; break }
-        var below = p.y + theme.space(1)
-        tip.y = !inTile && below + tip.height <= overlay.height - theme.space(2) ? below
-              : Math.max(theme.space(2), top - tip.height - theme.space(1))
+        var want = inTile ? "top" : (side || "bottom")
+        var roomRight = box.x + item.width + gap + tip.width <= overlay.width - edge
+        var roomLeft = box.x - gap - tip.width >= edge
+        var roomBelow = box.y + item.height + gap + tip.height <= overlay.height - edge
+        var roomAbove = box.y - gap - tip.height >= edge
+        if (want === "right" && !roomRight && roomLeft) want = "left"
+        else if (want === "left" && !roomLeft && roomRight) want = "right"
+        else if (want === "bottom" && !roomBelow) want = "top"
+        else if (want === "top" && !roomAbove && roomBelow && !inTile) want = "bottom"
+        var x, y
+        if (want === "right" || want === "left") {
+            x = want === "right" ? box.x + item.width + gap : box.x - gap - tip.width
+            y = box.y + item.height / 2 - tip.height / 2
+        } else {
+            x = box.x + item.width / 2 - tip.width / 2
+            y = want === "bottom" ? box.y + item.height + gap : box.y - tip.height - gap
+        }
+        tip.x = Math.max(edge, Math.min(x, overlay.width - tip.width - edge))
+        tip.y = Math.max(edge, Math.min(y, overlay.height - tip.height - edge))
         tip.visible = true
     }
     function hideTip() { tipGrace.stop(); tipRetry.stop(); if (tip.visible) tipWarmUntil = Date.now() + 1500; tip.visible = false; tipArea = null }
@@ -1237,6 +1284,11 @@ FocusScope {
         for (var a = item; a; a = a.parent) if (a.isEpisodeRow === true) return a
         return null
     }
+    // The series page that holds `item`, or null
+    function seriesPageOf(item) {
+        for (var a = item; a; a = a.parent) if (a.objectName === "series-page") return a
+        return null
+    }
     function episodeItems(row) {
         if (!row || !row.episode || !row.episode.path) return []
         var path = row.episode.path
@@ -1245,7 +1297,42 @@ FocusScope {
         out.push({ text: words.t("frame-open-folder"), icon: "folder-open", action: function() { frame.openLink(Fmt.fileUrl(path.replace(/[\\/][^\\/]*$/, ""))) } })
         out.push({ text: words.t("frame-copy-path"), icon: "copy", action: function() { frame.copyText(path, words.t("frame-path-copied")) } })
         if (row.trackable && !row.picking) out.push({ text: row.watched ? words.t("frame-mark-unwatched") : words.t("frame-mark-watched"), icon: "check-check", action: function() { row.marker() } })
+        // Send to host (#1779): a whole episode on this device, to each host that takes one
+        // A film's page lists its file as a row too: a film is not sent. Both cores go by
+        // our own kind, not the provider's format, and so does this
+        var seriesPage = frame.seriesPageOf(row)
+        var film = !!seriesPage && seriesPage.card.kind === "Movie"
+        if (!film && row.playable && !row.onlyThere && row.episode.file !== undefined && Number(row.episode.file) < 4503599627370496) {
+            var ep = row.episode
+            var title = ep.number !== undefined && ep.number !== null ? words.t("episode-number", { number: ep.number }) : row.title
+            frame.receivingHosts().forEach(function(h) {
+                out.push({ text: words.t("frame-send-to-host", { device: h.device }), icon: "send", action: function() { sendSheet.openFor(ep, title, h) } })
+            })
+        }
         return out
+    }
+    // The hosts that take an episode from this device, from the last read of the host libraries
+    function receivingHosts() {
+        var r = Door.call("ListTargets", {})
+        return r.error || !r.reply ? [] : (r.reply.hosts || []).filter(function(h) { return h.receives })
+    }
+    // A send that started: a toast now, and another when the host has it (Door.sentToHost)
+    property var sendJobs: ({})
+    function sendingToHost(job, device) {
+        var m = Object.assign({}, frame.sendJobs); m[job] = device; frame.sendJobs = m
+        frame.toast(words.t("frame-sending-to-host", { device: device }))
+    }
+    Connections {
+        target: Door
+        function onSentToHost(job, result) {
+            var m = Object.assign({}, frame.sendJobs); delete m[job]; frame.sendJobs = m
+            frame.toast(words.t(result.copied ? "frame-sent-to-host-copied" : "frame-sent-to-host", { device: result.device }))
+        }
+        function onJobFailed(job, kind, error) {
+            if (frame.sendJobs[job] === undefined) return
+            var m = Object.assign({}, frame.sendJobs); delete m[job]; frame.sendJobs = m
+            frame.fail(error)
+        }
     }
     // About episode (#1562), the menu's last row: the file behind the row under the pointer
     function aboutEpisodeItems(row) {
@@ -1434,9 +1521,11 @@ FocusScope {
     function askDeleteFiles(anchor, c, watchedOnly, whole) {
         var r = Door.call("GetSeries", { series: c.id })
         if (r.error || !r.reply.detail) { r.error ? frame.fail(r.error) : frame.toast(words.t("frame-series-gone")); return }
-        // An episode a torrent is still writing is not offered
+        // An episode a torrent is still writing is not offered, nor one only a host holds
+        // (#1778): the host's files are the host's
+        function onlyThere(e) { return !!e.places && e.places.length > 0 && !e.places.some(function(p) { return p.holder === "Here" }) }
         var files = (r.reply.detail.episodes || [])
-            .filter(function(e) { return (e.downloading === undefined || e.downloading === null) && (!watchedOnly || e.watched) })
+            .filter(function(e) { return (e.downloading === undefined || e.downloading === null) && (!watchedOnly || e.watched) && !onlyThere(e) })
             .map(function(e) { return e.file })
         var extras = whole ? (r.reply.detail.extras || []).map(function(x) { return x.file }) : []
         // Delete all stops those downloads too, so none finishes and brings the show back
@@ -1530,7 +1619,7 @@ FocusScope {
               action: function() { frame.confirmDeleteWatched(anchor, cards, client, false) } },
             { text: words.t("downloads-delete-finished-menu", { count: w.finished.length, size: words.bytes(w.finishedBytes) }), icon: "trash-2",
               action: function() { frame.confirmDeleteWatched(anchor, cards, client, true) } }
-        ])
+        ], { from: anchor })
     }
     function confirmDeleteWatched(anchor, cards, client, finished) {
         var w = frame.watchedOf(cards())
@@ -1594,7 +1683,7 @@ FocusScope {
     property string downloadsSubView: "grid"
     property string downloadsDlView: "grid"
     // The Downloads page's lens, and the sources switched by hand (name -> on), for the session
-    property string downloadsLens: "gaps"
+    property string downloadsLens: ""
     property var downloadsSources: ({})
     property bool downloadsRulesRead: false
     property string downloadsRulesError: ""

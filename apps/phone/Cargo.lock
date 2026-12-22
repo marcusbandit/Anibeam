@@ -143,6 +143,7 @@ version = "2.6.0"
 dependencies = [
  "anibeam-companion",
  "anibeam-core",
+ "anibeam-host-api",
  "block2 0.6.2",
  "chrono",
  "i-slint-backend-testing",
@@ -288,6 +289,8 @@ dependencies = [
  "anibeam-releases",
  "anibeam-trackers",
  "axum",
+ "hmac",
+ "http-body",
  "rand 0.10.3",
  "reqwest",
  "rusqlite",
@@ -307,6 +310,7 @@ version = "2.7.0"
 dependencies = [
  "ed25519-dalek",
  "serde",
+ "sha2 0.10.9",
 ]
 
 [[package]]

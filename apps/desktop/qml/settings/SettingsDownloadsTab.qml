@@ -3,7 +3,7 @@
 // then Rolling downloads and finished shows. Edits sit in a draft until Save: the password
 // only crosses once, so a save is one deliberate act followed by a reconnect. While the draft differs, a bar floats at the
 // foot of the section with Discard and Save, so the way to keep a change is never a scroll away from it.
-// The password row says under it whether one is saved; no row explains itself further.
+// The empty password field says whether one is saved, its name's tip where; no row explains itself further.
 import QtQuick
 import QtQuick.Dialogs
 import com.marcusrosado.Anibeam
@@ -160,10 +160,14 @@ SettingsTab {
         return torrent.message ? words.t("settings-downloads-torrent-failed", { client: clientName }) : words.t("settings-downloads-torrent-untried")
     }
     readonly property bool managed: !!draft && draft.torrent_mode === "Managed"
+    // One the search helper saved logs in as well as one saved here
+    // Only for the client the status is about: one just picked or added has not been asked yet
+    readonly property bool asSaved: !!draft && !!settings && draft.torrent_mode === settings.torrent_mode && draft.active_client === settings.active_client && draft.torrent_url === settings.torrent_url
+    readonly property bool helperPassword: !tab.hasPassword && tab.asSaved && !!torrent && torrent.password_source === "anirss"
     readonly property string passwordLine: {
         if (!settings) return ""
         if (tab.hasPassword) return words.t("settings-downloads-password-saved")
-        if (torrent && torrent.password_source === "anirss") return words.t("settings-downloads-password-anirss")
+        if (tab.helperPassword) return words.t("settings-downloads-password-anirss")
         return words.t("settings-downloads-password-none")
     }
 
@@ -171,95 +175,221 @@ SettingsTab {
     EndpointReposPanel { grows: false; warns: frame.wantsSourceList(tab.status) }
     Panel {
         title: words.t("settings-downloads-torrent-title")
-        SettingRow { label: words.t("settings-downloads-which-client")
-            Seg { objectName: "downloads-client-mode"; options: [{ text: words.t("settings-downloads-pick-for-me"), icon: "sparkles" }, { text: words.t("settings-downloads-my-own"), icon: "user-check" }, { text: words.t("settings-downloads-built-in"), icon: "play" }]
-                  index: !tab.draft ? 0 : tab.draft.torrent_mode === "Existing" ? 1 : tab.draft.torrent_mode === "Managed" ? 2 : 0
-                  onPicked: function(i) {
-                      tab.edit(function(d) {
-                          d.torrent_mode = ["Auto", "Existing", "Managed"][i]
-                          // Mine is the saved client used last, else the first
-                          var c = i === 1 ? (tab.entryOf(d, d.active_client) || d.saved_clients[0]) : null
-                          if (c) tab.use(d, c)
-                      })
-                      tab.forgetPassword()
-                  } } }
-        SettingRow { visible: tab.mine; label: words.t("settings-downloads-saved-clients")
-            Row { spacing: theme.space(2)
-                PrivacyBlur {
-                    id: savedClientsBlur
-                    visible: tab.savedClients.length > 0
-                    width: savedClientsDropdown.width; height: savedClientsDropdown.height
-                    Dropdown { id: savedClientsDropdown; objectName: "downloads-client"; options: tab.savedClients.map(function(c) { var v = c.name || c.url; return savedClientsBlur.blurred ? savedClientsBlur.mask(v) : v }); minWidth: theme.space(36)
-                               index: Math.max(0, tab.activeIndex)
-                               onPicked: function(i) { tab.pickClient(i) } }
+        bare: true
+        Column {
+            width: parent.width
+            spacing: theme.grout
+            Choice {
+                objectName: "downloads-client-mode"
+                width: parent.width
+                spoken: words.t("settings-downloads-which-client")
+                prefix: "downloads-client"
+                options: [{ id: "Auto", msg: "settings-downloads-pick-for-me" }, { id: "Existing", msg: "settings-downloads-my-own" }, { id: "Managed", msg: "settings-downloads-built-in" }] // i18n: none
+                current: tab.draft ? tab.draft.torrent_mode : ""
+                onPicked: function(id) {
+                    if (!tab.draft || id === tab.draft.torrent_mode) return
+                    tab.edit(function(d) {
+                        d.torrent_mode = id
+                        // Mine is the saved client used last, else the first
+                        var c = id === "Existing" ? (tab.entryOf(d, d.active_client) || d.saved_clients[0]) : null
+                        if (c) tab.use(d, c)
+                    })
+                    tab.forgetPassword()
                 }
-                Button { objectName: "downloads-client-add"; msg: "settings-downloads-add-client"; icon: "plus"; flat: true; onClicked: tab.addClient() }
-                Button { objectName: "downloads-client-remove"; msg: "action-remove"; icon: "trash-2"; flat: true; visible: tab.savedClients.length > 1; onClicked: tab.removeClient() } } }
-        SettingRow { visible: tab.mine; label: words.t("settings-downloads-name")
-            PrivacyBlur {
-                id: clientNameBlur
-                width: clientNameField.width; height: clientNameField.height
-                Field { id: clientNameField; objectName: "downloads-client-name"; text: clientNameBlur.blurred ? clientNameBlur.mask(tab.activeEntry ? tab.activeEntry.name : "") : (tab.activeEntry ? tab.activeEntry.name : ""); width: theme.space(48); placeholder: words.t("settings-downloads-name-placeholder")
-                        onEdited: function(t) { tab.edit(function(d) { tab.setActive(d, "name", t) }) } }
-            } }
-        SettingRow { label: words.t("settings-downloads-address")
-            PrivacyBlur {
-                id: clientUrlBlur
-                width: clientUrlField.width; height: clientUrlField.height
-                Field { id: clientUrlField; objectName: "downloads-client-url"; text: clientUrlBlur.blurred ? clientUrlBlur.mask(tab.draft ? tab.draft.torrent_url : "") : (tab.draft ? tab.draft.torrent_url : ""); mono: true; width: theme.space(48); placeholder: "http://localhost:8080"; onEdited: function(t) { tab.edit(function(d) { d.torrent_url = t; tab.setActive(d, "url", t) }) } }
-            } }
-        SettingRow { visible: !tab.managed; label: words.t("settings-downloads-username")
-            PrivacyBlur {
-                id: clientUserBlur
-                width: clientUserField.width; height: clientUserField.height
-                Field { id: clientUserField; text: clientUserBlur.blurred ? clientUserBlur.mask(tab.draft ? tab.draft.torrent_username : "") : (tab.draft ? tab.draft.torrent_username : ""); mono: true; width: theme.space(48); onEdited: function(t) { tab.edit(function(d) { d.torrent_username = t; tab.setActive(d, "username", t) }) } }
-            } }
-        SettingRow { visible: !tab.managed; label: words.t("settings-downloads-password"); status: tab.passwordLine
-            Field { objectName: "downloads-client-password"; text: tab.passwordText; secret: true; mono: true; width: theme.space(48); placeholder: tab.hasPassword ? words.t("settings-downloads-secret-saved") : words.t("settings-downloads-secret-unset")
-                    onEdited: function(t) { tab.passwordText = t; tab.passwordTouched = true; tab.dirty = true } } }
-        SettingRow { objectName: "downloads-save-to"; visible: tab.saveFolder.here; label: words.t("settings-downloads-save-to")
-            status: tab.saveFolder.path || words.t("settings-downloads-save-to-client")
-            redactStatus: !!tab.saveFolder.path
-            Row { spacing: theme.space(2)
-                Button { visible: tab.saveFolder.from === "Chosen"; msg: "settings-downloads-save-to-reset"; icon: "rotate-ccw"; flat: true; onClicked: tab.setSaveFolder(null) }
-                Button { objectName: "downloads-save-to-choose"; msg: "settings-downloads-save-to-choose"; icon: "folder-open"; flat: true; onClicked: saveFolderDialog.open() } } }
-        SettingRow { label: words.t("settings-downloads-connection"); line: tab.torrentLine
-            Row { spacing: theme.space(2)
-                Button { visible: !!tab.torrent && !tab.torrent.connected && !tab.testing && !!tab.torrent.message; msg: "settings-downloads-details"; icon: "info"; flat: true; onClicked: tab.details(words.t("settings-downloads-details-torrent", { client: tab.clientName }), tab.torrent.message) }
-                Button { text: tab.testing ? words.t("settings-downloads-test-trying") : tab.dirty ? words.t("settings-downloads-test-save") : words.t("settings-downloads-test"); icon: "check-check"; flat: true; enabled: !tab.testing; onClicked: tab.test() } } }
+                // Anibeam's window with the download client inside it, a client of the person's
+                // own beside it, or the two side by side and the better one taken
+                picture: Component {
+                    Choice.Screen {
+                        id: desk
+                        readonly property string option: parent ? parent.option : "Auto"
+                        Pane { visible: desk.option === "Managed"; u: desk.u; anchors.centerIn: parent; width: u * 24; height: u * 17; glyph: "play"
+                            Pane { u: desk.u; x: u * 11; y: u * 5; width: u * 11; height: u * 10; glyph: "download"; lit: true } }
+                        Pane { visible: desk.option === "Existing"; u: desk.u; x: u * 4; y: (desk.height - height) / 2; width: u * 12; height: u * 11; glyph: "play" }
+                        Rectangle { visible: desk.option === "Existing"; x: desk.u * 16; width: desk.u * 8; height: Math.max(1, desk.u * 0.5); y: (desk.height - height) / 2; color: theme.accent }
+                        Pane { visible: desk.option === "Existing"; u: desk.u; x: u * 24; y: (desk.height - height) / 2; width: u * 12; height: u * 11; glyph: "download"; lit: true }
+                        Repeater {
+                            model: desk.option === "Auto" ? 2 : 0
+                            Pane { required property int index; u: desk.u; x: u * (index ? 21.5 : 5.5); y: (desk.height - height) / 2; width: u * 13; height: u * 12; glyph: "download"; lit: index === 1; opacity: index ? 1 : 0.55 }
+                        }
+                        Rectangle { visible: desk.option === "Auto"; x: desk.u * 31.5; y: desk.height / 2 - desk.u * 8.4; width: desk.u * 5.4; height: width; radius: width / 2; color: theme.accent
+                            Icon { anchors.centerIn: parent; glyph: "check"; size: parent.width * 0.7; color: theme.bg } }
+                    }
+                }
+            }
+            Rectangle {
+                width: parent.width
+                height: clientBody.height + theme.space(1.5) * 2
+                radius: theme.radiusTile
+                color: theme.tile
+                Column {
+                    id: clientBody
+                    x: theme.space(5); y: theme.space(1.5)
+                    width: parent.width - x * 2
+                    // One pill to a saved client, the one in use lit
+                    Item {
+                        visible: tab.mine
+                        width: parent.width
+                        height: savedFlow.height + theme.space(3) + theme.space(1)
+                        Flow {
+                            id: savedFlow
+                            y: theme.space(3)
+                            width: parent.width
+                            spacing: theme.space(2)
+                            Repeater {
+                                // Counted, not listed: an edit replaces the list, and a chip that stays
+                                // keeps the keyboard
+                                model: tab.savedClients.length
+                                PrivacyBlur {
+                                    id: savedBlur
+                                    required property int index
+                                    readonly property var client: tab.savedClients[index] || ({})
+                                    readonly property string shown: client.name || client.url || ""
+                                    width: savedChip.width; height: savedChip.height
+                                    Chip {
+                                        id: savedChip
+                                        objectName: "downloads-client-pick-" + savedBlur.index
+                                        height: theme.controlHeight
+                                        mono: false; clickable: true
+                                        icon: "hard-drive"
+                                        text: savedBlur.blurred ? savedBlur.mask(savedBlur.shown) : savedBlur.shown
+                                        maxLabelWidth: theme.space(60)
+                                        selected: savedBlur.index === Math.max(0, tab.activeIndex)
+                                        // It takes the keyboard first: a field being edited saves for the client it is about
+                                        onClicked: { savedChip.forceActiveFocus(); if (savedBlur.index !== tab.activeIndex) tab.pickClient(savedBlur.index) }
+                                    }
+                                }
+                            }
+                            Button { objectName: "downloads-client-add"; msg: "settings-downloads-add-client"; icon: "plus"; flat: true; onClicked: tab.addClient() }
+                            Button { objectName: "downloads-client-remove"; msg: "action-remove"; icon: "trash-2"; flat: true; visible: tab.savedClients.length > 1; onClicked: tab.removeClient() }
+                        }
+                    }
+                    SettingGrid {
+                        // Anibeam's own listens at the address too: it is where its port is changed
+                        id: login
+                        SettingCell {
+                            visible: tab.mine
+                            inset: login.reach
+                            icon: "pencil"; label: words.t("settings-downloads-name")
+                            PrivacyBlur {
+                                id: clientNameBlur
+                                width: parent.width; height: clientNameField.height
+                                Field { id: clientNameField; objectName: "downloads-client-name"; width: parent.width; accessibleName: words.t("settings-downloads-name"); text: clientNameBlur.blurred ? clientNameBlur.mask(tab.activeEntry ? tab.activeEntry.name : "") : (tab.activeEntry ? tab.activeEntry.name : ""); placeholder: words.t("settings-downloads-name-placeholder")
+                                        onEdited: function(t) { if (clientNameBlur.blurred) return; tab.edit(function(d) { tab.setActive(d, "name", t) }) } }
+                            }
+                        }
+                        SettingCell {
+                            inset: login.reach
+                            icon: "link"; label: words.t("settings-downloads-address")
+                            PrivacyBlur {
+                                id: clientUrlBlur
+                                width: parent.width; height: clientUrlField.height
+                                Field { id: clientUrlField; objectName: "downloads-client-url"; width: parent.width; accessibleName: words.t("settings-downloads-address"); text: clientUrlBlur.blurred ? clientUrlBlur.mask(tab.draft ? tab.draft.torrent_url : "") : (tab.draft ? tab.draft.torrent_url : ""); mono: true; placeholder: "http://localhost:8080"; onEdited: function(t) { if (clientUrlBlur.blurred) return; tab.edit(function(d) { d.torrent_url = t; tab.setActive(d, "url", t) }) } }
+                            }
+                        }
+                        SettingCell {
+                            visible: !tab.managed
+                            inset: login.reach
+                            icon: "user"; label: words.t("settings-downloads-username")
+                            PrivacyBlur {
+                                id: clientUserBlur
+                                width: parent.width; height: clientUserField.height
+                                Field { id: clientUserField; width: parent.width; accessibleName: words.t("settings-downloads-username"); text: clientUserBlur.blurred ? clientUserBlur.mask(tab.draft ? tab.draft.torrent_username : "") : (tab.draft ? tab.draft.torrent_username : ""); mono: true; onEdited: function(t) { if (clientUserBlur.blurred) return; tab.edit(function(d) { d.torrent_username = t; tab.setActive(d, "username", t) }) } }
+                            }
+                        }
+                        SettingCell {
+                            visible: !tab.managed
+                            inset: login.reach
+                            icon: "lock"; label: words.t("settings-downloads-password")
+                            tip: tab.passwordLine
+                            Field { objectName: "downloads-client-password"; width: parent.width; accessibleName: words.t("settings-downloads-password"); text: tab.passwordText; secret: true; mono: true; placeholder: tab.hasPassword || tab.helperPassword ? words.t("settings-downloads-secret-saved") : words.t("settings-downloads-secret-unset")
+                                    onEdited: function(t) { tab.passwordText = t; tab.passwordTouched = true; tab.dirty = true } }
+                        }
+                    }
+                    SettingAct {
+                        x: -theme.space(3.5); width: parent.width + theme.space(7)
+                        clickable: false
+                        readonly property bool up: !!tab.torrent && tab.torrent.connected === true
+                        readonly property bool failed: !!tab.torrent && !up && !tab.testing && !!tab.torrent.message
+                        icon: failed ? "triangle-alert" : up ? "circle-check" : "activity"
+                        loud: up
+                        label: words.t("settings-downloads-connection")
+                        line: tab.torrentLine
+                        Button { visible: parent.parent.failed; msg: "settings-downloads-details"; icon: "info"; flat: true; onClicked: tab.details(words.t("settings-downloads-details-torrent", { client: tab.clientName }), tab.torrent.message) }
+                        Button { text: tab.testing ? words.t("settings-downloads-test-trying") : tab.dirty ? words.t("settings-downloads-test-save") : words.t("settings-downloads-test"); icon: "check-check"; flat: true; busy: tab.testing; enabled: !tab.testing; onClicked: tab.test() }
+                    }
+                    SettingAct {
+                        objectName: "downloads-save-to-choose"
+                        x: -theme.space(3.5); width: parent.width + theme.space(7)
+                        visible: tab.saveFolder.here
+                        icon: "folder-open"
+                        label: words.t("settings-downloads-save-to")
+                        line: tab.saveFolder.path || words.t("settings-downloads-save-to-client")
+                        path: true; redactLine: !!tab.saveFolder.path
+                        onClicked: saveFolderDialog.open()
+                        Button { visible: tab.saveFolder.from === "Chosen"; icon: "rotate-ccw"; round: true; bare: true; accessibleName: words.t("settings-downloads-save-to-reset"); onClicked: tab.setSaveFolder(null); Tooltip { msg: "settings-downloads-save-to-reset" } }
+                    }
+                }
+            }
+        }
     }
     Panel {
         title: words.t("settings-downloads-roll-title")
-        SettingRow { label: words.t("settings-downloads-roll-big")
-            Switch { objectName: "downloads-roll-big"; checked: tab.roll.big !== false; onToggled: function(on) { tab.edit(function(d) { tab.rolling(d).big = on }) } } }
-        SettingRow { label: words.t("settings-downloads-roll-ahead")
-            SliderRow { objectName: "downloads-roll-ahead"; unit: words.t("settings-downloads-unit-episodes"); from: 1; to: 52; stepSize: 1; trackWidth: theme.space(32); value: tab.roll.ahead
-                        onMoved: function(v) { tab.edit(function(d) { tab.rolling(d).ahead = Math.round(v) }) } } }
-        SettingRow { label: words.t("settings-downloads-roll-over")
-            SliderRow { objectName: "downloads-roll-over"; unit: words.t("settings-downloads-unit-episodes"); from: 12; to: 200; stepSize: 1; trackWidth: theme.space(32); value: tab.roll.over
-                        onMoved: function(v) { tab.edit(function(d) { tab.rolling(d).over = Math.round(v) }) } } }
-        SettingRow { label: words.t("settings-downloads-roll-watched")
-            Seg { objectName: "downloads-roll-watched"; options: [{ text: words.t("action-delete"), icon: "trash-2" }, { text: words.t("settings-downloads-keep-all"), icon: "archive" }]; index: tab.roll.delete_watched !== false ? 0 : 1
-                  onPicked: function(i) { tab.edit(function(d) { tab.rolling(d).delete_watched = i === 0 }) } } }
-        SettingRow { visible: tab.roll.delete_watched !== false; label: words.t("settings-downloads-keep-behind")
-            SliderRow { objectName: "downloads-roll-keep"; unit: words.t("settings-downloads-unit-episodes"); from: 0; to: 12; stepSize: 1; trackWidth: theme.space(32); value: tab.roll.keep_watched === undefined ? 1 : tab.roll.keep_watched
-                        onMoved: function(v) { tab.edit(function(d) { tab.rolling(d).keep_watched = Math.round(v) }) } } }
+        SettingGrid {
+            id: rolls
+            SettingFlip { objectName: "downloads-roll-big"; icon: "refresh-cw"; label: words.t("settings-downloads-roll-big"); checked: tab.roll.big !== false; onToggled: function(on) { tab.edit(function(d) { tab.rolling(d).big = on }) } }
+            SettingFlip { objectName: "downloads-roll-watched"; icon: "trash-2"; title: words.t("settings-downloads-roll-watched"); label: words.t("settings-downloads-roll-delete"); checked: tab.roll.delete_watched !== false; onToggled: function(on) { tab.edit(function(d) { tab.rolling(d).delete_watched = on }) } }
+            SettingCell {
+                inset: rolls.reach
+                icon: "list-video"; label: words.t("settings-downloads-roll-over")
+                value: words.t("slider-row-readout", { value: String(tab.roll.over), unit: words.t("settings-downloads-unit-episodes") })
+                changed: tab.roll.over !== 30
+                onUndo: tab.edit(function(d) { tab.rolling(d).over = 30 })
+                SettingDial { objectName: "downloads-roll-over"; name: words.t("settings-downloads-roll-over"); from: 12; to: 200; stepSize: 1; home: 30; held: tab.roll.over; onPicked: function(v) { tab.edit(function(d) { tab.rolling(d).over = Math.round(v) }) } }
+            }
+            SettingCell {
+                readonly property int kept: tab.roll.keep_watched === undefined ? 1 : tab.roll.keep_watched
+                visible: tab.roll.delete_watched !== false
+                inset: rolls.reach
+                icon: "archive"; label: words.t("settings-downloads-keep-behind")
+                value: String(kept)
+                changed: kept !== 1
+                onUndo: tab.edit(function(d) { tab.rolling(d).keep_watched = 1 })
+                SettingDial { objectName: "downloads-roll-keep"; name: words.t("settings-downloads-keep-behind"); from: 0; to: 12; stepSize: 1; home: 1; held: parent.parent.kept; onPicked: function(v) { tab.edit(function(d) { tab.rolling(d).keep_watched = Math.round(v) }) } }
+            }
+            SettingCell {
+                inset: rolls.reach
+                icon: "download"; label: words.t("settings-downloads-roll-ahead")
+                value: words.t("slider-row-readout", { value: String(tab.roll.ahead), unit: words.t("settings-downloads-unit-episodes") })
+                changed: tab.roll.ahead !== 12
+                onUndo: tab.edit(function(d) { tab.rolling(d).ahead = 12 })
+                SettingDial { objectName: "downloads-roll-ahead"; name: words.t("settings-downloads-roll-ahead"); from: 1; to: 52; stepSize: 1; home: 12; held: tab.roll.ahead; onPicked: function(v) { tab.edit(function(d) { tab.rolling(d).ahead = Math.round(v) }) } }
+            }
+        }
     }
     // Delete watched (#1484), the same choices and sheet as on Downloaded. The client's name
     // is the saved one, since the delete runs on what is saved, not on the draft. The button
     // also opens for a finished show whose files left on disk are none of them watched
     Panel {
         title: words.t("settings-downloads-disk-title")
-        SettingRow { objectName: "downloads-settings-delete-watched"; label: words.t("settings-downloads-watched-on-disk")
+        SettingAct {
+            objectName: "downloads-settings-delete-watched"
+            x: -theme.space(3.5); width: parent.width + theme.space(7)
+            readonly property bool any: tab.watchedBytes > 0 || tab.watched.finished.length > 0
+            clickable: false
+            icon: "hard-drive"
+            label: words.t("settings-downloads-watched-on-disk")
+            line: tab.watchedBytes > 0 ? words.bytes(tab.watchedBytes) : any ? "" : words.t("settings-downloads-watched-none")
             Button {
                 id: deleteWatchedButton
                 objectName: "settings-delete-watched"
-                text: frame.deleteWatchedToken >= 0 ? words.t("downloads-deleting") : tab.watchedBytes > 0 ? words.t("downloads-delete-watched-frees", { size: words.bytes(tab.watchedBytes) }) : words.t("downloads-delete-watched")
+                visible: parent.parent.any || frame.deleteWatchedToken >= 0
+                text: frame.deleteWatchedToken >= 0 ? words.t("downloads-deleting") : words.t("downloads-delete-watched")
                 icon: "trash-2"
-                danger: tab.watchedBytes > 0 || tab.watched.finished.length > 0
-                enabled: frame.deleteWatchedToken < 0 && (tab.watchedBytes > 0 || tab.watched.finished.length > 0)
+                danger: true
+                enabled: frame.deleteWatchedToken < 0
                 onClicked: frame.askDeleteWatched(deleteWatchedButton, function() { return tab.diskCards }, frame.clientNameOf(tab.settings))
-            } }
+            }
+        }
     }
     // Who opens magnet links on this desktop (#1391); empty where it has no such setting, and
     // until the answer, read off the GUI thread, comes back
@@ -269,12 +399,33 @@ SettingsTab {
         : magnetHandler === "other" ? words.t("settings-downloads-magnet-other") : words.t("settings-downloads-magnet-none")
     Panel {
         title: words.t("settings-downloads-subscriptions-title")
-        SettingRow { objectName: "downloads-magnet"; visible: tab.magnetHandler !== ""; label: words.t("settings-downloads-magnet"); status: tab.magnetLine
-            Button { objectName: "downloads-magnet-use"; visible: tab.magnetHandler !== "anibeam"; msg: "settings-downloads-magnet-use"; icon: "link"; flat: true; onClicked: Shell.readMagnetHandler(true) } }
-        SettingRow { label: words.t("settings-downloads-last-search")
-            Switch { checked: frame.prefs.keepDownloadsQuery; onToggled: function(on) { frame.prefs.keepDownloadsQuery = on } } }
-        SettingRow { label: words.t("settings-downloads-prune")
-            Switch { objectName: "downloads-prune-finished"; checked: !!tab.draft && tab.draft.prune_finished_feeds !== false; onToggled: function(on) { tab.edit(function(d) { d.prune_finished_feeds = on }) } } }
+        SettingGrid {
+            SettingFlip { icon: "search"; label: words.t("settings-downloads-last-search"); checked: frame.prefs.keepDownloadsQuery; onToggled: function(on) { frame.prefs.keepDownloadsQuery = on } }
+            SettingFlip { objectName: "downloads-prune-finished"; icon: "rss"; label: words.t("settings-downloads-prune"); checked: !!tab.draft && tab.draft.prune_finished_feeds !== false; onToggled: function(on) { tab.edit(function(d) { d.prune_finished_feeds = on }) } }
+            SettingAct {
+                objectName: "downloads-magnet"
+                visible: tab.magnetHandler !== ""
+                clickable: false
+                icon: "link"
+                loud: tab.magnetHandler === "anibeam"
+                label: words.t("settings-downloads-magnet"); line: tab.magnetLine
+                Button { objectName: "downloads-magnet-use"; visible: tab.magnetHandler !== "anibeam"; msg: "settings-downloads-magnet-use"; flat: true; small: true; onClicked: Shell.readMagnetHandler(true) }
+            }
+        }
+    }
+
+    // A window in the client pictures: its title bar's dots and what it is for
+    component Pane: Rectangle {
+        id: pane
+        property real u: 1
+        property string glyph: "play"
+        property bool lit: false
+        radius: u * 1.6
+        color: lit ? Qt.tint(theme.bg, Qt.alpha(theme.accent, 0.22)) : Qt.tint(theme.bg, Qt.alpha(theme.text, 0.1))
+        border.width: Math.max(1, u * 0.35)
+        border.color: lit ? theme.accent : Qt.tint(theme.bg, Qt.alpha(theme.text, 0.34))
+        Row { x: pane.u * 1.4; y: pane.u * 1.4; spacing: pane.u * 0.8; Repeater { model: 3; Rectangle { width: pane.u * 0.9; height: width; radius: width / 2; color: pane.border.color } } }
+        Icon { x: pane.lit ? (pane.width - width) / 2 : Math.min((pane.width - width) / 2, pane.u * 3.2); anchors.verticalCenter: parent.verticalCenter; anchors.verticalCenterOffset: pane.u; glyph: pane.glyph; size: pane.u * 4.6; color: pane.lit ? theme.accent : theme.textDim }
     }
     FolderDialog {
         id: saveFolderDialog
@@ -292,7 +443,7 @@ SettingsTab {
         width: tab.blockWidth
         height: theme.space(18)
         y: tab.height - (tab.dirty ? height + theme.space(5) : -theme.space(2))
-        Behavior on y { enabled: !Theme.reducedMotion; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+        Behavior on y { enabled: !Theme.reducedMotion; NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
         visible: y < tab.height
         radius: theme.radiusTile
         color: theme.glassFloat

@@ -27,8 +27,8 @@ Item {
         anchors.bottom: parent.bottom
         anchors.bottomMargin: root.inset
         spacing: theme.space(3)
-        Label { id: headingText; text: root.text; role: "display"; font.pointSize: theme.typeHeading; font.variableAxes: ({ "wdth": 70, "wght": 420 }); color: root.textColor }
-        Label { visible: root.count >= 0; anchors.baseline: headingText.baseline; text: String(root.count); role: "ledger"; color: theme.textFaint }
+        Label { id: headingText; text: root.text; role: "heading"; color: root.textColor }
+        Label { visible: root.count >= 0; anchors.baseline: headingText.baseline; text: String(root.count); role: "ledger"; color: theme.textDim }
         Label {
             anchors.baseline: headingText.baseline
             text: root.fact

@@ -1,6 +1,6 @@
 // A row of figures set flat on the ground: the figure in big tabular ledger figures over
 // its caption in dim ui text, no box around either. As many per line as the width holds
-// at theme.space(36) a figure, the lines evened out so four never split three and one.
+// at theme.space(36) a figure, or at the widest figure where that is more, the lines evened out so four never split three and one.
 // `stone` is accepted for old callers and ignored: nothing here is a tile any more.
 import QtQuick
 import QtQuick.Layouts
@@ -12,7 +12,8 @@ Grid {
     property color stone: "transparent"
     readonly property real gap: theme.space(8)
     // The figures are text, which density does not shrink, so neither does their width
-    readonly property real minTile: Math.round(4 * 36 * Math.max(1, theme.textScale))
+    readonly property real minTile: tiles.reduce(function(w, t) { return Math.max(w, Math.ceil(figureSize.advanceWidth(t.value))) },
+                                                 Math.round(4 * 36 * Math.max(1, theme.textScale)))
     readonly property int fit: Math.max(1, Math.floor((width + gap) / (minTile + gap)))
     readonly property int lines: Math.max(1, Math.ceil(tiles.length / fit))
     readonly property real tileWidth: (width - (columns - 1) * gap) / columns
@@ -21,6 +22,8 @@ Grid {
     columns: Math.max(1, Math.ceil(tiles.length / lines))
     columnSpacing: gap
     rowSpacing: theme.space(4)
+    Label { id: figureProbe; visible: false; role: "title"; font.pointSize: theme.typeDisplay; font.features: { "tnum": 1 } }
+    FontMetrics { id: figureSize; font: figureProbe.font }
     Repeater {
         model: root.tiles
         Column {
@@ -31,10 +34,9 @@ Grid {
                 width: parent.width
                 elide: Text.ElideRight
                 text: modelData.value
-                role: "ledger"
+                role: "title"
                 font.pointSize: theme.typeDisplay
-                font.weight: 700
-                font.variableAxes: ({ "wdth": 88, "wght": 700 })
+                font.features: { "tnum": 1 }
             }
             Label {
                 width: parent.width
