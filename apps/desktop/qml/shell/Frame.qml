@@ -103,6 +103,9 @@ FocusScope {
     // Settings edits not saved yet, by tab, for this run
     property var settingsDrafts: ({})
 
+    // The series Home's hero left off on and how far through its turn, for the next visit
+    property var heroTurn: null
+
     function leavingScroll() { return page.item && page.item.scrollY !== undefined ? page.item.scrollY : 0 }
     function go(name, props, label) { nav.open(name, props, label, leavingScroll()) }
     // The next episode of a series in the library, else the series itself when nothing is
