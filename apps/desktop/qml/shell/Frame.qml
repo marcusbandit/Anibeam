@@ -862,7 +862,7 @@ FocusScope {
                     id: privacyPillRow
                     anchors.centerIn: parent
                     spacing: theme.space(1.5)
-                    Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "eye"; size: theme.space(4); color: theme.accent }
+                    Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "eye"; size: theme.space(4); color: theme.accentInk }
                     Label { anchors.verticalCenter: parent.verticalCenter; msg: "privacy-show-content"; role: "ui"; font.pointSize: theme.typeSmall; color: theme.text }
                 }
                 PressArea {

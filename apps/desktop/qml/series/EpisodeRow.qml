@@ -295,7 +295,7 @@ Corner {
             width: theme.textSpace(12)
             text: root.episode.code || ""
             role: "ledger"
-            color: root.nextUp ? theme.accent : theme.textDim
+            color: root.nextUp ? theme.accentInk : theme.textDim
             elide: Text.ElideRight
         }
         Column {
@@ -321,7 +321,7 @@ Corner {
                     id: tags
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: theme.space(2)
-                    Label { visible: root.nextUp; anchors.verticalCenter: parent.verticalCenter; msg: "episode-row-next-up"; role: "ledger"; color: theme.accent }
+                    Label { visible: root.nextUp; anchors.verticalCenter: parent.verticalCenter; msg: "episode-row-next-up"; role: "ledger"; color: theme.accentInk }
                     Chip {
                         id: versionsChip
                         objectName: "episode-versions"
@@ -358,7 +358,7 @@ Corner {
                         anchors.verticalCenter: parent.verticalCenter
                         text: root.getting && hover.containsMouse ? words.t("episode-row-get") : root.cubeState.label
                         role: "ledger"
-                        color: root.getting && hover.containsMouse ? theme.accent : root.cube === "m" ? theme.yellow : root.cube === "e" ? theme.red : theme.textDim
+                        color: root.getting && hover.containsMouse ? theme.accentInk : root.cube === "m" ? theme.yellow : root.cube === "e" ? theme.red : theme.textDim
                     }
                     Label {
                         objectName: "episode-predicted"

@@ -492,7 +492,7 @@ Item {
                         Column {
                             id: recapHead
                             spacing: theme.space(1)
-                            Label { text: page.stats ? String(page.stats.year) : ""; role: "display"; font.pointSize: theme.typePage; color: theme.accent }
+                            Label { text: page.stats ? String(page.stats.year) : ""; role: "display"; font.pointSize: theme.typePage; color: theme.accentInk }
                             Label { msg: "stats-recap-title"; role: "title" }
                         }
                         Grid {
@@ -580,7 +580,7 @@ Item {
                             msg: "stats-average-score"
                             msgArgs: ({ score: averagePill.visible ? Number(page.stats.average_score).toLocaleString(page.numLocale(), "f", 1) : "" })
                             role: "ui"
-                            color: theme.accent
+                            color: theme.accentInk
                         }
                     }
                     BarChart {

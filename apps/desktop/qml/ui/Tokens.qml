@@ -95,7 +95,17 @@ Item {
     // thumb, a list's current row)
     readonly property color accentEdge: Qt.rgba(accent.r, accent.g, accent.b, 0.5)
     readonly property color redSoft: Qt.rgba(red.r, red.g, red.b, dark ? 0.16 : 0.14)
-    readonly property color focusRing: token("focus")
+    // The accent where it is text, a glyph or the focus ring on the page: itself while it holds
+    // 4.5:1 on the ground and the resting pane, else the first step toward the text that does.
+    // A light theme can then fill with a yellow no one could read as words.
+    readonly property color accentInk: {
+        for (var i = 0; i < 20; i++) {
+            var c = tone(accent, text, i / 20)
+            if (contrast(c, bg) >= 4.5 && contrast(c, surface) >= 4.5) return c
+        }
+        return text
+    }
+    readonly property color focusRing: accentInk
     readonly property color red: token("red")
     readonly property color orange: token("orange")
     readonly property color yellow: token("yellow")

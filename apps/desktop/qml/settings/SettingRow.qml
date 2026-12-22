@@ -70,7 +70,7 @@ Item {
         y: Math.round((root.height - height) / 2)
         glyph: root.icon
         size: theme.space(5)
-        color: root.clickable && root.rowEnabled && rowMouse.containsMouse ? theme.accent : theme.textDim
+        color: root.clickable && root.rowEnabled && rowMouse.containsMouse ? theme.accentInk : theme.textDim
     }
     Column {
         id: textColumn
@@ -133,7 +133,7 @@ Item {
         y: Math.round((root.height - height) / 2)
         glyph: root.trailingIcon
         size: theme.space(4.5)
-        color: root.clickable && root.rowEnabled && rowMouse.containsMouse ? theme.accent : theme.textFaint
+        color: root.clickable && root.rowEnabled && rowMouse.containsMouse ? theme.accentInk : theme.textFaint
     }
     Item {
         id: slot

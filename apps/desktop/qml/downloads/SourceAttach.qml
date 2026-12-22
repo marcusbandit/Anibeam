@@ -195,7 +195,7 @@ Column {
         spacing: theme.space(3)
         Row {
             spacing: theme.space(2)
-            Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "circle-check"; color: theme.accent }
+            Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "circle-check"; color: theme.accentInk }
             Label {
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.result ? words.t(root.added.length > 0 ? "source-attach-added" : "source-attach-added-none", { name: root.result.name, count: root.added.length }) : ""

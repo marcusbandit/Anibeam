@@ -599,7 +599,7 @@ Item {
                 text: ctile.card.title || ""
                 role: "ui"
                 font.weight: theme.roleWeight("title")
-                color: cm.containsMouse ? theme.accent : theme.text
+                color: cm.containsMouse ? theme.accentInk : theme.text
                 elide: Text.ElideRight
             }
             Label {
@@ -615,7 +615,7 @@ Item {
                 }
                 role: "ui"
                 font.pointSize: theme.typeSmall
-                color: ctile.aired && ctile.dropSt === "downloading" ? theme.accent
+                color: ctile.aired && ctile.dropSt === "downloading" ? theme.accentInk
                      : ctile.aired && ctile.dropSt === "late" ? theme.text
                      : theme.textDim
                 elide: Text.ElideRight
@@ -668,7 +668,7 @@ Item {
             text: ndCard.card.title || ""
             role: "ui"
             font.weight: theme.roleWeight("title")
-            color: ndm.containsMouse ? theme.accent : theme.text
+            color: ndm.containsMouse ? theme.accentInk : theme.text
             wrapMode: Text.Wrap
             maximumLineCount: 2
             elide: Text.ElideRight
@@ -735,8 +735,8 @@ Item {
             Row {
                 spacing: theme.space(1.25)
                 Label { id: holdReached; text: hold.reached; role: "ledger"; color: theme.textDim }
-                Label { id: holdStar; anchors.baseline: holdReached.baseline; leftPadding: theme.space(1.75); visible: hold.score !== null && hold.score !== undefined; text: "\u2605"; role: "ledger"; color: hold.mine ? theme.accent : theme.textDim }
-                Label { visible: holdStar.visible; text: holdStar.visible ? words.score(hold.score) : ""; role: "ledger"; color: hold.mine ? theme.accent : theme.textDim }
+                Label { id: holdStar; anchors.baseline: holdReached.baseline; leftPadding: theme.space(1.75); visible: hold.score !== null && hold.score !== undefined; text: "\u2605"; role: "ledger"; color: hold.mine ? theme.accentInk : theme.textDim }
+                Label { visible: holdStar.visible; text: holdStar.visible ? words.score(hold.score) : ""; role: "ledger"; color: hold.mine ? theme.accentInk : theme.textDim }
             }
             // How far it got, the width of the card; nothing when none or all of it was seen
             // and no episode is missing
@@ -971,7 +971,7 @@ Item {
                 text: ecard.card.title || ""
                 role: "ui"
                 font.weight: theme.roleWeight("title")
-                color: em.containsMouse || ecard.lead ? theme.accent : theme.text
+                color: em.containsMouse || ecard.lead ? theme.accentInk : theme.text
                 elide: Text.ElideRight
             }
             Label {

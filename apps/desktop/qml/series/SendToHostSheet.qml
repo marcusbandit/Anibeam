@@ -96,7 +96,7 @@ Sheet {
                 spacing: theme.space(4)
                 Item {
                     width: copySwitch.width; height: theme.space(6)
-                    Icon { anchors.centerIn: parent; glyph: "check"; size: theme.space(4.5); color: theme.accent }
+                    Icon { anchors.centerIn: parent; glyph: "check"; size: theme.space(4.5); color: theme.accentInk }
                 }
                 Label {
                     anchors.verticalCenter: parent.verticalCenter

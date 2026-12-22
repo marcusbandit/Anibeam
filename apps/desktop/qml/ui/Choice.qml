@@ -34,7 +34,7 @@ Column {
         role: "title"
         font.pointSize: theme.typeNormal
         text: choice.label
-        color: Qt.tint(theme.text, Qt.alpha(theme.accent, choice.flash))
+        color: Qt.tint(theme.text, Qt.alpha(theme.accentInk, choice.flash))
         elide: Text.ElideRight
     }
     // The room between the tray's edge and its options, and the width of a tray of `n` options

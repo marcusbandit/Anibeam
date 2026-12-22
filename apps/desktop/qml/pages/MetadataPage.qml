@@ -649,7 +649,7 @@ Item {
                 role: "title"; font.pointSize: theme.typeSmall
                 elide: Text.ElideRight
                 verticalAlignment: Text.AlignVCenter
-                color: theme.tone(theme.text, theme.accent, tile.lift)
+                color: theme.tone(theme.text, theme.accentInk, tile.lift)
             }
             // The state line on one line, eliding before it reaches the provider word at
             // its right

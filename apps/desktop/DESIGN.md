@@ -249,6 +249,11 @@ turns to the text colour at low alpha, dark-on-light, with a white top highlight
 poster stays light because the scrim is dark in both modes. The player forces its own tokens
 dark, since it is a dark room either way.
 
+Words, glyphs and the focus ring in the accent use `theme.accentInk`: the accent while it holds
+4.5:1 on the page, else the first step toward the text that does. Fills, frames and bars keep
+`theme.accent`, so Anibeam Light can fill with a clear yellow (`#e3a900` on `#faf9f6`) and still
+be read (#1898).
+
 List statuses are quiet too: the accent for Watching and Rewatching, greys for the rest. The
 other hues stay in the palette for themes, not for surfaces.
 

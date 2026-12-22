@@ -303,7 +303,7 @@ Corner {
                             text: String(slot.modelData)
                             elide: Text.ElideRight
                             role: "ui"
-                            color: slot.index === root.index ? theme.accent : theme.text
+                            color: slot.index === root.index ? theme.accentInk : theme.text
                         }
                         PressArea {
                             // The list owns Up, Down and Return; its rows are not Tab stops

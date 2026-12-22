@@ -1358,7 +1358,7 @@ Item {
                             width: parent.width - theme.space(8)
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: theme.space(3)
-                            Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "sparkles"; size: theme.space(4.5); color: theme.accent }
+                            Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "sparkles"; size: theme.space(4.5); color: theme.accentInk }
                             Label {
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: parent.width - theme.space(7.5) - suggestedFix.width - parent.spacing * 2
@@ -1981,7 +1981,7 @@ Item {
             width: parent.width - x - theme.space(4)
             anchors.verticalCenter: parent.verticalCenter
             spacing: theme.space(1)
-            Label { width: parent.width; text: rc.node.relation || ""; role: "ledger"; color: theme.accent; elide: Text.ElideRight; visible: text !== "" }
+            Label { width: parent.width; text: rc.node.relation || ""; role: "ledger"; color: theme.accentInk; elide: Text.ElideRight; visible: text !== "" }
             Label {
                 width: parent.width
                 text: rc.node.title || ""
@@ -1998,14 +1998,14 @@ Item {
                 Row {
                     visible: rc.hasScore
                     spacing: theme.space(1)
-                    Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "star"; size: theme.space(3.5); color: theme.accent }
+                    Icon { anchors.verticalCenter: parent.verticalCenter; glyph: "star"; size: theme.space(3.5); color: theme.accentInk }
                     Label { text: rc.hasScore ? words.score(rc.node.score) : ""; role: "ledger"; color: theme.text }
                 }
             }
             Row {
                 spacing: theme.space(1.5)
                 StatusDot { anchors.verticalCenter: parent.verticalCenter; status: rc.node.list_status || "" }
-                Label { text: page.nodeState(rc.node); role: "ledger"; color: rc.owned ? theme.accent : theme.textDim }
+                Label { text: page.nodeState(rc.node); role: "ledger"; color: rc.owned ? theme.accentInk : theme.textDim }
             }
             // The season it hangs off, by its badge and its title. The card's MouseArea takes
             // the hover, so the tip here follows its pointer by hand
