@@ -327,7 +327,7 @@ SettingsTab {
             function edge(i, w, n) { return Math.round(i * (w + seam) / n) }
             // Which families share a row. Everforest and Gruvbox only ever share with each other.
             // The rest fill rows in order, and the families of one theme close the gaps they
-            // leave, two to a gap when that saves a row. A row with a gap left goes last, and
+            // leave, two to a gap when that saves a row. The person's own come after. A row with a gap left goes last, and
             // Create your own fills it, so no row ends early.
             readonly property var rows: {
                 var half = cols / 2, rows = []
@@ -337,15 +337,17 @@ SettingsTab {
                     row.cells.push({ i: i, span: span })
                     row.free -= span
                 }
-                var singles = []
+                var singles = [], own = []
                 tab.families.forEach(function(f, i) {
-                    if (f.items.length === 1) singles.push(i)
+                    if (f.items[0].own) own.push(i)
+                    else if (f.items.length === 1) singles.push(i)
                     else put(i, Math.min(cols, Math.max(2, f.across)), tab.pairedFamilies.indexOf(f.name) >= 0)
                 })
                 var gaps = 0
                 rows.forEach(function(r) { if (!r.pair) gaps += Math.floor(r.free / 2) })
                 var over = singles.length - gaps, doubled = over > 0 && over <= gaps && over % half ? 2 * over : 0
                 singles.forEach(function(i, n) { put(i, n < doubled ? 1 : 2, false) })
+                own.forEach(function(i) { put(i, Math.min(cols, Math.max(2, tab.families[i].across)), false) })
                 // A pair's row and a last odd column go to the family beside them
                 rows.forEach(function(r) { if (r.pair || r.free === 1) { r.cells[r.cells.length - 1].span += r.free; r.free = 0 } })
                 var open = rows.filter(function(r) { return r.free })

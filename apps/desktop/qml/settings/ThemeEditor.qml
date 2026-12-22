@@ -41,11 +41,8 @@ Sheet {
     // The name as it will be kept (theme/own.rs, clean)
     readonly property string kept: nameField.text.replace(/"/g, "").replace(/\s+/g, " ").trim() // i18n: none
     function keeps(m) { return m === mode || !!touched[m] || !!stems[m] }
-    // The mode this name already has in another theme of one's own, "" when it is free
-    readonly property string taken: {
-        var hit = Theme.themes.find(function(t) { return t.slots && t.stem !== stems[t.mode] && keeps(t.mode) && t.name.toLowerCase() === kept.toLowerCase() })
-        return hit ? hit.mode : ""
-    }
+    // Another theme of one's own that has this name in a mode Save would write, or null
+    readonly property var taken: Theme.themes.find(function(t) { return t.slots && t.stem !== stems[t.mode] && keeps(t.mode) && t.name.toLowerCase() === kept.toLowerCase() }) || null
 
     function put(map, key, value) { var out = Object.assign({}, map); out[key] = value; return out }
     function derived(bg, accent) { return JSON.parse(Theme.deriveTheme(String(bg), String(accent))) }
@@ -84,7 +81,7 @@ Sheet {
     }
     function pick(slot, colour) {
         var hex = String(colour).toLowerCase(), d = drafts[mode]
-        if (d[slot] === hex) return
+        if (!d || d[slot] === hex) return
         if (slot === "base00" || slot === "base07") {
             d = Object.assign(derived(slot === "base00" ? hex : d.base00, slot === "base07" ? hex : d.base07), picked[mode])
             // A file from elsewhere may name its accent's colour in this slot by hand
@@ -100,7 +97,7 @@ Sheet {
     }
     function wear() { if (shown) Theme.tryTheme(mode, JSON.stringify(drafts[mode])) }
     function save() {
-        if (taken !== "" || kept === "") return
+        if (taken || kept === "") return
         // The one on screen last, so it is the one the app wears
         var order = modes.filter(function(m) { return m !== mode && keeps(m) }).concat([mode])
         for (var i = 0; i < order.length; i++) {
@@ -189,7 +186,7 @@ Sheet {
                 width: parent.width
                 placeholder: words.t("settings-theme-name")
                 accessibleName: words.t("settings-theme-name")
-                invalid: root.taken !== ""
+                invalid: root.taken !== null
             }
             Label {
                 objectName: "theme-editor-error"
@@ -197,8 +194,8 @@ Sheet {
                 width: parent.width
                 wrapMode: Text.Wrap
                 color: theme.red
-                text: root.failed ? words.t("settings-theme-save-failed") : root.taken === "" ? ""
-                      : words.t(root.taken === "light" ? "settings-theme-taken-light" : "settings-theme-taken-dark", { name: root.kept })
+                text: root.failed ? words.t("settings-theme-save-failed") : !root.taken ? ""
+                      : words.t(root.taken.mode === "light" ? "settings-theme-taken-light" : "settings-theme-taken-dark", { name: root.taken.name })
             }
             Seg {
                 objectName: "theme-editor-mode"
@@ -265,7 +262,7 @@ Sheet {
             anchors.right: parent.right
             spacing: theme.space(2)
             Button { objectName: "theme-editor-cancel"; msg: "action-cancel"; flat: true; onClicked: root.close() }
-            Button { objectName: "theme-editor-save"; msg: "action-save"; primary: true; enabled: root.kept !== "" && root.taken === ""; onClicked: root.save() }
+            Button { objectName: "theme-editor-save"; msg: "action-save"; primary: true; enabled: root.kept !== "" && !root.taken; onClicked: root.save() }
         }
     }
 
@@ -315,12 +312,14 @@ Sheet {
                 mono: true
                 accessibleName: words.t(well.modelData.msg) + ", " + words.t("settings-theme-hex")
                 text: well.hex
-                readonly property bool whole: /^#?[0-9a-f]{6}$/i.test(text.trim())
                 invalid: !/^#?[0-9a-f]{0,6}$/i.test(text.trim())
-                function take() { root.pick(well.slot, "#" + text.trim().replace("#", "")) }
-                onTextChanged: if (whole) take()
-                // Half a code goes back to the colour that stands
-                onEdited: { if (/^#?[0-9a-f]{3}$/i.test(text.trim())) root.pick(well.slot, String(Qt.color("#" + text.trim().replace("#", "")))); text = well.hex }
+                function take(digits) {
+                    var hit = text.trim().match(/^#?([0-9a-f]+)$/i)
+                    if (hit && hit[1].length === digits) root.pick(well.slot, String(Qt.color("#" + hit[1])))
+                }
+                onTextChanged: take(6)
+                // Three digits stand for six, and half a code goes back to the colour that stands
+                onEdited: { take(3); code.text = well.hex }
             }
             Connections { target: well; function onHexChanged() { if (code.text.trim().replace("#", "").toLowerCase() !== well.hex.slice(1)) code.text = well.hex } }
         }
