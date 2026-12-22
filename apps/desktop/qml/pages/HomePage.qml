@@ -413,7 +413,7 @@ Item {
         readonly property var card: entry ? entry.card : ({})
         readonly property var drop: entry ? entry.drop : null
         readonly property var parts: drop ? page.countdownCompact(drop.at - page.nowMs / 1000) : []
-        readonly property color inkAccent: theme.accent
+        readonly property color inkAccent: theme.accentInk
         readonly property color ink: theme.text
         readonly property color inkDim: theme.textDim
         readonly property real pad: theme.space(4)
@@ -1404,7 +1404,7 @@ Item {
                     width: hero.width
                     height: hero.height
                     // The page's own ground and inks: no surface takes the poster's hue
-                    readonly property color inkAccent: theme.accent
+                    readonly property color inkAccent: theme.accentInk
                     readonly property color ink: theme.text
                     readonly property color inkDim: theme.textDim
 
@@ -1618,7 +1618,6 @@ Item {
                                         // lands on the first card, Up from the first row comes back
                                         readonly property bool gridStop: slide.current
                                         primary: true
-                                        tint: slide.inkAccent
                                         icon: "play"
                                         // One wording for every show, whether the episode was
                                         // stopped partway or not started yet

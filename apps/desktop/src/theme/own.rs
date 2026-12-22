@@ -163,7 +163,7 @@ pub fn save(
     if let Some(path) = old.as_ref().filter(|_| !replaces.starts_with(OURS)) {
         let text = std::fs::read_to_string(path)?;
         if let Some(was) = base16::parse(replaces, &text) {
-            let t = brought(&was, name, palette);
+            let t = brought(&was, name, mode, palette);
             write(path, &base16::rewrite(&text, &t))?;
             return Ok(t);
         }
@@ -183,18 +183,22 @@ pub fn save(
 }
 
 /// An edit of a file a person brought. The editor showed its accent in base07 (`editable`): an
-/// accent still in the slot the file names stays there, and base07 gets its own colour back.
-fn brought(was: &Base16Theme, name: &str, mut palette: [Rgb; 16]) -> Base16Theme {
+/// accent still in the slot the file names stays there, and base07 gets its own colour back. A
+/// file that names no mode takes it from its ground, so it is named once that would change it.
+fn brought(was: &Base16Theme, name: &str, mode: Mode, mut palette: [Rgb; 16]) -> Base16Theme {
     let mut t = was.clone();
     t.name = clean(name);
     t.own = true;
     let accent = palette[7];
     t.palette = palette;
-    if tokens::accent_of(&t).to_hex() == accent.to_hex() {
+    if was.accent != "base07" && tokens::accent_of(&t).to_hex() == accent.to_hex() {
         palette[7] = was.palette[7];
         t.palette = palette;
     } else {
         t.accent = "base07".to_string();
+    }
+    if t.mode() != mode {
+        t.variant = Some(mode);
     }
     t
 }
@@ -316,7 +320,36 @@ mod tests {
         let t = read("mine");
         assert_eq!(tokens::accent_of(&t).to_hex(), "#44dd88");
         assert_eq!(t.palette[13].to_hex(), "#00000d");
+        // And the next one, now that the file names base07 itself
+        red[7] = hex("#dd4488");
+        save(&d, "Ours", Mode::Dark, red, "mine").unwrap();
+        assert_eq!(tokens::accent_of(&read("mine")).to_hex(), "#dd4488");
         assert_eq!(load_dir(&d).len(), 1);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_brought_file_without_a_mode_keeps_the_one_it_was_edited_in() {
+        let d = dir("no-variant");
+        std::fs::create_dir_all(&d).unwrap();
+        let file = d.join("mine.yaml");
+        let text = (0..16)
+            .map(|i| format!("base{i:02X}: \"#0000{i:02x}\"\n"))
+            .collect::<String>();
+        std::fs::write(&file, &text).unwrap();
+        let mode = || load_dir(&d)[0].mode();
+        let mut slots = derive(hex("#000000"), hex("#ff8800"));
+        save(&d, "mine", Mode::Dark, slots, "mine").unwrap();
+        assert!(!std::fs::read_to_string(&file).unwrap().contains("variant"));
+        slots[0] = hex("#eeeeee");
+        save(&d, "mine", Mode::Dark, slots, "mine").unwrap();
+        assert_eq!(mode(), Mode::Dark);
+        // A line that is already there is the one that changes
+        slots[0] = hex("#000000");
+        save(&d, "mine", Mode::Light, slots, "mine").unwrap();
+        assert_eq!(mode(), Mode::Light);
+        let now = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(now.matches("variant").count(), 1);
         std::fs::remove_dir_all(&d).unwrap();
     }
 

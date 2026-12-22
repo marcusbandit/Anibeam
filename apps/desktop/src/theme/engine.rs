@@ -237,7 +237,11 @@ pub async fn run(
 
     loop {
         tokio::select! {
-            Some(settings) = commands.recv() => {
+            Some(mut settings) = commands.recv() => {
+                // Both modes of a theme are saved one after the other: only the last answers
+                while let Ok(newer) = commands.try_recv() {
+                    settings = newer;
+                }
                 keep(&paths, &settings);
                 inputs.settings = settings;
                 // The page may just have saved or deleted a theme, and the watcher is slower
@@ -251,12 +255,18 @@ pub async fn run(
                     None => Portal::default(),
                 };
                 // A change that came while this waited is newer than the file
+                let mut asked = None;
                 while let Ok(settings) = commands.try_recv() {
-                    keep(&paths, &settings);
+                    asked = Some(settings);
                 }
-                let fresh = read_inputs(&paths, portal_state);
+                let mut fresh = read_inputs(&paths, portal_state);
+                if let Some(settings) = &asked {
+                    keep(&paths, settings);
+                    fresh.settings = settings.clone();
+                }
                 rewatch(&mut debouncer, &mut watched, &fresh);
-                if fresh != inputs {
+                // The window waits for the answer to what it asked
+                if asked.is_some() || fresh != inputs {
                     inputs = fresh;
                     push(resolve(inputs.clone()));
                 }

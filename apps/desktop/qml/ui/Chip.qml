@@ -65,7 +65,7 @@ Corner {
     borderWidth: 1
     scale: theme.reducedMotion ? 1 : (hover.pressed ? 0.98 : 1)
 
-    readonly property color ink: selected ? theme.accent : dimmed ? theme.textFaint : onPoster ? theme.onPoster : textColor
+    readonly property color ink: selected ? theme.accentInk : dimmed ? theme.textFaint : onPoster ? theme.onPoster : textColor
     Row {
         id: content
         anchors.centerIn: parent

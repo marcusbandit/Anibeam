@@ -131,7 +131,7 @@ SettingsTab {
                                 width: parent.width - theme.space(6)
                                 spacing: theme.space(1)
                                 Label { width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: frame.providerName(asked.modelData); role: "title"; font.pointSize: theme.typeNormal }
-                                Label { width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: tab.ordinal(asked.index); role: "ui"; color: asked.index === 0 ? theme.accent : theme.textDim; font.pointSize: theme.typeSmall }
+                                Label { width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: tab.ordinal(asked.index); role: "ui"; color: asked.index === 0 ? theme.accentInk : theme.textDim; font.pointSize: theme.typeSmall }
                             }
                             PressArea {
                                 id: ask

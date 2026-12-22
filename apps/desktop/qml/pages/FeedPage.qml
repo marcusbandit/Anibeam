@@ -166,7 +166,7 @@ Item {
                 topPadding: index > 0 ? theme.space(2) : 0
                 SectionHead {
                     text: section.modelData.title
-                    textColor: section.modelData.accent ? theme.accent : theme.text
+                    textColor: section.modelData.accent ? theme.accentInk : theme.text
                     count: section.modelData.cards.length
                     fact: section.modelData.fact
                 }

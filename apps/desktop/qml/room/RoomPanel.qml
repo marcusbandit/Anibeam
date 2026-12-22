@@ -233,7 +233,7 @@ Sheet {
         Ready: { icon: "circle-check", color: theme.green, msg: "room-panel-ready", spin: false },
         Loading: { icon: "loader-circle", color: theme.textDim, msg: "room-panel-opening", spin: true },
         Missing: { icon: "circle-alert", color: theme.yellow, msg: "room-panel-missing", spin: false },
-        Downloading: { icon: "download", color: theme.accent, msg: "room-panel-downloading", spin: false },
+        Downloading: { icon: "download", color: theme.accentInk, msg: "room-panel-downloading", spin: false },
         Asking: { icon: "loader-circle", color: theme.textDim, msg: "room-panel-asking", spin: true },
         Searching: { icon: "loader-circle", color: theme.textDim, msg: "room-panel-searching", spin: true },
         Failed: { icon: "circle-x", color: theme.yellow, msg: "room-panel-failed", spin: false }
@@ -800,7 +800,7 @@ Sheet {
                                 bare: true; round: true
                                 icon: "user-x"; glyphSize: theme.space(4)
                                 // Lit while its confirm is open under the row
-                                glyphColor: member.confirming ? theme.accent : removeButton.ink
+                                glyphColor: member.confirming ? theme.accentInk : removeButton.ink
                                 accessibleName: words.t("room-panel-remove")
                                 takesFocus: !root.inPlayer
                                 onClicked: root.removing = member.confirming ? -1 : member.m.id
