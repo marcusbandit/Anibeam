@@ -78,10 +78,11 @@ Item {
             Label { id: fact; width: names.width; text: lineBlur.blurred ? lineBlur.mask(act.line) : act.line; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim; wrapMode: act.path ? Text.NoWrap : Text.Wrap; maximumLineCount: act.path ? 1 : act.whole ? 99 : 2; elide: act.path ? Text.ElideMiddle : Text.ElideRight; Tooltip { text: fact.truncated && !lineBlur.blurred ? act.line : "" } }
         }
     }
-    // Over the words, as SettingRow's is: a click on a blurred one acts too, and Tab still
-    // reaches its own reveal
+    // Over the words, and under them while privacy mode hides them: a click on a hidden name shows
+    // it, as it does anywhere else, and never does what the half does
     PressArea {
         id: press
+        z: labelBlur.blurred || lineBlur.blurred ? -1 : 0
         visible: act.clickable
         enabled: act.clickable && act.live
         anchors.fill: parent
