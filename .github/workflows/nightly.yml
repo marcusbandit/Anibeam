@@ -324,14 +324,15 @@ jobs:
       issues: write
     steps:
       - uses: actions/checkout@v4
+      - name: The script's own test
+        run: scripts/ci/nightly-issues.py --self-test
+      # Its name is how a later run sees this one reported (REPORT in the script).
       - name: An issue for each platform that broke
         env:
           GH_TOKEN: ${{ github.token }}
           RESULTS: ${{ toJSON(needs) }}
           SHA: ${{ needs.gate.outputs.here_sha }}
-        run: |
-          scripts/ci/nightly-issues.py --self-test
-          scripts/ci/nightly-issues.py
+        run: scripts/ci/nightly-issues.py
 
   # A build of main records what it built, so a later nightly can publish it without building
   # again. An app counts as built only when every one of its builds succeeded. A dispatched
