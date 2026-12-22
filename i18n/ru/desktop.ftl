@@ -240,6 +240,14 @@ frame-delete-all =
            *[episode] Удалить все серии ({ $count })
         }
     }
+frame-delete-all-unfollow =
+    { $count ->
+        [1] Удалить и отписаться
+        [one] Удалить все и отписаться
+        [few] Удалить все и отписаться
+        [many] Удалить все и отписаться
+       *[other] Удалить все и отписаться
+    }
 frame-series-gone = Этого сериала больше нет
 frame-delete-none-watched = На диске нет просмотренных серий «{ $title }»
 frame-delete-none = На диске нет ничего из «{ $title }»
@@ -285,6 +293,26 @@ frame-join-comma = { $first }, { $second }
 frame-delete-heading = Удалить { $what } из «{ $title }»?
 frame-delete-base = Файлы и их субтитры будут перемещены в корзину, оттуда их можно восстановить. Их торренты будут удалены из торрент-клиента, так что их можно будет скачать снова.
 frame-delete-confirm = В корзину
+frame-delete-unfollow-base =
+    { $count ->
+        [1] Подписка { $names } также будет удалена, и новые серии перестанут скачиваться.
+        [one] Подписки { $names } также будут удалены, и новые серии перестанут скачиваться.
+        [few] Подписки { $names } также будут удалены, и новые серии перестанут скачиваться.
+        [many] Подписки { $names } также будут удалены, и новые серии перестанут скачиваться.
+       *[other] Подписки { $names } также будут удалены, и новые серии перестанут скачиваться.
+    }
+frame-delete-unfollow-confirm = Удалить и отписаться
+frame-delete-downloading =
+    { $kind ->
+        [film] Фильм всё ещё скачивается. Загрузка остановится, а недокачанный файл будет удалён.
+       *[episode] { $count ->
+                [1] Серия { $episodes } всё ещё скачивается. Загрузка остановится, а недокачанный файл будет удалён.
+                [one] Серии { $episodes } всё ещё скачиваются. Эти загрузки остановятся, а их недокачанные файлы будут удалены.
+                [few] Серии { $episodes } всё ещё скачиваются. Эти загрузки остановятся, а их недокачанные файлы будут удалены.
+                [many] Серии { $episodes } всё ещё скачиваются. Эти загрузки остановятся, а их недокачанные файлы будут удалены.
+               *[other] Серии { $episodes } всё ещё скачиваются. Эти загрузки остановятся, а их недокачанные файлы будут удалены.
+            }
+    }
 frame-delete-done = «{ $title }»: { $what } в корзине
 frame-delete-watched-done = { $count ->
     [one] { $count } серия
@@ -372,6 +400,7 @@ onboarding-step-library = Библиотека
 onboarding-step-lists = Ваш список
 onboarding-step-downloads = Загрузки
 onboarding-step-ready = Готово
+onboarding-group-setup = Настройка
 onboarding-scan-reading = Чтение папки
 onboarding-scan-found =
     { $count ->
@@ -427,6 +456,9 @@ onboarding-preview-show = Ваш сериал
 onboarding-preview-finished = Серия 3 досмотрена здесь
 onboarding-preview-on-list = В вашем списке: просмотрено 3
 onboarding-search-title = Источники загрузок
+onboarding-search-tab-rss = RSS-лента поиска
+onboarding-search-tab-list = Список источников
+onboarding-search-rss-added = { $name } добавлен как лента поиска.
 onboarding-search-terms-note = Условия: Anibeam не включает источники
 onboarding-search-ready = { $count ->
     [one] { $count } источник готов к поиску.
@@ -434,10 +466,16 @@ onboarding-search-ready = { $count ->
     [many] { $count } источников готовы к поиску.
    *[other] { $count } источника готовы к поиску.
 }
+onboarding-pipe-source = Лента источников
+onboarding-pipe-client-auto = Встроенный клиент
+onboarding-pipe-client-existing = Ваш qBittorrent
+onboarding-pipe-client-none = Только локальная библиотека
+onboarding-pipe-library = Ваша библиотека
 onboarding-fetch-title = Торрент-клиент
 onboarding-fetch-auto = Пусть Anibeam всё сделает
 onboarding-fetch-recommended = Рекомендуется
 onboarding-fetch-existing = У меня уже есть qBittorrent
+onboarding-fetch-none = У меня есть свои файлы
 onboarding-ready-library = Библиотека
 onboarding-ready-library-series = { $count ->
     [one] { $count } папка
@@ -681,6 +719,7 @@ library-empty-missing = { $count ->
 library-empty-guide = Начало работы
 library-empty-add-folder = Добавить папку
 library-empty-get = Найти, что посмотреть
+library-empty-airing = Смотреть «В эфире»
 library-empty-scan-again = Сканировать снова
 library-empty-settings = Настройки библиотеки
 library-empty-pick-folder = Выберите папку для библиотеки
@@ -690,6 +729,7 @@ library-tab-movies = Фильмы
 library-tab-watched = Просмотрено
 library-tab-hidden = Скрытые
 library-tab-on-my-list = В моём списке
+library-tab-health = Состояние библиотеки
 library-tab-stats = Статистика
 library-tab-fix-matches = Исправить совпадения
 library-count-movies =
@@ -710,11 +750,24 @@ library-count-series =
     }
 library-title = Библиотека
 library-all-genres = Все жанры
+library-all-library = Вся библиотека
 library-search-placeholder = Поиск по названиям и папкам
 library-sort = Сортировка
 library-group = Группы
+library-display = Отображение
+library-grid-style = Вид сетки
+library-grid-compact = Компактно
+library-grid-comfortable = Просторно
 library-franchises-together = Франшизы вместе
 library-watched-shows = Просмотренные
+library-franchise-releases =
+    { $count ->
+        [one] { $count } релиз
+        [few] { $count } релиза
+        [many] { $count } релизов
+       *[other] { $count } релиза
+    }
+library-franchise-meta = Франшиза
 library-load-failed-title = Библиотека не загрузилась
 library-no-matches = Ничего не найдено по запросу «{ $query }»
 # $what is the tab: series, films, watched, hidden or shows
@@ -1312,6 +1365,7 @@ series-downloading-episodes =
         [many] Скачивается { $count } серий
        *[other] Скачивается { $count } серии
     }
+series-downloading-film = Скачивается
 series-count-season-ends = Сезон { $season } заканчивается на серии { $number }
 series-count-ends = Заканчивается на серии { $number }
 series-count-gave-way = Вы задали { $count } серий, но это больше не действует
@@ -1609,6 +1663,62 @@ get-show-cube-no-release = Серия { $number }: нет релиза от { $g
 get-show-seeders = Сидов: { $count }
 get-show-cube-on-disk = уже на диске, нажмите, чтобы заменить
 get-show-cube-downloading = скачивается, нажмите, чтобы заменить
+get-show-extra-complete-series = Весь сериал
+get-show-extra-multi-season = Несколько сезонов
+get-show-extra-ova = OVA
+get-show-extra-ovas = OVA
+get-show-extra-specials = Спешлы
+get-show-extra-movie = Фильм
+get-show-extra-movies = Фильмы
+get-show-extra-extras = Доп. материалы
+get-show-extra-ep = Серии { $runs }
+get-show-extra-badge-count = +{ $count }
+get-show-extra-badge-more = +ещё
+get-show-other-zero = { $title } 0
+get-show-span-note-plus = + { $items }
+get-show-extra-count =
+    { $count ->
+        [one] + { $count } доп. материал
+        [few] + { $count } доп. материала
+        [many] + { $count } доп. материалов
+       *[other] + { $count } доп. материала
+    }
+get-show-extra-videos =
+    { $count ->
+        [one] { $count } видео
+        [few] { $count } видео
+        [many] { $count } видео
+       *[other] { $count } видео
+    }
+get-show-extra-episodes-more = { $episodes } + ещё
+get-show-batch-counting-short = подсчёт…
+get-show-plan-also = Также в этом торренте
+get-show-plan-different-show = Другой сериал
+get-show-plan-whole-torrent = весь торрент
+get-show-plan-videos-unit =
+    { $count ->
+        [one] видео
+        [few] видео
+        [many] видео
+       *[other] видео
+    }
+get-show-plan-other-summary = Этот торрент для «{ $other }», а не «{ $show }».
+get-show-plan-other-fallback = этого сериала
+get-show-plan-complete-with = Весь сериал, включая { $items }.
+get-show-plan-complete-only = Пакет со всем сериалом.
+get-show-plan-includes = Включает { $items }.
+get-show-plan-items = { $items }.
+get-show-plan-extra-beyond =
+    { $count ->
+        [one] { $count } дополнительное видео помимо этих серий.
+        [few] { $count } дополнительных видео помимо этих серий.
+        [many] { $count } дополнительных видео помимо этих серий.
+       *[other] { $count } дополнительных видео помимо этих серий.
+    }
+get-show-go-other = Скачать { $title }
+get-show-go-other-batch = Скачать пакет { $title }
+get-show-go-more-count = { $base } + ещё { $count }
+get-show-go-more = { $base } + ещё
 
 ## TorrentRow
 
@@ -1826,6 +1936,17 @@ downloads-files-torrents = то, что скачали торренты
 downloads-files-torrents-remote = то, что скачали торренты, удалит { $client }
 downloads-files-folder-and = { $folder } и { $torrents }
 downloads-unsubscribe-heading = Отписаться от «{ $title }»?
+downloads-followed-times = Подписок: { $count }
+downloads-keep-one = Оставить одну
+downloads-keep-heading = Оставить одну подписку для «{ $title }»
+downloads-keep-confirm =
+    { $count ->
+        [1] Удалить другую
+        [one] Удалить остальные { $count }
+        [few] Удалить остальные { $count }
+        [many] Удалить остальные { $count }
+       *[other] Удалить остальные { $count }
+    }
 downloads-unsubscribe-base = Его лента и правило загрузки будут удалены из { $client }, так что новые серии скачиваться не будут.
 downloads-unsubscribe-complete-heading = Отписаться от всех завершённых сериалов ({ $count })?
 downloads-unsubscribe-complete-base = Их ленты и правила загрузки будут удалены из { $client }. Все их серии уже в вашей библиотеке.
@@ -2117,6 +2238,7 @@ downloads-usage-watched = Просмотрено
 downloads-usage-not-watched = Не просмотрено
 downloads-deleting = Удаление
 downloads-delete-watched = Удалить просмотренное
+downloads-delete-watched-frees = Удалить просмотренное ({ $size })
 downloads-remove-all = Удалить все { $count }
 downloads-on-disk = На диске
 downloads-nothing-downloaded = Ничего не скачано
@@ -2411,13 +2533,21 @@ settings-title = Настройки
 settings-search-placeholder = Поиск
 settings-needs-attention = Требует внимания
 settings-section-library = Библиотека
+settings-section-player = Плеер
 settings-section-accounts = Аккаунты
 settings-section-appearance = Оформление
 settings-section-playback = Воспроизведение
 settings-section-keys = Клавиатура
 settings-section-downloads = Загрузки
+settings-section-tracking = Трекинг
+settings-section-connections = Подключения
 settings-section-plugins = Плагины
+settings-section-browse = Обзор
+settings-section-storage = Данные и хранилище
+settings-section-security = Безопасность и приватность
+settings-section-advanced = Дополнительно
 settings-section-about = О программе
+settings-section-supporters = Поддержка проекта
 settings-section-developer = Разработчику
 settings-results =
     { $count ->
@@ -2524,6 +2654,8 @@ settings-find-next-few =
     .words = загрузка по мере просмотра серии вперёд удалить просмотренные хранить место на диске rolling
 settings-find-unsubscribe =
     .words = отписаться ленты вышедшие завершённые
+settings-find-delete-watched =
+    .words = удалить просмотренные завершённые сериалы освободить место диск очистить корзину
 settings-find-last-search =
     .words = загрузки запрос запомнить поиск
 settings-find-search-sources =
@@ -2562,6 +2694,26 @@ settings-find-ratings =
     .words = imdb рейтинг благодарность
 settings-find-tmdb =
     .words = tmdb themoviedb благодарность фильмы кино
+settings-find-usage =
+    .words = журнал использования телеметрия аналитика статистика отправить экспорт
+settings-find-licenses =
+    .words = open source открытый исходный код лицензии gpl правовая информация
+settings-find-privacy-policy =
+    .words = политика конфиденциальности приватность правовая
+settings-find-supporters =
+    .words = поддержать донат patreon ko-fi kofi спонсор discord
+settings-find-time-format =
+    .words = часы время 12ч 24ч формат am pm
+settings-find-date-format =
+    .words = дата календарь гггг yyyy mm dd формат
+settings-find-update-after-watching =
+    .words = авто отметка обновить прогресс трекер просмотрено
+settings-find-open-menu-on-add =
+    .words = трекинг меню добавить библиотека запрос
+settings-find-show-airing-time =
+    .words = следующая серия эфир отсчёт расписание время
+settings-find-show-recommended =
+    .words = рекомендуем вам рекомендации главная скрыть показать
 
 ## SettingsDownloadsTab
 
@@ -2607,6 +2759,8 @@ settings-downloads-roll-over = Включать для сериалов длин
 settings-downloads-roll-watched = Просмотренные серии
 settings-downloads-keep-all = Хранить все
 settings-downloads-keep-behind = Хранить просмотренных серий
+settings-downloads-disk-title = Место на диске
+settings-downloads-watched-on-disk = Просмотренные серии на диске
 settings-downloads-subscriptions-title = Подписки и поиск
 settings-downloads-last-search = Помнить последний поиск
 settings-downloads-prune = Отписываться от вышедших сериалов
@@ -2627,6 +2781,7 @@ settings-developer-seconds = { $seconds } с
 settings-developer-switches = Переключатели
 settings-developer-load-images = Загружать изображения
 settings-developer-overlay = Оверлей загрузки страницы
+settings-developer-hitboxes = Отображение хитбоксов (F3+G)
 settings-developer-read-cache = Кэшировать чтение библиотеки
 settings-developer-poster-pool = Прогревать постеры в фоне
 settings-developer-options = Параметры разработчика
@@ -2811,6 +2966,24 @@ settings-about-ratings-helper = Данные предоставлены IMDb (ht
 settings-about-series-helper = AniList и TVmaze. Сведения о сериях и изображения от ani.zip на основе данных AniDB и TheTVDB. Время пропуска от AniSkip.
 settings-about-logos-credit = Прозрачные логотипы предоставлены fanart.tv
 settings-about-tmdb-credit = Этот продукт использует API TMDB, но не одобрен и не сертифицирован TMDB.
+settings-about-contribute = Участие в проекте
+settings-about-help-contribute = Помочь проекту
+settings-about-help-translate = Помочь с переводом
+settings-about-legal = Правовая информация и благодарности
+settings-about-licenses = Лицензии открытого ПО
+settings-about-privacy-policy = Политика конфиденциальности
+settings-about-link-website = Сайт
+settings-about-link-discord = Discord
+settings-about-link-github = GitHub
+settings-player-title = Плеер
+settings-tracking-title = Трекинг
+settings-tracking-behavior = Поведение
+settings-tracking-update-after-watching = Обновлять прогресс после просмотра
+settings-tracking-open-menu-on-add = Открывать меню трекинга при добавлении в библиотеку
+settings-tracking-show-airing-time = Показывать время выхода следующей серии
+settings-connections-title = Подключения
+settings-connections-tailnet-details = Адреса и устройства Tailnet
+settings-connections-open-advanced = Открыть в «Дополнительно»
 
 ## SettingsPluginsTab
 
@@ -2833,6 +3006,25 @@ settings-plugins-language-problems =
        *[other] { $count } ошибки в файлах
     }
 settings-plugins-open-folder = Открыть папку с языками
+settings-browse-title = Обзор
+settings-browse-discovery = Рекомендации
+settings-browse-show-recommended = Показывать «Рекомендуем вам»
+settings-browse-airing = В эфире
+settings-appearance-datetime = Дата и время
+settings-appearance-time-format = Формат времени
+settings-appearance-date-format = Формат даты
+settings-appearance-format-system = Системный
+settings-appearance-time-24h = 24-часовой
+settings-appearance-time-12h = 12-часовой
+settings-storage-title = Данные и хранилище
+settings-security-title = Безопасность и приватность
+settings-advanced-title = Дополнительно
+settings-advanced-tailnet = Tailnet
+settings-supporters-title = Поддержка проекта
+settings-supporters-ways = Поддержать Anibeam
+settings-supporters-coming-soon = Скоро
+settings-supporters-contact = Сообщество
+settings-supporters-join-discord = Присоединиться к Discord
 
 ## SettingsPlaybackTab
 
@@ -2842,6 +3034,8 @@ settings-playback-skip-intros = Пропускать опенинги
 settings-playback-skip-outros = Пропускать эндинги
 settings-playback-next-episode = Следующая серия
 settings-playback-name-next = Показывать название следующей серии
+settings-playback-picture = Изображение
+settings-playback-crop-bars = Обрезать чёрные полосы
 settings-playback-languages = Языки
 settings-playback-subtitle-languages = Языки субтитров
 settings-playback-audio-languages = Языки аудио
@@ -3380,6 +3574,7 @@ tracker-row-unknown-user = ?
 tracker-row-never = никогда
 tracker-row-waiting = Ждём, пока вы разрешите доступ в браузере
 tracker-row-not-connected = Не подключено
+tracker-row-link = Подключить
 tracker-row-open-again = Открыть снова
 tracker-row-open-again-tip = Снова открыть страницу входа
 tracker-row-disconnect = Отключить
@@ -3677,6 +3872,7 @@ library-view-type-unknown = Неизвестно
 # The Genre section for shows with no genre yet, most often because they are not matched.
 library-view-no-genre = Без привязки
 library-view-state-caught-up = Всё просмотрено
+library-view-state-in-progress = В процессе
 library-view-state-not-started = Не начато
 # $span is a short countdown: card-countdown-*.
 library-view-next-episode = Следующая серия через { $span }
@@ -3729,6 +3925,25 @@ door-not-a-torrent-action = { $value } не является действием 
 # $folder is a path, $error the system's own reason.
 shell-starter-folder-failed = Не удалось создать { $folder }: { $error }
 shell-update-gone = { -app-name } { $version } больше не доступен
+privacy-show-content = Показать содержимое
+privacy-blurred-content = Скрытое содержимое, нажмите, чтобы показать
+settings-privacy-title = Приватность
+settings-privacy-mode = Размывать личные данные
+settings-find-privacy =
+    .words = приватность конфиденциальность режим стримера размыть скрыть личные данные почта имя tailscale устройства ip mac адрес путь запись
+downloads-chip-client-private = Подключено
+frame-about-episode = О серии
+frame-about-file = О файле
+frame-about-film = О фильме
+about-episode-title = Название
+about-episode-file-name = Имя файла
+about-episode-folder = Папка
+about-episode-size = Размер
+about-episode-season = Сезон
+about-episode-no-season = Нет
+about-episode-episode = Серия
+about-episode-extra = Доп. материал
+about-episode-torrent = Торрент
 
 ## Watch together (#846)
 
@@ -3748,12 +3963,45 @@ onboarding-ready-host-on =
        *[other] { $count } устройства могут смотреть
     }
 onboarding-ready-host-pill = Вкл.
+tour-home-title = Главная
+tour-home-body = Ваша стартовая страница. Продолжайте с места остановки и просматривайте библиотеку одним взглядом.
+tour-open-library-title = Откройте Библиотеку
+tour-open-library-body = Нажмите «Библиотека» на левой панели, чтобы увидеть всё, что есть в ваших папках.
+tour-library-tools-title = Фильтры и сортировка
+tour-library-tools-body = Ищите по библиотеке, фильтруйте по статусу просмотра или сортируйте по названию, оценке и недавним действиям.
+tour-open-airing-title = Посмотрите «В эфире»
+tour-open-airing-body = Нажмите «Эфир» на левой панели, чтобы открыть расписание текущего сезона.
+tour-airing-title = В эфире в этом сезоне
+tour-airing-body = Просматривайте онгоинги, ближайшие серии и выбирайте сериалы для подписки.
+tour-open-downloads-title = Откройте Загрузки
+tour-open-downloads-body = Нажмите «Загрузки» на левой панели, чтобы управлять поиском и подписками.
+tour-downloads-title = Загрузки
+tour-downloads-body = Ищите по источникам, подписывайтесь на выходящие сериалы для автозагрузки и следите за активными передачами.
+tour-together-title = Совместный просмотр
+tour-together-body = Создавайте синхронизированную комнату совместного просмотра с друзьями или присоединяйтесь в любое время.
+tour-open-settings-title = Откройте Настройки
+tour-open-settings-body = Нажмите «Настройки» внизу панели, чтобы настроить Anibeam под себя.
+tour-settings-appearance-title = Оформление
+tour-settings-appearance-body = Выберите тему, тёмный или светлый режим, плотность интерфейса и язык.
+tour-settings-library-title = Папки библиотеки
+tour-settings-library-body = Добавляйте или удаляйте папки с аниме и настраивайте сканирование библиотеки.
+tour-settings-tracking-title = Трекинг
+tour-settings-tracking-body = Подключите AniList или MyAnimeList, чтобы просмотренные серии синхронизировались автоматически.
+tour-settings-plugins-title = Плагины
+tour-settings-plugins-body = Расширяйте Anibeam дополнительными плагинами в любое время. Всё готово к работе.
+tour-click-hint = Нажмите выделенную кнопку (или «Далее»)
+tour-skip = Пропустить обзор
+tour-next = Далее
+tour-done = Понятно
+settings-about-tour = Обзор интерфейса
+settings-about-run-tour = Пройти обзор
 onboarding-together-you = Вы
 onboarding-together-code = Код комнаты
 onboarding-together-episode = Ваш сериал, Серия 3
 onboarding-together-friend-1 = Sam
 onboarding-together-friend-2 = Robin
 onboarding-together-name = Ваше имя в комнатах
+onboarding-together-in-sync = Синхронизировано
 onboarding-host-this-computer = Этот компьютер
 onboarding-host-sharing = Общий доступ через Tailscale
 onboarding-host-sample-phone = Телефон
@@ -3763,6 +4011,10 @@ rail-room = Совместный просмотр (Ctrl+J)
 rail-room-in = В комнате совместного просмотра (Ctrl+J)
 rail-join-room = Войти в комнату
 rail-in-room = В комнате
+rail-support = Поддержать Anibeam
+rail-support-github-sponsors = GitHub Sponsors
+rail-support-kofi = Ko-fi
+rail-support-patreon = Patreon
 player-chrome-watch-together = Смотреть вместе
 player-chrome-room = Комната, { $count ->
     [one] { $count } человек
@@ -3851,6 +4103,7 @@ room-panel-route-swarm = Торрент ведущего
 room-panel-route-sources = Свои источники
 room-panel-route-seed = Раздача ведущего
 room-panel-speed = { $speed }/с
+room-panel-speed-left = { $speed }, { $left }
 room-panel-peers =
     { $count ->
         [one] { $count } пир, сидов: { $seeds }

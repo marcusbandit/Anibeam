@@ -219,6 +219,11 @@ frame-delete-all = { $count ->
        *[episode] Alle { $count } Folgen löschen
     }
 }
+frame-delete-all-unfollow =
+    { $count ->
+        [one] Löschen und Abo beenden
+       *[other] Alle löschen und Abo beenden
+    }
 frame-series-gone = Diese Serie ist weg
 frame-delete-none-watched = Keine geschauten Folgen von { $title } auf der Platte
 frame-delete-none = Nichts von { $title } auf der Platte
@@ -253,6 +258,20 @@ frame-join-comma = { $first }, { $second }
 frame-delete-heading = { $what } von { $title } löschen?
 frame-delete-base = Die Dateien und ihre Untertitel kommen in den Papierkorb, dort kannst du sie wiederherstellen. Ihre Torrents werden aus dem Torrent-Client entfernt, also lassen sie sich neu laden.
 frame-delete-confirm = In den Papierkorb
+frame-delete-unfollow-base =
+    { $count ->
+        [one] Das Abo { $names } wird ebenfalls entfernt, damit keine neuen Folgen mehr geladen werden.
+       *[other] Die Abos { $names } werden ebenfalls entfernt, damit keine neuen Folgen mehr geladen werden.
+    }
+frame-delete-unfollow-confirm = Löschen und Abo beenden
+frame-delete-downloading =
+    { $kind ->
+        [film] Der Film lädt noch. Dieser Download wird gestoppt und die unfertige Datei gelöscht.
+       *[episode] { $count ->
+                [one] Folge { $episodes } lädt noch. Dieser Download wird gestoppt und die unfertige Datei gelöscht.
+               *[other] Folgen { $episodes } laden noch. Diese Downloads werden gestoppt und die unfertigen Dateien gelöscht.
+            }
+    }
 frame-delete-done = { $what } von { $title } in den Papierkorb verschoben
 frame-delete-watched-done = { $count ->
     [one] { $count } Folge
@@ -335,6 +354,7 @@ onboarding-step-library = Bibliothek
 onboarding-step-lists = Deine Liste
 onboarding-step-downloads = Downloads
 onboarding-step-ready = Fertig
+onboarding-group-setup = Einrichtung
 onboarding-scan-reading = Lese den Ordner
 onboarding-scan-found =
     { $count ->
@@ -386,15 +406,24 @@ onboarding-preview-show = Deine Serie
 onboarding-preview-finished = Folge 3 hier beendet
 onboarding-preview-on-list = Auf deiner Liste: 3 geschaut
 onboarding-search-title = Downloadquellen
+onboarding-search-tab-rss = RSS-Suchfeed
+onboarding-search-tab-list = Quellenliste
+onboarding-search-rss-added = { $name } als Suchfeed hinzugefügt.
 onboarding-search-terms-note = Bedingungen: Anibeam enthält keine Quellen
 onboarding-search-ready = { $count ->
     [one] { $count } Quelle bereit zum Suchen.
    *[other] { $count } Quellen bereit zum Suchen.
 }
+onboarding-pipe-source = Quellenfeed
+onboarding-pipe-client-auto = Eingebauter Client
+onboarding-pipe-client-existing = Dein qBittorrent
+onboarding-pipe-client-none = Nur lokale Bibliothek
+onboarding-pipe-library = Deine Bibliothek
 onboarding-fetch-title = Torrent-Client
 onboarding-fetch-auto = Anibeam kümmert sich
 onboarding-fetch-recommended = Empfohlen
 onboarding-fetch-existing = Ich nutze schon qBittorrent
+onboarding-fetch-none = Ich habe eigene Dateien
 onboarding-ready-library = Bibliothek
 onboarding-ready-library-series = { $count ->
     [one] { $count } Ordner
@@ -610,6 +639,7 @@ library-empty-missing = { $count ->
 library-empty-guide = Erste Schritte
 library-empty-add-folder = Ordner hinzufügen
 library-empty-get = Etwas zum Schauen holen
+library-empty-airing = Laufende ansehen
 library-empty-scan-again = Erneut scannen
 library-empty-settings = Bibliothekseinstellungen
 library-empty-pick-folder = Ordner für deine Bibliothek wählen
@@ -619,6 +649,7 @@ library-tab-movies = Filme
 library-tab-watched = Geschaut
 library-tab-hidden = Ausgeblendet
 library-tab-on-my-list = Auf meiner Liste
+library-tab-health = Bibliotheksstatus
 library-tab-stats = Statistik
 library-tab-fix-matches = Zuordnungen prüfen
 library-count-movies =
@@ -635,11 +666,22 @@ library-count-series =
     }
 library-title = Bibliothek
 library-all-genres = Alle Genres
+library-all-library = Ganze Bibliothek
 library-search-placeholder = Titel oder Ordner suchen
 library-sort = Sortieren
 library-group = Gruppieren
+library-display = Anzeige
+library-grid-style = Rasterstil
+library-grid-compact = Kompakt
+library-grid-comfortable = Luftig
 library-franchises-together = Franchises zusammen
 library-watched-shows = Geschaute Serien
+library-franchise-releases =
+    { $count ->
+        [one] 1 Release
+       *[other] { $count } Releases
+    }
+library-franchise-meta = Franchise
 library-load-failed-title = Die Bibliothek wurde nicht geladen
 library-no-matches = Keine Treffer für „{ $query }“
 library-none-in-genre =
@@ -1160,6 +1202,7 @@ series-downloading-episodes =
         [one] Lade { $count } Folge
        *[other] Lade { $count } Folgen
     }
+series-downloading-film = Lädt
 series-count-season-ends = Staffel { $season } endet mit Folge { $number }
 series-count-ends = Endet mit Folge { $number }
 series-count-gave-way = Du hast { $count } Folgen gesetzt, das gilt nicht mehr
@@ -1427,6 +1470,54 @@ get-show-cube-no-release = Folge { $number }: kein Release von { $group }
 get-show-seeders = { $count } Seeder
 get-show-cube-on-disk = schon auf der Platte, klicken zum Ersetzen
 get-show-cube-downloading = lädt gerade, klicken zum Ersetzen
+get-show-extra-complete-series = Komplette Serie
+get-show-extra-multi-season = Mehrere Staffeln
+get-show-extra-ova = OVA
+get-show-extra-ovas = OVAs
+get-show-extra-specials = Specials
+get-show-extra-movie = Film
+get-show-extra-movies = Filme
+get-show-extra-extras = Extras
+get-show-extra-ep = Folge { $runs }
+get-show-extra-badge-count = +{ $count }
+get-show-extra-badge-more = +mehr
+get-show-other-zero = { $title } 0
+get-show-span-note-plus = + { $items }
+get-show-extra-count =
+    { $count ->
+        [one] + { $count } Extra
+       *[other] + { $count } Extras
+    }
+get-show-extra-videos =
+    { $count ->
+        [one] { $count } Video
+       *[other] { $count } Videos
+    }
+get-show-extra-episodes-more = { $episodes } + mehr
+get-show-batch-counting-short = zählt…
+get-show-plan-also = Auch in diesem Torrent
+get-show-plan-different-show = Andere Serie
+get-show-plan-whole-torrent = ganzer Torrent
+get-show-plan-videos-unit =
+    { $count ->
+        [one] Video
+       *[other] Videos
+    }
+get-show-plan-other-summary = Dieser Torrent ist für { $other }, nicht { $show }.
+get-show-plan-other-fallback = diese Serie
+get-show-plan-complete-with = Komplette Serie mit { $items }.
+get-show-plan-complete-only = Komplettes Serienpaket.
+get-show-plan-includes = Enthält { $items }.
+get-show-plan-items = { $items }.
+get-show-plan-extra-beyond =
+    { $count ->
+        [one] { $count } zusätzliches Video über diese Folgen hinaus.
+       *[other] { $count } zusätzliche Videos über diese Folgen hinaus.
+    }
+get-show-go-other = { $title } laden
+get-show-go-other-batch = Batch für { $title } laden
+get-show-go-more-count = { $base } + { $count } weitere
+get-show-go-more = { $base } + weitere
 
 ## TorrentRow
 
@@ -1625,6 +1716,14 @@ downloads-files-torrents = was die Torrents geladen haben
 downloads-files-torrents-remote = was die Torrents geladen haben, gelöscht von { $client }
 downloads-files-folder-and = { $folder } und { $torrents }
 downloads-unsubscribe-heading = Abo von { $title } beenden?
+downloads-followed-times = { $count } Mal abonniert
+downloads-keep-one = Eins behalten
+downloads-keep-heading = Ein Abo für { $title } behalten
+downloads-keep-confirm =
+    { $count ->
+        [one] Das andere entfernen
+       *[other] Die anderen { $count } entfernen
+    }
 downloads-unsubscribe-base = Sein Feed und seine Downloadregel werden aus { $client } entfernt, also laden keine neuen Folgen mehr.
 downloads-unsubscribe-complete-heading = Abos aller { $count } vollständigen Serien beenden?
 downloads-unsubscribe-complete-base = Ihre Feeds und Downloadregeln werden aus { $client } entfernt. Alle ihre Folgen sind schon in deiner Bibliothek.
@@ -1881,6 +1980,7 @@ downloads-usage-watched = Geschaut
 downloads-usage-not-watched = Nicht geschaut
 downloads-deleting = Lösche
 downloads-delete-watched = Geschautes löschen
+downloads-delete-watched-frees = { $size } Geschautes löschen
 downloads-remove-all = Alle { $count } entfernen
 downloads-on-disk = Auf der Platte
 downloads-nothing-downloaded = Nichts geladen
@@ -2160,13 +2260,21 @@ settings-title = Einstellungen
 settings-search-placeholder = Einstellungen suchen
 settings-needs-attention = Braucht Aufmerksamkeit
 settings-section-library = Bibliothek
+settings-section-player = Player
 settings-section-accounts = Konten
 settings-section-appearance = Darstellung
 settings-section-playback = Wiedergabe
 settings-section-keys = Tastatur
 settings-section-downloads = Downloads
+settings-section-tracking = Tracking
+settings-section-connections = Verbindungen
 settings-section-plugins = Plugins
+settings-section-browse = Stöbern
+settings-section-storage = Daten und Speicher
+settings-section-security = Sicherheit und Datenschutz
+settings-section-advanced = Erweitert
 settings-section-about = Info
+settings-section-supporters = Unterstützer
 settings-section-developer = Entwickler
 settings-results =
     { $count ->
@@ -2269,6 +2377,8 @@ settings-find-next-few =
     .words = fortlaufend rollend folgen voraus löschen geschaut behalten platte speicherplatz
 settings-find-unsubscribe =
     .words = abo beenden aufräumen feeds beendet
+settings-find-delete-watched =
+    .words = löschen geschaut gesehene serien speicherplatz freigeben aufräumen papierkorb
 settings-find-last-search =
     .words = downloads suche merken
 settings-find-search-sources =
@@ -2307,6 +2417,26 @@ settings-find-ratings =
     .words = imdb credits bewertungen
 settings-find-tmdb =
     .words = tmdb themoviedb credits filme kinofilme
+settings-find-usage =
+    .words = nutzungsprotokoll telemetrie analyse statistik senden export
+settings-find-licenses =
+    .words = open source lizenzen gpl rechtlich
+settings-find-privacy-policy =
+    .words = datenschutz datenschutzerklärung rechtlich
+settings-find-supporters =
+    .words = unterstützen spenden patreon ko-fi kofi sponsor discord
+settings-find-time-format =
+    .words = uhr zeit 12h 24h stunden format am pm
+settings-find-date-format =
+    .words = datum kalender jjjj yyyy mm dd tt format
+settings-find-update-after-watching =
+    .words = auto markieren fortschritt aktualisieren tracker geschaut
+settings-find-open-menu-on-add =
+    .words = tracking menü hinzufügen bibliothek nachfragen
+settings-find-show-airing-time =
+    .words = nächste folge ausstrahlung countdown sendeplan zeit
+settings-find-show-recommended =
+    .words = empfohlen für dich entdecken start ausblenden anzeigen
 
 ## SettingsDownloadsTab
 
@@ -2351,6 +2481,8 @@ settings-downloads-roll-over = Fortlaufend bei Serien über
 settings-downloads-roll-watched = Geschaute Folgen
 settings-downloads-keep-all = Alle behalten
 settings-downloads-keep-behind = Geschaute Folgen behalten
+settings-downloads-disk-title = Speicherplatz
+settings-downloads-watched-on-disk = Geschaute Folgen auf der Festplatte
 settings-downloads-subscriptions-title = Abos und Suchen
 settings-downloads-last-search = Letzte Suche behalten
 settings-downloads-prune = Abos beendeter Serien beenden
@@ -2371,6 +2503,7 @@ settings-developer-seconds = { $seconds } s
 settings-developer-switches = Schalter
 settings-developer-load-images = Bilder laden
 settings-developer-overlay = Overlay für Seitenladen
+settings-developer-hitboxes = Hitbox-Overlay (F3+G)
 settings-developer-read-cache = Bibliotheksabfragen behalten
 settings-developer-poster-pool = Poster im Hintergrund vorladen
 settings-developer-options = Entwickleroptionen
@@ -2550,6 +2683,24 @@ settings-about-ratings-helper = Information courtesy of IMDb (https://www.imdb.c
 settings-about-series-helper = AniList und TVmaze. Episodendetails und Bilder von ani.zip mit Daten von AniDB und TheTVDB. Skip-Zeiten von AniSkip.
 settings-about-logos-credit = Transparente Logos bereitgestellt von fanart.tv
 settings-about-tmdb-credit = Dieses Produkt verwendet die TMDB-API, wird jedoch von TMDB weder befürwortet noch zertifiziert.
+settings-about-contribute = Mitwirken
+settings-about-help-contribute = Beim Entwickeln helfen
+settings-about-help-translate = Beim Übersetzen helfen
+settings-about-legal = Rechtliches und Credits
+settings-about-licenses = Open-Source-Lizenzen
+settings-about-privacy-policy = Datenschutzerklärung
+settings-about-link-website = Website
+settings-about-link-discord = Discord
+settings-about-link-github = GitHub
+settings-player-title = Player
+settings-tracking-title = Tracking
+settings-tracking-behavior = Verhalten
+settings-tracking-update-after-watching = Fortschritt nach dem Schauen aktualisieren
+settings-tracking-open-menu-on-add = Tracking-Menü beim Hinzufügen zur Bibliothek öffnen
+settings-tracking-show-airing-time = Sendezeit der nächsten Folge anzeigen
+settings-connections-title = Verbindungen
+settings-connections-tailnet-details = Tailnet-Adressen und Geräte
+settings-connections-open-advanced = In Erweitert öffnen
 
 ## SettingsPluginsTab
 
@@ -2568,6 +2719,25 @@ settings-plugins-language-problems =
        *[other] { $count } Fehler in den Dateien
     }
 settings-plugins-open-folder = Sprachenordner öffnen
+settings-browse-title = Stöbern
+settings-browse-discovery = Entdecken
+settings-browse-show-recommended = Empfohlen für dich anzeigen
+settings-browse-airing = Läuft jetzt
+settings-appearance-datetime = Datum und Uhrzeit
+settings-appearance-time-format = Zeitformat
+settings-appearance-date-format = Datumsformat
+settings-appearance-format-system = System
+settings-appearance-time-24h = 24-Stunden
+settings-appearance-time-12h = 12-Stunden
+settings-storage-title = Daten und Speicher
+settings-security-title = Sicherheit und Datenschutz
+settings-advanced-title = Erweitert
+settings-advanced-tailnet = Tailnet
+settings-supporters-title = Unterstützer
+settings-supporters-ways = Anibeam unterstützen
+settings-supporters-coming-soon = Demnächst
+settings-supporters-contact = Community
+settings-supporters-join-discord = Discord beitreten
 
 ## SettingsPlaybackTab
 
@@ -2577,6 +2747,8 @@ settings-playback-skip-intros = Intros überspringen
 settings-playback-skip-outros = Abspänne überspringen
 settings-playback-next-episode = Nächste Folge
 settings-playback-name-next = Titel der nächsten Folge zeigen
+settings-playback-picture = Bild
+settings-playback-crop-bars = Schwarze Balken beschneiden
 settings-playback-languages = Sprachen
 settings-playback-subtitle-languages = Untertitelsprachen
 settings-playback-audio-languages = Audiosprachen
@@ -3067,6 +3239,7 @@ tracker-row-unknown-user = ?
 tracker-row-never = nie
 tracker-row-waiting = Warte, bis du im Browser zustimmst
 tracker-row-not-connected = Nicht verbunden
+tracker-row-link = Verbinden
 tracker-row-open-again = Nochmal öffnen
 tracker-row-open-again-tip = Anmeldeseite nochmal öffnen
 tracker-row-disconnect = Trennen
@@ -3345,6 +3518,7 @@ library-view-type-music = Musik
 library-view-type-unknown = Unbekannt
 library-view-no-genre = Nicht zugeordnet
 library-view-state-caught-up = Aufgeholt
+library-view-state-in-progress = Angefangen
 library-view-state-not-started = Nicht angefangen
 library-view-next-episode = Nächste Folge in { $span }
 library-view-in-progress = { $count } angefangen
@@ -3389,6 +3563,25 @@ door-not-a-torrent-action = { $value } ist keine Torrent-Aktion
 
 shell-starter-folder-failed = { $folder } konnte nicht angelegt werden: { $error }
 shell-update-gone = { -app-name } { $version } ist nicht mehr verfügbar
+privacy-show-content = Inhalt anzeigen
+privacy-blurred-content = Verborgener Inhalt, zum Anzeigen klicken
+settings-privacy-title = Datenschutz
+settings-privacy-mode = Persönliche Daten unkenntlich machen
+settings-find-privacy =
+    .words = datenschutz privatsphäre streamer modus unscharf ausblenden persönliche daten email name tailscale geräte ip mac adresse pfad aufnahme
+downloads-chip-client-private = Verbunden
+frame-about-episode = Über die Folge
+frame-about-file = Über die Datei
+frame-about-film = Über den Film
+about-episode-title = Titel
+about-episode-file-name = Dateiname
+about-episode-folder = Ordner
+about-episode-size = Größe
+about-episode-season = Staffel
+about-episode-no-season = Keine
+about-episode-episode = Folge
+about-episode-extra = Extra
+about-episode-torrent = Torrent
 
 ## Watch together (#846)
 
@@ -3406,12 +3599,45 @@ onboarding-ready-host-on =
        *[other] { $count } Geräte können schauen
     }
 onboarding-ready-host-pill = An
+tour-home-title = Start
+tour-home-body = Deine Startseite. Mach dort weiter, wo du aufgehört hast, und sieh deine Bibliothek auf einen Blick.
+tour-open-library-title = Bibliothek öffnen
+tour-open-library-body = Klicke links auf Bibliothek, um alles in deinen Ordnern zu durchsuchen.
+tour-library-tools-title = Filtern und sortieren
+tour-library-tools-body = Durchsuche deine Bibliothek, filtere nach Status oder sortiere nach Titel, Bewertung und letzter Aktivität.
+tour-open-airing-title = Läuft jetzt ansehen
+tour-open-airing-body = Klicke links auf Läuft, um den Sendeplan dieser Saison zu sehen.
+tour-airing-title = Läuft diese Saison
+tour-airing-body = Stöbere in laufenden Serien, kommenden Folgen und wähle Serien zum Abonnieren.
+tour-open-downloads-title = Downloads öffnen
+tour-open-downloads-body = Klicke links auf Downloads, um Suchen und Abos zu verwalten.
+tour-downloads-title = Downloads
+tour-downloads-body = Durchsuche deine Quellen, abonniere laufende Serien für automatische Downloads und prüfe aktive Übertragungen.
+tour-together-title = Gemeinsam schauen
+tour-together-body = Starte jederzeit einen synchronisierten Raum mit Freunden oder tritt einem bei.
+tour-open-settings-title = Einstellungen öffnen
+tour-open-settings-body = Klicke unten in der Leiste auf Einstellungen, um Anibeam anzupassen.
+tour-settings-appearance-title = Darstellung
+tour-settings-appearance-body = Wähle dein Design, Dunkel- oder Hellmodus, Dichte und Sprache.
+tour-settings-library-title = Bibliotheksordner
+tour-settings-library-body = Füge Anime-Ordner hinzu oder entferne sie und steuere, wie deine Bibliothek gescannt wird.
+tour-settings-tracking-title = Tracking
+tour-settings-tracking-body = Verbinde AniList oder MyAnimeList, damit geschaute Folgen automatisch synchronisiert werden.
+tour-settings-plugins-title = Plugins
+tour-settings-plugins-body = Erweitere Anibeam jederzeit mit optionalen Plugins. Du bist startklar.
+tour-click-hint = Klicke auf die markierte Schaltfläche (oder drücke Weiter)
+tour-skip = Tour überspringen
+tour-next = Weiter
+tour-done = Verstanden
+settings-about-tour = Geführte Tour
+settings-about-run-tour = Tour starten
 onboarding-together-you = Du
 onboarding-together-code = Raumcode
 onboarding-together-episode = Deine Serie, Folge 3
 onboarding-together-friend-1 = Sam
 onboarding-together-friend-2 = Robin
 onboarding-together-name = Dein Name in Räumen
+onboarding-together-in-sync = Synchron
 onboarding-host-this-computer = Dieser Computer
 onboarding-host-sharing = Freigegeben über Tailscale
 onboarding-host-sample-phone = Handy
@@ -3421,6 +3647,10 @@ rail-room = Gemeinsam schauen (Strg+J)
 rail-room-in = Im Raum zum gemeinsamen Schauen (Strg+J)
 rail-join-room = Raum beitreten
 rail-in-room = Im Raum
+rail-support = Anibeam unterstützen
+rail-support-github-sponsors = GitHub Sponsors
+rail-support-kofi = Ko-fi
+rail-support-patreon = Patreon
 player-chrome-watch-together = Gemeinsam schauen
 player-chrome-room = Raum, { $count ->
     [one] 1 Person
@@ -3505,6 +3735,7 @@ room-panel-route-swarm = Torrent des Hosts
 room-panel-route-sources = Eigene Quellen
 room-panel-route-seed = Seed des Hosts
 room-panel-speed = { $speed }/s
+room-panel-speed-left = { $speed }, { $left }
 room-panel-peers =
     { $count ->
         [one] { $count } Peer, { $seeds } Seeder

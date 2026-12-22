@@ -219,6 +219,11 @@ frame-delete-all = { $count ->
        *[episode] Slet alle { $count } afsnit
     }
 }
+frame-delete-all-unfollow =
+    { $count ->
+        [one] Slet og stop med at følge
+       *[other] Slet alle og stop med at følge
+    }
 frame-series-gone = Den serie er væk
 frame-delete-none-watched = Ingen sete afsnit af { $title } på disken
 frame-delete-none = Intet af { $title } på disken
@@ -253,6 +258,20 @@ frame-join-comma = { $first }, { $second }
 frame-delete-heading = Slet { $what } af { $title }?
 frame-delete-base = Filerne og deres undertekster flyttes til papirkurven, så du kan gendanne dem derfra. Deres torrents fjernes fra torrentprogrammet, så de kan downloades igen.
 frame-delete-confirm = Flyt til papirkurven
+frame-delete-unfollow-base =
+    { $count ->
+        [one] Abonnementet { $names } fjernes også, så nye afsnit ikke længere downloades.
+       *[other] Abonnementerne { $names } fjernes også, så nye afsnit ikke længere downloades.
+    }
+frame-delete-unfollow-confirm = Slet og stop med at følge
+frame-delete-downloading =
+    { $kind ->
+        [film] Filmen downloader stadig. Downloaden stoppes, og den ufærdige fil slettes.
+       *[episode] { $count ->
+                [one] Afsnit { $episodes } downloader stadig. Downloaden stoppes, og den ufærdige fil slettes.
+               *[other] Afsnit { $episodes } downloader stadig. Downloadene stoppes, og deres ufærdige filer slettes.
+            }
+    }
 frame-delete-done = { $what } af { $title } flyttet til papirkurven
 frame-delete-watched-done = { $count ->
     [one] { $count } afsnit
@@ -335,6 +354,7 @@ onboarding-step-library = Dit bibliotek
 onboarding-step-lists = Din liste
 onboarding-step-downloads = Downloads
 onboarding-step-ready = Klar
+onboarding-group-setup = Opsætning
 onboarding-scan-reading = Læser mappen
 onboarding-scan-found =
     { $count ->
@@ -386,15 +406,24 @@ onboarding-preview-show = Din serie
 onboarding-preview-finished = Afsnit 3 set færdigt her
 onboarding-preview-on-list = På din liste: 3 set
 onboarding-search-title = Downloadkilder
+onboarding-search-tab-rss = RSS-søgefeed
+onboarding-search-tab-list = Kildeliste
+onboarding-search-rss-added = Tilføjede { $name } som søgefeed.
 onboarding-search-terms-note = Vilkår: Anibeam indeholder ingen kilder
 onboarding-search-ready = { $count ->
     [one] { $count } kilde klar til søgning.
    *[other] { $count } kilder klar til søgning.
 }
+onboarding-pipe-source = Kildefeed
+onboarding-pipe-client-auto = Indbygget klient
+onboarding-pipe-client-existing = Din qBittorrent
+onboarding-pipe-client-none = Kun lokalt bibliotek
+onboarding-pipe-library = Dit bibliotek
 onboarding-fetch-title = Torrentprogram
 onboarding-fetch-auto = Lad Anibeam klare det
 onboarding-fetch-recommended = Anbefalet
 onboarding-fetch-existing = Jeg bruger allerede qBittorrent
+onboarding-fetch-none = Jeg har mine egne filer
 onboarding-ready-library = Bibliotek
 onboarding-ready-library-series = { $count ->
     [one] { $count } mappe
@@ -610,6 +639,7 @@ library-empty-missing = { $count ->
 library-empty-guide = Kom i gang
 library-empty-add-folder = Tilføj en mappe
 library-empty-get = Find noget at se
+library-empty-airing = Gennemse igangværende
 library-empty-scan-again = Scan igen
 library-empty-settings = Biblioteksindstillinger
 library-empty-pick-folder = Vælg en mappe til dit bibliotek
@@ -619,6 +649,7 @@ library-tab-movies = Film
 library-tab-watched = Set
 library-tab-hidden = Skjulte
 library-tab-on-my-list = På min liste
+library-tab-health = Bibliotekets tilstand
 library-tab-stats = Statistik
 library-tab-fix-matches = Ret match
 library-count-movies =
@@ -635,11 +666,22 @@ library-count-series =
     }
 library-title = Bibliotek
 library-all-genres = Alle genrer
+library-all-library = Hele biblioteket
 library-search-placeholder = Søg i titler eller mapper
 library-sort = Sortér
 library-group = Gruppér
+library-display = Visning
+library-grid-style = Gitterstil
+library-grid-compact = Kompakt
+library-grid-comfortable = Luftig
 library-franchises-together = Franchises samlet
 library-watched-shows = Sete serier
+library-franchise-releases =
+    { $count ->
+        [one] 1 udgivelse
+       *[other] { $count } udgivelser
+    }
+library-franchise-meta = Franchise
 library-load-failed-title = Biblioteket kunne ikke indlæses
 library-no-matches = Ingen resultater for "{ $query }"
 library-none-in-genre =
@@ -1160,6 +1202,7 @@ series-downloading-episodes =
         [one] Downloader { $count } afsnit
        *[other] Downloader { $count } afsnit
     }
+series-downloading-film = Downloader
 series-count-season-ends = Sæson { $season } slutter ved afsnit { $number }
 series-count-ends = Slutter ved afsnit { $number }
 series-count-gave-way = Du satte { $count } afsnit, hvilket ikke længere gælder
@@ -1427,6 +1470,54 @@ get-show-cube-no-release = Afsnit { $number }: ingen udgivelse fra { $group }
 get-show-seeders = { $count } seedere
 get-show-cube-on-disk = allerede på disken, klik for at erstatte det
 get-show-cube-downloading = downloades nu, klik for at erstatte det
+get-show-extra-complete-series = Komplet serie
+get-show-extra-multi-season = Flere sæsoner
+get-show-extra-ova = OVA
+get-show-extra-ovas = OVA'er
+get-show-extra-specials = Specials
+get-show-extra-movie = Film
+get-show-extra-movies = Film
+get-show-extra-extras = Ekstra
+get-show-extra-ep = Afs. { $runs }
+get-show-extra-badge-count = +{ $count }
+get-show-extra-badge-more = +flere
+get-show-other-zero = { $title } 0
+get-show-span-note-plus = + { $items }
+get-show-extra-count =
+    { $count ->
+        [one] + { $count } ekstra
+       *[other] + { $count } ekstra
+    }
+get-show-extra-videos =
+    { $count ->
+        [one] { $count } video
+       *[other] { $count } videoer
+    }
+get-show-extra-episodes-more = { $episodes } + flere
+get-show-batch-counting-short = tæller…
+get-show-plan-also = Også i denne torrent
+get-show-plan-different-show = Anden serie
+get-show-plan-whole-torrent = hele torrenten
+get-show-plan-videos-unit =
+    { $count ->
+        [one] video
+       *[other] videoer
+    }
+get-show-plan-other-summary = Denne torrent er til { $other }, ikke { $show }.
+get-show-plan-other-fallback = denne serie
+get-show-plan-complete-with = Komplet serie med { $items }.
+get-show-plan-complete-only = Komplet seriepakke.
+get-show-plan-includes = Indeholder { $items }.
+get-show-plan-items = { $items }.
+get-show-plan-extra-beyond =
+    { $count ->
+        [one] { $count } ekstra video ud over disse afsnit.
+       *[other] { $count } ekstra videoer ud over disse afsnit.
+    }
+get-show-go-other = Hent { $title }
+get-show-go-other-batch = Hent pakke for { $title }
+get-show-go-more-count = { $base } + { $count } flere
+get-show-go-more = { $base } + flere
 
 ## TorrentRow
 
@@ -1625,6 +1716,14 @@ downloads-files-torrents = det, torrents downloadede
 downloads-files-torrents-remote = det, torrents downloadede, slettet af { $client }
 downloads-files-folder-and = { $folder } og { $torrents }
 downloads-unsubscribe-heading = Afmeld { $title }?
+downloads-followed-times = Fulgt { $count } gange
+downloads-keep-one = Behold ét
+downloads-keep-heading = Behold ét abonnement for { $title }
+downloads-keep-confirm =
+    { $count ->
+        [one] Fjern det andet
+       *[other] Fjern de andre { $count }
+    }
 downloads-unsubscribe-base = Dens feed og downloadregel fjernes fra { $client }, så der downloades ingen nye afsnit.
 downloads-unsubscribe-complete-heading = Afmeld alle { $count } komplette serier?
 downloads-unsubscribe-complete-base = Deres feeds og downloadregler fjernes fra { $client }. Alle deres afsnit er allerede i dit bibliotek.
@@ -1881,6 +1980,7 @@ downloads-usage-watched = Set
 downloads-usage-not-watched = Ikke set
 downloads-deleting = Sletter
 downloads-delete-watched = Slet sete
+downloads-delete-watched-frees = Slet { $size } sete
 downloads-remove-all = Fjern alle { $count }
 downloads-on-disk = På disken
 downloads-nothing-downloaded = Intet downloadet
@@ -2160,13 +2260,21 @@ settings-title = Indstillinger
 settings-search-placeholder = Søg i indstillinger
 settings-needs-attention = Kræver opmærksomhed
 settings-section-library = Bibliotek
+settings-section-player = Afspiller
 settings-section-accounts = Konti
 settings-section-appearance = Udseende
 settings-section-playback = Afspilning
 settings-section-keys = Tastatur
 settings-section-downloads = Downloads
+settings-section-tracking = Sporing
+settings-section-connections = Forbindelser
 settings-section-plugins = Plugins
+settings-section-browse = Gennemse
+settings-section-storage = Data og lagring
+settings-section-security = Sikkerhed og privatliv
+settings-section-advanced = Avanceret
 settings-section-about = Om
+settings-section-supporters = Støtter
 settings-section-developer = Udvikler
 settings-results =
     { $count ->
@@ -2269,6 +2377,8 @@ settings-find-next-few =
     .words = løbende afsnit foran slet sete behold diskplads
 settings-find-unsubscribe =
     .words = afmeld feeds afsluttede
+settings-find-delete-watched =
+    .words = slet sete færdige serier frigør diskplads ryd op papirkurv
 settings-find-last-search =
     .words = downloads søgning husk
 settings-find-search-sources =
@@ -2307,6 +2417,26 @@ settings-find-ratings =
     .words = imdb kreditering bedømmelser
 settings-find-tmdb =
     .words = tmdb themoviedb kreditering film spillefilm
+settings-find-usage =
+    .words = brugslog telemetri analyse statistik send eksport
+settings-find-licenses =
+    .words = open source licenser gpl juridisk
+settings-find-privacy-policy =
+    .words = privatlivspolitik juridisk privatliv
+settings-find-supporters =
+    .words = støt donér patreon ko-fi kofi sponsor discord
+settings-find-time-format =
+    .words = ur tid 12t 24t time format am pm
+settings-find-date-format =
+    .words = dato kalender yyyy mm dd format
+settings-find-update-after-watching =
+    .words = auto markér opdater fremskridt tracker set
+settings-find-open-menu-on-add =
+    .words = sporingsmenu tilføj bibliotek spørg
+settings-find-show-airing-time =
+    .words = næste afsnit sendes nedtælling sendeplan tid
+settings-find-show-recommended =
+    .words = anbefalet til dig opdagelse hjem skjul vis
 
 ## SettingsDownloadsTab
 
@@ -2351,6 +2481,8 @@ settings-downloads-roll-over = Løbende for serier over
 settings-downloads-roll-watched = Sete afsnit
 settings-downloads-keep-all = Behold alle
 settings-downloads-keep-behind = Sete afsnit at beholde
+settings-downloads-disk-title = Diskplads
+settings-downloads-watched-on-disk = Sete afsnit på disken
 settings-downloads-subscriptions-title = Abonnementer og søgninger
 settings-downloads-last-search = Husk den sidste søgning
 settings-downloads-prune = Afmeld afsluttede serier
@@ -2371,6 +2503,7 @@ settings-developer-seconds = { $seconds } s
 settings-developer-switches = Kontakter
 settings-developer-load-images = Indlæs billeder
 settings-developer-overlay = Overlay for sideindlæsning
+settings-developer-hitboxes = Hitbox-overlay (F3+G)
 settings-developer-read-cache = Gem bibliotekslæsninger
 settings-developer-poster-pool = Varm plakater op i baggrunden
 settings-developer-options = Udviklerindstillinger
@@ -2550,6 +2683,24 @@ settings-about-ratings-helper = Oplysninger stillet til rådighed af IMDb (https
 settings-about-series-helper = AniList og TVmaze. Episodedetaljer og billeder fra ani.zip med data fra AniDB og TheTVDB. Springtider fra AniSkip.
 settings-about-logos-credit = Gennemsigtige logoer stillet til rådighed af fanart.tv
 settings-about-tmdb-credit = Dette produkt bruger TMDB API'et, men er hverken godkendt eller certificeret af TMDB.
+settings-about-contribute = Bidrag
+settings-about-help-contribute = Hjælp med at bidrage
+settings-about-help-translate = Hjælp med at oversætte
+settings-about-legal = Juridisk og kreditering
+settings-about-licenses = Open source-licenser
+settings-about-privacy-policy = Privatlivspolitik
+settings-about-link-website = Hjemmeside
+settings-about-link-discord = Discord
+settings-about-link-github = GitHub
+settings-player-title = Afspiller
+settings-tracking-title = Sporing
+settings-tracking-behavior = Adfærd
+settings-tracking-update-after-watching = Opdater fremskridt efter afspilning
+settings-tracking-open-menu-on-add = Åbn sporingsmenu ved tilføjelse til biblioteket
+settings-tracking-show-airing-time = Vis sendetid for næste afsnit
+settings-connections-title = Forbindelser
+settings-connections-tailnet-details = Tailnet-adresser og enheder
+settings-connections-open-advanced = Åbn i Avanceret
 
 ## SettingsPluginsTab
 
@@ -2568,6 +2719,25 @@ settings-plugins-language-problems =
        *[other] { $count } fejl i filerne
     }
 settings-plugins-open-folder = Åbn sprogmappen
+settings-browse-title = Gennemse
+settings-browse-discovery = Opdagelse
+settings-browse-show-recommended = Vis Anbefalet til dig
+settings-browse-airing = Sendes nu
+settings-appearance-datetime = Dato og tid
+settings-appearance-time-format = Tidsformat
+settings-appearance-date-format = Datoformat
+settings-appearance-format-system = System
+settings-appearance-time-24h = 24-timers
+settings-appearance-time-12h = 12-timers
+settings-storage-title = Data og lagring
+settings-security-title = Sikkerhed og privatliv
+settings-advanced-title = Avanceret
+settings-advanced-tailnet = Tailnet
+settings-supporters-title = Støtter
+settings-supporters-ways = Støt Anibeam
+settings-supporters-coming-soon = Kommer snart
+settings-supporters-contact = Fællesskab
+settings-supporters-join-discord = Deltag på Discord
 
 ## SettingsPlaybackTab
 
@@ -2577,6 +2747,8 @@ settings-playback-skip-intros = Spring intro over
 settings-playback-skip-outros = Spring outro over
 settings-playback-next-episode = Næste afsnit
 settings-playback-name-next = Vis næste afsnits titel
+settings-playback-picture = Billede
+settings-playback-crop-bars = Beskær sorte bjælker
 settings-playback-languages = Sprog
 settings-playback-subtitle-languages = Undertekstsprog
 settings-playback-audio-languages = Lydsprog
@@ -3067,6 +3239,7 @@ tracker-row-unknown-user = ?
 tracker-row-never = aldrig
 tracker-row-waiting = Venter på, at du godkender i browseren
 tracker-row-not-connected = Ikke forbundet
+tracker-row-link = Forbind
 tracker-row-open-again = Åbn igen
 tracker-row-open-again-tip = Åbn loginsiden igen
 tracker-row-disconnect = Afbryd
@@ -3345,6 +3518,7 @@ library-view-type-music = Musik
 library-view-type-unknown = Ukendt
 library-view-no-genre = Umatchet
 library-view-state-caught-up = Helt med
+library-view-state-in-progress = I gang
 library-view-state-not-started = Ikke startet
 library-view-next-episode = Næste afsnit om { $span }
 library-view-in-progress = { $count } i gang
@@ -3389,6 +3563,25 @@ door-not-a-torrent-action = { $value } er ikke en torrenthandling
 
 shell-starter-folder-failed = Kunne ikke oprette { $folder }: { $error }
 shell-update-gone = { -app-name } { $version } er ikke længere tilgængelig
+privacy-show-content = Vis indhold
+privacy-blurred-content = Skjult indhold, klik for at vise
+settings-privacy-title = Privatliv
+settings-privacy-mode = Slør personlige oplysninger
+settings-find-privacy =
+    .words = privatliv streamer-tilstand slør skjul personlige oplysninger e-mail navn tailscale enheder ip mac adresse sti optag
+downloads-chip-client-private = Forbundet
+frame-about-episode = Om afsnittet
+frame-about-file = Om filen
+frame-about-film = Om filmen
+about-episode-title = Titel
+about-episode-file-name = Filnavn
+about-episode-folder = Mappe
+about-episode-size = Størrelse
+about-episode-season = Sæson
+about-episode-no-season = Ingen
+about-episode-episode = Afsnit
+about-episode-extra = Ekstra
+about-episode-torrent = Torrent
 
 ## Watch together (#846)
 
@@ -3406,12 +3599,45 @@ onboarding-ready-host-on =
        *[other] { $count } enheder kan se herfra
     }
 onboarding-ready-host-pill = Til
+tour-home-title = Hjem
+tour-home-body = Dit udgangspunkt. Fortsæt hvor du slap, og få overblik over dit bibliotek.
+tour-open-library-title = Åbn dit bibliotek
+tour-open-library-body = Klik på Bibliotek i venstre bjælke for at udforske alt i dine mapper.
+tour-library-tools-title = Filtrer og sortér
+tour-library-tools-body = Søg i dit bibliotek, filtrer efter visningsstatus, eller sortér efter titel, vurdering og seneste aktivitet.
+tour-open-airing-title = Tjek Sendes nu
+tour-open-airing-body = Klik på Sendes i venstre bjælke for at se denne sæsons sendeplan.
+tour-airing-title = Sendes denne sæson
+tour-airing-body = Gennemse igangværende serier, kommende afsnit, og vælg serier at følge.
+tour-open-downloads-title = Åbn Downloads
+tour-open-downloads-body = Klik på Downloads i venstre bjælke for at styre søgninger og abonnementer.
+tour-downloads-title = Downloads
+tour-downloads-body = Søg i dine kilder, følg igangværende serier for automatiske downloads, og tjek aktive overførsler.
+tour-together-title = Se sammen
+tour-together-body = Start eller deltag i et synkroniseret Se sammen-rum med venner når som helst.
+tour-open-settings-title = Åbn Indstillinger
+tour-open-settings-body = Klik på Indstillinger nederst i bjælken for at tilpasse Anibeam.
+tour-settings-appearance-title = Udseende
+tour-settings-appearance-body = Vælg tema, mørk eller lys tilstand, tæthed og sprog.
+tour-settings-library-title = Biblioteksmapper
+tour-settings-library-body = Tilføj eller fjern animemapper, og styr hvordan biblioteket scannes.
+tour-settings-tracking-title = Sporing
+tour-settings-tracking-body = Forbind AniList eller MyAnimeList, så sete afsnit synkroniseres automatisk.
+tour-settings-plugins-title = Plugins
+tour-settings-plugins-body = Udvid Anibeam med valgfrie plugins når som helst. Nu er du klar til at udforske.
+tour-click-hint = Klik på den fremhævede knap (eller tryk på Næste)
+tour-skip = Spring rundvisning over
+tour-next = Næste
+tour-done = Forstået
+settings-about-tour = Rundvisning
+settings-about-run-tour = Tag rundvisningen
 onboarding-together-you = Dig
 onboarding-together-code = Rumkode
 onboarding-together-episode = Din serie, Afsnit 3
 onboarding-together-friend-1 = Sam
 onboarding-together-friend-2 = Robin
 onboarding-together-name = Dit navn i rum
+onboarding-together-in-sync = Synkroniseret
 onboarding-host-this-computer = Denne computer
 onboarding-host-sharing = Deler via Tailscale
 onboarding-host-sample-phone = Telefon
@@ -3421,6 +3647,10 @@ rail-room = Se sammen (Ctrl+J)
 rail-room-in = I et se sammen-rum (Ctrl+J)
 rail-join-room = Gå ind i rum
 rail-in-room = I et rum
+rail-support = Støt Anibeam
+rail-support-github-sponsors = GitHub Sponsors
+rail-support-kofi = Ko-fi
+rail-support-patreon = Patreon
 player-chrome-watch-together = Se sammen
 player-chrome-room = Rum, { $count ->
     [one] 1 person
@@ -3505,6 +3735,7 @@ room-panel-route-swarm = Værtens torrent
 room-panel-route-sources = Egne kilder
 room-panel-route-seed = Værtens seed
 room-panel-speed = { $speed }/s
+room-panel-speed-left = { $speed }, { $left }
 room-panel-peers =
     { $count ->
         [one] { $count } peer, { $seeds } seeder
