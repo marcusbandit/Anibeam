@@ -209,7 +209,7 @@ FocusScope {
     // reclaimFrameOwned() keeps their entries, in this same handler, so Escape still
     // reaches them; a second Connections on nav.changed would race this one with no
     // ordering guarantee between them.
-    Connections { target: nav; function onChanged() { frame.loadPage(); frame.hideTip(); frame.closeMenu(); removeSheet.close(); aboutSheet.close(); whatsNew.close(); scanSummary.close(); frame.reclaimFrameOwned() } }
+    Connections { target: nav; function onChanged() { frame.loadPage(); frame.hideTip(); frame.closeMenu(); removeSheet.close(); aboutSheet.close(); sendSheet.close(); whatsNew.close(); scanSummary.close(); frame.reclaimFrameOwned() } }
 
     Rail {
         id: rail
@@ -324,7 +324,9 @@ FocusScope {
             // Nothing has happened yet this run: it says so, rather than a bare stage chip
             stage: frame.devOn ? (job ? wordsOf(job.kind) : (line && line.stage ? wordsOf(line.stage) : words.t("frame-strip-ready"))) : ""
             readonly property string doing: job ? (frame.devOn ? (job.label || wordsOf(job.kind)) : (job.doing || wordsOf(job.kind))) : ""
-            message: job ? (job.total > 0 ? words.t("frame-strip-progress", { doing: doing, done: job.done, total: job.total }) : doing)
+            // A copy counts bytes, which read as sizes; every other job counts things
+            readonly property bool inBytes: !!job && job.kind === "SendToHost"
+            message: job ? (job.total > 0 ? words.t("frame-strip-progress", { doing: doing, done: inBytes ? words.bytes(job.done) : job.done, total: inBytes ? words.bytes(job.total) : job.total }) : doing)
                          : (line ? (frame.devOn ? line.message : plainOf(line)) || words.t("frame-strip-idle") : words.t("frame-strip-idle"))
             time: job || !line || !line.at || (!frame.devOn && plainOf(line) === "") ? "" : frame.formatTime(new Date(line.at * 1000))
             running: job !== null
@@ -782,6 +784,7 @@ FocusScope {
         RemoveSheet { id: removeSheet }
         MoveListsSheet { id: moveListsSheet }
         AboutEpisodeSheet { id: aboutSheet }
+        SendToHostSheet { id: sendSheet }
         WhatsNew { id: whatsNew }
         ScanSummary { id: scanSummary }
         DiscordAsk {
@@ -802,7 +805,7 @@ FocusScope {
         UpdateNotice {
             id: updateNotice
             covered: frame.fullWindow || whatsNew.visible || removeSheet.visible || connectSheet.visible || frame.onboardingShown || scanSummary.visible
-                     || aboutSheet.visible || moveListsSheet.visible
+                     || aboutSheet.visible || sendSheet.visible || moveListsSheet.visible
             anchors.right: parent.right; anchors.rightMargin: theme.space(4)
             anchors.bottom: parent.bottom; anchors.bottomMargin: rail.footHeight + theme.space(4)
         }
@@ -1277,6 +1280,11 @@ FocusScope {
         for (var a = item; a; a = a.parent) if (a.isEpisodeRow === true) return a
         return null
     }
+    // The series page that holds `item`, or null
+    function seriesPageOf(item) {
+        for (var a = item; a; a = a.parent) if (a.objectName === "series-page") return a
+        return null
+    }
     function episodeItems(row) {
         if (!row || !row.episode || !row.episode.path) return []
         var path = row.episode.path
@@ -1285,7 +1293,42 @@ FocusScope {
         out.push({ text: words.t("frame-open-folder"), icon: "folder-open", action: function() { frame.openLink(Fmt.fileUrl(path.replace(/[\\/][^\\/]*$/, ""))) } })
         out.push({ text: words.t("frame-copy-path"), icon: "copy", action: function() { frame.copyText(path, words.t("frame-path-copied")) } })
         if (row.trackable && !row.picking) out.push({ text: row.watched ? words.t("frame-mark-unwatched") : words.t("frame-mark-watched"), icon: "check-check", action: function() { row.marker() } })
+        // Send to host (#1779): a whole episode on this device, to each host that takes one
+        // A film's page lists its file as a row too: a film is not sent. Both cores go by
+        // our own kind, not the provider's format, and so does this
+        var seriesPage = frame.seriesPageOf(row)
+        var film = !!seriesPage && seriesPage.card.kind === "Movie"
+        if (!film && row.playable && !row.onlyThere && row.episode.file !== undefined && Number(row.episode.file) < 4503599627370496) {
+            var ep = row.episode
+            var title = ep.number !== undefined && ep.number !== null ? words.t("episode-number", { number: ep.number }) : row.title
+            frame.receivingHosts().forEach(function(h) {
+                out.push({ text: words.t("frame-send-to-host", { device: h.device }), icon: "send", action: function() { sendSheet.openFor(ep, title, h) } })
+            })
+        }
         return out
+    }
+    // The hosts that take an episode from this device, from the last read of the host libraries
+    function receivingHosts() {
+        var r = Door.call("ListTargets", {})
+        return r.error || !r.reply ? [] : (r.reply.hosts || []).filter(function(h) { return h.receives })
+    }
+    // A send that started: a toast now, and another when the host has it (Door.sentToHost)
+    property var sendJobs: ({})
+    function sendingToHost(job, device) {
+        var m = Object.assign({}, frame.sendJobs); m[job] = device; frame.sendJobs = m
+        frame.toast(words.t("frame-sending-to-host", { device: device }))
+    }
+    Connections {
+        target: Door
+        function onSentToHost(job, result) {
+            var m = Object.assign({}, frame.sendJobs); delete m[job]; frame.sendJobs = m
+            frame.toast(words.t(result.copied ? "frame-sent-to-host-copied" : "frame-sent-to-host", { device: result.device }))
+        }
+        function onJobFailed(job, kind, error) {
+            if (frame.sendJobs[job] === undefined) return
+            var m = Object.assign({}, frame.sendJobs); delete m[job]; frame.sendJobs = m
+            frame.fail(error)
+        }
     }
     // About episode (#1562), the menu's last row: the file behind the row under the pointer
     function aboutEpisodeItems(row) {

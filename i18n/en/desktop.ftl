@@ -1497,6 +1497,13 @@ get-show-pick-provider = Pick a provider
 # $groups is the release groups, joined with get-show-and
 get-show-plan-line = { $episodes } from { $groups } on { $source }.
 get-show-and = { $first } and { $second }
+# Where $device is a computer's name.
+get-show-not-on-host = Not on { $device }
+get-show-host-has =
+    { $count ->
+        [one] { $device } already has { $episodes }.
+       *[other] { $device } already has { $episodes }.
+    }
 get-show-library-has =
     { $count ->
         [one] Your library already has { $episodes }.
@@ -1810,6 +1817,8 @@ downloads-speed-down = { $speed }/s down
 downloads-time-left = { $time } left
 downloads-repair-trying = Trying shorter searches
 downloads-sent-to-client = Sent { $title } to { $client }
+# $client is another computer that took it and has not said it is in yet.
+downloads-sent-to-client-adding = Sent { $title } to { $client }. It is still being added.
 downloads-files-torrents = what the torrents downloaded
 downloads-files-torrents-remote = what the torrents downloaded, deleted by { $client }
 downloads-files-folder-and = { $folder } and { $torrents }
@@ -1866,6 +1875,8 @@ downloads-summary-client-off = { $client } is not connected. Check its address a
 downloads-summary-native = Anibeam searches your sources itself.
 downloads-summary-native-with = Anibeam searches your sources itself. { $client }
 downloads-subscribed-as = Subscribed as { $name }.
+# $client is another computer that was asked and has not said it follows the show yet.
+downloads-asked-to-subscribe = Asked { $client } to subscribe to { $name }. It is still setting that up.
 downloads-repaired =
     { $count ->
         [one] Repaired { $name }: the feed finds { $count } release
@@ -1880,6 +1891,11 @@ downloads-sent-torrents =
     { $count ->
         [one] Sent { $count } torrent to { $client }.
        *[other] Sent { $count } torrents to { $client }.
+    }
+downloads-sent-torrents-adding =
+    { $count ->
+        [one] Sent { $count } torrent to { $client }. It is still being added.
+       *[other] Sent { $count } torrents to { $client }. They are still being added.
     }
 downloads-added-torrents =
     { $count ->
@@ -3629,6 +3645,16 @@ place-on-host = On { $device }
 place-also-on-host = Also on { $device }
 place-on-hosts = On { $count } computers
 place-also-on-hosts = Also on { $count } computers
+downloads-target = Download to
+downloads-target-here = This device
+frame-send-to-host = Send to { $device }
+frame-sending-to-host = Sending to { $device }
+frame-sent-to-host = { $device } has your progress
+frame-sent-to-host-copied = { $device } has the episode and your progress
+send-to-host-title = Send { $episode } to { $device }
+send-to-host-progress = Your progress
+send-to-host-copy = Copy the file
+send-to-host-send = Send
 card-watched-of = { $watched } of { $total }
 card-watched-of-estimate = { $watched } of { $total }+
 card-watched = { $watched } watched

@@ -1208,6 +1208,11 @@ get-show-nothing-picked = 선택한 항목 없음
 get-show-pick-provider = 제공처 선택
 get-show-plan-line = { $source }의 { $groups }에서 { $episodes }.
 get-show-and = { $first }, { $second }
+get-show-not-on-host = { $device }에 없음
+get-show-host-has =
+    { $count ->
+       *[other] { $device }에 이미 { $episodes }이(가) 있어요.
+    }
 get-show-library-has =
     { $count ->
        *[other] 라이브러리에 이미 { $episodes }이(가) 있어요.
@@ -1458,6 +1463,7 @@ downloads-speed-down = 다운 { $speed }/s
 downloads-time-left = { $time } 남음
 downloads-repair-trying = 더 짧은 검색어로 시도 중
 downloads-sent-to-client = { $title }을(를) { $client }에 보냈어요
+downloads-sent-to-client-adding = { $title }을(를) { $client }에 보냈어요. 아직 추가하는 중이에요.
 downloads-files-torrents = 토렌트가 받은 파일
 downloads-files-torrents-remote = 토렌트가 받은 파일, { $client }이(가) 삭제
 downloads-files-folder-and = { $folder }와(과) { $torrents }
@@ -1502,6 +1508,7 @@ downloads-summary-client-off = { $client }이(가) 연결되지 않았어요. �
 downloads-summary-native = Anibeam이 소스를 직접 검색해요.
 downloads-summary-native-with = Anibeam이 소스를 직접 검색해요. { $client }
 downloads-subscribed-as = { $name }(으)로 구독했어요.
+downloads-asked-to-subscribe = { $client }에 { $name } 구독을 요청했어요. 아직 설정하는 중이에요.
 downloads-repaired =
     { $count ->
        *[other] { $name } 복구: 피드에서 릴리스 { $count }개를 찾았어요
@@ -1513,6 +1520,10 @@ downloads-repaired-keeps =
 downloads-sent-torrents =
     { $count ->
        *[other] 토렌트 { $count }개를 { $client }에 보냈어요.
+    }
+downloads-sent-torrents-adding =
+    { $count ->
+       *[other] 토렌트 { $count }개를 { $client }에 보냈어요. 아직 추가하는 중이에요.
     }
 downloads-added-torrents =
     { $count ->
@@ -2965,6 +2976,16 @@ place-on-host = { $device }에 있음
 place-also-on-host = { $device }에도 있음
 place-on-hosts = 컴퓨터 { $count }대에 있음
 place-also-on-hosts = 컴퓨터 { $count }대에도 있음
+downloads-target = 다운로드 위치
+downloads-target-here = 이 기기
+frame-send-to-host = { $device }(으)로 보내기
+frame-sending-to-host = { $device }(으)로 보내는 중
+frame-sent-to-host = { $device }에 진행 상황을 보냈어요
+frame-sent-to-host-copied = { $device }에 에피소드와 진행 상황을 복사했어요
+send-to-host-title = { $device }(으)로 { $episode } 보내기
+send-to-host-progress = 내 진행 상황
+send-to-host-copy = 파일 복사
+send-to-host-send = 보내기
 card-watched-of = { $watched } / { $total }
 card-watched-of-estimate = { $watched } / { $total }+
 card-watched = { $watched }화 시청

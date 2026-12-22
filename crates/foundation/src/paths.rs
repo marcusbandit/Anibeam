@@ -52,6 +52,12 @@ impl CorePaths {
         Path::new(&self.data_dir).join("anibeam.db")
     }
 
+    /// One note per episode on its way here from another device, naming what it has
+    /// written so far, so the next start clears what a crash left behind (#1779).
+    pub fn receiving_dir(&self) -> PathBuf {
+        Path::new(&self.data_dir).join("receiving")
+    }
+
     /// The calendar feed's iCal file, kept current while the switch is on.
     pub fn calendar_path(&self) -> PathBuf {
         Path::new(&self.data_dir).join("anibeam.ics")

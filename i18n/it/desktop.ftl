@@ -1357,6 +1357,12 @@ get-show-nothing-picked = Niente selezionato
 get-show-pick-provider = Scegli un provider
 get-show-plan-line = { $episodes } da { $groups } su { $source }.
 get-show-and = { $first } e { $second }
+get-show-not-on-host = Non su { $device }
+get-show-host-has =
+    { $count ->
+        [one] { $device } ha già { $episodes }.
+       *[other] { $device } ha già { $episodes }.
+    }
 get-show-library-has =
     { $count ->
         [one] La tua libreria ha già { $episodes }.
@@ -1621,6 +1627,7 @@ downloads-speed-down = { $speed }/s giù
 downloads-time-left = { $time } rimasti
 downloads-repair-trying = Provo ricerche più corte
 downloads-sent-to-client = { $title } inviato a { $client }
+downloads-sent-to-client-adding = { $title } inviato a { $client }. Lo sta ancora aggiungendo.
 downloads-files-torrents = quello che hanno scaricato i torrent
 downloads-files-torrents-remote = quello che hanno scaricato i torrent, eliminato da { $client }
 downloads-files-folder-and = { $folder } e { $torrents }
@@ -1669,6 +1676,7 @@ downloads-summary-client-off = { $client } non è collegato. Controlla indirizzo
 downloads-summary-native = Anibeam cerca da solo nelle tue fonti.
 downloads-summary-native-with = Anibeam cerca da solo nelle tue fonti. { $client }
 downloads-subscribed-as = Iscritto come { $name }.
+downloads-asked-to-subscribe = Chiesto a { $client } di iscriversi a { $name }. È ancora in configurazione.
 downloads-repaired =
     { $count ->
         [one] { $name } riparata: il feed trova { $count } release
@@ -1683,6 +1691,11 @@ downloads-sent-torrents =
     { $count ->
         [one] { $count } torrent inviato a { $client }.
        *[other] { $count } torrent inviati a { $client }.
+    }
+downloads-sent-torrents-adding =
+    { $count ->
+        [one] { $count } torrent inviato a { $client }. Lo sta ancora aggiungendo.
+       *[other] { $count } torrent inviati a { $client }. Li sta ancora aggiungendo.
     }
 downloads-added-torrents =
     { $count ->
@@ -3202,6 +3215,16 @@ place-on-host = Su { $device }
 place-also-on-host = Anche su { $device }
 place-on-hosts = Su { $count } computer
 place-also-on-hosts = Anche su { $count } computer
+downloads-target = Scarica su
+downloads-target-here = Questo dispositivo
+frame-send-to-host = Invia a { $device }
+frame-sending-to-host = Invio a { $device }
+frame-sent-to-host = { $device } ha i tuoi progressi
+frame-sent-to-host-copied = { $device } ha l'episodio e i tuoi progressi
+send-to-host-title = Invia { $episode } a { $device }
+send-to-host-progress = I tuoi progressi
+send-to-host-copy = Copia il file
+send-to-host-send = Invia
 card-watched-of = { $watched } di { $total }
 card-watched-of-estimate = { $watched } di { $total }+
 card-watched = { $watched } visti

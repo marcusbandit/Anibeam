@@ -189,7 +189,18 @@ pub const PLAYER_CALLS: &[&str] = &[
 pub const FEATURE_DOWNLOADS: &str = "downloads";
 /// The `Call` variants [`CALL`] also takes with [`FEATURE_DOWNLOADS`], from the
 /// owner's devices: the desktop's own download and subscribe.
-pub const DOWNLOAD_CALLS: &[&str] = &["DownloadReleasesWith", "Subscribe"];
+pub const DOWNLOAD_CALLS: &[&str] = &["DownloadReleasesWith", "DownloadMovie", "Subscribe"];
+/// In [`Hello::features`] beside [`FEATURE_DOWNLOADS`] when `DownloadMovie` is among the
+/// [`DOWNLOAD_CALLS`] the host takes (#1779). A host from before it takes the other two
+/// alone and refuses a film.
+pub const FEATURE_FILMS: &str = "download-film";
+/// `POST`: an [`Offer`] of one episode from another of the owner's devices (#1779),
+/// with [`FEATURE_RECEIVE`]. The answer is [`Received`]: its history merged, or a
+/// [`Received::token`] to `PUT` the file's bytes to at [`receive_path`].
+pub const RECEIVE: &str = "/api/v1/receive";
+/// In [`Hello::features`] when the host takes episodes sent to it at [`RECEIVE`]. Like
+/// downloads, said only to the owner's devices, the only ones it takes them from.
+pub const FEATURE_RECEIVE: &str = "receive";
 /// In [`Hello::features`] when the host takes [`TRACKER_CALLS`].
 pub const FEATURE_TRACKERS: &str = "trackers";
 /// The `Call` variants [`CALL`] also takes with [`FEATURE_TRACKERS`], from any
@@ -312,6 +323,69 @@ pub fn hls_playlist(duration: f64, query: &str) -> Option<String> {
     }
     out.push_str("#EXT-X-ENDLIST\n");
     Some(out)
+}
+
+/// `PUT` the file of an [`Offer`] here, with the [`Received::token`] the host answered.
+/// The token is good for one file, of exactly [`Offer::size`] bytes, put in order in
+/// chunks. `DELETE` the same path to give up, and the host drops what it wrote.
+pub fn receive_path(token: &str) -> String {
+    format!("{RECEIVE}/{token}")
+}
+
+/// `POST /api/v1/receive`: one episode a device sends its host (#1779).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Offer {
+    /// An `anibeam-export` document, as JSON text, with the episode's series alone and
+    /// the history of that episode alone, by the paths on the sending device.
+    pub document: String,
+    /// The library's own name for the series there, from its folders: which of the folders
+    /// below is the show's, when the library read straight through one.
+    #[serde(default)]
+    pub name: String,
+    /// The series' folder under its library folder there, `/` between folders
+    /// (`Show/Season 2`): where a show the host does not hold goes here. A film's is the
+    /// folder it has to itself in a Movies folder, or empty.
+    #[serde(default)]
+    pub folder: String,
+    /// Whether the document's match is only the sending device's guess: the host places
+    /// the file by it and keeps nothing of it.
+    #[serde(default)]
+    pub guessed: bool,
+    /// Whether the series holds several seasons there, so its match is the first one's and
+    /// not this episode's.
+    #[serde(default)]
+    pub spans: bool,
+    /// The file's path under its series' folder there, `/` between folders: where it
+    /// goes under the same series here. A film's is its file name.
+    pub file: String,
+    /// The episode's number and season there; an extra has no number.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub season: Option<u32>,
+    #[serde(default)]
+    pub extra: bool,
+    /// The file's size in bytes, which the `PUT` must bring exactly; 0 without a copy.
+    pub size: u64,
+    /// Whether the file comes too. Without it only the history merges, which needs
+    /// the series here already.
+    pub copy: bool,
+}
+
+/// The answer to an [`Offer`].
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Received {
+    /// Where to `PUT` the file ([`receive_path`]); absent when none is wanted: no copy
+    /// was asked for, or the host has the same file already.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
+    /// The history rows the host took, once it merged them: at the offer when no file
+    /// comes, in the answer to the `PUT` when one does.
+    #[serde(default)]
+    pub merged: u64,
+    /// Set when the host had the same file, so nothing was copied.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub had: bool,
 }
 
 /// The query of a [`PAIR_START`] request.

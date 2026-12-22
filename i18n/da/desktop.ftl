@@ -1357,6 +1357,12 @@ get-show-nothing-picked = Intet valgt
 get-show-pick-provider = Vælg en kilde
 get-show-plan-line = { $episodes } fra { $groups } på { $source }.
 get-show-and = { $first } og { $second }
+get-show-not-on-host = Ikke på { $device }
+get-show-host-has =
+    { $count ->
+        [one] { $device } har allerede { $episodes }.
+       *[other] { $device } har allerede { $episodes }.
+    }
 get-show-library-has =
     { $count ->
         [one] Dit bibliotek har allerede { $episodes }.
@@ -1621,6 +1627,7 @@ downloads-speed-down = { $speed }/s ned
 downloads-time-left = { $time } tilbage
 downloads-repair-trying = Prøver kortere søgninger
 downloads-sent-to-client = Sendte { $title } til { $client }
+downloads-sent-to-client-adding = Sendte { $title } til { $client }. Den bliver stadig tilføjet.
 downloads-files-torrents = det, torrents downloadede
 downloads-files-torrents-remote = det, torrents downloadede, slettet af { $client }
 downloads-files-folder-and = { $folder } og { $torrents }
@@ -1669,6 +1676,7 @@ downloads-summary-client-off = { $client } er ikke forbundet. Tjek adressen og a
 downloads-summary-native = Anibeam søger selv i dine kilder.
 downloads-summary-native-with = Anibeam søger selv i dine kilder. { $client }
 downloads-subscribed-as = Abonnerer som { $name }.
+downloads-asked-to-subscribe = Bad { $client } om at abonnere på { $name }. Det bliver stadig sat op.
 downloads-repaired =
     { $count ->
         [one] Reparerede { $name }: feedet finder { $count } udgivelse
@@ -1683,6 +1691,11 @@ downloads-sent-torrents =
     { $count ->
         [one] Sendte { $count } torrent til { $client }.
        *[other] Sendte { $count } torrents til { $client }.
+    }
+downloads-sent-torrents-adding =
+    { $count ->
+        [one] Sendte { $count } torrent til { $client }. Den bliver stadig tilføjet.
+       *[other] Sendte { $count } torrents til { $client }. De bliver stadig tilføjet.
     }
 downloads-added-torrents =
     { $count ->
@@ -3206,6 +3219,16 @@ place-also-on-hosts =
         [one] Også på { $count } computer
        *[other] Også på { $count } computere
     }
+downloads-target = Download til
+downloads-target-here = Denne enhed
+frame-send-to-host = Send til { $device }
+frame-sending-to-host = Sender til { $device }
+frame-sent-to-host = { $device } har din fremgang
+frame-sent-to-host-copied = { $device } har afsnittet og din fremgang
+send-to-host-title = Send { $episode } til { $device }
+send-to-host-progress = Din fremgang
+send-to-host-copy = Kopier filen
+send-to-host-send = Send
 card-watched-of = { $watched } af { $total }
 card-watched-of-estimate = { $watched } af { $total }+
 card-watched = { $watched } set

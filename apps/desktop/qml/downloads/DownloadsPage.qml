@@ -24,11 +24,16 @@
 // never downloads anything. A subscription or a downloaded show opens the older ShowDetail,
 // with its feed and torrents. Every removal goes through the frame's removal sheet.
 //
+// With a host on the tailnet that takes downloads from this device (#1779), the head also
+// says where they go: This device, or the host. The pick is remembered, and every Get,
+// Follow and download on the page goes there; one sent to the host lands in its library.
+//
 // The subscriptions are the frame's (it reads them for the rail's badge); this page asks
 // for a fresh read on open. The transfers are the one place in the app that polls: every
 // two seconds while something is downloading and the page is up, every fifteen while
 // nothing is, and not at all while the removal sheet is open.
 import QtQuick
+import QtCore
 import com.marcusrosado.Anibeam
 
 Item {
@@ -72,6 +77,64 @@ Item {
     readonly property var savedClients: status && status.settings && status.settings.saved_clients ? status.settings.saved_clients : []
     // The client in use by the name it was saved under, once there is more than one to
     // tell apart (the saved ones and Anibeam's own); with one, plain "qBittorrent"
+    // ---- Where downloads go (#1779): this device, or a host that takes them from it. The
+    // hosts come from the last read of the host libraries; with none, the page is as it was
+    property var hosts: []
+    function readTargets() {
+        var r = Door.call("ListTargets", {})
+        if (!r.error && r.reply) page.hosts = r.reply.hosts || []
+    }
+    // The picked host, by its stable id; the name is for what is said while it is away
+    Settings { id: targetPref; location: Shell.settingsUrl; category: "downloads"; property string hostId: ""; property string hostName: "" }
+    // The hosts to pick from: each that takes downloads, and the picked one even while it is
+    // away, so a download never lands on this device in its place without a word. The core
+    // says the host is away when it does not answer
+    readonly property var downloadHosts: {
+        var out = page.hosts.filter(function(h) { return h.downloads })
+        if (targetPref.hostId !== "" && !out.some(function(h) { return h.id === targetPref.hostId })) {
+            var known = page.hosts.filter(function(h) { return h.id === targetPref.hostId })
+            out.push(known.length ? known[0] : { id: targetPref.hostId, device: targetPref.hostName })
+        }
+        return out
+    }
+    // The picked host, or null for this device
+    readonly property var target: {
+        for (var i = 0; i < downloadHosts.length; i++) if (downloadHosts[i].id === targetPref.hostId) return downloadHosts[i]
+        return null
+    }
+    function pickTarget(host) {
+        page.heldAway = false
+        targetPref.hostName = host ? host.device : ""
+        targetPref.hostId = host ? host.id : ""
+    }
+    // Who takes a download, read once when it is sent: `to` as a call names it (an empty
+    // list is this device), and `name`, the host or this device's torrent client. A retry,
+    // the follow after a Get and what is said at the end use the same one, whatever is picked
+    // by then.
+    function taker() {
+        return page.target ? { to: [{ holder: "Host", id: page.target.id, device: page.target.device }], name: page.target.device }
+                           : { to: [], name: page.clientName }
+    }
+    // What the picked host holds of the open show, from the last read of it: { read, series,
+    // episodes }, or null for this device. `read` is false when that read did not find the
+    // host: what it has is not known, and nothing is picked or sent until it is
+    property var held: null
+    readonly property bool heldUnread: held !== null && !held.read
+    property bool heldAway: false
+    onHeldUnreadChanged: { heldAway = false; if (!heldUnread) readTargets() }
+    // Asking has the core look for the host again
+    Timer { interval: 2000; repeat: true; running: page.visible && page.heldUnread; onTriggered: { page.readHeld(); page.heldAway = page.heldUnread } }
+    function readHeld() {
+        var next = null, show = page.getShow
+        if (page.target && show) {
+            var names = show.names && show.names.length ? show.names : (show.queries || []).concat([show.title || ""])
+            var r = Door.call("TargetHas", { to: page.taker().to[0], series: show.seriesId >= 0 ? show.seriesId : null, anilist: show.anilistId > 0 ? show.anilistId : null, names: names.filter(function(n) { return !!n }).map(String) })
+            next = r.error || !r.reply ? { read: false, series: null, episodes: [] } : { read: r.reply.read, series: r.reply.series, episodes: r.reply.episodes || [] }
+        }
+        if (JSON.stringify(next) !== JSON.stringify(page.held)) page.held = next
+    }
+    onTargetChanged: readHeld()
+    onGetShowChanged: readHeld()
     readonly property string activeClientName: {
         var s = status ? status.settings : null
         if (!s || savedClients.length === 0) return clientName
@@ -210,8 +273,9 @@ Item {
     Timer { id: libDebounce; interval: 400; onTriggered: page.loadLibrary() }
     Connections {
         target: Door
-        function onSeriesChanged() { libDebounce.restart() }
-        function onSeriesRemoved() { libDebounce.restart() }
+        // A read of the host libraries says so in series changes: the targets may have too
+        function onSeriesChanged() { libDebounce.restart(); page.readTargets(); page.readHeld() }
+        function onSeriesRemoved() { libDebounce.restart(); page.readHeld() }
     }
     readonly property var diskById: { var m = {}; for (var i = 0; i < diskCards.length; i++) m[diskCards[i].id] = diskCards[i]; return m }
     // The library series a torrent group is of, when it has files here
@@ -413,7 +477,8 @@ Item {
     // ---- A magnet downloads where its row says: into a library show's folder, under the
     // name the show view would give a show not in the library yet, or into the films' folder.
     // The core checks it for a video once the client knows its files
-    // Each magnet sent, by job: { title, retry }, until the client has it or it fails
+    // Each magnet and feed entry sent, by job: { title, client, retry }, until the client has
+    // it or it fails
     property var magnetJobs: ({})
     function takeMagnet(link) {
         page.closeGet()
@@ -433,24 +498,29 @@ Item {
     }
     function getMagnet(row) {
         if (!page.magnetOk) return
-        var link = page.query, m = page.magnet
+        page.sendMagnet(row, page.query, page.magnet, page.taker())
+    }
+    function sendMagnet(row, link, m, taker) {
         var title = m.name || m.show || m.hash
         var r
-        if (row.film) r = Door.call("DownloadMovie", { link: link, needs_video: true })
+        if (row.film) r = Door.call("DownloadMovie", { link: link, needs_video: true, to: taker.to })
         else {
             var show = row.lib ? page.showFromCard(row.lib, m.show) : page.showFromHit(row.ani, m.show)
             // Never rolling: a pasted magnet is fetched whole, as it was asked for
-            var options = { needs_video: true, rolling: false }
+            var options = { needs_video: true, rolling: false, to: taker.to }
             if (row.lib) options.series = row.lib.id
             var item = { title: m.name || m.hash, link: link }
             r = Door.downloadReleasesWith([item], show.folderName || show.saveName || show.title, options)
         }
-        var retry = function() { search.text = link; page.getMagnet(row) }
-        if (r.error) { frame.fail(r.error, retry); return }
+        if (page.awaitSent(r, title, taker, function() { page.sendMagnet(row, link, m, taker) })) search.text = ""
+    }
+    // Holds a started download until it was taken or failed; false when it did not start
+    function awaitSent(r, title, taker, retry) {
+        if (r.error) { frame.fail(r.error, retry); return false }
         var jobs = Object.assign({}, page.magnetJobs)
-        jobs[r.reply.job] = { title: title, retry: retry }
+        jobs[r.reply.job] = { title: title, client: taker.name, retry: retry }
         page.magnetJobs = jobs
-        search.text = ""
+        return true
     }
 
     // ---- The show view: a show, its providers' releases, the plan
@@ -459,6 +529,7 @@ Item {
     property string getActive: ""
     property var getJobs: ({})
     property real getJob: -1
+    property string getTaker: ""
     property real followJob: -1
     property var pendingFollow: null
     property bool getActing: false
@@ -600,6 +671,7 @@ Item {
     // Get says it is sending the moment it is clicked; the call goes out a frame later, so
     // the button has turned before anything waits on the client
     function getAndFollow(plan) {
+        if (!plan.taker) plan.taker = page.taker()
         page.getLine = ""
         page.failGet(null)
         page.getRetry = function() { page.getAndFollow(plan) }
@@ -616,9 +688,10 @@ Item {
             sendTimer.plan = null
             page.pendingFollow = plan.follow ? plan : null
             if (plan.items.length) {
-                var r = Door.downloadReleasesWith(plan.items, plan.name, plan.options || {})
+                var r = Door.downloadReleasesWith(plan.items, plan.name, Object.assign({}, plan.options || {}, { to: plan.taker.to }))
                 if (r.error) { page.getActing = false; page.failGet(r.error, page.getRetry); return }
                 page.getJob = r.reply.job
+                page.getTaker = plan.taker.name
             } else if (plan.follow) page.follow(plan)
             else page.getActing = false
         }
@@ -627,7 +700,7 @@ Item {
         page.pendingFollow = null
         page.followPlan = plan
         var series = plan.options && plan.options.series != null ? plan.options.series : -1
-        var r = Door.subscribe(plan.followQuery, plan.endpoint, plan.followItems, plan.name, plan.query !== plan.followQuery ? plan.query : "", series)
+        var r = Door.subscribe(plan.followQuery, plan.endpoint, plan.followItems, plan.name, plan.query !== plan.followQuery ? plan.query : "", series, plan.taker.to)
         if (r.error) { page.getActing = false; page.failGet(r.error, function() { page.follow(plan) }); return }
         page.followJob = r.reply.job
         page.getActing = true
@@ -1101,22 +1174,30 @@ Item {
         page.actionLine = ""
         page.failAction(null)
     }
-    function subscribe() {
-        if (!page.state) return
-        page.actionRetry = page.subscribe
-        var wire = page.state.wireQuery && page.state.wireQuery !== page.state.query ? page.state.wireQuery : ""
-        act(Door.subscribe(page.state.query, page.state.endpoint, page.state.items, page.nameText, wire, -1))
+    // The last action on the release list: who took it
+    property string actionTaker: ""
+    function subscribe() { if (page.state) page.subscribeTo(page.state, page.nameText, page.taker()) }
+    function subscribeTo(state, name, taker) {
+        page.actionRetry = function() { page.subscribeTo(state, name, taker) }
+        page.actionTaker = taker.name
+        var wire = state.wireQuery && state.wireQuery !== state.query ? state.wireQuery : ""
+        act(Door.subscribe(state.query, state.endpoint, state.items, name, wire, -1, taker.to))
     }
-    function download(items) {
-        if (!items.length) return
-        page.actionRetry = function() { page.download(items) }
-        act(Door.downloadReleases(items, page.nameText))
+    function download(items) { if (items.length) page.downloadTo(items, page.nameText, page.taker()) }
+    function downloadTo(items, name, taker) {
+        page.actionRetry = function() { page.downloadTo(items, name, taker) }
+        page.actionTaker = taker.name
+        act(taker.to.length ? Door.downloadReleasesWith(items, name, { to: taker.to }) : Door.downloadReleases(items, name))
     }
     function movie() {
         var one = selectedItems()
         if (one.length !== 1) { page.actionRetry = null; page.failAction(null); page.actionError = words.t("downloads-movie-tick-one"); return }
-        page.actionRetry = page.movie
-        act(Door.call("DownloadMovie", { link: one[0].link }))
+        page.movieTo(one[0].link, page.taker())
+    }
+    function movieTo(link, taker) {
+        page.actionRetry = function() { page.movieTo(link, taker) }
+        page.actionTaker = taker.name
+        act(Door.call("DownloadMovie", { link: link, to: taker.to }))
     }
     function previewSubscription() {
         if (!page.state) return
@@ -1405,8 +1486,13 @@ Item {
     }
     function downloadEntry(e) {
         var name = page.detailRule ? page.detailRule.name : Fmt.baseName(page.detail.folder || "")
-        page.act(Door.downloadReleases([{ title: e.title, link: e.link, seeders: e.seeders, leechers: e.leechers, downloads: e.downloads, size: e.size, page: e.page }], name))
-        frame.toast(words.t("downloads-sent-to-client", { title: e.title, client: page.clientName }))
+        var item = { title: e.title, link: e.link, seeders: e.seeders, leechers: e.leechers, downloads: e.downloads, size: e.size, page: e.page }
+        page.sendEntry(item, name, page.detailShow ? page.detailShow.series_id : null, page.taker())
+    }
+    // Said to be sent once the client or the host took it, and a failure shows over the show
+    function sendEntry(item, name, series, taker) {
+        var r = taker.to.length ? Door.downloadReleasesWith([item], name, { to: taker.to, series: series }) : Door.downloadReleases([item], name)
+        page.awaitSent(r, item.title, taker, function() { page.sendEntry(item, name, series, taker) })
     }
     function control(hash, action) { controlMany([hash], action) }
     // The lowest episode a torrent carries, skipped files aside, so the show view and
@@ -1775,14 +1861,15 @@ Item {
             if (job === page.followJob) {
                 page.followJob = -1
                 page.getActing = false
-                page.getLine = (page.getLine !== "" ? page.getLine + " " : "") + words.t("downloads-subscribed-as", { name: result.name })
+                page.getLine = (page.getLine !== "" ? page.getLine + " " : "") + (result.pending ? words.t("downloads-asked-to-subscribe", { name: result.name, client: page.followPlan.taker.name }) : words.t("downloads-subscribed-as", { name: result.name }))
                 page.loadRules()
                 return
             }
             if (job !== page.actionJob) return
             page.acting = false
-            page.actionLine = words.t("downloads-subscribed-as", { name: result.name })
-            page.watchSubscription(result)
+            page.actionLine = result.pending ? words.t("downloads-asked-to-subscribe", { name: result.name, client: page.actionTaker }) : words.t("downloads-subscribed-as", { name: result.name })
+            // A host's rule lives there: its result names no folder, and there is nothing here to open
+            if (result.save_path) page.watchSubscription(result)
         }
         function onSubscriptionRepaired(job, name, mustContain, found) {
             if (job !== page.repairJob) return
@@ -1814,13 +1901,13 @@ Item {
         function onTorrentsAdded(job, result) {
             var sent = page.takeMagnetJob(job)
             if (sent) {
-                frame.toast(words.t("downloads-sent-to-client", { title: sent.title, client: page.clientName }))
+                frame.toast(words.t(result.pending ? "downloads-sent-to-client-adding" : "downloads-sent-to-client", { title: sent.title, client: sent.client }))
                 page.pollTorrents()
                 return
             }
             if (job === page.getJob) {
                 page.getJob = -1
-                page.getLine = words.t("downloads-sent-torrents", { count: result.count, client: page.clientName })
+                page.getLine = words.t(result.pending ? "downloads-sent-torrents-adding" : "downloads-sent-torrents", { count: result.count, client: page.getTaker })
                 page.pollTorrents()
                 if (page.pendingFollow) page.follow(page.pendingFollow)
                 else page.getActing = false
@@ -1828,7 +1915,7 @@ Item {
             }
             if (job !== page.actionJob) return
             page.acting = false
-            page.actionLine = words.t("downloads-added-torrents", { count: result.count })
+            page.actionLine = result.pending ? words.t("downloads-sent-torrents-adding", { count: result.count, client: page.actionTaker }) : words.t("downloads-added-torrents", { count: result.count })
             page.selected = {}
             page.pollTorrents()
         }
@@ -1929,6 +2016,7 @@ Item {
     Timer { interval: page.activeTorrents.length || page.watching ? 2000 : 15000; running: page.visible && Door.ready && page.torrentOn && !frame.removalOpen; repeat: true; onTriggered: page.pollTorrents() }
     Component.onCompleted: {
         reload()
+        readTargets()
         connect()
         loadRules()
         pollTorrents()
@@ -2055,6 +2143,10 @@ Item {
 
         // ---- The head: back (with a show open), the title, the two halves in plain words
         PageHead {
+            id: pageHead
+            // Room for the target beside the title: what only says all is well gives way, and
+            // with a host picked so does this device's client
+            readonly property bool tight: page.downloadHosts.length > 0 && width < theme.space(260)
             text: words.t("downloads-title")
             trailingSpacing: theme.space(4)
             leading: Button {
@@ -2066,8 +2158,21 @@ Item {
                 onClicked: page.closeGet()
                 Tooltip { msg: "downloads-back" }
             }
+            // Where downloads go, once a host takes them: this device or the host
+            Seg {
+                objectName: "downloads-target"
+                visible: page.downloadHosts.length > 0
+                anchors.verticalCenter: parent.verticalCenter
+                small: true
+                accessibleName: words.t("downloads-target")
+                options: [{ text: words.t("downloads-target-here"), icon: "hard-drive", name: "here" }].concat(page.downloadHosts.map(function(h) { return { text: h.device, icon: "monitor", name: h.device } }))
+                index: page.target ? page.downloadHosts.indexOf(page.target) + 1 : 0
+                onPicked: function(i) { page.pickTarget(i === 0 ? null : page.downloadHosts[i - 1]) }
+                Tooltip { msg: "downloads-target" }
+            }
             Label {
                 objectName: "downloads-search-chip"
+                visible: !(pageHead.tight && page.searchReady)
                 anchors.verticalCenter: parent.verticalCenter
                 text: page.searchReady ? words.t("downloads-chip-search-ready") : page.connecting ? words.t("downloads-chip-search-starting") : words.t("downloads-chip-search-off")
                 role: "ledger"; font.pointSize: theme.typeNormal
@@ -2079,6 +2184,7 @@ Item {
             }
             Label {
                 objectName: "downloads-client-chip"
+                visible: !page.target
                 anchors.verticalCenter: parent.verticalCenter
                 text: page.settingUp ? page.setupLabel : page.torrentOn ? words.t("downloads-chip-client-on", { client: page.activeClientName, version: page.torrent.version }) : words.t("downloads-chip-client-off", { client: page.activeClientName })
                 role: "ledger"; font.pointSize: theme.typeNormal
@@ -2096,7 +2202,10 @@ Item {
                 Tooltip { text: (page.torrentOn ? (frame.prefs.privacyMode ? words.t("downloads-chip-client-private") : page.status.settings.torrent_url.replace(/\/\/[^\/@]*@/, "//")) : words.t("downloads-chip-client-not-connected", { client: page.activeClientName })) + "\n" + words.t("downloads-chip-client-switch") }
             }
             Button {
-                text: page.connecting || page.settingUp ? words.t("downloads-connecting") : words.t("downloads-reconnect")
+                readonly property string said: page.connecting || page.settingUp ? words.t("downloads-connecting") : words.t("downloads-reconnect")
+                visible: !page.target
+                text: pageHead.tight ? "" : said
+                accessibleName: said
                 icon: "refresh-cw"
                 flat: true
                 enabled: !page.connecting && !page.settingUp
@@ -2712,7 +2821,10 @@ Item {
                 active: page.getActive
                 sourceOn: function(name) { var m = frame.downloadsSources; return page.sourceOn(name) }
                 acting: page.getActing
-                clientName: page.activeClientName
+                clientName: page.target ? page.target.device : page.activeClientName
+                hostName: page.target ? page.target.device : ""
+                held: page.held
+                away: page.heldAway
                 actionLine: page.getLine
                 actionError: page.getError
                 actionErrorDetail: page.getErrorDetail

@@ -790,6 +790,7 @@ impl Work {
                 name: Some(plan.name.clone()),
                 wire_query: (f.query != plan.follow_query).then(|| f.query.clone()),
                 series: show.series,
+                to: Vec::new(),
             });
             // The episodes are on their way either way; the answer says what did not happen
             if let Err(e) = followed {
