@@ -661,10 +661,11 @@ pub(crate) fn leads_release_tail(word: &str) -> bool {
 }
 
 /// What a release says between its year and its tail beside the words of `RELEASE_TOKEN`: a
-/// streaming service or an edition. Read only there, since most are plain words.
+/// streaming service, an edition, a language or a picture format. Read only there, since most
+/// are plain words.
 static AFTER_YEAR: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)^(?:nf|cr|hulu|max|pcok|pmtp|proper|rerip|internal|limited|extended|uncut|unrated|remastered|theatrical|directors?|cut|edition|imax|criterion|multi|dual|dubbed|subbed|3d)$",
+        r"(?i)^(?:nf|cr|hulu|max|pcok|pmtp|proper|rerip|internal|limited|extended|uncut|unrated|remastered|theatrical|directors?|cut|edition|imax|criterion|dc|multi|dual|audio|dl|dubbed|subbed|3d|dv|dovi|hdr10plus|hdr10\+|japanese|english|german|french|truefrench|italian|spanish|castellano|latino|portuguese|dutch|danish|swedish|norwegian|finnish|nordic|polish|czech|hungarian|russian|ukrainian|turkish|greek|hebrew|arabic|hindi|thai|vietnamese|korean|chinese|mandarin|cantonese)$",
     )
     .unwrap()
 });
