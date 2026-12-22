@@ -77,7 +77,8 @@ Sheet {
         anchorItem = anchor || null
         if (room.waiting === null) room.error = ""
         editingName = room.needsName && room.waiting !== null
-        nameField.text = room.name !== "" ? room.name : room.suggestedName
+        // Privacy mode keeps the account's name it would suggest off the screen
+        nameField.text = room.name !== "" ? room.name : frame.prefs.privacyMode === true ? "" : room.suggestedName
         root.present()
         place()
         if (inPlayer) player.openMenus++
@@ -90,9 +91,12 @@ Sheet {
         editingName = false
         removing = -1
         leaving = false
+        afterName = ""
+        codeField.clear()
         hideCode()
         if (inPlayer) { player.openMenus--; player.showChrome() }
     }
+    Component.onCompleted: lastInfo = room.info
     Component.onDestruction: root.close()
 
     // Get media on a series asks first how much of the show to fetch (#922, #1619), and a
@@ -107,7 +111,7 @@ Sheet {
         function onInfoChanged() {
             var m = frame.menuPanel
             if (!m.open || m.tag !== "room-choices") return
-            var i = root.info
+            var i = root.room.info
             if (!i || !i.episode || i.episode.episode_key !== root.choiceEpisode
                 || (!i.can_fetch && !i.can_get_more)) m.close()
         }
@@ -136,7 +140,7 @@ Sheet {
     Connections {
         target: root.room
         function onInfoChanged() {
-            var i = root.info
+            var i = root.room.info
             if (root.removing >= 0 && (!i || !i.host || !i.members.some(function(m) { return m.id === root.removing })))
                 root.removing = -1
         }
@@ -177,12 +181,22 @@ Sheet {
         editingName = false
         return true
     }
-    // A code typed before the name goes out once there is one
+    // Start pressed or a code typed before there was a name goes on once there is one
+    property string afterName: ""
     function saveName() {
-        var waited = room.waiting !== null
-        if (nameReady() && !waited && codeField.full) room.join(codeField.text)
+        var next = room.waiting === null ? afterName : ""
+        if (!nameReady()) return
+        if (next === "start") start()
+        else if (next === "join" && codeField.full) joinTyped()
     }
-    function joinTyped() { if (nameReady()) room.join(codeField.text) }
+    function joinTyped() {
+        afterName = ""
+        if (nameReady()) room.join(codeField.text); else afterName = "join"
+    }
+    function start() {
+        afterName = ""
+        if (nameReady()) room.create(inPlayer ? player.session.session : null); else afterName = "start"
+    }
     Connections {
         target: root.room
         function onErrorChanged() { if (root.open && codeField.invalid) codeField.shake() }
@@ -353,7 +367,7 @@ Sheet {
                     invalid: room.error !== "" && room.busy === "" && full && !root.nameWrong
                     onFilled: root.joinTyped()
                     onSubmitted: root.joinTyped()
-                    onTextChanged: if (room.error !== "" && !full) room.error = ""
+                    onTextChanged: if (text.length < length) { if (root.afterName === "join") root.afterName = ""; if (room.error !== "") room.error = "" }
                 }
                 // One button for each step: paste what was copied, join with what was typed, or
                 // try once more
@@ -433,7 +447,7 @@ Sheet {
                     placeholder: words.t("room-panel-name-placeholder")
                     accessibleName: words.t("room-panel-name-label")
                     invalid: root.nameWrong
-                    onEdited: if (root.nameWrong) room.error = ""
+                    onTextChanged: if (root.nameWrong) room.error = ""
                     Keys.onReturnPressed: root.saveName()
                     Keys.onEnterPressed: root.saveName()
                 }
@@ -474,7 +488,7 @@ Sheet {
                     busy: room.busy === "create"
                     enabled: root.turn < 0.5 && room.busy !== "join" && (!root.inPlayer || !!(root.player.session && !root.player.closed))
                     takesFocus: !root.inPlayer
-                    onClicked: if (root.nameReady()) room.create(root.inPlayer ? root.player.session.session : null)
+                    onClicked: root.start()
                 }
             }
         }
@@ -484,6 +498,8 @@ Sheet {
         Column {
             id: inside
             visible: root.turning
+            // Off with the view, so nothing in it keeps the keyboard
+            enabled: root.turning
             width: content.wide
             spacing: theme.space(4)
 
@@ -542,7 +558,7 @@ Sheet {
                 }
                 PrivacyBlur {
                     id: roomCodeBlur
-                    active: invite.reveal > 0
+                    active: root.codeShown || invite.reveal > 0
                     x: invite.side; y: invite.codeY
                     width: codeLetters.width; height: codeLetters.height
                     RoomCode {
@@ -1050,6 +1066,7 @@ Sheet {
                     confirmText: words.t("room-panel-leave-confirm")
                     confirmIcon: "log-out"
                     keepText: words.t("room-panel-leave-stay")
+                    takesFocus: !root.inPlayer
                     onAccepted: room.leave()
                     onKept: root.leaving = false
                 }

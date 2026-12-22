@@ -13,6 +13,8 @@ Grid {
     property string keepText: words.t("inline-confirm-keep")
     // The question over the buttons, both in the middle
     property bool centred: false
+    // False where a button must never hold the keyboard (Button.qml), as in the player
+    property bool takesFocus: true
     signal accepted()
     signal kept()
     property real maxWidth: -1
@@ -43,7 +45,7 @@ Grid {
     Row {
         id: buttons
         spacing: root.columnSpacing
-        Button { objectName: root.objectName !== "" ? root.objectName + "-ok" : ""; text: root.confirmText; icon: root.confirmIcon; danger: true; onClicked: root.accepted() }
-        Button { objectName: root.objectName !== "" ? root.objectName + "-keep" : ""; text: root.keepText; flat: true; onClicked: root.kept() }
+        Button { objectName: root.objectName !== "" ? root.objectName + "-ok" : ""; text: root.confirmText; icon: root.confirmIcon; danger: true; enabled: root.visible; takesFocus: root.takesFocus; onClicked: root.accepted() }
+        Button { objectName: root.objectName !== "" ? root.objectName + "-keep" : ""; text: root.keepText; flat: true; enabled: root.visible; takesFocus: root.takesFocus; onClicked: root.kept() }
     }
 }
