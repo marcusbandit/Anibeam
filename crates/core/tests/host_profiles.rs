@@ -290,6 +290,7 @@ fn only_the_owners_devices_download_to_the_host() {
         name: None,
         wire_query: None,
         series: None,
+        to: Vec::new(),
     };
     assert_eq!(call(&rt, &tablet, &follow).0, 403);
 

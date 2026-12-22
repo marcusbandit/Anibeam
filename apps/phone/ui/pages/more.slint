@@ -121,7 +121,7 @@ component PairLine inherits Rectangle {
 }
 
 // The code the computer shows too, in the figure cut, with Trust and Cancel. After Trust it
-// waits for the person at the computer.
+// waits for the person at the computer, with Cancel still there.
 component PairCard inherits Rectangle {
     background: Theme.raised;
     border-radius: Theme.radius-small;
@@ -162,6 +162,14 @@ component PairCard inherits Rectangle {
             color: Theme.dim;
             font-size: Theme.small;
             wrap: word-wrap;
+        }
+        if AppData.pair-state == 3: HorizontalLayout {
+            alignment: start;
+            Button {
+                text: Tr.t("common-cancel");
+                small: true;
+                clicked => { AppData.answer-pair(false); }
+            }
         }
     }
 }
@@ -218,12 +226,17 @@ export component HostField inherits VerticalLayout {
             primary: true;
             clicked => { AppData.save-host(AppData.host-address); }
         }
-        // Pairing (#557): whenever a computer is saved. A paired phone can pair again, for a
-        // computer that was reinstalled or that forgot it.
-        if AppData.host-address != "" && (AppData.pair-state == 0 || AppData.pair-state == 5): Button {
+        // Pairing (#557) with the computer in the field, which it saves first. A paired phone
+        // can pair again, for a computer that was reinstalled or that forgot it.
+        if AppData.host-address != "" && (AppData.pair-state == 0 || AppData.pair-state >= 4): Button {
             text: Tr.t("pair-start");
             small: true;
             clicked => { AppData.start-pair(); }
+        }
+        if AppData.pair-state == 1: Button {
+            text: Tr.t("common-cancel");
+            small: true;
+            clicked => { AppData.answer-pair(false); }
         }
     }
     if AppData.host-paired && AppData.pair-state == 0: PairLine {

@@ -351,7 +351,7 @@ export global AppData {
     in property <int> host-tone: 2;
     // Whose progress the computer shows here, "Alex Doe's progress", or empty.
     in property <string> host-person;
-    // Pairing with the saved computer (#557): it is paired, and the pairing under way:
+    // Pairing with the computer (#557): it is paired, and the pairing under way:
     // 0 none, 1 asking, 2 the code shown, 3 waiting for the computer, 4 paired, 5 over.
     in property <bool> host-paired;
     in-out property <int> pair-state;
@@ -475,6 +475,8 @@ export global AppData {
     callback restart-onboarding();
     callback test-host(string);
     callback save-host(string);
+    // Whether a field holds nothing but spaces, which Slint cannot tell by itself.
+    pure callback blank(string) -> bool;
     callback refresh();
     // How downloads roll, the desktop's Keep the next few ready, as the core holds it; the
     // app fills these and the most a roll may keep ahead at start.

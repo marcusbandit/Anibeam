@@ -1,0 +1,739 @@
+//! Where a download goes (#1779): this device, or a host this device reads. A download or
+//! a subscription whose first target is a host is handed to that host's own downloads
+//! over its call route, the way the phone does it (#733), and the host's client fetches
+//! it into its library. Nothing about it passes through anything but the two devices.
+//!
+//! The target is a list so #1780 can try the next device while one is away or full;
+//! today the first is taken, and one that does not answer fails the download.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use anibeam_contract::*;
+use anibeam_downloads::kept::is_private;
+use anibeam_foundation::jobs::Finished;
+use anibeam_foundation::names::title_key;
+use anibeam_foundation::services::Services;
+use anibeam_foundation::{magnet, percent};
+use anibeam_host_api as wire;
+use anibeam_library::overlay::{self, HostLibrary};
+use anibeam_releases::stats;
+
+use crate::Host;
+use crate::libraries;
+
+/// How long a forwarded download may take: the host waits up to 15 seconds for its own
+/// job before it answers that it is still going.
+const FORWARD_FOR: Duration = Duration::from_secs(25);
+/// How long the .torrent files only this device can reach may take to fetch.
+const FETCH_FOR: Duration = Duration::from_secs(20);
+/// How long an indexer here may take to say where such a link leads.
+const REDIRECT_FOR: Duration = Duration::from_secs(10);
+
+/// The owner's own hosts read last, as targets. Starts a read when the last is a minute
+/// old. Two that go by one name are numbered, in the order of their ids.
+pub fn list(host: &Arc<Host>) -> Vec<HostTarget> {
+    libraries::read(host, false);
+    listed(&host.libraries.libraries())
+}
+
+fn listed(read: &[HostLibrary]) -> Vec<HostTarget> {
+    let own = || read.iter().filter(|l| l.own);
+    own()
+        .map(|l| {
+            let before = own().filter(|o| o.name == l.name && o.id < l.id).count();
+            HostTarget {
+                id: l.id.clone(),
+                device: if before == 0 {
+                    l.name.clone()
+                } else {
+                    format!("{} {}", l.name, before + 1)
+                },
+                downloads: l.features.iter().any(|f| f == wire::FEATURE_DOWNLOADS),
+                receives: l.features.iter().any(|f| f == wire::FEATURE_RECEIVE),
+            }
+        })
+        .collect()
+}
+
+/// The host a target list sends to: its first entry, when that is a host. None for this
+/// device.
+pub fn first_host(to: &[Target]) -> Option<&Target> {
+    to.first().filter(|t| t.holder == Holder::Host)
+}
+
+/// The host a target names, with its base URL. It is found by its id alone, among the
+/// owner's own devices, and only while the tailnet still has that device at that address.
+/// One the last read did not find is looked for once more: it may just have woken.
+pub(crate) async fn locate(
+    host: &Arc<Host>,
+    to: &Target,
+) -> Result<(HostLibrary, String), CoreError> {
+    let mut found = None;
+    for again in [false, true] {
+        if again {
+            libraries::read_again(host).await;
+        }
+        found = host.libraries.own(&to.id);
+        if let Some((_, base)) = &found
+            && !libraries::still_own(host, &to.id, base).await
+        {
+            found = None;
+        }
+        if found.is_some() {
+            break;
+        }
+    }
+    found.ok_or_else(|| away(&to.device))
+}
+
+/// The host a target names, when it takes downloads from this device.
+async fn downloads_host(host: &Arc<Host>, to: &Target) -> Result<HostLibrary, CoreError> {
+    taking(host, to, false).await
+}
+
+/// [`downloads_host`], and with `film` one that also takes a film. A host that lacks what
+/// is asked is read once more first, since the last read may be from before it updated.
+async fn taking(host: &Arc<Host>, to: &Target, film: bool) -> Result<HostLibrary, CoreError> {
+    let has = |library: &HostLibrary, feature: &str| library.features.iter().any(|f| f == feature);
+    let lacks = |library: &HostLibrary| {
+        if !has(library, wire::FEATURE_DOWNLOADS) {
+            Some(("no-downloads", "core-target-no-downloads"))
+        } else if film && !has(library, wire::FEATURE_FILMS) {
+            Some(("no-films", "core-target-no-films"))
+        } else {
+            None
+        }
+    };
+    let (mut library, _) = locate(host, to).await?;
+    if lacks(&library).is_some() {
+        libraries::read_again(host).await;
+        library = locate(host, to).await?.0;
+    }
+    match lacks(&library) {
+        Some((code, words)) => Err(CoreError::service(
+            "host",
+            code,
+            i18n::tr(words, &[("device", library.name.into())]),
+        )),
+        None => Ok(library),
+    }
+}
+
+/// An error from asking a host, in words that name it. One it did not answer is away;
+/// one it answered with is its own trouble (its torrent client, its disk), never this
+/// device's, so it is not passed on as if it happened here.
+pub(crate) fn from_host(e: CoreError, device: &str) -> CoreError {
+    let why = match e {
+        CoreError::Service {
+            service,
+            code,
+            message,
+        } if service == "host" => match code.as_str() {
+            "unreachable" => return away(device),
+            "refused" => message,
+            _ => return CoreError::service("host", &code, message),
+        },
+        CoreError::Service { message, .. } => message,
+        e => e.to_string(),
+    };
+    CoreError::service(
+        "host",
+        "failed-there",
+        i18n::tr(
+            "core-target-failed",
+            &[("device", device.into()), ("error", why.into())],
+        ),
+    )
+}
+
+pub(crate) fn away(device: &str) -> CoreError {
+    CoreError::service(
+        "host",
+        "away",
+        i18n::tr("core-target-away", &[("device", device.into())]),
+    )
+}
+
+/// The host's own id for a series this device names: a host's series by its id here, or
+/// one of this device's that the host holds too, found the way the library lays the two
+/// over each other. None when the host does not hold it, and the host downloads into a
+/// new folder under the show's name.
+fn their_series(host: &Host, library: &HostLibrary, series: Option<u64>) -> Option<u64> {
+    their_show(host, library, series).0
+}
+
+/// [`their_series`], and the name of the folder a download goes into there when the host
+/// does not hold the show: this device's own name for it. The name a shell hands on is the
+/// last folder of the show's path here, which for a show kept in season folders is just
+/// `Season 2`; on the host that would be a folder of its own beside the other shows, shared
+/// by every show's second season.
+fn their_show(
+    host: &Host,
+    library: &HostLibrary,
+    series: Option<u64>,
+) -> (Option<u64>, Option<String>) {
+    let Some(id) = series else {
+        return (None, None);
+    };
+    if let Some((index, theirs)) = overlay::split(id) {
+        return ((index == library.index).then_some(theirs), None);
+    }
+    let images = host.services.paths.images_dir();
+    let card = host
+        .services
+        .store
+        .read(|c| anibeam_library::cards::cards_for(c, &images, &[id]))
+        .ok()
+        .and_then(|cards| cards.into_iter().next());
+    let Some(card) = card else {
+        return (None, None);
+    };
+    let theirs = library
+        .snapshot
+        .series
+        .iter()
+        .find(|s| overlay::same_series(&card, s))
+        .map(|s| s.id);
+    let own = Some(card.titles.folder).filter(|f| !f.trim().is_empty() && theirs.is_none());
+    (theirs, own)
+}
+
+/// The series and the folder name a download aimed at `to` is handed on with: the host's
+/// own series when it holds the show, else this device's name for the show in place of
+/// `name`. For a test, which reads what a host would be asked.
+pub fn handed_on(
+    host: &Host,
+    to: &Target,
+    series: Option<u64>,
+    name: Option<String>,
+) -> (Option<u64>, Option<String>) {
+    match host.libraries.own(&to.id) {
+        Some((library, _)) => named_there(host, &library, series, name),
+        None => (None, name),
+    }
+}
+
+fn named_there(
+    host: &Host,
+    library: &HostLibrary,
+    series: Option<u64>,
+    name: Option<String>,
+) -> (Option<u64>, Option<String>) {
+    let (theirs, own) = their_show(host, library, series);
+    (theirs, own.or(name))
+}
+
+/// What a host holds of a show, from the last read: found by the show here when the library
+/// here has it, else by its AniList id, else by a name no id contradicts. A host the last
+/// read did not find is looked for again, for the next time this is asked.
+pub fn holds(
+    host: &Arc<Host>,
+    to: &Target,
+    series: Option<u64>,
+    anilist: Option<u64>,
+    names: &[String],
+) -> Reply {
+    let Some((library, _)) = host.libraries.own(&to.id) else {
+        libraries::look_again(host);
+        return Reply::TargetShow {
+            read: false,
+            series: None,
+            episodes: Vec::new(),
+        };
+    };
+    let found = || {
+        let shows = || {
+            library
+                .snapshot
+                .series
+                .iter()
+                .filter(|s| s.kind == wire::Kind::Show)
+        };
+        let id = their_series(host, &library, series);
+        let theirs = shows()
+            .find(|s| Some(s.id) == id)
+            .or_else(|| shows().find(|s| anilist.is_some() && s.anilist_id == anilist))
+            .or_else(|| shows().find(|s| named(s, anilist, names)))?;
+        Some((
+            overlay::remote(library.index, theirs.id),
+            episodes_of(&theirs.episodes),
+        ))
+    };
+    let (series, episodes) = found().unwrap_or_default();
+    Reply::TargetShow {
+        read: true,
+        series,
+        episodes,
+    }
+}
+
+fn named(s: &wire::Series, anilist: Option<u64>, names: &[String]) -> bool {
+    let contradicted = matches!((anilist, s.anilist_id), (Some(a), Some(b)) if a != b);
+    !contradicted
+        && [
+            Some(&s.title),
+            s.titles.romaji.as_ref(),
+            s.titles.english.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        .map(|t| title_key(t))
+        .any(|t| !t.is_empty() && names.iter().any(|n| title_key(n) == t))
+}
+
+/// The whole episodes a host has of a show, by number. Of a folder that holds several
+/// seasons, the first's, which is what the show's own numbers count.
+fn episodes_of(all: &[wire::Episode]) -> Vec<u32> {
+    let first = all.iter().any(|e| e.season.unwrap_or(1) == 1);
+    let mut out: Vec<u32> = all
+        .iter()
+        .filter(|e| !first || e.season.unwrap_or(1) == 1)
+        .filter(|e| e.number >= 1.0 && e.number.fract() == 0.0)
+        .map(|e| e.number as u32)
+        .collect();
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+/// Hands a download to the host its options name first, as a job here that ends when the
+/// host took it: `TorrentsAdded`, with the count it was handed and nothing of where.
+pub fn download(
+    host: &Arc<Host>,
+    items: Vec<Release>,
+    name: Option<String>,
+    options: DownloadOptions,
+) -> Result<u64, CoreError> {
+    if items.is_empty() {
+        return Err(CoreError::invalid(
+            "items",
+            i18n::tr("core-downloads-nothing-selected", &[]),
+        ));
+    }
+    let to = first_host(&options.to)
+        .cloned()
+        .unwrap_or_else(Target::here);
+    let count = items.len() as u64;
+    Ok(hand_over(
+        host,
+        to,
+        false,
+        count,
+        move |owner, library| async move {
+            let links = items
+                .iter()
+                .map(|i| (i.title.clone(), i.link.clone()))
+                .collect();
+            let magnets = carried(&owner.services, links).await?;
+            let mut items = items;
+            for item in &mut items {
+                if let Some(magnet) = magnets.get(&item.link) {
+                    item.link = magnet.clone();
+                }
+            }
+            let (series, name) = named_later(&owner, &library, options.series, name).await;
+            Ok(Call::DownloadReleasesWith {
+                items,
+                name,
+                // What this device's files are, the host's are not: nothing there is replaced
+                // or cancelled, and the host decides for itself whether it rolls.
+                options: DownloadOptions {
+                    sequential: options.sequential,
+                    provider: options.provider,
+                    series,
+                    rolling: options.rolling,
+                    needs_video: options.needs_video,
+                    ..DownloadOptions::default()
+                },
+            })
+        },
+    ))
+}
+
+/// [`named_there`] off the runtime's own threads, since it reads the store.
+async fn named_later(
+    host: &Arc<Host>,
+    library: &HostLibrary,
+    series: Option<u64>,
+    name: Option<String>,
+) -> (Option<u64>, Option<String>) {
+    let (host, library) = (host.clone(), library.clone());
+    let kept = name.clone();
+    tokio::task::spawn_blocking(move || named_there(&host, &library, series, name))
+        .await
+        .unwrap_or((None, kept))
+}
+
+/// Whether a link's server is this machine, which every device calls by the same name, or
+/// one on the network here, which another may not be on.
+fn is_near(link: &str) -> bool {
+    anibeam_downloads::settings::is_loopback(link)
+        || reqwest::Url::parse(link).is_ok_and(|u| {
+            matches!(u.scheme(), "http" | "https")
+                && u.host_str()
+                    .is_some_and(anibeam_releases::repos::is_own_host)
+        })
+}
+
+/// The links among these, each with its title, that only this device may reach, as links
+/// the host can follow. A `.torrent` from an indexer running here is fetched here and goes
+/// as its magnet, and a link that leads to a magnet goes as that one. One on this machine
+/// that gives neither is refused, since the host would look for it on itself, and so is a
+/// private torrent there: a magnet carries no private flag. One on the home network the
+/// host may well reach goes as it is in both cases.
+async fn carried(
+    services: &Services,
+    links: Vec<(String, String)>,
+) -> Result<HashMap<String, String>, CoreError> {
+    let near: Vec<(String, String)> = links.into_iter().filter(|(_, l)| is_near(l)).collect();
+    if near.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let wanted: Vec<String> = near.iter().map(|(_, link)| link.clone()).collect();
+    let got = stats::fetch_torrents(services.http.as_ref(), &wanted, FETCH_FOR).await;
+    let mut out = HashMap::new();
+    for (title, link) in near {
+        let torrent = got
+            .get(&link)
+            .and_then(|bytes| Some((magnet_of(bytes, &title)?, is_private(bytes))));
+        let private = matches!(torrent, Some((_, true)));
+        let magnet = match torrent {
+            Some((magnet, false)) => Some(magnet),
+            Some(_) => None,
+            None => leads_to_magnet(&link).await,
+        };
+        match magnet {
+            Some(magnet) => {
+                out.insert(link, magnet);
+            }
+            None if anibeam_downloads::settings::is_loopback(&link) => {
+                let why = if private {
+                    "core-target-private"
+                } else {
+                    "core-target-local-link"
+                };
+                return Err(CoreError::service(
+                    "host",
+                    "local-link",
+                    i18n::tr(why, &[("name", title.into())]),
+                ));
+            }
+            None => {}
+        }
+    }
+    Ok(out)
+}
+
+/// The magnet a link redirects to, which is how an indexer answers for a tracker that has
+/// no `.torrent` files. The fetch of the file itself cannot follow one.
+async fn leads_to_magnet(link: &str) -> Option<String> {
+    let http = anibeam_net::lan_client(REDIRECT_FOR).ok()?;
+    let reply = http.get(link).send().await.ok()?;
+    if !reply.status().is_redirection() {
+        return None;
+    }
+    let to = reply.headers().get(reqwest::header::LOCATION)?;
+    let to = magnet::normalize(to.to_str().ok()?);
+    magnet::hash(&to).is_some().then_some(to)
+}
+
+/// A torrent file as a magnet, with every tracker it names.
+fn magnet_of(torrent: &[u8], title: &str) -> Option<String> {
+    let (hash, trackers) = stats::torrent_facts(torrent).ok()?;
+    let hash: String = hash.iter().map(|b| format!("{b:02x}")).collect();
+    let mut link = format!("magnet:?xt=urn:btih:{hash}&dn={}", percent::encode(title));
+    for tracker in trackers {
+        link.push_str("&tr=");
+        link.push_str(&percent::encode(&tracker));
+    }
+    magnet::hash(&link).is_some().then_some(link)
+}
+
+/// The job that sends one download call of `count` items to a host, made once the host is
+/// found.
+fn hand_over<F, Made>(host: &Arc<Host>, to: Target, film: bool, count: u64, call: F) -> u64
+where
+    F: FnOnce(Arc<Host>, Arc<HostLibrary>) -> Made + Send + 'static,
+    Made: Future<Output = Result<Call, CoreError>> + Send,
+{
+    let owner = host.clone();
+    host.services
+        .jobs
+        .clone()
+        .start(JobKind::Download, move |_| async move {
+            let library = Arc::new(taking(&owner, &to, film).await?);
+            let call = call(owner.clone(), library.clone()).await?;
+            let device = library.name.clone();
+            let reply = libraries::post(&owner, library.index, &call, FORWARD_FOR)
+                .await
+                .map_err(|e| from_host(e, &device))?;
+            // Its own job was still running when it answered.
+            let pending = matches!(reply, Reply::Started { .. });
+            Ok(Finished {
+                plain: Some(if pending {
+                    words!(
+                        "core-target-downloads-adding",
+                        count = count,
+                        device = device.clone()
+                    )
+                } else {
+                    words!(
+                        "core-target-downloads-sent",
+                        count = count,
+                        device = device.clone()
+                    )
+                }),
+                level: Level::Info,
+                message: format!("Handed {count} releases to {device}'s downloads"),
+                body: EventBody::TorrentsAdded {
+                    result: AddedTorrents {
+                        count,
+                        save_path: String::new(),
+                        tags: Vec::new(),
+                        hashes: Vec::new(),
+                        pending,
+                    },
+                },
+            })
+        })
+}
+
+/// Hands one film to the host `to` names first, as `download` does: it goes into the
+/// host's film folder.
+pub fn movie(
+    host: &Arc<Host>,
+    link: String,
+    needs_video: bool,
+    to: &[Target],
+) -> Result<u64, CoreError> {
+    let to = first_host(to).cloned().unwrap_or_else(Target::here);
+    // A host from before #1779 takes releases and follows alone, and refuses a film.
+    Ok(hand_over(host, to, true, 1, move |owner, _| async move {
+        let link = magnet::normalize(&link);
+        let title = crate::transfer::file_name(link.split(['?', '#']).next().unwrap_or(&link));
+        let link = carried(&owner.services, vec![(title, link.clone())])
+            .await?
+            .remove(&link)
+            .unwrap_or(link);
+        Ok(Call::DownloadMovie {
+            link,
+            needs_video,
+            to: Vec::new(),
+        })
+    }))
+}
+
+/// Subscribes on the host `to` names first, as `download` does: the host's client follows
+/// the feed and its library takes the episodes. Ends in `Subscribed` under the name asked.
+#[allow(clippy::too_many_arguments)]
+pub fn subscribe(
+    host: &Arc<Host>,
+    query: String,
+    endpoint: String,
+    items: Vec<Release>,
+    name: Option<String>,
+    wire_query: Option<String>,
+    series: Option<u64>,
+    to: Vec<Target>,
+) -> Result<u64, CoreError> {
+    let to = first_host(&to).cloned().unwrap_or_else(Target::here);
+    let shown = name.clone().unwrap_or_else(|| query.clone());
+    let owner = host.clone();
+    Ok(host
+        .services
+        .jobs
+        .clone()
+        .start(JobKind::Subscribe, move |_| async move {
+            let library = downloads_host(&owner, &to).await?;
+            let (series, name) = named_later(&owner, &library, series, name).await;
+            let call = Call::Subscribe {
+                query,
+                endpoint,
+                items,
+                name,
+                wire_query,
+                series,
+                to: Vec::new(),
+            };
+            let device = library.name;
+            let reply = libraries::post(&owner, library.index, &call, FORWARD_FOR)
+                .await
+                .map_err(|e| from_host(e, &device))?;
+            // Its own job was still running when it answered: it may yet fail there.
+            let pending = matches!(reply, Reply::Started { .. });
+            Ok(Finished {
+                plain: Some(if pending {
+                    words!(
+                        "core-target-subscribing",
+                        name = shown.clone(),
+                        device = device.clone()
+                    )
+                } else {
+                    words!(
+                        "core-target-subscribed",
+                        name = shown.clone(),
+                        device = device.clone()
+                    )
+                }),
+                level: Level::Info,
+                message: if pending {
+                    format!("Asked {device} to subscribe to {shown}")
+                } else {
+                    format!("Subscribed to {shown} on {device}")
+                },
+                body: EventBody::Subscribed {
+                    result: Subscribed {
+                        name: shown,
+                        feed_url: String::new(),
+                        save_path: String::new(),
+                        must_contain: String::new(),
+                        must_not_contain: String::new(),
+                        tags: Vec::new(),
+                        pending,
+                    },
+                },
+            })
+        }))
+}
+
+/// Whether a call would send something on to a host this device reads: a download or a
+/// subscription aimed at one. A call that came in over the host API never may.
+pub fn aims_at_a_host(call: &Call) -> bool {
+    match call {
+        Call::DownloadReleasesWith { options, .. } => first_host(&options.to).is_some(),
+        Call::Subscribe { to, .. } | Call::DownloadMovie { to, .. } => first_host(to).is_some(),
+        Call::SendToHost { .. } | Call::ListTargets | Call::TargetHas { .. } => true,
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_host_first_sends_anything_on() {
+        assert_eq!(first_host(&[]), None);
+        let desk = Target::host("nDesk", "desk");
+        assert_eq!(first_host(&[Target::here(), desk.clone()]), None);
+        assert_eq!(first_host(&[desk.clone(), Target::here()]), Some(&desk));
+        let download = |to| Call::DownloadReleasesWith {
+            items: Vec::new(),
+            name: None,
+            options: DownloadOptions {
+                to,
+                ..DownloadOptions::default()
+            },
+        };
+        assert!(!aims_at_a_host(&download(Vec::new())));
+        assert!(aims_at_a_host(&download(vec![desk.clone()])));
+        assert!(!aims_at_a_host(&Call::About));
+        assert!(aims_at_a_host(&Call::DownloadMovie {
+            link: String::new(),
+            needs_video: false,
+            to: vec![desk],
+        }));
+    }
+
+    fn library(id: &str, name: &str, own: bool) -> HostLibrary {
+        HostLibrary {
+            id: id.into(),
+            name: name.into(),
+            own,
+            ..HostLibrary::default()
+        }
+    }
+
+    #[test]
+    fn only_the_owners_hosts_are_listed_and_two_of_one_name_are_told_apart() {
+        let read = [
+            library("nB", "desk", true),
+            library("nGuest", "desk", false),
+            library("nA", "desk", true),
+            library("nC", "attic", true),
+        ];
+        let seen: Vec<(String, String)> = listed(&read)
+            .into_iter()
+            .map(|t| (t.id, t.device))
+            .collect();
+        let pair = |id: &str, name: &str| (id.to_string(), name.to_string());
+        assert_eq!(
+            seen,
+            [
+                pair("nB", "desk 2"),
+                pair("nA", "desk"),
+                pair("nC", "attic")
+            ]
+        );
+    }
+
+    #[test]
+    fn a_hosts_episodes_are_the_shows_own_numbers() {
+        let e = |season: Option<u32>, number: f64| wire::Episode {
+            season,
+            number,
+            ..wire::Episode::default()
+        };
+        assert_eq!(
+            episodes_of(&[e(None, 2.0), e(None, 1.0), e(Some(2), 3.0), e(None, 1.5)]),
+            [1, 2]
+        );
+        assert_eq!(
+            episodes_of(&[e(Some(2), 3.0)]),
+            [3],
+            "a second season alone"
+        );
+    }
+
+    #[test]
+    fn a_link_only_this_device_can_follow_is_told() {
+        for near in [
+            "http://localhost:9117/dl/x",
+            "http://127.0.0.1:9696/1/download",
+            "http://192.0.2.1:80/x",
+        ] {
+            assert_eq!(is_near(near), !near.contains("192.0.2"), "{near}");
+        }
+        assert!(!is_near("https://example.com/x.torrent"));
+        assert!(!is_near("magnet:?xt=urn:btih:00"));
+    }
+
+    #[test]
+    fn a_torrent_file_goes_as_its_magnet() {
+        let torrent = b"d8:announce22:http://example.com/ann4:infod6:lengthi1e4:name1:aee";
+        let link = magnet_of(torrent, "Moon Garden - 01").unwrap();
+        assert!(magnet::hash(&link).is_some());
+        assert_eq!(magnet::name(&link).as_deref(), Some("Moon Garden - 01"));
+        assert!(
+            link.contains("&tr=http%3A%2F%2Fexample.com%2Fann"),
+            "{link}"
+        );
+        assert_eq!(magnet_of(b"<html>", "x"), None);
+    }
+
+    #[test]
+    fn a_hosts_own_trouble_is_said_as_the_hosts() {
+        let code = |service: &str, code: &str| match from_host(
+            CoreError::service(service, code, "why"),
+            "desk",
+        ) {
+            CoreError::Service {
+                service,
+                code,
+                message,
+            } => (service, code, message),
+            e => panic!("{e:?}"),
+        };
+        // Only a host that did not answer is away: its torrent client being down is not.
+        assert_eq!(code("host", "unreachable").1, "away");
+        for there in ["unreachable", "not_running", "unauthorized"] {
+            let (service, code, message) = code("qBittorrent", there);
+            assert_eq!((&*service, &*code), ("host", "failed-there"));
+            assert!(message.contains("desk"), "{message}");
+        }
+        // What the host said in whole sentences stays as it said it.
+        assert_eq!(code("host", "conflict").2, "why");
+    }
+}

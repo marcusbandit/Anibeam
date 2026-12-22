@@ -1,7 +1,7 @@
 //! The routes. Every one is a `GET` and reads, but for the playback calls
-//! (`stream`), pairing and tickets; anything else is told so in a small JSON
-//! error. The snapshot is built at most once every thirty seconds however
-//! many clients ask.
+//! (`stream`), pairing and tickets (`pair_routes`), and an episode one of the owner's
+//! devices sends here (`send`); anything else is told so in a small JSON error. The
+//! snapshot is built at most once every thirty seconds however many clients ask.
 
 use std::collections::HashMap;
 use std::path::Path as FsPath;
@@ -11,14 +11,15 @@ use std::time::{Duration, Instant};
 use anibeam_host_api as wire;
 use axum::Router;
 use axum::body::{Body, Bytes};
+use axum::extract::DefaultBodyLimit;
 use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 
 use super::Host;
 use super::build::{self, LibraryPart};
-use super::{PairedAs, addr, convert, history, keys, peers, stream, tickets, trust};
+use super::{PairedAs, addr, convert, history, keys, peers, send, stream, tickets, trust};
 use anibeam_contract::CoreError;
 use anibeam_foundation::machine::hostname;
 use anibeam_foundation::sync::recover;
@@ -43,6 +44,8 @@ pub struct Served {
     /// "": a profile never changes its person, so it is looked up once per launch.
     profiles: std::sync::Mutex<HashMap<String, u64>>,
     peers: tokio::sync::Mutex<Option<(Instant, Arc<Vec<wire::PeerHost>>)>>,
+    /// The episodes on their way here from the owner's other devices (#1779).
+    pub(super) inbox: send::Inbox,
 }
 
 impl Served {
@@ -53,12 +56,22 @@ impl Served {
         let team = self.team.upgrade()?;
         team.front.get().is_some().then_some(team)
     }
+
+    /// Drops every built snapshot, so the next read shows what just changed here,
+    /// such as an episode another device sent (#1779).
+    pub(super) async fn forget(&self) {
+        recover(&self.snapshot).clear();
+        *self.library.lock().await = None;
+    }
 }
 
 pub fn router(team: Weak<Host>) -> Router {
     // The encoders are tried now, so the first phone to say hello hears
     // whether this machine converts.
     let _ = convert::known();
+    if let Some(host) = team.upgrade() {
+        send::clear_stale(&host.services.paths.receiving_dir());
+    }
     let served = Arc::new(Served {
         team,
         streams: stream::Streams::default(),
@@ -67,6 +80,7 @@ pub fn router(team: Weak<Host>) -> Router {
         library: tokio::sync::Mutex::new(None),
         profiles: std::sync::Mutex::new(HashMap::new()),
         peers: tokio::sync::Mutex::new(None),
+        inbox: send::Inbox::default(),
     });
     // The episodes themselves answer only while "Stream episodes" is on.
     let streaming = Router::new()
@@ -94,6 +108,15 @@ pub fn router(team: Weak<Host>) -> Router {
         .route(wire::PAIR_REVEAL, post(super::pair_routes::reveal))
         .route(wire::PAIR_ANSWER, post(super::pair_routes::answer))
         .route("/api/v1/posters/{id}", get(poster))
+        // An episode sent here by one of the owner's devices: not streaming, so it is
+        // taken whether or not the episodes are served (#1779).
+        .route(wire::RECEIVE, post(send::offer))
+        .route(
+            "/api/v1/receive/{token}",
+            put(send::put)
+                .delete(send::give_up)
+                .layer(DefaultBodyLimit::max(send::CHUNK + 64 * 1024)),
+        )
         .merge(streaming)
         .fallback(not_found)
         .method_not_allowed_fallback(not_allowed)
@@ -267,6 +290,7 @@ async fn trusted(
     // Reading the tailnet can run `tailscale`, and the key the keyring, so
     // both stay off the async threads.
     let served = st.clone();
+    let host = team.clone();
     let judged = tokio::task::spawn_blocking(move || {
         team.keys.mine(&team.services.paths.device_key_path());
         let verdict = verdict_for(&team, from.ip(), home_listener);
@@ -410,6 +434,15 @@ async fn trusted(
                     Err(refused) => return *refused,
                 };
             }
+            // By the tailnet the asker was just judged by: an episode is taken only
+            // from a device known to be the owner's (#1779), and never through the
+            // home network's listener, whatever address it shows there.
+            let receives = if home_listener {
+                trust::Receives::Outside
+            } else {
+                trust::receives(from.ip(), host.tailnet_now().as_deref())
+            };
+            request.extensions_mut().insert(Receives(receives));
             request.extensions_mut().insert(Profile(profile));
             request.extensions_mut().insert(Person(who));
         }
@@ -429,6 +462,10 @@ async fn trusted(
     }
     next.run(request).await
 }
+
+/// Whether an episode is taken from the asking device (#1779), set by [`trusted`].
+#[derive(Clone, Copy, Debug)]
+pub struct Receives(pub trust::Receives);
 
 /// What a device is told when its request was not signed for the address it came to.
 const SIGNED_ELSEWHERE: &str =
@@ -714,7 +751,7 @@ pub fn host_allowed_as(host: &str, machine: &str, dns_name: Option<&str>) -> boo
             || HOME_DOMAINS.iter().any(|d| name == format!("{short}.{d}")))
 }
 
-pub(super) fn error(status: StatusCode, message: &str) -> Response {
+pub(crate) fn error(status: StatusCode, message: &str) -> Response {
     let body = serde_json::json!({ "error": message }).to_string();
     (status, [(header::CONTENT_TYPE, "application/json")], body).into_response()
 }
@@ -726,7 +763,7 @@ async fn not_found() -> Response {
 async fn not_allowed() -> Response {
     error(
         StatusCode::METHOD_NOT_ALLOWED,
-        "this host answers GET, and POST for playback calls and pairing",
+        "this host answers GET, POST for playback calls and pairing, and PUT for an episode sent to it",
     )
 }
 
@@ -753,15 +790,19 @@ fn failed(e: &CoreError) -> Response {
     )
 }
 
+// Each argument is an axum extractor the hello reads.
+#[allow(clippy::too_many_arguments)]
 async fn hello(
     State(st): State<Arc<Served>>,
     ConnectInfo(from): ConnectInfo<std::net::SocketAddr>,
     profile: Option<axum::Extension<Profile>>,
     person: Option<axum::Extension<Person>>,
+    receives: Option<axum::Extension<Receives>>,
     limited: Option<axum::Extension<Limited>>,
     listening: Option<axum::Extension<Listening>>,
     uri: Uri,
 ) -> Response {
+    let receives = receives.is_some_and(|r| r.0.0 == trust::Receives::Yes);
     // Downloads are offered only to the owner's devices, the only ones the call route
     // takes them from (#733).
     let owner = profile
@@ -810,7 +851,13 @@ async fn hello(
         version: anibeam_net::VERSION.to_string(),
         host: st.host.clone(),
         now: time::now_secs(),
-        features: features(streaming, key.is_some(), owner, away),
+        features: features(
+            streaming,
+            key.is_some(),
+            owner,
+            away,
+            owner && receives && !away,
+        ),
         key: key.as_ref().map(|k| k.public()).unwrap_or_default(),
         streaming_off: !streaming,
         relayed,
@@ -941,13 +988,13 @@ fn ticket_file(query: Option<&str>) -> Option<u64> {
 
 /// What this host serves past the snapshot: the list of other Anibeams and
 /// this one's history always, since neither is streaming; downloads to the
-/// owner's devices, the only ones that may send them; request
-/// proofs while it has its key; streaming while its switch is on;
+/// owner's devices, the only ones that may send them, and episodes sent here to
+/// those the tailnet says are the owner's ([`Receives`]); request proofs while it has its key; streaming while its switch is on;
 /// converting too when ffmpeg and an encoder work here, which the first
 /// hello starts finding out rather than waits for, so hello stays quick.
 /// Downloads and trackers are left out off the tailnet (`away`), where the call
 /// route refuses them.
-fn features(streaming: bool, keyed: bool, owner: bool, away: bool) -> Vec<String> {
+fn features(streaming: bool, keyed: bool, owner: bool, away: bool, receives: bool) -> Vec<String> {
     let mut out = vec![
         wire::FEATURE_PEERS.to_string(),
         wire::FEATURE_HISTORY.to_string(),
@@ -957,6 +1004,10 @@ fn features(streaming: bool, keyed: bool, owner: bool, away: bool) -> Vec<String
     }
     if owner && !away {
         out.push(wire::FEATURE_DOWNLOADS.to_string());
+        out.push(wire::FEATURE_FILMS.to_string());
+    }
+    if receives {
+        out.push(wire::FEATURE_RECEIVE.to_string());
     }
     if keyed {
         out.push(wire::FEATURE_PROOF.to_string());

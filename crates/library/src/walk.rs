@@ -122,6 +122,63 @@ fn classify_subfolder_label(folder_name: &str) -> Option<SubfolderLabel> {
     extract_season_number(&cleaned).map(SubfolderLabel::Season)
 }
 
+/// A part of a show that has a folder or a season number of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Part {
+    Season(u32),
+    Ova,
+    Special,
+}
+
+impl Part {
+    /// The part a season number names: season 0 is the specials.
+    pub fn of_season(n: u32) -> Part {
+        if n == 0 {
+            Part::Special
+        } else {
+            Part::Season(n)
+        }
+    }
+}
+
+/// The part of a show a folder's name says it holds (`Season 2`, `Show OVA`, `Specials`).
+pub fn part_named(folder_name: &str) -> Option<Part> {
+    classify_subfolder_label(folder_name).map(|label| match label {
+        SubfolderLabel::Season(n) => Part::of_season(n),
+        SubfolderLabel::Ova => Part::Ova,
+        SubfolderLabel::Special => Part::Special,
+    })
+}
+
+/// Whether a folder is only a part of the show in the folder above it: `Season 2`, `OVA`
+/// or `Extras`, bare or after that folder's own title. A label after some other title
+/// (`Other Show OVA`, `Special A`) names a show.
+pub fn is_part_folder(folder_name: &str, above: &str) -> bool {
+    is_bare_label(folder_name, &title_key(&clean_folder_title(above)))
+}
+
+/// Whether a folder is named for one episode, as a torrent of one brings it.
+pub fn names_one_episode(folder_name: &str) -> bool {
+    ONE_EPISODE.is_match(folder_name)
+}
+
+/// Whether nothing but a label is left of a folder's name, or the show's own title.
+fn is_bare_label(folder_name: &str, show: &str) -> bool {
+    let cleaned = clean_folder_title(folder_name);
+    if EXTRAS_FOLDER.is_match(&cleaned) {
+        return true;
+    }
+    if classify_subfolder_label(folder_name).is_none() {
+        return false;
+    }
+    let rest = [&*OVA, &*SPECIAL, &*ORDINAL_SEASON]
+        .into_iter()
+        .chain(SEASON_PATTERNS.iter())
+        .fold(cleaned, |s, re| re.replace_all(&s, " ").into_owned());
+    let rest = title_key(&rest);
+    rest.is_empty() || rest == show
+}
+
 fn ova_season(cleaned: &str) -> Option<u32> {
     ORDINAL_SEASON
         .captures(cleaned)
@@ -291,6 +348,8 @@ fn canonical_path(p: &Path) -> PathBuf {
 struct WalkState {
     listings: HashMap<PathBuf, Rc<Listing>>,
     visited: HashSet<PathBuf>,
+    /// A video read as if it were there already ([`scan_with`]).
+    planned: Option<PathBuf>,
 }
 
 impl WalkState {
@@ -300,6 +359,7 @@ impl WalkState {
         Self {
             listings: HashMap::new(),
             visited,
+            planned: None,
         }
     }
 
@@ -307,7 +367,24 @@ impl WalkState {
         if let Some(l) = self.listings.get(dir) {
             return Rc::clone(l);
         }
-        let raw = list(dir);
+        let mut raw = list(dir);
+        if let Some(rest) = self
+            .planned
+            .as_deref()
+            .and_then(|p| p.strip_prefix(dir).ok())
+            && let Some(name) = rest.iter().next()
+        {
+            let next = dir.join(name);
+            let into = if rest.components().count() == 1 {
+                &mut raw.videos
+            } else {
+                &mut raw.dirs
+            };
+            if !into.contains(&next) {
+                into.push(next);
+                into.sort();
+            }
+        }
         let dirs: Vec<PathBuf> = raw
             .dirs
             .into_iter()
@@ -367,21 +444,11 @@ fn is_companion_folder(dir: &Path, show: &str) -> bool {
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let cleaned = clean_folder_title(&name);
-    if EXTRAS_FOLDER.is_match(&cleaned) {
-        return true;
-    }
-    match classify_subfolder_label(&name) {
-        None => return false,
-        Some(SubfolderLabel::Season(n)) if n > 1 => return false,
-        Some(_) => {}
-    }
-    let rest = [&*OVA, &*SPECIAL, &*ORDINAL_SEASON]
-        .into_iter()
-        .chain(SEASON_PATTERNS.iter())
-        .fold(cleaned, |s, re| re.replace_all(&s, " ").into_owned());
-    let rest = title_key(&rest);
-    rest.is_empty() || rest == show
+    let later = matches!(
+        classify_subfolder_label(&name),
+        Some(SubfolderLabel::Season(n)) if n > 1
+    );
+    is_bare_label(&name, show) && (!later || EXTRAS_FOLDER.is_match(&clean_folder_title(&name)))
 }
 
 /// A folder that holds one part of a show rather than the show itself:
@@ -724,6 +791,12 @@ fn collect(
 /// the root: a mount point whose drive is gone is still a directory, and an
 /// empty answer from one would mark every series under it missing.
 pub fn scan_source(root: &Path) -> Result<Vec<ScannedSeries>, CoreError> {
+    scan_with(root, None)
+}
+
+/// The walk of one source as it would be with the video `planned` in it: what a file about
+/// to land there would be read as, and what it would make of the folders around it.
+pub fn scan_with(root: &Path, planned: Option<&Path>) -> Result<Vec<ScannedSeries>, CoreError> {
     let meta = fs::metadata(root).map_err(|e| CoreError::io_at(root.to_string_lossy(), e))?;
     if !meta.is_dir() {
         return Err(CoreError::Io {
@@ -734,6 +807,7 @@ pub fn scan_source(root: &Path) -> Result<Vec<ScannedSeries>, CoreError> {
     fs::read_dir(root).map_err(|e| CoreError::io_at(root.to_string_lossy(), e))?;
     let mut results = Vec::new();
     let mut state = WalkState::new(root);
+    state.planned = planned.map(Path::to_path_buf);
     collect(&mut state, root, &mut results, true, false, None, None);
     Ok(results)
 }
@@ -785,6 +859,54 @@ mod tests {
     use super::*;
     use std::fs;
     use std::path::Path;
+
+    #[test]
+    fn a_part_of_a_show_is_told_from_a_show_named_like_one() {
+        for part in [
+            "Season 2",
+            "2nd Season",
+            "OVA",
+            "Specials",
+            "Extras",
+            "Moon Garden S2",
+        ] {
+            assert!(is_part_folder(part, "[Group] Moon Garden"), "{part}");
+        }
+        for show in [
+            "Moon Garden",
+            "Quiet Harbor OVA",
+            "Special A",
+            "Quiet Harbor Season 2",
+        ] {
+            assert!(!is_part_folder(show, "Moon Garden"), "{show}");
+        }
+        assert_eq!(part_named("2nd Season"), Some(Part::Season(2)));
+        assert_eq!(part_named("Season 0"), Some(Part::Special));
+        assert_eq!(part_named("Moon Garden"), None);
+    }
+
+    #[test]
+    fn a_planned_file_is_read_as_if_it_were_there() {
+        let tmp = tempfile::tempdir().unwrap();
+        let show = tmp.path().join("Moon Garden");
+        touch(&show.join("Season 1").join("Moon Garden - 01.mkv"));
+        let planned = show.join("Season 2").join("Moon Garden - 01.mkv");
+        let paths = |planned| -> Vec<PathBuf> {
+            scan_with(tmp.path(), planned)
+                .unwrap()
+                .into_iter()
+                .map(|s| s.path.into())
+                .collect()
+        };
+        assert_eq!(paths(None), std::slice::from_ref(&show));
+        assert_eq!(
+            paths(Some(&planned)),
+            [show.join("Season 1"), show.join("Season 2")]
+        );
+        assert!(!planned.exists());
+        touch(&planned);
+        assert_eq!(paths(Some(&planned)), paths(None));
+    }
 
     fn touch(p: &Path) {
         fs::create_dir_all(p.parent().unwrap()).unwrap();
