@@ -86,6 +86,15 @@ pub fn limit_label(gb: f64) -> String {
     }
 }
 
+impl Prefs {
+    /// Takes the settings Find writes to the file by itself from `saved`, so a copy held since
+    /// launch does not put old ones back.
+    pub fn keep_find(&mut self, saved: Prefs) {
+        self.download_to_desk = saved.download_to_desk;
+        self.desk_name = saved.desk_name;
+    }
+}
+
 /// Whether the phone has saved its settings before.
 pub fn exists(data_dir: &Path) -> bool {
     file(data_dir).exists()
@@ -117,6 +126,22 @@ mod tests {
         assert_eq!(snap_limit(212.6), 213.0);
         assert_eq!(limit_label(18.0), "18 GB");
         assert_eq!(limit_label(31.5), "31.5 GB");
+    }
+
+    #[test]
+    fn a_save_from_settings_keeps_where_find_downloads_to() {
+        let saved = Prefs {
+            download_to_desk: true,
+            desk_name: "desktop".into(),
+            ..Prefs::default()
+        };
+        let mut held = Prefs {
+            default_desk: true,
+            ..Prefs::default()
+        };
+        held.keep_find(saved);
+        assert!(held.default_desk && held.download_to_desk);
+        assert_eq!(held.desk_name, "desktop");
     }
 
     #[test]

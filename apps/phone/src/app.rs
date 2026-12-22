@@ -1891,10 +1891,16 @@ impl App {
         self.save_prefs();
     }
 
-    fn save_prefs(&mut self) {
+    /// Writes the settings, with the ones Find saves by itself as the file has them.
+    fn write_prefs(&mut self) {
+        self.prefs.keep_find(prefs::load(&self.data_dir));
         if let Err(e) = prefs::save(&self.data_dir, &self.prefs) {
             crate::local::log(&format!("could not save the phone's settings: {e}"));
         }
+    }
+
+    fn save_prefs(&mut self) {
+        self.write_prefs();
         self.show_prefs();
         self.storage();
     }
@@ -2686,9 +2692,7 @@ pub fn run(
     data.on_set_default_desk(|on| {
         with_app(|app| {
             app.prefs.default_desk = on;
-            if let Err(e) = prefs::save(&app.data_dir, &app.prefs) {
-                crate::local::log(&format!("could not save the phone's settings: {e}"));
-            }
+            app.write_prefs();
             app.data().set_default_desk(on);
             app.open_on_desk(on);
             app.tick();
@@ -2698,9 +2702,7 @@ pub fn run(
     data.on_set_cal_days(|on| {
         with_app(|app| {
             app.prefs.cal_days = on;
-            if let Err(e) = prefs::save(&app.data_dir, &app.prefs) {
-                crate::local::log(&format!("could not save the phone's settings: {e}"));
-            }
+            app.write_prefs();
             app.data().set_cal_days(on);
         })
     });

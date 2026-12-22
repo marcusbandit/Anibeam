@@ -472,9 +472,12 @@ pub fn home(
         .map(|e| (e.at, cal_item(e, art, now, next_at, false)))
         .collect();
     let calendar = crate::phone::days_of(timed, now);
-    // The hero is the next to air; the list leaves it out rather than say it twice.
+    // The hero is the next to air; the list leaves it out rather than say it twice. Shows
+    // that are only subscribed to stay on Calendar: they have no page to open, and one could
+    // air before the hero, which is always a show in the library.
     let coming = entries
         .iter()
+        .filter(|e| e.series_id.is_some())
         .filter(|e| e.at > now && Some((e.series_id, e.at)) != hero_at)
         .take(crate::phone::COMING)
         .map(|e| cal_item(e, art, now, next_at, true))
@@ -558,6 +561,20 @@ mod tests {
             show(2, None, 0, 300, 300, now),
             show(3, Some(7_200), 1, 200, 900, now),
         ];
+        // Airs before the hero, with no show in the library to open: Calendar's alone.
+        let fixture: anibeam_companion::api::Snapshot = serde_json::from_str(include_str!(
+            "../../../crates/host-api/fixtures/snapshot.json"
+        ))
+        .unwrap();
+        let mut followed = fixture.subscriptions[0].clone();
+        followed.enabled = true;
+        followed.series_id = None;
+        followed.next_airing = Some(Airing {
+            episode: 1,
+            season: None,
+            at: now + 1_800,
+        });
+        cache.snapshot.subscriptions = vec![followed];
         let home = home(Some(&cache), &AniListCache::default(), &Art::default(), now).unwrap();
         assert!(home.hero.show);
         assert_eq!(home.hero.id, 1);
