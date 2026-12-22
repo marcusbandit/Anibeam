@@ -451,10 +451,6 @@ match-look-up = 検索
 match-searching = { $provider }を検索中
 match-type-more = { $provider }を検索するには2文字以上入力してください。
 match-no-results = { $provider }に該当する作品はありません。
-
-## WatchingPage.qml
-
-# A card's progress code, the number padded to two digits: "Ep 03"
 watching-on-disk = ディスク上
 watching-on-anilist = AniList上
 watching-not-in-library = ライブラリにありません
@@ -3006,6 +3002,8 @@ about-episode-no-season = なし
 about-episode-episode = エピソード
 about-episode-extra = 特典
 about-episode-torrent = トレント
+settings-privacy-off = 表示
+settings-privacy-on = ぼかし
 
 ## Watch together (#846)
 

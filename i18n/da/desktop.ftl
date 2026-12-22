@@ -530,9 +530,6 @@ match-look-up = Slå op
 match-searching = Søger på { $provider }
 match-type-more = Skriv mindst to bogstaver for at søge på { $provider }.
 match-no-results = Ingen titler fundet på { $provider }.
-
-## WatchingPage.qml
-
 watching-on-disk = På disken
 watching-on-anilist = På AniList
 watching-not-in-library = Ikke i biblioteket
@@ -3516,6 +3513,8 @@ about-episode-no-season = Ingen
 about-episode-episode = Afsnit
 about-episode-extra = Ekstra
 about-episode-torrent = Torrent
+settings-privacy-off = Vist
+settings-privacy-on = Sløret
 
 ## Watch together (#846)
 

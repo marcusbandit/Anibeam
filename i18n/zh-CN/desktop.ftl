@@ -441,9 +441,6 @@ match-look-up = 查找
 match-searching = 正在搜索 { $provider }
 match-type-more = 至少输入两个字才能搜索 { $provider }。
 match-no-results = 在 { $provider } 上没有找到标题。
-
-## WatchingPage.qml
-
 watching-on-disk = 磁盘上
 watching-on-anilist = AniList 上
 watching-not-in-library = 不在媒体库中
@@ -2911,6 +2908,8 @@ about-episode-no-season = 无
 about-episode-episode = 剧集
 about-episode-extra = 附加内容
 about-episode-torrent = 种子
+settings-privacy-off = 显示
+settings-privacy-on = 模糊
 
 ## Watch together (#846)
 

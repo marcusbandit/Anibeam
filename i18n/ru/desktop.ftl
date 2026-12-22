@@ -600,10 +600,6 @@ match-look-up = Найти
 match-searching = Поиск в { $provider }
 match-type-more = Чтобы искать в { $provider }, введите хотя бы две буквы.
 match-no-results = В { $provider } ничего не найдено.
-
-## WatchingPage.qml
-
-# A card's progress code, the number padded to two digits: "Ep 03"
 watching-on-disk = На диске
 watching-on-anilist = На AniList
 watching-not-in-library = Нет в библиотеке
@@ -3872,6 +3868,8 @@ about-episode-no-season = Нет
 about-episode-episode = Серия
 about-episode-extra = Доп. материал
 about-episode-torrent = Торрент
+settings-privacy-off = Показано
+settings-privacy-on = Размыто
 
 ## Watch together (#846)
 

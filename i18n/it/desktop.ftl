@@ -530,9 +530,6 @@ match-look-up = Cerca
 match-searching = Ricerca su { $provider }
 match-type-more = Scrivi almeno due lettere per cercare su { $provider }.
 match-no-results = Nessun titolo trovato su { $provider }.
-
-## WatchingPage.qml
-
 watching-on-disk = Su disco
 watching-on-anilist = Su AniList
 watching-not-in-library = Non in libreria
@@ -3518,6 +3515,8 @@ about-episode-no-season = Nessuna
 about-episode-episode = Episodio
 about-episode-extra = Extra
 about-episode-torrent = Torrent
+settings-privacy-off = Visibile
+settings-privacy-on = Sfocato
 
 ## Watch together (#846)
 
