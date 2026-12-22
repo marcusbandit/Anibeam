@@ -53,10 +53,10 @@ def marker(platform):
     return f"<!-- nightly-build:{platform} -->"
 
 
-def jobs_of(run, platform):
-    """The platform's jobs in a run: `windows / build-windows` belongs to windows."""
+def jobs_of(run, *names):
+    """The jobs in a run under these names: `windows / build-windows` belongs to windows."""
     jobs = api(f"actions/runs/{run}/jobs?per_page=100")["jobs"]
-    return [j for j in jobs if j["name"].split(" / ")[0] == platform]
+    return [j for j in jobs if j["name"].split(" / ")[0] in names]
 
 
 def failed_step(job):
@@ -102,13 +102,13 @@ def nightlies(status):
 
 
 def newer_said(platform, number):
-    """Whether a nightly started after this one has built the platform already. An old run started
-    again, or a slow one, must not close or rewrite what the newer build said."""
+    """Whether a nightly started after this one has built the platform and run this script. An old
+    run started again, or a slow one, must not close or rewrite what the newer build said."""
     for run in nightlies(""):
-        # A run cancelled by hand reported nothing. A job that ran out of time did.
-        if run["run_number"] > number and run["conclusion"] != "cancelled":
-            jobs = jobs_of(run["id"], platform)
-            if any(j["conclusion"] not in (None, "skipped") for j in jobs):
+        if run["run_number"] > number:
+            jobs = jobs_of(run["id"], platform, "issues")
+            said = any(j["name"] == "issues" and j["conclusion"] == "success" for j in jobs)
+            if said and any(j["name"] != "issues" and j["conclusion"] not in (None, "skipped") for j in jobs):
                 return run["html_url"]
     return None
 
@@ -153,15 +153,13 @@ def body(platform, sha, run, job, step, log, good, certain, good_run, merged):
     if merged:
         parts.append("## Merged since it last passed\n\n" + "\n".join(merged))
     parts.append("## End of the log\n\n~~~~text\n" + (log or "The job left no log.") + "\n~~~~")
-    # A dispatched nightly has published the phone without its IPA by now, and would again.
-    rerun = f"- A download or a runner that failed, not the code: `gh run rerun {run} --failed`.\n"
-    if platform == "ios" and os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch":
-        rerun = ""
+    # The failed jobs of a dispatched nightly would publish it under its old number and commit.
+    rerun = "gh workflow run nightly.yml" if os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch" else f"gh run rerun {run} --failed"
     parts.append(
         "## Done when\n\n"
         f"The {name} passes on `main` again. The nightly closes this issue itself when it does.\n\n"
         f"- Try a fix before it merges: `gh workflow run {check} --ref <branch>`.\n"
-        f"{rerun}"
+        f"- A download or a runner that failed, not the code: `{rerun}`.\n"
         "- A fix in a workflow file alone may build nothing on its own: close this by hand once that run passes on `main`.\n\n"
         "The next failed build rewrites this text, so notes belong in comments."
     )
@@ -170,8 +168,9 @@ def body(platform, sha, run, job, step, log, good, certain, good_run, merged):
 
 def open_issue(platform):
     """By its author and marker alone, so a new label or a line written above it hides nothing."""
-    found = json.loads(gh("issue", "list", "-R", REPO, "--state", "open", "--app", "github-actions", "--limit", "500", "--json", "number,body"))
-    return next((i["number"] for i in found if marker(platform) in i["body"]), None)
+    # The API itself: `gh issue list` without a label finds no issue of a bot's.
+    found = api("issues?state=open&creator=github-actions%5Bbot%5D&per_page=100")
+    return next((i["number"] for i in found if marker(platform) in (i["body"] or "")), None)
 
 
 def write(what, *args, stdin=None):
