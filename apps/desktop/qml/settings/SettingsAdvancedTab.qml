@@ -253,7 +253,7 @@ SettingsTab {
                     width: parent.width; height: roomRelayField.height
                     Field { id: roomRelayField; objectName: "settings-room-relay"; text: roomRelayBlur.blurred ? roomRelayBlur.mask(Door.preferences.room_relay || "") : (Door.preferences.room_relay || ""); mono: true; width: parent.width
                         accessibleName: words.t("settings-playback-room-relay")
-                        onEdited: function(t) { if (t.trim() !== (Door.preferences.room_relay || "")) frame.room.setRelay(t) } }
+                        onEdited: function(t) { if (roomRelayBlur.blurred) return; if (t.trim() !== (Door.preferences.room_relay || "")) frame.room.setRelay(t) } }
                 }
             }
         }
