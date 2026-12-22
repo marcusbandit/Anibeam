@@ -1,4 +1,4 @@
-// Appearance: Mode (system, light and dark, each in the theme it wears), Theme (the families
+// Appearance: Mode (system, light and dark as three pictures), Theme (the families
 // under their names, every version a tile in its two main colours), Size and motion (text size, density, poster size, reduced motion), the app
 // icon, Language (the app's language, then which title a series shows: romaji, English or
 // Japanese, the same preference the series pages read), then dates and times. Every knob
@@ -61,7 +61,7 @@ SettingsTab {
     // ones stand over the dark; otherwise the family is one row, light first. Anibeam's own
     // lead, the default first; the rest follow by name.
     readonly property var ownFamilies: ["Graphite Glass", "Anibeam", "Lobby", "Diablo"] // i18n: none
-    readonly property var modeNames: ({ light: words.t("settings-appearance-mode-light"), dark: words.t("settings-appearance-mode-dark"), system: words.t("settings-appearance-mode-system") })
+    readonly property var modeNames: ({ light: words.t("settings-appearance-mode-light"), dark: words.t("settings-appearance-mode-dark") })
     readonly property var families: {
         var groups = {}, list = []
         function bare(name) { return name.replace(/ (Dark|Light)\b/, "") }
@@ -114,58 +114,14 @@ SettingsTab {
         if (Theme.mode !== "system" && Theme.mode !== t.mode) Theme.pickMode(t.mode)
     }
 
-    // One theme's drawing of a Swatch, cut to the part of it that starts at `shift`: its
-    // ground with the name on it, over a band of its accent
-    component SwatchHalf: Item {
-        id: half
-        required property Item swatch
-        property var h: ({})
-        property real shift: 0
-        height: parent.height
-        clip: width < parent.width
-        Item {
-            x: -half.shift
-            width: half.parent.width; height: half.parent.height
-            // Runs up behind the ground, so its corners have the height to be as round
-            Rectangle {
-                y: parent.height - height
-                width: parent.width; height: Math.max(half.swatch.band, theme.radiusTile * 2)
-                bottomLeftRadius: half.swatch.corner(true, false)
-                bottomRightRadius: half.swatch.corner(false, false)
-                color: half.h.accent
-                Icon {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    anchors.bottom: parent.bottom
-                    anchors.bottomMargin: (half.swatch.band - height) / 2
-                    visible: half.swatch.on
-                    glyph: "check"
-                    size: theme.space(4)
-                    color: theme.inkOn(half.h.accent)
-                }
-            }
-            Rectangle {
-                width: parent.width; height: parent.height - half.swatch.band
-                topLeftRadius: half.swatch.corner(true, true)
-                topRightRadius: half.swatch.corner(false, true)
-                color: half.h.bg
-                Label {
-                    anchors.centerIn: parent
-                    width: Math.min(implicitWidth, parent.width - theme.space(3))
-                    elide: Text.ElideRight
-                    text: half.swatch.name
-                    color: theme.inkOn(half.h.bg)
-                }
-            }
-        }
-    }
-    // A theme in its two main colours. The pick draws in a little, leaving a ring in the app's
+    // A theme in its two main colours: its ground with the name on it, over a band of its
+    // accent. The pick draws in a little, leaving a ring in the app's
     // accent on the tile's own edge, and is ticked in its band. The `round` four say which
     // edges close the family it stands in: those corners are round, the ones between
     // neighbours nearly square, so a family reads as one.
     component Swatch: Item {
         id: root
         property var c: ({})
-        property var c2: null   // a second theme for the right half (the System mode)
         property string name: ""
         property string spoken: name   // for a screen reader
         property bool on: false
@@ -181,12 +137,38 @@ SettingsTab {
         function outer(left, top) { return (left ? roundLeft : roundRight) && (top ? roundTop : roundBottom) ? theme.radiusTile : theme.radiusSm }
         function corner(left, top) { return Math.max(theme.space(0.5), outer(left, top) - pull) }
         Item {
-            id: body
             anchors.fill: parent
             anchors.margins: root.pull
-            readonly property real cut: root.c2 ? Math.round(width / 2) : width
-            SwatchHalf { swatch: root; width: body.cut; h: root.c }
-            SwatchHalf { swatch: root; visible: root.c2 !== null; x: body.cut; shift: body.cut; width: body.width - body.cut; h: root.c2 || root.c }
+            // The accent runs up behind the ground, so its corners have the height to be as round
+            Rectangle {
+                y: parent.height - height
+                width: parent.width; height: Math.max(root.band, theme.radiusTile * 2)
+                bottomLeftRadius: root.corner(true, false)
+                bottomRightRadius: root.corner(false, false)
+                color: root.c.accent
+                Icon {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: (root.band - height) / 2
+                    visible: root.on
+                    glyph: "check"
+                    size: theme.space(4)
+                    color: theme.inkOn(root.c.accent)
+                }
+            }
+            Rectangle {
+                width: parent.width; height: parent.height - root.band
+                topLeftRadius: root.corner(true, true)
+                topRightRadius: root.corner(false, true)
+                color: root.c.bg
+                Label {
+                    anchors.centerIn: parent
+                    width: Math.min(implicitWidth, parent.width - theme.space(3))
+                    elide: Text.ElideRight
+                    text: root.name
+                    color: theme.inkOn(root.c.bg)
+                }
+            }
             // A hairline, so a tile in the page's own colour still has an edge
             Rectangle {
                 anchors.fill: parent
@@ -219,7 +201,53 @@ SettingsTab {
         }
     }
 
-    // The mode as one row of three, each in the themes it would wear; System is half of each.
+    // A small Anibeam window in one theme's colours: the rail with its active page, a
+    // heading, the main button, a row of posters and the episode cubes, so ground, surface,
+    // text, accent and hues all show. Everything is a share of its width.
+    component MiniWindow: Corner {
+        id: mini
+        property var c: ({})
+        readonly property real u: width / 40
+        height: Math.round(u * 25)
+        radius: theme.radiusMd
+        color: c.bg
+        borderColor: theme.line
+        borderWidth: 1
+        Corner {
+            x: mini.u * 2; y: x
+            width: mini.u * 5; height: mini.height - y * 2
+            radius: mini.u
+            color: mini.c.surface
+            Column {
+                x: mini.u * 1.5; y: x
+                spacing: mini.u * 1.5
+                Repeater {
+                    model: [mini.c.accent, mini.c.text_faint, mini.c.text_faint]
+                    Rectangle { required property var modelData; width: mini.u * 2; height: width; radius: width / 2; color: modelData }
+                }
+            }
+        }
+        Rectangle { x: mini.u * 9; y: mini.u * 2.5; width: mini.u * 13; height: mini.u * 2; radius: height / 2; color: mini.c.text }
+        Rectangle { x: mini.u * 9; y: mini.u * 5.5; width: mini.u * 8; height: mini.u * 1.2; radius: height / 2; color: mini.c.text_dim }
+        Rectangle { x: mini.u * 31; y: mini.u * 2.5; width: mini.u * 7; height: mini.u * 4; radius: height / 2; color: mini.c.accent }
+        Row {
+            x: mini.u * 9; y: mini.u * 8.5
+            spacing: mini.u
+            Repeater {
+                model: 4
+                Rectangle { width: mini.u * 6.5; height: mini.u * 10; radius: mini.u; color: mini.c.surface_raised }
+            }
+        }
+        Row {
+            x: mini.u * 9; y: mini.u * 20.5
+            spacing: mini.u
+            Repeater {
+                model: [mini.c.red, mini.c.orange, mini.c.yellow, mini.c.green, mini.c.cyan, mini.c.blue, mini.c.purple]
+                Rectangle { required property var modelData; width: mini.u * 2.5; height: width; radius: theme.radiusCube(width); color: modelData }
+            }
+        }
+    }
+    // The mode as three pictures, each in the themes it would wear; System is half of each.
     // One Tab stop, and Left and Right pick, the way Seg does.
     Panel {
         title: words.t("settings-appearance-mode")
@@ -229,28 +257,58 @@ SettingsTab {
             readonly property var ids: ["system", "light", "dark"]
             function pick(i) { if (i >= 0 && i < ids.length) Theme.pickMode(ids[i]) }
             width: parent.width
-            spacing: grid.seam
+            spacing: theme.grout
             activeFocusOnTab: true
             Accessible.role: Accessible.Grouping
             Accessible.name: words.t("settings-appearance-mode")
             Keys.onLeftPressed: pick(ids.indexOf(Theme.mode) - 1)
             Keys.onRightPressed: pick(ids.indexOf(Theme.mode) + 1)
             Repeater {
-                model: modes.ids
-                Swatch {
+                model: [{ id: "system", msg: "settings-appearance-mode-system" }, { id: "light", msg: "settings-appearance-mode-light" }, { id: "dark", msg: "settings-appearance-mode-dark" }]
+                Corner {
+                    id: modeCard
                     required property int index
-                    required property string modelData
-                    objectName: "mode-" + modelData   // a --drive target
-                    width: grid.edge(index + 1, modes.width, 3) - grid.seam - grid.edge(index, modes.width, 3)
-                    height: grid.tileHeight
-                    c: modelData === "dark" ? Theme.dark : Theme.light
-                    c2: modelData === "system" ? Theme.dark : null
-                    name: tab.modeNames[modelData]
-                    on: Theme.mode === modelData
-                    lit: modes.activeFocus && on
-                    roundLeft: index === 0
-                    roundRight: index === 2
-                    onPicked: modes.pick(index)
+                    required property var modelData
+                    readonly property bool on: Theme.mode === modelData.id
+                    objectName: "mode-" + modelData.id   // a --drive target
+                    width: theme.cellWidth(modes.width, 3, modes.spacing)
+                    height: picture.y * 2 + picture.height + modeName.height + theme.space(2)
+                    radius: theme.radiusTile
+                    color: modeArea.containsMouse && !on ? theme.tileHover : theme.tile
+                    borderColor: on ? theme.accent : "transparent"
+                    borderWidth: theme.space(0.5)
+                    MiniWindow {
+                        id: picture
+                        x: theme.space(3); y: x
+                        width: parent.width - x * 2
+                        c: modeCard.modelData.id === "dark" ? Theme.dark : Theme.light
+                        Item {
+                            visible: modeCard.modelData.id === "system"
+                            x: Math.round(parent.width / 2)
+                            width: parent.width - x; height: parent.height
+                            clip: true
+                            MiniWindow { x: -parent.x; width: picture.width; c: Theme.dark }
+                        }
+                    }
+                    Label {
+                        id: modeName
+                        anchors.top: picture.bottom
+                        anchors.topMargin: theme.space(2)
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: words.t(modeCard.modelData.msg)
+                        color: modeCard.on || modeArea.containsMouse ? theme.text : theme.textDim
+                    }
+                    FocusRing { shown: modes.activeFocus && modeCard.on; targetRadius: modeCard.radius }
+                    PressArea {
+                        id: modeArea
+                        anchors.fill: parent
+                        takesFocus: false
+                        Accessible.role: Accessible.RadioButton
+                        Accessible.name: modeName.text
+                        Accessible.checkable: true
+                        Accessible.checked: modeCard.on
+                        onActivated: modes.pick(modeCard.index)
+                    }
                 }
             }
         }
