@@ -156,7 +156,7 @@ Item {
             confirmText: words.t("tracker-row-disconnect")
             confirmIcon: "log-out"
             // In half a row the question wraps above its buttons, clear of the logo
-            maxWidth: top.width - avatar.width - theme.space(3.5)
+            maxWidth: root.width - avatar.width - theme.space(3.5)
             onAccepted: { root.confirming = false; root.disconnect() }
             onKept: root.confirming = false
         }
