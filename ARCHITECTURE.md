@@ -20,6 +20,7 @@ anibeam/
 ├── i18n/                    # Fluent (.ftl) catalog for all 13 languages
 ├── assets/                  # Canonical brand logos & icon generators
 ├── site/                    # anibeam.app website, wiki, and installer scripts
+├── promo/                   # The promo video, rendered from the real app by code
 ├── scripts/                 # Developer & CI scripts (`local-ci.sh`, `ci/*`)
 ├── docs/                    # Living guides, ADRs, safety audit, and README media
 ├── Casks/                   # Homebrew cask (pinned at root for `brew tap`)
