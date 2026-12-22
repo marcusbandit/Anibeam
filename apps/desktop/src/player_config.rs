@@ -9,7 +9,7 @@ use toml_edit::{DocumentMut, value};
 use crate::paths::ShellPaths;
 
 // The options every Anibeam player sets, shared with the phone.
-pub use anibeam_core::playback::options::{owned_options, subtitle_options};
+pub use anibeam_core::playback::options::{owned_options, subtitle_options, subtitle_scale};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlayerSettings {

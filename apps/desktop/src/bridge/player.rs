@@ -76,6 +76,8 @@ pub mod qobject {
         fn track_ref(self: &Player, track_list: &QJsonArray, track: &QJsonObject) -> QJsonObject;
         #[qinvokable]
         fn subtitle_options(self: &Player, defaults: &QJsonObject) -> QJsonArray;
+        #[qinvokable]
+        fn subtitle_scale(self: &Player, defaults: &QJsonObject, header: &QString) -> f64;
         /// The subtitle defaults Anibeam ships with, for Settings' Reset.
         #[qinvokable]
         fn stock_subtitle_defaults(self: &Player) -> QJsonObject;
@@ -379,6 +381,17 @@ impl qobject::Player {
                     .into_iter()
                     .map(|(k, v)| (k.to_string(), v)),
             )
+        })
+    }
+
+    /// The `sub-scale` for the subtitles showing now, `header` mpv's `sub-ass-extradata`: a
+    /// styled file's own size evened out, so the set size looks the same in every file.
+    pub fn subtitle_scale(&self, defaults: &QJsonObject, header: &QString) -> f64 {
+        Self::guard("subtitleScale", || {
+            let d: SubtitleDefaults =
+                serde_json::from_value(crate::json::from_qjson_object(defaults))
+                    .unwrap_or_default();
+            player_config::subtitle_scale(&d, &header.to_string())
         })
     }
 

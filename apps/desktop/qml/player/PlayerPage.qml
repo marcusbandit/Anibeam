@@ -246,6 +246,13 @@ FocusScope {
             video.setProperty(opts[i][0], opts[i][1])
         }
         video.setProperty("sub-pos", subPos)
+        evenSize()
+    }
+    // A styled file brings its own text size, and no two releases agree on one. With the
+    // track in, its header says which, and the scale evens it out (#1857).
+    function evenSize() {
+        var s = Player.subtitleScale(session.subtitle_defaults, String(video.getProperty("sub-ass-extradata") || ""))
+        if (s > 0) video.setProperty("sub-scale", s)
     }
     // ---- The subtitle lift. While the controls tile is up it covers the foot of the
     // picture, where the subtitles are, so mpv's sub-pos (percent of the picture's height,
@@ -421,7 +428,7 @@ FocusScope {
             if (sidecarsComing && sidecarsIn(trackList)) sidecarsArrived()
         }
         else if (name === "aid") aid = value === "no" || value === null ? -1 : Number(value)
-        else if (name === "sid") { sid = value === "no" || value === null ? -1 : Number(value); if (sid >= 0) lastSid = sid }
+        else if (name === "sid") { sid = value === "no" || value === null ? -1 : Number(value); if (sid >= 0) lastSid = sid; evenSize() }
         else if (name === "sub-delay" || name === "audio-delay") {
             var v = Number(value || 0)
             if (name === "sub-delay") subDelay = v; else audioDelay = v
