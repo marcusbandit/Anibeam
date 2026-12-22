@@ -186,6 +186,7 @@ FocusScope {
         ["security", words.t("settings-privacy-mode"), words.t("settings-find-privacy.words")],
         ["advanced", words.t("settings-about-usage"), words.t("settings-find-usage.words")],
         ["advanced", words.t("settings-phone-devices"), words.t("settings-find-devices.words")],
+        ["advanced", words.t("settings-paired-title"), words.t("settings-find-paired.words")],
         ["advanced", words.t("settings-playback-room-relay"), words.t("settings-find-room-relay.words")],
         ["advanced", words.t("settings-about-developer"), words.t("settings-find-developer-options.words"), "", "unforced"],
         ["advanced", words.t("settings-about-experimental"), words.t("settings-find-experimental.words")],

@@ -1793,9 +1793,19 @@ Item {
             readonly property bool hasRecent: cal.recent.length > 0
             readonly property bool hasDays: cal.days.length > 0
             readonly property bool hasLater: cal.later.length > 0
-            readonly property real colW: theme.space(80)
             readonly property real colGap: theme.space(5)
             readonly property real dividerGap: theme.space(5)
+            // Recently aired and the days share one width, at least 80 units, that fills the row: only
+            // the days there are count, and a card never grows past twice that
+            readonly property real colMin: theme.space(80)
+            readonly property real besideW: width - dividerGap * 2 - 1
+            readonly property int daysMost: Math.max(1, cal.days.length)
+            readonly property int daysBeside: Math.min(daysMost, Math.max(1, Math.floor((besideW - colMin + colGap) / (colMin + colGap))))
+            readonly property real besideColW: (besideW - (daysBeside - 1) * colGap) / (daysBeside + 1)
+            // Too narrow for a day beside Recently aired: the days go under it
+            readonly property bool stacked: hasRecent && besideColW < theme.space(60)
+            readonly property int across: Math.min(daysMost, Math.max(1, Math.floor((width + colGap) / (colMin + colGap))))
+            readonly property real colW: Math.min(colMin * 2, hasRecent && hasDays && !stacked ? besideColW : (width - (across - 1) * colGap) / across)
             visible: hasRecent || hasDays || hasLater
             width: parent.width
             spacing: theme.space(4)
@@ -1923,9 +1933,7 @@ Item {
                 readonly property bool gridBoard: true
                 visible: comingUpBox.hasRecent || comingUpBox.hasDays
                 width: parent.width
-                // Too narrow for a day beside Recently aired: the days go under it
-                readonly property bool stacked: recentCol.visible
-                    && width - recentCol.width - comingUpBox.dividerGap * 2 - 1 < theme.space(60)
+                readonly property bool stacked: comingUpBox.stacked
                 height: Math.max(recentCol.visible ? recentCol.implicitHeight : 0,
                                  scheduleArea.visible ? scheduleArea.y + scheduleArea.height : 0)
 
@@ -1987,7 +1995,7 @@ Item {
 
                     Flow {
                         id: scheduleRow
-                        width: parent.width
+                        width: parent.width + 0.5  // a hair wider so an exact row never wraps
                         spacing: comingUpBox.colGap
                         Repeater {
                             id: dayCols

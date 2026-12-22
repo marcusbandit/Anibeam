@@ -191,6 +191,9 @@ pub struct Subscribed {
     pub must_not_contain: String,
     #[serde(default)]
     pub tags: Vec<String>,
+    /// A host took it and had not answered whether it is made yet (#1779).
+    #[serde(default)]
+    pub pending: bool,
 }
 
 /// Torrents handed to qBittorrent. `hashes` are the info-hashes known up
@@ -203,6 +206,9 @@ pub struct AddedTorrents {
     pub tags: Vec<String>,
     #[serde(default)]
     pub hashes: Vec<String>,
+    /// A host took them and had not answered whether they went in yet (#1779).
+    #[serde(default)]
+    pub pending: bool,
 }
 
 /// One subscription as qBittorrent holds it: an RSS feed and an
@@ -516,6 +522,11 @@ pub struct DownloadOptions {
     /// to the person's Downloads folder (a pasted magnet link, #1391).
     #[serde(default)]
     pub needs_video: bool,
+    /// Where the download goes, in order (#1779): empty, or this device first, is this
+    /// device; a host first hands the releases to that host's own downloads. Never sent
+    /// on: the host that takes them downloads them itself.
+    #[serde(default)]
+    pub to: Vec<super::Target>,
 }
 
 /// What a magnet link says, read for the shell before it is downloaded

@@ -129,7 +129,6 @@ activity-column-cancelling = 취소 중
 activity-column-cancel-all-tip = 이 다운로드들 취소
 activity-column-cancel-tip = 이 다운로드 취소
 activity-column-size-of = { $total } 중 { $got }
-activity-column-files-missing = 파일 없음
 activity-column-time-format = HH:mm
 activity-column-left = { $time } 남음
 activity-column-waiting-peers = 피어 기다리는 중
@@ -199,6 +198,10 @@ frame-delete-all = { $count ->
        *[episode] 에피소드 { $count }개 모두 삭제
     }
     }
+frame-delete-all-unfollow =
+    { $count ->
+       *[other] 삭제하고 구독 해지
+    }
 frame-series-gone = 그 작품이 없어졌어요
 frame-delete-none-watched = 디스크에 { $title }의 시청한 에피소드가 없어요
 frame-delete-none = 디스크에 { $title } 파일이 없어요
@@ -220,6 +223,18 @@ frame-join-comma = { $first }, { $second }
 frame-delete-heading = { $title }의 { $what }을(를) 삭제할까요?
 frame-delete-base = 파일과 자막은 휴지통으로 옮겨지니 거기서 되살릴 수 있어요. 토렌트는 토렌트 클라이언트에서 제거되므로 다시 다운로드할 수 있어요.
 frame-delete-confirm = 휴지통으로 이동
+frame-delete-unfollow-base =
+    { $count ->
+       *[other] 구독({ $names })도 함께 제거되어 새 에피소드가 더 이상 다운로드되지 않아요.
+    }
+frame-delete-unfollow-confirm = 삭제하고 구독 해지
+frame-delete-downloading =
+    { $kind ->
+        [film] 영화가 아직 다운로드 중이에요. 다운로드를 멈추고 덜 받은 파일을 삭제해요.
+       *[episode] { $count ->
+               *[other] { $episodes }화가 아직 다운로드 중이에요. 다운로드를 멈추고 덜 받은 파일을 삭제해요.
+            }
+    }
 frame-delete-done = { $title }의 { $what }을(를) 휴지통으로 옮겼어요
 frame-delete-watched-done = { $count ->
    *[other] 에피소드 { $count }개
@@ -297,6 +312,7 @@ onboarding-step-library = 라이브러리
 onboarding-step-lists = 내 목록
 onboarding-step-downloads = 다운로드
 onboarding-step-ready = 준비 완료
+onboarding-group-setup = 설정 안내
 onboarding-scan-reading = 폴더 읽는 중
 onboarding-scan-found = 작품 { $count }개를 찾았어요
 onboarding-scan-starter-empty = 새 폴더는 아직 비어 있어요
@@ -344,14 +360,23 @@ onboarding-preview-show = 내 작품
 onboarding-preview-finished = 여기서 3화 시청 완료
 onboarding-preview-on-list = 내 목록: 3화 시청
 onboarding-search-title = 다운로드 소스
+onboarding-search-tab-rss = RSS 검색 피드
+onboarding-search-tab-list = 소스 목록
+onboarding-search-rss-added = { $name }을(를) 검색 피드로 추가했어요.
 onboarding-search-terms-note = 약관: Anibeam에는 소스가 포함되지 않아요
 onboarding-search-ready = { $count ->
    *[other] 검색 가능한 소스 { $count }개.
 }
+onboarding-pipe-source = 소스 피드
+onboarding-pipe-client-auto = 내장 클라이언트
+onboarding-pipe-client-existing = 사용 중인 qBittorrent
+onboarding-pipe-client-none = 로컬 라이브러리만
+onboarding-pipe-library = 내 라이브러리
 onboarding-fetch-title = 토렌트 클라이언트
 onboarding-fetch-auto = Anibeam에 맡기기
 onboarding-fetch-recommended = 추천
 onboarding-fetch-existing = 이미 qBittorrent를 쓰고 있어요
+onboarding-fetch-none = 내 파일을 직접 사용해요
 onboarding-ready-library = 라이브러리
 onboarding-ready-library-series = { $count ->
    *[other] 폴더 { $count }개
@@ -454,7 +479,6 @@ match-no-results = { $provider }에서 찾은 제목이 없어요.
 
 ## WatchingPage.qml
 
-watching-episode-code = { $number }화
 watching-on-disk = 디스크에 있음
 watching-on-anilist = AniList에 있음
 watching-not-in-library = 라이브러리에 없음
@@ -462,10 +486,6 @@ watching-anilist-updated = AniList 업데이트: { $when }
 watching-airing = 방영 중
 watching-next-in = 다음: { $wait } 후 { $title }
 watching-episodes-waiting = 볼 에피소드 있음
-watching-series-behind =
-    { $count ->
-       *[other] 밀린 작품 { $count }개
-    }
 watching-up-to-date = 최신 상태
 watching-anilist-only = AniList에만 있음
 watching-summary-waiting =
@@ -553,6 +573,7 @@ library-empty-missing = { $count ->
 library-empty-guide = 시작 가이드
 library-empty-add-folder = 폴더 추가
 library-empty-get = 볼 거리 찾기
+library-empty-airing = 방영 중 둘러보기
 library-empty-scan-again = 다시 스캔
 library-empty-settings = 라이브러리 설정
 library-empty-pick-folder = 라이브러리 폴더 선택
@@ -562,6 +583,7 @@ library-tab-movies = 영화
 library-tab-watched = 시청함
 library-tab-hidden = 숨김
 library-tab-on-my-list = 내 목록
+library-tab-health = 라이브러리 상태
 library-tab-stats = 통계
 library-tab-fix-matches = 매칭 수정
 library-count-movies =
@@ -576,11 +598,21 @@ library-count-series =
     }
 library-title = 라이브러리
 library-all-genres = 모든 장르
+library-all-library = 전체 라이브러리
 library-search-placeholder = 제목 또는 폴더 검색
 library-sort = 정렬
 library-group = 그룹
+library-display = 표시
+library-grid-style = 그리드 스타일
+library-grid-compact = 촘촘
+library-grid-comfortable = 여유
 library-franchises-together = 프랜차이즈끼리 묶기
 library-watched-shows = 시청한 작품
+library-franchise-releases =
+    { $count ->
+       *[other] 작품 { $count }개
+    }
+library-franchise-meta = 프랜차이즈
 library-load-failed-title = 라이브러리를 불러오지 못했어요
 library-no-matches = "{ $query }"와(과) 일치하는 항목 없음
 library-none-in-genre =
@@ -1030,6 +1062,7 @@ series-downloading-episodes =
     { $count ->
        *[other] 에피소드 { $count }개 다운로드 중
     }
+series-downloading-film = 다운로드 중
 series-count-season-ends = 시즌 { $season }은(는) { $number }화에서 완결
 series-count-ends = { $number }화에서 완결
 series-count-gave-way = 에피소드 수를 { $count }개로 설정했지만 더 이상 적용되지 않아요
@@ -1208,6 +1241,11 @@ get-show-nothing-picked = 선택한 항목 없음
 get-show-pick-provider = 제공처 선택
 get-show-plan-line = { $source }의 { $groups }에서 { $episodes }.
 get-show-and = { $first }, { $second }
+get-show-not-on-host = { $device }에 없음
+get-show-host-has =
+    { $count ->
+       *[other] { $device }에 이미 { $episodes }이(가) 있어요.
+    }
 get-show-library-has =
     { $count ->
        *[other] 라이브러리에 이미 { $episodes }이(가) 있어요.
@@ -1276,6 +1314,50 @@ get-show-cube-no-release = { $number }화: { $group } 릴리스 없음
 get-show-seeders = 시더 { $count }
 get-show-cube-on-disk = 이미 디스크에 있음, 클릭하면 교체
 get-show-cube-downloading = 다운로드 중, 클릭하면 교체
+get-show-extra-complete-series = 전편 합본
+get-show-extra-multi-season = 다중 시즌
+get-show-extra-ova = OVA
+get-show-extra-ovas = OVA
+get-show-extra-specials = 스페셜
+get-show-extra-movie = 영화
+get-show-extra-movies = 영화
+get-show-extra-extras = 번외
+get-show-extra-ep = { $runs }화
+get-show-extra-badge-count = +{ $count }
+get-show-extra-badge-more = +더 있음
+get-show-other-zero = { $title } 0
+get-show-span-note-plus = + { $items }
+get-show-extra-count =
+    { $count ->
+       *[other] + 번외 { $count }개
+    }
+get-show-extra-videos =
+    { $count ->
+       *[other] 영상 { $count }개
+    }
+get-show-extra-episodes-more = { $episodes } + 더 있음
+get-show-batch-counting-short = 집계 중…
+get-show-plan-also = 이 토렌트에 함께 포함됨
+get-show-plan-different-show = 다른 작품
+get-show-plan-whole-torrent = 전체 토렌트
+get-show-plan-videos-unit =
+    { $count ->
+       *[other] 영상
+    }
+get-show-plan-other-summary = 이 토렌트는 { $show }이(가) 아니라 { $other }용이에요.
+get-show-plan-other-fallback = 이 작품
+get-show-plan-complete-with = 전편 합본({ $items } 포함).
+get-show-plan-complete-only = 전편 합본 팩.
+get-show-plan-includes = { $items } 포함.
+get-show-plan-items = { $items }.
+get-show-plan-extra-beyond =
+    { $count ->
+       *[other] 이 에피소드 외에 번외 영상 { $count }개가 있어요.
+    }
+get-show-go-other = { $title } 받기
+get-show-go-other-batch = { $title } 일괄 받기
+get-show-go-more-count = { $base } + { $count }개 더
+get-show-go-more = { $base } + 더 있음
 
 ## TorrentRow
 
@@ -1458,10 +1540,18 @@ downloads-speed-down = 다운 { $speed }/s
 downloads-time-left = { $time } 남음
 downloads-repair-trying = 더 짧은 검색어로 시도 중
 downloads-sent-to-client = { $title }을(를) { $client }에 보냈어요
+downloads-sent-to-client-adding = { $title }을(를) { $client }에 보냈어요. 아직 추가하는 중이에요.
 downloads-files-torrents = 토렌트가 받은 파일
 downloads-files-torrents-remote = 토렌트가 받은 파일, { $client }이(가) 삭제
 downloads-files-folder-and = { $folder }와(과) { $torrents }
 downloads-unsubscribe-heading = { $title } 구독을 해지할까요?
+downloads-followed-times = { $count }번 구독 중
+downloads-keep-one = 하나만 유지
+downloads-keep-heading = { $title } 구독 하나만 유지
+downloads-keep-confirm =
+    { $count ->
+       *[other] 나머지 { $count }개 제거
+    }
 downloads-unsubscribe-base = 피드와 다운로드 규칙이 { $client }에서 제거되므로 새 에피소드가 다운로드되지 않아요.
 downloads-unsubscribe-complete-heading = 완비된 작품 { $count }개의 구독을 모두 해지할까요?
 downloads-unsubscribe-complete-base = 피드와 다운로드 규칙이 { $client }에서 제거돼요. 모든 에피소드가 이미 라이브러리에 있어요.
@@ -1495,6 +1585,7 @@ downloads-cancel-many-heading =
        *[other] 다운로드 { $count }개를 취소할까요?
     }
 downloads-cancel-many-base = 이 작품의 모든 다운로드가 멈추고 { $client }에서 제거돼요.
+downloads-cancel-many-finished = { $base } 완료된 항목({ $count }개)도 { $client }에서 제거되지만 파일은 남아요.
 downloads-cancel-all = 모두 취소
 downloads-summary-connecting = 연결 중.
 downloads-summary-client-on = { $client } { $version } 연결됨.
@@ -1502,6 +1593,7 @@ downloads-summary-client-off = { $client }이(가) 연결되지 않았어요. �
 downloads-summary-native = Anibeam이 소스를 직접 검색해요.
 downloads-summary-native-with = Anibeam이 소스를 직접 검색해요. { $client }
 downloads-subscribed-as = { $name }(으)로 구독했어요.
+downloads-asked-to-subscribe = { $client }에 { $name } 구독을 요청했어요. 아직 설정하는 중이에요.
 downloads-repaired =
     { $count ->
        *[other] { $name } 복구: 피드에서 릴리스 { $count }개를 찾았어요
@@ -1513,6 +1605,10 @@ downloads-repaired-keeps =
 downloads-sent-torrents =
     { $count ->
        *[other] 토렌트 { $count }개를 { $client }에 보냈어요.
+    }
+downloads-sent-torrents-adding =
+    { $count ->
+       *[other] 토렌트 { $count }개를 { $client }에 보냈어요. 아직 추가하는 중이에요.
     }
 downloads-added-torrents =
     { $count ->
@@ -1553,7 +1649,6 @@ downloads-suggest-airing-span =
        *[no] 방영 중, { $episode }~{ $through }화 { $time } 후
     }
 downloads-suggest-finished = 방영 종료
-downloads-suggest-episodes = 에피소드 { $count }개
 downloads-suggest-in-library = 내 라이브러리에 있음
 downloads-suggest-on-anilist = AniList에 있음, 라이브러리에는 없음
 downloads-plan-to-watch = 시청 예정
@@ -1660,8 +1755,16 @@ downloads-lens-gaps-count = 라이브러리 누락  { $count }
 downloads-lens-airing-count = 방영 중  { $count }
 downloads-lens-following-count = 구독 중  { $count }
 downloads-lens-downloaded-count = 받은 항목  { $count }
-downloads-lens-gaps = 라이브러리 누락
-downloads-lens-gaps-none = 누락 없음: 모든 작품의 방영된 에피소드가 디스크에 있어요.
+downloads-nothing-missing = 빠진 파일이 없어요
+downloads-need-files =
+    { $count ->
+       *[other] 다운로드 { $count }개의 파일이 없어요
+    }
+downloads-need-errors =
+    { $count ->
+       *[other] 다운로드 { $count }개가 오류로 중지되었습니다
+    }
+downloads-need-show = 보기
 downloads-lens-airing-none = 라이브러리에 방영 중인 작품이 없어요
 downloads-airing-now = 방영 중
 downloads-lens-following = 구독 중
@@ -1675,27 +1778,17 @@ downloads-card-next-span =
         [yes] { $episode }~{ $through }화 { $time } 후 예상
        *[no] { $episode }~{ $through }화 { $time } 후
     }
-downloads-rules-unread = 구독을 읽지 못했어요.
-downloads-none-yet = 아직 없음.
-downloads-reading = 읽는 중.
 downloads-rules-error = Anibeam이 구독을 읽지 못했어요. 잠시 후 다시 시도하세요.
 downloads-removing-to-go = 제거 중, { $count }개 남음
 downloads-unsubscribe-all = { $count }개 모두 구독 해지
 downloads-unsubscribe = 구독 해지
 downloads-no-rules = 구독 없음
 downloads-search = 검색
-downloads-lens-downloaded = 받은 항목
-downloads-dl-line = 디스크에 { $size }. { $rest }
-downloads-dl-client-off = { $client }이(가) 연결되지 않았어요.
-downloads-dl-unread = 다운로드 목록을 읽지 못했어요.
-downloads-dl-in-client =
-    { $count ->
-       *[other] { $client }에 토렌트 { $count }개, { $size }.
-    }
 downloads-usage-watched = 시청함
 downloads-usage-not-watched = 미시청
 downloads-deleting = 삭제 중
 downloads-delete-watched = 시청한 항목 삭제
+downloads-delete-watched-frees = 시청한 { $size } 삭제
 downloads-remove-all = { $count }개 모두 제거
 downloads-on-disk = 디스크
 downloads-nothing-downloaded = 받은 항목 없음
@@ -1971,13 +2064,21 @@ settings-title = 설정
 settings-search-placeholder = 설정 검색
 settings-needs-attention = 확인 필요
 settings-section-library = 라이브러리
+settings-section-player = 플레이어
 settings-section-accounts = 계정
 settings-section-appearance = 모양
 settings-section-playback = 재생
 settings-section-keys = 키보드
 settings-section-downloads = 다운로드
+settings-section-tracking = 시청 기록
+settings-section-connections = 연결
 settings-section-plugins = 플러그인
+settings-section-browse = 탐색
+settings-section-storage = 데이터 및 저장 공간
+settings-section-security = 보안 및 개인정보
+settings-section-advanced = 고급
 settings-section-about = 정보
+settings-section-supporters = 후원자
 settings-section-developer = 개발자
 settings-results =
     { $count ->
@@ -2073,6 +2174,8 @@ settings-find-next-few =
     .words = 미리 받기 롤링 에피소드 앞 삭제 시청 보관 디스크 공간
 settings-find-unsubscribe =
     .words = 정리 피드 완결 구독 해지
+settings-find-delete-watched =
+    .words = 삭제 시청 완료 작품 용량 디스크 공간 정리 휴지통
 settings-find-last-search =
     .words = 다운로드 검색어 기억
 settings-find-search-sources =
@@ -2085,6 +2188,8 @@ settings-find-stream =
     .words = 스트리밍 재생 캐스트 에피소드 휴대전화 파일
 settings-find-devices =
     .words = 신뢰 신뢰함 끄기 차단 기기 tailscale
+settings-find-paired =
+    .words = 페어링 페어링됨 페어링된 해제 휴대전화 기기 제거 코드
 settings-find-back-up =
     .words = 내보내기 백업 파일 json
 settings-find-restore =
@@ -2109,6 +2214,26 @@ settings-find-ratings =
     .words = imdb 크레딧 평점
 settings-find-tmdb =
     .words = tmdb themoviedb 크레딧 영화 극장판
+settings-find-usage =
+    .words = 사용 기록 텔레메트리 분석 통계 전송 내보내기
+settings-find-licenses =
+    .words = 오픈소스 라이선스 gpl 법적
+settings-find-privacy-policy =
+    .words = 개인정보 처리방침 법적
+settings-find-supporters =
+    .words = 후원 기부 patreon ko-fi kofi 스폰서 discord 디스코드
+settings-find-time-format =
+    .words = 시계 시간 12시간 24시간 형식 am pm
+settings-find-date-format =
+    .words = 날짜 달력 yyyy mm dd 형식
+settings-find-update-after-watching =
+    .words = 자동 표시 진행률 업데이트 트래커 시청
+settings-find-open-menu-on-add =
+    .words = 기록 메뉴 추가 라이브러리 묻기
+settings-find-show-airing-time =
+    .words = 다음 에피소드 방영 카운트다운 일정 시간
+settings-find-show-recommended =
+    .words = 추천 작품 탐색 홈 숨기기 표시
 
 ## SettingsDownloadsTab
 
@@ -2153,6 +2278,8 @@ settings-downloads-roll-over = 이보다 긴 작품 미리 받기
 settings-downloads-roll-watched = 시청한 에피소드
 settings-downloads-keep-all = 모두 보관
 settings-downloads-keep-behind = 남겨 둘 시청 에피소드
+settings-downloads-disk-title = 디스크 공간
+settings-downloads-watched-on-disk = 디스크의 시청한 에피소드
 settings-downloads-subscriptions-title = 구독과 검색
 settings-downloads-last-search = 마지막 검색 유지
 settings-downloads-prune = 완결 작품 구독 해지
@@ -2173,6 +2300,7 @@ settings-developer-seconds = { $seconds }초
 settings-developer-switches = 스위치
 settings-developer-load-images = 이미지 불러오기
 settings-developer-overlay = 페이지 로드 오버레이
+settings-developer-hitboxes = 히트박스 오버레이 (F3+G)
 settings-developer-read-cache = 라이브러리 읽기 캐시
 settings-developer-poster-pool = 백그라운드에서 포스터 미리 불러오기
 settings-developer-options = 개발자 옵션
@@ -2346,6 +2474,24 @@ settings-about-ratings-helper = 정보 제공: IMDb (https://www.imdb.com). 허�
 settings-about-series-helper = AniList와 TVmaze. 에피소드 정보와 이미지는 AniDB와 TheTVDB 데이터를 사용하는 ani.zip 제공. 스킵 구간은 AniSkip 제공.
 settings-about-logos-credit = 투명 로고 제공: fanart.tv
 settings-about-tmdb-credit = 이 제품은 TMDB API를 사용하지만 TMDB의 보증이나 인증을 받지 않았어요.
+settings-about-contribute = 기여
+settings-about-help-contribute = 개발에 기여하기
+settings-about-help-translate = 번역 돕기
+settings-about-legal = 법적 고지 및 크레딧
+settings-about-licenses = 오픈소스 라이선스
+settings-about-privacy-policy = 개인정보 처리방침
+settings-about-link-website = 웹사이트
+settings-about-link-discord = Discord
+settings-about-link-github = GitHub
+settings-player-title = 플레이어
+settings-tracking-title = 시청 기록
+settings-tracking-behavior = 동작
+settings-tracking-update-after-watching = 시청 후 진행 상황 업데이트
+settings-tracking-open-menu-on-add = 라이브러리에 추가할 때 기록 메뉴 열기
+settings-tracking-show-airing-time = 다음 에피소드 방영 시간 표시
+settings-connections-title = 연결
+settings-connections-tailnet-details = Tailnet 주소 및 기기
+settings-connections-open-advanced = 고급에서 열기
 
 ## SettingsPluginsTab
 
@@ -2362,6 +2508,25 @@ settings-plugins-language-problems =
        *[other] 파일에 오류 { $count }개
     }
 settings-plugins-open-folder = 언어 폴더 열기
+settings-browse-title = 탐색
+settings-browse-discovery = 추천 및 탐색
+settings-browse-show-recommended = 추천 작품 표시
+settings-browse-airing = 방영 중
+settings-appearance-datetime = 날짜 및 시간
+settings-appearance-time-format = 시간 형식
+settings-appearance-date-format = 날짜 형식
+settings-appearance-format-system = 시스템
+settings-appearance-time-24h = 24시간
+settings-appearance-time-12h = 12시간
+settings-storage-title = 데이터 및 저장 공간
+settings-security-title = 보안 및 개인정보
+settings-advanced-title = 고급
+settings-advanced-tailnet = Tailnet
+settings-supporters-title = 후원자
+settings-supporters-ways = Anibeam 후원
+settings-supporters-coming-soon = 준비 중
+settings-supporters-contact = 커뮤니티
+settings-supporters-join-discord = Discord 참여
 
 ## SettingsPlaybackTab
 
@@ -2371,6 +2536,8 @@ settings-playback-skip-intros = 오프닝 스킵
 settings-playback-skip-outros = 엔딩 스킵
 settings-playback-next-episode = 다음 에피소드
 settings-playback-name-next = 다음 에피소드 제목 표시
+settings-playback-picture = 화면
+settings-playback-crop-bars = 검은 여백 자르기
 settings-playback-languages = 언어
 settings-playback-subtitle-languages = 자막 언어
 settings-playback-audio-languages = 오디오 언어
@@ -2392,6 +2559,8 @@ room-panel-discord-invite = 초대 전용
 room-panel-control = 재생 제어
 room-panel-control-everyone = 모두
 room-panel-control-host = 호스트만
+room-panel-control-about = 방 전체의 재생, 일시정지, 탐색을 제어할 사람을 정해요
+room-panel-control-about-episode = 방에서 볼 에피소드는 언제나 호스트만 고를 수 있어요
 settings-playback-advanced = 고급
 settings-playback-my-mpv = 내 mpv 설정 사용
 settings-playback-no-mpv-conf = mpv 설정 파일이 없어요. mpv.conf에 옵션을 넣은 뒤 켜세요.
@@ -2660,10 +2829,6 @@ feed-title = 피드
 feed-aired = { $episode } { $when } 방영
 feed-downloaded = { $when } 파일 다운로드
 feed-section-this-week = 이번 주
-feed-new-episodes =
-    { $count ->
-       *[other] 새 에피소드 { $count }개
-    }
 feed-section-earlier = 이전
 feed-latest-out = 최근 공개 { $when }
 feed-section-coming-soon = 공개 예정
@@ -2775,6 +2940,7 @@ tracker-row-unknown-user = ?
 tracker-row-never = 없음
 tracker-row-waiting = 브라우저에서 승인하기를 기다리는 중
 tracker-row-not-connected = 연결 안 됨
+tracker-row-link = 연결
 tracker-row-open-again = 다시 열기
 tracker-row-open-again-tip = 로그인 페이지 다시 열기
 tracker-row-disconnect = 연결 해제
@@ -2903,6 +3069,16 @@ place-on-host = { $device }에 있음
 place-also-on-host = { $device }에도 있음
 place-on-hosts = 컴퓨터 { $count }대에 있음
 place-also-on-hosts = 컴퓨터 { $count }대에도 있음
+downloads-target = 다운로드 위치
+downloads-target-here = 이 기기
+frame-send-to-host = { $device }(으)로 보내기
+frame-sending-to-host = { $device }(으)로 보내는 중
+frame-sent-to-host = { $device }에 진행 상황을 보냈어요
+frame-sent-to-host-copied = { $device }에 에피소드와 진행 상황을 복사했어요
+send-to-host-title = { $device }(으)로 { $episode } 보내기
+send-to-host-progress = 내 진행 상황
+send-to-host-copy = 파일 복사
+send-to-host-send = 보내기
 card-watched-of = { $watched } / { $total }
 card-watched-of-estimate = { $watched } / { $total }+
 card-watched = { $watched }화 시청
@@ -3026,6 +3202,7 @@ library-view-type-music = 뮤직
 library-view-type-unknown = 알 수 없음
 library-view-no-genre = 매칭 안 됨
 library-view-state-caught-up = 모두 따라잡음
+library-view-state-in-progress = 보는 중
 library-view-state-not-started = 시작 안 함
 library-view-next-episode = 다음 에피소드: { $span } 후
 library-view-in-progress = 보는 중 { $count }개
@@ -3067,6 +3244,25 @@ door-not-a-torrent-action = { $value }은(는) 토렌트 동작이 아니에요
 
 shell-starter-folder-failed = { $folder }을(를) 만들지 못했어요: { $error }
 shell-update-gone = { -app-name } { $version }은(는) 더 이상 제공되지 않아요
+privacy-show-content = 내용 보기
+privacy-blurred-content = 숨겨진 내용, 클릭하여 보기
+settings-privacy-title = 개인정보
+settings-privacy-mode = 개인정보 흐리게 처리
+settings-find-privacy =
+    .words = 개인정보 프라이버시 스트리머 모드 흐리게 숨기기 이메일 이름 tailscale 기기 ip mac 주소 경로 녹화
+downloads-chip-client-private = 연결됨
+frame-about-episode = 에피소드 정보
+frame-about-file = 파일 정보
+frame-about-film = 영화 정보
+about-episode-title = 제목
+about-episode-file-name = 파일 이름
+about-episode-folder = 폴더
+about-episode-size = 크기
+about-episode-season = 시즌
+about-episode-no-season = 없음
+about-episode-episode = 에피소드
+about-episode-extra = 번외
+about-episode-torrent = 토렌트
 
 ## Watch together (#846)
 
@@ -3083,12 +3279,45 @@ onboarding-ready-host-on =
        *[other] 기기 { $count }대에서 시청 가능
     }
 onboarding-ready-host-pill = 켜짐
+tour-home-title = 홈
+tour-home-body = 기본 시작 화면이에요. 보던 작품을 이어 보고 라이브러리를 한눈에 확인하세요.
+tour-open-library-title = 라이브러리 열기
+tour-open-library-body = 왼쪽 사이드바에서 라이브러리를 클릭해 폴더 안의 작품을 모두 둘러보세요.
+tour-library-tools-title = 필터 및 정렬
+tour-library-tools-body = 라이브러리를 검색하고, 시청 상태로 걸러내거나 제목, 평점, 최근 활동순으로 정렬하세요.
+tour-open-airing-title = 방영 중 확인
+tour-open-airing-body = 왼쪽 사이드바에서 방영 중을 클릭해 이번 시즌 일정을 확인하세요.
+tour-airing-title = 이번 시즌 방영 중
+tour-airing-body = 방영 중인 작품과 예정된 에피소드를 둘러보고 구독할 작품을 고르세요.
+tour-open-downloads-title = 다운로드 열기
+tour-open-downloads-body = 왼쪽 사이드바에서 다운로드를 클릭해 검색과 구독을 관리하세요.
+tour-downloads-title = 다운로드
+tour-downloads-body = 소스를 검색하고, 방영 중인 작품을 구독해 자동 다운로드하고, 진행 중인 전송을 확인하세요.
+tour-together-title = 함께 보기
+tour-together-body = 언제든 친구들과 동기화된 함께 보기 방을 만들거나 참여하세요.
+tour-open-settings-title = 설정 열기
+tour-open-settings-body = 사이드바 아래의 설정을 클릭해 Anibeam을 원하는 대로 맞추세요.
+tour-settings-appearance-title = 모양
+tour-settings-appearance-body = 테마, 다크 또는 라이트 모드, 화면 밀도, 언어를 고르세요.
+tour-settings-library-title = 라이브러리 폴더
+tour-settings-library-body = 애니메이션 폴더를 추가하거나 제거하고 라이브러리 스캔 방식을 관리하세요.
+tour-settings-tracking-title = 시청 기록
+tour-settings-tracking-body = AniList나 MyAnimeList를 연결하면 시청한 에피소드가 자동으로 동기화돼요.
+tour-settings-plugins-title = 플러그인
+tour-settings-plugins-body = 언제든 원하는 플러그인으로 Anibeam을 확장하세요. 이제 둘러볼 준비가 됐어요.
+tour-click-hint = 강조된 버튼을 클릭하세요 (또는 다음 누르기)
+tour-skip = 둘러보기 건너뛰기
+tour-next = 다음
+tour-done = 확인
+settings-about-tour = 둘러보기
+settings-about-run-tour = 둘러보기 시작
 onboarding-together-you = 나
 onboarding-together-code = 방 코드
 onboarding-together-episode = 내 작품, 3화
 onboarding-together-friend-1 = Sam
 onboarding-together-friend-2 = Robin
 onboarding-together-name = 방에서 쓸 이름
+onboarding-together-in-sync = 동기화됨
 onboarding-host-this-computer = 이 컴퓨터
 onboarding-host-sharing = Tailscale로 공유 중
 onboarding-host-sample-phone = 휴대전화
@@ -3098,8 +3327,12 @@ rail-room = 함께 보기(Ctrl+J)
 rail-room-in = 함께 보기 방에 있음(Ctrl+J)
 rail-join-room = 방 참여
 rail-in-room = 방에 있음
+rail-support = Anibeam 후원
+rail-support-github-sponsors = GitHub Sponsors
+rail-support-kofi = Ko-fi
+rail-support-patreon = Patreon
 player-chrome-watch-together = 함께 보기
-player-chrome-room = 방 { $code }, { $count ->
+player-chrome-room = 방, { $count ->
    *[other] { $count }명
 }
 player-chrome-back = 뒤로
@@ -3127,21 +3360,23 @@ room-error-needs-episode = 그 방 서버는 방을 만들려면 에피소드가
 room-error-not-host = 재생을 제어할 사람은 호스트만 바꿀 수 있어요.
 room-panel-title = 함께 보기
 room-panel-close = 닫기
-room-panel-connected = 연결됨
 room-panel-reconnecting = 다시 연결 중
 room-panel-name-label = 방에서 쓸 이름
 room-panel-name-placeholder = 이름
 room-panel-name-start = 방 만들기
 room-panel-name-join = 방 참여
 room-panel-start = 방 만들기
-room-panel-or-join = 또는 코드로 참여
 room-panel-join-label = 방 코드
 room-panel-join = 참여
-room-panel-you-are = { $name }(으)로 표시 중
-room-panel-change-name = 변경
 room-panel-code-label = 방 코드
+room-panel-show-code = 방 코드 표시
+room-panel-hide-code = 방 코드 숨기기
 room-panel-copy = 링크 복사
+room-panel-copy-code = 방 코드 복사
+room-panel-qr-plain = 일반 QR 코드 표시
+room-panel-qr-soft = 스타일 QR 코드 표시
 room-panel-link-copied = 방 링크 복사됨
+room-panel-code-copied = 방 코드 복사됨
 room-panel-watching = { $series }, { $episode }
 room-panel-open-episode = 에피소드 열기
 room-panel-people = { $count ->
@@ -3159,6 +3394,12 @@ room-panel-seconds = { $value }초
 room-panel-suggested = 오프닝 기준 추천: { $offset }
 room-panel-use-suggested = 적용
 room-panel-leave = 방 나가기
+room-panel-paste = 붙여넣고 참여
+room-panel-paste-none = 방 코드나 링크가 없어요
+room-panel-edit-name = 내 이름 변경
+room-panel-leave-question = 나갔다가 돌아오면 더 이상 호스트가 아니에요
+room-panel-leave-confirm = 나가기
+room-panel-leave-stay = 남기
 room-panel-remove = 방에서 제거
 room-panel-remove-question = { $name }님을 제거할까요?
 room-panel-get-media = 에피소드 받기
@@ -3172,6 +3413,7 @@ room-panel-route-swarm = 호스트 토렌트
 room-panel-route-sources = 자체 소스
 room-panel-route-seed = 호스트 시드
 room-panel-speed = { $speed }/s
+room-panel-speed-left = { $speed }, { $left }
 room-panel-peers =
     { $count ->
        *[other] 피어 { $count }, 시딩 { $seeds }
