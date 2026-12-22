@@ -1759,23 +1759,28 @@ Item {
     }
     function askCancelTorrents(anchor, list) {
         if (list.length === 1) { page.askCancelTorrent(anchor, list[0]); return }
-        var whole = list.some(function(t) { return (t.progress || 0) >= 1 })
-        if (whole) { page.askRemoveFinished(anchor, list); return }
+        // Those that have it all go out of the client with the rest, their files left alone
+        var whole = list.filter(function(t) { return (t.progress || 0) >= 1 })
+        var part = list.filter(function(t) { return (t.progress || 0) < 1 })
+        if (!part.length) { page.askRemoveFinished(anchor, list); return }
         frame.askRemoval(anchor, {
-            heading: words.t("downloads-cancel-many-heading", { count: list.length }),
+            heading: words.t("downloads-cancel-many-heading", { count: part.length }),
             base: words.t("downloads-cancel-many-base", { client: page.clientName }),
-            rule: false, torrentCount: list.length, canFiles: true, filesOn: true,
+            rule: false, torrentCount: part.length, canFiles: true, filesOn: true,
             filesWhere: words.t("downloads-files-so-far-they"),
             confirmText: words.t("downloads-cancel-all"), keepText: words.t("downloads-keep-downloading")
-        }, function(choice) { page.enqueue(list.map(function(x) { return page.targetForTorrent(x) }), choice) })
+        }, function(choice) {
+            page.enqueue(part.map(page.targetForTorrent), choice)
+            page.enqueue(whole.map(page.targetForTorrent), Object.assign({}, choice, { torrents: true, files: false }))
+        })
     }
-    // A show's torrents with a finished one among them: nothing is deleted unless ticked
+    // A show's torrents, all of them finished: nothing is deleted unless ticked
     function askRemoveFinished(anchor, list) {
         var show = page.shows[list[0].series_id]
         frame.askRemoval(anchor, {
             heading: words.t("downloads-remove-heading", { title: show ? show.title : list[0].name }),
             base: words.t("downloads-remove-group-base", { count: list.length, client: page.clientName }),
-            rule: false, torrentCount: list.length, canFiles: true, filesWhere: words.t("downloads-files-torrents")
+            rule: false, torrentCount: list.length, canFiles: true, filesWhere: page.filesWhere({ folder: "" })
         }, function(choice) { page.enqueue(list.map(page.targetForTorrent), choice) })
     }
     function askRemoveDetail(anchor) {
