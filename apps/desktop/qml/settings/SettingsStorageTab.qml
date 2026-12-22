@@ -48,50 +48,62 @@ SettingsTab {
 
     Panel {
         title: words.t("settings-data-backup")
-        SettingRow { label: words.t("settings-data-back-up-library")
-            line: tab.lastExport !== "" ? words.t("settings-data-last-written", { path: tab.lastExport }) : ""
-            redactLine: tab.lastExport !== ""
-            Row { spacing: theme.space(2)
-                Button { visible: tab.lastExport !== ""; msg: "settings-data-open-folder"; icon: "folder-open"; flat: true; onClicked: frame.openLink(Fmt.fileUrl(tab.dir(tab.lastExport))) }
-                Button { objectName: "data-export"; msg: "settings-data-back-up"; icon: "file-up"; primary: true; onClicked: exportDialog.open() } } }
-        SettingRow { label: words.t("settings-data-private")
-            Switch { objectName: "data-private"; checked: tab.includePrivate; onToggled: function(on) { tab.includePrivate = on } } }
-        SettingRow { label: words.t("settings-data-restore-from")
-            status: tab.summaryLine(tab.importSummary)
-            Button { objectName: "data-import"; msg: "settings-data-restore"; icon: "file-down"; flat: true; onClicked: importDialog.open() } }
+        SettingGrid {
+            SettingAct {
+                objectName: "data-export"
+                icon: "file-up"; loud: true
+                label: words.t("settings-data-back-up-library")
+                line: tab.lastExport !== "" ? words.t("settings-data-last-written", { path: tab.lastExport }) : ""
+                path: line !== ""; redactLine: true
+                onClicked: exportDialog.open()
+                Button { visible: tab.lastExport !== ""; icon: "folder-open"; round: true; bare: true; accessibleName: words.t("settings-data-open-folder"); onClicked: frame.openLink(Fmt.fileUrl(tab.dir(tab.lastExport))); Tooltip { msg: "settings-data-open-folder" } }
+            }
+            SettingFlip { objectName: "data-private"; icon: "log-in"; label: words.t("settings-data-private"); checked: tab.includePrivate; onToggled: function(on) { tab.includePrivate = on } }
+            SettingAct { objectName: "data-import"; icon: "file-down"; label: words.t("settings-data-restore-from"); onClicked: importDialog.open() }
+        }
+        // What the last restore brought in
+        Label {
+            visible: tab.importSummary !== null
+            width: parent.width
+            topPadding: theme.space(1); bottomPadding: theme.space(3)
+            text: tab.summaryLine(tab.importSummary)
+            role: "ui"; color: theme.textDim
+            wrapMode: Text.Wrap
+        }
     }
     Panel {
         objectName: "data-images"
         title: words.t("settings-data-image-cache")
-        SettingRow {
+        SettingAct {
+            id: imageRow
+            x: -theme.space(3.5); width: parent.width + theme.space(7)
+            clickable: false; whole: true
+            icon: "image"
             label: tab.storageFailed ? words.t("settings-data-cache-unmeasured") : tab.storage.image_count ? words.t("settings-data-cache-size", { size: words.bytes(tab.storage.image_bytes || 0), count: tab.storage.image_count }) : words.t("settings-data-cache-empty")
-            Item {
-                width: tab.confirmingClear ? confirm.implicitWidth : clearBtn.width
-                height: tab.confirmingClear ? confirm.implicitHeight : clearBtn.height
-                Button { id: clearBtn; objectName: "data-clear-images"; visible: !tab.confirmingClear; text: tab.storageFailed ? words.t("action-try-again") : words.t("action-clear"); icon: tab.storageFailed ? "refresh-cw" : "trash-2"; flat: true; enabled: tab.storageFailed || tab.storage.image_count > 0; onClicked: tab.storageFailed ? tab.loadStorage() : tab.confirmingClear = true }
-                InlineConfirm {
-                    id: confirm
-                    visible: tab.confirmingClear
-                    question: words.t("settings-data-remove-images", { count: tab.storage.image_count })
-                    confirmText: words.t("action-clear")
-                    onAccepted: { tab.confirmingClear = false; tab.clearImages() }
-                    onKept: tab.confirmingClear = false
-                }
+            Button { objectName: "data-clear-images"; visible: !tab.confirmingClear && (tab.storageFailed || tab.storage.image_count > 0); text: tab.storageFailed ? words.t("action-try-again") : words.t("action-clear"); icon: tab.storageFailed ? "refresh-cw" : "trash-2"; flat: true; onClicked: tab.storageFailed ? tab.loadStorage() : tab.confirmingClear = true }
+            InlineConfirm {
+                visible: tab.confirmingClear
+                maxWidth: imageRow.width - theme.space(14)
+                question: words.t("settings-data-remove-images", { count: tab.storage.image_count })
+                confirmText: words.t("action-clear")
+                onAccepted: { tab.confirmingClear = false; tab.clearImages() }
+                onKept: tab.confirmingClear = false
             }
         }
     }
     Panel {
         title: words.t("settings-data-files")
-        Repeater {
-            model: [["settings-data-files-database", "db_path", true], ["settings-data-files-data", "data_dir", false], ["settings-data-files-settings", "config_dir", false], ["settings-data-files-cache", "cache_dir", false]]
-            SettingRow {
-                required property var modelData
-                label: words.t(modelData[0])
-                status: tab.about[modelData[1]] || ""
-                redactStatus: true
-                clickable: true
-                trailingIcon: "folder-open"
-                onClicked: frame.openLink(Fmt.fileUrl(modelData[2] ? tab.dir(tab.about[modelData[1]]) : tab.about[modelData[1]]))
+        SettingGrid {
+            Repeater {
+                model: [["settings-data-files-database", "db_path", true, "database"], ["settings-data-files-data", "data_dir", false, "folder"], ["settings-data-files-settings", "config_dir", false, "sliders-horizontal"], ["settings-data-files-cache", "cache_dir", false, "image"]]
+                SettingAct {
+                    required property var modelData
+                    icon: modelData[3]
+                    label: words.t(modelData[0])
+                    line: tab.about[modelData[1]] || ""
+                    path: line !== ""; redactLine: true
+                    onClicked: frame.openLink(Fmt.fileUrl(modelData[2] ? tab.dir(tab.about[modelData[1]]) : tab.about[modelData[1]]))
+                }
             }
         }
     }
