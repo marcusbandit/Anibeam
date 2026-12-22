@@ -148,24 +148,68 @@ pub(crate) fn away(device: &str) -> CoreError {
 /// over each other. None when the host does not hold it, and the host downloads into a
 /// new folder under the show's name.
 fn their_series(host: &Host, library: &HostLibrary, series: Option<u64>) -> Option<u64> {
-    let id = series?;
+    their_show(host, library, series).0
+}
+
+/// [`their_series`], and the name of the folder a download goes into there when the host
+/// does not hold the show: this device's own name for it. The name a shell hands on is the
+/// last folder of the show's path here, which for a show kept in season folders is just
+/// `Season 2`; on the host that would be a folder of its own beside the other shows, shared
+/// by every show's second season.
+fn their_show(
+    host: &Host,
+    library: &HostLibrary,
+    series: Option<u64>,
+) -> (Option<u64>, Option<String>) {
+    let Some(id) = series else {
+        return (None, None);
+    };
     if let Some((index, theirs)) = overlay::split(id) {
-        return (index == library.index).then_some(theirs);
+        return ((index == library.index).then_some(theirs), None);
     }
     let images = host.services.paths.images_dir();
     let card = host
         .services
         .store
         .read(|c| anibeam_library::cards::cards_for(c, &images, &[id]))
-        .ok()?
-        .into_iter()
-        .next()?;
-    library
+        .ok()
+        .and_then(|cards| cards.into_iter().next());
+    let Some(card) = card else {
+        return (None, None);
+    };
+    let theirs = library
         .snapshot
         .series
         .iter()
         .find(|s| overlay::same_series(&card, s))
-        .map(|s| s.id)
+        .map(|s| s.id);
+    let own = Some(card.titles.folder).filter(|f| !f.trim().is_empty() && theirs.is_none());
+    (theirs, own)
+}
+
+/// The series and the folder name a download aimed at `to` is handed on with: the host's
+/// own series when it holds the show, else this device's name for the show in place of
+/// `name`. For a test, which reads what a host would be asked.
+pub fn handed_on(
+    host: &Host,
+    to: &Target,
+    series: Option<u64>,
+    name: Option<String>,
+) -> (Option<u64>, Option<String>) {
+    match host.libraries.own(&to.id) {
+        Some((library, _)) => named_there(host, &library, series, name),
+        None => (None, name),
+    }
+}
+
+fn named_there(
+    host: &Host,
+    library: &HostLibrary,
+    series: Option<u64>,
+    name: Option<String>,
+) -> (Option<u64>, Option<String>) {
+    let (theirs, own) = their_show(host, library, series);
+    (theirs, own.or(name))
 }
 
 /// What a host holds of a show, from the last read: found by the show here when the library
@@ -275,7 +319,7 @@ pub fn download(
                     item.link = magnet.clone();
                 }
             }
-            let series = their_series_later(&owner, &library, options.series).await;
+            let (series, name) = named_later(&owner, &library, options.series, name).await;
             Ok(Call::DownloadReleasesWith {
                 items,
                 name,
@@ -294,17 +338,18 @@ pub fn download(
     ))
 }
 
-/// [`their_series`] off the runtime's own threads, since it reads the store.
-async fn their_series_later(
+/// [`named_there`] off the runtime's own threads, since it reads the store.
+async fn named_later(
     host: &Arc<Host>,
     library: &HostLibrary,
     series: Option<u64>,
-) -> Option<u64> {
+    name: Option<String>,
+) -> (Option<u64>, Option<String>) {
     let (host, library) = (host.clone(), library.clone());
-    tokio::task::spawn_blocking(move || their_series(&host, &library, series))
+    let kept = name.clone();
+    tokio::task::spawn_blocking(move || named_there(&host, &library, series, name))
         .await
-        .ok()
-        .flatten()
+        .unwrap_or((None, kept))
 }
 
 /// Whether a link's server is this machine, which every device calls by the same name, or
@@ -487,7 +532,7 @@ pub fn subscribe(
         .clone()
         .start(JobKind::Subscribe, move |_| async move {
             let library = downloads_host(&owner, &to).await?;
-            let series = their_series_later(&owner, &library, series).await;
+            let (series, name) = named_later(&owner, &library, series, name).await;
             let call = Call::Subscribe {
                 query,
                 endpoint,

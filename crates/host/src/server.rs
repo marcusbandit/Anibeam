@@ -790,6 +790,8 @@ fn failed(e: &CoreError) -> Response {
     )
 }
 
+// Each argument is an axum extractor the hello reads.
+#[allow(clippy::too_many_arguments)]
 async fn hello(
     State(st): State<Arc<Served>>,
     ConnectInfo(from): ConnectInfo<std::net::SocketAddr>,

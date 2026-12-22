@@ -61,8 +61,10 @@ const SCAN_FOR: Duration = Duration::from_secs(120);
 const IDLE_FOR: Duration = Duration::from_secs(10 * 60);
 /// A document bigger than this is not one episode's.
 const OFFER_MAX: usize = 4 * 1024 * 1024;
-/// What the app never asks for: it offers sending on a show's episodes alone.
-const ONE_EPISODE: &str = "only an episode in its show's folder can be sent";
+/// Only an episode of a show is sent: the app offers nothing else, and both sides refuse it.
+fn one_episode() -> CoreError {
+    CoreError::invalid("file", i18n::tr("core-send-episodes-only", &[]))
+}
 
 // ---- The sending side ----------------------------------------------------------------
 
@@ -131,7 +133,7 @@ fn read_local(services: &Services, file: u64, copy: bool) -> Result<Local, CoreE
         .ok_or_else(gone)?;
     // A film, or a video the library lists as one because it is in no show's folder.
     if shelf.local.is_film() {
-        return Err(CoreError::invalid("file", ONE_EPISODE));
+        return Err(one_episode());
     }
     local.folder = place::under_library(&shelf.local.path, &shelf.source);
     local.confirmed = shelf.local.confirmed();
@@ -642,10 +644,14 @@ fn landing(
     };
     let bad_name = || conflict(i18n::tr("core-send-bad-name", &[]));
     if entry.kind == "movie" {
-        return Err(CoreError::invalid("document", ONE_EPISODE));
+        return Err(one_episode());
     }
     let file = segments(&offer.file).ok_or_else(bad_name)?;
     let folder = segments(&offer.folder).ok_or_else(bad_name)?;
+    // Only what the library reads lands in it: a video, under no folder the walk skips.
+    if !read_by_the_walk(&folder, &file) {
+        return Err(conflict(i18n::tr("core-send-not-video", &[])));
+    }
     let sent = Sent::of(entry, offer, folder, file);
     let here: Vec<Shelf> = place::shelves(services, None)?;
     let landing = if offer.copy {
@@ -681,6 +687,19 @@ fn landing(
 /// is none.
 fn segments(under: &str) -> Option<Vec<String>> {
     plain_names(under, cfg!(windows))
+}
+
+/// Whether the library's walk reads a file by this name in these folders: a video, and no
+/// name it skips on the way (a dot entry, an unfinished download's).
+fn read_by_the_walk(folder: &[String], file: &[String]) -> bool {
+    let Some(name) = file.last() else {
+        return false;
+    };
+    anibeam_foundation::names::is_video(name)
+        && !folder
+            .iter()
+            .chain(file)
+            .any(|n| anibeam_library::walk::is_ignored_name(n))
 }
 
 /// Whether Windows keeps this name as it is written. It takes a colon for a stream of
@@ -1291,6 +1310,28 @@ mod tests {
         );
         for bad in ["../x.mkv", "a/../../x.mkv", "a\\..\\x.mkv", "", "/", "./"] {
             assert_eq!(segments(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn only_a_video_the_library_reads_is_taken() {
+        let names = |s: &str| s.split('/').map(str::to_string).collect::<Vec<_>>();
+        assert!(read_by_the_walk(
+            &names("Show"),
+            &names("Season 2/Show - 03.mkv")
+        ));
+        for (folder, file) in [
+            ("Show", "Show - 03.exe"),
+            ("Show", "Show - 03.mkv.part"),
+            ("Show", ".Show - 03.mkv"),
+            (".hidden", "Show - 03.mkv"),
+            ("Show", ".cache/Show - 03.mkv"),
+            ("Show", "notes.txt"),
+        ] {
+            assert!(
+                !read_by_the_walk(&names(folder), &names(file)),
+                "{folder}/{file}"
+            );
         }
     }
 

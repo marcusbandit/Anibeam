@@ -438,16 +438,8 @@ fn an_offer_is_taken_only_from_the_tailnet_and_a_given_up_copy_leaves_nothing() 
             .to_vec(),
     ));
     let near = serve(&rt, &core);
-    let far = {
-        let from: SocketAddr = "198.51.100.9:40000".parse().unwrap();
-        let app = core.host_router().layer(MockConnectInfo(from));
-        rt.block_on(async {
-            let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let at = l.local_addr().unwrap();
-            tokio::spawn(async move { axum::serve(l, app).await });
-            format!("http://{at}")
-        })
-    };
+    let far = common::serve_host(&rt, &core, "198.51.100.9", false);
+    let far_at: SocketAddr = far.trim_start_matches("http://").parse().unwrap();
     let offer = wire::Offer {
         document: serde_json::json!({
             "format": "anibeam-export", "version": 2,
@@ -477,18 +469,24 @@ fn an_offer_is_taken_only_from_the_tailnet_and_a_given_up_copy_leaves_nothing() 
             .unwrap()
     });
     assert!(hello.features.iter().any(|f| f == wire::FEATURE_RECEIVE));
-    anibeam_core::host::keys::pair(core.host(), &phone.public(), "pixel").unwrap();
+    anibeam_core::host::keys::pair(
+        core.host(),
+        &phone.public(),
+        "pixel",
+        Some(Default::default()),
+    )
+    .unwrap();
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_secs() as i64;
 
     rt.block_on(async {
-        // A paired device off the tailnet is answered, but neither offered this nor given it:
-        // its proof does not cover the bytes.
-        let proof = phone.sign(&hello.key, now, "n1", "GET", wire::HELLO);
+        // A paired device off the tailnet is answered, but neither offered this nor given it.
+        let path = wire::proof::with_address(wire::HELLO, &far_at);
+        let proof = phone.sign(&hello.key, now, "n1", "GET", &path);
         let there: wire::Hello = http
-            .get(format!("{far}{}", wire::HELLO))
+            .get(format!("{far}{path}"))
             .header(wire::proof::HEADER, proof)
             .send()
             .await
@@ -496,17 +494,30 @@ fn an_offer_is_taken_only_from_the_tailnet_and_a_given_up_copy_leaves_nothing() 
             .json()
             .await
             .unwrap();
-        assert!(there.features.iter().any(|f| f == wire::FEATURE_DOWNLOADS));
+        // Answered in full, yet away from home it is offered neither downloads (#558) nor
+        // this.
+        assert!(!there.limited);
+        assert!(there.features.iter().any(|f| f == wire::FEATURE_HISTORY));
+        assert!(!there.features.iter().any(|f| f == wire::FEATURE_DOWNLOADS));
         assert!(!there.features.iter().any(|f| f == wire::FEATURE_RECEIVE));
-        let proof = phone.sign(&hello.key, now, "n2", "POST", wire::RECEIVE);
+        // Signed for this address and these very bytes, so nothing but the receive rule
+        // turns it away.
+        let body = serde_json::to_vec(&offer).unwrap();
+        let path = wire::proof::with_address(wire::RECEIVE, &far_at);
+        let path = wire::proof::with_body(&path, &body);
+        let proof = phone.sign(&hello.key, now, "n2", "POST", &path);
         let refused = http
-            .post(format!("{far}{}", wire::RECEIVE))
+            .post(format!("{far}{path}"))
             .header(wire::proof::HEADER, proof)
-            .json(&offer)
+            .header("content-type", "application/json")
+            .body(body)
             .send()
             .await
             .unwrap();
         assert_eq!(refused.status(), 403);
+        let why: serde_json::Value = refused.json().await.unwrap();
+        let words = anibeam_core::i18n::tr("core-send-tailnet-only", &[]);
+        assert_eq!(why["core"]["Service"]["message"], words, "{why}");
 
         // From the tailnet it is taken. A name that would climb or hold a separator is not.
         let post = |offer: wire::Offer| {
@@ -674,6 +685,70 @@ fn an_episode_with_the_longest_name_goes_too() {
     let p = pair(&[&file], &["Quiet Harbor/Quiet Harbor - 01.mkv"]);
     p.send(&file, true).unwrap();
     assert!(p.b_dir.path().join("lib").join(&file).exists());
+}
+
+/// A download for a show the host does not have goes into a folder named for the show,
+/// never for the season folder it is kept in here: two shows' second seasons would
+/// otherwise share one `Season 2` folder there.
+#[test]
+fn a_download_for_a_season_the_host_lacks_is_named_for_its_show() {
+    let p = pair(
+        &[
+            "Moon Garden/Season 1/Moon Garden - 01.mkv",
+            "Moon Garden/Season 2/Moon Garden - 13.mkv",
+            "Paper Lanterns/Season 1/Paper Lanterns - 01.mkv",
+            "Paper Lanterns/Season 2/Paper Lanterns - 13.mkv",
+            "Quiet Harbor/Quiet Harbor - 02.mkv",
+        ],
+        &["Quiet Harbor/Quiet Harbor - 01.mkv"],
+    );
+    let host = p.a.host();
+    let to = aimed(&p.host);
+    let ids: Vec<u64> =
+        p.a.store()
+            .read(|c| {
+                let mut st =
+                    c.prepare("SELECT id FROM series WHERE path LIKE '%Season 2' ORDER BY path")?;
+                let out = st
+                    .query_map([], |r| r.get::<_, i64>(0))?
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok(out)
+            })
+            .unwrap()
+            .into_iter()
+            .map(|id| id as u64)
+            .collect();
+    assert_eq!(ids.len(), 2, "two second seasons");
+    let names: Vec<String> = ids
+        .iter()
+        .map(|id| {
+            let (series, name) = anibeam_core::host::targets::handed_on(
+                host,
+                &to,
+                Some(*id),
+                Some("Season 2".into()),
+            );
+            assert_eq!(series, None, "the host has neither");
+            name.unwrap()
+        })
+        .collect();
+    assert!(names[0].contains("Moon Garden"), "{names:?}");
+    assert!(names[1].contains("Paper Lanterns"), "{names:?}");
+    assert_ne!(names[0], names[1]);
+
+    // A show the host has goes to its own series there, under the name it was given.
+    let theirs = common::cards(&p.a, Tab::All, false)
+        .into_iter()
+        .find(|c| c.title == "Quiet Harbor")
+        .unwrap();
+    let (series, name) = anibeam_core::host::targets::handed_on(
+        host,
+        &to,
+        Some(theirs.id),
+        Some("Quiet Harbor".into()),
+    );
+    assert!(series.is_some());
+    assert_eq!(name.as_deref(), Some("Quiet Harbor"));
 }
 
 /// Two devices, this one holding `ours` and the host `theirs`: files under the library

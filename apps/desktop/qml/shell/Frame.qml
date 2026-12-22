@@ -321,7 +321,9 @@ FocusScope {
             // Nothing has happened yet this run: it says so, rather than a bare stage chip
             stage: frame.devOn ? (job ? wordsOf(job.kind) : (line && line.stage ? wordsOf(line.stage) : words.t("frame-strip-ready"))) : ""
             readonly property string doing: job ? (frame.devOn ? (job.label || wordsOf(job.kind)) : (job.doing || wordsOf(job.kind))) : ""
-            message: job ? (job.total > 0 ? words.t("frame-strip-progress", { doing: doing, done: job.done, total: job.total }) : doing)
+            // A copy counts bytes, which read as sizes; every other job counts things
+            readonly property bool inBytes: !!job && job.kind === "SendToHost"
+            message: job ? (job.total > 0 ? words.t("frame-strip-progress", { doing: doing, done: inBytes ? words.bytes(job.done) : job.done, total: inBytes ? words.bytes(job.total) : job.total }) : doing)
                          : (line ? (frame.devOn ? line.message : plainOf(line)) || words.t("frame-strip-idle") : words.t("frame-strip-idle"))
             time: job || !line || !line.at || (!frame.devOn && plainOf(line) === "") ? "" : frame.formatTime(new Date(line.at * 1000))
             running: job !== null
@@ -1275,6 +1277,11 @@ FocusScope {
         for (var a = item; a; a = a.parent) if (a.isEpisodeRow === true) return a
         return null
     }
+    // The series page that holds `item`, or null
+    function seriesPageOf(item) {
+        for (var a = item; a; a = a.parent) if (a.objectName === "series-page") return a
+        return null
+    }
     function episodeItems(row) {
         if (!row || !row.episode || !row.episode.path) return []
         var path = row.episode.path
@@ -1284,7 +1291,10 @@ FocusScope {
         out.push({ text: words.t("frame-copy-path"), icon: "copy", action: function() { frame.copyText(path, words.t("frame-path-copied")) } })
         if (row.trackable && !row.picking) out.push({ text: row.watched ? words.t("frame-mark-unwatched") : words.t("frame-mark-watched"), icon: "check-check", action: function() { row.marker() } })
         // Send to host (#1779): a whole episode on this device, to each host that takes one
-        if (row.playable && !row.onlyThere && row.episode.file !== undefined && Number(row.episode.file) < 4503599627370496) {
+        // A film's page lists its file as a row too: a film is not sent
+        var seriesPage = frame.seriesPageOf(row)
+        var film = !!seriesPage && seriesPage.card.film === true
+        if (!film && row.playable && !row.onlyThere && row.episode.file !== undefined && Number(row.episode.file) < 4503599627370496) {
             var ep = row.episode
             var title = ep.number !== undefined && ep.number !== null ? words.t("episode-number", { number: ep.number }) : row.title
             frame.receivingHosts().forEach(function(h) {
