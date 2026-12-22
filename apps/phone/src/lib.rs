@@ -51,6 +51,8 @@ mod show_match;
 mod stats;
 mod stream;
 mod subtitles;
+#[cfg(test)]
+mod tap_away;
 mod thumbs;
 mod tr;
 mod versions;
