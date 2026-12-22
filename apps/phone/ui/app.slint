@@ -287,9 +287,10 @@ export component AppWindow inherits Window {
         if (to == 2 && !FindData.shown) {
             FindData.open("");
         }
-        // More's tab, tapped on More, goes back to its index.
+        // More's tab, tapped on More, goes back to the top of its index.
         if (to == 3 && root.page == 3) {
             Settings.section = -1;
+            Settings.index-y = 0;
         }
         Nav.page = to;
         keys.focus();

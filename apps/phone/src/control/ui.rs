@@ -1674,6 +1674,40 @@ mod tests {
         assert_eq!(named(&w), None);
     }
 
+    /// #1774: Back from a section returns the settings index to where it was scrolled; the
+    /// More tab, tapped on More, takes it to the top.
+    #[test]
+    fn the_settings_index_keeps_its_place_across_a_section() {
+        let w = window();
+        let settings = w.global::<Settings>();
+        assert!(say("go more").starts_with("page more"));
+        let said = say("scroll down 400");
+        elapse(1000);
+        let kept = settings.get_index_y();
+        assert!(kept < -100.0, "the index did not scroll: {said}, at {kept}");
+
+        settings.set_section(5);
+        elapse(100);
+        settings.set_section(-1);
+        elapse(100);
+        assert_eq!(settings.get_index_y(), kept, "Back lost the index's place");
+        // The index itself stands there, not just the kept number: a scroll back up moves
+        // from it, and stops short of the top.
+        say("scroll up 100");
+        elapse(1000);
+        let moved = settings.get_index_y();
+        assert!(moved > kept && moved < 0.0, "{kept} then {moved}");
+
+        w.invoke_go(3);
+        elapse(100);
+        assert_eq!(settings.get_index_y(), 0.0);
+        settings.set_section(5);
+        elapse(100);
+        settings.set_section(-1);
+        elapse(100);
+        assert_eq!(settings.get_index_y(), 0.0);
+    }
+
     #[test]
     fn go_series_never_guesses_between_shows() {
         let all = vec![
