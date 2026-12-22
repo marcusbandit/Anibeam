@@ -47,17 +47,6 @@ Item {
         opacity: act.flash > 0 ? act.flash : act.lit ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
     }
-    PressArea {
-        id: area
-        visible: act.clickable
-        enabled: act.clickable && act.live
-        anchors.fill: parent
-        anchors.margins: 0
-        ringRadius: wash.radius
-        Accessible.name: act.label
-        Accessible.description: act.redactLine ? "" : act.line
-        onActivated: act.clicked()
-    }
     Icon { id: mark; visible: act.icon !== ""; x: theme.space(3.5); anchors.verticalCenter: parent.verticalCenter; glyph: act.icon || "type"; size: theme.space(5); color: act.lit || act.loud ? theme.accent : theme.textDim }
     Column {
         id: names
@@ -80,9 +69,23 @@ Item {
             visible: act.line !== ""
             active: act.redactLine
             // The words' own width only for the blur: a line cut at the end measures itself by it
-            width: active ? Math.min(fact.implicitWidth, parent.width) : parent.width; height: fact.implicitHeight
+            width: blurred ? Math.min(fact.implicitWidth, parent.width) : parent.width; height: fact.implicitHeight
             Label { id: fact; width: names.width; text: lineBlur.blurred ? lineBlur.mask(act.line) : act.line; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim; wrapMode: act.path ? Text.NoWrap : Text.Wrap; maximumLineCount: act.path ? 1 : 2; elide: act.path ? Text.ElideMiddle : Text.ElideRight; Tooltip { text: fact.truncated && !lineBlur.blurred ? act.line : "" } }
         }
+    }
+    // Over the words, as SettingRow's is: a click on a blurred one acts too, and Tab still
+    // reaches its own reveal
+    PressArea {
+        visible: act.clickable
+        enabled: act.clickable && act.live
+        anchors.fill: parent
+        anchors.margins: 0
+        // The wash has its own handler, and the names under this keep their tips
+        hoverEnabled: false
+        ringRadius: wash.radius
+        Accessible.name: act.label
+        Accessible.description: act.redactLine ? "" : act.line
+        onActivated: act.clicked()
     }
     Row { id: extras; x: act.width - width - (width > 0 ? theme.space(2.5) : 0); anchors.verticalCenter: parent.verticalCenter; spacing: theme.space(1) }
 }
