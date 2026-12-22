@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value};
 
 use crate::theme::colour::Rgb;
-use crate::theme::{Base16Theme, Mode, Steps};
+use crate::theme::{Base16Theme, Mode, Steps, tokens};
 
 /// Red, orange, yellow, green, cyan, blue, purple and brown for a dark ground and a light one:
 /// Anibeam's own.
@@ -44,6 +44,14 @@ pub fn derive(bg: Rgb, accent: Rgb) -> [Rgb; 16] {
 
 fn slot(i: usize) -> String {
     format!("base{i:02X}")
+}
+
+/// A theme's slots as the editor takes them: its accent in base07, where ours keep it. A file
+/// from elsewhere may name another slot for it, blue unless it says.
+pub fn editable(t: &Base16Theme) -> [Rgb; 16] {
+    let mut p = t.palette;
+    p[7] = tokens::accent_of(t);
+    p
 }
 
 /// The slots as `{ "base00": "#rrggbb", ... }`, the shape the editor works on.

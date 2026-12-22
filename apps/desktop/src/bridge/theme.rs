@@ -279,7 +279,9 @@ impl qobject::Theme {
             {
                 o.insert(
                     &QString::from("slots"),
-                    &QJsonValue::from(&QString::from(&own::slots_json(&b.palette).to_string())),
+                    &QJsonValue::from(&QString::from(
+                        &own::slots_json(&own::editable(b)).to_string(),
+                    )),
                 );
             }
             themes.append(&QJsonValue::from(&o));

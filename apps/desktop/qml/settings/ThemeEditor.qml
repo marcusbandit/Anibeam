@@ -39,7 +39,7 @@ Sheet {
                                       { slot: "base0E", msg: "settings-theme-purple" }]
     readonly property var modes: ["light", "dark"]
     // The name as it will be kept (theme/own.rs, clean)
-    readonly property string kept: nameField.text.replace(/"/g, "").replace(/\s+/g, " ").trim()
+    readonly property string kept: nameField.text.replace(/"/g, "").replace(/\s+/g, " ").trim() // i18n: none
     function keeps(m) { return m === mode || !!touched[m] || !!stems[m] }
     // The mode this name already has in another theme of one's own, "" when it is free
     readonly property string taken: {
