@@ -2734,12 +2734,18 @@ settings-supporters-join-discord = Discord beitreten
 
 settings-playback-title = Wiedergabe
 settings-playback-skip-intros = Intros überspringen
+settings-playback-skip-intros-tip = Springt von selbst über das Opening, wenn die Zeit bekannt ist. Mit der Schaltfläche „Rückgängig“ kommst du zurück.
 settings-playback-skip-outros = Abspänne überspringen
+settings-playback-skip-outros-tip = Springt von selbst über Ending und Abspann, wenn die Zeit bekannt ist. Mit der Schaltfläche „Rückgängig“ kommst du zurück.
 settings-playback-name-next = Titel der nächsten Folge zeigen
+settings-playback-name-next-tip = Ausgeschaltet zeigt die Schaltfläche für die nächste Folge kurz vor Schluss nur die Nummer, um Spoiler zu vermeiden.
 settings-playback-crop-bars = Schwarze Balken beschneiden
+settings-playback-crop-bars-tip = Schneidet Balken im Video weg, damit das Bild mehr von deinem Bildschirm füllt. Vom eigentlichen Bild geht nichts verloren.
 settings-playback-languages = Sprachen
 settings-playback-subtitle-languages = Untertitelsprachen
+settings-playback-subtitle-languages-tip = Jede Folge startet mit der ersten Sprache auf deiner Liste, für die die Datei Untertitel hat.
 settings-playback-audio-languages = Audiosprachen
+settings-playback-audio-languages-tip = Jede Folge startet mit der ersten gesprochenen Sprache auf deiner Liste, die die Datei enthält.
 settings-playback-language-more = Mehr
 settings-playback-language-up = { $language } nach oben
 settings-playback-language-remove = { $language } entfernen
@@ -2748,6 +2754,7 @@ settings-playback-language-files = { $count ->
    *[other] { $count } Dateien: { $spellings }
 }
 settings-playback-scan = Bibliothek scannen
+settings-playback-scan-tip = Liest aus deinen Videos aus, welche Untertitel- und Audiosprachen sie haben, damit du daraus wählen kannst. Ändert keine Dateien.
 settings-playback-scan-stop = Scannen stoppen
 settings-playback-discord = Auf Discord zeigen, was du schaust
 settings-playback-discord-check-failed = Anibeam konnte Discord gerade nicht prüfen. Versuch es gleich nochmal.

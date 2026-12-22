@@ -2989,12 +2989,18 @@ settings-supporters-join-discord = Join Discord
 
 settings-playback-title = Playback
 settings-playback-skip-intros = Skip intros
+settings-playback-skip-intros-tip = Jumps past the opening by itself when the timing is known. An Undo button takes you back.
 settings-playback-skip-outros = Skip outros
+settings-playback-skip-outros-tip = Jumps past the ending credits by itself when the timing is known. An Undo button takes you back.
 settings-playback-name-next = Show next episode title
+settings-playback-name-next-tip = When off, the next-episode button near the end shows only the number to avoid spoilers.
 settings-playback-crop-bars = Crop black bars
+settings-playback-crop-bars-tip = Cuts away bars in the video to fill more of your screen. None of the real picture is lost.
 settings-playback-languages = Languages
 settings-playback-subtitle-languages = Subtitle languages
+settings-playback-subtitle-languages-tip = Each episode starts with the first language on your list that the file has subtitles in.
 settings-playback-audio-languages = Audio languages
+settings-playback-audio-languages-tip = Each episode starts with the first spoken language on your list that the file has.
 settings-playback-language-more = More
 settings-playback-language-up = Move { $language } up
 settings-playback-language-remove = Remove { $language }
@@ -3004,6 +3010,7 @@ settings-playback-language-files = { $count ->
    *[other] { $count } files: { $spellings }
 }
 settings-playback-scan = Scan library
+settings-playback-scan-tip = Reads subtitle and audio languages from your videos so you can pick them. Changes no files.
 settings-playback-scan-stop = Stop scanning
 settings-playback-discord = Show what you watch on Discord
 settings-playback-discord-check-failed = Anibeam could not check Discord just now. Try again in a moment.

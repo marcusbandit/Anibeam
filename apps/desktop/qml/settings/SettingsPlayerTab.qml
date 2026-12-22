@@ -137,8 +137,8 @@ SettingsTab {
             id: head
             width: parent.width
             height: theme.textSpace(6)
-            Icon { id: mark; visible: cell.icon !== ""; anchors.verticalCenter: parent.verticalCenter; glyph: cell.icon || "type"; size: theme.space(cell.loud ? 6 : 4.5); color: cell.loud ? theme.text : theme.textDim }
-            Label { id: name; x: cell.icon !== "" ? mark.width + theme.space(cell.loud ? 2.5 : 2) : 0; anchors.verticalCenter: parent.verticalCenter; text: cell.label; role: "ui"; width: Math.min(implicitWidth, parent.width - x - theme.space(24)); elide: Text.ElideRight; Tooltip { text: cell.tip } }
+            Icon { id: mark; visible: cell.icon !== ""; anchors.verticalCenter: parent.verticalCenter; glyph: cell.icon || "type"; size: theme.space(cell.loud ? 6 : 4.5); color: cell.loud ? theme.text : theme.textDim; Tooltip { text: cell.tip; side: "top" } }
+            Label { id: name; x: cell.icon !== "" ? mark.width + theme.space(cell.loud ? 2.5 : 2) : 0; anchors.verticalCenter: parent.verticalCenter; text: cell.label; role: "ui"; width: Math.min(implicitWidth, parent.width - x - theme.space(24)); elide: Text.ElideRight; Tooltip { text: cell.tip; side: "top" } }
             Button {
                 anchors.left: name.right; anchors.leftMargin: theme.space(1)
                 anchors.verticalCenter: parent.verticalCenter
@@ -357,6 +357,8 @@ SettingsTab {
         id: flip
         property string label: ""
         property string icon: ""
+        property string tip: ""
+        property string tipSide: "bottom"
         property bool checked: false
         signal toggled(bool on)
         readonly property bool settingTarget: true
@@ -380,6 +382,7 @@ SettingsTab {
         Switch { id: knob; x: theme.space(3.5); anchors.verticalCenter: parent.verticalCenter; checked: flip.checked; accessibleName: flip.label; onToggled: function(on) { flip.toggled(on) } }
         Icon { id: flipMark; anchors.left: knob.right; anchors.leftMargin: theme.space(3.5); anchors.verticalCenter: parent.verticalCenter; glyph: flip.icon; size: theme.space(4.5); color: theme.textDim }
         Label { anchors.left: flipMark.right; anchors.leftMargin: theme.space(2); anchors.right: parent.right; anchors.rightMargin: theme.space(3); anchors.verticalCenter: parent.verticalCenter; text: flip.label; role: "ui"; elide: Text.ElideRight }
+        Tooltip { text: flip.tip; side: flip.tipSide }
     }
 
     // One way to treat a styled file, as a picture of what it does: a line in the maker's look at
@@ -545,10 +548,10 @@ SettingsTab {
             width: parent.width + theme.space(7)
             columns: width < theme.space(120) ? 1 : 2
             readonly property real cellWidth: Math.floor(width / columns)
-            Flip { width: flips.cellWidth; icon: "skip-forward"; label: words.t("settings-playback-skip-intros"); checked: !!tab.skip.intro; onToggled: function(on) { tab.setSkip(on, !!tab.skip.outro) } }
-            Flip { width: flips.cellWidth; icon: "chevrons-right"; label: words.t("settings-playback-skip-outros"); checked: !!tab.skip.outro; onToggled: function(on) { tab.setSkip(!!tab.skip.intro, on) } }
-            Flip { width: flips.cellWidth; icon: "list-video"; label: words.t("settings-playback-name-next"); checked: frame.prefs.nextNamesEpisode; onToggled: function(on) { frame.prefs.nextNamesEpisode = on } }
-            Flip { objectName: "settings-crop-bars"; width: flips.cellWidth; icon: "crop"; label: words.t("settings-playback-crop-bars"); checked: frame.prefs.cropBlackBars; onToggled: function(on) { frame.prefs.cropBlackBars = on } }
+            Flip { width: flips.cellWidth; icon: "skip-forward"; label: words.t("settings-playback-skip-intros"); tip: words.t("settings-playback-skip-intros-tip"); tipSide: "top"; checked: !!tab.skip.intro; onToggled: function(on) { tab.setSkip(on, !!tab.skip.outro) } }
+            Flip { width: flips.cellWidth; icon: "chevrons-right"; label: words.t("settings-playback-skip-outros"); tip: words.t("settings-playback-skip-outros-tip"); tipSide: "top"; checked: !!tab.skip.outro; onToggled: function(on) { tab.setSkip(!!tab.skip.intro, on) } }
+            Flip { width: flips.cellWidth; icon: "list-video"; label: words.t("settings-playback-name-next"); tip: words.t("settings-playback-name-next-tip"); checked: frame.prefs.nextNamesEpisode; onToggled: function(on) { frame.prefs.nextNamesEpisode = on } }
+            Flip { objectName: "settings-crop-bars"; width: flips.cellWidth; icon: "crop"; label: words.t("settings-playback-crop-bars"); tip: words.t("settings-playback-crop-bars-tip"); checked: frame.prefs.cropBlackBars; onToggled: function(on) { frame.prefs.cropBlackBars = on } }
         }
     }
 
@@ -572,6 +575,7 @@ SettingsTab {
                     opacity: tab.scanning ? 0 : 1; visible: opacity > 0
                     Behavior on opacity { NumberAnimation { duration: theme.motionNormal; easing.type: theme.easeOut } }
                     onClicked: tab.scanLibrary()
+                    Tooltip { msg: "settings-playback-scan-tip"; side: "top" }
                 }
                 Row {
                     anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
@@ -607,14 +611,14 @@ SettingsTab {
                 readonly property real cellWidth: Math.floor((width - columnSpacing * (columns - 1)) / columns)
                 Tongues {
                     objectName: "settings-subtitle-languages"
-                    width: tongueGrid.cellWidth; icon: "captions"; loud: true; label: words.t("settings-playback-subtitle-languages")
+                    width: tongueGrid.cellWidth; icon: "captions"; loud: true; label: words.t("settings-playback-subtitle-languages"); tip: words.t("settings-playback-subtitle-languages-tip")
                     codes: tab.defaults.subtitle_languages || []; nameOf: tab.languageName; every: tab.languageCodes
                     usual: ["en", "es", "pt", "fr", "de"]; found: tab.library.subtitles
                     onPicked: function(c) { tab.edit(function(d) { d.subtitle_languages = c }) }
                 }
                 Tongues {
                     objectName: "settings-audio-languages"
-                    width: tongueGrid.cellWidth; icon: "volume-2"; loud: true; label: words.t("settings-playback-audio-languages")
+                    width: tongueGrid.cellWidth; icon: "volume-2"; loud: true; label: words.t("settings-playback-audio-languages"); tip: words.t("settings-playback-audio-languages-tip")
                     codes: tab.defaults.audio_languages || []; nameOf: tab.languageName; every: tab.languageCodes
                     usual: ["ja", "en", "zh", "ko", "es"]; found: tab.library.audio
                     onPicked: function(c) { tab.edit(function(d) { d.audio_languages = c }) }
