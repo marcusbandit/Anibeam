@@ -334,7 +334,7 @@ SettingsTab {
             SettingCell {
                 inset: rolls.reach
                 icon: "list-video"; label: words.t("settings-downloads-roll-over")
-                value: tab.roll.over + " " + words.t("settings-downloads-unit-episodes")
+                value: words.t("slider-row-readout", { value: String(tab.roll.over), unit: words.t("settings-downloads-unit-episodes") })
                 changed: tab.roll.over !== 30
                 onUndo: tab.edit(function(d) { tab.rolling(d).over = 30 })
                 SettingDial { objectName: "downloads-roll-over"; name: words.t("settings-downloads-roll-over"); from: 12; to: 200; stepSize: 1; home: 30; held: tab.roll.over; onPicked: function(v) { tab.edit(function(d) { tab.rolling(d).over = Math.round(v) }) } }
@@ -352,7 +352,7 @@ SettingsTab {
             SettingCell {
                 inset: rolls.reach
                 icon: "download"; label: words.t("settings-downloads-roll-ahead")
-                value: tab.roll.ahead + " " + words.t("settings-downloads-unit-episodes")
+                value: words.t("slider-row-readout", { value: String(tab.roll.ahead), unit: words.t("settings-downloads-unit-episodes") })
                 changed: tab.roll.ahead !== 12
                 onUndo: tab.edit(function(d) { tab.rolling(d).ahead = 12 })
                 SettingDial { objectName: "downloads-roll-ahead"; name: words.t("settings-downloads-roll-ahead"); from: 1; to: 52; stepSize: 1; home: 12; held: tab.roll.ahead; onPicked: function(v) { tab.edit(function(d) { tab.rolling(d).ahead = Math.round(v) }) } }
