@@ -242,8 +242,10 @@ SettingsTab {
                 inset: relayGrid.reach
                 icon: "radio"
                 label: words.t("settings-playback-room-relay")
-                changed: (Door.preferences.room_relay || "") !== ""
-                onUndo: frame.room.setRelay("")
+                // The one a fresh install starts with (ROOM_RELAY in the contract)
+                readonly property string first: "https://rooms.anibeam.app"
+                changed: (Door.preferences.room_relay || first) !== first
+                onUndo: frame.room.setRelay(first)
                 PrivacyBlur {
                     id: roomRelayBlur
                     width: parent.width; height: roomRelayField.height
