@@ -956,16 +956,18 @@ struct Listener {
 
 /// Stops every one of `listeners`: all are told at once, then each gets
 /// `GRACE` to finish what it serves before it is cut off, an episode in the
-/// middle of an answer included.
+/// middle of an answer included. Each one's socket is closed when this returns:
+/// an aborted server is waited for until its task is gone, as an abort alone
+/// only asks the runtime to drop it later.
 async fn stop_all(listeners: Vec<Listener>) {
     for l in &listeners {
         l.token.cancel();
     }
-    for l in listeners {
-        let abort = l.task.abort_handle();
-        if tokio::time::timeout(GRACE, l.task).await.is_err() {
+    for mut l in listeners {
+        if tokio::time::timeout(GRACE, &mut l.task).await.is_err() {
             l.cut.cancel();
-            abort.abort();
+            l.task.abort();
+            let _ = l.task.await;
         }
     }
 }
@@ -1554,10 +1556,12 @@ mod tests {
         assert_eq!(serving.listeners.len(), 1);
         assert_eq!(serving.listeners[0].at, at);
         assert!(!serving.listeners[0].token.is_cancelled());
-        assert!(
-            std::net::TcpStream::connect(home).is_err(),
-            "the home listener stopped"
-        );
+        // Binding proves the address is free. A connect does not: one to a port
+        // nobody listens on can still succeed, when the socket meets itself.
+        // Tokio binds with SO_REUSEADDR, so only a listener still open refuses.
+        let free = rt.block_on(tokio::net::TcpListener::bind(home));
+        assert!(free.is_ok(), "the home listener stopped: {free:?}");
+        drop(free);
         assert!(
             ask_hello(&mut kept).is_some(),
             "and the open connection still answers"
