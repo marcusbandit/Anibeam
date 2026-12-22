@@ -21,6 +21,8 @@ Item {
     signal filled(string code)
     // Return or Enter, unless the code already went out as `filled` and was not turned down
     signal submitted(string code)
+    // Pasted from the keyboard with no code in what was copied
+    signal missed()
     // The full code `filled` last sent
     property string sent: ""
 
@@ -96,6 +98,12 @@ Item {
         Accessible.name: theme.spokenName(root.accessibleName, "", root, "")
         inputMethodHints: Qt.ImhUppercaseOnly | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
         selectByMouse: false
+        // Read like the Paste button does: cleaned as typed text, a sentence gives a made-up code
+        Keys.onPressed: function(e) {
+            if (!e.matches(StandardKey.Paste)) return
+            e.accepted = true
+            if (!root.paste()) root.missed()
+        }
         onTextChanged: {
             var c = root.clean(text)
             if (c !== text) { text = c; cursorPosition = c.length; return }

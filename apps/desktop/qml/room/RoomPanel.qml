@@ -187,6 +187,8 @@ Sheet {
     function saveName() {
         var next = room.waiting === null ? afterName : ""
         if (!nameReady()) return
+        // Spent, also when the name went to another action that waited: a later rename starts nothing
+        afterName = ""
         if (next === "start") start()
         else if (next === "join" && codeField.full) joinTyped()
     }
@@ -211,7 +213,7 @@ Sheet {
     readonly property bool leaveAsks: info !== null && info.host === true && info.members.length > 1
     onLeaveAsksChanged: if (!leaveAsks) leaving = false
     // Leaving with the code on screen: it goes back to dots while the view turns
-    Connections { target: root.room; function onInRoomChanged() { if (root.room.inRoom) return; said.done(); root.codeShown = false; codeToggle.fromIcon = longest.icon; codeToggle.fromText = longest.text } }
+    Connections { target: root.room; function onInRoomChanged() { if (root.room.inRoom) { root.afterName = ""; return } said.done(); root.codeShown = false; codeToggle.fromIcon = longest.icon; codeToggle.fromText = longest.text } }
     function leave() { if (leaveAsks) leaving = true; else room.leave() }
 
     readonly property string offsetText: info ? signed(info.offset) : ""
@@ -371,6 +373,7 @@ Sheet {
                     invalid: room.error !== "" && room.busy === "" && full && !root.nameWrong
                     onFilled: root.joinTyped()
                     onSubmitted: root.joinTyped()
+                    onMissed: said.at(joinButton, words.t("room-panel-paste-none"), false)
                     onTextChanged: if (text.length < length) { if (root.afterName === "join") root.afterName = ""; if (room.error !== "") room.error = "" }
                 }
                 // One button for each step: paste what was copied, join with what was typed, or
@@ -387,7 +390,7 @@ Sheet {
                     takesFocus: !root.inPlayer
                     onClicked: {
                         if (codeField.full) root.joinTyped()
-                        else if (!codeField.paste()) said.at(joinButton, words.t("room-panel-paste-none"), false)
+                        else if (!codeField.paste()) codeField.missed()
                     }
                 }
             }
