@@ -2739,7 +2739,6 @@ settings-playback-title = Afspilning
 settings-playback-skip-intros = Spring intro over
 settings-playback-skip-outros = Spring outro over
 settings-playback-name-next = Vis næste afsnits titel
-settings-playback-picture = Billede
 settings-playback-crop-bars = Beskær sorte bjælker
 settings-playback-languages = Sprog
 settings-playback-subtitle-languages = Undertekstsprog

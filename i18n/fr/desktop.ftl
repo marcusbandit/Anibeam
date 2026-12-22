@@ -2743,7 +2743,6 @@ settings-playback-title = Lecture
 settings-playback-skip-intros = Passer les intros
 settings-playback-skip-outros = Passer les outros
 settings-playback-name-next = Afficher le titre de l'épisode suivant
-settings-playback-picture = Image
 settings-playback-crop-bars = Rogner les bandes noires
 settings-playback-languages = Langues
 settings-playback-subtitle-languages = Langues des sous-titres

@@ -2313,7 +2313,6 @@ settings-playback-title = 再生
 settings-playback-skip-intros = OPをスキップ
 settings-playback-skip-outros = EDをスキップ
 settings-playback-name-next = 次のエピソード名を表示
-settings-playback-picture = 映像
 settings-playback-crop-bars = 黒帯を切り抜く
 settings-playback-languages = 言語
 settings-playback-subtitle-languages = 字幕の言語

@@ -2534,7 +2534,6 @@ settings-playback-title = 재생
 settings-playback-skip-intros = 오프닝 스킵
 settings-playback-skip-outros = 엔딩 스킵
 settings-playback-name-next = 다음 에피소드 제목 표시
-settings-playback-picture = 화면
 settings-playback-crop-bars = 검은 여백 자르기
 settings-playback-languages = 언어
 settings-playback-subtitle-languages = 자막 언어

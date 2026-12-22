@@ -3068,7 +3068,6 @@ settings-playback-title = Odtwarzanie
 settings-playback-skip-intros = Pomijaj intro
 settings-playback-skip-outros = Pomijaj outro
 settings-playback-name-next = Pokazuj tytuł następnego odcinka
-settings-playback-picture = Obraz
 settings-playback-crop-bars = Przycinaj czarne pasy
 settings-playback-languages = Języki
 settings-playback-subtitle-languages = Języki napisów

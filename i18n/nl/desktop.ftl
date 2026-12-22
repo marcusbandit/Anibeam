@@ -2738,7 +2738,6 @@ settings-playback-title = Afspelen
 settings-playback-skip-intros = Intro's overslaan
 settings-playback-skip-outros = Outro's overslaan
 settings-playback-name-next = Titel volgende aflevering tonen
-settings-playback-picture = Beeld
 settings-playback-crop-bars = Zwarte balken bijsnijden
 settings-playback-languages = Talen
 settings-playback-subtitle-languages = Ondertiteltalen

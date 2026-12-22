@@ -2248,7 +2248,6 @@ settings-playback-title = 播放
 settings-playback-skip-intros = 跳过片头
 settings-playback-skip-outros = 跳过片尾
 settings-playback-name-next = 显示下一集标题
-settings-playback-picture = 画面
 settings-playback-crop-bars = 裁剪黑边
 settings-playback-languages = 语言
 settings-playback-subtitle-languages = 字幕语言

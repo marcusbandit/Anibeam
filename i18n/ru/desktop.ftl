@@ -3026,7 +3026,6 @@ settings-playback-title = Воспроизведение
 settings-playback-skip-intros = Пропускать опенинги
 settings-playback-skip-outros = Пропускать эндинги
 settings-playback-name-next = Показывать название следующей серии
-settings-playback-picture = Изображение
 settings-playback-crop-bars = Обрезать чёрные полосы
 settings-playback-languages = Языки
 settings-playback-subtitle-languages = Языки субтитров

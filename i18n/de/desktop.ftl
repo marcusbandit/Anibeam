@@ -2739,7 +2739,6 @@ settings-playback-title = Wiedergabe
 settings-playback-skip-intros = Intros überspringen
 settings-playback-skip-outros = Abspänne überspringen
 settings-playback-name-next = Titel der nächsten Folge zeigen
-settings-playback-picture = Bild
 settings-playback-crop-bars = Schwarze Balken beschneiden
 settings-playback-languages = Sprachen
 settings-playback-subtitle-languages = Untertitelsprachen

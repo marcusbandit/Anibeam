@@ -2746,7 +2746,6 @@ settings-playback-title = Reprodução
 settings-playback-skip-intros = Pular aberturas
 settings-playback-skip-outros = Pular créditos
 settings-playback-name-next = Mostrar o título do próximo episódio
-settings-playback-picture = Imagem
 settings-playback-crop-bars = Recortar barras pretas
 settings-playback-languages = Idiomas
 settings-playback-subtitle-languages = Idiomas da legenda
