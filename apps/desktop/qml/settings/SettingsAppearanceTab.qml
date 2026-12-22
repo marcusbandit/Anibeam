@@ -63,6 +63,7 @@ SettingsTab {
     // to give; the rest follow by name.
     readonly property string desktopName: words.t("settings-appearance-theme-desktop")
     readonly property var ownFamilies: ["Anibeam", "Graphite Glass", desktopName, "Lobby", "Diablo"] // i18n: none
+    readonly property var pairedFamilies: ["Everforest", "Gruvbox"] // i18n: none
     readonly property var modeNames: ({ light: words.t("settings-appearance-mode-light"), dark: words.t("settings-appearance-mode-dark") })
     readonly property var families: {
         var groups = {}, list = []
@@ -335,25 +336,43 @@ SettingsTab {
             // Where tile `i` of `n` across `w` starts, on a whole pixel so no colour bleeds past
             // its neighbour's edge
             function edge(i, w, n) { return Math.round(i * (w + seam) / n) }
-            // Each family's place: rows filled in order, a row's leftover columns taken by the
-            // next family that fits them, and a last odd column by the family beside it
-            readonly property var places: {
-                var left = tab.families.map(function(f, i) { return i }), out = [], y = theme.space(1.5)
-                while (left.length) {
-                    var free = cols, tall = 0, x = 0, end = null
-                    for (var k = 0; k < left.length && free > 0;) {
-                        var f = tab.families[left[k]], span = Math.min(cols, Math.max(2, f.across))
-                        if (span > free) { k++; continue }
-                        var across = Math.min(f.across, span), lines = Math.ceil(f.items.length / across)
-                        var h = head + tileHeight * lines + seam * (lines - 1)
-                        end = out[left[k]] = { x: Math.round(x * (slot + gap)), y: y, w: Math.round((x + span) * (slot + gap) - gap) - Math.round(x * (slot + gap)), across: across, lines: lines }
-                        tall = Math.max(tall, h)
-                        x += span; free -= span
-                        left.splice(k, 1)
-                    }
-                    if (free === 1) end.w = Math.round(width) - end.x
-                    y += tall + theme.space(6)
+            // Which families share a row. Everforest and Gruvbox only ever share with each other.
+            // The rest fill rows in order, and the families of one theme close the gaps they
+            // leave, two to a gap when that saves a row. A row with a gap left goes last.
+            readonly property var rows: {
+                var half = cols / 2, rows = []
+                function put(i, span, pair) {
+                    var row = rows.find(function(r) { return r.pair === pair && r.free >= span })
+                    if (!row) rows.push(row = { pair: pair, free: cols, cells: [] })
+                    row.cells.push({ i: i, span: span })
+                    row.free -= span
                 }
+                var singles = []
+                tab.families.forEach(function(f, i) {
+                    if (f.items.length === 1) singles.push(i)
+                    else put(i, Math.min(cols, Math.max(2, f.across)), tab.pairedFamilies.indexOf(f.name) >= 0)
+                })
+                var gaps = 0
+                rows.forEach(function(r) { if (!r.pair) gaps += Math.floor(r.free / 2) })
+                var over = singles.length - gaps, doubled = over > 0 && over <= gaps && over % half ? 2 * over : 0
+                singles.forEach(function(i, n) { put(i, n < doubled ? 1 : 2, false) })
+                // A pair's row and a last odd column go to the family beside them
+                rows.forEach(function(r) { if (r.pair || r.free === 1) { r.cells[r.cells.length - 1].span += r.free; r.free = 0 } })
+                return rows.filter(function(r) { return !r.free }).concat(rows.filter(function(r) { return r.free }))
+            }
+            readonly property var places: {
+                var out = [], y = theme.space(1.5)
+                rows.forEach(function(row) {
+                    var x = 0, tall = 0
+                    row.cells.forEach(function(cell) {
+                        var f = tab.families[cell.i], across = Math.min(f.across, cell.span), lines = Math.ceil(f.items.length / across)
+                        var from = Math.round(x * (slot + gap)), to = Math.round((x + cell.span) * (slot + gap) - gap)
+                        out[cell.i] = { x: from, y: y, w: to - from, across: across, lines: lines }
+                        tall = Math.max(tall, head + tileHeight * lines + seam * (lines - 1))
+                        x += cell.span
+                    })
+                    y += tall + theme.space(6)
+                })
                 return { at: out, height: Math.max(0, y - theme.space(6)) }
             }
             function tiles() {
