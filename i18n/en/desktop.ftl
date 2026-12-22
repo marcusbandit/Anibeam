@@ -2535,14 +2535,8 @@ settings-find-title-language =
     .words = title romaji english japanese native name
 settings-find-mode =
     .words = dark light system theme night
-settings-find-colours-from =
-    .words = colour color terminal desktop system theme source kitty
-settings-find-dark-theme =
-    .words = colour scheme base16
-settings-find-light-theme =
-    .words = colour scheme base16
-settings-find-accent =
-    .words = colour highlight
+settings-find-theme =
+    .words = colour color terminal desktop system theme source kitty scheme base16 highlight
 settings-find-text-size =
     .words = font type words bigger smaller larger zoom scale read accessibility
 settings-find-density =
@@ -3020,20 +3014,6 @@ slider-row-spoken-unit = { $name }, in { $unit }
 # The readout beside a slider: "60 days", "1.00 ×"
 slider-row-readout = { $value } { $unit }
 
-## Swatches
-
-swatches-accent-red = Accent Red
-swatches-accent-orange = Accent Orange
-swatches-accent-yellow = Accent Yellow
-swatches-accent-green = Accent Green
-swatches-accent-cyan = Accent Cyan
-swatches-accent-blue = Accent Blue
-
-## LookPreview
-
-look-preview-dark = Dark
-look-preview-light = Light
-
 ## SettingsAccountsTab
 
 settings-accounts-title = Accounts
@@ -3293,18 +3273,14 @@ settings-appearance-text-large = Large
 settings-appearance-text-larger = Larger
 settings-appearance-text-largest = Largest
 settings-appearance-title = Appearance
-settings-appearance-colours = Colors
 settings-appearance-mode = Mode
 settings-appearance-mode-dark = Dark
 settings-appearance-mode-light = Light
 settings-appearance-mode-system = System
-settings-appearance-colours-from = Color source
-settings-appearance-from-desktop = Desktop
-settings-appearance-from-theme = Theme
+settings-appearance-theme-desktop = Desktop
+settings-appearance-theme = Theme
 settings-appearance-dark-theme = Dark theme
 settings-appearance-light-theme = Light theme
-settings-appearance-accent = Accent
-settings-appearance-icon = Icon
 settings-appearance-app-icon = App icon
 settings-appearance-icon-default = Default
 settings-appearance-icon-default-name = Default app icon
@@ -3330,40 +3306,6 @@ settings-appearance-out-now-grid = "Out now" grid size
 # A grid of cards, columns by rows: "4 × 2"
 settings-appearance-grid = { $columns } × { $rows }
 settings-appearance-reduce-motion = Reduce motion
-
-## LookPane
-
-look-pane-sample-series = Sample series
-look-pane-episode-code = Ep { $number }
-look-pane-library = Library
-look-pane-series-count =
-    { $count ->
-        [one] { $count } series
-       *[other] { $count } series
-    }
-look-pane-search = Search titles or folders
-look-pane-search-hint = / or Ctrl+K
-look-pane-all = All
-look-pane-series = Series
-look-pane-movies = Movies
-look-pane-plain = Plain
-look-pane-selected = Selected
-look-pane-errors =
-    { $count ->
-        [one] { $count } error
-       *[other] { $count } errors
-    }
-look-pane-type-large = Large
-look-pane-type-normal = Normal
-look-pane-type-small = Small, dim
-look-pane-sample-switch = Sample switch
-look-pane-button = Button
-look-pane-scan = Scan
-look-pane-sample-status =
-    { $count ->
-        [one] { $count } new episode in { $title }
-       *[other] { $count } new episodes in { $title }
-    }
 
 ## FeedPage
 

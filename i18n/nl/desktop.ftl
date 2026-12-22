@@ -2194,14 +2194,8 @@ settings-find-title-language =
     .words = titel romaji engels japans naam
 settings-find-mode =
     .words = donker licht systeem thema nacht
-settings-find-colours-from =
-    .words = kleur kleuren terminal bureaublad systeem thema bron kitty
-settings-find-dark-theme =
-    .words = kleurenschema base16
-settings-find-light-theme =
-    .words = kleurenschema base16
-settings-find-accent =
-    .words = kleur markering
+settings-find-theme =
+    .words = kleur kleuren terminal bureaublad systeem thema bron kitty kleurenschema base16 markering
 settings-find-text-size =
     .words = lettertype tekst woorden groter kleiner zoom schaal lezen toegankelijkheid
 settings-find-density =
@@ -2600,20 +2594,6 @@ settings-playback-no-mpv-conf = Geen mpv-instellingenbestand gevonden. Zet je op
 slider-row-spoken-unit = { $name }, in { $unit }
 slider-row-readout = { $value } { $unit }
 
-## Swatches
-
-swatches-accent-red = Accent rood
-swatches-accent-orange = Accent oranje
-swatches-accent-yellow = Accent geel
-swatches-accent-green = Accent groen
-swatches-accent-cyan = Accent cyaan
-swatches-accent-blue = Accent blauw
-
-## LookPreview
-
-look-preview-dark = Donker
-look-preview-light = Licht
-
 ## SettingsAccountsTab
 
 settings-accounts-title = Accounts
@@ -2865,18 +2845,14 @@ settings-appearance-text-large = Groot
 settings-appearance-text-larger = Groter
 settings-appearance-text-largest = Grootst
 settings-appearance-title = Weergave
-settings-appearance-colours = Kleuren
 settings-appearance-mode = Modus
 settings-appearance-mode-dark = Donker
 settings-appearance-mode-light = Licht
 settings-appearance-mode-system = Systeem
-settings-appearance-colours-from = Kleurbron
-settings-appearance-from-desktop = Bureaublad
-settings-appearance-from-theme = Thema
+settings-appearance-theme-desktop = Bureaublad
+settings-appearance-theme = Thema
 settings-appearance-dark-theme = Donker thema
 settings-appearance-light-theme = Licht thema
-settings-appearance-accent = Accent
-settings-appearance-icon = Icoon
 settings-appearance-app-icon = App-icoon
 settings-appearance-icon-default = Standaard
 settings-appearance-icon-default-name = Standaard app-icoon
@@ -2901,40 +2877,6 @@ settings-appearance-out-now-list = Lijst
 settings-appearance-out-now-grid = Rastergrootte "Nu uit"
 settings-appearance-grid = { $columns } × { $rows }
 settings-appearance-reduce-motion = Minder beweging
-
-## LookPane
-
-look-pane-sample-series = Voorbeeldserie
-look-pane-episode-code = Afl. { $number }
-look-pane-library = Bibliotheek
-look-pane-series-count =
-    { $count ->
-        [one] { $count } serie
-       *[other] { $count } series
-    }
-look-pane-search = Zoek titels of mappen
-look-pane-search-hint = / of Ctrl+K
-look-pane-all = Alles
-look-pane-series = Series
-look-pane-movies = Films
-look-pane-plain = Gewoon
-look-pane-selected = Geselecteerd
-look-pane-errors =
-    { $count ->
-        [one] { $count } fout
-       *[other] { $count } fouten
-    }
-look-pane-type-large = Groot
-look-pane-type-normal = Normaal
-look-pane-type-small = Klein, gedimd
-look-pane-sample-switch = Voorbeeldschakelaar
-look-pane-button = Knop
-look-pane-scan = Scannen
-look-pane-sample-status =
-    { $count ->
-        [one] { $count } nieuwe afl. in { $title }
-       *[other] { $count } nieuwe afl. in { $title }
-    }
 
 ## FeedPage
 

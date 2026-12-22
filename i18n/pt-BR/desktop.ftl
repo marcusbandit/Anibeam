@@ -2197,14 +2197,8 @@ settings-find-title-language =
     .words = título romaji inglês japonês nome
 settings-find-mode =
     .words = escuro claro sistema tema noite modo
-settings-find-colours-from =
-    .words = cor cores terminal desktop sistema tema origem kitty
-settings-find-dark-theme =
-    .words = cor cores esquema base16 escuro
-settings-find-light-theme =
-    .words = cor cores esquema base16 claro
-settings-find-accent =
-    .words = cor destaque realce
+settings-find-theme =
+    .words = cor cores terminal desktop sistema tema origem kitty esquema base16 escuro claro destaque realce
 settings-find-text-size =
     .words = fonte letra palavras maior menor tamanho zoom escala ler acessibilidade texto
 settings-find-density =
@@ -2608,20 +2602,6 @@ settings-playback-no-mpv-conf = Nenhum arquivo de config. do mpv encontrado. Col
 slider-row-spoken-unit = { $name }, em { $unit }
 slider-row-readout = { $value } { $unit }
 
-## Swatches
-
-swatches-accent-red = Destaque vermelho
-swatches-accent-orange = Destaque laranja
-swatches-accent-yellow = Destaque amarelo
-swatches-accent-green = Destaque verde
-swatches-accent-cyan = Destaque ciano
-swatches-accent-blue = Destaque azul
-
-## LookPreview
-
-look-preview-dark = Escuro
-look-preview-light = Claro
-
 ## SettingsAccountsTab
 
 settings-accounts-title = Contas
@@ -2874,18 +2854,14 @@ settings-appearance-text-large = Grande
 settings-appearance-text-larger = Maior
 settings-appearance-text-largest = Máximo
 settings-appearance-title = Aparência
-settings-appearance-colours = Cores
 settings-appearance-mode = Modo
 settings-appearance-mode-dark = Escuro
 settings-appearance-mode-light = Claro
 settings-appearance-mode-system = Sistema
-settings-appearance-colours-from = Origem das cores
-settings-appearance-from-desktop = Desktop
-settings-appearance-from-theme = Tema
+settings-appearance-theme-desktop = Desktop
+settings-appearance-theme = Tema
 settings-appearance-dark-theme = Tema escuro
 settings-appearance-light-theme = Tema claro
-settings-appearance-accent = Destaque
-settings-appearance-icon = Ícone
 settings-appearance-app-icon = Ícone do app
 settings-appearance-icon-default = Padrão
 settings-appearance-icon-default-name = Ícone padrão do app
@@ -2910,40 +2886,6 @@ settings-appearance-out-now-list = Lista
 settings-appearance-out-now-grid = Tamanho da grade do "Já saiu"
 settings-appearance-grid = { $columns } × { $rows }
 settings-appearance-reduce-motion = Reduzir movimento
-
-## LookPane
-
-look-pane-sample-series = Série de exemplo
-look-pane-episode-code = Ep { $number }
-look-pane-library = Biblioteca
-look-pane-series-count =
-    { $count ->
-        [one] { $count } série
-       *[other] { $count } séries
-    }
-look-pane-search = Buscar títulos ou pastas
-look-pane-search-hint = / ou Ctrl+K
-look-pane-all = Tudo
-look-pane-series = Séries
-look-pane-movies = Filmes
-look-pane-plain = Simples
-look-pane-selected = Selecionado
-look-pane-errors =
-    { $count ->
-        [one] { $count } erro
-       *[other] { $count } erros
-    }
-look-pane-type-large = Grande
-look-pane-type-normal = Normal
-look-pane-type-small = Pequeno, suave
-look-pane-sample-switch = Chave de exemplo
-look-pane-button = Botão
-look-pane-scan = Verificar
-look-pane-sample-status =
-    { $count ->
-        [one] { $count } ep novo em { $title }
-       *[other] { $count } eps novos em { $title }
-    }
 
 ## FeedPage
 

@@ -126,8 +126,7 @@ below where they disagree:
   right) over each tab's sections: `Panel.qml` is now a flat section, a heading in the
   heading cut at `typeLarge` with its glyph before it and the rows under it, each
   `SettingRow` closed by a hairline, no tile around any of it; the stat figures
-  (`Tiles.qml`) stand on the ground as a figure over its caption. The Appearance previews
-  keep their panes inside their section. A card without a poster (`Card.qml`) is a plain
+  (`Tiles.qml`) stand on the ground as a figure over its caption. A card without a poster (`Card.qml`) is a plain
   pane with no scrim and the theme's own inks, so it reads in light mode.
 - **Settings is an index and one section (2026-10-31, experimental).** The head row is the
   title alone. Under it, at the left, the search and the index: one entry per section, a
@@ -136,8 +135,9 @@ below where they disagree:
   the app). Beside it the open section at a readable measure: its name in the display cut,
   one plain sentence, then groups. A group (`Panel.qml`) is a heading in the heading cut at
   `typeLarge` over one flat pane of rows with hairlines between them, never a pane in a
-  pane. Subtitles leads with its preview; Appearance sets it right under Colors, so the
-  knobs people reach for most stay at the top and the preview stays in view of them. Search swaps the section for the matching settings; picking one opens its section,
+  pane. Subtitles leads with its preview; Appearance leads with the themes, a grid of small
+  Anibeam windows each in its own colours, the desktop's own first (#1855). A theme brings its
+  accent; there is no accent to pick. Search swaps the section for the matching settings; picking one opens its section,
   scrolls to the row and lights it in the soft accent. Ledgers that belong to other pages
   (the on-disk list, recent scans, the poster wall) are gone from Settings.
 - **Show info answers the librarian's questions before it lists.** The head is the title
@@ -235,7 +235,7 @@ poster stays light because the scrim is dark in both modes. The player forces it
 dark, since it is a dark room either way.
 
 List statuses are quiet too: the accent for Watching and Rewatching, greys for the rest. The
-other hues stay in the palette for the accent picker and for themes, not for surfaces.
+other hues stay in the palette for themes, not for surfaces.
 
 Type: **Archivo**, one variable family (`wdth` 62 to 125, `wght` 100 to 900), and **B612** for
 numbers standing on their own. `qml/ui/Tokens.qml` is the source; this list follows it.

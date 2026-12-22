@@ -2195,14 +2195,8 @@ settings-find-title-language =
     .words = título romaji inglés japonés nombre
 settings-find-mode =
     .words = oscuro claro sistema tema noche
-settings-find-colours-from =
-    .words = color colores terminal escritorio sistema tema origen kitty
-settings-find-dark-theme =
-    .words = color esquema base16
-settings-find-light-theme =
-    .words = color esquema base16
-settings-find-accent =
-    .words = color acento resaltado
+settings-find-theme =
+    .words = color colores terminal escritorio sistema tema origen kitty esquema base16 acento resaltado
 settings-find-text-size =
     .words = fuente letra palabras más grande más pequeño zoom escala leer accesibilidad
 settings-find-density =
@@ -2605,20 +2599,6 @@ settings-playback-no-mpv-conf = No se encontró ningún archivo de ajustes de mp
 slider-row-spoken-unit = { $name }, en { $unit }
 slider-row-readout = { $value } { $unit }
 
-## Swatches
-
-swatches-accent-red = Acento rojo
-swatches-accent-orange = Acento naranja
-swatches-accent-yellow = Acento amarillo
-swatches-accent-green = Acento verde
-swatches-accent-cyan = Acento cian
-swatches-accent-blue = Acento azul
-
-## LookPreview
-
-look-preview-dark = Oscuro
-look-preview-light = Claro
-
 ## SettingsAccountsTab
 
 settings-accounts-title = Cuentas
@@ -2870,18 +2850,14 @@ settings-appearance-text-large = Grande
 settings-appearance-text-larger = Mayor
 settings-appearance-text-largest = Máximo
 settings-appearance-title = Apariencia
-settings-appearance-colours = Colores
 settings-appearance-mode = Modo
 settings-appearance-mode-dark = Oscuro
 settings-appearance-mode-light = Claro
 settings-appearance-mode-system = Sistema
-settings-appearance-colours-from = Origen de los colores
-settings-appearance-from-desktop = Escritorio
-settings-appearance-from-theme = Tema
+settings-appearance-theme-desktop = Escritorio
+settings-appearance-theme = Tema
 settings-appearance-dark-theme = Tema oscuro
 settings-appearance-light-theme = Tema claro
-settings-appearance-accent = Acento
-settings-appearance-icon = Icono
 settings-appearance-app-icon = Icono de la app
 settings-appearance-icon-default = Estándar
 settings-appearance-icon-default-name = Icono estándar de la app
@@ -2906,40 +2882,6 @@ settings-appearance-out-now-list = Lista
 settings-appearance-out-now-grid = Tamaño de la cuadrícula de "Disponibles"
 settings-appearance-grid = { $columns } × { $rows }
 settings-appearance-reduce-motion = Reducir movimiento
-
-## LookPane
-
-look-pane-sample-series = Serie de ejemplo
-look-pane-episode-code = Ep { $number }
-look-pane-library = Biblioteca
-look-pane-series-count =
-    { $count ->
-        [one] { $count } serie
-       *[other] { $count } series
-    }
-look-pane-search = Buscar títulos o carpetas
-look-pane-search-hint = / o Ctrl+K
-look-pane-all = Todo
-look-pane-series = Series
-look-pane-movies = Películas
-look-pane-plain = Normal
-look-pane-selected = Seleccionado
-look-pane-errors =
-    { $count ->
-        [one] { $count } error
-       *[other] { $count } errores
-    }
-look-pane-type-large = Grande
-look-pane-type-normal = Normal
-look-pane-type-small = Pequeño, tenue
-look-pane-sample-switch = Interruptor de ejemplo
-look-pane-button = Botón
-look-pane-scan = Revisar
-look-pane-sample-status =
-    { $count ->
-        [one] { $count } nuevo en { $title }
-       *[other] { $count } nuevos en { $title }
-    }
 
 ## FeedPage
 

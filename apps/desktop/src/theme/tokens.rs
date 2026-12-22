@@ -160,21 +160,16 @@ fn away(mode: Mode) -> Rgb {
     }
 }
 
-/// `slot` is 1 to 6 for a terminal colour, 7 for the derived orange.
-pub fn from_terminal(
-    term: &TerminalPalette,
-    mode: Mode,
-    slot: u8,
-    contrast: bool,
-    steps: &Steps,
-) -> Palette {
+/// The terminal slot the accent comes from, its blue: a theme brings its own accent (#1855).
+const ACCENT_SLOT: usize = 4;
+
+pub fn from_terminal(term: &TerminalPalette, mode: Mode, contrast: bool, steps: &Steps) -> Palette {
     let native = Mode::of_ground(term.background);
-    let slot = slot.clamp(1, 7) as usize;
     let mut c = term.colors;
     let (bg, text, forced) = if native == mode {
         (term.background, term.foreground, false)
     } else {
-        let tint = c[slot.min(6)];
+        let tint = c[ACCENT_SLOT];
         let ground = match mode {
             Mode::Dark => hex(DARK_GROUND),
             Mode::Light => hex(LIGHT_GROUND),
@@ -193,14 +188,8 @@ pub fn from_terminal(
     let (red, green, yellow, blue, purple, cyan) = (c[1], c[2], c[3], c[4], c[5], c[6]);
     let orange = hue_between(red, yellow);
     let brown = browned(orange);
-    let accent = if slot == 7 { orange } else { c[slot] };
-    let focus = if slot == 7 {
-        orange
-    } else if term.colors[slot].to_hex() == term.colors[slot + 8].to_hex() {
-        accent
-    } else {
-        c[slot + 8]
-    };
+    let accent = c[ACCENT_SLOT];
+    let focus = c[ACCENT_SLOT + 8];
     let mixed = mixes(bg, text, contrast, steps);
     let sunken = bg.mix(away(mode), steps.sunken);
     let label = format!(
@@ -392,7 +381,7 @@ mod tests {
 
     #[test]
     fn a_terminal_palette_in_its_own_mode_keeps_bg_text_and_slots() {
-        let p = from_terminal(&rose_pine(), Mode::Dark, 4, false, &Steps::default());
+        let p = from_terminal(&rose_pine(), Mode::Dark, false, &Steps::default());
         assert_eq!(p.bg.to_hex(), "#191724");
         assert_eq!(p.text.to_hex(), "#e0def4");
         assert_eq!(p.red.to_hex(), "#eb6f92");
@@ -410,7 +399,7 @@ mod tests {
 
     #[test]
     fn a_forced_mode_derives_a_neutral_ground_and_retones_the_hues() {
-        let p = from_terminal(&rose_pine(), Mode::Light, 4, false, &Steps::default());
+        let p = from_terminal(&rose_pine(), Mode::Light, false, &Steps::default());
         let ground = Rgb::hex("#f6f7fa")
             .unwrap()
             .mix(Rgb::hex("#9ccfd8").unwrap(), 0.03);
