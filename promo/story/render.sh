@@ -2,7 +2,6 @@
 # The whole film, picture and sound. usage: render.sh [draft]      ends up in promo/build/story/
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"; build="$here/../build/story"; mkdir -p "$build"
-"$here/fetch.sh"
 size=(1080 60); [ "${1:-}" = draft ] && size=(540 30)
 uv run -q --with numpy --with scipy python "$here/music.py" "$build/score.wav" & music=$!
 "$here/film.sh" "$build/film.mp4" "${size[@]}"

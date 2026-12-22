@@ -98,7 +98,7 @@ def cursor(c, x, y, s=1.0):
 def rays(c, t, x, y, r):
     """Its yellow, turning slowly, inside a hand-cut circle."""
     if r <= 0: return
-    c.save(); c.clipPath(path_of(wander(dense(oval(x, y, r)), boil, 5), True), True); c.clear(YELLOW)
+    c.save(); c.clipPath(path_of(wander(dense(oval(x, y, r)), 0, 5), True), True); c.clear(YELLOW)
     for i in range(12):
         a = math.radians(i * 30 + t * 5); b = a + math.radians(15)
         flat(c, [(x, y), (x + math.cos(a) * 1700, y + math.sin(a) * 1700), (x + math.cos(b) * 1700, y + math.sin(b) * 1700)], PALE, 1, 0)
@@ -500,7 +500,7 @@ def part(job):
                             "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", str(out_)], stdin=subprocess.PIPE)
     for i in range(a, b): enc.stdin.write(frame(i / fps, height).toarray(colorType=skia.kRGBA_8888_ColorType).tobytes())
     enc.stdin.close()
-    if enc.wait(): raise SystemExit(f"part {n} did not encode")
+    if enc.wait(): raise RuntimeError(f"part {n} did not encode")       # SystemExit would hang the pool
     return n
 
 

@@ -22,13 +22,13 @@ PORT = int(os.environ.get("PORT", 8799))
 FILES = {"/": (here / "review.html", "text/html; charset=utf-8"), "/film.mp4": (film, "video/mp4"),
          "/logo.png": (here.parent / "assets/logo/logo.png", "image/png"),
          "/archivo.ttf": (fonts / "Archivo-Variable-Regular.ttf", "font/ttf"), "/b612.ttf": (fonts / "B612-Regular.ttf", "font/ttf")}
-lock = threading.Lock()
+lock, sending = threading.Lock(), threading.Lock()
 
 
 def address():
     if shutil.which("tailscale"):
         said = subprocess.run(["tailscale", "status", "--self", "--json"], capture_output=True, text=True)
-        if said.returncode == 0 and (me := json.loads(said.stdout)["Self"])["TailscaleIPs"]:
+        if said.returncode == 0 and (net := json.loads(said.stdout))["BackendState"] == "Running" and (me := net["Self"])["TailscaleIPs"]:
             return me["TailscaleIPs"][0], me["DNSName"].rstrip(".")
     return "127.0.0.1", "localhost"
 
@@ -62,7 +62,7 @@ def still(note):
     mark = f"scale={T.W}:{T.H}"         # a draft is smaller than the film it stands for
     if note["box"]:
         x, y, w, h = pixels(note["box"])
-        mark += f",drawbox={x}:{y}:{w}:{h}:red:4"
+        mark += f",drawbox={x}:{y}:{max(4, w)}:{max(4, h)}:red:4"
     frame = min(int(note["t"] * T.FPS + .01), int(T.LENGTH * T.FPS) - 1)
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", str(max(0, (frame - .5) / T.FPS)), "-i", str(film), "-vf", mark, "-frames:v", "1", str(path)], check=True)
     return path
@@ -142,7 +142,8 @@ class Page(http.server.BaseHTTPRequestHandler):
             elif self.path == "/remove":
                 gone = json.loads(body)["id"]
                 with lock: keep([n for n in notes() if n["id"] != gone])
-            elif self.path == "/send": send()
+            elif self.path == "/send":
+                with sending: send()         # two open pages may both ask
             else: return self.reply(404)
         except (KeyError, TypeError, ValueError): return self.reply(400)
         except (OSError, subprocess.SubprocessError) as e:
@@ -152,6 +153,7 @@ class Page(http.server.BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    if "T3CODE_THREAD_ID" not in os.environ: sys.exit("set T3CODE_THREAD_ID to the thread that gets the notes")
     ip, name = address()
     HOSTS = {f"{h}:{PORT}" for h in (ip, name)}
     print(f"http://{name}:{PORT}/", flush=True)

@@ -52,8 +52,7 @@ li p { white-space: pre-wrap; overflow-wrap: anywhere }
 li.fixed p { color: var(--soft) }
 .chip { font-size: 13px; margin-left: 8px; color: var(--soft) } .fixed .chip { color: var(--good) }
 li button { position: absolute; top: 4px; right: 4px; padding: 0 10px; background: none; color: var(--soft) }
-#empty { margin: auto; padding: 24px; color: var(--soft); text-align: center }
-#foot { padding: 12px; border-top: 1px solid var(--line) } #foot button { width: 100% }
+#foot { margin-top: auto; padding: 12px; border-top: 1px solid var(--line) } #foot button { width: 100% }
 #wrong { color: var(--bad); padding-bottom: 10px }
 
 @media (max-width: 860px) {
@@ -82,7 +81,7 @@ li button { position: absolute; top: 4px; right: 4px; padding: 0 10px; backgroun
     <button id="whole">Note this frame</button>
   </div>
 </section>
-<aside><ol id="list"></ol><p id="empty">Drag on the video to mark something.</p><div id="foot"><p id="wrong" role="alert" hidden></p><button id="send" class="main" disabled>Send to Claude</button></div></aside>
+<aside><ol id="list"></ol><div id="foot"><p id="wrong" role="alert" hidden></p><button id="send" class="main" disabled>Send to Claude</button></div></aside>
 
 <script>
 const $ = id => document.getElementById(id), film = $("film"), picture = $("picture"), track = $("track")
@@ -205,7 +204,7 @@ function show() {
     li.onkeydown = e => { if (e.key === "Enter" && e.target === li) li.onclick() }
     return li
   }))
-  $("empty").hidden = S.notes.length > 0; $("list").hidden = !S.notes.length
+  $("list").hidden = !S.notes.length
   $("send").disabled = busy || !S.notes.some(n => n.state === "new")
   track.setAttribute("aria-valuemax", S.length)
   choose(S.notes.find(n => n.id === chosen?.id) ?? null)
@@ -227,7 +226,7 @@ async function post(path, body) {
     const r = await fetch(path, { method: "POST", body: JSON.stringify(body ?? {}) })
     if (!r.ok) throw r
     wrong(""); take(await r.json()); return true
-  } catch (e) { wrong(e instanceof Response ? "Sending failed. Your notes are still saved." : "Cannot reach the server."); return false }
+  } catch (e) { wrong(e instanceof Response ? { "/send": "Sending failed. Your notes are still saved.", "/note": "The note was not saved.", "/remove": "The note was not removed." }[path] : "Cannot reach the server."); return false }
 }
 $("send").onclick = async () => {
   busy = true; $("send").disabled = true; $("send").textContent = "Sending…"
