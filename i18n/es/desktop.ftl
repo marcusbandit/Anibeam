@@ -143,7 +143,6 @@ activity-column-cancelling = Cancelando
 activity-column-cancel-all-tip = Cancelar estas descargas
 activity-column-cancel-tip = Cancelar esta descarga
 activity-column-size-of = { $got } de { $total }
-activity-column-files-missing = Faltan archivos
 activity-column-time-format = HH:mm
 activity-column-left = faltan { $time }
 activity-column-waiting-peers = Esperando pares
@@ -1669,6 +1668,7 @@ downloads-cancel-many-heading =
        *[other] ¿Cancelar { $count } descargas?
     }
 downloads-cancel-many-base = Todas las descargas de esta serie se detendrán y se quitarán de { $client }.
+downloads-cancel-many-finished = { $base } Las terminadas ({ $count }) también se quitarán de { $client }, y sus archivos se quedan.
 downloads-cancel-all = Cancelarlas todas
 downloads-summary-connecting = Conectando.
 downloads-summary-client-on = { $client } { $version } está conectado.
@@ -1739,7 +1739,6 @@ downloads-suggest-airing-span =
        *[no] En emisión, episodios { $episode } a { $through } en { $time }
     }
 downloads-suggest-finished = Finalizada
-downloads-suggest-episodes = { $count } episodios
 downloads-suggest-in-library = En tu biblioteca
 downloads-suggest-on-anilist = En AniList, no en tu biblioteca
 downloads-plan-to-watch = Quiero verlo
@@ -1853,8 +1852,18 @@ downloads-lens-gaps-count = Huecos en tu biblioteca  { $count }
 downloads-lens-airing-count = En emisión  { $count }
 downloads-lens-following-count = Siguiendo  { $count }
 downloads-lens-downloaded-count = Descargado  { $count }
-downloads-lens-gaps = Huecos en tu biblioteca
-downloads-lens-gaps-none = No falta nada: todos los episodios emitidos de todas las series están en el disco.
+downloads-nothing-missing = No falta nada
+downloads-need-files =
+    { $count ->
+        [one] A { $count } descarga le faltan archivos
+       *[other] A { $count } descargas les faltan archivos
+    }
+downloads-need-errors =
+    { $count ->
+        [one] { $count } descarga se detuvo por un error
+       *[other] { $count } descargas se detuvieron por un error
+    }
+downloads-need-show = Mostrar
 downloads-lens-airing-none = Nada de tu biblioteca está en emisión
 downloads-airing-now = En emisión
 downloads-lens-following = Siguiendo
@@ -1868,24 +1877,12 @@ downloads-card-next-span =
         [yes] Episodios { $episode } a { $through } previstos en { $time }
        *[no] Episodios { $episode } a { $through } en { $time }
     }
-downloads-rules-unread = No se pudieron leer tus suscripciones.
-downloads-none-yet = Aún ninguna.
-downloads-reading = Leyendo.
 downloads-rules-error = Anibeam no pudo leer tus suscripciones. Inténtalo de nuevo en un momento.
 downloads-removing-to-go = Quitando, faltan { $count }
 downloads-unsubscribe-all = Cancelar las { $count }
 downloads-unsubscribe = Cancelar suscripción
 downloads-no-rules = Sin suscripciones
 downloads-search = Buscar
-downloads-lens-downloaded = Descargado
-downloads-dl-line = { $size } en el disco. { $rest }
-downloads-dl-client-off = { $client } no está conectado.
-downloads-dl-unread = No se pudo leer la lista de descargas.
-downloads-dl-in-client =
-    { $count ->
-        [one] { $count } torrent, { $size } en { $client }.
-       *[other] { $count } torrents, { $size } en { $client }.
-    }
 downloads-usage-watched = Visto
 downloads-usage-not-watched = Sin ver
 downloads-deleting = Eliminando

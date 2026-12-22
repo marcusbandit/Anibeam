@@ -1683,7 +1683,7 @@ FocusScope {
     property string downloadsSubView: "grid"
     property string downloadsDlView: "grid"
     // The Downloads page's lens, and the sources switched by hand (name -> on), for the session
-    property string downloadsLens: "gaps"
+    property string downloadsLens: ""
     property var downloadsSources: ({})
     property bool downloadsRulesRead: false
     property string downloadsRulesError: ""

@@ -143,7 +143,6 @@ activity-column-cancelling = Annullerer
 activity-column-cancel-all-tip = Annuller disse downloads
 activity-column-cancel-tip = Annuller dette download
 activity-column-size-of = { $got } af { $total }
-activity-column-files-missing = Filer mangler
 activity-column-time-format = HH:mm
 activity-column-left = { $time } tilbage
 activity-column-waiting-peers = Venter på peers
@@ -1669,6 +1668,7 @@ downloads-cancel-many-heading =
        *[other] Annuller { $count } downloads?
     }
 downloads-cancel-many-base = Alle downloads af denne serie stopper og fjernes fra { $client }.
+downloads-cancel-many-finished = { $base } De færdige ({ $count }) fjernes også fra { $client }, og deres filer bliver.
 downloads-cancel-all = Annuller dem alle
 downloads-summary-connecting = Forbinder.
 downloads-summary-client-on = { $client } { $version } er forbundet.
@@ -1739,7 +1739,6 @@ downloads-suggest-airing-span =
        *[no] Sendes, afsnit { $episode } til { $through } om { $time }
     }
 downloads-suggest-finished = Afsluttet
-downloads-suggest-episodes = { $count } afsnit
 downloads-suggest-in-library = I dit bibliotek
 downloads-suggest-on-anilist = På AniList, ikke i dit bibliotek
 downloads-plan-to-watch = Planlæg
@@ -1853,8 +1852,18 @@ downloads-lens-gaps-count = Huller i dit bibliotek  { $count }
 downloads-lens-airing-count = Sendes  { $count }
 downloads-lens-following-count = Følger  { $count }
 downloads-lens-downloaded-count = Downloadet  { $count }
-downloads-lens-gaps = Huller i dit bibliotek
-downloads-lens-gaps-none = Intet mangler: alle sendte afsnit af alle serier er på disken.
+downloads-nothing-missing = Intet mangler
+downloads-need-files =
+    { $count ->
+        [one] { $count } download mangler sine filer
+       *[other] { $count } downloads mangler deres filer
+    }
+downloads-need-errors =
+    { $count ->
+        [one] { $count } download stoppede med en fejl
+       *[other] { $count } downloads stoppede med en fejl
+    }
+downloads-need-show = Vis
 downloads-lens-airing-none = Intet i dit bibliotek sendes
 downloads-airing-now = Sendes nu
 downloads-lens-following = Følger
@@ -1868,24 +1877,12 @@ downloads-card-next-span =
         [yes] Afsnit { $episode } til { $through } ventes om { $time }
        *[no] Afsnit { $episode } til { $through } om { $time }
     }
-downloads-rules-unread = Dine abonnementer kunne ikke læses.
-downloads-none-yet = Ingen endnu.
-downloads-reading = Læser.
 downloads-rules-error = Anibeam kunne ikke læse dine abonnementer. Prøv igen om lidt.
 downloads-removing-to-go = Fjerner, { $count } tilbage
 downloads-unsubscribe-all = Afmeld alle { $count }
 downloads-unsubscribe = Afmeld
 downloads-no-rules = Ingen abonnementer
 downloads-search = Søg
-downloads-lens-downloaded = Downloadet
-downloads-dl-line = { $size } på disken. { $rest }
-downloads-dl-client-off = { $client } er ikke forbundet.
-downloads-dl-unread = Downloadlisten kunne ikke læses.
-downloads-dl-in-client =
-    { $count ->
-        [one] { $count } torrent, { $size } i { $client }.
-       *[other] { $count } torrents, { $size } i { $client }.
-    }
 downloads-usage-watched = Set
 downloads-usage-not-watched = Ikke set
 downloads-deleting = Sletter

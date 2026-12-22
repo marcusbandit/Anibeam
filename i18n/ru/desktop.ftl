@@ -157,7 +157,6 @@ activity-column-cancelling = Отмена
 activity-column-cancel-all-tip = Отменить эти загрузки
 activity-column-cancel-tip = Отменить эту загрузку
 activity-column-size-of = { $got } из { $total }
-activity-column-files-missing = Файлы пропали
 activity-column-time-format = HH:mm
 activity-column-left = Осталось { $time }
 activity-column-waiting-peers = Ждём пиров
@@ -1872,6 +1871,7 @@ downloads-cancel-many-heading =
        *[other] Отменить { $count } загрузки?
     }
 downloads-cancel-many-base = Все загрузки этого сериала остановятся и будут удалены из { $client }.
+downloads-cancel-many-finished = { $base } Завершённые ({ $count }) тоже будут удалены из { $client }, а их файлы останутся.
 downloads-cancel-all = Отменить все
 downloads-summary-connecting = Подключение.
 downloads-summary-client-on = { $client } { $version } подключён.
@@ -1957,7 +1957,6 @@ downloads-suggest-airing-span =
        *[no] В эфире, серии с { $episode } по { $through } через { $time }
     }
 downloads-suggest-finished = Вышел
-downloads-suggest-episodes = Серий: { $count }
 downloads-suggest-in-library = В вашей библиотеке
 downloads-suggest-on-anilist = На AniList, нет в библиотеке
 downloads-plan-to-watch = В планы
@@ -2085,8 +2084,22 @@ downloads-lens-gaps-count = Пропуски в библиотеке  { $count }
 downloads-lens-airing-count = В эфире  { $count }
 downloads-lens-following-count = Подписки  { $count }
 downloads-lens-downloaded-count = Скачано  { $count }
-downloads-lens-gaps = Пропуски в библиотеке
-downloads-lens-gaps-none = Ничего не пропущено: все вышедшие серии всех сериалов на диске.
+downloads-nothing-missing = Ничего не пропало
+downloads-need-files =
+    { $count ->
+        [one] У { $count } загрузки пропали файлы
+        [few] У { $count } загрузок пропали файлы
+        [many] У { $count } загрузок пропали файлы
+       *[other] У { $count } загрузок пропали файлы
+    }
+downloads-need-errors =
+    { $count ->
+        [one] { $count } загрузка остановилась из-за ошибки
+        [few] { $count } загрузки остановились из-за ошибки
+        [many] { $count } загрузок остановились из-за ошибки
+       *[other] { $count } загрузки остановились из-за ошибки
+    }
+downloads-need-show = Показать
 downloads-lens-airing-none = Ничего из библиотеки сейчас не выходит
 downloads-airing-now = В эфире
 downloads-lens-following = Подписки
@@ -2100,26 +2113,12 @@ downloads-card-next-span =
         [yes] Серии с { $episode } по { $through } ожидаются через { $time }
        *[no] Серии с { $episode } по { $through } через { $time }
     }
-downloads-rules-unread = Не удалось прочитать подписки.
-downloads-none-yet = Пока нет.
-downloads-reading = Чтение.
 downloads-rules-error = Anibeam не смог прочитать подписки. Попробуйте ещё раз через минуту.
 downloads-removing-to-go = Удаление, осталось { $count }
 downloads-unsubscribe-all = Отписаться от всех { $count }
 downloads-unsubscribe = Отписаться
 downloads-no-rules = Подписок нет
 downloads-search = Поиск
-downloads-lens-downloaded = Скачано
-downloads-dl-line = { $size } на диске. { $rest }
-downloads-dl-client-off = { $client } не подключён.
-downloads-dl-unread = Не удалось прочитать список загрузок.
-downloads-dl-in-client =
-    { $count ->
-        [one] { $count } торрент, { $size } в { $client }.
-        [few] { $count } торрента, { $size } в { $client }.
-        [many] { $count } торрентов, { $size } в { $client }.
-       *[other] { $count } торрента, { $size } в { $client }.
-    }
 downloads-usage-watched = Просмотрено
 downloads-usage-not-watched = Не просмотрено
 downloads-deleting = Удаление

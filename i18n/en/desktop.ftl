@@ -145,7 +145,6 @@ activity-column-cancelling = Canceling
 activity-column-cancel-all-tip = Cancel these downloads
 activity-column-cancel-tip = Cancel this download
 activity-column-size-of = { $got } of { $total }
-activity-column-files-missing = Files missing
 activity-column-time-format = hh:mm
 activity-column-left = { $time } left
 activity-column-waiting-peers = Waiting for peers
@@ -1868,6 +1867,7 @@ downloads-cancel-many-heading =
        *[other] Cancel { $count } downloads?
     }
 downloads-cancel-many-base = All downloads for this show will stop and be removed from { $client }.
+downloads-cancel-many-finished = { $base } The finished ones ({ $count }) leave { $client } too, and their files stay.
 downloads-cancel-all = Cancel them all
 downloads-summary-connecting = Connecting.
 downloads-summary-client-on = { $client } { $version } is connected.
@@ -1939,7 +1939,6 @@ downloads-suggest-airing-span =
        *[no] Airing, episodes { $episode } to { $through } in { $time }
     }
 downloads-suggest-finished = Finished
-downloads-suggest-episodes = { $count } episodes
 downloads-suggest-in-library = In your library
 downloads-suggest-on-anilist = On AniList, not in your library
 downloads-plan-to-watch = Plan to watch
@@ -2053,8 +2052,18 @@ downloads-lens-gaps-count = Gaps in your library  { $count }
 downloads-lens-airing-count = Airing  { $count }
 downloads-lens-following-count = Following  { $count }
 downloads-lens-downloaded-count = Downloaded  { $count }
-downloads-lens-gaps = Gaps in your library
-downloads-lens-gaps-none = Nothing is missing: every aired episode of every show is on disk.
+downloads-nothing-missing = Nothing is missing
+downloads-need-files =
+    { $count ->
+        [one] { $count } download is missing files
+       *[other] { $count } downloads are missing files
+    }
+downloads-need-errors =
+    { $count ->
+        [one] { $count } download stopped with an error
+       *[other] { $count } downloads stopped with an error
+    }
+downloads-need-show = View
 downloads-lens-airing-none = Nothing in your library is airing
 downloads-airing-now = Airing now
 downloads-lens-following = Following
@@ -2068,24 +2077,12 @@ downloads-card-next-span =
         [yes] Episodes { $episode } to { $through } predicted in { $time }
        *[no] Episodes { $episode } to { $through } in { $time }
     }
-downloads-rules-unread = Your subscriptions could not be read.
-downloads-none-yet = None yet.
-downloads-reading = Reading.
 downloads-rules-error = Anibeam could not read your subscriptions. Try again in a moment.
 downloads-removing-to-go = Removing, { $count } to go
 downloads-unsubscribe-all = Unsubscribe all { $count }
 downloads-unsubscribe = Unsubscribe
 downloads-no-rules = No subscriptions
 downloads-search = Search
-downloads-lens-downloaded = Downloaded
-downloads-dl-line = { $size } on disk. { $rest }
-downloads-dl-client-off = { $client } is not connected.
-downloads-dl-unread = The download list could not be read.
-downloads-dl-in-client =
-    { $count ->
-        [one] { $count } torrent, { $size } in { $client }.
-       *[other] { $count } torrents, { $size } in { $client }.
-    }
 downloads-usage-watched = Watched
 downloads-usage-not-watched = Not watched
 downloads-deleting = Deleting

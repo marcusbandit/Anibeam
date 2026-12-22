@@ -125,7 +125,6 @@ activity-column-cancelling = 正在取消
 activity-column-cancel-all-tip = 取消这些下载
 activity-column-cancel-tip = 取消此下载
 activity-column-size-of = { $got } / { $total }
-activity-column-files-missing = 文件缺失
 activity-column-time-format = HH:mm
 activity-column-left = 剩余 { $time }
 activity-column-waiting-peers = 正在等待节点
@@ -1259,6 +1258,7 @@ downloads-files-it-downloaded = 它下载的内容
 downloads-cancel-torrent-heading = 取消此下载？
 downloads-cancel-many-heading = 取消 { $count } 个下载？
 downloads-cancel-many-base = 这部番剧的所有下载都会停止，并从 { $client } 移除。
+downloads-cancel-many-finished = { $base } 已完成的（{ $count } 个）也会从 { $client } 移除，文件会保留。
 downloads-cancel-all = 全部取消
 downloads-summary-connecting = 正在连接。
 downloads-summary-client-on = { $client } { $version } 已连接。
@@ -1301,7 +1301,6 @@ downloads-suggest-airing-span =
        *[no] 播出中，第 { $episode } 至 { $through } 集 { $time }后
     }
 downloads-suggest-finished = 已完结
-downloads-suggest-episodes = { $count } 集
 downloads-suggest-in-library = 已在媒体库中
 downloads-suggest-on-anilist = AniList 上有，不在媒体库中
 downloads-plan-to-watch = 想看
@@ -1387,8 +1386,16 @@ downloads-lens-gaps-count = 媒体库空缺  { $count }
 downloads-lens-airing-count = 播出中  { $count }
 downloads-lens-following-count = 追更中  { $count }
 downloads-lens-downloaded-count = 已下载  { $count }
-downloads-lens-gaps = 媒体库空缺
-downloads-lens-gaps-none = 没有缺失：每部番剧已播出的每一集都在磁盘上。
+downloads-nothing-missing = 没有缺失文件
+downloads-need-files =
+    { $count ->
+       *[other] { $count } 项下载缺失文件
+    }
+downloads-need-errors =
+    { $count ->
+       *[other] { $count } 个下载因错误停止
+    }
+downloads-need-show = 查看
 downloads-lens-airing-none = 媒体库中没有播出中的番剧
 downloads-airing-now = 正在播出
 downloads-lens-following = 追更中
@@ -1402,20 +1409,12 @@ downloads-card-next-span =
         [yes] 第 { $episode } 至 { $through } 集预计 { $time }后
        *[no] 第 { $episode } 至 { $through } 集 { $time }后
     }
-downloads-rules-unread = 无法读取你的订阅。
-downloads-none-yet = 还没有。
-downloads-reading = 读取中。
 downloads-rules-error = Anibeam 无法读取你的订阅，请稍后再试。
 downloads-removing-to-go = 正在移除，还剩 { $count } 个
 downloads-unsubscribe-all = 全部取消订阅 { $count } 个
 downloads-unsubscribe = 取消订阅
 downloads-no-rules = 没有订阅
 downloads-search = 搜索
-downloads-lens-downloaded = 已下载
-downloads-dl-line = 磁盘上 { $size }。{ $rest }
-downloads-dl-client-off = { $client } 未连接。
-downloads-dl-unread = 无法读取下载列表。
-downloads-dl-in-client = { $client } 中有 { $count } 个种子，{ $size }。
 downloads-usage-watched = 已看
 downloads-usage-not-watched = 未看
 downloads-deleting = 正在删除
