@@ -18,6 +18,8 @@ Panel {
     property var catalog: null
     property string error: ""
     property bool busy: false
+    // An install, an update or a save under way: a refresh of the lists holds none of them up
+    property bool changing: false
     // An install or update waiting for values: { call, args, fields, values, title }, title
     // a message as { id, args }, and action the button's message ID.
     property var asking: null
@@ -40,7 +42,7 @@ Panel {
         return false
     }
     function later(call, args, done) {
-        if (frame.callAsync(call, args, done, root) < 0) { root.busy = false; root.error = words.t("endpoint-repos-panel-could-not-start"); root.errorFix = "retry" }
+        if (frame.callAsync(call, args, done, root) < 0) { root.busy = false; root.changing = false; root.error = words.t("endpoint-repos-panel-could-not-start"); root.errorFix = "retry" }
     }
     // What the error line's Try again runs: the last load, refresh or change
     property var again: null
@@ -53,7 +55,8 @@ Panel {
     function run(call, args) {
         root.again = function() { root.run(call, args) }
         root.busy = true
-        later(call, args, function(r) { if (root.take(r)) root.asking = null })
+        root.changing = true
+        later(call, args, function(r) { root.changing = false; if (root.take(r)) root.asking = null })
     }
     function install(o) {
         if (o.auth.length === 0) { run("InstallEndpoint", { repo: o.repo_url, id: o.id, credentials: [] }); return }
@@ -204,7 +207,7 @@ Panel {
         }
         Row {
             spacing: theme.space(1.5)
-            Button { text: root.busy ? words.t("endpoint-repos-panel-saving") : words.t(root.asking && root.asking.action ? root.asking.action : "endpoint-repos-panel-install"); primary: true; busy: root.busy; onClicked: root.confirm() }
+            Button { text: root.changing ? words.t("endpoint-repos-panel-saving") : words.t(root.asking && root.asking.action ? root.asking.action : "endpoint-repos-panel-install"); primary: true; busy: root.changing; onClicked: root.confirm() }
             Button { msg: "action-cancel"; flat: true; onClicked: root.asking = null }
         }
     }
@@ -240,7 +243,7 @@ Panel {
             SettingAct {
                 required property var modelData
                 icon: "plus"
-                live: !root.busy
+                live: !root.changing
                 label: modelData.nsfw ? words.t("endpoint-repos-panel-adult-name", { name: modelData.name }) : modelData.name
                 line: root.hostLine(modelData) + (modelData.auth.length > 0 ? "\n" + words.t("endpoint-repos-panel-asks-for", { fields: modelData.auth.map(function(a) { return a.label }).join(", ") }) : "")
                 tip: words.t("endpoint-repos-panel-install")
