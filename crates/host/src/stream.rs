@@ -486,7 +486,7 @@ pub async fn call(
 /// A refused call: the plain message, and the core's error for a client that
 /// reads it.
 #[derive(serde::Serialize)]
-struct CallError {
+pub(crate) struct CallError {
     error: String,
     core: CoreError,
 }

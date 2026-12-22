@@ -296,6 +296,13 @@ impl Core {
         self.host.set_status(json);
     }
 
+    /// Says a window is open that shows a device asking to pair (#557). A core
+    /// with none, as the headless service's, refuses it at once. Works before
+    /// `start` too. Not part of the contract.
+    pub fn show_pairings(&self, shown: bool) {
+        self.host.pairing.set_shown(shown);
+    }
+
     /// Keeps the tailnet host serving whatever "Share over Tailscale" says,
     /// for a shell that exists to serve other devices, or hands it back to
     /// the preference. Works before `start` too: the host then comes up with
@@ -569,6 +576,14 @@ impl Core {
         // Nor does it make this device read the hosts it reads.
         if matches!(call, Call::LookAtHosts) {
             return Ok(Reply::Ok);
+        }
+        // Nor send a download or an episode on to one of them (#1779).
+        if crate::host::targets::aims_at_a_host(&call) {
+            return Err(CoreError::service(
+                "host",
+                "not-forwarded",
+                crate::i18n::tr("core-target-not-forwarded", &[]),
+            ));
         }
         if profile == crate::profiles::OWNER {
             return self.call(call);
@@ -977,6 +992,19 @@ impl Core {
                 name,
                 wire_query,
                 series,
+                to,
+            } if host::targets::first_host(&to).is_some() => host::targets::subscribe(
+                &self.host, query, endpoint, items, name, wire_query, series, to,
+            )
+            .map(started),
+            Call::Subscribe {
+                query,
+                endpoint,
+                items,
+                name,
+                wire_query,
+                series,
+                to: _,
             } => downloads::subscribe(
                 &self.downloads,
                 query,
@@ -994,10 +1022,27 @@ impl Core {
                 items,
                 name,
                 options,
-            } => downloads::download_with(&self.downloads, items, name, options).map(started),
-            Call::DownloadMovie { link, needs_video } => {
-                downloads::movie(&self.downloads, link, needs_video).map(started)
+            } if host::targets::first_host(&options.to).is_some() => {
+                host::targets::download(&self.host, items, name, options).map(started)
             }
+            Call::DownloadReleasesWith {
+                items,
+                name,
+                mut options,
+            } => {
+                options.to.clear();
+                downloads::download_with(&self.downloads, items, name, options).map(started)
+            }
+            Call::DownloadMovie {
+                link,
+                needs_video,
+                to,
+            } if host::targets::first_host(&to).is_some() => {
+                host::targets::movie(&self.host, link, needs_video, &to).map(started)
+            }
+            Call::DownloadMovie {
+                link, needs_video, ..
+            } => downloads::movie(&self.downloads, link, needs_video).map(started),
             Call::ReadMagnet { link } => Ok(Reply::Magnet {
                 magnet: downloads::read_magnet(&link),
             }),
@@ -1154,6 +1199,20 @@ impl Core {
             Call::LookAtHosts => {
                 host::libraries::read(&self.host, false);
                 Ok(Reply::Ok)
+            }
+            Call::ListTargets => Ok(Reply::Targets {
+                hosts: host::targets::list(&self.host),
+            }),
+            Call::TargetHas {
+                to,
+                series,
+                anilist,
+                names,
+            } => Ok(host::targets::holds(
+                &self.host, &to, series, anilist, &names,
+            )),
+            Call::SendToHost { file, to, copy } => {
+                host::send::start(&self.host, file, to, copy).map(started)
             }
             Call::ListTailnetDevices => host::devices_call(&self.host),
             Call::SetTailnetDeviceTrust { device, trusted } => {
