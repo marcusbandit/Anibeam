@@ -332,6 +332,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RESULTS: ${{ toJSON(needs) }}
           SHA: ${{ needs.gate.outputs.here_sha }}
+          FORCE: ${{ inputs.force || 'false' }}
         run: scripts/ci/nightly-issues.py
 
   # A build of main records what it built, so a later nightly can publish it without building

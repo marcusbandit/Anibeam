@@ -144,7 +144,8 @@ def run_again(platform, run, job):
         return f"gh run rerun {run} --failed"
     # The failed jobs of a dispatched nightly would publish it under its old number and commit.
     if PLATFORMS[platform][3] == DESKTOP or platform == "android":
-        return "gh workflow run nightly.yml"
+        # A forced nightly may hold no change, and then only another forced one builds.
+        return "gh workflow run nightly.yml" + (" -f force=true" if os.environ.get("FORCE") == "true" else "")
     # That nightly is out, so a new one would find nothing to build. No publish waits for these.
     if platform in ("arch", "phone-checks") and job:
         return f"gh run rerun --job {job['id']}"
@@ -280,12 +281,15 @@ def self_test():
     assert "this same commit" in same and "/compare/" not in same
     late = body("arch", "b" * 40, 7, {**job, "conclusion": "cancelled"}, None, "", None, False, None, [])
     assert "out of time" in late and "none of the last" in late and "left no log" in late
-    event = os.environ.get("GITHUB_EVENT_NAME")
-    os.environ["GITHUB_EVENT_NAME"] = "workflow_dispatch"
+    before = dict(os.environ)
+    os.environ.update(GITHUB_EVENT_NAME="workflow_dispatch", FORCE="false")
     again = {p: run_again(p, 7, job) for p in PLATFORMS}
+    os.environ["FORCE"] = "true"
+    assert run_again("windows", 7, job) == "gh workflow run nightly.yml -f force=true"
     os.environ["GITHUB_EVENT_NAME"] = "push"
     assert run_again("ios", 7, job) == "gh run rerun 7 --failed"
-    os.environ.pop("GITHUB_EVENT_NAME") if event is None else os.environ.update(GITHUB_EVENT_NAME=event)
+    os.environ.clear()
+    os.environ.update(before)
     assert again["windows"] == again["android"] == "gh workflow run nightly.yml", again
     assert again["arch"] == again["phone-checks"] == "gh run rerun --job 5" and again["ios"] is None, again
     # Every platform here is a job in nightly.yml, building with the workflow named beside it.
