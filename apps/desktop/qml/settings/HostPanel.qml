@@ -12,50 +12,71 @@ Panel {
     Hosting { id: hosting }
     Component.onCompleted: Qt.callLater(hosting.reload)
 
-    SettingRow {
-        objectName: "settings-host-row"
-        icon: "house"
-        label: words.t("settings-host-switch")
-        line: hosting.stateLine
-        Row {
-            spacing: theme.space(2)
+    SettingGrid {
+        SettingFlip {
+            objectName: "settings-host-row"
+            icon: "house"
+            label: words.t("settings-host-switch")
+            line: hosting.stateLine
+            checked: hosting.on
+            busy: !hosting.ready
+            // The answer comes back later and may disagree: `checked` stays bound to it
+            onToggled: function(want) { hosting.setHost(want) }
             Button {
                 visible: (hosting.failed || hosting.stopped) && hosting.pending < 0
                 msg: "action-try-again"; icon: "refresh-cw"; flat: true; small: true
                 // A failed change is retried the way it went; a stopped unit is started
                 onClicked: hosting.setHost(hosting.failed ? hosting.lastWant : true)
             }
-            Switch {
-                objectName: "settings-host-switch"
-                checked: hosting.on
-                enabled: hosting.ready
-                opacity: enabled ? 1 : theme.disabledOpacity
-                // The answer comes back later and may disagree: keep showing it, not the click
-                onToggled: function(want) { checked = Qt.binding(function() { return hosting.on }); hosting.setHost(want) }
+        }
+        SettingFlip {
+            objectName: "settings-stream-switch"
+            visible: hosting.on
+            icon: "cast"
+            label: words.t("settings-phone-stream")
+            checked: Door.preferences.stream_over_tailscale !== false
+            onToggled: function(on) {
+                var r = frame.setPrefs({ stream_over_tailscale: on }, false)
+                if (r.error) frame.toast(r.error.message)
             }
         }
+        SettingAct {
+            objectName: "settings-host-address"
+            visible: hosting.on && hosting.address !== ""
+            icon: "link"
+            label: hosting.address
+            path: true; redactLabel: true
+            trailingIcon: "copy"
+            onClicked: frame.copyText(hosting.address, words.t("settings-phone-address-copied"))
+        }
+        SettingAct {
+            icon: "sliders-horizontal"
+            label: words.t("settings-connections-tailnet-details")
+            trailingIcon: "chevron-right"
+            onClicked: page.open("advanced", words.t("settings-phone-host-service"))
+        }
     }
-    SettingRow {
+    // The devices that can reach this computer, by name, online first
+    Column {
         objectName: "settings-host-reach"
         visible: hosting.on && hosting.pending < 0
-        hairline: !chipsRow.visible
-        label: words.t("settings-host-reach")
-        line: hosting.waiting !== "" ? hosting.waiting
-            : hosting.reach.length === 0 ? words.t("settings-host-reach-none") : ""
-    }
-    // The devices themselves, under their label across the pane's width, online first
-    Item {
-        id: chipsRow
-        property bool hairline: true
-        visible: hosting.on && hosting.pending < 0 && hosting.host.enabled && hosting.reach.length > 0
         width: parent ? parent.width : 0
-        height: chips.height + theme.space(4)
+        topPadding: theme.space(3); bottomPadding: theme.space(3.5)
+        spacing: theme.space(2.5)
+        Label { msg: "settings-host-reach"; role: "ui" }
+        Label {
+            visible: text !== ""
+            width: parent.width
+            text: hosting.waiting !== "" ? hosting.waiting : hosting.reach.length === 0 ? words.t("settings-host-reach-none") : ""
+            role: "ui"; color: theme.textDim; wrapMode: Text.Wrap
+        }
         Flow {
             id: chips
+            visible: hosting.host.enabled && hosting.reach.length > 0
             width: parent.width
             spacing: theme.space(1.5)
             Repeater {
-                model: chipsRow.visible ? hosting.reach : []
+                model: hosting.reach
                 // Device names often carry a person's name, so Privacy mode hides them
                 PrivacyBlur {
                     id: chipBlur
@@ -72,34 +93,5 @@ Panel {
                 }
             }
         }
-    }
-    SettingRow {
-        objectName: "settings-host-address"
-        visible: hosting.on && hosting.address !== ""
-        label: hosting.address
-        redactLabel: true
-        Button {
-            msg: "settings-phone-copy"; icon: "copy"; flat: true; small: true
-            onClicked: frame.copyText(hosting.address, words.t("settings-phone-address-copied"))
-        }
-    }
-    SettingRow {
-        visible: hosting.on
-        label: words.t("settings-phone-stream")
-        Switch {
-            objectName: "settings-stream-switch"
-            checked: Door.preferences.stream_over_tailscale !== false
-            onToggled: function(on) {
-                var r = frame.setPrefs({ stream_over_tailscale: on }, false)
-                if (r.error) frame.toast(r.error.message)
-            }
-        }
-    }
-    SettingRow {
-        icon: "sliders-horizontal"
-        label: words.t("settings-connections-tailnet-details")
-        clickable: true
-        trailingIcon: "chevron-right"
-        onClicked: page.open("advanced", words.t("settings-phone-host-service"))
     }
 }
