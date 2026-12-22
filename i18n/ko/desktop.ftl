@@ -3072,6 +3072,8 @@ door-not-a-torrent-action = { $value }은(는) 토렌트 동작이 아니에요
 
 shell-starter-folder-failed = { $folder }을(를) 만들지 못했어요: { $error }
 shell-update-gone = { -app-name } { $version }은(는) 더 이상 제공되지 않아요
+settings-privacy-off = 표시됨
+settings-privacy-on = 흐리게
 
 ## Watch together (#846)
 

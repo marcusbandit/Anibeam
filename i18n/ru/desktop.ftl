@@ -3647,6 +3647,8 @@ door-not-a-torrent-action = { $value } не является действием 
 # $folder is a path, $error the system's own reason.
 shell-starter-folder-failed = Не удалось создать { $folder }: { $error }
 shell-update-gone = { -app-name } { $version } больше не доступен
+settings-privacy-off = Показано
+settings-privacy-on = Размыто
 
 ## Watch together (#846)
 

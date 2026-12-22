@@ -2812,6 +2812,8 @@ door-not-a-torrent-action = { $value }はトレント操作ではありません
 # $folder is a path, $error the system's own reason.
 shell-starter-folder-failed = { $folder }を作成できませんでした: { $error }
 shell-update-gone = { -app-name } { $version }はもう提供されていません
+settings-privacy-off = 表示
+settings-privacy-on = ぼかし
 
 ## Watch together (#846)
 

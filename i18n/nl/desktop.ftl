@@ -3315,6 +3315,8 @@ door-not-a-torrent-action = { $value } is geen torrentactie
 
 shell-starter-folder-failed = Kon { $folder } niet aanmaken: { $error }
 shell-update-gone = { -app-name } { $version } is niet meer beschikbaar
+settings-privacy-off = Zichtbaar
+settings-privacy-on = Vervaagd
 
 ## Watch together (#846)
 

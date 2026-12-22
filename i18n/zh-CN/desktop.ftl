@@ -2720,6 +2720,8 @@ door-not-a-torrent-action = { $value } 不是有效的种子操作
 
 shell-starter-folder-failed = 无法创建 { $folder }：{ $error }
 shell-update-gone = { -app-name } { $version } 已不再提供
+settings-privacy-off = 显示
+settings-privacy-on = 模糊
 
 ## Watch together (#846)
 

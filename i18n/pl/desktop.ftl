@@ -3701,6 +3701,8 @@ door-not-a-torrent-action = { $value } to nie akcja torrenta
 # $folder is a path, $error the system's own reason.
 shell-starter-folder-failed = Nie udało się utworzyć { $folder }: { $error }
 shell-update-gone = { -app-name } { $version } nie jest już dostępny
+settings-privacy-off = Widoczne
+settings-privacy-on = Rozmyte
 
 ## Watch together (#846)
 

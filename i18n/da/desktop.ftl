@@ -3318,6 +3318,8 @@ door-not-a-torrent-action = { $value } er ikke en torrenthandling
 
 shell-starter-folder-failed = Kunne ikke oprette { $folder }: { $error }
 shell-update-gone = { -app-name } { $version } er ikke længere tilgængelig
+settings-privacy-off = Vist
+settings-privacy-on = Sløret
 
 ## Watch together (#846)
 

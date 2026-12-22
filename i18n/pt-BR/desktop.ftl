@@ -3329,6 +3329,8 @@ door-not-a-torrent-action = { $value } não é uma ação de torrent
 
 shell-starter-folder-failed = Não foi possível criar { $folder }: { $error }
 shell-update-gone = O { -app-name } { $version } não está mais disponível
+settings-privacy-off = Visível
+settings-privacy-on = Desfocado
 
 ## Watch together (#846)
 
