@@ -2,7 +2,7 @@ import { Theme } from "core/theme.slint";
 import { Tr } from "core/tr.slint";
 import { LangChoice, LangData } from "more/lang.slint";
 import { AiringMenu, AppData, CalDay, CalItem, CheckRow, DownloadRow, EpisodeLine, EpisodeVersionLine, Hero, Nav, NoteLine, SeriesHead, Shelf, SourceRow, Tile } from "core/data.slint";
-import { Button, NavItem, Pane, Typing } from "core/widgets.slint";
+import { Button, NavItem, Pane } from "core/widgets.slint";
 import { HomePage } from "pages/home.slint";
 import { LibraryPage } from "pages/library.slint";
 import { Ask, MorePage, SettingHit, Settings } from "pages/more.slint";
@@ -31,7 +31,7 @@ import { MatchData, MatchRow } from "show/show-match.slint";
 import { DateTile, ScheduleData } from "show/show-dates.slint";
 import { ShowSheets } from "show/show-sheets.slint";
 
-export { Theme, Tr, LangChoice, LangData, Typing }
+export { Theme, Tr, LangChoice, LangData }
 export { ActivityData, LogRow, LookData, LookTheme, MoveData, MoveLine }
 export { Nav, DiskData, HiddenRow, FeedData, AiringPick, SubtitleData, AiringMenu, AppData, AuthRow, BackupData, Band, CalDay, CalItem, CheckRow, DateTile, Fold, SettingHit, Settings, DownloadRow, EpisodeLine, EpisodeVersionLine, FindData, GridRow, GroupChip, Hero, NoteLine, PickRow, PlayerData, ReleaseRow, EndpointRow, RepoData, RepoRow, ScheduleData, SeriesHead, MatchData, MatchRow, Shelf, ShowCard, ShowData, ShowPerson, SourceChip, SourceRow, StatBar, StatRank, StatsData, Suggestion, Tile }
 
@@ -278,10 +278,6 @@ export component AppWindow inherits Window {
         }
     }
     changed player-shown => { keys.focus(); }
-    // A tap outside the field that has the keys (core/widgets.slint's TapAway, counted on the
-    // iPhone) takes them back, which puts the on-screen keyboard away (#1172).
-    property <int> typing-away: Typing.away;
-    changed typing-away => { keys.focus(); }
 
     // Public for control over adb's `go` (src/control/).
     public function go(to: int) {
@@ -300,7 +296,8 @@ export component AppWindow inherits Window {
     }
 
     // Takes the focus back from a field, which puts the on-screen keyboard away, as Back does
-    // on a phone while it shows. For control over adb's `back` (src/control/).
+    // on a phone while it shows. For a tap outside the field on the
+    // iPhone (src/tap_away.rs) and control over adb's `back` (src/control/).
     public function drop-keyboard() {
         keys.focus();
     }

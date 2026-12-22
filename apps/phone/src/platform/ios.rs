@@ -291,6 +291,10 @@ pub fn window_up(window: &crate::AppWindow) {
     });
 }
 
+fn this_window() -> Option<crate::AppWindow> {
+    APP_WINDOW.with_borrow(|w| w.as_ref().and_then(|w| w.upgrade()))
+}
+
 /// Runs `f` on winit's window, once the app's window has one; false before.
 fn with_winit(f: impl FnOnce(&WinitWindow)) -> bool {
     let Some(window) = APP_WINDOW.with_borrow(|w| w.as_ref().and_then(|w| w.upgrade())) else {
@@ -660,12 +664,12 @@ thread_local! {
     static TAP_WAIT: slint::Timer = slint::Timer::default();
     /// The tap recognizer's target, which the recognizer holds weakly.
     static TAP_TARGET: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
-    /// Where the last finger went down, in the view's points.
-    static TAP_DOWN: std::cell::Cell<(f32, f32)> = const { std::cell::Cell::new((0.0, 0.0)) };
+    /// What the last finger went down on.
+    static TAP_DOWN: RefCell<crate::tap_away::Down> = RefCell::default();
 }
 
-/// Watches every tap on winit's view and hands it to the pages' `Typing` (#1172): a field
-/// that has the keys gives them back when a tap lands outside it, and the keyboard goes away.
+/// Watches every tap on winit's view and hands it to src/tap_away.rs (#1172): a field that has the
+/// keys gives them back when a tap lands outside it, and the keyboard goes away.
 /// The recognizer only watches: it cancels and delays no touch, so the tap still reaches
 /// what it lands on, and a drag is no tap. False while winit's view is not up yet.
 fn watch_taps() -> bool {
@@ -713,8 +717,8 @@ fn watch_taps() -> bool {
 }
 
 /// The tap recognizer's target and delegate class, made once at run time since the app has no
-/// Objective-C. It keeps where each finger went down, and a tap passes that to the pages: Slint
-/// gives a field the keys there, and a finger may drift off the field before it lifts.
+/// Objective-C. It notes what each finger went down on, there and then: by the time a tap is
+/// told, the finger may have drifted and the tap may have moved the page.
 fn tap_target_class() -> Option<&'static AnyClass> {
     static CLASS: std::sync::OnceLock<Option<&'static AnyClass>> = std::sync::OnceLock::new();
     *CLASS.get_or_init(|| {
@@ -734,19 +738,19 @@ fn tap_target_class() -> Option<&'static AnyClass> {
                 if let (Some(recognizer), Some(touch)) = (recognizer.as_ref(), touch.as_ref()) {
                     let view: *mut AnyObject = msg_send![recognizer, view];
                     let at: CGPoint = msg_send![touch, locationInView: view];
-                    TAP_DOWN.set((at.x as f32, at.y as f32));
+                    if let Some(window) = this_window() {
+                        TAP_DOWN.set(crate::tap_away::down(&window, at.x as f32, at.y as f32));
+                    }
                 }
             }
             Bool::YES
         }
         extern "C-unwind" fn tapped(_: &AnyObject, _: Sel, _: *mut AnyObject) {
-            let (x, y) = TAP_DOWN.get();
+            let down = TAP_DOWN.take();
             // After Slint has had the touch, so a tap into another field finds it focused.
-            let _ = slint::invoke_from_event_loop(move || {
-                if let Some(window) =
-                    APP_WINDOW.with_borrow(|w| w.as_ref().and_then(|w| w.upgrade()))
-                {
-                    crate::tap_away::tapped(&window, x, y);
+            slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+                if let Some(window) = this_window() {
+                    crate::tap_away::tapped(&window, &down);
                 }
             });
         }

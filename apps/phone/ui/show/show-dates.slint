@@ -5,7 +5,7 @@
 // draft and builds the tiles; every tap calls back into it.
 
 import { Theme } from "../core/theme.slint";
-import { Button, Chip, Field, TapAway } from "../core/widgets.slint";
+import { Button, Chip, Field, FieldArea } from "../core/widgets.slint";
 import { ShowData, ShowSheet } from "show.slint";
 import { Tr } from "../core/tr.slint";
 
@@ -202,7 +202,7 @@ export component DatesSheet inherits ShowSheet {
             background: Theme.field;
             border-width: 1px;
             border-color: input.has-focus ? Theme.line-strong : Theme.line;
-            TapAway { typing: input.has-focus; }
+            FieldArea { }
             if input.text == "": Text {
                 x: Theme.unit * 3;
                 y: Theme.unit * 3;
