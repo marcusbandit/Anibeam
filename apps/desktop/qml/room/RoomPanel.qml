@@ -25,7 +25,8 @@ Sheet {
     readonly property var room: frame.room
     readonly property var info: room.info
     property alias open: root.shown
-    z: 900
+    // Over the player's chrome; in the frame, under the tips, popovers and toasts it calls up
+    z: root.inPlayer ? 900 : 0
     scrim: !root.inPlayer
     centred: false
     kind: inPlayer ? "popover" : "sheet"
@@ -803,7 +804,10 @@ Sheet {
                     Seg {
                         objectName: "room-panel-control-seg"
                         accessibleName: words.t("room-panel-control")
-                        options: [words.t("room-panel-control-everyone"), words.t("room-panel-control-host")]
+                        options: [{ icon: "users", name: "everyone", tip: words.t("room-panel-control-everyone") },
+                                  { icon: "user", name: "host", tip: words.t("room-panel-control-host") }]
+                        // The icons say it only half: their names come almost at once
+                        tipDelay: 120
                         index: room.hostOnly ? 1 : 0
                         onPicked: function(i) { room.setControl(i === 1 ? "Host" : "Everyone") }
                     }
