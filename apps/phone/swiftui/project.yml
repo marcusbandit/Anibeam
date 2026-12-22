@@ -1,11 +1,11 @@
 # The SwiftUI design skeleton (#1893). Generate with `xcodegen generate`; see README.md.
-name: AniBeamSkeleton
+name: AnibeamSkeleton
 options:
   bundleIdPrefix: com.marcusrosado.anibeam
   deploymentTarget:
     iOS: "26.1"
 targets:
-  AniBeamSkeleton:
+  AnibeamSkeleton:
     type: application
     platform: iOS
     sources:

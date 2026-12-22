@@ -21,9 +21,9 @@ Needs Xcode 26 and xcodegen. From this folder:
 
 ```sh
 xcodegen generate
-xcodebuild -project AniBeamSkeleton.xcodeproj -scheme AniBeamSkeleton \
+xcodebuild -project AnibeamSkeleton.xcodeproj -scheme AnibeamSkeleton \
   -destination 'id=<simulator UUID>' -derivedDataPath .build build
-xcrun simctl install <UUID> .build/Build/Products/Debug-iphonesimulator/AniBeamSkeleton.app
+xcrun simctl install <UUID> .build/Build/Products/Debug-iphonesimulator/AnibeamSkeleton.app
 xcrun simctl launch <UUID> com.marcusrosado.anibeam.swiftui-skeleton
 ```
 
