@@ -1,10 +1,9 @@
 // Library: the folders Anibeam watches (each with its counts and its own Open, Rescan and
-// Remove, then Add a folder and the last scan with Scan all), Matching (the providers in
+// Remove, then Add a folder and Scan all with the last scan), Matching (the providers as tiles in
 // the order matching tries them, and the way to the Metadata page where each match is
-// reviewed), the session's Show hidden shows, and how many shows are hidden from Airing now,
-// a button that opens their own page, then Calendar (the iCal file of airing times the core keeps while
-// its switch is on, with its path to copy) and Notifications (a desktop notification when a
-// followed show's episode airs, #212). The figures and the per-series ledger the old tab
+// reviewed), then Shows: a desktop notification when a followed show's episode airs (#212),
+// the session's Show hidden shows, and the iCal file of airing times the core keeps while its
+// switch is on, with its path to copy. The figures and the per-series ledger the old tab
 // carried are the Metadata page's job and live there.
 import QtQuick
 import QtQuick.Dialogs
@@ -82,51 +81,80 @@ SettingsTab {
             label: words.t("settings-library-load-failed")
             Button { msg: "action-try-again"; icon: "refresh-cw"; onClicked: tab.reload() }
         }
-        SettingRow {
-            visible: tab.sources.length === 0 && !tab.loadFailed
-            label: words.t("settings-library-no-folders")
-        }
-        SettingRow {
-            label: tab.sources.length ? (tab.lastScan ? words.t("settings-library-scanned", { when: words.relative(tab.lastScan.at, Date.now() / 1000) }) : words.t("settings-library-not-scanned")) : words.t("settings-library-add-a-folder")
-            line: tab.sources.length && tab.lastScan ? tab.scanLine : ""
-            Row {
-                spacing: theme.space(2)
-                Button { visible: tab.sources.length > 0; msg: "settings-library-scan-all"; icon: "refresh-cw"; flat: true; onClicked: { var r = Door.call("Scan", { source: null }); r.error ? frame.fail(r.error, clicked) : frame.toast(words.t("settings-library-scan-started")) } }
-                Button { objectName: "settings-add-folder"; msg: "settings-library-add-folder"; icon: "folder-plus"; primary: tab.sources.length === 0; onClicked: folderDialog.open() }
+        SettingGrid {
+            SettingAct { objectName: "settings-add-folder"; icon: "folder-plus"; loud: tab.sources.length === 0; label: words.t("settings-library-add-a-folder"); onClicked: folderDialog.open() }
+            SettingAct {
+                objectName: "settings-scan-all"
+                visible: tab.sources.length > 0
+                icon: "refresh-cw"
+                label: words.t("settings-library-scan-all")
+                line: tab.lastScan ? words.join([words.t("settings-library-scanned", { when: words.relative(tab.lastScan.at, Date.now() / 1000) }), tab.scanLine]) : words.t("settings-library-not-scanned")
+                onClicked: { var r = Door.call("Scan", { source: null }); r.error ? frame.fail(r.error, clicked) : frame.toast(words.t("settings-library-scan-started")) }
             }
         }
     }
+    // Who is asked first, second and so on: one tile each in that order, and a click moves a
+    // tile to the front
     Panel {
         objectName: "settings-providers"
         title: words.t("settings-library-matching")
-        Repeater {
-            model: tab.providerOrder
-            SettingRow {
-                required property var modelData
-                required property int index
-                objectName: "provider-row-" + String(modelData).toLowerCase()
-                label: frame.providerName(modelData)
-                line: tab.ordinal(index)
-                Button {
-                    objectName: "provider-" + (index === 0 ? "down-" : "up-") + String(modelData).toLowerCase()
-                    text: index === 0 ? words.t("settings-library-try-later") : words.t("settings-library-try-first")
-                    icon: index === 0 ? "arrow-down" : "arrow-up"
-                    flat: true; small: true
-                    onClicked: tab.moveProvider(index, index === 0 ? 1 : index - 1)
+        bare: true
+        Column {
+            width: parent.width
+            spacing: theme.grout
+            Row {
+                id: order
+                readonly property int n: tab.providerOrder.length
+                readonly property real seam: theme.space(9)
+                width: parent.width
+                spacing: 0
+                Repeater {
+                    model: tab.providerOrder
+                    Item {
+                        id: asked
+                        required property var modelData
+                        required property int index
+                        readonly property string key: String(modelData).toLowerCase()
+                        objectName: "provider-row-" + key
+                        width: tileOf.width + (index < order.n - 1 ? order.seam : 0)
+                        height: tileOf.height
+                        Corner {
+                            id: tileOf
+                            width: Math.min(theme.space(72), (order.width - order.seam * (order.n - 1)) / order.n)
+                            height: theme.textSpace(19)
+                            radius: theme.radiusTile
+                            color: ask.containsMouse && ask.enabled ? theme.tileHover : theme.tile
+                            borderColor: asked.index === 0 ? theme.accent : "transparent"
+                            borderWidth: theme.space(0.5)
+                            Column {
+                                anchors.centerIn: parent
+                                width: parent.width - theme.space(6)
+                                spacing: theme.space(1)
+                                Label { width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: frame.providerName(asked.modelData); role: "title"; font.pointSize: theme.typeNormal }
+                                Label { width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: tab.ordinal(asked.index); role: "ui"; color: asked.index === 0 ? theme.accent : theme.textDim; font.pointSize: theme.typeSmall }
+                            }
+                            PressArea {
+                                id: ask
+                                objectName: asked.index > 0 ? "provider-up-" + asked.key : ""
+                                anchors.fill: parent
+                                enabled: asked.index > 0
+                                Accessible.name: frame.providerName(asked.modelData) + ", " + tab.ordinal(asked.index)
+                                Accessible.description: enabled ? words.t("settings-library-try-first") : ""
+                                onActivated: tab.moveProvider(asked.index, 0)
+                                Tooltip { msg: ask.enabled ? "settings-library-try-first" : "" }
+                            }
+                        }
+                        Icon { visible: asked.index < order.n - 1; anchors.verticalCenter: parent.verticalCenter; x: tileOf.width + (order.seam - width) / 2; glyph: "arrow-right"; size: theme.space(5); color: theme.textFaint }
+                    }
                 }
             }
-        }
-        SettingRow {
-            label: words.t("settings-library-check-matches")
-            Button { msg: "settings-library-open-show-info"; icon: "database"; flat: true; onClicked: frame.go("metadata") }
-        }
-    }
-    Panel {
-        objectName: "settings-not-interested"
-        title: words.t("settings-library-hidden-shows")
-        SettingRow {
-            label: words.t("settings-library-show-hidden")
-            Switch { objectName: "settings-reveal-hidden"; checked: Door.revealHidden; onToggled: function(on) { Door.revealHidden = on } }
+            Rectangle {
+                width: parent.width
+                height: matches.height + theme.space(1.5) * 2
+                radius: theme.radiusTile
+                color: theme.tile
+                SettingAct { id: matches; x: theme.space(1.5); y: theme.space(1.5); width: parent.width - x * 2; icon: "database"; label: words.t("settings-library-check-matches"); trailingIcon: "chevron-right"; onClicked: frame.go("metadata") }
+            }
         }
     }
     // The calendar feed (#217): the core keeps the file current while the switch is on
@@ -134,34 +162,27 @@ SettingsTab {
     function setCalendar(on) {
         frame.setPrefs({ calendar_feed: on }, true)
     }
-    Panel {
-        objectName: "settings-calendar"
-        title: words.t("settings-library-calendar")
-        SettingRow {
-            label: words.t("settings-library-calendar-feed")
-            Switch { objectName: "settings-calendar-switch"; checked: !!Door.preferences.calendar_feed; onToggled: function(on) { tab.setCalendar(on) } }
-        }
-        SettingRow {
-            objectName: "settings-calendar-file"
-            visible: !!Door.preferences.calendar_feed && tab.calendarPath !== ""
-            label: words.t("settings-library-calendar-file")
-            status: tab.calendarPath
-            redactStatus: true
-            Row { spacing: theme.space(2)
-                Button { objectName: "settings-calendar-copy"; msg: "settings-library-copy"; icon: "copy"; flat: true; small: true; onClicked: frame.copyText(tab.calendarPath, words.t("settings-library-path-copied")) }
-                Button { objectName: "settings-calendar-open"; msg: "settings-library-open-folder"; icon: "folder-open"; flat: true; small: true; onClicked: frame.openLink(Fmt.fileUrl(Door.about.data_dir)) } }
-        }
-    }
     // Episode out (#212): a desktop notification when a followed show's episode airs
     function setEpisodeNotifications(on) {
         frame.setPrefs({ episode_notifications: on }, true)
     }
     Panel {
-        objectName: "settings-notifications"
-        title: words.t("settings-library-notifications")
-        SettingRow {
-            label: words.t("settings-library-new-episodes")
-            Switch { objectName: "settings-episode-notifications"; checked: Door.preferences.episode_notifications !== false; onToggled: function(on) { tab.setEpisodeNotifications(on) } }
+        objectName: "settings-library-shows"
+        title: words.t("settings-library-shows")
+        SettingGrid {
+            SettingFlip { objectName: "settings-episode-notifications"; icon: "bell"; title: words.t("settings-library-notifications"); label: words.t("settings-library-notify-new"); checked: Door.preferences.episode_notifications !== false; onToggled: function(on) { tab.setEpisodeNotifications(on) } }
+            SettingFlip { objectName: "settings-reveal-hidden"; icon: "eye"; label: words.t("settings-library-show-hidden"); checked: Door.revealHidden; onToggled: function(on) { Door.revealHidden = on } }
+            SettingFlip { objectName: "settings-calendar-switch"; icon: "calendar"; label: words.t("settings-library-calendar-feed"); checked: !!Door.preferences.calendar_feed; onToggled: function(on) { tab.setCalendar(on) } }
+            SettingAct {
+                objectName: "settings-calendar-file"
+                visible: !!Door.preferences.calendar_feed && tab.calendarPath !== ""
+                icon: "copy"
+                label: words.t("settings-library-calendar-file")
+                line: tab.calendarPath
+                path: true; redactLine: true
+                onClicked: frame.copyText(tab.calendarPath, words.t("settings-library-path-copied"))
+                Button { objectName: "settings-calendar-open"; icon: "folder-open"; round: true; bare: true; accessibleName: words.t("settings-library-open-folder"); onClicked: frame.openLink(Fmt.fileUrl(Door.about.data_dir)); Tooltip { msg: "settings-library-open-folder" } }
+            }
         }
     }
     FolderDialog {
