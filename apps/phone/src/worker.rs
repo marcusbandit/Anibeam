@@ -98,12 +98,15 @@ impl<F: Fn(Event)> Worker<F> {
         }
     }
 
-    /// Sends the posters on disk that are this snapshot's own. Series ids on two computers
-    /// overlap, so one whose tag differs is another computer's, or an old one.
+    /// Sends the posters on disk that came from this snapshot's computer.
     fn send_posters(&mut self, cache: &Cache) {
         let store = self.syncer.store();
         for series in &cache.snapshot.series {
-            if series.poster.is_some() && store.poster_tag(series.id) == series.poster {
+            let own = series
+                .poster
+                .as_ref()
+                .is_some_and(|tag| store.poster_is_from(series.id, &cache.address, tag));
+            if own {
                 self.send_poster(&cache.address, series.id);
             }
         }

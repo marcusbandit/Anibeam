@@ -220,6 +220,21 @@ impl Store {
         self.dir.join("posters").join(format!("{series_id}.tag"))
     }
 
+    fn source_file(&self, series_id: u64) -> PathBuf {
+        self.dir.join("posters").join(format!("{series_id}.from"))
+    }
+
+    /// Whether the poster on disk came from the computer at `address`, whose snapshot gives it
+    /// `tag` now. Series ids on two computers overlap, so another one's never counts. An older
+    /// picture of this one's does: it stands in until the new one is fetched. A poster saved
+    /// before its computer was written down counts only by its tag.
+    pub fn poster_is_from(&self, series_id: u64, address: &str, tag: &str) -> bool {
+        match fs::read_to_string(self.source_file(series_id)) {
+            Ok(from) => from == address,
+            Err(_) => self.poster_tag(series_id).as_deref() == Some(tag),
+        }
+    }
+
     /// The tag of the poster on disk, when there is a whole one.
     pub fn poster_tag(&self, series_id: u64) -> Option<String> {
         fs::read_to_string(self.tag_file(series_id)).ok()
@@ -230,11 +245,18 @@ impl Store {
         fs::read(self.poster_file(series_id)).ok()
     }
 
-    /// The image first, then its tag: a tag on disk always means the image beside it is
-    /// the one it names.
-    pub fn save_poster(&self, series_id: u64, tag: &str, bytes: &[u8]) -> std::io::Result<()> {
+    /// The image and the computer it came from first, then its tag: a tag on disk always means
+    /// what is beside it is the poster it names.
+    pub fn save_poster(
+        &self,
+        series_id: u64,
+        address: &str,
+        tag: &str,
+        bytes: &[u8],
+    ) -> std::io::Result<()> {
         let _ = fs::remove_file(self.tag_file(series_id));
         write_atomic(&self.poster_file(series_id), bytes)?;
+        write_atomic(&self.source_file(series_id), address.as_bytes())?;
         write_atomic(&self.tag_file(series_id), tag.as_bytes())
     }
 
@@ -364,10 +386,26 @@ mod tests {
     }
 
     #[test]
+    fn a_poster_counts_for_its_own_computer_even_when_its_tag_is_old() {
+        let store = Store::open(scratch("poster-from")).unwrap();
+        store.save_poster(1, "desk:8790", "old", b"image").unwrap();
+        assert!(store.poster_is_from(1, "desk:8790", "new"));
+        assert!(!store.poster_is_from(1, "attic:8790", "old"));
+        // One saved before the computer was written down.
+        fs::remove_file(store.source_file(1)).unwrap();
+        assert!(store.poster_is_from(1, "desk:8790", "old"));
+        assert!(!store.poster_is_from(1, "desk:8790", "new"));
+    }
+
+    #[test]
     fn posters_are_whole_or_absent_and_prune_drops_strangers() {
         let store = Store::open(scratch("posters")).unwrap();
-        store.save_poster(12, "abc", b"jpeg bytes").unwrap();
-        store.save_poster(3, "def", b"png bytes").unwrap();
+        store
+            .save_poster(12, "desk:8790", "abc", b"jpeg bytes")
+            .unwrap();
+        store
+            .save_poster(3, "desk:8790", "def", b"png bytes")
+            .unwrap();
         assert_eq!(store.poster_tag(12).as_deref(), Some("abc"));
         assert_eq!(store.poster(12).unwrap(), b"jpeg bytes");
         // An image without its tag is half a write: not a poster.
@@ -376,5 +414,6 @@ mod tests {
         store.prune_posters(&HashSet::from([12]));
         assert!(store.poster_file(12).exists());
         assert!(!store.poster_file(3).exists());
+        assert!(!store.source_file(3).exists());
     }
 }

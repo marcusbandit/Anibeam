@@ -80,11 +80,13 @@ impl Syncer {
             peers,
             ..cache.clone()
         };
-        self.store.save_cache(&cache).ok()?;
-        Some(cache)
+        self.store
+            .keep_cache(address, &cache)
+            .ok()?
+            .then_some(cache)
     }
 
-    /// Fetches every poster whose tag differs from the one on disk, calling `fetched` with
+    /// Fetches every poster whose tag or computer differs from the one on disk's, calling `fetched` with
     /// each series id as its image lands, and deletes posters of series that are gone.
     /// A poster that fails is left for the next sync.
     pub fn fetch_posters(
@@ -98,12 +100,18 @@ impl Syncer {
         for series in &cache.snapshot.series {
             let Some(tag) = &series.poster else { continue };
             keep.insert(series.id);
-            if self.store.poster_tag(series.id).as_deref() == Some(tag.as_str()) {
+            if self.store.poster_tag(series.id).as_deref() == Some(tag.as_str())
+                && self.store.poster_is_from(series.id, &cache.address, tag)
+            {
                 continue;
             }
             match client.poster(series.id) {
                 Ok(bytes) => {
-                    if self.store.save_poster(series.id, tag, &bytes).is_ok() {
+                    if self
+                        .store
+                        .save_poster(series.id, &cache.address, tag, &bytes)
+                        .is_ok()
+                    {
                         fetched(series.id);
                     }
                 }
