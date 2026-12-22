@@ -632,7 +632,7 @@ def themes(c, t):
         sheet(c, shot(f"theme-{stem}")); c.restore()
         first, _, rest = name.partition(" ")
         rest = rest.split(" ") if rest else []
-        caption(c, t, since - .1, T.THEMES + 3.95 if stem == TRY[3] else since + 9, [first, *rest], 76, 540, 98, 0xFF14161B if light else INK)
+        caption(c, t, since - .1, T.THEMES + 3.6 if stem == TRY[3] else since + 9, [first, *rest], 76, 540, 98, 0xFF14161B if light else INK)
 
     if out <= 0:
         if k: one(TRY[k - 1], T.THEMES + (k - 1) * T.THEME_STEP)
@@ -659,7 +659,8 @@ def themes(c, t):
         x, y = (i % 7 - 3) * 1530, (i // 7 - 2) * 900
         r = skia.Rect.MakeXYWH(x, y, WIN_W, WIN_H)
         c.save(); c.clipRRect(skia.RRect.MakeRectXY(r, lerp(14, 44, out), lerp(14, 44, out)), True)
-        c.drawImageRect(shot(f"theme-{stem}") if stem == TRY[3] and out < .8 else small_theme(stem), r, SMOOTH)
+        c.drawImageRect(shot(f"theme-{stem}") if stem == TRY[3] and out < .8 else small_theme(stem), r, SMOOTH,
+                        skia.Paint(Alphaf=1 if stem == TRY[3] else seg(t, T.THEMES + 4, T.THEMES + 4.4)))
         c.restore()
     c.restore()
     if leave > 0: c.drawRect(skia.Rect.MakeWH(W, H), skia.Paint(Color=GROUND, Alphaf=leave))
