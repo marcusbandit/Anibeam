@@ -22,6 +22,10 @@ Item {
     property bool redactLine: false
     // A path or an address: cut in the middle, where the least is lost
     property bool path: false
+    // Alone across its card: the line is read in full, and buttons that would leave the words too
+    // little room go under them
+    property bool whole: false
+    readonly property bool stacked: whole && extras.width > 0 && width - names.x - extras.width - theme.space(5.5) < theme.space(60)
     default property alias extra: extras.data
     signal clicked()
     readonly property bool settingTarget: true
@@ -37,7 +41,7 @@ Item {
     HoverHandler { id: hov; enabled: act.clickable && act.live }
     readonly property bool lit: hov.hovered && clickable && live
     width: parent && parent.cellWidth !== undefined ? parent.cellWidth : theme.space(60)
-    height: Math.max(theme.textSpace(12), names.height + theme.space(2.5) * 2)
+    height: Math.max(theme.textSpace(12), names.height + theme.space(2.5) * 2 + (stacked ? extras.height + theme.space(2.5) : 0))
     opacity: live ? 1 : theme.disabledOpacity
     Rectangle {
         id: wash
@@ -47,12 +51,12 @@ Item {
         opacity: act.flash > 0 ? act.flash : act.lit ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: theme.motionFast; easing.type: theme.easeOut } }
     }
-    Icon { id: mark; visible: act.icon !== ""; x: theme.space(3.5); anchors.verticalCenter: parent.verticalCenter; glyph: act.icon || "type"; size: theme.space(5); color: act.lit || act.loud ? theme.accent : theme.textDim }
+    Icon { id: mark; visible: act.icon !== ""; x: theme.space(3.5); anchors.verticalCenter: names.verticalCenter; glyph: act.icon || "type"; size: theme.space(5); color: act.lit || act.loud ? theme.accent : theme.textDim }
     Column {
         id: names
         x: mark.visible ? mark.x + mark.width + theme.space(3) : mark.x
-        width: extras.x - x - theme.space(3)
-        anchors.verticalCenter: parent.verticalCenter
+        width: (act.stacked ? act.width - theme.space(0.5) : extras.x) - x - theme.space(3)
+        y: act.stacked ? theme.space(2.5) : (act.height - height) / 2
         spacing: theme.space(0.5)
         Row {
             spacing: theme.space(2)
@@ -70,7 +74,7 @@ Item {
             active: act.redactLine
             // The words' own width only for the blur: a line cut at the end measures itself by it
             width: blurred ? Math.min(fact.implicitWidth, parent.width) : parent.width; height: fact.implicitHeight
-            Label { id: fact; width: names.width; text: lineBlur.blurred ? lineBlur.mask(act.line) : act.line; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim; wrapMode: act.path ? Text.NoWrap : Text.Wrap; maximumLineCount: act.path ? 1 : 2; elide: act.path ? Text.ElideMiddle : Text.ElideRight; Tooltip { text: fact.truncated && !lineBlur.blurred ? act.line : "" } }
+            Label { id: fact; width: names.width; text: lineBlur.blurred ? lineBlur.mask(act.line) : act.line; role: "ui"; font.pointSize: theme.typeSmall; color: theme.textDim; wrapMode: act.path ? Text.NoWrap : Text.Wrap; maximumLineCount: act.path ? 1 : act.whole ? 99 : 2; elide: act.path ? Text.ElideMiddle : Text.ElideRight; Tooltip { text: fact.truncated && !lineBlur.blurred ? act.line : "" } }
         }
     }
     // Over the words, as SettingRow's is: a click on a blurred one acts too, and Tab still
@@ -87,5 +91,5 @@ Item {
         Accessible.description: act.redactLine ? "" : act.line
         onActivated: act.clicked()
     }
-    Row { id: extras; x: act.width - width - (width > 0 ? theme.space(2.5) : 0); anchors.verticalCenter: parent.verticalCenter; spacing: theme.space(1) }
+    Row { id: extras; x: act.stacked ? names.x : act.width - width - (width > 0 ? theme.space(2.5) : 0); y: act.stacked ? names.y + names.height + theme.space(2.5) : (act.height - height) / 2; spacing: theme.space(1) }
 }

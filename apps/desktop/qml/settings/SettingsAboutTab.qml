@@ -25,7 +25,7 @@ SettingsTab {
         title: words.t("settings-about-version")
         SettingAct {
             x: -theme.space(3.5); width: parent.width + theme.space(7)
-            clickable: false
+            clickable: false; whole: true
             icon: "sparkles"
             label: words.t("settings-about-build", { build: Shell.build })
             line: tab.offerLine
