@@ -131,8 +131,8 @@ component Showcase inherits VerticalLayout {
     }
     FeedBlock { }
     if AppData.ready && !AppData.hero.show && AppData.home-shelves.length == 0: EmptyNote {
-        title: Tr.t("phone-home-empty-title");
-        body: Tr.t("phone-home-empty-body");
+        title: AppData.home-remote ? Tr.t("lib-empty-remote") : Tr.t("phone-home-empty-title");
+        body: AppData.home-remote ? "" : Tr.t("phone-home-empty-body");
     }
 }
 
