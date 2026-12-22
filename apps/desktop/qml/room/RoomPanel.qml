@@ -28,8 +28,9 @@ Sheet {
     property var lastInfo: null
     Connections { target: root.room; function onInfoChanged() { if (root.room.info !== null) root.lastInfo = root.room.info } }
     property alias open: root.shown
-    // Over the player's chrome; in the frame, under the tips, popovers and toasts it calls up
-    z: root.inPlayer ? 900 : 0
+    // Over the player's chrome; in the frame, over every other sheet, since a room link or Ctrl+J
+    // can open it while one is up, and under the tips, asks and toasts (z 22 and up there)
+    z: root.inPlayer ? 900 : 20
     scrim: !root.inPlayer
     centred: false
     // Over the player too: a popover would switch off the tips that name its icons
