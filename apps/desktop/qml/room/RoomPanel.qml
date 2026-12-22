@@ -451,7 +451,7 @@ Sheet {
                     objectName: "room-panel-copy"
                     x: codeToggle.x - width - theme.space(2); y: invite.inset
                     round: true
-                    icon: "copy"
+                    icon: "link"
                     accessibleName: words.t("room-panel-copy")
                     takesFocus: !root.inPlayer
                     onClicked: frame.copyText(root.info.link, words.t("room-panel-link-copied"))
