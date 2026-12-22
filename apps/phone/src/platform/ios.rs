@@ -37,10 +37,9 @@ use crate::worker::Command;
 
 // `other.rs`'s stand-ins for the calls the iPhone does not answer yet.
 pub use super::other::{
-    ask_notifications, bars, brightness, copy_text, device_name, episode_ready, line_colours, log,
-    multicast, notification_settings, notifications_allowed, open_url, pick_file, relocalize,
-    set_brightness, set_volume, start_service, stop_service, take_link, unmetered, update_service,
-    volume,
+    ask_notifications, bars, brightness, copy_text, episode_ready, line_colours, log, multicast,
+    notification_settings, notifications_allowed, open_url, pick_file, relocalize, set_brightness,
+    set_volume, start_service, stop_service, take_link, unmetered, update_service, volume,
 };
 
 /// Called by `main.rs`: runs the app over its data directory in the app's container.
@@ -611,6 +610,24 @@ fn upright() -> bool {
             b.size.height > b.size.width
         })
     })
+}
+
+/// The name this device gives a computer it pairs with (#557): its model, "iPhone" or
+/// "iPad", which is also all iOS tells an app of the name in Settings.
+pub fn device_name() -> String {
+    let model = AnyClass::get(c"UIDevice").and_then(|class| {
+        // SAFETY: plain UIKit getters on the UI thread; the device is never nil, and its
+        // model is an NSString.
+        unsafe {
+            let device: *mut AnyObject = msg_send![class, currentDevice];
+            let model: *mut NSString = msg_send![device, model];
+            Retained::retain(model)
+        }
+    });
+    model
+        .map(|m| m.to_string())
+        .filter(|m| !m.trim().is_empty())
+        .unwrap_or_else(|| "iPhone".to_string()) // i18n: none
 }
 
 /// The app's window: the first window of its first window scene, once winit has made it.

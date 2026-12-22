@@ -398,7 +398,7 @@ A device whose device key the host keeps. Its requests are answered on any netwo
 _Avoid_: linked device, registered device
 
 **Pairing**:
-How a device becomes a paired device: it asks the host, both show the same pairing code, and the person taps Trust on both. Either side refusing, or two minutes passing, ends it. One device pairs at a time, and after a pairing that did not end paired the next waits, longer each time in a row (#557).
+How a device becomes a paired device: it asks the host, both show the same pairing code, and the person taps Trust on both. Either side refusing, the device going away after its Trust, or two minutes passing, ends it, and the device may still refuse after its Trust. The host needs a window open to show the code, so the headless service refuses at once. One device pairs at a time, and after a pairing that did not end paired the next waits, longer each time in a row (#557).
 _Avoid_: linking, registration, handshake
 
 **Home network sharing**:
@@ -428,6 +428,14 @@ _Avoid_: storage, where-stored
 **Location tag**:
 The tag a card or an episode row shows for its location once a host holds some of it ("On desk", "Also on desk"). Something on this device alone shows none. Never called a mark, which is the tracker's 85 percent rule.
 _Avoid_: location mark, badge, pin
+
+**Target**:
+Where a download or a subscription goes: this device, or a host by name. Downloads hold an ordered list of targets and the first one decides; an empty list is this device, as on a device with no host. Picked once on the Downloads page and kept.
+_Avoid_: destination, download location, save to
+
+**Send to host**:
+Moving an episode's history and progress from this device to a host, and its file too when the person leaves Copy the file on. The file goes straight from this device to the host over the tailnet, never through anibeam.app or a relay; this device keeps its own copy and rows.
+_Avoid_: upload, move, sync, transfer
 
 ### Watch together
 

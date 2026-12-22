@@ -3,6 +3,9 @@
 //! a Qt type except `main.rs`, which constructs the application.
 
 pub mod dev;
+// subscribe carries the release search a feed rule is made from plus where it lives
+// (#1779): seven fields and self. The same allow as player's, for the same reason.
+#[allow(clippy::too_many_arguments)]
 pub mod door;
 pub mod fmt;
 pub mod helpers;

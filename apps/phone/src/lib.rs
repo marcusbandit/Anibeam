@@ -37,6 +37,7 @@ mod mpv;
 mod newer;
 mod notes;
 mod notify;
+mod pairs;
 mod phone;
 mod places;
 mod platform;
