@@ -4,7 +4,8 @@
 // `icon` names a Lucide glyph drawn before the text, `name` the cell's objectName suffix, `delegate` is a Component drawn before
 // it instead, which reads the option's colour and record off its parent Loader as `tint`
 // and `option`; `count`, when set, is a dim number after the text; `dot`, a colour, draws a
-// small dot after it that asks for attention.
+// small dot after it that asks for attention; `tip`, for a cell that is an icon alone, is its
+// name on hover, after `tipDelay` the first time and at once from one cell to the next.
 //
 // A Tab stop: Left and Right pick the cell before or after, Home and End the first and last,
 // up to `keyLast`.
@@ -18,6 +19,8 @@ Corner {
     property bool small: false
     signal picked(int i)
     property string accessibleName: ""
+    property int tipDelay: 600
+    Tooltip.Group { id: tips; showDelay: root.tipDelay }
     Accessible.role: Accessible.Grouping
     Accessible.name: theme.spokenName(accessibleName, "", root, "")
     activeFocusOnTab: true
@@ -193,6 +196,7 @@ Corner {
                     cursorShape: Qt.PointingHandCursor
                     onClicked: root.picked(cell.index)
                 }
+                Tooltip { group: tips; text: cell.record && cell.modelData.tip ? String(cell.modelData.tip) : "" }
             }
         }
     }
